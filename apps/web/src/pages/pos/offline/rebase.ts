@@ -20,6 +20,8 @@ export type ConflictOption =
   | 'add_to_table_ticket'
   /** Devral (yetkiliyse). */
   | 'takeover'
+  /** Geçici ret (hesap salt okunur, şube kapalı, terminal rolü): durum düzelince yeniden dene. */
+  | 'retry'
   /** Vazgeç (kayda geçer). */
   | 'discard';
 
@@ -109,9 +111,13 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
     return { action: 'conflict', ticket, conflict: { ...base, kind: 'closed', message: 'Adisyon başka cihazda kapandı ya da iptal edildi.', options: ['to_new_ticket', 'discard'] } };
   }
   if (err.code === 'TABLE_OCCUPIED') {
-    const d = (err.details ?? {}) as { ticketId?: string; ticket?: { id?: string; number?: number }; number?: number };
-    const id = d.ticket?.id ?? d.ticketId;
-    const number = d.ticket?.number ?? d.number;
+    // Sunucu masadaki açık adisyonları `tickets: [{ id, number, … }]` ile verir.
+    // "Ayrı adisyon aç" seçeneği yok: masada çoklu adisyon açıkken sunucu TABLE_OCCUPIED dönmez,
+    // bu hata yalnız çoklu adisyon kapalıyken gelir (ikinci adisyon zaten açılamaz).
+    const d = (err.details ?? {}) as { ticketId?: string; ticket?: { id?: string; number?: number }; tickets?: { id?: string; number?: number }[]; number?: number };
+    const first = Array.isArray(d.tickets) ? d.tickets[0] : undefined;
+    const id = first?.id ?? d.ticket?.id ?? d.ticketId;
+    const number = first?.number ?? d.ticket?.number ?? d.number;
     return {
       action: 'conflict',
       ticket: null,
@@ -145,8 +151,14 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
   if (err.status === 404) {
     return { action: 'conflict', ticket, conflict: { ...base, kind: 'rejected', message: err.message || 'Adisyon sunucuda bulunamadı.', options: entry.kind === 'OPEN' ? ['discard'] : ['to_new_ticket', 'discard'] } };
   }
+  if (err.status === 403 && err.code && TRANSIENT_403.has(err.code)) {
+    return { action: 'conflict', ticket, conflict: { ...base, kind: 'rejected', message: err.message || 'Sunucu şu an bu işlemi kabul etmiyor.', options: ['retry', 'discard'] } };
+  }
   return { action: 'conflict', ticket, conflict: { ...base, kind: 'rejected', message: err.message || 'Sunucu bu işlemi kabul etmedi.', options: ['discard'] } };
 }
+
+/** Durum düzelince geçen 403'ler: hesap salt okunur / askıda, şube kapalı, terminal rolü, modül kapalı. */
+export const TRANSIENT_403 = new Set(['ACCOUNT_READ_ONLY', 'ACCOUNT_SUSPENDED', 'POS_BRANCH_CLOSED', 'TERMINAL_ROLE', 'MODULE_DISABLED']);
 
 /** Seçeneğin düğme metni. */
 export const OPTION_LABEL: Record<ConflictOption, string> = {
@@ -155,6 +167,7 @@ export const OPTION_LABEL: Record<ConflictOption, string> = {
   to_new_ticket: 'Kuyruktaki ürünleri yeni adisyona aktar',
   add_to_table_ticket: 'Masadaki adisyona ekle',
   takeover: 'Devral',
+  retry: 'Yeniden dene',
   discard: 'Vazgeç',
 };
 
@@ -165,5 +178,6 @@ export const OPTION_HINT: Record<ConflictOption, string> = {
   to_new_ticket: 'Bu adisyona eklediğiniz ürünler yeni bir hızlı satış adisyonuna taşınır.',
   add_to_table_ticket: 'Ürünler masada açılmış olan adisyona eklenir.',
   takeover: 'Adisyonun düzenlemesini siz alırsınız; diğer cihaz salt okunur olur.',
+  retry: 'Durum düzeldiyse (hesap, şube, terminal ayarı) aynı işlem yeniden gönderilir.',
   discard: 'Kuyruktaki işlem gönderilmez; kim, ne zaman vazgeçti kayda geçer.',
 };

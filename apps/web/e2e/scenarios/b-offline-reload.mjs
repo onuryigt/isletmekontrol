@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 
 import { duplicateOpIds, itemTotals, ticketsOfTerminal } from '../lib/db.mjs';
-import { addItem, expectQueued, enterPin, expectTotals, goQuickSale, sel, sleep, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, enterPin, expectTotals, goQuickSale, sel, sleep, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 async function assertNoErrorScreen(page, when) {
   assert.equal(await sel.errorScreen(page).count(), 0, `${when}: "${TEXT.openFailed}" hata ekranı görünmemeli`);
@@ -52,7 +52,7 @@ export default {
     assert.equal((await ticketsOfTerminal(terminal.id)).length, 0, 'kesikken sunucuda adisyon olmamalı');
 
     await context.setOffline(false);
-    await waitConn(page, TEXT.online, 20_000);
+    await waitBackOnline(page);
     await waitQueueDrained(page, 30_000);
     const tickets = await until(async () => {
       const r = await ticketsOfTerminal(terminal.id);
@@ -65,5 +65,6 @@ export default {
       message: `başlık gerçek numaraya (#${tickets[0].number}) dönmedi`,
     });
     t.log(`sunucu #${tickets[0].number}: Su 1`);
+    await waitConn(page, TEXT.online, ONLINE_AFTER_OUTAGE_MS);
   },
 };

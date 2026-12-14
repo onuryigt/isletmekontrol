@@ -104,7 +104,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     // Kesikken de oturum yalnız bu sekmeden silinir; kuyruk ve jeton kaydı kalır (PIN ile yeniden açılır).
     writeStaffSession(null);
     sessionRef.current = null;
-    rt.setStaff(null);
+    rt.onLock(); // kuyrukta işi olmayan personelin jetonu da silinir
     setSession(null);
     setReload((n) => n + 1); // personel listesi (kilitli PIN'ler) tazelensin
   }, [rt]);

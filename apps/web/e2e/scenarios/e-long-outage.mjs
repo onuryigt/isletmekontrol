@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 import { syncLogText } from '../lib/flows.mjs';
 import { duplicateOpIds, itemTotals, syncReports, ticketsOfTerminal } from '../lib/db.mjs';
-import { addItem, expectQueued, soft, enterPin, expectTotals, goFloor, goQuickSale, openTable, sel, sleep, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, soft, enterPin, expectTotals, goFloor, goQuickSale, openTable, sel, sleep, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
   name: 'e',
@@ -75,7 +75,7 @@ export default {
     assert.equal((await ticketsOfTerminal(terminal.id)).length, 0, 'kesikken sunucuda adisyon olmamalı');
 
     await context.setOffline(false);
-    await waitConn(page, TEXT.online, 20_000);
+    await waitBackOnline(page);
     await waitQueueDrained(page, 90_000);
     t.log(`kuyruk boşaldı (gerçek kesinti ${Math.round((Date.now() - outageStart) / 1000)} sn)`);
 

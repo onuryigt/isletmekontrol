@@ -120,7 +120,7 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     await again.add('discarded', 'Vazgeçildi: Tost.');
     const report = again.endOutage()!;
     expect(report).toMatchObject({ startedAt: '2026-12-13T10:00:00.000Z', endedAt: '2026-12-13T10:01:00.000Z', queued: 2, sent: 1, conflicts: 1, discarded: 1, test: false });
-    expect(report.detail.map((d) => d.kind)).toEqual(['offline', 'queued', 'queued', 'conflict', 'sent', 'discarded']);
+    expect(report.detail.map((d) => d.type)).toEqual(['offline', 'queued', 'queued', 'conflict', 'sent', 'discarded']);
     expect(again.currentOutage()).toBeNull();
 
     for (let i = 0; i < SYNC_LOG_LIMIT + 20; i++) void again.add('sent', `#${i}`);

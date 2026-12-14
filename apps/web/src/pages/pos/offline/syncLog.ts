@@ -49,7 +49,8 @@ export interface SyncReport {
   conflicts: number;
   discarded: number;
   test: boolean;
-  detail: { at: string; kind: SyncLogKind; text: string }[];
+  /** Sunucunun SyncLogItemDto biçimi (`type`, `message`; fazladan alan 400 alır). */
+  detail: { at: string; type: SyncLogKind; message: string }[];
 }
 
 const OUTAGE_KEY = 'outage';
@@ -147,7 +148,7 @@ export class SyncLog {
     const detail = this.list
       .filter((e) => e.at >= o.startedAt)
       .slice(-REPORT_DETAIL_LIMIT)
-      .map(({ at, kind, text }) => ({ at, kind, text }));
+      .map(({ at, kind, text }) => ({ at, type: kind, message: text.slice(0, 300) }));
     return { startedAt: o.startedAt, endedAt: new Date(this.now()).toISOString(), queued: o.queued, sent: o.sent, conflicts: o.conflicts, discarded: o.discarded, test: o.test, detail };
   }
 

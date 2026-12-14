@@ -800,8 +800,9 @@ export function SaleScreen({
     }
     try {
       // POS-10a: sunucuya hiç ulaşmamış adisyon: kuyruktaki işlemleri gönderilmeden çıkar (kayda geçer).
-      if (current.localOnly) {
-        const own = rt.outbox.entries().filter((e) => e.ticketId === current.id && e.state !== 'sending');
+      const own = rt.outbox.entries().filter((e) => e.ticketId === current.id);
+      // Hiçbiri gönderilmemişse (gönderilmiş olabilecek kayıt yoksa) sunucuya hiç gitmez.
+      if (current.localOnly && own.every((e) => !e.maybeSent && e.state !== 'sending')) {
         await rt.outbox.remove(own.map((e) => e.seq));
         void rt.log.add('discarded', `Temizlendi (${session.staff.name}): ${ticketLabel(current)} · ${own.length} kuyruk işlemi gönderilmeden silindi.`, own.length);
         ticket.switchTo(null);

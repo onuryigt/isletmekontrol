@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 
 import { duplicateOpIds, events, itemTotals, ticketsOfTerminal } from '../lib/db.mjs';
-import { addItem, expectQueued, assertTotals, expectTotals, goQuickSale, noPendingLines, sel, shownQty, sleep, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, assertTotals, expectTotals, goQuickSale, noPendingLines, sel, shownQty, sleep, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
   name: 'a',
@@ -41,7 +41,7 @@ export default {
     assertTotals(await itemTotals(T.id), { Çay: 1 }, 'kesikken sunucu değişmemeli');
 
     await context.setOffline(false);
-    await waitConn(page, TEXT.online, 15_000);
+    await waitBackOnline(page);
     await waitQueueDrained(page, 30_000);
     t.log('kuyruk boşaldı');
 
@@ -52,5 +52,6 @@ export default {
     const offline = ev.filter((e) => e.offline === true);
     assert.ok(offline.length >= 2, `çevrimdışı işaretli olay olmalı (bulunan ${offline.length})`);
     t.log(`sunucu: Çay 1, Kahve 2, Simit 1; çevrimdışı olay ${offline.length}`);
+    await waitConn(page, TEXT.online, ONLINE_AFTER_OUTAGE_MS);
   },
 };

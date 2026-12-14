@@ -15,10 +15,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib/pos';
-import { mergeUnits } from '../../lib/posOptions';
 import { CommandQueue, type CommandQueueOptions } from './commandQueue';
 import { useOffline } from './offline/OfflineContext';
-import { cmdLineId, isTmpLine, type OutboxEntry, tmpOwner } from './offline/outbox';
+import { cmdLineId, isTmpLine, type OutboxEntry } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
 import type { LocalTicket } from './offline/runtime';
 import { newOpId, type PosApi } from './posApi';
@@ -187,16 +186,8 @@ export function useTicket(
       const lineId = cmdLineId(cmd);
 
       // Henüz gönderilmemiş eklemenin kalemi siliniyorsa ekleme kuyruktan çıkar (sunucuya hiç gitmez).
-      if (cmd.type === 'REMOVE_LINE' && isTmpLine(lineId)) {
-        const owner = tmpOwner(lineId);
-        const add = owner ? rt.outbox.byOp(owner) : undefined;
-        const single = add?.cmd?.type === 'ADD_ITEM' && (!add.cmd.units?.length || mergeUnits(add.cmd.units).length === 1);
-        if (add && single && add.state !== 'sending' && !rt.engine.isAwaited(add.opId)) {
-          const deps = rt.outbox.forTicket(add.ticketId).filter((e) => (cmdLineId(e.cmd) ?? '').startsWith(`tmp-${owner}`));
-          await rt.outbox.remove([add.seq, ...deps.map((e) => e.seq)]);
-          return optimisticNow();
-        }
-      }
+      // Hiç gönderilmemişse ekleme kuyruktan çıkar; gönderilmiş olabilirse REMOVE_LINE eklemenin arkasına yazılır.
+      if (cmd.type === 'REMOVE_LINE' && isTmpLine(lineId) && (await rt.engine.cancelQueuedAdd(lineId))) return optimisticNow();
 
       let tid = idRef.current;
       if (!tid) {

@@ -146,7 +146,22 @@ export async function offlineAvailability(db: PosDb, terminalId: string, now = D
  * Çevrimdışı giriş. Hatalar sunucunun PIN hatalarıyla aynı biçimde
  * (`POS_PIN_INVALID` + `attemptsLeft`), ekran aynı metni gösterir.
  */
-export async function offlineLogin(db: PosDb, terminalId: string, staff: { membershipId: string; name: string; initials: string }, pin: string, opts: { now?: number } = {}): Promise<OfflineStaffSession> {
+/** Aynı kişinin denemeleri sırayla: aynı anda gelen tahminlerin her biri sayaca yazılır. */
+const attemptChains = new Map<string, Promise<unknown>>();
+
+export function offlineLogin(db: PosDb, terminalId: string, staff: { membershipId: string; name: string; initials: string }, pin: string, opts: { now?: number } = {}): Promise<OfflineStaffSession> {
+  const key = keyOf(terminalId, staff.membershipId);
+  const prev = attemptChains.get(key) ?? Promise.resolve();
+  const run = prev.then(() => attempt(db, terminalId, staff, pin, opts));
+  const tail = run.catch(() => undefined);
+  attemptChains.set(key, tail);
+  void tail.then(() => {
+    if (attemptChains.get(key) === tail) attemptChains.delete(key);
+  });
+  return run;
+}
+
+async function attempt(db: PosDb, terminalId: string, staff: { membershipId: string; name: string; initials: string }, pin: string, opts: { now?: number }): Promise<OfflineStaffSession> {
   const now = opts.now ?? Date.now();
   const key = keyOf(terminalId, staff.membershipId);
   const rec = await db.get<PinRecord>('pins', key);

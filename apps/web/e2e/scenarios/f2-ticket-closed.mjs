@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { duplicateOpIds, expireLock, itemTotals, ticket, ticketsOfTerminal } from '../lib/db.mjs';
 import { chooseConflict, expectConflict, tableWithItem } from '../lib/flows.mjs';
-import { addItem, expectQueued, expectTotals, sel, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, expectTotals, sel, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
   name: 'f2',
@@ -32,7 +32,7 @@ export default {
     t.log(`B #${A.T.number} adisyonunu nakit kapattı`);
 
     await A.context.setOffline(false);
-    await waitConn(A.page, TEXT.online, 20_000);
+    await waitBackOnline(A.page);
     const text = await expectConflict(A.page, TEXT.conflictClosed);
     t.log(`çakışma: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
     await visible(sel.conflictAction(A.page, TEXT.discard), 3_000, `"${TEXT.discard}" seçeneği`);
@@ -41,7 +41,10 @@ export default {
 
     assert.equal((await ticket(A.T.id)).status, 'PAID', 'kapalı adisyon kapalı kalmalı');
     await expectTotals(() => itemTotals(A.T.id), { Çay: 1 }, 'kapalı adisyona dokunulmamalı');
-    const other = await until(async () => (await ticketsOfTerminal(A.terminal.id)).filter((x) => x.id !== A.T.id), { message: 'yeni adisyon açılmadı' });
+    const other = await until(async () => {
+      const r = (await ticketsOfTerminal(A.terminal.id)).filter((x) => x.id !== A.T.id);
+      return r.length && (await itemTotals(r[0].id)).Tost === 2 ? r : null;
+    }, { timeoutMs: 30_000, message: 'yeni adisyon (Tost 2) sunucuya gelmedi' });
     assert.equal(other.length, 1, `tek yeni adisyon (bulunan ${other.length})`);
     assert.equal(other[0].status, 'OPEN');
     await expectTotals(() => itemTotals(other[0].id), { Tost: 2 }, 'yeni adisyon');

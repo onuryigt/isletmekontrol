@@ -30,6 +30,13 @@ export interface PosDb {
   /** Kendiliğinden artan depolarda (`outbox`, `synclog`) anahtar kayıttadır; diğerlerinde `key` verilir. */
   put<T>(store: StoreName, value: T, key?: IDBValidKey): Promise<IDBValidKey>;
   delete(store: StoreName, key: IDBValidKey | IDBValidKey[]): Promise<void>;
+  /**
+   * Kendiliğinden artan depoda kaydı yalnız hâlâ duruyorsa yazar (aynı işlemde
+   * denetlenir): başka sekme silmişse silinmiş kayıt geri gelmez. Yazıldıysa true.
+   */
+  putIfExists<T>(store: StoreName, value: T): Promise<boolean>;
+  /** Tek işlemde siler ve ekler (ya hepsi ya hiçbiri); eklenenlerin anahtarları döner. */
+  swap<T>(store: StoreName, remove: IDBValidKey[], add: T[]): Promise<IDBValidKey[]>;
   clear(store: StoreName): Promise<void>;
   count(store: StoreName): Promise<number>;
   close(): void;
@@ -78,6 +85,19 @@ export function memoryDb(): PosDb {
     },
     async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
       for (const k of Array.isArray(key) ? key : [key]) m(s).delete(k);
+    },
+    async putIfExists<T>(s: StoreName, value: T) {
+      const k = (value as Record<string, unknown>)[AUTO_KEY[s]!] as IDBValidKey;
+      if (!m(s).has(k)) return false;
+      m(s).set(k, clone(value));
+      return true;
+    },
+    async swap<T>(s: StoreName, remove: IDBValidKey[], add: T[]) {
+      add.forEach((v) => clone(v)); // yazılamayan değer varsa hiçbir şey değişmeden hata
+      for (const k of remove) m(s).delete(k);
+      const keys: IDBValidKey[] = [];
+      for (const v of add) keys.push(await this.put(s, v));
+      return keys;
     },
     async clear(s: StoreName) {
       m(s).clear();
@@ -187,6 +207,45 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       const tx = db!.transaction(s, 'readwrite');
       for (const k of keys) tx.objectStore(s).delete(k);
       await txDone(tx);
+    },
+    async putIfExists<T>(s: StoreName, value: T) {
+      await ready;
+      if (fallback) return fallback.putIfExists(s, value);
+      const tx = db!.transaction(s, 'readwrite');
+      const st = tx.objectStore(s);
+      const key = (value as Record<string, unknown>)[AUTO_KEY[s]!] as IDBValidKey;
+      let wrote = false;
+      const r = st.getKey(key);
+      r.onsuccess = () => {
+        if (r.result === undefined) return;
+        wrote = true;
+        st.put(value);
+      };
+      await txDone(tx);
+      return wrote;
+    },
+    async swap<T>(s: StoreName, remove: IDBValidKey[], add: T[]) {
+      await ready;
+      if (fallback) return fallback.swap(s, remove, add);
+      const tx = db!.transaction(s, 'readwrite');
+      const st = tx.objectStore(s);
+      const field = AUTO_KEY[s]!;
+      let reqs: IDBRequest<IDBValidKey>[];
+      try {
+        for (const k of remove) st.delete(k);
+        reqs = add.map((v) => {
+          const copy = { ...(v as object) } as Record<string, unknown>;
+          if (copy[field] === undefined) delete copy[field];
+          return st.put(copy);
+        });
+      } catch (err) {
+        // Yazılamayan değer: silmeler de geri alınır (ya hepsi ya hiçbiri).
+        tx.abort();
+        await txDone(tx).catch(() => undefined);
+        throw err;
+      }
+      await txDone(tx);
+      return reqs.map((r) => r.result);
     },
     async clear(s: StoreName) {
       await ready;

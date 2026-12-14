@@ -82,8 +82,12 @@ describe('POS-10a çevrimdışı kuyruk: yeniden oynatma ve eşitleme', () => {
     const body = { clientOpId: randomUUID(), version: t.version, type: 'ADD_ITEM', menuItemId: cayId, offline: true, clientAt };
     const first = (await W().post(`/pos/tickets/${t.id}/commands`).send(body).expect(200)).body;
     expect(first.duplicate).toBe(false);
+    // Eklenen kalemin kimliği yanıtta (istemci geçici kalemini bununla eşler); tekrar gelen istekte de aynı.
+    expect(first.addedLineIds).toEqual([first.ticket.lines[0].id]);
+    const dupDirect = (await W().post(`/pos/tickets/${t.id}/commands`).send(body).expect(200)).body;
+    expect(dupDirect).toMatchObject({ duplicate: true, addedLineIds: first.addedLineIds });
     const again = await replay(W(), [{ kind: 'COMMAND', ticketId: t.id, body }]);
-    expect(again.results).toEqual([expect.objectContaining({ opId: body.clientOpId, status: 'duplicate' })]);
+    expect(again.results).toEqual([expect.objectContaining({ opId: body.clientOpId, status: 'duplicate', addedLineIds: first.addedLineIds })]);
     expect(again.results[0].ticket).toMatchObject({ id: t.id, version: 2 });
     const now = await get(t.id);
     expect(now.lines).toHaveLength(1);
@@ -141,14 +145,22 @@ describe('POS-10a çevrimdışı kuyruk: yeniden oynatma ve eşitleme', () => {
     expect(r1.results.map((r: any) => r.ticket.version)).toEqual([1, 2, 3, 4]);
     const lines = r1.results[3].ticket.lines;
     expect(lines.map((l: any) => [l.name, l.quantity])).toEqual([['Çay', 2], ['Kebap', 1], ['Su', 3]]);
+    // Her eklemenin kalemi sonuçta; açılışta yok.
+    expect(r1.results.map((r: any) => r.addedLineIds)).toEqual([undefined, [lines[0].id], [lines[1].id], [lines[2].id]]);
     expect(r1.results[3].ticket.total).toBe(2 * 2_000 + 30_000 + 3 * 1_500);
 
     const r2 = await replay(W(), ops);
     expect(r2.results.map((r: any) => r.status)).toEqual(['duplicate', 'duplicate', 'duplicate', 'duplicate']);
+    expect(r2.results.map((r: any) => r.addedLineIds)).toEqual(r1.results.map((r: any) => r.addedLineIds));
+
+    // Birleşen ekleme: var olan kalemin kimliği döner; adet boyunca dağıtılan eklemede aynı seçimli adetler tek kalem.
+    const merged = await replay(W(), [cmdOp(id, 4, { type: 'ADD_ITEM', menuItemId: cayId, offline: true })]);
+    expect(merged.results[0].addedLineIds).toEqual([lines[0].id]);
+    await replay(W(), [cmdOp(id, 5, { type: 'SET_QUANTITY', lineId: lines[0].id, quantity: 2 })]);
     const t = await get(id);
-    expect(t.version).toBe(4);
+    expect(t.version).toBe(6);
     expect(t.lines).toHaveLength(3);
-    expect((await eventsOf(id)).map((e: any) => [e.type, e.offline])).toEqual([['OPEN', true], ['ADD_ITEM', true], ['ADD_ITEM', true], ['ADD_ITEM', true]]);
+    expect((await eventsOf(id)).map((e: any) => [e.type, e.offline])).toEqual([['OPEN', true], ['ADD_ITEM', true], ['ADD_ITEM', true], ['ADD_ITEM', true], ['ADD_ITEM', true], ['SET_QUANTITY', false]]);
     // Satış kaydına bir kez yansır.
     const sale = (await db.query(`SELECT total FROM sales WHERE external_id = $1`, [id])).rows;
     expect(sale).toHaveLength(1);

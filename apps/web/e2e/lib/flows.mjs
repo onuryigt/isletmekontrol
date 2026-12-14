@@ -46,7 +46,12 @@ export async function expectConflict(page, explanation, { timeoutMs = 30_000 } =
     }
     return false;
   }, { timeoutMs, message: 'çakışma ekranı görünmedi' });
-  const text = await sel.conflict(page).innerText();
+  // Diyalog açılırken (geçiş) metin bir an boş olabilir: açıklama görünene dek kısa süre beklenir.
+  let text = '';
+  await until(async () => {
+    text = await sel.conflict(page).innerText().catch(() => '');
+    return explanation.test(text);
+  }, { timeoutMs: 5_000 }).catch(() => undefined);
   assert.match(text, explanation, `çakışma açıklaması beklenen değil:\n${text}`);
   return text;
 }

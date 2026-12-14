@@ -54,6 +54,8 @@ type Json = Record<string, any>;
 function offlineServer(opts: { replay?: boolean } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
+  /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
+  const added = new Map<string, string[]>();
   /** Sunucuya ulaşan her komut (tek uç ya da toplu). */
   const applied: Json[] = [];
   const opens: Json[] = [];
@@ -78,7 +80,7 @@ function offlineServer(opts: { replay?: boolean } = {}) {
     return { status: 200, body: { ticket: t, duplicate: false } };
   }
   function command(id: string, body: Json): { status: number; body: Json } {
-    if (seen.has(body.clientOpId)) return { status: 200, body: { ticket: seen.get(body.clientOpId), duplicate: true } };
+    if (seen.has(body.clientOpId)) return { status: 200, body: { ticket: seen.get(body.clientOpId), duplicate: true, ...(added.has(body.clientOpId) ? { addedLineIds: added.get(body.clientOpId) } : {}) } };
     const t = tickets.get(id);
     if (!t) return err(404, 'TICKET_NOT_FOUND', 'Adisyon bulunamadı.');
     if (t.status !== 'OPEN') return err(409, 'TICKET_CLOSED', 'Bu adisyon ödenip kapanmış.', { ticket: t });
@@ -92,15 +94,27 @@ function offlineServer(opts: { replay?: boolean } = {}) {
       const line: TicketLine = { id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
       if (i >= 0) lines[i] = line;
       else lines.push(line);
+      added.set(body.clientOpId, [line.id]);
     } else if (body.type === 'SET_QUANTITY') lines = lines.map((l) => (l.id === body.lineId ? { ...l, quantity: body.quantity, total: lineTotal(l.unitPrice, body.quantity), displayTotal: lineTotal(l.unitPrice, body.quantity) } : l));
     else if (body.type === 'REMOVE_LINE') lines = lines.filter((l) => l.id !== body.lineId);
     const next = recalc({ ...t, lines, version: t.version + 1 });
     tickets.set(id, next);
     seen.set(body.clientOpId, next);
-    return { status: 200, body: { ticket: next, duplicate: false } };
+    return { status: 200, body: { ticket: next, duplicate: false, ...(added.has(body.clientOpId) ? { addedLineIds: added.get(body.clientOpId) } : {}) } };
   }
 
+  const ctl: { loseResponses: () => boolean } = { loseResponses: () => false };
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const res = await handle(input, init);
+    // Yanıt yolda kaybolur (istek sunucuda uygulandı): ağ hatası gibi.
+    const path = new URL(String(input), 'http://test.local').pathname;
+    if (ctl.loseResponses() && (path.endsWith('/replay') || path.endsWith('/commands'))) {
+      net.down = true;
+      throw new TypeError('Failed to fetch');
+    }
+    return res;
+  }) as typeof fetch;
+  const handle = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://test.local');
     const path = url.pathname.replace(/^\/api/, '');
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -133,7 +147,7 @@ function offlineServer(opts: { replay?: boolean } = {}) {
           failed.add(tid);
           return { opId, status: 'error', error: { status: r.status, code: r.body.code, message: r.body.message, details: r.body } };
         }
-        return { opId, status: r.body.duplicate ? 'duplicate' : 'ok', ticket: r.body.ticket };
+        return { opId, status: r.body.duplicate ? 'duplicate' : 'ok', ticket: r.body.ticket, ...(r.body.addedLineIds ? { addedLineIds: r.body.addedLineIds } : {}) };
       });
       return json(200, { results });
     }
@@ -147,10 +161,13 @@ function offlineServer(opts: { replay?: boolean } = {}) {
       return json(r.status, r.body);
     }
     return json(404, { message: 'Not Found' });
-  }) as typeof fetch;
+  };
 
   return {
     fetchImpl,
+    set loseResponses(fn: () => boolean) {
+      ctl.loseResponses = fn;
+    },
     net,
     tickets,
     applied,
@@ -369,8 +386,27 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(() => expect(srv.applied).toHaveLength(1));
     await waitFor(() => expect(srv.reports).toHaveLength(1));
     expect(srv.reports[0]).toMatchObject({ test: true, queued: 2, sent: 2 });
-    expect(srv.reports[0].detail.map((d: Json) => d.kind)).toEqual(expect.arrayContaining(['test_start', 'offline', 'queued', 'test_end', 'sent']));
+    expect(srv.reports[0].detail.map((d: Json) => d.type)).toEqual(expect.arrayContaining(['test_start', 'offline', 'queued', 'test_end', 'sent']));
     expect(screen.queryByText('Çevrimdışı deneme kipi — istekler yapay olarak kesiliyor')).not.toBeInTheDocument();
+  });
+
+  it('gönderilmiş olabilecek eklemenin kalemi kesikken silinirse ekleme sessizce düşmez: silme arkasına kuyruğa yazılır, sunucuda kalem kalmaz', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: /^Çay, ₺/ });
+    // İstek sunucuya ulaşıp uygulanıyor ama yanıt yolda kayboluyor: istemci "gönderilmiş olabilir" bilir.
+    let lose = true;
+    srv.loseResponses = () => lose;
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+    expect(await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 1 işlem/)).toBeInTheDocument();
+    expect([...srv.tickets.values()][0].lines).toHaveLength(1); // sunucuda uygulandı
+    await userEvent.click(within(await screen.findByRole('list', { name: 'Kalemler' })).getByRole('button', { name: 'Çay kalemini sil' }));
+    expect(await indicator(/kuyrukta 2 işlem/)).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Kalemler' })).not.toBeInTheDocument();
+    lose = false;
+    srv.net.down = false;
+    await waitFor(() => expect([...srv.tickets.values()][0].lines).toHaveLength(0));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Bağlantı: .*kuyrukta/ })).not.toBeInTheDocument());
   });
 
   it('kesikken ve cihazda kayıtlı veri yokken hata ekranı açıklar; "Eşlemeyi kaldır" görünmez', async () => {

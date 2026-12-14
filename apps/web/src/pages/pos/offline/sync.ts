@@ -21,7 +21,7 @@ import { ApiError } from '../../../api/client';
 import type { Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
 import { cmdLineId, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, tmpOwner } from './outbox';
-import { type ConflictInfo, type ConflictOption, type OpError, rebase, toOpError } from './rebase';
+import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
 
 export const REPLAY_MAX = 100;
 export const BACKOFF_MAX_MS = 30_000;
@@ -46,12 +46,14 @@ export interface ReplayResult {
   opId: string;
   status: 'ok' | 'duplicate' | 'error' | 'skipped';
   ticket?: Ticket;
+  /** ADD_ITEM: sunucunun eklediği / birleştirdiği üst kalemler, sırayla (tekrar gelen istekte de). */
+  addedLineIds?: string[];
   error?: OpError;
 }
 
 export interface SyncTransport {
   open(body: OpenBody, token: string): Promise<TicketResult>;
-  command(ticketId: string, body: ReplayCommandBody, token: string): Promise<TicketResult>;
+  command(ticketId: string, body: ReplayCommandBody, token: string): Promise<TicketResult & { addedLineIds?: string[] }>;
   replay(ops: ReplayOp[], token: string): Promise<{ results: ReplayResult[] }>;
   getTicket(id: string, token: string): Promise<Ticket>;
   /** Devral. */
@@ -90,6 +92,11 @@ export interface SyncDeps {
   backoffBaseMs?: number;
   backoffMaxMs?: number;
   now?(): number;
+  /**
+   * Cihazda tek gönderici (sekmeler arası; `navigator.locks`). Kilit başka
+   * sekmedeyse `null` döner ve bu tur atlanır.
+   */
+  exclusive?<T>(fn: () => Promise<T>): Promise<T | null>;
 }
 
 interface Waiter {
@@ -97,7 +104,39 @@ interface Waiter {
   reject(err: unknown): void;
 }
 
-/** Ekleme sonrası geçici kalem kimliklerinin sunucudaki karşılıkları. */
+/** Eklemenin ürettiği geçici kalem kimlikleri (iyimser görünümle aynı sıra). */
+export function tmpIdsOf(cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>, opId: string): string[] {
+  return cmd.units?.length ? mergeUnits(cmd.units).map((_, k) => `tmp-${opId}-${k}`) : [`tmp-${opId}`];
+}
+
+/**
+ * Geçici kalem → sunucu kalemi. Sunucu `addedLineIds` verdiyse (POS-10a) yalnız
+ * o kullanılır. Eski sunucuda yedek: komuttan hemen önceki TAM hal (kalemli,
+ * sürümü bir eksik) ile fark; emin olunamıyorsa (tekrar, özet, sürüm atlamış)
+ * eşleme yapılmaz — o kaleme bağlı komut çakışma olarak sorulur.
+ */
+export function lineMapFor(
+  prev: Ticket | null | undefined,
+  next: Ticket,
+  cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>,
+  opId: string,
+  addedLineIds: string[] | undefined,
+  duplicate: boolean,
+): Record<string, string> {
+  const tmpIds = tmpIdsOf(cmd, opId);
+  if (addedLineIds?.length) {
+    const map: Record<string, string> = {};
+    tmpIds.forEach((tmp, k) => {
+      const id = addedLineIds[k] ?? addedLineIds[addedLineIds.length - 1];
+      if (id) map[tmp] = id;
+    });
+    return map;
+  }
+  if (duplicate || !prev || !Array.isArray(prev.lines) || !Array.isArray(next.lines) || prev.version !== next.version - 1) return {};
+  return mapAddedLines(prev, next, cmd, opId);
+}
+
+/** Ekleme sonrası geçici kalem kimliklerinin sunucudaki karşılıkları (fark ile; eski sunucu yedeği). */
 export function mapAddedLines(prev: Ticket | null | undefined, next: Ticket, cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>, opId: string): Record<string, string> {
   const tmpIds = cmd.units?.length ? mergeUnits(cmd.units).map((_, k) => `tmp-${opId}-${k}`) : [`tmp-${opId}`];
   const prevQty = new Map((prev?.lines ?? []).map((l) => [l.id, l.quantity]));
@@ -176,7 +215,7 @@ export class SyncEngine {
     const offline = entry.offline || this.d.isOffline();
     let open = entry.open;
     if (entry.kind === 'OPEN' && open && !open.tempNumber && offline) open = { ...open, tempNumber: await this.d.assignTempNumber() };
-    return { ...entry, ticketId: this.ticketAlias(entry.ticketId), offline, open };
+    return { ...entry, ...(entry.cmd ? { cmd: this.aliasCmd(entry.cmd) } : {}), ticketId: this.ticketAlias(entry.ticketId), offline, open };
   }
 
   async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
@@ -260,15 +299,22 @@ export class SyncEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    const work = async () => {
+      // Başka sekme göndermiş/silmiş olabilir: kilit altında depodaki hal esastır.
+      if (this.d.exclusive) await this.d.outbox.reload();
+      do {
+        this.again = false;
+        for (let guard = 0; guard < 200 && !this.stopped && !this.d.isOffline(); guard++) {
+          if (!(await this.round())) break;
+        }
+      } while (this.again && !this.stopped && !this.d.isOffline());
+      return true;
+    };
     this.running = (async () => {
+      let busyElsewhere = false;
       try {
         await this.d.outbox.ready;
-        do {
-          this.again = false;
-          for (let guard = 0; guard < 200 && !this.stopped && !this.d.isOffline(); guard++) {
-            if (!(await this.round())) break;
-          }
-        } while (this.again && !this.stopped && !this.d.isOffline());
+        busyElsewhere = (this.d.exclusive ? await this.d.exclusive(work) : await work()) === null;
       } finally {
         this.running = null;
         // Gönderilemeyen etkileşimli işlemler: kuyrukta.
@@ -276,15 +322,23 @@ export class SyncEngine {
           const e = this.d.outbox.byOp(opId);
           this.settle(opId, { status: 'queued', entry: e });
         }
-        this.d.onEvent({ type: 'drained', remaining: this.d.outbox.size });
-        this.schedule();
+        if (!busyElsewhere) this.d.onEvent({ type: 'drained', remaining: this.d.outbox.size });
+        this.schedule(busyElsewhere);
       }
     })();
     return this.running;
   }
 
-  private schedule() {
+  private schedule(retrySoon = false) {
     if (this.stopped || this.d.isOffline()) return;
+    if (retrySoon) {
+      // Kuyruğu başka sekme gönderiyor: biraz sonra bakılır (o sekme kapanırsa bu devralır).
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        void this.drain();
+      }, 2000);
+      return;
+    }
     const next = this.d.outbox
       .entries()
       .filter((e) => e.state === 'queued' && e.nextAt)
@@ -334,6 +388,13 @@ export class SyncEngine {
         continue;
       }
       const lid = cmdLineId(e.cmd);
+      if (e.kind === 'COMMAND' && isTmpLine(lid) && this.aliases.has(lid)) {
+        // Ekleme bu kayıt yazılırken eşitlenmiş: geçici kimlik sunucununkine yazılır, sonraki turda gider.
+        await this.d.outbox.update(e.seq, { cmd: this.aliasCmd(e.cmd!), base: e.base ? { ...e.base, lineId: this.aliases.get(lid)! } : e.base });
+        progressed = true;
+        blocked.add(e.ticketId);
+        continue;
+      }
       if (e.kind === 'COMMAND' && isTmpLine(lid)) {
         // Geçici kalem: onu üreten ekleme gönderilip eşlenene kadar bekler.
         const owner = tmpOwner(lid);
@@ -343,6 +404,17 @@ export class SyncEngine {
         }
         blocked.add(e.ticketId);
         continue;
+      }
+      // §3: kalem komutu, adisyonun güncel sürümü bilinse bile kalemin komut anındaki hali (`base`)
+      // değişmişse gönderilmez (güncel sürümle gitse sunucu başkasının değişikliğinin üzerine yazardı).
+      if (e.kind === 'COMMAND' && e.cmd && LINE_COMMANDS.has(e.cmd.type) && e.base && !e.base.fromTmp && this.known.has(e.ticketId)) {
+        const k = this.known.get(e.ticketId)!;
+        if (!lineUnchanged(e.base, k.lines.find((l) => l.id === lid))) {
+          await this.applyError(e, { status: 409, code: 'TICKET_VERSION', message: 'Kalem başka cihazda değişti.', details: { ticket: k } });
+          progressed = true;
+          blocked.add(e.ticketId);
+          continue;
+        }
       }
       if (e.kind === 'COMMAND' && !versioned.has(e.ticketId)) {
         if (!this.known.has(e.ticketId)) {
@@ -365,16 +437,30 @@ export class SyncEngine {
         progressed = true;
       } catch (err) {
         const oe = toOpError(err);
-        if (oe.status <= 0 || oe.status >= 500) return progressed;
-        await this.applyError(entry, oe, err);
+        const cur = this.d.outbox.find(entry.seq);
+        if (!cur) continue;
+        // Ağ / sunucu hatası: o kayıt beklemeyle sonra (kuyruk durmaz); diğerleri sürer.
+        if (oe.status <= 0 || oe.status >= 500) await this.retryLater(cur, oe);
+        else await this.applyError(cur, oe, err);
         progressed = true;
       }
     }
 
-    if (!batch.length) return progressed;
-    const seqs = batch.map((e) => e.seq);
+    // Seçimden bu yana (await'ler sırasında) ekran kayıt silmiş / değiştirmiş olabilir: güncel hal.
+    const fresh: OutboxEntry[] = [];
+    for (const b of batch) {
+      const cur = this.d.outbox.find(b.seq);
+      if (cur && cur.state === 'queued' && cur.ticketId === b.ticketId) fresh.push(cur);
+    }
+    if (!fresh.length) return progressed;
+    const seqs = fresh.map((e) => e.seq);
+    // Hemen (aynı adımda) "gönderiliyor": ekran artık bunları silemez.
     this.d.outbox.markSending(seqs, true);
+    batch.splice(0, batch.length, ...fresh);
     try {
+      // Gönderimden ÖNCE kalıcı işaret: yanıt kaybolsa / sayfa kapansa da "gönderilmiş olabilir" bilinir.
+      const unmarked = fresh.filter((e) => !e.maybeSent).map((e) => e.seq);
+      if (unmarked.length) await this.d.outbox.updateMany(unmarked, () => ({ maybeSent: true }));
       if (batch.length > 1 && this.replaySupported) {
         let results: ReplayResult[] | null = null;
         try {
@@ -391,7 +477,7 @@ export class SyncEngine {
             const r = results.find((x) => x.opId === e.opId);
             const cur = this.d.outbox.find(e.seq);
             if (!r || !cur) continue;
-            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate');
+            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds);
             else if (r.status === 'error' && r.error) await this.applyError(cur, r.error);
             else continue;
             changed = true;
@@ -448,7 +534,7 @@ export class SyncEngine {
       const e = this.d.outbox.find(b.seq);
       if (!e || failed.has(e.ticketId)) continue;
       try {
-        let res: TicketResult;
+        let res: TicketResult & { addedLineIds?: string[] };
         if (e.kind === 'OPEN') res = await this.d.transport.open(this.openBody(e), token);
         else {
           const k = this.known.get(e.ticketId);
@@ -458,7 +544,7 @@ export class SyncEngine {
           }
           res = await this.d.transport.command(e.ticketId, this.commandBody(e, k.version), token);
         }
-        await this.applyOk(e, res.ticket, !!res.duplicate);
+        await this.applyOk(e, res.ticket, !!res.duplicate, res.addedLineIds);
       } catch (err) {
         const oe = toOpError(err);
         if (oe.status <= 0 || oe.status === 401) throw err;
@@ -468,7 +554,7 @@ export class SyncEngine {
     }
   }
 
-  private async applyOk(e: OutboxEntry, t: Ticket, duplicate: boolean) {
+  private async applyOk(e: OutboxEntry, t: Ticket, duplicate: boolean, addedLineIds?: string[]) {
     const prev = this.known.get(e.ticketId);
     if (e.kind === 'OPEN') {
       if (t.id !== e.ticketId) {
@@ -479,7 +565,7 @@ export class SyncEngine {
       if (e.offline) this.d.onEvent({ type: 'opened', from: e.ticketId, ticketId: t.id, tempNumber: e.open?.tempNumber, number: t.number });
     }
     if (e.cmd?.type === 'ADD_ITEM') {
-      const map = mapAddedLines(prev, t, e.cmd, e.opId);
+      const map = lineMapFor(prev, t, e.cmd, e.opId, addedLineIds, duplicate);
       if (Object.keys(map).length) {
         for (const [tmp, real] of Object.entries(map)) this.aliases.set(tmp, real);
         await this.d.outbox.rewriteLineIds(t.id, map);
@@ -570,6 +656,23 @@ export class SyncEngine {
     for (const v of victims) this.settle(v.opId, { error });
   }
 
+  /**
+   * Henüz HİÇ gönderilmemiş eklemenin geçici kalemi silinirse ekleme (ve o kaleme
+   * bağlı komutlar) kuyruktan çıkar: sunucuya hiç gitmez. Gönderilmiş olabilirse
+   * (`maybeSent`: yanıt kaybolmuş ya da sayfa gönderirken kapanmış) ya da şu an
+   * gidiyorsa false: çağıran REMOVE_LINE'ı eklemenin arkasına kuyruğa yazar.
+   */
+  async cancelQueuedAdd(lineId: string): Promise<boolean> {
+    const owner = tmpOwner(lineId);
+    const add = owner ? this.d.outbox.byOp(owner) : undefined;
+    if (!add || add.cmd?.type !== 'ADD_ITEM') return false;
+    const single = !add.cmd.units?.length || mergeUnits(add.cmd.units).length === 1;
+    if (!single || add.maybeSent || add.state === 'sending' || this.waiters.has(add.opId)) return false;
+    const deps = this.d.outbox.entries().filter((x) => x.ticketId === add.ticketId && (cmdLineId(x.cmd) ?? '').startsWith(`tmp-${owner}`));
+    await this.d.outbox.remove([add.seq, ...deps.map((x) => x.seq)]);
+    return true;
+  }
+
   // ---- Çakışma çözümü ----
 
   /** Çakışmayı kişinin seçtiği yolla çözer. */
@@ -584,6 +687,12 @@ export class SyncEngine {
         const victims = option === 'discard' && ticketLevel ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId) : [e];
         await this.d.outbox.remove(victims.map((x) => x.seq));
         this.d.onEvent({ type: 'discarded', entries: victims, reason: option });
+        break;
+      }
+      case 'retry': {
+        // Geçici ret (hesap salt okunur, şube kapalı, terminal rolü): durum düzelince aynı işlem yeniden.
+        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, attempts: 0, nextAt: undefined });
+        this.d.onEvent({ type: 'resolved', entry: e, option });
         break;
       }
       case 'apply_mine': {
@@ -613,34 +722,37 @@ export class SyncEngine {
         const all = this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId);
         const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || isTmpLine(cmdLineId(x.cmd))));
         const drop = all.filter((x) => !keep.includes(x));
-        await this.d.outbox.remove(all.map((x) => x.seq));
         const id = this.d.newId();
         const tempNumber = await this.d.assignTempNumber();
-        await this.d.outbox.add({
-          opId: this.d.newId(),
-          terminalId: e.terminalId,
-          ticketId: id,
-          kind: 'OPEN',
-          open: { id, tempNumber },
-          membershipId: e.membershipId,
-          staffName: e.staffName,
-          createdAt: new Date(this.now()).toISOString(),
-          offline: true,
-        });
-        for (const k of keep) {
-          await this.d.outbox.add({
-            opId: k.opId,
-            terminalId: k.terminalId,
-            ticketId: id,
-            kind: 'COMMAND',
-            cmd: k.cmd,
-            base: k.base,
-            membershipId: k.membershipId,
-            staffName: k.staffName,
-            createdAt: k.createdAt,
-            offline: true,
-          });
-        }
+        // Yeni açılış ve taşınan kayıtlar eskilerin silinmesiyle TEK işlemde yazılır: arada çökse de ürün kaybolmaz.
+        await this.d.outbox.replace(
+          all.map((x) => x.seq),
+          [
+            {
+              opId: this.d.newId(),
+              terminalId: e.terminalId,
+              ticketId: id,
+              kind: 'OPEN',
+              open: { id, tempNumber },
+              membershipId: e.membershipId,
+              staffName: e.staffName,
+              createdAt: new Date(this.now()).toISOString(),
+              offline: true,
+            },
+            ...keep.map((k) => ({
+              opId: k.opId,
+              terminalId: k.terminalId,
+              ticketId: id,
+              kind: 'COMMAND' as const,
+              cmd: k.cmd,
+              base: k.base,
+              membershipId: k.membershipId,
+              staffName: k.staffName,
+              createdAt: k.createdAt,
+              offline: true,
+            })),
+          ],
+        );
         if (drop.filter((x) => x.kind === 'COMMAND').length) this.d.onEvent({ type: 'discarded', entries: drop.filter((x) => x.kind === 'COMMAND'), reason: 'to_new_ticket' });
         this.d.onEvent({ type: 'moved', from: e.ticketId, to: id, tempNumber, count: keep.length });
         break;

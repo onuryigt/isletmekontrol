@@ -1,17 +1,18 @@
 /**
- * (f1) İki cihaz, aynı kalem: A kesikken Çay adedini 1→2 yapar ve Simit
- * ekler; bu arada A'nın kirası düşer, B (başka personel, çevrimiçi) aynı
- * adisyonda Çay adedini 1→2 yapar ve çıkar. A bağlanınca: Simit (eklemeli)
- * kendiliğinden gider; Çay için "Kalem başka cihazda değişti" çakışması ve
- * "Benim değişikliğimi uygula" / "Sunucudakini koru" seçenekleri. "Benim
- * değişikliğimi uygula" seçilir: A'nın komutu (mutlak adet 2) güncel halin
- * üzerine yazılır; sunucu tutarlı, Simit tam bir kez.
+ * (f1) İki cihaz, aynı kalem: A kesikken Çay adedini 1→2→3 yapar (iki
+ * SET_QUANTITY) ve Simit ekler; bu arada A'nın kirası düşer, B (başka
+ * personel, çevrimiçi) Çay'ı 1→2 yapar ve çıkar. A bağlanınca Simit
+ * (eklemeli) kendiliğinden gider; ilk adet komutunun tabanı (1) sunucuda
+ * değiştiği için "Kalem başka cihazda değişti" çakışması, seçenekler
+ * "Benim değişikliğimi uygula" / "Sunucudakini koru". "Benim değişikliğimi
+ * uygula" (sync.ts resolve: komut aynen, güncel tabanla yeniden gönderilir)
+ * → sunucuda Çay = A'nın son mutlak adedi 3, Simit 1, kopya yok.
  */
 import assert from 'node:assert/strict';
 
 import { duplicateOpIds, expireLock, itemTotals } from '../lib/db.mjs';
 import { chooseConflict, expectConflict, leave, tableWithItem } from '../lib/flows.mjs';
-import { addItem, expectQueued, noPendingLines, openTable, sel, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, noPendingLines, openTable, sel, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
   name: 'f1',
@@ -24,9 +25,10 @@ export default {
     await A.context.setOffline(true);
     await waitConn(A.page, TEXT.offline, 6_000);
     await sel.qtyPlus(A.page, 'Çay').click();
+    await sel.qtyPlus(A.page, 'Çay').click();
     await addItem(A.page, 'Simit');
     await expectQueued(A.page, 'A: ');
-    t.log('A kesikte: Çay 1→2, Simit +1');
+    t.log('A kesikte: Çay 1→2→3, Simit +1');
 
     await expireLock(A.T.id); // A'nın kirası kesintide doldu
     const B = await t.pairedDevice('B', 'lead');
@@ -38,7 +40,7 @@ export default {
     await leave(B, A.T.id);
 
     await A.context.setOffline(false);
-    await waitConn(A.page, TEXT.online, 20_000);
+    await waitBackOnline(A.page);
     const text = await expectConflict(A.page, TEXT.conflictLineChanged);
     t.log(`çakışma: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
     await visible(sel.conflictAction(A.page, TEXT.keepServer), 3_000, `"${TEXT.keepServer}" seçeneği`);
@@ -49,8 +51,8 @@ export default {
     const totals = await itemTotals(A.T.id);
     t.log(`sunucu: ${JSON.stringify(totals)}`);
     assert.equal(totals.Simit, 1, 'Simit (eklemeli) tam bir kez olmalı');
-    // sync.ts resolve('apply_mine'): komut aynen (SET_QUANTITY quantity: 2, mutlak) güncel taban ile yeniden gönderilir.
-    assert.equal(totals.Çay, 2, `Çay A'nın komutundaki mutlak adet (2) olmalı: ${totals.Çay}`);
+    // resolve('apply_mine'): A'nın komutları aynen (mutlak 2, sonra 3) güncel tabanla gider.
+    assert.equal(totals.Çay, 3, `Çay A'nın son mutlak adedi (3) olmalı: ${totals.Çay}`);
     assert.deepEqual(await duplicateOpIds(A.T.id), []);
   },
 };

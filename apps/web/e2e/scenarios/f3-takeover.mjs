@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 import { itemTotals, ticketsOfTerminal } from '../lib/db.mjs';
 import { chooseConflict, expectConflict, syncLogText, tableWithItem } from '../lib/flows.mjs';
-import { addItem, expectQueued, expectTotals, noPendingLines, openTable, sel, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, hidden, expectTotals, noPendingLines, openTable, sel, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
   name: 'f3',
@@ -29,13 +29,14 @@ export default {
     await openTable(B.page, tableName);
     await visible(sel.leaseTakeover(B.page), 10_000, 'B: kilit bandında "Devral"');
     await sel.leaseTakeover(B.page).click();
+    await hidden(sel.leaseTakeover(B.page), 10_000, 'B: devralma sonrası kilit bandı');
     await addItem(B.page, 'Su');
     await until(() => noPendingLines(B.page), { message: 'B: Su gönderilmedi' });
     await expectTotals(() => itemTotals(A.T.id), { Çay: 1, Su: 1 }, 'B devraldı ve Su ekledi');
     t.log('B devraldı, Su ekledi, ekranda kalıyor');
 
     await A.context.setOffline(false);
-    await waitConn(A.page, TEXT.online, 20_000);
+    await waitBackOnline(A.page);
     const text = await expectConflict(A.page, TEXT.conflictLocked);
     assert.match(text, new RegExp(t.seed.staff.lead.name), 'açıklamada düzenleyen kişinin adı olmalı');
     t.log(`çakışma: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);

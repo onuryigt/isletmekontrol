@@ -38,6 +38,8 @@ export interface ReplayResult {
   opId: string;
   status: ReplayStatus;
   ticket?: TicketView;
+  /** ADD_ITEM: eklenen/birleşen üst kalemler (sırayla); tekrar gelen istekte de. */
+  addedLineIds?: string[];
   error?: ReplayError;
 }
 
@@ -74,7 +76,9 @@ export class PosOfflineService {
       }
       try {
         const r = op.kind === 'OPEN' ? await this.tickets.open(ctx, op.body as OpenTicketDto) : await this.tickets.command(ctx, op.ticketId!, op.body as TicketCommandDto);
-        results.push({ opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket });
+        const ids = (r as { addedLineIds?: string[] }).addedLineIds;
+        const added = ids?.length ? { addedLineIds: ids } : {};
+        results.push({ opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added });
       } catch (e) {
         if (ticketId) failed.add(ticketId);
         if (e instanceof HttpException) {

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { duplicateOpIds, itemTotals, ticketsOfTable } from '../lib/db.mjs';
 import { chooseConflict, expectConflict, leave, openTicketOn } from '../lib/flows.mjs';
-import { addItem, expectQueued, expectTotals, goFloor, noPendingLines, openTable, sel, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, expectTotals, goFloor, noPendingLines, openTable, sel, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
   name: 'f4',
@@ -35,7 +35,7 @@ export default {
     await leave(B, T.id);
 
     await A.context.setOffline(false);
-    await waitConn(A.page, TEXT.online, 20_000);
+    await waitBackOnline(A.page);
     const text = await expectConflict(A.page, TEXT.conflictTable);
     assert.match(text, new RegExp(`#${T.number}\\b`), 'açıklamada masadaki adisyonun numarası olmalı');
     t.log(`çakışma: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);

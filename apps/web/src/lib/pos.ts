@@ -684,6 +684,8 @@ export interface Ticket {
 export interface TicketResult {
   ticket: Ticket;
   duplicate: boolean;
+  /** POS-10a: ADD_ITEM'in eklediği / birleştirdiği üst kalemler, sırayla (tekrar gelen istekte de). */
+  addedLineIds?: string[];
 }
 
 /**

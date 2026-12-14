@@ -137,6 +137,15 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
 
 export { ticketLabel };
 
+/**
+ * Cihazda tek gönderici: aynı tarayıcıdaki sekmeler kuyruğu aynı anda
+ * göndermesin (`navigator.locks`, yoksa kilitsiz — tek sekme varsayılır).
+ */
+export function deviceLock(locks: LockManager | undefined = typeof navigator !== 'undefined' ? navigator.locks : undefined): (<T>(fn: () => Promise<T>) => Promise<T | null>) | undefined {
+  if (!locks || typeof locks.request !== 'function') return undefined;
+  return <T,>(fn: () => Promise<T>) => locks.request('ik-pos-outbox', { ifAvailable: true }, async (lock) => (lock ? fn() : null)) as Promise<T | null>;
+}
+
 export class OfflineRuntime {
   readonly db: PosDb;
   readonly outbox: Outbox;
@@ -186,6 +195,7 @@ export class OfflineRuntime {
       onEvent: (e) => this.onSyncEvent(e),
       newId: newOpId,
       assignTempNumber: () => this.assignTempNumber(),
+      exclusive: deviceLock(),
       transport: {
         open: (body, token) => this.api(token).openTicketRaw(body),
         command: (id, body, token) => this.api(token).command(id, body),
@@ -256,6 +266,15 @@ export class OfflineRuntime {
 
   setStaff(staff: { membershipId: string; name: string } | null) {
     this.staff = staff;
+  }
+
+  /**
+   * Ekran kilitlendi: kuyrukta işi olmayan personelin jetonu sekmeden silinir
+   * (kuyruğu bekleyenlerinki, gönderim için kalır; bkz. docs/pos-cevrimdisi.md §6).
+   */
+  onLock() {
+    this.staff = null;
+    this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
   }
 
   setTerminal(id: string) {
@@ -522,7 +541,7 @@ export class OfflineRuntime {
         this.ui({ type: 'auth', membershipId: e.membershipId, staffName: e.staffName });
         break;
       case 'resolved':
-        void this.log.add('resolved', `Çakışma çözüldü (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} — ${e.option === 'apply_mine' ? 'değişiklik yeniden uygulandı' : e.option === 'takeover' ? 'adisyon devralındı' : 'masadaki adisyona eklendi'}.`);
+        void this.log.add('resolved', `Çakışma çözüldü (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} — ${e.option === 'apply_mine' ? 'değişiklik yeniden uygulandı' : e.option === 'takeover' ? 'adisyon devralındı' : e.option === 'retry' ? 'yeniden denenecek' : 'masadaki adisyona eklendi'}.`);
         break;
       case 'discarded':
         for (const x of e.entries) {

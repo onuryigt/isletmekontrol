@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '../../../api/client';
 import type { Ticket, TicketLine } from '../../../lib/pos';
-import { memoryDb } from './idb';
+import { IDBFactory } from 'fake-indexeddb';
+
+import { createPosDb, memoryDb, type PosDb } from './idb';
 import { type NewOutboxEntry, Outbox } from './outbox';
-import { mapAddedLines, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncEvent } from './sync';
+import { lineMapFor, mapAddedLines, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent } from './sync';
 
 const uuid = () => crypto.randomUUID();
 
@@ -26,7 +28,10 @@ function fakeServer() {
     reject: new Set<string>(),
     /** Sunucu istemci kimliğini kullanmaz (eski sunucu). */
     ignoreId: false,
+    /** POS-10a sunucusu: ADD_ITEM sonucu `addedLineIds` taşır. */
+    addedIds: false,
   };
+  const added = new Map<string, string[]>();
   const guard = () => {
     if (st.down) throw new TypeError('Failed to fetch');
     if (st.unauthorized) throw new ApiError(401, 'Oturum düştü.', 'POS_SESSION_REQUIRED');
@@ -39,8 +44,9 @@ function fakeServer() {
     seen.set(body.clientOpId, t);
     return { ticket: t, duplicate: false };
   }
-  function command(id: string, body: ReplayCommandBody) {
-    if (seen.has(body.clientOpId)) return { ticket: seen.get(body.clientOpId)!, duplicate: true };
+  const withIds = (opId: string, r: { ticket: Ticket; duplicate: boolean }) => (st.addedIds && added.has(opId) ? { ...r, addedLineIds: added.get(opId) } : r);
+  function command(id: string, body: ReplayCommandBody): { ticket: Ticket; duplicate: boolean; addedLineIds?: string[] } {
+    if (seen.has(body.clientOpId)) return withIds(body.clientOpId, { ticket: seen.get(body.clientOpId)!, duplicate: true });
     const t = tickets.get(id);
     if (!t) throw new ApiError(404, 'Adisyon bulunamadı.', 'TICKET_NOT_FOUND');
     if (t.status !== 'OPEN') throw new ApiError(409, 'Adisyon kapalı.', 'TICKET_CLOSED', { ticket: t });
@@ -51,17 +57,18 @@ function fakeServer() {
       const i = lines.findIndex((l) => l.menuItemId === body.menuItemId);
       if (i >= 0) lines[i] = { ...lines[i], quantity: lines[i].quantity + (body.quantity ?? 1) };
       else lines.push({ id: `L${++seq}`, menuItemId: body.menuItemId!, name: body.menuItemId!, quantity: body.quantity ?? 1, note: null } as TicketLine);
+      added.set(body.clientOpId, [lines[i >= 0 ? i : lines.length - 1].id]);
     } else if (body.type === 'SET_QUANTITY') lines = lines.map((l) => (l.id === body.lineId ? { ...l, quantity: body.quantity } : l));
     else if (body.type === 'SET_NOTE') lines = lines.map((l) => (l.id === body.lineId ? { ...l, note: body.note } : l));
     const next = { ...t, version: t.version + 1, lines };
     tickets.set(id, next);
     seen.set(body.clientOpId, next);
-    return { ticket: next, duplicate: false };
+    return withIds(body.clientOpId, { ticket: next, duplicate: false });
   }
-  const asResult = (opId: string, fn: () => { ticket: Ticket; duplicate: boolean }): ReplayResult => {
+  const asResult = (opId: string, fn: () => { ticket: Ticket; duplicate: boolean; addedLineIds?: string[] }): ReplayResult => {
     try {
       const r = fn();
-      return { opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket };
+      return { opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}) };
     } catch (err) {
       const e = err as ApiError;
       return { opId, status: 'error', error: { status: e.status, code: e.code, message: e.message, details: e.details } };
@@ -126,9 +133,9 @@ function fakeServer() {
   };
 }
 
-function setup(opts: { offline?: boolean; tokens?: Record<string, string> } = {}) {
+function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive'] } = {}) {
   const srv = fakeServer();
-  const outbox = new Outbox(memoryDb());
+  const outbox = new Outbox(opts.db ?? memoryDb());
   const events: SyncEvent[] = [];
   const seen: Ticket[] = [];
   const flags = { offline: opts.offline ?? true };
@@ -145,6 +152,7 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string> } = {}
     newId: uuid,
     assignTempNumber: async () => ++temp,
     backoffBaseMs: 1,
+    exclusive: opts.exclusive,
   });
   const base = (over: Partial<NewOutboxEntry>): NewOutboxEntry => ({ opId: uuid(), terminalId: 'term-1', ticketId: 't1', kind: 'COMMAND', membershipId: 'm-ayse', staffName: 'Ayşe', createdAt: '2026-12-13T10:00:00.000Z', offline: true, ...over });
   /** Kesikken açılan adisyon + komutlar. */
@@ -279,6 +287,27 @@ describe('eşitleyici (sync)', () => {
     expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(3);
   });
 
+  it('kalem başka cihazda değişti ve istemci güncel sürümü (canlı akıştan) zaten biliyor: komut gönderilmeden çakışma (üzerine yazılmaz)', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const e = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_QUANTITY', lineId: 'L1', quantity: 3 }, base: { lineId: 'L1', quantity: 1, note: null } }));
+    // Başka cihaz adedi 2 yaptı; dönüşte ekran güncel adisyonu (yeni sürümüyle) okudu.
+    s.srv.edit(id, (t) => ({ ...t, lines: t.lines.map((l) => (l.id === 'L1' ? { ...l, quantity: 2 } : l)) }));
+    s.engine.noteTicket(s.srv.tickets.get(id)!);
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.srv.calls.filter((c) => c.startsWith('command SET_QUANTITY'))).toEqual([]);
+    expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(2);
+    expect(s.outbox.find(e.seq)!.conflict).toMatchObject({ kind: 'line_changed', message: 'Kalem başka cihazda değişti.', options: ['apply_mine', 'keep_server'] });
+    await s.engine.resolve(e.seq, 'apply_mine');
+    await s.engine.drain();
+    expect(s.outbox.size).toBe(0);
+    expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(3);
+  });
+
   it('kapanan adisyon: kuyruktaki ürünler yeni adisyona aktarılır (yeni geçici numara)', async () => {
     const s = setup();
     const { id } = await s.openOffline([]);
@@ -372,5 +401,204 @@ describe('eşitleyici (sync)', () => {
     expect(mapAddedLines(t([{ id: 'a', menuItemId: 'cay', quantity: 1 }]), t([{ id: 'a', menuItemId: 'cay', quantity: 2 }]), { type: 'ADD_ITEM', menuItemId: 'cay' }, op)).toEqual({ [`tmp-${op}`]: 'a' });
     const units = [{ options: [{ optionId: 'x' }] }, { options: [{ optionId: 'y' }] }, { options: [{ optionId: 'x' }] }];
     expect(mapAddedLines(t([]), t([{ id: 'p', menuItemId: 'latte', quantity: 2 }, { id: 'q', menuItemId: 'latte', quantity: 1 }]), { type: 'ADD_ITEM', menuItemId: 'latte', units }, op)).toEqual({ [`tmp-${op}-0`]: 'p', [`tmp-${op}-1`]: 'q' });
+  });
+
+  // ---- İnceleme düzeltmeleri (POS-10a) ----
+
+  it('HIGH-1: gönderim öncesi "gönderilmiş olabilir" kalıcı yazılır; hiç gönderilmemiş eklemenin kalemi silinince ekleme kuyruktan çıkar, gönderilmiş olabilecekte çıkmaz', async () => {
+    const factory = new IDBFactory();
+    const s = setup({ db: createPosDb(factory) });
+    const id = uuid();
+    const OP = uuid();
+    await s.engine.enqueue(s.base({ kind: 'OPEN', ticketId: id, open: { id, tempNumber: 1 } }));
+    await s.engine.enqueue(s.base({ opId: OP, ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    // Hiç gönderilmedi: ekleme ve ona bağlı not birlikte çıkar.
+    await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_NOTE', lineId: `tmp-${OP}`, note: 'az' } }));
+    expect(await s.engine.cancelQueuedAdd(`tmp-${OP}`)).toBe(true);
+    expect(s.outbox.entries().map((e) => e.kind)).toEqual(['OPEN']);
+
+    const OP2 = uuid();
+    await s.engine.enqueue(s.base({ opId: OP2, ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } }));
+    // Gönderim sırasında depoda işaret var mı (yanıt kaybolur: ağ hatası).
+    let markedBeforeSend: boolean[] = [];
+    s.srv.transport.replay = async () => {
+      markedBeforeSend = (await createPosDb(factory).getAll<{ maybeSent?: boolean }>('outbox')).map((e) => !!e.maybeSent);
+      throw new TypeError('Failed to fetch');
+    };
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(markedBeforeSend).toEqual([true, true]);
+    s.flags.offline = true;
+    expect(s.outbox.byOp(OP2)!.maybeSent).toBe(true);
+    // Yanıt kaybolmuş olabilir: sessizce silinmez (çağıran REMOVE_LINE'ı arkasına yazar).
+    expect(await s.engine.cancelQueuedAdd(`tmp-${OP2}`)).toBe(false);
+    expect(s.outbox.byOp(OP2)).toBeDefined();
+  });
+
+  it('HIGH-2: seçimle gönderim arasında (sürüm sorgusu sürerken) ekranın sildiği kayıt gönderilmez', async () => {
+    const s = setup();
+    const a = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    // Sürümü bilinmeyen bir adisyon (sayfa yenilendi) + bilinen adisyona iki komut.
+    const unknown = (await s.srv.transport.open({ clientOpId: uuid(), id: 'tk-x' })).ticket;
+    await s.engine.enqueue(s.base({ ticketId: unknown.id, cmd: { type: 'ADD_ITEM', menuItemId: 'su' } }));
+    const victim = await s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } }));
+    const realGet = s.srv.transport.getTicket;
+    s.srv.transport.getTicket = async (id: string) => {
+      await s.outbox.remove(victim.seq); // ekran tam bu sırada siler
+      return realGet(id);
+    };
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.srv.tickets.get(a.id)!.lines.map((l) => l.menuItemId)).toEqual(['cay']);
+    expect(s.srv.calls.some((c) => c === 'command ADD_ITEM v2')).toBe(false);
+    expect(s.srv.tickets.get(unknown.id)!.lines.map((l) => l.menuItemId)).toEqual(['su']);
+  });
+
+  it('HIGH-3: sunucu addedLineIds verirse eşleme ona göre (bilinen hal ileride olsa da); eski sunucuda emin olunamazsa eşlenmez', async () => {
+    const s = setup();
+    s.srv.st.addedIds = true;
+    const OP = uuid();
+    const id = uuid();
+    await s.engine.enqueue(s.base({ kind: 'OPEN', ticketId: id, open: { id, tempNumber: 1 } }));
+    await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    // Canlı akış bilinen hali ileri taşıdı (başka cihaz tost ekledi): fark yanlış kalemi gösterirdi.
+    s.srv.edit(id, (t) => ({ ...t, lines: [...t.lines, { id: 'X', menuItemId: 'tost', quantity: 1 } as TicketLine] }));
+    s.engine.noteTicket(s.srv.tickets.get(id)!);
+    await s.engine.enqueue(s.base({ opId: OP, ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } }));
+    await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_QUANTITY', lineId: `tmp-${OP}`, quantity: 4 }, base: { fromTmp: true } }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.engine.alias(`tmp-${OP}`)).toBe('X');
+    expect(s.srv.tickets.get(id)!.lines.find((l) => l.id === 'X')!.quantity).toBe(4);
+    expect(s.outbox.size).toBe(0);
+
+    // Eski sunucu, tekrar gelen yanıt (önceki hal belirsiz): eşleme yapılmaz.
+    const t = (q: number, version: number) => ({ id: 't', version, lines: [{ id: 'a', menuItemId: 'cay', quantity: q }] }) as unknown as Ticket;
+    expect(lineMapFor(t(1, 1), t(2, 2), { type: 'ADD_ITEM', menuItemId: 'cay' }, OP, undefined, true)).toEqual({});
+    expect(lineMapFor(t(1, 1), t(2, 5), { type: 'ADD_ITEM', menuItemId: 'cay' }, OP, undefined, false)).toEqual({});
+    expect(lineMapFor({ id: 't', version: 1 } as unknown as Ticket, t(2, 2), { type: 'ADD_ITEM', menuItemId: 'cay' }, OP, undefined, false)).toEqual({});
+    expect(lineMapFor(t(1, 1), t(2, 2), { type: 'ADD_ITEM', menuItemId: 'cay' }, OP, undefined, false)).toEqual({ [`tmp-${OP}`]: 'a' });
+    expect(lineMapFor(null, t(2, 9), { type: 'ADD_ITEM', menuItemId: 'cay' }, OP, ['z'], true)).toEqual({ [`tmp-${OP}`]: 'z' });
+  });
+
+  it('MED-4: kilit başka sekmedeyse bu sekme göndermez; silinmiş kayıt başka sekmenin güncellemesiyle geri gelmez', async () => {
+    const factory = new IDBFactory();
+    const s = setup({ db: createPosDb(factory), exclusive: async () => null });
+    await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.srv.calls).toEqual([]);
+    expect(s.events.some((e) => e.type === 'drained')).toBe(false);
+    s.engine.stop();
+
+    // İki sekme aynı depoda: B siler, A eski aynasıyla günceller → kayıt geri yazılmaz.
+    const a = new Outbox(createPosDb(factory));
+    const b = new Outbox(createPosDb(factory));
+    await Promise.all([a.ready, b.ready]);
+    const seq = a.entries()[1].seq;
+    await b.remove(seq);
+    await a.update(seq, { attempts: 3 });
+    expect(await createPosDb(factory).count('outbox')).toBe(1);
+    expect(a.find(seq)).toBeUndefined();
+    await a.reload();
+    expect(a.size).toBe(1);
+  });
+
+  it('MED-5: "yeni adisyona aktar" tek işlemde yazılır (yeniden açılışta yeni kayıtlar var, eskiler yok); takas yarıda kalırsa hiçbir şey silinmez', async () => {
+    const factory = new IDBFactory();
+    const s = setup({ db: createPosDb(factory) });
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    s.srv.edit(id, (t) => ({ ...t, status: 'PAID' }));
+    s.engine.stop();
+    // Çakışmayı doğrudan yaz (ağsız).
+    const c = s.outbox.entries()[0];
+    await s.outbox.update(c.seq, { state: 'conflict', conflict: { kind: 'closed', message: 'kapandı', options: ['to_new_ticket', 'discard'], status: 409, at: '' } });
+    await s.engine.resolve(c.seq, 'to_new_ticket');
+    const reopened = new Outbox(createPosDb(factory));
+    await reopened.ready;
+    expect(reopened.entries().map((e) => [e.kind, e.ticketId === id])).toEqual([
+      ['OPEN', false],
+      ['COMMAND', false],
+    ]);
+    expect(reopened.entries()[1].opId).toBe(c.opId);
+
+    // Atomiklik: eklenecek değer yazılamazsa silme de geri alınır.
+    const db = createPosDb(factory);
+    const before = await db.count('outbox');
+    await expect(db.swap('outbox', [reopened.entries()[0].seq], [{ bad: () => 1 }])).rejects.toBeTruthy();
+    expect(await db.count('outbox')).toBe(before);
+  });
+
+  it('MED-6: sürüm sorgusu ağ hatası alırsa o kayıt beklemeye alınır (kuyruk durmaz), diğer adisyon gider', async () => {
+    const s = setup();
+    const known = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const other = (await s.srv.transport.open({ clientOpId: uuid(), id: 'tk-y' })).ticket;
+    const stuck = await s.engine.enqueue(s.base({ ticketId: other.id, cmd: { type: 'ADD_ITEM', menuItemId: 'su' } }));
+    await s.engine.enqueue(s.base({ ticketId: known.id, cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } }));
+    s.srv.transport.getTicket = async () => {
+      throw new ApiError(503, 'Bakımda.');
+    };
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.srv.tickets.get(known.id)!.lines.map((l) => l.menuItemId)).toEqual(['cay', 'tost']);
+    const left = s.outbox.find(stuck.seq)!;
+    expect(left).toMatchObject({ state: 'queued', attempts: 1 });
+    expect(left.nextAt).toBeGreaterThan(0);
+  });
+
+  it('MED-7: eklemesi yazılırken eşitlenmiş geçici kalem sunucu kimliğine yazılır; sahipsiz sayılıp çakışma olmaz', async () => {
+    const s = setup();
+    const OP = uuid();
+    const { id } = await s.openOffline([]);
+    await s.engine.enqueue(s.base({ opId: OP, ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.engine.alias(`tmp-${OP}`)).toBe('L1');
+    s.flags.offline = true;
+    // Ekleme gitmiş (kuyrukta yok); geçici kimlikli komut doğrudan depoya (prepare'i atlayarak) düşmüş.
+    await s.outbox.add(s.base({ ticketId: id, cmd: { type: 'SET_QUANTITY', lineId: `tmp-${OP}`, quantity: 5 }, base: { fromTmp: true } }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.events.some((e) => e.type === 'conflict')).toBe(false);
+    expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(5);
+    // Kuyruğa girerken de eşlenir.
+    const e = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_NOTE', lineId: `tmp-${OP}`, note: 'x' } }));
+    expect(e.cmd).toMatchObject({ lineId: 'L1' });
+  });
+
+  it('LOW-8: geçici 403 (hesap salt okunur) "Yeniden dene" sunar; seçilince aynı işlem yeniden gider', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    let readOnly = true;
+    const real = s.srv.transport.command;
+    s.srv.transport.command = async (tid, body) => {
+      if (readOnly) throw new ApiError(403, 'Hesap salt okunur.', 'ACCOUNT_READ_ONLY');
+      return real(tid, body);
+    };
+    s.flags.offline = true;
+    await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    const c = s.outbox.entries()[0];
+    expect(c.conflict).toMatchObject({ options: ['retry', 'discard'] });
+    readOnly = false;
+    await s.engine.resolve(c.seq, 'retry');
+    await s.engine.drain();
+    expect(s.outbox.size).toBe(0);
   });
 });

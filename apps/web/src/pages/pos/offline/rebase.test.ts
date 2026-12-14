@@ -64,6 +64,18 @@ describe('yeniden uygulama kuralları (rebase, §3)', () => {
     expect(d).toMatchObject({ action: 'conflict', conflict: { kind: 'table_occupied', message: 'Masa başka cihazda açıldı (#50).', tableTicketId: 'tk-9', options: ['add_to_table_ticket', 'discard'] } });
   });
 
+  it('masa dolu: sunucunun gerçek gövdesi details.tickets[0] okunur', () => {
+    const d = rebase({ kind: 'OPEN' }, err(409, 'TABLE_OCCUPIED', { tickets: [{ id: 'tk-7', number: 33 }] }), opts);
+    expect(d).toMatchObject({ conflict: { message: 'Masa başka cihazda açıldı (#33).', tableTicketId: 'tk-7', tableTicketNumber: 33 } });
+  });
+
+  it('geçici 403 (salt okunur, şube kapalı, terminal rolü): yeniden dene / vazgeç; diğer 403: yalnız vazgeç', () => {
+    for (const code of ['ACCOUNT_READ_ONLY', 'POS_BRANCH_CLOSED', 'TERMINAL_ROLE']) {
+      expect(rebase({ kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }, err(403, code), opts)).toMatchObject({ conflict: { options: ['retry', 'discard'] } });
+    }
+    expect(rebase({ kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }, err(403, 'POS_APPROVAL_REQUIRED'), opts)).toMatchObject({ conflict: { options: ['discard'] } });
+  });
+
   it('400 (ürün silinmiş, seçim geçersiz): sunucunun mesajı, vazgeç', () => {
     const d = rebase({ kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'yok' } }, { status: 400, code: 'POS_ITEM_NOT_FOUND', message: 'Ürün satışta değil.' }, opts);
     expect(d).toMatchObject({ action: 'conflict', conflict: { kind: 'rejected', message: 'Ürün satışta değil.', options: ['discard'] } });

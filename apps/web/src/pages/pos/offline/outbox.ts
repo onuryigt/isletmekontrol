@@ -67,6 +67,11 @@ export interface OutboxEntry {
   nextAt?: number;
   lastError?: { status: number; code?: string; message: string };
   conflict?: ConflictInfo;
+  /**
+   * En az bir kez gönderilmeye başlandı (gönderimden ÖNCE kalıcı yazılır). Yanıt
+   * kaybolmuş olabilir: sunucuda uygulanmış sayılır, kuyruktan sessizce silinemez.
+   */
+  maybeSent?: boolean;
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
@@ -194,8 +199,39 @@ export class Outbox {
     });
     if (changed.length) this.emit();
     return this.serial(async () => {
-      for (const e of changed) await this.db.put('outbox', e);
-      return changed;
+      const gone: number[] = [];
+      // Başka sekme silmişse silinmiş kayıt geri yazılmaz (aynı işlemde denetlenir).
+      for (const e of changed) if (!(await this.db.putIfExists('outbox', e))) gone.push(e.seq);
+      if (gone.length) {
+        const g = new Set(gone);
+        this.list = this.list.filter((e) => !g.has(e.seq));
+        this.emit();
+      }
+      return changed.filter((e) => !gone.includes(e.seq));
+    });
+  }
+
+  /** Depodaki hali yeniden okur (başka sekme değiştirmiş olabilir). */
+  reload(): Promise<void> {
+    return this.serial(async () => {
+      const rows = await this.db.getAll<OutboxEntry>('outbox');
+      this.list = rows.map((r) => (r.state === 'sending' && !this.sending.has(r.seq) ? { ...r, state: 'queued' as const } : r)).sort((a, b) => a.seq - b.seq);
+      this.emit();
+    });
+  }
+
+  /** Tek işlemde siler ve ekler (ya hepsi ya hiçbiri: çökmede taşınan kayıt kaybolmaz). */
+  replace(remove: number[], add: NewOutboxEntry[]): Promise<OutboxEntry[]> {
+    return this.serial(async () => {
+      await this.ready;
+      const values = add.map((entry) => ({ ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 }) as Omit<OutboxEntry, 'seq'>);
+      const keys = await this.db.swap('outbox', remove, values);
+      const stored = values.map((v, i) => ({ ...v, seq: keys[i] as number }) as OutboxEntry);
+      const r = new Set(remove);
+      this.list = [...this.list.filter((e) => !r.has(e.seq)), ...stored].sort((a, b) => a.seq - b.seq);
+      for (const x of remove) this.sending.delete(x);
+      this.emit();
+      return stored;
     });
   }
 

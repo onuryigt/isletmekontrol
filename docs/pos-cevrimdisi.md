@@ -119,7 +119,19 @@ Kuyruk kaydı (`OutboxEntry`):
   PIN sunucuda değişirse eski jeton sunucuda reddedilir (PIN sürümü); bir
   sonraki çevrimiçi girişte kayıt yenilenir.
 - Hareketsizlik kilidi kesikken oturumu silmez; kilit ekranına düşer. Aynı
-  kişi PIN'iyle açar; başka kişi kendi kaydıyla girer.
+  kişi PIN'iyle açar; başka kişi kendi kaydıyla girer. Aynı kişinin
+  çevrimdışı denemeleri sırayla değerlendirilir (aynı anda gelen tahminlerin
+  her biri sayaca yazılır).
+- **Ne nerede saklanır (POS-10a):**
+
+  | Yer | İçerik | Ömür |
+  | --- | --- | --- |
+  | IndexedDB `ik-pos` / `pins` | Kişi başına: ad, baş harfler, terminal, tuz, tur sayısı, doğrulayıcı (256 bit), AES-GCM `iv` ve **şifreli** jeton, jetonun bitişi, son çevrimiçi giriş, hatalı deneme sayacı, kilit bitişi. Düz PIN ve düz jeton YOK. | 7 gün (son çevrimiçi girişten); eşleme kaldırılınca silinir. |
+  | IndexedDB `outbox` | Kuyruk kayıtları: komut, adisyon, `membershipId`, personel adı, zaman, durum. **Jeton yok.** | Sunucu uygulayana ya da kişi vazgeçene kadar. |
+  | IndexedDB `snapshots`, `meta`, `synclog` | Son bilinen haller (terminal, personel listesi, ayar, katalog, masa planı, açık adisyonlar), geçici numara sayacı, eşitleme günlüğü. | Tazelenerek; eşleme kaldırılınca silinir. |
+  | sessionStorage `ik.pos.session` | O an girişli personelin oturumu (düz jeton; POS-1'den beri). | Sekme kapanınca ya da kilitlenince silinir. |
+  | sessionStorage `ik.pos.tokens` | Kuyrukta gönderilmeyi bekleyen işi olan personelin düz jetonu (kuyruğu onun adına göndermek için). | Kilitte ve her eşitleme sonunda kuyrukta işi kalmayanınki silinir; sekme kapanınca hepsi gider (sonra işlemler `auth`: PIN istenir). |
+  | localStorage `ik.pos.terminal`, `ik.pos.package` | Cihaz anahtarı, son satış paketi (POS-1'den beri). | Eşleme kaldırılana kadar. |
 - Sınır (dürüst not): 4–6 haneli PIN'in arama uzayı küçüktür; cihazın
   IndexedDB'si ele geçirilirse PBKDF2 yalnız yavaşlatır. Bu yüzden saklanan
   jeton kısa ömürlüdür (12 sa), yalnız bu terminalde geçer (jeton terminal

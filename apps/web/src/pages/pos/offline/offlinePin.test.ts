@@ -78,4 +78,11 @@ describe('çevrimdışı PIN (§6)', () => {
     const s = await offlineLogin(db, 'term-1', ayse, '4826', { now: later });
     expect(Date.parse(s.expiresAt)).toBeGreaterThan(later);
   });
+
+  it('aynı kişinin aynı anda gelen denemeleri sırayla sayılır (paralel tahminle sayaç atlanmaz)', async () => {
+    const db = await setup();
+    const results = await Promise.allSettled(['0001', '0002', '0003', '0004', '0005', '4826'].map((p) => offlineLogin(db, 'term-1', ayse, p, { now: T0 })));
+    const codes = results.map((r) => (r.status === 'rejected' ? (r.reason as ApiError).code : 'OK'));
+    expect(codes).toEqual(['POS_PIN_INVALID', 'POS_PIN_INVALID', 'POS_PIN_INVALID', 'POS_PIN_INVALID', 'POS_OFFLINE_PIN_LOCKED', 'POS_OFFLINE_PIN_LOCKED']);
+  });
 });

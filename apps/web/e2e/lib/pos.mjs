@@ -144,6 +144,19 @@ export async function waitConn(page, state, timeoutMs = 10_000) {
   return soft(until(async () => (await connState(page)) === state, { timeoutMs, intervalMs: 100, message: async () => `bağlantı göstergesi "${state}" olmadı (şu an: ${await connState(page)})` }), `gösterge "${state}"`);
 }
 
+/**
+ * Bağlantı geri geldi: gösterge "Çevrimdışı"dan çıktı. Sözleşme §4: son 30 sn'de
+ * ağ hatası + başarı karışıksa "Bağlantı zayıf" görünür; "Çevrimiçi" en geç
+ * ~30 sn sonra gelir (ONLINE_AFTER_OUTAGE_MS ile ayrıca beklenir).
+ */
+export const ONLINE_AFTER_OUTAGE_MS = 40_000;
+export async function waitBackOnline(page, timeoutMs = 15_000) {
+  return soft(until(async () => {
+    const s = await connState(page);
+    return s === TEXT.online || s === TEXT.weak;
+  }, { timeoutMs, intervalMs: 100, message: async () => `gösterge "Çevrimdışı"dan çıkmadı (şu an: ${await connState(page)})` }), 'bağlantı geri geldi');
+}
+
 /** Cihaz anahtarı (localStorage). */
 export const deviceToken = (page) => page.evaluate(() => localStorage.getItem('ik.pos.terminal'));
 

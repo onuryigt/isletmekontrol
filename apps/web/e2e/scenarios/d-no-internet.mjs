@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 
 import { duplicateOpIds, itemTotals, ticketsOfTerminal } from '../lib/db.mjs';
-import { addItem, expectQueued, connState, expectTotals, goQuickSale, noPendingLines, sel, sleep, TEXT, until, visible, waitConn, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, connState, expectTotals, goQuickSale, noPendingLines, sel, sleep, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 const API = '**/api/**';
 
@@ -48,10 +48,12 @@ export default {
 
     await context.unroute(API);
     const t1 = Date.now();
-    await waitConn(page, TEXT.online, 15_000);
-    t.log(`"Çevrimiçi" ${Date.now() - t1} ms'de`);
+    await waitBackOnline(page);
+    t.log(`"Çevrimdışı"dan çıkış ${Date.now() - t1} ms'de (${await connState(page)})`);
     await waitQueueDrained(page, 30_000);
     await expectTotals(() => itemTotals(T.id), { Çay: 1, Tost: 1 }, 'eşitleme sonrası sunucu');
     assert.deepEqual(await duplicateOpIds(T.id), []);
+    await waitConn(page, TEXT.online, ONLINE_AFTER_OUTAGE_MS);
+    t.log(`"Çevrimiçi" ${Date.now() - t1} ms'de`);
   },
 };
