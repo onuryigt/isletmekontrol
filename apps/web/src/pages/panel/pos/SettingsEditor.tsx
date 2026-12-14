@@ -5,13 +5,13 @@
  * ("İşletmeden: Açık") ve tek düğmeyle üste bırakılır.
  */
 import { Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { AFTER_ORDER_LABEL, AUTO_LOCK_CHOICES, autoLockText, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
+import { AFTER_ORDER_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
-import { dropKey, type Layer, setKey, valueText } from './settingsLayers';
+import { dropKey, type Layer, parseTipPresets, setKey, valueText } from './settingsLayers';
 
 /** Üst katman: işletme ayarında varsayılan, profilde işletme, terminalde profil (ya da profilsizse işletme). */
 export type ParentLayer = 'default' | 'business' | 'profile';
@@ -22,7 +22,7 @@ const PARENT_TEXT: Record<ParentLayer, { from: string; reset: string }> = {
   profile: { from: 'Profilden', reset: 'Profile bırak' },
 };
 
-const GROUPS = ['Akış', 'Masa', 'Cihaz', 'İşlemler'] as const;
+const GROUPS = ['Akış', 'Masa', 'Cihaz', 'İşlemler', 'Ödeme'] as const;
 
 function EnumField<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Record<T, string>; onChange(v: T): void; disabled?: boolean }) {
   return (
@@ -83,8 +83,12 @@ export function SettingsEditor({
       }
       case 'colorRules':
         return <ColorRulesEditor value={value('colorRules')} disabled={disabled} onChange={(v) => set('colorRules', v)} />;
+      case 'defaultPaymentAmount':
+        return <EnumField label={label} value={value('defaultPaymentAmount')} options={DEFAULT_PAYMENT_AMOUNT_LABEL} disabled={disabled} onChange={(v) => set('defaultPaymentAmount', v)} />;
+      case 'tipPresets':
+        return <TipPresetsField label={label} value={value('tipPresets') ?? []} disabled={disabled} onChange={(v) => set('tipPresets', v)} />;
       default: {
-        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'layout' | 'autoLockSec' | 'colorRules'>;
+        const bk = k as Exclude<SettingKey, 'startPage' | 'afterOrder' | 'layout' | 'autoLockSec' | 'colorRules' | 'defaultPaymentAmount' | 'tipPresets'>;
         return <FormControlLabel control={<Switch checked={!!value(bk)} disabled={disabled} onChange={(e) => set(bk, e.target.checked)} />} label={label} sx={{ mr: 0 }} />;
       }
     }
@@ -145,5 +149,38 @@ function ColorRulesDots({ rules }: { rules: PosSettingsValues['colorRules'] }) {
         </Fragment>
       ))}
     </Box>
+  );
+}
+
+/** POS-5: bahşiş yüzdeleri; yazarken denetlenir, geçerliyse katmana yazılır. */
+function TipPresetsField({ label, value, onChange, disabled }: { label: string; value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
+  const joined = value.join(', ');
+  const [text, setText] = useState(joined);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    setText((t) => {
+      const parsed = parseTipPresets(t);
+      return Array.isArray(parsed) && parsed.join(', ') === joined ? t : joined;
+    });
+  }, [joined]);
+  return (
+    <TextField
+      size="small"
+      label={label}
+      value={text}
+      disabled={disabled}
+      onChange={(e) => {
+        setText(e.target.value);
+        const parsed = parseTipPresets(e.target.value);
+        if (typeof parsed === 'string') setProblem(parsed);
+        else {
+          setProblem(null);
+          onChange(parsed);
+        }
+      }}
+      error={!!problem}
+      helperText={problem ?? 'Virgülle ayırın: 5, 10, 15'}
+      sx={{ minWidth: 200 }}
+    />
   );
 }

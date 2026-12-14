@@ -64,6 +64,22 @@ export interface PosSettingsValues {
   noteOnCancel: boolean;
   noteOnDiscount: boolean;
   noteOnPriceChange: boolean;
+  // POS-5 (eski sunucuda yok: varsayılanlar geçer)
+  /** Kalan sıfırlanınca adisyon kendiliğinden kapanır; kapalıysa "Adisyonu kapat". */
+  autoCloseOnPaid: boolean;
+  /** Ödemeden önce "Emin misiniz?" onayı. */
+  confirmPayment: boolean;
+  /** Adisyonda hızlı ödeme düğmeleri (tek dokunuşla kalanın tamamı). */
+  fastPayment: boolean;
+  /** Ödeme ekranında tutar alanı: kalan tutarla dolu ya da boş. */
+  defaultPaymentAmount: 'REMAINING' | 'EMPTY';
+  tipsEnabled: boolean;
+  /** Bahşiş yüzdeleri (tam yüzde). */
+  tipPresets: number[];
+  /** Taslak kalem varken ödemeye geçilmez. */
+  payRequiresSaved: boolean;
+  /** Kısmi ödemede tek mali fiş (POS-9). */
+  singleFiscalReceipt: boolean;
 }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
@@ -99,10 +115,18 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnCancel: false,
   noteOnDiscount: false,
   noteOnPriceChange: false,
+  autoCloseOnPaid: true,
+  confirmPayment: false,
+  fastPayment: true,
+  defaultPaymentAmount: 'REMAINING',
+  tipsEnabled: true,
+  tipPresets: [5, 10, 15],
+  payRequiresSaved: false,
+  singleFiscalReceipt: true,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
-export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' }[] = [
+export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' | 'Ödeme' }[] = [
   { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
   { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
   { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
@@ -129,7 +153,19 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'noteOnCancel', label: 'Adisyon iptalinde açıklama zorunlu', group: 'İşlemler' },
   { key: 'noteOnDiscount', label: 'İndirimde açıklama zorunlu', group: 'İşlemler' },
   { key: 'noteOnPriceChange', label: 'Fiyat değiştirmede açıklama zorunlu', group: 'İşlemler' },
+  // POS-5: ödeme
+  { key: 'autoCloseOnPaid', label: 'Ödeme tamamlanınca adisyonu kapat', hint: 'Kapalıysa kalan sıfırlansa da adisyon açık kalır; "Adisyonu kapat" ile kapanır. Kapanış her durumda tutar eşitliği ister.', group: 'Ödeme' },
+  { key: 'confirmPayment', label: 'Ödemeden önce onay sor', hint: 'Ödeme düğmesinden sonra "Emin misiniz?" sorulur.', group: 'Ödeme' },
+  { key: 'fastPayment', label: 'Hızlı ödeme düğmeleri', hint: 'Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.', group: 'Ödeme' },
+  { key: 'defaultPaymentAmount', label: 'Ödeme tutarının başlangıcı', hint: 'Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.', group: 'Ödeme' },
+  { key: 'tipsEnabled', label: 'Bahşiş alınır', hint: 'Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.', group: 'Ödeme' },
+  { key: 'tipPresets', label: 'Bahşiş yüzdeleri', hint: 'Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).', group: 'Ödeme' },
+  { key: 'payRequiresSaved', label: 'Ödemeye geçmeden önce kalemler kaydedilmiş olmalı', hint: 'Kapalıysa ödemede taslak kalemler kendiliğinden kayda geçer.', group: 'Ödeme' },
+  { key: 'singleFiscalReceipt', label: 'Kısmi ödemede tek mali fiş', hint: 'Mali fiş (ÖKC) bağlantısıyla (POS-9) çalışır; ayar şimdiden kaydedilir.', group: 'Ödeme' },
 ];
+
+/** POS-5: ödeme tutarı başlangıcı. */
+export const DEFAULT_PAYMENT_AMOUNT_LABEL = { REMAINING: 'Kalan tutar', EMPTY: 'Boş' } as const;
 
 export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;
 export const AFTER_ORDER_LABEL = { PIN: 'PIN ekranı', TABLES: 'Masa planı', STAY: 'Adisyonda kal' } as const;

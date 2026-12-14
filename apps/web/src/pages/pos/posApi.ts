@@ -91,6 +91,21 @@ export function createPosApi(deps: PosApiDeps) {
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
+    // ---- POS-5: ödeme, cari, personel puanı ----
+    checkPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/check`, {}, staff()),
+    cancelPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/cancel`, {}, staff()),
+    pendingPayments: () => api.get<unknown>('/pos/payments/pending', staff()),
+    pickAccounts: (q: string) => api.get<unknown>(`/pos/accounts/pick?q=${encodeURIComponent(q)}`, staff()),
+    accounts: (q: string) => api.get<unknown>(`/pos/accounts?q=${encodeURIComponent(q)}`, staff()),
+    account: (id: string) => api.get<unknown>(`/pos/accounts/${encodeURIComponent(id)}`, staff()),
+    createAccount: (body: { name: string; phone?: string }) => api.post<unknown>('/pos/accounts', body, staff()),
+    collect: (id: string, body: { amount: number; method: string; note?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
+    loyaltyQuote: (ticketId: string) => api.get<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/loyalty`, staff()),
+    staffEligible: (ticketId: string) => api.get<unknown>(`/pos/staff-points/eligible?ticketId=${encodeURIComponent(ticketId)}`, staff()),
+    staffPurchase: (ticketId: string, lines: { lineId: string; quantity?: number }[]) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/staff-purchase`, { lines }, staff()),
+    staffPurchaseStatus: (id: string) => api.get<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}`, staff()),
+    cancelStaffPurchase: (id: string) => api.delete<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}`, undefined, staff()),
+    completeStaffPurchase: (id: string) => api.post<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}/complete`, {}, staff()),
     // ---- POS-4b ----
     /** Elle seçilebilen kampanyalar; `ticketId` ile her biri için uygulanır mı ve neden. */
     promotions: (ticketId?: string | null) => api.get<{ promotions: ManualPromotion[] }>(`/pos/terminal/promotions${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`, staff()),

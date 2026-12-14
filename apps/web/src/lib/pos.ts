@@ -3,7 +3,7 @@
  * dahil; KDV oranı on binde (1000 = %10). API: apps/api/src/pos/.
  */
 
-export type PaymentKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
+export type PaymentKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER' | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   CASH: 'Nakit',
@@ -11,12 +11,18 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   MEAL_CARD: 'Yemek kartı',
   ONLINE: 'Online / paket platformu',
   OTHER: 'Diğer',
+  // ---- POS-5 ----
+  MOBILE: 'Mobil ödeme',
+  ACCOUNT: 'Cari hesap',
+  LOYALTY: 'Sadakat puanı',
+  UNPAID: 'Ödenmez',
+  STAFF_POINTS: 'Personel puanı',
 };
 
 // ---- POS-1b: ödeme yöntemi bayrakları ----
 
 /** POS cihazına gönderim türü; NONE: seçim yok. */
-export type TerminalType = 'NONE' | 'CASH' | 'CARD' | 'MOBILE' | 'MEAL_CARD_APP';
+export type TerminalType = 'NONE' | 'CASH' | 'CARD' | 'MOBILE' | 'MEAL_CARD_APP' | 'BANK_QR';
 
 export interface PaymentMethodFlags {
   terminalType: TerminalType;
@@ -30,7 +36,7 @@ export interface PaymentMethodFlags {
   allowCloseWithoutIntegration: boolean;
 }
 
-export const TERMINAL_TYPES: readonly TerminalType[] = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP'];
+export const TERMINAL_TYPES: readonly TerminalType[] = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP', 'BANK_QR'];
 
 /** POS ödeme tipi seçenekleri: ad ve kısa açıklama. */
 export const TERMINAL_TYPE_INFO: Record<TerminalType, { label: string; hint: string }> = {
@@ -39,6 +45,7 @@ export const TERMINAL_TYPE_INFO: Record<TerminalType, { label: string; hint: str
   CARD: { label: 'Kredi kartı', hint: 'Tutar cihaza gönderilir; kart cihazda çekilir.' },
   MOBILE: { label: 'Mobil', hint: 'QR ya da cüzdanla ödeme (temassız mobil ödeme).' },
   MEAL_CARD_APP: { label: 'Yemek kartı uygulaması', hint: 'Cihazdaki yemek kartı uygulamasına (Multinet, Sodexo vb.) gönderilir.' },
+  BANK_QR: { label: 'Banka QR', hint: 'Ekranda QR gösterilir; müşteri banka uygulamasıyla öder (60 sn içinde onay gelmezse başarısız).' },
 };
 
 /** Nakit ödemede para üstü adımı: yalnız nakit yöntemde ve bayrak kapalı değilse. */
@@ -460,7 +467,21 @@ export interface SaleItem {
 }
 
 /** Paketteki ödeme yöntemi. Bayraklar POS-1b; eski pakette yoksa varsayılanlar geçer. */
-export type SalePaymentMethod = { id: string; kind: PaymentKind; name: string } & Partial<PaymentMethodFlags>;
+export type SalePaymentMethod = { id: string; kind: PaymentKind; name: string } & Partial<PaymentMethodFlags> & Partial<PaymentMethodPos5>;
+
+/** POS-5 yöntem alanları (eski pakette yok). */
+export interface PaymentMethodPos5 {
+  /** Sağlayıcı (yemek kartı: Multinet, Sodexo…; banka). */
+  provider: string | null;
+  /** Adisyon panelinde tek dokunuşla tam ödeme düğmesi. */
+  fastPayment: boolean;
+  /** "F1"…"F12": satış ekranında tek tuşla tam ödeme. */
+  shortcutKey: string | null;
+  /** Sadakat müşterili adisyonda kullanılabilir. */
+  loyaltyAllowed: boolean;
+  /** Bu yöntemle bahşiş alınabilir. */
+  allowTip: boolean;
+}
 
 /** Satış paketindeki seçim grubu (yalnız açık seçenekler). */
 export interface SaleOptionGroup {
@@ -541,6 +562,14 @@ export interface TicketLine {
   priceReason?: string | null;
   /** Otomatik promosyon indirimi (`netTotal` bunu düşmüştür); personel kaldıramaz, elle indirim yerine geçer. */
   promo?: { name: string; amount: number } | null;
+  // ---- POS-5 (eski sunucuda yok) ----
+  /** Ödenmiş adet ve tutar (kalem bazlı ödeme). */
+  paidQuantity?: number;
+  paidAmount?: number;
+  /** Ödenmemiş net pay (kuruş). */
+  unpaidNet?: number;
+  /** İade edilen adet. */
+  refundedQuantity?: number;
 }
 
 /** POS-4: adisyona uygulanan (ya da neden uygulanmadığı) otomatik promosyon notu. */
@@ -654,6 +683,58 @@ export interface TicketPayment {
   change: number;
   takenByName: string;
   createdAt: string;
+  // ---- POS-5 (eski sunucuda yok: başarılı sayılır) ----
+  tip?: number;
+  status?: PaymentStatus;
+  mode?: PayMode;
+  splitPart?: number | null;
+  splitOf?: number | null;
+  splitLabel?: string | null;
+  provider?: string | null;
+  /** TERMINAL, MANUAL… */
+  source?: string | null;
+  bankName?: string | null;
+  authCode?: string | null;
+  cardLast4?: string | null;
+  referenceNo?: string | null;
+  failureCode?: string | null;
+  failureMessage?: string | null;
+  requestedAt?: string | null;
+  settledAt?: string | null;
+  partyId?: string | null;
+  partyName?: string | null;
+  loyaltyMemberId?: string | null;
+  staffName?: string | null;
+  note?: string | null;
+  reason?: string | null;
+  voidedAt?: string | null;
+  voidedByName?: string | null;
+  voidReason?: string | null;
+  refundedAmount?: number;
+  edited?: boolean;
+  lineShares?: { lineId: string; quantity: number; amount: number }[] | null;
+}
+
+/** POS-5 ödeme durumu. PENDING_DEVICE_VOID: silindi, cihazda iptal bekleniyor. */
+export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID';
+/** FULL: kalanın tamamı; AMOUNT: serbest tutar; ITEMS: kalem + adet; SPLIT: süren 1/n payı. */
+export type PayMode = 'FULL' | 'AMOUNT' | 'ITEMS' | 'SPLIT';
+
+/** Süren bölme: eşit (1/n) ya da kişilere kalem. */
+export type TicketSplit =
+  | { mode: 'EQUAL'; parts: number; paidParts: number; nextShare: number }
+  | { mode: 'ITEMS'; groups: { label: string; lines: { lineId: string; quantity: number }[]; amount: number; paid: boolean }[] };
+
+/** POS-5 iade kaydı. */
+export interface TicketRefund {
+  id: string;
+  seq: number;
+  kind: string;
+  amount: number;
+  reason: string | null;
+  byName: string | null;
+  createdAt: string;
+  lines: { lineId: string; name: string; quantity: number; amount: number }[];
 }
 
 export interface Ticket {
@@ -707,6 +788,20 @@ export interface Ticket {
   /** Otomatik promosyonların toplamı. */
   promoTotal?: number;
   promotions?: TicketPromotion[];
+  // ---- POS-5 (eski sunucuda yok) ----
+  /** Terminalde bekleyen (PENDING) ödemeler. */
+  pendingTotal?: number;
+  /** total − paid − pending (≥ 0). */
+  remaining?: number;
+  tipTotal?: number;
+  refundedTotal?: number;
+  split?: TicketSplit | null;
+  reopenCount?: number;
+  partyId?: string | null;
+  partyName?: string | null;
+  refunds?: TicketRefund[];
+  /** OPEN, kalan 0, bekleyen yok: CLOSE ile kapanabilir. */
+  canClose?: boolean;
   /** POS-4b: elle/kuponla seçilen promosyonlar. */
   selectedPromotionIds?: string[];
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */
@@ -755,7 +850,7 @@ export type TicketCommand =
   | { type: 'SET_QUANTITY'; lineId: string; quantity: number }
   | { type: 'REMOVE_LINE'; lineId: string }
   | { type: 'SET_CUSTOMER'; customer: string | null }
-  | { type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number }
+  | ({ type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number } & PayFields & ReasonFields & Approval)
   | { type: 'DISCARD' }
   // ---- POS-3 ----
   | { type: 'SET_INFO'; guestCount?: number | null; customerName?: string | null }
@@ -779,7 +874,28 @@ export type TicketCommand =
   | { type: 'APPLY_PROMOTION'; promotionId?: string; couponCode?: string }
   | { type: 'REMOVE_PROMOTION'; promotionId: string }
   | { type: 'UNDO_REMOVE'; eventId: string }
-  | ({ type: 'UNDO_MOVE'; eventId: string } & Approval);
+  | ({ type: 'UNDO_MOVE'; eventId: string } & Approval)
+  // ---- POS-5 ----
+  | { type: 'SET_SPLIT'; split: SplitInput | null }
+  | { type: 'CLOSE' }
+  | ({ type: 'PAYMENT_VOID'; paymentId: string } & ReasonFields & Approval)
+  | ({ type: 'PAYMENT_EDIT'; paymentId: string; paymentMethodId: string } & ReasonFields & Approval)
+  | ({ type: 'REOPEN' } & ReasonFields & Approval)
+  | ({ type: 'REFUND'; lines?: { lineId: string; quantity?: number }[]; restock?: boolean } & ReasonFields & Approval);
+
+/** POS-5: PAY ek alanları. */
+export interface PayFields {
+  mode?: PayMode;
+  tip?: number;
+  lines?: { lineId: string; quantity?: number }[];
+  partyId?: string;
+  staffMembershipId?: string;
+  staffPin?: string;
+  loyaltyCode?: string;
+}
+
+/** POS-5: SET_SPLIT gövdesi. */
+export type SplitInput = { mode: 'EQUAL'; parts: number } | { mode: 'ITEMS'; groups: { label: string; lines: { lineId: string; quantity?: number }[] }[] };
 
 /** POS-4: sebep (listeden) ve açıklama. */
 export interface ReasonFields {

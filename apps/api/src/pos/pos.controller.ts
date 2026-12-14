@@ -8,7 +8,7 @@ import { LIMITS, RateLimit } from '../common/rate-limit';
 import { CHANNELS } from './delivery/delivery.dto';
 import { PosCatalogService } from './catalog.service';
 import { PosOptionsService } from './options.service';
-import { PosPaymentMethodsService } from './payment-methods.service';
+import { PaymentMethodOrderDto, PosPaymentMethodsService } from './payment-methods.service';
 import {
   BranchPriceDto,
   CreateNotePresetDto,
@@ -395,6 +395,13 @@ export class PosAdminController {
   updatePaymentMethod(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdatePaymentMethodDto) {
     return this.methods.update(access, id, dto);
   }
+
+  /** POS-5: ödeme yöntemlerinin sırası (sürükle-bırak); sortOrder verilen sırayla yazılır. */
+  @Put('payment-methods/order')
+  @RequirePermission('POS_MANAGE')
+  orderPaymentMethods(@CurrentAccess() access: Access, @Body() dto: PaymentMethodOrderDto) {
+    return this.methods.reorder(access, dto);
+  }
 }
 
 /**
@@ -501,6 +508,31 @@ export class PosTerminalController {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
     return this.tickets.command(ctx, id, dto);
+  }
+
+  // ---- POS-5: bekleyen terminal ödemeleri ----
+
+  /** Bekleyen ödemeyi yokla ("Kontrol et"; banka QR'da 60 sn zaman aşımı). */
+  @Post('tickets/:id/payments/:paymentId/check')
+  @HttpCode(200)
+  async checkPayment(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Id('paymentId') paymentId: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.tickets.checkPayment(ctx, id, paymentId);
+  }
+
+  /** Bekleyen ödemeyi iptal et (ödeme başarısız olur). */
+  @Post('tickets/:id/payments/:paymentId/cancel')
+  @HttpCode(200)
+  async cancelPayment(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Id('paymentId') paymentId: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.tickets.cancelPayment(ctx, id, paymentId);
+  }
+
+  /** Şubenin bekleyen ödemeleri. */
+  @Get('payments/pending')
+  async pendingPayments(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.tickets.pendingPayments(ctx);
   }
 
   // ---- POS-3: salon, kilit, tükendi, ayar, canlı akış ----

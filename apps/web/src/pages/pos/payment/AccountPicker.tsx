@@ -1,0 +1,211 @@
+/**
+ * Cari (veresiye) müşteri seçimi: arama (ad/telefon), bakiye, limit rozeti,
+ * "Yeni cari". Seçilen cariye PAY (ACCOUNT, partyId) gider; 422
+ * ACCOUNT_LIMIT mesajı pencerede kalır ve yetkili PIN'iyle aşılabilir.
+ */
+import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
+import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { useEffect, useId, useState } from 'react';
+
+import { useDs } from '../../../design/ds';
+import { FONT_DISPLAY } from '../../../design/tokens';
+import { fmtMoney } from '../../../lib/format';
+import { errorCode } from '../../../lib/posTicketOps';
+import type { PosApi } from '../posApi';
+import { useFocusRing } from '../ui';
+import { listOf } from './directCommand';
+import { payErrorText } from './paymentModel';
+
+export interface PosAccount {
+  id: string;
+  name: string;
+  phone?: string | null;
+  /** Kuruş: artı alacaklı, eksi borçlu. */
+  balance: number;
+  allowNegative?: boolean;
+  /** Kuruş; null: limitsiz. */
+  creditLimit?: number | null;
+  /** Sunucunun hesapladığı kalan limit (kuruş). */
+  remainingLimit?: number | null;
+}
+
+/** "Limit ₺500 · kalan ₺320", "Veresiye kapalı", "Limitsiz". */
+export function limitText(a: PosAccount): { text: string; tone: 'ok' | 'warn' | 'crit' } {
+  if (a.allowNegative === false) return { text: a.balance > 0 ? `Ön ödemeli · ${fmtMoney(a.balance)}` : 'Veresiye kapalı', tone: a.balance > 0 ? 'ok' : 'crit' };
+  if (typeof a.creditLimit === 'number') {
+    const left = typeof a.remainingLimit === 'number' ? a.remainingLimit : a.balance + a.creditLimit;
+    return { text: `Limit ${fmtMoney(a.creditLimit)} · kalan ${fmtMoney(Math.max(0, left))}`, tone: left <= 0 ? 'crit' : left < a.creditLimit * 0.2 ? 'warn' : 'ok' };
+  }
+  return { text: 'Limitsiz', tone: 'ok' };
+}
+
+export function AccountPicker({
+  api,
+  amount,
+  onPick,
+  onClose,
+}: {
+  api: PosApi;
+  amount: number;
+  /** Seçilen cariye ödemeyi gönderir; hata fırlatırsa pencere gösterir. `override`: yetkili onayıyla limit aşımı. */
+  onPick(a: PosAccount, override?: boolean): Promise<void>;
+  onClose(): void;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const titleId = useId();
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<PosAccount[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; account: PosAccount; limit: boolean } | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    const t = setTimeout(() => {
+      api.pickAccounts(q.trim()).then(
+        (r) => {
+          if (!live) return;
+          setRows(listOf<PosAccount>(r, 'accounts', 'items', 'rows'));
+          setLoadError(null);
+          setLoading(false);
+        },
+        (err) => {
+          if (!live) return;
+          setLoadError(payErrorText(err));
+          setLoading(false);
+        },
+      );
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [api, q]);
+
+  const pick = async (a: PosAccount, override = false) => {
+    setBusy(a.id);
+    setError(null);
+    try {
+      await onPick(a, override);
+    } catch (err) {
+      setError({ text: payErrorText(err), account: a, limit: errorCode(err) === 'ACCOUNT_LIMIT' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const create = async () => {
+    if (!name.trim()) return;
+    setBusy('new');
+    setError(null);
+    try {
+      const res = (await api.createAccount({ name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}) })) as PosAccount | { account: PosAccount };
+      const acc = 'account' in res ? res.account : res;
+      setCreating(false);
+      setRows((r) => [acc, ...(r ?? [])]);
+    } catch (err) {
+      setLoadError(payErrorText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
+        Cariye yaz · {fmtMoney(amount)}
+      </DialogTitle>
+      <DialogContent>
+        <Stack direction="row" spacing={1} sx={{ mb: 1.5, mt: 0.5 }}>
+          <TextField label="Cari ara (ad ya da telefon)" value={q} onChange={(e) => setQ(e.target.value)} autoFocus fullWidth autoComplete="off" />
+          <Button variant="outlined" color="inherit" startIcon={<PersonAddAlt1OutlinedIcon />} onClick={() => setCreating((v) => !v)} sx={{ minHeight: 56, flex: 'none', borderColor: ds.line2 }}>
+            Yeni cari
+          </Button>
+        </Stack>
+        {creating && (
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1.5, p: 1.5, borderRadius: '12px', bgcolor: ds.surface2 }}>
+            <TextField label="Ad soyad / firma" value={name} onChange={(e) => setName(e.target.value)} fullWidth size="small" />
+            <TextField label="Telefon" value={phone} onChange={(e) => setPhone(e.target.value)} fullWidth size="small" slotProps={{ htmlInput: { inputMode: 'tel' } }} />
+            <Button variant="contained" onClick={() => void create()} disabled={!name.trim() || busy === 'new'} sx={{ minHeight: 44, flex: 'none' }}>
+              Ekle
+            </Button>
+          </Stack>
+        )}
+        {loadError && (
+          <Alert severity="error" sx={{ mb: 1 }}>
+            {loadError}
+          </Alert>
+        )}
+        {error && (
+          <Alert
+            severity="error"
+            sx={{ mb: 1 }}
+            action={
+              error.limit ? (
+                <Button color="inherit" size="small" onClick={() => void pick(error.account, true)} disabled={!!busy} sx={{ minHeight: 40, fontWeight: 700 }}>
+                  Yetkili onayıyla yaz
+                </Button>
+              ) : undefined
+            }
+          >
+            {error.text}
+          </Alert>
+        )}
+        {loading && !rows ? (
+          <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
+            <CircularProgress aria-label="Cariler yükleniyor" />
+          </Box>
+        ) : !rows?.length ? (
+          <Typography color="text.secondary" sx={{ textAlign: 'center', py: 4 }}>
+            {q.trim() ? 'Eşleşen cari yok. "Yeni cari" ile ekleyin.' : 'Cari hesap yok. "Yeni cari" ile ekleyin.'}
+          </Typography>
+        ) : (
+          <Box component="ul" aria-label="Cariler" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.75 }}>
+            {rows.map((a) => {
+              const lim = limitText(a);
+              return (
+                <Box component="li" key={a.id}>
+                  <ButtonBase
+                    onClick={() => void pick(a)}
+                    disabled={!!busy}
+                    aria-label={`${a.name}, bakiye ${fmtMoney(a.balance)}, ${lim.text}`}
+                    sx={{ width: '100%', minHeight: 56, px: 1.5, py: 1, gap: 1, justifyContent: 'flex-start', textAlign: 'left', border: `1px solid ${ds.line}`, borderRadius: '12px', ...ring }}
+                  >
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography sx={{ fontWeight: 700 }} noWrap>
+                        {a.name}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {a.phone ?? '—'}
+                      </Typography>
+                    </Box>
+                    <Stack alignItems="flex-end" spacing={0.5}>
+                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance)}</Typography>
+                      <Chip
+                        size="small"
+                        label={lim.text}
+                        sx={{ bgcolor: lim.tone === 'crit' ? ds.critSoft : lim.tone === 'warn' ? ds.warnSoft : ds.surface2, color: lim.tone === 'crit' ? ds.crit : lim.tone === 'warn' ? ds.warn : ds.ink2, fontWeight: 600 }}
+                      />
+                    </Stack>
+                    {busy === a.id && <CircularProgress size={20} aria-label="Gönderiliyor" />}
+                  </ButtonBase>
+                </Box>
+              );
+            })}
+          </Box>
+        )}
+        <Stack direction="row" sx={{ mt: 2 }}>
+          <Button onClick={onClose} disabled={!!busy} sx={{ minHeight: 48 }}>
+            Vazgeç
+          </Button>
+        </Stack>
+      </DialogContent>
+    </Dialog>
+  );
+}

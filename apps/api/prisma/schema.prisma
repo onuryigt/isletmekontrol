@@ -287,6 +287,12 @@ model Account {
   posRemotePolicies       PosRemotePolicy[]
   posAccessGrants         PosAccessGrant[]
   posPromotions           PosPromotion[]
+  posRefunds              PosRefund[]
+  posAccountEntries       PosAccountEntry[]
+  posStaffPoints          PosStaffPoints[]
+  posStaffPointTxs        PosStaffPointTx[]
+  posStaffPointLogs       PosStaffPointLog[]
+  posStaffPurchases       PosStaffPurchase[]
   // ---- POS-6 ----
   posStations             PosStation[]
   posPrinters             PosPrinter[]
@@ -1705,6 +1711,17 @@ enum SalePaymentMethod {
   MEAL_CARD
   ONLINE
   OTHER
+  // ---- POS-5: ödeme türleri (tür + sağlayıcı katmanı; sağlayıcı PosPaymentMethod.provider) ----
+  /// Mobil ödeme (banka uygulaması, QR, cüzdan).
+  MOBILE
+  /// Cari hesaba (veresiye) yazıldı: LedgerParty bakiyesine borç.
+  ACCOUNT
+  /// Sadakat puanıyla ödendi (satış kaydında sadakat indirimi olarak yansır).
+  LOYALTY
+  /// Ödenmez: ciroya girmez, ikram gibi raporlanır (nedenli).
+  UNPAID
+  /// Personel puanıyla alım (personel tüketimi; ciroya girmez).
+  STAFF_POINTS
 }
 
 /// Satış kaynağı: bir işletmenin bir kasa yazılımı ya da dosya biçimi.
@@ -4077,6 +4094,12 @@ model LedgerParty {
   iban            String?
   /// Varsayılan vade (gün): fatura tarihine eklenerek vade önerilir.
   paymentTermDays Int?      @map("payment_term_days")
+  // ---- POS-5: satış ekranında cari hesap (veresiye) ----
+  /// Satış ekranında cari olarak seçilebilir.
+  posAccount      Boolean   @default(false) @map("pos_account")
+  /// Negatif bakiyeye (borca) izin ver ve borç limiti (kuruş; boş: limitsiz).
+  allowNegative   Boolean   @default(false) @map("allow_negative")
+  creditLimit     Int?      @map("credit_limit")
   note            String?
   createdById     String?   @map("created_by_id") @db.Uuid
   createdByName   String    @map("created_by_name")
@@ -4084,11 +4107,12 @@ model LedgerParty {
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  account        Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business       Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  account        Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business       Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
   invoices       LedgerInvoice[]
   expenses       Expense[]
   recurringCosts RecurringCost[]
+  posEntries     PosAccountEntry[]
 
   @@unique([accountId, id])
   @@unique([businessId, taxId])
@@ -7223,6 +7247,10 @@ model PosMenuItem {
   // ---- POS-4 ----
   /// Açık fiyatlı ürün (Kardo "dinamik fiyat"): satışta fiyat sorulur; katalog fiyatı önerilen fiyattır.
   openPrice           Boolean   @default(false) @map("open_price")
+  // ---- POS-5: personel puanı (Kardo "Personel Ürün Puanları") ----
+  /// Personel bu ürünü puanla alabilir mi; kaç puanla ücretsiz.
+  staffAllowed        Boolean   @default(false) @map("staff_allowed")
+  staffPoints         Int?      @map("staff_points")
   archivedAt          DateTime? @map("archived_at")
   updatedByName       String?   @map("updated_by_name")
   createdAt           DateTime  @default(now()) @map("created_at")
@@ -7258,6 +7286,8 @@ model PosMenuItemPrice {
   updatedByName String?  @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
+  /// POS-5: şubenin personel puanı (işletme izin verirse ürünün puanının yerine geçer).
+  staffPoints   Int?     @map("staff_points")
 
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   item    PosMenuItem @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
@@ -7336,6 +7366,17 @@ model PosPaymentMethod {
   showChangeCalculator         Boolean           @default(false) @map("show_change_calculator")
   /// Cihaz entegrasyonuna ulaşılamasa da bu yöntemle ödeme kapatılabilir.
   allowCloseWithoutIntegration Boolean           @default(true) @map("allow_close_without_integration")
+  // ---- POS-5 ----
+  /// Sağlayıcı (yemek kartında MULTINET, PLUXEE, EDENRED, SETCARD, METROPOL, TOKENFLEX ya da serbest anahtar; mobilde banka).
+  provider                     String?
+  /// Hızlı ödeme yöntemi: adisyonda tek dokunuşla kalanın tamamını bu yöntemle kapatır.
+  fastPayment                  Boolean           @default(false) @map("fast_payment")
+  /// Klavye kısayolu (F1–F12); işletmede tekil.
+  shortcutKey                  String?           @map("shortcut_key")
+  /// Sadakat kullanılan adisyonda bu yöntemle ödeme alınabilir mi (Kardo `loyalty_allowed`).
+  loyaltyAllowed               Boolean           @default(true) @map("loyalty_allowed")
+  /// Bu yöntemle bahşiş alınabilir.
+  allowTip                     Boolean           @default(false) @map("allow_tip")
   sortOrder                    Int               @default(0) @map("sort_order")
   archivedAt                   DateTime?         @map("archived_at")
   createdAt                    DateTime          @default(now()) @map("created_at")
@@ -7445,6 +7486,20 @@ model PosTicket {
   /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
   promoDiscount        Int             @default(0) @map("promo_discount")
   promoNotes           Json?           @map("promo_notes")
+  // ---- POS-5: ödeme, bölme, iade ----
+  /// Başarılı ödemelerin bahşiş toplamı (adisyon toplamına dahil değildir).
+  tipTotal             Int             @default(0) @map("tip_total")
+  /// Bekleyen (kart terminali yanıtı beklenen) ödemelerin toplamı: kalan tutardan ayrılır.
+  pendingTotal         Int             @default(0) @map("pending_total")
+  /// İade edilen toplam (kuruş).
+  refundedTotal        Int             @default(0) @map("refunded_total")
+  /// Süren hesap bölme: {mode: EQUAL, parts, paidParts} ya da {mode: ITEMS, parts: [{label, lines}]}.
+  split                Json?
+  /// Yeniden açılma sayısı ve son açılış.
+  reopenCount          Int             @default(0) @map("reopen_count")
+  reopenedAt           DateTime?       @map("reopened_at")
+  /// Cari hesap (LedgerParty) seçildiyse: adisyon müşterisi.
+  partyId              String?         @map("party_id") @db.Uuid
   /// POS-4b: adisyonda elle ya da kupon koduyla seçilen promosyonlar (koşulu tutmasa da seçili kalır).
   selectedPromoIds     String[]        @default([]) @map("selected_promo_ids") @db.Uuid
   // ---- POS-6 ----
@@ -7463,6 +7518,7 @@ model PosTicket {
   lines    PosTicketLine[]
   payments PosTicketPayment[]
   events   PosTicketEvent[]
+  refunds  PosRefund[]
 
   @@unique([accountId, id])
   @@unique([branchId, number])
@@ -7543,6 +7599,12 @@ model PosTicketLine {
   promoDiscount         Int       @default(0) @map("promo_discount")
   promoId               String?   @map("promo_id") @db.Uuid
   promoName             String?   @map("promo_name")
+  // ---- POS-5 ----
+  /// Kalem bazlı ödemeyle ödenen adet ve tutar (ödenmiş kalem korunur: ödeme silinmeden çıkarılamaz).
+  paidQuantity          Decimal   @default(0) @map("paid_quantity") @db.Decimal(12, 3)
+  paidAmount            Int       @default(0) @map("paid_amount")
+  /// İade edilen adet.
+  refundedQuantity      Decimal   @default(0) @map("refunded_quantity") @db.Decimal(12, 3)
   // ---- POS-6 ----
   /// Marş (kurs) numarası; boşsa ilk marşla gider.
   course                Int?
@@ -7561,6 +7623,8 @@ model PosTicketLine {
 }
 
 /// Adisyonun ödemesi. POS-1: tek ödeme; nakitte verilen ve para üstü saklanır.
+/// POS-5: parçalı ödeme; durum (PENDING/SUCCESS/FAILED/VOIDED/PENDING_DEVICE_VOID),
+/// terminal yanıtı, bahşiş, kalem payları, cari/sadakat/personel bağı, silme/düzenleme izi.
 model PosTicketPayment {
   id                  String            @id @default(uuid()) @db.Uuid
   accountId           String            @map("account_id") @db.Uuid
@@ -7576,13 +7640,251 @@ model PosTicketPayment {
   takenByMembershipId String?           @map("taken_by_membership_id") @db.Uuid
   takenByName         String            @map("taken_by_name")
   createdAt           DateTime          @default(now()) @map("created_at")
+  // ---- POS-5 ----
+  /// PENDING (terminal yanıtı bekleniyor), SUCCESS, FAILED, VOIDED (silindi), PENDING_DEVICE_VOID (cihazda iptal bekleniyor).
+  status              String            @default("SUCCESS")
+  /// Bahşiş (kuruş): adisyon toplamına sayılmaz; kartta tutarla birlikte çekilir, nakitte alınandan düşer.
+  tip                 Int               @default(0)
+  /// FULL (kalanın tamamı), AMOUNT (serbest tutar), ITEMS (kalem bazlı), SPLIT (1/n ya da kişi payı).
+  mode                String            @default("FULL")
+  /// Kalem bazlı ödemede kalem payları: [{lineId, quantity, amount}].
+  lineShares          Json?             @map("line_shares")
+  /// 1/n bölmede pay sırası (1'den) ve kişi sayısı; kişiye göre bölmede parça adı.
+  splitPart           Int?              @map("split_part")
+  splitOf             Int?              @map("split_of")
+  splitLabel          String?           @map("split_label")
+  /// Sağlayıcı (yöntemden kopya) ve kaynak: TERMINAL, QR, ECR, MANUAL, PANEL.
+  provider            String?
+  source              String            @default("MANUAL")
+  /// Terminal yanıtı (tam kart numarası hiçbir zaman alınmaz).
+  bankName            String?           @map("bank_name")
+  authCode            String?           @map("auth_code")
+  referenceNo         String?           @map("reference_no")
+  cardLast4           String?           @map("card_last4")
+  terminalTxId        String?           @map("terminal_tx_id")
+  failureCode         String?           @map("failure_code")
+  failureMessage      String?           @map("failure_message")
+  /// POS-5: banka QR ödemesinde terminalin verdiği QR içeriği (satış ekranı gösterir).
+  qrPayload           String?           @map("qr_payload")
+  /// Terminal isteğinin başladığı an (10/90 sn kalıbı ve QR 60 sn zaman aşımı).
+  requestedAt         DateTime?         @map("requested_at")
+  settledAt           DateTime?         @map("settled_at")
+  /// Cari (LedgerParty), sadakat üyesi ve hareketi, personel puanı alımı.
+  partyId             String?           @map("party_id") @db.Uuid
+  loyaltyMemberId     String?           @map("loyalty_member_id") @db.Uuid
+  loyaltyTxId         String?           @map("loyalty_tx_id") @db.Uuid
+  staffMembershipId   String?           @map("staff_membership_id") @db.Uuid
+  staffName           String?           @map("staff_name")
+  /// Ödenmez, sadakat ve personel alımının kalemlere paylaştırması: [{lineId, name, menuItemId, categoryName, amount}].
+  allocation          Json?
+  /// Ödenmez/ödeme notu ya da sebebi.
+  note                String?
+  reason              String?
+  /// Silme (VOIDED) izi.
+  voidedAt            DateTime?         @map("voided_at")
+  voidedByName        String?           @map("voided_by_name")
+  voidReason          String?           @map("void_reason")
+  voidNote            String?           @map("void_note")
+  approvalId          String?           @map("approval_id") @db.Uuid
+  /// Düzenleme izi: [{at, byName, from: {kind, name, paymentMethodId}, to: {...}}].
+  edits               Json?
+  /// İade edilen tutar.
+  refundedAmount      Int               @default(0) @map("refunded_amount")
 
   account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   ticket  PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
 
   @@index([accountId])
   @@index([ticketId])
+  @@index([status, requestedAt])
+  @@index([partyId])
   @@map("pos_ticket_payments")
+}
+
+/// POS-5: iade belgesi (kısmi ya da tam). Ödenmiş adisyon silinemez, yalnız iade
+/// edilir. Satış kaydına `Sale.type RETURN` olarak bağlı fiş yazılır.
+model PosRefund {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  ticketId       String   @map("ticket_id") @db.Uuid
+  /// Adisyonda iade sırası (1'den).
+  seq            Int
+  /// FULL ya da PARTIAL.
+  kind           String
+  /// İade edilen kalemler: [{lineId, name, quantity, amount, productKey, taxRateBp}].
+  lines          Json
+  /// Kuruş.
+  amount         Int
+  /// Ödeme yöntemlerine dağılım: [{paymentId, kind, name, amount, status}].
+  payments       Json
+  /// Stoğa geri alındı (ürün iadesi); ikram/hatalı tahsilatta stok dönmez.
+  restock        Boolean  @default(true)
+  reason         String
+  note           String?
+  byMembershipId String?  @map("by_membership_id") @db.Uuid
+  byName         String   @map("by_name")
+  terminalId     String?  @map("terminal_id") @db.Uuid
+  approvalId     String?  @map("approval_id") @db.Uuid
+  /// Satış kaydı (RETURN).
+  saleId         String?  @map("sale_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  ticket  PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([ticketId, seq])
+  @@index([accountId])
+  @@index([branchId, createdAt])
+  @@map("pos_refunds")
+}
+
+/// POS-5: cari hesap hareketi (satış ekranından veresiye ve tahsilat). Bakiye =
+/// tahsilatlar − harcamalar (negatif: müşteri borçlu). Ekstrede fişe bağlanır.
+model PosAccountEntry {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  partyId        String    @map("party_id") @db.Uuid
+  branchId       String?   @map("branch_id") @db.Uuid
+  /// CHARGE (cariye yazılan harcama), COLLECTION (tahsilat), ADJUST (düzeltme).
+  kind           String
+  /// Kuruş, işaretli: harcama eksi, tahsilat artı.
+  amount         Int
+  /// Tahsilat yöntemi: CASH, CARD, EFT, PAID_TO_ACCOUNT, OTHER.
+  method         String?
+  ticketId       String?   @map("ticket_id") @db.Uuid
+  ticketNumber   Int?      @map("ticket_number")
+  paymentId      String?   @map("payment_id") @db.Uuid
+  saleId         String?   @map("sale_id") @db.Uuid
+  note           String?
+  byMembershipId String?   @map("by_membership_id") @db.Uuid
+  byName         String    @map("by_name")
+  terminalId     String?   @map("terminal_id") @db.Uuid
+  businessDate   DateTime? @map("business_date") @db.Date
+  /// Ödeme silinince ya da iade edilince hareket geri alınır (kayıt durur, bakiyeye sayılmaz).
+  reversedAt     DateTime? @map("reversed_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  party   LedgerParty @relation(fields: [accountId, partyId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([partyId, createdAt])
+  @@index([businessId, createdAt])
+  @@map("pos_account_entries")
+}
+
+/// POS-5: personel puan cüzdanı (Kardo "Personel İndirimleri": kalan puan, günlük puan).
+model PosStaffPoints {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  membershipId  String    @map("membership_id") @db.Uuid
+  /// Biriken puan.
+  balance       Int       @default(0)
+  /// Her gün yenilenen günlük puan hakkı.
+  dailyPoints   Int       @default(0) @map("daily_points")
+  /// Bugün (dailyDate) harcanan günlük puan.
+  dailyUsed     Int       @default(0) @map("daily_used")
+  dailyDate     DateTime? @map("daily_date") @db.Date
+  updatedByName String?   @map("updated_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, membershipId])
+  @@index([accountId])
+  @@map("pos_staff_points")
+}
+
+/// POS-5: personel puan hareketi (yükleme, harcama, geri alma, düzeltme).
+model PosStaffPointTx {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  branchId     String?   @map("branch_id") @db.Uuid
+  membershipId String    @map("membership_id") @db.Uuid
+  staffName    String    @map("staff_name")
+  /// GRANT, SPEND, REVERSE, ADJUST.
+  kind         String
+  /// Biriken puana etkisi (işaretli) ve günlük puandan harcanan.
+  points       Int
+  dailyPoints  Int       @default(0) @map("daily_points")
+  /// Harcamada adisyon, ödeme ve kalemler: [{lineId, menuItemId, name, categoryName, quantity, points, amount}].
+  ticketId     String?   @map("ticket_id") @db.Uuid
+  ticketNumber Int?      @map("ticket_number")
+  paymentId    String?   @map("payment_id") @db.Uuid
+  items        Json?
+  /// Puanla ödenen tutar (liste değeri, kuruş).
+  amount       Int       @default(0)
+  note         String?
+  byName       String    @map("by_name")
+  reversedAt   DateTime? @map("reversed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@index([membershipId, createdAt])
+  @@map("pos_staff_point_txs")
+}
+
+/// POS-5: ürün personel puanı değişiklik geçmişi (kim, ne zaman; şube düzeyi dahil).
+model PosStaffPointLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  branchId    String?  @map("branch_id") @db.Uuid
+  menuItemId  String   @map("menu_item_id") @db.Uuid
+  itemName    String   @map("item_name")
+  fromPoints  Int?     @map("from_points")
+  toPoints    Int?     @map("to_points")
+  fromAllowed Boolean? @map("from_allowed")
+  toAllowed   Boolean? @map("to_allowed")
+  byName      String   @map("by_name")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("pos_staff_point_logs")
+}
+
+/// POS-5: personel alımı QR akışı. Satış ekranı QR gösterir; personel kendi
+/// telefonunda (/m/puanim) okutup puanıyla onaylar.
+model PosStaffPurchase {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  ticketId        String    @map("ticket_id") @db.Uuid
+  terminalId      String?   @map("terminal_id") @db.Uuid
+  /// QR'daki tek kullanımlık belirtecin özeti.
+  tokenHash       String    @unique @map("token_hash")
+  /// Kalemler ve gereken puan: [{lineId, menuItemId, name, quantity, points, amount}].
+  items           Json
+  points          Int
+  amount          Int
+  /// PENDING, CONFIRMED, CANCELLED, EXPIRED.
+  status          String    @default("PENDING")
+  membershipId    String?   @map("membership_id") @db.Uuid
+  staffName       String?   @map("staff_name")
+  paymentId       String?   @map("payment_id") @db.Uuid
+  requestedByName String    @map("requested_by_name")
+  expiresAt       DateTime  @map("expires_at")
+  decidedAt       DateTime? @map("decided_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([ticketId])
+  @@map("pos_staff_purchases")
 }
 
 /// Adisyon olay günlüğü: her komut (kim, hangi cihaz, ne). `clientOpId` aynı
@@ -8010,6 +8312,18 @@ model PosOpsPolicy {
   allowedDiscountRates    Int[]    @default([]) @map("allowed_discount_rates")
   /// Yalnız tanımlı indirim türleri uygulanabilir.
   onlyDefinedDiscounts    Boolean  @default(false) @map("only_defined_discounts")
+  // ---- POS-5: ödeme ayarları (işletme) ----
+  /// Satış ekranında cari hesap (veresiye) açık.
+  accountsEnabled         Boolean  @default(false) @map("accounts_enabled")
+  /// Ortalama hesaplarından cariyi ve ikramı hariç tut (raporda POS-8).
+  excludeAccountFromAvg   Boolean  @default(false) @map("exclude_account_from_avg")
+  excludeTreatFromAvg     Boolean  @default(false) @map("exclude_treat_from_avg")
+  /// Bahşiş dağıtımı: TAKER (ödemeyi alan), WAITER (masanın garsonu), POOL (havuz).
+  tipDistribution         String   @default("TAKER") @map("tip_distribution")
+  /// Şubeler personel ürün puanını kendisi belirleyebilir.
+  branchStaffPoints       Boolean  @default(false) @map("branch_staff_points")
+  /// Personel puanla alımda ek ücretli seçenekleri puanla alamaz (yalnız ürünün kendisi).
+  staffNoFreeExtras       Boolean  @default(false) @map("staff_no_free_extras")
   updatedByName           String?  @map("updated_by_name")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")

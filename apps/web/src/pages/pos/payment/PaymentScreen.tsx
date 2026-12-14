@@ -1,0 +1,564 @@
+/**
+ * POS-5 ödeme ekranı (tam ekran). Solda kalemler (kalem bazlı seçim, kişiye
+ * göre bölme) ve ödeme geçmişi; sağda Seçilen / Ödenen / Kalan / Toplam,
+ * tutar, tuş takımı (0–9, 00, virgül, sil, temizle, 1/2 1/3 1/4 1/n),
+ * bahşiş ve yöntemler (≤ 4 doğrudan, fazlası "Diğer ödemeler").
+ *
+ * Dokunuş ölçütleri: 1/2 bölme = Ödeme al → 1/2 → Nakit → Enter (4);
+ * kalem bazlı = Ödeme al → kalem → yöntem (+ Enter nakitte).
+ * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
+ * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
+ */
+import CloseIcon from '@mui/icons-material/Close';
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+
+import { useDs } from '../../../design/ds';
+import { FONT_DISPLAY } from '../../../design/tokens';
+import { fmtMoney } from '../../../lib/format';
+import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
+import { isEditableTarget } from '../useBarcode';
+import { displayNumberSx, Kbd } from '../ui';
+import { Keypad } from './Keypad';
+import { PaymentHistory } from './PaymentHistory';
+import {
+  amountsOf,
+  amountText,
+  equalSplitOf,
+  exceedsRemaining,
+  keyFromEvent,
+  type KeypadKey,
+  keyOf,
+  keypadInput,
+  type Method,
+  type MethodState,
+  parseAmount,
+  parseSplitCount,
+  type PayIntent,
+  payIntent,
+  type PaySettings,
+  selectAllUnpaid,
+  selectionTotal,
+  setLineQty,
+  splitDirect,
+  tipAllowed,
+  tipFromPercent,
+  toggleLine,
+} from './paymentModel';
+import { SplitPanel } from './SplitPanel';
+
+export interface PaymentScreenProps {
+  open: boolean;
+  ticket: Ticket | null;
+  methods: MethodState[];
+  settings: PaySettings;
+  fKeys: ReadonlyMap<string, Method>;
+  /** Komut gönderiliyor: düğmeler kilitli. */
+  busy: boolean;
+  online: boolean;
+  /** Alt pencere açık (nakit adımı, onay…): ekran klavyeyi dinlemez. */
+  suspended: boolean;
+  /** Ödeme alınamıyorsa nedeni (taslak kalem, salt okunur…). */
+  blocked: string | null;
+  onChoose(m: Method, intent: PayIntent, tip: number): void;
+  onSplit(parts: number | null): Promise<void>;
+  onSplitGroups(groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null): Promise<void>;
+  onCloseTicket(): Promise<void>;
+  onVoid(p: TicketPayment): void;
+  onEdit(p: TicketPayment): void;
+  onWait(p: TicketPayment): void;
+  onPending?(): void;
+  onClose(): void;
+}
+
+export function PaymentScreen(p: PaymentScreenProps) {
+  const ds = useDs();
+  const titleId = useId();
+  const t = p.ticket;
+  const a = amountsOf(t);
+  const lines = useMemo(() => t?.lines ?? [], [t]);
+  const split = equalSplitOf(t, a.remaining);
+
+  const [text, setText] = useState('');
+  const [fresh, setFresh] = useState(false);
+  const [selection, setSelection] = useState<Map<string, number>>(() => new Map());
+  const [tipPct, setTipPct] = useState<number | null>(null);
+  const [tipText, setTipText] = useState('');
+  const [nOpen, setNOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [moreEl, setMoreEl] = useState<HTMLElement | null>(null);
+  const [splitBusy, setSplitBusy] = useState(false);
+
+  // Kalan ya da bölme payı değişince alan yeniden dolar (ayar: kalan ya da boş).
+  const shareKey = `${t?.id}|${a.remaining}|${split?.share ?? ''}|${split?.parts ?? ''}`;
+  const lastKey = useRef('');
+  // Bölme elle tutarla bitince alan kasiyerin yazdığında kalır.
+  const keepText = useRef(false);
+  useEffect(() => {
+    if (!p.open || lastKey.current === shareKey) return;
+    lastKey.current = shareKey;
+    if (keepText.current) {
+      keepText.current = false;
+      return;
+    }
+    const v = split ? split.share : p.settings.defaultPaymentAmount === 'REMAINING' ? a.remaining : null;
+    setText(v ? amountText(v) : '');
+    setFresh(!!v);
+    // Ödeme alınınca (kalan değişti) seçim sıfırlanır.
+    setSelection((s) => (s.size ? new Map() : s));
+    setError(null);
+  }, [p.open, shareKey, split, p.settings.defaultPaymentAmount, a.remaining]);
+  useEffect(() => {
+    if (!p.open) {
+      lastKey.current = '';
+      setSelection(new Map());
+      setNotice(null);
+      setTipPct(null);
+      setTipText('');
+    }
+  }, [p.open]);
+
+  const typed = text.trim() ? parseAmount(text) : null;
+  const invalid = text.trim() !== '' && typed === null;
+  const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
+  // Kişiye göre bölmede seçim bir kişinin kalemleriyse o kişinin payı (SPLIT + kalemler) olarak gider.
+  const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  const intent: PayIntent = group ? { ...base, mode: 'SPLIT' } : base;
+  const over = exceedsRemaining(intent.amount, a.remaining);
+  const tipBase = intent.amount;
+  const customTip = tipText.trim() ? parseAmount(tipText) : null;
+  const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
+  const anyTip = p.settings.tipsEnabled && p.methods.some((s) => tipAllowed(s.method, p.settings));
+  const payable = !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy;
+  const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
+
+  const endSplit = useCallback(
+    (why: string) => {
+      if (!split) return;
+      setNotice(`Bölme bitti: ${why}.`);
+      keepText.current = true;
+      void p.onSplit(null).catch(() => undefined);
+    },
+    [split, p],
+  );
+
+  const press = useCallback(
+    (k: KeypadKey) => {
+      if (selection.size) return;
+      const next = keypadInput(text, k, fresh);
+      setText(next);
+      setFresh(false);
+      setError(null);
+      if (split) {
+        const v = next.trim() ? parseAmount(next) : null;
+        if (v !== split.share) endSplit('elle tutar girildi');
+      }
+    },
+    [selection.size, text, fresh, split, endSplit],
+  );
+
+  const doSplit = useCallback(
+    async (parts: number | null) => {
+      setSplitBusy(true);
+      setError(null);
+      setNotice(null);
+      setSelection(new Map());
+      try {
+        await p.onSplit(parts);
+        lastKey.current = '';
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Bölme yapılamadı.');
+      } finally {
+        setSplitBusy(false);
+      }
+    },
+    [p],
+  );
+
+  const choose = useCallback(
+    (s: MethodState) => {
+      if (!payable || s.disabled) return;
+      p.onChoose(s.method, intent, tipAllowed(s.method, p.settings) ? tip : 0);
+    },
+    [payable, p, intent, tip],
+  );
+
+  const enabled = p.methods.filter((s) => !s.disabled);
+  const { direct, more } = splitDirect(p.methods);
+
+  // Klavye: rakamlar, Backspace, Delete, Enter (ilk yöntem), Esc, F-kısayolları.
+  const keyRef = useRef({ press, choose, enabled, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended, nOpen });
+  keyRef.current = { press, choose, enabled, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended, nOpen };
+  useEffect(() => {
+    if (!p.open) return;
+    const onKey = (e: KeyboardEvent) => {
+      const s = keyRef.current;
+      if (s.suspended || s.nOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^F([1-9]|1[0-2])$/.test(e.key)) {
+        const m = s.fKeys.get(e.key);
+        const st = m && s.methods.find((x) => x.method.id === m.id);
+        if (st) {
+          e.preventDefault();
+          s.choose(st);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        s.onClose();
+        return;
+      }
+      if (isEditableTarget(e.target)) return;
+      if (e.key === 'Enter') {
+        if (e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        if (s.enabled[0]) s.choose(s.enabled[0]);
+        return;
+      }
+      const k = keyFromEvent(e.key);
+      if (k) {
+        e.preventDefault();
+        s.press(k);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [p.open]);
+
+  const toggle = (l: TicketLine) => {
+    if (split) endSplit('kalem seçildi');
+    setSelection((s) => toggleLine(s, l));
+  };
+
+  const methodButton = (s: MethodState, i: number) => {
+    const key = keyOf(p.fKeys, s.method);
+    const primary = i === 0;
+    return (
+      <Button
+        key={s.method.id}
+        variant={primary ? 'contained' : 'outlined'}
+        color={primary ? 'primary' : 'inherit'}
+        disabled={!payable || !!s.disabled}
+        onClick={() => choose(s)}
+        aria-label={`${s.method.name} ile öde`}
+        aria-keyshortcuts={[primary ? 'Enter' : null, key].filter(Boolean).join(' ') || undefined}
+        title={s.disabled ?? undefined}
+        sx={{ minHeight: 60, fontSize: 16, fontWeight: 700, justifyContent: 'space-between', borderColor: primary ? undefined : ds.line2 }}
+        endIcon={key || primary ? <Kbd sx={primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key ?? 'Enter'}</Kbd> : undefined}
+      >
+        {s.method.name}
+      </Button>
+    );
+  };
+
+  const sel = selection.size ? selectionTotal(lines, selection) : 0;
+  const shown = selection.size ? sel : typed ?? (split ? split.share : null);
+  return (
+    <Dialog open={p.open} fullScreen onClose={p.onClose} aria-labelledby={titleId} slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
+        <Typography id={titleId} component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1, minWidth: 0 }} noWrap>
+          Ödeme{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}
+        </Typography>
+        {a.pending > 0 && p.onPending && (
+          <Chip color="warning" label={`Bekleyen ${fmtMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 40, fontWeight: 700 }} />
+        )}
+        {!p.online && <Chip color="warning" label="Bağlantı yok: işlem yeniden denenecek" sx={{ fontWeight: 600 }} />}
+        <Button onClick={p.onClose} startIcon={<CloseIcon />} aria-keyshortcuts="Escape" sx={{ minHeight: 44 }}>
+          Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+        </Button>
+      </Stack>
+
+      {!t ? (
+        <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+          <Stack alignItems="center" spacing={1}>
+            <CircularProgress aria-label="Adisyon yükleniyor" />
+            <Typography color="text.secondary">Adisyon yükleniyor…</Typography>
+          </Stack>
+        </Box>
+      ) : (
+        <Box
+          sx={{
+            flex: 1,
+            minHeight: 0,
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) minmax(0,1fr)', lg: 'minmax(0,1.1fr) minmax(0,1fr)' },
+            gridTemplateRows: { xs: 'auto auto', md: 'minmax(0,1fr)' },
+            overflow: { xs: 'auto', md: 'hidden' },
+          }}
+        >
+          {/* Sol: kalemler ve geçmiş */}
+          <Box sx={{ minHeight: 0, display: 'grid', gridTemplateRows: { md: 'minmax(0,3fr) minmax(0,2fr)' }, borderRight: { md: `1px solid ${ds.line}` }, order: { xs: 2, md: 1 } }}>
+            <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: ds.surface }}>
+              <SplitPanel
+                lines={lines}
+                selection={selection}
+                onToggle={toggle}
+                onQty={(l, q) => setSelection((s) => setLineQty(s, l, q))}
+                onSelectAll={() => {
+                  if (split) endSplit('kalem seçildi');
+                  setSelection(selectAllUnpaid(lines));
+                }}
+                onClear={() => setSelection(new Map())}
+                split={t.split}
+                onSaveGroups={(g) => void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.'))}
+                onPayGroup={(ls) => setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])))}
+                disabled={t.status !== 'OPEN' || p.busy}
+              />
+              <TicketAdjustments t={t} />
+            </Box>
+            <Box component="section" aria-labelledby={`${titleId}-h`} sx={{ minHeight: 0, overflow: 'auto', borderTop: `1px solid ${ds.line2}` }}>
+              <Typography id={`${titleId}-h`} component="h2" sx={{ px: 1.5, pt: 1, fontWeight: 700 }}>
+                Ödeme geçmişi
+              </Typography>
+              <PaymentHistory payments={t.payments} editable={t.status === 'OPEN'} onVoid={p.onVoid} onEdit={p.onEdit} onWait={p.onWait} />
+            </Box>
+          </Box>
+
+          {/* Sağ: özet, tutar, tuş takımı, yöntemler */}
+          <Box sx={{ minHeight: 0, overflow: 'auto', p: 2, order: { xs: 1, md: 2 } }}>
+            <Stack spacing={1.5} sx={{ maxWidth: 560, mx: 'auto' }}>
+              <Box component="dl" aria-label="Ödeme özeti" sx={{ m: 0, position: 'sticky', top: -16, zIndex: 2, pt: 0.5, pb: 0.5, bgcolor: ds.bg, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 1, '& > div': { p: 1, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }, '& dt': { fontSize: 12, color: ds.ink2, fontWeight: 600 }, '& dd': { m: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }}>
+                <div>
+                  <dt>Seçilen</dt>
+                  <dd aria-label="Seçilen">{fmtMoney(sel)}</dd>
+                </div>
+                <div>
+                  <dt>Ödenen</dt>
+                  <dd aria-label="Ödenen">{fmtMoney(a.paid)}</dd>
+                </div>
+                <div>
+                  <dt>Kalan</dt>
+                  <dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.crit : ds.good }}>
+                    {fmtMoney(a.remaining)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Toplam</dt>
+                  <dd aria-label="Toplam tutar">{fmtMoney(a.total)}</dd>
+                </div>
+              </Box>
+              {(a.pending > 0 || a.tip > 0) && (
+                <Typography variant="body2" color="text.secondary">
+                  {a.pending > 0 ? `Terminalde bekleyen ${fmtMoney(a.pending)}` : ''}
+                  {a.pending > 0 && a.tip > 0 ? ' · ' : ''}
+                  {a.tip > 0 ? `Bahşiş ${fmtMoney(a.tip)}` : ''}
+                </Typography>
+              )}
+
+              {split && !selection.size && (
+                <Alert severity="info" icon={false} role="status" sx={{ fontWeight: 600, fontSize: 16 }}>
+                  Kişi {split.person}/{split.parts} · pay {fmtMoney(split.share)}
+                  <Button size="small" onClick={() => void doSplit(null)} sx={{ ml: 1 }} disabled={splitBusy}>
+                    Bölmeyi bitir
+                  </Button>
+                </Alert>
+              )}
+              {notice && (
+                <Alert severity="warning" role="status" onClose={() => setNotice(null)}>
+                  {notice}
+                </Alert>
+              )}
+              {p.blocked && <Alert severity="warning">{p.blocked}</Alert>}
+
+              {a.remaining === 0 ? (
+                <Box sx={{ p: 2, textAlign: 'center', borderRadius: '12px', bgcolor: ds.goodSoft, border: `1px solid ${ds.line}` }}>
+                  <Typography sx={{ fontWeight: 700, fontSize: 18 }}>{a.pending > 0 ? 'Terminalde bekleyen ödeme var.' : 'Ödenecek tutar kalmadı.'}</Typography>
+                  {closable && (
+                    <Button variant="contained" size="large" onClick={() => void p.onCloseTicket().catch((err) => setError(err instanceof Error ? err.message : 'Kapatılamadı.'))} disabled={p.busy} sx={{ mt: 1.5, minHeight: 56, minWidth: 240, fontWeight: 700 }}>
+                      Adisyonu kapat
+                    </Button>
+                  )}
+                </Box>
+              ) : (
+                <>
+                  <Box sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `2px solid ${over || invalid ? ds.crit : ds.accent}` }}>
+                    <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
+                      {selection.size ? 'Seçilen kalemler' : split ? `Kişi ${split.person} payı` : 'Ödenecek tutar'}
+                    </Typography>
+                    <Typography
+                      aria-label="Ödenecek tutar"
+                      aria-live="polite"
+                      sx={{ ...displayNumberSx, fontSize: { xs: 40, md: 48 }, '@media (max-height: 820px)': { fontSize: 36 }, lineHeight: 1.1, color: shown === null ? ds.ink3 : ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', borderRadius: '6px', display: 'inline-block', px: 0.5 }}
+                    >
+                      {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
+                    </Typography>
+                    {(over || invalid) && (
+                      <Typography role="alert" sx={{ color: ds.crit, fontWeight: 600 }}>
+                        {invalid ? 'Tutar geçersiz.' : `Tutar kalandan fazla olamaz (kalan ${fmtMoney(a.remaining)}).`}
+                      </Typography>
+                    )}
+                  </Box>
+                  <Keypad onKey={press} onSplit={(n) => (n === 'n' ? setNOpen(true) : void doSplit(n))} disabled={p.busy || t.status !== 'OPEN'} splitDisabled={selection.size ? 'Kalem seçiliyken bölünmez.' : splitBusy ? 'Bölünüyor…' : null} />
+
+                  {anyTip && (
+                    <Box role="group" aria-label="Bahşiş">
+                      <Typography variant="body2" sx={{ fontWeight: 600, color: ds.ink2, mb: 0.5 }}>
+                        Bahşiş {tip > 0 ? `· ${fmtMoney(tip)}` : ''}
+                      </Typography>
+                      <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
+                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={tip === 0 ? 'primary' : 'default'} variant={tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64 }} />
+                        {p.settings.tipPresets.map((pct) => (
+                          <Chip
+                            key={pct}
+                            label={`%${pct} · ${fmtMoney(tipFromPercent(tipBase, pct))}`}
+                            onClick={() => { setTipPct(pct); setTipText(''); }}
+                            color={tipPct === pct ? 'primary' : 'default'}
+                            variant={tipPct === pct ? 'filled' : 'outlined'}
+                            sx={{ minHeight: 44 }}
+                            aria-label={`Yüzde ${pct} bahşiş`}
+                          />
+                        ))}
+                        <TextField
+                          size="small"
+                          label="Serbest bahşiş"
+                          value={tipText}
+                          onChange={(e) => { setTipText(e.target.value); setTipPct(null); }}
+                          sx={{ width: 150 }}
+                          slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+                          error={!!tipText.trim() && customTip === null}
+                        />
+                      </Stack>
+                      {tip > 0 && (
+                        <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.5 }}>
+                          Kartta çekilecek: {fmtMoney(intent.amount + tip)} ({fmtMoney(intent.amount)} + bahşiş {fmtMoney(tip)})
+                        </Typography>
+                      )}
+                    </Box>
+                  )}
+
+                  {error && <Alert severity="error">{error}</Alert>}
+
+                  {p.methods.length ? (
+                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 1 }}>
+                      {direct.map((s, i) => methodButton(s, i))}
+                      {more.length > 0 && (
+                        <>
+                          <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 60, fontWeight: 700, borderColor: ds.line2 }}>
+                            Diğer ödemeler
+                          </Button>
+                          <Menu anchorEl={moreEl} open={!!moreEl} onClose={() => setMoreEl(null)}>
+                            {more.map((s) => (
+                              <MenuItem
+                                key={s.method.id}
+                                disabled={!!s.disabled}
+                                onClick={() => {
+                                  setMoreEl(null);
+                                  choose(s);
+                                }}
+                                sx={{ minHeight: 48, minWidth: 220 }}
+                              >
+                                <Box sx={{ flex: 1 }}>
+                                  {s.method.name}
+                                  {s.disabled && (
+                                    <Typography variant="caption" component="div" color="text.secondary">
+                                      {s.disabled}
+                                    </Typography>
+                                  )}
+                                </Box>
+                                {keyOf(p.fKeys, s.method) && <Kbd sx={{ ml: 1 }}>{keyOf(p.fKeys, s.method)}</Kbd>}
+                              </MenuItem>
+                            ))}
+                          </Menu>
+                        </>
+                      )}
+                    </Box>
+                  ) : (
+                    <Alert severity="warning">Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.</Alert>
+                  )}
+                  {direct.some((s) => s.disabled) && (
+                    <Typography variant="body2" color="text.secondary">
+                      {direct.find((s) => s.disabled)?.disabled}
+                    </Typography>
+                  )}
+                </>
+              )}
+            </Stack>
+          </Box>
+        </Box>
+      )}
+      {nOpen && (
+        <SplitCountDialog
+          onClose={() => setNOpen(false)}
+          onSubmit={(n) => {
+            setNOpen(false);
+            void doSplit(n);
+          }}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+/** 1/n: kişi sayısı (2–999); geçersizde satır içi hata. */
+export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSubmit(n: number): void }) {
+  const titleId = useId();
+  const [text, setText] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const submit = () => {
+    const r = parseSplitCount(text);
+    if ('error' in r) return setErr(r.error);
+    onSubmit(r.parts);
+  };
+  return (
+    <Dialog open onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
+        Kaç kişiye bölünsün?
+      </DialogTitle>
+      <DialogContent>
+        <Box component="form" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
+          <TextField
+            label="Kişi sayısı"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value.replace(/\D/g, '').slice(0, 4));
+              setErr(null);
+            }}
+            autoFocus
+            fullWidth
+            error={!!err}
+            helperText={err ?? '2 ile 999 arası.'}
+            slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+            sx={{ mt: 1 }}
+          />
+          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+            <Button onClick={onClose} sx={{ flex: 1, minHeight: 52 }}>
+              Vazgeç
+            </Button>
+            <Button type="submit" variant="contained" sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
+              Böl
+            </Button>
+          </Stack>
+        </Box>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Kalemlerin altında toplamı değiştirenler (indirim, promosyon, ikram, servis ücreti): toplam kalemlerle neden tutmuyor görünsün. */
+function TicketAdjustments({ t }: { t: Ticket }) {
+  const ds = useDs();
+  const rows = [
+    { label: 'İndirim', amount: -(t.discountTotal ?? 0) },
+    { label: 'Promosyon', amount: -(t.promoTotal ?? 0) },
+    { label: 'İkram', amount: -(t.treatTotal ?? 0) },
+    { label: 'Servis ücreti', amount: t.serviceChargeTotal ?? 0 },
+  ].filter((r) => r.amount !== 0);
+  if (!rows.length) return null;
+  return (
+    <Box component="dl" aria-label="Toplamı değiştirenler" sx={{ m: 0, px: 1.5, py: 1, borderTop: `1px dashed ${ds.line2}`, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.5 }}>
+      {rows.map((r) => (
+        <Fragment key={r.label}>
+          <Typography component="dt" variant="body2" color="text.secondary">
+            {r.label}
+          </Typography>
+          <Typography component="dd" variant="body2" sx={{ m: 0, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+            {r.amount < 0 ? '−' : '+'}
+            {fmtMoney(Math.abs(r.amount))}
+          </Typography>
+        </Fragment>
+      ))}
+    </Box>
+  );
+}

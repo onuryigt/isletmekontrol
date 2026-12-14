@@ -1,0 +1,236 @@
+/**
+ * POS-5: satış ekranında cari hesap (Kardo "Cari hesaplar", D·E10, D·P8):
+ * cari listesi (ad/telefon/bakiye/limit/vadesi geçmiş rozeti), detay ve fişe
+ * bağlı hareketler, satış ekranından yeni cari, tahsilat (beş yöntem, Kardo
+ * AddBalance K kod/B:170). Cari ekranı POS_ACCOUNT_MANAGE ister (Kardo'da
+ * rota korumasızdı); ödeme ekranında cari seçmek POS_TAKE_PAYMENT yeter.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, ENTRY_KIND_LABEL } from './accounts';
+import { loyaltyQuote } from './loyalty-pay';
+import type { StaffCtx } from './pos-auth.service';
+import type { CollectDto, CreatePosAccountDto } from './pos5-extras.dto';
+
+const LIST_LIMIT = 200;
+const ENTRY_LIMIT = 300;
+
+type PartyRow = Prisma.LedgerPartyGetPayload<object>;
+
+const nameKey = (s: string) => s.trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ');
+
+/** Cari hareketlerinin görünümü: yürüyen bakiye (eskiden yeniye) ve fiş bağlantısı. */
+export function entryRows(
+  entries: Prisma.PosAccountEntryGetPayload<object>[],
+  saleOf: Map<string, string | null>,
+  opening = 0,
+) {
+  const asc = [...entries].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  let running = opening;
+  const rows = asc.map((e) => {
+    if (!e.reversedAt) running += e.amount;
+    return {
+      id: e.id,
+      kind: e.kind,
+      kindLabel: ENTRY_KIND_LABEL[e.kind] ?? e.kind,
+      amount: e.amount,
+      method: e.method,
+      methodLabel: e.method ? (COLLECT_METHOD_LABEL[e.method as CollectMethod] ?? e.method) : null,
+      ticketId: e.ticketId,
+      ticketNumber: e.ticketNumber,
+      saleId: e.ticketId ? (saleOf.get(e.ticketId) ?? e.saleId) : e.saleId,
+      paymentId: e.paymentId,
+      note: e.note,
+      byName: e.byName,
+      businessDate: e.businessDate ? e.businessDate.toISOString().slice(0, 10) : null,
+      createdAt: e.createdAt,
+      reversed: !!e.reversedAt,
+      reversedAt: e.reversedAt,
+      balanceAfter: running,
+    };
+  });
+  return rows.reverse();
+}
+
+/** Fişin satış kaydı (`/panel/fisler?saleId=` bağlantısı). */
+export async function saleIdsOf(tx: Tx, ticketIds: (string | null)[]): Promise<Map<string, string | null>> {
+  const ids = [...new Set(ticketIds.filter((x): x is string => !!x))];
+  if (!ids.length) return new Map();
+  const rows = await tx.posTicket.findMany({ where: { id: { in: ids } }, select: { id: true, saleId: true } });
+  return new Map(rows.map((r) => [r.id, r.saleId]));
+}
+
+@Injectable()
+export class PosAccountsService {
+  constructor(private readonly db: PrismaService) {}
+
+  private run<T>(ctx: StaffCtx, fn: (tx: Tx) => Promise<T>) {
+    return this.db.run({ accountId: ctx.accountId }, fn);
+  }
+
+  private branch(ctx: StaffCtx) {
+    return { id: ctx.branchId, businessId: ctx.businessId };
+  }
+
+  private requireManage(ctx: StaffCtx) {
+    if (!ctx.access.coversBranch('POS_ACCOUNT_MANAGE', this.branch(ctx))) {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_ACCOUNT_NOT_ALLOWED', message: 'Cari hesapları görme ve yönetme yetkiniz yok.' });
+    }
+  }
+
+  private async requireEnabled(tx: Tx, ctx: StaffCtx) {
+    if (!(await accountsEnabled(tx, ctx.businessId))) throw accountsDisabled();
+  }
+
+  private async views(tx: Tx, parties: PartyRow[]) {
+    const sums = await accountSummaries(tx, parties);
+    return parties.map((p) => {
+      const s = sums.get(p.id)!;
+      return {
+        id: p.id,
+        name: p.name,
+        phone: p.phone,
+        balance: s.balance,
+        allowNegative: p.allowNegative,
+        creditLimit: p.creditLimit,
+        remainingLimit: s.remainingLimit,
+        paymentTermDays: p.paymentTermDays ?? DEFAULT_TERM_DAYS,
+        overdue: s.overdue,
+        overdueAmount: s.overdueAmount,
+        lastEntryAt: s.lastEntryAt,
+      };
+    });
+  }
+
+  private async search(tx: Tx, ctx: StaffCtx, q: string | undefined) {
+    const term = q?.trim();
+    return tx.ledgerParty.findMany({
+      where: {
+        businessId: ctx.businessId,
+        posAccount: true,
+        archivedAt: null,
+        ...(term ? { OR: [{ name: { contains: term, mode: 'insensitive' } }, { phone: { contains: term.replace(/\s/g, '') } }, { phone: { contains: term } }] } : {}),
+      },
+      orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
+      take: LIST_LIMIT,
+    });
+  }
+
+  /** Cari ekranı listesi. */
+  list(ctx: StaffCtx, q: string | undefined) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      const items = await this.views(tx, await this.search(tx, ctx, q));
+      return { items, totals: { count: items.length, debt: items.reduce((a, i) => a + Math.min(0, i.balance), 0), overdue: items.filter((i) => i.overdue).length } };
+    });
+  }
+
+  /** Ödeme ekranında cari seçimi: yalnız ad, telefon, bakiye ve limit. */
+  pick(ctx: StaffCtx, q: string | undefined) {
+    if (!ctx.access.coversBranch('POS_TAKE_PAYMENT', this.branch(ctx))) {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme almaya yetkiniz yok.' });
+    }
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      const items = await this.views(tx, await this.search(tx, ctx, q));
+      return {
+        items: items.map((i) => ({ id: i.id, name: i.name, phone: i.phone, balance: i.balance, allowNegative: i.allowNegative, creditLimit: i.creditLimit, remainingLimit: i.remainingLimit, overdue: i.overdue })),
+      };
+    });
+  }
+
+  private async party(tx: Tx, ctx: StaffCtx, id: string) {
+    const p = await tx.ledgerParty.findUnique({ where: { id } });
+    if (!p || p.businessId !== ctx.businessId || !p.posAccount) throw new NotFoundException({ statusCode: 404, code: 'ACCOUNT_NOT_FOUND', message: 'Cari bulunamadı.' });
+    return p;
+  }
+
+  /** Cari detayı ve fişe bağlı hareketler (yeniden eskiye). */
+  detail(ctx: StaffCtx, id: string) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      const p = await this.party(tx, ctx, id);
+      const [view] = await this.views(tx, [p]);
+      const total = await tx.posAccountEntry.count({ where: { partyId: id } });
+      const entries = await tx.posAccountEntry.findMany({ where: { partyId: id }, orderBy: { createdAt: 'desc' }, take: ENTRY_LIMIT });
+      // Gösterilmeyen eski hareketler açılış bakiyesi olur.
+      const shownIds = entries.map((e) => e.id);
+      const older = total > entries.length ? await tx.posAccountEntry.aggregate({ where: { partyId: id, reversedAt: null, id: { notIn: shownIds } }, _sum: { amount: true } }) : null;
+      const saleOf = await saleIdsOf(tx, entries.map((e) => e.ticketId));
+      return { account: { ...view, archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0), truncated: total > entries.length };
+    });
+  }
+
+  /** Satış ekranından yeni cari (müşteri kartı, satış ekranında cari açık). */
+  create(ctx: StaffCtx, dto: CreatePosAccountDto) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      const name = dto.name.trim().replace(/\s+/g, ' ');
+      if (!name) throw new BadRequestException('Ad boş olamaz.');
+      const others = await tx.ledgerParty.findMany({ where: { businessId: ctx.businessId }, select: { id: true, name: true, archivedAt: true, posAccount: true } });
+      const same = others.find((o) => nameKey(o.name) === nameKey(name));
+      if (same) {
+        throw new ConflictException({ statusCode: 409, code: 'PARTY_NAME_IN_USE', message: `Bu adla bir cari kart var${same.archivedAt ? ' (arşivde)' : same.posAccount ? '' : ' (satış ekranında cari kapalı; panelden açın)'}.`, partyId: same.id });
+      }
+      const row = await tx.ledgerParty.create({
+        data: {
+          accountId: ctx.accountId,
+          businessId: ctx.businessId,
+          name,
+          phone: dto.phone?.trim() || null,
+          isCustomer: true,
+          isSupplier: false,
+          posAccount: true,
+          createdById: ctx.membershipId,
+          createdByName: ctx.staffName,
+        },
+      });
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_created', entityType: 'LEDGER_PARTY', entityId: row.id, meta: { name, isCustomer: true, posAccount: true, via: 'POS', terminalId: ctx.terminalId } });
+      const [view] = await this.views(tx, [row]);
+      return view;
+    });
+  }
+
+  /** Tahsilat: cari bakiyesine ödeme (nakit, kart, EFT, hesaba ödeme, diğer). */
+  collect(ctx: StaffCtx, id: string, dto: CollectDto) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      const p = await this.party(tx, ctx, id);
+      if (p.archivedAt) throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_ARCHIVED', message: 'Cari arşivde.' });
+      const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true } });
+      const tz = branch?.timezone ?? ctx.timezone;
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const e = await tx.posAccountEntry.create({
+        data: {
+          accountId: ctx.accountId,
+          businessId: ctx.businessId,
+          partyId: p.id,
+          branchId: ctx.branchId,
+          kind: 'COLLECTION',
+          amount: dto.amount,
+          method: dto.method,
+          note: dto.note?.trim() || null,
+          byMembershipId: ctx.membershipId,
+          byName: ctx.staffName,
+          terminalId: ctx.terminalId,
+          businessDate: new Date(`${day}T00:00:00.000Z`),
+        },
+      });
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollection: true, name: p.name, amount: dto.amount, method: dto.method, terminalId: ctx.terminalId } });
+      const [view] = await this.views(tx, [p]);
+      return { account: view, entry: entryRows([e], new Map(), view.balance - dto.amount)[0] };
+    });
+  }
+
+  /** Ödeme ekranı: adisyonun sadakat durumu ve önerilen tutar. */
+  loyalty(ctx: StaffCtx, ticketId: string) {
+    return this.run(ctx, (tx) => loyaltyQuote(tx, ctx, ticketId));
+  }
+}

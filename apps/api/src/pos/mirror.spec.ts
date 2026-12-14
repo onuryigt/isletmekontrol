@@ -1,4 +1,5 @@
 import { taxLabelOf, ticketToSale } from './mirror';
+import { priceTicket } from './pricing';
 
 const opened = new Date('2026-12-13T09:00:00Z');
 const closed = new Date('2026-12-13T09:02:00Z');
@@ -109,5 +110,53 @@ describe('POS-2 seçimli kalemin satış kaydı', () => {
       ['Kola', 5_833, true, 2000, 'Öğle menüsü'],
     ]);
     expect(sale.total).toBe(35_000);
+  });
+});
+
+describe('POS-5 ödemelerin satış kaydı', () => {
+  const pricingFor = (lines: { id: string; unitPrice: number; quantity: number; taxRateBp: number }[]) =>
+    priceTicket(lines.map((l) => ({ ...l, parentLineId: null })));
+  const pay = (over: Record<string, unknown>) => ({ kind: 'CASH' as const, name: 'Nakit', amount: 0, takenByMembershipId: 'm-1', takenByName: 'Ayşe Kasa', createdAt: closed, ...over });
+
+  it('geçmeyen, bekleyen ve silinen ödeme durumuyla yazılır; künye ve kaynak; bahşiş fişte', () => {
+    const lines = [line({ id: 'a' })];
+    const s = ticketToSale({ ...ticket, tipTotal: 500 }, lines, [
+      pay({ kind: 'CARD', name: 'Kredi kartı', amount: 18_000, status: 'FAILED', source: 'TERMINAL' }),
+      pay({ kind: 'MEAL_CARD', name: 'Multinet', amount: 5_000, status: 'VOIDED', voidedByName: 'Mine Müdür' }),
+      pay({ kind: 'CARD', name: 'Kredi kartı', amount: 18_000, status: 'SUCCESS', source: 'TERMINAL', bankName: 'Sahte Banka', authCode: '123456', cardLast4: '4242' }),
+      pay({ kind: 'CASH', amount: 100, status: 'PENDING' }),
+    ], 'Kasa 1', pricingFor([{ id: 'a', unitPrice: 9000, quantity: 2, taxRateBp: 1000 }]));
+    expect(s.tipTotal).toBe(500);
+    expect(s.payments).toEqual([
+      expect.objectContaining({ method: 'CARD', state: 'FAILED' }),
+      expect.objectContaining({ method: 'MEAL_CARD', removed: true, removedByName: 'Mine Müdür' }),
+      expect.objectContaining({ method: 'CARD', amount: 18_000, bankName: 'Sahte Banka', authCode: '123456', cardLast4: '4242', origin: 'Satış ekranı · POS cihazı' }),
+      expect.objectContaining({ method: 'CASH', state: 'PENDING' }),
+    ]);
+    expect(s.payments[2].state).toBeUndefined();
+  });
+
+  it('ödenmez tamamen karşılanan kalemi ikram yapar, kısmende tutar düşer; ciroya ve ödemelere girmez', () => {
+    const lines = [line({ id: 'a', name: 'Kebap', unitPrice: 30_000, quantity: 1 }), line({ id: 'b', name: 'Tatlı', unitPrice: 10_000, quantity: 1, taxRateBp: 1000 })];
+    const pricing = pricingFor([{ id: 'a', unitPrice: 30_000, quantity: 1, taxRateBp: 1000 }, { id: 'b', unitPrice: 10_000, quantity: 1, taxRateBp: 1000 }]);
+    const full = ticketToSale(ticket, lines, [pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 40_000, allocation: [{ lineId: 'a', amount: 30_000 }, { lineId: 'b', amount: 10_000 }] })], null, pricing);
+    expect(full).toMatchObject({ total: 0, taxTotal: 0, treatTotal: 40_000, payments: [] });
+    expect(full.items.map((i) => [i.name, i.treat, i.grossTotal, i.discountName])).toEqual([['Kebap', true, 30_000, 'Ödenmez'], ['Tatlı', true, 10_000, 'Ödenmez']]);
+    const part = ticketToSale(ticket, lines, [pay({ amount: 20_000 }), pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 20_000, allocation: [{ lineId: 'a', amount: 15_000 }, { lineId: 'b', amount: 5_000 }] })], null, pricing);
+    expect(part.total).toBe(20_000);
+    expect(part.items.map((i) => [i.name, i.total, i.discountName])).toEqual([['Kebap', 15_000, 'Ödenmez'], ['Tatlı', 5_000, 'Ödenmez']]);
+    expect(part.items.reduce((a, i) => a + i.total, 0)).toBe(part.total);
+    expect(part.payments).toEqual([expect.objectContaining({ method: 'CASH', amount: 20_000 })]);
+  });
+
+  it('sadakat ödemesi kaleme "Sadakat" indirimi olarak yansır, fiş indirimi artar; silinmiş sadakat ödemesi yansımaz', () => {
+    const lines = [line({ id: 'a' })];
+    const pricing = pricingFor([{ id: 'a', unitPrice: 9000, quantity: 2, taxRateBp: 1000 }]);
+    const s = ticketToSale(ticket, lines, [pay({ kind: 'LOYALTY', name: 'Sadakat', amount: 3_000, allocation: [{ lineId: 'a', amount: 3_000 }] }), pay({ amount: 15_000 })], null, pricing);
+    expect(s).toMatchObject({ total: 15_000, discountTotal: 3_000 });
+    expect(s.items[0]).toMatchObject({ total: 15_000, discountTotal: 3_000, discountName: 'Sadakat' });
+    expect(s.payments).toHaveLength(1);
+    const v = ticketToSale(ticket, lines, [pay({ kind: 'LOYALTY', name: 'Sadakat', amount: 3_000, status: 'VOIDED', allocation: [{ lineId: 'a', amount: 3_000 }] })], null, pricing);
+    expect(v).toMatchObject({ total: 18_000, discountTotal: 0 });
   });
 });

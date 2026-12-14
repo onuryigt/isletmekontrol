@@ -697,3 +697,143 @@ describe('şüpheli işlem bildirimi', () => {
     expect(api.find('POST', '/notifications/n1/read')).toHaveLength(1);
   });
 });
+
+describe('POS fişi: panelden düzeltme (POS-5)', () => {
+  const SALE_P = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7';
+  const TICKET = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const posSale = () =>
+    detail({ id: SALE_P, externalId: 'POS-57', receiptNo: '57', sourceKind: 'POS', sourceName: 'Satış ekranı', status: 'OPEN', cancelledAt: null, cancelledAfterClose: false, flags: [], total: 10_000, paidTotal: 6_000, payments: [{ method: 'CASH', label: 'Nakit', amount: 6_000 }] });
+  const ticket = (over: object = {}) => ({
+    ticket: {
+      id: TICKET, number: 57, status: 'OPEN', total: 10_000, paidTotal: 6_000, pendingTotal: 0, remaining: 4_000, tipTotal: 0, refundedTotal: 0, reopenCount: 0, canClose: false,
+      lines: [
+        { id: 'l1', name: 'Latte', quantity: 2, unitPrice: 4_500, total: 9_000, netTotal: 9_000, paidQuantity: 0, paidAmount: 0, unpaidNet: 9_000, refundedQuantity: 0, addedByName: 'Can Demir' },
+        { id: 'l2', name: 'Su', quantity: 1, unitPrice: 1_000, total: 1_000, netTotal: 1_000, paidQuantity: 1, paidAmount: 1_000, unpaidNet: 0, refundedQuantity: 0 },
+      ],
+      payments: [{ id: 'p1', kind: 'CASH', name: 'Nakit', amount: 6_000, tip: 0, status: 'SUCCESS', source: 'MANUAL', takenByName: 'Can Demir', createdAt: '2026-12-12T10:20:00Z' }],
+      removed: [{ id: 'l9', name: 'Kurabiye', quantity: 1, total: 3_000, kind: 'VOID', reason: 'Hatalı giriş', byName: 'Ayşe Yılmaz', at: '2026-12-12T10:30:00Z' }],
+    },
+    events: [
+      { id: 'e1', at: '2026-12-12T10:00:00Z', type: 'OPEN', label: 'Adisyon açıldı', actorName: 'Can Demir', terminalName: 'Bar kasası', amount: null, panel: false, payload: null },
+      { id: 'e2', at: '2026-12-12T10:20:00Z', type: 'PAY', label: 'Ödeme alındı', actorName: 'Can Demir', terminalName: 'Bar kasası', amount: 6_000, panel: false, payload: null },
+      { id: 'e3', at: '2026-12-12T10:30:00Z', type: 'VOID_LINE', label: 'Kalem iptali', actorName: 'Ayşe Yılmaz', terminalName: 'Panel', amount: 3_000, panel: true, payload: { reason: 'Hatalı giriş' } },
+    ],
+    refunds: [],
+    panel: { closingLocked: false, editWindowDays: 14, editUntil: null, editable: true, restorable: ['l9'], can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true }, printable: false },
+    ...over,
+  });
+  const posRoutes = (extra: Record<string, Route> = {}) =>
+    routes(ownerAccess(), {
+      [`GET /sales/${SALE_P}`]: posSale(),
+      [`GET /pos-admin/tickets/by-sale/${SALE_P}`]: ticket(),
+      'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' }],
+      'GET /pos/payment-methods': {
+        methods: [
+          { id: 'pm1', kind: 'CASH', name: 'Nakit', archived: false },
+          { id: 'pm2', kind: 'CARD', name: 'Kredi kartı', archived: false },
+          { id: 'pm3', kind: 'ACCOUNT', name: 'Cari', archived: false },
+        ],
+        closingLines: [],
+      },
+      ...extra,
+    });
+
+  it('kalan varken kapat pasif ve nedeni yazılı; olay günlüğü; açık adisyonda "eksik" uyarısı yok', async () => {
+    renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes() });
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 57/ });
+    const section = await within(dialog).findByRole('region', { name: 'Adisyon düzeltme' });
+    expect(within(section).getByText('Satış ekranı adisyonu #57')).toBeInTheDocument();
+    const close = within(section).getByRole('button', { name: 'Adisyonu kapat' });
+    expect(close).toBeDisabled();
+    expect(close).toHaveAccessibleDescription('Kalan ₺40,00 ödenmeden adisyon kapatılamaz.');
+    expect(within(dialog).queryByText(/fiş toplamından .* eksik/)).not.toBeInTheDocument();
+    const log = within(section).getByRole('list', { name: 'Olay günlüğü' });
+    expect(within(log).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringContaining('Adisyon açıldı'),
+      expect.stringContaining('Ödeme alındı₺60,00'),
+      expect.stringContaining('Hatalı giriş'),
+    ]);
+    // Tamamı ödenmiş kalem kaldırılamaz; ötekisi kaldırılabilir; 14 gün içindeki kaldırma geri alınabilir.
+    expect(within(section).getByRole('button', { name: 'Su kalemini kaldır' })).toBeDisabled();
+    expect(within(section).getByRole('button', { name: 'Latte kalemini kaldır' })).toBeEnabled();
+    expect(within(section).getByRole('button', { name: 'Kurabiye kalemini geri al' })).toBeEnabled();
+    expect(within(section).getByRole('button', { name: 'Tekrar yazdır' })).toBeDisabled();
+  });
+
+  it('ödeme ekle: yöntem ve kalan tutar önerilir; kasa kapanışı onaylıysa sunucunun mesajı gösterilir', async () => {
+    const user = userEvent.setup();
+    let locked = false;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, {
+      ...signedIn,
+      routes: posRoutes({
+        [`POST /pos-admin/tickets/${TICKET}/payments`]: () =>
+          locked ? reply(409, { code: 'CLOSING_LOCKED', message: '2026-12-12 gününün kasa kapanışı onaylandı; bu adisyonda parasal düzeltme yapılamaz.' }) : { ticket: ticket().ticket },
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 57/ });
+    await user.click(await within(dialog).findByRole('button', { name: 'Ödeme ekle' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    expect(within(drawer).getByLabelText(/Tutar/)).toHaveValue('40');
+    // Cari ve diğer özel türler panelden alınmaz.
+    await user.click(await within(drawer).findByLabelText(/Ödeme yöntemi/));
+    expect(screen.queryByRole('option', { name: 'Cari' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'Kredi kartı' }));
+    await user.clear(within(drawer).getByLabelText(/Tutar/));
+    await user.type(within(drawer).getByLabelText(/Tutar/), '50');
+    await user.click(within(drawer).getByRole('button', { name: 'Ödemeyi kaydet' }));
+    expect(within(drawer).getByRole('alert')).toHaveTextContent('Tutar kalandan (₺40,00) fazla olamaz.');
+    expect(api.find('POST', `/pos-admin/tickets/${TICKET}/payments`)).toHaveLength(0);
+
+    locked = true;
+    await user.clear(within(drawer).getByLabelText(/Tutar/));
+    await user.type(within(drawer).getByLabelText(/Tutar/), '40');
+    await user.type(within(drawer).getByLabelText(/Not/), 'Havale');
+    await user.click(within(drawer).getByRole('button', { name: 'Ödemeyi kaydet' }));
+    expect(await within(drawer).findByText(/kasa kapanışı onaylandı; bu adisyonda parasal düzeltme yapılamaz/)).toBeInTheDocument();
+    expect(api.find('POST', `/pos-admin/tickets/${TICKET}/payments`)[0].body).toEqual({ paymentMethodId: 'pm2', amount: 4_000, note: 'Havale' });
+  });
+
+  it('kasa kapanışı onaylı günde düzeltme düğmeleri kapalı; kalem kaldırma sebep ister', async () => {
+    const user = userEvent.setup();
+    const { api, unmount } = renderApp(`/panel/fisler?fis=${SALE_P}`, {
+      ...signedIn,
+      routes: posRoutes({ [`GET /pos-admin/tickets/by-sale/${SALE_P}`]: ticket({ panel: { ...ticket().panel, closingLocked: true, closingApprovedByName: 'Ayşe Yılmaz' } }) }),
+    });
+    const section = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    expect(within(section).getByText(/Ayşe Yılmaz tarafından onaylandı/)).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: 'Ödeme ekle' })).toBeDisabled();
+    expect(within(section).queryByRole('button', { name: 'Nakit ödemesini sil' })).not.toBeInTheDocument();
+    expect(api.find('GET', '/pos/payment-methods')).toHaveLength(0);
+    unmount();
+
+    const open = renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({ [`POST /pos-admin/tickets/${TICKET}/lines/l1/remove`]: { ticket: ticket().ticket } }) });
+    const s2 = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    await user.click(within(s2).getByRole('button', { name: 'Latte kalemini kaldır' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Kalemi kaldır' });
+    await user.click(within(confirm).getByRole('button', { name: 'Kaldır' }));
+    expect(within(confirm).getByRole('alert')).toHaveTextContent('Sebep seçin.');
+    await user.click(within(confirm).getByLabelText(/Sebep/));
+    await user.click(await screen.findByRole('option', { name: 'Müşteri vazgeçti' }));
+    await user.clear(within(confirm).getByLabelText(/Adet/));
+    await user.type(within(confirm).getByLabelText(/Adet/), '1');
+    await user.click(within(confirm).getByRole('button', { name: 'Kaldır' }));
+    await waitFor(() => expect(open.api.find('POST', `/pos-admin/tickets/${TICKET}/lines/l1/remove`)).toHaveLength(1));
+    expect(open.api.find('POST', `/pos-admin/tickets/${TICKET}/lines/l1/remove`)[0].body).toEqual({ reason: 'Müşteri vazgeçti', reasonNote: null, quantity: 1 });
+  });
+
+  it('listede açık POS adisyonunun kısmi ödemesi "toplamdan farklı" sayılmaz', async () => {
+    renderApp('/panel/fisler', {
+      ...signedIn,
+      routes: routes(ownerAccess(), { 'GET /sales': salesList([row({ id: SALE_P, externalId: 'POS-57', receiptNo: '57', status: 'OPEN', total: 10_000, paidTotal: 6_000 }), row({ id: SALE_3, receiptNo: '1044', total: 30_000, paidTotal: 29_000 })]) }),
+    });
+    const open = (await screen.findByRole('button', { name: 'Fiş 57 ayrıntısı' })).closest('tr')!;
+    expect(open).not.toHaveTextContent('toplamdan farklı');
+    expect(screen.getByRole('button', { name: 'Fiş 1044 ayrıntısı' }).closest('tr')).toHaveTextContent('toplamdan farklı');
+  });
+
+  it('satış ekranından gelmeyen fişte düzeltme bölümü yok', async () => {
+    renderApp(`/panel/fisler?fis=${SALE_2}`, { ...signedIn, routes: routes(ownerAccess(), { [`GET /sales/${SALE_2}`]: detail() }) });
+    await screen.findByRole('dialog', { name: /Fiş 1043/ });
+    expect(screen.queryByRole('region', { name: 'Adisyon düzeltme' })).not.toBeInTheDocument();
+  });
+});

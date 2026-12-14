@@ -6,6 +6,7 @@
  * yöntemin adı o kaleme eklenir (kapanış formu POS ödemesini doğru kaleme yazar).
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsUUID } from 'class-validator';
 import type { SalePaymentMethod } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -16,9 +17,15 @@ import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMeth
 
 const PERM = 'POS_MANAGE';
 
+/** POS-5: `PUT /pos/payment-methods/order` gövdesi. */
+export class PaymentMethodOrderDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) ids!: string[];
+}
+
 export const DEFAULT_METHODS: ({ kind: SalePaymentMethod; name: string } & Partial<MethodFlags>)[] = [
-  { kind: 'CASH', name: 'Nakit', terminalType: 'CASH', openDrawer: true, showChangeCalculator: true },
-  { kind: 'CARD', name: 'Kredi kartı', terminalType: 'CARD', printReceipt: true },
+  { kind: 'CASH', name: 'Nakit', terminalType: 'CASH', openDrawer: true, showChangeCalculator: true, allowTip: true, fastPayment: true, shortcutKey: 'F8' },
+  { kind: 'CARD', name: 'Kredi kartı', terminalType: 'CARD', printReceipt: true, allowTip: true, fastPayment: true, shortcutKey: 'F9' },
   { kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ];
 
@@ -29,15 +36,49 @@ export interface MethodFlags {
   openDrawer: boolean;
   showChangeCalculator: boolean;
   allowCloseWithoutIntegration: boolean;
+  // ---- POS-5 ----
+  /** Sağlayıcı (yemek kartında MULTINET, PLUXEE, EDENRED, SETCARD, METROPOL, TOKENFLEX ya da serbest; mobilde banka). */
+  provider: string | null;
+  /** Hızlı ödeme düğmesi: tek dokunuşla kalanın tamamı bu yöntemle. */
+  fastPayment: boolean;
+  /** Klavye kısayolu (F1–F12), işletmede tekil. */
+  shortcutKey: string | null;
+  /** Sadakat kullanılan adisyonda bu yöntemle ödeme alınabilir. */
+  loyaltyAllowed: boolean;
+  allowTip: boolean;
 }
 
-export function methodFlags(m: { terminalType: string; printReceipt: boolean; openDrawer: boolean; showChangeCalculator: boolean; allowCloseWithoutIntegration: boolean }): MethodFlags {
+/** POS-5: yöntemi kullanmak için gereken ek yetki (yoksa satış ekranında gösterilmez; sunucu da reddeder). */
+export const METHOD_PERMISSION: Partial<Record<SalePaymentMethod, string>> = { UNPAID: 'POS_UNPAID', LOYALTY: 'POS_LOYALTY', ACCOUNT: 'POS_TAKE_PAYMENT' };
+
+export function methodFlags(m: {
+  kind?: SalePaymentMethod;
+  terminalType: string;
+  printReceipt: boolean;
+  openDrawer: boolean;
+  showChangeCalculator: boolean;
+  allowCloseWithoutIntegration: boolean;
+  provider?: string | null;
+  fastPayment?: boolean;
+  shortcutKey?: string | null;
+  loyaltyAllowed?: boolean;
+  allowTip?: boolean;
+}): MethodFlags & { terminal: boolean; permission: string | null } {
+  const terminalType = (TERMINAL_TYPES as readonly string[]).includes(m.terminalType) ? (m.terminalType as TerminalType) : 'NONE';
   return {
-    terminalType: (TERMINAL_TYPES as readonly string[]).includes(m.terminalType) ? (m.terminalType as TerminalType) : 'NONE',
+    terminalType,
     printReceipt: m.printReceipt,
     openDrawer: m.openDrawer,
     showChangeCalculator: m.showChangeCalculator,
     allowCloseWithoutIntegration: m.allowCloseWithoutIntegration,
+    provider: m.provider ?? null,
+    fastPayment: m.fastPayment ?? false,
+    shortcutKey: m.shortcutKey ?? null,
+    loyaltyAllowed: m.loyaltyAllowed ?? true,
+    allowTip: m.allowTip ?? false,
+    /** Ödeme cihazına gider (kart, yemek kartı uygulaması, mobil, banka QR). */
+    terminal: ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(terminalType),
+    permission: (m.kind && METHOD_PERMISSION[m.kind]) || null,
   };
 }
 
@@ -47,6 +88,12 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   ...(dto.openDrawer !== undefined ? { openDrawer: dto.openDrawer } : {}),
   ...(dto.showChangeCalculator !== undefined ? { showChangeCalculator: dto.showChangeCalculator } : {}),
   ...(dto.allowCloseWithoutIntegration !== undefined ? { allowCloseWithoutIntegration: dto.allowCloseWithoutIntegration } : {}),
+  // POS-5
+  ...(dto.provider !== undefined ? { provider: dto.provider?.trim().toUpperCase() || null } : {}),
+  ...(dto.fastPayment !== undefined ? { fastPayment: dto.fastPayment } : {}),
+  ...(dto.shortcutKey !== undefined ? { shortcutKey: dto.shortcutKey } : {}),
+  ...(dto.loyaltyAllowed !== undefined ? { loyaltyAllowed: dto.loyaltyAllowed } : {}),
+  ...(dto.allowTip !== undefined ? { allowTip: dto.allowTip } : {}),
 });
 
 /**
@@ -70,8 +117,11 @@ export async function activePaymentMethods(tx: Tx, accountId: string, businessId
 
 /** Yeni yöntemde türe göre makul başlangıç: nakit çekmeceyi açar ve para üstünü hesaplar, kart cihaza kart olarak gider. */
 function defaultFlags(kind: SalePaymentMethod): Partial<MethodFlags> {
-  if (kind === 'CASH') return { terminalType: 'CASH', openDrawer: true, showChangeCalculator: true };
-  if (kind === 'CARD') return { terminalType: 'CARD', printReceipt: true };
+  if (kind === 'CASH') return { terminalType: 'CASH', openDrawer: true, showChangeCalculator: true, allowTip: true };
+  if (kind === 'CARD') return { terminalType: 'CARD', printReceipt: true, allowTip: true };
+  // POS-5: mobil ödeme cihaza/QR'a gider; tür kuralı olan yöntemler cihaza gitmez, bahşiş almaz.
+  if (kind === 'MOBILE') return { terminalType: 'MOBILE' };
+  if (kind === 'UNPAID' || kind === 'LOYALTY' || kind === 'STAFF_POINTS' || kind === 'ACCOUNT') return { terminalType: 'NONE', allowTip: false, fastPayment: false };
   return {};
 }
 
@@ -122,6 +172,13 @@ export class PosPaymentMethodsService {
     }
   }
 
+  /** POS-5: kısayol (F1–F12) işletmenin açık yöntemleri arasında tekil. */
+  private async assertUniqueShortcut(tx: Tx, businessId: string, key: string | null | undefined, exceptId?: string) {
+    if (!key) return;
+    const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, shortcutKey: key, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+    if (hit) throw new BadRequestException({ statusCode: 400, code: 'POS_SHORTCUT_TAKEN', message: `${key} kısayolu "${hit.name}" yönteminde kullanılıyor.` });
+  }
+
   private async assertUniqueName(tx: Tx, businessId: string, name: string, exceptId?: string) {
     const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (hit) throw new BadRequestException('Bu adla bir ödeme yöntemi zaten var.');
@@ -133,6 +190,7 @@ export class PosPaymentMethodsService {
       await ensureBusiness(tx, dto.businessId);
       await activePaymentMethods(tx, access.accountId, dto.businessId);
       await this.assertUniqueName(tx, dto.businessId, dto.name);
+      await this.assertUniqueShortcut(tx, dto.businessId, dto.shortcutKey);
       await this.linkClosingLine(tx, dto.businessId, dto.kind, dto.name, dto.closingLineId);
       const max = await tx.posPaymentMethod.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const m = await tx.posPaymentMethod.create({
@@ -143,6 +201,21 @@ export class PosPaymentMethodsService {
     });
   }
 
+  /** POS-5: sıralama. Kimlikler işletmenin yöntemleri olmalı (başka işletmenin kimliği 400); listede olmayanlar sona kalır. */
+  reorder(access: Access, dto: PaymentMethodOrderDto) {
+    this.assertBusiness(access, dto.businessId);
+    const done = this.db.run(access, async (tx) => {
+      const rows = await tx.posPaymentMethod.findMany({ where: { businessId: dto.businessId }, select: { id: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      const own = new Set(rows.map((r) => r.id));
+      const foreign = dto.ids.filter((id) => !own.has(id));
+      if (foreign.length) throw new BadRequestException({ statusCode: 400, code: 'POS_PAYMENT_METHOD_INVALID', message: 'Listede bu işletmeye ait olmayan ödeme yöntemi var.', ids: foreign });
+      const order = [...dto.ids, ...rows.map((r) => r.id).filter((id) => !dto.ids.includes(id))];
+      for (const [i, id] of order.entries()) await tx.posPaymentMethod.update({ where: { id }, data: { sortOrder: i } });
+      await audit(tx, access, { action: 'pos.payment_method_updated', entityType: 'Business', entityId: dto.businessId, meta: { reordered: order } });
+    });
+    return done.then(() => this.list(access, dto.businessId));
+  }
+
   update(access: Access, id: string, dto: UpdatePaymentMethodDto) {
     return this.db.run(access, async (tx) => {
       const m = await tx.posPaymentMethod.findUnique({ where: { id } });
@@ -151,6 +224,7 @@ export class PosPaymentMethodsService {
       const name = dto.name ?? m.name;
       const kind = dto.kind ?? m.kind;
       if (dto.name !== undefined || dto.archived === false) await this.assertUniqueName(tx, m.businessId, name, id);
+      if (dto.shortcutKey !== undefined || dto.archived === false) await this.assertUniqueShortcut(tx, m.businessId, dto.shortcutKey !== undefined ? dto.shortcutKey : m.shortcutKey, id);
       if (dto.archived === true) {
         const left = await tx.posPaymentMethod.count({ where: { businessId: m.businessId, archivedAt: null, id: { not: id } } });
         if (!left) throw new BadRequestException('En az bir ödeme yöntemi açık kalmalı.');

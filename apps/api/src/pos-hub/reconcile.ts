@@ -17,6 +17,8 @@ export interface ReceiptForCheck {
   status: string;
   total: number;
   discountTotal: number;
+  /** POS-5: servis ücreti fiş toplamına dahildir, kalemlerde yoktur (satır toplamına eklenir). */
+  serviceCharge?: number;
   items: { total: number }[];
   payments: { amount: number }[];
 }
@@ -29,7 +31,7 @@ export function receiptIssues(r: ReceiptForCheck, tolerance: number): ReceiptIss
     if (Math.abs(paid - r.total) > tolerance) out.push('PAYMENTS');
   }
   if (r.items.length) {
-    const lines = r.items.reduce((a, i) => a + i.total, 0);
+    const lines = r.items.reduce((a, i) => a + i.total, 0) + (r.serviceCharge ?? 0);
     if (Math.abs(lines - r.total) > tolerance && Math.abs(lines - r.discountTotal - r.total) > tolerance) out.push('ITEMS');
   }
   return out;

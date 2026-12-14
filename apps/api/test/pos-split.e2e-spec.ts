@@ -1,0 +1,98 @@
+/**
+ * POS-5: hesap bölme uçtan uca — 1/n (1000 ₺ / 3 kişi → 333,33 + 333,33 +
+ * 333,34), kişi sayısı sınırı (1 ve 1000 reddedilir), kişiye/kaleme göre
+ * parçalar ve ara ödemeden sonra kalanın kalan kişiye yeniden bölünmesi.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { pos5Setup, Pos5 } from './pos5-kit';
+
+jest.setTimeout(120_000);
+
+describe('POS-5 hesap bölme', () => {
+  let k: Pos5;
+  const cmd = (...a: Parameters<Pos5['kit']['cmd']>) => k.kit.cmd(...a);
+
+  beforeAll(async () => {
+    k = await pos5Setup('Bölmeli Lokanta');
+  });
+  afterAll(async () => k?.close());
+
+  it('1/n: 1000 ₺ 3 kişiye 333,33 + 333,33 + 333,34; son kişi kuruşu öder ve adisyon kapanır', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.buyuk, 1]]);
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 3 } })).ticket;
+    expect(t.split).toEqual({ mode: 'EQUAL', parts: 3, paidParts: 0, nextShare: 33_333 });
+    const amounts: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: i === 1 ? k.methods.card.id : k.methods.cash.id, mode: 'SPLIT' })).ticket;
+      amounts.push(t.payments[i].amount);
+      expect(t.payments[i]).toMatchObject({ mode: 'SPLIT', splitPart: i + 1, splitOf: 3 });
+    }
+    expect(amounts).toEqual([33_333, 33_333, 33_334]);
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 100_000, remaining: 0 });
+    expect(t.split).toMatchObject({ paidParts: 3, nextShare: 0 });
+  });
+
+  it('kişi sayısı 2–999: 1 ve 1000 reddedilir (400); bölme kaldırılabilir', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.buyuk, 1]]);
+    for (const parts of [1, 1000]) {
+      const res = await k.W().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'SET_SPLIT', split: { mode: 'EQUAL', parts } });
+      expect(res.status).toBe(400);
+    }
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 999 } })).ticket;
+    expect(t.split).toMatchObject({ parts: 999, nextShare: 100 });
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: null })).ticket;
+    expect(t.split).toBeNull();
+    expect((await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'SPLIT' }, 400)).code).toBe('POS_SPLIT_NONE');
+  });
+
+  it('ara ödemeden sonra kalan kalan kişiye yeniden bölünür; farklı tutar 1/n bölmeyi bitirir', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.buyuk, 1]]);
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 3 } })).ticket;
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'SPLIT' })).ticket;
+    expect(t.split).toMatchObject({ paidParts: 1, nextShare: 33_333 });
+    // Bir kişi farklı tutar öder: bölme biter.
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: 10_000 })).ticket;
+    expect(t.split).toBeNull();
+    expect(t.remaining).toBe(56_667);
+    // Kalan iki kişiye: 28.333 + 28.334.
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 2 } })).ticket;
+    expect(t.split).toMatchObject({ parts: 2, paidParts: 0, nextShare: 28_333 });
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'SPLIT' })).ticket;
+    expect(t.split.nextShare).toBe(28_334);
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.card.id, mode: 'SPLIT' })).ticket;
+    expect(t.payments.slice(-2).map((p: any) => p.amount)).toEqual([28_333, 28_334]);
+    expect(t.status).toBe('PAID');
+  });
+
+  it('kişiye/kaleme göre bölme: parçalar ayrı ödenir, kalem payları işaretlenir; geçersiz parça 400', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.kebap, 1], [k.items.cay, 3], [k.items.tatli, 1]]);
+    const id = (m: string) => t.lines.find((l: any) => l.menuItemId === m).id;
+    expect((await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'ITEMS', groups: [{ label: 'Ayşe', lines: [{ lineId: id(k.items.cay), quantity: 4 }] }] } }, 400)).code).toBe('POS_SPLIT_INVALID');
+    t = (await cmd(k.W(), t, {
+      type: 'SET_SPLIT',
+      split: {
+        mode: 'ITEMS',
+        groups: [
+          { label: 'Ayşe', lines: [{ lineId: id(k.items.kebap) }, { lineId: id(k.items.cay), quantity: 1 }] },
+          { label: 'Can', lines: [{ lineId: id(k.items.tatli) }, { lineId: id(k.items.cay), quantity: 2 }] },
+        ],
+      },
+    })).ticket;
+    expect(t.split).toEqual({
+      mode: 'ITEMS',
+      groups: [
+        { label: 'Ayşe', lines: [{ lineId: id(k.items.kebap), quantity: 1 }, { lineId: id(k.items.cay), quantity: 1 }], amount: 32_000, paid: false },
+        { label: 'Can', lines: [{ lineId: id(k.items.tatli), quantity: 1 }, { lineId: id(k.items.cay), quantity: 2 }], amount: 14_000, paid: false },
+      ],
+    });
+    // Can kendi parçasını seçip öder; Ayşe sıradaki parçayı.
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.card.id, mode: 'SPLIT', lines: [{ lineId: id(k.items.tatli) }, { lineId: id(k.items.cay) }] })).ticket;
+    expect(t.payments[0]).toMatchObject({ amount: 14_000, splitLabel: 'Can', mode: 'SPLIT' });
+    expect(t.lines.find((l: any) => l.menuItemId === k.items.cay)).toMatchObject({ paidQuantity: 2, unpaidNet: 2_000 });
+    expect(t.split.groups.map((g: any) => g.paid)).toEqual([false, true]);
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'SPLIT' })).ticket;
+    expect(t.payments[1]).toMatchObject({ amount: 32_000, splitLabel: 'Ayşe' });
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 46_000 });
+  });
+});

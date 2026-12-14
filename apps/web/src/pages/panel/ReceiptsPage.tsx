@@ -386,7 +386,8 @@ function openCloseText(r: SaleListRow): string | null {
 
 function ReceiptRow({ row, onOpen }: { row: SaleListRow; onOpen(id: string): void }) {
   const badges = receiptBadges(row);
-  const paidDiffers = row.paidTotal !== null && row.status !== 'CANCELLED' && row.paidTotal !== row.total;
+  // Açık adisyonda kısmi ödeme olağandır (POS-5); "toplamdan farklı" yalnız kapanmış fişte.
+  const paidDiffers = row.paidTotal !== null && row.status !== 'CANCELLED' && row.status !== 'OPEN' && row.paidTotal !== row.total;
   const list = row.total + row.discountTotal;
   return (
     <TableRow hover onClick={() => onOpen(row.id)} sx={{ cursor: 'pointer' }}>

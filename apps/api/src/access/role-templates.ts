@@ -58,6 +58,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ...widest('BUSINESS', ['POS_SELL', 'POS_MANAGE']),
       ...widest('BUSINESS', ['POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER']),
       ...widest('BUSINESS', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
+      ...widest('BUSINESS', ['POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND', 'POS_UNPAID', 'POS_LOYALTY', 'POS_ACCOUNT_MANAGE', 'POS_REOPEN']),
       ...widest('BUSINESS', ['POS_CASH_DRAWER']),
       ['AUDIT_VIEW', 'ACCOUNT'],
       ['ATTENDANCE_SELF', 'OWN'],
@@ -86,6 +87,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ...widest('BRANCH', ['POS_SELL', 'POS_MANAGE']),
       ...widest('BRANCH', ['POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER']),
       ...widest('BRANCH', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
+      ...widest('BRANCH', ['POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND', 'POS_UNPAID', 'POS_LOYALTY', 'POS_ACCOUNT_MANAGE', 'POS_REOPEN']),
       ...widest('BRANCH', ['POS_CASH_DRAWER']),
       ['ATTENDANCE_SELF', 'OWN'],
       ['COUNT_SUBMIT', 'OWN'],
@@ -111,6 +113,9 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ['POS_MOVE_TABLE', 'BRANCH'],
       ['POS_MERGE_TABLE', 'BRANCH'],
       ['POS_MOVE_LINES', 'BRANCH'],
+      // POS-5: ödeme alma ve sadakat; ödeme silme, iade, ödenmez ve cari yöneticinin onayıyla.
+      ['POS_TAKE_PAYMENT', 'BRANCH'],
+      ['POS_LOYALTY', 'BRANCH'],
       // POS-6: vardiya sorumlusu çekmeceyi elle açabilir (her açılış kayıtlı).
       ['POS_CASH_DRAWER', 'BRANCH'],
       ['ATTENDANCE_SELF', 'OWN'],
@@ -146,6 +151,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ['BONUS_SELF', 'OWN'],
       ['LOYALTY_OPERATE', 'BRANCH'],
       ['POS_SELL', 'BRANCH'],
+      ['POS_TAKE_PAYMENT', 'BRANCH'],
     ],
   },
 ];
