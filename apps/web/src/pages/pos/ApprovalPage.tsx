@@ -1,11 +1,14 @@
-import { Alert, Box, Button, Chip, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, Button, Chip, MenuItem, Skeleton, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { DateRangeField } from '../../components/table/DateRangeField';
+import { isDay, parseDay, presetRange, type DayRange } from '../../lib/dateRange';
 import { errorText } from '../../components/common';
 import { useSession } from '../../lib/session';
-import { actions, metrics, pushHandler, type RequestList, states } from './approvals';
+import { actions, metrics, pushHandler, recentMonths, type RequestList, states, waitingForVoid } from './approvals';
 import { ApprovalCard } from './ApprovalCard';
+import { ApprovalNotices } from './ApprovalNotices';
 import { ApprovalSettings } from './ApprovalSettings';
 import { connectLive } from './liveStream';
 
@@ -17,10 +20,16 @@ export function ApprovalPage() {
   const signature = useRef(new URLSearchParams(location.hash.slice(1)).get('sms'));
   const smsId = useRef(params.get('id'));
   const get = (key: string) => params.get(key) ?? '';
-  const change = (k: string, v: string) => {
+  const change = (k: string, v: string): void => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v); else next.delete(k);
     if (k !== 'id') next.delete('id');
+    if (k === 'sube') { next.delete('uye'); next.delete('kisi'); }
+    if (k === 'id' && !v) {
+      next.delete('hesap');
+      if (history) next.set('sekme', 'gecmis');
+      if (get('durum') === 'PENDING' && history) next.delete('durum');
+    }
     setParams(next, { replace: true });
   };
   const { data, error, refetch, isLoading } = useQuery({
@@ -38,61 +47,134 @@ export function ApprovalPage() {
   useEffect(() => {
     if (!accountId) return;
     const handle = pushHandler(accountId, id => openPush.current(id));
-    const onMessage = (e: MessageEvent) => handle(e.data);
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.kind === 'POS_APPROVAL' && e.data.accountId === accountId && e.data.refreshOnly) refresh();
+      else handle(e.data);
+    };
     navigator.serviceWorker?.addEventListener('message', onMessage);
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
-  }, [accountId]);
+  }, [accountId, refresh]);
+
+  const start = useRef<number | null>(null);
+  useEffect(() => {
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refresh]);
 
   const rows = data?.rows ?? [];
   const branch = data?.branches.find(b => b.id === get('sube'));
   const summary = metrics(rows.filter(r => !branch || r.branchId === branch.id));
-  const selected = rows.find(r => r.id === get('id'));
+  const selected = !get('hesap') || get('hesap') === accountId ? rows.find(r => r.id === get('id')) : undefined;
+  const people = new Map(rows.filter(r => r.requesterName && (!branch || r.branchId === branch.id))
+    .map(r => [r.requesterId ?? r.requesterName!, r.requesterName!]));
+  const person = get('uye');
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
+  const now = parseDay(today);
+  const last30 = presetRange('last30', now);
+  const range = isDay(get('ilk')) && isDay(get('son')) ? { from: get('ilk'), to: get('son') } : last30;
+  const setRange = (value: DayRange) => {
+    const next = new URLSearchParams(params);
+    next.delete('id');
+    next.set('ilk', value.from);
+    next.set('son', value.to);
+    setParams(next, { replace: true });
+  };
   const history = selected ? selected.decision !== 'PENDING' : get('sekme') === 'gecmis';
   const filtered = rows.filter(r => {
-    if (selected) return selected === r;
+    if (get('id')) return selected === r;
+    if (person && (r.requesterId ?? r.requesterName) !== person) return false;
     if (history === (r.decision === 'PENDING')) return false;
     const date = new Date(r.createdAt!).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
-    return (!branch || r.branchId === branch.id) && (!get('durum') || r.decision === get('durum') || r.result === get('durum')) &&
+    return (!branch || r.branchId === branch.id) && (!get('durum') || r.decision === get('durum') || r.result === get('durum') ||
+      (get('durum') === 'WAITING_POS' && waitingForVoid(r))) &&
       (!get('islem') || r.action === get('islem')) && (!get('kisi') || r.requesterName?.toLocaleLowerCase('tr').includes(get('kisi').toLocaleLowerCase('tr'))) &&
-      (!get('ilk') || date >= get('ilk')) && (!get('son') || date <= get('son'));
+      date >= range.from && date <= range.to;
   });
-  return <Stack spacing={2}>
+  const ascending = get('sira') === 'artan';
+  filtered.sort((a, b) => (Date.parse(a.createdAt!) - Date.parse(b.createdAt!)) * (ascending ? 1 : -1));
+  return <Stack spacing={2}
+    onTouchStart={e => {
+      const scroll = e.currentTarget.closest('main');
+      start.current = !window.scrollY && !scroll?.scrollTop && e.touches.length === 1 ? e.touches[0].clientY : null;
+    }}
+    onTouchEnd={e => {
+      if (start.current != null && e.changedTouches[0]?.clientY - start.current >= 80) refresh();
+      start.current = null;
+    }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
       <Typography variant="h5" component="h1">Onay talepleri</Typography>
       <Button onClick={refresh}>Yenile</Button>
     </Stack>
-    <Stack direction="row" gap={1} flexWrap="wrap">
-      <Chip label={'Medyan karar süresi · ' + (summary.seconds == null ? '—' : summary.seconds + ' sn')} />
-      <Chip label={'Süresi dolan · %' + summary.expired} />
-    </Stack>
-    <TextField select label="Şube" value={branch?.id ?? ''} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} onChange={e => { change('sube', e.target.value); setSettings(false); }}>
-      <MenuItem value="">Tüm şubeler</MenuItem>
-      {data?.branches.map(b => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
-    </TextField>
-    {branch?.manage && <Button variant="outlined" onClick={() => setSettings(!settings)}>Onaycılar ve kanallar</Button>}
-    {settings && branch?.manage && <ApprovalSettings key={branch.id} branchId={branch.id} />}
-    <Tabs value={history ? 1 : 0} onChange={(_, v) => setParams({ sekme: v ? 'gecmis' : '', sube: get('sube') })}>
+    {!get('id') && <>
+      <Stack direction="row" gap={1} flexWrap="wrap">
+        <Chip label={'Medyan karar süresi · ' + (summary.seconds == null ? '—' : summary.seconds + ' sn')} />
+        <Chip label={'Süresi dolan · %' + summary.expired} />
+        {accountId && user?.id && <ApprovalNotices key={accountId + user.id} accountId={accountId} userId={user.id} />}
+      </Stack>
+      <TextField select label="Şube" value={branch?.id ?? ''} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} onChange={e => { change('sube', e.target.value); setSettings(false); }}>
+        <MenuItem value="">Tüm şubeler</MenuItem>
+        {data?.branches.map(b => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
+      </TextField>
+      {branch?.manage && <Button variant="outlined" onClick={() => setSettings(!settings)}>Onaycılar ve kanallar</Button>}
+      {settings && branch?.manage && <ApprovalSettings key={branch.id} branchId={branch.id} />}
+    </>}
+    <Tabs value={history ? 1 : 0} onChange={(_, v) => {
+      const next = new URLSearchParams(params);
+      for (const key of ['id', 'hesap', 'durum']) next.delete(key);
+      next.set('sekme', v ? 'gecmis' : '');
+      setParams(next);
+    }}>
       <Tab label="Bekleyenler" /><Tab label="Geçmiş" />
     </Tabs>
-    <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px,100%),1fr))' }}>
-      {([['durum', 'Durum', states], ['islem', 'İşlem', actions]] as const).map(([key, label, options]) =>
-        <TextField select key={key} label={label} value={get(key)} onChange={e => {
-          if (key === 'durum') {
-            const p = new URLSearchParams(params);
-            p.delete('id'); p.set(key, e.target.value); p.set('sekme', e.target.value && e.target.value !== 'PENDING' ? 'gecmis' : ''); setParams(p);
-          } else change(key, e.target.value);
-        }}><MenuItem value="">Tümü</MenuItem>{Object.entries(options).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}</TextField>)}
-      <TextField label="Talep eden" value={get('kisi')} onChange={e => change('kisi', e.target.value)} />
-      {['ilk', 'son'].map(k => <TextField key={k} type="date" label={k === 'ilk' ? 'Başlangıç' : 'Bitiş'} InputLabelProps={{ shrink: true }} value={get(k)} onChange={e => change(k, e.target.value)} />)}
-    </Box>
-    {selected && <Button onClick={() => change('id', '')}>Listeye dön</Button>}
+    {!get('id') && <>
+      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px,100%),1fr))' }}>
+        {([['durum', 'Durum', states], ['islem', 'İşlem', actions]] as const).map(([key, label, options]) =>
+          <TextField select key={key} label={label} value={get(key)} onChange={e => {
+            if (key === 'durum') {
+              const p = new URLSearchParams(params);
+              p.delete('id'); p.set(key, e.target.value); p.set('sekme', e.target.value && e.target.value !== 'PENDING' ? 'gecmis' : ''); setParams(p);
+            } else change(key, e.target.value);
+          }}><MenuItem value="">Tümü</MenuItem>{Object.entries(options).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}</TextField>)}
+        <Autocomplete freeSolo options={[...people.keys()]} value={person || null}
+          getOptionLabel={id => people.get(id) ?? id}
+          inputValue={people.get(person) ?? get('kisi')}
+          onInputChange={(_, value, reason) => {
+            if (reason !== 'input' && reason !== 'clear') return;
+            const next = new URLSearchParams(params);
+            next.delete('uye');
+            next.set('kisi', value);
+            setParams(next, { replace: true });
+          }}
+          onChange={(_, id, reason) => {
+            if (reason !== 'selectOption' || !id) return;
+            const next = new URLSearchParams(params);
+            next.delete('kisi');
+            next.set('uye', id);
+            setParams(next, { replace: true });
+          }}
+          renderInput={props => <TextField {...props} label="Talep eden" />} />
+        <TextField select label="Tarih sırası" value={ascending ? 'artan' : 'azalan'} onChange={e => change('sira', e.target.value)}>
+          <MenuItem value="azalan">Önce en yeni</MenuItem><MenuItem value="artan">Önce en eski</MenuItem>
+        </TextField>
+      </Box>
+      <Stack direction="row" gap={1} flexWrap="wrap">
+        <DateRangeField now={now} value={range} onChange={setRange} presets={['today', 'yesterday', 'last7', 'last30', 'thisMonth', 'lastMonth']} />
+        {[2, 3, 6].map(n => <Button key={n} size="small" onClick={() => setRange(recentMonths(today, n))}>Son {n} ay</Button>)}
+        <Button size="small" onClick={() => setParams(history ? { sekme: 'gecmis' } : {})}>Süzgeçleri temizle</Button>
+      </Stack>
+    </>}
+    {get('id') && <Button onClick={() => change('id', '')}>Listeye dön</Button>}
     {error && <Alert severity="error">{errorText(error)}</Alert>}
-    {!filtered.length && <Typography role="status">{isLoading ? 'Talepler yükleniyor…' : 'Gösterilecek talep yok.'}</Typography>}
+    {isLoading && <Stack role="status" aria-label="Talepler yükleniyor" spacing={1}>
+      {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} variant="rounded" height={64} />)}
+    </Stack>}
+    {!isLoading && !error && !filtered.length && <Typography role="status">{get('id') ? 'Talep bulunamadı veya bu hesapta erişiminiz yok.' :
+      history && range.from === last30.from && range.to === today ? 'Son 30 günde gösterilecek talep yok.' : 'Gösterilecek talep yok.'}</Typography>}
     {filtered.map(r => <ApprovalCard key={r.id} row={r} expanded={!!selected} onToggle={() => change('id', selected ? '' : r.id)}
       cancel={data?.branches.find(b => b.id === r.branchId)?.manage}
       decide={async (id, decision, note) => {
         await api.post('/pos/approvals/' + id + '/decision', { decision, note, signature: id === smsId.current ? signature.current ?? undefined : undefined,
-          channel: window.innerWidth < 600 ? 'APP' : branch ? 'VENUE_PANEL' : 'PANEL' });
+          channel: window.matchMedia?.('(display-mode: standalone)').matches ? 'APP' : branch ? 'VENUE_PANEL' : 'PANEL' });
         await refetch();
       }} />)}
   </Stack>;

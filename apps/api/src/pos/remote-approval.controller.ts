@@ -86,6 +86,6 @@ export class ApprovalTerminalController {
   @HttpCode(200)
   async decide(@Headers() h: PosHeaders, @Id() id: string, @Body() dto: DecisionDto) {
     const ctx = await this.staff(h);
-    return this.service.decide(ctx.access, id, dto, 'TERMINAL', ctx.branchId);
+    return this.service.decide(ctx.access, id, dto, 'TERMINAL', ctx);
   }
 }

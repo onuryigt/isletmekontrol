@@ -7,7 +7,7 @@ import type { PosApprovalRequest } from '@prisma/client';
 import { MemoryPushSender } from '../notifications/push';
 import { MemorySmsSender } from '../phone/sms';
 import { PreviewRuleDto } from './ops.dto';
-import { ACTION_PERMISSION } from './ops-policy';
+import { ACTION_PERMISSION, APPROVAL_ACTIONS } from './ops-policy';
 import type { MemberAccess } from './members';
 
 class DestinationDto {
@@ -20,7 +20,7 @@ export class RemotePolicyDto {
   @IsIn(['WAIT', 'REJECT']) timeout!: 'WAIT' | 'REJECT';
   @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsUUID('all', { each: true }) roles!: string[];
   @IsArray() @ArrayMaxSize(200) @ArrayUnique((p) => p?.membershipId) @Type(() => DestinationDto) @ValidateNested({ each: true }) people!: DestinationDto[];
-  @IsArray() @ArrayMaxSize(8) @ArrayUnique((p) => p?.action) @Type(() => PreviewRuleDto) @ValidateNested({ each: true }) rules!: PreviewRuleDto[];
+  @IsArray() @ArrayMaxSize(APPROVAL_ACTIONS.length) @ArrayUnique((p) => p?.action) @Type(() => PreviewRuleDto) @ValidateNested({ each: true }) rules!: PreviewRuleDto[];
 }
 
 export class DecisionDto {
@@ -39,7 +39,7 @@ export function deadlines(now: Date, policy: RemotePolicyDto) {
   return { smsAt, expiresAt };
 }
 
-export function eligible(m: MemberAccess, branch: { id: string; businessId: string }, action: string, policy: RemotePolicyDto) {
+export function eligible(m: Pick<MemberAccess, 'access' | 'membershipId'>, branch: { id: string; businessId: string }, action: string, policy: RemotePolicyDto) {
   const permission = ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
   const selected = !policy.roles.length && !policy.people.length || policy.roles.includes(m.access.roleId) || policy.people.some(p => p.membershipId === m.membershipId);
   return selected && !!permission && m.access.coversBranch('POS_APPROVE', branch) && m.access.coversBranch(permission, branch);
@@ -68,31 +68,33 @@ export function assertPending(row: PosApprovalRequest, now: Date) {
 
 export function failureCode(error: unknown, action: string) {
   const code = error instanceof HttpException ? (error.getResponse() as { code?: string }).code : null;
+  if (error instanceof HttpException && error.getStatus() === 404) return 'targets_changed';
   switch (code) {
     case 'POS_TICKET_CLOSED': case 'TICKET_CLOSED': return 'receipt_closed';
-    case 'POS_TICKET_PAID': case 'paid_amount_exceeded': return 'paid_amount_exceeded';
-    case 'TICKET_LOCKED': case 'receipt_locked': return 'receipt_locked';
+    case 'LINE_PAID': case 'TICKET_OVERPAID': case 'POS_TICKET_PAID': case 'paid_amount_exceeded': return 'paid_amount_exceeded';
+    case 'TICKET_FISCAL_LOCKED': case 'TICKET_LOCKED': case 'receipt_locked': return 'receipt_locked';
     case 'POS_APPROVER_INVALID': case 'not_approver': return 'not_approver';
     case 'NOTE_REQUIRED': return 'note_required';
+    case 'POS_PAYMENT_STATE': case 'POS_PAYMENT_NOT_FOUND': case 'POS_REFUND_INVALID':
+    case 'POS_TARGET_AMBIGUOUS': case 'POS_UNDO_STALE': case 'TABLE_OCCUPIED':
     case 'TICKET_VERSION': case 'targets_changed': return 'targets_changed';
     default: return action === 'PRICE_DROP' || action === 'PRICE_INCREASE' ? 'price_change_failed' : action === 'PAYMENT_DELETE' ? 'payment_removal_failed' : 'apply_error';
   }
 }
 
-/** POS-9 gerçek ÖKC kilidini, POS-5 ödeme silme ön iznini burada sağlayacak. */
+/** Dış kanallar deneme sürücüsünde kalır. */
 @Injectable()
 export class ApprovalDevices {
   readonly push = new MemoryPushSender();
   readonly sms = new MemorySmsSender();
-  readonly locked = new Set<string>();
-  /** POS-5 bağlanana kadar ödenen tutar kısıtını yalnız deneme adisyonları için bildirir. */
-  readonly paidAmountExceeded = new Set<string>();
+}
 
-  check(accountId: string, ticketId: string) {
-    const key = accountId + ':' + ticketId;
-    if (this.paidAmountExceeded.has(key)) throw approvalError(409, 'paid_amount_exceeded', 'Ödenen tutar aşılıyor.');
-    if (this.locked.has(key)) throw approvalError(409, 'receipt_locked', 'Adisyon ÖKC işleminde.');
-  }
+export function deviceFor(policy: RemotePolicyDto, memberId: string) {
+  return policy.people.find(p => p.membershipId === memberId)?.terminalId;
+}
+
+export function canDecideHere(policy: RemotePolicyDto, memberId: string, terminalId?: string) {
+  return terminalId === undefined || (!!terminalId && deviceFor(policy, memberId) === terminalId);
 }
 
 export function requireVersion(value?: string) {

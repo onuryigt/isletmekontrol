@@ -14,9 +14,9 @@ interface Policy {
 }
 interface Settings {
   limits: (RoleLimitValues & { role: { name: string } })[];
-  people: Choice[]; roles: Choice[]; terminals: Choice[]; settings: Policy; recent: { type: string; amount: number }[];
+  people: (Choice & { scope: string; roleId: string })[]; roles: Choice[]; terminals: Choice[]; settings: Policy; recent: { type: string; amount: number }[];
 }
-const commands = { TREAT: 'TREAT', LINE_VOID: 'VOID_LINE', WASTE: 'WASTE_LINE', TICKET_CANCEL: 'CANCEL_TICKET', PRICE_DROP: 'PRICE_OVERRIDE', DISCOUNT: 'DISCOUNT', PAYMENT_DELETE: 'PAYMENT_DELETE', REFUND: 'REFUND' };
+const commands = { TREAT: 'TREAT', LINE_VOID: 'VOID_LINE', WASTE: 'WASTE_LINE', TICKET_CANCEL: 'CANCEL_TICKET', PRICE_DROP: 'PRICE_OVERRIDE', DISCOUNT: 'DISCOUNT', PAYMENT_DELETE: 'PAYMENT_VOID', REFUND: 'REFUND', PAYMENT_EDIT: 'PAYMENT_EDIT', REOPEN: 'REOPEN' };
 
 export function ApprovalSettings({ branchId }: { branchId: string }) {
   const { api } = useSession();
@@ -32,14 +32,29 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
   if (!data) return <Typography>{error || 'Ayarlar yükleniyor…'}</Typography>;
   const p = data.settings;
   const update = (change: Partial<Policy>) => { setSaved(false); setData({ ...data, settings: { ...p, ...change } }); };
+  const center = data.people.filter(m => m.scope === 'ACCOUNT');
+  const active = data.people.filter(m => p.roles.includes(m.roleId) || p.people.some(person => person.membershipId === m.id));
+  const obsolete = p.people.filter(person => !data.people.some(m => m.id === person.membershipId) ||
+    (person.terminalId && !data.terminals.some(t => t.id === person.terminalId)));
+  const roles = p.roles.filter(id => data.roles.some(r => r.id === id));
   return <Stack spacing={1.5} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
     <Typography variant="h6">Şubede onay verebilenler</Typography>
     <Typography variant="body2">Rol veya kişi seçin. Rol üzerinden eklenenlere telefondan bildirim gider. Terminal seçimi o kişinin kanalını değiştirir.</Typography>
     {data.roles.map(r => <FormControlLabel key={r.id} label={r.name} control={<Checkbox checked={p.roles.includes(r.id)}
       onChange={(_, on) => update({ roles: on ? [...p.roles, r.id] : p.roles.filter(id => id !== r.id) })} />} />)}
+    <Typography variant="body2">Seçilen {active.length} kişi · Genel merkez {active.filter(m => m.scope === 'ACCOUNT').length}</Typography>
+    {(obsolete.length > 0 || roles.length < p.roles.length) && <Alert severity="warning" action={<Button onClick={() =>
+      update({ roles, people: p.people.filter(person => !obsolete.includes(person)) })}>Temizle</Button>}>
+      Kullanılamayan kişi, rol veya cihaz var. Temizleyip yeniden seçin.
+    </Alert>}
+    {center.length > 0 && <Button variant="outlined" onClick={() => update({ people: [...p.people,
+      ...center.filter(m => !p.people.some(person => person.membershipId === m.id)).map(m => ({ membershipId: m.id }))] })}>
+      Genel merkezden tümünü seç ({center.length})
+    </Button>}
     {data.people.map(m => {
       const who = p.people.find(person => person.membershipId === m.id);
-      return <TextField key={m.id} label={m.name} select value={who ? who.terminalId || 'APP' : 'ROLE'} onChange={e => {
+      return <TextField key={m.id} label={m.name} helperText={[m.scope === 'ACCOUNT' ? 'Genel merkez' : m.scope === 'BUSINESS' ? 'İşletme' : 'Şube',
+        data.roles.find(r => r.id === m.roleId)?.name, p.roles.includes(m.roleId) && !who ? 'Rolden seçili' : ''].filter(Boolean).join(' · ')} select value={who ? who.terminalId || 'APP' : 'ROLE'} onChange={e => {
         const value = e.target.value;
         const people = p.people.filter(person => person.membershipId !== m.id);
         if (value !== 'ROLE') people.push({ membershipId: m.id, terminalId: value === 'APP' ? undefined : value });

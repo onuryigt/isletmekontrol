@@ -117,7 +117,7 @@ export function usePayments(d: PaymentDeps) {
   const onDrawer = usePosShell()?.onDrawer;
   const ref = useRef(d);
   ref.current = d;
-  const approval = useApproval(d.api);
+  const approval = useApproval(d.api, d.online);
   const s = useMemo(() => paySettings(d.settings), [d.settings]);
   const can = useMemo(() => payCan(d.ops, d.can), [d.ops, d.can]);
   const fKeys = useMemo(() => fKeyMap(d.methods), [d.methods]);
@@ -500,7 +500,12 @@ export function usePayments(d: PaymentDeps) {
         onClose={() => setSpecial(null)}
         onSubmit={async (v) => {
           const dd = ref.current;
-          const res = await approval.run((a) => dd.run({ type: 'PAYMENT_VOID', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), ...(a ? { approval: a } : {}) }), `${p.name} · ${fmtMoney(p.amount)} silme`);
+          const cmd: TicketCommand = { type: 'PAYMENT_VOID', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
+          const res = await approval.run(a => dd.run({ ...cmd, ...(a ? { approval: a } : {}) }), `${p.name} · ${fmtMoney(p.amount)} silme`, undefined,
+            dd.server ? { ticket: dd.server, cmd, sent: () => {
+              setSpecial(null);
+              dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
+            } } : undefined);
           if (!res) return;
           setSpecial(null);
           const now = res.payments.find((x) => x.id === p.id);
@@ -512,7 +517,12 @@ export function usePayments(d: PaymentDeps) {
     const p = sp.payment;
     specialLayer = <EditPaymentDialog payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
       const dd = ref.current;
-      const res = await approval.run((a) => dd.run({ type: 'PAYMENT_EDIT', paymentId: p.id, paymentMethodId: methodId, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), ...(a ? { approval: a } : {}) }), `${p.name} → yöntem düzeltme`);
+      const cmd: TicketCommand = { type: 'PAYMENT_EDIT', paymentId: p.id, paymentMethodId: methodId, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
+      const res = await approval.run(a => dd.run({ ...cmd, ...(a ? { approval: a } : {}) }), `${p.name} → yöntem düzeltme`, undefined,
+        dd.server ? { ticket: dd.server, cmd, sent: () => {
+          setSpecial(null);
+          dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
+        } } : undefined);
       if (!res) return;
       setSpecial(null);
       dd.notify({ severity: 'success', text: 'Ödeme yöntemi düzeltildi.' });
@@ -622,13 +632,14 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
     async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
       // Listedeki sürüm eski olabilir: güncel hal okunur.
       ticket = await api.getTicket(ticket.id).catch(() => ticket);
-      return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`).catch((err) => {
+      return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`, undefined,
+        { ticket, cmd, sent: () => { onClose(); notify({ severity: 'info', text: `#${ticket.number} için onay istendi.` }); } }).catch((err) => {
         // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
         if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => sendDirect(api, ticket, { ...cmd, approval: a } as TicketCommand, { retryDelays }), label, APPROVAL(action, label, amount));
         throw err;
       });
     },
-    [api, retryDelays, approval],
+    [api, retryDelays, approval, onClose, notify],
   );
 
   let specialLayer: ReactNode;

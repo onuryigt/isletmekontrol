@@ -1143,7 +1143,9 @@ export class PosTicketsService {
 
   /** Talep denemesi de aynı kapıdan geçer. Onaysız biten deneme mutlaka geri alınır. */
   async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
-    if (!POS4_COMMANDS.has(dto.type) || dto.approval) throw bad('POS_COMMAND_INVALID', 'Bu işlem için uzaktan onay istenemez.');
+    const payment = dto.type === 'PAYMENT_VOID' || PAID_TICKET_COMMANDS.has(dto.type);
+    if (payment && !canTakePayment((await this.settingsFor(tx, ctx)).role)) throw new ForbiddenException('Ödeme işlemi için kasa gerekir.');
+    if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', 'Bu işlem için uzaktan onay istenemez.');
     try {
       await this.apply(tx, ctx, id, dto);
     } catch (err) {
@@ -1157,13 +1159,17 @@ export class PosTicketsService {
   }
 
   async applyRequest(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto, approver: NonNullable<OpsEnv['approver']>) {
-    const r = await this.apply(tx, ctx, id, dto, approver);
+    const after = emptyAfter();
+    const r = await this.apply(tx, ctx, id, dto, approver, after);
     if (r.duplicate) throw new ConflictException({ code: 'targets_changed' });
     onCommit(() => {
       this.announce(ctx, r);
       for (const o of r.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
       if (r.floor) this.events.publish(ctx.branchId, { type: 'floor' });
     });
+    // Cihaz işi yalnız başarılı veritabanı işleminden sonra başlatılır.
+    if (after.voids.length || after.refunds.length) return () => this.afterCommand(ctx, id, after, r);
+    return null;
   }
 
   private async apply(
@@ -1203,6 +1209,7 @@ export class PosTicketsService {
     if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
     const cfg = await this.settingsFor(tx, ctx);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
+    if (approver?.request && POS5_COMMANDS.has(dto.type) && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
     let payload: Record<string, unknown> = {};
     const active = t.lines.filter((l) => !l.removedAt);
     const live = active;
