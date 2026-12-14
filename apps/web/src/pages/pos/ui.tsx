@@ -47,6 +47,22 @@ export function categoryColor(color: string | null | undefined, index: number): 
   return FALLBACK_COLORS[((index % FALLBACK_COLORS.length) + FALLBACK_COLORS.length) % FALLBACK_COLORS.length];
 }
 
+/**
+ * Yalnız ekran okuyucunun gördüğü metin. MUI `sx`'te `width: 1` %100 demektir;
+ * 1 px için birim yazılmalı (yoksa öğe sayfayı yana genişletir).
+ */
+export const srOnly = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  margin: '-1px',
+  padding: 0,
+  border: 0,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
 /** Büyük rakam yazısı. */
 export const displayNumberSx = { fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' } as const;
 
