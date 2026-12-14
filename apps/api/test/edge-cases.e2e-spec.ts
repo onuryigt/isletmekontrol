@@ -321,6 +321,6 @@ describe('kenar durumları', () => {
       // Başka hesabın kaydına yazan uç 2xx dönmemeli; dönenler yalnızca kendi kullanıcısına ait işlemler olabilir.
       expect(writes.filter((w) => !/\/notifications\/|\/me\//.test(w))).toEqual([]);
       // Tarama her uç için birkaç istek atar; uç sayısı her fazla büyüdüğü için süresi de büyür.
-    }, 180_000);
+    }, 360_000); // Her uç denenir; POS uçları çoğaldıkça süre uzuyor (main CI: ~150 → ~199 sn), sınır 180 sn idi.
   });
 });
