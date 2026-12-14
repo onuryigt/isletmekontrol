@@ -363,7 +363,12 @@ export class AttendanceService {
     const action = dto.action ?? 'auto';
     {
       // Başka hesabın kioskü RLS yüzünden hiç görünmez.
-      const device = await tx.kioskDevice.findUnique({ where: { id: src.deviceId } });
+      // Eşlenmiş satış terminali de süreli mesai QR'ı gösterebilir. Sayısal kod yalnız kioska aittir.
+      const device = await tx.kioskDevice.findUnique({ where: { id: src.deviceId } }) ??
+        (src.method === 'QR' ? await tx.posTerminal.findFirst({
+          where: { accountId: access.accountId, id: src.deviceId },
+          select: { id: true, branchId: true, revokedAt: true, tokenHash: true },
+        }) : null);
       if (!device) throw qrError('forbidden', 'QR_OTHER_ACCOUNT', 'Bu QR kod sizin işletmenize ait değil.');
       if (device.revokedAt || !device.tokenHash) throw qrError('bad', 'QR_KIOSK_REVOKED', 'Bu kiosk artık kullanılmıyor. Yöneticinize haber verin.');
       const wp = await workplacesOf(tx, access.membershipId);

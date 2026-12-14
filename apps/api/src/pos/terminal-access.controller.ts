@@ -7,6 +7,9 @@ import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
 import { appUrl } from '../mail/mail';
+import { recordDurations } from '../workforce/breaks';
+import { qrKeyFromEnv, signQr } from '../workforce/kiosk-qr';
+import { startOfLocalDay } from './approvals';
 import { AttendanceService } from '../workforce/attendance.service';
 import { PositionDto, TaskDoneDto } from '../workforce/dto';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
@@ -94,19 +97,56 @@ export class TerminalAccessController {
     return { ok: true };
   }
 
+  /** PIN ekranında da kullanılabilir. Satış oturumu vermez, telefonun mesai yetkisi gerekir. */
+  @Public()
+  @Post('attendance-qr')
+  @HttpCode(200)
+  async attendanceQr(@Headers() h: PosHeaders) {
+    const { terminalId } = await this.auth.terminal(h.authorization, { write: true });
+    const now = Date.now();
+    const key = qrKeyFromEnv();
+    const shift = signQr(key, terminalId, now, 'shift');
+    const pause = signQr(key, terminalId, now, 'break');
+    const draw = (token: string) => QRCode.toString(appUrl() + '/m/qr#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+    return { shift: await draw(shift.token), pause: await draw(pause.token), refreshMs: shift.refreshAt.getTime() - now };
+  }
+
   @Public()
   @Get('work')
   async work(@Headers() h: PosHeaders) {
-    const { access, branchId, membershipId, timezone } = await this.auth.staff(h.authorization, h['x-pos-session']);
+    const { access, accountId, businessId, branchId, membershipId, timezone } = await this.auth.staff(h.authorization, h['x-pos-session']);
+    const now = new Date();
+    const since = startOfLocalDay(timezone, now);
     const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone });
-    const today = calendar.format(new Date());
-    const tasks = access.has('TASK_VIEW') ? (await this.tasks.list(access, { branchId, status: 'OPEN' })).filter(t => t.canComplete && (!t.dueAt || calendar.format(t.dueAt) <= today))
-      .map(t => ({ id: t.id, title: t.title, photoRequired: t.photoRequired, noteRequired: t.noteRequired, checklist: t.checklist.map(i => i.id) })) : [];
+    const today = calendar.format(now);
+    const visible = access.has('TASK_VIEW') ? await this.tasks.list(access, { branchId }) : [];
+    const tasks = visible.filter(t => t.status === 'OPEN' && t.canComplete && (!t.dueAt || calendar.format(t.dueAt) <= today))
+      .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, photoRequired: t.photoRequired, noteRequired: t.noteRequired, checklist: t.checklist.map(i => i.id) }));
+    const completed = visible.filter(t => t.status === 'DONE' && t.completedAt && t.completedAt >= since)
+      .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, at: t.completedAt, by: t.completedByName }));
     return this.db.run(access, async tx => {
-      const now = new Date();
-      const open = await tx.attendanceRecord.findMany({ where: { branchId, clockOutAt: null }, select: { membershipId: true, breaks: { where: { endedAt: null }, select: { id: true } } } });
-      const shift = access.has('ATTENDANCE_SELF') && await tx.shift.findFirst({ where: { membershipId, branchId, startsAt: { lte: now }, endsAt: { gt: now } } });
-      return { present: open.length, onBreak: open.filter(a => a.breaks.length).length, start: !!shift && !open.some(a => a.membershipId === membershipId), tasks };
+      const team = access.coversBranch('ATTENDANCE_VIEW', { id: branchId, businessId });
+      const self = access.has('ATTENDANCE_SELF');
+      // Şube mevcudu için ad, süre ve geçmiş okunmaz.
+      const open = await tx.attendanceRecord.findMany({
+        where: { accountId, branchId, clockOutAt: null },
+        select: { membershipId: true, breaks: { where: { endedAt: null }, select: { endedAt: true } } },
+      });
+      const records = !team && !self ? [] : await tx.attendanceRecord.findMany({
+        where: { accountId, branchId, ...(!team && { membershipId }), OR: [{ clockOutAt: null }, { clockOutAt: { gte: since } }] },
+        select: { membershipId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true,
+          membership: { select: { user: { select: { fullName: true } } } },
+          breaks: { select: { startedAt: true, endedAt: true, paid: true } } },
+        orderBy: { clockInAt: 'desc' },
+      });
+      const attendance = records.map(r => {
+        const duration = recordDurations(r, now);
+        return { name: r.membership.user.fullName, start: r.clockInAt, end: duration.missingClockOut ? null : r.clockOutAt,
+          minutes: duration.netMinutes, pause: duration.breakMinutes, resting: r.breaks.some(b => !b.endedAt) };
+      });
+      const shift = self && await tx.shift.findFirst({ where: { accountId, membershipId, branchId, startsAt: { lte: now }, endsAt: { gt: now } } });
+      return { present: open.length, onBreak: open.filter(a => a.breaks.some(b => !b.endedAt)).length,
+        start: !!shift && !open.some(a => a.membershipId === membershipId), timezone, tasks, completed, attendance };
     });
   }
 

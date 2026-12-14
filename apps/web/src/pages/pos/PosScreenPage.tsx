@@ -13,6 +13,9 @@ import { readStaffSession, readTerminalToken, writeStaffSession, writeTerminalTo
 import { useSession } from '../../lib/session';
 import { usePosLive } from './floorHooks';
 import { PairScreen } from './PairScreen';
+import { LanguageScope } from './terminalLanguage';
+import type { Destination } from './TerminalTools';
+import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
@@ -35,6 +38,7 @@ export interface PosScreenProps {
 
 export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
+  const [destination, setDestination] = useState<Destination>();
   const [session, setSession] = useState<StaffSession | null>(() => (readTerminalToken() ? readStaffSession() : null));
   const [home, setHome] = useState<TerminalHome | null>(null);
   const [homeError, setHomeError] = useState<unknown>(null);
@@ -129,7 +133,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
   // POS-3: canlı akış (personel girişliyken).
   const live = usePosLive(api, !!session && !!home, (err) => void onFatal(err), { fetchImpl, backoffMs: liveBackoffMs });
 
-  const onSession = useCallback((s: StaffSession) => {
+  const onSession = useCallback((s: StaffSession, target?: Destination) => {
     if (sessionRef.current) return;
     if (home) {
       const key = 'ik.pos.recent.' + home.terminal.id;
@@ -140,7 +144,11 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
     }
     writeStaffSession(s);
     sessionRef.current = s.sessionToken;
+    setDestination(target);
     setSession(s);
+    if (target === 'kitchen') shellNav.go('/mutfak');
+    else if (target === 'delivery') shellNav.go('/satis/paket');
+    else if (target && window.location.pathname === '/satis/paket') window.history.replaceState(window.history.state, '', '/satis');
   }, [home]);
 
   if (moduleError) {
@@ -174,9 +182,8 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
     return <LoadingScreen />;
   }
 
-  if (!session) {
-    return <PinScreen api={api} key={reload} home={home} login={api.login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} />;
-  }
-
-  return <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
+  return <LanguageScope.Provider value={{ id: home.terminal.id, languages: home.settings?.settings.languages }}>
+    {!session ? <PinScreen api={api} key={reload} home={home} login={api.login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} /> :
+      <TerminalApp destination={destination ?? (new URLSearchParams(window.location.search).get('ekran') === 'masalar' ? 'floor' : undefined)} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />}
+  </LanguageScope.Provider>;
 }

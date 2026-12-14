@@ -5,6 +5,10 @@ import LockIcon from '@mui/icons-material/Lock';
 import { Alert, Box, Button, ButtonBase, Link, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import { AttendanceCode } from './AttendancePanel';
+import { LanguagePicker } from './LanguagePicker';
+import type { Destination } from './TerminalTools';
 import { TerminalQr } from './TerminalQr';
 import { useLanguage } from './terminalLanguage';
 import { VersionBanner } from './VersionBanner';
@@ -66,13 +70,25 @@ export function PinScreen({
   login(membershipId: string, pin: string): Promise<StaffSession>;
   /** D1-11: ad seçmeden PIN'le giriş (verilmezse yalnız adla giriş). */
   directLogin?(pin: string): Promise<StaffSession>;
-  onSession(s: StaffSession): void;
+  onSession(s: StaffSession, destination?: Destination): void;
   /** Genel hatalar (eşleme düştü, modül kapalı): true dönerse ele alındı. */
   onFatal(err: unknown): boolean;
 }) {
   const ds = useDs();
   const now = useClock();
-  const { t, toggle } = useLanguage();
+  const { t } = useLanguage();
+  const [target, setTarget] = useState<Destination>();
+  const next = useRef<Destination | undefined>(undefined);
+  const enter = useCallback((s: StaffSession) => onSession(s, next.current), [onSession]);
+  const destinations = {
+    floor: t('Masalar', 'Tables'), tasks: t('Görevler', 'Tasks'), shift: t('QR mesai', 'QR attendance'),
+    delivery: t('Paket servis', 'Delivery'), cash: t('Kasa ve vardiya', 'Register and shift'),
+    expense: t('Giderler', 'Expenses'), kitchen: t('Mutfak ekranı', 'Kitchen display'),
+  };
+  function choose(key: Destination) {
+    next.current = next.current === key ? undefined : key;
+    setTarget(next.current);
+  }
   let recent: string[] = [];
   try { recent = JSON.parse(localStorage.getItem('ik.pos.recent.' + home.terminal.id) ?? '[]'); } catch { /* İlk kullanım. */ }
   const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
@@ -90,7 +106,7 @@ export function PinScreen({
             {home.terminal.branchName} · {home.terminal.name}
           </Typography>
         </Box>
-        <Button sx={{ minHeight: 48 }} onClick={toggle}>{t('English', 'Türkçe')}</Button>
+        <LanguagePicker />
         <Box sx={{ textAlign: 'right' }}>
           <Typography sx={{ ...displayNumberSx, fontSize: 26, lineHeight: 1 }} aria-label="Saat">
             {timeOf(now)}
@@ -99,8 +115,12 @@ export function PinScreen({
             {fmtLongDay(now)}
           </Typography>
         </Box>
-        <MoreMenu locked />
+        <MoreMenu locked extra={(['cash', 'expense', 'kitchen'] as const).map(key => ({
+          key, label: destinations[key], hint: t('PIN gerekli', 'PIN required'), icon: <AccessTimeIcon />, run: () => choose(key),
+        }))} />
       </Box>
+      {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
+      {api && target === 'shift' && <AttendanceCode api={api} />}
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 2, lg: 4 } }}>
         {!selected && recent.length > 0 && <Stack alignItems="center">
           <Typography>{t('Son kullanıcılar', 'Recent users')}</Typography>
@@ -115,7 +135,7 @@ export function PinScreen({
             onBack={home.staff.length > 1 ? () => setSelected(null) : undefined}
             submitPin={(pin) => login(selected.membershipId, pin)}
             autoLength={selected.pinLength ?? null}
-            onSession={onSession}
+            onSession={enter}
             onFatal={onFatal}
           />
         ) : direct ? (
@@ -124,15 +144,19 @@ export function PinScreen({
               <StaffPicker staff={home.staff} onPick={setSelected} />
             </Box>
             <Box component="section" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')} sx={{ order: { xs: 1, md: 2 }, justifySelf: 'center', width: '100%', maxWidth: 380, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '18px', p: { xs: 2, sm: 2.5 } }}>
-              <PinPad title={t("PIN'inizi girin", 'Enter your PIN')} subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={onSession} onFatal={onFatal} />
+              <PinPad title={t("PIN'inizi girin", 'Enter your PIN')} subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={enter} onFatal={onFatal} />
             </Box>
           </Box>
         ) : (
           <StaffPicker staff={home.staff} onPick={setSelected} />
         )}
-        {api && <TerminalQr api={api} onSession={onSession} />}
+        {api && target !== 'shift' && <TerminalQr api={api} onSession={enter} />}
       </Box>
       <HelpFooter />
+      <Box component="nav" aria-label="Terminal" sx={{ position: 'sticky', bottom: 0, bgcolor: ds.surface, display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', borderTop: '1px solid ' + ds.line }}>
+        {(['floor', 'tasks', 'shift', 'delivery'] as const).map(key =>
+          <Button key={key} aria-pressed={target === key} variant={target === key ? 'contained' : 'text'} sx={{ minHeight: 48, minWidth: 0, lineHeight: 1.15, overflowWrap: 'anywhere' }} onClick={() => choose(key)}>{destinations[key]}</Button>)}
+      </Box>
     </Box>
   );
 }
@@ -379,7 +403,7 @@ function PinPad({
       </Box>
       <Typography variant="caption" color="text.secondary" textAlign="center">
         {autoLength
-          ? t(`PIN ${autoLength} hanedir. Son hanede kendiliğinden girilir. Klavyeden de yazabilirsiniz.`, `Enter your ${autoLength}-digit PIN to sign in automatically.`)
+          ? t(`PIN ${autoLength} hanedir. Son hanede kendiliğinden girilir. Klavyeden de yazabilirsiniz.`, 'Enter your {n}-digit PIN to sign in automatically.').replace('{n}', String(autoLength))
           : t('PIN 4–6 hanedir. Klavyeden de yazabilirsiniz. Enter ile girin.', 'Enter a 4–6 digit PIN and press Enter.')}
       </Typography>
     </Stack>

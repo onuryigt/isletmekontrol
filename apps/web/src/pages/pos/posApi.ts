@@ -12,8 +12,12 @@ import type { ReceiptDetail, ReceiptPage } from '../../lib/posD1a';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 
 export const POS_VERSION = 2;
+export interface AttendanceQr { shift: string; pause: string; refreshMs: number }
 export interface TerminalWork {
-  tasks: { id: string; title: string; photoRequired: boolean; noteRequired: boolean; checklist: unknown[] }[];
+  timezone?: string;
+  completed?: { id: string; title: string; dueAt: string | null; by: string | null; at: string }[];
+  attendance?: { name: string; start: string; end: string | null; minutes: number; pause: number; resting: boolean }[];
+  tasks: { id: string; title: string; dueAt?: string | null; photoRequired: boolean; noteRequired: boolean; checklist: unknown[] }[];
   present: number; onBreak: number; start: boolean;
 }
 export interface LoginQr { token: string; svg: string; expiresAt: string }
@@ -68,6 +72,7 @@ export function createPosApi(deps: PosApiDeps) {
     logout: () => api.post('/pos/terminal/logout', {}, staff()),
     qr: () => api.post<LoginQr>('/pos/terminal/qr', {}, NO_ACCOUNT),
     consume: (token: string) => api.post<StaffSession | { pending: true }>('/pos/terminal/qr/session', { token }, NO_ACCOUNT),
+    attendanceQr: () => api.post<AttendanceQr>('/pos/terminal/attendance-qr', {}, NO_ACCOUNT),
     work: () => api.get<TerminalWork>('/pos/terminal/work', staff()),
     clockIn: () => api.post('/pos/terminal/clock-in', {}, staff()),
     complete: (id: string, note: string) => api.post('/pos/terminal/tasks/' + id + '/complete', { done: true, note }, staff()),

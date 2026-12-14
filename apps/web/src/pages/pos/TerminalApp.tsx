@@ -26,9 +26,9 @@ import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
-import { useLanguage } from './terminalLanguage';
+import { LanguageScope, useLanguage } from './terminalLanguage';
 import { Drawer, type DrawerView } from './drawer/Drawer';
-import { TerminalTools } from './TerminalTools';
+import { TerminalTools, type Destination } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
 import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
@@ -36,13 +36,14 @@ import { readCachedPackage } from '../../lib/posTerminal';
 import { ClosedTicketAction, type ClosedAction } from './payment/usePayments';
 import { HistoryScreen } from './HistoryScreen';
 import { OskProvider } from './OnScreenKeyboard';
-import { type PosShell, PosShellContext } from './PosShell';
+import { type PosShell, PosShellContext, shellNav } from './PosShell';
 
 type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
 
 let viewSeq = 0;
 
 export function TerminalApp({
+  destination,
   api,
   home,
   session,
@@ -52,6 +53,7 @@ export function TerminalApp({
   idleMs,
   retryDelays,
 }: {
+  destination?: Destination;
   api: PosApi;
   home: TerminalHome;
   session: StaffSession;
@@ -75,7 +77,7 @@ export function TerminalApp({
 
   useIdleLock(onLock, idleMs ?? settings.autoLockSec * 1000, true);
 
-  const [view, setView] = useState<View>(() => (tableSales && settings.startPage === 'TABLES' ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
+  const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || settings.startPage === 'TABLES') ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
   // Ayar sonradan gelirse (ilk açılış) açılış sayfası bir kez uygulanır.
   const appliedVersion = useRef(cfg.version);
   useEffect(() => {
@@ -239,7 +241,10 @@ export function TerminalApp({
     () => ({ internet: !online ? 'offline' : live.status === 'polling' ? 'degraded' : 'ok', bridge: cfg.bridge ? 'unknown' : 'none', device: 'none' }),
     [online, live.status, cfg.bridge],
   );
-  const [drawerView, setDrawerView] = useState<DrawerView>();
+  const [drawerView, setDrawerView] = useState<DrawerView | undefined>(() =>
+    canTakePayment(cfg.role) && (destination === 'cash' || destination === 'expense') ? destination : undefined);
+  const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
+  useEffect(() => { firstTool.current = undefined; }, []);
   const shell = useMemo<PosShell>(
     () => ({ onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
     [cfg.role, cfg.can?.manage, status, cfg.bridge],
@@ -268,11 +273,21 @@ export function TerminalApp({
 
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
 
-  if (['/satis/paket', '/m/kurye'].includes(window.location.pathname)) {
+  const scope = { id: home.terminal.id, languages: settings.languages };
+  if (window.location.pathname === '/satis/paket') {
+    return <LanguageScope.Provider value={scope}>
+      <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>
+        <Box sx={{ overflow: 'auto' }}><DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={false} /></Box>
+        <TerminalTools api={api} live={live} onFatal={onFatal} delivery onDelivery={() => undefined} onFloor={tableSales ? () => shellNav.go('/satis?ekran=masalar') : undefined} />
+      </Box>
+    </LanguageScope.Provider>;
+  }
+  if (window.location.pathname === '/m/kurye') {
     return <DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={window.location.pathname === '/m/kurye'} />;
   }
 
   return (
+    <LanguageScope.Provider value={scope}>
     <PosShellContext.Provider value={shell}>
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
@@ -319,10 +334,10 @@ export function TerminalApp({
             />
           </PendingTickets.Provider>
           {floorMoves.layer}
-          <TerminalTools onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
+          <TerminalTools initialTool={firstTool.current} onFloor={goFloor} onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
-        <SaleScreen
+        <SaleScreen initialTool={firstTool.current}
           onOccupied={setOccupied}
           key={view.key}
           api={api}
@@ -429,6 +444,7 @@ export function TerminalApp({
     </OskProvider>
     </FiscalBoundary>
     </PosShellContext.Provider>
+    </LanguageScope.Provider>
   );
 }
 
