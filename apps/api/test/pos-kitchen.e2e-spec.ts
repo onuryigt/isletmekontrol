@@ -174,7 +174,7 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     const kebap = t.lines.find((l: any) => l.menuItemId === id.kebap);
     const ayran = t.lines.find((l: any) => l.menuItemId === id.ayran);
     t = (await S.cmd(S.M(), t, { type: 'VOID_LINE', lineId: ayran.id, reason: 'Yanlış giriş' })).ticket;
-    t = (await S.cmd(S.M(), t, { type: 'WASTE_LINE', lineId: kebap.id, quantity: 1, reason: 'Yere düştü / döküldü' })).ticket;
+    t = (await S.cmd(S.M(), t, { type: 'WASTE_LINE', lineId: kebap.id, quantity: 1, reason: 'Kırılma ya da dökülme' })).ticket;
     const items = await kitchenItems(db, t.id);
     expect(items.map((i) => [i.name, i.quantity, i.status, i.change_note]).sort()).toEqual([
       ['Ayran', 1, 'VOIDED', 'İptal'],
@@ -197,7 +197,11 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
   it('masa taşıma ve birleştirme: açık kalemlerin istasyonlarına fiş; mutfak kaydı yeni masayı gösterir', async () => {
     let t = await S.ticket(S.M(), [id.kebap], { table: 'M2' });
     t = await S.relock(S.M(), t.id);
-    t = (await S.cmd(S.M(), t, { type: 'MOVE_TABLE', tableId: S.tables.M3 })).ticket;
+    const moved = await S.cmd(S.M(), t, { type: 'MOVE_TABLE', tableId: S.tables.M3 });
+    expect(moved.eventId).toEqual(expect.any(String));
+    expect(moved.undo).toMatchObject({ type: 'UNDO_MOVE', eventId: moved.eventId, ticketId: t.id });
+    expect(moved.result).toMatchObject({ from: { tableId: S.tables.M2 }, to: { tableId: S.tables.M3 } });
+    t = moved.ticket;
     const move = (await printJobs(db, t.id)).filter((j) => j.kind === 'MOVE');
     expect(move.map((j) => j.printer)).toEqual(['Sıcak yazıcı']);
     expect(slipWords(move[0].content)).toContain('M2');

@@ -35,7 +35,7 @@ afterEach(() => {
   localStorage.clear(); sessionStorage.clear();
 });
 
-function mount(extra: Record<string, Route> = {}, stream?: ReadableStream<Uint8Array>) {
+function mount(extra: Record<string, Route> = {}, stream?: ReadableStream<Uint8Array>, hasPin = true) {
   localStorage.setItem(POS_TERMINAL_KEY, 'ipt_deneme');
   const staff = { membershipId: 's', name: 'Satıcı Bir', initials: 'SB' };
   sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify({ sessionToken: 'pss_deneme', expiresAt, staff }));
@@ -48,13 +48,13 @@ function mount(extra: Record<string, Route> = {}, stream?: ReadableStream<Uint8A
   const ticket = { id: 'tk', number: 4, version: 1, status: 'OPEN', orderType: 'DINE_IN', tableId: 'm', tableName: 'Masa 1', openedAt: now,
     openedByName: staff.name, total: 0, lines: [], payments: [], itemCount: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0 };
   const full = { ...ticket, lines: [line], version: 2, total: 1500, itemCount: 1 };
-  const approvers = [{ membershipId: 'y', name: 'Yetkili Bir' }];
+  const approvers = hasPin ? [{ membershipId: 'y', name: 'Yetkili Bir' }] : [];
   const api = fakeApi({
     'GET /pos/terminal': { terminal, staff: [staff], settings: cfg },
     'GET /pos/terminal/settings': cfg,
     'GET /pos/terminal/work': { tasks: [], present: 2, onBreak: 1, start: false },
     'GET /pos/terminal/approvals': { rows: [] },
-    'GET /pos/terminal/ops': { can: { treat: false }, local: { TREAT: approvers }, reasons: { TREAT: [{ name: 'İşletme ikramı', needsNote: false }] }, discounts: [], rules: [], limit: null, policy: {} },
+    'GET /pos/terminal/ops': { can: { treat: false }, local: { TREAT: approvers }, reasons: { TREAT: [{ name: 'İşletme ikramı', needsNote: false }] }, discounts: [], rules: [{ action: 'TREAT', threshold: 1500, scope: 'BRANCH' }], limit: null, policy: {} },
     'GET /pos/menu/terminal': { version: '1', terminal, items: [item], categories: [], paymentMethods: [{ id: 'p', kind: 'CASH', name: 'Nakit' }] },
     'GET /pos/tickets': [],
     'GET /pos/tickets/tk': { ...full, version: 3, total: 0, lines: [{ ...line, treat: true, total: 0, displayTotal: 0 }] },
@@ -64,7 +64,7 @@ function mount(extra: Record<string, Route> = {}, stream?: ReadableStream<Uint8A
     'POST /pos/tickets/tk/lock': { ticket },
     'POST /pos/tickets/tk/unlock': { ticket: full, released: true },
     'POST /pos/tickets/tk/commands': (r: FakeRequest) => r.body.type === 'TREAT' && !r.body.approval ?
-      reply(403, { code: 'POS_APPROVAL_REQUIRED', action: 'TREAT', actionLabel: 'İkram', amount: 1500, reasons: ['RULE'], approvers, details: [] }) : { ticket: full },
+      reply(403, { code: 'POS_APPROVAL_REQUIRED', action: 'TREAT', actionLabel: 'İkram', amount: 1500, reasons: ['PERMISSION', 'RULE'], approvers, details: [], requestedAt: now }) : { ticket: full },
     'POST /pos/terminal/approvals/ticket/tk': { id: row.id },
     ...extra,
   });
@@ -82,7 +82,9 @@ async function order() {
 async function treat() {
   await userEvent.click(screen.getByRole('button', { name: /Adisyon 1/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: /^İkram/ }));
+  const item = await screen.findByRole('menuitem', { name: /^İkram/ });
+  expect(item).toHaveTextContent('Onay iste');
+  await userEvent.click(item);
   await userEvent.click(await screen.findByRole('radio', { name: 'İşletme ikramı' }));
   await userEvent.click(screen.getByRole('button', { name: /^İkram et/ }));
   return within(await screen.findByRole('dialog', { name: 'Yönetici onayı' }));
@@ -140,6 +142,28 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Uzaktan onay iste' }));
     await waitFor(() => expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(1));
     expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')[0].body).toMatchObject({ version: 2, type: 'TREAT', lineId: 'l' });
+  });
+
+  it('sadece uzaktan onaycı varsa PIN tuş takımı açılmadan talep gönderilebilir', async () => {
+    const api = mount({}, undefined, false);
+    await order();
+    const dialog = await treat();
+    expect(dialog.queryByRole('group', { name: 'Onay PIN tuş takımı' })).toBeNull();
+    await userEvent.click(dialog.getByRole('button', { name: 'Uzaktan onay iste' }));
+    await waitFor(() => expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(1));
+  });
+
+  it('telefon bağlantısı onay penceresinde kesilirse PIN ile ilk istek zamanını birlikte gönderir', async () => {
+    const api = mount();
+    await order();
+    const dialog = await treat();
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    expect(dialog.queryByText('Uzaktan onay iste')).toBeNull();
+    await userEvent.keyboard('2864{Enter}');
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/tk/commands').at(-1)?.body).toMatchObject({
+      type: 'TREAT', version: 2, approval: { membershipId: 'y', pin: '2864', requestedAt: now },
+    }));
+    expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(0);
   });
 
   it('bağlantı kesilince yalnız yerinde PIN denenir, uzaktan talep ve ödeme kuyruğa girmez', async () => {

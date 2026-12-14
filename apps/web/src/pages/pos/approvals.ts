@@ -3,7 +3,7 @@ import type { ApprovalAction } from '../../lib/posTicketOps';
 
 export const actions: Record<ApprovalAction, string> = {
   TREAT: 'İkram', DISCOUNT: 'İndirim', WASTE: 'Zayi', LINE_VOID: 'Kalem iptali', TICKET_CANCEL: 'Adisyon iptali',
-  PRICE_DROP: 'Fiyat düşürme', PAYMENT_DELETE: 'Ödeme silme', REFUND: 'İade', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', MOVE_TABLE: 'Masa taşıma',
+  PRICE_DROP: 'Fiyat düşürme', PRICE_INCREASE: 'Fiyat artırma', PAYMENT_DELETE: 'Ödeme silme', REFUND: 'İade', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', MOVE_TABLE: 'Masa taşıma',
 };
 export const states: Record<string, string> = {
   PENDING: 'Bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', WITHDRAWN: 'Geri çekildi', CANCELED: 'İptal edildi',

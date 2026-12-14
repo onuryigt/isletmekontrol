@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { Dec } from './stock';
-import { CostInfo, CostLookup, RecipeShape, SemiLookup } from './stock-calc';
+import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, RecipeShape, SemiLookup } from './stock-calc';
 
 export const RECIPE_INCLUDE = {
   groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } },
@@ -95,6 +95,44 @@ export async function loadRecipeData(tx: Tx, businessId: string): Promise<Recipe
     return r ? shapeOf(r) : null;
   };
   return { products: productMap, semiByProduct, menuByKey, optionsByKey, lookup, semi };
+}
+
+export type ItemConsumptionStatus = 'DEDUCTED' | 'OPTION' | 'NO_RECIPE' | 'IGNORED' | 'SKIPPED';
+
+/**
+ * Satış satırlarının reçeteye göre tüketimi (satıştan düşüm ve POS ikram
+ * maliyeti ortak kullanır): menü reçetesi × adet (zorunlu grupta kasadan
+ * seçim gelmediyse varsayılan seçim), kasadan ayrı satır olarak gelen
+ * opsiyon kendi reçete satırlarıyla. Miktarlar pozitif, stok birimiyle.
+ */
+export function itemsConsumption(
+  items: { productKey: string | null; quantity: Dec }[],
+  data: Pick<RecipeData, 'menuByKey' | 'optionsByKey' | 'semi'>,
+  shape: (r: RecipeRow) => RecipeShape = toShape,
+): { out: Consumption; statuses: { status: ItemConsumptionStatus; recipeId?: string }[] } {
+  const out = new Consumption();
+  const keys = new Set(items.map((i) => i.productKey).filter((k): k is string => !!k));
+  // Fişteki ana ürünlerin seçilmiş opsiyonları (kasadan ayrı satır olarak gelenler).
+  const chosen = new Set<string>();
+  for (const k of keys) for (const o of data.optionsByKey.get(k) ?? []) if (o.recipe.productKey && keys.has(o.recipe.productKey)) chosen.add(o.optionId);
+  const statuses = items.map((item): { status: ItemConsumptionStatus; recipeId?: string } => {
+    const qty = item.quantity.abs();
+    if (!item.productKey || qty.isZero()) return { status: 'SKIPPED' };
+    const recipe = data.menuByKey.get(item.productKey);
+    if (recipe?.ignored) return { status: 'IGNORED' };
+    if (recipe && recipe.lines.length) {
+      consumeMenu(out, shape(recipe), qty, chosen, data.semi);
+      return { status: 'DEDUCTED', recipeId: recipe.id };
+    }
+    const options = data.optionsByKey.get(item.productKey);
+    if (options?.length) {
+      const pick = options.find((o) => o.recipe.productKey && keys.has(o.recipe.productKey)) ?? options[0];
+      consumeOption(out, shape(pick.recipe), pick.optionId, qty, data.semi);
+      return { status: 'OPTION', recipeId: pick.recipe.id };
+    }
+    return { status: 'NO_RECIPE' };
+  });
+  return { out, statuses };
 }
 
 /** Yarı mamul reçetesinde döngü var mı: `productId` kendi reçetesine (dolaylı) giriyor mu? */

@@ -7,6 +7,7 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
@@ -31,16 +32,18 @@ import {
   TableRow,
   Tabs,
   TextField,
+  type Theme,
   Tooltip,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import { type FormEvent, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert } from '../../../components/common';
-import { ArchiveToggle, type ArchiveView } from '../../../components/table/ArchiveToggle';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
+import { fmtMoney } from '../../../lib/format';
 import {
   bpInput,
   bpOf,
@@ -58,7 +61,7 @@ import {
 } from '../../../lib/posOps';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
-import { useNarrow } from './common';
+import { STOCK_PATHS } from '../../../lib/stock';
 
 const fold = (s: string) => s.trim().toLocaleLowerCase('tr');
 const bySort = <T extends { sortOrder: number; name: string }>(a: T, b: T) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'tr');
@@ -71,34 +74,56 @@ const SCOPE_HINT: Record<DiscountScope, string> = {
   TICKET: 'Yalnız adisyonun tamamına uygulanır (ör. "Personel yemeği %50").',
 };
 
+/** Değer + üst sınır: "%10 · en çok ₺50,00". */
+const valueText = (d: OpsDiscount) => `${discountValueText(d)}${d.type === 'PERCENT' && d.maxAmount ? ` · en çok ${fmtMoney(d.maxAmount)}` : ''}`;
+
 export function DiscountsTab({ data }: { data: OpsAdmin }) {
-  const narrow = useNarrow();
-  const [view, setView] = useState<ArchiveView>('active');
+  const ds = useDs();
+  // Altı sütunlu tablo lg altında sığmaz: kart görünümü.
+  const narrow = useMediaQuery((t: Theme) => t.breakpoints.down('lg'));
+  const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<OpsDiscount | 'new' | null>(null);
   const [archiving, setArchiving] = useState<OpsDiscount | null>(null);
-  const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/ops/discounts/${v.id}`, { archived: v.archived }), POS_OPS_INVALIDATE);
+  const patch = useAccountMutation((api, v: { id: string; body: Record<string, unknown> }) => api.patch(`/pos/ops/discounts/${v.id}`, v.body), POS_OPS_INVALIDATE);
   const all = [...data.discounts].sort(bySort);
-  const rows = all.filter((d) => d.archived === (view === 'archived'));
+  const live = all.filter((d) => !d.archived);
+  const archived = all.filter((d) => d.archived);
+  const roleName = new Map((data.roles ?? []).map((r) => [r.id, r.name]));
 
+  const limits = (d: OpsDiscount) => {
+    const parts: string[] = [];
+    if (d.noteRequired) parts.push('Açıklama zorunlu');
+    if (d.roleIds?.length) parts.push(`Yalnız ${d.roleIds.map((id) => roleName.get(id) ?? 'silinmiş rol').join(', ')}`);
+    return parts.length ? parts.join(' · ') : '—';
+  };
+  const usageText = (d: OpsDiscount) => (d.usage ? (d.usage.count ? `${d.usage.count.toLocaleString('tr-TR')} kez · ${fmtMoney(d.usage.amount)}` : 'Kullanılmadı') : '—');
+  const activeSwitch = (d: OpsDiscount) => (
+    <FormControlLabel
+      control={<Switch checked={d.active !== false} disabled={patch.isPending} onChange={(e) => patch.mutate({ id: d.id, body: { active: e.target.checked } })} slotProps={{ input: { 'aria-label': `${d.name}: aktif` } }} />}
+      label={d.active !== false ? 'Aktif' : 'Pasif'}
+      sx={{ mr: 0, minHeight: 44 }}
+    />
+  );
   const actions = (d: OpsDiscount) => (
-    <Stack direction="row" spacing={0.5} justifyContent={narrow ? 'flex-start' : 'flex-end'}>
+    <Stack direction="row" spacing={0.5} justifyContent={narrow ? 'flex-start' : 'flex-end'} alignItems="center" flexWrap="wrap" useFlexGap>
       {d.archived ? (
-        <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: d.id, archived: false })} aria-label={`${d.name} indirimini arşivden geri al`}>
-          Geri al
+        <Button disabled={patch.isPending} onClick={() => patch.mutate({ id: d.id, body: { archived: false } })} aria-label={`${d.name} indirimini arşivden çıkar`} sx={{ minHeight: 44 }}>
+          Arşivden çıkar
         </Button>
       ) : (
         <>
-          <Button size="small" onClick={() => setEditing(d)} aria-label={`${d.name} indirimini düzenle`}>
+          {activeSwitch(d)}
+          <Button onClick={() => setEditing(d)} aria-label={`${d.name} indirimini düzenle`} sx={{ minHeight: 44 }}>
             Düzenle
           </Button>
           <Button
-            size="small"
             color="error"
             onClick={() => {
-              archive.reset();
+              patch.reset();
               setArchiving(d);
             }}
             aria-label={`${d.name} indirimini arşivle`}
+            sx={{ minHeight: 44 }}
           >
             Arşivle
           </Button>
@@ -107,101 +132,140 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
     </Stack>
   );
 
+  const list = (rows: OpsDiscount[], label: string) =>
+    narrow ? (
+      <Stack component="ul" spacing={1} aria-label={label} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        {rows.map((d) => (
+          <Card key={d.id} component="li" variant="outlined" aria-label={d.name} sx={{ p: 1.5, opacity: d.active === false ? 0.75 : 1 }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+              <Typography fontWeight={600}>{d.name}</Typography>
+              <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {valueText(d)}
+              </Typography>
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              {DISCOUNT_SCOPE_LABEL[d.scope]} · {limits(d)}
+            </Typography>
+            <Typography variant="body2" sx={{ color: ds.ink2 }}>
+              Son 30 gün: {usageText(d)}
+            </Typography>
+            {actions(d)}
+          </Card>
+        ))}
+      </Stack>
+    ) : (
+      <TableContainer>
+        <Table size="small" aria-label={label}>
+          <TableHead>
+            <TableRow>
+              <TableCell>Ad</TableCell>
+              <TableCell align="right">Değer</TableCell>
+              <TableCell>Kapsam</TableCell>
+              <TableCell>Kısıtlar</TableCell>
+              <TableCell align="right">Son 30 gün</TableCell>
+              <TableCell align="right">İşlemler</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((d) => (
+              <TableRow key={d.id} sx={d.active === false ? { opacity: 0.75 } : undefined}>
+                <TableCell sx={{ fontWeight: 600 }}>
+                  {d.name}
+                  {d.active === false && !d.archived && (
+                    <Box component="span" sx={{ ml: 1 }}>
+                      <StatusBadge status="behind" label="Pasif" />
+                    </Box>
+                  )}
+                </TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                  {valueText(d)}
+                </TableCell>
+                <TableCell>{DISCOUNT_SCOPE_LABEL[d.scope]}</TableCell>
+                <TableCell>{limits(d)}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                  {usageText(d)}
+                </TableCell>
+                <TableCell align="right">{actions(d)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    );
+
   return (
     <SectionCard
       title="İndirim türleri"
-      subtitle="Satış ekranında tek dokunuşla uygulanan hazır indirimler. Kapsamla bir indirimin yalnız kaleme ya da yalnız adisyonun tamamına uygulanmasını sağlayabilirsiniz."
+      subtitle="Satış ekranında tek dokunuşla uygulanan hazır indirimler. Kapsam, üst sınır, açıklama zorunluluğu ve rol kısıtıyla nerede, ne kadar ve kimin uygulayacağını belirleyin."
       action={
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
           İndirim türü ekle
         </Button>
       }
     >
       {data.policy.onlyDefinedDiscounts && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          "Yalnız tanımlı indirimler" açık: satış ekranında elle indirim girilemez, yalnız buradaki etkin türler kullanılır.
+          "Yalnız tanımlı indirimler" açık: satış ekranında elle indirim girilemez, yalnız buradaki aktif türler kullanılır.
         </Alert>
       )}
-      <ErrorAlert error={archiving ? null : archive.error} />
-      <Box sx={{ mb: 1.5 }}>
-        <ArchiveToggle value={view} onChange={setView} counts={{ active: all.filter((d) => !d.archived).length, archived: all.filter((d) => d.archived).length }} />
-      </Box>
-      {rows.length === 0 ? (
+      <ErrorAlert error={archiving ? null : patch.error} />
+      <FormControlLabel control={<Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={`Arşivi göster${archived.length ? ` (${archived.length})` : ''}`} sx={{ mb: 1, minHeight: 44 }} />
+      {live.length === 0 ? (
         <EmptyState
-          title={view === 'archived' ? 'Arşivde indirim türü yok' : 'Henüz indirim türü yok'}
-          text={view === 'archived' ? undefined : 'Örneğin "Öğrenci %10", "Personel yemeği %50" ya da "Kusurlu ürün 20 ₺". Personel indirim yaparken listeden seçer; sebep olarak türün adı yazılır.'}
+          title="Henüz indirim türü yok"
+          text='Örneğin "Öğrenci %10", "Personel yemeği %50" ya da "Kusurlu ürün 20 ₺". Personel indirim yaparken listeden seçer; sebep olarak türün adı yazılır.'
         />
-      ) : narrow ? (
-        <Stack component="ul" spacing={1} aria-label="İndirim türleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-          {rows.map((d) => (
-            <Card key={d.id} component="li" variant="outlined" aria-label={d.name} sx={{ p: 1.5 }}>
-              <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
-                <Typography fontWeight={600}>{d.name}</Typography>
-                <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {discountValueText(d)}
-                </Typography>
-              </Stack>
-              <Typography variant="body2" color="text.secondary">
-                {DISCOUNT_SCOPE_LABEL[d.scope]}
-              </Typography>
-              {actions(d)}
-            </Card>
-          ))}
-        </Stack>
       ) : (
-        <TableContainer>
-          <Table size="small" aria-label="İndirim türleri">
-            <TableHead>
-              <TableRow>
-                <TableCell>Ad</TableCell>
-                <TableCell align="right">Değer</TableCell>
-                <TableCell>Kapsam</TableCell>
-                <TableCell align="right">İşlemler</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map((d) => (
-                <TableRow key={d.id}>
-                  <TableCell sx={{ fontWeight: 600 }}>{d.name}</TableCell>
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {discountValueText(d)}
-                  </TableCell>
-                  <TableCell>{DISCOUNT_SCOPE_LABEL[d.scope]}</TableCell>
-                  <TableCell align="right">{actions(d)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        list(live, 'İndirim türleri')
+      )}
+      <Typography sx={{ fontSize: 12.5, color: ds.ink3, mt: 1 }}>
+        Pasif tür satış ekranında görünmez ama listede kalır. Rol kısıtlı türü listede olmayan bir rol seçerse işlem yöneticinin onayına düşer.
+      </Typography>
+      {showArchived && (
+        <Box sx={{ mt: 2 }}>
+          <Typography component="h3" sx={{ fontWeight: 700, fontSize: 15, mb: 1 }}>
+            Arşivdeki indirim türleri
+          </Typography>
+          {archived.length === 0 ? <EmptyState title="Arşivde indirim türü yok" /> : list(archived, 'Arşivdeki indirim türleri')}
+        </Box>
       )}
       {editing && <DiscountDialog data={data} discount={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!archiving}
         title="İndirim türünü arşivle"
-        text={archiving ? `${archiving.name} arşivlensin mi? Satış ekranında artık seçilemez; geçmiş adisyonlardaki indirimler değişmez. İstediğiniz zaman arşivden geri alabilirsiniz.` : ''}
+        text={archiving ? `${archiving.name} arşivlensin mi? Satış ekranında artık seçilemez; geçmiş adisyonlardaki indirimler değişmez. "Arşivi göster" ile görüp arşivden çıkarabilirsiniz.` : ''}
         confirmLabel="Arşivle"
         danger
-        busy={archive.isPending}
-        error={archive.error}
+        busy={patch.isPending}
+        error={patch.error}
         onClose={() => setArchiving(null)}
-        onConfirm={() => archiving && archive.mutate({ id: archiving.id, archived: true }, { onSuccess: () => setArchiving(null) })}
+        onConfirm={() => archiving && patch.mutate({ id: archiving.id, body: { archived: true } }, { onSuccess: () => setArchiving(null) })}
       />
     </SectionCard>
   );
 }
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount: OpsDiscount | null; onClose(): void }) {
   const [name, setName] = useState(discount?.name ?? '');
   const [type, setType] = useState<OpsDiscountType>(discount?.type ?? 'PERCENT');
   const [value, setValue] = useState(discount ? (discount.type === 'PERCENT' ? bpInput(discount.value) : kurusInput(discount.value)) : '');
   const [scope, setScope] = useState<DiscountScope>(discount?.scope ?? 'ANY');
+  const [maxText, setMaxText] = useState(discount?.maxAmount ? kurusInput(discount.maxAmount) : '');
+  const [noteRequired, setNoteRequired] = useState(discount?.noteRequired ?? false);
+  const [roleIds, setRoleIds] = useState<string[]>(discount?.roleIds ?? []);
+  const [active, setActive] = useState(discount?.active !== false);
   const [tried, setTried] = useState(false);
+  const roles = data.roles ?? [];
   const save = useAccountMutation(
     (api, body: Record<string, unknown>) => (discount ? api.patch(`/pos/ops/discounts/${discount.id}`, body) : api.post('/pos/ops/discounts', { businessId: data.business.id, ...body })),
     POS_OPS_INVALIDATE,
   );
   const parsed = type === 'PERCENT' ? bpOf(value) : kurusOf(value);
   const amount = parsed && parsed > 0 ? parsed : null;
+  const maxAmount = type === 'PERCENT' && maxText.trim() ? kurusOf(maxText) : null;
+  const badMax = type === 'PERCENT' && !!maxText.trim() && !(maxAmount && maxAmount > 0);
   const clash = data.discounts.some((d) => !d.archived && d.id !== discount?.id && fold(d.name) === fold(name));
   const problem = !name.trim()
     ? 'İndirimin adını yazın.'
@@ -211,12 +275,14 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
         ? type === 'PERCENT'
           ? 'Yüzdeyi yazın (ör. 10 ya da 12,5; en çok 100).'
           : 'Tutarı TL olarak yazın (ör. 20 ya da 17,50).'
-        : null;
+        : badMax
+          ? 'Üst sınırı TL olarak yazın (ör. 50; boş = sınırsız).'
+          : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (problem || amount === null) return;
-    const body: Record<string, unknown> = { name: name.trim(), type, value: amount, scope };
+    const body: Record<string, unknown> = { name: name.trim(), type, value: amount, scope, maxAmount, noteRequired, roleIds, active };
     if (discount) {
       // Yalnız değişen alanlar.
       if (body.name === discount.name) delete body.name;
@@ -225,12 +291,17 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
         delete body.value;
       }
       if (scope === discount.scope) delete body.scope;
+      if (maxAmount === (discount.maxAmount ?? null)) delete body.maxAmount;
+      if (noteRequired === (discount.noteRequired ?? false)) delete body.noteRequired;
+      if (sameIds(roleIds, discount.roleIds ?? [])) delete body.roleIds;
+      if (active === (discount.active !== false)) delete body.active;
       if (!Object.keys(body).length) return onClose();
     }
     save.mutate(body, { onSuccess: onClose });
   };
+  const chosen = roles.filter((r) => roleIds.includes(r.id));
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-discount-title">
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-discount-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-discount-title">{discount ? 'İndirim türünü düzenle' : 'İndirim türü ekle'}</DialogTitle>
         <DialogContent>
@@ -263,6 +334,16 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 sx={{ flex: 1 }}
               />
             </Stack>
+            {type === 'PERCENT' && (
+              <TextField
+                label="Üst sınır"
+                value={maxText}
+                onChange={(e) => setMaxText(e.target.value)}
+                error={badMax}
+                helperText="Yüzde indirim tek seferde bu tutarı geçmez (ör. %50 ama en çok ₺100). Boş: sınırsız."
+                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
+              />
+            )}
             <TextField select label="Kapsam" value={scope} onChange={(e) => setScope(e.target.value as DiscountScope)} helperText={SCOPE_HINT[scope]}>
               {(Object.keys(DISCOUNT_SCOPE_LABEL) as DiscountScope[]).map((k) => (
                 <MenuItem key={k} value={k}>
@@ -270,6 +351,22 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 </MenuItem>
               ))}
             </TextField>
+            <Autocomplete
+              multiple
+              options={roles}
+              value={chosen}
+              getOptionLabel={(o) => o.name}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              disableCloseOnSelect
+              filterSelectedOptions
+              onChange={(_, v) => setRoleIds(v.map((r) => r.id))}
+              noOptionsText="Rol yok"
+              renderInput={(params) => (
+                <TextField {...params} label="Uygulayabilecek roller" helperText="Boş: herkes. Listede olmayan rol bu türü seçerse yöneticinin onayı gerekir." slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': 'Uygulayabilecek roller' } }} />
+              )}
+            />
+            <FormControlLabel control={<Switch checked={noteRequired} onChange={(e) => setNoteRequired(e.target.checked)} />} label="Açıklama zorunlu" />
+            <FormControlLabel control={<Switch checked={active} onChange={(e) => setActive(e.target.checked)} />} label="Aktif (satış ekranında görünür)" />
             {tried && problem && (
               <Alert severity="error" role="alert">
                 {problem}
@@ -338,6 +435,8 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
     for (const x of list) await api.patch(`/pos/ops/reasons/${x.id}`, { sortOrder: x.sortOrder });
   }, POS_OPS_INVALIDATE);
   const busy = copy.isPending || create.isPending || patch.isPending || reorder.isPending;
+  // POS-4b: zayi nedenleri stoktaki zayi nedenleriyle ortak; açıklama zorunluluğu stokta tanımlıdır.
+  const stock = data.reasonSources?.[kind] === 'STOCK' || own.some((r) => r.source === 'STOCK');
 
   const add = (e: FormEvent) => {
     e.preventDefault();
@@ -365,6 +464,14 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
 
   return (
     <Stack spacing={2}>
+      {stock && (
+        <Alert severity="info">
+          Stoktaki zayi nedenleriyle ortak: burada yaptığınız değişiklik stok zayi kayıtlarında da geçerlidir; satış ekranında zayi edilen ürün stoktan bu nedenle düşülür.{' '}
+          <Box component={RouterLink} to={STOCK_PATHS.wastes} sx={{ color: 'inherit', fontWeight: 600 }}>
+            Stok zayi kayıtları
+          </Box>
+        </Alert>
+      )}
       <ErrorAlert error={copy.error ?? create.error ?? patch.error ?? reorder.error} />
       {own.length === 0 ? (
         <Box sx={{ border: `1px dashed ${ds.line2}`, borderRadius: 3, p: 2 }}>
@@ -415,25 +522,40 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
                   </span>
                 </Tooltip>
                 <Typography sx={{ fontWeight: 600, ml: 0.5, overflowWrap: 'anywhere' }}>{r.name}</Typography>
+                {r.builtin && <StatusBadge status="ontrack" label="Yerleşik" />}
               </Stack>
               <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ pl: { xs: 0.5, sm: 0 } }}>
-                <FormControlLabel
-                  control={<Switch size="small" checked={r.needsNote} disabled={busy} onChange={(e) => patch.mutate({ id: r.id, body: { needsNote: e.target.checked } })} slotProps={{ input: { 'aria-label': `${r.name}: açıklama ister` } }} />}
-                  label="Açıklama ister"
-                  sx={{ mr: 1, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
-                />
-                <Button size="small" disabled={busy} onClick={() => setEditing(r)} aria-label={`${r.name} sebebini yeniden adlandır`}>
+                {stock ? (
+                  r.needsNote && <StatusBadge status="info" label="Açıklama ister" />
+                ) : (
+                  <FormControlLabel
+                    control={<Switch size="small" checked={r.needsNote} disabled={busy} onChange={(e) => patch.mutate({ id: r.id, body: { needsNote: e.target.checked } })} slotProps={{ input: { 'aria-label': `${r.name}: açıklama ister` } }} />}
+                    label="Açıklama ister"
+                    sx={{ mr: 1, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
+                  />
+                )}
+                <Button size="small" disabled={busy || !!r.builtin} onClick={() => setEditing(r)} aria-label={`${r.name} sebebini yeniden adlandır`}>
                   Adını değiştir
                 </Button>
-                <Button size="small" color="error" disabled={busy} onClick={() => patch.mutate({ id: r.id, body: { archived: true } })} aria-label={`${r.name} sebebini arşivle`}>
-                  Arşivle
-                </Button>
+                <Tooltip title={r.builtin ? 'Yerleşik neden arşivlenemez.' : stock && own.length === 1 ? 'Son açık neden arşivlenemez.' : ''}>
+                  <span>
+                    <Button
+                      size="small"
+                      color="error"
+                      disabled={busy || !!r.builtin || (stock && own.length === 1)}
+                      onClick={() => patch.mutate({ id: r.id, body: { archived: true } })}
+                      aria-label={`${r.name} sebebini arşivle`}
+                    >
+                      Arşivle
+                    </Button>
+                  </span>
+                </Tooltip>
               </Stack>
             </Stack>
           ))}
         </Stack>
       )}
-      {own.length === 1 && (
+      {own.length === 1 && !stock && (
         <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>
           Son sebebi arşivlerseniz satış ekranı yeniden hazır listeyi kullanır.
         </Typography>
@@ -455,7 +577,7 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
             slotProps={{ htmlInput: { maxLength: 80 } }}
             sx={{ flex: 1, minWidth: 0 }}
           />
-          <FormControlLabel control={<Checkbox checked={newNote} disabled={busy} onChange={(e) => setNewNote(e.target.checked)} />} label="Açıklama istesin" sx={{ mt: { sm: '2px' } }} />
+          {!stock && <FormControlLabel control={<Checkbox checked={newNote} disabled={busy} onChange={(e) => setNewNote(e.target.checked)} />} label="Açıklama istesin" sx={{ mt: { sm: '2px' } }} />}
           <Button type="submit" variant="outlined" startIcon={<AddIcon />} disabled={busy} sx={{ mt: { sm: '2px' } }}>
             Ekle
           </Button>

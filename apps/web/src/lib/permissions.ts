@@ -77,6 +77,7 @@ export type PermissionKey =
   | 'POS_WASTE'
   | 'POS_DISCOUNT'
   | 'POS_PRICE_OVERRIDE'
+  | 'POS_PRICE_INCREASE'
   | 'POS_APPROVE'
   | 'POS_CASH_DRAWER';
 

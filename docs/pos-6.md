@@ -1,5 +1,27 @@
 # POS-6: Mutfak, istasyonlar, KDS, yazıcı, yazdırma kuyruğu, cihaz köprüsü
 
+## Ana dal birleşimi (POS-4b)
+
+1. D·P1–P7, E·P-01…08 — Onay ve promosyon kayıtlarını mutfak, fiş ve yazıcı kayıtlarıyla birleştir. İki göç bandını ve rol yetkilerini koru.
+2. D·E1–E6, B·S8, E·S-01/06 — Fiyat ve mutfak komutlarının kalem sınırlarını ayrı sına. Aynı işlemde mutfak kaydını ve geri alma yanıtını koru.
+3. D·P1, D·E3, E·S-10 — Terminalde taşıma ile mutfak bildirimlerini, panelde menünün tam sırasını ve izinleri denetle.
+
+**Birleşim kararı.** POS-4b önce alınacağı için `0900`–`0999` ve `1000`–`1099`
+bantları korundu. Yeni göç gerekmedi. Tek olay kaydından sonra aynı işlemde
+mutfak ve fiş işleri çalışır. Yanıtta olay kimliği, sonuç ve varsa geri alma
+önerisi döner. Fiyat değişikliğinde 100, mutfak seçiminde 200 kalem sınırı
+var. Mutfak e2e testi stok listesindeki zayi nedenini kullanıyor ve masa
+taşıma fişiyle birlikte geri alma önerisini de denetliyor.
+
+**Doğrulama.** Prisma şeması, API tür denetimi, 984 API birim testi, 11 kasa
+ajanı testi ve 106 hedefli web testi geçti. Tam web koşusunda 1.289 testten
+yalnız §7'deki 9 kroki testi düştü. Web tür denetiminde aynı ad çakışması kaldı.
+
+**Yapılmayanlar.** Port gerektiren `error-reporter` ve veritabanı testleri
+yönetici koşusuna kaldı. Geri alma sonrasında KDS kartlarını ve daha önce
+basılmış fişleri düzeltmek için yeni bir kural eklenmedi. Özellikle masa
+taşıma geri alındığında mutfak kartının masa adı ayrıca denetlenmeli.
+
 ## Ana dal birleşimi (POS-7)
 
 1. E·S-01/03/06/10 — Mutfak, yazıcı, paket ve QR kayıtlarını şemada, hesap filtresinde ve POS modülünde birleştir.

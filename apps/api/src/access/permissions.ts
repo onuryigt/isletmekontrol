@@ -132,7 +132,9 @@ export const PERMISSIONS = [
   { key: 'POS_VOID', label: 'Satış ekranında kayda geçmiş ürünü iptal et ve adisyonu iptal et', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_WASTE', label: 'Satış ekranında ürünü zayi (atık) olarak çıkar', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_DISCOUNT', label: 'Satış ekranında kalem ve adisyon indirimi yap, servis ücretini kaldır', group: 'Satış ekranı', scopes: ABR },
-  { key: 'POS_PRICE_OVERRIDE', label: 'Satış ekranında kalemin fiyatını değiştir, açık fiyatlı ürün sat', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_PRICE_OVERRIDE', label: 'Satış ekranında kalemin fiyatını düşür, açık fiyatlı ürün sat', group: 'Satış ekranı', scopes: ABR },
+  // POS-4b: fiyat artırma ayrı yetki (düşürme POS_PRICE_OVERRIDE).
+  { key: 'POS_PRICE_INCREASE', label: 'Satış ekranında kalemin fiyatını artır', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_APPROVE', label: 'Satış ekranında başkasının işlemini PIN ile onayla (onay kurallarından ve rol limitlerinden muaf)', group: 'Satış ekranı', scopes: ABR },
   // POS-6: para çekmecesi (ödeme yöntemi bayrağıyla açılış yetki istemez; elle/satışsız açılış ister ve raporlanır).
   { key: 'POS_CASH_DRAWER', label: 'Satış ekranında para çekmecesini elle (satışsız) aç', group: 'Satış ekranı', scopes: ABR },

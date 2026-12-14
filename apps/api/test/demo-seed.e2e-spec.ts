@@ -47,6 +47,16 @@ describe('Demo verisi', () => {
     accountId = res.accountId;
     const api = as(app, token, accountId);
 
+    expect((await api.get('/pos/me/pin').expect(200)).body.hasPin).toBe(true);
+    const [branch] = (await api.get('/me/branches?permission=POS_MANAGE').expect(200)).body;
+    const ops = (await api.get('/pos/ops').query({ businessId: branch.businessId }).expect(200)).body;
+    expect(ops.approverCount).toBeGreaterThan(0);
+    expect(ops.rules).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'LINE_VOID', enabled: true, threshold: 25_000 }),
+      expect.objectContaining({ action: 'WASTE', enabled: true, threshold: 25_000 }),
+      expect.objectContaining({ action: 'TICKET_CANCEL', enabled: true, threshold: 0 }),
+    ]));
+
     const members = await api.get('/members').expect(200);
     expect(members.body.length ?? members.body.items?.length).toBeGreaterThanOrEqual(20);
 

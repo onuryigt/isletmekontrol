@@ -4973,6 +4973,11 @@ model StockWaste {
   cancelledById   String?           @map("cancelled_by_id") @db.Uuid
   cancelledByName String?           @map("cancelled_by_name")
   cancelReason    String?           @map("cancel_reason")
+  /// POS-4b: satış ekranı zayisi — adisyon, adisyon no ve satış kaydı. Stok hareketi satış kaydının
+  /// zayi uzlaştırmasıyla (`SALE_WASTE`) yazılır; bu satır o hareketin belgesidir ve stoktan iptal edilmez.
+  posTicketId     String?           @map("pos_ticket_id") @db.Uuid
+  posTicketNumber Int?              @map("pos_ticket_number")
+  saleId          String?           @map("sale_id") @db.Uuid
   createdById     String?           @map("created_by_id") @db.Uuid
   createdByName   String            @map("created_by_name")
   createdAt       DateTime          @default(now()) @map("created_at")
@@ -4987,6 +4992,7 @@ model StockWaste {
   @@index([accountId])
   @@index([branchId, wasteDate])
   @@index([productId])
+  @@index([saleId])
   @@map("stock_wastes")
 }
 
@@ -7419,6 +7425,7 @@ model PosTicket {
   /// Adisyon indirimi: PERCENT (değer on binde: 1000 = %10) ya da AMOUNT (kuruş).
   discountType         String?         @map("discount_type")
   discountValue        Int?            @map("discount_value")
+  discountMaxAmount    Int?            @map("discount_max_amount")
   discountName         String?         @map("discount_name")
   discountReason       String?         @map("discount_reason")
   discountId           String?         @map("discount_id") @db.Uuid
@@ -7438,6 +7445,8 @@ model PosTicket {
   /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
   promoDiscount        Int             @default(0) @map("promo_discount")
   promoNotes           Json?           @map("promo_notes")
+  /// POS-4b: adisyonda elle ya da kupon koduyla seçilen promosyonlar (koşulu tutmasa da seçili kalır).
+  selectedPromoIds     String[]        @default([]) @map("selected_promo_ids") @db.Uuid
   // ---- POS-6 ----
   /// Sipariş zil numarası (numaratörde ve fişte; boşsa adisyon numarası).
   callNumber           String?         @map("call_number")
@@ -7517,9 +7526,12 @@ model PosTicketLine {
   treatReason           String?   @map("treat_reason")
   treatNote             String?   @map("treat_note")
   treatedByName         String?   @map("treated_by_name")
+  /// POS-4b: ikram edilen adedin reçete maliyeti (kuruş; opsiyon ve menü bileşenleri dahil). Boş: reçete yok.
+  treatCost             Int?      @map("treat_cost")
   /// Kalem indirimi: PERCENT (on binde) ya da AMOUNT (kuruş, kalemin tamamına).
   discountType          String?   @map("discount_type")
   discountValue         Int?      @map("discount_value")
+  discountMaxAmount     Int?      @map("discount_max_amount")
   discountName          String?   @map("discount_name")
   discountReason        String?   @map("discount_reason")
   discountId            String?   @map("discount_id") @db.Uuid
@@ -7962,6 +7974,15 @@ model PosDiscount {
   /// ANY, LINE, TICKET
   scope      String    @default("ANY")
   sortOrder  Int       @default(0) @map("sort_order")
+  // ---- POS-4b ----
+  /// Yüzde türünde tek işlemde en çok indirim tutarı (kuruş); boş: sınırsız.
+  maxAmount    Int?     @map("max_amount")
+  /// Bu tür seçilince açıklama zorunlu.
+  noteRequired Boolean  @default(false) @map("note_required")
+  /// Bu türü kullanabilecek roller; boş: herkes.
+  roleIds      String[] @default([]) @map("role_ids") @db.Uuid
+  /// Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı).
+  active       Boolean  @default(true)
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
@@ -8036,6 +8057,10 @@ model PosApprovalRule {
   id            String   @id @default(uuid()) @db.Uuid
   accountId     String   @map("account_id") @db.Uuid
   businessId    String   @map("business_id") @db.Uuid
+  /// POS-4b: boş = işletme geneli; dolu = o şubenin kuralı (o işlem için işletme kuralını ezer).
+  /// Tekillik kısmi indekslerle (göç 20270301000900): (business_id, action) WHERE branch_id IS NULL ve
+  /// (business_id, branch_id, action) WHERE branch_id IS NOT NULL; şube FK'si (account_id, branch_id) göçte.
+  branchId      String?  @map("branch_id") @db.Uuid
   /// LINE_VOID, TICKET_CANCEL, TREAT, PRICE_DROP, PAYMENT_DELETE, WASTE, DISCOUNT, REFUND
   action        String
   enabled       Boolean  @default(true)
@@ -8048,7 +8073,7 @@ model PosApprovalRule {
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
 
-  @@unique([businessId, action])
+  @@index([businessId, action])
   @@index([accountId])
   @@map("pos_approval_rules")
 }
@@ -8077,12 +8102,22 @@ model PosApproval {
   terminalId              String?  @map("terminal_id") @db.Uuid
   terminalName            String?  @map("terminal_name")
   summary                 String
+  /// POS-4b: onayın istendiği an (403 gövdesindeki `requestedAt`, [kayıt-2 sa, kayıt] aralığına kırpılır) ve karar süresi.
+  requestedAt             DateTime? @map("requested_at")
+  decisionMs              Int?      @map("decision_ms")
+  /// POS-4b (7.4/Y-3 hazırlığı): kararın kanalı (POS_PIN; uzaktan onay POS-10).
+  decidedVia              String?   @map("decided_via")
+  /// Onay anındaki ilgili kalemler (adet, birim fiyat), adisyon toplamı ve sürüm.
+  snapshot                Json?
+  /// APPLIED (yerinde onay işlemle aynı anda uygulanır; uzaktan onayda bekleyen/başarısız POS-10).
+  applyStatus             String?   @map("apply_status")
   createdAt               DateTime @default(now()) @map("created_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId])
   @@index([branchId, createdAt])
+  @@index([businessId, createdAt])
   @@map("pos_approvals")
 }
 
@@ -8130,6 +8165,17 @@ model PosPromotion {
   payQty             Int?      @map("pay_qty")
   /// LINE (kalemlere) ya da TICKET (kapsamdaki kalemlerin toplamına tek indirim).
   scope              String    @default("LINE")
+  // ---- POS-4b ----
+  /// AUTO (otomatik), MANUAL (personel adisyonda seçer), COUPON (kupon koduyla).
+  applyMode          String    @default("AUTO") @map("apply_mode")
+  /// Kupon kodu: işletmede büyük/küçük harf duyarsız tekil (arşivde olmayanlar arasında; göçte ifade indeksi).
+  couponCode         String?   @map("coupon_code")
+  /// Toplam kullanım (ödenmiş adisyon) sınırı; boş: sınırsız.
+  usageLimit         Int?      @map("usage_limit")
+  /// effectType CONDITIONS iken kampanya koşulları: [{title, primary:{qty,itemIds,categoryIds}, secondary:{…}, effectType, effectValue}].
+  conditions         Json?
+  /// Haftalık program [{weekday, start, end}]; doluysa weekdays/dailyStart/dailyEnd yerine geçer.
+  schedule           Json?
   archivedAt         DateTime? @map("archived_at")
   updatedByName      String?   @map("updated_by_name")
   createdAt          DateTime  @default(now()) @map("created_at")
