@@ -15,7 +15,7 @@
  * kez dokunmaz (karşı taraf şube olan belge stok hareketi yazmaz).
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type StockTransfer } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -63,6 +63,13 @@ interface Prepared {
   targetCost: Dec | null;
   name: string;
   unitAbbr: string;
+}
+
+export function canHandover(access: Access, t: Pick<StockTransfer,
+  'accountId' | 'status' | 'sourceBranchId' | 'sourceBusinessId' | 'targetBranchId' | 'targetBusinessId'>, seen: Set<string>) {
+  if (access.accountId !== t.accountId || t.status === 'CANCELLED') return false;
+  const allowed = (id: string, businessId: string) => seen.has(id) && access.coversBranch('STOCK_HANDOVER', { id, businessId });
+  return allowed(t.sourceBranchId, t.sourceBusinessId) || allowed(t.targetBranchId, t.targetBusinessId);
 }
 
 @Injectable()
@@ -633,6 +640,7 @@ export class StockTransfersService {
     const coversTarget = access.coversBranch('STOCK_TRANSFER', { id: t.targetBranchId, businessId: t.targetBusinessId });
     return {
       ...this.view(t, names, seen),
+      handover: canHandover(access, t, seen),
       lines: t.lines.map((l) => ({
         id: l.id,
         productId: l.productId,

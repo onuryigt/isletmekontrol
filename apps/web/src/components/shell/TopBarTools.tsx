@@ -5,6 +5,7 @@
 import HelpIcon from '@mui/icons-material/HelpOutline';
 import SearchIcon from '@mui/icons-material/Search';
 import {
+  Badge,
   Box,
   Button,
   Dialog,
@@ -27,15 +28,15 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { tourForPath } from '../../lib/guides';
+import { tourForPath, toursFor, useGuideProgress } from '../../lib/guides';
 import { can } from '../../lib/permissions';
 import { supportLink } from '../../lib/phase54';
 import { useReleaseUnread } from '../../lib/releaseNotes';
 import { modKey, openPalette, startTour } from './events';
 
-export function SearchButton({ compact }: { compact?: boolean }) {
+export function SearchButton({ compact, en }: { compact?: boolean; en?: boolean }) {
   const ds = useDs();
-  const label = `Ara (${modKey()}+K)`;
+  const label = `${en ? 'Search' : 'Ara'} (${modKey()}+K)`;
   if (compact) {
     return (
       <Tooltip title={label}>
@@ -54,7 +55,7 @@ export function SearchButton({ compact }: { compact?: boolean }) {
       startIcon={<SearchIcon />}
       sx={{ mr: 1, color: 'text.secondary', border: `1px solid ${ds.line}`, bgcolor: ds.surface2, px: 1.5, minWidth: 200, justifyContent: 'flex-start', fontWeight: 400 }}
     >
-      Ara
+      {en ? 'Search' : 'Ara'}
       <Box component="kbd" sx={{ ml: 'auto', pl: 2, fontFamily: 'inherit', fontSize: 11.5, color: 'text.secondary' }}>
         {modKey()} K
       </Box>
@@ -69,12 +70,16 @@ const SHORTCUTS: [string, string][] = [
   ['← →', 'Turda önceki ve sonraki adım'],
 ];
 
-export function HelpMenuButton({ access }: { access: MyAccess | undefined }) {
+export function HelpMenuButton({ access, en }: { access: MyAccess | undefined; en?: boolean }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [keys, setKeys] = useState(false);
   const unread = useReleaseUnread(true).data?.unread ?? 0;
+  const progress = useGuideProgress(!!access).data;
+  const visible = new Set(toursFor(access).map((t) => t.key));
+  const unfinished = progress?.items.filter((p) => visible.has(p.guideKey) && p.status === 'STARTED').length ?? 0;
+  const hint = unfinished ? unfinished + (en ? ' unfinished' : ' yarım kalan rehber') : (en ? 'Tours and setup' : 'Turlar ve kurulum adımları');
   const tour = tourForPath(access, pathname);
   const go = (to: string) => {
     setAnchor(null);
@@ -82,9 +87,9 @@ export function HelpMenuButton({ access }: { access: MyAccess | undefined }) {
   };
   return (
     <>
-      <Tooltip title="Yardım">
-        <IconButton onClick={(e) => setAnchor(e.currentTarget)} aria-label="Yardım menüsü" aria-haspopup="menu" data-tour="help">
-          <HelpIcon />
+      <Tooltip title={unfinished ? hint : en ? 'Help' : 'Yardım'}>
+        <IconButton onClick={(e) => setAnchor(e.currentTarget)} aria-label={en ? 'Help menu' : 'Yardım menüsü'} aria-haspopup="menu" data-tour="help">
+          <Badge badgeContent={unfinished} color="warning" aria-label={unfinished ? hint : undefined}><HelpIcon /></Badge>
         </IconButton>
       </Tooltip>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
@@ -95,17 +100,17 @@ export function HelpMenuButton({ access }: { access: MyAccess | undefined }) {
               startTour(tour.key);
             }}
           >
-            <ListItemText primary="Bu sayfanın turu" secondary={tour.title} />
+            <ListItemText primary={en ? 'Page tour' : 'Bu sayfanın turu'} secondary={tour.title} />
           </MenuItem>
         )}
         <MenuItem onClick={() => go('/panel/rehberler')}>
-          <ListItemText primary="Rehberler" secondary="Turlar ve kurulum adımları" />
+          <ListItemText primary={en ? 'Guides' : 'Rehberler'} secondary={hint} />
         </MenuItem>
         <MenuItem onClick={() => go('/panel/yenilikler')}>
-          <ListItemText primary="Yenilikler" secondary={unread > 0 ? `${unread} okunmamış` : 'Son eklenenler'} />
+          <ListItemText primary={en ? 'Release notes' : 'Yenilikler'} secondary={unread > 0 ? `${unread} okunmamış` : 'Son eklenenler'} />
         </MenuItem>
         <MenuItem onClick={() => go('/panel/yardim')}>
-          <ListItemText primary="Yardım" secondary="Sık sorulanlar ve destek" />
+          <ListItemText primary={en ? 'Help' : 'Yardım'} secondary={en ? 'FAQ and support' : 'Sık sorulanlar ve destek'} />
         </MenuItem>
         {can(access, 'SUPPORT_CREATE') && (
           <MenuItem onClick={() => go(supportLink(pathname))}>
@@ -119,7 +124,7 @@ export function HelpMenuButton({ access }: { access: MyAccess | undefined }) {
             setKeys(true);
           }}
         >
-          <ListItemText primary="Klavye kısayolları" />
+          <ListItemText primary={en ? 'Keyboard shortcuts' : 'Klavye kısayolları'} />
         </MenuItem>
       </Menu>
       <Dialog open={keys} onClose={() => setKeys(false)} maxWidth="xs" fullWidth>

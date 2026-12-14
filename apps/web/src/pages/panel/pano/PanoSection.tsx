@@ -442,6 +442,12 @@ function Card({ children }: { children: ReactNode }) {
 
 export function PanoSection() {
   const { data: access } = useAccess();
+  if (!access?.role.isOwner && !can(access, 'PANO_VIEW')) return null;
+  return <PeriodContent />;
+}
+
+function PeriodContent() {
+  const { data: access } = useAccess();
   const periodAllowed = can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW');
   const { values, set } = useUrlFilters({
     donem: { default: 'today', valid: (v) => PRESETS.has(v) },

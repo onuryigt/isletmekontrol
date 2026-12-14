@@ -121,6 +121,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…2500` | G1 · A01, A06, A16 | `20270301002500_pos_terminal_g1` |
 | `…2600` | G2 katalog, promosyon ve stok | `20270301002600_pos_promosyon_turu` |
 | `…2700` | G3 A07–A10 | `20270301002700_pos_fatura_alicilari` |
+| `…2800` | G4 roller, mesai ve personel hakları | `20270301002800_pos_g4` |
 
 POS-10b için `…1150` önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
 

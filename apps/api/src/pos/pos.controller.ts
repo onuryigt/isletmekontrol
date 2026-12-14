@@ -603,6 +603,7 @@ export class PosTerminalController {
       ...(await this.floor.settings(ctx)),
       // Giriş yapan personelin satış ekranındaki ek yetkileri (düğmeler buna göre görünür; sunucu yine denetler).
       can: {
+        assistant: ctx.access.coversBranch('AI_USE', branch),
         takeover: ctx.access.coversBranch('POS_TABLE_TAKEOVER', branch),
         stockOut: ctx.access.coversBranch('POS_STOCK_OUT', branch),
         assignWaiter: ctx.access.coversBranch('POS_ASSIGN_WAITER', branch),

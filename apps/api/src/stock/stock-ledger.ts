@@ -19,7 +19,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { membersCoveringBranch } from '../notifications/recipients';
+import { noticeRecipients } from '../access/notice-access';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
 
 export interface MovementInput {
@@ -178,13 +178,13 @@ export class StockLedger {
     return { movements: posted, crossings };
   }
 
-  /** Kritik seviyenin altına geçiş bildirimi: şubeyi stok görme yetkisiyle kapsayan herkese. */
+  /** Kritik seviyenin altına geçiş bildirimi: şubede hem stok görme hem bildirim izni olanlara. */
   private async notifyCritical(tx: Tx, accountId: string, crossings: CriticalCrossing[]) {
     if (!crossings.length) return;
     const branchIds = [...new Set(crossings.map((c) => c.branchId))];
     const branches = await tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true, businessId: true } });
     for (const branch of branches) {
-      const recipients = await membersCoveringBranch(tx, accountId, 'STOCK_VIEW', branch);
+      const recipients = await noticeRecipients(tx, accountId, branch, 'STOCK_CRITICAL_NOTIFY');
       for (const c of crossings.filter((x) => x.branchId === branch.id)) {
         await this.notifications.notify(tx, accountId, {
           kind: 'STOCK_CRITICAL',

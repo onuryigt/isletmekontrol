@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { Access } from '../access/access';
-import { CurrentAccess } from '../common/decorators';
+import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ActivityService } from './activity.service';
 import { PanoService } from './pano.service';
 import { PERIOD_PRESETS, PeriodPreset } from './period-range';
@@ -42,17 +42,20 @@ export class PanoController {
   ) {}
 
   @Get('period')
+  @RequirePermission('PANO_VIEW')
   period(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
     return this.pano.period(access, q);
   }
 
   @Get('freshness')
+  @RequirePermission('PANO_VIEW')
   freshness(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
     return this.pano.freshness(access, q);
   }
 
   @Get('pulse')
   pulse(@CurrentAccess() access: Access) {
+    if (!access.has('BOSS_VIEW')) return { asOf: new Date().toISOString(), inside: null, todayNet: null, lastSaleAt: null };
     return this.pano.pulse(access);
   }
 

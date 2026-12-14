@@ -16,12 +16,13 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
+import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
 import { type LiveHub } from './floorHooks';
@@ -868,6 +869,7 @@ export function SaleScreen({
 
   // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).
   const parentShell = usePosShell();
+  const panelMember = useContext(PanelMember);
   const queued = ticket.pendingCount ?? 0;
   const orderBlocked = sending || ticket.busy || queued > 0 || !!ticket.server?.localOnly || !online;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
@@ -1206,6 +1208,17 @@ export function SaleScreen({
     if (online) return fn();
     setNotice({ severity: 'warning', text: tr(`İnternet gerekli: ${what} bağlantı gelince yapılabilir.`, 'Internet required') });
   };
+  function openAssistant() {
+    const href = assistantDestination(panelMember, session.staff.membershipId);
+    if (!href) {
+      setNotice({ severity: 'warning', text: tr('Panel üyeliği eşleşmedi. Kendi hesabınızla giriş yapın.', 'Sign in to the panel with your own account.') });
+      return;
+    }
+    requestLeave(() => {
+      onLock();
+      shellNav.go(href);
+    });
+  }
   const quickPay: typeof payments.quick = (...args) => (!payGate(args[0] ?? null) ? undefined : held ? setWaiting(true) : payments.quick(...args));
   const loyalty = payAllowed && methods.find((m) => m.kind === 'LOYALTY');
   function openLoyalty() {
@@ -1342,6 +1355,7 @@ export function SaleScreen({
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}
         connection={<ConnectionIndicator />}
         menu={[
+          ...(cfg?.can?.assistant ? [{ label: tr('Asistan', 'Assistant'), onClick: netGate('asistan', openAssistant) }] : []),
           ...(payAllowed ? [{ label: tr('Bekleyen ödemeler', 'Pending payments'), onClick: netGate('bekleyen ödemeler', payments.openPending) }] : []),
           ...(payments.can.accountManage ? [{ label: tr('Cari hesaplar', 'Customer accounts'), onClick: netGate('cari hesaplar', payments.openAccounts) }] : []),
         ]}

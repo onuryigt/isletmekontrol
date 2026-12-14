@@ -11,6 +11,8 @@ import { Link as RouterLink } from 'react-router-dom';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile } from '../../../components/ui';
 import { fmtDateTime } from '../../../lib/format';
+import { can } from '../../../lib/permissions';
+import { useAccess } from '../../../lib/session';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { dailyLeft, pointsOf, spendable, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffWallet, useStaffPointItems, useStaffWallets } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
@@ -21,6 +23,7 @@ const fmtPts = (n: number) => n.toLocaleString('tr-TR');
 
 export function PosStaffWalletsPage() {
   const { units, businessId, setBusinessId } = usePosBusiness();
+  const { data: access } = useAccess();
   const wallets = useStaffWallets(businessId);
   const products = useStaffPointItems(businessId, '', '');
   const drinks = products.data?.items.filter((i) => i.active !== false && i.staffAllowed && (i.staffPoints ?? 0) > 0) ?? [];
@@ -44,6 +47,10 @@ export function PosStaffWalletsPage() {
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
           </Stack>
+          {can(access, 'BONUS_MANAGE') && <Alert severity="info" sx={{ mb: 2 }}>
+            Personel primi, planda seçilen ciroya ulaşılan kademenin yüzdesi uygulanarak hesaplanır. Günlük hak ve sadakat puanı bu oranı değiştirmez.{' '}
+            <RouterLink to="/panel/prim">Prim yüzdesi ve hedefler</RouterLink>
+          </Alert>}
           <ErrorAlert error={wallets.error} />
           {wallets.isPending ? (
             <Loading label="Personel puanları yükleniyor" />
@@ -66,7 +73,7 @@ export function PosStaffWalletsPage() {
                       <TableRow>
                         <TableCell>Personel</TableCell>
                         <TableCell align="right">Kalan puan</TableCell>
-                        <TableCell>Günlük ücretsiz içecek</TableCell>
+                        <TableCell>Günlük ücretsiz ürün</TableCell>
                         <TableCell>Günlük puan</TableCell>
                         <TableCell align="right">Bugün kalan</TableCell>
                         <TableCell align="right">Harcanabilir</TableCell>
@@ -99,6 +106,10 @@ function WalletRow({ businessId, w, onGrant, drinks }: { drinks: StaffPointItem[
   const [problem, setProblem] = useState<string | null>(null);
   const save = useAccountMutation((api, dailyPoints: number) => api.put(`/pos-admin/staff-points/wallets/${w.membershipId}`, { businessId, dailyPoints }), STAFF_POINTS_INVALIDATE);
   const drink = useAccountMutation((api, id: string) => api.put('/pos-admin/staff-points/wallets/' + w.membershipId, { businessId, dailyPoints: w.dailyPoints, drinkItemId: id || null }), STAFF_POINTS_INVALIDATE);
+  const [limit, setLimit] = useState(String(w.freeItemLimit ?? 1));
+  useEffect(() => setLimit(String(w.freeItemLimit ?? 1)), [w.freeItemLimit]);
+  const valid = /^\d{1,3}$/.test(limit) && Number(limit) <= 100;
+  const updateLimit = useAccountMutation((api, freeItemLimit: number) => api.put('/pos-admin/staff-points/wallets/' + w.membershipId, { businessId, dailyPoints: w.dailyPoints, freeItemLimit }), STAFF_POINTS_INVALIDATE);
   const hintId = useId();
   useEffect(() => setText(String(w.dailyPoints)), [w.dailyPoints]);
   const commit = () => {
@@ -122,12 +133,18 @@ function WalletRow({ businessId, w, onGrant, drinks }: { drinks: StaffPointItem[
         {fmtPts(w.balance)}
       </TableCell>
       <TableCell>
-        <TextField size="small" select label="İçecek" sx={{ minWidth: 160 }} value={drinks.some((d) => d.id === w.drinkItemId) ? w.drinkItemId : ''}
-          onChange={(e) => drink.mutate(e.target.value)} disabled={drink.isPending || save.isPending}
-          helperText={drink.error ? 'Kaydedilemedi' : w.drinkItemId ? w.drinkUsed ? 'Kullanıldı' : 'Günde bir adet' : undefined}>
+        <TextField size="small" select label={w.freeItemLimit === undefined ? 'İçecek' : 'Ürün'} sx={{ minWidth: 160 }} value={drinks.some((d) => d.id === w.drinkItemId) ? w.drinkItemId : ''}
+          onChange={(e) => drink.mutate(e.target.value)} disabled={drink.isPending || save.isPending || updateLimit.isPending}
+          helperText={drink.error ? 'Kaydedilemedi' : w.drinkItemId ? w.drinkUsed ? 'Hak kalmadı' : 'Bugün kalan ' + (w.freeItemLeft ?? 1) : undefined}>
           <MenuItem value="">Hak yok</MenuItem>
           {drinks.map((d) => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
         </TextField>
+        {w.drinkItemId && <TextField size="small" label="Ücretsiz adet" value={limit} sx={{ mt: 1, width: 160 }}
+          disabled={updateLimit.isPending || save.isPending || drink.isPending} error={!valid || updateLimit.isError}
+          helperText={updateLimit.isError ? 'Kaydedilemedi' : '0–100 · Günlük sınır'}
+          onChange={(e) => setLimit(e.target.value)} onBlur={() => {
+            if (valid && Number(limit) !== w.freeItemLimit) updateLimit.mutate(Number(limit));
+          }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />}
       </TableCell>
       <TableCell>
         <TextField
@@ -142,7 +159,7 @@ function WalletRow({ businessId, w, onGrant, drinks }: { drinks: StaffPointItem[
             }
           }}
           error={!!problem || !!save.error}
-          disabled={save.isPending}
+          disabled={save.isPending || drink.isPending || updateLimit.isPending}
           helperText={problem ?? (save.error ? 'Kaydedilemedi.' : undefined)}
           slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, 'aria-label': `${w.name} günlük puanı`, 'aria-describedby': hintId } }}
           sx={{ width: 110 }}

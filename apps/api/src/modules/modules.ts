@@ -154,6 +154,11 @@ const BY_PERMISSION = new Map<string, ModuleKey>(
   MODULES.flatMap((m) => m.permissions.map((p) => [p, m.key] as [string, ModuleKey])),
 );
 
+BY_PERMISSION.set('POS_ORDER_NOTIFY', 'POS');
+BY_PERMISSION.set('POS_PAYMENT_NOTIFY', 'POS');
+BY_PERMISSION.set('STOCK_CRITICAL_NOTIFY', 'STOCK');
+BY_PERMISSION.set('STOCK_HANDOVER', 'STOCK');
+
 export function isModuleKey(key: string): key is ModuleKey {
   return BY_KEY.has(key);
 }

@@ -112,7 +112,7 @@ function Body({ data }: { data: MyStaffPoints }) {
                       </Box>
                       <Stack alignItems="flex-end" spacing={0.5} sx={{ flexShrink: 0 }}>
                         <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                          {drink && !data.drinkUsed ? 'Bugün bir adet ücretsiz' : pts(i.points)}
+                          {drink && !data.drinkUsed ? (data.freeItemLeft && data.freeItemLeft > 1 ? 'Bugün ' + data.freeItemLeft + ' adet ücretsiz' : 'Bugün bir adet ücretsiz') : pts(i.points)}
                           {drink && data.drinkUsed && ' · Günlük hak kullanıldı'}
                         </Typography>
                         {missing > 0 ? <Chip size="small" color="warning" variant="outlined" label={`${missing.toLocaleString('tr-TR')} puan eksik`} /> : <Chip size="small" color="success" variant="outlined" label="Alabilirsiniz" />}

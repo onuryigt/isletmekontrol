@@ -120,6 +120,12 @@ export const PERMISSIONS = [
   // Satış ekranı (POS-1, POS modülü). Katalogu işletme düzeyinde düzenlemek için POS_MANAGE işletmeyi kapsamalıdır.
   { key: 'POS_SELL', label: 'Satış ekranında satış yap (terminalde PIN ile)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MANAGE', label: 'Satış kataloğunu, şube fiyatlarını, ödeme yöntemlerini, terminalleri ve personel PIN\'lerini yönet', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_ORDER_NOTIFY', label: 'Yeni sipariş bildirimi al', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_PAYMENT_NOTIFY', label: 'Ödeme bildirimi al', group: 'Satış ekranı', scopes: ABR },
+  { key: 'BOSS_VIEW', label: 'Yönetici canlı durum şeridini gör (Boss)', group: 'Hesap', scopes: A },
+  { key: 'PANO_VIEW', label: 'Dönem panosunu gör', group: 'Hesap', scopes: A },
+  { key: 'STOCK_CRITICAL_NOTIFY', label: 'Kritik stok bildirimi al', group: 'Stok', scopes: ABR },
+  { key: 'STOCK_HANDOVER', label: 'Transfer teslim ve gönderim formunu aç', group: 'Stok', scopes: ABR },
   // POS-3: salon ve masa. Masa planı, bölümler ve terminal profilleri POS_MANAGE ile yönetilir.
   { key: 'POS_TABLE_TAKEOVER', label: 'Satış ekranında başka personelin düzenlediği (kilitlediği) adisyonu devral', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_STOCK_OUT', label: 'Satış ekranında ürünü ya da seçeneği "tükendi" işaretle ve kaldır', group: 'Satış ekranı', scopes: ABR },

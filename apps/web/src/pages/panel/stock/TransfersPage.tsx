@@ -325,7 +325,15 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
   const act = useAccountMutation((api, v: { path: string; body?: unknown }) => api.post<TransferDetail>(`/stock/transfers/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
   if (editing && t) return <TransferDialog scope={scope} editing={t} onClose={() => setEditing(false)} />;
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth sx={t?.handover ? {
+      '@media print': {
+        '& .MuiDialogActions-root, & .MuiBackdrop-root': { display: 'none' },
+        '& .MuiDialog-container, & .MuiDialog-paper, & .MuiDialogContent-root, & .MuiTableContainer-root': {
+          display: 'block', overflow: 'visible', height: 'auto', maxHeight: 'none', boxShadow: 'none',
+        },
+        '& tr': { breakInside: 'avoid' },
+      },
+    } : undefined}>
       <DialogTitle>{t ? `Transfer ${t.documentNo}` : 'Transfer'}</DialogTitle>
       <DialogContent>
         {transfer.isPending && <Loading />}
@@ -427,6 +435,13 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 ))}
               </>
             )}
+            {t.handover && (
+              <Stack sx={{ display: 'none', displayPrint: 'flex', mt: 3, breakInside: 'avoid' }} spacing={4}>
+                <Typography variant="h6">Teslim ve gönderim formu</Typography>
+                <Typography>Gönderen · Adı, tarih ve imza __________________________</Typography>
+                <Typography>Teslim alan · Adı, tarih ve imza ________________________</Typography>
+              </Stack>
+            )}
             {t.note && (
               <Typography variant="body2" color="text.secondary">
                 Not: {t.note}
@@ -437,6 +452,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Kapat</Button>
+        {t?.handover && <Button onClick={() => window.print()}>Teslim ve gönderim formu</Button>}
         {t?.can.edit && <Button onClick={() => setEditing(true)}>Düzenle</Button>}
         {t?.can.invoice && (
           <Button onClick={() => act.mutate({ path: 'invoice' })} disabled={act.isPending}>

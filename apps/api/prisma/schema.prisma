@@ -4396,6 +4396,7 @@ model BreakAllowance {
 
 /// İşletmenin giriş-çıkış ve mola kuralları (41. aşama). Kayıt yoksa varsayılanlar geçerlidir.
 model AttendancePolicy {
+  breaksEnabled Boolean @default(true) @map("breaks_enabled")
   id                    String   @id @default(uuid()) @db.Uuid
   accountId             String   @map("account_id") @db.Uuid
   businessId            String   @map("business_id") @db.Uuid
@@ -7891,6 +7892,8 @@ model PosAccountEntry {
 
 /// POS-5: personel puan cüzdanı (Kardo "Personel İndirimleri": kalan puan, günlük puan).
 model PosStaffPoints {
+  freeItemLimit Int @default(1) @map("free_item_limit")
+  freeItemUsed Int @default(0) @map("free_item_used")
   drinkItemId String? @map("drink_item_id") @db.Uuid
   drinkDate DateTime? @map("drink_date") @db.Date
   id            String    @id @default(uuid()) @db.Uuid
@@ -7917,6 +7920,7 @@ model PosStaffPoints {
 
 /// POS-5: personel puan hareketi (yükleme, harcama, geri alma, düzeltme).
 model PosStaffPointTx {
+  freeItemCount Int @default(0) @map("free_item_count")
   drinkItemId String? @map("drink_item_id") @db.Uuid
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid

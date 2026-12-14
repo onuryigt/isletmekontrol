@@ -129,6 +129,8 @@ import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
+import { usePanelLanguage } from './panelLanguage';
+import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
 import { Logo } from '../auth/AuthShell';
 import { supportLink } from '../../lib/phase54';
@@ -373,6 +375,11 @@ export function PanelLayout() {
 
   const owner = isOwner(access);
   const nav = navFor(access);
+  const [collapsed, collapse] = useState(false);
+  const { en, label, toggle } = usePanelLanguage(access?.membershipId);
+  const groups = en ? nav.groups.map((g) => ({
+    ...g, label: label(g.label), items: g.items.map((n) => ({ ...n, label: n.to === AI_PATH ? 'Assistant' : label(n.label) })),
+  })) : nav.groups;
   const shiftRequests = useShiftRequestsToDecide('OPEN', can(access, 'SHIFT_MANAGE'));
   const badges = { shiftRequests: waitingCount(shiftRequests.data) };
   const status = access?.account.status;
@@ -393,7 +400,7 @@ export function PanelLayout() {
           endIcon={<UnfoldMoreIcon />}
           onClick={(e) => setAccountMenu(e.currentTarget)}
           sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left' }}
-          aria-label="Hesap değiştir"
+          aria-label={en ? 'Switch account' : 'Hesap değiştir'}
         >
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="body2" fontWeight={600} noWrap>
@@ -405,8 +412,8 @@ export function PanelLayout() {
           </Box>
         </Button>
       </Box>
-      <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto' }} aria-label="Ana menü">
-        {nav.groups.map((g) => (
+      <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto' }} aria-label={en ? 'Main menu' : 'Ana menü'}>
+        {groups.map((g) => (
           <List
             key={g.label}
             dense
@@ -455,7 +462,7 @@ export function PanelLayout() {
             sx={{ mb: 1.5 }}
             subheader={
               <Typography id="menu-paket-disi" component="div" sx={{ px: 1.5, pt: 1, pb: 0.5, fontSize: 11.5, fontWeight: 500, color: 'text.secondary' }}>
-                Paketinizde yok
+                {en ? 'Not in your plan' : 'Paketinizde yok'}
               </Typography>
             }
           >
@@ -469,9 +476,9 @@ export function PanelLayout() {
                 sx={{ mb: 0.25, py: 0.6, color: 'text.secondary', '& .MuiListItemIcon-root': { color: 'text.secondary', opacity: 0.7 }, '& .MuiListItemIcon-root svg': { fontSize: 19 } }}
               >
                 <ListItemIcon>{n.icon}</ListItemIcon>
-                <ListItemText primary={MODULE_LABEL[n.module]} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
+                <ListItemText primary={label(MODULE_LABEL[n.module])} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
                 <Box component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'text.primary', border: '1px solid', borderColor: 'divider', borderRadius: 999, px: 1, py: 0.1 }}>
-                  Ekle
+                  {en ? 'Add' : 'Ekle'}
                 </Box>
               </ListItemButton>
             ))}
@@ -484,7 +491,7 @@ export function PanelLayout() {
           <ListItemIcon>
             <PhoneIphoneIcon />
           </ListItemIcon>
-          <ListItemText primary="Mobil görünüm" secondary="Personel ekranı" />
+          <ListItemText primary={en ? 'Mobile view' : 'Mobil görünüm'} secondary={en ? 'Staff screen' : 'Personel ekranı'} />
         </ListItemButton>
       </List>
     </Box>
@@ -492,35 +499,37 @@ export function PanelLayout() {
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
-      <Drawer
+      {(!desktop || !collapsed) && <Drawer
         variant={desktop ? 'permanent' : 'temporary'}
         open={desktop || open}
         onClose={() => setOpen(false)}
         sx={{ width: { md: DRAWER }, flexShrink: 0, '& .MuiDrawer-paper': { width: DRAWER, boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider' } }}
       >
         {drawer}
-      </Drawer>
+      </Drawer>}
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <AppBar position="sticky" sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
           <Toolbar>
-            {!desktop && (
-              <IconButton edge="start" onClick={() => setOpen(true)} aria-label="Menüyü aç" sx={{ mr: 1 }}>
-                <MenuIcon />
-              </IconButton>
-            )}
-            {desktop && <ShellCrumbs groups={nav.groups} access={access} />}
+            <IconButton edge="start" onClick={() => desktop ? collapse(!collapsed) : setOpen(true)}
+              aria-expanded={desktop ? !collapsed : open}
+              aria-label={desktop && !collapsed ? (en ? 'Close menu' : 'Menüyü kapat') : (en ? 'Open menu' : 'Menüyü aç')} sx={{ mr: 1 }}>
+              <MenuIcon />
+            </IconButton>
+            {desktop && <ShellCrumbs groups={groups} access={access} />}
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} noWrap>
               {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
-            <SearchButton compact={!desktop} />
-            <HelpMenuButton access={access} />
+            <SearchButton compact={!desktop} en={en} />
+            <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
+              aria-label={en ? 'Menu language · Türkçe' : 'Menü dili · English'}>{en ? 'TR' : 'EN'}</Button>
+            <HelpMenuButton access={access} en={en} />
             <ColorModeButton />
             <AssistantButton />
             <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
               <NotificationBell variant="panel" />
             </Box>
             <Tooltip title={user?.fullName ?? ''}>
-              <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label="Kullanıcı menüsü">
+              <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label={en ? 'User menu' : 'Kullanıcı menüsü'}>
                 <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 13 }}>{initials(user?.fullName ?? '?')}</Avatar>
               </IconButton>
             </Tooltip>
@@ -563,13 +572,14 @@ export function PanelLayout() {
         )}
         <EmailVerifyBanner />
         <Box component="main" key={location.pathname} sx={{ p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1200, width: '100%', mx: 'auto' }}>
+          {location.pathname === AI_PATH && can(access, 'AI_USE') && <ConversationEstimate />}
           <Suspense fallback={<Loading />}>
             <Outlet />
           </Suspense>
         </Box>
       </Box>
 
-      <CommandPalette groups={nav.groups} access={access} />
+      <CommandPalette groups={groups} access={access} />
       <TourHost access={access} />
       <Menu anchorEl={accountMenu} open={!!accountMenu} onClose={() => setAccountMenu(null)}>
         {accounts.map((a) => (
@@ -598,7 +608,7 @@ export function PanelLayout() {
           <ListItemIcon>
             <SwapHorizIcon fontSize="small" />
           </ListItemIcon>
-          Bütün hesaplar
+          {en ? 'All accounts' : 'Bütün hesaplar'}
         </MenuItem>
       </Menu>
       <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
@@ -611,6 +621,9 @@ export function PanelLayout() {
         <Divider />
         <Box sx={{ px: 2, py: 1.25, minWidth: 260 }}>
           <ColorModeSwitch />
+          {userMenu && location.pathname !== AI_PATH && can(access, 'AI_USE') && (
+            <Box sx={{ mt: 1, maxWidth: 310 }}><ConversationEstimate /></Box>
+          )}
         </Box>
         <Divider />
         <MenuItem
@@ -622,7 +635,7 @@ export function PanelLayout() {
           <ListItemIcon>
             <AccountCircleIcon fontSize="small" />
           </ListItemIcon>
-          Hesabım
+          {en ? 'My account' : 'Hesabım'}
         </MenuItem>
         {can(access, 'SUPPORT_CREATE') && (
           <MenuItem
@@ -634,7 +647,7 @@ export function PanelLayout() {
             <ListItemIcon>
               <SupportAgentIcon fontSize="small" />
             </ListItemIcon>
-            Destek talebi aç
+            {en ? 'Contact support' : 'Destek talebi aç'}
           </MenuItem>
         )}
         <MenuItem
@@ -646,7 +659,7 @@ export function PanelLayout() {
           <ListItemIcon>
             <FolderSharedIcon fontSize="small" />
           </ListItemIcon>
-          Dosyam
+          {en ? 'My file' : 'Dosyam'}
         </MenuItem>
         <MenuItem
           onClick={() => {
@@ -658,7 +671,7 @@ export function PanelLayout() {
           <ListItemIcon>
             <LogoutIcon fontSize="small" />
           </ListItemIcon>
-          Çıkış yap
+          {en ? 'Sign out' : 'Çıkış yap'}
         </MenuItem>
       </Menu>
     </Box>

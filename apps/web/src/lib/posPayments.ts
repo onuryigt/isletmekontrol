@@ -403,6 +403,8 @@ export interface StaffPointLog {
 export interface StaffWallet {
   drinkItemId?: string | null;
   drinkUsed?: boolean;
+  freeItemLimit?: number;
+  freeItemLeft?: number;
   membershipId: string;
   name: string;
   /** Biriken (yüklenen) puan. */
@@ -428,6 +430,8 @@ export interface ApplyPreview {
 export interface MyStaffPoints {
   drinkItemId?: string | null;
   drinkUsed?: boolean;
+  freeItemLimit?: number;
+  freeItemLeft?: number;
   business: { id: string; name: string } | null;
   businesses?: { id: string; name: string }[];
   balance: number;
