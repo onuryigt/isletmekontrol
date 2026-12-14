@@ -457,7 +457,7 @@ export function PromotionDialog({
               </Stack>
             </Section>
 
-            <Simulator menu={menu} businessId={businessId} timezone={timezone} draft={result} editing={!!promotionId} />
+            <Simulator menu={menu} businessId={businessId} timezone={timezone} draft={result} editingId={promotionId ?? null} />
 
             {tried && result.problem && (
               <Alert severity="error" role="alert">
@@ -784,7 +784,7 @@ function HeatPicker({ businessId, branchId, onApply }: { businessId: string; bra
 
 type SimLine = { itemId: string; qty: string };
 
-function Simulator({ menu, businessId, timezone, draft, editing }: { menu: MenuAdmin; businessId: string; timezone: string; draft: ReturnType<typeof promoBody>; editing: boolean }) {
+function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: MenuAdmin; businessId: string; timezone: string; draft: ReturnType<typeof promoBody>; editingId: string | null }) {
   const ds = useDs();
   const { api } = useSession();
   const now = useMemo(() => zonedOf(new Date().toISOString(), timezone), [timezone]);
@@ -795,8 +795,8 @@ function Simulator({ menu, businessId, timezone, draft, editing }: { menu: MenuA
   const [branchId, setBranchId] = useState(menu.branches.length === 1 ? menu.branches[0].id : '');
   const [hasCustomer, setHasCustomer] = useState(false);
   const [coupons, setCoupons] = useState('');
-  // Düzenlerken kayıtlı hali de hesaba girerdi (iki kez); varsayılan kapalı.
-  const [includeExisting, setIncludeExisting] = useState(!editing);
+  // Düzenlerken kayıtlı hali sunucuda dışlanır (excludePromotionIds): taslak, diğer promosyonlarla birlikte bir kez değerlendirilir.
+  const [includeExisting, setIncludeExisting] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
   const items = useMemo(() => menu.items.filter((i) => !i.archived).sort((a, b) => a.name.localeCompare(b.name, 'tr')), [menu]);
   const run = useMutation({ mutationFn: (body: object) => api.post<SimulateResult>('/pos/ops/promotions/simulate', body) });
@@ -818,6 +818,7 @@ function Simulator({ menu, businessId, timezone, draft, editing }: { menu: MenuA
       hasCustomer,
       promotion: draft.body,
       includeExisting,
+      ...(editingId && includeExisting ? { excludePromotionIds: [editingId] } : {}),
       couponCodes: coupons
         .split(/[\s,]+/)
         .map((c) => c.trim())
@@ -889,9 +890,6 @@ function Simulator({ menu, businessId, timezone, draft, editing }: { menu: MenuA
         <FormControlLabel control={<Switch checked={hasCustomer} onChange={(e) => setHasCustomer(e.target.checked)} />} label="Müşteri tanımlı" />
         <FormControlLabel control={<Switch checked={includeExisting} onChange={(e) => setIncludeExisting(e.target.checked)} />} label="Kayıtlı diğer promosyonlar da değerlendirilsin" />
       </Stack>
-      {editing && includeExisting && (
-        <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>Not: bu promosyonun kayıtlı hali de listede yer alır; taslakla birlikte iki kez değerlendirilebilir.</Typography>
-      )}
       <Box>
         <Button variant="contained" color="secondary" onClick={go} disabled={run.isPending} sx={{ minHeight: 44 }}>
           {run.isPending ? 'Hesaplanıyor…' : 'Sepeti dene'}
