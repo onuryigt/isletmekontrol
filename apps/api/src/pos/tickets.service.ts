@@ -33,7 +33,7 @@
  * katmanından, rol kasa sayılır; düzenleme kirası denetlenmez ve alınmaz
  * (panelden işlem başka personelin kirasındaki adisyonda da yapılabilir).
  */
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 
@@ -42,7 +42,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
 import { checkChangedQuantity, checkNights } from './catalog-settings';
-import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
+import { changeFor, matchingWeight, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
 import { LoyaltyRefusal } from './loyalty-pay';
 import { settleProductEarn } from './loyalty-products';
@@ -241,6 +241,7 @@ export function ticketView(t: TicketRow) {
         categoryName: l.categoryName,
         unitPrice: l.unitPrice,
         quantity: qty,
+        ...(l.measuredKg != null ? { measuredKg: Number(l.measuredKg) } : {}),
         total: l.total,
         taxRateBp: l.taxRateBp,
         addedByName: l.addedByName,
@@ -634,6 +635,13 @@ export class PosTicketsService {
       const t = await this.load(tx, ctx, id);
       if (t.status !== 'OPEN') throw closedError(t);
       if (t.channel && t.channel !== 'QR_ORDER') throw new ConflictException('Paket adisyonu düzenleme kirası almaz.');
+      const device = await tx.posFiscalTicket.findFirst({
+        where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: t.id, state: 'BUSY' },
+        select: { owner: true },
+      });
+      if (device) throw new HttpException({
+        statusCode: 423, code: 'TICKET_FISCAL_LOCKED', message: device.owner || 'Cihaz işlem yapıyor.',
+      }, 423);
       const now = new Date();
       const held = lockView(t, now.getTime());
       let lost: { terminalId: string | null; sameStaff: boolean } | null = null;
@@ -1002,8 +1010,8 @@ export class PosTicketsService {
   }
 
   /** Üst satırın adedi değişince alt satırlar da (kendi birim miktarlarıyla) değişir. */
-  private async setLineQuantity(tx: Tx, line: TicketRow['lines'][number], live: TicketRow['lines'], qty: number) {
-    await tx.posTicketLine.update({ where: { id: line.id }, data: { quantity: new Prisma.Decimal(qty), total: lineTotal(line.unitPrice, qty) } });
+  private async setLineQuantity(tx: Tx, line: TicketRow['lines'][number], live: TicketRow['lines'], qty: number, measuredKg: number | null = null) {
+    await tx.posTicketLine.update({ where: { id: line.id }, data: { measuredKg, quantity: new Prisma.Decimal(qty), total: lineTotal(line.unitPrice, qty) } });
     for (const c of live.filter((x) => x.parentLineId === line.id)) {
       const q = roundQty(qty * (c.unitQuantity === null ? 1 : Number(c.unitQuantity)));
       await this.setLineQuantity(tx, c, live, q);
@@ -1073,6 +1081,7 @@ export class PosTicketsService {
     const top = live.filter((l) => !l.parentLineId);
     const qty = dto.quantity ?? 1;
     if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+    if (qty > MAX_ENTRY) throw bad('POS_QUANTITY_INVALID', `Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir.`);
     if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
     // POS-1b: zamanı gelen ileri tarihli fiyat kaleme yeni fiyatla girer.
     await applyDuePrices(tx, ctx.accountId, ctx.businessId);
@@ -1098,6 +1107,9 @@ export class PosTicketsService {
       }
     }
     if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
+    if (dto.measuredKg != null && (item.saleUnit !== 'KG' || !matchingWeight(dto.measuredKg, qty))) {
+      throw bad('POS_QUANTITY_INVALID', 'Ölçüm satış miktarıyla uyuşmuyor.');
+    }
     // d1c: barkodun adaylarından seçilen ürün (ürün + barkod birlikte) okutulan boyla eklenir.
     if (dto.menuItemId && dto.barcode && !dto.options && !portionPick) {
       const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION', items: { some: { itemId: item.id } } } }, select: { id: true } });
@@ -1142,6 +1154,7 @@ export class PosTicketsService {
           taxRateBp: item.taxRateBp,
           unitPrice: r.unitPrice,
           quantity: new Prisma.Decimal(qty),
+          measuredKg: dto.measuredKg,
           total: lineTotal(r.unitPrice, qty),
           note,
           configKey: r.configKey,
@@ -1315,7 +1328,13 @@ export class PosTicketsService {
         }
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
-        await this.setLineQuantity(tx, line, live, qty);
+        if (dto.measuredKg != null) {
+          const product = line.menuItemId && await tx.posMenuItem.findFirst({
+            where: { id: line.menuItemId, accountId: ctx.accountId, businessId: ctx.businessId, saleUnit: 'KG' }, select: { id: true },
+          });
+          if (!product || !matchingWeight(dto.measuredKg, qty)) throw bad('POS_QUANTITY_INVALID', 'Ölçüm satış miktarıyla uyuşmuyor.');
+        }
+        await this.setLineQuantity(tx, line, live, qty, dto.measuredKg);
         payload = { lineId: line.id, name: line.name, from: Number(line.quantity), to: qty };
         break;
       }

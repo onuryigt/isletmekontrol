@@ -83,6 +83,7 @@ export function defaultFlags(kind: string): MethodFlags {
 /** Listedeki ayar rozetleri. */
 function FlagBadges({ m }: { m: MethodRow }) {
   const badges: { key: string; label: string; status: 'info' | 'ontrack' | 'behind' }[] = [];
+  if (m.system) badges.push({ key: 'system', label: 'Sistem', status: 'info' });
   if (m.terminalType && m.terminalType !== 'NONE') badges.push({ key: 't', label: `POS: ${TERMINAL_TEXT[m.terminalType]?.label ?? m.terminalType}`, status: 'info' });
   if (m.provider) badges.push({ key: 'pr', label: providerText(m.provider)!, status: 'info' });
   const key = m.shortcutKey ?? m.shortcut;
@@ -109,6 +110,8 @@ export function PosPaymentMethodsPage() {
   const { units, businessId, setBusinessId } = usePosBusiness();
   const methods = usePosPaymentMethods(businessId);
   const [view, setView] = useState<ArchiveView>('active');
+  const [byName, setByName] = useState(false);
+  const install = useAccountMutation((api, body: object) => api.post('/pos/payment-methods', { businessId, ...body }), POS_METHODS_INVALIDATE);
   const [editing, setEditing] = useState<MethodRow | 'new' | null>(null);
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/payment-methods/${v.id}`, { archived: v.archived }), POS_METHODS_INVALIDATE);
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
@@ -121,8 +124,9 @@ export function PosPaymentMethodsPage() {
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
-  const rows = view === 'active' ? sort.ordered : all.filter((m) => m.archived);
-  const sortable = view === 'active' && rows.length > 1;
+  const ordered = view === 'active' ? sort.ordered : all.filter((m) => m.archived);
+  const rows = byName ? [...ordered].sort((a, b) => a.name.localeCompare(b.name, 'tr')) : ordered;
+  const sortable = !byName && view === 'active' && rows.length > 1;
   const counterpart = (m: MethodRow) => (m.closingLine ? m.closingLine.name : <StatusBadge status="behind" label="Bağlı değil" />);
   const actions = (m: MethodRow) => (
     <Stack direction="row" spacing={0.5} justifyContent={narrow ? 'flex-start' : 'flex-end'}>
@@ -163,9 +167,21 @@ export function PosPaymentMethodsPage() {
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+            <Button aria-pressed={byName} onClick={() => setByName(!byName)}>{byName ? 'Kasa sırasına dön' : 'Ada göre sırala'}</Button>
             <ArchiveToggle value={view} onChange={setView} counts={{ active: active.length, archived: all.filter((m) => m.archived).length }} />
           </Stack>
-          <ErrorAlert error={methods.error ?? archive.error ?? reorder.error} />
+          <ErrorAlert error={methods.error ?? archive.error ?? reorder.error ?? install.error} />
+          {methods.data && view === 'active' && <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ mb: 1 }}>
+            <Typography variant="body2">Hazır yöntemler</Typography>
+            {Object.entries({ Multinet: 'MULTINET', Sodexo: 'PLUXEE', Ödenmez: null }).map(([name, provider]) => {
+              const existing = all.find(m => m.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));
+              const kind = provider ? 'MEAL_CARD' : 'UNPAID';
+              return <Button key={name} size="small" variant="outlined" disabled={!!existing || install.isPending}
+                onClick={() => install.mutate({ name, kind, ...defaultFlags(kind), provider, terminalType: provider ? 'MEAL_CARD_APP' : 'NONE' })}>
+                {name} · {existing ? existing.archived ? 'Arşivde' : 'Kurulu' : 'Ekle'}
+              </Button>;
+            })}
+          </Stack>}
           {sortable && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
               Satış ekranındaki düğmeler bu sırayla dizilir; ilk yöntem öne çıkar. Sıralamak için tutamaçtan sürükleyin ya da tutamaca gelip Boşluk ve oklarla taşıyın.
@@ -278,7 +294,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
   const special = SPECIAL_KIND_HINT[kind as PosPayKind];
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (keyOwner) return;
+    if (keyOwner || !name.trim()) return;
     const changed = flags.shortcutKey !== (method?.shortcutKey ?? method?.shortcut ?? null);
     save.mutate({
       kind, name: name.trim(), closingLineId: lineId || null, ...flags,
@@ -295,6 +311,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
             <TextField
               select
               label="Tür"
+              disabled={method?.system}
               value={kind}
               onChange={(e) => {
                 const k = e.target.value;
@@ -314,7 +331,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
                 {special}
               </Alert>
             )}
-            <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} required autoFocus helperText="Satış ekranındaki düğmede yazar. Örn. Multinet, Sodexo, Havale." slotProps={{ htmlInput: { maxLength: 40 } }} />
+            <TextField label="Ad" disabled={method?.system} error={!name.trim()} value={name} onChange={(e) => setName(e.target.value)} required autoFocus helperText={!name.trim() ? 'Ad zorunludur.' : method?.system ? 'Sistem yönteminin adı değiştirilemez.' : 'Satış ekranındaki düğmede yazar. Örn. Multinet, Sodexo, Havale.'} slotProps={{ htmlInput: { maxLength: 40 } }} />
             {mealish && (
               <Autocomplete
                 freeSolo

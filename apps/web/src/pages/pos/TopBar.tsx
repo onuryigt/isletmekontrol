@@ -50,6 +50,8 @@ export function TopBar({
   onOpenTickets,
   onRecent,
   onLock,
+  trail = [],
+  scanner,
   modeLabel = 'Hızlı satış',
   liveStatus,
   onFloor,
@@ -69,6 +71,8 @@ export function TopBar({
   onRecent(): void;
   onLock(): void;
   // ---- POS-3 ----
+  trail?: string[];
+  scanner?: ReactNode;
   modeLabel?: string;
   /** Canlı akış durumu: bağlantı yokken "yoklanıyor" uyarısı. */
   liveStatus?: 'connecting' | 'live' | 'polling';
@@ -108,10 +112,13 @@ export function TopBar({
         <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, lineHeight: 1.2 }}>
           {branchName} · {terminalName}
         </Typography>
-        <Typography variant="caption" color="text.secondary" noWrap component="p">
-          {modeLabel}
+        <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
+          title={[branchName, terminalName, modeLabel, ...trail].join(' › ')}>
+          {[t('Satış', 'Sales'), modeLabel, ...trail].map((part, i, path) =>
+            <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && ' › '}{part}</span>)}
         </Typography>
       </Box>
+      {scanner}
       {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
       {shell?.status ? <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} internet={connection} /> : connection}
       {!shell?.status && !connection && online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
@@ -124,7 +131,7 @@ export function TopBar({
         </Stack>
       )}
       {!shell?.status && !connection && online && liveStatus === 'polling' && (
-        <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
+        <Stack direction="row" spacing={0.75} alignItems="center" role="status" title={t("Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor.", 'Refreshing tables every 5 seconds.')} sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
             {t('Yeniden bağlanıyor', 'Reconnecting')}
@@ -164,12 +171,12 @@ export function TopBar({
           <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.1 }}>
             {t('Personel', 'Cashier')}
           </Typography>
-          <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 160 }} aria-label={`Personel: ${staffName}`}>
+          <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 160 }} aria-label={`${t('Personel', 'Staff')}: ${staffName}`}>
             {staffName}
           </Typography>
         </Box>
       </Button>
-      <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label="Saat">
+      <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label={t('Saat', 'Clock')}>
         {timeOf(now)}
       </Typography>
       <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />

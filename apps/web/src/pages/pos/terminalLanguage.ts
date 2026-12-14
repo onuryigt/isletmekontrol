@@ -1,4 +1,4 @@
-import { createContext, useContext, useSyncExternalStore } from 'react';
+import { useCallback, createContext, useContext, useSyncExternalStore } from 'react';
 import { POS_LANGUAGES, type PosLanguage } from '../../lib/posFloor';
 import { translate } from './terminalWords';
 
@@ -22,7 +22,7 @@ export function useLanguage() {
     } catch { /* Saklama kapalıysa işletme tercihi. */ }
     return enabled[0];
   });
-  const t = (tr: string, english: string) => translate(language, tr, english);
+  const t = useCallback((tr: string, english: string) => translate(language, tr, english), [language]);
   return {
     language, enabled, en: language === 'en', t,
     tableState: (state: string, tr: string) => t(tr, ({ EMPTY: 'Free', OPEN: 'Open', WAITING: 'Waiting', DIRTY: 'Needs cleaning', BILL: 'Bill requested', PAYING: 'Paying' } as Record<string, string>)[state] ?? tr),

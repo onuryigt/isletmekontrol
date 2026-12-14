@@ -203,15 +203,18 @@ function CreateDialog(props: {
   onPairedHere(r: PosPairHereResponse): void;
 }) {
   const [name, setName] = useState(props.mode === 'here' ? 'Kasa bilgisayarı' : 'Kasa tableti');
+  const [activation, setActivation] = useState('');
+  const confirm = useAccountMutation((api, body: object) => api.post('/pos/terminal/activation/confirm', body), POS_TERMINALS_INVALIDATE);
   const create = useAccountMutation((api, body: object) => api.post<PosPairingResponse>('/pos/terminals', body), POS_TERMINALS_INVALIDATE);
   const here = useAccountMutation((api, body: object) => api.post<PosPairHereResponse>('/pos/terminals/pair-here', body), POS_TERMINALS_INVALIDATE);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const body = { branchId: props.branchId, name: name.trim() };
     if (props.mode === 'here') here.mutate(body, { onSuccess: props.onPairedHere });
-    else create.mutate(body, { onSuccess: props.onPairing });
+    else if (activation.length === 6) confirm.mutate({ ...body, code: activation }, { onSuccess: props.onClose });
+    else if (!activation) create.mutate(body, { onSuccess: props.onPairing });
   };
-  const busy = create.isPending || here.isPending;
+  const busy = create.isPending || here.isPending || confirm.isPending;
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
       <form onSubmit={submit} noValidate>
@@ -224,13 +227,17 @@ function CreateDialog(props: {
           </DialogContentText>
           <TextField fullWidth autoFocus label="Terminal adı" value={name} onChange={(e) => setName(e.target.value)} required helperText="Örn. Bar kasası, Bahçe tableti" slotProps={{ htmlInput: { maxLength: 60 } }} />
           <Box sx={{ mt: 2 }}>
-            <ErrorAlert error={create.error ?? here.error} />
+            {props.mode === 'code' && <TextField label="Aktivasyon kodu" fullWidth value={activation}
+              slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }}
+              onChange={e => setActivation(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              helperText="Cihazın ürettiği altı haneyi yazın. Panelden kod almak için boş bırakın." />}
+            <ErrorAlert error={confirm.error ?? create.error ?? here.error} />
           </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={busy || !name.trim()}>
-            {props.mode === 'here' ? 'Terminal yap ve satış ekranını aç' : 'Ekle ve kod al'}
+          <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!activation && activation.length !== 6)}>
+            {props.mode === 'here' ? 'Terminal yap ve satış ekranını aç' : activation ? 'Cihazı eşle' : 'Ekle ve kod al'}
           </Button>
         </DialogActions>
       </form>

@@ -27,6 +27,8 @@ export interface ConnSnapshot {
   lastOnlineAt: number | null;
   testMode: boolean;
   browserOnline: boolean;
+  internet?: boolean | null;
+  cloud?: boolean | null;
   live: LiveState | null;
   /** Durumun kısa nedeni (panelde). */
   reason: string;
@@ -35,6 +37,7 @@ export interface ConnSnapshot {
 export interface ConnectivityOptions {
   /** Sağlık yoklaması: ağ hatasında reddeder. */
   probe(): Promise<unknown>;
+  internetProbe?(): Promise<boolean>;
   now?(): number;
   browserOnline?: boolean;
   /** İlk hatadan sonra doğrulama yoklaması (ms). */
@@ -53,7 +56,7 @@ export interface ConnectivityOptions {
 const DEFAULTS = { failRetryMs: 1500, offlineProbeMs: 3000, onlineProbeMs: 3000, slowMs: 2000, mixedWindowMs: 30_000, requestTimeoutMs: 10_000 };
 
 export class Connectivity {
-  private o: Required<Omit<ConnectivityOptions, 'probe' | 'now' | 'browserOnline'>> & Pick<ConnectivityOptions, 'probe' | 'now'>;
+  private o: Required<Omit<ConnectivityOptions, 'probe' | 'now' | 'internetProbe' | 'browserOnline'>> & Pick<ConnectivityOptions, 'probe' | 'now' | 'internetProbe'>;
   private fails = 0;
   private lastFailureAt: number | null = null;
   private lastSuccessAt: number | null = null;
@@ -65,7 +68,7 @@ export class Connectivity {
   private started = false;
   private snap: ConnSnapshot;
   /** Bir sonraki hesaplamada uygulanacak girdiler. */
-  private pending: Partial<Pick<ConnSnapshot, 'browserOnline' | 'live' | 'testMode'>> = {};
+  private pending: Partial<Pick<ConnSnapshot, 'browserOnline' | 'live' | 'testMode' | 'internet' | 'cloud'>> = {};
 
   constructor(opts: ConnectivityOptions) {
     this.o = { ...DEFAULTS, ...opts } as typeof this.o;
@@ -141,6 +144,8 @@ export class Connectivity {
 
   setBrowserOnline(on: boolean) {
     this.pending.browserOnline = on;
+    this.pending.internet = on ? null : false;
+    this.pending.cloud = on ? null : false;
     if (on) this.fails = 0;
     this.recompute();
     if (on) void this.probeNow();
@@ -165,13 +170,24 @@ export class Connectivity {
     if (this.probing) return this.probing;
     const run = (async () => {
       const t0 = this.now();
+      // Statik siteyi API'den bağımsız dene. Sonucu satış kuyruğunu durdurmaz.
+      if (!this.snap.testMode && this.snap.browserOnline && this.o.internetProbe) {
+        void this.o.internetProbe().catch(() => false).then(ok => {
+          if (this.snap.browserOnline && !this.snap.testMode) {
+            this.pending.internet = ok;
+            this.recompute();
+          }
+        });
+      }
       try {
         if (this.snap.testMode) throw new TypeError('Çevrimdışı deneme kipi');
-        await this.o.probe();
+        // 5xx yalnız hizmet uyarısını etkiler. Sunucuya ulaşılmışsa eşitlemeyi kesme.
+        this.pending.cloud = (await this.o.probe()) !== false;
         this.fails = 0;
         this.lastSuccessAt = this.now();
         this.slow = this.now() - t0 > this.o.slowMs;
       } catch {
+        this.pending.cloud = false;
         this.fails++;
         this.lastFailureAt = this.now();
       } finally {
@@ -194,6 +210,7 @@ export class Connectivity {
     const mixed = this.lastFailureAt !== null && this.lastSuccessAt !== null && this.lastSuccessAt >= this.lastFailureAt && now - this.lastFailureAt < this.o.mixedWindowMs;
     if (inputs.testMode) [state, reason] = ['offline', 'Çevrimdışı deneme kipi: istekler yapay olarak kesiliyor.'];
     else if (!inputs.browserOnline) [state, reason] = ['offline', 'Cihazın ağ bağlantısı yok (Wi-Fi / kablo).'];
+    else if (this.fails >= 2 && inputs.internet) [state, reason] = ['offline', 'İnternet var, bulut sunucusuna ulaşılamıyor.'];
     else if (this.fails >= 2) [state, reason] = ['offline', 'Ağ var ama sunucuya ulaşılamıyor (internet kesik olabilir).'];
     else if (this.fails === 1) [state, reason] = ['weak', 'Sunucuya ulaşılamadı; yeniden deneniyor.'];
     else if (this.slow) [state, reason] = ['weak', 'Sunucu yavaş yanıt veriyor.'];
@@ -207,7 +224,7 @@ export class Connectivity {
     }
     const prev = this.snap;
     const next: ConnSnapshot = { ...inputs, state, reason, since: prev.state === state ? prev.since : now, lastOnlineAt: this.lastSuccessAt ?? prev.lastOnlineAt };
-    const changed = next.state !== prev.state || next.reason !== prev.reason || next.testMode !== prev.testMode || next.live !== prev.live || next.browserOnline !== prev.browserOnline;
+    const changed = next.internet !== prev.internet || next.cloud !== prev.cloud || next.state !== prev.state || next.reason !== prev.reason || next.testMode !== prev.testMode || next.live !== prev.live || next.browserOnline !== prev.browserOnline;
     // Kimlik yalnız değişince yenilenir (React useSyncExternalStore).
     if (!changed) return;
     this.snap = next;

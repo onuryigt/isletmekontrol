@@ -7421,6 +7421,17 @@ model PosPriceBatch {
   @@map("pos_price_batches")
 }
 
+/// Eşleme öncesinde hesapsız, kısa ömürlü cihaz isteği. Yalnız özetler saklanır.
+model PosActivation {
+  codeHash   String   @id @map("code_hash")
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  used       Boolean  @default(false)
+
+  @@index([expiresAt])
+  @@map("pos_activations")
+}
+
 /// Satış ekranının ödeme yöntemi: tür (rapor), ad (fişte ve kasada görünen) ve
 /// gün sonu kasa kapanışındaki karşılığı (47. aşama kalemi).
 model PosPaymentMethod {
@@ -7616,6 +7627,8 @@ model PosTicket {
 
 /// Adisyon kalemi. Ad, fiyat ve KDV eklendiği andaki katalogdan kopyalanır.
 model PosTicketLine {
+  /// Tartının ham kg ölçümü. Parasal hesap ve rapor miktarı gram olarak kalır.
+  measuredKg            Decimal?  @map("measured_kg") @db.Decimal(14, 5)
   id                    String    @id @default(uuid()) @db.Uuid
   accountId             String    @map("account_id") @db.Uuid
   ticketId              String    @map("ticket_id") @db.Uuid

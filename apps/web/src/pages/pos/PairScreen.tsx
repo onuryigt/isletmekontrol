@@ -1,8 +1,9 @@
 /** Terminal eşleme: panelden alınan 8 karakterlik kod (ABCD-EFGH). */
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
+import type { PosApi } from './posApi';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -13,20 +14,71 @@ export function formatPairingInput(raw: string): string {
   return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
-export function PairScreen({ onPair }: { onPair(code: string): Promise<void> }) {
+export function PairScreen(props: {
+  api: Pick<PosApi, 'pair' | 'startActivation' | 'activationStatus'>;
+  onPaired(token: string): void;
+ } | { onPair(code: string): Promise<void> }) {
+  const api = 'api' in props ? props.api : undefined;
+  const onPaired = useRef('onPaired' in props ? props.onPaired : undefined);
+  onPaired.current = 'onPaired' in props ? props.onPaired : undefined;
+  const [request, setRequest] = useState<{ code: string; deviceToken: string; deadline: number }>();
+  const [seconds, setSeconds] = useState(0);
   const ds = useDs();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const ready = code.replace('-', '').length === 8;
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!ready || busy) return;
+  async function start() {
+    if (!api) return;
     setBusy(true);
     setError(null);
     try {
-      await onPair(code);
+      const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+      const code = String(value).padStart(6, '0');
+      const result = await api.startActivation(code);
+      setSeconds(300);
+      setRequest({ deviceToken: result.deviceToken, code, deadline: Date.now() + 300_000 });
+    } catch (e) { setError(e); }
+    finally { setBusy(false); }
+  }
+
+  useEffect(() => {
+    if (!request || !api || !onPaired.current) return;
+    let active = true;
+    let busy = false;
+    const expire = () => {
+      setRequest(undefined);
+      setError(new Error('Aktivasyon kodunun süresi doldu. Yeni kod üretin.'));
+    };
+    const timer = setInterval(async () => {
+      const left = Math.ceil((request.deadline - Date.now()) / 1000);
+      if (left <= 0) return expire();
+      setSeconds(left);
+      if (busy || left % 3) return;
+      busy = true;
+      try {
+        const result = await api.activationStatus(request.deviceToken);
+        if (!active) return;
+        if (result.status === 'paired') {
+          clearInterval(timer);
+          onPaired.current?.(request.deviceToken);
+        }
+        else if (result.status === 'expired') expire();
+      } catch { /* Kısa kesintide kod süresi boyunca yeniden dene. */ }
+      finally { busy = false; }
+    }, 1000);
+    return () => { active = false; clearInterval(timer); };
+  }, [api, request]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!ready || busy || request) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if ('onPair' in props) await props.onPair(code);
+      else props.onPaired((await props.api.pair(code)).deviceToken);
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -57,7 +109,12 @@ export function PairScreen({ onPair }: { onPair(code: string): Promise<void> }) 
           </Alert>
         )}
         <Stack spacing={2}>
-          <TextField
+          {request ? <Box textAlign="center">
+            <Typography>Panelde Terminal ekle bölümüne bu aktivasyon kodunu yazın.</Typography>
+            <Typography variant="h4" letterSpacing={6} component="p">{request.code}</Typography>
+            <Typography>Otomatik eşleme bekleniyor · {seconds} sn</Typography>
+          </Box> : api && <Button variant="outlined" disabled={busy} onClick={() => void start()}>Aktivasyon kodu üret</Button>}
+          <TextField disabled={!!request}
             label="Eşleme kodu"
             value={code}
             onChange={(e) => setCode(formatPairingInput(e.target.value))}
@@ -73,7 +130,7 @@ export function PairScreen({ onPair }: { onPair(code: string): Promise<void> }) 
               },
             }}
           />
-          <Button type="submit" variant="contained" size="large" disabled={!ready || busy} sx={{ minHeight: 52, fontSize: 16 }}>
+          <Button type="submit" variant="contained" size="large" disabled={!ready || busy || !!request} sx={{ minHeight: 52, fontSize: 16 }}>
             {busy ? 'Eşleniyor…' : 'Eşle'}
           </Button>
         </Stack>

@@ -11,6 +11,7 @@ import type { PosApi, TerminalWork } from './posApi';
 import { AttendanceCode, AttendanceList } from './AttendancePanel';
 import { branchTime } from '../../lib/posD1a';
 import { shellNav } from './PosShell';
+import { SubscriptionNotice } from './SubscriptionNotice';
 import { LanguagePicker } from './LanguagePicker';
 import { useLanguage } from './terminalLanguage';
 
@@ -28,7 +29,17 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
 }) {
   const [rows, setRows] = useState<RequestRow[]>([]);
   const [work, setWork] = useState<TerminalWork>();
-  const [open, setOpen] = useState<Tool | 'approvals' | undefined>(initialTool);
+  const [open, setOpen] = useState<Tool | 'approvals' | undefined>(() => {
+    const tool = new URLSearchParams(window.location.search).get('arac');
+    return initialTool ?? (tool === 'tasks' || tool === 'shift' || tool === 'approvals' ? tool : undefined);
+  });
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.pathname !== '/satis' && url.pathname !== '/satis/paket') return;
+    if (open) url.searchParams.set('arac', open);
+    else url.searchParams.delete('arac');
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  }, [open]);
   const [tab, setTab] = useState(1);
   const [detail, setDetail] = useState('');
   const [pin, setPin] = useState<RequestRow>();
@@ -85,6 +96,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
   const close = () => { setOpen(undefined); setError(''); };
   const waiting = current.length ? t('Onay bekliyor', 'Pending') : t('Onaylar', 'Approvals');
   return <>
+    {!delivery && <SubscriptionNotice api={api} online={online} onFatal={onFatal} />}
     <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))', sm: 'repeat(5,minmax(0,1fr)) auto' }, '& button': { minHeight: 48, minWidth: 0, fontSize: 13, px: 0.5, lineHeight: 1.15, overflowWrap: 'anywhere' } }}>
       <Button color="inherit" disabled={!onFloor} aria-label={t('Masalar sekmesi', 'Tables tab')} onClick={onFloor}>{t('Masalar', 'Tables')}</Button>
       <Button color="inherit" onClick={() => { loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>

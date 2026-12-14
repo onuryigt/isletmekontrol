@@ -34,6 +34,27 @@ describe('ana ekrana eklenebilir uygulama (PWA)', () => {
     expect(sw.fetched).toEqual([]);
   });
 
+  it('X-17/08 · iki ana önbellek silinince yedek açılır, tümü silinirse açıklama çıkar', async () => {
+    const sw = loadSw();
+    await sw.install();
+    sw.offline = true;
+    sw.cache('shell-v2').clear();
+    sw.cache('assets-v2').clear();
+    expect(await (await sw.fetchEvent('/satis/paket', 'navigate'))!.text()).toContain('index-e1.js');
+    expect(await (await sw.fetchEvent('/assets/PosScreenPage-abc123.js', 'no-cors'))!.text()).toContain('CatalogPane');
+    sw.cache('pos-reserve-v1').clear();
+    expect(await (await sw.fetchEvent('/satis', 'navigate'))!.text()).toContain('Yeniden dene');
+  });
+
+  it('X-17/08 · eksik sürüm son çalışan kopyanın üzerine yazılmaz', async () => {
+    const sw = loadSw();
+    await sw.install();
+    sw.files['/index.html'] = '<script src="/assets/missing.js"></script>';
+    await sw.fetchEvent('/satis', 'navigate');
+    sw.offline = true;
+    expect(await (await sw.fetchEvent('/satis', 'navigate'))!.text()).toContain('index-e1.js');
+  });
+
   it('kurulumda index.html varlıkları ve satış ekranı parçası (bağımlılıklarıyla) önbelleğe alınır; çevrimdışı /satis önbellekteki index.html ile açılır', async () => {
     const sw = loadSw();
     await sw.install();
@@ -72,6 +93,8 @@ function loadSw() {
     if (!stores.has(name)) stores.set(name, new Map());
     const m = stores.get(name)!;
     return {
+      keys: async () => [...m.keys()].map(path => ({ url: 'https://app.test' + path })),
+      delete: async (key: { url: string }) => m.delete(new URL(key.url).pathname),
       addAll: async (urls: string[]) => {
         for (const u of urls) m.set(u, new Response(files[u] ?? ''));
       },
@@ -108,7 +131,7 @@ function loadSw() {
   };
   runInNewContext(source, { self, caches, fetch: fetchImpl, URL, Response, Set, Promise, console });
   return {
-    source,
+    source, files,
     get fetched() {
       return state.fetched;
     },

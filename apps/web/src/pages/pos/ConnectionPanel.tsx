@@ -44,6 +44,8 @@ export const OFFLINE_CLOSED = [
   'Eşlemeyi kaldırma',
 ];
 
+const probeLabel = (value?: boolean | null) => value == null ? 'Bekleniyor' : value ? 'Erişiliyor' : 'Erişilemiyor';
+
 export function ConnectionPanel() {
   const off = useOffline();
   const ds = useDs();
@@ -75,6 +77,9 @@ export function ConnectionPanel() {
           </Typography>
           <Typography variant="body2" color="text.secondary">
             {conn.reason}
+          </Typography>
+          <Typography variant="body2">
+            İnternet (site) · {probeLabel(conn.internet)} / Bulut · {probeLabel(conn.cloud)}
           </Typography>
           <Typography variant="body2" sx={{ mt: 0.5 }}>
             {conn.state === 'offline' ? `Kesinti başlangıcı: ${timeOf(new Date(conn.since))}.` : `Bu durumda: ${timeOf(new Date(conn.since))} itibarıyla.`}
