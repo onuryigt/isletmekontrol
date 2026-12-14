@@ -24,7 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import { type FormEvent, useEffect, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
@@ -41,7 +41,8 @@ import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRES
 const fold = (s: string) => s.trim().toLocaleLowerCase('tr');
 
 export function PosSettingsPage() {
-  const { units, businessId, setBusinessId } = usePosBusiness();
+  const [params] = useSearchParams();
+  const { units, businessId, setBusinessId } = usePosBusiness(params.get('isletme') ?? '');
   const settings = usePosSettings(businessId);
   const [dirty, setDirty] = useState(false);
   const leave = useLeaveGuard(dirty, 'İşletme ayarlarında kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.');
@@ -157,7 +158,7 @@ function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: Offli
           <MenuItem value="AUTO">Kendiliğinden gönder</MenuItem>
         </TextField>
       </Stack>
-      <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
         {dirty && <StatusBadge status="behind" label="Kaydedilmemiş değişiklik var" />}
         <Button disabled={!dirty || save.isPending} onClick={() => setV(base)}>
           Vazgeç

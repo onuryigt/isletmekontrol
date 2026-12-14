@@ -78,7 +78,7 @@ export default function MobileMenu() {
   if (!data) return <main className="p7 full"><h1>Menü</h1>{error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p> : 'Yükleniyor…'}</main>;
   return <GuestMenu menu={data} api={api} />;
 }
-interface Quote { subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
+interface Quote { tips?: { percent: number; amount: number }[]; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
 export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
@@ -168,6 +168,11 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           {price.discount > 0 && <span className="tag">Promosyon −{fmtMoney(price.discount)}</span>}
           {price.service > 0 && <span>Servis {fmtMoney(price.service)}</span>}
           <strong>Sepet toplamı · {fmtMoney(price.total)}</strong></div>}
+        {!reset && !!price?.tips?.length && <details className="card">
+          <summary>Bahşiş seçenekleri</summary>
+          <p>Kasada iletebilirsiniz. Sepete eklenmez.</p>
+          <div className="row">{price.tips.map(t => <span className="tag" key={t.percent}>%{t.percent} · {fmtMoney(t.amount)}</span>)}</div>
+        </details>}
         <button className="go" disabled={!price || busy} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
       {m.items.map(i => {

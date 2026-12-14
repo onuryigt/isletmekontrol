@@ -30,6 +30,14 @@ export class CreateTerminalDto {
   @Transform(trim) @IsString() @Length(1, 60) name!: string;
 }
 
+export class AttachDeviceDto extends CreateTerminalDto {
+  @IsString() @Matches(/^\d{6}$/, { message: 'Cihazın altı haneli kodunu girin.' }) code!: string;
+}
+
+export class DeviceProofDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{43}$/) proof!: string;
+}
+
 export class UpdateTerminalDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
   // ---- POS-3 ----

@@ -1,7 +1,8 @@
-/** Terminal eşleme: panelden alınan 8 karakterlik kod (ABCD-EFGH). */
+/** Panelin sekiz karakterli koduyla veya cihazın altı haneli koduyla eşleme. */
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
-import { type FormEvent, useState } from 'react';
+import type { PosApi } from './posApi';
+import { type FormEvent, useEffect, useState } from 'react';
 
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
@@ -13,16 +14,39 @@ export function formatPairingInput(raw: string): string {
   return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
-export function PairScreen({ onPair }: { onPair(code: string): Promise<void> }) {
+export function PairScreen({ api, onPair }: {
+  api?: Pick<PosApi, 'deviceCode' | 'deviceTarget'>; onPair(code: string, fromDevice?: boolean): Promise<void>;
+}) {
   const ds = useDs();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [request, setRequest] = useState<Awaited<ReturnType<PosApi['deviceCode']>>>();
+  const [target, setTarget] = useState<Awaited<ReturnType<PosApi['deviceTarget']>>>();
+  useEffect(() => {
+    if (!request) return;
+    const timer = setTimeout(() => {
+      setRequest(undefined); setTarget(undefined);
+      setError(new Error('Cihaz kodunun süresi doldu. Yeni kod alın.'));
+    }, Math.max(0, Date.parse(request.expiresAt) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [request]);
+  async function device() {
+    if (!api || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (!request) { setTarget(undefined); setRequest(await api.deviceCode()); }
+      else if (!target) setTarget(await api.deviceTarget(request.proof));
+      else await onPair(request.proof, true);
+    } catch (err) { setError(err); }
+    finally { setBusy(false); }
+  }
   const ready = code.replace('-', '').length === 8;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!ready || busy) return;
+    if (!ready || busy || request) return;
     setBusy(true);
     setError(null);
     try {
@@ -34,7 +58,7 @@ export function PairScreen({ onPair }: { onPair(code: string): Promise<void> }) 
   }
 
   return (
-    <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3, bgcolor: ds.bg }}>
+    <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', p: 3, bgcolor: ds.bg }}>
       <Box
         component="form"
         onSubmit={submit}
@@ -56,7 +80,13 @@ export function PairScreen({ onPair }: { onPair(code: string): Promise<void> }) 
             {errorText(error)}
           </Alert>
         )}
-        <Stack spacing={2}>
+        {request ? <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
+          <Typography>Panelde Terminal ekle bölümüne bu kodu 5 dakika içinde girin.</Typography>
+          <Typography aria-label="Cihaz kodu" variant="h4" align="center">{request.code}</Typography>
+          {target && <Alert severity="info">{target.businessName} / {target.branchName} / {target.name}</Alert>}
+          <Button disabled={busy} variant="contained" onClick={device} sx={{ minHeight: 48 }}>{target ? 'Bu şubeyle eşle' : 'Şubeyi kontrol et'}</Button>
+          <Button disabled={busy} onClick={() => { setRequest(undefined); setTarget(undefined); setError(null); }}>Panel koduyla eşle</Button>
+        </Stack> : <Stack spacing={2}>
           <TextField
             label="Eşleme kodu"
             value={code}
@@ -69,14 +99,15 @@ export function PairScreen({ onPair }: { onPair(code: string): Promise<void> }) 
               htmlInput: {
                 autoCapitalize: 'characters',
                 spellCheck: false,
-                style: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 28, letterSpacing: 6, textAlign: 'center', height: 44 },
+                style: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 'clamp(22px, 6vw, 28px)', letterSpacing: 4, textAlign: 'center', height: 44 },
               },
             }}
           />
           <Button type="submit" variant="contained" size="large" disabled={!ready || busy} sx={{ minHeight: 52, fontSize: 16 }}>
             {busy ? 'Eşleniyor…' : 'Eşle'}
           </Button>
-        </Stack>
+          {api && <Button onClick={device} disabled={busy} sx={{ minHeight: 48 }}>Cihaz kodu göster</Button>}
+        </Stack>}
       </Box>
     </Box>
   );

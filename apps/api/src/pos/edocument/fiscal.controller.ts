@@ -218,7 +218,7 @@ export class FiscalTerminal {
       const active = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','SKIPPED','UNMATCHED']}},select});
       const recent = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['INVOICED','ISSUED']}},select,orderBy:{updatedAt:'desc'},take:100});
       const states = [...active,...recent];
-      return {bridgeOnline:route?.bridgeOnline,enabled:!!route,online:!error,error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
+      return {bridgeMs:await this.service.bridgeStatus(tx,c),bridgeOnline:route?.bridgeOnline,enabled:!!route,online:!error,error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
         mode:route?.mode,single:route?.single,states,manage:c.access.coversBranch('POS_MANAGE',{id:branchId,businessId:c.businessId})};
     });
   }

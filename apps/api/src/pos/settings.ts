@@ -107,6 +107,9 @@ export interface PosSettingsValues {
   fastPayment: boolean;
   /** Ödeme ekranında tutar alanının varsayılanı: kalan tutar ya da boş. */
   defaultPaymentAmount: 'REMAINING' | 'EMPTY';
+  /** Yalnız işletme katmanında. */
+  mobileTips: boolean;
+  breakQr: boolean;
   /** Satış ekranında bahşiş alınır ve hızlı yüzdeler. */
   tipsEnabled: boolean;
   tipPresets: number[];
@@ -170,6 +173,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   autoCloseOnPaid: true,
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
+  mobileTips: false,
+  breakQr: true,
   tipsEnabled: true,
   tipPresets: [5, 10, 15],
   payRequiresSaved: false,
@@ -295,6 +300,7 @@ export function effectiveSettings(layers: { business?: unknown; profile?: unknow
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
+      if (name !== 'business' && (k === 'mobileTips' || k === 'breakQr')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;
     }

@@ -5,12 +5,13 @@
  * ("İşletmeden: Açık") ve tek düğmeyle üste bırakılır.
  */
 import { Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
+import { POS6_PATHS } from '../../pos/pos6Routes';
 import { Fragment, useEffect, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
-import { COLOR_BASE_LABEL, SETTING_SOON, STALE_CHOICES, staleText } from '../../../lib/posFloor';
+import { COLOR_BASE_LABEL, PRINT_LINKS, STALE_CHOICES, staleText } from '../../../lib/posFloor';
 import { POS_LANGUAGES } from '../../../lib/posFloor';
 import { languageNames } from '../../pos/terminalLanguage';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
@@ -29,7 +30,7 @@ const GROUPS = ['Akış', 'Masa', 'Cihaz', 'İşlemler', 'Ödeme'] as const;
 
 function EnumField<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Record<T, string>; onChange(v: T): void; disabled?: boolean }) {
   return (
-    <TextField select size="small" label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)} sx={{ minWidth: 200 }}>
+    <TextField select size="small" label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
       {(Object.keys(options) as T[]).map((k) => (
         <MenuItem key={k} value={k}>
           {options[k]}
@@ -58,8 +59,16 @@ export function SettingsEditor({
   keys?: readonly SettingKey[];
 }) {
   const ds = useDs();
-  const text = PARENT_TEXT[parent];
   const known = keys ? new Set(keys) : null;
+  const text = PARENT_TEXT[parent];
+  const [query, search] = useState('');
+  const [onlyOwn, toggleOwn] = useState(false);
+  const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
+  const visible = SETTING_META.filter(m => (!known || known.has(m.key)) &&
+    (parent === 'default' || !['mobileTips', 'breakQr'].includes(m.key)) &&
+    (!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')));
+  const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
+
   const value = <K extends SettingKey>(k: K): PosSettingsValues[K] => (k in layer ? (layer[k] as PosSettingsValues[K]) : inherited[k]);
   const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(setKey(layer, k, v, inherited));
 
@@ -93,7 +102,7 @@ export function SettingsEditor({
         const cur = value('autoLockSec');
         const choices = (AUTO_LOCK_CHOICES as readonly number[]).includes(cur) ? [...AUTO_LOCK_CHOICES] : [...AUTO_LOCK_CHOICES, cur].sort((a, b) => a - b);
         return (
-          <TextField select size="small" label={label} value={String(cur)} disabled={disabled} onChange={(e) => set('autoLockSec', Number(e.target.value))} sx={{ minWidth: 200 }}>
+          <TextField select size="small" label={label} value={String(cur)} disabled={disabled} onChange={(e) => set('autoLockSec', Number(e.target.value))} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
             {choices.map((s) => (
               <MenuItem key={s} value={String(s)}>
                 {autoLockText(s)}
@@ -106,7 +115,7 @@ export function SettingsEditor({
         const cur = value('staleMinutes');
         const choices = (STALE_CHOICES as readonly number[]).includes(cur) ? [...STALE_CHOICES] : [...STALE_CHOICES, cur].sort((a, b) => a - b);
         return (
-          <TextField select size="small" label="Eşik" value={String(cur)} disabled={disabled} onChange={(e) => set('staleMinutes', Number(e.target.value))} sx={{ minWidth: 200 }}>
+          <TextField select size="small" label="Eşik" value={String(cur)} disabled={disabled} onChange={(e) => set('staleMinutes', Number(e.target.value))} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
             {choices.map((m) => (
               <MenuItem key={m} value={String(m)}>
                 {staleText(m)}
@@ -131,10 +140,16 @@ export function SettingsEditor({
   };
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={3} sx={{ overflowWrap: 'anywhere', '& .MuiTextField-root': { maxWidth: '100%' }, '& button': { minHeight: 44 } }}>
+      <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" spacing={1}>
+        <TextField size="small" type="search" label="Ayar ara" value={query} onChange={e => search(e.target.value)} />
+        <FormControlLabel control={<Switch checked={onlyOwn} onChange={(_, v) => toggleOwn(v)} />} label="Yalnız bu düzeyde değişenler" />
+        <Typography variant="body2" role="status">{visible.length + printRows.length} ayar</Typography>
+        {(query || onlyOwn) && <Button onClick={() => { search(''); toggleOwn(false); }}>Süzgeci temizle</Button>}
+      </Stack>
       {GROUPS.map((g) => {
-        const rows = SETTING_META.filter((m) => m.group === g && (!known || known.has(m.key)));
-        if (!rows.length) return null;
+        const rows = visible.filter(m => m.group === g);
+        if (!rows.length && !printRows.some(m => m.group === g)) return null;
         return (
           <Box key={g} component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
             <Typography component="legend" sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>
@@ -146,14 +161,14 @@ export function SettingsEditor({
                 const parentValue = inherited[m.key];
                 const isBool = typeof parentValue === 'boolean';
                 return (
-                  <Stack key={m.key} data-setting={m.key} direction={{ xs: 'column', md: m.key === 'colorRules' ? 'column' : 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: m.key === 'colorRules' ? 'stretch' : 'center' }} sx={{ px: 2, py: 1.5 }}>
+                  <Stack key={m.key} data-setting={m.key} direction={{ xs: 'column', md: ['colorRules', 'languages'].includes(m.key) ? 'column' : 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: ['colorRules', 'languages'].includes(m.key) ? 'stretch' : 'center' }} sx={{ px: 2, py: 1.5 }}>
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                       {!isBool && <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{m.label}</Typography>}
                       {isBool && control(m.key, m.label)}
                       {m.hint && <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>{m.hint}</Typography>}
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
                         {own ? <StatusBadge status="info" label="Değiştirildi" /> : null}
-                        <Typography sx={{ fontSize: 12, color: ds.ink3, display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                        <Typography sx={{ fontSize: 12, color: ds.ink3, display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
                           {m.key === 'colorRules' && <ColorRulesDots rules={parentValue as PosSettingsValues['colorRules']} />}
                           {own ? `${text.from}: ${valueText(m.key, parentValue)}` : parent === 'default' ? 'Varsayılan' : `${text.from}: ${valueText(m.key, parentValue)}`}
                         </Typography>
@@ -164,19 +179,19 @@ export function SettingsEditor({
                         )}
                       </Stack>
                     </Box>
-                    {!isBool && <Box sx={{ flexShrink: 0 }}>{control(m.key, m.label)}</Box>}
+                    {!isBool && <Box sx={{ minWidth: 0, maxWidth: { xs: '100%', md: ['colorRules', 'languages'].includes(m.key) ? '100%' : '50%' } }}>{control(m.key, m.label)}</Box>}
                   </Stack>
                 );
               })}
-              {SETTING_SOON.filter((m) => m.group === g).map((m) => (
-                <Stack key={m.key} data-setting-soon={m.key} direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ px: 2, py: 1.5 }}>
+              {printRows.filter((m) => m.group === g).map((m) => (
+                <Stack key={m.key} data-setting-print={m.key} direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ px: 2, py: 1.5 }}>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
-                    <FormControlLabel control={<Switch checked={false} disabled inputProps={{ 'aria-describedby': `soon-${m.key}` }} />} label={m.label} sx={{ mr: 0 }} />
-                    <Typography id={`soon-${m.key}`} sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>
+                    <Typography>{m.label}</Typography>
+                    <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>
                       {m.hint}
                     </Typography>
                   </Box>
-                  <StatusBadge status="info" label={`Yakında · ${m.stage}`} />
+                  <Button href={POS6_PATHS.printSettings} aria-label={`${m.label} · Yazdırma ayarları`}>Yazdırma ayarları</Button>
                 </Stack>
               ))}
             </Stack>
@@ -227,7 +242,7 @@ function TipPresetsField({ label, value, onChange, disabled }: { label: string; 
       }}
       error={!!problem}
       helperText={problem ?? 'Virgülle ayırın: 5, 10, 15'}
-      sx={{ minWidth: 200 }}
+      sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}
     />
   );
 }

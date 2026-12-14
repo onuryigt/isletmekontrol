@@ -273,7 +273,7 @@ export function TicketPanel({
                   onLongPress={onLineActions && !l.pending && !locked ? () => onLineActions(l) : undefined}
                   sx={{
                     display: 'grid',
-                    gridTemplateColumns: '1fr auto',
+                    gridTemplateColumns: 'minmax(0, 1fr) auto',
                     alignItems: 'center',
                     gap: 0.5,
                     px: 1.5,
@@ -342,7 +342,7 @@ export function TicketPanel({
                   <Typography component="div" sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>
                     <LineAmount line={l} />
                   </Typography>
-                  <Stack data-line-controls direction="row" alignItems="center" spacing={0.5} sx={{ gridColumn: '1 / -1' }}>
+                  <Stack data-line-controls direction="row" alignItems="center" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ gridColumn: '1 / -1', minWidth: 0, '& button': { minHeight: 44, flexShrink: 0 } }}>
                     {isKg ? (
                       <Button
                         variant="outlined"

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { runKitchenHook } from '../kitchen/kitchen-hook';
+import { mobileTipOptions } from './mobile-tips';
 import { terminalSettings } from '../profiles.service';
 import { ticketPromotions } from '../promo-ops';
 import { cartOf, guestActor, quote, storedCart, unavailable, validateCart } from './cart';
@@ -191,7 +192,13 @@ export class QrService {
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
-      if (preview) return qr.showRequestPrice ? quote(tx, ctx, cart, ticket ?? undefined) : { total: null };
+      if (preview) {
+        if (!qr.showRequestPrice) return { total: null };
+        const price = await quote(tx, ctx, cart, ticket ?? undefined);
+        if (term || !price.total) return price;
+        const tips = await mobileTipOptions(tx, ctx, price.total);
+        return tips.length ? { ...price, tips } : price;
+      }
       const data = { ...key, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
       if (!term && !qr.direct) {
         const request = await tx.posQrRequest.create({ data: { ...data, ticketId: ticket!.id } });

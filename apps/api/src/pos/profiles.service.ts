@@ -21,9 +21,11 @@ import { DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalize
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
-export function parseLayer(raw: unknown) {
+export function parseLayer(raw: unknown, business = false) {
   try {
-    return normalizePartial(raw);
+    const layer = normalizePartial(raw);
+    if (!business && ('mobileTips' in layer || 'breakQr' in layer)) throw new SettingsError('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.');
+    return layer;
   } catch (e) {
     if (e instanceof SettingsError) throw bad('POS_SETTINGS_INVALID', e.message);
     throw e;
@@ -129,7 +131,7 @@ export class PosProfilesService {
    */
   async put(access: Access, dto: PutSettingsDto) {
     if (dto.settings === undefined && dto.offline === undefined) throw bad('POS_SETTINGS_INVALID', 'Değiştirilecek ayar gönderilmedi.');
-    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings);
+    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings, true);
     const ids = await this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);

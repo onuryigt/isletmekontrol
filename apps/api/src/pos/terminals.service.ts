@@ -12,11 +12,13 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Prisma } from '@prisma/client';
 import { randomBytes, randomInt } from 'node:crypto';
 
+import { businessDayShift } from '../common/clock';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadBranch } from '../workforce/workplace';
-import { CreateTerminalDto, UpdateTerminalDto } from './pos.dto';
+import { DevicePairing, deviceDigest, invalidPairing } from './device-pairing';
+import { AttachDeviceDto, CreateTerminalDto, UpdateTerminalDto } from './pos.dto';
 import { sha256, TERMINAL_TOKEN_PREFIX } from './pos-auth.service';
 import { PosEventsService } from './events.service';
 import { parseLayer } from './profiles.service';
@@ -112,8 +114,38 @@ export class PosTerminalsService {
     return this.db.run(access, async (tx) => {
       // Başka hesabın şubesi RLS yüzünden görünmez: boş liste yerine 404.
       if (branchId) await loadBranch(tx, branchId);
-      const rows = await tx.posTerminal.findMany({ where: { revokedAt: null, ...(branchId ? { branchId } : {}) }, include: INCLUDE, orderBy: [{ createdAt: 'asc' }] });
-      return rows.filter((t) => access.coversBranch(PERM, { id: t.branchId, businessId: t.branch.businessId })).map(view);
+      const rows = await tx.posTerminal.findMany({ where: { accountId: access.accountId, revokedAt: null, ...(branchId ? { branchId } : {}) }, include: INCLUDE, orderBy: [{ createdAt: 'asc' }] });
+      const visible = rows.filter(t => access.coversBranch(PERM, { id: t.branchId, businessId: t.branch.businessId }));
+      const accountId = access.accountId;
+      const branches = await tx.branch.findMany({
+        where: { accountId, id: { in: [...new Set(visible.map(t => t.branchId))] } },
+        select: {
+          id: true, timezone: true, dayCutoffHour: true, business: { select: { timezone: true } },
+          salesTarget: { select: { openHour: true, closeHour: true } },
+          posDeliverySettingsRows: { where: { accountId }, select: { settings: true } },
+          posPrinters: { where: { accountId, archivedAt: null, kind: 'PRINTER', deviceType: { not: 'LABEL' } },
+            select: { id: true, name: true, isDefault: true, connection: true, bridgeTerminalId: true } },
+        },
+      });
+      const byId = new Map(branches.map(b => [b.id, b]));
+      return visible.map(t => {
+        const b = byId.get(t.branchId)!;
+        const delivery = b.posDeliverySettingsRows[0]?.settings as { qr?: { kiosk?: boolean; published?: boolean } } | undefined;
+        const printer = b.posPrinters.find(p => p.id === t.billPrinterId);
+        const fallback = b.posPrinters.find(p => p.isDefault);
+        const bill = printer ?? fallback;
+        const printId = bill?.bridgeTerminalId ?? t.printBridgeId;
+        const printBridge = bill?.connection === 'CLOUD' ? 'Bulut'
+          : printId ? visible.find(x => x.branchId === t.branchId && x.id === printId)?.name ?? 'Erişilemiyor' : null;
+        return { ...view(t), summary: {
+          timezone: b.timezone ?? b.business.timezone,
+          cutoff: b.dayCutoffHour ?? (b.salesTarget ? businessDayShift(b.salesTarget) / 60 : 0),
+          kiosk: delivery?.qr?.kiosk === true, published: delivery?.qr?.published === true,
+          defaultPrinter: fallback?.name ?? null,
+          terminalPrinter: printer?.name ?? null, printBridge,
+          paymentDrawer: t.paymentDrawerEnabled,
+        } };
+      });
     });
   }
 
@@ -206,27 +238,74 @@ export class PosTerminalsService {
     });
   }
 
+  private readonly devices = new DevicePairing();
+
+  deviceCode() {
+    return this.devices.start();
+  }
+
+  attachDevice(access: Access, dto: AttachDeviceDto) {
+    return this.db.run(access, async tx => {
+      const terminal = await this.createRow(tx, access, dto);
+      const { digest, expiresAt } = this.devices.take(dto.code);
+      await tx.posTerminal.update({
+        where: { id: terminal.id, accountId: access.accountId, branchId: dto.branchId },
+        data: { pairingCodeHash: digest, pairingExpiresAt: expiresAt },
+      });
+      return { id: terminal.id, expiresAt };
+    });
+  }
+
+  async deviceTarget(proof: string) {
+    const digest = deviceDigest(proof);
+    const hit = await this.resolvePairing(digest, true);
+    return this.db.run({ accountId: hit.account_id }, async tx => {
+      const row = await tx.posTerminal.findFirst({
+        where: { id: hit.terminal_id, accountId: hit.account_id, pairingCodeHash: digest, pairingExpiresAt: { gt: new Date() }, revokedAt: null },
+        select: { name: true, branch: { select: { name: true, business: { select: { name: true } } } } },
+      });
+      if (!row) throw invalidPairing();
+      return { name: row.name, branchName: row.branch.name, businessName: row.branch.business.name };
+    });
+  }
+
+  devicePair(proof: string) {
+    return this.exchange(deviceDigest(proof));
+  }
+
   /** Cihaz: eşleme kodunu anahtarla değiştirir. */
   async pair(rawCode: string) {
     const code = normalizePairingCode(rawCode);
     if (code.length !== CODE_LENGTH) throw new BadRequestException({ statusCode: 400, code: 'POS_PAIRING_INVALID', message: 'Eşleme kodu 8 karakter olmalı.' });
+    return this.exchange(sha256(code));
+  }
+
+  private async resolvePairing(digest: string, checkingDevice = false) {
     const rows = await this.db.run({}, (tx) =>
       tx.$queryRaw<{ terminal_id: string; account_id: string; expires_at: Date | null }[]>(
-        Prisma.sql`SELECT terminal_id, account_id, expires_at FROM pos_terminal_pairing_resolve(${sha256(code)})`,
+        Prisma.sql`SELECT terminal_id, account_id, expires_at FROM pos_terminal_pairing_resolve(${digest})`,
       ),
     );
     const hit = rows[0];
     if (!hit || !hit.expires_at || new Date(hit.expires_at).getTime() <= Date.now()) {
+      if (checkingDevice) throw new BadRequestException('Panelde cihaz kodunu onaylayın. Süre dolduysa bu cihazdan yeni kod alın.');
       throw new BadRequestException({ statusCode: 400, code: 'POS_PAIRING_INVALID', message: 'Kod geçersiz ya da süresi dolmuş. Panelden yeni kod alın.' });
     }
+    return hit;
+  }
+
+  private async exchange(digest: string) {
+    const hit = await this.resolvePairing(digest);
     const token = newTerminalToken();
     return this.db.run({ accountId: hit.account_id }, async (tx) => {
       const now = new Date();
-      const t = await tx.posTerminal.update({
-        where: { id: hit.terminal_id },
+      const where = { id: hit.terminal_id, accountId: hit.account_id };
+      const claimed = await tx.posTerminal.updateMany({
+        where: { ...where, pairingCodeHash: digest, pairingExpiresAt: { gt: now }, revokedAt: null },
         data: { tokenHash: sha256(token), tokenPrefix: token.slice(0, TERMINAL_TOKEN_PREFIX.length + 6), pairedAt: now, lastSeenAt: now, pairingCodeHash: null, pairingExpiresAt: null },
-        include: INCLUDE,
       });
+      if (!claimed.count) throw invalidPairing();
+      const t = await tx.posTerminal.findUniqueOrThrow({ where, include: INCLUDE });
       await audit(tx, { accountId: hit.account_id }, { action: 'pos.terminal_paired', entityType: 'PosTerminal', entityId: t.id, meta: { branchId: t.branchId } });
       return { deviceToken: token, terminal: { id: t.id, name: t.name, branchName: t.branch.name, businessName: t.branch.business.name } };
     });
