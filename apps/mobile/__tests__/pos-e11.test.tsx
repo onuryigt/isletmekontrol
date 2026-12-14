@@ -1,5 +1,4 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { Screen } from '../src/ui/Screen';
 import ApprovalRoute from '../app/(personel)/satis-onay';
 import { NotificationsScreen } from '../src/screens/NotificationsScreen';
 import { PosReport } from '../src/screens/manager/pos/Report';
@@ -40,7 +39,7 @@ it('F·M-01/01–11,13–24,30,34–35,39–40 · listeden karta, çekerek yenil
   await screen.findByText('Bekleyenler (1)');
   expect(screen.getByText('Bekliyor')).toBeTruthy();
   for (const text of [/Zayi ·/, /Şube A · Masa 5 · #71/, /Görevli ·/, /Kalan süre · 2 dk/, /Zayi istendi/]) expect(screen.getByText(text)).toBeTruthy();
-  await act(async () => { screen.UNSAFE_getByType(Screen).props.onRefresh(); });
+  await act(async () => { screen.getByTestId('screen-scroll').props.refreshControl.props.onRefresh(); });
   await waitFor(() => expect(f.calls.filter(c => c.path === '/pos/approvals').length).toBeGreaterThan(1));
   await fireEvent.press(screen.getByText('Geçmiş'));
   expect(screen.getByText(/Son 30 günde/)).toBeTruthy();
