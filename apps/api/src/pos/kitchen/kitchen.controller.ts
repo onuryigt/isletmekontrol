@@ -43,8 +43,15 @@ import {
 import { PosStationsService } from './stations.service';
 import { PosWaiterCallsService } from './waiter-calls.service';
 
-/** SSE canlılık sinyali (KDS 8 sn'den eski sinyalde "bağlantı yok" der). */
+/** SSE canlılık sinyali. */
 export const KITCHEN_PING_MS = 15_000;
+/**
+ * KDS: Kardo'daki gibi sinyal 8 sn'den eskiyse istemci "bağlantı yok" der ve
+ * 6 sn'de bir `state?since=` ile yoklar; bu yüzden KDS akışında sinyal 4 sn'de bir.
+ */
+export const KDS_PING_MS = 4_000;
+export const KDS_STALE_MS = 8_000;
+export const KDS_POLL_MS = 6_000;
 const RECHECK_MS = 60_000;
 /** Numaratör: hazır numaraların süresi dolunca düşmesi için periyodik tazeleme. */
 const BOARD_REFRESH_MS = 30_000;
@@ -53,7 +60,7 @@ const BOARD_DEBOUNCE_MS = 150;
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
 /** SSE yanıtını açar; `send` ve `end` döner. */
-function openSse(req: Request, res: Response, onEnd: () => void) {
+function openSse(req: Request, res: Response, onEnd: () => void, pingMs = KITCHEN_PING_MS) {
   res.status(200);
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -74,7 +81,7 @@ function openSse(req: Request, res: Response, onEnd: () => void) {
     res.end();
   };
   res.write('retry: 3000\n\n');
-  timers.push(setInterval(() => send('ping', { serverNow: new Date().toISOString() }), KITCHEN_PING_MS));
+  timers.push(setInterval(() => send('ping', { serverNow: new Date().toISOString() }), pingMs));
   req.on('close', end);
   return { send, end, every: (ms: number, fn: () => void) => timers.push(setInterval(fn, ms)), closed: () => closed };
 }
@@ -246,16 +253,16 @@ export class PosKitchenTerminalController {
   }
 
   /**
-   * KDS canlı akışı: `hello` (sunucu saati), `kitchen` (seq'li; istemci
-   * `state?since=` ile tazeler), 15 sn'de bir `ping`. Terminal kaldırılır ya
+   * KDS canlı akışı: `hello` (sunucu saati, sinyal/yoklama süreleri),
+   * `kitchen` (seq'li; istemci `state?since=` ile tazeler), 4 sn'de bir `ping`. Terminal kaldırılır ya
    * da rolü değişirse `session` olayıyla kapanır.
    */
   @Get('kds/stream')
   async kdsStream(@Headers('authorization') authorization: string | undefined, @Req() req: Request, @Res() res: Response) {
     const ctx = await this.kds.kdsCtx(authorization);
     let unsubscribe = () => {};
-    const sse = openSse(req, res, () => unsubscribe());
-    sse.send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, pingMs: KITCHEN_PING_MS });
+    const sse = openSse(req, res, () => unsubscribe(), KDS_PING_MS);
+    sse.send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, pingMs: KDS_PING_MS, staleMs: KDS_STALE_MS, pollMs: KDS_POLL_MS });
     unsubscribe = this.events.subscribe(ctx.branchId, (e) => {
       if (e.type === 'kitchen') sse.send('kitchen', e, e.seq);
     });
