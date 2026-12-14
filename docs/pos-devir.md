@@ -104,7 +104,8 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…0900`–`0999` | POS-4b | dalda, kullanılanlar `0900`, `0910`, `0920`, `0930` |
 | `…1000` | POS-6 | ayrıldı |
 | `…1100` | POS-10a | dalda |
-| `…1500`–`1599` | POS-10c uzaktan onay, el terminali | dalda |
+| `…1200`–`1299` | POS-7 paket, platform ve QR | main'de, `1200` |
+| `…1500`–`1599` | POS-10c uzaktan onay, el terminali | main'de |
 
 POS-7, 8, 9 ve 10b için sırasıyla `…1200`, `…1300`, `…1400` ve `…1150`
 önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
@@ -207,13 +208,14 @@ Bu tablo 14 Aralık 2026 00:00 TSİ'de `git fetch` ve PR listesiyle doğrulandı
 | D1c seçenek düzeltmeleri | `pos/d1c-secenekler` | — | sürüyor |
 | D1d masa düzeltmeleri | `pos/d1d-masalar` | — | sürüyor |
 | POS-10a çevrimdışı kuyruk | `pos/10a-cevrimdisi-kuyruk` | — | sürüyor |
-| M1 hesap sınırı (başka hesabın kimliğiyle 403/404) ve saat dilimi sağlamlığı | `pos/m1-hesap-siniri-ve-saat-dilimi` | — | PR açılıyor |
+| M1 hesap sınırı (başka hesabın kimliğiyle 403/404) ve saat dilimi sağlamlığı | `pos/m1-hesap-siniri-ve-saat-dilimi` | #118 | main'de |
+| POS-10c uzaktan onay, el terminali, sürüm uyarısı | `pos/10c-uzaktan-onay-el-terminali` | #120 | main'de |
 | POS-10b | — | — | başlamadı |
 | POS-6 mutfak, KDS, yazıcı, fiş | — | — | başlamadı |
-| POS-7 paket, platform, QR | — | — | başlamadı |
+| POS-7 paket, platform, QR | `pos/07-paket-platform` | #121 | main'de |
 | POS-8 kasa, gün sonu | — | — | başlamadı |
 | POS-9 ÖKC, e-belge | — | — | başlamadı |
-| POS-10 (10a/10b dışı) uzaktan onay, el terminali | — | — | başlamadı |
+| POS-10 (10a/10b/10c dışı) kalanı | — | — | başlamadı |
 | Çizelgede POS-4'ün yeniden oylanması | — | — | başlamadı |
 
 ## 5. Nereden devam edilir

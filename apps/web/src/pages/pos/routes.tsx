@@ -25,7 +25,16 @@ const PosScreenPage = lazy(() => import('./PosScreenPage').then((m) => ({ defaul
 
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
+const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
+const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
+export const deliveryRoutes = [
+  <Route key="paket" path="/satis/paket" element={<PosScreenPage />} />,
+  <Route key="kurye" path="/m/kurye" element={<PosScreenPage />} />,
+  <Route key="menu" path="/menu" element={<MobileMenu />} />,
+];
+
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
+  { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
   { path: 'satis-ekrani/onaylar', permission: 'POS_APPROVE', Page: ApprovalPage },
   { path: 'satis-ekrani/katalog', permission: 'POS_MANAGE', Page: PosCatalogPage },
   { path: 'satis-ekrani/secenekler', permission: 'POS_MANAGE', Page: PosOptionsPage },

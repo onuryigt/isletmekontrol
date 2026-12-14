@@ -173,7 +173,7 @@ describe('satış ekranı yardımcıları', () => {
 
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
-    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', "Terminaller ve PIN'ler", "PIN'im"]);
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler', 'QR ve mobil menü', "Terminaller ve PIN'ler", "PIN'im"]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(posAccess(false))).toBeUndefined();
     expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');

@@ -2,6 +2,7 @@
 import WifiIcon from '@mui/icons-material/Wifi';
 import { useLanguage } from './terminalLanguage';
 import HistoryIcon from '@mui/icons-material/History';
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import LockIcon from '@mui/icons-material/Lock';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutline';
 import WifiOffIcon from '@mui/icons-material/WifiOff';
@@ -115,6 +116,7 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
+      <TopButton href="/satis/paket" color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
       {onFloor && <TopButton variant="contained" color="inherit" onClick={onFloor} icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} />}
       {onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label={t('Tükendi', 'Sold out')} />}
       {!hideTicketButtons && (

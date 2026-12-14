@@ -1,5 +1,17 @@
 # POS-4b: İşlem ekleri, onay geçmişi ve promosyon ekleri
 
+## İkinci ana dal birleşimi için plan (POS-7)
+
+1. D·P1–P7, D·E1–E6, A·P-58F ve D·E9 için onay, promosyon, geri alma ve kanal fiyatı işlemlerini paket ve QR kayıtlarıyla birlikte koru.
+2. D·P1, E·P-10 ve E·P-14 için panel bağlantılarını ve izin testini birleştir. A·S-02 ve E·S-03 için paket bağlantısını dar ekran düğmeleriyle birlikte doğrula.
+3. Çakışma işaretlerini tara, tür denetimini ve yerel testleri çalıştır. Veritabanı testlerini yöneticiye bırak.
+
+## İkinci ana dal birleşimi (POS-7)
+
+- POS-7 (`6dd53d2`) ile onay ve promosyon kayıtları, paket ve QR işlemleri aynı modülde çalışacak şekilde birleştirildi. Yeni göç gerekmedi. Paket açılırken ve kapanırken terminale yalnız sayısal adisyon sürümü gönderilir. Geri alma için olay kimliği komut yanıtında kalır.
+- Panelde “Onay geçmişi”, “Paket siparişler” ve “QR ve mobil menü” birlikte görünür. “Paket servis” bağlantısı dar ekranda simgeye dönüşür. Menü sırası ve bağlantı hedefi bileşen testinde doğrulandı.
+- API tür denetimi ve port istemeyen 900 birim testi geçti. POS web koşusunda 250 test geçti, yalnız bilinen dokuz kroki testi kaldı. Web tür denetiminde aynı dosya adı çakışması sürüyor. Aşağıdaki e2e komutu, paket olaylarının sürümünü ve hesap ayrımını sınayan yeni `pos-delivery` testini de kapsar.
+
 ## Ana dal birleşimi için plan
 
 1. D·P1, D·P2, E·S-08, Y-3 için yerinde PIN, uzaktan karar, şube kuralı ve geçmişi birlikte doğrula.
