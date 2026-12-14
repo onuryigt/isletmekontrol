@@ -15,6 +15,9 @@ import { PosFloorTerminalService } from './floor-terminal.service';
 import { PosProfilesService } from './profiles.service';
 import { PosOpsAdminController, PosOpsTerminalController } from './ops.controller';
 import { PosOpsService } from './ops-admin.service';
+import { PosD1aAdminController, PosD1aTerminalController } from './d1a.controller';
+import { PosDailyLimitsService } from './daily-limits.service';
+import { PosReceiptsService } from './receipts.service';
 import { PosApprovalsService } from './ops-approvals.service';
 import { PosPromoAdminController, PosPromoTerminalController } from './promo.controller';
 import { PosPromoService } from './promo-admin';
@@ -35,5 +38,5 @@ import { ApprovalDevices } from './remote-policy';
 import { TerminalAccessController } from './terminal-access.controller';
 import { PosStockOutAdminService } from './stock-out-admin.service';
 
-export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, DeliveryAdminController, DeliveryTerminalController, QrController];
-export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, QrService, PosStockOutAdminService];
+export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController];
+export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, QrService, PosReceiptsService, PosDailyLimitsService, PosStockOutAdminService];

@@ -86,6 +86,9 @@ describe('POS-1b katalog ekleri', () => {
       openDrawer: false,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: false,
+      // D1-10: hızlı ödeme ve kısayol (varsayılan kapalı)
+      fastPayment: false,
+      shortcut: null,
     });
     expect(pkg.paymentMethods.find((m: any) => m.kind === 'CASH')).toMatchObject({ showChangeCalculator: false, openDrawer: true });
     await api(A).patch(`/pos/payment-methods/${cash.id}`).send({ showChangeCalculator: true }).expect(200);

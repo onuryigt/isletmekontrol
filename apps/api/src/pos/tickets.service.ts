@@ -30,6 +30,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
 import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
+import { checkDailyLimit } from './daily-limits.service';
 import { ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
@@ -689,7 +690,7 @@ export class PosTicketsService {
     const e = effectivePrice(item, item.prices[0]);
     if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
-    await this.consume(tx, ctx, item.id, item.name, qty, effects);
+    const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
     const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel);
     // POS-4: açık fiyatlı ürün — fiyat satışta girilir (katalog fiyatı önerilen fiyattır).
     let listUnitPrice: number | null = null;
@@ -704,7 +705,7 @@ export class PosTicketsService {
     const same =
       item.saleUnit === 'KG' || item.openPrice
         ? undefined
-        : top.find((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note && !l.treat && !l.discountType && isDraft(l, t, ctx.membershipId));
+        : top.find((l) => (!limitStart || l.createdAt >= limitStart) && l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note && !l.treat && !l.discountType && isDraft(l, t, ctx.membershipId));
     if (same) {
       const q = Number(same.quantity) + qty;
       if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
@@ -846,7 +847,7 @@ export class PosTicketsService {
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
-        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, true);
+        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
@@ -865,7 +866,7 @@ export class PosTicketsService {
         const qty = dto.quantity;
         // POS-4: kayda geçmiş kalemin adedi düşürülemez; iptal ya da zayi ile çıkar.
         if (qty !== undefined && qty < Number(line.quantity) && !isDraft(line, t, ctx.membershipId)) throw sentError(line);
-        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, true);
+        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
         if (qty === 0) {
           await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
           await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
@@ -998,7 +999,7 @@ export class PosTicketsService {
   private readonly host: OpsHost = {
     load: (tx, ctx, id) => this.load(tx, ctx, id),
     setLineQuantity: (tx, line, live, qty) => this.setLineQuantity(tx, line, live, qty),
-    consume: (tx, ctx, menuItemId, name, delta, effects) => this.consume(tx, ctx, menuItemId, name, delta, effects),
+    consume: async (tx, ctx, menuItemId, name, delta, effects) => { await this.consume(tx, ctx, menuItemId, name, delta, effects); },
     commitOther: async (tx, ctx, ticketId, data, ev) => {
       const o = await this.load(tx, ctx, ticketId);
       const { version } = await this.commit(tx, ctx, o, data, ev);
@@ -1164,16 +1165,18 @@ export class PosTicketsService {
 
 
   /**
-   * POS-3: tükendi ve kalan adet sayacı. `delta` > 0 satış (sayaç düşer,
-   * yetmezse 400), < 0 iade (kalemden çıkarma; sayaç geri artar). Sayaç
-   * değişirse paket değişir: `menu` olayı yayılır.
+   * Günlük sınır ve elle konan sayaç. Mevcut kalemin açılış zamanı hem
+   * iş günü denetimi hem de sayaç hatasında 409 ayrımı için kullanılır.
+   * Satış sayacı düşürür, iade artırır. Değişiklikte `menu` olayı yayılır.
    */
-  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }, existingLine = false) {
+  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }, createdAt?: Date) {
     if (!delta) return;
+    const limitStart = await checkDailyLimit(tx, ctx, menuItemId, name, delta, effects, createdAt);
     const row = await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId }, select: { id: true, remaining: true } });
-    if (!row) return;
+    if (!row) return limitStart;
     const units = Math.ceil(Math.abs(delta));
     // D3-8: adisyonda zaten olan kalemin adedini artırmak 409 (kalem durur, yalnız artış reddedilir); yeni ekleme 400.
+    const existingLine = createdAt !== undefined;
     const refuse = existingLine ? conflictError : bad;
     if (delta > 0) {
       if (row.remaining === null || row.remaining <= 0) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? `${name} tükendi; adedi artırılamaz.` : `${name} tükendi.`, { soldOut: true, menuItemId });
@@ -1184,6 +1187,7 @@ export class PosTicketsService {
       await tx.posStockOut.update({ where: { id: row.id }, data: { remaining: { increment: units } } });
     } else return;
     effects.menu = true;
+    return limitStart;
   }
 }
 

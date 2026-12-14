@@ -4,8 +4,10 @@ import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import TuneIcon from '@mui/icons-material/Tune';
-import { Alert, Box, Button, ButtonBase, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
-import { type KeyboardEvent, type RefObject, useMemo, useState } from 'react';
+import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
+import { Alert, Box, Button, ButtonBase, IconButton, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
+import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react';
+import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
 import { API_BASE } from '../../config';
@@ -214,6 +216,7 @@ export function CategoryRail({
 
 export function CatalogPane({
   items,
+  showImages = true,
   allItems,
   colors,
   categoryNames,
@@ -234,8 +237,10 @@ export function CatalogPane({
   onClearMultiplier,
   onOpenMultiplier,
   readOnly,
+  onDetail,
 }: {
   items: SaleItem[];
+  showImages?: boolean;
   allItems: SaleItem[];
   colors: ReadonlyMap<string, string>;
   categoryNames: ReadonlyMap<string, string>;
@@ -259,9 +264,16 @@ export function CatalogPane({
   onOpenMultiplier?(): void;
   /** Panel ön izlemesi: kutucuklar dokunulmaz. */
   readOnly?: boolean;
+  /** D1-8: seçeneksiz ürünü "ayrıntıyla ekle" (uzun basma ya da köşe simgesi). */
+  onDetail?(item: SaleItem): void;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
+  // D1-8: uzun basma (550 ms) ayrıntı penceresini açar; ardından gelen tıklama eklemez.
+  const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
+  const cancelPress = () => clearTimeout(press.current.timer);
+  // D1-12: ekran klavyesi (ayar açıksa); barkod okutma ve F2 klavyeyi açmaz.
+  const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: 'Ürün ara' });
   const { t } = useLanguage();
   const fallback = ds.line2;
 
@@ -326,12 +338,52 @@ export function CatalogPane({
           const kg = item.saleUnit === 'KG';
           const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : '';
           const soldOut = !!item.soldOut;
+          const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
+            : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
+          const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
           return (
-            <li key={item.id}>
+            <Box component="li" key={item.id} sx={{ position: 'relative' }}>
               <ButtonBase
-                onClick={readOnly ? undefined : () => onAdd(item)}
+                onClick={
+                  readOnly
+                    ? undefined
+                    : () => {
+                        if (press.current.fired) {
+                          press.current.fired = false;
+                          return;
+                        }
+                        onAdd(item);
+                      }
+                }
+                onPointerDown={
+                  detail
+                    ? () => {
+                        cancelPress();
+                        press.current.fired = false;
+                        press.current.timer = setTimeout(() => {
+                          press.current.fired = true;
+                          onDetail!(item);
+                        }, 550);
+                      }
+                    : undefined
+                }
+                onPointerUp={detail ? cancelPress : undefined}
+                onPointerLeave={detail ? cancelPress : undefined}
+                onPointerCancel={detail ? cancelPress : undefined}
+                onContextMenu={
+                  detail
+                    ? (e) => {
+                        e.preventDefault();
+                        if (!press.current.fired) {
+                          cancelPress();
+                          press.current.fired = true;
+                          onDetail!(item);
+                        }
+                      }
+                    : undefined
+                }
                 disabled={readOnly || soldOut}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining} adet kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
+                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining} adet kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
                 aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
                 sx={{
                   position: 'relative',
@@ -357,7 +409,7 @@ export function CatalogPane({
                 }}
               >
                 {!soldOut && item.remaining !== undefined && (
-                  <Box aria-hidden sx={{ position: 'absolute', bottom: 8, right: 8, px: 0.75, height: 20, borderRadius: '6px', bgcolor: item.remaining <= 3 ? ds.warnSoft : ds.surface2, color: item.remaining <= 3 ? ds.warn : ds.ink2, fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                  <Box aria-hidden sx={{ position: 'absolute', bottom: 8, right: detail ? 48 : 8, px: 0.75, height: 20, borderRadius: '6px', bgcolor: item.remaining <= 3 ? ds.warnSoft : ds.surface2, color: item.remaining <= 3 ? ds.warn : ds.ink2, fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
                     {item.remaining} kaldı
                   </Box>
                 )}
@@ -367,7 +419,7 @@ export function CatalogPane({
                   </Box>
                 )}
                 <Box>
-                  {item.imageUrl && (
+                  {showImages && item.imageUrl && (
                     <Box sx={{ mb: 0.75 }}>
                       <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
                     </Box>
@@ -377,13 +429,14 @@ export function CatalogPane({
                   >
                     {item.name}
                   </Typography>
+                  {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
                   {(cat || item.code) && (
                     <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
                       {[cat, item.code].filter(Boolean).join(' · ')}
                     </Typography>
                   )}
                 </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, pr: detail ? 4 : 0 }}>
                   <Typography sx={{ ...displayNumberSx, fontSize: 18, whiteSpace: 'nowrap' }}>
                     {fmtMoney(item.price)}
                     {kg && (
@@ -417,12 +470,22 @@ export function CatalogPane({
                   </Box>
                 )}
               </ButtonBase>
-            </li>
+              {detail && (
+                <IconButton
+                  aria-label={`${item.name}: ayrıntıyla ekle (not, adet)`}
+                  aria-haspopup="dialog"
+                  onClick={() => onDetail!(item)}
+                  sx={{ position: 'absolute', right: 2, bottom: 2, width: 44, height: 44, color: ds.ink3, '&:hover': { color: ds.accent } }}
+                >
+                  <EditNoteOutlinedIcon sx={{ fontSize: 22 }} />
+                </IconButton>
+              )}
+            </Box>
           );
         })}
       </Box>
     );
-  }, [loading, allItems.length, items, error, query, colors, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText]);
+  }, [loading, allItems.length, items, error, query, colors, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText, onDetail]);
   const showMult = !readOnly && (multiplier != null || !!multiplierDraft);
 
   return (
@@ -437,7 +500,7 @@ export function CatalogPane({
           placeholder={t('Ürün adı, kodu ya da barkod', 'Name, code or barcode')}
           autoComplete="off"
           slotProps={{
-            htmlInput: { 'aria-label': 'Ürün ara', 'aria-keyshortcuts': 'F2', enterKeyHint: 'search' },
+            htmlInput: { 'aria-label': 'Ürün ara', 'aria-keyshortcuts': 'F2', enterKeyHint: 'search', ...osk },
             input: {
               startAdornment: (
                 <InputAdornment position="start">

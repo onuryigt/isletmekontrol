@@ -75,6 +75,13 @@ export interface PosSettingsValues {
   /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
   waiterCalls: boolean;
   waiterCallBell: boolean;
+  // ---- D1a ----
+  /** Ödemede onay penceresi sorulsun mu (kapalıysa nakit hesaplayıcısız ve kart yöntemleri tek dokunuşla kapatır). */
+  confirmPayment: boolean;
+  /** Ödeme bitince: AUTO (masadan geldiyse masa planı, değilse yeni satış), TABLES ya da PIN ekranı. */
+  afterPayment: 'AUTO' | 'TABLES' | 'PIN';
+  /** Dokunmatik terminalde uygulamanın ekran klavyesi (arama, müşteri, tutar alanları). */
+  onScreenKeyboard: boolean;
   // ---- POS-4: açıklama (not) zorunlulukları; sebep seçimi her zaman zorunludur ----
   noteOnTreat: boolean;
   noteOnVoid: boolean;
@@ -122,6 +129,9 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
+  confirmPayment: true,
+  afterPayment: 'AUTO',
+  onScreenKeyboard: false,
   noteOnTreat: false,
   noteOnVoid: false,
   noteOnWaste: false,
@@ -167,6 +177,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   startPage: ['TABLES', 'QUICK'],
   afterOrder: ['PIN', 'TABLES', 'STAY'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
+  afterPayment: ['AUTO', 'TABLES', 'PIN'],
   colorBase: COLOR_BASES,
 };
 

@@ -98,6 +98,10 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
 export async function inbox(tx: Tx, ctx: StaffCtx) {
   const { branchId } = ctx;
   const { settings: prefs } = await terminalSettings(tx, ctx.terminalId);
+  // A·S-04. Zil için şubedeki açık siparişlerin yalnız kimliği yeterli.
+  const orders = prefs.orderBell ? await tx.posDelivery.findMany({
+    where: { accountId: ctx.accountId, branchId, completedAt: null }, select: { id: true },
+  }) : [];
   const cfg = await settings(tx, ctx);
   const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: null, ...(!prefs.waiterCalls ? { kind: 'PHONE' } : {}) }, orderBy: { createdAt: 'asc' } });
   const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'PENDING', ticket: { status: 'OPEN' } }, include: { ticket: { select: { tableId: true, number: true } } } });
@@ -106,6 +110,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const name = (id: string | null) => list.find(t => t.id === id)?.name;
   return {
     bell: prefs.waiterCallBell, tables: list,
+    orderBellIds: prefs.orderBell ? [...orders.map(d => d.id), ...requests.map(r => r.id)] : [],
     calls: calls.filter(c => c.kind !== 'PHONE' || cfg.branch.phone).map(c => ({
       id: c.id, kind: c.kind, tableId: c.tableId, table: name(c.tableId), createdAt: c.createdAt,
       phone: c.phoneCipher ? openConnectionSecret<string>(connectionId(ctx, c.id), c.phoneCipher) : null

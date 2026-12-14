@@ -28,6 +28,7 @@ import { activePaymentMethods, methodFlags } from './payment-methods.service';
 import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
 import { applyDuePrices } from './price-schedule';
 import { applyChannel } from './delivery/channels';
+import { dailyLimits } from './daily-limits.service';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import type { CatalogGroup, CatalogItem } from './selection';
@@ -615,12 +616,13 @@ export class PosCatalogService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       // POS-1b: zamanı gelen ileri tarihli fiyat pakete girmeden uygulanır.
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
-      const [categories, items, methods, notes, defs] = await Promise.all([
+      const [categories, items, methods, notes, defs, limits] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true }, include: { prices: { where: { branchId: ctx.branchId } }, barcodes: { orderBy: { createdAt: 'asc' }, select: { barcode: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
         tx.posNotePreset.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }], select: { id: true, text: true } }),
         loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),
+        dailyLimits(tx, ctx),
       ]);
       await applyChannel(tx, ctx.branchId, channel, defs);
       // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.
@@ -647,7 +649,8 @@ export class PosCatalogService {
           color: i.color,
           sortOrder: i.sortOrder,
           // POS-3: şubede tükendi (ekranda pasif, eklenemez).
-          soldOut: defs.soldOutItems.has(i.id),
+          soldOut: defs.soldOutItems.has(i.id) || limits.get(i.id)?.remaining === 0,
+          ...(limits.has(i.id) ? { dailyLimits: limits.get(i.id)!.limits, dailyRemaining: limits.get(i.id)!.remaining, manualSoldOut: defs.soldOutItems.has(i.id) } : {}),
           ...(defs.remaining.has(i.id) ? { remaining: defs.remaining.get(i.id) } : {}),
           saleUnit: i.saleUnit,
           imageUrl: imageUrlOf(i.imageKey),

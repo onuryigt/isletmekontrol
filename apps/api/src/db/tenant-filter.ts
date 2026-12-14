@@ -228,6 +228,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosSettings: 'accountId',
   PosTerminalProfile: 'accountId',
   PosStockOut: 'accountId',
+  PosDailyLimit: 'accountId',
   // POS-4: adisyon işlemleri ve yerinde onay (docs/pos-4.md).
   PosReason: 'accountId',
   PosDiscount: 'accountId',

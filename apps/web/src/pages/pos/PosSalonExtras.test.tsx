@@ -17,6 +17,7 @@ import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
 import { makeTheme } from '../../theme';
+import { idleHeld } from './hooks';
 import { StockOutDialog } from './StockOutDialog';
 import { PosScreen } from './PosScreenPage';
 
@@ -279,6 +280,27 @@ describe('adisyona sonradan ad (D3-7)', () => {
 });
 
 describe('tükendi masa planından (D3-8)', () => {
+  it.each(['TABLES', 'QUICK'] as const)('%s ekranında günlük sınır elle konan işaretten ayrı tutulur', async startPage => {
+    const menu = { ...pkg, items: pkg.items.map(i => ({
+      ...i, dailyLimits: Array(7).fill(2), dailyRemaining: 0, soldOut: true, manualSoldOut: i.id === ITEM_TOST,
+    })) };
+    renderPos(baseRoutes(cfgOf({ startPage }), () => floorOf([table({})]), {
+      'GET /pos/menu/terminal': menu,
+      'GET /pos/stock-outs': [{ menuItemId: ITEM_TOST, setByName: 'Görevli', createdAt: now }],
+    }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tükendi' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Tükenen ürünler' }));
+    expect(await dlg.findByText('Tükendi: Görevli · bugün 15:00')).toBeInTheDocument();
+    expect(idleHeld()).toBe(true);
+    expect(dlg.getByRole('switch', { name: 'Çay tükendi' })).not.toBeChecked();
+    expect(dlg.getByRole('switch', { name: 'Tost tükendi' })).toBeChecked();
+    await userEvent.click(dlg.getByRole('tab', { name: 'Tükenenler (1)' }));
+    expect(dlg.queryByRole('switch', { name: 'Çay tükendi' })).not.toBeInTheDocument();
+    expect(dlg.getByRole('switch', { name: 'Tost tükendi' })).toBeChecked();
+    await userEvent.click(dlg.getByRole('button', { name: 'Tamam' }));
+    await waitFor(() => expect(idleHeld()).toBe(false));
+  });
+
   it('masa planı üst çubuğunda "Tükendi"; pencerede kim ve ne zaman işaretlediği görünür', async () => {
     const mark = new Date('2026-12-13T11:32:00Z');
     const api = renderPos(
@@ -391,6 +413,25 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
 });
 
 describe('masa açılışı ve cihaz ayarları (D3-4, D3-7, C·P3-18)', () => {
+  it('dokununca yalnız terminal klavyesi açılır, seçili harfi değiştirir ve Tamam ile masayı açar', async () => {
+    window.matchMedia = (query: string) => ({
+      matches: query.includes('pointer: coarse'), media: query, onchange: null,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false,
+    });
+    const cfg = cfgOf({ askGuestCount: false, askCustomerName: true, onScreenKeyboard: true });
+    const api = renderPos(baseRoutes(cfg, () => floorOf([table({})]), ticketRoutes().routes));
+    await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    const field = await screen.findByRole('textbox', { name: /Müşteri adı/ }) as HTMLInputElement;
+    await userEvent.type(field, 'A1A');
+    const pad = within(await screen.findByRole('group', { name: 'Ekran klavyesi: Müşteri adı' }));
+    expect(screen.queryByRole('group', { name: 'Ad klavyesi' })).not.toBeInTheDocument();
+    field.setSelectionRange(1, 2);
+    await userEvent.click(pad.getByRole('button', { name: 'ş' }));
+    expect(field).toHaveValue('AşA');
+    await userEvent.click(pad.getByRole('button', { name: 'Tamam' }));
+    await waitFor(() => expect(api.find('POST', '/pos/tickets')[0]?.body).toMatchObject({ customerName: 'AşA' }));
+  });
+
   it('dokunmatik ad klavyesi Türkçe harf, boşluk, rakam ve silme ile masa açar', async () => {
     window.matchMedia = (query: string) => ({
       matches: query.includes('pointer: coarse'), media: query, onchange: null,

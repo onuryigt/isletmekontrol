@@ -68,7 +68,10 @@ export function useBarcode(onScan: (code: string) => void, enabled = true) {
     if (!enabled) return;
     const buffer = createBarcodeBuffer({ onScan: (c) => scanRef.current(c) });
     const handler = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target) || document.querySelector('[role="dialog"], [role="menu"]')) {
+        buffer.reset();
+        return;
+      }
       if (buffer.key(e.key, e.timeStamp || performance.now())) {
         e.preventDefault();
         e.stopPropagation();

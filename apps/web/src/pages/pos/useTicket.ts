@@ -17,6 +17,8 @@ export interface UseTicket {
   server: Ticket | null;
   /** Bekleyen komut var mı (ödeme düğmeleri kapalı). */
   busy: boolean;
+  /** D1-15: kuyrukta (gönderilmeyi bekleyen) komut sayısı. */
+  pendingCount?: number;
   run(cmd: TicketCommand): Promise<Ticket>;
   /** Başka bir adisyona geç (null: yeni boş satış). */
   switchTo(ticket: Ticket | null): void;
@@ -77,5 +79,6 @@ export function useTicket(
 
   const view = useMemo(() => applyOptimistic(server, pending, items, groups), [server, pending, items, groups]);
   const busy = pending.length > 0;
-  return useMemo(() => ({ view, server, busy, run, switchTo, adopt }), [view, server, busy, run, switchTo, adopt]);
+  const pendingCount = pending.length;
+  return useMemo(() => ({ view, server, busy, pendingCount, run, switchTo, adopt }), [view, server, busy, pendingCount, run, switchTo, adopt]);
 }

@@ -9,6 +9,7 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import TuneIcon from '@mui/icons-material/Tune';
+import BoltIcon from '@mui/icons-material/Bolt';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { Box, Button, ButtonBase, IconButton, Stack, type SxProps, type Theme, Typography } from '@mui/material';
@@ -17,7 +18,9 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import type { PaymentKind, SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
+import { methodKeys, branchTime } from '../../lib/posD1a';
+import { durationText, minutesSince } from '../../lib/posFloor';
+import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
 import { LineAmount, LineBadges, lineOpsText, RemovedList, SelectedPromotions, SentMark, TotalsBreakdown } from './TicketOpsView';
@@ -34,7 +37,6 @@ export function shortcutMethods(methods: Method[]): { cash?: Method; card?: Meth
   return { cash: methods.find((m) => m.kind === 'CASH'), card: methods.find((m) => m.kind === 'CARD') };
 }
 
-const KIND_ORDER: Record<PaymentKind, number> = { CASH: 0, CARD: 1, MEAL_CARD: 2, ONLINE: 3, OTHER: 4 };
 
 export function TicketPanel({
   ticket,
@@ -61,6 +63,7 @@ export function TicketPanel({
   onLineActions,
   isDraft,
   headerAction,
+  timeZone,
   onPromotions,
   pendingLines,
 }: {
@@ -103,6 +106,7 @@ export function TicketPanel({
   isDraft?(line: ViewLine): boolean;
   /** Başlıktaki ek düğme (adisyon işlemleri). */
   headerAction?: ReactNode;
+  timeZone?: string;
   // ---- POS-4b ----
   /** Seçili kampanya rozetine dokununca (Kampanya / kupon penceresi). */
   onPromotions?(): void;
@@ -116,8 +120,9 @@ export function TicketPanel({
   const hasLines = lines.length > 0;
   const total = ticket?.total ?? 0;
   const tax = ticket?.taxTotal ?? 0;
-  const { cash, card } = shortcutMethods(methods);
-  const sorted = [...methods].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+  // D1-4: yöntemler paketteki (panelde sıralanan) sırayla; D1-10: kısayol tuşları yönteme göre.
+  const keys = methodKeys(methods);
+  const sorted = methods;
   const listRef = useRef<HTMLUListElement>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const breakdownId = useId();
@@ -144,9 +149,22 @@ export function TicketPanel({
       }}
     >
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1 }}>
-        <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18, flex: 1 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18 }} noWrap>
           {title ?? (ticket?.number ? `${t('Adisyon', 'Ticket')} #${ticket.number}` : t('Yeni satış', 'New sale'))}
-        </Typography>
+          </Typography>
+          {/* D1-8 (A·S-07): açılış saati ve ürün adedi */}
+          {ticket?.number ? (
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
+              {t('Açılış', 'Opened')} {branchTime(ticket.openedAt, timeZone)} · {qtyText(ticket.itemCount)} {t('ürün', 'items')}
+              {ticket.lastOrderAt ? ` · son sipariş ${sinceText(minutesSince(ticket.lastOrderAt, Date.now()))}` : ''}
+            </Typography>
+          ) : hasLines ? (
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
+              {qtyText(ticket?.itemCount ?? 0)} {t('ürün', 'items')}
+            </Typography>
+          ) : null}
+        </Box>
         <Button
           size="small"
           onClick={onCustomer}
@@ -367,8 +385,9 @@ export function TicketPanel({
           // Tek sıra: Nakit | Kart | Yemek kartı (üçten çoksa alt satıra).
           <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(Math.max(sorted.length, 1), 3)}, minmax(0, 1fr))`, gap: 1 }}>
             {sorted.map((m, i) => {
-              const key = m.id === cash?.id ? 'F8' : m.id === card?.id ? 'F9' : undefined;
+              const key = keys.get(m.id);
               const primary = i === 0;
+              const fast = !!m.fastPayment;
               return (
                 <Button
                   key={m.id}
@@ -376,7 +395,9 @@ export function TicketPanel({
                   color={primary ? 'primary' : 'inherit'}
                   disabled={!hasLines || busy || locked}
                   onClick={() => onPay(m)}
-                  aria-label={`${m.name} ile öde`}
+                  aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
+                  startIcon={fast ? <BoltIcon aria-hidden /> : undefined}
+                  title={fast ? 'Hızlı ödeme: tutarın tamamı tek dokunuşla alınır' : undefined}
                   aria-keyshortcuts={key}
                   sx={{
                     minHeight: 56,
@@ -389,9 +410,11 @@ export function TicketPanel({
                     borderColor: primary ? undefined : ds.line2,
                     ...ring,
                   }}
-                  endIcon={key ? <Kbd sx={primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key}</Kbd> : undefined}
+                  endIcon={key ? <Kbd sx={{ ...(primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : {}), ...(fast ? { display: { xs: 'none', lg: 'inline-flex' } } : {}) }}>{key}</Kbd> : undefined}
                 >
-                  {m.name}
+                  <Box component="span" sx={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {m.name}
+                  </Box>
                 </Button>
               );
             })}
@@ -459,6 +482,9 @@ export function childRows(children: readonly TicketChildLine[], depth = 0): Chil
   }
   return out;
 }
+
+/** "az önce" ya da "12 dk önce". */
+const sinceText = (min: number | null) => (min === null ? '' : min < 1 ? 'az önce' : `${durationText(min)} önce`);
 
 /** POS-4: ikram, indirim ya da servis ücreti var (toplam dökümü gösterilir). */
 const hasAdjustments = (t: TicketView) => t.subtotal !== undefined && !!((t.treatTotal ?? 0) || (t.discountTotal ?? 0) || (t.serviceChargeTotal ?? 0) || (t.promoTotal ?? 0) || t.promotions?.length);

@@ -17,6 +17,9 @@ import { searchKey } from './ui';
 const ALL = '__all__';
 const OUT = '__out__';
 
+// Günlük sınır satışa engel olur. Bu pencerede yalnız elle konan işaret değiştirilebilir.
+const marked = (item: SalePackage['items'][number]) => item.dailyLimits ? !!item.manualSoldOut : !!item.soldOut;
+
 export function StockOutDialog({
   open,
   pkg,
@@ -60,7 +63,7 @@ export function StockOutDialog({
   const query = searchKey(q);
   const items = useMemo(() => {
     const list = pkg?.items ?? [];
-    return list.filter((i) => (tab === ALL || tab === OUT ? true : i.categoryId === tab) && (tab !== OUT || i.soldOut) && (!query || searchKey(i.name).includes(query)));
+    return list.filter((i) => (tab === ALL || tab === OUT ? true : i.categoryId === tab) && (tab !== OUT || marked(i)) && (!query || searchKey(i.name).includes(query)));
   }, [pkg, tab, query]);
   // Paylaşılan seçenek tek kez çıkar. Ürün adıyla aramada bağlı seçenekler de bulunur.
   const options = useMemo(() => {
@@ -80,7 +83,7 @@ export function StockOutDialog({
   }, [pkg, groups, tab, query]);
   const outCount = useMemo(() => {
     const used = new Set(pkg?.items.flatMap(i => i.groupIds));
-    return (pkg?.items ?? []).filter(i => i.soldOut).length + groups.filter(g => used.has(g.id)).reduce((n, g) => n + g.options.filter(o => o.soldOut).length, 0);
+    return (pkg?.items ?? []).filter(marked).length + groups.filter(g => used.has(g.id)).reduce((n, g) => n + g.options.filter(o => o.soldOut).length, 0);
   }, [pkg, groups]);
 
   const toggle = async (key: string, target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
@@ -136,7 +139,7 @@ export function StockOutDialog({
                   <Row
                     key={i.id}
                     name={i.name}
-                    out={!!i.soldOut}
+                    out={marked(i)}
                     busy={busy !== null}
                     onChange={(v) => void toggle(i.id, { menuItemId: i.id }, v)}
                     line={ds.line}

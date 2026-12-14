@@ -110,7 +110,7 @@ export function GuestDialog({
             </Box>
           )}
           {askName && (
-            <GuestNameField value={name} onChange={setName} hideSoftKeyboard={hideSoftKeyboard} autoFocus={!askGuests} busy={busy} />
+            <GuestNameField value={name} onChange={setName} hideSoftKeyboard={hideSoftKeyboard} autoFocus={!askGuests} busy={busy} onEnter={submit} />
           )}
           {error && (
             <Alert severity="error" role="alert">

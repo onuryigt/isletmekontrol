@@ -713,6 +713,10 @@ Sale → rapor" zinciri.
 - **[D1d doğrulaması](pos-d1d.md)** — C·P3-01…19 ve D3-1…13 için
   kanıtlar, Kardo farkları ve kalan bağımlılıklar burada izlenir. Onay
   rozeti POS-10c taleplerinden gelir. ÖKC durumu POS-9'a bağlıdır.
+- **[D1a ve D1d ortak kabulü](pos-d1a.md)** — Günlük sınır dolunca satış
+  durur. Salonda ve satışta tükendi anahtarı yalnız elle konan işareti
+  gösterir. Masa adında terminal klavyesi açıkken dokunmayla tek klavye
+  açılır ve seçili metin değiştirilebilir.
   POS-6'nın sağladığı `billPrintedAt` ile renk eşiği beş dakika gizlenir.
   Bu saat yazdırma kuyruğuna ekleme anıdır.
 
@@ -901,6 +905,9 @@ Sale → rapor" zinciri.
 - **Kabul:** kuruş kaybı olmadan bölme (kalan kuruş son parçaya);
   geçmeyen kart ödemesi fişi kapatmaz ve ciroya girmez; iade stoğu
   (`restockReturns`) ve sadakati geri alır; cari ödemede cari bakiyesi artar.
+  D1-4 ve D1-10 korunur. Yöntemler paneldeki sırada görünür. Hızlı yöntem
+  tek dokunuşta ya da kendi kısayoluyla tam tutarı alır. F2, F4 ve F6
+  ayrılmıştır. Cihaz onayı gerekiyorsa satış başarılı yanıt gelince kapanır.
 - **Testler:** birim `split.spec.ts` (özellik tabanlı: toplamlar her zaman
   eşit), e2e `pos-payments`, `pos-refund`, `pos-split`; web ödeme ekranı.
 - **Bağımlılık:** POS-1; hesap bölme kaleme göre için POS-3.

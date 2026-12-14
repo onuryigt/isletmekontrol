@@ -4,6 +4,7 @@ import { Box, Button, ButtonBase, TextField, useMediaQuery } from '@mui/material
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
+import { useOskField } from './OnScreenKeyboard';
 import { useFocusRing } from './ui';
 
 const letters = 'qwertyuıopğüasdfghjklşizxcvbnmöç';
@@ -11,9 +12,10 @@ const digits = '1234567890.-\'';
 const limit = 60;
 
 /** Açılış ve sonradan ad vermede aynı alan. Fiziksel klavye her zaman kullanılabilir. */
-export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFocus }: {
+export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFocus, onEnter }: {
   value: string;
   onChange(name: string): void;
+  onEnter(): void;
   hideSoftKeyboard?: boolean;
   busy?: boolean;
   autoFocus: boolean;
@@ -49,6 +51,8 @@ export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFo
     setUpper(!next || key === ' ');
   }
 
+  // Terminal klavyesi açıkken dokunma yalnız onu açar. Ad klavyesi düğmeyle de kullanılabilir.
+  const osk = useOskField({ value, onChange, onEdit: edit, onEnter, label: 'Müşteri adı', maxLength: limit });
   return (
     <Box>
       <TextField
@@ -57,11 +61,14 @@ export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFo
         value={value}
         disabled={busy}
         onChange={e => onChange(e.target.value.slice(0, limit))}
-        onFocus={() => { if (touch && !hideSoftKeyboard) setShown(true); }}
+        onFocus={() => { if (touch && !hideSoftKeyboard && !osk.onPointerDown) setShown(true); }}
         autoFocus={autoFocus && !touch}
         fullWidth
         helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
-        slotProps={{ htmlInput: { maxLength: limit, inputMode: hideSoftKeyboard || shown || touch ? 'none' : 'text', autoComplete: 'off' } }}
+        slotProps={{ htmlInput: {
+          maxLength: limit, inputMode: hideSoftKeyboard || shown || touch ? 'none' : 'text', autoComplete: 'off',
+          ...(!shown && osk),
+        } }}
       />
       <Button startIcon={<KeyboardOutlinedIcon />} aria-expanded={shown} aria-controls={shown ? id : undefined}
         disabled={busy} sx={{ minHeight: 44 }} onClick={() => setShown(!shown)}>
