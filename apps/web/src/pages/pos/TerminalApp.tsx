@@ -4,7 +4,7 @@
  * sayfası, masa planı ↔ adisyon geçişi, masa açma (kişi sayısı, müşteri
  * adı), çoklu adisyon seçimi, masa temizleme burada.
  */
-import { Alert, Snackbar } from '@mui/material';
+import { Alert, Button, Snackbar } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -20,6 +20,9 @@ import { newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
+import { useLanguage } from './terminalLanguage';
+import { TerminalTools } from './TerminalTools';
+import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
 
 type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
@@ -48,6 +51,7 @@ export function TerminalApp({
 }) {
   const ds = useDs();
   const online = useOnline();
+  const { t: tr } = useLanguage();
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
   const cfg = useTerminalSettings(api, home.settings, live, fatal, true);
   const settings = cfg.settings;
@@ -72,6 +76,13 @@ export function TerminalApp({
     });
   }, [cfg.version, tableSales, settings.quickSales]);
 
+  const [occupied, setOccupied] = useState(false);
+  const [startShift, setStartShift] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.work().then(w => { if (active && w.start) setStartShift(true); }, onFatal);
+    return () => { active = false; };
+  }, [api, onFatal]);
   const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'info'; text: string } | null>(null);
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [openBusy, setOpenBusy] = useState(false);
@@ -164,8 +175,13 @@ export function TerminalApp({
 
   return (
     <>
+      <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
+      {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
+        action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
+        {tr('Mesaiyi başlat?', 'Start shift?')} <Button onClick={() => setStartShift(false)}>{tr('Sonra', 'Later')}</Button>
+      </Alert>}
       {view.kind === 'floor' ? (
-        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
             branchName={home.terminal.branchName}
             terminalName={home.terminal.name}
@@ -173,7 +189,7 @@ export function TerminalApp({
             staffInitials={session.staff.initials}
             openCount={openCount}
             online={online}
-            modeLabel={cfg.profile ? `Masalar · ${cfg.profile.name}` : 'Masalar'}
+            modeLabel={tr('Masalar', 'Tables') + (cfg.profile ? ' · ' + cfg.profile.name : '')}
             liveStatus={live.status}
             onOpenTickets={() => undefined}
             onRecent={settings.quickSales ? goQuick : () => undefined}
@@ -193,9 +209,11 @@ export function TerminalApp({
             onClean={(t) => void clean(t)}
             onQuick={settings.quickSales ? goQuick : undefined}
           />
+          <TerminalTools api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
         <SaleScreen
+          onOccupied={setOccupied}
           key={view.key}
           api={api}
           session={session}

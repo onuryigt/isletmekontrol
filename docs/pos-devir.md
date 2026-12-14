@@ -104,6 +104,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…0900` | POS-4b | ayrıldı |
 | `…1000` | POS-6 | ayrıldı |
 | `…1100` | POS-10a | dalda |
+| `…1500`–`1599` | POS-10c uzaktan onay, el terminali | dalda |
 
 POS-7, 8, 9 ve 10b için sırasıyla `…1200`, `…1300`, `…1400` ve `…1150`
 önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
