@@ -51,7 +51,34 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
   );
 }
 
-function CostDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
+type History = { id: string; createdAt: string; grossProfit: number | null; salePrice: number | null; costMax: number; costMin: number; incomplete: boolean };
+
+export function ProfitChart({ history }: { history: History[] }) {
+  const [range, setRange] = useState(true);
+  const rows = history.filter(h => !h.incomplete && h.grossProfit != null && h.salePrice != null).reverse();
+  const values = rows.flatMap(h => range ? [h.salePrice! - h.costMax, h.grossProfit!, h.salePrice! - h.costMin] : [h.grossProfit!]);
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const y = (v: number) => 138 - (v - low) * 124 / (high - low || 1);
+  const x = (n: number) => rows.length === 1 ? 300 : 12 + 576 * n / (rows.length - 1);
+  return <SectionCard title={'Brüt kâr grafiği · ' + rows.length + ' kayıt'} padding={1.5}>
+    <FormControlLabel label="En düşük ve en yüksek kârı göster" control={<Checkbox checked={range} onChange={e => setRange(e.target.checked)} />} />
+    {!rows.length ? <Typography>Satış fiyatı ve maliyeti tam olan kayıt yok.</Typography> : <>
+      <Typography variant="caption" display="block">{fmtMoney(low)} – {fmtMoney(high)} · {fmtDateTime(rows[0].createdAt)} – {fmtDateTime(rows[rows.length - 1].createdAt)}</Typography>
+      <Box component="svg" viewBox="0 0 600 150" role="img" aria-label="Brüt kâr geçmişi" sx={{ width: '100%', color: 'primary.main' }}>
+        <path d={'M0 ' + y(0) + ' h600'} stroke="currentColor" opacity={0.25} />
+        <polyline fill="none" stroke="currentColor" strokeWidth="2" points={rows.map((h, i) => x(i) + ',' + y(h.grossProfit!)).join(' ')} />
+        {rows.map((h, i) => <g key={h.id}>
+          {range && <line x1={x(i)} x2={x(i)} y1={y(h.salePrice! - h.costMax)} y2={y(h.salePrice! - h.costMin)} stroke="currentColor" strokeWidth="6" opacity={0.35} />}
+          <circle cx={x(i)} cy={y(h.grossProfit!)} r={4} fill="currentColor"><title>{fmtDateTime(h.createdAt)} · {fmtMoney(h.grossProfit!)}</title></circle>
+        </g>)}
+      </Box>
+    </>}
+  </SectionCard>;
+}
+
+function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): void; businessId?: string }) {
+  const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId, recipeId: id }), STOCK2_INVALIDATE);
   const detail = useCost(id);
   const d = detail.data;
   return (
@@ -96,6 +123,9 @@ function CostDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
                 </Stack>
               </SectionCard>
             ))}
+            <ProfitChart history={d.history} />
+            <ErrorAlert error={run.error} />
+            {run.isSuccess && <Alert severity="success">{run.data.changed ? 'Maliyet güncellendi.' : 'Maliyet değişmedi.'}</Alert>}
             <SectionCard title="Maliyet geçmişi" padding={1.5}>
               {d.history.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
@@ -132,6 +162,7 @@ function CostDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
         )}
       </DialogContent>
       <DialogActions>
+        {businessId && <Button disabled={run.isPending} onClick={() => run.mutate()}>Yeniden hesapla</Button>}
         <Button onClick={onClose}>Kapat</Button>
       </DialogActions>
     </Dialog>
@@ -281,7 +312,7 @@ export function StockCostsPage() {
           )}
         </>
       )}
-      {open && <CostDetailDialog id={open} onClose={() => setOpen(null)} />}
+      {open && <CostDetailDialog id={open} businessId={data?.canManage ? scope.businessId : undefined} onClose={() => setOpen(null)} />}
       <ConfirmDialog
         open={recalc}
         title="Maliyetleri yeniden hesapla"

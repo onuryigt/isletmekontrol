@@ -11,7 +11,7 @@ export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 const ITEM_KINDS = ['ITEM', 'SET'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 // POS-1b
-const SALE_UNITS = ['PIECE', 'KG'] as const;
+const SALE_UNITS = ['PIECE', 'KG', 'LODGING'] as const;
 export type SaleUnit = (typeof SALE_UNITS)[number];
 // POS-5: BANK_QR (banka QR ödemesi; sağlayıcı arayüzünde yer tutucu, sahte sürücüyle).
 export const TERMINAL_TYPES = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP', 'BANK_QR'] as const;
@@ -71,6 +71,8 @@ export class MenuQueryDto {
 }
 
 export class CreateCategoryDto {
+  @IsOptional() @IsBoolean() printLabel?: boolean | null;
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];
   @IsUUID() businessId!: string;
   @Transform(trim) @IsString() @Length(1, 60) name!: string;
   @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
@@ -85,6 +87,8 @@ export class CreateCategoryDto {
 }
 
 export class UpdateCategoryDto {
+  @IsOptional() @IsBoolean() printLabel?: boolean | null;
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
   @IsOptional() @ValidateIf(nullable) @Matches(COLOR, COLOR_MSG) color?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;
@@ -107,6 +111,9 @@ export class ItemDeliveryPriceDto {
 }
 
 export class CreateItemDto {
+  @IsOptional() @IsBoolean() printLabel?: boolean | null;
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];
+  @IsOptional() @IsUUID() fiscalTaxGroupId?: string | null;
   @IsUUID() businessId!: string;
   @Transform(trim) @IsString() @Length(1, 120) name!: string;
   @IsOptional() @ValidateIf(nullable) @IsUUID() menuCategoryId?: string | null;
@@ -138,6 +145,9 @@ export class CreateItemDto {
 }
 
 export class UpdateItemDto {
+  @IsOptional() @IsBoolean() printLabel?: boolean | null;
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];
+  @IsOptional() @IsUUID() fiscalTaxGroupId?: string | null;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 120) name?: string;
   @IsOptional() @ValidateIf(nullable) @IsUUID() menuCategoryId?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsUUID() productCategoryId?: string | null;

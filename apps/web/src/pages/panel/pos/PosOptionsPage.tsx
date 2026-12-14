@@ -755,7 +755,17 @@ function NotesTab({ businessId }: { businessId: string }) {
   const q = usePosNotePresets(businessId);
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const add = useAccountMutation((api, t: string) => api.post<NotePresetAdmin>('/pos/note-presets', { businessId, text: t }), POS_NOTES_INVALIDATE);
+  const add = useAccountMutation(async (api, lines: string[]) => {
+    for (let i = 0; i < lines.length; i++) {
+      try {
+        await api.post<NotePresetAdmin>('/pos/note-presets', { businessId, text: lines[i] });
+      } catch (error) {
+        setText(lines.slice(i).join('\n'));
+        if (i) void q.refetch();
+        throw error;
+      }
+    }
+  }, POS_NOTES_INVALIDATE);
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/note-presets/order', { businessId, ids }), POS_NOTES_INVALIDATE);
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/note-presets/${v.id}`, { archived: v.archived }), POS_NOTES_INVALIDATE);
   const all = q.data?.notes ?? [];
@@ -779,7 +789,10 @@ function NotesTab({ businessId }: { businessId: string }) {
     const t = text.trim();
     if (!t) return setProblem('Notu yazın.');
     setProblem(null);
-    add.mutate(t, { onSuccess: () => setText('') });
+    const lines = [...new Set(t.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
+    if (lines.some(line => line.length > 60)) return setProblem('Her not en çok 60 karakter olabilir.');
+    if (lines.length > 50) return setProblem('Bir seferde en çok 50 not ekleyin.');
+    if (!add.isPending) add.mutate(lines, { onSuccess: () => setText('') });
   };
 
   return (
@@ -823,8 +836,9 @@ function NotesTab({ businessId }: { businessId: string }) {
               setProblem(null);
             }}
             error={!!problem}
-            helperText={problem ?? 'Enter ile ekleyin. En çok 60 karakter.'}
-            slotProps={{ htmlInput: { maxLength: 60 } }}
+            helperText={problem ?? 'Her satır bir not · En çok 60 karakter. Shift+Enter ile yeni satır, Enter ile ekle.'}
+            multiline minRows={2} maxRows={6} disabled={add.isPending}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}
             sx={{ flex: 1, maxWidth: 420 }}
           />
           <Button type="submit" variant="contained" startIcon={<AddIcon />} disabled={add.isPending} sx={touchSx}>

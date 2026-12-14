@@ -56,7 +56,7 @@ export const TERMINAL_TYPE_INFO: Record<TerminalType, { label: string; hint: str
 export const usesChangeCalculator = (m: { kind: PaymentKind; showChangeCalculator?: boolean }) => m.kind === 'CASH' && m.showChangeCalculator !== false;
 
 /** Satış birimi: adet ya da tartılı (kg, en çok 3 ondalık). */
-export type SaleUnit = 'PIECE' | 'KG';
+export type SaleUnit = 'PIECE' | 'KG' | 'LODGING';
 
 // ---- Panel: terminaller ----
 
@@ -124,6 +124,9 @@ export interface MyPinStatus {
 // ---- Panel: katalog ----
 
 export interface MenuCategory {
+  printLabel?: boolean | null;
+  stationNames?: string[];
+  printerIds?: string[];
   id: string;
   name: string;
   color: string | null;
@@ -205,6 +208,11 @@ export interface MenuItemBranchPrice {
 }
 
 export interface MenuItem {
+  printLabel?: boolean | null;
+  stationNames?: string[];
+  printerIds?: string[];
+  fiscalTaxGroupId?: string | null;
+  grossProfit?: number | null;
   id: string;
   name: string;
   code: string | null;
@@ -375,6 +383,9 @@ export interface NotePresetAdmin {
 
 /** GET /pos/menu?businessId= */
 export interface MenuAdmin {
+  printers?: { id: string; name: string; branchId: string; kind: string }[];
+  taxGroups?: { id: string; name: string; rateBp: number }[];
+  portions?: { id: string; groupId: string; name: string; barcode: string }[];
   business: { id: string; name: string; currency: string };
   canEditCatalog: boolean;
   branches: { id: string; name: string; editable: boolean }[];

@@ -15,6 +15,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  MenuItem,
   Stack,
   Tab,
   Table,
@@ -36,7 +37,9 @@ import { useAccountMutation } from '../../../lib/queries';
 import { type ReportGroup, REPORTS_PATH, SALES_REPORT_INVALIDATE, useGroupProducts, useReportGroups } from '../../../lib/salesReports';
 import { useDebounced } from '../../../lib/useDebounced';
 
+const types = { PRODUCT: 'Ürün sayısı', OPTION: 'Opsiyon sayısı', BOTH: 'Her ikisi' } as const;
 interface Draft {
+  reportType: keyof typeof types;
   id: string | null;
   name: string;
   accountingCode: string;
@@ -44,8 +47,8 @@ interface Draft {
   items: { key: string; name: string }[];
 }
 
-const emptyDraft = (): Draft => ({ id: null, name: '', accountingCode: '', description: '', items: [] });
-const draftOf = (g: ReportGroup): Draft => ({ id: g.id, name: g.name, accountingCode: g.accountingCode ?? '', description: g.description ?? '', items: g.items });
+const emptyDraft = (): Draft => ({ id: null, reportType: 'PRODUCT', name: '', accountingCode: '', description: '', items: [] });
+const draftOf = (g: ReportGroup): Draft => ({ id: g.id, reportType: g.reportType ?? 'PRODUCT', name: g.name, accountingCode: g.accountingCode ?? '', description: g.description ?? '', items: g.items });
 
 function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) {
   const ds = useDs();
@@ -54,7 +57,7 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
   const term = useDebounced(q.trim(), 300);
   const products = useGroupProducts(term);
   const save = useAccountMutation((api, d: Draft) => {
-    const body = { name: d.name.trim(), accountingCode: d.accountingCode.trim() || undefined, description: d.description.trim() || undefined, items: d.items.map((i) => ({ name: i.name })) };
+    const body = { reportType: d.reportType, name: d.name.trim(), accountingCode: d.accountingCode.trim() || undefined, description: d.description.trim() || undefined, items: d.items.map(i => ({ name: i.name, ...(i.key.startsWith('c:') && { code: i.key.slice(2) }) })) };
     return d.id ? api.patch(`/sales-report-groups/${d.id}`, body) : api.post('/sales-report-groups', body);
   }, SALES_REPORT_INVALIDATE);
   const picked = new Set(draft.items.map((i) => i.key));
@@ -66,6 +69,9 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <TextField label="Grup adı" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required autoFocus slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField select label="Rapor türü" value={draft.reportType} onChange={e => setDraft({ ...draft, reportType: e.target.value as Draft['reportType'] })}>
+            {Object.entries(types).map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
+          </TextField>
           <TextField label="Muhasebe grup kodu" value={draft.accountingCode} onChange={(e) => setDraft({ ...draft, accountingCode: e.target.value })} helperText="İsteğe bağlı. Ör. 600.01" slotProps={{ htmlInput: { maxLength: 40 } }} />
           <TextField label="Açıklama" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <Box>
@@ -123,7 +129,8 @@ export function ReportGroupsPage() {
   const archive = useAccountMutation((api, id: string) => api.delete(`/sales-report-groups/${id}`), SALES_REPORT_INVALIDATE);
   const restore = useAccountMutation((api, id: string) => api.post(`/sales-report-groups/${id}/restore`), SALES_REPORT_INVALIDATE);
   const canManage = !!list.data?.canManage;
-  const groups = list.data?.groups ?? [];
+  const [desc, setDesc] = useState(false);
+  const groups = [...(list.data?.groups ?? [])].sort((a, b) => (desc ? -1 : 1) * a.name.localeCompare(b.name, 'tr'));
 
   return (
     <Box>
@@ -141,6 +148,10 @@ export function ReportGroupsPage() {
           ) : undefined
         }
       />
+      <details>
+        <summary>Rapor grubu rehberi</summary>
+        <Typography variant="body2">Satış kategorisi kasadaki yerleşimi belirler. Bir rapor grubuna farklı kategorilerden ürünler ekleyebilirsiniz. Rapor türünde ürünleri, opsiyonları veya ikisini birlikte izleme tercihinizi belirtin.</Typography>
+      </details>
       <Tabs value={archived ? 1 : 0} onChange={(_, value) => setArchived(value === 1)} sx={{ mb: 2 }}>
         <Tab label="Aktif" />
         <Tab label="Arşiv" />
@@ -164,7 +175,7 @@ export function ReportGroupsPage() {
           <Table size="small" aria-label="Rapor grupları">
             <TableHead>
               <TableRow>
-                <TableCell>Grup</TableCell>
+                <TableCell sortDirection={desc ? 'desc' : 'asc'}><Button onClick={() => setDesc(!desc)}>Ada göre {desc ? '↓' : '↑'}</Button></TableCell>
                 <TableCell>Muhasebe kodu</TableCell>
                 <TableCell>Ürünler</TableCell>
                 <TableCell align="right">İşlem</TableCell>
@@ -175,6 +186,7 @@ export function ReportGroupsPage() {
                 <TableRow key={g.id}>
                   <TableCell>
                     <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{g.name}</Typography>
+                    <Chip size="small" label={types[g.reportType ?? 'PRODUCT']} />
                     {g.description && <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{g.description}</Typography>}
                   </TableCell>
                   <TableCell>{g.accountingCode ?? '–'}</TableCell>
@@ -189,10 +201,13 @@ export function ReportGroupsPage() {
                     )}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    {!archived && (
+                    {!archived && g.reportType !== 'OPTION' && (
                       <Button size="small" component={RouterLink} to={`${REPORTS_PATH}/sell-counts?groupId=${g.id}`}>
                         Raporu aç
                       </Button>
+                    )}
+                    {!archived && (g.reportType === 'OPTION' || g.reportType === 'BOTH') && (
+                      <Button size="small" component={RouterLink} to={`${REPORTS_PATH}/product-options?groupId=${g.id}`}>Opsiyonları aç</Button>
                     )}
                     {canManage && !archived && (
                       <>

@@ -352,6 +352,12 @@ export class PosAdminController {
     return this.catalog.menu(access, q.businessId);
   }
 
+  @Post('menu/publish')
+  @RequirePermission('POS_MANAGE')
+  publishMenu(@CurrentAccess() access: Access, @Body() dto: MenuQueryDto) {
+    return this.catalog.publish(access, dto.businessId);
+  }
+
   @Get('menu/link-options')
   @RequirePermission('POS_MANAGE')
   linkOptions(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {

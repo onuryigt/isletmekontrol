@@ -72,7 +72,7 @@ const menu = (): MenuAdmin => ({
   productCategories: [],
   categories: [{ id: CAT_ID, name: 'Kahveler', color: null, sortOrder: 0, productCategoryId: null, archived: false, itemCount: 2, parentId: null, showOnPos: true, nameI18n: {} }],
   items: [
-    item({ optionGroupIds: [G_SUT] }),
+    item({ optionGroupIds: [G_SUT], stationNames: ['Sıcak'] }),
     item({ id: FILTRE, name: 'Filtre kahve', productKey: 'filtre', sortOrder: 1 }),
     item({ id: MENU_ID, name: 'Burger menü', productKey: 'burger-menu', menuCategoryId: null, price: 30000, kind: 'SET', setSlots: [{ slotId: S_ANA, alternativeGroup: null }] }),
   ],
@@ -359,9 +359,13 @@ describe('ürün penceresi kısa yolları (D2-6, D2-7)', () => {
       routes: routes({ 'POST /pos/set-slots': reply(201, { id: NEW }), [`PATCH /pos/menu/items/${MENU_ID}`]: item({ id: MENU_ID }), [`PUT /pos/menu/items/${MENU_ID}/set-slots`]: { itemId: MENU_ID, slots: [] } }),
     });
     await user.click(await screen.findByRole('button', { name: 'Burger menü ürününü düzenle' }));
+    await user.click(await screen.findByRole('combobox', { name: /^Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Kahveler' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
     const link = await within(dialog).findByRole('link', { name: 'Ana yemek bölümünün ayrıntısı (yeni sekmede açılır)' });
     expect(link).toHaveAttribute('href', `${PAGE}/bolum/${S_ANA}`);
+    await user.click(within(dialog).getByText('Bileşen yönlendirmesi (1)'));
+    expect(within(dialog).getByText(/→ Sıcak/)).toBeVisible();
     expect(link).toHaveAttribute('target', '_blank');
     await user.click(within(dialog).getByRole('button', { name: 'Yeni bölüm' }));
     const slotDialog = await screen.findByRole('dialog', { name: 'Menü bölümü ekle' });

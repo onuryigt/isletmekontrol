@@ -1,11 +1,12 @@
-import { Button, TextField } from '@mui/material';
-import { useState } from 'react';
+import { barcodeIndex, labelDefaults, matchBarcodes } from '../catalogBarcodes';
+import { Alert, Button, TextField, Typography } from '@mui/material';
+import { useMemo, useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
 import { usePosMenu } from '../../../../lib/posPanel';
 import { Check, Count, KitchenPanel, Pick, Row, Section, names, useRead, useSave, type BranchProps, type Printer } from '../KitchenPanel';
 
 export function PosLabelsPage() {
-  return <KitchenPanel title="Ürün etiketleri">{p => <Labels {...p} />}</KitchenPanel>;
+  return <KitchenPanel title="Ürün etiketleri">{p => <Labels key={p.branchId} {...p} />}</KitchenPanel>;
 }
 function Labels({ branchId, businessId }: BranchProps) {
   const menu = usePosMenu(businessId);
@@ -14,9 +15,16 @@ function Labels({ branchId, businessId }: BranchProps) {
   const [size, width] = useState('');
   const [printerId, pick] = useState('');
   const [counts, set] = useState<Record<string, number>>({});
+  const [input, setInput] = useState('');
+  const [paste, showPaste] = useState(false);
+  const index = useMemo(() => menu.data ? barcodeIndex(menu.data) : new Map(), [menu.data]);
+  const matches = useMemo(() => matchBarcodes(index, input), [index, input]);
+  const tooMany = Object.values(matches.counts).some(n => n > 100);
+  const defaults = menu.data ? labelDefaults(menu.data) : [];
   const [search, filter] = useState('');
   const [fields, edit] = useState<Record<string, boolean>>({ name: true, price: true, unitPrice: true, barcode: true });
   const items = Object.entries(counts).filter(([, n]) => n > 0).map(([menuItemId, copies]) => ({ menuItemId, copies }));
+  const results = menu.data?.items.filter(i => !i.archived && i.name.toLocaleLowerCase('tr').includes(search.trim().toLocaleLowerCase('tr')));
   const save = useSave();
   const body = { items, branchId, size: size || changed.data?.size, fields };
   return <Section title="Barkod ve fiyat etiketleri">
@@ -37,9 +45,24 @@ function Labels({ branchId, businessId }: BranchProps) {
     </Row>
     <Row><TextField size="small" label="Ürün ara" value={search} onChange={e => filter(e.target.value)} />
       <Button onClick={() => { set(Object.fromEntries((changed.data?.items ?? []).map(i => [i.menuItemId, 1]))); filter(''); }}>Fiyatı değişenleri seç ({changed.data?.items.length ?? 0})</Button>
+      <Button onClick={() => showPaste(!paste)} aria-expanded={paste}>Barkod listesi yapıştır</Button>
+      <Button disabled={!defaults.length} onClick={() => { set(Object.fromEntries(defaults.map(i => [i.id, 1]))); filter(''); }}>Etiket tercihi açık olanlar ({defaults.length})</Button>
       <Button onClick={() => set({})}>Seçimi temizle ({items.length})</Button>
     </Row>
-    {menu.data?.items.filter(i => !i.archived && i.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))).map(i => <Row key={i.id}>
+    {paste && <>
+      <TextField label="Barkodlar" multiline minRows={3} fullWidth value={input} onChange={e => setInput(e.target.value)}
+        helperText="Satır, boşluk, virgül veya noktalı virgülle ayırın. Tekrarlar adede eklenir. Eşleştirme mevcut seçimi değiştirir. Etikette ürünün ana barkodu kullanılır." />
+      <Row>
+        <Typography role="status">{matches.total} barkod · {Object.keys(matches.counts).length} ürün</Typography>
+        <Button variant="contained" disabled={!Object.keys(matches.counts).length || tooMany} onClick={() => { set(matches.counts); filter(''); }}>Eşleştir</Button>
+      </Row>
+      {tooMany && <Alert severity="error">Ürün başına en fazla 100 etiket seçin.</Alert>}
+      {!!matches.missing.length && <Alert severity="warning">Ürün bulunamadı · {matches.missing.join(', ')}</Alert>}
+      {!!matches.ambiguous.length && <Alert severity="warning">Çakıştığı için seçilmedi · {matches.ambiguous.join(', ')}</Alert>}
+    </>}
+    {!items.length && <Typography color="text.secondary">Henüz ürün seçilmedi.</Typography>}
+    {results?.length === 0 && <Alert severity="info">Ürün bulunamadı.</Alert>}
+    {results?.map(i => <Row key={i.id}>
       <Check label={i.name} value={!!counts[i.id]} onChange={on => set({ ...counts, [i.id]: on ? 1 : 0 })} />{i.barcode}
       {!!counts[i.id] && <Count label="Adet" max={100} value={counts[i.id]} onChange={n => set({ ...counts, [i.id]: n })} />}
     </Row>)}

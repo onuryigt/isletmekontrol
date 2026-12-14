@@ -216,12 +216,14 @@ describe('satış kataloğu', () => {
     await user.type(within(dialog).getByLabelText(/Fiyat \(KDV dahil\)/), '95,50');
     await user.click(within(dialog).getByRole('button', { name: '%20' }));
     await user.click(within(dialog).getByRole('radio', { name: 'Mor' }));
+    await user.click(within(dialog).getByRole('combobox', { name: /^Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Kahveler' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1));
     expect(api.find('POST', '/pos/menu/items')[0].body).toEqual({
       businessId: BUSINESS_ID,
       name: 'Mocha',
-      menuCategoryId: null,
+      menuCategoryId: CAT_ID,
       code: null,
       barcode: null,
       price: 9550,
@@ -249,6 +251,8 @@ describe('satış kataloğu', () => {
     const sw = within(dialog).getByRole('switch', { name: 'Açık fiyatlı ürün (fiyat satışta sorulur)' });
     expect(sw).toHaveAccessibleDescription(/önerilen fiyat/);
     await user.click(sw);
+    await user.click(within(dialog).getByRole('combobox', { name: /^Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Kahveler' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1));
     expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Günün balığı', price: 40000, openPrice: true });
@@ -278,6 +282,8 @@ describe('satış kataloğu', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Ürün ekle' });
     await user.type(within(dialog).getByLabelText(/Ürün adı/), 'Mocha');
     await user.type(within(dialog).getByLabelText(/Fiyat \(KDV dahil\)/), '90');
+    await user.click(within(dialog).getByRole('combobox', { name: /^Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Kahveler' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
     expect(await within(dialog).findByText(/arşivde duruyor/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Arşivden geri al' }));

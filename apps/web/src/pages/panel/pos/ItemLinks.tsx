@@ -16,7 +16,8 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
-import type { OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
+import { itemPath } from '../../../lib/posD1b';
+import type { MenuAdmin, OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
 import { GROUP_TAB_LABEL, groupTab, lonelyAlternatives, POS_PATHS, pruneConditions, selectionText, usePosMenu, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
 import { optionGroupPath, setSlotPath } from '../../../lib/posOptionPages';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
@@ -311,6 +312,27 @@ export function OptionGroupLinks({
 }
 
 /** Menü ürününün bölümleri; aynı alternatif grup adını taşıyan bölümlerden biri doldurulur. */
+// Menü tek satırken de ayrı bileşenlerin tanımlı hedeflerini gösterir.
+// Şube ve baskı ayarlarına göre son kararı mutfak verir.
+export function ComponentRoutes({ menu, slot }: { menu: MenuAdmin; slot: SetSlotAdmin }) {
+  const categories = new Map(menu.categories.map(c => [c.id, c]));
+  const ids = new Set(slot.items.filter(i => i.active && !i.archived).map(i => i.menuItemId));
+  const items = menu.items.filter(i => !i.archived && i.kind === 'ITEM' && (slot.sourceCategoryId ? i.menuCategoryId === slot.sourceCategoryId : ids.has(i.id)));
+  return <details>
+    <summary>Bileşen yönlendirmesi ({items.length})</summary>
+    {items.map(item => {
+      const cat = categories.get(item.menuCategoryId ?? '');
+      const target = [item, cat, categories.get(cat?.parentId ?? '')].find(x => x?.stationNames?.length || x?.printerIds?.length);
+      const printers = menu.printers?.filter(p => target?.printerIds?.includes(p.id)).map(p => [menu.branches.find(b => b.id === p.branchId)?.name, p.name].filter(Boolean).join(' · '));
+      const names = [...(target?.stationNames ?? []), ...(printers ?? [])];
+      return <Typography variant="body2" key={item.id}>
+        <Link component={RouterLink} target="_blank" rel="noopener" to={itemPath(item.id, menu.business.id)}>{item.name}</Link>
+        {' → '}{names.join(', ') || 'Şube varsayılanı'}{target && target !== item && ' (kategoriden)'}
+      </Typography>;
+    })}
+  </details>;
+}
+
 export function SetSlotLinks({ businessId, value, onChange, tried }: { businessId: string; value: SlotLink[]; onChange(v: SlotLink[]): void; tried: boolean }) {
   const q = usePosSetSlots(businessId);
   const menuQ = usePosMenu(businessId);
@@ -372,6 +394,7 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
                             {r.slot ? <DetailLink to={setSlotPath(r.slotId)} name={name} noun="bölümünün" /> : name}
                             {r.slot?.archived ? ' (arşivde)' : ''}
                           </Typography>
+                          {menuQ.data && r.slot && <ComponentRoutes menu={menuQ.data} slot={r.slot} />}
                           {r.slot?.paused && !r.slot.archived && <StatusBadge status="behind" label="Geçici kapalı" />}
                           {r.slot && (
                             <Typography variant="caption" color="text.secondary">

@@ -303,6 +303,9 @@ describe('POS-1b katalog ekleri', () => {
     }).expect(200);
     expect(xlsx.headers['content-type']).toMatch(/spreadsheetml/);
     expect((xlsx.body as Buffer).subarray(0, 2).toString()).toBe('PK');
+    const book = (xlsx.body as Buffer).toString('utf8');
+    expect(book).toContain('name="Katalog"');
+    expect(book).toContain('Alt kategori');
     const csv = await api(A).get('/pos/menu/price-list').query({ businessId: A.businessId, format: 'csv' }).expect(200);
     const lines = csv.text.replace(/^﻿/, '').trim().split(/\r?\n/);
     expect(lines[0]).toMatch(/^Kimlik;Kategori;Ürün;Kod;Barkod;Birim;Fiyat \(TL\);KDV \(%\)/);

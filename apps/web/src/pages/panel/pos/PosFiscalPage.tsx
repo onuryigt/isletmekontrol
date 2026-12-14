@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Card, Chip, Divider, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { FormEvent, ReactNode, useCallback, useState } from 'react';
-import { ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
+import { RowMenu } from './CatalogD1b';
+import { ConfirmDialog, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -199,7 +200,12 @@ function Tsm({d,save}:Props) {
   </Section>;
 }
 
-function Taxes({d,save}:Props) {
+export function Taxes({d,save}:Props) {
+  const [remove,setRemove] = useState<Group>();
+  const [busy,setBusy] = useState(false);
+  const [order,sort] = useState('dept');
+  const groups = [...d.groups].sort((a,b) => order === 'name' ? a.name.localeCompare(b.name, 'tr')
+    : order === 'rate' ? a.rateBp - b.rateBp : (a.fiscalDepartment ?? Infinity) - (b.fiscalDepartment ?? Infinity));
   const [edit,setEdit] = useState<Group>();
   const [search,setSearch] = useState('');
   return <>
@@ -218,12 +224,29 @@ function Taxes({d,save}:Props) {
         <Button variant="contained" type="submit">{edit?'Güncelle':'Grup ekle'}</Button>
         {edit && <Button onClick={()=>setEdit(undefined)}>Vazgeç</Button>}
       </Box></form>
-      {d.groups.map(g=><Stack key={g.id} spacing={1}>
+      <TextField select label="Grup sırası" value={order} onChange={e=>sort(e.target.value)}>
+        <MenuItem value="name">Ad</MenuItem><MenuItem value="rate">KDV oranı</MenuItem><MenuItem value="dept">POS sırası</MenuItem>
+      </TextField>
+      <ConfirmDialog open={!!remove} title="KDV grubu silinsin mi?" text={(remove?.name ?? '') + ' kalıcı olarak silinecek.'}
+        confirmLabel="Sil" danger busy={busy} onClose={()=>setRemove(undefined)}
+        onConfirm={async ()=>{
+          if (!remove || busy) return;
+          setBusy(true);
+          try {
+            if (await save('group/'+remove.id,{},'delete')) {
+              if (edit?.id === remove.id) setEdit(undefined);
+              setRemove(undefined);
+            }
+          } finally { setBusy(false); }
+        }} />
+      {groups.map(g=><Stack key={g.id} spacing={1}>
         <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
           <Typography fontWeight={700}>{g.name} · %{g.rateBp/100}</Typography>
           <Chip color={g.fiscalDepartment?'default':'error'} label={g.fiscalDepartment?'Sıra '+g.fiscalDepartment:'Departman eksik'}/>
-          <Button onClick={()=>setEdit(g)}>Düzenle</Button>
-          <Button color="error" disabled={d.items.some(x=>x.fiscalTaxGroupId===g.id)} onClick={()=>void save('group/'+g.id,{},'delete')}>Sil</Button>
+          <RowMenu label={g.name + ' işlemleri'} actions={[
+            { label: 'Düzenle', onClick: () => setEdit(g) },
+            { label: 'Sil', disabled: d.items.some(x=>x.fiscalTaxGroupId===g.id), danger: true, onClick: () => setRemove(g) },
+          ]} />
         </Stack>
         <Typography variant="caption">{g.history.map(h=>date(h.at)+' · %'+h.rateBp/100).join(' → ')}</Typography>
       </Stack>)}

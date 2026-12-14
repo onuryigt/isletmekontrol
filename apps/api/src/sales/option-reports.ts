@@ -27,6 +27,7 @@ export interface OptionReportCtx {
   q?: string;
   /** d1c: seçim grubu çoklu süzgeci (grup kimlikleri). */
   groupIds?: string[];
+  reportGroupId?: string;
   activeOnly?: boolean;
   limit: number;
 }
@@ -124,6 +125,10 @@ export async function productOptions(ctx: OptionReportCtx): Promise<ReportResult
     LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
     LEFT JOIN sold ON sold.menu_item_id = p.menu_item_id
     WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${groupFilter(ctx, sql`l.option_group_id`)} AND ${search}
+      ${ctx.reportGroupId ? sql`AND EXISTS (
+        SELECT 1 FROM product_report_group_items gi
+        WHERE gi.account_id = p.account_id AND gi.group_id = ${ctx.reportGroupId}::uuid AND gi.product_key = p.product_key
+      )` : sql``}
     GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, quantity DESC LIMIT ${ctx.limit}`);
   const rows = raw.map((r) => {
     const productQty = num(r.product_qty);
