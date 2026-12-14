@@ -17,7 +17,8 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
-import { CsvColumn, toCsv } from '../reports/csv';
+import { tableFile } from '../finance/ledger-common';
+import { CsvColumn } from '../reports/csv';
 import { PAYMENT_LABEL } from '../sales/normalized';
 
 const PERM = 'SALES_VIEW';
@@ -28,7 +29,10 @@ const DEFAULT_LIMIT = 100;
 
 export const POS_PAYMENT_STATUSES = ['PENDING', 'SUCCESS', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID'] as const;
 export const STATUS_LABEL: Record<string, string> = { PENDING: 'Bekliyor', SUCCESS: 'Başarılı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekleniyor' };
-export const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'QR', ECR: 'Yazarkasa (ÖKC)', MANUAL: 'Satış ekranı', PANEL: 'Panel' };
+export const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'QR ödeme', ECR: 'Yazarkasa (ÖKC)', MANUAL: 'Kullanıcı', PANEL: 'Panel', TSM: 'TSM' };
+export function paymentSources(keys: string[]) {
+  return [...new Set(['TERMINAL', 'QR', 'TSM', 'MANUAL', ...keys])].map(key => ({ key, label: SOURCE_LABEL[key] ?? key }));
+}
 export const TIP_RULE_LABEL: Record<string, string> = { TAKER: 'Ödemeyi alan personel', WAITER: 'Masanın garsonu', POOL: 'Havuz (o gün ödeme alanlara eşit)' };
 const DELETED = ['VOIDED', 'PENDING_DEVICE_VOID'];
 
@@ -146,11 +150,11 @@ export class PosPaymentReportsService {
   }
 
   /** CSV dosyası (Türkçe Excel uyumlu). */
-  async exportCsv(access: Access, report: string, q: PaymentReportQuery) {
+  async exportCsv(access: Access, report: string, q: PaymentReportQuery, format: 'csv' | 'xlsx' = 'csv') {
     const out = await this.run(access, report, q, true);
     const columns = CSV_COLUMNS[out.report];
     const range = out.range ? `-${out.range.fromDay}_${out.range.toDay}` : '';
-    return { filename: `pos-${out.report}${range}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, out.rows), meta: { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null } };
+    return tableFile(format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 
   private ticketDays(s: Scope): Prisma.PosTicketWhereInput {
@@ -244,7 +248,7 @@ export class PosPaymentReportsService {
         statuses: POS_PAYMENT_STATUSES.map((k) => ({ key: k, label: STATUS_LABEL[k] })),
         methods: uniq(facets.map((f) => JSON.stringify({ id: f.paymentMethodId, name: f.name, kind: f.kind }))).map((x) => JSON.parse(x) as { id: string | null; name: string; kind: string }),
         banks: uniq(facets.map((f) => f.bankName).filter((x): x is string => !!x)).sort(),
-        sources: uniq(facets.map((f) => f.source)).map((k) => ({ key: k, label: SOURCE_LABEL[k] ?? k })),
+        sources: paymentSources(facets.map((f) => f.source)),
         providers: uniq(facets.map((f) => f.provider).filter((x): x is string => !!x)).sort(),
       },
     };
@@ -520,7 +524,10 @@ export class PosPaymentReportsService {
 }
 
 const money = (k: string) => (r: Row) => tl(r[k] as number);
-const str = (k: string) => (r: Row) => (r[k] === null || r[k] === undefined ? '' : (r[k] as string | number | Date));
+const str = (k: string) => (r: Row) => {
+  const value = r[k];
+  return value instanceof Date ? value.toISOString() : (value ?? '') as string | number;
+};
 
 export const CSV_COLUMNS: Record<PaymentReport, CsvColumn<Row>[]> = {
   payments: [

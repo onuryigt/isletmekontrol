@@ -38,6 +38,7 @@ export interface Stats {
 }
 export interface Rules { noSaleLimit: number; treatPoints: number; deviation: number; resetStock: boolean }
 export interface Pulse {
+  openTables?: number; untracked?: number;
   timezone: string;
   branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: Group[];
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;

@@ -313,6 +313,8 @@ describe('ödeme raporları', () => {
     });
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('status') === 'FAILED' && c.query.get('deleted') === 'include')).toBe(true));
 
+    await user.click(screen.getByRole('button', { name: 'XLSX indir' }));
+    await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some(c => c.query.get('format') === 'xlsx' && c.query.get('status') === 'FAILED')).toBe(true));
     await user.click(screen.getByRole('button', { name: 'CSV indir' }));
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('format') === 'csv')).toBe(true));
     const csv = api.find('GET', '/pos-admin/reports/payments').find((c) => c.query.get('format') === 'csv')!;

@@ -111,9 +111,11 @@ describe('Kasa ekranı', () => {
   });
   it('ana sayfa boş durumu, üç kanalı ve reçetesiz satışı gösterir', () => {
     const channels = ['Satış ekranı','Kasa','Pazar yeri'].map((name,i) => ({ name, percent: [50,30,20][i], total: 0, quantity: 1 }));
-    render(<PulseCard item={{ name: 'Şube', open: [], channels, issues: [], alerts: [], missing: 4, total: 0, unpaid: 0 } as unknown as Pulse}/>);
+    render(<PulseCard item={{ name: 'Şube', open: [], openTables: 0, untracked: 3, channels, issues: [], alerts: [], missing: 4, total: 0, unpaid: 0 } as unknown as Pulse}/>);
     expect(screen.getByText('Açık adisyon yok.')).toBeVisible();
     for (const c of channels) expect(screen.getByText(new RegExp(c.name + ' · %' + c.percent))).toBeVisible();
+    expect(screen.getByText('0 açık masa')).toBeVisible();
+    expect(screen.getByText('Takipsiz ürün · 3')).toBeVisible();
     expect(screen.getByText(/Reçetesiz satış · 4/)).toHaveAttribute('href','/panel/stok/satis-dusumu');
   });
   it('X kartından açık listeye iner, ödeme dökümü hücreleri güvenlidir', () => {

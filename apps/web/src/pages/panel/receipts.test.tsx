@@ -279,6 +279,16 @@ describe('fişler sekmesi', () => {
     expect(lastQuery(api, '/sales').get('from')).toBe(yesterday.from);
   });
 
+  it('D·S1/09–15 açık ve kapalı adisyonlar aynı tarih aralığından seçilir', async () => {
+    const { api } = renderApp('/panel/fisler?bas=2026-02-01&bit=2026-02-03', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': salesList([row({openedAt:'2026-02-02T09:00:00Z',closedAt:'2026-02-02T10:00:00Z',openMinutes:60})]) }) });
+    expect(await screen.findByRole('table', {name:'Fişler'})).toHaveTextContent('Açılış – kapanış');
+    for (const [label, kind] of [['Açık','OPEN'],['Kapalı','SALE'],['Tümü',null]] as const) {
+      await userEvent.click(screen.getByRole('button',{name: label}));
+      await waitFor(() => expect(lastQuery(api,'/sales').get('kind')).toBe(kind));
+      expect(lastQuery(api,'/sales').get('from')).toBe('2026-02-01');
+    }
+  });
+
   it('masa, kişi ve açılış-kapanış sütunları; başlığa basınca sıralanır, adres ve dışa aktarma sıralamayı taşır (57. aşama)', async () => {
     const rows = [
       row({ tableName: 'B4', tableSection: 'Bahçe', guestCount: 3, openedAt: '2026-12-12T08:40:00Z', closedAt: '2026-12-12T10:15:00Z', openMinutes: 95 }),

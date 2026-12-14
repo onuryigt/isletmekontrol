@@ -191,6 +191,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LoyaltyMember: 'accountId',
   LoyaltyTransaction: 'accountId',
   LoyaltyRedeemCode: 'accountId',
+  PosLoyaltyEmailConsent: 'accountId',
   // 51. aşama: rehber ilerlemesi ve sürüm notu okundu işareti (sürüm notunun kendisi platformundur).
   GuideProgress: 'accountId',
   ReleaseNoteRead: 'accountId',

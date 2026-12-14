@@ -5,7 +5,7 @@
  * kategori, adet, toplam sadakat indirimi, ürün cirosuna oranı) ve cari
  * bakiyeleri (vadesi geçmiş).
  */
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -17,7 +17,7 @@ import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import { tableFile, tl } from '../finance/ledger-common';
 import { dayIn } from '../workforce/dates';
 import { accountSummaries, DEFAULT_TERM_DAYS } from './accounts';
-import { lineTotal } from './money';
+import { allocate, lineTotal } from './money';
 import type { AllocationRow } from './payment-kinds';
 import type { PaymentReportQueryDto } from './pos5-extras.dto';
 import type { StaffItem } from './staff-points';
@@ -67,6 +67,11 @@ export class PosStaffAccountReportsService {
     return this.db.run(access, async (tx) => {
       const s = await this.scope(tx, access, q);
       const txs = await this.spends(tx, s, q);
+      const tickets = await tx.posTicket.findMany({
+        where: { businessId: q.businessId, branchId: { in: s.branchIds }, id: { in: txs.flatMap(t => t.ticketId ? [t.ticketId] : []) } },
+        select: { id: true, saleId: true },
+      });
+      const receipts = new Map(tickets.map(t => [t.id, t.saleId]));
       const rows = txs.flatMap((t) =>
         ((t.items as unknown as StaffItem[]) ?? [])
           .filter((i) => !q.menuItemId || i.menuItemId === q.menuItemId)
@@ -77,6 +82,7 @@ export class PosStaffAccountReportsService {
             staffName: t.staffName,
             branchName: t.branchId ? (s.branchName.get(t.branchId) ?? null) : null,
             ticketId: t.ticketId,
+            saleId: t.ticketId ? receipts.get(t.ticketId) : null,
             ticketNumber: t.ticketNumber,
             menuItemId: i.menuItemId,
             name: i.name,
@@ -167,25 +173,137 @@ export class PosStaffAccountReportsService {
     });
   }
 
+  /** Adres değiştiğinde eski izin yeni adrese taşınmaz. Arama da yalnız görünür alanda yapılır. */
+  loyaltyCards(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async tx => {
+      const s = await this.scope(tx, access, q);
+      if (!access.coversBusiness('LOYALTY_MANAGE', q.businessId) || !await isModuleEnabled(tx, 'LOYALTY')) {
+        throw new ForbiddenException('Bu işletmenin sadakat kartlarına erişiminiz yok.');
+      }
+      const rows = await tx.$queryRaw(Prisma.sql`
+        WITH cards AS (
+          SELECT m.id, m.name AS customer, m.code,
+            CASE WHEN c.campaign_allowed AND c.verified_at IS NOT NULL THEN p.email END AS email,
+            CASE WHEN c.member_id IS NULL THEN 'unknown' WHEN c.verified_at IS NOT NULL THEN 'yes' ELSE 'no' END AS verified,
+            CASE WHEN c.campaign_allowed IS NULL THEN 'unknown' WHEN c.campaign_allowed THEN 'yes' ELSE 'no' END AS campaign
+          FROM loyalty_members m
+          LEFT JOIN ledger_parties p ON p.id=m.party_id AND p.account_id=m.account_id AND p.business_id=m.business_id
+            AND p.is_customer AND p.archived_at IS NULL AND btrim(p.email)<>''
+          LEFT JOIN pos_loyalty_email_consents c ON c.account_id=m.account_id AND c.member_id=m.id
+            AND c.email_digest=encode(sha256(convert_to(lower(btrim(p.email)), 'UTF8')), 'hex')
+          WHERE m.account_id=${access.accountId}::uuid AND m.business_id=${q.businessId}::uuid AND m.deleted_at IS NULL
+            AND (${s.wholeBusiness} OR EXISTS (SELECT 1 FROM loyalty_transactions a WHERE a.account_id=m.account_id
+              AND a.business_id=m.business_id AND a.member_id=m.id AND a.branch_id=ANY(${s.branchIds}::uuid[])))
+        )
+        SELECT * FROM cards WHERE (${!q.verified} OR verified=${q.verified ?? ''})
+          AND (${!q.campaign} OR campaign=${q.campaign ?? ''})
+          AND strpos(lower(customer || ' ' || code || ' ' || COALESCE(email,'')), lower(${q.q?.trim() ?? ''}))>0
+        ORDER BY customer, id`);
+      return { rows };
+    });
+  }
+
+  /** Bekleyen ve başarısız kullanımların bakiye hareketi olmaz. Telefonu yalnız aramada kullan. */
+  loyaltyActivity(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, q);
+      const branches = s.branchIds.filter(id => access.coversBranch('LOYALTY_MANAGE', { id, businessId: q.businessId }));
+      if (!branches.length || !await isModuleEnabled(tx, 'LOYALTY')) throw new ForbiddenException('Sadakat hareketlerine erişiminiz yok.');
+      if (s.from > s.to || Date.parse(s.to) - Date.parse(s.from) >= 366 * 86400000) {
+        throw new BadRequestException('Sadakat aralığı 1 ile 366 gün arasında olmalı.');
+      }
+      const term = q.q?.trim() ?? '';
+      const digits = /^[+()0-9 -]+$/.test(term) ? term.replace(/[^0-9]/g, '') : '';
+      const rows = await tx.$queryRaw(Prisma.sql`
+        WITH movements AS (
+          SELECT a.id, a.member_id, a.sale_id, a.created_at, a.amount, a.points,
+            CASE a.kind WHEN 'EARN' THEN 'Kazanım' WHEN 'REDEEM' THEN 'Kullanım'
+              WHEN 'EXPIRE' THEN 'Süre dolumu' ELSE 'Düzeltme' END AS kind,
+            CASE WHEN a.reversed_at IS NULL THEN 'SUCCESS' ELSE 'VOIDED' END AS status
+          FROM loyalty_transactions a
+          WHERE a.account_id=${access.accountId}::uuid AND a.business_id=${q.businessId}::uuid
+            AND (a.branch_id=ANY(${branches}::uuid[]) OR (a.branch_id IS NULL AND ${s.wholeBusiness && access.coversBusiness('LOYALTY_MANAGE', q.businessId)}))
+            AND a.created_at>=${s.start} AND a.created_at<${s.end}
+          UNION ALL
+          SELECT p.id, p.loyalty_member_id, t.sale_id, p.created_at, p.amount, NULL, 'Kullanım', p.status
+          FROM pos_ticket_payments p JOIN pos_tickets t ON t.account_id=p.account_id AND t.id=p.ticket_id
+          WHERE p.account_id=${access.accountId}::uuid AND t.business_id=${q.businessId}::uuid
+            AND t.branch_id=ANY(${branches}::uuid[]) AND p.kind='LOYALTY' AND p.status IN ('FAILED','PENDING')
+            AND p.created_at>=${s.start} AND p.created_at<${s.end}
+        )
+        SELECT a.id, a.sale_id AS "saleId", a.created_at AS "createdAt", a.amount, a.points, a.kind, a.status,
+          COALESCE(m.name,'Anonim') AS customer
+        FROM movements a LEFT JOIN loyalty_members m ON m.id=a.member_id AND m.account_id=${access.accountId}::uuid
+          AND m.business_id=${q.businessId}::uuid AND m.deleted_at IS NULL
+        WHERE (${!q.status} OR a.status=${q.status ?? ''}) AND (
+          strpos(lower(COALESCE(m.name,'Anonim')),lower(${term}))>0 OR (${!!digits} AND strpos(m.phone,${digits})>0))
+        ORDER BY a.created_at DESC, a.id`);
+      return { rows };
+    });
+  }
+
+  /** Fiş bir defa sayılır. Sonradan iade edilen puan, ilk indirimden ayrı gösterilir. */
+  loyaltyTickets(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, q);
+      if (s.from > s.to || Date.parse(s.to) - Date.parse(s.from) >= 366 * 86400000) {
+        throw new BadRequestException('Sadakat aralığı 1 ile 366 gün arasında olmalı.');
+      }
+      const rows = await tx.$queryRaw<LoyaltyReceipt[]>(Prisma.sql`
+        WITH receipts AS (
+          SELECT t.id, t.number AS "ticketNumber", f.id AS "saleId", f.sold_at AS "createdAt",
+            b.name AS "branchName", f.total AS amount, f.discount_total AS "receiptDiscount",
+            string_agg(DISTINCT COALESCE(m.name, 'Anonim'), ', ') AS customer,
+            string_agg(DISTINCT CASE e.mode WHEN 'POINTS' THEN 'Puan' WHEN 'STAMP' THEN 'Damga'
+              WHEN 'DISCOUNT' THEN 'İndirim' ELSE CASE p.mode
+                WHEN 'FULL' THEN 'Tamamı' WHEN 'AMOUNT' THEN 'Tutar' WHEN 'ITEMS' THEN 'Kalem' WHEN 'SPLIT' THEN 'Pay' ELSE p.mode END END, ', ') AS mode,
+            SUM(p.amount)::int AS discount, SUM(p.refunded_amount)::int AS refunded
+          FROM sales f
+          JOIN branches b ON b.account_id=f.account_id AND b.id=f.branch_id
+          JOIN pos_tickets t ON t.account_id=f.account_id AND t.sale_id=f.id AND t.branch_id=f.branch_id AND t.business_id=f.business_id
+          JOIN pos_ticket_payments p ON p.account_id=t.account_id AND p.ticket_id=t.id AND p.kind='LOYALTY' AND p.status='SUCCESS'
+          LEFT JOIN loyalty_members m ON m.account_id=t.account_id AND m.business_id=t.business_id AND m.id=p.loyalty_member_id AND m.deleted_at IS NULL
+          LEFT JOIN LATERAL (
+            SELECT payload->>'programType' AS mode FROM pos_ticket_events
+            WHERE account_id=t.account_id AND ticket_id=t.id AND payload->>'paymentId'=p.id::text AND payload ? 'programType'
+            ORDER BY version_after DESC LIMIT 1
+          ) e ON true
+          WHERE f.account_id=${access.accountId}::uuid AND f.business_id=${q.businessId}::uuid
+            AND f.branch_id=ANY(${s.branchIds}::uuid[]) AND f.status='COMPLETED' AND f.type='SALE'
+            AND f.business_date BETWEEN ${s.from}::date AND ${s.to}::date
+          GROUP BY t.id, f.id, b.name
+        )
+        SELECT * FROM receipts WHERE strpos(lower(customer || ' #' || "ticketNumber"), lower(${q.q?.trim() ?? ''})) > 0
+        ORDER BY "createdAt" DESC, id`);
+      return { from: s.from, to: s.to, rows, totals: loyaltyTotals(rows) };
+    });
+  }
+
   /** Loyalty ürünleri: ürün, kategori, adet, toplam sadakat indirimi ve ürün cirosuna oranı. */
   loyaltyProducts(access: Access, q: PaymentReportQueryDto) {
     return this.db.run(access, async (tx) => {
       const s = await this.scope(tx, access, q);
+      // Adisyon defteriyle aynı iş gününü kullan. Gece yarısını aşan ödeme başka güne kaymasın.
+      const paidTickets = {
+        businessId: q.businessId, branchId: { in: s.branchIds }, status: 'PAID' as const,
+        saleId: { not: null }, businessDate: { gte: new Date(s.from), lte: new Date(s.to) },
+      };
       const pays = await tx.posTicketPayment.findMany({
-        where: { kind: 'LOYALTY', status: 'SUCCESS', createdAt: { gte: s.start, lt: s.end }, ticket: { businessId: q.businessId, branchId: { in: s.branchIds } } },
+        where: { kind: 'LOYALTY', status: 'SUCCESS', ticket: paidTickets },
         select: { id: true, amount: true, refundedAmount: true, allocation: true, ticketId: true },
-        take: MAX_ROWS,
       });
-      const lineIds = pays.flatMap((p) => ((p.allocation as unknown as AllocationRow[]) ?? []).map((a) => a.lineId));
-      const lines = lineIds.length ? await tx.posTicketLine.findMany({ where: { id: { in: lineIds } }, select: { id: true, quantity: true, menuItemId: true, name: true } }) : [];
+      const lineIds = pays.flatMap((p) => ((p.allocation as unknown as AllocationRow[]) ?? []).map((a) => a.lineId).filter(id => id !== 'SERVICE'));
+      const lines = lineIds.length ? await tx.posTicketLine.findMany({ where: { id: { in: lineIds }, ticket: paidTickets }, select: { id: true, quantity: true, menuItemId: true, name: true } }) : [];
       const lineOf = new Map(lines.map((l) => [l.id, l]));
       const itemIds = [...new Set([...lines.map((l) => l.menuItemId), ...pays.flatMap((p) => ((p.allocation as unknown as AllocationRow[]) ?? []).map((a) => a.menuItemId))].filter((x): x is string => !!x))];
-      const items = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, name: true, menuCategoryId: true, menuCategory: { select: { name: true } } } }) : [];
+      const items = itemIds.length ? await tx.posMenuItem.findMany({ where: { businessId: q.businessId, id: { in: itemIds } }, select: { id: true, name: true, menuCategoryId: true, menuCategory: { select: { name: true } } } }) : [];
       const itemOf = new Map(items.map((i) => [i.id, i]));
       const groups = new Map<string, { menuItemId: string | null; name: string; categoryId: string | null; categoryName: string | null; quantity: number; discount: number; tickets: Set<string> }>();
       for (const p of pays) {
-        const factor = p.amount > 0 ? (p.amount - p.refundedAmount) / p.amount : 0;
-        for (const a of (p.allocation as unknown as AllocationRow[]) ?? []) {
+        const allocations = (p.allocation as unknown as AllocationRow[]) ?? [];
+        if (!allocations.length) allocations.push({ lineId: '', name: 'Dağıtılmamış indirim', menuItemId: null, categoryName: null, quantity: 0, amount: p.amount });
+        const shares = allocate(p.amount - p.refundedAmount, allocations.map(a => a.amount));
+        for (const [index, a] of allocations.entries()) {
           const line = lineOf.get(a.lineId);
           const itemId = a.menuItemId ?? line?.menuItemId ?? null;
           const it = itemId ? itemOf.get(itemId) : undefined;
@@ -193,8 +311,8 @@ export class PosStaffAccountReportsService {
           if (q.menuItemId && itemId !== q.menuItemId) continue;
           const key = itemId ?? `name:${a.name}`;
           const g = groups.get(key) ?? { menuItemId: itemId, name: it?.name ?? a.name, categoryId: it?.menuCategoryId ?? null, categoryName: it?.menuCategory?.name ?? a.categoryName ?? null, quantity: 0, discount: 0, tickets: new Set<string>() };
-          g.quantity += a.quantity ?? (line ? Number(line.quantity) : 1);
-          g.discount += Math.round(a.amount * factor);
+          g.quantity += a.quantity ?? (line ? Number(line.quantity) : a.lineId === 'SERVICE' ? 0 : 1);
+          g.discount += shares[index];
           g.tickets.add(p.ticketId);
           groups.set(key, g);
         }
@@ -203,7 +321,7 @@ export class PosStaffAccountReportsService {
       const ids = [...groups.values()].map((g) => g.menuItemId).filter((x): x is string => !!x);
       const sold = ids.length
         ? await tx.posTicketLine.findMany({
-            where: { menuItemId: { in: ids }, parentLineId: null, removedAt: null, ticket: { businessId: q.businessId, branchId: { in: s.branchIds }, status: 'PAID', closedAt: { gte: s.start, lt: s.end } } },
+            where: { menuItemId: { in: ids }, parentLineId: null, removedAt: null, ticket: paidTickets },
             select: { menuItemId: true, unitPrice: true, quantity: true, treat: true },
           })
         : [];
@@ -271,11 +389,42 @@ export class PosStaffAccountReportsService {
 
 export type { Prisma };
 
-export type StaffAccountReport = 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
+interface LoyaltyReceipt {
+  ticketNumber: number;
+  createdAt: Date;
+  customer: string;
+  mode: string;
+  discount: number;
+  refunded: number;
+  amount: number;
+  receiptDiscount: number;
+}
+
+export function loyaltyTotals(rows: Pick<LoyaltyReceipt, 'amount' | 'discount' | 'refunded'>[]) {
+  return rows.reduce<{ amount: number; discount: number; refunded: number; netDiscount: number }>((sum, row) => ({
+    amount: sum.amount + row.amount,
+    discount: sum.discount + row.discount,
+    refunded: sum.refunded + row.refunded,
+    netDiscount: sum.netDiscount + row.discount - row.refunded,
+  }), { amount: 0, discount: 0, refunded: 0, netDiscount: 0 });
+}
+
+export type StaffAccountReport = 'loyalty-tickets' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
 
 /** Raporun CSV / Excel dosyası (finans tablolarının ortak yardımcısıyla). */
 export function reportFile(report: StaffAccountReport, data: any, format: 'csv' | 'xlsx', meta: Record<string, unknown>) {
   const qty = (n: number) => String(n).replace('.', ',');
+  if (report === 'loyalty-tickets') {
+    return tableFile<LoyaltyReceipt>(format, 'sadakat-adisyonlari', 'Sadakat adisyonları', [
+      { header: 'Tarih', value: r => r.createdAt.toISOString() },
+      { header: 'Adisyon', value: r => r.ticketNumber },
+      { header: 'Müşteri', value: r => r.customer },
+      { header: 'Mod', value: r => r.mode },
+      { header: 'Sadakat indirimi', value: r => tl(r.discount) },
+      { header: 'İade', value: r => tl(r.refunded) },
+      { header: 'Fiş toplamı', value: r => tl(r.amount) },
+    ], data.rows, meta);
+  }
   if (report === 'point-sales') {
     return tableFile<any>(format, `puan-ile-satislar-${data.from}_${data.to}`, 'Puan ile satışlar', [
       { header: 'Tarih', value: (r) => r.date, width: 12 },

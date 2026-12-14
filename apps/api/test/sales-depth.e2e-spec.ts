@@ -296,7 +296,7 @@ describe('satış derinliği', () => {
       expect(card(r, 'net')).toBe(59000);
       expect(card(r, 'waste')).toBe(9000);
       expect(r.rows.map((x: any) => x.status).sort()).toEqual(['Açık', 'Tamamlandı', 'Tamamlandı', 'Tamamlandı', 'Tamamlandı', 'İptal'].sort());
-      expect(r.sections[0].rows).toEqual([{ rate: '%10', base: 26360, tax: 2636 }, { rate: 'Oranı bilinmeyen', base: 29000, tax: null }]);
+      expect(r.sections[0].rows).toEqual([{ rate: '%10', base: 26364, tax: 2636 }, { rate: 'Kalemlere dağılmayan', base: 1000, tax: null }, { rate: 'Oranı bilinmeyen', base: 29000, tax: null }]);
       expect(r.sections[1].rows.map((x: any) => [x.method, x.amount])).toEqual([['Nakit', 24000], ['Kredi/banka kartı', 35000]]);
     });
 

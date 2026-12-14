@@ -6869,6 +6869,7 @@ model LoyaltyMember {
   account      Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
   transactions LoyaltyTransaction[]
   redeemCodes  LoyaltyRedeemCode[]
+  emailConsent PosLoyaltyEmailConsent?
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -9565,4 +9566,18 @@ model PosCashMovement {
 
   @@index([accountId, branchId, createdAt])
   @@map("pos_cash_movements")
+}
+
+/// İzin kaynağından gelen son durum. E-posta yalnız bağlı cari kartta saklanır.
+model PosLoyaltyEmailConsent {
+  accountId       String    @map("account_id") @db.Uuid
+  memberId        String    @map("member_id") @db.Uuid
+  emailDigest     String    @map("email_digest") @db.Char(64)
+  verifiedAt      DateTime? @map("verified_at")
+  campaignAllowed Boolean?  @map("campaign_allowed")
+  recordedAt      DateTime  @map("recorded_at")
+  member          LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, memberId])
+  @@map("pos_loyalty_email_consents")
 }

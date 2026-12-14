@@ -145,6 +145,9 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
 
       {hourly && (
         <Box sx={{ mt: 3 }}>
+          {hourly.day.some(v => v > 0) && <Typography variant="body2" color="text.secondary">
+            En yoğun saat · {String(hourly.day.indexOf(Math.max(...hourly.day))).padStart(2, '0')}:00
+          </Typography>}
           <HourlyChart day={hourly.day} lastWeek={hourly.lastWeek} currentHour={hourly.currentHour} dayLabel={dayLabel} />
         </Box>
       )}

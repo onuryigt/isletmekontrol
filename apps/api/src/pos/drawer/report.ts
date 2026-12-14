@@ -43,8 +43,8 @@ export async function checks(tx: Tx, p: Period, now: Date) {
   const settings = await tx.posSettings.findUnique({ where: { businessId: site.businessId } });
   const { staleMinutes, colorRules } = effectiveSettings({ business: settings?.settings }).values;
   const tickets = await tx.posTicket.findMany({ where: { branchId, status: 'OPEN', openedAt: { lt: to } }, orderBy: { openedAt: 'asc' },
-    select: { id: true, number: true, table: { select: { name: true } }, openedAt: true, total: true, paidTotal: true, terminalId: true, openedByMembershipId: true } });
-  const open = tickets.map(t => ({ id: t.id, name: t.table?.name ?? '#' + t.number, openedAt: t.openedAt, total: t.total,
+    select: { id: true, number: true, tableId: true, table: { select: { name: true } }, openedAt: true, total: true, paidTotal: true, terminalId: true, openedByMembershipId: true } });
+  const open = tickets.map(t => ({ id: t.id, tableId: t.tableId, name: t.table?.name ?? '#' + t.number, openedAt: t.openedAt, total: t.total,
     unpaid: t.total - t.paidTotal, stale: attention(t.openedAt, now, staleMinutes), terminalId: t.terminalId, memberId: t.openedByMembershipId }));
   const pending = await tx.posTicketPayment.groupBy({ by: ['status'], where: { ticket: { branchId }, status: { in: ['PENDING', 'PENDING_DEVICE_VOID'] } }, _count: true });
   const pendingRefund = await tx.posRefund.count({ where: { branchId, payments: { array_contains: [{ status: 'PENDING' }] } } });
@@ -211,13 +211,25 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: snapshot?.totalDiff ?? 0, drawer };
 }
 
+// Aynı ürün gün içinde farklı fişlere girmiş olabilir. Takipsiz ürün sayısı tekildir.
+export function pulseCounts(open: { tableId?: string | null }[], syncs: { lines: unknown }[]) {
+  const products = new Set<string>();
+  for (const sync of syncs) {
+    if (!Array.isArray(sync.lines)) continue;
+    for (const line of sync.lines) {
+      if ((line?.status === 'NO_RECIPE' || line?.status === 'IGNORED') && (line.key || line.name)) products.add(line.key || line.name);
+    }
+  }
+  return { openTables: new Set(open.flatMap(t => t.tableId ? [t.tableId] : [])).size, untracked: products.size };
+}
+
 export async function pulse(tx: Tx, p: Period, now: Date) {
   const { site, day } = p;
   const branchId = site.id;
   const { open } = await checks(tx, p, now);
   const rows = await sales(tx, p);
   const warning = await warnings(tx, p, now);
-  const syncs = await tx.stockSaleSync.findMany({ where: { branchId, businessDate: new Date(day), status: { in: ['PARTIAL','NO_RECIPE'] } }, select: { lines: true } });
+  const syncs = await tx.stockSaleSync.findMany({ where: { branchId, businessDate: new Date(day), status: { not: 'REVERSED' } }, select: { lines: true } });
   const missing = sum(syncs, r => Array.isArray(r.lines) ? r.lines.filter(l => (l as { status?: string } | null)?.status === 'NO_RECIPE').length : 0);
   const channels = group([...['Satış ekranı','Kasa','Pazar yeri'].map(name => ({ name, total: 0, quantity: 0 })),
     ...rows.map(s => ({ name: PLATFORMS.some(k => k === s.channel || LABELS[k] === s.channel) || (s.source.kind !== 'POS' && s.orderType === 'DELIVERY') ? 'Pazar yeri' :
@@ -225,7 +237,7 @@ export async function pulse(tx: Tx, p: Period, now: Date) {
   const closing = await tx.cashClosing.findFirst({ where: { branchId, businessDate: new Date(day) }, select: { status: true } });
   const z = await tx.posDayClose.findMany({ where: { branchId, businessDate: new Date(day) }, select: { zNo: true, total: true } });
   const issues = await mismatches(tx, branchId, rows);
-  return { branchId, name: site.name, timezone: site.tz, day, open, ...warning, drawer: warning.drawer && { noSaleLimit: warning.drawer.noSaleLimit, treatPoints: warning.drawer.treatPoints,
+  return { branchId, name: site.name, timezone: site.tz, day, open, ...pulseCounts(open, syncs), ...warning, drawer: warning.drawer && { noSaleLimit: warning.drawer.noSaleLimit, treatPoints: warning.drawer.treatPoints,
       deviation: warning.drawer.deviation, resetStock: warning.drawer.resetStock }, total: sum(open, t => t.total), unpaid: sum(open, t => t.unpaid),
     channels, missing, z, closing: closing?.status, issues };
 }
