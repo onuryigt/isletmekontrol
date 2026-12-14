@@ -431,11 +431,11 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
   - Etiket Yazdır — **PLANLI (POS-6)** — KP-75
   - Menü Ürünü (bundle; KDV ve stok bileşenlerden) — **VAR** (main, POS-2) — `:851-861` + bilgi kutusu
   - Stoğa Ekle — **VAR (D1b)** — ürün sayfasında "Stoğa ekle (hazır ürün)": stok kartına 1'e 1 bağlar (`PosItemDetailPage.tsx` `StockLinkDialog`, `POST /stock/recipes`). Eski durum: **KISMİ** — stok takibi reçete bağıyla ("Reçeteye ya da satılan ürüne bağla", `:962-997`); ayrı anahtar yok
-  - Dinamik Fiyatlandırma (satışta fiyat sorma) — **PLANLI (POS-4)** — `docs/pos-plan.md:571, 984, 1220`
+  - Dinamik Fiyatlandırma (satışta fiyat sorma) — **VAR (POS-4, main #111)** — `PosMenuItem.openPrice` ("açık fiyat"), ürün penceresinde anahtar (`apps/web/src/pages/panel/pos/PosCatalogPage.tsx`), satışta fiyat sorulur; e2e `pos-ticket-ops`. D1b: kopyada da korunur (e2e `pos-catalog-d1b` "ürün kopyası…"). Eski durum: **PLANLI (POS-4)** — `docs/pos-plan.md:571, 984, 1220`
   - Ürün Görseli — **VAR (1b)** — `:1009`
   - Kaydet sonrası "Ürün oluşturuldu" ve listeye ekleme — **VAR** — pencere kapanır, liste tazelenir (bildirim yok)
 - Bizdeki fazlası: kısa kod (satışta kodla arama), asıl barkod + 20 ek barkod, renk, "Satışta" anahtarı, reçete/kasa ürününe bağlama ve fiyatı ondan doldurma (`:969-972`), canlı net fiyat/maliyet/marj, fiyat değişikliği nedeni, ileri tarihli fiyat, şube fiyatı, rapor kategorisi.
-- Bugün kazanan: **Kardo** — yazıcı, paket fiyatı, etiket, dinamik fiyat, KDV grubu bugün yok.
+- Bugün kazanan: **Kardo** — yazıcı ve etiket (POS-6), paket fiyatı (POS-7), KDV grubu (POS-9) PLANLI; dinamik fiyat POS-4 ile VAR, Stoğa ekle D1b'de VAR.
 - Kazanmak için iş: POS-4/6/7/9 planı; Konaklama bilinçli dışarıda.
 - Kullanılabilirlik: zorunlu alanlar `required`, hata mesajı form altında tek `Alert`. Ctrl+B kısayolu. KDV `ToggleButtonGroup size="small"` (dokunmatik için dar).
 
@@ -511,10 +511,12 @@ Ortak not (dokunuş): Kardo'nun **masasız hızlı satışı canlı görülmedi*
 - Kaynak: KK ESL:129; KK yeni-panel/04-personel.md:27, 42
 - Kardo özellikleri ve bizdeki durum:
   - Personel kartında "Satış Ekranı PIN Kodu" alanı (ekle/düzenle formunda) — **VAR (D1-9)** — kişi kartı Hesap sekmesinde "Satış ekranı PIN'i" (`apps/web/src/pages/panel/pos/PosPinSection.tsx`, durum ucu `GET /pos/staff/:id/pin-status`); test `personPosPin.test.tsx`, e2e `pos-catalog-d1b` "kişi kartı PIN durumu…". Eski durum: **KISMİ** — PIN var ama kişi kartında değil: yönetici `Terminaller ve PIN'ler` sayfasında (`PosTerminalsPage.tsx:287-410`, `PUT/DELETE /pos/staff/:membershipId/pin`), kişi kendisi `PIN'im` (`PosMyPinPage.tsx`, `PUT /pos/me/pin`); `person/AccountTab.tsx`'te PIN yok
+  - (§7.1, K kod/F:90) PIN personel eklenirken atanır — **VAR (D1b)** — davet formunda isteğe bağlı "Satış ekranı PIN'i" (`apps/web/src/pages/panel/pos/PosPinExtras.tsx` `InvitePinField`, `PeopleDialogs.tsx`); yalnız özeti `invitations.pos_pin_hash`'te (göç `20270301000821_pos_d1b_davet_pin`), kabulde kişinin PIN'i olur (`apps/api/src/auth/auth.service.ts`); zayıf PIN ve satış yetkisiz rol reddedilir; e2e `pos-catalog-d1b` "davette satış ekranı PIN'i atanır…", test `posPinExtras.test.tsx`
+  - (§7.1, K kod/F:90) Personel kendi profilinden PIN'ini değiştirir — **VAR (D1b)** — Hesabım sayfasında (panel `/panel/hesabim` ve personel ekranı `/m/hesabim`) "Satış ekranı PIN'i" kartı (`PosPinExtras.tsx` `MyPinCard`, `PUT /pos/me/pin`); ayrıca `PIN'im` sayfası; test `posPinExtras.test.tsx` "personel kendi profilinden PIN'ini değiştirir…". Telefon uygulamasında (apps/mobile) yok: bkz. Yapılmayanlar
   - Hesap ayarlarında PIN'in maskeli gösterimi (göz ile göster) — **EKSİK** (bilinçli) — PIN scrypt özetiyle saklanır (`docs/pos-1.md:20`), geri okunamaz; yerine durum (PIN var/yok/kilitli, son değişiklik, son kullanım)
   - Günlük ücretsiz içecek — **PLANLI (POS-5)** — KP-64 (`docs/pos-plan.md:1003` satırı "Personel puanı, ücretsiz içecek | POS-5")
 - Bizdeki fazlası: zayıf PIN reddi (tekrar, ardışık), 5 hatada 15 dk kilit ve kilitli rozeti, PIN değişince açık oturumların düşmesi; e2e `pos-terminal` "PIN kuralları…", "PIN ile giriş; 5 hatalı denemede kilit…"; test `posPanel.test.tsx` "PIN kuralını istemcide uygular…", "kişi kendi PIN'ini belirler".
-- Bugün kazanan: **Kardo** (yalnız PLANLI ücretsiz içecek, POS-5; maskeli göster bilinçli yok) — PIN kişi kartında D1b'de VAR; fazla: kilit durumu, son kullanım, kim belirledi.
+- Bugün kazanan: **Kardo** (yalnız PLANLI ücretsiz içecek, POS-5; maskeli göster bilinçli yok) — PIN kişi kartında, davette ve kişinin Hesabım sayfasında D1b'de VAR (§7.1 maddesi kapandı); fazla: kilit durumu, son kullanım, kim belirledi, zayıf PIN reddi.
 - Kazanmak için iş: kişi kartı Hesap sekmesine "Satış ekranı PIN'i" satırı (durum + "PIN belirle/yenile" düğmesi, var olan uçla); POS-5 ücretsiz içecek.
 - Kullanılabilirlik: PIN penceresi istemcide kuralı anında söyler; kilit bitiş zamanı rozetle.
 

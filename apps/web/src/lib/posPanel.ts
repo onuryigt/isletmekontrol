@@ -141,7 +141,7 @@ export const usePosPaymentMethods = (businessId: string | undefined) =>
   usePosQuery<PosPaymentMethodsResponse>('pos-payment-methods', `/pos/payment-methods${financeQs({ businessId })}`, !!businessId);
 export const usePosTerminals = (branchId: string | undefined) => usePosQuery<PosTerminal[]>('pos-terminals', `/pos/terminals${financeQs({ branchId })}`);
 export const usePosStaff = (branchId: string | undefined) => usePosQuery<PosStaffRow[]>('pos-staff', `/pos/staff${financeQs({ branchId })}`, !!branchId);
-export const useMyPin = () => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin');
+export const useMyPin = (enabled = true) => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin', enabled);
 export const usePosOptionGroups = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ groups: OptionGroupAdmin[] }>('pos-option-groups', `/pos/option-groups${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosStockOptions = (businessId: string | undefined, enabled = true) =>

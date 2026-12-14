@@ -156,6 +156,7 @@ export class PosCatalogD1bService {
         nameI18n: jsonOrNull(src.nameI18n),
         splitOptionsPerUnit: src.splitOptionsPerUnit,
         printAsSingleLine: src.printAsSingleLine,
+        openPrice: src.openPrice,
         sortOrder: (max._max.sortOrder ?? -1) + 1,
         updatedByName: who,
       },

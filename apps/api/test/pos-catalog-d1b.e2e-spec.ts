@@ -11,7 +11,9 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-import { createTestApp, signup, SignedUp, testEnv } from './helpers';
+import request from 'supertest';
+
+import { createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
 jest.setTimeout(120_000);
@@ -94,6 +96,10 @@ describe('D1b katalog ekleri', () => {
     await api(A).patch(`/pos/menu/items/${again.id}`).send({ archived: true }).expect(200);
     expect((await api(A).post(`/pos/menu/items/${again.id}/copy`).expect(400)).body.code).toBe('POS_ITEM_ARCHIVED');
     await api(B, B).post(`/pos/menu/items/${latte.id}/copy`).expect(404);
+    // POS-4 açık fiyat (dinamik fiyat) bayrağı da kopyalanır.
+    const open = await item({ name: 'Serbest tutar d1b', price: 0, openPrice: true });
+    const openCopy = (await api(A).post(`/pos/menu/items/${open.id}/copy`).expect(201)).body;
+    expect(openCopy).toMatchObject({ name: 'Serbest tutar d1b (kopya)', openPrice: true });
   });
 
   it('kategori kopyası ayarlarını ve satıştaki ürünlerini alır', async () => {
@@ -221,6 +227,35 @@ describe('D1b katalog ekleri', () => {
     expect((await api(A).get(`/pos/staff/${ownerId}/pin-status`).expect(200)).body).toMatchObject({ hasPin: false, canManage: true });
     await api(cashier).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(403);
     await api(B, B).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(404);
+  });
+
+  it('davette satış ekranı PIN\'i atanır; kabul edince kişi o PIN\'le girer; PIN hiçbir yanıtta dönmez', async () => {
+    const roles = (await api(A).get('/roles').expect(200)).body;
+    const personel = roles.find((r: any) => r.name === 'Personel').id;
+    const units = [{ branchId: A.branchId }];
+    // Zayıf PIN ve satış yetkisi olmayan rol reddedilir.
+    const weak = await api(A).post('/invitations').send({ email: uniqueEmail('pin'), roleId: personel, units, posPin: '1234' }).expect(400);
+    expect(weak.body.code).toBe('POS_PIN_WEAK');
+    const noSell = (
+      await db.query(`SELECT r.id FROM roles r WHERE r.account_id = $1 AND NOT r.is_owner AND NOT EXISTS (SELECT 1 FROM role_permissions p WHERE p.role_id = r.id AND p.permission = 'POS_SELL') LIMIT 1`, [A.accountId])
+    ).rows[0];
+    expect(noSell).toBeTruthy();
+    await api(A).post('/invitations').send({ email: uniqueEmail('pin'), roleId: noSell.id, units, posPin: '3691' }).expect(400);
+    const inv = (await api(A).post('/invitations').send({ email: uniqueEmail('pin'), roleId: personel, units, posPin: '3691' }).expect(201)).body;
+    const list = (await api(A).get('/invitations').expect(200)).body;
+    const row = list.find((x: any) => x.id === inv.id);
+    expect(row).toMatchObject({ hasPosPin: true });
+    expect(JSON.stringify(list)).not.toMatch(/posPinHash|3691/);
+    const acc = await request(app.getHttpServer())
+      .post('/invitations/accept')
+      .send({ token: inv.token, fullName: 'Davetli Kasiyer', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(200);
+    const st = (await api(A).get(`/pos/staff/${acc.body.membershipId}/pin-status`).expect(200)).body;
+    expect(st).toMatchObject({ hasPin: true, setByName: 'Davette belirlendi' });
+    await login(deviceToken, acc.body.membershipId, '3691');
+    // Kişi kendi PIN'ini değiştirebilir.
+    await api({ token: acc.body.accessToken }).put('/pos/me/pin').send({ pin: '4826' }).expect(200);
+    await login(deviceToken, acc.body.membershipId, '4826');
   });
 
   it('Hollandaca ad kaydedilir; desteklenmeyen dil 400', async () => {

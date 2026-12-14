@@ -457,6 +457,8 @@ export interface Invitation {
   units: Unit[];
   expiresAt: string;
   createdAt: string;
+  /** D1b: davette satış ekranı PIN'i belirlendi. */
+  hasPosPin?: boolean;
 }
 
 export interface CreatedInvitation {

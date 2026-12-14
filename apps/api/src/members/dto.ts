@@ -21,6 +21,8 @@ export class CreateInvitationDto {
   @IsUUID() roleId: string;
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => UnitDto)
   units: UnitDto[];
+  /** D1b: isteğe bağlı satış ekranı PIN'i (4-6 rakam); kabul edilince kişinin PIN'i olur. */
+  @IsOptional() @Matches(/^\d{4,6}$/, { message: 'PIN 4 ile 6 arasında rakamdan oluşmalı.' }) posPin?: string;
 }
 
 /** Personel kartı ve kişi listesi özeti için ay (YYYY-AA); verilmezse bu ay. */
