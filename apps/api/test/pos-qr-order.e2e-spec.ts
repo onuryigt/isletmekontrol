@@ -67,6 +67,17 @@ describe('POS-7 · sahte QR istemcisi', () => {
     expect(report.answerSeconds).not.toBeNull();
     expect(report.hours.reduce((n: number, h: { opens: number }) => n + h.opens, 0)).toBe(1);
   });
+  it('ürün bağındaki gizli seçenek misafire gönderilmez', async () => {
+    const businessId = a.businessId;
+    const g = await a.api.post('/pos/option-groups').send({ businessId, name: 'Sos', options: [{ name: 'Acı' }, { name: 'Tatlı' }] }).expect(201);
+    const { groups } = (await a.api.get('/pos/option-groups').query({ businessId }).expect(200)).body;
+    const group = groups.find((x: { id: string }) => x.id === g.body.id);
+    await a.api.put(`/pos/menu/items/${a.item}/option-groups`).send({ groupIds: [group.id], hidden: [{ groupId: group.id, optionIds: [group.options[0].id] }] }).expect(200);
+    const r = await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', token).expect(200);
+    expect(r.body.items[0].groups[0].options).toEqual([expect.objectContaining({ name: 'Tatlı' })]);
+    expect(r.body.items[0].groups[0]).not.toHaveProperty('hidden');
+  });
+
   it('menü değişse de aynı kod, gizli ürün sipariş edilemez', async () => {
     await a.save('/menu', { ...menu, products: [{ itemId: a.item, hidden: true, rank: 1, description: 'Deneme', allergens: 'Süt' }] });
     expect(await code()).toBe(token);

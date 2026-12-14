@@ -652,6 +652,19 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(srv.cmds.find((c) => c.body.type === 'MERGE')!.body).toMatchObject({ targetTicketId: 'tk-2' });
   });
 
+  it('başlıktaki not simgesi hazır notları açar, Enter ile kaydedilince düzenlemeye geçer', async () => {
+    const srv = opsServer();
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, notePresets: [{ id: 'n1', text: 'Acele' }] } });
+    await openTable1(api);
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon notu ekle' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Adisyon #41: not' });
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Acele' }));
+    await waitFor(() => expect(within(dlg).getByLabelText('Adisyon notu')).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('note', { name: 'Adisyon notu' })).toHaveTextContent('Acele');
+    expect(await screen.findByRole('button', { name: 'Adisyon notunu düzenle' })).toBeEnabled();
+  });
+
   it('adisyon notu: adisyon menüsünden yazılır, panelde görünür, boş bırakılınca kaldırılır', async () => {
     const srv = opsServer();
     const api = renderPos(srv.routes);

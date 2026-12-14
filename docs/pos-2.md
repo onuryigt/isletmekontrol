@@ -179,7 +179,8 @@ seçim penceresi Kardo'da gezilemediği için davranış panel tanımlarından
 | Satış Adetleri: Menü İçinde, Menü Ek Ücreti | "Menü içinde" var (38. aşama sütunu artık doluyor); menü ek ücreti Menü bileşenleri raporunda |
 | Opsiyon ve slot adlarında 7 dil | Yok (ürün genelinde çok dil yok; QR menü aşamasına) |
 | Fiş/mutfak şablonunda seçenek ve not gösterimi, menüyü tek satırda basma, bileşeni istasyona yönlendirme | POS-6 (yazıcı/KDS) |
-| "Ürün detayında kal", "opsiyon adedini dağıt", "personel ücretsiz ekstra alamaz", not zorunluluğu ayarları | POS-4 (adisyon işlemleri ve ayarlar); adet dağıtımı bizde zaten adet başına (bir adedin seçimi × adet) |
+| "Ürün detayında kal", "opsiyon adedini dağıt" | POS-2b'de yapıldı (ürün bayrağı `splitOptionsPerUnit`, terminalde hatırlanan "Eklemeden sonra açık kalsın"; `docs/pos-2b.md`); terminal profili varsayılanı (`keepChoiceOpen`, `splitOptionsPerUnit` ayarları) POS-2 geriye dönük düzeltmelerde (d1c) eklendi. Plan §10 madde 4 ile aynı kaynak. |
+| "Personel ücretsiz ekstra alamaz", not zorunluluğu ayarları | POS-4 (adisyon işlemleri ve ayarlar) |
 | Stoklu üründen "Ürünlere opsiyon olarak ekle" toplu akışı | Yok; seçenek stok reçetesine bağlanır (bkz. bilinen eksikler) |
 
 ## Plan §10 (POS-2 ek işleri) durumu
@@ -187,12 +188,12 @@ seçim penceresi Kardo'da gezilemediği için davranış panel tanımlarından
 | # | Madde | Durum |
 | --- | --- | --- |
 | 1 | Tekli/çoklu, min/maks, gösterim adı (soru) | VAR |
-| 2 | Öğe başına reçete/stok bağı | VAR (`saleKey` → `StockRecipeOption`); "tüm öğelere uygula" YOK (reçete ekranının işi) |
+| 2 | Öğe başına reçete/stok bağı | VAR (`saleKey` → `StockRecipeOption`); D1c ile grup detayında “Tüm seçeneklere uygula” VAR |
 | 3 | Restoran geneli grup + ürüne özel opsiyon | VAR (ürüne özel = tek ürüne bağlı grup) |
-| 4 | "Opsiyonları adet boyunca dağıt", "eklemeden sonra seçimde kal" | YOK → POS-2b (planın önerisi; terminal profili POS-3 ile). Bizde seçim adet başınadır (bir adedin seçimi × adet) |
+| 4 | "Opsiyonları adet boyunca dağıt", "eklemeden sonra seçimde kal" | VAR (POS-2b, profil varsayılanları D1c) |
 | 5 | Slot kategoriden otomatik, tekrar, alternatif grup, aktif/pasif, kullanıldığı menüler | VAR |
 | 6 | Menü ürününde KDV bileşenlerden (karışık oran) | VAR (kuruş kaybı yok, özellik testi) |
-| 7 | Menüyü fişte tek satır bayrağı, KDS bileşen kartı | YOK → POS-2b (veri) / POS-6 (davranış) |
+| 7 | Menüyü fişte tek satır bayrağı, KDS bileşen kartı | KISMİ (POS-2b veri, POS-6 basım ve istasyonlar, tek satırda ayrı kart için B·A1) |
 | 8 | Porsiyon başına reçete katsayısı ve barkod | VAR (boy ↔ reçete opsiyonu; boy barkodu) |
 | 9 | Kanala göre opsiyon/slot fiyatı | POS-7 |
 | 10 | Koşullu opsiyon | POS-2b adayı |
@@ -234,3 +235,34 @@ seçim penceresi Kardo'da gezilemediği için davranış panel tanımlarından
   adet değişikliği `setLineQuantity`, silme `removeDescendants` ile.
 - Satış kaydına ürün eşlemesi tekilleştirilerek yazılır (aynı ürün anahtarı
   iki satırda olabilir).
+
+## Geriye dönük düzeltmeler (Kardo çizelgesi 1.B, d1c)
+
+- Seçim grubu ve menü bölümü detay sayfaları: `/panel/satis-ekrani/secenekler/:id`
+  ve `…/secenekler/bolum/:id` (`apps/web/src/pages/panel/pos/OptionDetailPages.tsx`).
+  Grup sayfasında seçenek başına satır içi malzeme ve "Tüm seçeneklere uygula":
+  malzeme, grubu kullanan her ürünün menü reçetesine aynı satış anahtarlı
+  opsiyon olarak yazılır (`apps/api/src/pos/option-recipes.service.ts`;
+  `PUT /pos/option-groups/:id/options/:optionId/recipe`,
+  `POST /pos/option-groups/:id/recipes/apply-all`, `GET …/recipes`,
+  `GET /pos/option-owner/:id`). Aynı satış anahtarına sahip başka bir grubun
+  bağlı olduğu diğer ürünler değişmez.
+- Menü bölümüne "geçici kapalı" (`PosSetMenuSlot.pausedAt`, `PATCH … {paused}`):
+  kapalı bölüm satış paketinde yok; zorunluysa menü paketten düşer, komutla
+  eklenmek istenirse `400 POS_SET_PAUSED` nedenini söyler.
+- Alternatif grubun bütün dalları boşalırsa (şubede kapalı ya da tükendi) menü
+  paketten düşer (`selection.ts` `setSellable`; Kardo K kod/A:63 ile aynı kural).
+- Ürün bağında seçenek gizleme (`PosMenuItemOptionGroup.hiddenOptionIds`;
+  `PUT /pos/menu/items/:id/option-groups {hidden}`; pakette `hiddenOptions`).
+  `hidden` verilmezse var olan gizlemeler korunur.
+- Kopyalamada yeni ad (`POST …/copy {name}`), liste durumu adreste
+  (`tur=`, `arsiv=1` veya `arsiv=dahil`, `sirala=`), notlarda "A→Z sırala".
+- Seçenek raporları: en uzun aralık 730 gün (Kardo ile aynı), seçim grubu
+  çoklu süzgeci (`optionGroups=`), arama üst kalemin ürün adına da bakar;
+  menü bileşenlerinde en çok/en az seçilen kartları. Dört raporda da
+  arşiv dahil gelir, `optionArchive=active` yalnız etkin tanımları gösterir.
+- `POS_BARCODE_AMBIGUOUS` gövdesinde aday listesi; satış ekranında "Hangi ürün?"
+  penceresi; ürün + barkod birlikte gelince ürün okutulan boyla eklenir.
+- Bilinçli kapsam dışı: Kardo'nun market kipinde çok satırlı karekodun 150 ms
+  içinde birleştirilmesi (K kod/D:117; yalnız `business_type === 'market'`).
+  Market kipimiz yok; barkod okuyucu tamponu (`useBarcode.ts`) tek satır okur.

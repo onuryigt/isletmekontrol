@@ -70,7 +70,9 @@ describe('D1b katalog ekleri', () => {
     const cat = await category({ name: 'Kahveler' });
     const group = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Süt', options: [{ name: 'Yulaf', priceDelta: 500 }, { name: 'Laktozsuz' }] }).expect(201)).body;
     const latte = await item({ name: 'Latte', code: 'LAT', barcode: '8690000000999', barcodes: ['LAT-EK'], price: 9_000, taxRateBp: 1000, menuCategoryId: cat.id, color: '#7a4b2a', nameI18n: { en: 'Latte', nl: 'Koffie verkeerd' } });
-    await api(A).put(`/pos/menu/items/${latte.id}/option-groups`).send({ groupIds: [group.id] }).expect(200);
+    const groups = (await api(A).get('/pos/option-groups').query({ businessId: A.businessId }).expect(200)).body.groups;
+    const hiddenId = groups.find((g: any) => g.id === group.id).options.find((o: any) => o.name === 'Yulaf').id;
+    await api(A).put(`/pos/menu/items/${latte.id}/option-groups`).send({ groupIds: [group.id], hidden: [{ groupId: group.id, optionIds: [hiddenId] }] }).expect(200);
     await api(A).put(`/pos/menu/items/${latte.id}/branches/${kadikoyId}`).send({ price: 9_500 }).expect(200);
     const later = new Date(Date.now() + 5 * DAY).toISOString();
     await api(A).post(`/pos/menu/items/${latte.id}/scheduled-prices`).send({ price: 9_900, effectiveFrom: later }).expect(201);
@@ -83,12 +85,14 @@ describe('D1b katalog ekleri', () => {
     const m = await menu();
     const c = m.items.find((i: any) => i.id === copy.id);
     expect(c.optionGroupIds).toEqual([group.id]);
+    expect(c.optionGroupHidden).toEqual({ [group.id]: [hiddenId] });
     expect(c.barcodes).toEqual([]);
     expect(c.nameI18n).toEqual({ en: 'Latte', nl: 'Koffie verkeerd' });
     expect(c.branchPrices).toEqual([expect.objectContaining({ branchId: kadikoyId, price: 9_500 })]);
     expect(c.scheduledPrices).toEqual([expect.objectContaining({ price: 9_900 })]);
     // Asıl ürünün barkodu hâlâ asıl üründe; kopya barkodsuz (satış ekranında okutulan asıl ürün).
     const pkg = (await T().get('/pos/menu/terminal').expect(200)).body;
+    expect(pkg.items.find((i: any) => i.id === copy.id).hiddenOptions).toEqual({ [group.id]: [hiddenId] });
     expect(pkg.items.filter((i: any) => i.barcode === '8690000000999' || i.barcodes.includes('LAT-EK')).map((i: any) => i.id)).toEqual([latte.id]);
 
     // Arşivdeki ürün kopyalanmaz; başka hesap kopyalayamaz.

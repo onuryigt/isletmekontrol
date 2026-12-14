@@ -198,7 +198,7 @@ export class PosCatalogD1bService {
       await tx.posMenuItemPrice.createMany({ data: src.prices.map((p) => ({ accountId: access.accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, updatedByName: who })) });
     }
     if (src.optionGroups.length) {
-      await tx.posMenuItemOptionGroup.createMany({ data: src.optionGroups.map((g) => ({ accountId: access.accountId, itemId: item.id, groupId: g.groupId, sortOrder: g.sortOrder, showWhenOptionIds: g.showWhenOptionIds })) });
+      await tx.posMenuItemOptionGroup.createMany({ data: src.optionGroups.map((g) => ({ accountId: access.accountId, itemId: item.id, groupId: g.groupId, sortOrder: g.sortOrder, showWhenOptionIds: g.showWhenOptionIds, hiddenOptionIds: g.hiddenOptionIds })) });
     }
     if (src.setSlots.length) {
       await tx.posSetMenuItemSlot.createMany({ data: src.setSlots.map((s) => ({ accountId: access.accountId, setItemId: item.id, slotId: s.slotId, alternativeGroup: s.alternativeGroup, sortOrder: s.sortOrder })) });

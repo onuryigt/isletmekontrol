@@ -1141,6 +1141,8 @@ export function ItemDialog({
   const [groupIds, setGroupIds] = useState<string[]>(item?.optionGroupIds ?? []);
   // ---- POS-2b ----
   const [conditions, setConditions] = useState<Record<string, string[]>>(item?.optionGroupConditions ?? {});
+  // d1c: ürün bağında gizlenen seçenekler.
+  const [hidden, setHidden] = useState<Record<string, string[]>>(item?.optionGroupHidden ?? {});
   const [splitUnits, setSplitUnits] = useState(item?.splitOptionsPerUnit ?? false);
   // ---- POS-4 ----
   const [openPrice, setOpenPrice] = useState(item?.openPrice ?? false);
@@ -1162,13 +1164,14 @@ export function ItemDialog({
   const initialSlots = item?.kind === 'SET' ? item.setSlots : [];
   const initialConditions = item?.kind === 'ITEM' ? (item.optionGroupConditions ?? {}) : {};
   // Koşul değişse de bağlar yeniden gönderilir (PUT her zaman tam koşul listesiyle).
-  const groupsChanged = !isSet && (groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]) || !sameConditions(conditions, initialConditions));
+  const initialHidden = item?.kind === 'ITEM' ? (item.optionGroupHidden ?? {}) : {};
+  const groupsChanged = !isSet && (groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]) || !sameConditions(conditions, initialConditions) || !sameConditions(hidden, initialHidden));
   const slotsChanged =
     isSet && (slots.length !== initialSlots.length || slots.some((x, i) => x.slotId !== initialSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (initialSlots[i].alternativeGroup || null)));
   // Yeni ürün kaydedilip bağlar gönderilemezse tekrar denemede ürün yeniden açılmaz.
   const createdId = useRef<string | null>(null);
   const links = usePosLinkOptions(businessId, !isSet);
-  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[] } | null; slots: SlotLink[] | null }) => {
+  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[]; hidden?: { groupId: string; optionIds: string[] }[] } | null; slots: SlotLink[] | null }) => {
     const id = item?.id ?? createdId.current;
     let savedId = id;
     if (id) {
@@ -1260,7 +1263,10 @@ export function ItemDialog({
     save.mutate(
       {
         body,
-        groups: groupsChanged ? { groupIds, conditions: conditionList(groupIds, conditions) } : null,
+        // d1c: gizleme yalnız değişince gönderilir (verilmezse sunucu var olanı korur).
+        groups: groupsChanged
+          ? { groupIds, conditions: conditionList(groupIds, conditions), ...(sameConditions(hidden, initialHidden) ? {} : { hidden: groupIds.filter((g) => hidden[g]?.length).map((g) => ({ groupId: g, optionIds: hidden[g] })) }) }
+          : null,
         slots: slotsChanged ? slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) : null,
       },
       {
@@ -1426,7 +1432,7 @@ export function ItemDialog({
             {isSet ? (
               <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={tried} />
             ) : (
-              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} />
+              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} hidden={hidden} onHidden={setHidden} itemName={name.trim() || undefined} />
             )}
             {isSet && slots.length === 0 && (
               <Alert severity="warning">Bölümü olmayan menü ürünü satış ekranında görünmez. En az bir bölüm ekleyin.</Alert>

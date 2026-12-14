@@ -354,6 +354,19 @@ export class ItemOptionGroupsDto {
   @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) groupIds!: string[];
   /** POS-2b: koşullu gruplar (verilmezse koşul yok). */
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
+  /** Ürün bağında gizlenen seçenekler (verilmezse var olan gizlemeler korunur; boş liste hepsini açar). */
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupHiddenDto) hidden?: GroupHiddenDto[];
+}
+
+/** Ürün bağında seçenek gizleme: bu grubun bu seçenekleri bu üründe sorulmaz. */
+export class GroupHiddenDto {
+  @IsUUID() groupId!: string;
+  @IsArray() @ArrayMaxSize(60) @IsUUID('all', { each: true }) optionIds!: string[];
+}
+
+/** Kopyalarken yeni ad (boşsa "… (kopya)"). */
+export class CopyNameDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) name?: string;
 }
 
 export class SlotItemInputDto {
@@ -386,6 +399,8 @@ export class UpdateSlotDto {
   @IsOptional() @IsBoolean() archived?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Geçici kapalı: arşivlemeden satıştan çekilir. */
+  @IsOptional() @IsBoolean() paused?: boolean;
 }
 
 export class SetSlotLinkDto {

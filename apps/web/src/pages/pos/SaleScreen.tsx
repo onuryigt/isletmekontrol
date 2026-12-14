@@ -8,6 +8,7 @@
 import { useMediaQuery } from '@mui/material';
 import { TerminalTools } from './TerminalTools';
 import { localize, useLanguage } from './terminalLanguage';
+import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,11 +26,14 @@ import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import { useLease } from './useLease';
 import {
+  defaultOptionSelection,
   itemGroups,
+  type OptionSelection,
+  toggleOption,
   NEEDS_CHOICE_CODES,
   needsDialog,
   optionSelectionFromChildren,
-  readKeepOpen,
+  readKeepOpenPref,
   readLastChoice,
   type SelectionPayload,
   setSelectionFromChildren,
@@ -54,6 +58,8 @@ import { PosShellContext, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { useTicket } from './useTicket';
+import { type BarcodeChoice, BarcodeChoiceDialog, barcodeCandidatesOf } from './BarcodeChoiceDialog';
+import type { BarcodeCandidate } from '../../lib/pos';
 import { ClosedBanner } from './TicketOpsView';
 import { DailyLimitDialog } from './DailyLimitDialog';
 import { useTicketOps } from './useTicketOps';
@@ -61,7 +67,7 @@ import { useTicketOps } from './useTicketOps';
 type Method = SalePackage['paymentMethods'][number];
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
-type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
+type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; selection?: OptionSelection; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
 /** Kg miktar penceresi: yeni kalem ya da kalemin miktarı. */
 type KgState = { mode: 'add'; item: SaleItem; unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine };
 type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; units?: UnitSelection[] };
@@ -227,16 +233,19 @@ export function SaleScreen({
   const [choice, setChoice] = useState<ChoiceDialog | null>(null);
   const [choiceBusy, setChoiceBusy] = useState(false);
   const [choiceError, setChoiceError] = useState<string | null>(null);
-  // POS-2b: "Eklemeden sonra açık kalsın" (bu terminalde hatırlanır).
-  const [keepOpen, setKeepOpenState] = useState(readKeepOpen);
+  // POS-2b: "Eklemeden sonra açık kalsın" (bu terminalde hatırlanır). d1c: kasiyer değiştirmediyse terminal profilinin varsayılanı.
+  const [keepPref, setKeepPref] = useState(readKeepOpenPref);
+  const keepOpen = keepPref ?? !!settings.keepChoiceOpen;
   const setKeepOpen = useCallback((on: boolean) => {
-    setKeepOpenState(on);
+    setKeepPref(on);
     writeKeepOpen(on);
   }, []);
   // D1-8: seçeneksiz ürünü ayrıntıyla (not, adet) ekleme penceresi.
   const [detail, setDetail] = useState<{ item: SaleItem; quantity: number } | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  // d1c: çoklu barkod eşleşmesinde seçim listesi.
+  const [barcodeChoice, setBarcodeChoice] = useState<BarcodeChoice | null>(null);
   const [noteLine, setNoteLine] = useState<ViewLine | null>(null);
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -279,6 +288,7 @@ export function SaleScreen({
   // ---- POS-4: adisyon işlemleri ----
   const loadOpenRef = useRef<() => Promise<void>>(async () => undefined);
   const opsCtl = useTicketOps({
+    notePresets,
     api,
     server: ticket.server,
     run: ticket.run,
@@ -446,6 +456,31 @@ export function SaleScreen({
     [kg, kgBusy, ticket.server, send, selectAdded, onFatal],
   );
 
+  // Barkoddan sonra başka bir zorunlu seçim sorulursa okutulan boyu ve adedi koru.
+  const barcodeFailure = useCallback((cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>, err: unknown) => {
+    if (err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code)) {
+      const details = err.details as { menuItemId?: string; portionPick?: string } | undefined;
+      const item = itemMap.get(details?.menuItemId ?? cmd.menuItemId ?? '');
+      if (item) {
+        const groups = itemGroups(item, groupMap);
+        const pick = details?.portionPick;
+        const group = pick && groups.find((g) => g.kind === 'PORTION' && g.options.some((o) => o.id === pick));
+        const selection = group ? toggleOption(defaultOptionSelection(groups), group, pick, groups) : undefined;
+        const open = (unitPrice?: number) => {
+          setChoiceError(null);
+          setChoice({ mode: 'add', item, quantity: cmd.quantity, seq: ++dialogSeq, selection, unitPrice });
+        };
+        if (item.openPrice && opsRef.current) {
+          void opsRef.current.askPrice(item).then((price) => {
+            if (price !== null) open(price);
+          });
+        } else open(cmd.unitPrice);
+        return;
+      }
+    }
+    failOrPrice(cmd)(err);
+  }, [itemMap, groupMap, failOrPrice]);
+
   const scan = useCallback(
     (code: string) => {
       const item = items.find((i) => matchesBarcode(i, code));
@@ -472,14 +507,28 @@ export function SaleScreen({
       send(cmd).then(
         (t) => setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null),
         (err) => {
-          const target = err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code) ? (err.details as { menuItemId?: string } | undefined)?.menuItemId : undefined;
-          const found = target ? items.find((i) => i.id === target) : undefined;
-          if (found) openChoice(found);
-          else failOrPrice(cmd)(err);
+          // d1c: boy barkodu birden çok üründe → "Hangi ürün?" listesi.
+          const candidates = err instanceof ApiError && err.code === 'POS_BARCODE_AMBIGUOUS' ? barcodeCandidatesOf(err.details) : [];
+          if (candidates.length) return setBarcodeChoice({ code, candidates, quantity: m && m !== 1 ? m : undefined });
+          barcodeFailure(cmd, err);
         },
       );
     },
-    [items, addItem, send, fail, failOrPrice, openChoice, takeMultiplier],
+    [items, addItem, send, fail, barcodeFailure, openChoice, takeMultiplier],
+  );
+
+  const pickBarcode = useCallback(
+    (c: BarcodeCandidate) => {
+      const bc = barcodeChoice;
+      if (!bc) return;
+      setBarcodeChoice(null);
+      const cmd: TicketCommand = { type: 'ADD_ITEM', menuItemId: c.menuItemId, barcode: bc.code, ...(bc.quantity ? { quantity: bc.quantity } : {}) };
+      send(cmd).then(
+        (t) => setSelectedLineId([...t.lines].reverse().find((l) => l.menuItemId === c.menuItemId)?.id ?? null),
+        (err) => barcodeFailure(cmd, err),
+      );
+    },
+    [barcodeChoice, send, barcodeFailure],
   );
 
   const closeChoice = useCallback(() => {
@@ -895,7 +944,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = kitchenOpen || waiting || !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen;
+  const dialogOpen = kitchenOpen || waiting || !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   useIdleHold(dialogOpen || ticket.busy || queued > 0);
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
   const opsOn = opsCtl.available && !!ticket.server && ticket.server.status === 'OPEN';
@@ -1137,6 +1186,12 @@ export function SaleScreen({
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
           headerAction={
             opsOn ? (
+              <>
+                <IconButton aria-label={ticket.server?.ticketNote ? 'Adisyon notunu düzenle' : 'Adisyon notu ekle'} aria-haspopup="dialog"
+                  onClick={opsCtl.openTicketNote} disabled={!!opsCtl.blocked || ticket.busy}
+                  color={ticket.server?.ticketNote ? 'primary' : 'default'} sx={{ width: 44, height: 44 }}>
+                  <StickyNote2OutlinedIcon />
+                </IconButton>
               <Tooltip title="Adisyon işlemleri (F6)">
                 <span>
                   <IconButton aria-label="Adisyon işlemleri" aria-haspopup="dialog" aria-keyshortcuts="F6" onClick={ticketMenu} disabled={readOnly} sx={{ width: 44, height: 44 }}>
@@ -1144,6 +1199,7 @@ export function SaleScreen({
                   </IconButton>
                 </span>
               </Tooltip>
+              </>
             ) : undefined
           }
           context={
@@ -1221,6 +1277,7 @@ export function SaleScreen({
         />
       </Box>
 
+      {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       <TerminalTools onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
       {phone && <Box component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 0.5, p: 0.5, pb: 'max(4px, env(safe-area-inset-bottom))', bgcolor: ds.surface }}>
         <Button sx={{ minHeight: 48 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
@@ -1249,11 +1306,11 @@ export function SaleScreen({
         ) : (
           <OptionDialog
             key={choice.seq}
-            item={choice.item}
+            item={settings.splitOptionsPerUnit && !choice.item.splitOptionsPerUnit ? { ...choice.item, splitOptionsPerUnit: true } : choice.item}
             groups={groupMap}
             notePresets={notePresets}
             mode={choice.mode}
-            initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' && choice.quantity ? { quantity: choice.quantity } : undefined}
+            initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' ? { quantity: choice.quantity, selection: choice.selection } : undefined}
             lastChoice={lastChoice}
             busy={choiceBusy}
             error={choiceError}

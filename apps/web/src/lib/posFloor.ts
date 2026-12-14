@@ -61,6 +61,10 @@ export interface PosSettingsValues {
   confirmPayment: boolean;
   afterPayment: 'AUTO' | 'TABLES' | 'PIN';
   onScreenKeyboard: boolean;
+  /** POS-2b → profil varsayılanı (d1c): seçenek penceresi eklemeden sonra açık kalsın. */
+  keepChoiceOpen: boolean;
+  /** Bütün seçenekli ürünlerde seçenekleri adet boyunca dağıt. */
+  splitOptionsPerUnit: boolean;
   // POS-4 (eski sunucuda yok: varsayılan kapalı)
   noteOnTreat: boolean;
   noteOnVoid: boolean;
@@ -104,6 +108,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   confirmPayment: true,
   afterPayment: 'AUTO',
   onScreenKeyboard: false,
+  keepChoiceOpen: false,
+  splitOptionsPerUnit: false,
   noteOnTreat: false,
   noteOnVoid: false,
   noteOnWaste: false,
@@ -142,6 +148,8 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'confirmPayment', label: 'Ödemede onay penceresi sor', hint: 'Kapalıysa yöntem düğmesi tutarın tamamını tek dokunuşla kapatır (nakitte para üstü hesaplayıcı açıksa pencere yine açılır).', group: 'Akış' },
   { key: 'afterPayment', label: 'Ödeme bitince', hint: '"Ödeme alındı" ekranından sonra açılacak ekran.', group: 'Akış' },
   { key: 'onScreenKeyboard', label: 'Uygulamanın ekran klavyesi', hint: 'Dokunmatik kasada arama, müşteri ve tutar alanlarına dokununca ekran klavyesi açılır; sistem klavyesi açılmaz. Barkod okutmak klavyeyi açmaz.', group: 'Cihaz' },
+  { key: 'keepChoiceOpen', label: 'Seçenek penceresi eklemeden sonra açık kalsın', hint: 'Bar gibi aynı üründen art arda çeşit girilen terminallerde açın. Kasiyer pencerede değiştirirse o terminalde onun tercihi geçer.', group: 'Akış' },
+  { key: 'splitOptionsPerUnit', label: 'Seçenekleri adet boyunca dağıt (bütün ürünlerde)', hint: 'Birden çok adet eklenirken her adedin seçimi ayrı sorulur. Kapalıyken ürünün kendi ayarı geçer.', group: 'Akış' },
   { key: 'noteOnTreat', label: 'İkramda açıklama zorunlu', hint: 'Sebep seçimi her zaman sorulur; bu ayar ek olarak açıklama ister.', group: 'İşlemler' },
   { key: 'noteOnVoid', label: 'İptalde açıklama zorunlu', group: 'İşlemler' },
   { key: 'noteOnWaste', label: 'Zayide açıklama zorunlu', group: 'İşlemler' },

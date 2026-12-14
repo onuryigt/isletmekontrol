@@ -48,6 +48,8 @@ export interface CatalogGroup {
   options: CatalogOption[];
   /** POS-2b koşullu seçim: doluysa grup yalnız bu seçeneklerden biri (önceki gruplardan) seçiliyken sorulur. */
   showWhen?: string[];
+  /** Ürün bağında gizlenen seçenekler (bu üründe yok sayılır; başka üründe görünür). */
+  hidden?: string[];
 }
 
 export interface CatalogComponent {
@@ -73,6 +75,8 @@ export interface CatalogSlot {
   allowRepeat: boolean;
   alternativeGroup: string | null;
   components: CatalogComponent[];
+  /** Bölüm geçici kapalı (bileşeni yok sayılır; zorunluysa menü satılamaz). */
+  paused?: boolean;
 }
 
 export interface CatalogItem {
@@ -165,15 +169,67 @@ export const groupMax = (g: Pick<CatalogGroup, 'kind' | 'maxSelect'>) => (g.kind
 /** POS-2b: grup bu seçimle sorulur mu (koşulsuz grup her zaman). */
 export const groupActive = (g: Pick<CatalogGroup, 'showWhen'>, chosen: Set<string>) => !g.showWhen?.length || g.showWhen.some((id) => chosen.has(id));
 
+/** Ürün bağında gizlenen seçenekler çıkarılmış gruplar. */
+export function visibleGroups(groups: CatalogGroup[]): CatalogGroup[] {
+  return groups.map((g) => (g.hidden?.length ? { ...g, options: g.options.filter((o) => !g.hidden!.includes(o.id)) } : g));
+}
+
+/**
+ * Menünün geçici kapalı zorunlu bölümü: bağımsız zorunlu bölüm kapalıysa ya
+ * da bir alternatif grubun açık bölümü kalmamışsa menü satılamaz. Neden
+ * olan bölümün adını döner (yoksa null).
+ */
+export function pausedBlocker(slots: CatalogSlot[]): string | null {
+  const alt = new Map<string, CatalogSlot[]>();
+  for (const s of slots) {
+    if (s.alternativeGroup) alt.set(s.alternativeGroup, [...(alt.get(s.alternativeGroup) ?? []), s]);
+    else if (s.paused && s.minSelect > 0) return s.name;
+  }
+  for (const list of alt.values()) if (list.some((s) => s.minSelect > 0) && list.every((s) => s.paused)) return list.map((s) => s.name).join(' / ');
+  return null;
+}
+
+/**
+ * Geçici kapalı dalı pakete koyma. Zorunluluğu getiren tek dal oysa
+ * kalan alternatiflerden yine en az bir seçim istenir.
+ */
+export function visibleSlots(slots: CatalogSlot[]): CatalogSlot[] {
+  const required = new Set(slots.filter((s) => s.paused && s.minSelect > 0).map((s) => s.alternativeGroup));
+  return slots.filter((s) => !s.paused).map((s) =>
+    s.alternativeGroup && required.has(s.alternativeGroup) && s.minSelect === 0 ? { ...s, minSelect: 1 } : s,
+  );
+}
+
+/**
+ * Menü satılabilir mi (satış paketi süzgeci): bölümü olmalı, kapalı zorunlu
+ * bölümü olmamalı; her zorunlu bağımsız bölümün ve her zorunlu alternatif
+ * grubun en az bir dalının seçilebilir bileşeni olmalı. Şubede satışa kapalı
+ * ya da "tükendi" işaretli bileşen yükleyicide zaten düşer (Kardo: grubun
+ * bütün dalları biterse menü satılamaz).
+ */
+export function setSellable(slots: CatalogSlot[]): boolean {
+  const usable = (s: CatalogSlot) => !s.paused && s.components.length >= (s.allowRepeat ? 1 : Math.max(1, s.minSelect));
+  if (pausedBlocker(slots) || !slots.some(usable)) return false;
+  const alt = new Map<string, CatalogSlot[]>();
+  for (const s of slots) {
+    if (s.alternativeGroup) alt.set(s.alternativeGroup, [...(alt.get(s.alternativeGroup) ?? []), s]);
+    else if (s.minSelect > 0 && !usable(s)) return false;
+  }
+  for (const list of alt.values()) if (list.some((s) => s.minSelect > 0) && !list.some(usable)) return false;
+  return true;
+}
+
 /** Varsayılan seçimler: zorunlu gruplarda varsayılan seçenekler (en çok kadar). İsteğe bağlı grupta da varsayılan işaretli olanlar. Koşulu sağlanmayan grup atlanır. */
-export function defaultOptions(groups: CatalogGroup[]): OptionPick[] {
+export function defaultOptions(all: CatalogGroup[], portionPick?: string): OptionPick[] {
+  const groups = visibleGroups(all);
   const out: OptionPick[] = [];
   const chosen = new Set<string>();
   for (const g of groups) {
     if (!groupActive(g, chosen)) continue;
     const live = g.options.filter((o) => o.active);
     const max = groupMax(g) ?? Infinity;
-    for (const o of live.filter((x) => x.isDefault).slice(0, max)) {
+    const scanned = g.kind === 'PORTION' && portionPick ? live.find((o) => o.id === portionPick) : undefined;
+    for (const o of scanned ? [scanned] : live.filter((x) => x.isDefault).slice(0, max)) {
       out.push({ optionId: o.id, quantity: 1 });
       chosen.add(o.id);
     }
@@ -182,7 +238,8 @@ export function defaultOptions(groups: CatalogGroup[]): OptionPick[] {
 }
 
 /** Grupların seçimini doğrular; eksik/fazla seçimde açıklamalı hata. */
-export function resolveOptions(groups: CatalogGroup[], picks: OptionPick[] | undefined, taxRateBp: number, ownerName: string) {
+export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefined, taxRateBp: number, ownerName: string) {
+  const groups = visibleGroups(all);
   const chosen = picks ?? defaultOptions(groups);
   const byOption = new Map<string, { group: CatalogGroup; option: CatalogOption }>();
   for (const g of groups) for (const o of g.options) byOption.set(o.id, { group: g, option: o });
@@ -263,12 +320,14 @@ export function resolveSelection(item: CatalogItem, sel: Selection = {}): Resolv
 function resolveSet(item: CatalogItem, sel: Selection): Resolved {
   if (sel.options?.length) throw new SelectionError('POS_SELECTION_INVALID', `${item.name} için seçenek değil, menü bileşeni seçilir.`);
   if (!item.slots.length) throw new SelectionError('POS_SET_EMPTY', `${item.name} menüsünde bölüm tanımlı değil.`);
+  const blocker = pausedBlocker(item.slots);
+  if (blocker) throw new SelectionError('POS_SET_PAUSED', `${item.name} şu an satılamıyor: "${blocker}" bölümü geçici kapalı.`, { slot: blocker });
   const picks = sel.components ?? defaultComponents(item.slots);
   const slotOf = new Map(item.slots.map((s) => [s.id, s]));
   const bySlot = new Map<string, { slot: CatalogSlot; comp: CatalogComponent; pick: ComponentPick; qty: number }[]>();
   for (const p of picks) {
     const slot = slotOf.get(p.slotId);
-    if (!slot) throw new SelectionError('POS_SET_INVALID', `${item.name}: geçersiz menü bölümü.`);
+    if (!slot || slot.paused) throw new SelectionError('POS_SET_INVALID', `${item.name}: geçersiz menü bölümü.`);
     const comp = slot.components.find((c) => c.menuItemId === p.menuItemId);
     if (!comp) throw new SelectionError('POS_SET_INVALID', `${slot.name}: bu ürün menüde seçilemiyor.`, { slotId: slot.id });
     const qty = pickQty(p.quantity);
@@ -308,6 +367,7 @@ function resolveSet(item: CatalogItem, sel: Selection): Resolved {
       const base = Math.max(0, x.comp.listPrice + opts.portionDelta);
       for (let i = 0; i < x.qty; i++) units.push({ slot: s, comp: x.comp, base, delta: x.comp.priceDelta, opts });
     }
+  if (!units.length) throw new SelectionError('POS_SET_REQUIRED', `${item.name}: en az bir bileşen seçin.`);
   if (units.some((u) => u.delta < 0)) throw new SelectionError('POS_SET_INVALID', 'Menü bileşeninin fiyat farkı eksi olamaz.');
   const shares = allocate(item.price, units.map((u) => u.base));
   const children: ResolvedChild[] = units.map((u, i) => ({
@@ -336,7 +396,7 @@ export function defaultComponents(slots: CatalogSlot[]): ComponentPick[] {
   const out: ComponentPick[] = [];
   const doneAlt = new Set<string>();
   for (const s of slots) {
-    if (s.alternativeGroup && doneAlt.has(s.alternativeGroup)) continue;
+    if (s.paused || (s.alternativeGroup && doneAlt.has(s.alternativeGroup))) continue;
     let picks = s.components.filter((c) => c.isDefault).slice(0, s.maxSelect);
     // Tek seçeneği olan zorunlu slot (alternatifsiz ve ücretsiz) kendiliğinden dolar.
     if (!picks.length && !s.alternativeGroup && s.minSelect > 0 && s.components.length === 1 && s.components[0].priceDelta === 0) picks = s.components;

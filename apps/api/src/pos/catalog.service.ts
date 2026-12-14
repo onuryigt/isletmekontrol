@@ -31,7 +31,7 @@ import { applyChannel } from './delivery/channels';
 import { dailyLimits } from './daily-limits.service';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
-import type { CatalogGroup, CatalogItem } from './selection';
+import { type CatalogGroup, type CatalogItem, setSellable, visibleSlots } from './selection';
 
 const PERM = 'POS_MANAGE';
 
@@ -97,7 +97,7 @@ export class PosCatalogService {
           where: { businessId },
           include: {
             prices: true,
-            optionGroups: { orderBy: { sortOrder: 'asc' }, select: { groupId: true, showWhenOptionIds: true } },
+            optionGroups: { orderBy: { sortOrder: 'asc' }, select: { groupId: true, showWhenOptionIds: true, hiddenOptionIds: true } },
             setSlots: { orderBy: { sortOrder: 'asc' }, select: { slotId: true, alternativeGroup: true } },
             barcodes: { orderBy: { createdAt: 'asc' }, select: { barcode: true } },
             priceSchedules: { where: { appliedAt: null, cancelledAt: null }, orderBy: { effectiveFrom: 'asc' } },
@@ -164,6 +164,8 @@ export class PosCatalogService {
             optionGroupConditions: Object.fromEntries(i.optionGroups.filter((g) => g.showWhenOptionIds.length).map((g) => [g.groupId, g.showWhenOptionIds])),
             splitOptionsPerUnit: i.splitOptionsPerUnit,
             printAsSingleLine: i.printAsSingleLine,
+            // Ürün bağında gizlenen seçenekler (d1c).
+            optionGroupHidden: Object.fromEntries(i.optionGroups.filter((g) => g.hiddenOptionIds.length).map((g) => [g.groupId, g.hiddenOptionIds])),
             openPrice: i.openPrice,
             setSlots: i.setSlots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup })),
             recipe: recipe ? { id: recipe.id, name: recipe.name, cost: recipe.cost, incomplete: recipe.incomplete } : null,
@@ -699,8 +701,9 @@ export class PosCatalogService {
           ...(i.openPrice ? { openPrice: true } : {}),
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
-        // Bölümü boş kalan (bileşeni şubede satılmayan) set menü satılamaz.
-        .filter((i) => i.kind !== 'SET' || (i.slots.length > 0 && i.slots.every((s) => s.components.length > 0 || s.minSelect === 0 || !!s.alternativeGroup)));
+        // Bölümü boş kalan (bileşeni şubede satılmayan ya da tükenen), zorunlu bölümü geçici kapalı ya da
+        // alternatif grubunun bütün dalları boşalan set menü satılamaz.
+        .filter((i) => i.kind !== 'SET' || setSellable(defs.items.get(i.id)?.slots ?? []));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey) })),
@@ -718,7 +721,13 @@ export class PosCatalogService {
 /** Satış paketinde ürünün seçim tanımı (POS-2). */
 function selectionOf(def: CatalogItem | undefined, groupIds: (groups: CatalogGroup[]) => string[]) {
   if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], conditions: {} as Record<string, string[]>, slots: [] as ReturnType<typeof slotView>[] };
-  return { kind: def.kind, groupIds: groupIds(def.groups), conditions: conditionsOf(def.groups), slots: def.slots.map((s) => slotView(s, groupIds)) };
+  const hidden = hiddenOf(def.groups);
+  return { kind: def.kind, groupIds: groupIds(def.groups), conditions: conditionsOf(def.groups), slots: visibleSlots(def.slots).map((s) => slotView(s, groupIds)), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
+}
+
+/** Ürün bağında gizlenen seçenekler { grup: [seçenekler] } (yalnız gizlisi olan grup yazılır). */
+function hiddenOf(groups: CatalogGroup[]): Record<string, string[]> {
+  return Object.fromEntries(groups.filter((g) => g.hidden?.length).map((g) => [g.id, g.hidden!]));
 }
 
 /** POS-2b: koşullu gruplar { grup: [seçenekler] } (koşulsuz grup yazılmaz). */
@@ -735,6 +744,9 @@ function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGro
     maxSelect: s.maxSelect,
     allowRepeat: s.allowRepeat,
     alternativeGroup: s.alternativeGroup,
-    components: s.components.map((c) => ({ menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups), conditions: conditionsOf(c.groups) })),
+    components: s.components.map((c) => {
+      const hidden = hiddenOf(c.groups);
+      return { menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups), conditions: conditionsOf(c.groups), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
+    }),
   };
 }

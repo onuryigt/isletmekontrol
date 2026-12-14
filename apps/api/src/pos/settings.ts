@@ -82,6 +82,11 @@ export interface PosSettingsValues {
   afterPayment: 'AUTO' | 'TABLES' | 'PIN';
   /** Dokunmatik terminalde uygulamanın ekran klavyesi (arama, müşteri, tutar alanları). */
   onScreenKeyboard: boolean;
+  // ---- POS-2b → profil varsayılanı (d1c): Kardo'da satış ayarı ----
+  /** Seçenek penceresi eklemeden sonra açık kalsın (kasiyer terminalde değiştirirse onun tercihi geçer). */
+  keepChoiceOpen: boolean;
+  /** Bütün seçenekli ürünlerde seçenekleri adet boyunca dağıt (kapalıysa ürün bayrağı geçer). */
+  splitOptionsPerUnit: boolean;
   // ---- POS-4: açıklama (not) zorunlulukları; sebep seçimi her zaman zorunludur ----
   noteOnTreat: boolean;
   noteOnVoid: boolean;
@@ -132,6 +137,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   confirmPayment: true,
   afterPayment: 'AUTO',
   onScreenKeyboard: false,
+  keepChoiceOpen: false,
+  splitOptionsPerUnit: false,
   noteOnTreat: false,
   noteOnVoid: false,
   noteOnWaste: false,

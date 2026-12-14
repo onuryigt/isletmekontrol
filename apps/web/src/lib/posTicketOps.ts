@@ -160,12 +160,26 @@ export const NOTE_SETTING: Record<ReasonKind, keyof Pick<PosSettingsValues, 'not
   PRICE: 'noteOnPriceChange',
 };
 
-/** Açıklama zorunlu mu: ayar ya da seçilen sebep ("Diğer" gibi) ister. */
-export function noteRequired(kind: ReasonKind, reason: string | null, options: readonly OpsReason[], settings: Partial<PosSettingsValues> | undefined): boolean {
-  if (settings?.[NOTE_SETTING[kind]]) return true;
+/** d1c (Kardo kuralı, sunucudaki `TICKET_NOTE_COVERS`): adisyon notu bu işlemlerde ayarın açıklama zorunluluğunu karşılar. */
+export const TICKET_NOTE_COVERS: readonly ReasonKind[] = ['TREAT', 'VOID', 'WASTE', 'CANCEL'];
+
+/** Seçilen sebep kendisi açıklama istiyor mu ("Diğer" gibi). */
+function reasonNeedsNote(reason: string | null, options: readonly OpsReason[]): boolean {
   if (!reason) return false;
   const key = reason.toLocaleLowerCase('tr-TR');
   return !!options.find((o) => o.name.toLocaleLowerCase('tr-TR') === key)?.needsNote;
+}
+
+/** Ayarın zorunluluğunu adisyon notu mu karşılıyor (açıklama alanında söylenir). */
+export function coveredByTicketNote(kind: ReasonKind, reason: string | null, options: readonly OpsReason[], settings: Partial<PosSettingsValues> | undefined, ticketNote?: string | null): boolean {
+  return !!ticketNote?.trim() && !!settings?.[NOTE_SETTING[kind]] && TICKET_NOTE_COVERS.includes(kind) && !reasonNeedsNote(reason, options);
+}
+
+/** Açıklama zorunlu mu: ayar ya da seçilen sebep ("Diğer" gibi) ister. d1c: adisyon notu ayarın zorunluluğunu karşılayabilir. */
+export function noteRequired(kind: ReasonKind, reason: string | null, options: readonly OpsReason[], settings: Partial<PosSettingsValues> | undefined, ticketNote?: string | null): boolean {
+  if (coveredByTicketNote(kind, reason, options, settings, ticketNote)) return false;
+  if (settings?.[NOTE_SETTING[kind]]) return true;
+  return reasonNeedsNote(reason, options);
 }
 
 // ---- Para önizlemeleri ----

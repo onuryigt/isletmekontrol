@@ -1,0 +1,192 @@
+/**
+ * POS-2 geriye dönük (Kardo çizelgesi B·P67): seçim grubu detayında seçenek
+ * başına malzeme (satır içi reçete) ve "Tüm seçeneklere uygula".
+ *
+ * Seçeneğin stok düşümü, ürünün menü reçetesindeki aynı satış anahtarlı
+ * opsiyondan gelir (`stock_recipe_options.sale_key`; bkz. options.service
+ * `addStockOption`). Bir seçim grubu birçok ürüne bağlı olduğundan malzeme,
+ * grubu kullanan her ürünün reçetesine (yoksa açılır) aynı biçimde yazılır. Okurken reçeteler arasında fark
+ * varsa "ürünlere göre farklı" denir.
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { actorName, unitMap, unitsFor } from '../stock/stock-common';
+import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
+import { OptionRecipeLineDto, OptionRecipeDto } from './options-extra.dto';
+
+const PERM = 'POS_MANAGE';
+const bad = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_OPTIONS_INVALID', message });
+
+type LineIn = { productId: string; quantity: number; unitId: string };
+
+@Injectable()
+export class PosOptionRecipesService {
+  constructor(private readonly db: PrismaService) {}
+
+  private async group(tx: Tx, access: Access, id: string) {
+    const g = await tx.posOptionGroup.findUnique({ where: { id, accountId: access.accountId }, include: { options: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } });
+    if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
+    if (!access.coversBusiness(PERM, g.businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
+    return g;
+  }
+
+  /** Grubu kullanan (arşivde olmayan, menü olmayan) ürünler. */
+  private async items(tx: Tx, group: { id: string; businessId: string }) {
+    const links = await tx.posMenuItemOptionGroup.findMany({ where: { groupId: group.id, item: { businessId: group.businessId, archivedAt: null, kind: 'ITEM' } }, include: { item: { select: { id: true, name: true, productKey: true } } }, orderBy: { createdAt: 'asc' } });
+    return links.map((l) => l.item);
+  }
+
+  /** Detay sayfasının adresinden (yalnız kimlik) grubun ya da bölümün işletmesi. */
+  owner(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const g = await tx.posOptionGroup.findUnique({ where: { id, accountId: access.accountId }, select: { businessId: true } });
+      const s = g ? null : await tx.posSetMenuSlot.findUnique({ where: { id, accountId: access.accountId }, select: { businessId: true } });
+      const businessId = g?.businessId ?? s?.businessId;
+      if (!businessId || !access.coversBusiness(PERM, businessId)) throw new NotFoundException('Seçim grubu ya da menü bölümü bulunamadı.');
+      return { kind: g ? 'group' : 'slot', businessId };
+    });
+  }
+
+  /** Seçeneklerin malzemeleri (reçetelerdeki aynı anahtarlı opsiyonlardan). */
+  recipes(access: Access, groupId: string) {
+    return this.db.run(access, async (tx) => {
+      const g = await this.group(tx, access, groupId);
+      const items = await this.items(tx, g);
+      const keys = g.options.map((o) => o.saleKey);
+      const rows = keys.length
+        ? await tx.stockRecipeOption.findMany({
+            orderBy: { recipeId: 'asc' },
+            where: { accountId: access.accountId, saleKey: { in: keys }, recipe: { businessId: g.businessId, kind: 'MENU', archivedAt: null } },
+            include: { recipe: { select: { productKey: true, name: true } }, lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { product: { select: { name: true } }, unit: { select: { abbreviation: true } } } } },
+          })
+        : [];
+      const itemKeys = new Set(items.map((i) => i.productKey));
+      return {
+        group: { id: g.id, name: g.name, kind: g.kind },
+        items: items.map((i) => ({ id: i.id, name: i.name })),
+        options: g.options.map((o) => {
+          const matches = rows.filter((r) => r.saleKey === o.saleKey);
+          const mine = matches.filter((r) => r.recipe.productKey && itemKeys.has(r.recipe.productKey));
+          const sig = (r: (typeof mine)[number]) => JSON.stringify(r.lines.map((l) => [l.productId, l.quantity.toString(), l.unitId]));
+          const first = mine.find((r) => r.lines.length) ?? mine[0];
+          return {
+            optionId: o.id,
+            name: o.name,
+            priceDelta: o.priceDelta,
+            lines: (first?.lines ?? []).map((l) => ({ productId: l.productId, productName: l.product.name, quantity: Number(l.quantity), unitId: l.unitId, unit: l.unit.abbreviation })),
+            /** Malzemesi yazılı ürün reçetesi sayısı / grubu kullanan ürün sayısı. */
+            covered: items.filter((i) => mine.some((r) => r.recipe.productKey === i.productKey && r.lines.length)).length,
+            /** Reçeteler arasında malzeme farkı var. */
+            varies: new Set(mine.map(sig)).size > 1,
+            /** Grubu kullanmayan bir ürünün reçetesinde de bu seçenek var. */
+            elsewhere: matches.filter((r) => r.recipe.productKey && !itemKeys.has(r.recipe.productKey)).map((r) => r.recipe.name),
+          };
+        }),
+      };
+    });
+  }
+
+  /** Bir seçeneğin malzemelerini grubu kullanan bütün ürün reçetelerine yazar (tam liste). */
+  setOptionRecipe(access: Access, groupId: string, optionId: string, dto: OptionRecipeDto) {
+    return this.db.run(access, async (tx) => {
+      const g = await this.group(tx, access, groupId);
+      const option = g.options.find((o) => o.id === optionId);
+      if (!option) throw new NotFoundException('Seçenek bu grupta yok.');
+      const lines = await this.prepare(tx, g.businessId, dto.lines);
+      const ids = new Set(lines.map((l) => l.productId));
+      if (ids.size !== lines.length) throw bad('Aynı stok kartı iki kez yazılmış; miktarı tek satırda toplayın.');
+      const res = await this.write(tx, access, g, [option], lines, 'replace');
+      await audit(tx, access, { action: 'pos.option_recipe_set', entityType: 'PosOption', entityId: option.id, meta: { group: g.name, option: option.name, lines: lines.length, recipes: res.recipes } });
+      return res;
+    });
+  }
+
+  /** Bir malzemeyi grubun bütün seçeneklerine yazar (aynı stok kartı varsa miktarı değişir). */
+  applyToAll(access: Access, groupId: string, dto: OptionRecipeLineDto) {
+    return this.db.run(access, async (tx) => {
+      const g = await this.group(tx, access, groupId);
+      if (!g.options.length) throw bad('Grupta seçenek yok.');
+      const [line] = await this.prepare(tx, g.businessId, [dto]);
+      const res = await this.write(tx, access, g, g.options, [line], 'merge');
+      await audit(tx, access, { action: 'pos.option_recipe_applied_all', entityType: 'PosOptionGroup', entityId: g.id, meta: { group: g.name, options: g.options.length, recipes: res.recipes } });
+      return res;
+    });
+  }
+
+  /** Girdiyi doğrular, stok birimine çevirir. */
+  private async prepare(tx: Tx, businessId: string, input: LineIn[]) {
+    const units = await unitMap(tx);
+    const products = await tx.stockProduct.findMany({ where: { businessId, id: { in: input.map((l) => l.productId) } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
+    return input.map((l) => {
+      const p = products.find((x) => x.id === l.productId);
+      if (!p || p.businessId !== businessId || p.archivedAt) throw new NotFoundException('Stok kartı bulunamadı.');
+      let base;
+      try {
+        const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+        base = convertQuantity(l.quantity, from, to);
+      } catch (e) {
+        if (e instanceof UnitMismatchError || e instanceof BadRequestException) throw bad(`${p.name}: birim çevrilemedi.`);
+        throw e;
+      }
+      if (base.isZero()) throw bad(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      return { productId: p.id, name: p.name, quantity: l.quantity, unitId: l.unitId, base };
+    });
+  }
+
+  /**
+   * Seçeneklerin reçete opsiyonlarını yazar: grubu kullanan her ürünün menü
+   * reçetesinde (yoksa açılır). Kopya grubun satış anahtarı aynı olabilir.
+   * `replace`: opsiyonun bütün satırları verilenlerle değişir; `merge`:
+   * yalnız verilen stok kartlarının satırı değişir, diğerleri kalır.
+   */
+  private async write(tx: Tx, access: Access, g: { id: string; name: string; businessId: string }, options: { id: string; name: string; saleKey: string; priceDelta: number }[], lines: Awaited<ReturnType<PosOptionRecipesService['prepare']>>, mode: 'replace' | 'merge') {
+    const items = await this.items(tx, g);
+    const actor = await actorName(tx, access);
+    const touched = new Set<string>();
+    let recipesCreated = 0;
+    // Grubu kullanan ürünlerin reçeteleri (yoksa açılır).
+    const recipes = new Map<string, { id: string }>();
+    for (const it of items) {
+      let recipe = await tx.stockRecipe.findUnique({ where: { businessId_productKey: { businessId: g.businessId, productKey: it.productKey } }, select: { id: true, archivedAt: true, kind: true } });
+      if (recipe && (recipe.archivedAt || recipe.kind !== 'MENU')) throw bad(`${it.name}: ürünün reçetesi arşivde; önce reçeteyi geri alın.`);
+      if (!recipe) {
+        recipe = await tx.stockRecipe.create({ data: { accountId: access.accountId, businessId: g.businessId, kind: 'MENU', productKey: it.productKey, name: it.name, createdById: access.membershipId, createdByName: actor }, select: { id: true, archivedAt: true, kind: true } });
+        recipesCreated += 1;
+      }
+      recipes.set(recipe.id, { id: recipe.id });
+    }
+    if (!recipes.size) throw bad('Grup hiçbir ürüne bağlı değil; malzeme ürünün reçetesine yazılır. Önce grubu bir ürüne bağlayın.');
+
+    const existing = await tx.stockRecipeOption.findMany({
+      where: { accountId: access.accountId, recipeId: { in: [...recipes.keys()] }, saleKey: { in: options.map((o) => o.saleKey) } },
+      select: { id: true, recipeId: true, saleKey: true },
+    });
+    for (const recipe of recipes.values()) {
+      for (const o of options) {
+        let ro = existing.find((e) => e.recipeId === recipe.id && e.saleKey === o.saleKey);
+        if (!ro) {
+          let rg = await tx.stockRecipeGroup.findFirst({ where: { recipeId: recipe.id, name: g.name } });
+          if (!rg) {
+            const gmax = await tx.stockRecipeGroup.aggregate({ where: { recipeId: recipe.id }, _max: { sortOrder: true } });
+            rg = await tx.stockRecipeGroup.create({ data: { accountId: access.accountId, recipeId: recipe.id, name: g.name, required: false, sortOrder: (gmax._max.sortOrder ?? -1) + 1 } });
+          }
+          const omax = await tx.stockRecipeOption.aggregate({ where: { groupId: rg.id }, _max: { sortOrder: true } });
+          ro = await tx.stockRecipeOption.create({ data: { accountId: access.accountId, recipeId: recipe.id, groupId: rg.id, name: o.name, saleKey: o.saleKey, extraPrice: o.priceDelta, sortOrder: (omax._max.sortOrder ?? -1) + 1 }, select: { id: true, recipeId: true, saleKey: true } });
+          existing.push(ro);
+        }
+        if (mode === 'replace') await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id } });
+        else await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id, productId: { in: lines.map((l) => l.productId) } } });
+        const max = mode === 'merge' ? ((await tx.stockRecipeLine.aggregate({ where: { optionId: ro.id }, _max: { sortOrder: true } }))._max.sortOrder ?? -1) + 1 : 0;
+        for (const [i, l] of lines.entries()) {
+          await tx.stockRecipeLine.create({ data: { accountId: access.accountId, recipeId: recipe.id, optionId: ro.id, productId: l.productId, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: l.base, sortOrder: max + i } });
+        }
+      }
+      await tx.stockRecipe.update({ where: { id: recipe.id }, data: { updatedByName: actor } });
+      touched.add(recipe.id);
+    }
+    return { recipes: touched.size, recipesCreated, options: options.length };
+  }
+}
