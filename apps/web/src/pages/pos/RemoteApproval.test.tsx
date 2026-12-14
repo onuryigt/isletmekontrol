@@ -91,6 +91,29 @@ async function treat() {
 }
 
 describe('Garson telefonu ve yönetici onayı', () => {
+  it('terminalde mesai ve sürüm uyarıları gösterilirken garson çağrısı görünür kalır', async () => {
+    mount({
+      'GET /pos/terminal/settings': {
+        role: 'ORDER', version: 'çağrı', can: {},
+        settings: { ...DEFAULT_SETTINGS, tableSales: true, startPage: 'TABLES', layout: 'PHONE', waiterCalls: true },
+      },
+      'GET /pos/terminal/work': { tasks: [], present: 1, onBreak: 0, start: true },
+      'GET /pos/waiter-calls': { calls: [{ id: 'zil', status: 'OPEN', tableId: 'm', tableName: 'Masa 1', kindLabel: 'Su' }] },
+      'GET /pos/terminal/delivery/inbox': {
+        calls: [{ id: 'qr', kind: 'BILL', tableId: 'm', table: 'Masa 1' }], requests: [], tables: [], bell: false,
+      },
+    });
+    expect(await screen.findByText('Masa 1 · Su')).toBeVisible();
+    const masa = within(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    expect(await masa.findByText('Su')).toBeVisible();
+    expect(await masa.findByText('Hesap')).toBeVisible();
+    expect(screen.getByText('Mesaiyi başlat?')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Sonra' }));
+    fireEvent(window, new Event('pos-update-required'));
+    expect(screen.getByText(/Güncelleme zorunlu/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Üstlen' })).toBeEnabled();
+  });
+
   it('360 pikselde masa, ürün ve gönder üç dokunuş, sipariş terminalinde ödeme yok', async () => {
     vi.stubGlobal('innerWidth', 360);
     const api = mount();

@@ -49,6 +49,10 @@ import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } fro
 import { ApprovalNeeded, isDraft, lockOf, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
 import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
+// POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
+import { captureKitchenDrafts } from './kitchen/kitchen-hook';
+import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
+import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
 import { randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
@@ -502,8 +506,11 @@ export class PosTicketsService {
       const mine = t.lockMembershipId === ctx.membershipId && t.lockTerminalId === ctx.terminalId;
       if (mine) {
         await tx.posTicket.update({ where: { id }, data: NO_LOCK });
+        captureKitchenDrafts(tx, t);
         // POS-4: düzenleme oturumu kapandı: taslak kalemler kayda geçer.
         await tx.posTicketLine.updateMany({ where: { ticketId: id, sentAt: null, removedAt: null }, data: { sentAt: new Date() } });
+        // POS-6: kayda geçen kalemler mutfağa gider (ayara ve marşa göre).
+        await runKitchenHook({ tx, ctx, ticketId: id, type: 'UNLOCK', before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number } });
       }
       return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine };
     });
@@ -642,6 +649,11 @@ export class PosTicketsService {
 
   /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }, channel = t.orderType): Promise<Record<string, unknown>> {
+    // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
+    if (dto.barcode && !dto.menuItemId) {
+      const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode);
+      if (w) dto = { ...dto, barcode: undefined, menuItemId: w.menuItemId, quantity: w.quantity };
+    }
     const live = t.lines.filter((l) => !l.removedAt);
     const top = live.filter((l) => !l.parentLineId);
     const qty = dto.quantity ?? 1;
@@ -797,6 +809,10 @@ export class PosTicketsService {
     if (POS4_COMMANDS.has(dto.type)) {
       const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host };
       payload = await runOp(env);
+    }
+    // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
+    if (KITCHEN_COMMANDS.has(dto.type)) {
+      payload = await runKitchenCommand({ tx, ctx, ticket: t, dto: dto as unknown as Record<string, unknown> & { type: string; clientOpId: string }, now, ticketData: ticketData as Record<string, unknown> });
     }
 
     switch (dto.type) {
@@ -968,6 +984,8 @@ export class PosTicketsService {
 
     if (approver?.request && event.approvalId !== approver.request.id) throw new ConflictException({ code: 'targets_changed' });
     const done = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId });
+    // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
+    await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     const ticket = ticketView(await this.load(tx, ctx, t.id));
     return { ticket, duplicate: false, menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now) };
   }

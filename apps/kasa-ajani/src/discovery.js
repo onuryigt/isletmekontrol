@@ -18,7 +18,7 @@ export function mask(value) {
 }
 
 export function discover(cfg) {
-  if (cfg.adaptor !== 'klasor') return { adaptor: cfg.adaptor, not: 'Örnek adaptörde keşfedilecek klasör yok.' };
+  if (cfg.adaptor !== 'klasor') return { adaptor: cfg.adaptor, not: cfg.adaptor === 'yok' ? 'Satış okunmuyor (yalnız yazdırma köprüsü); keşfedilecek klasör yok.' : 'Örnek adaptörde keşfedilecek klasör yok.' };
   const k = cfg.klasor;
   if (!existsSync(k.yol)) return { klasor: k.yol, hata: 'Klasör bulunamadı.' };
   const re = globToRegExp(k.desen);

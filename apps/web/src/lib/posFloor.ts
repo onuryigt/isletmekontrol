@@ -22,8 +22,8 @@ export const ROLE_LABEL: Record<TerminalRole, string> = {
 export const ROLE_HINT: Record<TerminalRole, string> = {
   CASHIER: 'Sipariş alır, ödeme alır, masa ve hızlı satış yapar.',
   ORDER: 'Garson ya da el terminali: sipariş alır, hesabı ister; ödeme kasada alınır.',
-  CUSTOMER_DISPLAY: 'Müşteriye dönük ekran. Canlı adisyon gösterimi POS-6 ile gelir.',
-  KDS: 'Mutfak ekranı. Sipariş kartları POS-6 ile gelir.',
+  CUSTOMER_DISPLAY: 'Müşteriye dönük ekranda canlı adisyon, ödeme ve slaytlar gösterilir.',
+  KDS: 'İstasyonun sipariş kartlarını ve hazırlık sürelerini gösterir.',
   KIOSK: 'Müşterinin kendi siparişi. Kiosk akışı sonraki aşamada.',
   PRINT_BRIDGE: 'Yazıcı ve ÖKC köprüsü olarak çalışan cihaz (POS-6/POS-9).',
 };
@@ -333,6 +333,7 @@ export interface FloorTicket {
   openedAt: string;
   openedByName: string;
   lastOrderAt: string | null;
+  billPrintedAt?: string | null;
   billRequestedAt: string | null;
   payingAt: string | null;
   lock: TicketLock | null;

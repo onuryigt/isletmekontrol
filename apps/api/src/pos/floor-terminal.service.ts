@@ -48,7 +48,7 @@ export class PosFloorTerminalService {
           orderBy: { openedAt: 'asc' },
           select: {
             id: true, number: true, version: true, tableId: true, total: true, guestCount: true, customerName: true, customerLabel: true,
-            waiterMembershipId: true, waiterName: true, openedAt: true, openedByName: true, lastOrderAt: true, billRequestedAt: true, payingAt: true,
+            waiterMembershipId: true, waiterName: true, openedAt: true, openedByName: true, lastOrderAt: true, billPrintedAt: true, billRequestedAt: true, payingAt: true,
             lockMembershipId: true, lockName: true, lockTerminalId: true, lockTerminalName: true, lockSince: true, lockExpiresAt: true,
             _count: { select: { lines: { where: { removedAt: null, parentLineId: null } } } },
           },
@@ -69,6 +69,7 @@ export class PosFloorTerminalService {
         openedAt: t.openedAt,
         openedByName: t.openedByName,
         lastOrderAt: t.lastOrderAt,
+        billPrintedAt: t.billPrintedAt,
         billRequestedAt: t.billRequestedAt,
         payingAt: t.payingAt,
         lock: lockView(t, now),

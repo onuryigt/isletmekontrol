@@ -47,6 +47,7 @@ export function applyKey(text: string, k: string, max = 9): string {
 /** Kg ürününe miktar: "0,350", canlı tutar, Enter ekler. */
 export function KgDialog({
   item,
+  readScale,
   mode,
   initial,
   busy,
@@ -55,6 +56,7 @@ export function KgDialog({
   onSubmit,
 }: {
   item: { name: string; price: number };
+  readScale?: () => Promise<{canAdd:boolean;weightKg:number|null;warning?:string}>;
   mode: 'add' | 'edit';
   initial?: number;
   busy?: boolean;
@@ -65,7 +67,9 @@ export function KgDialog({
   const ds = useDs();
   const [text, setText] = useState(initial ? String(initial).replace('.', ',') : '');
   const [tried, setTried] = useState(false);
-  const kg = parseKg(text);
+  const [warning, warn] = useState('');
+  const [reading, read] = useState(false);
+  const kg = warning || reading ? null : parseKg(text);
   const invalid = text.trim() !== '' && kg === null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -101,7 +105,17 @@ export function KgDialog({
               {kg !== null ? fmtMoney(previewLineTotal(item.price, kg)) : '—'}
             </Typography>
           </Stack>
-          <Numpad label="Miktar tuş takımı" onKey={(k) => setText((t) => applyKey(t, k))} />
+          {readScale && <Button disabled={busy||reading} onClick={async()=>{
+            read(true);
+            try {
+              const r = await readScale();
+              setText(String(r.weightKg??'').replace('.',','));
+              warn(r.canAdd?'':r.warning||'Tartı dengede değil.');
+            } catch { warn('Tartı okunamadı.'); }
+            finally { read(false); }
+          }}>Tartıdan oku</Button>}
+          {warning && <Typography role="alert" color="error">{warning} <Button onClick={()=>{warn('');setText('');}}>Elle gir</Button></Typography>}
+          <Numpad label="Miktar tuş takımı"  onKey={(k) => setText((t) => applyKey(t, k))} />
           {error && (
             <Typography role="alert" sx={{ mt: 1.5, color: ds.crit }}>
               {error}

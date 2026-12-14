@@ -1,0 +1,99 @@
+import { useEffect, useRef, useState } from 'react';
+import { device, deviceHeaders, ring } from '../deviceScreen';
+import { connectLive } from '../liveStream';
+
+export interface Item {
+  id: string; name: string; quantity: number; version: number; status: string; note?: string;
+  detail: { name: string }[]; changeNote?: string; voidReason?: string;
+}
+export interface Order {
+  id: string; number: string; stationId: string; courseName?: string; tableName?: string;
+  ticketNote?: string; waiterName?: string; ageSec: number | null; items: Item[];
+}
+interface State {
+  screens: { id: string; name: string; stationId: string | null }[];
+  stations: { id: string; name: string; warnMinutes: number; targetMinutes: number }[];
+  counters: { active: number; done: number }; orders: Order[]; removed?: string[];
+  cursor: number; bell: boolean;
+  notifications: { itemId: string; orderId: string; at: string; name: string; number: string; kind: string; note?: string }[];
+  heldCourses: { ticketId: string; ticketNumber: number; courseName: string }[];
+}
+
+// Haritanın mevcut anahtarını yenilemek kartın yerini değiştirmez.
+export function mergeOrders(current: Order[], incoming: Order[], removed: string[] = []) {
+  const map = new Map(current.map(o => [o.id, o]));
+  removed.forEach(id => map.delete(id));
+  incoming.forEach(o => map.set(o.id, o));
+  return Array.from(map.values());
+}
+
+export function useKitchen(station: string, done: boolean, sound?: boolean) {
+  const [data, setData] = useState<State>();
+  const [error, setError] = useState<unknown>();
+  const [offline, setOffline] = useState(false);
+  const [received, setReceived] = useState(Date.now);
+  const reload = useRef(() => { });
+  const audible = useRef(sound);
+  audible.current = sound;
+  useEffect(() => {
+    let stopped = false, busy = false, repeat = false, cursor = 0;
+    let previous: State | undefined;
+    let lastAt = Date.now(), disconnected = false;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    setData(undefined);
+    // Aynı anda iki çekme yapma. Arada gelen sinyal son çekmeden sonra işlenir.
+    async function refresh() {
+      if (stopped) return;
+      if (busy) { repeat = true; return; }
+      busy = true;
+      const query = new URLSearchParams({ view: done ? 'done' : 'active' });
+      if (station) query.set('stationId', station);
+      if (cursor && !disconnected) query.set('since', String(cursor));
+      try {
+        const page = await device.get<State>('/pos/kds/state?' + query);
+        if (stopped) return;
+        const elapsed = Math.floor((Date.now() - lastAt) / 1000);
+        lastAt += elapsed * 1000;
+        const current = (previous?.orders ?? []).map(o => o.ageSec === null ? o : { ...o, ageSec: o.ageSec + elapsed });
+        const removed = query.has('since') ? page.removed : current.filter(o => !page.orders.some(v => v.id === o.id)).map(o => o.id);
+        const orders = mergeOrders(current, page.orders, removed);
+        if (previous && (audible.current ?? page.bell) && (
+          page.notifications.some(n => !previous?.notifications.some(p => p.itemId === n.itemId && p.at === n.at)) ||
+          (!done && orders.some(o => !previous?.orders.some(p => p.id === o.id))))) ring();
+        cursor = page.cursor;
+        previous = { ...page, orders };
+        setData(previous);
+        setReceived(lastAt);
+        setError(null);
+      } catch (err) {
+        if (!stopped) setError(err);
+      } finally {
+        busy = false;
+        if (repeat) { repeat = false; void refresh(); }
+      }
+    }
+    reload.current = refresh;
+    void refresh();
+    const close = connectLive({
+      path: '/pos/kds/stream', headers: deviceHeaders, idleMs: 8000,
+      onStatus(status) {
+        if (status === 'polling' && !poll) {
+          disconnected = true;
+          setOffline(true);
+          void refresh();
+          poll = setInterval(refresh, 6000);
+        }
+        if (status === 'live') {
+          clearInterval(poll);
+          poll = undefined;
+          disconnected = false;
+          setOffline(false);
+        }
+      },
+      onEvent(e) { if (e.type === 'hello' || e.type === 'kitchen') void refresh(); },
+      onFatal(err) { stopped = true; clearInterval(poll); setData(undefined); setError(err); },
+    });
+    return () => { stopped = true; close(); clearInterval(poll); };
+  }, [station, done]);
+  return { data, error, offline, received, reload };
+}

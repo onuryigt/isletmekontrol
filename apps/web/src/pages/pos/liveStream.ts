@@ -87,6 +87,7 @@ export function connectLive(opts: LiveOptions): () => void {
   };
 
   const scheduleRetry = () => {
+    if (idleTimer) clearTimeout(idleTimer);
     if (stopped) return;
     opts.onStatus('polling');
     const wait = backoff[Math.min(attempt, backoff.length - 1)];
@@ -97,15 +98,17 @@ export function connectLive(opts: LiveOptions): () => void {
   async function run() {
     if (stopped) return;
     controller = new AbortController();
+    armIdle();
     let res: Response;
     try {
       res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${opts.path ?? '/pos/stream'}`, { headers: { Accept: 'text/event-stream', ...opts.headers() }, signal: controller.signal });
     } catch {
       return scheduleRetry();
     }
+    if (stopped) return;
     if (!res.ok) {
       const err = await toApiError(res);
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401 || res.status === 403 || (res.status === 404 && opts.path?.startsWith('/pos/board/'))) {
         stopped = true;
         opts.onFatal?.(err);
         return;

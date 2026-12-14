@@ -9,5 +9,19 @@
   "adaptor": "klasor",
   "klasor": { "yol": "C:\\Kasa\\DisaAktarim", "bicim": "csv", "desen": "*.csv", "islenenler": "tasi" },
   "zamanlama": { "okumaSaniye": 60, "kalpAtisiSaniye": 60 },
-  "kuyruk": { "enFazlaDosya": 5000 }
+  "kuyruk": { "enFazlaDosya": 5000 },
+  "kopru": {
+    "etkin": false,
+    "cekmece": { "yazici": "Kasa" },
+    "zil": { "yontem": "sistem" },
+    "tarti": null,
+    "musteriEkrani": null
+  },
+  "yazdirma": {
+    "yazicilar": [
+      { "id": "PANELDEKI_YAZICI_KIMLIGI", "ad": "Mutfak", "baglanti": "ag", "host": "192.168.1.50", "port": 9100 },
+      { "ad": "Kasa", "baglanti": "usb", "usbAd": "KASA" },
+      { "ad": "Deneme", "baglanti": "sahte", "kip": "success" }
+    ]
+  }
 }

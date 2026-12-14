@@ -95,6 +95,9 @@ export function createPosApi(deps: PosApiDeps) {
     /** Elle seçilebilen kampanyalar; `ticketId` ile her biri için uygulanır mı ve neden. */
     promotions: (ticketId?: string | null) => api.get<{ promotions: ManualPromotion[] }>(`/pos/terminal/promotions${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
+    kitchenGet: <T>(path: string) => api.get<T>('/pos/' + path, staff()),
+    kitchenPost: <T>(path: string, body?: unknown) => api.post<T>('/pos/' + path, body, staff()),
+    streamFetch: deps.fetchImpl,
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};
       const t = deps.getDeviceToken();

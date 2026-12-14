@@ -753,6 +753,11 @@ export interface UndoOffer {
  * adisyonda 409 `TICKET_CLOSED`.
  */
 export type TicketCommand =
+  | { type: 'SEND' | 'RESEND' | 'MARK_SERVED'; lineIds?: string[]; holdCourses?: boolean }
+  | { type: 'ASSIGN_COURSE'; lineIds: string[]; course: number }
+  | { type: 'FIRE_COURSE' | 'SKIP_COURSE' | 'UNSKIP_COURSE'; course: number }
+  | { type: 'PRINT_BILL'; printerId?: string }
+  | { type: 'SET_CALL_NUMBER'; callNumber: string }
   | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
   | { type: 'UPDATE_LINE'; lineId: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
   | { type: 'SET_NOTE'; lineId: string; note: string | null }
