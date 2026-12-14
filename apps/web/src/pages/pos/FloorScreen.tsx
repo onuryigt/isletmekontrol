@@ -5,6 +5,7 @@
  * süre, son siparişten beri süre, garson ve kalıcı rozetler (düzenleniyor /
  * kilitli, temizlenecek, hesap istendi). Veri `useFloor`'dan canlı gelir.
  */
+import { CallBadge } from './delivery/CallBadge';
 import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
 import GridViewIcon from '@mui/icons-material/GridView';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
@@ -19,7 +20,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { CallBadge } from './kds/TerminalKitchen';
+import { CallBadge as KitchenCallBadge } from './kds/TerminalKitchen';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import {
@@ -499,8 +500,9 @@ export function TableCard({
         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: '100%', justifyContent: round ? 'center' : 'space-between' }}>
           <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 15 : 17, lineHeight: 1.15 }} noWrap>
             {showArea ? `${area.name} · ` : ''}
-            {t.name} <CallBadge id={t.id}/>
+            {t.name} <KitchenCallBadge id={t.id} />
           </Typography>
+          <CallBadge tableId={t.id} />
           {!round && (
             <Stack direction="row" spacing={0.5} aria-hidden>
               {warnings.length > 0 && badge(<WarningAmberIcon sx={{ fontSize: 13 }} />, 'warn')}

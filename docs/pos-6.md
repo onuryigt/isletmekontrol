@@ -1,5 +1,27 @@
 # POS-6: Mutfak, istasyonlar, KDS, yazıcı, yazdırma kuyruğu, cihaz köprüsü
 
+## Ana dal birleşimi (POS-7)
+
+1. E·S-01/03/06/10 — Mutfak, yazıcı, paket ve QR kayıtlarını şemada, hesap filtresinde ve POS modülünde birleştir.
+2. A·S-10, A·P-58F — Kalem eklerken tartı barkodunu çöz ve sipariş kanalının fiyatını uygula.
+3. E·P-01…14, E·S-01/02/03 — İki tarafın rotalarını koru, menü sırasını ve izinleri birlikte sına.
+
+**Birleşim kararı.** POS-6'nın 19 ve POS-7'nin 10 tablosu hesap filtresinde.
+Mevcut `1000`, `1020` ve `1200` göçleri yeterli. Tartıdan gelen miktar
+korunuyor, satış fiyatını kanal belirliyor. Terminal testi aynı masa
+kartında mutfak ve QR çağrılarının birlikte göründüğünü doğruluyor.
+
+**Doğrulama.** Prisma şeması ve API tür denetimi geçti. Hedefli 241 API
+ve 138 web testi geçti. Tam web koşusunda 1.229 testten yalnız `posFloor`
+dosyasındaki 9 test düştü. Web tür denetiminde aynı dosya adı çakışması
+kaldı. Tam API birim koşusunda `error-reporter` içindeki 3 test yerel port
+açamadı. Bu dosya dışındaki 941 test geçti.
+
+**Yapılmayanlar.** Bu birleşimde POS-7'nin sahte mutfak ve yazdırma
+bağlantıları korundu. Gerçek kuyruk bağlantısında §5'teki `PICKUP`
+varsayımına dikkat edilmeli. POS-7 gel-al için `TAKEAWAY` kullanıyor.
+Veritabanı ve port gerektiren testleri yönetici çalıştıracak.
+
 ## Ana dal birleşimi
 
 1. E·S-01/06/08/11/12/13 — mutfak ve yazıcı kayıtlarını uzaktan onay, terminal girişi, mesai ve sürüm denetimiyle birleştir.

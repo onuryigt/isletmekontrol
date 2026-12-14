@@ -287,4 +287,12 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     const broken = good.slice(0, 12) + String((Number(good[12]) + 1) % 10);
     expect((await S.cmd(S.W(), t, { type: 'ADD_ITEM', barcode: broken }, 400)).code).toBe('POS_ITEM_NOT_FOUND');
   });
+
+  it('tartı barkodundaki gramı korur ve tutarı kanalın kilogram fiyatıyla hesaplar', async () => {
+    const item = await S.item({ name: 'Örnek tartım', saleUnit: 'KG', code: '00456', price: 10_000 });
+    await S.admin().post(`/pos/delivery/${S.A.branchId}/prices`)
+      .send({ target: 'item:' + item, channel: 'TAKEAWAY', price: 12_000 }).expect(201);
+    const ticket = await S.ticket(S.W(), [{ barcode: ean('270045601250') }], { save: false });
+    expect(ticket.lines).toMatchObject([{ menuItemId: item, quantity: 1.25, unitPrice: 12_000, total: 15_000 }]);
+  });
 });

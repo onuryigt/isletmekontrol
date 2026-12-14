@@ -175,7 +175,8 @@ describe('satış ekranı yardımcıları', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
     expect(group(posAccess())?.items.map((i) => i.label)).toEqual([
       'Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
-      'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', "Terminaller ve PIN'ler", "PIN'im",
+      'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Paket siparişler',
+      'QR ve mobil menü', "Terminaller ve PIN'ler", "PIN'im",
       'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
       'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
       'Garson zilleri', 'Mutfak raporu', 'Çekmece kaydı',

@@ -97,8 +97,14 @@ describe('Garson telefonu ve yönetici onayı', () => {
       },
       'GET /pos/terminal/work': { tasks: [], present: 1, onBreak: 0, start: true },
       'GET /pos/waiter-calls': { calls: [{ id: 'zil', status: 'OPEN', tableId: 'm', tableName: 'Masa 1', kindLabel: 'Su' }] },
+      'GET /pos/terminal/delivery/inbox': {
+        calls: [{ id: 'qr', kind: 'BILL', tableId: 'm', table: 'Masa 1' }], requests: [], tables: [], bell: false,
+      },
     });
     expect(await screen.findByText('Masa 1 · Su')).toBeVisible();
+    const masa = within(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    expect(await masa.findByText('Su')).toBeVisible();
+    expect(await masa.findByText('Hesap')).toBeVisible();
     expect(screen.getByText('Mesaiyi başlat?')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Sonra' }));
     fireEvent(window, new Event('pos-update-required'));

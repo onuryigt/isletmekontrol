@@ -23,6 +23,7 @@ import { SignupPage } from './pages/auth/SignupPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 import { LegalPage } from './pages/legal/LegalPage';
 import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
+import { deliveryRoutes } from './pages/pos/routes';
 import { posAppRoute, posPanelRoutes } from './pages/pos/routes';
 import { pos6AppRoutes, pos6PanelRoutes } from './pages/pos/pos6Routes';
 import { LandingPage } from './pages/site/LandingPage';
@@ -465,6 +466,7 @@ export function AppRoutes() {
         <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
         {posAppRoute}
         {pos6AppRoutes}
+        {deliveryRoutes}
         <Route
           path="/kiosk"
           element={
