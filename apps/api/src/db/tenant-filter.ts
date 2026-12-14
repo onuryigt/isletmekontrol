@@ -287,6 +287,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosExternalOrder: 'accountId',
   PosQrRequest: 'accountId',
   PosQrVisit: 'accountId',
+  PosQrFeedback: 'accountId',
   PosServiceCall: 'accountId',
   // POS-10a: çevrimdışı kuyruğun eşitleme raporları (docs/pos-cevrimdisi.md).
   PosSyncReport: 'accountId',

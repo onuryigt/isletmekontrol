@@ -55,3 +55,16 @@
 .p7-call {padding:3px 6px;border-radius:7px;background:#ffedbd;color:#664000;font-weight:700;font-size:13px}
 @media (prefers-reduced-motion:no-preference) {.p7-call {animation:p7pulse 1.1s ease-in-out infinite alternate}}
 .p7 .dot.NONE::before {background:#dc9705}
+.p7.olive {--paper:#fffef7;--ink:#2f3922;--accent:#465d29;--soft:#e4efcf;background:#f3f3e4}
+.p7.sea {--paper:#fff;--ink:#193a55;--accent:#125b87;--soft:#d4f1fb;background:#edf8fd}
+.p7.spice {--paper:#fffaf3;--ink:#492218;--accent:#9a361b;--soft:#ffe4cc;background:#fff2e4}
+.p7 .basket {position:sticky;top:4px;z-index:2;gap:6px;border-color:var(--accent);box-shadow:0 4px 16px #10242014;max-height:48dvh;overflow:auto}
+.p7 .basket .scroll {max-height:17dvh}
+.p7 .band {padding:4px 8px;font-weight:700;border-radius:6px}
+.p7 .scheduled {background:#e3efff;color:#124074}
+.p7 .cancelled {background:#ffe5df;color:#8f2415}
+.p7.kiosk {display:grid;align-content:center;gap:20px;text-align:center;justify-items:center}
+.p7.kiosk img {width:min(92vw,920px);height:56dvh;object-fit:contain}
+.p7.kiosk .card {width:min(100%,560px);padding:32px}
+.p7.kiosk button {min-height:64px;font-size:22px}
+.p7.kiosk h2 {font-size:clamp(30px,6vw,58px)}

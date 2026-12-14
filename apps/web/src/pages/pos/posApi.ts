@@ -62,6 +62,10 @@ export function createPosApi(deps: PosApiDeps) {
         if (!res.ok) throw new Error('Gider kaydedildi ancak fiş yüklenemedi. Düzenle ile yeniden deneyin.');
       },
     },
+    kiosk: {
+      get: <T>(path: string) => api.get<T>('/pos/qr/kiosk' + path, NO_ACCOUNT),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos/qr/kiosk' + path, body, NO_ACCOUNT),
+    },
     delivery: {
       get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),

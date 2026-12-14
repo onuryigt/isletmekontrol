@@ -118,6 +118,8 @@ export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: 
   DARK: { bg: '#101820', ink: '#F4F6F9', ready: '#69EDA1' },
   LIGHT: { bg: '#FAFAFA', ink: '#172536', ready: '#006741' },
   CONTRAST: { bg: '#000000', ink: '#FFFFFF', ready: '#FFFF00' },
+  BLUE_ORANGE: { bg: '#092d56', ink: '#f9fbff', ready: '#ffae54' },
+  WARM: { bg: '#fff2df', ink: '#47200e', ready: '#a63309' },
   BRAND: { bg: '#043745', ink: '#FFFFFF', ready: '#7CFFED' },
 };
 export const POS_KDS_NIGHT = { bg: '#10161D', surface: '#202A36', ink: '#FFFFFF', accent: '#B9DFFF' } as const;

@@ -109,4 +109,51 @@ it.each([
     'GET /pos/drawer/log': { items: [], summary: { noSaleOpened: 3 } },
   });
   expect((await screen.findAllByText(title))[0]).toBeVisible();
+  if (key === 'displays') {
+    expect(screen.getByText('Slayt için dosya veya ürün kartı seçin.')).toBeVisible();
+    expect(screen.getByText('Kiosk slaytlarını yönet')).toHaveAttribute('href', '/panel/satis-ekrani/paket/menu#kiosk');
+  }
+});
+
+it('E·P-04/16,17,24–32 · numaratörde sıra, tema, ad uyarısı ve yetkili bağlantı', async () => {
+  const board = { readyMinutes: 5, channels: [], stationIds: [], active: true, sound: true };
+  const link = vi.fn(() => ({ path: '/numarator/deneme', qr: 'data:image/png;base64,AA==' }));
+  panel(POS6_PATHS.boards, {
+    'GET /pos/order-boards': { hasKds: true, warnings: [], boards: [
+      { ...board, id: 'z', name: 'Zemin', theme: 'LIGHT', active: false },
+      { ...board, id: 'a', name: 'Asma', theme: 'DARK' },
+    ] },
+    'POST /pos/order-boards/a/link': link,
+  });
+  expect(await screen.findByText('Ekran adı zorunludur.')).toBeVisible();
+  await screen.findByText('Zemin');
+  const first = () => screen.getAllByText(/^(Zemin|Asma)$/)[0].textContent;
+  expect(first()).toBe('Asma');
+  fireEvent.click(screen.getByRole('button', { name: /Ad ↑/ }));
+  expect(first()).toBe('Zemin');
+  fireEvent.click(screen.getByRole('button', { name: 'Tema' }));
+  expect(first()).toBe('Zemin');
+  fireEvent.click(screen.getByRole('button', { name: 'Aktif' }));
+  fireEvent.click(screen.getByRole('button', { name: /Aktif ↑/ }));
+  expect(first()).toBe('Asma');
+  fireEvent.click(screen.getAllByText('Düzenle')[0]);
+  for (const theme of ['Koyu', 'Mavi ve turuncu', 'Sıcak']) {
+    const choice = screen.getByRole('button', { name: theme });
+    expect(choice.querySelectorAll('span.MuiBox-root')).toHaveLength(2);
+    fireEvent.click(choice);
+    expect(choice).toHaveAttribute('aria-pressed', 'true');
+  }
+  fireEvent.click(screen.getByText('TV bağlantısını oku'));
+  expect(await screen.findByText('Yeni sekmede aç')).toHaveAttribute('href', '/numarator/deneme');
+  const copy = vi.fn().mockResolvedValue(undefined);
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } });
+  try {
+    fireEvent.click(screen.getByText('Bağlantıyı kopyala'));
+    expect(copy).toHaveBeenCalledWith(location.origin + '/numarator/deneme');
+    await screen.findByText('Bağlantı kopyalandı.');
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
 });

@@ -5,16 +5,17 @@ import { API_BASE } from '../../../config';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
 import { newOpId } from '../posApi';
+import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
 
 type Group = Omit<SaleOptionGroup, 'options'> & { options: { id: string; active: boolean; name: string; priceDelta: number; isDefault: boolean }[] };
 type Item = {
   id: string; name: string; names?: Record<string, string>; category?: string; description?: string; imageUrl?: string; calories?: number;
-  allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
+  tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
   slots: { id: string; name: string; components: { menuItemId: string; name: string; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
-export type Menu = { ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style };
+export type Menu = { session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style };
 
 function locationOf(): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
@@ -32,7 +33,16 @@ function Choices({ groups, prefix, show }: { groups: Group[]; prefix: string; sh
       {o.name} {show && o.priceDelta !== 0 && fmtMoney(o.priceDelta)}</label>)}
   </fieldset>)}</>;
 }
-function GuestForm({ item, send, busy }: { item: Item; send: (line: Line) => void; busy: boolean }) {
+function choicesOf(item: Item | undefined, line: Line) {
+  if (!item) return '';
+  const labels = (groups: Group[], picks?: OptionPick[]) => groups.flatMap(g =>
+    g.options.filter(o => picks?.some(p => p.optionId === o.id)).map(o => o.name));
+  return [...labels(item.groups, line.options), ...(line.components ?? []).flatMap(p => {
+    const part = item.slots.find(s => s.id === p.slotId)?.components.find(c => c.menuItemId === p.menuItemId);
+    return part ? [part.name, ...labels(part.groups, p.options)] : [];
+  })].join(' · ');
+}
+function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; send: (line: Line, quick: boolean) => void; busy: boolean }) {
   const [selected, set] = useState(() => item.slots.flatMap(s => s.components.filter(c => c.isDefault).map(c => s.id + c.menuItemId)));
   return <form className="stack" onSubmit={e => {
     e.preventDefault();
@@ -41,7 +51,7 @@ function GuestForm({ item, send, busy }: { item: Item; send: (line: Line) => voi
     const components = item.slots.flatMap(s => s.components.filter(c => selected.includes(s.id + c.menuItemId)).map(c => ({
       slotId: s.id, menuItemId: c.menuItemId, options: picks(s.id + c.menuItemId),
     })));
-    send({ menuItemId: item.id, quantity: Number(f.get('qty')), note: String(f.get('note')), options: picks('options'), components });
+    send({ menuItemId: item.id, quantity: Number(f.get('qty')), note: String(f.get('note')), options: picks('options'), components }, (e.nativeEvent as SubmitEvent).submitter?.id === 'quick-order');
   }}>
     <Choices groups={item.groups} prefix="options" show={item.price !== null} />
     {item.slots.map(s => <fieldset className="card" key={s.id}><legend>{s.name}</legend>
@@ -54,7 +64,8 @@ function GuestForm({ item, send, busy }: { item: Item; send: (line: Line) => voi
     </fieldset>)}
     <div className="grid"><label>Adet<input name="qty" type="number" min={1} max={100} defaultValue={1} required /></label>
       <label>Not<input name="note" maxLength={140} /></label></div>
-    <button className="go" disabled={busy}>Garson onayına gönder</button>
+    <div className="row"><button className="go" disabled={busy}>Sepete ekle</button>
+      {quick && <button id="quick-order" disabled={busy}>Garson onayına gönder</button>}</div>
   </form>;
 }
 export default function MobileMenu() {
@@ -67,57 +78,104 @@ export default function MobileMenu() {
   if (!data) return <main className="p7 full"><h1>Menü</h1>{error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p> : 'Yükleniyor…'}</main>;
   return <GuestMenu menu={data} api={api} />;
 }
-export function GuestMenu({ menu: m, api }: { menu: Menu; api: Client }) {
-  const [session] = useState(newOpId);
+interface Quote { subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
+export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
+  const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
   const [current, setCurrent] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const opened = useRef(false);
+  const [cart, setCart] = useState<Line[]>([]);
+  const [price, setPrice] = useState<Quote>();
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
   const requestId = useRef('');
+  const [quoteError, setQuoteError] = useState('');
+  const [revision, retry] = useState(0);
   const q = m.style;
   const langs = [...new Set(['tr', ...m.items.flatMap(i => Object.keys(i.names ?? {}))])];
   useEffect(() => {
-    if (opened.current) return;
+    if (reset || opened.current) return;
     opened.current = true;
     void api.post('/visit', { session }).catch(() => undefined);
-  }, [session, api]);
+  }, [session, api, reset]);
+  useEffect(() => {
+    if (!cart.length) return;
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        const coords = q.gps ? await locationOf() : {};
+        if (stale) return;
+        const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current });
+        if (!stale) setPrice(result);
+      } catch (e) { if (!stale) setQuoteError(errorText(e)); }
+    }, 150);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [cart, q.gps, revision, session, m.ticketToken, api]);
+  function change(lines: Line[]) {
+    setCart(lines); setPrice(undefined); setQuoteError(''); setNotice(''); requestId.current = newOpId();
+  }
   async function send(kind: string, line?: Line) {
-    if (line && q.validateProductRequest && !confirm('Seçiminiz garson onayına gönderilsin mi?')) return;
+    if (kind === 'ORDER' && q.validateProductRequest && !confirm(q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?')) return;
     setBusy(true); setNotice('');
     try {
       const coords = q.gps ? await locationOf() : {};
-      if (line) {
-        if (!m.ticketToken) throw new Error('Garson masayı açtıktan sonra menüyü yenileyin.');
+      if (kind === 'ORDER') {
         requestId.current ||= newOpId();
-        await api.post('/order', { session, ...coords, line, ticketToken: m.ticketToken, requestId: requestId.current });
-        requestId.current = ''; setCurrent(''); setNotice('Siparişiniz garson onayı bekliyor.');
+        const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current });
+        change([]); setCurrent(''); setReceipts(prev => [{ ...result, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
         await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
       }
     } catch (e) { setNotice(errorText(e)); }
     finally { setBusy(false); }
   }
-  return <main className={'p7 full ' + (q.theme === 'DARK' ? 'dark' : '')} style={{ borderTop: '6px solid ' + q.color }}>
+  if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
+  const canOrder = m.open && (m.table || reset) && m.ticketToken && q.orders;
+  const itemName = (id: string) => {
+    const item = m.items.find(i => i.id === id);
+    return item?.names?.[lang] || item?.name;
+  };
+  return <main className={'p7 full ' + (q.theme ?? '').toLowerCase()} style={{ borderTop: '6px solid ' + q.color }}>
     <div className="guest stack">
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
       <header className="row spread">{q.logo && <img alt="" src={API_BASE + q.logo} className="photo" />}
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
         <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l}>{l.toUpperCase()}</option>)}</select>
       </header>
+      {reset && <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>}
+      {receipts.map(r => <Tracking key={r.id} receipt={r} api={api} session={session} />)}
       {q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', 'Garson çağır'], ['BILL', 'Hesap iste'], ['WATER', 'Su iste']].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}
       {!m.open && <p>Mutfak şu an kapalı.</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 4 }}>{notice}</p>}
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
+      {!!cart.length && <section className="card stack basket">
+        <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + l.quantity, 0)} ürün</h2>
+          <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
+        <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
+          <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts && fmtMoney(price.amounts[i])}</span>
+          <div className="row">
+            <button aria-label={itemName(l.menuItemId) + ' azalt'} disabled={busy} onClick={() => change(cart.flatMap((r, n) => i !== n ? [r] : r.quantity === 1 ? [] : [{ ...r, quantity: r.quantity - 1 }]))}>−</button>
+            {l.quantity}
+            <button aria-label={itemName(l.menuItemId) + ' artır'} disabled={busy || l.quantity >= 100} onClick={() => change(cart.map((r, n) => i === n ? { ...r, quantity: r.quantity + 1 } : r))}>+</button>
+          </div>
+        </div>)}</div>
+        {quoteError && <p role="alert">{quoteError} <button onClick={() => { setQuoteError(''); retry(n => n + 1); }}>Yeniden hesapla</button></p>}
+        {price?.total != null && <div className="row spread">
+          {price.discount > 0 && <span className="tag">Promosyon −{fmtMoney(price.discount)}</span>}
+          {price.service > 0 && <span>Servis {fmtMoney(price.service)}</span>}
+          <strong>Sepet toplamı · {fmtMoney(price.total)}</strong></div>}
+        <button className="go" disabled={!price || busy} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
+      </section>}
       {m.items.map(i => {
         const name = i.names?.[lang] || i.name;
         if (!(name + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))) return null;
         return <article className="card stack" key={i.id}>
           <div className="row spread">
-            <div>{i.category && <small>{i.category}</small>}<h2 lang={lang}>{name}</h2>
+            <div>{i.category && <small>{i.category}</small>}<h2 lang={lang}>{name}</h2>{i.tag && <span className="tag">{i.tag}</span>}
               {i.price !== null && <span className="amount">{fmtMoney(i.price)} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
             </div>
             {i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
@@ -126,13 +184,25 @@ export function GuestMenu({ menu: m, api }: { menu: Menu; api: Client }) {
           {i.allergens && <strong>Alerjenler · {i.allergens}</strong>}
           <button aria-expanded={i.id === current} onClick={() => {
             if (current === i.id) return setCurrent('');
-            setCurrent(i.id); requestId.current = '';
-            void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
+            setCurrent(i.id);
+            if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
           }}>{i.soldOut ? 'Tükendi' : current === i.id ? 'Kapat' : name + ' · Ayrıntılar'}</button>
-          {current === i.id && (m.open && m.table && m.ticketToken && q.orders && !i.soldOut ? <GuestForm item={i} busy={busy} send={line => send('ORDER', line)} /> : <p>{i.soldOut ? 'Ürün tükendi.' : i.description || name}</p>)}
+          {canOrder && !i.soldOut && current !== i.id && !i.groups.length && !i.slots.length &&
+            <button className="go" disabled={busy || cart.length >= 40} onClick={() => {
+              change([...cart, { menuItemId: i.id, quantity: 1 }]);
+              if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
+            }}>{name} · Sepete ekle</button>}
+          {current === i.id && (canOrder && !i.soldOut ? <GuestForm item={i} quick={!cart.length && !q.direct} busy={busy || cart.length >= 40} send={(line, quick) => {
+            if (quick) void send('ORDER', line);
+            else { change([...cart, line]); setCurrent(''); }
+          }} /> : <p>{i.soldOut ? 'Ürün tükendi.' : i.description || name}</p>)}
         </article>;
       })}
-      <footer className="row">{q.social && <a href={q.social} rel="noreferrer">Sosyal medya</a>}{q.reviews && <a href={q.reviews} rel="noreferrer">Google'da yorum yap</a>}</footer>
+      {!reset && <Feedback api={api} session={session} />}
+      {!reset && <footer className="row">
+        {q.instagram && <a href={q.instagram} rel="noreferrer">Instagram</a>}
+        {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}
+        {q.website && <a href={q.website} rel="noreferrer">Web sitesi</a>}{q.social && <a href={q.social} rel="noreferrer">Sosyal medya</a>}{q.reviews && <a href={q.reviews} rel="noreferrer">Google'da yorum yap</a>}</footer>}
     </div>
   </main>;
 }

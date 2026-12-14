@@ -4,7 +4,7 @@ import { fmtMoney } from '../../../lib/format';
 import { readSheetFile } from '../../../lib/sheet';
 import type { Client, Customer, Address } from './types';
 
-const empty = { name: '', kind: 'Bireysel', phone: '', address: '', location: '', note: '' };
+const empty = { name: '', kind: 'Bireysel', phone: '', address: '', location: '', note: '', label: '', contact: '' };
 export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { api: Client; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
   const [query, setQuery] = useState(phone);
   const [list, setList] = useState<Customer[]>([]);
@@ -26,7 +26,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
     return () => { clearTimeout(timer); seq.current++; };
   }, [query, api]);
   function edit(c?: Customer, a?: Address) {
-    setDraft({ name: c?.name ?? '', kind: c?.kind ?? 'Bireysel', phone: c?.phone ?? (/^\+?\d{10,}$/.test(query) ? query : ''), address: a?.address ?? '', note: a?.note ?? '', location: a?.location ?? '', addressId: a?.id });
+    setDraft({ name: c?.name ?? '', kind: c?.kind ?? 'Bireysel', phone: c?.phone ?? (/^\+?\d{10,}$/.test(query) ? query : ''), address: a?.address ?? '', note: a?.note ?? '', location: a?.location ?? '', label: a?.label ?? '', contact: a?.contact ?? '', addressId: a?.id });
     setEditing(true);
   }
   async function run(fn: () => Promise<unknown>, q = query) {
@@ -44,8 +44,8 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
             const table = await readSheetFile(file);
             if (table[0]?.slice(0, 6).join('|') !== 'Ad|Tip|Telefon|Adres|Not|Konum') throw new Error('İndirilen adres şablonunu kullanın.');
             const rows = table.slice(1).map(row => {
-              const [name, kind, phone, address, note, location] = Array.from({ length: 6 }, (_, i) => String(row[i] ?? ''));
-              return { name, kind, phone, address: address || undefined, note, location };
+              const [name, kind, phone, address, note, location, label, contact] = Array.from({ length: 8 }, (_, i) => String(row[i] ?? ''));
+              return { name, kind, phone, address: address || undefined, note, location, ...(table[0].length >= 8 ? { label, contact } : {}) };
             });
             await api.post('/import', { rows });
           }, '');
@@ -59,7 +59,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
       const row = { ...draft, address: draft.address || undefined };
       void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
     }}>
-      <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map((k, i) => <label key={k}>{['Ad', 'Müşteri tipi', 'Telefon', 'Adres', 'Konum', 'Teslim notu'][i]}<input required={i < 3 || !!draft.addressId && k === 'address'} value={draft[k]} onChange={e => setDraft({ ...draft, [k]: e.target.value })} /></label>)}</div>
+      <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map((k, i) => <label key={k}>{['Ad', 'Müşteri tipi', 'Telefon', 'Adres', 'Konum', 'Teslim notu', 'Adres adı', 'İrtibat telefonu'][i]}<input required={i < 3 || !!draft.addressId && k === 'address'} value={draft[k]} onChange={e => setDraft({ ...draft, [k]: e.target.value })} /></label>)}</div>
       <small>Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.</small>
       <div className="row"><button className="go">Kaydet</button><button type="button" onClick={() => setEditing(false)}>Vazgeç</button></div>
     </form>}
@@ -72,7 +72,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
           {c.last && <><small>Son sipariş · {fmtMoney(c.last.ticket.total)}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
         </div>
         {c.addresses.map(a => <div key={a.id} className="rule stack">
-          <p>{a.address} · {a.location} {a.note}</p>
+          <p><strong>{a.label}</strong> {a.contact} {a.address} · {a.location} {a.note}</p>
           <div className="row">{onPick && <button onClick={() => onPick(c, a)}>Bu adrese gönder</button>}
             <button onClick={() => edit(c, a)}>Düzenle</button>
             <button onClick={() => { if (confirm('Adres silinsin mi?')) void run(() => api.post('/address/' + a.id + '/remove', {})); }}>Sil</button>

@@ -8,7 +8,7 @@ import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { AddressBook } from './AddressBook';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
-import { panelPath, payments, statuses, type Panel, type Client, type QrReport } from './types';
+import { panelPath, payments, statuses, when, type Panel, type Client, type QrReport } from './types';
 
 const sections = { siparisler: 'Paket siparişler', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
 export default function DeliveryPanel() {
@@ -28,9 +28,9 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
   const base = '/pos/delivery/' + branchId;
   const client = useMemo<Client>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body) }), [base, api]);
   const [error, setError] = useState('');
-  async function download(type: 'codes' | 'export') {
+  async function download(type: 'codes' | 'export', card?: string) {
     try {
-      const file = await api.download(base + '/' + type, type === 'codes' ? 'masalar.pdf' : 'adresler.xlsx');
+      const file = await api.download(base + '/' + type + (card ? '?card=' + encodeURIComponent(card) : ''), type === 'codes' ? 'masalar.pdf' : 'adresler.xlsx');
       saveBlob(file.blob, file.filename);
     } catch (e) { setError(errorText(e)); }
   }
@@ -38,10 +38,14 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
   if (section === 'rapor') return <Reports api={client} />;
   return <>
     {error && <p role="alert">{error}</p>}
-    {section === 'adresler' ? <AddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={() => download('codes')} />}
+    {section === 'adresler' ? <AddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={card => download('codes', card)} upload={async file => {
+        const form = new FormData();
+        form.append('file', file);
+        return (await api.upload<{ url: string }>(base + '/image', form)).url;
+      }} />}
   </>;
 }
-function Config({ api, section, download }: { api: Client; section: string; download: () => void }) {
+function Config({ api, section, download, upload }: { api: Client; section: string; download: (card?: string) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
@@ -52,7 +56,7 @@ function Config({ api, section, download }: { api: Client; section: string; down
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {section === 'menu' ? <MenuSettings p={p} save={save} download={download} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <>
+    {section === 'menu' ? <MenuSettings p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <>
       <BranchSettings p={p} save={save} />
       <h2>Platformlar ve kurye servisleri</h2><small>Bağlantılar deneme sürücüsünü kullanır. Gerçek anahtar girmeyin.</small>
       {p.platforms.map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}
@@ -80,10 +84,19 @@ export function OrdersPanel({ api }: { api: Client }) {
     <h2>Kurye teslim süreleri</h2>{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</p>)}
   </>;
 }
-function Reports({ api }: { api: Client }) {
+export function Reports({ api }: { api: Client }) {
   const { data: r, error } = useRead<QrReport>(api, '/report');
   if (!r) return error ? <p role="alert">{error}</p> : <Loading />;
   return <div className="grid">
+    <section className="card stack"><h2>Misafir görüşleri</h2>
+      {!r.feedback?.length && <p>Henüz görüş yok.</p>}
+      {r.feedback?.map((entry, i) => <article key={i} className="rule">
+        <small>{when(entry.createdAt, r.timezone)}</small>
+        <p>{entry.stars && entry.stars + ' / 5 ★'} {entry.mood && ({ GOOD: '🙂 İyi', OK: '😐 Orta', BAD: '🙁 Kötü' } as Record<string, string>)[entry.mood]}
+          {entry.recommend != null && (entry.recommend ? ' · Tavsiye ediyor' : ' · Tavsiye etmiyor')}</p>
+        {entry.comment}
+      </article>)}
+    </section>
     <section className="card stack"><h2>Ürün ilgisi</h2><small>Çerezsiz oturumlar · Ödenen adisyonlar satış sayılır.</small>
       {r.products.map((p, i) => <div key={i} className="rule"><strong>{p.name}</strong><p>{p.views} baktı · {p.bought} aldı · %{p.missedBp / 100} bakıp almadı</p><progress value={p.bought} max={p.views} aria-label={p.name} /></div>)}
       <p>Ortalama çağrı yanıtı · {r.answerSeconds ?? '—'} sn</p>

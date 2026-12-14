@@ -75,7 +75,11 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       cfg.platforms[dto.platform] = connection;
     } else {
       if (dto.products.some(item => !defs.items.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
-      for (const url of [dto.logo, dto.cover]) if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || url.includes('..'))) throw new BadRequestException('Katalog görseli seçin.');
+      for (const url of [dto.logo, dto.cover, ...(dto.slides ?? [])]) {
+        if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || !/^\/pos\/images\/[\da-f-]{36}\/[\da-f-]{36}\.(jpg|png|webp)$/.test(url))) {
+          throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
+        }
+      }
       cfg.qr = dto;
     }
   }

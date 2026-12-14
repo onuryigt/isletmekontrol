@@ -42,6 +42,8 @@ export class CustomerDto {
   @IsOptional() @IsUUID() addressId?: string;
   @IsOptional() @IsString() @Length(1, 300) address?: string;
   @IsOptional() @IsString() @MaxLength(140) note?: string;
+  @IsOptional() @IsString() @MaxLength(60) label?: string;
+  @IsOptional() @IsString() @MaxLength(24) contact?: string;
   @IsOptional() @IsString() @MaxLength(120) location?: string;
 }
 export class ImportDto {
@@ -95,6 +97,7 @@ export class RegisterDto {
 }
 export class QrItemDto {
   @IsUUID() itemId!: string;
+  @IsOptional() @IsString() @MaxLength(48) tag?: string;
   @IsBoolean() hidden!: boolean;
   @IsInt() @Min(0) @Max(10000) rank!: number;
   @IsString() @MaxLength(300) description!: string;
@@ -111,7 +114,13 @@ export class MenuDto {
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) start!: string;
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) end!: string;
   @Matches(/^#[a-fA-F0-9]{6}$/) color!: string;
-  @IsIn(['LIGHT', 'DARK']) theme!: string;
+  @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme!: string;
+  @IsOptional() @IsBoolean() kiosk?: boolean;
+  @IsOptional() @IsBoolean() direct?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(200, { each: true }) slides?: string[];
+  @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) instagram?: string;
+  @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) facebook?: string;
+  @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) website?: string;
   @IsString() @MaxLength(120) wifi!: string;
   @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) social!: string;
   @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) reviews!: string;
@@ -129,8 +138,18 @@ export class VisitDto extends GuestDto {
 }
 export class RequestDto extends GuestDto {
   @IsUUID() requestId!: string;
-  @IsObject() @ValidateNested() @Type(() => CartLineDto) line!: CartLineDto;
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => CartLineDto) line?: CartLineDto;
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => CartLineDto) lines?: CartLineDto[];
   @IsString() @MaxLength(64) ticketToken!: string;
+}
+export class FeedbackDto extends GuestDto {
+  @IsOptional() @IsInt() @Min(1) @Max(5) stars?: number;
+  @IsOptional() @IsIn(['GOOD', 'OK', 'BAD']) mood?: string;
+  @IsOptional() @IsBoolean() recommend?: boolean;
+  @IsOptional() @IsString() @MaxLength(500) comment?: string;
+}
+export class TrackDto extends GuestDto {
+  @IsUUID() id!: string;
 }
 export class CallDto extends GuestDto {
   @IsIn(['WAITER', 'WATER', 'BILL']) kind!: string;

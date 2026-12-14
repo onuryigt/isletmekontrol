@@ -4,8 +4,8 @@
  * Panel (POS_MANAGE, şube kapsamında): ad, tema, hazır kalma süresi (1–120 dk),
  * ses, etkin, izlenen istasyonlar ve kanallar. Önkoşul: şubede en az bir KDS
  * ekranı (400 POS_BOARD_NEEDS_KDS). "Hızlı satışta mutfağa gönder" kapalıysa
- * yanıtta uyarı. Gizli anahtar yalnız oluştururken ve yenilerken bir kez
- * döner; veritabanında özeti (sha256) saklanır. Anahtar yenilenince eski
+ * yanıtta uyarı. Liste anahtarı içermez. Yetkili tekil okumada
+ * panoya bağlı şifreli kopya açılır. Anahtar yenilenince eski
  * adres 404 POS_BOARD_NOT_FOUND olur.
  *
  * TV ekranı oturumsuz açılır (`/numarator/:anahtar`): anahtarın özeti
@@ -14,7 +14,8 @@
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { randomBytes } from 'node:crypto';
+import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
@@ -38,6 +39,7 @@ const notFound = (code: 'POS_BOARD_NOT_FOUND' | 'POS_BOARD_INACTIVE') =>
 
 type BoardRow = Prisma.PosOrderBoardGetPayload<object>;
 
+const cipherId = (accountId: string, id: string) => 'pos-board:' + accountId + ':' + id;
 export const newBoardKey = () => BOARD_KEY_PREFIX + randomBytes(24).toString('base64url');
 
 export interface BoardScreen {
@@ -110,8 +112,10 @@ export class PosBoardsService {
       if (!kds) throw bad('POS_BOARD_NEEDS_KDS', 'Numaratör mutfak ekranındaki (KDS) "hazır" bilgisini gösterir; önce bu şubeye bir KDS ekranı ekleyin.');
       await this.checkStations(tx, b.businessId, dto.stationIds);
       const key = newBoardKey();
+      const id = randomUUID();
       const row = await tx.posOrderBoard.create({
         data: {
+          id, keyCipher: sealConnectionSecret(cipherId(access.accountId, id), key),
           accountId: access.accountId,
           businessId: b.businessId,
           branchId: b.id,
@@ -152,12 +156,22 @@ export class PosBoardsService {
     });
   }
 
-  /** Gizli bağlantıyı yeniler: eski adres hemen düşer; yeni anahtar bir kez döner. */
+  link(access: Access, id: string) {
+    return this.db.run(access, async tx => {
+      const { row } = await this.board(tx, access, id);
+      if (!row.keyCipher) throw new BadRequestException('Eski ekran için bağlantıyı bir kez yenileyin.');
+      const key = openConnectionSecret<string>(cipherId(access.accountId, id), row.keyCipher);
+      if (sha256(key) !== row.keyHash) throw notFound('POS_BOARD_NOT_FOUND');
+      return { path: '/numarator/' + key };
+    });
+  }
+
+  /** Anahtar değişince eski adres hemen düşer. */
   rotate(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const { row } = await this.board(tx, access, id);
       const key = newBoardKey();
-      const updated = await tx.posOrderBoard.update({ where: { id: row.id }, data: { keyHash: sha256(key), keyPrefix: key.slice(0, 8), keyRotatedAt: new Date(), lastSeenAt: null } });
+      const updated = await tx.posOrderBoard.update({ where: { id: row.id }, data: { keyCipher: sealConnectionSecret(cipherId(access.accountId, id), key), keyHash: sha256(key), keyPrefix: key.slice(0, 8), keyRotatedAt: new Date(), lastSeenAt: null } });
       return { board: this.view(updated), key, path: `/numarator/${key}` };
     });
   }
@@ -186,8 +200,12 @@ export class PosBoardsService {
         where: { branchId: b.branchId, status: { in: ['OPEN', 'DONE'] }, sentAt: { gte: new Date(now.getTime() - WINDOW_MS) } },
         select: { ticketId: true, ticketNumber: true, callNumber: true, stationId: true, orderType: true, tableName: true, sentAt: true, items: { select: { status: true, readyAt: true } } },
       });
+      const kioskTickets = new Set(b.channels.length && orders.length ? (await tx.posQrRequest.findMany({
+        where: { accountId: r.accountId, branchId: r.branchId, kiosk: true, ticketId: { in: orders.map(o => o.ticketId) } },
+        select: { ticketId: true },
+      })).map(o => o.ticketId) : []);
       const columns = boardColumns(
-        orders.map((o) => ({ ticketId: o.ticketId, ticketNumber: o.ticketNumber, callNumber: o.callNumber, stationId: o.stationId, channel: channelOf(o.orderType, !!o.tableName), sentAt: o.sentAt, items: o.items })),
+        orders.map((o) => ({ ticketId: o.ticketId, ticketNumber: o.ticketNumber, callNumber: o.callNumber, stationId: o.stationId, channel: kioskTickets.has(o.ticketId) ? 'KIOSK' : channelOf(o.orderType, !!o.tableName), sentAt: o.sentAt, items: o.items })),
         { stationIds: b.stationIds, channels: b.channels, readyMinutes: b.readyMinutes, now },
       );
       return {
