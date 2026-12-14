@@ -91,5 +91,6 @@ export const sel = {
   /** Bağlantı paneli (sağ çekmece): eşitleme günlüğü ve "Çakışmaları aç (N)". */
   connPanel: (page) => page.getByRole('region', { name: TEXT.syncLog }),
   panelConflicts: (page) => page.getByRole('button', { name: /^Çakışmaları aç/ }),
-  panelClose: (page) => page.getByRole('button', { name: 'Kapat', exact: true }),
+  /** Panelin (sağ çekmece) kapat düğmesi; bildirimlerin "Kapat"ı ile karışmasın diye çekmeceyle sınırlı. */
+  panelClose: (page) => page.locator('.MuiDrawer-paper').getByRole('button', { name: 'Kapat', exact: true }),
 };

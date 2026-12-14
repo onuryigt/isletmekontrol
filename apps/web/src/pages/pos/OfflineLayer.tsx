@@ -73,14 +73,15 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
         open={!!toast}
         autoHideDuration={toast?.action ? null : toast?.severity === 'error' ? 8000 : 5000}
         onClose={(_, r) => r !== 'clickaway' && closeToast()}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        // Sol altta (katalog üstünde): adisyon panelinin ödeme / Beklet düğmelerini örtmez.
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
       >
         {toast ? (
           <Alert
             severity={toast.severity}
             variant="filled"
             onClose={closeToast}
-            sx={{ minWidth: 320, fontSize: 15, alignItems: 'center' }}
+            sx={{ minWidth: 320, maxWidth: 560, fontSize: 15, alignItems: 'center' }}
             action={
               toast.action === 'conflicts' ? (
                 <Button

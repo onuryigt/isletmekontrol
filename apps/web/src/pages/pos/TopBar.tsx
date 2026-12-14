@@ -67,8 +67,10 @@ export function TopBar({
         minHeight: 60,
         bgcolor: ds.surface,
         borderBottom: `1px solid ${ds.line}`,
-        flexWrap: { xs: 'wrap', md: 'nowrap' },
-        py: { xs: 0.75, md: 0 },
+        // POS-10a: bağlantı göstergesi (sayaçla) eklenince tek satır ancak geniş ekranda sığar; düğme metinleri bölünmez.
+        flexWrap: { xs: 'wrap', lg: 'nowrap' },
+        py: { xs: 0.75, lg: 0 },
+        '& .MuiButton-root': { whiteSpace: 'nowrap', flexShrink: 0 },
       }}
     >
       <Box sx={{ minWidth: 0, mr: 'auto' }}>
