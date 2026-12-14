@@ -118,6 +118,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…2200` | E12 misafir, QR ve kiosk | çalışmada, `20270301002200_pos_misafir` |
 | `…2300` | E11 mobil yönetici ve el terminali | ayrıldı, mevcut kayıtlar kullanılıyor |
 | `…2400` | E15 ayarlar ve son kullanım | ayrıldı, mevcut JSON alanları kullanılıyor |
+| `…2500` | G1 · A01, A06, A16 | `20270301002500_pos_terminal_g1` |
 
 POS-10b için `…1150` önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
 

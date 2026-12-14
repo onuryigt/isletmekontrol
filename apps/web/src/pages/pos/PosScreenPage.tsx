@@ -319,14 +319,12 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     );
   } else if (!deviceToken) {
     screen = (
-      <PairScreen
-        api={api}
-        onPair={async (code, fromDevice) => {
-          const res = fromDevice ? await api.devicePair(code) : await api.pair(code);
-          writeTerminalToken(res.deviceToken);
-          tokenRef.current = res.deviceToken;
+      <PairScreen api={api}
+        onPaired={(token) => {
+          writeTerminalToken(token);
+          tokenRef.current = token;
           setHome(null);
-          setDeviceToken(res.deviceToken);
+          setDeviceToken(token);
         }}
       />
     );

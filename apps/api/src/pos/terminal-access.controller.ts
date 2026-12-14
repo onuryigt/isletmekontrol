@@ -1,5 +1,5 @@
-import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { IsString, Length } from 'class-validator';
+import { Body, Controller, Inject, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { IsString, Length, Matches } from 'class-validator';
 import { randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
 
@@ -20,6 +20,22 @@ import { PosAuthService, sha256 } from './pos-auth.service';
 import type { PosHeaders } from './remote-approval.controller';
 import { PosStaffService } from './staff.service';
 
+import { RateLimit } from '../common/rate-limit';
+import { CreateTerminalDto } from './pos.dto';
+import { PosTerminalsService } from './terminals.service';
+
+class DeviceCodeDto {
+  @IsString() @Matches(/^\d{6}$/) code!: string;
+}
+
+class ActivateDto extends CreateTerminalDto {
+  @IsString() @Matches(/^\d{6}$/) code!: string;
+}
+
+class DeviceStatusDto {
+  @IsString() @Matches(/^ipt_[A-Za-z0-9_-]{43}$/) deviceToken!: string;
+}
+
 class CodeDto {
   @IsString() @Length(43, 43) token!: string;
 }
@@ -28,6 +44,8 @@ const expired = () => new UnauthorizedException({ statusCode: 401, code: 'POS_QR
 
 @Controller('pos/terminal')
 export class TerminalAccessController {
+  @Inject(PosTerminalsService) private readonly terminals!: PosTerminalsService;
+
   constructor(
     private readonly db: PrismaService,
     private readonly auth: PosAuthService,
@@ -35,6 +53,27 @@ export class TerminalAccessController {
     private readonly tasks: TasksService,
     private readonly attendance: AttendanceService,
   ) {}
+
+  @Public()
+  @Post('activation')
+  @RateLimit({ name: 'pos-activation', limit: 20, windowSec: 900, by: ['ip'] })
+  startActivation(@Body() dto: DeviceCodeDto) {
+    return this.terminals.startActivation(dto.code);
+  }
+
+  @Public()
+  @Post('activation/status')
+  @HttpCode(200)
+  activationStatus(@Body() dto: DeviceStatusDto) {
+    return this.terminals.activationStatus(dto.deviceToken);
+  }
+
+  @RequirePermission('POS_MANAGE')
+  @Post('activation/confirm')
+  @RateLimit({ name: 'pos-activate', limit: 20, windowSec: 900, by: ['ip'] })
+  activate(@CurrentAccess() access: Access, @Body() dto: ActivateDto) {
+    return this.terminals.activate(access, dto, dto.code);
+  }
 
   @Public()
   @Post('qr')
@@ -114,6 +153,28 @@ export class TerminalAccessController {
     const pause = breakQr && signQr(key, terminalId, now, 'break');
     const draw = (token: string) => QRCode.toString(appUrl() + '/m/qr#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
     return { shift: await draw(shift.token), pause: pause ? await draw(pause.token) : null, refreshMs: shift.refreshAt.getTime() - now };
+  }
+
+  /** Fatura yalnız başarılı ödemede kesilir. Borç için aynı dönemin son yenilemesini göster. */
+  @Public()
+  @Get('subscription')
+  async subscription(@Headers() h: PosHeaders) {
+    const { access, accountId } = await this.auth.staff(h.authorization, h['x-pos-session']);
+    if (!access.isOwner) return { visible: false };
+    return this.db.run({ accountId }, async tx => {
+      const sub = await tx.subscription.findUnique({ where: { accountId }, select: { status: true, currentPeriodEnd: true } });
+      const profile = await tx.billingProfile.findUnique({ where: { accountId }, select: {
+        name: true, taxId: true, address: true, city: true, email: true,
+      } });
+      const missing = !profile || Object.values(profile).some(value => !value?.trim());
+      const due = sub?.status === 'PAST_DUE';
+      const payment = due ? await tx.payment.findFirst({
+        where: { accountId, kind: 'RENEWAL', status: 'FAILED', periodStart: sub.currentPeriodEnd },
+        orderBy: { createdAt: 'desc' },
+        select: { totalKurus: true, currency: true, periodStart: true, periodEnd: true },
+      }) : null;
+      return { visible: true, missing, due, payment };
+    });
   }
 
   @Public()

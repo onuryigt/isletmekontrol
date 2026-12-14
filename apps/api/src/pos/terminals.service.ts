@@ -273,6 +273,47 @@ export class PosTerminalsService {
     return this.exchange(deviceDigest(proof));
   }
 
+  /** Hesap seçilmeden önce cihazın başlattığı beş dakikalık istek. */
+  startActivation(code: string) {
+    const deviceToken = newTerminalToken();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 300_000);
+    return this.db.run({}, async tx => {
+      await tx.posActivation.deleteMany({ where: { expiresAt: { lte: now } } });
+      const inserted = await tx.posActivation.createMany({
+        data: [{ codeHash: sha256(code), tokenHash: sha256(deviceToken), expiresAt }], skipDuplicates: true,
+      });
+      if (!inserted.count) throw new BadRequestException('Başka bir kod üretin.');
+      return { deviceToken, expiresAt };
+    });
+  }
+
+  activationStatus(token: string) {
+    return this.db.run({}, async tx => {
+      const request = await tx.posActivation.findUnique({
+        where: { tokenHash: sha256(token) }, select: { used: true, expiresAt: true },
+      });
+      return { status: !request || request.expiresAt <= new Date() ? 'expired' : request.used ? 'paired' : 'pending' };
+    });
+  }
+
+  activate(access: Access, dto: CreateTerminalDto, code: string) {
+    return this.db.run(access, async tx => {
+      // createRow şube ve yetkiyi denetler. Kod kullanılamazsa oluşturma da geri alınır.
+      const t = await this.createRow(tx, access, dto);
+      const codeHash = sha256(code);
+      const now = new Date();
+      const claim = await tx.posActivation.updateMany({
+        where: { codeHash, used: false, expiresAt: { gt: now } }, data: { used: true },
+      });
+      if (!claim.count) throw new BadRequestException('Aktivasyon kodu geçersiz, kullanılmış veya süresi dolmuş.');
+      const { tokenHash } = await tx.posActivation.findUniqueOrThrow({ where: { codeHash }, select: { tokenHash: true } });
+      await tx.posTerminal.update({ where: { id: t.id, accountId: access.accountId }, data: { tokenHash, pairedAt: now } });
+      await audit(tx, access, { action: 'pos.terminal_paired', entityType: 'PosTerminal', entityId: t.id, meta: { branchId: t.branchId, deviceInitiated: true } });
+      return { id: t.id };
+    });
+  }
+
   /** Cihaz: eşleme kodunu anahtarla değiştirir. */
   async pair(rawCode: string) {
     const code = normalizePairingCode(rawCode);

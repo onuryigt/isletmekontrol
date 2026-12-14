@@ -538,6 +538,7 @@ export class TicketCommandDto {
   @IsOptional() @IsString() @Length(1, 40) barcode?: string;
   @IsOptional() @IsUUID() lineId?: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) quantity?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 5 }) @Min(0.0005) @Max(9999) measuredKg?: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 40) customer?: string | null;
   @IsOptional() @IsUUID() paymentMethodId?: string;
   /** Kuruş: ödenen tutar (POS-1'de adisyon toplamına eşit olmalı). */

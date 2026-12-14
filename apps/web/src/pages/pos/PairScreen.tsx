@@ -1,9 +1,9 @@
 /** Panelin sekiz karakterli koduyla veya cihazın altı haneli koduyla eşleme. */
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
-import type { PosApi } from './posApi';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
+import type { PosApi } from './posApi';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -14,35 +14,91 @@ export function formatPairingInput(raw: string): string {
   return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
-export function PairScreen({ api, onPair }: {
-  api?: Pick<PosApi, 'deviceCode' | 'deviceTarget'>; onPair(code: string, fromDevice?: boolean): Promise<void>;
-}) {
+type DeviceApi = Pick<PosApi, 'deviceCode' | 'deviceTarget'>;
+type ActivationApi = Pick<PosApi, 'pair' | 'startActivation' | 'activationStatus'>;
+type PairProps =
+  | { api?: DeviceApi; onPair(code: string, fromDevice?: boolean): Promise<void> }
+  | { api: ActivationApi | (ActivationApi & DeviceApi & Pick<PosApi, 'devicePair'>); onPaired(token: string): void };
+type PairRequest = Awaited<ReturnType<PosApi['deviceCode']>>
+  | (Awaited<ReturnType<PosApi['startActivation']>> & { code: string });
+
+export function PairScreen(props: PairProps) {
+  const api = props.api;
+  const onPaired = useRef('onPaired' in props ? props.onPaired : undefined);
+  onPaired.current = 'onPaired' in props ? props.onPaired : undefined;
+  const [request, setRequest] = useState<PairRequest>();
+  const [seconds, setSeconds] = useState(0);
   const ds = useDs();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [request, setRequest] = useState<Awaited<ReturnType<PosApi['deviceCode']>>>();
   const [target, setTarget] = useState<Awaited<ReturnType<PosApi['deviceTarget']>>>();
-  useEffect(() => {
-    if (!request) return;
-    const timer = setTimeout(() => {
-      setRequest(undefined); setTarget(undefined);
-      setError(new Error('Cihaz kodunun süresi doldu. Yeni kod alın.'));
-    }, Math.max(0, Date.parse(request.expiresAt) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [request]);
+  const ready = code.replace('-', '').length === 8;
+
   async function device() {
-    if (!api || busy) return;
+    if (!api || !('deviceCode' in api) || busy) return;
     setBusy(true);
     setError(null);
     try {
-      if (!request) { setTarget(undefined); setRequest(await api.deviceCode()); }
-      else if (!target) setTarget(await api.deviceTarget(request.proof));
-      else await onPair(request.proof, true);
+      if (!request) {
+        setTarget(undefined);
+        setRequest(await api.deviceCode());
+      } else if ('proof' in request) {
+        if (!target) setTarget(await api.deviceTarget(request.proof));
+        else if ('onPair' in props) await props.onPair(request.proof, true);
+        else if ('devicePair' in props.api) props.onPaired((await props.api.devicePair(request.proof)).deviceToken);
+      }
     } catch (err) { setError(err); }
     finally { setBusy(false); }
   }
-  const ready = code.replace('-', '').length === 8;
+
+  async function start() {
+    if (!('onPaired' in props) || busy || request) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+      const code = String(value).padStart(6, '0');
+      const result = await props.api.startActivation(code);
+      setSeconds(300);
+      setRequest({ ...result, code });
+    } catch (e) { setError(e); }
+    finally { setBusy(false); }
+  }
+
+  useEffect(() => {
+    if (!request) return;
+    let active = true;
+    let checking = false;
+    const deadline = Date.parse(request.expiresAt);
+    const expire = () => {
+      active = false;
+      setRequest(undefined);
+      setTarget(undefined);
+      setError(new Error('proof' in request ? 'Cihaz kodunun süresi doldu. Yeni kod alın.' : 'Aktivasyon kodunun süresi doldu. Yeni kod üretin.'));
+    };
+    const timeout = setTimeout(expire, Math.max(0, deadline - Date.now()));
+    if (!api || !('activationStatus' in api) || !('deviceToken' in request)) return () => clearTimeout(timeout);
+    const timer = setInterval(async () => {
+      if (!active) return;
+      const left = Math.ceil((deadline - Date.now()) / 1000);
+      if (left <= 0) return expire();
+      setSeconds(left);
+      if (checking || left % 3) return;
+      checking = true;
+      try {
+        const result = await api.activationStatus(request.deviceToken);
+        if (!active) return;
+        if (result.status === 'paired') {
+          clearTimeout(timeout);
+          clearInterval(timer);
+          onPaired.current?.(request.deviceToken);
+        } else if (result.status === 'expired') expire();
+      } catch { /* Kısa kesintide kod süresi boyunca yeniden dene. */ }
+      finally { checking = false; }
+    }, 1000);
+    return () => { active = false; clearTimeout(timeout); clearInterval(timer); };
+  }, [api, request]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -50,7 +106,8 @@ export function PairScreen({ api, onPair }: {
     setBusy(true);
     setError(null);
     try {
-      await onPair(code);
+      if ('onPair' in props) await props.onPair(code);
+      else props.onPaired((await props.api.pair(code)).deviceToken);
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -80,14 +137,19 @@ export function PairScreen({ api, onPair }: {
             {errorText(error)}
           </Alert>
         )}
-        {request ? <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
-          <Typography>Panelde Terminal ekle bölümüne bu kodu 5 dakika içinde girin.</Typography>
+        {request && 'proof' in request ? <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
+          <Typography>Panelde Terminal ekle bölümündeki Cihaz kodu alanına bu kodu 5 dakika içinde girin.</Typography>
           <Typography aria-label="Cihaz kodu" variant="h4" align="center">{request.code}</Typography>
           {target && <Alert severity="info">{target.businessName} / {target.branchName} / {target.name}</Alert>}
           <Button disabled={busy} variant="contained" onClick={device} sx={{ minHeight: 48 }}>{target ? 'Bu şubeyle eşle' : 'Şubeyi kontrol et'}</Button>
           <Button disabled={busy} onClick={() => { setRequest(undefined); setTarget(undefined); setError(null); }}>Panel koduyla eşle</Button>
         </Stack> : <Stack spacing={2}>
-          <TextField
+          {request && <Box textAlign="center">
+            <Typography>Panelde Terminal ekle bölümündeki Aktivasyon kodu alanına bu kodu yazın.</Typography>
+            <Typography variant="h4" letterSpacing={6} component="p">{request.code}</Typography>
+            <Typography>Otomatik eşleme bekleniyor · {seconds} sn</Typography>
+          </Box>}
+          <TextField disabled={!!request}
             label="Eşleme kodu"
             value={code}
             onChange={(e) => setCode(formatPairingInput(e.target.value))}
@@ -103,10 +165,11 @@ export function PairScreen({ api, onPair }: {
               },
             }}
           />
-          <Button type="submit" variant="contained" size="large" disabled={!ready || busy} sx={{ minHeight: 52, fontSize: 16 }}>
+          <Button type="submit" variant="contained" size="large" disabled={!ready || busy || !!request} sx={{ minHeight: 52, fontSize: 16 }}>
             {busy ? 'Eşleniyor…' : 'Eşle'}
           </Button>
-          {api && <Button onClick={device} disabled={busy} sx={{ minHeight: 48 }}>Cihaz kodu göster</Button>}
+          {!request && api && 'deviceCode' in api && <Button onClick={device} disabled={busy} sx={{ minHeight: 48 }}>Cihaz kodu göster</Button>}
+          {!request && 'onPaired' in props && <Button variant="outlined" disabled={busy} onClick={start}>Aktivasyon kodu üret</Button>}
         </Stack>}
       </Box>
     </Box>

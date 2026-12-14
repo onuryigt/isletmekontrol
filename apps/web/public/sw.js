@@ -14,7 +14,8 @@
 const VERSION = 'v2';
 const SHELL = `shell-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
-const PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon.svg'];
+const RESERVE = 'pos-reserve-v1';
+const PRECACHE = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon.svg'];
 /** Satış ekranının tembel parçaları (Vite: `assets/PosScreenPage-<özet>.js`). */
 const SALE_CHUNK = /(?:assets\/|\.\/)(PosScreenPage-[\w-]+\.js)/g;
 /** Bir parçanın durağan içe aktarımları (`from"./x.js"`, `import"./x.js"`). */
@@ -32,12 +33,20 @@ function matches(re, text) {
 }
 
 /** index.html + bağladığı varlıklar + satış ekranı parçaları (ve bağımlılıkları) önbelleğe. */
-async function precacheApp(htmlResponse) {
+let pendingCache = Promise.resolve();
+function precacheApp(htmlResponse) {
+  pendingCache = pendingCache.catch(() => undefined).then(() => cacheVersion(htmlResponse));
+  return pendingCache;
+}
+
+async function cacheVersion(htmlResponse) {
   const res = htmlResponse || (await fetch('/index.html', { cache: 'no-cache' }));
   if (!res || !res.ok) return;
   const html = await res.clone().text();
   const shell = await caches.open(SHELL);
-  await shell.put('/index.html', res.clone());
+  // Yalnız tüm bağımlılıklar hazır olduğunda son çalışan sürümü değiştir.
+  let complete = true;
+  const reserve = await caches.open(RESERVE);
   const assets = await caches.open(ASSETS);
   const queue = matches(HTML_ASSET, html);
   const seen = new Set();
@@ -49,18 +58,36 @@ async function precacheApp(htmlResponse) {
     if (!hit) {
       try {
         const r = await fetch(url);
-        if (!r.ok) continue;
+        if (!r.ok || r.headers.get('content-type')?.includes('text/html')) { complete = false; continue; }
         await assets.put(url, r.clone());
         hit = r;
       } catch {
+        complete = false;
         continue;
       }
     }
+    if (!(await reserve.match(url))) await reserve.put(url, hit.clone());
     if (!url.endsWith('.js')) continue;
     const text = await hit.text();
     for (const name of matches(STATIC_IMPORT, text)) queue.push(`/assets/${name}`);
     for (const name of matches(SALE_CHUNK, text)) queue.push(`/assets/${name}`);
   }
+  if (!complete || queue.length || !seen.size) return;
+  await reserve.put('/index.html', res.clone());
+  await shell.put('/index.html', res.clone());
+  for (const key of await reserve.keys()) {
+    const path = new URL(key.url).pathname;
+    if (path.startsWith('/assets/') && !seen.has(path)) await reserve.delete(key);
+  }
+}
+
+async function offlinePage() {
+  try {
+    const hit = await caches.match('/index.html');
+    if (hit) return hit;
+  } catch { /* Geçici depoda önbellek tümüyle kapanabilir. */ }
+  return new Response('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Satış ekranı</title><h1>Bağlantı gerekli</h1><p>Bu cihazda satış ekranının yerel kopyası bulunamadı. İnternet gelince yeniden deneyin.</p><a href="">Yeniden dene</a></html>',
+    { headers: { 'Content-Type': 'text/html; charset=utf-8' }, status: 503 });
 }
 
 self.addEventListener('install', (event) => {
@@ -77,7 +104,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== ASSETS).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith('shell-') || k.startsWith('assets-')) && k !== SHELL && k !== ASSETS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -95,16 +122,16 @@ self.addEventListener('fetch', (event) => {
         .then((res) => {
           // Yeni sürüm yayınlandıysa varlıklar arka planda tazelenir.
           if (res.ok) event.waitUntil(precacheApp(res.clone()).catch(() => undefined));
-          return res;
+          return res.status >= 500 && url.pathname.startsWith('/satis') ? offlinePage() : res;
         })
-        .catch(() => caches.match('/index.html')),
+        .catch(offlinePage),
     );
     return;
   }
 
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(req).then(
+      caches.match(req).catch(() => undefined).then(
         (hit) =>
           hit ||
           fetch(req).then((res) => {

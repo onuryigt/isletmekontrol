@@ -219,7 +219,12 @@ export class OfflineRuntime {
     this.log = new SyncLog(this.db);
     this.conn = new Connectivity({
       probe: async () => {
-        await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+        return response.status < 500;
+      },
+      internetProbe: async () => {
+        const response = await raw('/icons/icon.svg', { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(2500) });
+        return response.ok && !!response.headers.get('content-type')?.includes('image/svg');
       },
       browserOnline: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
       ...o.connectivity,

@@ -213,16 +213,20 @@ function CreateDialog(props: {
   const [name, setName] = useState(props.mode === 'here' ? 'Kasa bilgisayarı' : 'Kasa tableti');
   const [code, enter] = useState('');
   const attach = useAccountMutation((api, body: object) => api.post('/pos/terminals/attach', body), POS_TERMINALS_INVALIDATE);
+  const [activation, setActivation] = useState('');
+  const confirm = useAccountMutation((api, body: object) => api.post('/pos/terminal/activation/confirm', body), POS_TERMINALS_INVALIDATE);
   const create = useAccountMutation((api, body: object) => api.post<PosPairingResponse>('/pos/terminals', body), POS_TERMINALS_INVALIDATE);
   const here = useAccountMutation((api, body: object) => api.post<PosPairHereResponse>('/pos/terminals/pair-here', body), POS_TERMINALS_INVALIDATE);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (busy || !name.trim()) return;
     const body = { branchId: props.branchId, name: name.trim() };
     if (props.mode === 'here') here.mutate(body, { onSuccess: props.onPairedHere });
-    else if (code) attach.mutate({ ...body, code }, { onSuccess: props.onAttached });
-    else create.mutate(body, { onSuccess: props.onPairing });
+    else if (code.length === 6) attach.mutate({ ...body, code }, { onSuccess: props.onAttached });
+    else if (activation.length === 6) confirm.mutate({ ...body, code: activation }, { onSuccess: props.onClose });
+    else if (!code && !activation) create.mutate(body, { onSuccess: props.onPairing });
   };
-  const busy = create.isPending || here.isPending || attach.isPending;
+  const busy = create.isPending || here.isPending || attach.isPending || confirm.isPending;
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
       <form onSubmit={submit} noValidate>
@@ -233,21 +237,27 @@ function CreateDialog(props: {
 
             {props.mode === 'here'
               ? `Bu tarayıcı ${props.branchName} şubesinin satış terminali olur ve satış ekranı açılır. Personel burada kendi PIN'iyle satış yapar.`
-              : `${props.branchName} şubesine terminal eklenir; tablette girilecek eşleme kodu verilir.`}
+              : `${props.branchName} şubesine terminal eklemek için cihazdaki kodu ilgili alana yazın. Panelden kod almak için iki alanı da boş bırakın.`}
           </DialogContentText>
           <TextField fullWidth autoFocus label="Terminal adı" value={name} onChange={(e) => setName(e.target.value)} required helperText="Örn. Bar kasası, Bahçe tableti" slotProps={{ htmlInput: { maxLength: 60 } }} />
           <Box sx={{ mt: 2 }}>
-            {props.mode === 'code' && <TextField fullWidth label="Cihaz kodu (isteğe bağlı)" value={code} disabled={busy}
-              onChange={e => enter(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              slotProps={{ htmlInput: { inputMode: 'numeric' } }}
-              helperText="Satış ekranında Cihaz kodu göster ile aldığınız 6 haneyi yazın. Sonra cihazda şubeyi doğrulayın. Panelden kod almak için boş bırakın." />}
-            <ErrorAlert error={attach.error ?? create.error ?? here.error} />
+            {props.mode === 'code' && <Stack spacing={2}>
+              <TextField fullWidth label="Cihaz kodu (isteğe bağlı)" value={code} disabled={busy || !!activation}
+                onChange={e => enter(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }}
+                helperText="Cihaz kodu göster ile aldığınız altı haneyi yazın. Sonra cihazda şubeyi doğrulayın." />
+              <TextField fullWidth label="Aktivasyon kodu" value={activation} disabled={busy || !!code}
+                onChange={e => setActivation(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }}
+                helperText="Aktivasyon kodu üret ile aldığınız altı haneyi yazın. Cihaz otomatik eşlenir." />
+            </Stack>}
+            <ErrorAlert error={attach.error ?? confirm.error ?? create.error ?? here.error} />
           </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={props.onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!code && code.length !== 6)}>
-            {props.mode === 'here' ? 'Terminal yap ve satış ekranını aç' : code ? 'Cihaz kodunu onayla' : 'Ekle ve kod al'}
+          <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!code && code.length !== 6) || (!!activation && activation.length !== 6)}>
+            {props.mode === 'here' ? 'Terminal yap ve satış ekranını aç' : code ? 'Cihaz kodunu onayla' : activation ? 'Cihazı eşle' : 'Ekle ve kod al'}
           </Button>
         </DialogActions>
       </form>
