@@ -6,7 +6,7 @@
 import { API_BASE } from '../../config';
 import type { RequestList } from './approvals';
 import { ApiError, createApi } from '../../api/client';
-import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
+import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 
@@ -106,7 +106,13 @@ export function createPosApi(deps: PosApiDeps) {
     staffPurchaseStatus: (id: string) => api.get<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}`, staff()),
     cancelStaffPurchase: (id: string) => api.delete<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}`, undefined, staff()),
     completeStaffPurchase: (id: string) => api.post<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}/complete`, {}, staff()),
+    // ---- POS-4b ----
+    /** Elle seçilebilen kampanyalar; `ticketId` ile her biri için uygulanır mı ve neden. */
+    promotions: (ticketId?: string | null) => api.get<{ promotions: ManualPromotion[] }>(`/pos/terminal/promotions${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
+    kitchenGet: <T>(path: string) => api.get<T>('/pos/' + path, staff()),
+    kitchenPost: <T>(path: string, body?: unknown) => api.post<T>('/pos/' + path, body, staff()),
+    streamFetch: deps.fetchImpl,
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};
       const t = deps.getDeviceToken();

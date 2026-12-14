@@ -837,6 +837,35 @@ Sale → rapor" zinciri.
     POS_DISCOUNT_INVALID`; kişi başı servis ücreti kişi sayısı girilmeden
     uygulanmaz ya da terminal sorar; POS-4b'de happy hour + satış indirimi
     çakışmasında öncelik kuralı ve "neden" açıklaması görünür.
+- **POS-4b ekleri (yapıldı, `pos/04b-islem-ekleri`):**
+  - *Kapsam:* onay kuralı şube başına (şube kuralı işletme kuralını ezer,
+    `inherit` ile dönüş); onaycı yoksa kural kaydedilmez (422
+    `APPROVER_REQUIRED`), çalışma anında 403 `POS_NO_APPROVER`; 30 günlük
+    kural önizlemesi; onay geçmişi sayfası (süzgeç, bağlam kartı, medyan
+    karar süresi). `UNDO_REMOVE` (silme, iptal, zayi; 15 sn) ve `UNDO_MOVE`
+    (ürün ve masa taşıma; 30 dk). Kişi başı serviste kişi sayısı sorulur.
+    `POS_PRICE_INCREASE`; çoklu kalemde fiyat değişikliği. İkram maliyeti
+    reçeteden; zayi nedenleri stokla ortak, stok zayi kaydında adisyon no.
+    İndirim türünde üst sınır, açıklama zorunlu, rol kısıtı, aktif/pasif,
+    kullanım. Promosyonda elle ve kuponla uygulama, kullanım sınırı,
+    "n birincil → m ikincil" koşulları, gün başına program, aktif/pasif ve
+    arşiv, kullanım ve ciro, bitiş özeti, simülatör, öncelik sırası.
+    Satış ekranında "Kampanya seçiniz", uzun basış/sağ tık menüleri, masa
+    planında sürükle-bırak.
+  - *Kabul:* şube kuralı yalnız o şubede onaya düşürür; onaycısız kural
+    422; silinen ve zayi edilen kalem 15 sn içinde yapan kişi tarafından
+    geri alınır, stok hareketi düzelir; elle kampanya seçilmeden uygulanmaz;
+    hatalı ya da sınırı dolmuş kupon 400 `POS_COUPON_INVALID` ve nedeni;
+    simülatör veritabanına yazmaz.
+  - *Aşamaya bırakılanlar:* uzaktan talep, süre aşımı, onaycı başına
+    bildirim kanalı ve kişi olarak onaycı seçimi POS-10; ödeme silme ve
+    iade kuralının uygulanması, `POS_TAKE_PAYMENT`, ödemeli adisyonda iade
+    akışı, sadakat kartı barkodu POS-5; taşıma/birleştirme/iptal fişi,
+    mutfak fişinde "ZAYİ", işlem notunun fişte görünmesi
+    (`note_visible_on_print`) POS-6; ikram, fiyat, sebep, kuver ve masa
+    raporları, "ikramlar ortalamaya katılmasın", para çekmecesi POS-8;
+    kupon QR'ı POS-7.
+  - *Ayrıntı:* `docs/pos-4b.md`.
 
 ### POS-5: Ödeme, hesap bölme, iade
 - **Durum:** yapıldı (`docs/pos-5.md`); yapılmayanlar orada. Kardo oylaması `docs/pos-kardo-cizelge.md` §8.

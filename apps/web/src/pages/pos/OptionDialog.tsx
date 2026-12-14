@@ -46,7 +46,7 @@ import {
 import { NoteField } from './NoteEditor';
 import { OptionGroupSection } from './OptionGroupSection';
 import { isEditableTarget } from './useBarcode';
-import { Kbd, QtyStepper, useFocusRing } from './ui';
+import { Kbd, QtyStepper, srOnly, useFocusRing } from './ui';
 
 export interface OptionDialogResult {
   options: OptionPick[];
@@ -125,7 +125,7 @@ export function useConditionAnnouncer(groups: readonly SaleOptionGroup[], active
 /** Görünmeyen canlı bölge (aria-live). */
 export function LiveText({ text }: { text: string }) {
   return (
-    <Box role="status" aria-live="polite" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
+    <Box role="status" aria-live="polite" sx={srOnly}>
       {text}
     </Box>
   );

@@ -128,7 +128,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const ticket = await tx.posTicket.findFirstOrThrow({ where: { id: ticketId, branchId }, include: { lines: { where: { removedAt: null } }, payments: true, table: true } });
       const policy = await policyFor(tx, branchId);
       const branch = { id: branchId, businessId: ctx.businessId };
-      const recipients = (await membersWithAccess(tx, accountId)).filter(m => m.membershipId !== requesterId && eligible(m, branch, gate.action, policy)).map(m => m.membershipId);
+      const recipients = (await membersWithAccess(tx, accountId)).filter(m => m.membershipId !== requesterId && gate.allows(m) && eligible(m, branch, gate.action, policy)).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
       const daily = async (types: string[]) => {
@@ -143,7 +143,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const snapshot = json({
         branchName: ctx.branchName, terminalName: ctx.terminalName, tableName: ticket.table?.name, number: ticket.number,
         version: ticket.version, targetVersion: target?.version, total: ticket.total, discountTotal: ticket.discountTotal,
-        lines: ticket.lines.map(l => ({ id: l.id, name: l.name, quantity: Number(l.quantity), unitPrice: l.unitPrice, selected: l.id === command.lineId })),
+        lines: ticket.lines.map(l => ({ id: l.id, name: l.name, quantity: Number(l.quantity), unitPrice: l.unitPrice, selected: l.id === command.lineId || !!command.lineIds?.includes(l.id) || !!command.lines?.some(p => p.lineId === l.id) })),
         payments: ticket.payments.map(p => ({ id: p.id, name: p.name, amount: p.amount })),
         voids, treats, suspicious: voids.count >= 5 || gate.action === 'TICKET_CANCEL' || (gate.percent ?? 0) >= 30,
         reasons: gate.reasons, reason: command.reason, note: command.reasonNote, unitPrice: command.unitPrice,
@@ -245,7 +245,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
           accountId, branchId, businessId: b.businessId, terminalId, terminalName: terminal.name, branchName: b.name, businessName: b.business.name,
           timezone: b.timezone ?? b.business.timezone, currency: b.business.currency, staffName: actor.fullName,
           membershipId: actor.membershipId, access: actor.access, userId: actor.userId,
-        }, ticketId, command, { ...manager, request: { id, action: r.action, amount: r.amount, via: r.decidedVia! } });
+        }, ticketId, command, { ...manager, request: { id, action: r.action, amount: r.amount, via: r.decidedVia!, requestedAt: r.createdAt, decidedAt: r.decidedAt! } });
         const saved = await tx.posApprovalRequest.update({ where: { id }, data: { result: 'APPLIED' } });
         this.announce(saved);
         return saved.result;

@@ -6,7 +6,7 @@ import type { PosApprovalRequest } from '@prisma/client';
 
 import { MemoryPushSender } from '../notifications/push';
 import { MemorySmsSender } from '../phone/sms';
-import { RuleDto } from './ops.dto';
+import { PreviewRuleDto } from './ops.dto';
 import { ACTION_PERMISSION } from './ops-policy';
 import type { MemberAccess } from './members';
 
@@ -20,7 +20,7 @@ export class RemotePolicyDto {
   @IsIn(['WAIT', 'REJECT']) timeout!: 'WAIT' | 'REJECT';
   @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsUUID('all', { each: true }) roles!: string[];
   @IsArray() @ArrayMaxSize(200) @ArrayUnique((p) => p?.membershipId) @Type(() => DestinationDto) @ValidateNested({ each: true }) people!: DestinationDto[];
-  @IsArray() @ArrayMaxSize(8) @ArrayUnique((p) => p?.action) @Type(() => RuleDto) @ValidateNested({ each: true }) rules!: RuleDto[];
+  @IsArray() @ArrayMaxSize(8) @ArrayUnique((p) => p?.action) @Type(() => PreviewRuleDto) @ValidateNested({ each: true }) rules!: PreviewRuleDto[];
 }
 
 export class DecisionDto {
@@ -75,7 +75,7 @@ export function failureCode(error: unknown, action: string) {
     case 'POS_APPROVER_INVALID': case 'not_approver': return 'not_approver';
     case 'NOTE_REQUIRED': return 'note_required';
     case 'TICKET_VERSION': case 'targets_changed': return 'targets_changed';
-    default: return action === 'PRICE_DROP' ? 'price_change_failed' : action === 'PAYMENT_DELETE' ? 'payment_removal_failed' : 'apply_error';
+    default: return action === 'PRICE_DROP' || action === 'PRICE_INCREASE' ? 'price_change_failed' : action === 'PAYMENT_DELETE' ? 'payment_removal_failed' : 'apply_error';
   }
 }
 

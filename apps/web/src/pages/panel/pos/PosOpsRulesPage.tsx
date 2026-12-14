@@ -29,15 +29,20 @@ import {
   TableRow,
   Tabs,
   TextField,
+  type Theme,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { fmtDateTime } from '../../../lib/format';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import type { ApproverRequired, RulesPreview as RulesPreviewData } from '../../../lib/posApprovals';
 import {
   bpInput,
   bpOf,
@@ -62,7 +67,9 @@ import {
 import { POS_PATHS } from '../../../lib/posPanel';
 import { PAYMENT_POLICY_SWITCHES, type PaymentPolicy, paymentPolicyOf, policyHasPayment, TIP_DISTRIBUTION_TEXT, type TipDistribution } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
-import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
+import { useSession } from '../../../lib/session';
+import { useDebounced } from '../../../lib/useDebounced';
+import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { DiscountsTab, ReasonsTab } from './OpsLists';
 
@@ -70,8 +77,7 @@ const TABS = [
   { value: 'servis', label: 'Servis ücreti ve indirim' },
   { value: 'indirimler', label: 'İndirim türleri' },
   { value: 'sebepler', label: 'Sebepler' },
-  { value: 'onay', label: 'Onay kuralları' },
-  { value: 'limitler', label: 'Rol limitleri' },
+  { value: 'onay', label: 'Onay kuralları ve rol limitleri' },
   { value: 'odeme', label: 'Ödeme' },
 ] as const;
 type TabValue = (typeof TABS)[number]['value'];
@@ -83,7 +89,15 @@ export function PosOpsRulesPage() {
   const leave = useLeaveGuard(dirty, 'İşlem kurallarında kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.');
   const [params, setParams] = useSearchParams();
   const raw = params.get('sekme');
-  const tab: TabValue = TABS.some((t) => t.value === raw) ? (raw as TabValue) : 'servis';
+  // Eşik ve rol limitleri aynı ekranda; eski `?sekme=limitler` adresi o bölüme iner.
+  const tab: TabValue = raw === 'limitler' ? 'onay' : TABS.some((t) => t.value === raw) ? (raw as TabValue) : 'servis';
+  const [rulesDirty, setRulesDirty] = useState(false);
+  const [limitsDirty, setLimitsDirty] = useState(false);
+  // Onay sekmesinde iki form var: biri bile değiştiyse sayfa "kaydedilmemiş" sayılır.
+  useEffect(() => setDirty(rulesDirty || limitsDirty), [rulesDirty, limitsDirty]);
+  useEffect(() => {
+    if (raw === 'limitler') document.getElementById('rol-limitleri')?.scrollIntoView?.({ block: 'start' });
+  }, [raw, ops.data]);
   const setTab = (v: TabValue) =>
     setParams(
       (prev) => {
@@ -134,9 +148,15 @@ export function PosOpsRulesPage() {
                 {tab === 'servis' && <PolicyTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
                 {tab === 'indirimler' && <DiscountsTab data={data} />}
                 {tab === 'sebepler' && <ReasonsTab data={data} />}
-                {tab === 'onay' && <RulesTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
-                {tab === 'limitler' && <LimitsTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
-                {tab === 'odeme' && <PaymentPolicyTab key={data.business.id} data={data} onDirtyChange={setDirty} />}
+                {tab === 'onay' && (
+                  <Stack spacing={3}>
+                    <RulesTab key={data.business.id} data={data} onDirtyChange={setRulesDirty} guard={leave.guard} />
+                    <Box id="rol-limitleri" sx={{ scrollMarginTop: 80 }}>
+                      <LimitsTab key={data.business.id} data={data} onDirtyChange={setLimitsDirty} />
+                    </Box>
+                  </Stack>
+                )}
+                {tab === 'odeme' && <PaymentPolicyTab key={data.business.id} data={data} onDirtyChange={setRulesDirty} />}
               </Box>
             </>
           )}
@@ -444,6 +464,8 @@ function PolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: b
 // ---- Onay kuralları ----
 
 interface RuleDraft {
+  /** Şube kapsamında: şubeye özel kural var mı (yoksa işletme kuralı geçerli). İşletme kapsamında hep true. */
+  own: boolean;
   enabled: boolean;
   threshold: string;
 }
@@ -451,50 +473,135 @@ interface RuleDraft {
 /** Eşik metni → kuruş; boş 0, geçersizse null. */
 const thresholdOf = (text: string): number | null => (text.trim() === '' ? 0 : kurusOf(text));
 
-function RulesTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: boolean): void }) {
+/** Kural kapsamı adreste (`?kapsam=<şube>`); boş = işletme geneli. */
+function RulesTab({ data, onDirtyChange, guard }: { data: OpsAdmin; onDirtyChange(d: boolean): void; guard(run: () => void): void }) {
+  const [params, setParams] = useSearchParams();
+  const branches = data.branches ?? [];
+  const raw = params.get('kapsam') ?? '';
+  const branchId = branches.some((b) => b.id === raw) ? raw : '';
+  const setScope = (id: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set('kapsam', id);
+        else next.delete('kapsam');
+        return next;
+      },
+      { replace: true },
+    );
+  const ownCount = (id: string) => (data.branchRules ?? []).filter((r) => r.branchId === id).length;
+  return (
+    <Stack spacing={2}>
+      {branches.length > 0 && (
+        <TextField
+          select
+          label="Kural kapsamı"
+          value={branchId}
+          onChange={(e) => guard(() => setScope(e.target.value))}
+          helperText="Şubeye özel kural, o işlem için işletme kuralının yerine geçer. Şube kuralı yoksa şube işletme kuralını kullanır."
+          sx={{ maxWidth: 420 }}
+        >
+          <MenuItem value="">İşletme geneli</MenuItem>
+          {branches.map((b) => (
+            <MenuItem key={b.id} value={b.id}>
+              {b.name}
+              {ownCount(b.id) ? ` · ${ownCount(b.id)} özel kural` : ' · işletme kuralını kullanıyor'}
+              {b.approverCount === 0 ? ' · onaycı yok' : ''}
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
+      <RulesForm key={branchId || 'business'} data={data} branchId={branchId} onDirtyChange={onDirtyChange} />
+    </Stack>
+  );
+}
+
+function ruleBase(data: OpsAdmin, branchId: string): Record<string, RuleDraft> {
+  return Object.fromEntries(
+    data.rules.map((r) => {
+      const own = branchId ? (data.branchRules ?? []).find((b) => b.branchId === branchId && b.action === r.action) : undefined;
+      const src = own ?? r;
+      return [r.action, { own: !branchId || !!own, enabled: src.enabled, threshold: src.threshold ? kurusInput(src.threshold) : '' }];
+    }),
+  ) as Record<string, RuleDraft>;
+}
+
+function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId: string; onDirtyChange(d: boolean): void }) {
   const ds = useDs();
-  const base = Object.fromEntries(data.rules.map((r) => [r.action, { enabled: r.enabled, threshold: r.threshold ? kurusInput(r.threshold) : '' }])) as Record<string, RuleDraft>;
+  const base = ruleBase(data, branchId);
   const [draft, setDraft] = useState<Record<string, RuleDraft>>(base);
   const [saved, setSaved] = useState(false);
   const save = useAccountMutation((api, body: object) => api.put('/pos/ops/rules', body), POS_OPS_INVALIDATE);
-  const key = (d: Record<string, RuleDraft>) => JSON.stringify(data.rules.map((r) => [d[r.action]?.enabled ?? false, thresholdOf(d[r.action]?.threshold ?? '') ?? `?${d[r.action]?.threshold}`]));
+  const branch = (data.branches ?? []).find((b) => b.id === branchId);
+  const key = (d: Record<string, RuleDraft>) =>
+    JSON.stringify(data.rules.map((r) => [d[r.action]?.own, d[r.action]?.own ? [d[r.action]?.enabled ?? false, thresholdOf(d[r.action]?.threshold ?? '') ?? `?${d[r.action]?.threshold}`] : null]));
   const dirty = key(draft) !== key(base);
   useReportDirty(dirty, onDirtyChange);
-  const bad = data.rules.filter((r) => thresholdOf(draft[r.action]?.threshold ?? '') === null);
+  const bad = data.rules.filter((r) => draft[r.action].own && thresholdOf(draft[r.action]?.threshold ?? '') === null);
   const problem = bad.length ? `${bad[0].label} eşiğini TL olarak yazın (ör. 250 ya da 99,90; boş = her zaman).` : null;
   const set = (action: string, patch: Partial<RuleDraft>) => {
     setSaved(false);
+    save.reset();
     setDraft((d) => ({ ...d, [action]: { ...d[action], ...patch } }));
+  };
+  /** Kuralın şu an geçerli değeri (şube kuralı yoksa işletme kuralı). */
+  const effective = (r: OpsAdmin['rules'][number]) => {
+    const d = draft[r.action];
+    return d.own ? { enabled: d.enabled, threshold: thresholdOf(d.threshold) } : { enabled: r.enabled, threshold: r.threshold };
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!dirty || problem) return;
-    save.mutate(
-      { businessId: data.business.id, rules: data.rules.map((r) => ({ action: r.action, enabled: draft[r.action].enabled, threshold: thresholdOf(draft[r.action].threshold)! })) },
-      { onSuccess: () => setSaved(true) },
-    );
+    const rules = data.rules.map((r) => {
+      const d = draft[r.action];
+      if (branchId && !d.own) return { action: r.action, inherit: true };
+      return { action: r.action, enabled: d.enabled, threshold: thresholdOf(d.threshold)! };
+    });
+    save.mutate({ businessId: data.business.id, ...(branchId ? { branchId } : {}), rules }, { onSuccess: () => setSaved(true) });
   };
+  const required = approverRequired(save.error);
+  const noApprover = branchId ? branch?.approverCount === 0 : data.approverCount === 0;
+  const scopeName = branchId ? (branch?.name ?? 'Bu şube') : 'İşletme geneli';
+  const previewRules = problem
+    ? null
+    : data.rules.map((r) => {
+        const e = effective(r);
+        return { action: r.action, enabled: e.enabled, threshold: e.threshold ?? 0 };
+      });
 
   return (
-    <Box component="form" onSubmit={submit} noValidate>
-      <SectionCard title="Onay kuralları" subtitle="Açık kuraldaki işlem, tutarı eşik ve üstündeyse yerinde yöneticinin PIN'iyle onaylanmadan yapılamaz. Eşik 0 ya da boşsa işlem her zaman onay ister.">
+    <Box component="form" onSubmit={submit} noValidate aria-label="Onay kuralları formu">
+      <SectionCard
+        title={branchId ? `Onay kuralları: ${scopeName}` : 'Onay kuralları'}
+        subtitle="Açık kuraldaki işlem, tutarı eşik ve üstündeyse yerinde yöneticinin PIN'iyle onaylanmadan yapılamaz. Eşik 0 ya da boşsa işlem her zaman onay ister."
+      >
         <Alert severity="info" icon={false} sx={{ mb: 2 }}>
           <Typography sx={{ fontSize: 13.5 }}>
             Onay satış ekranında, yanındaki yönetici kendi PIN'ini girerek verir. Uzaktan (telefondan) onay POS-10 aşamasında gelecek. "İşlemleri onaylama" yetkisi olan roller (onaycılar) kurallardan ve rol limitlerinden muaftır. Yetkisi olmayan kişi de işlemi
             yapabilir ama her seferinde onay gerekir.
           </Typography>
           <Typography sx={{ fontSize: 13.5, mt: 0.75 }}>
-            Eşik işletme genelidir; roller arasında fark koymak için{' '}
-            <Box component={RouterLink} to={`${POS_PATHS.opsRules}?sekme=limitler`} sx={{ color: ds.accent }}>
+            Eşik kapsam içindeki herkes için aynıdır; roller arasında fark koymak için aşağıdaki{' '}
+            <Box component="a" href="#rol-limitleri" sx={{ color: ds.accent }}>
               rol limitlerini
             </Box>{' '}
             kullanın.
           </Typography>
         </Alert>
+        {noApprover && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {branchId ? `${scopeName} şubesinde` : 'Bu işletmede'} onay verebilecek kimse yok: satış ekranı PIN'i ve "İşlemleri onaylama" yetkisi olan bir kişi gerekir. Bu durumda açık kural kaydedilemez.{' '}
+            <Box component={RouterLink} to={POS_PATHS.terminals} sx={{ color: 'inherit', fontWeight: 600 }}>
+              PIN tanımlamak için Terminaller ve PIN'ler
+            </Box>
+          </Alert>
+        )}
         <Stack component="ul" aria-label="Onay kuralları" divider={<Box component="li" aria-hidden sx={{ borderTop: `1px solid ${ds.line}`, listStyle: 'none' }} />} sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${ds.line}`, borderRadius: 3 }}>
           {data.rules.map((r) => {
             const d = draft[r.action];
             const t = thresholdOf(d.threshold);
+            const blocked = !!required?.actions.includes(r.action);
+            const overrides = !branchId ? (data.branchRules ?? []).filter((b) => b.action === r.action) : [];
             return (
               <Stack
                 key={r.action}
@@ -504,42 +611,173 @@ function RulesTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: bo
                 spacing={1.5}
                 justifyContent="space-between"
                 alignItems={{ sm: 'center' }}
-                sx={{ px: 2, py: 1.5 }}
+                sx={{ px: 2, py: 1.5, bgcolor: blocked ? ds.critSoft : undefined }}
               >
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <FormControlLabel
-                    control={<Switch checked={d.enabled} disabled={save.isPending} onChange={(e) => set(r.action, { enabled: e.target.checked })} />}
-                    label={<Typography sx={{ fontWeight: 600, fontSize: 14 }}>{r.label}</Typography>}
-                    sx={{ mr: 0 }}
-                  />
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ pl: { xs: 0, sm: 6.5 } }}>
+                  {d.own ? (
+                    <FormControlLabel
+                      control={<Switch checked={d.enabled} disabled={save.isPending} onChange={(e) => set(r.action, { enabled: e.target.checked })} />}
+                      label={<Typography sx={{ fontWeight: 600, fontSize: 14 }}>{r.label}</Typography>}
+                      sx={{ mr: 0 }}
+                    />
+                  ) : (
+                    <Typography sx={{ fontWeight: 600, fontSize: 14, minHeight: 38, display: 'flex', alignItems: 'center' }}>{r.label}</Typography>
+                  )}
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ pl: { xs: 0, sm: d.own ? 6.5 : 0 } }}>
                     <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>
-                      {d.enabled ? (t === null ? 'Eşik geçersiz' : thresholdText(t)) : 'Kural kapalı'}
+                      {d.own
+                        ? d.enabled
+                          ? t === null
+                            ? 'Eşik geçersiz'
+                            : thresholdText(t)
+                          : 'Kural kapalı'
+                        : `İşletme kuralını kullanıyor: ${r.enabled ? thresholdText(r.threshold) : 'kural kapalı'}`}
                       {OPS_PERMISSION_TEXT[r.permission] ? ` · ${OPS_PERMISSION_TEXT[r.permission]} olmayan her zaman onay ister` : ''}
                     </Typography>
                     {/* POS-5 geldi: ödeme silme ve iade kuralları artık etkin; eski sunucunun "POS-5" notu gösterilmez. */}
                     {r.laterStage && r.laterStage !== 'POS-5' && <StatusBadge status="info" label={`Ödeme aşamasıyla (${r.laterStage}) etkin olur`} />}
+                    {branchId && d.own && <StatusBadge status="behind" label="Şubeye özel" />}
                   </Stack>
+                  {overrides.length > 0 && (
+                    <Typography sx={{ fontSize: 12.5, color: ds.ink2, mt: 0.25 }}>
+                      Şube kuralı: {overrides.map((o) => `${o.branchName ?? 'şube'} (${o.enabled ? thresholdText(o.threshold).toLocaleLowerCase('tr') : 'kapalı'})`).join('; ')}
+                    </Typography>
+                  )}
                 </Box>
-                <TextField
-                  size="small"
-                  label="Eşik"
-                  value={d.threshold}
-                  disabled={save.isPending || !d.enabled}
-                  onChange={(e) => set(r.action, { threshold: e.target.value })}
-                  error={t === null}
-                  placeholder="0"
-                  slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': `${r.label} eşiği` }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
-                  sx={{ width: { xs: '100%', sm: 160 }, flexShrink: 0 }}
-                />
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }} flexWrap="wrap" useFlexGap>
+                  {d.own && (
+                    <TextField
+                      size="small"
+                      label="Eşik"
+                      value={d.threshold}
+                      disabled={save.isPending || !d.enabled}
+                      onChange={(e) => set(r.action, { threshold: e.target.value })}
+                      error={t === null}
+                      placeholder="0"
+                      slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': `${r.label} eşiği` }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
+                      sx={{ width: { xs: '100%', sm: 160 } }}
+                    />
+                  )}
+                  {branchId &&
+                    (d.own ? (
+                      <Button onClick={() => set(r.action, { own: false, enabled: r.enabled, threshold: r.threshold ? kurusInput(r.threshold) : '' })} disabled={save.isPending} sx={{ minHeight: 44, whiteSpace: 'nowrap' }} aria-label={`${r.label}: işletme kuralına dön`}>
+                        İşletme kuralına dön
+                      </Button>
+                    ) : (
+                      <Button variant="outlined" onClick={() => set(r.action, { own: true })} disabled={save.isPending} sx={{ minHeight: 44, whiteSpace: 'nowrap' }} aria-label={`${r.label}: şubeye özel kural`}>
+                        Şubeye özel kural
+                      </Button>
+                    ))}
+                </Stack>
               </Stack>
             );
           })}
         </Stack>
       </SectionCard>
-      <ErrorAlert error={save.error} />
+      {required ? (
+        <Alert severity="error" role="alert" sx={{ mt: 2 }}>
+          <Typography sx={{ fontWeight: 600, fontSize: 14 }}>Bu kapsamda onay verebilecek, PIN'i olan kimse yok; kurallar kaydedilmedi.</Typography>
+          <Typography sx={{ fontSize: 13.5, mt: 0.5 }}>
+            Etkilenen işlemler: {required.actions.map((a) => data.rules.find((r) => r.action === a)?.label ?? a).join(', ')}. Bu işlemlerin kuralını kapatın ya da bir yöneticiye "İşlemleri onaylama" yetkisi ve satış ekranı PIN'i tanımlayın (
+            <Box component={RouterLink} to={POS_PATHS.terminals} sx={{ color: 'inherit', fontWeight: 600 }}>
+              Terminaller ve PIN'ler
+            </Box>
+            ).
+          </Typography>
+        </Alert>
+      ) : (
+        <ErrorAlert error={save.error} />
+      )}
+      <RulesPreview businessId={data.business.id} branchId={branchId || undefined} rules={previewRules} labels={Object.fromEntries(data.rules.map((r) => [r.action, r.label]))} />
       <SaveBar dirty={dirty} problem={problem} busy={save.isPending} saved={saved} label="Kuralları kaydet" onReset={() => setDraft(base)} />
     </Box>
+  );
+}
+
+/** 422 APPROVER_REQUIRED yanıtı (yoksa null). */
+function approverRequired(err: unknown): ApproverRequired | null {
+  if (!(err instanceof ApiError) || err.code !== 'APPROVER_REQUIRED') return null;
+  const d = (err.details ?? {}) as Partial<ApproverRequired>;
+  return { code: 'APPROVER_REQUIRED', actions: Array.isArray(d.actions) ? d.actions : [], branchId: d.branchId, message: err.message };
+}
+
+/**
+ * "Son 30 günde kaç işlem onaya düşerdi": taslak değiştikçe (bekleyerek)
+ * sunucuya sorulur; mevcut kurallarla yan yana.
+ */
+function RulesPreview({ businessId, branchId, rules, labels }: { businessId: string; branchId?: string; rules: { action: string; enabled: boolean; threshold: number }[] | null; labels: Record<string, string> }) {
+  const ds = useDs();
+  const { api, accountId } = useSession();
+  const body = rules ? JSON.stringify({ businessId, ...(branchId ? { branchId } : {}), rules }) : null;
+  const settled = useDebounced(body, 600);
+  const q = useQuery({
+    queryKey: ['pos-ops-preview', accountId, settled],
+    queryFn: () => api.post<RulesPreviewData>('/pos/ops/rules/preview', JSON.parse(settled!)),
+    enabled: !!accountId && !!settled,
+    placeholderData: (prev) => prev,
+    staleTime: 60_000,
+  });
+  const p = q.data;
+  const shown = p ? p.actions.filter((a) => a.current.count || a.proposed.count) : [];
+  const waiting = body !== settled || q.isFetching;
+  const signed = (n: number, money = false) => (n === 0 ? (money ? fmtMoney(0) : '0') : `${n > 0 ? '+' : '−'}${money ? fmtMoney(Math.abs(n)) : Math.abs(n).toLocaleString('tr-TR')}`);
+  return (
+    <SectionCard
+      title="Son 30 günde kaç işlem onaya düşerdi"
+      subtitle="Kuralları değiştirdikçe güncellenir: şu anki kurallarla ve bu taslakla son 30 günün işlemlerinden kaçı onay isterdi."
+    >
+      <Box aria-live="polite" aria-busy={waiting}>
+        {!rules ? (
+          <Typography sx={{ fontSize: 13.5, color: ds.ink3 }}>Önizleme için eşikleri geçerli girin.</Typography>
+        ) : q.isError ? (
+          <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
+        ) : !p ? (
+          <Loading label="Önizleme hesaplanıyor" rows={2} />
+        ) : (
+          <Stack spacing={1.5}>
+            {p.truncated && <Alert severity="warning">Çok işlem var; önizleme en yeni 50.000 işlemden hesaplandı.</Alert>}
+            {shown.length === 0 ? (
+              <Typography sx={{ fontSize: 13.5 }}>Son 30 günde bu kurallara takılacak işlem yok.</Typography>
+            ) : (
+              <Box component="ul" aria-label="Önizleme" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}>
+                {shown.map((a) => (
+                  <Card key={a.action} component="li" variant="outlined" aria-label={labels[a.action] ?? a.label} sx={{ p: 1.5 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+                      <Typography fontWeight={700}>{labels[a.action] ?? a.label}</Typography>
+                      <StatusBadge status={a.delta.count > 0 ? 'behind' : a.delta.count < 0 ? 'ahead' : 'info'} label={`Fark ${signed(a.delta.count)} · ${signed(a.delta.amount, true)}`} />
+                    </Stack>
+                    <Box component="dl" sx={{ m: 0, mt: 0.75, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 1.5, rowGap: 0.25, fontSize: 13.5 }}>
+                      <Box component="dt" sx={{ color: 'text.secondary' }}>
+                        Şu an
+                      </Box>
+                      <Box component="dd" sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>
+                        {a.current.count.toLocaleString('tr-TR')} işlem · {fmtMoney(a.current.amount)}
+                      </Box>
+                      <Box component="dt" sx={{ color: 'text.secondary' }}>
+                        Yeni kuralla
+                      </Box>
+                      <Box component="dd" sx={{ m: 0, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                        {a.proposed.count.toLocaleString('tr-TR')} işlem · {fmtMoney(a.proposed.amount)}
+                        {a.proposed.count ? ` (günde ${a.proposed.perDay.toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : ''}
+                      </Box>
+                    </Box>
+                    {a.proposed.topStaff.length > 0 && (
+                      <Typography sx={{ fontSize: 12.5, color: ds.ink2, mt: 0.5 }}>
+                        En çok düşen: {a.proposed.topStaff.map((s) => `${s.name} (${s.count.toLocaleString('tr-TR')})`).join(', ')}
+                      </Typography>
+                    )}
+                  </Card>
+                ))}
+              </Box>
+            )}
+            <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>
+              Yalnız kural tartılır: yetkisi olmadığı ya da rol limitini aştığı için zaten onay isteyen işlemler bu sayıya ayrıca eklenmez. Onaycıların kendi işlemleri kurallardan muaf olduğu için sayılmadı
+              {p.approverEventsExcluded ? ` (${p.approverEventsExcluded.toLocaleString('tr-TR')} işlem)` : ''}. Saat dilimi: {p.timezone}.
+            </Typography>
+          </Stack>
+        )}
+      </Box>
+    </SectionCard>
   );
 }
 
@@ -565,7 +803,8 @@ function limitValue(unit: 'percent' | 'money' | 'count', text: string): number |
 
 function LimitsTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: boolean): void }) {
   const ds = useDs();
-  const narrow = useNarrow();
+  // Altı alanlı tablo lg altında sığmıyordu (son sütunlar kesiliyordu): kart görünümü.
+  const narrow = useMediaQuery((t: Theme) => t.breakpoints.down('lg'));
   const editable = data.limits.filter((l) => !l.approver);
   const base = Object.fromEntries(editable.map((l) => [l.roleId, Object.fromEntries(LIMIT_FIELDS.map((f) => [f.key, limitInput(f.unit, l[f.key])])) as LimitDraft]));
   const [draft, setDraft] = useState<Record<string, LimitDraft>>(base);
@@ -691,7 +930,7 @@ function LimitsTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: b
         )}
         {data.limits.length > 0 && (
           <Typography sx={{ fontSize: 12.5, color: ds.ink3, mt: 1.5 }}>
-            Hesap sahibi listede yer almaz; ona limit konmaz. Onay kuralının eşiği bütün işletme için tektir; rol limiti ise rolden role değişir — iki kural birlikte uygulanır.
+            Hesap sahibi listede yer almaz; ona limit konmaz. Onay kuralının eşiği kapsamdaki (işletme ya da şube) herkes için tektir; rol limiti ise rolden role değişir — iki kural birlikte uygulanır.
           </Typography>
         )}
       </SectionCard>

@@ -1,0 +1,569 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { after, before, describe, it } from 'node:test';
+
+import { normalizeConfig } from '../src/config.js';
+import { barcode, cmd, encodeCp857, encodeDocument, ean13Check, qr, renderText, wrap } from '../src/yazdirma/escpos.js';
+import { AckOutbox, PrintedSet, PrintQueue } from '../src/yazdirma/kuyruk.js';
+import { Bridge } from '../src/yazdirma/kopru.js';
+import { SseParser } from '../src/yazdirma/sse.js';
+import { createAgDriver, readStatus } from '../src/yazdirma/suruculer/ag.js';
+import { resolvePrinter } from '../src/yazdirma/suruculer/index.js';
+import { createUsbDriver } from '../src/yazdirma/suruculer/usb.js';
+import { parseScaleLine, createScale } from '../src/yazdirma/tarti.js';
+
+const tmp = () => mkdtempSync(join(tmpdir(), 'kasa-kopru-'));
+const hex = (b) => Buffer.from(b).toString('hex');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function until(fn, ms = 3000, label = 'koşul') {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await sleep(10);
+  }
+  throw new Error(`${label} ${ms} ms içinde sağlanmadı`);
+}
+
+/** Sahte ağ yazıcısı: gelen baytları bağlantı başına kaydeder. */
+function fakePrinter({ status = null, pause = false } = {}) {
+  const jobs = [];
+  const sockets = new Set();
+  const server = net.createServer({ pauseOnConnect: pause }, (s) => {
+    sockets.add(s);
+    if (pause) return; // hiç okumaz, yanıt vermez
+    const chunks = [];
+    s.on('data', (d) => {
+      chunks.push(d);
+      // Durum sorgusu (DLE EOT 2 + DLE EOT 4) gelince yanıtla.
+      if (status && Buffer.concat(chunks).includes(Buffer.from([0x10, 0x04, 0x04]))) s.write(Buffer.from(status));
+    });
+    s.on('end', () => {
+      jobs.push(Buffer.concat(chunks));
+      s.end();
+    });
+    s.on('error', () => {});
+  });
+  return {
+    jobs,
+    start: () => new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server.address().port))),
+    stop: () =>
+      new Promise((ok) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => ok());
+      }),
+  };
+}
+
+const freePort = () =>
+  new Promise((ok) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => ok(p));
+    });
+  });
+
+/** Panelin köprü uçlarını taklit eden sunucu. */
+function fakePanel() {
+  const calls = [];
+  const streams = [];
+  const st = { pending: [], ackStatus: 200, token: 'ipt_deneme123' };
+  const server = createServer((req, res) => {
+    let data = '';
+    req.on('data', (c) => (data += c));
+    req.on('end', () => {
+      const body = data ? JSON.parse(data) : null;
+      const url = req.url.replace(/^\/api/, '');
+      calls.push({ method: req.method, url, auth: req.headers.authorization, body, at: Date.now() });
+      const json = (status, b) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(b));
+      };
+      if (url === '/pos/terminal/pair') return body?.code === 'AB12CD34' ? json(200, { deviceToken: st.token, terminal: { id: 't1', name: 'Köprü', branchName: 'Merkez', businessName: 'Kafe' } }) : json(400, { code: 'POS_PAIRING_INVALID', message: 'Kod geçersiz.' });
+      if (req.headers.authorization !== `Bearer ${st.token}`) return json(401, { code: 'POS_TERMINAL_INVALID', message: 'Anahtar geçersiz.' });
+      if (url === '/pos/bridge/hello') return json(200, { bridgeId: 'b1', printers: [], receiveTimeoutMs: 5000, printTimeoutMs: 60000, commandTimeoutMs: 5000 });
+      if (url === '/pos/bridge/stream') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        res.write(': merhaba\n\n');
+        streams.push(res);
+        return;
+      }
+      if (url === '/pos/bridge/jobs' && req.method === 'GET') return json(200, st.pending);
+      if (/^\/pos\/bridge\/jobs\/[^/]+\/ack$/.test(url)) return st.ackStatus === 200 ? json(200, { ok: true }) : json(st.ackStatus, { message: 'bakım' });
+      if (/^\/pos\/bridge\/commands\/[^/]+\/result$/.test(url)) return json(200, { ok: true });
+      if (url === '/pos/bridge/events') return json(200, { ok: true });
+      json(404, { message: 'yok' });
+    });
+  });
+  return {
+    calls,
+    streams,
+    st,
+    acks: () => calls.filter((c) => c.url.endsWith('/ack')).map((c) => ({ id: c.url.split('/')[4], ...c.body })),
+    send: (event, data) => {
+      for (const s of streams) if (!s.writableEnded) s.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+    start: () => new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${server.address().port}/api`))),
+    stop: () =>
+      new Promise((ok) => {
+        for (const s of streams) s.destroy();
+        server.closeAllConnections?.();
+        server.close(() => ok());
+      }),
+  };
+}
+
+function bridgeConfig(url, dir, extra = {}) {
+  return normalizeConfig({ sunucu: url, adaptor: 'yok', kopru: { etkin: true, ...(extra.kopru ?? {}) }, yazdirma: { yazicilar: extra.yazicilar ?? [] } }, dir);
+}
+
+function job(id, printer, attempt = 1, extra = {}) {
+  return {
+    id,
+    attempt,
+    printer,
+    document: { columns: 32, lines: [{ kind: 'text', text: `Masa 5 ${id}`, bold: true }, { kind: 'divider' }, { kind: 'text', text: '2 x Çay' }], cut: true },
+    content: `Masa 5 ${id}\n2 x Çay`,
+    copies: 1,
+    ...extra,
+  };
+}
+
+// ---------------------------------------------------------------------------
+
+describe('ESC/POS kodlayıcı', () => {
+  it('temel komutlar beklenen baytları üretir', () => {
+    assert.equal(hex(cmd.init()), '1b40');
+    assert.equal(hex(cmd.codePage()), '1b740d');
+    assert.equal(hex(cmd.align('center')), '1b6101');
+    assert.equal(hex(cmd.align('right')), '1b6102');
+    assert.equal(hex(cmd.bold(true)), '1b4501');
+    assert.equal(hex(cmd.size(1)), '1d2100');
+    assert.equal(hex(cmd.size(2)), '1d2111');
+    assert.equal(hex(cmd.size(3)), '1d2122');
+    assert.equal(hex(cmd.invert(true)), '1d4201');
+    assert.equal(hex(cmd.font('B')), '1b4d01');
+    assert.equal(hex(cmd.feed(3)), '1b6403');
+    assert.equal(hex(cmd.cut()), '1d564203');
+    assert.equal(hex(cmd.drawer()), '1b700019fa');
+    assert.equal(hex(cmd.beep()), '1b420302');
+  });
+
+  it('QR (GS ( k model 2) ve barkod (GS k) baytları', () => {
+    assert.equal(
+      hex(qr('abc')),
+      ['1d286b0400314132' + '00', '1d286b0300314306', '1d286b0300314531', '1d286b0600315030', '616263', '1d286b0300315130'].join(''),
+    );
+    assert.equal(ean13Check('869000000001'), '2');
+    assert.equal(hex(barcode('869000000001')), `1d6850` + `1d7702` + `1d4802` + `1d6b430d` + Buffer.from('8690000000012').toString('hex'));
+    assert.equal(hex(barcode('AB-12')), `1d68501d77021d4802` + `1d6b4907` + Buffer.from('{BAB-12').toString('hex'));
+  });
+
+  it('CP857: Türkçe harfler doğru baytlara gider; olmayan karakter ? olur', () => {
+    assert.equal(hex(encodeCp857('ğĞüÜşŞıİöÖçÇ')), 'a7a6819a9f9e8d9894998780');
+    assert.equal(encodeCp857('12 ₺').toString('latin1'), '12 TL');
+    assert.equal(hex(encodeCp857('a中')), '613f');
+    assert.equal(hex(encodeCp857('€')), 'd5');
+  });
+
+  it('beş yazıcı kopyası ve altı nüsha otuz kez basılır, çekmece yalnız bir kez açılır', () => {
+    const doc = { columns: 42, lines: [{ text: 'Fiş' }], openDrawer: true };
+    const bytes = hex(encodeDocument(doc, { copies: 30 }));
+    assert.equal(bytes.split('1b401b740d').length - 1, 30);
+    assert.equal(bytes.split('1b700019fa').length - 1, 1);
+  });
+
+  it('belge: başlangıç, kod sayfası, biçim, kesim; kopya ve çekmece', () => {
+    const doc = { columns: 32, lines: [{ kind: 'text', text: 'Şiş', align: 'center', bold: true, size: 2, invert: true }], cut: true, openDrawer: true, beep: true };
+    const b = encodeDocument(doc, { copies: 2 });
+    assert.equal(hex(b.subarray(0, 5)), '1b401b740d');
+    const one = hex(encodeDocument({ ...doc, openDrawer: false }, { copies: 1 }));
+    assert.ok(one.includes('1b6101' + '1b4501' + '1d2111' + '1d4201' + hex(encodeCp857('Şiş')) + '0a'));
+    assert.ok(one.endsWith('1b420302' + '1b6404' + '1d564203'));
+    // İki kopya, çekmece bir kez ve en sonda.
+    assert.equal(hex(b).split('1b401b740d').length - 1, 2);
+    assert.equal(hex(b).split('1b700019fa').length - 1, 1);
+    assert.ok(hex(b).endsWith('1b700019fa'));
+  });
+
+  it('satır kırma ve büyük yazıda genişlik', () => {
+    assert.deepEqual(wrap('iki adet büyük boy çay', 10), ['iki adet', 'büyük boy', 'çay']);
+    assert.deepEqual(wrap('abcdefghijkl', 5), ['abcde', 'fghij', 'kl']);
+    const t = renderText({ columns: 16, lines: [{ text: 'Mutfak', align: 'center' }, { kind: 'divider', char: '=' }, { kind: 'qr', value: 'x' }], cut: false });
+    assert.equal(t, '     Mutfak\n================\n    [QR: x]\n');
+  });
+});
+
+describe('SSE ayrıştırıcı', () => {
+  it('parçalı veri, CRLF, yorum, çok satırlı data ve olay adı', () => {
+    const p = new SseParser();
+    assert.deepEqual(p.push(': ping\n\nevent: jo'), []);
+    assert.deepEqual(p.push('b\r\ndata: {"id":'), []);
+    const a = p.push('"j1"}\r\n\r\nid: 7\ndata: satır1\ndata: satır2\n\nevent: ping\ndata:\n\n');
+    assert.deepEqual(a, [
+      { event: 'job', data: '{"id":"j1"}', id: null },
+      { event: 'message', data: 'satır1\nsatır2', id: '7' },
+      { event: 'ping', data: '', id: '7' },
+    ]);
+    // Sonda tek \r: ardından \n gelebilir, beklenir.
+    const b = p.push('event: ping\ndata: {}\r');
+    assert.deepEqual(b, []);
+    assert.deepEqual(p.push('\n\r\n'), [{ event: 'ping', data: '{}', id: '7' }]);
+  });
+});
+
+describe('ağ yazıcısı sürücüsü', () => {
+  it('baytları sahte yazıcıya yollar (durum sorgusuna yanıt yoksa yine basar)', async () => {
+    const fp = fakePrinter();
+    const port = await fp.start();
+    await createAgDriver({ host: '127.0.0.1', port }, { statusWaitMs: 50 }).send(Buffer.from('merhaba'));
+    await until(() => fp.jobs.length === 1);
+    assert.ok(fp.jobs[0].toString('latin1').endsWith('merhaba'));
+    await fp.stop();
+  });
+
+  it('durum sorgusu: kağıt bitti ve kapak açık basmadan bildirilir', async () => {
+    assert.equal(readStatus(Buffer.from([0x12, 0x12])), null);
+    assert.equal(readStatus(Buffer.from([0x12, 0x72])).code, 'PAPER_OUT');
+    assert.equal(readStatus(Buffer.from([0x16, 0x12])).code, 'COVER_OPEN');
+    assert.equal(readStatus(Buffer.from([0xff, 0xff])), null);
+    const fp = fakePrinter({ status: [0x12, 0x72] });
+    const port = await fp.start();
+    await assert.rejects(() => createAgDriver({ host: '127.0.0.1', port }).send(Buffer.from('fiş')), (e) => e.code === 'PAPER_OUT');
+    await until(() => fp.jobs.length === 1);
+    assert.ok(!fp.jobs[0].includes(Buffer.from('fiş')));
+    await fp.stop();
+  });
+
+  it('bağlantı kurulamazsa OFFLINE (kapalı kapı ve yanıtsız adres)', async () => {
+    const port = await freePort();
+    await assert.rejects(() => createAgDriver({ host: '127.0.0.1', port }).send(Buffer.from('x')), (e) => e.code === 'OFFLINE');
+    const t = Date.now();
+    await assert.rejects(() => createAgDriver({ host: '10.255.255.1', port: 9100 }, { connectTimeoutMs: 200 }).send(Buffer.from('x')), (e) => e.code === 'OFFLINE');
+    assert.ok(Date.now() - t < 2000);
+  });
+
+  it('yazıcı veri almazsa TIMEOUT', async () => {
+    const fp = fakePrinter({ pause: true });
+    const port = await fp.start();
+    const big = Buffer.alloc(64 * 1024 * 1024, 0x41);
+    await assert.rejects(() => createAgDriver({ host: '127.0.0.1', port }, { statusWaitMs: 30, writeTimeoutMs: 300 }).send(big), (e) => e.code === 'TIMEOUT');
+    await fp.stop();
+  });
+
+  it('USB: Linux dışında aygıt yolu olmadan UNSUPPORTED, Windows paylaşımı copy /b ile', async () => {
+    await assert.rejects(() => createUsbDriver({ usbAd: 'EPSON' }, { platform: 'darwin' }).send(Buffer.from('x')), (e) => e.code === 'UNSUPPORTED');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'EPSON' }, { platform: 'linux' }).send(Buffer.from('x')), (e) => e.code === 'UNSUPPORTED');
+    await assert.rejects(() => createUsbDriver({ usbAd: '/dev/usb/yok-lp9' }, { platform: 'linux' }).send(Buffer.from('x')), (e) => e.code === 'NO_PRINTER');
+    let args;
+    const exec = (file, a, _o, cb) => {
+      args = [file, ...a];
+      cb(null, '1 dosya kopyalandı', '');
+    };
+    await createUsbDriver({ usbAd: 'MUTFAK' }, { platform: 'win32', exec }).send(Buffer.from('x'));
+    assert.deepEqual([args[0], args[1], args[2], args[3]], ['cmd', '/c', 'copy', '/b']);
+    assert.equal(args[5], '\\\\localhost\\MUTFAK');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'a&b' }, { platform: 'win32', exec }).send(Buffer.from('x')), (e) => e.code === 'DRIVER_ERROR');
+  });
+
+  it('işin yazıcısı yerel yapılandırmayla birleşir', () => {
+    const locals = [
+      { id: 'p1', ad: 'Mutfak', baglanti: 'sahte' },
+      { ad: 'Bar', baglanti: 'ag', host: '10.0.0.9', port: 9100 },
+    ];
+    assert.equal(resolvePrinter(locals, { id: 'p1', connection: 'NETWORK', host: '10.0.0.5' }).baglanti, 'sahte');
+    assert.equal(resolvePrinter(locals, { id: 'p2', connection: 'NETWORK', host: '10.0.0.9', port: 9100 }).ad, 'Bar');
+    assert.deepEqual(resolvePrinter([], { id: 'p3', connection: 'NETWORK', host: '10.0.0.7', port: 9101, columns: 32 }), { baglanti: 'ag', host: '10.0.0.7', port: 9101, ad: 'p3', sutun: 32 });
+    assert.equal(resolvePrinter([], { id: 'p4', connection: 'CLOUD' }), null);
+  });
+});
+
+describe('kalıcı yazdırma kuyruğu', () => {
+  it('iş kuyruğu, basılanlar ve onay kutusu yeniden başlatmada okunur', () => {
+    const dir = tmp();
+    const q = new PrintQueue(join(dir, 'yazdirma-kuyrugu'));
+    q.add({ id: 'j1', attempt: 1 });
+    q.add({ id: 'j2', attempt: 1 });
+    assert.equal(q.add({ id: 'j1', attempt: 2 }).existed, true);
+    const q2 = new PrintQueue(join(dir, 'yazdirma-kuyrugu'));
+    assert.deepEqual(q2.list().map((n) => q2.read(n).job), [{ id: 'j1', attempt: 2 }, { id: 'j2', attempt: 1 }]);
+
+    const p = new PrintedSet(join(dir, 'basilanlar.json'), 3);
+    for (const id of ['a', 'b', 'c', 'd']) p.add(id);
+    const p2 = new PrintedSet(join(dir, 'basilanlar.json'), 3);
+    assert.equal(p2.has('a'), false);
+    assert.equal(p2.has('d'), true);
+    assert.equal(p2.size, 3);
+  });
+
+  it('onay kutusu: geçici hatada bekler, kalıcı hatada atar', async () => {
+    const o = new AckOutbox(join(tmp(), 'yazdirma-onay'));
+    o.push({ jobId: 'a' });
+    o.push({ jobId: 'b' });
+    let r = await o.flush(async () => {
+      throw Object.assign(new Error('ağ'), { retryable: true });
+    });
+    assert.equal(r.left, 2);
+    const sent = [];
+    r = await o.flush(async (it) => {
+      if (it.jobId === 'a') throw Object.assign(new Error('409'), { retryable: false });
+      sent.push(it.jobId);
+    });
+    assert.deepEqual(sent, ['b']);
+    assert.deepEqual([r.sent, r.dropped, r.left], [1, 1, 0]);
+  });
+});
+
+describe('yazdırma köprüsü', () => {
+  let panel;
+  let url;
+  const logs = [];
+  const log = (m) => (process.env.KOPRU_DEBUG ? console.error(m) : logs.push(m));
+  before(async () => {
+    panel = fakePanel();
+    url = await panel.start();
+  });
+  after(() => panel.stop());
+
+  const reset = () => {
+    panel.calls.length = 0;
+    panel.st.pending = [];
+    panel.st.ackStatus = 200;
+  };
+
+  it('eşleme anahtarı durum.json dosyasına yazar; hello yetenekleri bildirir', async () => {
+    reset();
+    const dir = tmp();
+    const b = new Bridge(bridgeConfig(url, dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'ag', host: '10.0.0.5' }, { ad: 'Deneme', baglanti: 'sahte' }], kopru: { tarti: { baglanti: 'sahte' } } }), { log });
+    await assert.rejects(() => b.pair('YANLIS00'), (e) => e.code === 'POS_PAIRING_INVALID');
+    await b.pair('AB12CD34');
+    const durum = JSON.parse(readFileSync(join(dir, 'kasa-ajani-veri', 'durum.json'), 'utf8'));
+    assert.equal(durum.kopru.token, 'ipt_deneme123');
+    await b.hello();
+    const hello = panel.calls.find((c) => c.url === '/pos/bridge/hello');
+    assert.equal(hello.auth, 'Bearer ipt_deneme123');
+    assert.deepEqual(hello.body.capabilities, {
+      print: [
+        { id: 'p1', name: 'Mutfak', connection: 'NETWORK' },
+        { id: 'Deneme', name: 'Deneme', connection: 'NETWORK' },
+      ],
+      drawer: true,
+      bell: true,
+      barcode: false,
+      scale: true,
+      customerDisplay: false,
+      ecr: [],
+    });
+    assert.equal(hello.body.version, '1.0.0');
+  });
+
+  /** Eşlenmiş köprü (durum.json'a anahtar yazılı). */
+  function paired(dir, extra) {
+    const b = new Bridge(bridgeConfig(url, dir, extra), { log, bell: () => {} });
+    b.state.data.kopru = { token: 'ipt_deneme123' };
+    return b;
+  }
+
+  it('iş önce diske yazılır, sonra alındı onayı; basıldı onayı baskıdan sonra', async () => {
+    reset();
+    const dir = tmp();
+    const qdir = join(dir, 'kasa-ajani-veri', 'yazdirma-kuyrugu');
+    const outFile = join(dir, 'kasa-ajani-veri', 'sahte-yazici', 'j1.txt');
+    const seen = [];
+    panel.calls.length = 0;
+    const b = paired(dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'sahte', gecikmeMs: 150 }] });
+    // Onay gittiği anda kuyruk dosyası ve baskı durumu kaydedilir.
+    const origApi = b.api.bind(b);
+    b.api = (m, p, body, o) => {
+      if (p.endsWith('/ack')) seen.push({ status: body.status, queued: readdirSync(qdir).filter((f) => f.endsWith('.json')).length, printed: existsSync(outFile) });
+      return origApi(m, p, body, o);
+    };
+    b.receiveJob(job('j1', { id: 'p1', connection: 'NETWORK', host: '10.0.0.5' }));
+    await until(() => seen.length === 2 && panel.acks().length === 2);
+    assert.deepEqual(seen, [
+      { status: 'RECEIVED', queued: 1, printed: false },
+      { status: 'PRINTED', queued: 0, printed: true },
+    ]);
+    assert.match(readFileSync(outFile, 'utf8'), /Masa 5 j1/);
+    assert.deepEqual(panel.acks().map((a) => [a.id, a.attempt, a.status]), [['j1', 1, 'RECEIVED'], ['j1', 1, 'PRINTED']]);
+  });
+
+  it('yazıcı hatası koduyla FAILED onayı olarak gider (yeniden deneme panelde)', async () => {
+    reset();
+    const b = paired(tmp(), { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'sahte', kip: 'paper_out' }] });
+    b.receiveJob(job('j2', { id: 'p1' }));
+    await until(() => panel.acks().length === 2);
+    const [r, f] = panel.acks();
+    assert.equal(r.status, 'RECEIVED');
+    assert.deepEqual([f.status, f.errorCode], ['FAILED', 'PAPER_OUT']);
+    assert.equal(b.queue.length, 0);
+    // Yazıcısı köprüde olmayan iş: NO_PRINTER.
+    b.receiveJob(job('j3', { id: 'yok', connection: 'CLOUD' }));
+    await until(() => panel.acks().length === 4);
+    assert.equal(panel.acks()[3].errorCode, 'NO_PRINTER');
+  });
+
+  it('aynı iş yeniden gelirse basılmaz, PRINTED onayı gider (sahte TCP yazıcı)', async () => {
+    reset();
+    const fp = fakePrinter();
+    const port = await fp.start();
+    const dir = tmp();
+    const b = paired(dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'ag', durumSor: false }] });
+    const printer = { id: 'p1', connection: 'NETWORK', host: '127.0.0.1', port, columns: 32 };
+    b.receiveJob(job('j4', printer, 1));
+    await until(() => panel.acks().length === 2);
+    await until(() => fp.jobs.length === 1);
+    assert.ok(fp.jobs[0].includes(encodeCp857('2 x Çay')));
+    // Yeniden teslim (ör. bağlantı koptu, panel tekrar gönderdi) ve yeniden başlatma sonrası.
+    b.receiveJob(job('j4', printer, 2));
+    await until(() => panel.acks().length === 3);
+    const b2 = paired(dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'ag', durumSor: false }] });
+    b2.receiveJob(job('j4', printer, 3));
+    await until(() => panel.acks().length === 4);
+    await sleep(100);
+    assert.equal(fp.jobs.length, 1);
+    assert.deepEqual(panel.acks().map((a) => [a.attempt, a.status]), [[1, 'RECEIVED'], [1, 'PRINTED'], [2, 'PRINTED'], [3, 'PRINTED']]);
+    await fp.stop();
+  });
+
+  it('yazıcı başına sırayla basılır', async () => {
+    reset();
+    const fp = fakePrinter();
+    const port = await fp.start();
+    const b = paired(tmp(), { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'ag', durumSor: false }] });
+    const printer = { id: 'p1', connection: 'NETWORK', host: '127.0.0.1', port };
+    for (const id of ['s1', 's2', 's3']) b.receiveJob(job(id, printer));
+    await until(() => fp.jobs.length === 3);
+    assert.deepEqual(
+      fp.jobs.map((j) => /Masa 5 (s\d)/.exec(j.toString('latin1'))[1]),
+      ['s1', 's2', 's3'],
+    );
+    await fp.stop();
+  });
+
+  it('yeniden başlatmada kuyruktaki iş kaybolmaz; panele ulaşılamayan onay sonra gider', async () => {
+    reset();
+    const dir = tmp();
+    // İlk çalışma: iş alındı, basılmadan ajan kapandı (dosya kuyrukta).
+    const b1 = paired(dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'sahte' }] });
+    b1.queue.add(job('j5', { id: 'p1' }));
+    // İkinci çalışma: panel bakımda (503); iş basılır, onay kutuda bekler.
+    panel.st.ackStatus = 503;
+    const b2 = paired(dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'sahte' }] });
+    b2.pump();
+    await until(() => existsSync(join(dir, 'kasa-ajani-veri', 'sahte-yazici', 'j5.txt')));
+    await until(() => !b2.outbox.flushing && b2.outbox.length === 1);
+    assert.equal(b2.queue.length, 0);
+    // Üçüncü çalışma: panel geri geldi; kutudaki onay gider.
+    panel.st.ackStatus = 200;
+    const b3 = paired(dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'sahte' }] });
+    assert.equal(b3.outbox.length, 1);
+    const r = await b3.flushAcks();
+    assert.equal(r.sent, 1);
+    const ok = panel.calls.filter((c) => c.url === '/pos/bridge/jobs/j5/ack');
+    assert.ok(ok.length >= 2);
+    assert.deepEqual(ok.at(-1).body, { attempt: 1, status: 'PRINTED' });
+  });
+
+  it('komutlar: bilinmeyen tür 1 sn içinde UNSUPPORTED; çekmece, zil, terazi yanıtlanır', async () => {
+    reset();
+    const dir = tmp();
+    let rang = 0;
+    const b = new Bridge(bridgeConfig(url, dir, { yazicilar: [{ ad: 'Kasa', baglanti: 'sahte' }], kopru: { tarti: { baglanti: 'sahte', agirlikKg: 1.25 } } }), { log, bell: () => rang++ });
+    b.state.data.kopru = { token: 'ipt_deneme123' };
+    const t = Date.now();
+    await b.handleCommand({ id: 'c1', type: 'FIRLAT', payload: {} });
+    assert.ok(Date.now() - t < 1000);
+    await b.handleCommand({ id: 'c2', type: 'DRAWER_OPEN', payload: {} });
+    await b.handleCommand({ id: 'c3', type: 'BELL', payload: {} });
+    await b.handleCommand({ id: 'c4', type: 'SCALE_READ', payload: {} });
+    await b.handleCommand({ id: 'c5', type: 'DISPLAY', payload: { text: 'Toplam 120 TL' } });
+    const res = Object.fromEntries(panel.calls.filter((c) => c.url.startsWith('/pos/bridge/commands/')).map((c) => [c.url.split('/')[4], c.body]));
+    assert.equal(res.c1.ok, false);
+    assert.equal(res.c1.errorCode, 'UNSUPPORTED');
+    assert.deepEqual(res.c2, { ok: true });
+    assert.deepEqual(res.c3, { ok: true });
+    assert.equal(rang, 1);
+    assert.deepEqual(res.c4, { ok: true, data: { weightKg: 1.25, stable: true } });
+    assert.equal(res.c5.errorCode, 'UNSUPPORTED');
+    // Çekmece sahte yazıcıya "açma" baytlarını yazdı.
+    assert.match(readFileSync(join(dir, 'kasa-ajani-veri', 'sahte-yazici', 'cekmece.log'), 'utf8'), /1b700019fa/);
+    // Yazıcısı olmayan köprüde çekmece NO_PRINTER.
+    const nb = paired(tmp(), {});
+    const r = await nb.handleCommand({ id: 'c6', type: 'DRAWER_OPEN', payload: {} });
+    assert.equal(r.errorCode, 'NO_PRINTER');
+  });
+
+  it('uçtan uca: akıştan iş ve komut, kopunca yeniden bağlanma, bekleyen işin çekilmesi', async () => {
+    reset();
+    const fp = fakePrinter();
+    const port = await fp.start();
+    const dir = tmp();
+    const b = new Bridge(bridgeConfig(url, dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'ag', durumSor: false }] }), { log, minBackoffMs: 30 });
+    await b.pair('AB12CD34');
+    const printer = { id: 'p1', connection: 'NETWORK', host: '127.0.0.1', port, columns: 42 };
+    // Bağlanmadan önce bekleyen iş: bağlanınca çekilir.
+    panel.st.pending = [job('e1', printer)];
+    const running = b.run();
+    await until(() => panel.streams.length === 1 && b.connected, 3000, 'akış');
+    await until(() => fp.jobs.length === 1, 3000, 'e1 baskısı');
+    // Akıştan iş ve bilinmeyen komut.
+    panel.send('ping', {});
+    panel.send('job', job('e2', printer));
+    panel.send('command', { id: 'k1', type: 'YOK_BOYLE', payload: {} });
+    await until(() => fp.jobs.length === 2, 3000, 'e2 baskısı');
+    await until(() => panel.calls.some((c) => c.url === '/pos/bridge/commands/k1/result'), 2000, 'komut yanıtı');
+    // Akış koptu: köprü yeniden bağlanır, hello ve bekleyen işleri yeniden ister.
+    panel.st.pending = [job('e1', printer, 2), job('e2', printer, 2)];
+    panel.streams[0].end();
+    await until(() => panel.streams.length === 2 && b.connected, 3000, 'yeniden bağlanma');
+    await until(() => panel.acks().filter((a) => a.attempt === 2).length === 2, 3000, 'yeniden teslim onayı');
+    b.stop();
+    await running;
+    assert.equal(panel.calls.filter((c) => c.url === '/pos/bridge/hello').length, 2);
+    assert.equal(panel.calls.filter((c) => c.url === '/pos/bridge/jobs' && c.method === 'GET').length, 2);
+    assert.equal(fp.jobs.length, 2, 'yeniden teslimde ikinci baskı olmadı');
+    const acks = panel.acks().map((a) => `${a.id}:${a.attempt}:${a.status}`);
+    assert.deepEqual(acks.filter((a) => a.startsWith('e1')), ['e1:1:RECEIVED', 'e1:1:PRINTED', 'e1:2:PRINTED']);
+    assert.deepEqual(acks.filter((a) => a.startsWith('e2')), ['e2:1:RECEIVED', 'e2:1:PRINTED', 'e2:2:PRINTED']);
+    const cmdRes = panel.calls.find((c) => c.url === '/pos/bridge/commands/k1/result');
+    assert.equal(cmdRes.body.errorCode, 'UNSUPPORTED');
+    await fp.stop();
+  });
+});
+
+describe('terazi ve yapılandırma', () => {
+  it('terazi satırları okunur', async () => {
+    assert.deepEqual(parseScaleLine('ST,GS,+  1.250kg'), { weightKg: 1.25, stable: true });
+    assert.deepEqual(parseScaleLine('US,GS,+0.400kg'), { weightKg: 0.4, stable: false });
+    assert.deepEqual(parseScaleLine('1250 g'), { weightKg: 1.25, stable: true });
+    assert.deepEqual(parseScaleLine('0,75'), { weightKg: 0.75, stable: true });
+    assert.equal(parseScaleLine('---'), null);
+    const input = new PassThrough();
+    const s = createScale({ baglanti: 'stdin' }, { stdin: input });
+    await assert.rejects(() => s.read(), (e) => e.code === 'OFFLINE');
+    input.write('ST,GS,+  2.000kg\n');
+    await sleep(10);
+    assert.deepEqual(await s.read(), { weightKg: 2, stable: true });
+    s.close();
+  });
+
+  it('yalnız köprü kurulumunda satış anahtarı istenmez; yazıcı ayarları doğrulanır', () => {
+    const c = normalizeConfig({ sunucu: 'https://x/api', kopru: { etkin: true }, yazdirma: { yazicilar: [{ ad: 'Mutfak', baglanti: 'ag', host: '10.0.0.5' }] } }, '/tmp');
+    assert.equal(c.adaptor, 'yok');
+    assert.equal(c.yazdirma.yazicilar[0].ad, 'Mutfak');
+    assert.equal(c.kopru.zil.yontem, 'sistem');
+    assert.throws(() => normalizeConfig({ sunucu: 'https://x/api' }), /anahtar/);
+    assert.throws(() => normalizeConfig({ sunucu: 'https://x/api', kopru: { etkin: true }, yazdirma: { yazicilar: [{ ad: 'A', baglanti: 'seri' }] } }), /baglanti/);
+    assert.throws(() => normalizeConfig({ sunucu: 'https://x/api', kopru: { etkin: true, token: 'yanlis' } }), /kopru.token/);
+    // --kopru ile adaptörsüz yapılandırma da açılır.
+    assert.equal(normalizeConfig({ sunucu: 'https://x/api' }, '/tmp', { kopru: true }).adaptor, 'yok');
+    // Satış ajanıyla birlikte: adaptör korunur.
+    assert.equal(normalizeConfig({ sunucu: 'https://x/api', anahtar: 'ikp_a', adaptor: 'ornek', kopru: { etkin: true } }, '/tmp').adaptor, 'ornek');
+  });
+});

@@ -60,6 +60,15 @@ describe('adisyon → satış kaydı', () => {
     expect(s.payments).toEqual([]);
   });
 
+  it('adisyon kuponunun adı indirim özetine gider, uygulanmayan ve kalem promosyonları karışmaz', () => {
+    const promoNotes = [
+      { name: 'Deneme kuponu', scope: 'TICKET', applied: true },
+      { name: 'Pasif', scope: 'TICKET', applied: false },
+      { name: 'Kalem', scope: 'LINE', applied: true },
+    ];
+    expect(ticketToSale({ ...ticket, promoNotes }, [line()], [], null)).toMatchObject({ discountName: 'Deneme kuponu', discountReason: 'Promosyon' });
+  });
+
   it('KDV etiketi', () => {
     expect(taxLabelOf(1000)).toBe('%10');
     expect(taxLabelOf(2000)).toBe('%20');

@@ -48,6 +48,7 @@ import {
   usePosSetSlots,
 } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { srOnly } from '../srOnly';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
@@ -151,7 +152,7 @@ function ListToolbar({ search, onSearch, placeholder, showArchived, onShowArchiv
   );
 }
 
-const visuallyHidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } as const;
+const visuallyHidden = srOnly;
 
 // ---- Seçim grupları ----
 

@@ -77,7 +77,9 @@ export type PermissionKey =
   | 'POS_WASTE'
   | 'POS_DISCOUNT'
   | 'POS_PRICE_OVERRIDE'
-  | 'POS_APPROVE';
+  | 'POS_PRICE_INCREASE'
+  | 'POS_APPROVE'
+  | 'POS_CASH_DRAWER';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

@@ -7,7 +7,7 @@
   - `docs/pos-kardo-cizelge.md` POS-5 blokları (A·S-12, A·S-13, A·P-87, D·P2, D·P8–P15, D·S1–S4, D·S7, D·A1, D·E7–E10) ve §3.2, §6, §7'deki POS-5 satırları.
 - **Dal:** `pos/05-odeme`. Göçler `20270301000700_pos_5_odeme`, `20270301000710_pos_5_qr_payload`.
 
-Çizelgenin POS-5 sonrası oylaması `docs/pos-kardo-cizelge.md` §8'de.
+Çizelgenin POS-5 sonrası oylaması `docs/pos-kardo-cizelge.md` §9'da.
 
 ## Kapsam ve kabul ölçütleri
 
@@ -419,7 +419,7 @@ Kardo'da tam nakit 3–4 dokunuş (Ödeme Al → Nakit → hızlı tutar/Tamamla
 | --- | --- | --- |
 | Cari tahsilatın kasa kapanışına "cari tahsilat" kalemi olarak düşmesi | Kasa oturumu ve kapanışın POS verisiyle dolması POS-8'in işi; tahsilat `PosAccountEntry`'de yöntemiyle hazır. | POS-8 |
 | Kısmi ödemede tek mali fiş (`singleFiscalReceipt`) | Ayar yalnız saklanıyor; mali fiş yok. | POS-9 |
-| Ödemeye geçişte bekleyen marş şartı | Marş ve mutfağa gönderim POS-6'da; bugün yalnız taslak kalem şartı var (`payRequiresSaved`). | POS-6 |
+| Ödemeye geçişte bekleyen marş şartının sunucuda denetlenmesi | POS-6 birleşince satış ekranı bağlandı: bekleyen marş varken hızlı ödeme ve ödeme ekranı açılmaz, "Bekleyen marş var" penceresi (gönder / atla / kalemi iptal et) çıkar (`SaleScreen.tsx` `payQuick`, `payScreen`). PAY komutunda sunucu denetimi yok. | Sonraki tur |
 | Müşteri ekranında ödeme QR'ı (60 sn) | Müşteri ekranı POS-6'da; QR görseli (`qrSvg`) ve süre hazır. | POS-6 |
 | Personel PIN'i ve sadakat SMS kodunda yanlış deneme sayacının kalıcı olması | Tür kuralı ödemeyle aynı işlemde çalışır; komut reddedilince sayaç da geri alınır. Onay PIN'indeki gibi ayrı işlemde sayılmalı. | POS-10 ya da sonraki düzeltme |
 | `staffNoFreeExtras` açıkken ekstrayı ayrı ödeyip ana ürünü puanla alma | Bugün ek ücretli seçenekli kalem bütünüyle reddedilir (`STAFF_NOT_ALLOWED`). | Sonraki tur |

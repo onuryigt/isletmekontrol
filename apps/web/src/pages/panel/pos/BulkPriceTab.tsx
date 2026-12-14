@@ -37,6 +37,7 @@ import { type BulkPriceResult, type MenuAdmin, type MenuItem as PosMenuItem, tax
 import { applyPercent, bulkChanges, categoryTree, localToIso, parsePercent, ROUNDING_CHOICES } from '../../../lib/posCatalog';
 import { POS_MENU_INVALIDATE, TAX_CHOICES } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
 
 interface RowDraft {
@@ -324,7 +325,7 @@ function CategoryBlock({
               <TableCell>Fiyat (KDV dahil)</TableCell>
               <TableCell>KDV</TableCell>
               <TableCell>
-                <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                <Box component="span" sx={srOnly}>
                   Durum
                 </Box>
               </TableCell>

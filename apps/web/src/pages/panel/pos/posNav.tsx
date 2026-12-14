@@ -16,8 +16,10 @@ import SettingsSuggestIcon from '@mui/icons-material/SettingsSuggest';
 import TableRestaurantIcon from '@mui/icons-material/TableRestaurant';
 import TabletMacIcon from '@mui/icons-material/TabletMac';
 import TuneIcon from '@mui/icons-material/Tune';
+import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 
 import { POS_ANY, POS_PATHS } from '../../../lib/posPanel';
+import { POS6_NAV_ITEMS } from './pos6Nav';
 
 export const POS_NAV_GROUP = {
   label: 'Satış ekranı',
@@ -32,6 +34,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
     { to: '/panel/satis-ekrani/onaylar', label: 'Onay talepleri', icon: <GavelIcon />, permission: 'POS_APPROVE' as const, keywords: 'uzaktan onay ret süre SMS bildirim' },
     { to: POS_PATHS.opsLog, label: 'İşlem günlüğü', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'şüpheli işlem ikram iptal zayi indirim fiyat değişikliği onay kayıt denetim' },
+    { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al teslimat ayarları platform kurye adresler kanal fiyatı' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa kodları qr raporları garson çağırma' },
     { to: POS_PATHS.paymentReports, label: 'Ödeme raporları', icon: <AssessmentIcon />, permission: 'POS_MANAGE' as const, keywords: 'ödemeler bahşiş iade ödenmez bekleyen kart puan ile satış personel tüketimi loyalty sadakat ürünleri cari bakiye veresiye' },
@@ -39,5 +42,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.staffWallets, label: 'Personel indirimleri', icon: <CardGiftcardIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puan cüzdan günlük puan yükleme kalan puan' },
     { to: POS_PATHS.terminals, label: "Terminaller ve PIN'ler", icon: <TabletMacIcon />, permission: 'POS_MANAGE' as const, keywords: 'tablet cihaz eşleme kasiyer pin' },
     { to: POS_PATHS.myPin, label: "PIN'im", icon: <PasswordIcon />, permission: 'POS_SELL' as const, keywords: 'şifre satış ekranı giriş' },
+    // POS-6: mutfak, yazıcı, fiş, numaratör, müşteri ekranı.
+    ...POS6_NAV_ITEMS,
   ],
 };

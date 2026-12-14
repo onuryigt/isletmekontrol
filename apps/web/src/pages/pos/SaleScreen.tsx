@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type UnitSelection } from '../../lib/pos';
+import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
 import { parseMultiplier } from '../../lib/posCatalog';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
@@ -68,6 +68,8 @@ const OPEN_POLL_MS = 30_000;
 
 /** Fiyat penceresi için yer tutucu ürün (pakette bulunamayan açık fiyatlı ürün). */
 const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, barcode: null, price: 0, taxRateBp: 0, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] };
+
+import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
 export function SaleScreen({
   api,
@@ -124,7 +126,10 @@ export function SaleScreen({
   const groupMap = useMemo(() => new Map((pkg?.optionGroups ?? []).map((g) => [g.id, g])), [pkg]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
 
-  const ticket = useTicket(api, itemMap, retryDelays ? { retryDelays } : undefined, groupMap, initialTicket);
+  // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
+  const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
+  const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res) }), [retryDelays]);
+  const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket);
   const view = ticket.view;
   const lines = view?.lines ?? [];
 
@@ -193,6 +198,12 @@ export function SaleScreen({
   const [query, setQuery] = useState('');
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [paid, setPaid] = useState<Ticket | null>(null);
+  const [payingUi, setPayingUi] = useState(false);
+  const kitchen = useKitchenTicket(api, ticket.server, payingUi, paid);
+  const station = useStationEvents();
+  const [kitchenOpen, setKitchenOpen] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const held = kitchen?.courses.find(c => c.status === 'HELD' && c.pending);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [drawer, setDrawer] = useState<DrawerMode | null>(null);
@@ -286,6 +297,12 @@ export function SaleScreen({
     },
   });
   opsRef.current = opsCtl;
+  onResultRef.current = (cmd, res) => {
+    opsRef.current?.onResult(cmd, res);
+    if (cmd.type !== 'ADD_ITEM' || !res.campaignChoices?.length || !opsRef.current?.available) return;
+    const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || 'Ürün';
+    opsRef.current.offerCampaigns(name, res.campaignChoices);
+  };
 
   /** Açık fiyatlı ürün: sunucu fiyat isterse (barkod, eski paket) fiyat sorulur ve aynı ekleme fiyatla yeniden gönderilir. */
   const failOrPrice = useCallback(
@@ -643,6 +660,16 @@ export function SaleScreen({
     }, fail),
     retryDelays,
   });
+  // POS-6: bekleyen marş varken ödemeye geçilmez (Kardo "bekleyen marş" sorusu); önce gönder, atla ya da iptal et.
+  const payQuick = useCallback((m: Parameters<typeof payments.quick>[0], fromKey?: boolean) => {
+    if (held) return setWaiting(true);
+    payments.quick(m, fromKey);
+  }, [held, payments]);
+  const payScreen = useCallback(() => {
+    if (held) return setWaiting(true);
+    payments.openScreen();
+  }, [held, payments]);
+  useEffect(() => setPayingUi(payments.screenOpen), [payments.screenOpen]);
 
   const newSale = useCallback(() => {
     const fromTable = !!paid?.tableId;
@@ -731,6 +758,8 @@ export function SaleScreen({
       ticket.switchTo(null);
       return;
     }
+    // Toplu çıkarmada kalem kalem "Geri al" önerilmez.
+    opsRef.current?.suppressRemoveUndo(true);
     try {
       for (const l of current.lines) await send({ type: 'REMOVE_LINE', lineId: l.id });
       await send({ type: 'DISCARD' });
@@ -739,6 +768,8 @@ export function SaleScreen({
       void loadOpen();
     } catch (err) {
       fail(err);
+    } finally {
+      opsRef.current?.suppressRemoveUndo(false);
     }
   }, [ticket, send, fail, loadOpen]);
   clearRef.current = clear;
@@ -789,7 +820,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen;
+  const dialogOpen = kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen;
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
   const opsOn = opsCtl.available && !!ticket.server && ticket.server.status === 'OPEN';
   const lineActions = useCallback(
@@ -805,6 +836,14 @@ export function SaleScreen({
     if (opsOn) opsRef.current?.openTicketMenu();
   }, [opsOn]);
   useBarcode(scan, !dialogOpen && !!pkg);
+  useEffect(() => {
+    if (dialogOpen || !pkg) return;
+    const read = (e: Event) => {
+      if (document.visibilityState === 'visible') void scan((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener('pos-barkod', read);
+    return () => window.removeEventListener('pos-barkod', read);
+  }, [dialogOpen, pkg, scan]);
 
   const clearMultiplier = useCallback(() => {
     multRef.current = null;
@@ -824,8 +863,8 @@ export function SaleScreen({
   }, [setMultDraft]);
 
   const backToFloor = useMemo(() => (onFloor && settings.tableSales ? () => void lease.release().then(onFloor) : undefined), [onFloor, settings.tableSales, lease]);
-  const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: payments.quick, payScreen: payments.openScreen, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
-  keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: payments.quick, payScreen: payments.openScreen, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
+  const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: payQuick, payScreen: payScreen, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
+  keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: payQuick, payScreen: payScreen, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keyState.current;
@@ -914,7 +953,8 @@ export function SaleScreen({
   }
 
   return (
-    <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto auto', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
+    // Kök kapsayıcı: mutlak konumlu (ekran okuyucu) öğeler sayfayı yana genişletmesin.
+    <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto auto', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
       ...(settings.layout === 'TABLET' && {
         '& > main': { gridTemplateColumns: 'minmax(0,1fr) min(40vw, 340px)', gridTemplateRows: 'auto minmax(0,1fr)' },
         '& > main > nav': { gridColumn: '1 / -1', flexDirection: 'row', overflowX: 'auto', maxHeight: 76, '& button': { flexShrink: 0 } },
@@ -998,7 +1038,7 @@ export function SaleScreen({
           ticket={en && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view}
           methods={payments.fast}
           fKeys={payments.fKeys}
-          onPayScreen={payAllowed ? payments.openScreen : undefined}
+          onPayScreen={payAllowed ? payScreen : undefined}
           payBlocked={ticket.server?.status === 'OPEN' && lines.length ? payments.blocked : null}
           onCloseTicket={payments.closeTicket}
           selectedLineId={selectedLineId}
@@ -1013,7 +1053,7 @@ export function SaleScreen({
           isEditable={isEditable}
           unitOf={unitOf}
           onEditQuantity={editKg}
-          onPay={payments.quick}
+          onPay={payQuick}
           onCustomer={() => setCustomerOpen(true)}
           onHold={hold}
           onClear={askClear}
@@ -1023,6 +1063,7 @@ export function SaleScreen({
           title={tableMode && ticket.server ? `${ticket.server.tableName ?? 'Masa'} · #${ticket.server.number}` : undefined}
           onLineActions={opsCtl.available ? (l) => lineActions(l) : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
+          onPromotions={opsOn ? opsCtl.openPromotions : undefined}
           headerAction={
             opsOn ? (
               <Tooltip title="Adisyon işlemleri (F6)">
@@ -1036,6 +1077,7 @@ export function SaleScreen({
           }
           context={
             <>
+              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly} open={kitchenOpen} toggle={setKitchenOpen}/>
               {closed && ticket.server && (
                 <ClosedBanner
                   ticket={ticket.server}
@@ -1054,6 +1096,23 @@ export function SaleScreen({
               )}
               {lease.readOnly && (
                 <LockBanner reason={lease.readOnly} canTakeover={!!cfg?.can?.takeover} busy={lease.takingOver} onTakeover={() => void lease.takeover().catch(fail)} onRetry={() => void lease.retry()} />
+              )}
+              {ticket.server?.needsGuestCount && ticket.server.status === 'OPEN' && (
+                // POS-4b: kişi başı servis ücreti kişi sayısı girilmediği için uygulanmadı.
+                <Alert
+                  severity="warning"
+                  role="status"
+                  sx={{ mx: 1.5, mb: 1, alignItems: 'center' }}
+                  action={
+                    opsCtl.available && !readOnly ? (
+                      <Button color="inherit" size="small" variant="outlined" onClick={opsCtl.askGuestCount} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
+                        Kişi sayısını gir
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  Kişi sayısı girilmedi, servis ücreti uygulanmadı.
+                </Alert>
               )}
               {tableMode && ticket.server && (
                 <TableContext
@@ -1136,6 +1195,7 @@ export function SaleScreen({
         ))}
       {kg && (
         <KgDialog
+          readScale={station.status?.scaleEnabled ? () => api.kitchenPost('scale/read') : undefined}
           key={kg.mode === 'edit' ? kg.line.id : kg.item.id}
           item={kg.mode === 'add' && kg.unitPrice !== undefined ? { ...kg.item, price: kg.unitPrice } : kg.item}
           mode={kg.mode}
@@ -1169,6 +1229,22 @@ export function SaleScreen({
           onSave={(n) => void saveNote(n)}
         />
       )}
+      <Dialog open={waiting && !!held} onClose={()=>setWaiting(false)}>
+        <DialogTitle>Bekleyen marş var</DialogTitle>
+        <DialogContent>{held?.name} için {held?.pending} kalem bekliyor. Atlanan marşın tutarı adisyonda kalır. İptalde kalemi seçip iptal veya zayi nedenini girin.</DialogContent>
+        <DialogActions sx={{flexWrap:'wrap'}}>
+          <Button onClick={()=>setWaiting(false)}>Vazgeç</Button>
+          <Button onClick={()=>{
+            setWaiting(false);
+            const line = lines.find(l=>kitchen?.lines.some(k=>k.course===held?.number && k.status==='HELD' && (k.parentLineId||k.lineId)===l.id));
+            if(line) opsCtl.openRemove(line);
+          }}>Kalemi iptal et</Button>
+          {held && <>
+            <Button onClick={()=>{setWaiting(false);void send({type:'SKIP_COURSE',course:held.number}).then(station.refresh,fail);}}>Atla</Button>
+            <Button onClick={()=>{setWaiting(false);void send({type:'FIRE_COURSE',course:held.number}).then(station.refresh,fail);}}>Gönder</Button>
+          </>}
+        </DialogActions>
+      </Dialog>
       {payments.layer}
       <GuestDialog
         open={guestOpen}

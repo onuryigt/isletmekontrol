@@ -77,6 +77,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_approval_due_accounts(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_terminal_pairing_resolve(text), pos_terminal_resolve(text) TO ${r}`,
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "pos_ticket_events" FROM ${r}`,
+      // POS-6: numaratör TV ekranı gizli anahtarla (hesap seçilmeden) çözülür.
+      `GRANT EXECUTE ON FUNCTION pos_board_resolve(text), pos_print_queue_account_ids() TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {
