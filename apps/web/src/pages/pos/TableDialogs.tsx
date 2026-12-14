@@ -4,12 +4,13 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useEffect, useId, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
 import { durationText, type FloorTicket, lockActive, minutesSince } from '../../lib/posFloor';
+import { GuestNameField } from './GuestNameField';
 import { Initials, QtyStepper, useFocusRing } from './ui';
 
 /** Masa açılışı ya da düzenleme: kişi sayısı ve müşteri adı. */
@@ -25,6 +26,7 @@ export function GuestDialog({
   submitLabel = 'Masayı aç',
   onClose,
   onSubmit,
+  hideSoftKeyboard,
 }: {
   open: boolean;
   title: string;
@@ -37,6 +39,8 @@ export function GuestDialog({
   submitLabel?: string;
   onClose(): void;
   onSubmit(v: { guestCount: number | null; customerName: string | null }): void;
+  /** Terminal ayarı: dokunmatikte sistem klavyesi açılmasın (barkodlu kasa). */
+  hideSoftKeyboard?: boolean;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -50,6 +54,9 @@ export function GuestDialog({
     }
   }, [open, initial?.guestCount, initial?.customerName]);
   const missing = askGuests && guestsRequired && !guests;
+  // D3-4 (Kardo K kod/A:29): kişi sayısı zorunluyken pencere dışına dokunmak ya da Esc kapatmaz;
+  // yalnız açıkça "Vazgeç" (henüz adisyon açılmadı). Zorunlu değilken her yolla kapanır.
+  const sticky = askGuests && guestsRequired && !initial?.guestCount;
   const submit = () => {
     if (missing || busy) return;
     onSubmit({ guestCount: askGuests ? guests : null, customerName: askName ? name.trim() || null : null });
@@ -57,12 +64,13 @@ export function GuestDialog({
   return (
     <Dialog
       open={open}
-      onClose={busy ? undefined : onClose}
+      onClose={busy || sticky ? undefined : onClose}
+      disableEscapeKeyDown={sticky}
       aria-labelledby={titleId}
       fullWidth
       maxWidth="xs"
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
           submit();
         }
@@ -102,14 +110,7 @@ export function GuestDialog({
             </Box>
           )}
           {askName && (
-            <TextField
-              label="Müşteri adı (isteğe bağlı)"
-              value={name}
-              onChange={(e) => setName(e.target.value.slice(0, 60))}
-              autoFocus={!askGuests}
-              fullWidth
-              helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
-            />
+            <GuestNameField value={name} onChange={setName} hideSoftKeyboard={hideSoftKeyboard} autoFocus={!askGuests} busy={busy} />
           )}
           {error && (
             <Alert severity="error" role="alert">

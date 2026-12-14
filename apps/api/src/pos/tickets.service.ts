@@ -58,6 +58,7 @@ import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
 import { verifyPin } from './pin-check';
+import { discardEmptyTickets } from './empty-ticket';
 
 const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
@@ -501,7 +502,7 @@ export class PosTicketsService {
   /** Kirayı bırak (adisyondan çıkınca, ekran kilitlenince). Yalnız kendi kirası; değilse dokunmaz. */
   async unlock(ctx: StaffCtx, id: string) {
     const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const t = await this.load(tx, ctx, id);
       const mine = t.lockMembershipId === ctx.membershipId && t.lockTerminalId === ctx.terminalId;
       if (mine) {
@@ -512,9 +513,12 @@ export class PosTicketsService {
         // POS-6: kayda geçen kalemler mutfağa gider (ayara ve marşa göre).
         await runKitchenHook({ tx, ctx, ticketId: id, type: 'UNLOCK', before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number } });
       }
-      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine };
+      // D3-4: hiç kalem eklenmeden bırakılan masa adisyonu açık kalmaz.
+      const discarded = mine ? await discardEmptyTickets(tx, { id, accountId: ctx.accountId, branchId: ctx.branchId }, 'released', { name: ctx.staffName, terminalId: ctx.terminalId, membershipId: ctx.membershipId }) : [];
+      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine, discarded: discarded.length > 0 };
     });
     if (res.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
+    if (res.discarded) this.events.publish(ctx.branchId, { type: 'floor', tableId: res.ticket.tableId });
     return res;
   }
 
@@ -842,7 +846,7 @@ export class PosTicketsService {
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
-        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
+        await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, true);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
@@ -861,7 +865,7 @@ export class PosTicketsService {
         const qty = dto.quantity;
         // POS-4: kayda geçmiş kalemin adedi düşürülemez; iptal ya da zayi ile çıkar.
         if (qty !== undefined && qty < Number(line.quantity) && !isDraft(line, t, ctx.membershipId)) throw sentError(line);
-        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects);
+        if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, true);
         if (qty === 0) {
           await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
           await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName } });
@@ -1164,21 +1168,28 @@ export class PosTicketsService {
    * yetmezse 400), < 0 iade (kalemden çıkarma; sayaç geri artar). Sayaç
    * değişirse paket değişir: `menu` olayı yayılır.
    */
-  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }) {
+  private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }, existingLine = false) {
     if (!delta) return;
     const row = await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId }, select: { id: true, remaining: true } });
     if (!row) return;
     const units = Math.ceil(Math.abs(delta));
+    // D3-8: adisyonda zaten olan kalemin adedini artırmak 409 (kalem durur, yalnız artış reddedilir); yeni ekleme 400.
+    const refuse = existingLine ? conflictError : bad;
     if (delta > 0) {
-      if (row.remaining === null || row.remaining <= 0) throw bad('POS_ITEM_UNAVAILABLE', `${name} tükendi.`, { soldOut: true, menuItemId });
+      if (row.remaining === null || row.remaining <= 0) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? `${name} tükendi; adedi artırılamaz.` : `${name} tükendi.`, { soldOut: true, menuItemId });
       // Koşullu düşüm: iki terminal son adedi aynı anda satamaz.
       const done = await tx.posStockOut.updateMany({ where: { id: row.id, remaining: { gte: units } }, data: { remaining: { decrement: units } } });
-      if (!done.count) throw bad('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
+      if (!done.count) throw refuse('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
     } else if (row.remaining !== null) {
       await tx.posStockOut.update({ where: { id: row.id }, data: { remaining: { increment: units } } });
     } else return;
     effects.menu = true;
   }
+}
+
+/** D3-8: var olan kalemin adet artışı reddi (409). */
+function conflictError(code: string, message: string, extra: object = {}) {
+  return new ConflictException({ statusCode: 409, code, message, ...extra });
 }
 
 /** Olay günlüğü için seçimin kısa dökümü. */

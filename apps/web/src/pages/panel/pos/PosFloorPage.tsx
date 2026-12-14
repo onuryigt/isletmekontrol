@@ -5,6 +5,8 @@
  * kroki/liste seçimi ve bölüme özel renk zamanlayıcısı vardır.
  */
 import AddIcon from '@mui/icons-material/Add';
+import TourIcon from '@mui/icons-material/TourOutlined';
+import { MenuItem } from '@mui/material';
 import {
   Box,
   Button,
@@ -34,6 +36,9 @@ import { ColorRulesEditor, RulesPreview } from './ColorRulesEditor';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
 import { FloorDesigner } from './FloorDesigner';
 import { useLeaveGuard } from './leaveGuard';
+import { AreaTables } from './AreaTables';
+import { startTour } from '../../../components/shell/events';
+import { COLOR_BASE_LABEL, type ColorBase } from '../../../lib/posFloor';
 import { colorRulesProblem, rulesText, sortRules } from './settingsLayers';
 import { draggingSx, useSortable } from './Sortable';
 
@@ -63,9 +68,15 @@ export function PosFloorPage() {
         subtitle="Bölümler ve masa krokisi. Satış ekranında masalar burada çizdiğiniz yerde görünür."
         action={
           branch && (
-            <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-              Bölüm ekle
-            </Button>
+            <Stack direction="row" spacing={1} sx={{ flexShrink: 0, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}>
+              {/* D3-5: üç adımlık salon turu (bölüm ekle → masa ekle → kroki kaydet). */}
+              <Button color="inherit" startIcon={<TourIcon />} onClick={() => startTour('salon')}>
+                Rehber · 3 adım
+              </Button>
+              <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setAdding(true)} data-tour="salon-add-area">
+                Bölüm ekle
+              </Button>
+            </Stack>
           )
         }
       />
@@ -105,7 +116,7 @@ export function PosFloorPage() {
               />
               <Box sx={{ flex: 1, minWidth: 0, width: '100%' }}>
                 {current ? (
-                  <AreaPanel key={current.id} area={current} plan={data} onDirtyChange={onDirtyChange} />
+                  <AreaPanel key={current.id} area={current} plan={data} onDirtyChange={onDirtyChange} dirty={dirty} />
                 ) : (
                   <EmptyState title="Etkin bölüm yok" text="Bütün bölümler arşivde. Arşivden bir bölümü geri alın ya da yeni bölüm ekleyin." />
                 )}
@@ -147,7 +158,7 @@ function AreaList(props: {
   return (
     <Card variant="outlined" component="nav" aria-label="Bölümler" sx={{ p: 1.5, width: { xs: '100%', md: 260 }, flexShrink: 0 }}>
       <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, px: 0.5, mb: 1 }}>
-        Bölümler
+        Bölümler ({props.active.length})
       </Typography>
       {sort.live}
       <ErrorAlert error={reorder.error ?? restore.error} />
@@ -214,7 +225,7 @@ function AreaList(props: {
 
 // ---- Seçili bölüm ----
 
-function AreaPanel({ area, plan, onDirtyChange }: { area: AreaAdmin; plan: FloorPlanAdmin; onDirtyChange(d: boolean): void }) {
+function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan: FloorPlanAdmin; onDirtyChange(d: boolean): void; dirty: boolean }) {
   const ds = useDs();
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -237,19 +248,21 @@ function AreaPanel({ area, plan, onDirtyChange }: { area: AreaAdmin; plan: Floor
         }
       >
         <ErrorAlert error={patch.error} />
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
+        <Stack direction={{ xs: 'column', lg: 'row' }} spacing={3}>
           <Box sx={{ flex: 1 }}>
             <FormControlLabel
               control={<Switch checked={area.showPlan} disabled={patch.isPending} onChange={(e) => patch.mutate({ showPlan: e.target.checked })} />}
               label="Satış ekranında kroki göster"
             />
-            <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{area.showPlan ? 'Masalar krokideki yerlerinde görünür.' : 'Kapalı: masalar satış ekranında ad sırasıyla liste olarak görünür.'}</Typography>
+            <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{area.showPlan ? 'Masalar krokideki yerlerinde görünür.' : 'Kapalı: masalar satış ekranında masa listesindeki sırayla liste olarak görünür.'}</Typography>
+            <AreaColorBase area={area} fallback={plan.defaultColorBase ?? 'LAST_ORDER'} busy={patch.isPending} onSave={(colorBase) => patch.mutate({ colorBase })} />
           </Box>
           <Box sx={{ flex: 1.4 }}>
             <AreaColorRules area={area} defaults={plan.defaultColorRules} busy={patch.isPending} onSave={(colorRules) => patch.mutate({ colorRules })} />
           </Box>
         </Stack>
       </SectionCard>
+      <AreaTables area={area} dirty={dirty} />
       <SectionCard title="Kroki" subtitle={`${area.gridCols} sütun × ${area.gridRows} satır`}>
         <FloorDesigner area={area} onDirtyChange={onDirtyChange} />
       </SectionCard>
@@ -272,6 +285,30 @@ function AreaPanel({ area, plan, onDirtyChange }: { area: AreaAdmin; plan: Floor
   );
 }
 
+/** D3-13: renk zamanlayıcısı neye göre saysın (bölüm; boş: işletme ayarı). */
+function AreaColorBase({ area, fallback, busy, onSave }: { area: AreaAdmin; fallback: ColorBase; busy: boolean; onSave(v: ColorBase | null): void }) {
+  const ds = useDs();
+  return (
+    <Box sx={{ mt: 2 }}>
+      <TextField
+        select
+        size="small"
+        label="Renk zamanlayıcısı neye göre saysın"
+        value={area.colorBase ?? ''}
+        disabled={busy}
+        onChange={(e) => onSave((e.target.value || null) as ColorBase | null)}
+        sx={{ minWidth: 260 }}
+        slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+      >
+        <MenuItem value="">İşletme ayarı ({COLOR_BASE_LABEL[fallback].toLocaleLowerCase('tr')})</MenuItem>
+        <MenuItem value="LAST_ORDER">{COLOR_BASE_LABEL.LAST_ORDER}</MenuItem>
+        <MenuItem value="OPENED">{COLOR_BASE_LABEL.OPENED}</MenuItem>
+      </TextField>
+      <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.5 }}>Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.</Typography>
+    </Box>
+  );
+}
+
 /** Bölümün renk zamanlayıcısı: işletme kuralı (null) ya da bölüme özel kurallar. */
 function AreaColorRules({ area, defaults, busy, onSave }: { area: AreaAdmin; defaults: ColorRule[]; busy: boolean; onSave(rules: ColorRule[] | null): void }) {
   const ds = useDs();
@@ -285,7 +322,7 @@ function AreaColorRules({ area, defaults, busy, onSave }: { area: AreaAdmin; def
       <Typography component="legend" sx={{ fontWeight: 600, fontSize: 14 }}>
         Renk zamanlayıcısı
       </Typography>
-      <Typography sx={{ fontSize: 12, color: ds.ink3, mb: 1 }}>Masa açıldıktan sonra geçen süreye göre satış ekranındaki kart rengi.</Typography>
+      <Typography sx={{ fontSize: 12, color: ds.ink3, mb: 1 }}>Masada geçen süreye göre (sayım tabanı yandaki ayarda) satış ekranındaki kart rengi.</Typography>
       <RadioGroup
         value={own ? 'own' : 'business'}
         onChange={(e) => {

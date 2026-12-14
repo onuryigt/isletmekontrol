@@ -49,6 +49,8 @@ import { PosFloorAdminService } from './floor-admin.service';
 import { PosFloorTerminalService } from './floor-terminal.service';
 import { PosProfilesService } from './profiles.service';
 import { AreaOrderDto, BulkTablesDto, BusinessSettingsQueryDto, CreateAreaDto, CreateProfileDto, FloorPlanQueryDto, LockDto, PutSettingsDto, SaveLayoutDto, StockOutDto, UpdateAreaDto, UpdateProfileDto } from './pos3.dto';
+import { StockOutsQueryDto, TableOrderDto, UpdateTableDto } from './pos3.dto';
+import { PosStockOutAdminService } from './stock-out-admin.service';
 
 /** SSE: canlılık sinyali ve oturumun yeniden denetlenme aralığı. */
 export const STREAM_PING_MS = 15_000;
@@ -70,13 +72,39 @@ export class PosAdminController {
     private readonly options: PosOptionsService,
     private readonly floorAdmin: PosFloorAdminService,
     private readonly profiles: PosProfilesService,
+    private readonly stockOutAdmin: PosStockOutAdminService,
   ) {}
+
+  // ---- POS-3 geriye dönük (D3-1, D3-8): masa sırası, masa arşivi, panelde tükendi listesi ----
+  @Put('areas/:id/tables/order')
+  @RequirePermission('POS_MANAGE')
+  reorderTables(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: TableOrderDto) {
+    return this.floorAdmin.reorderTables(access, id, dto);
+  }
+
+  @Patch('tables/:id')
+  @RequirePermission('POS_MANAGE')
+  updateTable(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateTableDto) {
+    return this.floorAdmin.updateTable(access, id, dto);
+  }
+
+  @Get('branch-stock-outs')
+  @RequirePermission('POS_MANAGE')
+  branchStockOuts(@CurrentAccess() access: Access, @Query() q: StockOutsQueryDto) {
+    return this.stockOutAdmin.list(access, q.branchId);
+  }
+
+  @Delete('branch-stock-outs/:id')
+  @RequirePermission('POS_MANAGE')
+  removeBranchStockOut(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.stockOutAdmin.remove(access, id);
+  }
 
   // ---- POS-3: salon (bölümler, masa yerleşimi) ----
   @Get('floor-plan')
   @RequirePermission('POS_MANAGE')
   floorPlan(@CurrentAccess() access: Access, @Query() q: FloorPlanQueryDto) {
-    return this.floorAdmin.plan(access, q.branchId, q.archived);
+    return this.floorAdmin.plan(access, q.branchId, q.archived, q.archivedTables);
   }
 
   @Post('areas')

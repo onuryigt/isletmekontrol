@@ -18,6 +18,8 @@ export type FixtureKind = (typeof FIXTURE_KINDS)[number];
 export class FloorPlanQueryDto {
   @IsUUID() branchId!: string;
   @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() archived?: boolean;
+  /** D3-1: bölümlerin arşivlenmiş masaları da (`archivedTables`) dönsün. */
+  @IsOptional() @Transform(({ value }) => value === 'true' || value === true || value === '1') @IsBoolean() archivedTables?: boolean;
 }
 
 export class CreateAreaDto {
@@ -40,6 +42,23 @@ export class UpdateAreaDto {
   /** null: işletmenin renk kuralları geçer. */
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ColorRuleDto) colorRules?: ColorRuleDto[] | null;
   @IsOptional() @IsBoolean() archived?: boolean;
+  /** D3-13: renk zamanlayıcısı tabanı; null: işletme ayarı geçer. */
+  @IsOptional() @ValidateIf(nullable) @IsIn(['OPENED', 'LAST_ORDER']) colorBase?: 'OPENED' | 'LAST_ORDER' | null;
+}
+
+/** D3-1: bölümdeki masaların sırası (satış ekranında liste ve "Yerleşim sırası"). */
+export class TableOrderDto {
+  @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) ids!: string[];
+}
+
+/** D3-1: arşivlenmiş masayı geri al (bölümünde ilk boş hücreye döner). */
+export class UpdateTableDto {
+  @IsBoolean() archived!: boolean;
+}
+
+/** D3-8: panelde şubenin tükendi listesi. */
+export class StockOutsQueryDto {
+  @IsUUID() branchId!: string;
 }
 
 export class AreaOrderDto {
@@ -69,6 +88,8 @@ export class LayoutFixtureDto {
   @IsInt() @Min(1) @Max(GRID_MAX) h!: number;
   @IsIn([0, 90, 180, 270]) rotation!: number;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 30) label?: string;
+  /** D3-2: görünüm dikdörtgen (varsayılan) ya da daire (Kardo "Görünüm", KK 02:40). */
+  @IsOptional() @IsIn(['RECT', 'ROUND']) shape?: 'RECT' | 'ROUND';
 }
 
 export class SaveLayoutDto {
