@@ -1,0 +1,153 @@
+import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { ErrorAlert, Loading, PageHeader, errorText } from '../../../components/common';
+import { saveBlob } from '../../../lib/download';
+import { fmtMoney } from '../../../lib/format';
+import { canAny } from '../../../lib/permissions';
+import { CLOSING_READERS } from '../../../lib/finance';
+import { useAccess, useSession } from '../../../lib/session';
+import { OpenList, Report, Result, Timeline, wrap } from './Report';
+import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
+
+const path = '/pos-admin/drawers';
+const title: Record<string,string> = { SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı', REOPENED: 'Yeniden açıldı', DRAFT: 'Taslak' };
+function usePulse(branchId?: string) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: ['pos-kasa',accountId,branchId], enabled: !!accountId, refetchInterval: 60000,
+    queryFn: () => api.get<Pulse[]>(path + (branchId ? '?branchId=' + branchId : '')) });
+}
+
+export function PulseCard({ item }: { item: Pulse }) {
+  const [show, setShow] = useState(false);
+  return <Card variant="outlined" sx={{ p: 2 }}>
+    <Stack spacing={1}>
+      <Box sx={wrap}>
+        <Typography variant="h6">{item.name} · {item.day}</Typography>
+        <Button onClick={() => setShow(!show)}>{item.open.length} açık adisyon · {fmtMoney(item.total)} ›</Button>
+        <Chip label={'Ödenmemiş ' + fmtMoney(item.unpaid)}/>
+        {item.open.length > 0 && <span>En uzun açık · {item.open[0].name} · {localInput(item.open[0].openedAt,item.timezone).replace('T',' ')}</span>}
+        <Button href={'/panel/satis-ekrani/kasa?sube=' + item.branchId}>Kasa özeti</Button>
+      </Box>
+      {(show || !item.open.length) && <OpenList rows={item.open}/>}
+      {item.alerts.includes('POS_LONG_OPEN') && <Alert severity="warning">{item.staleMinutes} dakikayı aşan açık adisyon var.</Alert>}
+      {item.alerts.includes('POS_TREAT_RATE') && <Alert severity="warning">İkram oranı %{item.ratio.toFixed(1)} · Son dört hafta %{item.past.toFixed(1)}</Alert>}
+      {item.alerts.includes('POS_NO_SALE') && <Alert severity="warning">Satışsız çekmece açılışı · {item.noSale}</Alert>}
+      <Box sx={wrap}>
+        {item.channels.map(c => <Chip variant="outlined" key={c.name} label={c.name + ' · %' + c.percent + ' · ' + fmtMoney(c.total)}/>)}
+        <Button href="/panel/stok/satis-dusumu">Reçetesiz satış · {item.missing} ürün</Button>
+        <Chip label={'Tutar uyuşmazlığı · ' + item.issues.length}/>
+      </Box>
+    </Stack>
+  </Card>;
+}
+
+export function MissingRecipes({ branchId }: { branchId?: string }) {
+  const q = usePulse(branchId);
+  if (!q.data) return null;
+  return <Button href="/panel/stok/satis-dusumu">Reçetesiz satış · {q.data.reduce((a, r) => a + r.missing, 0)} ürün</Button>;
+}
+
+export function DrawerPulse({ branchId }: { branchId?: string }) {
+  const q = usePulse(branchId);
+  return <Stack spacing={1} sx={{ mb: 2 }}>
+    {q.error && <ErrorAlert error={q.error} onRetry={() => q.refetch()}/>}
+    {q.data?.map(p => <PulseCard key={p.branchId} item={p}/>)}
+  </Stack>;
+}
+
+function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): void; manage: boolean }) {
+  const [filter, setFilter] = useState('');
+  const [notes, setNotes] = useState<Record<string,string>>({});
+  const types = ['İnceleme bekleyen','Fazla ödenmiş','Eksik ödenmiş','Uzlaştırılmış','Kalem uyuşmazlığı','Ödeme uyuşmazlığı'];
+  return <Stack spacing={1}>
+    <TextField select label="Tutar uyuşmazlıkları" value={filter} onChange={e => setFilter(e.target.value)}>
+      <MenuItem value="">Tümü</MenuItem>{types.map(k => <MenuItem key={k} value={k}>{k}</MenuItem>)}
+    </TextField>
+    {rows.filter(r => !filter || [!r.note,r.diff>0,r.diff<0,!!r.note,r.types.includes('ITEMS'),r.types.includes('PAYMENTS')][types.indexOf(filter)]).map(r => <Box key={r.id} sx={wrap}>
+      <b>{r.receipt}</b> · {r.types.map(t => t === 'ITEMS' ? 'Kalem' : 'Ödeme').join(' / ')} · {fmtMoney(r.diff)}
+      {r.note ? 'Uzlaştırıldı · ' + r.note : manage && <>
+        <TextField size="small" label="Uzlaştırma notu" value={notes[r.id] ?? ''} onChange={e => setNotes({ ...notes, [r.id]: e.target.value })}/>
+        <Button disabled={!notes[r.id]?.trim()} onClick={() => save({ saleId: r.id, note: notes[r.id] })}>Uzlaştır</Button>
+      </>}
+    </Box>)}
+    {!rows.length && <Typography>Tutarı tutmayan fiş yok.</Typography>}
+  </Stack>;
+}
+
+function Settings({ item, save }: { item: Pulse; save(rules: Rules): void }) {
+  const [r, set] = useState<Rules>(item.drawer ?? { noSaleLimit: 3, treatPoints: 5, deviation: 50, resetStock: false });
+  return <Box sx={wrap}>
+    {(['noSaleLimit','treatPoints','deviation'] as const).map((k,i) => <TextField key={k} type="number" label={['Satışsız açılış sınırı','İkram farkı (puan)','Dört haftadan sapma (%)'][i]}
+      value={r[k]} onChange={e => set({ ...r, [k]: Number(e.target.value) })}/>)}
+    <label><input type="checkbox" checked={r.resetStock} onChange={e => set({ ...r, resetStock: e.target.checked })}/>Z sonrası tükendi işaretlerini kaldır</label>
+    <Button onClick={() => save({ noSaleLimit: r.noSaleLimit, treatPoints: r.treatPoints, deviation: r.deviation, resetStock: r.resetStock })}>Kuralları kaydet</Button>
+  </Box>;
+}
+
+export function paymentsCsv(stats: Stats) {
+  const quote = (s: string | number) => '"' + String(s).replace(/^([\s]*[=+@-])/, "'$1").replaceAll('"','""') + '"';
+  return [['Fiş','Personel','Zaman','Yöntem','Banka','Tutar (kuruş)','Bahşiş (kuruş)'],
+    ...stats.payments.map(r => [r.ticket.number,r.takenByName,r.createdAt,r.name,r.bankName ?? '',r.amount,r.tip])]
+    .map(row => row.map(quote).join(';')).join('\r\n');
+}
+
+export default function DrawerPanel() {
+  const { data: access } = useAccess();
+  const q = usePulse();
+  const { api, accountId } = useSession();
+  const [branch, setBranch] = useState(new URLSearchParams(location.search).get('sube'));
+  const item = q.data?.find(p => p.branchId === branch) ?? q.data?.[0];
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [params, setParams] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+  const url = path + '/' + item?.branchId;
+  const panel = useQuery({ queryKey: ['pos-kasa-ozet',accountId,url,params], enabled: !!item, queryFn: () => api.get<Panel>(url + params) });
+  const data = panel.data;
+  const save = async (kind: string, body: unknown) => {
+    setError(''); setDone(false);
+    try {
+      if (kind === 'rules') await api.put(url + '/rules', body);
+      else if (kind === 'resolve') await api.post(url + '/resolve', body);
+      else await api.post(url + '/sessions/' + body + '/z', {});
+      await Promise.all([q.refetch(), panel.refetch()]); setDone(kind !== 'z');
+    } catch (e) { setError(errorText(e)); }
+  };
+  return <Stack spacing={2}>
+    <PageHeader title="Kasa ve gün sonu" subtitle="Vardiyalar, kapanış farkları ve satış raporları"/>
+    {q.error && <ErrorAlert error={q.error}/>}
+    {error && <Alert severity="error">{error}</Alert>}
+    {done && <Alert severity="success">Kaydedildi.</Alert>}
+    {(q.isLoading || panel.isLoading) && <Loading/>}
+    {q.data && !item && <Alert severity="info">Görülebilen şube yok.</Alert>}
+    {item && <>
+      <Box sx={wrap}>
+        <TextField select label="Şube" value={item.branchId} onChange={e => { setBranch(e.target.value); setFrom(''); setTo(''); setParams(''); }} sx={{ minWidth: 190 }}>
+          {q.data?.map(r => <MenuItem key={r.branchId} value={r.branchId}>{r.name} · {r.issues.length} uyuşmazlık</MenuItem>)}
+        </TextField>
+        <TextField label="Başlangıç" type="datetime-local" InputLabelProps={{ shrink: true }} value={from || (data ? localInput(data.stats.from,data.stats.timezone) : '')} onChange={e => setFrom(e.target.value)}/>
+        <TextField label="Bitiş" type="datetime-local" InputLabelProps={{ shrink: true }} value={to || (data ? localInput(data.stats.to,data.stats.timezone) : '')} onChange={e => setTo(e.target.value)}/>
+        <Button variant="contained" onClick={() => setParams('?' + new URLSearchParams({ ...(from && { from }), ...(to && { to }) }))}>Filtrele</Button>
+        <Button onClick={() => window.print()}>Yazdır / PDF</Button>
+      </Box>
+      <PulseCard key={item.branchId} item={item}/>
+      {panel.error && <ErrorAlert error={panel.error}/>}
+      {data && <>
+        <Typography variant="h6">Kasa açılışları ve Z kayıtları</Typography>
+        {!data.sessions.length && <Alert severity="info">Bu aralıkta kasa açılmamış.</Alert>}
+        {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
+          <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · Açılış {fmtMoney(s.opening)} · {s.closedBy ?? 'Kasa açık'} · {title[s.status ?? '']}</Typography>
+          {s.snapshot && <Result data={s.snapshot} retry={data.manage ? () => save('z',s.id) : undefined}/>}
+        </Card>)}
+        {canAny(access, CLOSING_READERS) && <Button href={'/panel/finans/kasa-kapanisi?sube=' + item.branchId + '&gun=' + data.stats.day}>Finans kapanışını aç</Button>}
+        <Timeline rows={data.timeline} tz={data.stats.timezone}/>
+        <Issues rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
+        <Button onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
+        <Report data={data.stats}/>
+        {data.manage && <Settings key={item.branchId} item={item} save={v => save('rules',v)}/>}
+      </>}
+    </>}
+  </Stack>;
+}

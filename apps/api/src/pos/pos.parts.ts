@@ -73,3 +73,11 @@ import { MemoryOutgoing } from './edocument/drivers';
 import { FiscalOrders, FiscalPrintQueue } from './edocument/fiscal-links';
 import { PosPrintQueueService } from './printing/print-queue.service';
 (POS_PROVIDERS as unknown[]).push({ provide: OrdersService, useClass: FiscalOrders }, { provide: PosPrintQueueService, useClass: FiscalPrintQueue });
+
+// POS-8 kasa vardiyası, X ve gün sonu
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { DrawerController, DrawerErrors, DrawerPanelController } from './drawer/drawer.controller';
+import { DrawerService } from './drawer/drawer.service';
+import { FiscalEnd } from './drawer/fiscal';
+(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController);
+(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });

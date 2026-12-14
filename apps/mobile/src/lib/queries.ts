@@ -146,3 +146,6 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
     },
   });
 }
+
+export const useDrawerSummary = (branchId: string | undefined, enabled: boolean) =>
+  useAccountQuery<import('../screens/manager/DrawerSummary').DrawerDay[]>('pos-drawers', '/pos-admin/drawers' + qs({ branchId }), enabled, [branchId ?? 'all']);

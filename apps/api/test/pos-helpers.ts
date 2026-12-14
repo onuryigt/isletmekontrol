@@ -11,7 +11,9 @@ export interface Person {
   name: string;
 }
 
-export function posKit(app: () => INestApplication, owner: () => SignedUp) {
+export function posKit(app: () => INestApplication, owner: () => SignedUp, options: { startDrawer?: boolean } = {}) {
+  const started = new Set<string>();
+  const branchOf = new Map<string, string>();
   const server = () => app().getHttpServer();
   const api = (p: { token: string }, account: SignedUp = owner()) => as(app(), p.token, account.accountId);
 
@@ -30,6 +32,7 @@ export function posKit(app: () => INestApplication, owner: () => SignedUp) {
   async function pairedTerminal(account: SignedUp, branchId: string, name = 'Kasa 1') {
     const created = await api(account, account).post('/pos/terminals').send({ branchId, name }).expect(201);
     const paired = await request(server()).post('/pos/terminal/pair').send({ code: created.body.pairingCode }).expect(200);
+    branchOf.set(paired.body.deviceToken, branchId);
     return { id: created.body.terminal.id as string, deviceToken: paired.body.deviceToken as string };
   }
 
@@ -49,6 +52,20 @@ export function posKit(app: () => INestApplication, owner: () => SignedUp) {
 
   async function login(deviceToken: string, membershipId: string, pin: string) {
     const res = await terminal(deviceToken).post('/pos/session').send({ membershipId, pin }).expect(200);
+    // Satış senaryolarının ortak önkoşulu. Kasa açılışı testleri kapalı başlar.
+    const branch = branchOf.get(deviceToken);
+    if (options.startDrawer !== false && branch && !started.has(branch)) {
+      const t = terminal(deviceToken, res.body.sessionToken);
+      const state = await t.get('/pos/drawers');
+      if (state.status === 403) return res.body.sessionToken as string;
+      if (state.status !== 200) throw new Error(JSON.stringify(state.body));
+      if (!state.body.session && !state.body.closed) {
+        const opened = await t.post('/pos/drawers/' + state.body.id + '/open').send({ opening: 0 });
+        // Sipariş terminali ya da tahsilat yetkisi olmayan kişi kasa açamaz.
+        if (opened.status === 200) started.add(branch);
+        else if (opened.status !== 403 && opened.body.code !== 'ALREADY_OPEN') throw new Error(JSON.stringify(opened.body));
+      }
+    }
     return res.body.sessionToken as string;
   }
 

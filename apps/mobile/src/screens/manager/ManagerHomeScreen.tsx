@@ -1,3 +1,5 @@
+import { DrawerSummary } from './DrawerSummary';
+import { useDrawerSummary } from '../../lib/queries';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -64,18 +66,20 @@ export function ManagerHomeBody() {
   const access = useAccess();
   const [branchId, setBranchId] = useState('');
   const home = useMobileHome(branchId || undefined);
+  const drawer = useDrawerSummary(branchId || undefined, canManage(access.data, 'POS_REPORTS_VIEW'));
   const data = home.data;
   const canFix = canManage(access.data, 'ATTENDANCE_MANAGE');
   const canPeople = canManage(access.data, 'MEMBER_VIEW');
   const canShifts = canManage(access.data, 'SHIFT_MANAGE');
 
   return (
-    <Screen refreshing={home.isRefetching} onRefresh={() => void home.refetch()}>
+    <Screen refreshing={home.isRefetching} onRefresh={() => { void home.refetch(); if (drawer.data) void drawer.refetch(); }}>
       <ErrorBanner error={home.error} />
       {home.isPending ? <Loading /> : null}
       {data ? (
         <>
           <BranchPicker branches={data.branches} value={branchId} onChange={setBranchId} />
+          {drawer.data?.length ? <DrawerSummary rows={drawer.data}/> : null}
           {data.sales ? <SalesCard sales={data.sales} /> : null}
           {data.presence ? (
             <>

@@ -13,7 +13,7 @@ import { PosBridgeRegistry } from '../printing/bridge-registry';
 import { terminalSettings } from '../profiles.service';
 import { undoPeer } from '../ticket-ops';
 import { ActionDto } from './fiscal.dto';
-import { Command, errors, fail, FiscalLine, MemoryFiscal, portion, reconcile, sum, Tender, unavailable } from './drivers';
+import { Command, errors, fail, FiscalLine, fiscalDriver, fiscalEnabled, portion, reconcile, sum, Tender, unavailable } from './drivers';
 import { fiscalLines, json, lockTicket, SalesDocuments, Scope, ticket, Ticket } from './documents';
 
 export type Actor = Scope & { membershipId:string; terminalId?:string; access:StaffCtx['access'] };
@@ -54,7 +54,7 @@ export class FiscalService implements OnApplicationBootstrap {
   async route(tx:Tx, c:Actor, cfg:PosFiscalConfig, state:State = null) {
     const settings = c.terminalId ? await terminalSettings(tx,c.terminalId) : null;
     const terminalId = settings?.bridge?.id ?? c.terminalId ?? null;
-    const devices = await tx.posFiscalDevice.findMany({where:{branchId:c.branchId}});
+    const devices = await tx.posFiscalDevice.findMany({where:{accountId:c.accountId,branchId:c.branchId}});
     const device = state?.deviceId && ['SENT','BUSY','PARTIAL','ISSUED','UNMATCHED','RETRY'].includes(state.state)
       ? devices.find(d => d.id === state.deviceId)
       : devices.find(d => d.terminalId === terminalId) ?? devices.find(d => !d.terminalId);
@@ -66,7 +66,7 @@ export class FiscalService implements OnApplicationBootstrap {
   }
 
   problem(d:PosFiscalDevice, cfg:PosFiscalConfig, terminalId?:string|null):keyof typeof errors|null {
-    if ((process.env.FISCAL_DRIVER ?? 'fake') !== 'fake' || process.env.NODE_ENV === 'production') return 'DRIVER';
+    if (!fiscalEnabled()) return 'DRIVER';
     if (d.protocol === 'TSM' && !cfg.tsmCode) return 'TSM';
     if (d.connection === 'USB') {
       const b = this.bridges.get(d.terminalId ?? terminalId ?? '');
@@ -140,11 +140,11 @@ export class FiscalService implements OnApplicationBootstrap {
     const error = this.problem(d,cfg,terminalId);
     if (error) return unavailable(error);
     const lines = await fiscalLines(tx,t,(state?.exceptions ?? {}) as Record<string,string>);
-    const driver = new MemoryFiscal();
+    const driver = fiscalDriver();
     driver.openReceipt();
     lines.forEach(l => driver.addLine(l));
     const number = 'S-' + randomUUID().slice(0,13);
-    await this.record(tx,c,d,'SEND',t.id,{number,lines:driver.lines});
+    await this.record(tx,c,d,'SEND',t.id,{number,lines});
     return saveState(tx,c,t.id,{state:d.mode === 'BUSY' ? 'BUSY':'SENT',deviceId:d.id,owner:d.name,number,decision:null});
   }
 
@@ -182,14 +182,15 @@ export class FiscalService implements OnApplicationBootstrap {
       source:d.protocol === 'TSM' ? 'TSM' : p.source }));
     if (payments.length || !prior.length && t.total === 0) {
       const amount = sum(payments);
-      const driver = new MemoryFiscal();
+      const driver = fiscalDriver();
       driver.openReceipt();
-      portion(lines,used.flatMap(p => p.lines),amount).forEach(l => driver.addLine(l));
+      const issued = portion(lines,used.flatMap(p => p.lines),amount);
+      issued.forEach(l => driver.addLine(l));
       payments.forEach(p => driver.pay(p));
       const number = driver.close();
       const key = 'receipt:'+id+':'+t.version;
       await tx.posFiscalDocument.create({data:{accountId,branchId,ticketId:id,deviceId:d.id,key,kind:'RECEIPT',status:'OK',number,amount,
-        payload:json({lines:driver.lines,payments:driver.payments})}});
+        payload:json({lines:issued,payments})}});
       if (d.protocol === 'TSM') await tx.posTicketPayment.updateMany({where:{ticketId:id,id:{in:payments.map(p => p.id)},source:'MANUAL'},data:{source:'TSM'}});
       await tx.posFiscalDevice.update({where:{id:d.id},data:{lastReceipt:number}});
       await this.record(tx,c,d,'CLOSE',id,{number,amount});
@@ -248,32 +249,36 @@ export class FiscalService implements OnApplicationBootstrap {
     if (await tx.posTicketPayment.count({where:{ticketId:id,status:{in:['PENDING','PENDING_DEVICE_VOID']}}}))
       fail(409,'PENDING_PAYMENTS','Önce bekleyen cihaz işlemini tamamlayın.');
     if (!state?.number || (cmd === 'CANCEL' ? state.state !== 'SENT' : !['ISSUED','PARTIAL'].includes(state.state)) ||
-      t.refunds.length || !new MemoryFiscal().cancel(state.number)) throw new ConflictException('Belge iptal edilemiyor.');
+      t.refunds.length || !fiscalDriver().cancel(state.number)) throw new ConflictException('Belge iptal edilemiyor.');
     await this.record(tx,c,d,cmd,id,{number:state.number});
     if (cmd === 'VOID') await tx.posFiscalDocument.updateMany({where:{ticketId:id,branchId,kind:'RECEIPT',status:'OK'},data:{status:'VOID'}});
     const invoice = await tx.posFiscalDocument.count({where:{branchId,ticketId:id,kind:{in:['INVOICE','ARCHIVE']},status:'OK'}});
     return saveState(tx,c,id,{state:invoice?'INVOICED':'READY',number:null,deviceId:null,owner:null});
   }
 
-  // POS-8 yalnız bu metodu çağırır. Dönüş değeri kapanışın Z alanına yazılacak.
+  // Kasa kapanışı ve yeniden deneme aynı cihaz ve iş günü için tek belge kullanır.
   async zReport(tx:Tx,c:Actor,deviceId:string,from:Date,to:Date,expected:number) {
     requireFiscal(c,'POS_MANAGE');
     const {accountId,branchId} = c;
-    if (await tx.posTicketPayment.count({where:{ticket:{branchId},status:{in:['PENDING','PENDING_DEVICE_VOID']}}}))
+    if (await tx.posTicketPayment.count({where:{accountId,ticket:{branchId},status:{in:['PENDING','PENDING_DEVICE_VOID']}}}))
       fail(409,'PENDING_PAYMENTS','Bekleyen cihaz işlemlerini tamamlayın.');
-    const d = await tx.posFiscalDevice.findFirst({where:{id:deviceId,branchId}});
-    const cfg = await tx.posFiscalConfig.findUnique({where:{branchId}});
+    const d = await tx.posFiscalDevice.findFirst({where:{accountId,id:deviceId,branchId}});
+    const cfg = await tx.posFiscalConfig.findUnique({where:{accountId,branchId}});
     if (!d || !cfg) throw new NotFoundException();
     const key = 'z:'+deviceId+':'+from.toISOString()+':'+to.toISOString();
-    const prior = await tx.posFiscalDocument.findUnique({where:{accountId_key:{accountId,key}}});
+    const prior = await tx.posFiscalDocument.findUnique({where:{accountId_key:{accountId,key},branchId,deviceId,kind:'Z'}});
     if (prior) return prior;
     const error = this.problem(d,cfg,c.terminalId);
-    if (error) return unavailable(error);
-    const rows = await tx.posFiscalDocument.findMany({where:{branchId,deviceId,status:'OK',kind:{in:['RECEIPT','REFUND']},createdAt:{gte:from,lt:to}}});
+    if (error) {
+      await this.record(tx,c,d,'Z',undefined,undefined,error);
+      return unavailable(error);
+    }
+    if (d.mode === 'BUSY') fail(423,'FISCAL_BUSY','ÖKC işlem yapıyor. İşlem bitince yeniden deneyin.');
+    const rows = await tx.posFiscalDocument.findMany({where:{accountId,branchId,deviceId,status:'OK',kind:{in:['RECEIPT','REFUND']},createdAt:{gte:from,lt:to}}});
     const result = reconcile(rows,expected);
-    const z = new MemoryFiscal().zReport(result.amount);
+    const z = fiscalDriver().zReport(result.amount);
     await this.record(tx,c,d,'Z',undefined,z);
-    await tx.posFiscalDevice.update({where:{id:deviceId},data:{lastZ:z.number}});
+    await tx.posFiscalDevice.update({where:{id:deviceId,accountId,branchId},data:{lastZ:z.number}});
     return tx.posFiscalDocument.create({data:{accountId,branchId,deviceId,key,kind:'Z',status:'OK',number:z.number,amount:z.total,payload:json({...result,from,to})}});
   }
 }

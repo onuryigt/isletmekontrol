@@ -105,11 +105,11 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…1000`–`1099` | POS-6 | dalda, `1000` ve `1020` |
 | `…1100` | POS-10a | dalda |
 | `…1200`–`1299` | POS-7 paket, platform ve QR | main'de, `1200` |
-| `…1400`–`1499` | POS-9 ÖKC ve satış e-belgesi | dalda, `1400` |
+| `…1300`–`1399` | POS-8 kasa vardiyası ve gün sonu | dalda, `1300` |
+| `…1400`–`1499` | POS-9 ÖKC ve satış e-belgesi | dalda, `1400` ve gün sonu bağlantısı `1410` |
 | `…1500`–`1599` | POS-10c uzaktan onay, el terminali | main'de |
 
-POS-7, 8, 9 ve 10b için sırasıyla `…1200`, `…1300`, `…1400` ve `…1150`
-önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
+POS-10b için `…1150` önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
 
 ### Doğrulama komutları (depo kökünde)
 
@@ -214,8 +214,8 @@ Bu tablo 14 Aralık 2026 00:00 TSİ'de `git fetch` ve PR listesiyle doğrulandı
 | POS-10b | — | — | başlamadı |
 | POS-6 mutfak, KDS, yazıcı, fiş | — | — | başlamadı |
 | POS-7 paket, platform, QR | `pos/07-paket-platform` | #121 | main'de |
-| POS-8 kasa, gün sonu | — | — | başlamadı |
-| POS-9 ÖKC, e-belge | — | — | başlamadı |
+| POS-8 kasa, gün sonu | `pos/08-kasa-gun-sonu` | — | POS-9 ile bağlı, veritabanı testleri bekliyor |
+| POS-9 ÖKC, e-belge | `pos/09-okc-ebelge` | — | POS-8 ile bağlı, veritabanı testleri bekliyor |
 | POS-10 (10a/10b/10c dışı) kalanı | — | — | başlamadı |
 | Çizelgede POS-4'ün yeniden oylanması | — | — | başlamadı |
 
@@ -247,7 +247,7 @@ PR'ını açın.
 - **`pos/04b-islem-ekleri`:** bu belge yazılırken uzakta böyle bir dal yoktu;
   tabloya bildirilen adla yazıldı.
 - **`docs/pos-cevrimdisi.md`:** henüz yok. POS-10a dalının eklemesi bekleniyor.
-- **POS-7, 8, 9 ve 10b göç bantları:** bu belgede yalnız öneri; plan ya da yönetici
+- **POS-10b göç bandı:** bu belgede yalnız öneri; plan ya da yönetici
   tarafından onaylanmadı.
 - **"Sürüyor" satırları:** dalların son commit'lerine dayanıyor. O dallarda
   çalışan ajanların bu tarihten sonra ne yaptığı bilinmiyor.

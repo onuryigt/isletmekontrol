@@ -87,6 +87,17 @@ interface SystemSide {
   receipts: number | null;
 }
 
+// POS kapanışında beyanı sonradan değiştirsek de gün sonu sistem tarafı sabit kalır.
+export function posSnapshot(c?: Pick<ClosingRow, 'systemSnapshot'> | null) {
+  const s = c?.systemSnapshot as unknown as { pos?: boolean; total: number; receipts: number; cashAdjustment: number; byLine: Record<string, number> } | null;
+  return s?.pos ? s : null;
+}
+
+export function posSystem(c?: Pick<ClosingRow, 'systemSnapshot'> | null): SystemSide | null {
+  const s = posSnapshot(c);
+  return s ? { source: 'TILL', total: s.total, receipts: s.receipts, byLine: new Map(Object.entries(s.byLine)), unallocated: 0 } : null;
+}
+
 interface Snapshot {
   source: RevenueSource;
   total: number;
@@ -307,7 +318,7 @@ export class ClosingsService {
 
   private view(c: ClosingRow, lines: DeclaredLine[], system: SystemSide | null, cashExpenses: number, tolerance: number, sees: boolean) {
     const f = closingFigures(
-      { openingFloat: c.openingFloat, countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses, lines: lines.map((l) => ({ lineId: l.id, kind: l.kind, declared: l.declared })) },
+      { openingFloat: c.openingFloat + (posSnapshot(c)?.cashAdjustment ?? 0), countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses, lines: lines.map((l) => ({ lineId: l.id, kind: l.kind, declared: l.declared })) },
       system,
       tolerance,
     );
@@ -323,6 +334,7 @@ export class ClosingsService {
       status: c.status as string,
       statusLabel: STATUS_LABEL[c.status],
       openingFloat: c.openingFloat,
+      cashAdjustment: posSnapshot(c)?.cashAdjustment ?? 0,
       denominations: denominationsOf(c.denominations),
       countedCash: c.countedCash,
       carryOver: c.carryOver,
@@ -382,6 +394,7 @@ export class ClosingsService {
       await manualDays(tx, [branch.id], day, day),
     ];
     const settings = settingsMap.get(branch.id)!;
+    const posOpen = !posSnapshot(closing) && await tx.posTicket.count({ where: { branchId: branch.id, status: 'OPEN', openedAt: { lt: dayEnd(branch, day) } } });
     const till = tills.get(dayKey(branch.id, day));
     const manual = manuals.get(dayKey(branch.id, day));
     const lines = this.mergeLines(active, closing);
@@ -393,8 +406,11 @@ export class ClosingsService {
       cashExpenses: expenses.reduce((a, e) => a + e.amount, 0),
       till,
       manual,
-      system: comparable(lines, till, manual),
-      warnings: await this.warnings(tx, branch, day, settings, useTill, till, manual),
+      system: posSystem(closing) ?? comparable(lines, till, manual),
+      warnings: posSnapshot(closing) ? [] : [
+        ...(posOpen ? [{ code: 'POS_OPEN' as const, message: 'Açık adisyon sayısı ' + posOpen + '. Önce satış ekranında kapatın.', blocksApproval: true }] : []),
+        ...await this.warnings(tx, branch, day, settings, useTill, till, manual),
+      ],
     };
   }
 
@@ -460,7 +476,7 @@ export class ClosingsService {
           supplierName: e.supplierName,
           amount: e.amount,
           createdByName: e.createdByName,
-          canManage: p.canManageExpenses || (e.source === 'CLOSING' && e.createdById === access.membershipId && p.canSubmit),
+          canManage: (p.canManageExpenses && e.source !== 'POS') || (e.source === 'CLOSING' && e.createdById === access.membershipId && p.canSubmit),
         })),
         cashExpensesTotal: d.cashExpenses,
         expenseCategories: categories,
@@ -478,6 +494,7 @@ export class ClosingsService {
           canWrite:
             p.canSubmit &&
             !branch.archived &&
+            (!posSnapshot(d.closing) || p.canEdit) &&
             d.closing?.status !== 'APPROVED' &&
             (d.closing?.status !== 'SUBMITTED' || p.canEdit) &&
             (!onlySubmitter || day >= plusDays(today, -SUBMIT_BACK_DAYS)),
@@ -501,6 +518,11 @@ export class ClosingsService {
       const useTill = access.moduleEnabled('SALES');
       const d = await this.dayData(tx, access.accountId, branch, day, useTill);
       const existing = d.closing;
+      if (d.warnings.some(w => w.code === 'POS_OPEN')) throw new ConflictException('Önce açık adisyonları kapatın.');
+      if (await tx.posDrawerSession.findFirst({ where: { branchId: branch.id, businessDate: dbDate(day), closedAt: null } })) {
+        throw new ConflictException('Kasayı önce satış ekranında kapatın.');
+      }
+      if (posSnapshot(existing) && !canEdit) throw new ForbiddenException('Kapanış düzenleme yetkisi gerekli.');
       if (existing?.status === 'APPROVED') throw new ConflictException('Bu kapanış onaylandı. Değiştirmek için önce yeniden açılmalı.');
       const editingSubmitted = existing?.status === 'SUBMITTED';
       if (editingSubmitted && !canEdit) throw new ForbiddenException('Gönderilmiş kapanışı düzenleme yetkiniz yok.');
@@ -539,7 +561,7 @@ export class ClosingsService {
       }
 
       const figures = closingFigures(
-        { openingFloat: dto.openingFloat, countedCash, carryOver: dto.carryOver, cashExpenses: d.cashExpenses, lines: lines.map((l) => ({ lineId: l.id, kind: l.kind, declared: l.declared })) },
+        { openingFloat: dto.openingFloat + (posSnapshot(existing)?.cashAdjustment ?? 0), countedCash, carryOver: dto.carryOver, cashExpenses: d.cashExpenses, lines: lines.map((l) => ({ lineId: l.id, kind: l.kind, declared: l.declared })) },
         d.system,
         d.settings.closingTolerance,
       );
@@ -556,7 +578,7 @@ export class ClosingsService {
         countSessionId,
         status: submit ? ('SUBMITTED' as const) : existing?.status === 'REOPENED' ? ('REOPENED' as const) : ('DRAFT' as const),
         ...(submit && !editingSubmitted ? { submittedAt: now, submittedById: access.membershipId, submittedByName: name } : {}),
-        ...(submit ? { systemSnapshot: snapshot as unknown as Prisma.InputJsonValue } : {}),
+        ...(submit ? { systemSnapshot: (posSnapshot(existing) ?? snapshot) as unknown as Prisma.InputJsonValue } : {}),
       };
       const saved = existing
         ? await tx.cashClosing.update({ where: { id: existing.id }, data })
@@ -708,6 +730,7 @@ export class ClosingsService {
       const { c, branch, day } = await this.loadClosing(tx, access, id, ['FINANCE_APPROVE']);
       if (c.status !== 'SUBMITTED') throw new ConflictException(c.status === 'APPROVED' ? 'Bu kapanış zaten onaylandı.' : 'Yalnızca gönderilmiş kapanış onaylanabilir.');
       const d = await this.dayData(tx, access.accountId, branch, day, access.moduleEnabled('SALES'));
+      if (d.warnings.some(w => w.code === 'POS_OPEN')) throw new ConflictException('Önce açık adisyonları kapatın.');
       const open = d.warnings.find((w) => w.code === 'DAY_OPEN');
       if (open) throw new ConflictException({ statusCode: 409, code: 'CLOSING_DAY_OPEN', message: 'Bu iş günü henüz bitmedi: kapanış gün bittikten sonra onaylanabilir.' });
       const stale = d.warnings.find((w) => w.code === 'STALE_DATA');
@@ -727,7 +750,7 @@ export class ClosingsService {
           approvedByName: name,
           cashExpenses: d.cashExpenses,
           staleOverrideReason: stale ? reason : null,
-          systemSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+          systemSnapshot: (posSnapshot(c) ?? snapshot) as unknown as Prisma.InputJsonValue,
         },
         include: CLOSING_INCLUDE,
       });
@@ -748,6 +771,7 @@ export class ClosingsService {
       if (c.status !== 'SUBMITTED' && c.status !== 'APPROVED') throw new ConflictException('Yalnızca gönderilmiş ya da onaylanmış kapanış yeniden açılabilir.');
       const name = await actorName(tx, access);
       const reason = dto.reason.trim();
+      if (!reason) throw new BadRequestException('Yeniden açma gerekçesi gerekli.');
       const updated = await tx.cashClosing.update({
         where: { id },
         data: { status: 'REOPENED', reopenedAt: this.now(), reopenedByName: name, reopenReason: reason, approvedAt: null, approvedById: null, approvedByName: null, staleOverrideReason: null },
@@ -825,7 +849,7 @@ export class ClosingsService {
           const manual = revenue.manual.get(key);
           if (c) {
             const lines = this.mergeLines([], c);
-            const system = comparable(lines, till, manual);
+            const system = posSystem(c) ?? comparable(lines, till, manual);
             const v = this.view(c, lines, system, cashExpenses, set.closingTolerance, sees);
             rows.push({
               branchId: b.id,

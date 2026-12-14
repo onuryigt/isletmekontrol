@@ -1,5 +1,12 @@
 # POS-9 · ÖKC ve satış e-belgesi
 
+## POS-8 ve POS-9 birleşim planı
+
+1. D·E11, D·E15, E·P-15 ve E·S-07 kapsamında iki aşamanın şema, modül, hesap süzgeci, menü ve istemci kayıtlarını koru.
+2. D·E11 ve E·S-07 için eşlenmemiş adisyonları göster. Gün sonunda şubenin iş günü ve net fiş tutarıyla ÖKC Z raporunu iste.
+3. D·S5, D·E15 ve E·P-15 için sonucu gün sonuna kaydet. Cihaz sorununda kasayı kapatıp Z bekliyor uyarısı ver. Belge numarası ve kuruş farkını terminalde ve panelde göster.
+4. Yetkiyi, hesap sınırını, tutar farkını, tekrar denemeyi ve ekranı sına.
+
 ## Uygulama planı
 
 1. E·P-15, A·P-97, D·A1, Y-1 — şube ve terminal eşleme, marka, sicil, bağlantı, şifreli PIN, köprü, yetenek ve sağlık denetimi.
@@ -30,11 +37,14 @@ Kardo'da masa üzerinde de kilit simgesi var (çizelge §6, K kod/B:133). Fazla 
 - POS-5'in banka, cari ve iade işlemleri kullanılır. TSM'de elle girilen ödeme kaynağı TSM olur. Kart, QR ve paket kayıtlarının kaynağı geri alma ve raporlama için korunur. Kesin ret alan deneme kart iadesinde bir ek deneme yapılır. Belirsiz yanıtta ikinci çekim veya iade yoktur. Cihazda iptal bekleyen ödeme varken mali iptal ve Z durur. Mali fiş iptali parayı geri ödemez.
 - POS-6'nın mutfak kancası aynı işlemde devam eder. Yazıcı kuyruğuna giden hesap ve fiş belgelerine numara ve ETTN eklenir. Ek nüsha varsayılan yazıcıya gider. Çekmeceyi POS-6 ödeme kuralı yönetir, ek nüsha çekmeceyi tekrar açmaz. Komutlar `PosDeviceCommand` içinde tipli kayıt, işlem kesinleşince `pos_device_command` olayı üretir.
 - POS-7 onayı ve teslim tahsilatı, kurye nakdi ve platform KDV önerileriyle aynı adisyona bağlıdır. Grup değişikliği yetkiliye aittir. POS-10c uzaktan onayında talep açılırken ve karar uygulanırken kilit tekrar denetlenir. Kilit gelmişse uygulama sonucu `receipt_locked` olur.
-- POS-8 için tek çağrı `FiscalService.zReport(tx, actor, deviceId, from, to, expected)`. Zaman aralığı başlangıç dahil, bitiş hariçtir. Beklenen tutar kuruştur. Başarılı mali fişler eksi iadeler, beklenen tutar ve işaretli fark dönen belgenin `payload` alanındadır. Aynı cihaz ve aralık aynı belgeyi döndürür. Şubenin eşlenmemişleri `PosFiscalTicket.state = UNMATCHED` ile seçilir. POS-8 kapanış işlemi içinde çağırıp belge kimliğini ve sonucu saklamalıdır.
+- POS-8 kapanışı `FiscalEnd.close` ile cihaz başına `FiscalService.zReport(tx, actor, deviceId, from, to, expected)` çağırır. Başlangıç dahil, bitiş hariçtir. POS raporunun satış ve iade satırları adisyonun cihazına göre ayrılır. Cihaz kaydı olmayan satırda terminalin eşlemesi, yoksa günün tek etkin fiş cihazı kullanılır. Ciro, nakit sayımı, bahşiş ve cari tahsilat Z'nin beklenen tutarı yerine kullanılmaz.
+- Her cihazın belge kimliği, numarası, ÖKC ve POS tutarı ve kuruş farkı `PosDayClose.fiscalZ` içinde saklanır. Tümü tamamlanınca `zNo` cihazların belge numaralarını içerir. Farklı tutarda da alınmış Z korunur. Kardo'daki komuta ek olarak terminalde ve kasa panelinde sonuç, fark ve hata nedeni görülür. `UNMATCHED` adisyonlar kapanış öncesinde numara ve gerekçeyle görünür.
+- **Varsayım** — Cihaz kesintisi kapanışı engellemez. `ERROR` ve `PENDING` için “Z bekliyor” gösterilir. Cihaz meşgulse veya eşleme yoksa Z bekler. ÖKC komutunun `POS_MANAGE` yetkisi korunur. Kasiyer sayımı bitirebilir, yetki eksikse Z'yi yönetici tamamlar.
+- `POST /pos-admin/drawers/:id/sessions/:sessionId/z` şube için hem `POS_REPORTS_VIEW` hem `POS_MANAGE` ister. Kapanan oturumu ve gün sonunu hesap ve şubeden doğrular. Şube kilidi altında yalnız eksik cihazları dener. Aynı cihaz ve zaman aralığı aynı belgeyi döndürür. İstemci tutar, gün veya cihaz seçemez.
 
 ## Kurulum ve sınırlar
 
-Göç `20270301001400_pos_9_mali_belge`. Altı yeni tabloda zorunlu RLS ve uygulama hesap süzgeci var. Zamanlayıcı yalnız muhasebesi açık hesap kimliklerini alır, her hesabın şubelerini kendi bağlamında işler. Göçten sonra uygulama rolü yetkileri de uygulanmalı. Şube yönetimi için `POS_MANAGE`, ürün ve grup için işletme kapsamı, terminal belgesi için `POS_TAKE_PAYMENT` denetlenir.
+Göçler `20270301001400_pos_9_mali_belge` ve `20270301001410_pos_9_gun_sonu`. İkincisi mevcut gün sonu tablosuna isteğe bağlı `fiscal_z` alanını ekler. Altı yeni tabloda zorunlu RLS ve uygulama hesap süzgeci var. Zamanlayıcı yalnız muhasebesi açık hesap kimliklerini alır, her hesabın şubelerini kendi bağlamında işler. Göçten sonra uygulama rolü yetkileri de uygulanmalı. Şube yönetimi için `POS_MANAGE`, ürün ve grup için işletme kapsamı, terminal belgesi için `POS_TAKE_PAYMENT` denetlenir.
 
 Deneme ortamında `FISCAL_DRIVER=fake`, `EINVOICE_DRIVER=fake`, `CARD_TERMINAL_DRIVER=fake`, `PRINT_DRIVER=fake` kullanılır. Gerçek sır veya kimlik girilmez. Yeni deneme sürücüleri üretim kipinde çalışmaz. Muhasebe sürücüsü için Paraşüt, WEGS ve WeFact aynı bellek sözleşmesinde seçilebilir. Ödeme tipleri, kasa ve banka adları şube ayarıdır. Aktarımda ayrıca fatura kesilmez. Başarılı aktarım aynı adisyon için tekrarlanmaz. Saatlik tarama son 48 saatte kapananları kapsar. Testte zamanlayıcı kapalıdır.
 
@@ -47,11 +57,33 @@ Deneme ortamında `FISCAL_DRIVER=fake`, `EINVOICE_DRIVER=fake`, `CARD_TERMINAL_D
 
 ## Yapılmayanlar
 
-- POS-8 vardiyası, gün sonu tetiklemesi ve `PosDayClose` yazımı diğer çalışma klasörünün kapsamıdır. Burada Z bağlantısı ve eşleme listesi hazırlandı.
 - Fiziksel ÖKC, TSM, banka, yazıcı ve dış muhasebe hizmetiyle işlem yapılmadı. Gerçek sürücüler için üretici protokolü, yetkili test cihazı, sertifikalar, sözleşme ve entegratör deneme hesabı gerekiyor. Resmi belge, kontör, imza ve gerçek mükellef sorgusu yok. Vergi daireleri için sürümlü kayıt girişi var. Yetkili tam liste sağlanmadığından ülke listesi yüklenmedi.
 - Veritabanı, port ve çalışan site gerektiren denetimler yöneticiye bırakıldı. Gerçek göç, hesap yalıtımı, zamanlayıcı ve baskı sonuçları bu koşudan sonra doğrulanmalı. Birleşik dalın tam test kapısı, görsel denetim, commit, PR ve dağıtım yapılmadı.
 
-## Doğrulama
+## Birleşimde değişen dosyalar
+
+- Çakışmalar `apps/api/prisma/schema.prisma`, `apps/api/src/pos/pos.parts.ts`, `apps/web/src/pages/pos/posApi.ts` ve `docs/pos-devir.md` içinde çözüldü. Hesap süzgeci, iki yönlendirme, menü ve menü testi iki tarafın kayıtlarını içeriyor.
+- `apps/api/prisma/migrations/20270301001410_pos_9_gun_sonu/migration.sql`
+- `apps/api/src/pos/drawer/` altında `drawer.controller.ts`, `drawer.service.ts`, `finance.ts`, `fiscal.ts`, `fiscal.spec.ts`, `report.ts`, `report.spec.ts`, `rules.spec.ts`
+- `apps/api/src/pos/edocument/` altında `drivers.ts`, `fiscal.service.ts`
+- `apps/api/test/` altında `pos-day-end.e2e-spec.ts`, `pos-fiscal-fake.e2e-spec.ts`
+- `apps/web/src/pages/pos/drawer/` altında `Drawer.tsx`, `Panel.tsx`, `Report.tsx`, `types.ts`, `Drawer.test.tsx`
+- `docs/` altında `pos-8.md`, `pos-9.md`, `pos-kardo-cizelge.md`
+
+## Birleşim doğrulaması
+
+`prisma validate`, `prisma generate`, `npm run typecheck` (API ve web), `git diff HEAD --check` ve `git diff MERGE_HEAD --check` geçti. Birim ve web koşuları için [POS-8 belgesindeki](pos-8.md) Jest ve Vitest komutları çevrimdışı çalıştırıldı.
+
+POS, finans ve genel bakış birim testlerinde 52 dosya ve 472 test geçti. POS ve finans web koşusunda 36 dosya ve 514 test geçti. Bazı mevcut testlerde React `act` uyarıları var. Kasa, mali belge ve hesap sınırı senaryolarını yönetici, geçici PostgreSQL ve `TEST_ADMIN_URL` tanımlı ortamda şu komutla çalıştırır.
+
+```sh
+(cd apps/api && npx jest --watchman=false --runInBand --selectProjects db --runTestsByPath \
+  test/pos-day-end.e2e-spec.ts test/pos-drawer-session.e2e-spec.ts \
+  test/pos-fiscal-fake.e2e-spec.ts test/pos-device-health.e2e-spec.ts \
+  test/pos-edocument-fake.e2e-spec.ts test/finance.e2e-spec.ts test/rls-coverage.e2e-spec.ts)
+```
+
+## POS-9 ilk doğrulaması
 
 - `apps/api` içinde `npm_config_offline=true npx jest --watchman=false --runInBand --selectProjects unit --runTestsByPath $(rg --files src/pos -g '*.spec.ts')` ile 42 dosya, 370 test ve 11 anlık görüntü geçti.
 - `apps/web` içinde `npm_config_offline=true npx vitest run src/pages/pos src/pages/panel/pos` ile 34 dosya ve 487 test geçti. Bazı mevcut bileşen senaryolarında React `act` uyarıları görüldü.
@@ -75,3 +107,4 @@ npx jest --watchman=false --runInBand --selectProjects db --runTestsByPath \
 6. Gönderme kapalıyken cihazı “Yanıt yok” yapın. Bayraksız yöntemde kapanmamalı. Bayraklı yöntemi seçin, yöneticiyle gerekçe kaydedip ödeyin. Eşleme listesinde satırı bulun. Cihazı hazır yapıp bir kez eşleyin.
 7. Muhasebede WEGS seçip eşleme olmadan satış kapatın. Hata satırında belirtilen kasa veya bankayı tanımlayıp tekrar deneyin. Son 48 saati iki kez aktarın ve çift kayıt oluşmadığını kontrol edin.
 8. TSM kesintisinde otomatik gönderimli paket onaylayın. Cihazı düzeltip yeniden gönderin ve teslim tahsilatını tamamlayın. Paket, fiş ve muhasebe tutarlarını karşılaştırın.
+9. Tahsilat sonrası cihazı “Yanıt yok” yapın. Gün sonunda kasayı kapatın. PIN ekranına dönüp kasayı açmayı deneyin. İş günü kapalı kalmalı ve “Z bekliyor” görünmeli. Cihazı hazır yapıp panelde **Kasa ve gün sonu → Z raporunu yeniden dene** seçin. Cihaz kartı ve gün sonu numaralarını karşılaştırın.

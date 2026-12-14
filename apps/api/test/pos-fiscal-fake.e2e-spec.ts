@@ -99,9 +99,12 @@ describe('ÖKC · satış ve tahsilat',()=>{
     await f.act(t.id,'EXCEPTION',{reason:'Deneme kesintisi'});
     expect((await f.pay(t)).ticket.status).toBe('PAID');
     expect((await f.detail(t.id)).state.state).toBe('UNMATCHED');
+    const unmatched = async () => (await k.M().get('/pos/day-end').expect(200)).body.unmatched;
+    expect(await unmatched()).toContainEqual({ id: t.id, number: t.number, reason: 'Deneme kesintisi' });
     await f.set('OK');
     await f.act(t.id,'MATCH');
     await f.act(t.id,'MATCH',{},409);
+    expect(await unmatched()).not.toContainEqual(expect.objectContaining({ id: t.id }));
     expect((await f.detail(t.id)).state.state).toBe('ISSUED');
   });
   it('kâğıt hatasından sonra yeniden dene, fiş iptalinde belge izi kalır',async()=>{

@@ -47,6 +47,15 @@ export interface FiscalDevice {
   zReport(total: number): { number: string; total: number };
 }
 
+export function fiscalEnabled() {
+  return process.env.NODE_ENV !== 'production' && (process.env.FISCAL_DRIVER ?? 'fake') === 'fake';
+}
+
+export function fiscalDriver(): FiscalDevice {
+  if (!fiscalEnabled()) return unavailable('DRIVER');
+  return new MemoryFiscal();
+}
+
 /** Bellek oturumu tek komut içindir. Kalıcı sonuç ve tekillik işlemdeki belge satırında. */
 export class MemoryFiscal implements FiscalDevice {
   readonly capabilities = commands;

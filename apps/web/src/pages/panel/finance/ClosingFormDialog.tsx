@@ -121,7 +121,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const openingKurus = kurusOf(opening) ?? 0;
   const carryKurus = kurusOf(carry) ?? 0;
   const lineKurus = otherLines.map((l) => kurusOf(declared[l.lineId] ?? '') ?? 0);
-  const summary = closingSummary({ openingFloat: openingKurus, countedCash: countedKurus, carryOver: carryKurus, cashExpenses: form.cashExpensesTotal, otherLines: lineKurus });
+  const summary = closingSummary({ openingFloat: openingKurus + (c?.cashAdjustment ?? 0), countedCash: countedKurus, carryOver: carryKurus, cashExpenses: form.cashExpensesTotal, otherLines: lineKurus });
   const systemOf = new Map((c?.lines ?? []).map((l) => [l.lineId, l.system ?? null]));
   const liveDiff = form.system ? summary.declaredTotal - form.system.total : null;
 
@@ -395,6 +395,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
           </SectionCard>
 
           <SectionCard title="Özet" padding={2}>
+            {!!c?.cashAdjustment && <Row label="Satış dışı net kasa hareketi" value={fmtMoney(c.cashAdjustment)} />}
             <Row label="Nakit satış (sayılan − açılış + kasadan ödenen)" value={fmtMoney(summary.cashDeclared)} />
             <Row label="Diğer ödeme kalemleri" value={fmtMoney(summary.otherDeclared)} />
             <Row label="Beyan edilen toplam" value={fmtMoney(summary.declaredTotal)} strong />
@@ -447,6 +448,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
         </Box>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1, px: { xs: 2, sm: 3 }, py: 1.5 }}>
+        {c && <Button onClick={() => window.print()}>Kapanış fişini yazdır</Button>}
         {c && p.canDelete && c.status !== 'APPROVED' && (
           <Button color="error" onClick={() => setConfirmDelete(true)} sx={{ mr: 'auto' }}>
             Sil

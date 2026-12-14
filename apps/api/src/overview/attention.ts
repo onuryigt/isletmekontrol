@@ -37,6 +37,10 @@ export type AttentionKind =
   /** Onayınızı bekleyen faturalar (51. aşama). */
   | 'INVOICE_AWAITING'
   /** Kasa bağlantısından veri gelmiyor ya da çekme hata veriyor (51. aşama). */
+  | 'POS_LONG_OPEN'
+  | 'POS_NO_SALE'
+  | 'POS_TREAT_RATE'
+  | 'POS_CASH_DIFF'
   | 'POS_STALE';
 
 export interface AttentionItem {
