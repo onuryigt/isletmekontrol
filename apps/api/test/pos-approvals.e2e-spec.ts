@@ -183,12 +183,14 @@ describe('POS-4b onay kuralları ve onay geçmişi', () => {
     expect(zero.actions[0].proposed).toMatchObject({ count: 2, amount: 34_000 });
     expect(zero.actions[0].proposed.perDay).toBe(0.1);
     // İşletme geneli: B'deki ikram da sayılır (B'de şube kuralı yok).
+    const other = await ticketWith(SB(), [[cayId, 1]]);
+    await cmd(SB(), other, { type: 'TREAT', lineId: other.lines[0].id, reason: 'İşletme ikramı' });
     const all = (await api(A).post('/pos/ops/rules/preview').send({ businessId: A.businessId, rules: [{ action: 'TREAT', enabled: true, threshold: 0 }] }).expect(200)).body;
     expect(all.actions[0].proposed.count).toBeGreaterThan(2);
     await api(senior).post('/pos/ops/rules/preview').send({ businessId: A.businessId, rules: [] }).expect(403);
   });
 
-  it('onay geçmişi: iki onay + bir hatalı PIN → liste, süzgeçler, medyan karar süresi, bağlam kartı; yeni alanlar değiştirilemez', async () => {
+  it('onay geçmişi: üç onay + bir hatalı PIN → liste, süzgeçler, medyan karar süresi, bağlam kartı; yeni alanlar değiştirilemez', async () => {
     await putRules({ rules: [{ action: 'TREAT', enabled: true, threshold: 0 }, { action: 'LINE_VOID', enabled: true, threshold: 0 }] });
     const t = await ticketWith(SA(), [[cayId, 2], [kebapId, 1]]);
     const kebap = t.lines.find((l: any) => l.menuItemId === kebapId);
@@ -238,10 +240,17 @@ describe('POS-4b onay kuralları ve onay geçmişi', () => {
       ticket: { id: t.id, number: t.number, tableName: null, lineCount: 1, total: 0, status: 'OPEN' },
     });
     expect(card.decisionSeconds).toBeGreaterThanOrEqual(20);
-    // İsteyenin o günkü iptal/zayi/ikram adedi ve tutarı (olay günlüğünden).
-    expect(card.requesterDay.counts.VOID).toBe(2);
-    expect(card.requesterDay.amounts.VOID).toBe(4_000);
-    expect(card.requesterDay.counts.TREAT).toBeGreaterThanOrEqual(4);
+    // Test tek başına da, yerel gece yarısını aşsa da o karar gününün olaylarıyla karşılaştır.
+    const daily = (await db.query(`
+      SELECT count(*) FILTER (WHERE type = 'VOID_LINE')::int AS voids,
+             coalesce(sum(amount) FILTER (WHERE type = 'VOID_LINE'), 0)::int AS amount,
+             count(*) FILTER (WHERE type = 'TREAT')::int AS treats
+      FROM pos_ticket_events
+      WHERE membership_id = $1 AND amount > 0
+        AND ((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Istanbul')::date = $2::date
+    `, [senior.membershipId, card.requesterDay.date])).rows[0];
+    expect(card.requesterDay.counts).toMatchObject({ VOID: daily.voids, TREAT: daily.treats });
+    expect(card.requesterDay.amounts.VOID).toBe(daily.amount);
     expect(card.flags).toEqual([]);
     expect(mine[3].flags.map((f: any) => f.key)).toEqual(['PIN_FAILED']);
     expect(list.summary).toMatchObject({ pinFailed: expect.any(Number), approved: expect.any(Number) });

@@ -151,6 +151,7 @@ export const APPROVAL_ACTION_OPTIONS: { value: string; label: string }[] = [
   { value: 'TICKET_CANCEL', label: 'Adisyon iptali' },
   { value: 'TREAT', label: 'İkram' },
   { value: 'PRICE_DROP', label: 'Fiyat düşürme' },
+  { value: 'PRICE_INCREASE', label: 'Fiyat artırma' },
   { value: 'WASTE', label: 'Zayi' },
   { value: 'DISCOUNT', label: 'İndirim' },
   { value: 'PAYMENT_DELETE', label: 'Ödeme silme' },

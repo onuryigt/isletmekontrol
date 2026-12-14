@@ -57,7 +57,7 @@ export function promoData(dto: PromotionDto, timezone: string) {
   if (dto.effectType !== 'CONDITIONS' && conditions.length) throw invalid('Koşullar yalnız "kampanya koşulları" etkisinde girilir.');
   for (const c of conditions) {
     for (const [side, label] of [[c.primary, 'Birincil'], [c.secondary, 'İkincil']] as const) {
-      if (!(side.itemIds?.length || side.categoryIds?.length)) throw invalid(`"${c.title}": ${label} ürün için en az bir ürün ya da kategori seçin.`);
+      if (!(side?.itemIds?.length || side?.categoryIds?.length)) throw invalid(`"${c.title}": ${label} ürün için en az bir ürün ya da kategori seçin.`);
     }
     if (c.effectType === 'PERCENT' && (c.effectValue < 1 || c.effectValue > 10_000)) throw invalid(`"${c.title}": yüzde 0 ile 100 arasında olmalı.`);
     if (c.effectType === 'AMOUNT' && c.effectValue < 1) throw invalid(`"${c.title}": indirim tutarını girin (0 olamaz).`);
@@ -105,6 +105,17 @@ export function promoData(dto: PromotionDto, timezone: string) {
   };
 }
 
+/** Kimlik dizilerinin yabancı anahtarı yok. Koşulun iki yanı da aynı işletmeye ait olmalı. */
+export async function checkPromoScope(tx: Tx, businessId: string, dto: PromotionDto) {
+  const sides = (dto.conditions ?? []).flatMap((c) => [c.primary, c.secondary]);
+  const items = [...new Set([...(dto.itemIds ?? []), ...(dto.triggerItemIds ?? []), ...sides.flatMap((side) => side.itemIds ?? [])])];
+  const categories = [...new Set([...(dto.categoryIds ?? []), ...(dto.triggerCategoryIds ?? []), ...sides.flatMap((side) => side.categoryIds ?? [])])];
+  const branches = [...new Set(dto.branchIds ?? [])];
+  if (items.length && await tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) !== items.length) throw invalid('Kampanyadaki ürün bu işletmede bulunamadı.');
+  if (categories.length && await tx.posMenuCategory.count({ where: { businessId, id: { in: categories } } }) !== categories.length) throw invalid('Kampanyadaki kategori bu işletmede bulunamadı.');
+  if (branches.length && await tx.branch.count({ where: { businessId, id: { in: branches } } }) !== branches.length) throw invalid('Kampanyadaki şube bu işletmede bulunamadı.');
+}
+
 /** Kupon kodu işletmede (arşivde olmayanlar arasında) büyük/küçük harf duyarsız tekil. */
 export async function assertCouponFree(tx: Tx, businessId: string, code: string | null, exceptId: string | null) {
   if (!code) return;
@@ -137,14 +148,14 @@ const EMPTY: UsageStats = { tickets: 0, items: 0, discount: 0, revenue: 0, avgTi
 /** İşletmedeki her promosyonun son 30 gün ve tüm zamanlar kullanımı. */
 async function usageStats(tx: Tx, businessId: string, now: Date) {
   const since = new Date(now.getTime() - 30 * 86_400_000);
-  const rows = await tx.$queryRaw<{ id: string; t: number; i: number; d: number; r: number; t30: number; i30: number; d30: number; r30: number }[]>(Prisma.sql`
+  const rows = await tx.$queryRaw<{ id: string; t: number; i: number; d: bigint; r: bigint; t30: number; i30: number; d30: bigint; r30: bigint }[]>(Prisma.sql`
     SELECT n->>'promotionId' AS id,
            count(*)::int AS t, coalesce(sum((n->>'quantity')::numeric), 0)::float AS i,
-           coalesce(sum((n->>'amount')::int), 0)::int AS d, coalesce(sum(t.total), 0)::int AS r,
+           coalesce(sum((n->>'amount')::int), 0)::bigint AS d, coalesce(sum(t.total), 0)::bigint AS r,
            count(*) FILTER (WHERE t.closed_at >= ${since})::int AS t30,
            coalesce(sum((n->>'quantity')::numeric) FILTER (WHERE t.closed_at >= ${since}), 0)::float AS i30,
-           coalesce(sum((n->>'amount')::int) FILTER (WHERE t.closed_at >= ${since}), 0)::int AS d30,
-           coalesce(sum(t.total) FILTER (WHERE t.closed_at >= ${since}), 0)::int AS r30
+           coalesce(sum((n->>'amount')::int) FILTER (WHERE t.closed_at >= ${since}), 0)::bigint AS d30,
+           coalesce(sum(t.total) FILTER (WHERE t.closed_at >= ${since}), 0)::bigint AS r30
     FROM pos_tickets t CROSS JOIN LATERAL jsonb_array_elements(t.promo_notes) n
     WHERE t.business_id = ${businessId}::uuid AND t.status = 'PAID' AND jsonb_typeof(t.promo_notes) = 'array' AND n->>'applied' = 'true'
     GROUP BY 1`);
@@ -157,7 +168,7 @@ async function usageStats(tx: Tx, businessId: string, now: Date) {
     const avgTicket = Math.round(revenue / tickets);
     return { tickets, items: Math.round(items * 1000) / 1000, discount, revenue, avgTicket, avgBasketDiff: baseline === null ? null : avgTicket - Math.round(baseline) };
   };
-  return new Map(rows.map((r) => [r.id, { last30: build(r.t30, r.i30, r.d30, r.r30, base?.d30 ?? null), allTime: build(r.t, r.i, r.d, r.r, base?.all ?? null) }]));
+  return new Map(rows.map((r) => [r.id, { last30: build(r.t30, r.i30, Number(r.d30), Number(r.r30), base?.d30 ?? null), allTime: build(r.t, r.i, Number(r.d), Number(r.r), base?.all ?? null) }]));
 }
 
 /** Liste/detay satırı: durum, biçimli dönem, kullanım ve ciro etkisi, bitiş özeti. */
@@ -235,15 +246,15 @@ export class PosPromoService {
       const b = await this.business(tx, p.businessId);
       const [row] = await promotionRows(tx, b.id, b.timezone, { ids: [id] });
       const since = new Date(Date.now() - days * 86_400_000);
-      const rows = await tx.$queryRaw<{ date: string; tickets: number; items: number; discount: number; revenue: number }[]>(Prisma.sql`
+      const rows = await tx.$queryRaw<{ date: string; tickets: number; items: number; discount: bigint; revenue: bigint }[]>(Prisma.sql`
         SELECT coalesce(t.business_date, ((t.closed_at AT TIME ZONE 'UTC') AT TIME ZONE ${b.timezone})::date)::text AS date,
                count(*)::int AS tickets, coalesce(sum((n->>'quantity')::numeric), 0)::float AS items,
-               coalesce(sum((n->>'amount')::int), 0)::int AS discount, coalesce(sum(t.total), 0)::int AS revenue
+               coalesce(sum((n->>'amount')::int), 0)::bigint AS discount, coalesce(sum(t.total), 0)::bigint AS revenue
         FROM pos_tickets t CROSS JOIN LATERAL jsonb_array_elements(t.promo_notes) n
         WHERE t.business_id = ${b.id}::uuid AND t.status = 'PAID' AND jsonb_typeof(t.promo_notes) = 'array'
           AND n->>'applied' = 'true' AND n->>'promotionId' = ${id} AND t.closed_at >= ${since}
         GROUP BY 1 ORDER BY 1`);
-      return { business: { id: b.id, name: b.name, timezone: b.timezone }, promotion: row, windowDays: days, days: rows };
+      return { business: { id: b.id, name: b.name, timezone: b.timezone }, promotion: row, windowDays: days, days: rows.map((d) => ({ ...d, discount: Number(d.discount), revenue: Number(d.revenue) })) };
     });
   }
 
@@ -311,6 +322,10 @@ export class PosPromoService {
       const byId = new Map(items.map((i) => [i.id, i]));
       const missing = ids.filter((id) => !byId.has(id));
       if (missing.length) throw bad('POS_SIMULATE_INVALID', 'Sepetteki ürün bu işletmede bulunamadı.', { missing });
+      const categories = [...new Set(dto.lines.flatMap((l) => l.categoryId ? [l.categoryId] : []))];
+      if (categories.length && await tx.posMenuCategory.count({ where: { businessId: b.id, id: { in: categories } } }) !== categories.length) {
+        throw bad('POS_SIMULATE_INVALID', 'Sepetteki kategori bu işletmede bulunamadı.');
+      }
       const lines = dto.lines.map((l, i) => {
         const item = byId.get(l.itemId)!;
         const override = (item as { prices?: { price: number | null }[] }).prices?.[0]?.price;
@@ -318,29 +333,39 @@ export class PosPromoService {
         const gross = lineTotal(unitPrice, l.quantity);
         return { key: `L${i}`, item, unitPrice, quantity: l.quantity, gross, excluded: !!l.excluded, categoryId: l.categoryId ?? item.menuCategoryId, at: l.at ? new Date(l.at) : at };
       });
-      // Promosyonlar: kayıtlılar (arşivde olmayan) + taslak.
-      const existing = dto.includeExisting === false ? [] : await tx.posPromotion.findMany({ where: { businessId: b.id, archivedAt: null, ...(dto.excludePromotionIds?.length ? { id: { notIn: dto.excludePromotionIds } } : {}) } });
+      // Kayıtlı tanım, kodu girilse bile taslağın yanına ikinci kez eklenmez.
+      const excluded = dto.excludePromotionIds ?? [];
+      const existing = dto.includeExisting === false ? [] : await tx.posPromotion.findMany({
+        where: { businessId: b.id, archivedAt: null, id: { notIn: excluded } },
+      });
       const defs: PromotionDef[] = existing.map(promoDefOf);
-      const selected = new Set(dto.selectedPromotionIds ?? []);
-      if (dto.promotion) {
-        const data = promoData(dto.promotion, timezone);
-        defs.push({ ...data, id: 'draft', conditions: data.conditions === Prisma.DbNull ? null : data.conditions, schedule: data.schedule === Prisma.DbNull ? null : data.schedule });
-        if (data.applyMode !== 'AUTO') selected.add('draft');
+      const selected = new Set(existing.filter((p) => p.applyMode === 'MANUAL' && dto.selectedPromotionIds?.includes(p.id)).map((p) => p.id));
+      const byCode = new Map(existing.filter((p) => p.applyMode === 'COUPON' && p.couponCode).map((p) => [p.couponCode!, p]));
+      const limited = existing.filter((p) => p.usageLimit != null).map((p) => p.id);
+      const editedId = dto.promotion && excluded.length === 1 ? excluded[0] : null;
+      const draft = dto.promotion ? promoData(dto.promotion, timezone) : null;
+      if (dto.promotion && draft) {
+        await checkPromoScope(tx, b.id, dto.promotion);
+        defs.push({ ...draft, id: 'draft', conditions: draft.conditions === Prisma.DbNull ? null : draft.conditions, schedule: draft.schedule === Prisma.DbNull ? null : draft.schedule });
+        if (draft.applyMode !== 'AUTO') selected.add('draft');
+        if (editedId && draft.usageLimit != null) limited.push(editedId);
       }
-      const usage = await usageCounts(tx, b.id, existing.filter((p) => p.usageLimit != null).map((p) => p.id));
+      const usage = await usageCounts(tx, b.id, limited);
+      if (editedId) usage.set('draft', usage.get(editedId) ?? 0);
       const coupons: ({ code: string; valid: true; promotionId: string; name: string } | { code: string; valid: false; reason: CouponReason; message: string })[] = [];
-      for (const code of dto.couponCodes ?? []) {
-        const p = await tx.posPromotion.findFirst({ where: { businessId: b.id, applyMode: 'COUPON', archivedAt: null, couponCode: { equals: code.trim(), mode: 'insensitive' } } });
+      for (const code of new Set(dto.couponCodes ?? [])) {
+        const key = code.trim().toUpperCase();
+        const p = draft?.couponCode === key ? { ...draft, id: 'draft' } : byCode.get(key);
         const fail = (reason: CouponReason, message: string) => coupons.push({ code, valid: false, reason, message });
         if (!p) fail('NOT_FOUND', 'Kupon kodu bulunamadı.');
         else if (!p.active) fail('INACTIVE', 'Kupon şu an kapalı.');
         else if (p.endsAt && at > p.endsAt) fail('EXPIRED', 'Kuponun süresi bitti.');
         else if (p.startsAt && at < p.startsAt) fail('NOT_STARTED', 'Kupon henüz başlamadı.');
+        else if (dto.branchId && p.branchIds.length && !p.branchIds.includes(dto.branchId)) fail('WRONG_BRANCH', 'Kupon bu şubede geçerli değil.');
         else if (p.usageLimit != null && (usage.get(p.id) ?? 0) >= p.usageLimit) fail('LIMIT_REACHED', `Kupon kullanım sınırı doldu (${usage.get(p.id) ?? 0}/${p.usageLimit}).`);
         else {
           coupons.push({ code, valid: true, promotionId: p.id, name: p.name });
           selected.add(p.id);
-          if (!defs.some((d) => d.id === p.id)) defs.push(promoDefOf(p));
         }
       }
       // Şube verilmezse şube kısıtı denetlenmez.

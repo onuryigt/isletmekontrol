@@ -23,10 +23,10 @@ import { opsErrorText } from '../../lib/posTicketOps';
 import { moneyText } from './TicketOpsView';
 import { Kbd, srOnly, useFocusRing } from './ui';
 
-const endText = (iso: string | null) => {
+const endText = (iso: string | null, timeZone = 'Europe/Istanbul') => {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} tarihine kadar`;
+  return Number.isNaN(d.getTime()) ? null : `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone })} tarihine kadar`;
 };
 
 /** Kampanya satırı: ad, açıklama, indirim ya da neden. */
@@ -37,9 +37,9 @@ function PromoRow({ p, action, disabled, busy, onAction, autoFocus }: { p: Manua
   const effect = p.eligible && p.amount > 0 ? `−${fmtMoney(p.amount)}` : null;
   const why = !ok ? moneyText(p.reason ?? 'Koşul sağlanmadı.') : null;
   return (
-    <Box component="li" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.25, borderRadius: '12px', border: `1px solid ${ds.line2}`, bgcolor: p.selected ? ds.goodSoft : ds.surface, opacity: disabled && !p.selected ? 0.6 : 1 }}>
+    <Box component="li" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, p: 1.25, borderRadius: '12px', border: `1px solid ${ds.line2}`, bgcolor: p.selected ? ds.goodSoft : ds.surface, opacity: disabled && !p.selected ? 0.6 : 1 }}>
       <SellOutlinedIcon sx={{ color: p.selected ? ds.good : ok ? ds.accent : ds.ink3 }} aria-hidden />
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box sx={{ flex: '1 1 130px', minWidth: 0, overflowWrap: 'anywhere' }}>
         <Typography fontWeight={700} sx={{ lineHeight: 1.25 }}>
           {p.name}
           {effect && (
@@ -59,9 +59,9 @@ function PromoRow({ p, action, disabled, busy, onAction, autoFocus }: { p: Manua
             {why}
           </Typography>
         )}
-        {endText(p.endsAt) && (
+        {endText(p.endsAt, p.timezone) && (
           <Typography variant="caption" color="text.secondary">
-            {endText(p.endsAt)}
+            {endText(p.endsAt, p.timezone)}
           </Typography>
         )}
       </Box>
@@ -72,7 +72,7 @@ function PromoRow({ p, action, disabled, busy, onAction, autoFocus }: { p: Manua
         onClick={onAction}
         autoFocus={autoFocus}
         aria-label={`${p.name}: ${action}${why && !p.selected ? ` (uygun değil: ${why})` : ''}`}
-        sx={{ minHeight: 48, minWidth: 96, flex: 'none', fontWeight: 700, borderColor: ds.line2, ...ring }}
+        sx={{ minHeight: 48, minWidth: 96, flex: { xs: '1 0 96px', sm: 'none' }, fontWeight: 700, borderColor: ds.line2, ...ring }}
       >
         {busy ? <CircularProgress size={20} color="inherit" aria-label="Gönderiliyor" /> : action}
       </Button>
@@ -140,7 +140,12 @@ export function PromoDialog({
     }
   };
 
-  const manual = list ?? [];
+  // Seçimden sonra kapanan veya süresi dolan kampanya da kaldırılabilsin.
+  const missing = (ticket.promotions ?? []).filter((n) => n.selected && n.mode === 'MANUAL' && !list?.some((p) => p.id === n.promotionId));
+  const manual: ManualPromotion[] = [
+    ...(list ?? []),
+    ...missing.map((n) => ({ id: n.promotionId, name: n.name, description: null, selected: true, eligible: n.applied, amount: n.amount, reason: n.applied ? null : n.text, itemIds: [], categoryIds: [], endsAt: null })),
+  ];
   const selected = manual.filter((p) => p.selected);
   const others = manual.filter((p) => !p.selected);
   // Kuponla seçilenler elle kampanya listesinde yok: adisyonun promosyon notlarından.
@@ -148,7 +153,7 @@ export function PromoDialog({
   const submitCode = () => {
     const c = code.trim();
     if (!c) return setCodeError('Kupon kodunu yazın.');
-    void act('coupon', { type: 'APPLY_PROMOTION', couponCode: c }, `Kupon uygulandı: ${c.toLocaleUpperCase('tr-TR')}.`, setCodeError);
+    void act('coupon', { type: 'APPLY_PROMOTION', couponCode: c }, `Kupon uygulandı: ${c.toUpperCase()}.`, setCodeError);
   };
 
   return (
@@ -175,12 +180,12 @@ export function PromoDialog({
           </Alert>
         )}
 
-        <Box component="form" onSubmit={(e) => { e.preventDefault(); submitCode(); }} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', mb: 2 }}>
+        <Box component="form" onSubmit={(e) => { e.preventDefault(); submitCode(); }} sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { xs: 'stretch', sm: 'flex-start' }, mb: 2 }}>
           <TextField
             label="Kupon kodu"
             value={code}
             onChange={(e) => {
-              setCode(e.target.value.toLocaleUpperCase('tr-TR').slice(0, 32));
+              setCode(e.target.value.toUpperCase().slice(0, 32));
               setCodeError(null);
             }}
             fullWidth
@@ -189,7 +194,7 @@ export function PromoDialog({
             helperText={codeError ?? ' '}
             slotProps={{ htmlInput: { autoCapitalize: 'characters', spellCheck: false }, formHelperText: { role: codeError ? 'alert' : undefined } as object }}
           />
-          <Button type="submit" variant="contained" disabled={!!busyId || !!blocked} sx={{ minHeight: 56, minWidth: 110, fontWeight: 700 }}>
+          <Button type="submit" variant="contained" disabled={!!busyId || !!blocked} sx={{ minHeight: 48, minWidth: 128, fontWeight: 700 }}>
             {busyId === 'coupon' ? <CircularProgress size={20} color="inherit" aria-label="Gönderiliyor" /> : 'Kuponu uygula'}
           </Button>
         </Box>
@@ -213,7 +218,7 @@ export function PromoDialog({
           <Box sx={{ display: 'grid', placeItems: 'center', py: 3 }}>
             <CircularProgress aria-label="Kampanyalar yükleniyor" />
           </Box>
-        ) : loadError && !list ? (
+        ) : loadError ? (
           <Alert
             severity="error"
             action={
@@ -327,10 +332,10 @@ export function CampaignChoiceDialog({
                   disabled={!!busy}
                   onClick={() => void pick(p)}
                   aria-label={`${p.name}${p.eligible && p.amount > 0 ? `, −${fmtMoney(p.amount)}` : ''}${!ok ? `, şimdilik uygulanmıyor: ${p.reason ?? 'koşul sağlanmadı'}` : ''}`}
-                  sx={{ width: '100%', display: 'flex', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, p: 1.5, minHeight: 64, borderRadius: '12px', border: `2px solid ${ok ? ds.accent : ds.line2}`, bgcolor: ok ? ds.accentSoft : ds.surface, ...ring }}
+                  sx={{ width: '100%', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, p: 1.5, minHeight: 64, borderRadius: '12px', border: `2px solid ${ok ? ds.accent : ds.line2}`, bgcolor: ok ? ds.accentSoft : ds.surface, ...ring }}
                 >
                   <SellOutlinedIcon sx={{ color: ok ? ds.accent : ds.ink3 }} aria-hidden />
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Box sx={{ flex: '1 1 130px', minWidth: 0, overflowWrap: 'anywhere' }}>
                     <Typography fontWeight={700}>{p.name}</Typography>
                     {p.description && (
                       <Typography variant="body2" color="text.secondary">

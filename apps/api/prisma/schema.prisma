@@ -7380,6 +7380,7 @@ model PosTicket {
   /// Adisyon indirimi: PERCENT (değer on binde: 1000 = %10) ya da AMOUNT (kuruş).
   discountType         String?         @map("discount_type")
   discountValue        Int?            @map("discount_value")
+  discountMaxAmount    Int?            @map("discount_max_amount")
   discountName         String?         @map("discount_name")
   discountReason       String?         @map("discount_reason")
   discountId           String?         @map("discount_id") @db.Uuid
@@ -7480,6 +7481,7 @@ model PosTicketLine {
   /// Kalem indirimi: PERCENT (on binde) ya da AMOUNT (kuruş, kalemin tamamına).
   discountType          String?   @map("discount_type")
   discountValue         Int?      @map("discount_value")
+  discountMaxAmount     Int?      @map("discount_max_amount")
   discountName          String?   @map("discount_name")
   discountReason        String?   @map("discount_reason")
   discountId            String?   @map("discount_id") @db.Uuid

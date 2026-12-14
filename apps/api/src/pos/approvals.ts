@@ -62,8 +62,10 @@ export function actionOfEvent(e: { type: string; amount: number | null; payload:
       return p.kind === 'DRAFT' ? null : 'LINE_VOID';
     case 'WASTE_LINE':
       return 'WASTE';
+    case 'UNTREAT':
     case 'TREAT':
       return 'TREAT';
+    case 'REMOVE_DISCOUNT':
     case 'DISCOUNT':
       return 'DISCOUNT';
     case 'SERVICE_CHARGE':
@@ -78,12 +80,13 @@ export function actionOfEvent(e: { type: string; amount: number | null; payload:
 }
 
 /** Önizlemede sayılan olay türleri. */
-export const PREVIEW_EVENT_TYPES = ['VOID_LINE', 'WASTE_LINE', 'TREAT', 'DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET'];
+export const PREVIEW_EVENT_TYPES = ['VOID_LINE', 'WASTE_LINE', 'TREAT', 'UNTREAT', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET'];
 
 const COMMAND_ACTION: Record<string, string> = {
   VOID_LINE: 'LINE_VOID',
   WASTE_LINE: 'WASTE',
   UNTREAT: 'TREAT',
+  REMOVE_DISCOUNT: 'DISCOUNT',
   SERVICE_CHARGE: 'DISCOUNT',
   PRICE_OVERRIDE: 'PRICE_DROP',
   CANCEL_TICKET: 'TICKET_CANCEL',
@@ -100,7 +103,7 @@ export function storedActionsOf(action: string): string[] {
   return [action, ...Object.entries(COMMAND_ACTION).filter(([, a]) => a === action).map(([c]) => c)];
 }
 
-export const NON_RULE_ACTION_LABEL: Record<string, string> = { MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma' };
+export const NON_RULE_ACTION_LABEL: Record<string, string> = { PRICE_INCREASE: 'Fiyat artırma', MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma' };
 export const actionLabel = (a: string) => APPROVAL_ACTION_LABEL[a as ApprovalAction] ?? NON_RULE_ACTION_LABEL[a] ?? a;
 
 // ---- Önizleme ----

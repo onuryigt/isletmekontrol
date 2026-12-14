@@ -801,15 +801,22 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
   const items = useMemo(() => menu.items.filter((i) => !i.archived).sort((a, b) => a.name.localeCompare(b.name, 'tr')), [menu]);
   const run = useMutation({ mutationFn: (body: object) => api.post<SimulateResult>('/pos/ops/promotions/simulate', body) });
 
+  // Taslak veya sepet değiştiğinde önceki tutar yeni hesap gibi görünmesin.
+  const key = JSON.stringify([draft.body, lines, date, time, orderType, branchId, hasCustomer, coupons, includeExisting]);
+  const [testedKey, setTestedKey] = useState('');
+  const r = key === testedKey ? run.data : undefined;
+
   const go = () => {
     const filled = lines.filter((l) => l.itemId);
     if (!filled.length) return setProblem('Sepete en az bir ürün ekleyin.');
     const qtyOf = (t: string) => Number(t.replace(',', '.'));
     if (filled.some((l) => !(qtyOf(l.qty) > 0 && qtyOf(l.qty) <= 9999))) return setProblem('Adetleri 0\'dan büyük girin.');
+    if (filled.some((l) => !/^\d+(?:[.,]\d{1,3})?$/.test(l.qty))) return setProblem('Adette en çok üç ondalık basamak kullanın.');
     const day = ymdOf(date);
     if (!day || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return setProblem('Sepet zamanını GG.AA.YYYY ve SS:DD olarak girin.');
     if (!draft.body) return setProblem(`Taslakta sorun var: ${draft.problem}`);
     setProblem(null);
+    setTestedKey(key);
     run.mutate({
       businessId,
       ...(branchId ? { branchId } : {}),
@@ -818,7 +825,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
       hasCustomer,
       promotion: draft.body,
       includeExisting,
-      ...(editingId && includeExisting ? { excludePromotionIds: [editingId] } : {}),
+      ...(editingId ? { excludePromotionIds: [editingId] } : {}),
       couponCodes: coupons
         .split(/[\s,]+/)
         .map((c) => c.trim())
@@ -827,13 +834,12 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
       lines: filled.map((l) => ({ itemId: l.itemId, quantity: qtyOf(l.qty) })),
     });
   };
-  const r = run.data;
 
   return (
     <Section title="Örnek sepetle dene" hint="Kaydetmeden önce bu taslağı örnek bir sepette deneyin: gerçek fiyatlama ve promosyon motoruyla kalem kalem indirim ve her promosyonun neden uygulandığı ya da uygulanmadığı. Hiçbir şey kaydedilmez.">
       <Stack component="ul" spacing={1} aria-label="Örnek sepet" sx={{ listStyle: 'none', p: 0, m: 0 }}>
         {lines.map((l, i) => (
-          <Stack key={i} component="li" direction="row" spacing={1} alignItems="center">
+          <Stack key={i} component="li" direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
             <Autocomplete
               size="small"
               options={items}
@@ -843,7 +849,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
               onChange={(_, v) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, itemId: v?.id ?? '' } : x)))}
               noOptionsText="Eşleşen yok"
               renderInput={(params) => <TextField {...params} label={`Ürün ${i + 1}`} />}
-              sx={{ flex: 1, minWidth: 0 }}
+              sx={{ flex: { xs: '1 1 100%', sm: 1 }, minWidth: 0 }}
             />
             <TextField
               size="small"
@@ -905,9 +911,9 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
         <Box aria-live="polite" component="section" aria-label="Simülasyon sonucu">
           <Box component="ul" aria-label="Sepet kalemleri" sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${ds.line}`, borderRadius: 2 }}>
             {r.lines.map((l) => (
-              <Box component="li" key={l.index} sx={{ display: 'flex', gap: 1, px: 1.5, py: 1, borderBottom: `1px solid ${ds.line}`, alignItems: 'baseline' }}>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+              <Box component="li" key={l.index} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, px: 1.5, py: 1, borderBottom: `1px solid ${ds.line}`, alignItems: 'baseline' }}>
+                <Box sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <Typography sx={{ fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' }}>
                     {l.quantity.toLocaleString('tr-TR')} × {l.name}
                   </Typography>
                   {l.promotionName && <Typography sx={{ fontSize: 12.5, color: ds.good }}>{l.promotionName}</Typography>}
@@ -946,7 +952,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
             {r.promotions.map((n, i) => (
               <Stack key={`${n.promotionId ?? 'draft'}-${i}`} component="li" direction="row" spacing={1} alignItems="flex-start">
                 {n.applied ? <CheckCircleIcon fontSize="small" sx={{ color: ds.good, mt: '2px' }} aria-label="Uygulandı" /> : <RemoveCircleOutlineIcon fontSize="small" sx={{ color: ds.ink3, mt: '2px' }} aria-label="Uygulanmadı" />}
-                <Typography sx={{ fontSize: 13.5 }}>
+                <Typography sx={{ fontSize: 13.5, overflowWrap: 'anywhere', minWidth: 0 }}>
                   <Box component="span" sx={{ fontWeight: 600 }}>
                     {n.name}
                     {n.draft ? ' (bu taslak)' : ''}

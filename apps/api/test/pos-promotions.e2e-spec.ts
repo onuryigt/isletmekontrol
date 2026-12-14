@@ -48,7 +48,7 @@ describe('POS-4b promosyonlar', () => {
   }
   const pay = async (t: ReturnType<typeof terminal>, tk: { id: string; version: number; total: number }) => (await cmd(t, tk, { type: 'PAY', paymentMethodId: cash.id, amount: tk.total })).ticket;
   const err = async (t: ReturnType<typeof terminal>, tk: { id: string; version: number }, body: Record<string, unknown>) => (await t.post(`/pos/tickets/${tk.id}/commands`).send({ clientOpId: randomUUID(), version: tk.version, ...body }).expect(400)).body;
-  const istanbulWeekday = () => ({ Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 })[new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', weekday: 'short' }).format(new Date())]!;
+  const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -95,12 +95,14 @@ describe('POS-4b promosyonlar', () => {
     expect(row.stats.allTime).toEqual(expected);
     expect(row).toMatchObject({ status: 'ACTIVE', usage: { used: 2, limit: null }, endSummary: null });
     const sum = (await api(A).get(`${P}/${p.id}/summary`).expect(200)).body;
-    expect(sum.days).toHaveLength(1);
-    expect(sum.days[0]).toMatchObject({ tickets: 2, items: 3, discount: 6_000, revenue: 58_000 });
+    // İş günü iki ödeme arasında değişebilir.
+    for (const key of ['tickets', 'items', 'discount', 'revenue'] as const) {
+      expect(sum.days.reduce((n: number, day: Record<string, number>) => n + day[key], 0)).toBe(expected[key]);
+    }
     expect(sum.promotion.stats.allTime).toEqual(expected);
     // Bitiş: bitiş tarihi geçmişe alınınca listede ve detayda özet.
     const full = (await api(A).get(`${P}/${p.id}`).expect(200)).body.promotion;
-    await api(A).put(`${P}/${p.id}`).send({ name: full.name, effectType: 'PERCENT', effectValue: 1000, itemIds: [burgerId], startsAt: '2026-01-01T00:00:00Z', endsAt: new Date(Date.now() - 60_000).toISOString() }).expect(200);
+    await api(A).put(`${P}/${p.id}`).send({ name: full.name, effectType: 'PERCENT', effectValue: 1000, itemIds: [burgerId], startsAt: minutesFromNow(-60), endsAt: minutesFromNow(-1) }).expect(200);
     const ended = (await list()).promotions.find((x: any) => x.id === p.id);
     expect(ended).toMatchObject({ status: 'ENDED', statusLabel: 'Bitti', endSummary: { tickets: 2, items: 3, discount: 6_000, revenue: 58_000 } });
     expect((await api(A).get(`${P}/${p.id}`).expect(200)).body.promotion.endSummary).toEqual(ended.endSummary);
@@ -151,9 +153,12 @@ describe('POS-4b promosyonlar', () => {
     expect((await create({ name: 'Kopya', applyMode: 'COUPON', couponCode: 'hosgeldin10' }, 400)).code).toBe('POS_COUPON_TAKEN');
     expect((await create({ name: 'Kodsuz', applyMode: 'COUPON' }, 400)).code).toBe('POS_PROMO_INVALID');
     expect((await create({ name: 'Kodlu otomatik', couponCode: 'X1' }, 400)).code).toBe('POS_PROMO_INVALID');
-    await create({ name: 'Eski', applyMode: 'COUPON', couponCode: 'ESKI', startsAt: '2020-01-01T00:00:00Z', endsAt: '2020-02-01T00:00:00Z' });
+    await create({ name: 'Eski', applyMode: 'COUPON', couponCode: 'ESKI', startsAt: minutesFromNow(-120), endsAt: minutesFromNow(-60) });
     await create({ name: 'Kapalı', applyMode: 'COUPON', couponCode: 'KAPALI', active: false });
-    await create({ name: 'Gelecek', applyMode: 'COUPON', couponCode: 'GELECEK', startsAt: '2099-01-01T00:00:00Z' });
+    const future = await create({ name: 'Gelecek', applyMode: 'COUPON', couponCode: 'GELECEK', startsAt: minutesFromNow(60) });
+    const upcoming = (await list()).promotions.find((p: any) => p.id === future.id);
+    expect(upcoming.status).toBe('SCHEDULED');
+    expect(upcoming.startsInMinutes).toBeGreaterThan(0);
     let t = await ticketWith(W(), [[burgerId, 1]]);
     const reason = async (body: Record<string, unknown>) => {
       const e = await err(W(), t, { type: 'APPLY_PROMOTION', ...body });
@@ -206,13 +211,12 @@ describe('POS-4b promosyonlar', () => {
   });
 
   it('gün başına saat programı; aynı gün başlayıp biten aralık kabul; liste ve detay aynı biçim', async () => {
-    const today = istanbulWeekday();
-    const other = today === 7 ? 1 : today + 1;
+    // Simülasyon pazartesi, ikinci program salı.
     const all = await create({ name: 'Her gün', schedule: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: '00:00', end: '00:00' })) });
-    const notToday = await create({ name: 'Yarın', schedule: [{ weekday: other, start: '00:00', end: '00:00' }], stackable: true });
+    const notToday = await create({ name: 'Yarın', schedule: [{ weekday: 2, start: '00:00', end: '00:00' }], stackable: true });
     expect((await create({ name: 'Bozuk', schedule: [{ weekday: 8, start: '10:00', end: '11:00' }] }, 400)).statusCode).toBe(400);
-    const t = await ticketWith(M(), [[kolaId, 1]]);
-    expect(t.lines[0].promo).toEqual({ name: 'Her gün', amount: 400 });
+    const t = (await api(A).post(`${P}/simulate`).send({ businessId: A.businessId, at: '2026-12-14T12:00:00+03:00', lines: [{ itemId: kolaId, quantity: 1 }] }).expect(200)).body;
+    expect(t.lines[0]).toMatchObject({ promotionName: 'Her gün', promo: 400 });
     expect(t.promotions.find((n: any) => n.promotionId === notToday.id)).toMatchObject({ applied: false });
     // Aynı gün başlayıp biten (yalnız tarih): o günün 00:00–23:59'u, İstanbul saatiyle.
     const same = await create({ name: 'Tek gün', startsAt: '2030-06-14', endsAt: '2030-06-14', dailyStart: '17:00', dailyEnd: '19:00' });
@@ -221,8 +225,6 @@ describe('POS-4b promosyonlar', () => {
     expect(row.startsAt).toBe('2030-06-13T21:00:00.000Z');
     expect(row.endsAt).toBe('2030-06-14T20:59:59.999Z');
     expect(row.display).toEqual({ period: '14 Haz 2030 00:00 → 14 Haz 2030 23:59', hours: '17:00–19:00', days: 'Her gün' });
-    expect(row.status).toBe('SCHEDULED');
-    expect(row.startsInMinutes).toBeGreaterThan(0);
     expect((await api(A).get(`${P}/${same.id}`).expect(200)).body.promotion.display).toEqual(row.display);
     // Saatli aynı gün aralığı da geçerli; başı sonundan sonra olamaz.
     await create({ name: 'Öğlen', startsAt: '2030-06-14T12:00:00+03:00', endsAt: '2030-06-14T14:00:00+03:00' });
@@ -296,6 +298,25 @@ describe('POS-4b promosyonlar', () => {
     expect((await api(A).post(`${P}/simulate`).send({ ...body, lines: [{ itemId: randomUUID(), quantity: 1 }] }).expect(400)).body.code).toBe('POS_SIMULATE_INVALID');
     const after = (await db.query(`SELECT (SELECT count(*) FROM pos_promotions) AS p, (SELECT count(*) FROM pos_tickets) AS t, (SELECT count(*) FROM pos_ticket_events) AS e`)).rows[0];
     expect(after).toEqual(before);
+  });
+
+  it('simülatör düzenlenen kuponu iki kez uygulamaz, kullanımını korur ve yanlış şubeyi bildirir', async () => {
+    const promotion = { name: 'Deneme', applyMode: 'COUPON', couponCode: 'INDIR', effectType: 'PERCENT', effectValue: 1000, stackable: true, usageLimit: 1 };
+    const id = (await create(promotion)).id;
+    const body = { businessId: A.businessId, lines: [{ itemId: kolaId, quantity: 1 }], couponCodes: ['indir'], branchId: A.branchId };
+    const simulate = async (patch: object) => (await api(A).post(`${P}/simulate`).send({ ...body, ...patch }).expect(200)).body;
+    expect((await simulate({ includeExisting: false })).coupons[0]).toMatchObject({ valid: false, reason: 'NOT_FOUND' });
+    const draft = { excludePromotionIds: [id], promotion: { ...promotion, effectValue: 2500 } };
+    const test = await simulate(draft);
+    expect(test.totals.promoTotal).toBe(1000);
+    expect(test.promotions).toEqual([expect.objectContaining({ draft: true, applied: true })]);
+    expect((await simulate({ ...draft, promotion: { ...promotion, branchIds: [kadikoyId] } })).coupons[0]).toMatchObject({ valid: false, reason: 'WRONG_BRANCH' });
+    const tk = await ticketWith(M(), [[kolaId, 1]]);
+    await pay(M(), (await cmd(M(), tk, { type: 'APPLY_PROMOTION', couponCode: 'INDIR' })).ticket);
+    const full = await simulate(draft);
+    expect(full.totals.promoTotal).toBe(0);
+    expect(full.coupons[0]).toMatchObject({ valid: false, reason: 'LIMIT_REACHED' });
+    expect((await simulate({ couponCodes: [], selectedPromotionIds: [id] })).promotions).toEqual([]);
   });
 
   it('öncelik sırası (sürükle-bırak): ilk = en yüksek; eksik ya da yabancı kimlik 400', async () => {

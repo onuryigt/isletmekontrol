@@ -68,6 +68,13 @@ describe('POS-4 fiyatlama', () => {
     expect(cappedDiscount(50_000, 'AMOUNT', 7_000, 5_000)).toEqual({ amount: 7_000, capped: false });
   });
 
+  it('sepet değişince kalemin ve adisyonun yüzde indirimi üst sınırı aşmaz, taban küçülünce oran korunur', () => {
+    const d = { discountType: 'PERCENT', discountValue: 2000, discountMaxAmount: 5000 };
+    expect(priceTicket([line('a', 10_000, 4, d)], d)).toMatchObject({ lineDiscountTotal: 5000, ticketDiscount: 5000, total: 30_000 });
+    expect(priceTicket([line('a', 10_000, 1, d)], d)).toMatchObject({ lineDiscountTotal: 2000, ticketDiscount: 1600, total: 6400 });
+    expect(priceTicket([line('a', 1000, 1, { ...d, discountMaxAmount: 0 })]).discountTotal).toBe(0);
+  });
+
   it('yüzde oranı yukarı yuvarlanır (limit karşılaştırması)', () => {
     expect(percentOf(1001, 10_000)).toBe(11);
     expect(percentOf(1000, 10_000)).toBe(10);

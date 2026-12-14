@@ -418,6 +418,52 @@ describe('POS-4b kalem işlemleri', () => {
 
   // ---- 9. İndirim türü ekleri ----
 
+  it('sepet büyürken uygulama anındaki üst sınır ve daralırken oran korunur', async () => {
+    const d = (await api(A).post('/pos/ops/discounts').send({ businessId: A.businessId, name: 'Sınırlı', type: 'PERCENT', value: 2000, maxAmount: 5000 }).expect(201)).body;
+    let t = await quick(M(), [[pideId, 1]], false);
+    t = (await cmd(M(), t, { type: 'DISCOUNT', discountId: d.id })).ticket;
+    expect(t.discount.amount).toBe(4000);
+    await api(A).patch(`/pos/ops/discounts/${d.id}`).send({ maxAmount: 8000 }).expect(200);
+    t = (await cmd(M(), t, { type: 'SET_QUANTITY', lineId: t.lines[0].id, quantity: 2 })).ticket;
+    expect(t.discount.amount).toBe(5000);
+    t = (await cmd(M(), t, { type: 'SET_QUANTITY', lineId: t.lines[0].id, quantity: 1 })).ticket;
+    expect(t.discount.amount).toBe(4000);
+    expect((await saleOf(t.id)).discount_total).toBe(4000);
+  });
+
+  it('hedefi aşan indirim reddedilir, yetkisiz personel kalem ve adisyon indirimini yalnız onayla kaldırır', async () => {
+    let t = await quick(W(), [[pideId, 1]], false);
+    const reason = 'Sadık müşteri';
+    expect((await cmd(W(), t, { type: 'DISCOUNT', discountType: 'AMOUNT', discountValue: 20_001, reason }, 400)).code).toBe('POS_DISCOUNT_INVALID');
+    for (const scope of [{ lineId: t.lines[0].id }, {}]) {
+      t = (await cmd(W(), t, { type: 'DISCOUNT', discountType: 'AMOUNT', discountValue: 500, reason, ...scope, ...approve() })).ticket;
+      const remove = { type: 'REMOVE_DISCOUNT', ...scope };
+      expect(await cmd(W(), t, remove, 403)).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', action: 'DISCOUNT', amount: 500 });
+      t = (await cmd(W(), t, { ...remove, ...approve() })).ticket;
+      expect(t.total).toBe(20_000);
+    }
+  });
+
+  it('kısmi iptalden sonra kalan adedin indirimi değişirse geri alma bu indirimi diğer adede taşımaz', async () => {
+    const t = await quick(M(), [[pideId, 2]]);
+    const removed = await cmd(M(), await lock(M(), t.id), { type: 'VOID_LINE', lineId: t.lines[0].id, quantity: 1, reason: 'Yanlış giriş' });
+    const changed = await cmd(M(), removed.ticket, { type: 'DISCOUNT', lineId: t.lines[0].id, discountType: 'PERCENT', discountValue: 1000, reason: 'Sadık müşteri' });
+    expect((await cmd(M(), changed.ticket, { type: 'UNDO_REMOVE', eventId: removed.eventId }, 409)).code).toBe('POS_UNDO_STALE');
+  });
+
+  it('kısıtlı türde yalnız listelenen yetkili rolün PIN’iyle indirim uygulanır', async () => {
+    const role = (await api(A).get('/roles').expect(200)).body.find((r: any) => r.name === 'Şube Müdürü');
+    const discount = (await api(A).post('/pos/ops/discounts').send({
+      businessId: A.businessId, name: 'Yönetici indirimi', type: 'PERCENT', value: 1000, roleIds: [role.id],
+    }).expect(201)).body;
+    const t = await quick(W(), [[pideId, 1]], false);
+    const apply = { type: 'DISCOUNT', discountId: discount.id };
+    const need = await cmd(W(), t, apply, 403);
+    expect(need.reasons).toContain('ROLE');
+    expect(need.approvers.map((a: any) => a.name)).toEqual([manager.name]);
+    expect((await cmd(W(), t, { ...apply, ...approve() })).ticket.total).toBe(18_000);
+  });
+
   it('indirim türü: en çok tutar, açıklama zorunluluğu, rol kısıtı, pasif tür; kullanım sayısı; arşivli tür adıyla kalır, arşivden çıkar', async () => {
     const leadRole = (await api(A).get('/roles').expect(200)).body.find((r: any) => r.name === 'Vardiya Sorumlusu').id;
     const mk = async (body: Record<string, unknown>) => (await api(A).post('/pos/ops/discounts').send({ businessId: A.businessId, type: 'PERCENT', ...body }).expect(201)).body.id;

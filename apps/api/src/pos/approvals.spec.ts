@@ -59,6 +59,9 @@ describe('olay → onay kuralı işlemi', () => {
   it('PIN hatası kaydındaki komut türü onay işlemine çevrilir', () => {
     expect(actionOfCommand('VOID_LINE')).toBe('LINE_VOID');
     expect(actionOfCommand('WASTE_LINE')).toBe('WASTE');
+    expect(actionOfEvent({ type: 'UNTREAT', amount: 500, payload: {} })).toBe('TREAT');
+    expect(actionOfEvent({ type: 'REMOVE_DISCOUNT', amount: 500, payload: {} })).toBe('DISCOUNT');
+    expect(actionOfCommand('REMOVE_DISCOUNT')).toBe('DISCOUNT');
     expect(actionOfCommand('UNTREAT')).toBe('TREAT');
     expect(actionOfCommand('SERVICE_CHARGE')).toBe('DISCOUNT');
     expect(actionOfCommand('PRICE_OVERRIDE')).toBe('PRICE_DROP');

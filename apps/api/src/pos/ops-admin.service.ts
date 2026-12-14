@@ -20,8 +20,7 @@ import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReason
 import type { StaffCtx } from './pos-auth.service';
 import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
-import { activeAt } from './promotions';
-import { assertCouponFree, couponClash, promoData, promotionRows } from './promo-admin';
+import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -104,8 +103,8 @@ export class PosOpsService {
         tx.branch.findMany({ where: { businessId, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, businessId: true } }),
         pinHolders(tx, access.accountId),
         // POS-4b: indirim türlerinin son 30 gündeki kullanımı (uygulama sayısı ve indirim tutarı).
-        tx.$queryRaw<{ id: string; n: number; amount: number }[]>(Prisma.sql`
-          SELECT e.payload->>'discountId' AS id, count(*)::int AS n, COALESCE(sum(e.amount), 0)::int AS amount
+        tx.$queryRaw<{ id: string; n: number; amount: bigint }[]>(Prisma.sql`
+          SELECT e.payload->>'discountId' AS id, count(*)::int AS n, COALESCE(sum(e.amount), 0)::bigint AS amount
           FROM pos_ticket_events e JOIN pos_tickets t ON t.id = e.ticket_id
           WHERE t.business_id = ${businessId}::uuid AND e.type = 'DISCOUNT' AND e.created_at >= ${since} AND e.payload ? 'discountId'
           GROUP BY 1`),
@@ -144,7 +143,7 @@ export class PosOpsService {
           roleIds: d.roleIds,
           active: d.active,
           /** Son 30 gün: kaç kez uygulandı ve toplam indirim. */
-          usage: { count: usageOf.get(d.id)?.n ?? 0, amount: usageOf.get(d.id)?.amount ?? 0 },
+          usage: { count: usageOf.get(d.id)?.n ?? 0, amount: Number(usageOf.get(d.id)?.amount ?? 0) },
         })),
         rules: APPROVAL_ACTIONS.map((a) => {
           const r = ruleOf.get(a);
@@ -276,7 +275,7 @@ export class PosOpsService {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
       if (dto.type === 'PERCENT' && dto.value > 10_000) throw bad('POS_DISCOUNT_INVALID', 'Yüzde 100\'den büyük olamaz.');
-      await this.checkRoles(tx, dto.roleIds);
+      await this.checkRoles(tx, access.accountId, dto.roleIds);
       const max = await tx.posDiscount.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const d = await tx.posDiscount.create({
         data: {
@@ -308,7 +307,7 @@ export class PosOpsService {
       const type = dto.type ?? d.type;
       const value = dto.value ?? d.value;
       if (type === 'PERCENT' && value > 10_000) throw bad('POS_DISCOUNT_INVALID', 'Yüzde 100\'den büyük olamaz.');
-      await this.checkRoles(tx, dto.roleIds);
+      await this.checkRoles(tx, access.accountId, dto.roleIds);
       await tx.posDiscount.update({
         where: { id },
         data: {
@@ -332,10 +331,10 @@ export class PosOpsService {
   }
 
   /** Rol kısıtındaki roller hesapta olmalı (hesap sahibi rolü kısıtlanmaz; zaten her şeye erişir). */
-  private async checkRoles(tx: Tx, roleIds: string[] | undefined) {
+  private async checkRoles(tx: Tx, accountId: string, roleIds: string[] | undefined) {
     if (!roleIds?.length) return;
     const ids = [...new Set(roleIds)];
-    const n = await tx.role.count({ where: { id: { in: ids } } });
+    const n = await tx.role.count({ where: { accountId, id: { in: ids } } });
     if (n !== ids.length) throw bad('POS_ROLE_NOT_FOUND', 'Rol bulunamadı.');
   }
 
@@ -560,6 +559,7 @@ export class PosOpsService {
       await this.business(tx, dto.businessId);
       const tz = (await tx.business.findUnique({ where: { id: dto.businessId }, select: { timezone: true } }))!.timezone;
       const data = promoData(dto, tz);
+      await checkPromoScope(tx, dto.businessId, dto);
       await assertCouponFree(tx, dto.businessId, data.couponCode, null);
       const p = await tx.posPromotion.create({ data: { accountId: access.accountId, businessId: dto.businessId, ...data, updatedByName: await actorName(tx, access) } }).catch(couponClash);
       await audit(tx, access, { action: 'pos.promotion_saved', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, effectType: p.effectType } });
@@ -575,6 +575,7 @@ export class PosOpsService {
       this.assert(access, p.businessId);
       const tz = (await tx.business.findUnique({ where: { id: p.businessId }, select: { timezone: true } }))!.timezone;
       const data = promoData(dto, tz);
+      await checkPromoScope(tx, p.businessId, dto);
       const archived = dto.archived !== undefined ? dto.archived : !!p.archivedAt;
       if (!archived) await assertCouponFree(tx, p.businessId, data.couponCode, id);
       await tx.posPromotion.update({ where: { id }, data: { ...data, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (p.archivedAt ?? new Date()) : null } : {}), updatedByName: await actorName(tx, access) } }).catch(couponClash);

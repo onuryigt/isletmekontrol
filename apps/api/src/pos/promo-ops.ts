@@ -94,7 +94,7 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
     p = await tx.posPromotion.findFirst({ where: { businessId: ctx.businessId, applyMode: 'COUPON', couponCode: { equals: dto.couponCode.trim(), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
     if (!p) throw couponError('NOT_FOUND', 'Kupon kodu bulunamadı.');
   } else if (dto.promotionId) {
-    p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId } });
+    p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: ctx.businessId } });
     if (!p || p.businessId !== ctx.businessId) throw bad('POS_PROMO_NOT_FOUND', 'Promosyon bulunamadı.');
     if (p.applyMode === 'AUTO') throw bad('POS_PROMO_NOT_MANUAL', `${p.name} otomatik uygulanır; seçmeye gerek yok.`);
     if (p.applyMode === 'COUPON') throw couponError('CODE_REQUIRED', `${p.name} kupon koduyla uygulanır; kodu girin.`);
@@ -123,7 +123,7 @@ export async function removePromotion(env: OpsEnv): Promise<Record<string, unkno
   const selected = t.selectedPromoIds ?? [];
   if (!dto.promotionId) throw bad('POS_COMMAND_INVALID', 'Kaldırılacak promosyonu seçin.');
   if (!selected.includes(dto.promotionId)) throw bad('POS_PROMO_NOT_SELECTED', 'Bu promosyon adisyonda seçili değil.');
-  const p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId }, select: { name: true, applyMode: true, couponCode: true } });
+  const p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: env.ctx.businessId }, select: { name: true, applyMode: true } });
   env.ticketData.selectedPromoIds = selected.filter((id) => id !== dto.promotionId);
   return { promotionId: dto.promotionId, name: p?.name ?? null, applyMode: p?.applyMode ?? null };
 }
@@ -131,6 +131,7 @@ export async function removePromotion(env: OpsEnv): Promise<Record<string, unkno
 // ---- Terminal: elle kampanya listesi ----
 
 export interface ManualChoice {
+  timezone: string;
   id: string;
   name: string;
   description: string | null;
@@ -157,21 +158,21 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const rows = (
     await tx.posPromotion.findMany({ where: { businessId: ctx.businessId, applyMode: 'MANUAL', active: true, archivedAt: null }, orderBy: [{ priority: 'desc' }, { name: 'asc' }] })
   ).filter((p) => (!p.branchIds.length || p.branchIds.includes(ctx.branchId)) && !(p.endsAt && now > p.endsAt) && !(p.startsAt && now < p.startsAt));
-  if (!rows.length) return [];
-  const ticket = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, orderType: true, customerRef: true, selectedPromoIds: true } }) : null;
+  const ticket = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId, businessId: ctx.businessId, branchId: ctx.branchId }, select: { id: true, branchId: true, orderType: true, customerRef: true, selectedPromoIds: true } }) : null;
   if (ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw bad('POS_TICKET_NOT_FOUND', 'Adisyon bulunamadı.');
+  if (!rows.length) return [];
   let list = rows;
   if (touch) {
-    const item = await tx.posMenuItem.findUnique({ where: { id: touch.menuItemId }, select: { id: true, menuCategoryId: true } });
+    const item = await tx.posMenuItem.findUnique({ where: { id: touch.menuItemId, businessId: ctx.businessId }, select: { id: true, menuCategoryId: true } });
     if (!item) return [];
     list = rows.filter((p) => !ticket?.selectedPromoIds.includes(p.id) && promoTouches(promoDefOf(p), { menuItemId: item.id, categoryId: item.menuCategoryId }));
     if (!list.length) return [];
   }
-  const base = (p: PosPromotion) => ({ id: p.id, name: p.name, description: p.description, itemIds: p.itemIds, categoryIds: p.categoryIds, endsAt: p.endsAt });
+  const timezone = await branchTimezone(tx, ctx.branchId);
+  const base = (p: PosPromotion) => ({ timezone, id: p.id, name: p.name, description: p.description, itemIds: p.itemIds, categoryIds: p.categoryIds, endsAt: p.endsAt });
   if (!ticket) return list.map((p) => ({ ...base(p), selected: false, eligible: null, amount: 0, reason: null }));
   const { promos, usage } = await ticketPromotions(tx, ctx.businessId, ticket.selectedPromoIds);
   const { promoLines } = await ticketPromoLines(tx, ticket.id);
-  const timezone = await branchTimezone(tx, ctx.branchId);
   return list.map((p) => {
     const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];
     const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage });

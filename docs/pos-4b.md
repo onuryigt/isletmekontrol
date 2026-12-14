@@ -1,12 +1,33 @@
 # POS-4b: İşlem ekleri, onay geçmişi ve promosyon ekleri
 
+## Uygulama planı ve ara kayıttan kalanlar
+
+1. D·P1 onay geçmişini ve D·P2 şube kurallarıyla önizlemeyi iki ayrı hesapla doğrula.
+2. D·P3 kampanya listesi, sayaç ve ciroyu, D·P4 koşullar ve simülatörü, D·P5 gün başına saatleri, D·P6 süreli indirimi denetle. Düzenlenen kaydın kuponla yeniden hesaba girmesini engelle.
+3. D·P7 indirim türü sınırı, açıklama, rol ve arşivi, D·E1 kalem menüsü, silmeyi geri alma ve indirim kaldırma yetkisini denetle.
+4. D·E2 adisyon menüsü ve kişi sayısı, D·E3 taşıma ve geri alma, D·E4 çoklu fiyat, D·E5 elle kampanya ve kupon, D·E6 iptal akışını mevcut testlerle ve eksik senaryolarla doğrula.
+5. D·R1 silinen kalem, D·R2 fiyat ve adet etkisi, D·R3 ikram maliyeti ve D·R4 indirim özeti için satış kaydı ve günlük bağlantılarını kontrol et.
+6. Yarım kalan ikinci görsel denetimi tamamla. Tarih bağımlılıklarını gider, birim ve bileşen testlerini, tür denetimini çalıştır. Veritabanı koşusunu yöneticiye bırak.
+
+Ara kayıt `aa2e04a` üç göçü, uçları ve ekranları içeriyordu. Görsel denetim bölümü boştu. Düzenlenen promosyonu dışlama, kuponla çakışma ve hesaplar arası erişim için test eksiği vardı.
+
 - **Plan:** `docs/pos-plan.md`, POS-4 bölümü, "POS-4b ekleri" alt maddesi.
 - **Önceki aşama:** `docs/pos-4.md`. Oradaki "Yapılmayanlar" tablosunun POS-4b'ye düşen satırları bu aşamada kapandı; tablo güncellendi.
 - **Dal:** `pos/04b-islem-ekleri`. Üç API dalı (onay, kalem işlemleri, promosyon) ve iki web dalı (satış ekranı, panel) bu dalda birleşti.
-- **Göçler:** `20270301000900_pos_4b_onay`, `20270301000910_pos_4b_kalem_islemleri`, `20270301000920_pos_4b_promosyon`.
+- **Göçler:** `20270301000900_pos_4b_onay`, `20270301000910_pos_4b_kalem_islemleri`, `20270301000920_pos_4b_promosyon`, `20270301000930_pos_4b_indirim_siniri`.
 - **Kardo çizelgesine etkisi:** `docs/pos-kardo-cizelge.md` §8. POS-4 bloklarından 14'ü bize geçti, 9'u Kardo'da kaldı.
 
 ## Ne yapıldı
+
+### Ara kayıttan sonra
+
+- **D·P1, D·P2.** Fiyat artırma onayı geçmişte adıyla süzülebilir. Önizleme ikram ve indirim kaldırmayı da ilgili tutarla sayar. Kalem ve adisyon menüsünde yetki yoksa açık kural için “Onay iste” görünür. İlgili kural kapalıysa seçenek gizlenir. Artırma yetkisi tek başına da fiyat menüsünü açar.
+- **D·P3–P6, D·E5.** Kayıt, güncelleme ve örnek sepette şube, kategori, ürün ve koşulun iki tarafı işletme içinde doğrulanır. Kuponla aynı kampanyayı iki kez hesaba katma ve kuponu kimlikle uygulama engellendi. Birleşebilen kampanyalar kalem ve adisyon düzeyinde kalan tutarı kullanır. Ciro ve indirim toplamları veritabanında 64 bit tam sayıdır. Pasif olmuş seçili kampanya da kaldırılabilir.
+- **D·P7, D·E1–E4, D·E6.** Yüzde ve üst sınır uygulama anında saklanır. Adet değişince tutar yeniden hesaplanır. Kısmi taşımada ve iptalde üst sınır paylaştırılır. Kalan kalemin fiyatı, indirimi, ikramı veya notu değiştiyse silme geri alınmaz. Taşıma geri alınırken değişmiş satırlar birleştirilmez. İndirim ve ikram kaldırma yetki, kural eşiği ve günlük denetiminden geçer. Kaldırma yeni bir harcama olarak rol limitine eklenmez. Hedefi aşan sabit indirim sunucuda reddedilir.
+- **D·R1–R4.** Silinen kalem ve ikramın satışa aktarımı, fiyat etkisi ve işlem günlüğü mevcut testlerle korunuyor. Adisyon kapsamındaki promosyon adı ve gerekçesi, elle girilmiş bilgi yoksa satış kaydına aktarılıyor.
+- **Hesap ayrımı.** İki ayrı hesapta panel ve eşlenmiş terminal kuran dört e2e senaryosu eklendi. Aynı kupon kodunun ayrı hesaplarda kullanılabilmesi de kapsandı.
+
+Bu görevin 17 bloğundan 12'sinde çizelge bizi önde gösteriyor. D·P1, D·P2, D·E1, D·E2 ve D·E6 diğer aşamalara bağlı maddeler yüzünden Kardo'da kaldı. Ayrıntılar aşağıdaki “Yapılmayanlar” tablosunda.
 
 ### Onay kuralları ve onay geçmişi (API)
 
@@ -129,6 +150,9 @@ Kaynak kısaltmaları `docs/pos-kardo-cizelge.md` §0 ile aynı: `K` = `kardo-ca
 
 ## Varsayımlar
 
+- Simülatörde taslakla birlikte dışlanan tek kimlik, düzenlenen kayıttır. Kullanım sınırı o kaydın ödenmiş adisyonlarından okunur. `includeExisting: false` kayıtlı diğer kampanya ve kuponları devreden çıkarır. Yeni taslak kendi etkisini göstermek için seçili denenir.
+- `0930` iki boş bırakılabilir sütun ekler. Daha önce sabit tutar olarak kaydedilmiş indirimlerin özgün oranı bilinmediğinden geçmiş hesaplar korunur. Yeni sınır, uygulanmış bir tür panelde değiştirilse de o adisyonda aynı kalır.
+
 - **Elle ve kuponla promosyon onay kuralına düşmez**, otomatik promosyon gibi (Kardo'da da).
 - **Kullanım sınırı ödenmiş adisyonlarla sayılır.** Aynı anda açık iki adisyon sınırı en çok açık adisyon sayısı kadar aşabilir.
 - **Birleştirme ve kalem taşımada seçili promosyonlar taşınmaz.**
@@ -155,13 +179,15 @@ Esinlenilenler (aynen değil):
 
 - **Birim (API):**
   - `approvals.spec.ts`: şube kuralı çözümü, karar süresi ve medyan, olay → onay işlemi, önizleme (işletme ve şube taslağı, kapalı kural), şüpheli işaretleri, sayfa imleci, yerel gün.
+  - `promo-admin.spec.ts` işletme kapsamını, taslak kuponun tek uygulamasını ve kayıtlı kullanım sınırını yazma yöntemi olmayan sahte işlemle sınar.
   - `promotions-4b.spec.ts`: elle ve kupon seçimi, kullanım sınırı, koşullar (tekrar, aynı kategori, çoklu koşul, en ucuz ikincil), gün başına program, aynı gün aralığı, tek biçimleyici, liste durumu.
   - `ops-policy.spec.ts`: fiyat artırma ayrı yetki; geri alma süreleri (15 sn, 30 dk).
   - `pricing.spec.ts`: kişi sayısı yokken kişi başı servis 0; türün en çok tutarı.
 - **API e2e:**
+  - `pos-4b-yalitim.e2e-spec.ts` (4 senaryo) onaylar, kurallar, indirim, rol, silme olayı, kampanya, kupon, sayaç, sıralama ve simülatör için iki hesabı sınar.
   - `pos-approvals.e2e-spec.ts` (5 senaryo): şube kuralı, `APPROVER_REQUIRED`, `POS_NO_APPROVER`, önizleme, onay geçmişi (süzgeç, medyan, bağlam kartı, değiştirilemezlik).
-  - `pos-ops-kalem.e2e-spec.ts` (15 senaryo): taslak, iptal ve zayi geri alma; süre ve araya giren değişiklik; zayi nedenleri ve stok zayi kaydı; ikram maliyeti; ürün ve masa taşıma geri alma (hızlı satıştan masaya dahil); kişi başı servis; fiyat artırma yetkisi; çoklu fiyat; açık fiyat kaydı; 7 günlük adet etkisi; indirim türü ekleri.
-  - `pos-promotions.e2e-spec.ts` (10 senaryo): kullanım ve ciro, elle kampanya, kupon, koşullar, program, aktif/pasif ve arşiv, simülatör, öncelik, happy hour + elle indirim çakışması, şube ve sipariş türü kapsamı.
+  - `pos-ops-kalem.e2e-spec.ts` (19 senaryo): taslak, iptal ve zayi geri alma; süre ve araya giren değişiklik; zayi nedenleri ve stok zayi kaydı; ikram maliyeti; ürün ve masa taşıma geri alma (hızlı satıştan masaya dahil); kişi başı servis; fiyat artırma yetkisi; çoklu fiyat; açık fiyat kaydı; 7 günlük adet etkisi; indirim türü ekleri.
+  - `pos-promotions.e2e-spec.ts` (11 senaryo): kullanım ve ciro, elle kampanya, kupon, koşullar, program, aktif/pasif ve arşiv, simülatör, öncelik, happy hour + elle indirim çakışması, şube ve sipariş türü kapsamı.
 - **Web:**
   - `PosTicketOps.test.tsx`: onayda `requestedAt` ve `POS_NO_APPROVER`; kampanya/kupon; "Kampanya seçiniz"; uzun basış ve sağ tık; kalıcı taşıma geri alma; sağ tıkla masa menüsü; sürükle-bırak ve yetkisiz sürükleme; silmede "Geri al" ve Ctrl+Z; `UNDO_MOVE`; kişi sayısı; çoklu fiyat; indirim türü ekleri; "Rol kısıtı".
   - `posApprovals.test.tsx`: özet kartları ve bağlam kartı, adreste süzgeçler, sayfalama, boş/hata/yükleniyor.
@@ -171,7 +197,21 @@ Esinlenilenler (aynen değil):
 
 ## Tarayıcıda görsel denetim
 
-<!-- GORSEL -->
+Dar ekranda promosyon düzenleyicinin tam ekran açılması, örnek sepette ürün ve deneme düğmesinin görünmesi bileşen testinde doğrulandı. Sepet satırı dar alanda alt satıra geçer. Uzun kampanya adı ve neden metni kırılabilir. Sepet veya taslak değişince önceki hesap gizlenir. Adet girişinde üç basamaktan fazla ondalık reddedilir.
+
+Bu ortamda Playwright kurulu değildi. Çevrimdışı yerel Chrome denemesi çalıştırma izni alınamadığı için ekran görüntüsü üretmedi. Yönetici demo verisiyle 360, 768 ve 1440 pikselde panelde onaylar, kurallar, indirim türü, kampanya düzenleme ve örnek sepeti, terminalde uzun ad, hatalı kupon, silmeyi geri alma ve çoklu fiyat pencerelerini kontrol etmeli. Yatay taşma, odak, dokunma alanı ve sonuç metinlerinin kesilmesi özellikle denetlenmeli.
+
+## Doğrulama ve devir
+
+- API'de `npx jest --watchman=false --runInBand --selectProjects unit --testPathPattern=pos/` ile 13 dosyada 109/109 birim testi geçti.
+- Web'de POS paneli, terminal, fiyat raporu ve stok zayi listesini kapsayan 15 dosyada 243/243 test geçti. Bu koşuda yalnız kroki modülleri için geçici Vitest ayarında iki dosya uzantısı açıkça verildi. Standart koşuda dokuz kroki testi çakışmadan etkilendi. İlk koşuda zaman aşımına uğrayan ürün seçenekleri testi iki test süreciyle tekrar koşuldu ve geçti. Son olarak standart ayarlarda `TZ=UTC` ile `PosTicketOps.test.tsx` ve `posPromos.test.tsx` birlikte 60/60 geçti.
+- `npm run typecheck` API'yi geçti. Web'de yalnız `FloorDesigner.tsx` ile `floorDesigner.ts` kaynaklı TS1149, TS2305 ve TS1261 kaldı. Bu iki dosya ve kalıcı test ayarları değişmedi.
+- Bu iş ağacı yerel `origin/main` kaydının gerisinde. Bu yüzden devir belgesi oradan okundu ve yalnız göç tablosundaki POS-4b bandı güncellendi. Birleşimde güncel devir belgesinin diğer satırları korunmalı.
+- Test PostgreSQL bağlantısı `TEST_ADMIN_URL` tanımlandıktan sonra yöneticinin ilgili dosyalar için çalıştıracağı komut aşağıdadır. Ardından güncel main ile tam test kapısı uygulanır.
+
+```bash
+(cd apps/api && npx jest --watchman=false --runInBand --selectProjects db --testPathPattern='pos-(4b-yalitim|approvals|ops-kalem|promotions|ticket-ops|merge-move)\.e2e-spec')
+```
 
 ## Yapılmayanlar
 
@@ -179,6 +219,10 @@ Plandan, `docs/pos-4.md` "Yapılmayanlar"dan ve çizelgenin POS-4 bloklarından 
 
 | Madde | Durum | Neden | Nerede kapanacak |
 | --- | --- | --- | --- |
+| PostgreSQL göçleri, 39 POS-4b e2e senaryosu ve tam birleşim koşusu | Koşulmadı | Veritabanı ve port isteyen testler ile dal birleşimi yöneticiye ait. | Yönetici |
+| Gerçek tarayıcıda ikinci görsel denetim | Doğrulanamadı | Yerel tarayıcı başlatılamadı. Bileşen testleri gerçek yerleşimi ölçmüyor. | Yönetici |
+| Normal web tür denetimi ve kroki testi | Bilinen dosya adı çakışması | macOS aynı adlı iki modülü ayıramıyor. Bu dosyalar görev dışında. | Büyük/küçük harfe duyarlı ortam |
+| Adisyon menüsünde tek fiş ve müşteri nüshası anahtarları | Bekliyor | Fiş ve belge akışları ayrı aşamalarda. | POS-6 ve POS-9 |
 | Uzaktan onay talebi, bekleyen talep listesi ve panelden karar, talepte süre aşımı ve iptal, geri çekme, onaycı başına bildirim kanalı, kişi olarak onaycı seçimi, Kardo'nun 10 uygulanamama kodu | Ertelendi | Uzaktan kanal POS-10'un işi. Kayıt modeli (`decidedVia`, `snapshot`, `applyStatus`) hazır; geçmiş sayfası POS-10 talepleri için de kullanılacak. | POS-10 |
 | Ödeme silme ve iade onay kuralının uygulanması | Kural kaydı hazır | Ödeme silme ve iade POS-5'te. | POS-5 |
 | "Ödeme alabilir" kişi yetkisi (`POS_TAKE_PAYMENT`) | Yapılmadı | Ödeme yetkileriyle birlikte; bugün terminal rolü ve `POS_SELL`. | POS-5 |

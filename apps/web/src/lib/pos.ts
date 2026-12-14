@@ -560,6 +560,7 @@ export interface TicketPromotion {
 
 /** POS-4b: GET /pos/terminal/promotions öğesi ve ADD_ITEM yanıtındaki kampanya seçeneği. */
 export interface ManualPromotion {
+  timezone?: string;
   id: string;
   name: string;
   description: string | null;

@@ -66,7 +66,7 @@ export interface OpsPolicy {
   onlyDefinedDiscounts: boolean;
 }
 
-export type ApprovalAction = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PAYMENT_DELETE' | 'WASTE' | 'DISCOUNT' | 'REFUND' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES';
+export type ApprovalAction = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PRICE_INCREASE' | 'PAYMENT_DELETE' | 'WASTE' | 'DISCOUNT' | 'REFUND' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES';
 
 export interface OpsRoleLimit {
   maxDiscountPercent: number | null;
@@ -240,6 +240,7 @@ export const ACTION_CAN: Record<Exclude<ApprovalAction, 'PAYMENT_DELETE' | 'REFU
   TICKET_CANCEL: 'void',
   TREAT: 'treat',
   PRICE_DROP: 'priceOverride',
+  PRICE_INCREASE: 'priceIncrease',
   WASTE: 'waste',
   DISCOUNT: 'discount',
   MOVE_TABLE: 'moveTable',

@@ -28,7 +28,7 @@
  * - Haftalık program (`schedule`): gün başına saat aralığı; doluysa
  *   weekdays/dailyStart/dailyEnd yerine geçer.
  */
-import { lineTotal } from './money';
+import { allocate, lineTotal } from './money';
 
 export interface PromotionDef {
   id: string;
@@ -127,6 +127,7 @@ export interface PromoNote {
   /** Kullanıcıya açıklama ("Happy hour: 3 kalemde %20", "Saat dışında"). */
   text: string;
   /** POS-4b: uygulama biçimi ve adisyonda seçili mi. */
+  scope?: string;
   mode?: ApplyMode;
   selected?: boolean;
   /** POS-4b: indirim alan adet (kullanım sayacı). */
@@ -359,6 +360,10 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
   const out: PromoResult = { lines: new Map(), ticket: { amount: 0, promotionIds: [], names: [] }, notes: [] };
   const taken = new Map<string, { stackable: boolean }>();
   let ticketLocked = false;
+  // Birleşen kampanyalar aynı kuruşu iki kez kullanamaz.
+  const ticketShares = new Map<string, number>();
+  const remaining = (l: PromoLine) => l.gross - (out.lines.get(l.id)?.amount ?? 0) - (ticketShares.get(l.id) ?? 0);
+  const available = (l: PromoLine, p: PromotionDef) => !l.excluded && (!taken.has(l.id) || (p.stackable && taken.get(l.id)!.stackable));
   const subtotal = lines.reduce((a, l) => a + l.gross, 0);
   const selected = new Set(ctx.selectedIds ?? []);
   const sorted = [...promos].sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name, 'tr'));
@@ -370,7 +375,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
     // Seçili promosyon ve simülatör her durumda neden yazar; otomatikte kapsam dışı sessizdir.
     const loud = isSelected || !!ctx.explainAll;
     const note = (applied: boolean, amount: number, text: string, quantity = 0) =>
-      out.notes.push({ promotionId: p.id, name: p.name, applied, amount, text, mode, selected: isSelected, ...(applied ? { quantity } : {}) });
+      out.notes.push({ promotionId: p.id, name: p.name, applied, amount, text, scope: p.scope, mode, selected: isSelected, ...(applied ? { quantity } : {}) });
     if (!p.active) {
       if (loud) note(false, 0, 'Promosyon kapalı (pasif ya da arşivde).');
       continue;
@@ -418,13 +423,19 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
         note(false, 0, 'Birleştirilemez: adisyonda daha öncelikli bir promosyon uygulandı.');
         continue;
       }
-      const baseLines = scoped.filter((l) => !l.excluded && !out.lines.has(l.id));
-      const base = baseLines.reduce((a, l) => a + l.gross, 0);
+      const baseLines = scoped.filter((l) => available(l, p) && remaining(l) > 0);
+      const base = baseLines.reduce((a, l) => a + remaining(l), 0);
       const amount = p.effectType === 'PERCENT' ? Math.round((base * Math.min(p.effectValue, 10_000)) / 10_000) : p.effectType === 'AMOUNT' ? Math.min(base, p.effectValue) : 0;
       if (amount <= 0) {
         note(false, 0, 'Uygulanacak tutar yok (kalemler indirimli ya da ikram).');
         continue;
       }
+      const shares = allocate(amount, baseLines.map(remaining));
+      baseLines.forEach((l, i) => {
+        if (!shares[i]) return;
+        ticketShares.set(l.id, (ticketShares.get(l.id) ?? 0) + shares[i]);
+        taken.set(l.id, { stackable: p.stackable });
+      });
       out.ticket.amount += amount;
       out.ticket.promotionIds.push(p.id);
       out.ticket.names.push(p.name);
@@ -438,7 +449,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       note(false, 0, 'Kalemlerin sipariş saati geçerli saat ya da gün dışında.');
       continue;
     }
-    const free = timed.filter((l) => !l.excluded && (!taken.has(l.id) || (p.stackable && taken.get(l.id)!.stackable)));
+    const free = timed.filter((l) => available(l, p) && remaining(l) > 0);
     if (!free.length) {
       note(false, 0, timed.every((l) => l.excluded) ? 'Kalemlerde elle indirim ya da ikram var.' : 'Birleştirilemez: kalemlere daha öncelikli bir promosyon uygulandı.');
       continue;
@@ -465,10 +476,6 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
         note(false, 0, `${missing.join('; ') || 'Koşul sağlanmadı'}.`);
         continue;
       }
-      for (const [id, a] of amounts) {
-        const l = free.find((x) => x.id === id)!;
-        amounts.set(id, Math.min(a, l.gross - (out.lines.get(id)?.amount ?? 0)));
-      }
     } else if (p.effectType === 'BUY_X_PAY_Y') {
       const buy = p.buyQty ?? 0;
       const pay = p.payQty ?? 0;
@@ -486,8 +493,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       units = freeCount;
     } else {
       for (const l of free) {
-        const prior = out.lines.get(l.id)?.amount ?? 0;
-        const base = l.gross - prior;
+        const base = remaining(l);
         let a = 0;
         if (p.effectType === 'PERCENT') a = Math.round((base * Math.min(p.effectValue, 10_000)) / 10_000);
         else if (p.effectType === 'AMOUNT') a = Math.min(base, Math.round(p.effectValue * l.quantity));
@@ -497,7 +503,9 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       units = qtyOf(amounts.keys());
     }
     let total = 0;
-    for (const [id, a] of amounts) {
+    for (const l of free) {
+      const id = l.id;
+      const a = Math.min(amounts.get(id) ?? 0, remaining(l));
       if (a <= 0) continue;
       const prev = out.lines.get(id);
       out.lines.set(id, { amount: (prev?.amount ?? 0) + a, promotionId: p.id, name: prev ? `${prev.name} + ${p.name}` : p.name });

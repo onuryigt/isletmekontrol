@@ -765,10 +765,43 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     expect(srv.cmds.filter((c) => c.body.type === 'VOID_LINE')).toHaveLength(1);
   });
 
+  it('yetkisiz kişiye açık kuralda onay seçeneği gösterilir, kural kapalıysa işlem gizlenir', async () => {
+    const ops = baseOps({ can: { ...baseOps().can, discount: false, treat: false, void: false }, rules: [{ action: 'DISCOUNT', threshold: 0 }] });
+    const srv = opsServer({ ops, lines: [line({ discount: { type: 'AMOUNT', value: 500, amount: 500, name: null, reason: 'Deneme', byName: null } })] });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    const menu = within(await screen.findByRole('menu', { name: 'Çay işlemleri' }));
+    expect(menu.queryByRole('menuitem', { name: /^İkram/ })).toBeNull();
+    expect(menu.getByRole('menuitem', { name: /^İndirimi kaldır/ })).toHaveTextContent('Onay iste');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('{F6}');
+    const ticketMenu = within(await screen.findByRole('menu', { name: 'Adisyon işlemleri' }));
+    expect(ticketMenu.queryByRole('menuitem', { name: /^Adisyonu iptal et/ })).toBeNull();
+    expect(ticketMenu.getByRole('menuitem', { name: /^Adisyon indirimi/ })).toHaveTextContent('Onay iste');
+  });
+
+  it('seçildikten sonra kapatılan elle kampanya adisyondan kaldırılabilir', async () => {
+    const srv = opsServer({ promos: [] });
+    srv.tickets['tk-1'] = {
+      ...srv.tickets['tk-1'],
+      selectedPromotionIds: ['old'],
+      promotions: [{ promotionId: 'old', name: 'Eski', selected: true, mode: 'MANUAL', applied: false, amount: 0, text: 'Kampanya kapalı.' }],
+    };
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Kampanya \/ kupon/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Kampanya / kupon' });
+    await userEvent.click(await within(dlg).findByRole('button', { name: 'Eski: Kaldır' }));
+    await waitFor(() => expect(srv.cmds.find((c) => c.body.type === 'REMOVE_PROMOTION')?.body).toMatchObject({ promotionId: 'old' }));
+    expect(await within(dlg).findByText(/Bu şubede elle seçilen kampanya yok/)).toBeInTheDocument();
+  });
+
   it('kampanya / kupon: uygun kampanya seçilir, uygun olmayanda neden yazar; seçili rozet ve kaldırma; kupon hatası Türkçe, doğru kupon uygulanır', async () => {
     const srv = opsServer({
       promos: [promo({}), promo({ id: 'pr-2', name: 'Doğum günü', eligible: false, amount: 0, reason: 'Adisyonda müşteri yok.' })],
-      coupons: { YAZ25: 'Yaz kuponu' },
+      coupons: { INDIR25: 'Yaz kuponu' },
     });
     const api = renderPos(srv.routes);
     await openTable1(api);
@@ -790,8 +823,8 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     await userEvent.click(within(dlg).getByRole('button', { name: 'Kuponu uygula' }));
     expect(await within(dlg).findByText('Bu kodla bir kupon yok. Kodu kontrol edin.')).toBeInTheDocument();
     await userEvent.clear(within(dlg).getByLabelText('Kupon kodu'));
-    await userEvent.type(within(dlg).getByLabelText('Kupon kodu'), 'yaz25{Enter}');
-    await waitFor(() => expect(srv.cmds.filter((c) => c.body.type === 'APPLY_PROMOTION').at(-1)?.body).toMatchObject({ couponCode: 'YAZ25' }));
+    await userEvent.type(within(dlg).getByLabelText('Kupon kodu'), 'indir25{Enter}');
+    await waitFor(() => expect(srv.cmds.filter((c) => c.body.type === 'APPLY_PROMOTION').at(-1)?.body).toMatchObject({ couponCode: 'INDIR25' }));
     expect(await within(dlg).findByRole('button', { name: 'Kupon: Yaz kuponu: Kaldır' })).toBeInTheDocument();
 
     await userEvent.click(within(dlg).getByRole('button', { name: 'Öğrenci menüsü: Kaldır' }));

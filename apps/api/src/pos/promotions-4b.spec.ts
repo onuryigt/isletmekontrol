@@ -62,6 +62,18 @@ describe('POS-4b promosyon motoru: elle seçim, kupon, kullanım sınırı', () 
     expect(r.notes[0]).toMatchObject({ applied: false, text: 'Kullanım sınırı doldu (2/2).' });
   });
 
+  it('adisyon ve kalem kampanyaları aynı kuruşu ikinci kez sayaçta göstermez', () => {
+    const first = promo({ scope: 'TICKET', name: 'Adisyon', priority: 2, effectValue: 8000, stackable: true });
+    const second = promo({ effectType: 'BUY_X_PAY_Y', buyQty: 2, payQty: 1, name: 'İki al', stackable: true });
+    const result = applyPromotions([first, second], [line('a', 1000, 2)], ctx);
+    expect(result.ticket.amount).toBe(1600);
+    expect(result.lines.get('a')?.amount).toBe(400);
+    expect(result.notes.map((n) => n.amount)).toEqual([1600, 400]);
+    expect(applyPromotions([{ ...first, stackable: false }, second], [line('a', 1000, 2)], ctx).lines.size).toBe(0);
+    const two = applyPromotions([first, { ...first, name: 'İkinci', id: 'iki', priority: 1 }], [line('a', 1000)], ctx);
+    expect(two.ticket.amount).toBe(960);
+  });
+
   it('otomatik promosyonda şube/kanal dışı sessizdir; explainAll (simülatör) nedenini yazar', () => {
     const p = promo({ name: 'Masa', orderTypes: ['DINE_IN'] });
     expect(applyPromotions([p], [line('a', 10_000)], { ...ctx, orderType: 'TAKEAWAY' }).notes).toEqual([]);
@@ -84,10 +96,10 @@ describe('POS-4b kampanya koşulları (n birincil → m ikincil)', () => {
 
   it('aynı kategoride birincil ve ikincil: aynı adet iki kez sayılmaz (2 bira al 1 bira %50 için 3 bira gerekir)', () => {
     const c = cond({ title: '2+1 bira', primary: { qty: 2, itemIds: [], categoryIds: ['bira'] }, secondary: { qty: 1, itemIds: [], categoryIds: ['bira'] } });
-    const b = (q: number) => [line('efes', 10_000, q, { categoryId: 'bira' })];
+    const b = (q: number) => [line('icecek-a', 10_000, q, { categoryId: 'bira' })];
     expect(applyPromotions([camp([c])], b(2), ctx).lines.size).toBe(0);
-    expect(applyPromotions([camp([c])], b(3), ctx).lines.get('efes')!.amount).toBe(5_000);
-    expect(applyPromotions([camp([c])], b(6), ctx).lines.get('efes')!.amount).toBe(10_000);
+    expect(applyPromotions([camp([c])], b(3), ctx).lines.get('icecek-a')!.amount).toBe(5_000);
+    expect(applyPromotions([camp([c])], b(6), ctx).lines.get('icecek-a')!.amount).toBe(10_000);
   });
 
   it('kampanya başına birden çok koşul; tutar ve sabit fiyat etkisi; en ucuz ikincil indirim alır', () => {

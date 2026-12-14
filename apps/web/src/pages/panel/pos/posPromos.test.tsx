@@ -351,6 +351,22 @@ describe('promosyonlar sayfası', () => {
 });
 
 describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
+  it('dar ekranda süreli indirim ve örnek sepet tam ekran açılır', async () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...orig(query), matches: query.includes('max-width'), media: query })) as typeof window.matchMedia;
+    try {
+      renderApp(PAGE, { ...signedIn, routes: routes({}) });
+      await userEvent.click(await screen.findByRole('button', { name: 'Şablon: Süreli indirim' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Promosyon ekle: Süreli indirim' });
+      expect(dialog).toHaveClass('MuiDialog-paperFullScreen');
+      expect(within(dialog).getByLabelText(/^Ad\s*\*?$/)).toHaveValue('Süreli indirim');
+      expect(within(dialog).getByRole('combobox', { name: 'Ürün 1' })).toBeVisible();
+      expect(within(dialog).getByRole('button', { name: 'Sepeti dene' })).toBeVisible();
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
+
   it('happy hour şablonu doldurulmuş açılır; kategori seçilip tam gövde gönderilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ 'POST /pos/ops/promotions': reply(201, { id: 'new' }) }) });
@@ -627,6 +643,28 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     expect(why).toHaveTextContent('Happy hour (bu taslak) · −₺20,00 — 1 kalemde %20');
     expect(why).toHaveTextContent('3 al 2 öde — Kupon girilmedi');
     expect(within(res).getByRole('list', { name: 'Kuponlar' })).toHaveTextContent('YOK: Kupon kodu bulunamadı.');
+    await user.clear(qty);
+    expect(within(dialog).queryByRole('region', { name: 'Simülasyon sonucu' })).toBeNull();
+    await user.type(qty, '1,2345');
+    await user.click(within(dialog).getByRole('button', { name: 'Sepeti dene' }));
+    expect(await within(dialog).findByText('Adette en çok üç ondalık basamak kullanın.')).toBeInTheDocument();
+  });
+
+  it('düzenlenen promosyonun kayıtlı hali dışlanır, sunucu hatasından sonra tekrar denenir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ 'POST /pos/ops/promotions/simulate': reply(500, { message: 'Sepet hesaplanamadı' }) }) });
+    await user.click(await screen.findByRole('button', { name: 'Happy hour promosyonunu düzenle' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Happy hour promosyonu' }));
+    await user.click(form.getByRole('combobox', { name: 'Ürün 1' }));
+    await user.click(await screen.findByRole('option', { name: 'Kola' }));
+    const run = form.getByRole('button', { name: 'Sepeti dene' });
+    await user.click(run);
+    expect(await form.findByText(/Sepet hesaplanamadı/)).toBeInTheDocument();
+    expect(run).toBeEnabled();
+    expect(api.find('POST', '/pos/ops/promotions/simulate')[0].body).toMatchObject({ includeExisting: true, excludePromotionIds: ['p1'] });
+    await user.click(form.getByLabelText('Kayıtlı diğer promosyonlar da değerlendirilsin'));
+    await user.click(run);
+    await waitFor(() => expect(api.find('POST', '/pos/ops/promotions/simulate')[1].body).toMatchObject({ includeExisting: false, excludePromotionIds: ['p1'] }));
   });
 
   it('taslakta sorun varsa simülatör sunucuya sormaz', async () => {

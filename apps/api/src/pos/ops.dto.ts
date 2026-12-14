@@ -102,7 +102,7 @@ export class ApprovalsQueryDto {
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['APPROVED', 'PIN_FAILED']) status?: 'APPROVED' | 'PIN_FAILED';
-  @IsOptional() @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES']) action?: string;
+  @IsOptional() @IsIn([...APPROVAL_ACTIONS, 'MOVE_TABLE', 'MERGE', 'MOVE_LINES', 'PRICE_INCREASE']) action?: string;
   /** İsteyen personel (üyelik kimliği). */
   @IsOptional() @IsUUID() requester?: string;
   /** Onaylayan (üyelik kimliği). */

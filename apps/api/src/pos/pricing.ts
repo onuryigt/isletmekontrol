@@ -27,6 +27,7 @@ export interface PriceLine {
   treat?: boolean;
   discountType?: string | null;
   discountValue?: number | null;
+  discountMaxAmount?: number | null;
   /** Otomatik promosyon indirimi (üst kalem; alt ağaca paylaştırılır). */
   promoAmount?: number;
 }
@@ -34,6 +35,7 @@ export interface PriceLine {
 export interface PriceTicket {
   discountType?: string | null;
   discountValue?: number | null;
+  discountMaxAmount?: number | null;
   serviceChargeType?: string | null;
   serviceChargeValue?: number | null;
   guestCount?: number | null;
@@ -88,9 +90,9 @@ export function discountAmount(base: number, type: string | null | undefined, va
  * POS-4b: indirim türünün "en çok tutarı" (yüzde türünde tek işlemde en çok
  * indirim). Sınır aşılırsa uygulanan indirim sınıra iner.
  */
-export function cappedDiscount(base: number, type: string, value: number, maxAmount: number | null | undefined): { amount: number; capped: boolean } {
+export function cappedDiscount(base: number, type: string | null | undefined, value: number | null | undefined, maxAmount: number | null | undefined): { amount: number; capped: boolean } {
   const amount = discountAmount(base, type, value);
-  if (type === 'PERCENT' && maxAmount !== null && maxAmount !== undefined && maxAmount > 0 && amount > maxAmount) return { amount: maxAmount, capped: true };
+  if (type === 'PERCENT' && maxAmount !== null && maxAmount !== undefined && maxAmount >= 0 && amount > maxAmount) return { amount: maxAmount, capped: true };
   return { amount, capped: false };
 }
 
@@ -119,7 +121,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     const grosses = rows.map((r) => lineTotal(r.unitPrice, r.quantity));
     const gross = grosses.reduce((a, g) => a + g, 0);
     const treat = !!top.treat;
-    const disc = treat ? 0 : discountAmount(gross, top.discountType, top.discountValue);
+    const disc = treat ? 0 : cappedDiscount(gross, top.discountType, top.discountValue, top.discountMaxAmount).amount;
     const shares = disc ? allocate(disc, grosses) : grosses.map(() => 0);
     const promo = treat ? 0 : Math.max(0, Math.min(top.promoAmount ?? 0, gross - disc));
     const after = grosses.map((g, i) => g - shares[i]);
@@ -142,7 +144,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     });
   }
   const netBefore = priced.reduce((a, p) => a + p.net, 0);
-  const tDisc = discountAmount(netBefore, t.discountType, t.discountValue);
+  const tDisc = cappedDiscount(netBefore, t.discountType, t.discountValue, t.discountMaxAmount).amount;
   if (tDisc) {
     const shares = allocate(tDisc, priced.map((p) => p.net));
     priced.forEach((p, i) => {
