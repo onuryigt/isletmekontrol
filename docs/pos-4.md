@@ -1,5 +1,6 @@
 # POS-4: Adisyon işlemleri ve yerinde onay
 
+- **Sonraki tur:** `docs/pos-4b.md` (POS-4b: şube başına onay kuralı, onay geçmişi, silme ve taşıma geri alma, kişi başı serviste kişi sayısı, indirim türü ekleri, elle kampanya ve kupon, promosyon ekleri). Aşağıdaki "Yapılmayanlar" tablosu POS-4b'den sonraki durumu gösterir.
 - **Plan:** `docs/pos-plan.md`, POS-4 bölümü. Bu bölüm "Kardo karşılaştırması ekleri" ve "Canlı inceleme ekleri" alt bölümleriyle birlikte okunur.
 - **Önceki aşamalar:** `docs/pos-1.md`, `docs/pos-2.md`, `docs/pos-3.md`. POS-3'ün "POS-4 için notlar" bölümü uygulandı.
 - **Kardo kayıtları yeniden okundu:**
@@ -51,7 +52,7 @@ Adisyonun bütün toplamları tek motordan çıkar. Sıra:
 2. İkram.
 3. Kalem indirimi; alt satırlara oranla paylaştırılır.
 4. Adisyon indirimi; kalan nete oranla paylaştırılır.
-5. Servis ücreti: net üzerinden sabit, yüzde ya da kişi başı (`guestCount`). Kişi sayısı yoksa 1 kişi sayılır ve ekranda uyarılır.
+5. Servis ücreti: net üzerinden sabit, yüzde ya da kişi başı (`guestCount`). Kişi sayısı yoksa 1 kişi sayılır ve ekranda uyarılır. *POS-4b'de değişti:* kişi sayısı yoksa kişi başı ücret 0 kalır, adisyon `needsGuestCount` taşır ve terminal kişi sayısını sorar (`docs/pos-4b.md`).
 
 KDV her satırın netinden ayrıştırılır. Servis ücretinin KDV'si oranlara net ağırlığıyla paylaştırılır.
 
@@ -90,7 +91,7 @@ Hazır rollerde yetkiler:
 Bir işlem üç sebepten yerinde onaya düşer:
 1. **Yetki yok.**
 2. **Rol limiti aşıldı** (`PosRoleLimit`): tek işlemde indirim yüzdesi ve tutarı, günlük ikram tutarı, günlük iptal adedi ve tutarı, fiyat düşürme yüzdesi. Günlük toplam şubenin saat diliminde bugünün olay günlüğünden hesaplanır.
-3. **Onay kuralı** (`PosApprovalRule`, işletme başına): Kardo'nun 7 işlemi + iade, eşik ve üstünde onay (0 = her zaman). Ödeme silme ve iade kuralları POS-5'le uygulanır.
+3. **Onay kuralı** (`PosApprovalRule`, işletme başına; POS-4b'den beri şube kuralı işletme kuralını ezer): Kardo'nun 7 işlemi + iade, eşik ve üstünde onay (0 = her zaman). Ödeme silme ve iade kuralları POS-5'le uygulanır.
 
 `POS_APPROVE` sahibinin durumu:
 - Kendi işleminde kurallardan ve limitlerden muaftır (Kardo'daki gibi); yine de işlemin yetkisi gerekir.
@@ -203,7 +204,7 @@ Kural değişince terminallere `settings` olayı gider.
 | İndirim | Kalem: birim/yüzde/ön tanımlı; oran 0 ile kapısız kaldırılıyor, "Onay iste" kipinde kaldırılamıyor. Adisyon indirimi ayrı uçla kaldırılıyor. İstemcide %>100 ve tutar>toplam denetimi yok (`K kod/A:94-98`). | Tanımlı türün kapsamı (kalem/adisyon/ikisi), izinli oranlar, "yalnız tanımlı". Sunucuda sınır denetimi. Kaldırma her kipte mümkün ve eski değer olay günlüğünde. Adisyon indirimi kalem indiriminden sonra. |
 | Taşıma ve birleştirme | Masa taşıma yalnız boş masaya, birleştirme yalnız dolu masaya, kalem taşıma ikisine de (`K pos/14:88`). İki adisyonda sadakat kartı varsa birleştirme 422 (`K kod/A:111`). Geri alma yok. | Aynı kurallar (dolu masaya taşımada birleştirme önerisi). Onay özeti + 30 dk geri alma. Kısmi adetle ürün taşıma, boş masada yeni adisyon. Kilitlenmesiz eşzamanlılık; hedef kirası saygı görür. |
 | Zayi | Ayrı işlem ve yetki; geri alma yok (`K kod/A:91`). | Ayrı işlem ve yetki. Stokta reçeteyle zayi hareketi; satış kaydında zayi işaretli silinen kalem. |
-| Servis ücreti (kuver) | Sabit / Yüzde / Müşteri başı; kişi başında kişi sayısı soruluyor (`K kod/A:100`). Kaldırma kapı dışında. | Aynı türler; sipariş türüne göre otomatik. Kişi sayısı yoksa 1 sayılır ve ekranda uyarı. Kaldırma indirim yetkisi ve kuralına tabi. |
+| Servis ücreti (kuver) | Sabit / Yüzde / Müşteri başı; kişi başında kişi sayısı soruluyor (`K kod/A:100`). Kaldırma kapı dışında. | Aynı türler; sipariş türüne göre otomatik. Kişi sayısı yoksa 1 sayılır ve ekranda uyarı (POS-4b'den beri kişi sayısı sorulur, yoksa ücret 0). Kaldırma indirim yetkisi ve kuralına tabi. |
 | Açık fiyat | Panelde anahtar var, ek alan açmıyor (`KK 01:70`). | Ürün başına açık fiyat; satışta önerilen fiyatla sorulur. |
 | Promosyon | Zamanlı indirim, happy hour ve kampanya ayrı ekranlar (`K pos/13`); happy hour satış indiriminin üzerine yazıyor (`K kod/A:51`); öncelik kuralı yok. | Tek motor: koşul + zaman (gece yarısını aşan aralık) + etki (yüzde, tutar, sabit fiyat, X al Y öde; kalem ya da adisyon) + öncelik ve birleştirilebilirlik. Elle indirimli kaleme uygulanmaz. Adisyonda "neden uygulandı / neden uygulanmadı" açıklaması. |
 | Günlük ve rapor | Silinen ürün, fiyat değişikliği, indirim, ikram, kuver ve masa özeti raporları (`K pos/13:52`). | İşlem günlüğü (değiştirilemez), onaylayan, şüpheli işaretleri, personel özeti; 38. aşama raporları. Kuver ve masa özeti raporları POS-8. |
@@ -222,7 +223,7 @@ Kayıtlardan çıkan, planda olmayan ve bu aşamaya eklenen maddeler:
 ## Varsayımlar
 
 - **Kayda geçme:** mutfağa gönderim (POS-6) gelene kadar "kayda geçme" düzenleme kirasının bırakılmasıdır. Hızlı satışta ödeme alınana kadar kalemler taslaktır.
-- **Onay kuralları işletme başına** (Kardo gibi); plan "şube başına" diyordu. Şube kırılımı gerekirse kural tablosuna `branchId` eklenir.
+- **Onay kuralları işletme başına ve şube başına ezilebilir** (POS-4b). POS-4'te Kardo gibi yalnız işletme başınaydı. POS-4b'de `PosApprovalRule.branchId` eklendi: şube kuralı (kapalı olsa da) işletme kuralını ezer, `inherit` ile işletme kuralına dönülür (`docs/pos-4b.md`).
 - **İkram limiti** liste değeriyle tartılır. Günlük limitler yapılan işlemlerin hepsini sayar, onaylı olanlar dahil.
 - **Servis ücretinin KDV'si** kalemlerin KDV oranlarına paylaştırılır.
 - **Birleştirmede kaynağın adisyon indirimi** taşınmaz (önce kaldırılmalı). Servis ücreti hedefin kuralıyla.
@@ -255,20 +256,20 @@ Plandan ve `docs/pos-kardo-cizelge.md`'nin POS-4 bölümünden yapılmayanlar:
 
 | Madde | Durum | Neden | Nerede kapanacak |
 | --- | --- | --- | --- |
-| Uzaktan onay talebi, talep listesi, bağlam kartı, medyan karar süresi, talepte süre aşımı ve iptal, onaycı başına bildirim kanalı | Ertelendi | Uzaktan kanal POS-10'un işi. Bu aşamada kural modeli, yerinde PIN ve onay kaydı var; onaylayan ve hatalı PIN işlem günlüğünde. | POS-10 |
+| Uzaktan onay talebi, talep listesi, bağlam kartı, medyan karar süresi, talepte süre aşımı ve iptal, onaycı başına bildirim kanalı | Kısmen kapandı (POS-4b) | Onay geçmişi sayfası (`/panel/satis-ekrani/onaylar`): süzgeçli liste, bağlam kartı, medyan karar süresi. Uzaktan talep, bekleyen talebe panelden karar, süre aşımı, iptal ve onaycı başına kanal kalan iş. | POS-10 |
 | Ödeme silme ve iade onay kuralı | Kural kaydı hazır, uygulanmadı | Ödeme silme ve iade POS-5'te geliyor. | POS-5 |
 | "Ödeme alabilir" kişi yetkisi (`POS_TAKE_PAYMENT`) | Yapılmadı | Ödeme yetkileri (`POS_PAYMENT_VOID`, `POS_PAYMENT_EDIT`, `POS_UNPAID`) planda POS-5 grubunda; şimdilik terminal rolü (sipariş terminali ödeme alamaz) ve `POS_SELL` geçerli. | POS-5 |
-| Onay kuralının şube başına ezilmesi | Yapılmadı | Kardo gibi işletme başına. | Gerekirse sonraki tur (`branchId` eklenir) |
-| "Son 30 günde kaç işlem onaya düşerdi" önizlemesi | Yapılmadı | Olay günlüğü ve `amount` alanı buna hazır. | Sonraki tur |
-| Elle kampanya seçimi (Kardo "kampanya seçiniz") ve kupon | Yapılmadı | Elle seçilen indirim bugün "tanımlı indirim türü" ile yapılıyor. Promosyonlar otomatik; elle uygulanan promosyon ve kupon kodu ayrı akış ister. | POS-4 sonrası tur / POS-7 (kupon, QR) |
-| Promosyon: kullanım sayacı ve ciro etkisi, örnek sepet simülatörü, sürükle-bırak öncelik, bitişte otomatik özet, "başlamasına X saat" rozeti, yoğunluk haritasından saat seçimi | Yapılmadı | Motor ve açıklamalar var; rapor ve simülatör ayrı iş. | POS-8 (raporlar) / sonraki tur |
-| İndirim türünde üst sınır, "not zorunlu" bayrağı, rol kısıtı, aktif/pasif, kullanım sayısı | Yapılmadı | Bugün arşivle kapatılır; sınır rol limitiyle konur. | Sonraki tur |
-| Silmede 5 sn "Geri al", sağ tık / uzun basış menüsü, sürükle-bırak taşıma | Yapılmadı | Kalem menüsü düğme ve F4 ile açılıyor; geri alma yalnız taşıma ve birleştirmede. | Sonraki tur |
-| Zayi sebeplerinin stoktaki zayi sebepleriyle ortak listesi; zayi hareketine doğrudan adisyon bağı | Yapılmadı | POS sebepleri ayrı liste; zayi hareketi satış kaydı üzerinden (`SALE_WASTE`) bağlı. | Sonraki tur |
-| İkram maliyetinin reçeteden raporu, fiyat değişikliğinin 7 günlük adet etkisi, "sebebe göre tutar" raporu | Yapılmadı | Rapor işi. | POS-8 |
+| Onay kuralının şube başına ezilmesi | Kapandı (POS-4b) | `PosApprovalRule.branchId`; şube kuralı işletme kuralını ezer, `inherit` ile dönülür. Onaycı yoksa kural kaydedilmez (422 `APPROVER_REQUIRED`). | — |
+| "Son 30 günde kaç işlem onaya düşerdi" önizlemesi | Kapandı (POS-4b) | `POST /pos/ops/rules/preview`; panelde taslak değiştikçe fark ve en çok düşen personel. | — |
+| Elle kampanya seçimi (Kardo "kampanya seçiniz") ve kupon | Kapandı (POS-4b) | `applyMode` `MANUAL`/`COUPON`, `APPLY_PROMOTION`/`REMOVE_PROMOTION`; satış ekranında "Kampanya / kupon" ve ürün eklerken "Kampanya seçiniz". Kupon QR'ı kalan iş. | QR: POS-7 |
+| Promosyon: kullanım sayacı ve ciro etkisi, örnek sepet simülatörü, sürükle-bırak öncelik, bitişte otomatik özet, "başlamasına X saat" rozeti, yoğunluk haritasından saat seçimi | Kapandı (POS-4b) | `stats`, `usage`, `endSummary`, `POST …/simulate`, `PUT …/order`, `startsInMinutes`; düzenleyicide `/sales/breakdown` haritası. | — |
+| İndirim türünde üst sınır, "not zorunlu" bayrağı, rol kısıtı, aktif/pasif, kullanım sayısı | Kapandı (POS-4b) | `maxAmount`, `noteRequired`, `roleIds` (rolü dışındaki kişi yerinde onaya düşer), `active`, son 30 gün `usage`; arşivden çıkarma. | — |
+| Silmede 5 sn "Geri al", sağ tık / uzun basış menüsü, sürükle-bırak taşıma | Kapandı (POS-4b) | `UNDO_REMOVE` (15 sn, düğme 5 sn, Ctrl+Z); `useLongPress.ts` (500 ms, sağ tık, Shift+F10); masa planında sürükle-bırak taşıma ve birleştirme. | — |
+| Zayi sebeplerinin stoktaki zayi sebepleriyle ortak listesi; zayi hareketine doğrudan adisyon bağı | Kapandı (POS-4b) | Zayi nedenleri `StockWasteReason`; `StockWaste.posTicketId/posTicketNumber/saleId`; stok zayi listesinde adisyon no. | — |
+| İkram maliyetinin reçeteden raporu, fiyat değişikliğinin 7 günlük adet etkisi, "sebebe göre tutar" raporu | Kısmen kapandı (POS-4b) | İkram maliyeti kalemde, olayda ve işlem günlüğünde; fiyat değişiklikleri raporunda 7 günlük adet etkisi sütunu. Ayrı ikram ve sebep raporları kalan iş. | POS-8 |
 | Taşıma/birleştirme/iptal fişi yazdırma, "ikramlar ortalamaya katılmasın" | Yapılmadı | Yazdırma ve gün sonu raporu. | POS-6, POS-8 |
-| Hızlı satıştan masaya taşımanın geri alınması | Yapılmadı | `MOVE_TABLE` masayı boşaltamıyor; ekranda "Geri al" bu durumda sunulmuyor. | Sonraki tur |
-| Kişi başı serviste kişi sayısının uygularken sorulması | Kısmen | Kişi sayısı yoksa 1 sayılır ve ekranda uyarı çıkar; ayrıca sorulmuyor. | Sonraki tur |
+| Hızlı satıştan masaya taşımanın geri alınması | Kapandı (POS-4b) | `UNDO_MOVE` adisyonu yeniden masasız hızlı satış yapar; geri alma ekran yeniden açılınca da 30 dk sunulur. | — |
+| Kişi başı serviste kişi sayısının uygularken sorulması | Kapandı (POS-4b) | `SERVICE_CHARGE` `guestCount` ister (400 `POS_GUEST_COUNT_REQUIRED`); kişi sayısı yoksa ücret 0 ve `needsGuestCount`; terminalde kişi sayısı penceresi. | — |
 
 ## POS-5 için notlar
 
@@ -284,7 +285,6 @@ Plandan ve `docs/pos-kardo-cizelge.md`'nin POS-4 bölümünden yapılmayanlar:
 - Ödeme silme ve iade onay kuralları POS-5'te uygulanacak; kural kaydı şimdiden tutuluyor.
 - Uzaktan onay kanalları POS-10'da.
 - Taşıma, birleştirme ve iptal fişinin yazdırılması POS-6'da.
-- Kişi başı servis ücreti kişi sayısı girilmediyse 1 kişi sayılır.
 
 ## Testler
 
