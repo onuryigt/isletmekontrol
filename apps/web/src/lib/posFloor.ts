@@ -61,6 +61,13 @@ export interface PosSettingsValues {
   keepChoiceOpen: boolean;
   /** Bütün seçenekli ürünlerde seçenekleri adet boyunca dağıt. */
   splitOptionsPerUnit: boolean;
+  // POS-4 (eski sunucuda yok: varsayılan kapalı)
+  noteOnTreat: boolean;
+  noteOnVoid: boolean;
+  noteOnWaste: boolean;
+  noteOnCancel: boolean;
+  noteOnDiscount: boolean;
+  noteOnPriceChange: boolean;
 }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
@@ -92,10 +99,16 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   waiterCallBell: false,
   keepChoiceOpen: false,
   splitOptionsPerUnit: false,
+  noteOnTreat: false,
+  noteOnVoid: false,
+  noteOnWaste: false,
+  noteOnCancel: false,
+  noteOnDiscount: false,
+  noteOnPriceChange: false,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
-export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' }[] = [
+export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' }[] = [
   { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
   { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
   { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
@@ -118,6 +131,12 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
   { key: 'keepChoiceOpen', label: 'Seçenek penceresi eklemeden sonra açık kalsın', hint: 'Bar gibi aynı üründen art arda çeşit girilen terminallerde açın. Kasiyer pencerede değiştirirse o terminalde onun tercihi geçer.', group: 'Akış' },
   { key: 'splitOptionsPerUnit', label: 'Seçenekleri adet boyunca dağıt (bütün ürünlerde)', hint: 'Birden çok adet eklenirken her adedin seçimi ayrı sorulur. Kapalıyken ürünün kendi ayarı geçer.', group: 'Akış' },
+  { key: 'noteOnTreat', label: 'İkramda açıklama zorunlu', hint: 'Sebep seçimi her zaman sorulur; bu ayar ek olarak açıklama ister.', group: 'İşlemler' },
+  { key: 'noteOnVoid', label: 'İptalde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnWaste', label: 'Zayide açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnCancel', label: 'Adisyon iptalinde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnDiscount', label: 'İndirimde açıklama zorunlu', group: 'İşlemler' },
+  { key: 'noteOnPriceChange', label: 'Fiyat değiştirmede açıklama zorunlu', group: 'İşlemler' },
 ];
 
 export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;

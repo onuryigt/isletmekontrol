@@ -5,7 +5,8 @@
  * POS-3: düzenleme kirası (başkası düzenliyorsa salt okunur + devral),
  * canlı akıştan adisyon ve paket tazeleme, sipariş terminalinde ödeme yok.
  */
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar } from '@mui/material';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -14,6 +15,7 @@ import { useDs } from '../../design/ds';
 import { type SaleItem, type SalePackage, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type UnitSelection, usesChangeCalculator } from '../../lib/pos';
 import { parseMultiplier } from '../../lib/posCatalog';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
+import { errorCode } from '../../lib/posTicketOps';
 import { type LiveHub } from './floorHooks';
 import { LockBanner, TableContext, TableFooter } from './TableContext';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
@@ -48,18 +50,23 @@ import { isEditableTarget, useBarcode } from './useBarcode';
 import { useTicket } from './useTicket';
 import { type BarcodeChoice, BarcodeChoiceDialog, barcodeCandidatesOf } from './BarcodeChoiceDialog';
 import type { BarcodeCandidate } from '../../lib/pos';
+import { ClosedBanner } from './TicketOpsView';
+import { useTicketOps } from './useTicketOps';
 
 type Method = SalePackage['paymentMethods'][number];
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
-type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
+type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
 /** Kg miktar penceresi: yeni kalem ya da kalemin miktarı. */
-type KgState = { mode: 'add'; item: SaleItem } | { mode: 'edit'; item: SaleItem; line: ViewLine };
+type KgState = { mode: 'add'; item: SaleItem; unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine };
 type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; units?: UnitSelection[] };
 
 let dialogSeq = 0;
 
 const OPEN_POLL_MS = 30_000;
+
+/** Fiyat penceresi için yer tutucu ürün (pakette bulunamayan açık fiyatlı ürün). */
+const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, barcode: null, price: 0, taxRateBp: 0, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] };
 
 export function SaleScreen({
   api,
@@ -114,7 +121,9 @@ export function SaleScreen({
 
   // ---- POS-3: masadan açılan adisyon, düzenleme kirası, canlı tazeleme ----
   const lease = useLease(api, ticket.server, liveHub, { terminalId: terminal.id, onTicket: ticket.adopt, onFatal });
-  const readOnly = !!lease.readOnly;
+  // POS-4: birleştirilmiş ya da iptal edilmiş adisyon salt okunur açılır.
+  const closed = !!ticket.server && ticket.server.status !== 'OPEN' && ticket.server.status !== 'PAID';
+  const readOnly = !!lease.readOnly || closed;
   const serverRef = useRef(ticket.server);
   serverRef.current = ticket.server;
   const busyRef = useRef(ticket.busy);
@@ -205,9 +214,16 @@ export function SaleScreen({
     if (selectedLineId && !lines.some((l) => l.id === selectedLineId)) setSelectedLineId(null);
   }, [lines, selectedLineId]);
 
+  const opsRef = useRef<ReturnType<typeof useTicketOps> | null>(null);
   const fail = useCallback(
     (err: unknown) => {
       if (onFatal(err)) return;
+      // POS-4: kayda geçmiş kalem serbestçe çıkmaz: iptal/zayi penceresi.
+      if (errorCode(err) === 'POS_LINE_SENT' && opsRef.current?.available) {
+        const id = ((err as ApiError).details as { lineId?: string } | undefined)?.lineId;
+        const line = serverRef.current?.lines.find((l) => l.id === id);
+        if (line) return opsRef.current.openRemove(line);
+      }
       if (lease.markLocked(err)) {
         setNotice({ severity: 'warning', text: err instanceof ApiError ? err.message : 'Adisyonu başka biri düzenliyor.' });
         return;
@@ -220,6 +236,61 @@ export function SaleScreen({
 
   const send = useCallback((cmd: TicketCommand) => ticket.run(cmd), [ticket]);
 
+  // ---- POS-4: adisyon işlemleri ----
+  const loadOpenRef = useRef<() => Promise<void>>(async () => undefined);
+  const opsCtl = useTicketOps({
+    notePresets,
+    api,
+    server: ticket.server,
+    run: ticket.run,
+    switchTo: (t) => {
+      ticket.switchTo(t);
+      setSelectedLineId(null);
+    },
+    membershipId: session.staff.membershipId,
+    settings,
+    live: liveHub,
+    online,
+    readOnly,
+    tableSales: settings.tableSales,
+    canAssignWaiter: !!cfg?.can?.assignWaiter,
+    onFatal,
+    markLocked: lease.markLocked,
+    notify: setNotice,
+    removeDraft: (line) => void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail),
+    onGuests: () => {
+      setGuestError(null);
+      setGuestOpen(true);
+    },
+    onWaiter: () => {
+      setWaiterError(null);
+      setWaiterOpen(true);
+    },
+    onCancelled: (t) => {
+      ticket.switchTo(null);
+      setSelectedLineId(null);
+      void loadOpenRef.current();
+      if (t.tableId && onFloor) onFloor();
+    },
+  });
+  opsRef.current = opsCtl;
+
+  /** Açık fiyatlı ürün: sunucu fiyat isterse (barkod, eski paket) fiyat sorulur ve aynı ekleme fiyatla yeniden gönderilir. */
+  const failOrPrice = useCallback(
+    (cmd: TicketCommand) => (err: unknown) => {
+      if (errorCode(err) === 'POS_PRICE_REQUIRED' && cmd.type === 'ADD_ITEM' && opsRef.current) {
+        const d = ((err as ApiError).details ?? {}) as { menuItemId?: string; suggested?: number };
+        const item = (d.menuItemId && itemMap.get(d.menuItemId)) || (cmd.menuItemId ? itemMap.get(cmd.menuItemId) : undefined);
+        void opsRef.current.askPrice(item ?? { ...EMPTY_ITEM, name: 'Ürün' }, d.suggested).then((price) => {
+          if (price !== null) send({ ...cmd, unitPrice: price }).then((t) => setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null), fail);
+        });
+        return;
+      }
+      fail(err);
+    },
+    [itemMap, send, fail],
+  );
+
   // ---- Bekleyen adisyon sayısı ----
   const loadOpen = useCallback(async () => {
     try {
@@ -228,6 +299,7 @@ export function SaleScreen({
       onFatal(err);
     }
   }, [api, onFatal]);
+  loadOpenRef.current = loadOpen;
   useEffect(() => {
     void loadOpen();
     const t = setInterval(() => void loadOpen(), OPEN_POLL_MS);
@@ -237,9 +309,9 @@ export function SaleScreen({
   const openCount = openTickets.filter((t) => t.id !== activeId).length;
 
   // ---- Eylemler ----
-  const openChoice = useCallback((item: SaleItem, quantity?: number) => {
+  const openChoice = useCallback((item: SaleItem, quantity?: number, unitPrice?: number) => {
     setChoiceError(null);
-    setChoice({ mode: 'add', item, seq: ++dialogSeq, ...(quantity && quantity !== 1 ? { quantity } : {}) });
+    setChoice({ mode: 'add', item, seq: ++dialogSeq, ...(quantity && quantity !== 1 ? { quantity } : {}), ...(unitPrice !== undefined ? { unitPrice } : {}) });
   }, []);
 
   /** Bekleyen çarpanı alır ve sıfırlar. */
@@ -274,16 +346,28 @@ export function SaleScreen({
         setNotice({ severity: 'warning', text: `${item.name} adetle satılır; çarpan tam sayı olmalı.` });
         return;
       }
-      if (needsDialog(item)) return openChoice(item, m ?? undefined);
-      if (isKg && m === null) {
-        setKgError(null);
-        setKg({ mode: 'add', item });
+      const proceed = (unitPrice?: number) => {
+        const price = unitPrice !== undefined ? { unitPrice } : {};
+        if (needsDialog(item)) return openChoice(item, m ?? undefined, unitPrice);
+        if (isKg && m === null) {
+          setKgError(null);
+          setKg({ mode: 'add', item, ...price });
+          return;
+        }
+        const before = new Set((serverRef.current?.lines ?? []).map((l) => l.id));
+        const cmd: TicketCommand = { type: 'ADD_ITEM', menuItemId: item.id, ...(m !== null && (m !== 1 || isKg) ? { quantity: m } : {}), ...price };
+        send(cmd).then((t) => selectAdded(t, item.id, before), failOrPrice(cmd));
+      };
+      // POS-4: açık fiyatlı ürün: önce fiyat (katalog fiyatı önerilir).
+      if (item.openPrice && opsRef.current) {
+        void opsRef.current.askPrice(item).then((p) => {
+          if (p !== null) proceed(p);
+        });
         return;
       }
-      const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
-      send({ type: 'ADD_ITEM', menuItemId: item.id, ...(m !== null && (m !== 1 || isKg) ? { quantity: m } : {}) }).then((t) => selectAdded(t, item.id, before), fail);
+      proceed();
     },
-    [send, fail, openChoice, takeMultiplier, selectAdded, ticket.server, readOnly],
+    [send, failOrPrice, openChoice, takeMultiplier, selectAdded, readOnly],
   );
 
   const submitKg = useCallback(
@@ -295,7 +379,7 @@ export function SaleScreen({
       try {
         if (d.mode === 'add') {
           const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
-          const t = await send({ type: 'ADD_ITEM', menuItemId: d.item.id, quantity: q });
+          const t = await send({ type: 'ADD_ITEM', menuItemId: d.item.id, quantity: q, ...(d.unitPrice !== undefined ? { unitPrice: d.unitPrice } : {}) });
           selectAdded(t, d.item.id, before);
         } else {
           await send({ type: 'SET_QUANTITY', lineId: d.line.id, quantity: q });
@@ -304,6 +388,11 @@ export function SaleScreen({
         setKg(null);
       } catch (err) {
         if (onFatal(err)) return setKg(null);
+        // POS-4: kayda geçmiş kalemin miktarı düşürülemez: iptal/zayi penceresi.
+        if (errorCode(err) === 'POS_LINE_SENT' && d.mode === 'edit' && opsRef.current?.available) {
+          setKg(null);
+          return opsRef.current.openRemove(d.line);
+        }
         setKgError(errorText(err));
       } finally {
         setKgBusy(false);
@@ -316,7 +405,7 @@ export function SaleScreen({
     (code: string) => {
       const item = items.find((i) => matchesBarcode(i, code));
       // Barkodla gelen seçimli ürün varsayılanlarla eklenir; zorunlu seçim eksikse pencere açılır.
-      if (item && needsDialog(item)) {
+      if (item && needsDialog(item) && !item.openPrice) {
         const m = takeMultiplier();
         if (m !== null && !Number.isInteger(m)) {
           setNotice({ severity: 'warning', text: `${item.name} adetle satılır; çarpan tam sayı olmalı.` });
@@ -334,7 +423,8 @@ export function SaleScreen({
       if (item) return addItem(item);
       // Porsiyon barkodu: sunucu ürünü o boyla ekler; başka zorunlu seçim eksikse ürünün penceresi açılır.
       const m = takeMultiplier();
-      send({ type: 'ADD_ITEM', barcode: code, ...(m && m !== 1 ? { quantity: m } : {}) }).then(
+      const cmd: TicketCommand = { type: 'ADD_ITEM', barcode: code, ...(m && m !== 1 ? { quantity: m } : {}) };
+      send(cmd).then(
         (t) => setSelectedLineId(t.lines[t.lines.length - 1]?.id ?? null),
         (err) => {
           // d1c: boy barkodu birden çok üründe → "Hangi ürün?" listesi.
@@ -343,11 +433,11 @@ export function SaleScreen({
           const target = err instanceof ApiError && err.code && NEEDS_CHOICE_CODES.has(err.code) ? (err.details as { menuItemId?: string } | undefined)?.menuItemId : undefined;
           const found = target ? items.find((i) => i.id === target) : undefined;
           if (found) openChoice(found);
-          else fail(err);
+          else failOrPrice(cmd)(err);
         },
       );
     },
-    [items, addItem, send, fail, openChoice, takeMultiplier],
+    [items, addItem, send, fail, failOrPrice, openChoice, takeMultiplier],
   );
 
   const pickBarcode = useCallback(
@@ -383,9 +473,10 @@ export function SaleScreen({
         if (d.mode === 'add') {
           const before = new Set((ticket.server?.lines ?? []).map((l) => l.id));
           // POS-2b: adet boyunca dağıtılmış seçim tek komutta (`units`); aynı seçimli adetleri sunucu birleştirir.
+          const price = d.unitPrice !== undefined ? { unitPrice: d.unitPrice } : {};
           const cmd: TicketCommand = r.units?.length
-            ? { type: 'ADD_ITEM', menuItemId: d.item.id, units: r.units }
-            : { type: 'ADD_ITEM', menuItemId: d.item.id, ...(r.quantity !== 1 ? { quantity: r.quantity } : {}), ...selection, ...(r.note ? { note: r.note } : {}) };
+            ? { type: 'ADD_ITEM', menuItemId: d.item.id, units: r.units, ...price }
+            : { type: 'ADD_ITEM', menuItemId: d.item.id, ...(r.quantity !== 1 ? { quantity: r.quantity } : {}), ...selection, ...(r.note ? { note: r.note } : {}), ...price };
           const t = await send(cmd);
           const line = t.lines.find((l) => !before.has(l.id)) ?? [...t.lines].reverse().find((l) => l.menuItemId === d.item.id);
           if (line) setSelectedLineId(line.id);
@@ -398,7 +489,7 @@ export function SaleScreen({
         // Açık kalsın: aynı ürün varsayılanlarla yeniden (yeni anahtar pencereyi sıfırlar).
         if (d.mode === 'add' && keepOpen) {
           const added = r.units?.length ?? r.quantity;
-          setChoice({ mode: 'add', item: d.item, seq: ++dialogSeq, flash: `${added > 1 ? `${added} × ` : ''}${d.item.name} eklendi. Yeni seçim yapabilirsiniz.` });
+          setChoice({ mode: 'add', item: d.item, seq: ++dialogSeq, flash: `${added > 1 ? `${added} × ` : ''}${d.item.name} eklendi. Yeni seçim yapabilirsiniz.`, ...(d.unitPrice !== undefined ? { unitPrice: d.unitPrice } : {}) });
           return;
         }
         setChoice(null);
@@ -493,12 +584,30 @@ export function SaleScreen({
   const changeQty = useCallback(
     (line: ViewLine, delta: number) => {
       if (line.pending) return;
+      // POS-4: kayda geçmiş kalemin adedi azaltılamaz: iptal/zayi penceresi (1 adet).
+      const o = opsRef.current;
+      if (delta < 0 && o?.available && !o.isDraft(line)) return o.openRemove(line, Math.min(-delta, line.quantity));
       const next = line.quantity + delta;
       void (next <= 0 ? send({ type: 'REMOVE_LINE', lineId: line.id }) : send({ type: 'SET_QUANTITY', lineId: line.id, quantity: next })).catch(fail);
     },
     [send, fail],
   );
-  const removeLine = useCallback((line: ViewLine) => void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail), [send, fail]);
+  const removeLine = useCallback(
+    (line: ViewLine) => {
+      const o = opsRef.current;
+      if (o?.available && !line.pending && !o.isDraft(line)) return o.openRemove(line);
+      void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail);
+    },
+    [send, fail],
+  );
+  const clearRef = useRef<() => Promise<void>>(async () => undefined);
+  /** Temizle: kayda geçmiş kalem varsa adisyon iptali (sebep), yoksa eski akış (kalemleri çıkar, boş adisyonu kapat). */
+  const askClear = useCallback(() => {
+    const o = opsRef.current;
+    if (o?.available && lines.some((l) => !l.pending && !o.isDraft(l))) return o.cancelTicket();
+    if (lines.length) setConfirmClear(true);
+    else void clearRef.current();
+  }, [lines]);
 
   const paidDone = useCallback(
     (res: Ticket) => {
@@ -651,6 +760,7 @@ export function SaleScreen({
       fail(err);
     }
   }, [ticket, send, fail, loadOpen]);
+  clearRef.current = clear;
 
   const showDrawer = useCallback(
     async (mode: DrawerMode) => {
@@ -698,7 +808,21 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || !!barcodeChoice;
+  const dialogOpen = !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!barcodeChoice;
+  // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
+  const opsOn = opsCtl.available && !!ticket.server && ticket.server.status === 'OPEN';
+  const lineActions = useCallback(
+    (line?: ViewLine) => {
+      const l = line ?? lines.find((x) => x.id === selectedLineId);
+      if (!l || l.pending || !opsRef.current?.available) return;
+      setSelectedLineId(l.id);
+      opsRef.current.openLine(l);
+    },
+    [lines, selectedLineId],
+  );
+  const ticketMenu = useCallback(() => {
+    if (opsOn) opsRef.current?.openTicketMenu();
+  }, [opsOn]);
   useBarcode(scan, !dialogOpen && !!pkg);
 
   const clearMultiplier = useCallback(() => {
@@ -719,8 +843,8 @@ export function SaleScreen({
   }, [setMultDraft]);
 
   const backToFloor = useMemo(() => (onFloor && settings.tableSales ? () => void lease.release().then(onFloor) : undefined), [onFloor, settings.tableSales, lease]);
-  const keyState = useRef({ dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor });
-  keyState.current = { dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor };
+  const keyState = useRef({ dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
+  keyState.current = { dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keyState.current;
@@ -734,6 +858,12 @@ export function SaleScreen({
       if (e.key === 'Escape' && s.onFloor) {
         e.preventDefault();
         s.onFloor();
+        return;
+      }
+      if ((e.key === 'F4' || e.key === 'F6') && !s.readOnly) {
+        e.preventDefault();
+        if (e.key === 'F4') s.lineActions();
+        else s.ticketMenu();
         return;
       }
       if (e.key === 'F8' || e.key === 'F9') {
@@ -856,13 +986,42 @@ export function SaleScreen({
           onPay={openPay}
           onCustomer={() => setCustomerOpen(true)}
           onHold={hold}
-          onClear={() => (lines.length ? setConfirmClear(true) : void clear())}
+          onClear={askClear}
           busy={ticket.busy}
           readOnly={readOnly}
           canPay={payAllowed}
           title={tableMode && ticket.server ? `${ticket.server.tableName ?? 'Masa'} · #${ticket.server.number}` : undefined}
+          onLineActions={opsCtl.available ? (l) => lineActions(l) : undefined}
+          isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
+          headerAction={
+            opsOn ? (
+              <Tooltip title="Adisyon işlemleri (F6)">
+                <span>
+                  <IconButton aria-label="Adisyon işlemleri" aria-haspopup="dialog" aria-keyshortcuts="F6" onClick={ticketMenu} disabled={readOnly} sx={{ width: 44, height: 44 }}>
+                    <MoreVertIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            ) : undefined
+          }
           context={
             <>
+              {closed && ticket.server && (
+                <ClosedBanner
+                  ticket={ticket.server}
+                  onOpenMerged={(id) =>
+                    void api.getTicket(id).then((t) => {
+                      ticket.switchTo(t);
+                      setSelectedLineId(null);
+                    }, fail)
+                  }
+                  onLeave={() => {
+                    ticket.switchTo(null);
+                    setSelectedLineId(null);
+                    if (tableMode && onFloor) onFloor();
+                  }}
+                />
+              )}
               {lease.readOnly && (
                 <LockBanner reason={lease.readOnly} canTakeover={!!cfg?.can?.takeover} busy={lease.takingOver} onTakeover={() => void lease.takeover().catch(fail)} onRetry={() => void lease.retry()} />
               )}
@@ -895,7 +1054,7 @@ export function SaleScreen({
                 afterOrder={settings.afterOrder}
                 onBill={requestBill}
                 onSave={() => void saveAndLeave()}
-                onClear={() => (lines.length ? setConfirmClear(true) : void clear())}
+                onClear={askClear}
               />
             ) : undefined
           }
@@ -942,7 +1101,7 @@ export function SaleScreen({
       {kg && (
         <KgDialog
           key={kg.mode === 'edit' ? kg.line.id : kg.item.id}
-          item={kg.item}
+          item={kg.mode === 'add' && kg.unitPrice !== undefined ? { ...kg.item, price: kg.unitPrice } : kg.item}
           mode={kg.mode}
           initial={kg.mode === 'edit' ? kg.line.quantity : undefined}
           busy={kgBusy}
@@ -998,6 +1157,7 @@ export function SaleScreen({
         onPick={(id) => void pickWaiter(id)}
       />
       {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} />}
+      {opsCtl.layer}
       <PaidScreen ticket={paid} onNew={newSale} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer

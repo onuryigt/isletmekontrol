@@ -228,7 +228,7 @@ describe('POS-1b katalog ekleri', () => {
 
     // Zaman ilerlesin: kayıtların zamanı geçmişe çekilir.
     const past = new Date(Date.now() - 60_000);
-    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = $2 WHERE item_id = $1 AND cancelled_at IS NULL`, [tost.id, past]);
+    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = ($2::timestamptz AT TIME ZONE 'UTC') WHERE item_id = $1 AND cancelled_at IS NULL`, [tost.id, past.toISOString()]);
     const t = await openTicket();
     const r = await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: tost.id });
     expect(r.ticket.lines[0]).toMatchObject({ unitPrice: 12_000 });

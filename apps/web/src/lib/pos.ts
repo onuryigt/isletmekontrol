@@ -232,6 +232,8 @@ export interface MenuItem {
   printAsSingleLine?: boolean;
   /** Ürün bağında gizlenen seçenekler: grup → seçenekler (bu üründe sorulmaz). */
   optionGroupHidden?: Record<string, string[]>;
+  /** POS-4: açık fiyatlı ürün. */
+  openPrice?: boolean;
 }
 
 export type ItemKind = 'ITEM' | 'SET';
@@ -457,6 +459,8 @@ export interface SaleItem {
   printAsSingleLine?: boolean;
   /** Bu üründe gizlenen seçenekler: grup → seçenekler (yalnız gizlisi olan grup). */
   hiddenOptions?: Record<string, string[]>;
+  /** POS-4: açık fiyatlı ürün — satışta fiyat sorulur (`price` önerilen fiyat). */
+  openPrice?: boolean;
 }
 
 /** Paketteki ödeme yöntemi. Bayraklar POS-1b; eski pakette yoksa varsayılanlar geçer. */
@@ -502,7 +506,8 @@ export interface SalePackage {
   notePresets: { id: string; text: string }[];
 }
 
-export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED';
+/** POS-4: MERGED — başka adisyonla birleştirildi (`mergedIntoId`). */
+export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
 
 export interface TicketLine {
   id: string;
@@ -526,6 +531,57 @@ export interface TicketLine {
   /** Bir adedin seçimlerle birlikte fiyatı ve kalemin toplamı (ekranda gösterilecek). */
   displayUnitPrice: number;
   displayTotal: number;
+  // ---- POS-4 (eski sunucuda yok) ----
+  /** Kalem indirimi ve ikram sonrası tutar (adisyon indirimi hariç). */
+  netTotal?: number;
+  addedByMembershipId?: string | null;
+  createdAt?: string;
+  /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
+  sent?: boolean;
+  treat?: { reason: string | null; note: string | null; byName: string | null } | null;
+  discount?: LineDiscount | null;
+  /** Fiyat değiştirildiyse liste fiyatı ve sebebi. */
+  listUnitPrice?: number | null;
+  priceReason?: string | null;
+  /** Otomatik promosyon indirimi (`netTotal` bunu düşmüştür); personel kaldıramaz, elle indirim yerine geçer. */
+  promo?: { name: string; amount: number } | null;
+}
+
+/** POS-4: adisyona uygulanan (ya da neden uygulanmadığı) otomatik promosyon notu. */
+export interface TicketPromotion {
+  promotionId: string;
+  name: string;
+  applied: boolean;
+  /** Kuruş (uygulanmadıysa 0). */
+  amount: number;
+  /** Neden uygulandı / uygulanmadı. */
+  text: string;
+}
+
+/** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
+export interface LineDiscount {
+  type: DiscountType;
+  value: number;
+  name: string | null;
+  reason: string | null;
+  byName: string | null;
+  /** Kuruş: uygulanan indirim. */
+  amount: number;
+}
+export type DiscountType = 'PERCENT' | 'AMOUNT';
+export type ServiceChargeType = 'FIXED' | 'PERCENT' | 'PER_GUEST';
+
+/** POS-4: iptal/zayi ile çıkarılan kalemin izi. */
+export interface RemovedLine {
+  id: string;
+  name: string;
+  quantity: number;
+  total: number;
+  kind: 'VOID' | 'WASTE';
+  reason: string | null;
+  note: string | null;
+  byName: string | null;
+  at: string;
 }
 
 export interface TicketChildLine {
@@ -612,6 +668,23 @@ export interface Ticket {
   lastOrderAt?: string | null;
   /** Etkin düzenleme kirası (kim, hangi terminal, ne zamandan beri). */
   lock?: import('./posFloor').TicketLock | null;
+  // ---- POS-4 (eski sunucuda yok) ----
+  /** İndirim ve ikram öncesi. */
+  subtotal?: number;
+  discountTotal?: number;
+  treatTotal?: number;
+  serviceChargeTotal?: number;
+  discount?: LineDiscount | null;
+  serviceCharge?: { type: ServiceChargeType; value: number; amount: number; guestCountMissing: boolean } | null;
+  serviceChargeRemoved?: boolean;
+  cancel?: { reason: string | null; note: string | null; byName: string | null } | null;
+  mergedIntoId?: string | null;
+  /** POS-4: adisyon notu. */
+  ticketNote?: string | null;
+  removed?: RemovedLine[];
+  /** Otomatik promosyonların toplamı. */
+  promoTotal?: number;
+  promotions?: TicketPromotion[];
 }
 
 /** POST /pos/tickets ve POST /pos/tickets/:id/commands yanıtı. */
@@ -626,7 +699,7 @@ export interface TicketResult {
  * adisyonda 409 `TICKET_CLOSED`.
  */
 export type TicketCommand =
-  | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[] }
+  | { type: 'ADD_ITEM'; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
   | { type: 'UPDATE_LINE'; lineId: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
   | { type: 'SET_NOTE'; lineId: string; note: string | null }
   | { type: 'SET_QUANTITY'; lineId: string; quantity: number }
@@ -637,7 +710,31 @@ export type TicketCommand =
   // ---- POS-3 ----
   | { type: 'SET_INFO'; guestCount?: number | null; customerName?: string | null }
   | { type: 'SET_WAITER'; membershipId: string }
-  | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' };
+  | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
+  // ---- POS-4 (bkz. lib/posTicketOps.ts) ----
+  | ({ type: 'TREAT'; lineId: string; quantity?: number } & ReasonFields & Approval)
+  | { type: 'UNTREAT'; lineId: string }
+  | ({ type: 'VOID_LINE' | 'WASTE_LINE'; lineId: string; quantity?: number } & ReasonFields & Approval)
+  | ({ type: 'DISCOUNT'; lineId?: string; discountId?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
+  | { type: 'REMOVE_DISCOUNT'; lineId?: string }
+  | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE' } & ReasonFields & Approval)
+  | ({ type: 'PRICE_OVERRIDE'; lineId: string; unitPrice: number } & ReasonFields & Approval)
+  | ({ type: 'CANCEL_TICKET' } & ReasonFields & Approval)
+  | ({ type: 'MOVE_TABLE'; tableId: string } & Approval)
+  | ({ type: 'MERGE'; targetTicketId: string } & Approval)
+  | ({ type: 'UNDO_MERGE'; targetTicketId: string } & Approval)
+  | { type: 'SET_TICKET_NOTE'; ticketNote: string | null }
+  | ({ type: 'MOVE_LINES'; lines: { lineId: string; quantity?: number }[]; targetTicketId?: string; tableId?: string } & Approval);
+
+/** POS-4: sebep (listeden) ve açıklama. */
+export interface ReasonFields {
+  reason?: string;
+  reasonNote?: string | null;
+}
+/** POS-4: yerinde onay — yöneticinin kimliği ve PIN'i. */
+export interface Approval {
+  approval?: { membershipId: string; pin: string };
+}
 
 // ---- Ortak hesaplar (sunucudaki pos/money.ts ile aynı kurallar) ----
 

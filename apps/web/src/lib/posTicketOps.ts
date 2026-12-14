@@ -1,0 +1,391 @@
+/**
+ * POS-4 satış ekranı: adisyon işlemlerinin (ikram, iptal, zayi, indirim,
+ * fiyat değiştirme, servis ücreti, adisyon iptali, masa taşıma/birleştirme,
+ * ürün taşıma) tipleri ve saf yardımcıları. Kurallar sunucudaki
+ * `apps/api/src/pos/ticket-ops.ts`, `ops-policy.ts` ve `pricing.ts` ile
+ * aynıdır; ekran yalnız önizler, karar her zaman sunucunundur.
+ *
+ * Yüzdeler komutlarda on binde (1000 = %10), politikadaki izinli oranlar ve
+ * rol limitleri tam yüzdedir; tutarlar kuruştur.
+ */
+import { ApiError } from '../api/client';
+import { fmtMoney } from './format';
+import type { DiscountType, Ticket, TicketCommand, TicketLine } from './pos';
+import type { PosSettingsValues } from './posFloor';
+
+// ---- Tipler (GET /pos/terminal/ops) ----
+
+export const REASON_KINDS = ['VOID', 'WASTE', 'TREAT', 'CANCEL', 'DISCOUNT', 'PRICE'] as const;
+export type ReasonKind = (typeof REASON_KINDS)[number];
+
+export const REASON_KIND_LABEL: Record<ReasonKind, string> = {
+  VOID: 'İptal',
+  WASTE: 'Zayi',
+  TREAT: 'İkram',
+  CANCEL: 'Adisyon iptali',
+  DISCOUNT: 'İndirim',
+  PRICE: 'Fiyat değişikliği',
+};
+
+export interface OpsReason {
+  name: string;
+  needsNote: boolean;
+}
+
+export type DiscountScope = 'ANY' | 'LINE' | 'TICKET';
+
+export interface OpsDiscount {
+  id: string;
+  name: string;
+  type: DiscountType;
+  /** PERCENT: on binde; AMOUNT: kuruş. */
+  value: number;
+  scope: DiscountScope;
+}
+
+export interface OpsPolicy {
+  serviceChargeType: 'NONE' | 'FIXED' | 'PERCENT' | 'PER_GUEST';
+  /** FIXED/PER_GUEST: kuruş; PERCENT: on binde. */
+  serviceChargeValue: number;
+  serviceChargeAuto: boolean;
+  serviceChargeOrderTypes: string[];
+  /** Tam yüzde (10 = %10); boşsa serbest. */
+  allowedDiscountRates: number[];
+  onlyDefinedDiscounts: boolean;
+}
+
+export type ApprovalAction = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PAYMENT_DELETE' | 'WASTE' | 'DISCOUNT' | 'REFUND' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES';
+
+export interface OpsRoleLimit {
+  maxDiscountPercent: number | null;
+  maxDiscountAmount: number | null;
+  maxTreatDaily: number | null;
+  maxVoidCountDaily: number | null;
+  maxVoidAmountDaily: number | null;
+  maxPriceDropPercent: number | null;
+}
+
+export interface OpsCan {
+  treat: boolean;
+  void: boolean;
+  waste: boolean;
+  discount: boolean;
+  priceOverride: boolean;
+  moveTable: boolean;
+  mergeTable: boolean;
+  moveLines: boolean;
+  approve: boolean;
+}
+
+export interface TerminalOps {
+  reasons: Partial<Record<ReasonKind, OpsReason[]>>;
+  discounts: OpsDiscount[];
+  policy: OpsPolicy;
+  rules: { action: ApprovalAction; threshold: number }[];
+  limit: OpsRoleLimit | null;
+  can: OpsCan;
+  mergeUndoMinutes: number;
+}
+
+export interface Approver {
+  membershipId: string;
+  name: string;
+}
+
+/** 403 POS_APPROVAL_REQUIRED gövdesi. */
+export interface ApprovalRequest {
+  action: ApprovalAction;
+  actionLabel: string;
+  amount: number;
+  reasons: ('PERMISSION' | 'LIMIT' | 'RULE')[];
+  details: string[];
+  approvers: Approver[] | null;
+}
+
+export const APPROVAL_REASON_LABEL: Record<ApprovalRequest['reasons'][number], string> = {
+  PERMISSION: 'Yetki',
+  LIMIT: 'Rol limiti',
+  RULE: 'İşletme kuralı',
+};
+
+// ---- Taslak kalem ----
+
+/**
+ * Taslak kalem: bu düzenleme oturumunda bu kişinin eklediği ve henüz kayda
+ * geçmemiş kalem (sunucudaki `isDraft` ile aynı). Taslak kalem serbestçe
+ * çıkarılır; kayda geçmiş kalem iptal ya da zayi ile çıkar. POS-4 alanlarını
+ * taşımayan eski sunucuda (`sent` yok) her kalem taslak sayılır (eski davranış).
+ */
+export function isDraftLine(
+  line: Pick<TicketLine, 'sent' | 'addedByMembershipId' | 'createdAt'> & { pending?: boolean },
+  ticket: Pick<Ticket, 'lock'> | null | undefined,
+  membershipId: string,
+): boolean {
+  if (line.pending || line.sent === undefined) return true;
+  if (line.sent) return false;
+  const since = ticket?.lock?.since;
+  if (!since || !line.createdAt || line.addedByMembershipId !== membershipId) return false;
+  return Date.parse(line.createdAt) >= Date.parse(since);
+}
+
+// ---- Sebep ve açıklama ----
+
+export const NOTE_SETTING: Record<ReasonKind, keyof Pick<PosSettingsValues, 'noteOnVoid' | 'noteOnWaste' | 'noteOnTreat' | 'noteOnCancel' | 'noteOnDiscount' | 'noteOnPriceChange'>> = {
+  VOID: 'noteOnVoid',
+  WASTE: 'noteOnWaste',
+  TREAT: 'noteOnTreat',
+  CANCEL: 'noteOnCancel',
+  DISCOUNT: 'noteOnDiscount',
+  PRICE: 'noteOnPriceChange',
+};
+
+/** d1c (Kardo kuralı, sunucudaki `TICKET_NOTE_COVERS`): adisyon notu bu işlemlerde ayarın açıklama zorunluluğunu karşılar. */
+export const TICKET_NOTE_COVERS: readonly ReasonKind[] = ['TREAT', 'VOID', 'WASTE', 'CANCEL'];
+
+/** Seçilen sebep kendisi açıklama istiyor mu ("Diğer" gibi). */
+function reasonNeedsNote(reason: string | null, options: readonly OpsReason[]): boolean {
+  if (!reason) return false;
+  const key = reason.toLocaleLowerCase('tr-TR');
+  return !!options.find((o) => o.name.toLocaleLowerCase('tr-TR') === key)?.needsNote;
+}
+
+/** Ayarın zorunluluğunu adisyon notu mu karşılıyor (açıklama alanında söylenir). */
+export function coveredByTicketNote(kind: ReasonKind, reason: string | null, options: readonly OpsReason[], settings: Partial<PosSettingsValues> | undefined, ticketNote?: string | null): boolean {
+  return !!ticketNote?.trim() && !!settings?.[NOTE_SETTING[kind]] && TICKET_NOTE_COVERS.includes(kind) && !reasonNeedsNote(reason, options);
+}
+
+/** Açıklama zorunlu mu: ayar ya da seçilen sebep ("Diğer" gibi) ister. d1c: adisyon notu ayarın zorunluluğunu karşılayabilir. */
+export function noteRequired(kind: ReasonKind, reason: string | null, options: readonly OpsReason[], settings: Partial<PosSettingsValues> | undefined, ticketNote?: string | null): boolean {
+  if (coveredByTicketNote(kind, reason, options, settings, ticketNote)) return false;
+  if (settings?.[NOTE_SETTING[kind]]) return true;
+  return reasonNeedsNote(reason, options);
+}
+
+// ---- Para önizlemeleri ----
+
+const BP = 10_000;
+
+/** İndirim tutarı (sunucudaki `discountAmount`): yüzde on binde ya da tutar; tabana sığacak şekilde kırpılır. */
+export function discountAmount(base: number, type: DiscountType | null | undefined, value: number | null | undefined): number {
+  if (!type || !value || value <= 0 || base <= 0) return 0;
+  if (type === 'PERCENT') return Math.min(base, Math.round((base * Math.min(value, BP)) / BP));
+  return Math.min(base, value);
+}
+
+/** İndirim önizlemesi: tutar ve indirim sonrası. */
+export function discountPreview(base: number, type: DiscountType | null | undefined, value: number | null | undefined): { amount: number; after: number; percent: number } {
+  const amount = discountAmount(base, type, value);
+  return { amount, after: base - amount, percent: base > 0 ? (amount * 100) / base : 0 };
+}
+
+/** Kalemin `qty` adedinin payı (kısmi iptal/ikram/taşımanın tutarı; sunucuyla aynı yuvarlama). */
+export function lineShare(line: Pick<TicketLine, 'quantity' | 'total' | 'displayTotal'>, qty: number): number {
+  const gross = line.displayTotal ?? line.total;
+  if (!line.quantity) return 0;
+  return Math.round((gross * Math.min(qty, line.quantity)) / line.quantity);
+}
+
+/**
+ * Adisyon indiriminin tabanı: kalem indirimi, ikram ve promosyonlar sonrası
+ * kalemlerin toplamı (adisyon fiyatlamasında elle adisyon indirimi promosyondan sonra gelir).
+ */
+export function ticketDiscountBase(ticket: Pick<Ticket, 'lines' | 'promoTotal'>): number {
+  const lines = ticket.lines.reduce((a, l) => a + (l.netTotal ?? l.displayTotal ?? l.total), 0);
+  const ticketPromo = Math.max(0, (ticket.promoTotal ?? 0) - ticket.lines.reduce((a, l) => a + (l.promo?.amount ?? 0), 0));
+  return Math.max(0, lines - ticketPromo);
+}
+
+/** "%10", "%12,5" (on binde değerden). */
+export const percentText = (bp: number) => `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+
+/** İndirim etiketi: "-%10", "-₺15,00". */
+export function discountLabel(d: { type: DiscountType | string; value: number }): string {
+  return d.type === 'PERCENT' ? `-${percentText(d.value)}` : `-${fmtMoney(d.value)}`;
+}
+
+/** Yüzde girişi: "10", "12,5", "%7.5" → on binde (1250). 0 < yüzde ≤ 100, en çok 2 ondalık. */
+export function parsePercentInput(text: string): number | null {
+  const t = text.replace(/[%\s]/g, '').replace(',', '.');
+  if (!t || !/^\d+(\.\d{0,2})?$/.test(t)) return null;
+  const bp = Math.round(Number(t) * 100);
+  return bp > 0 && bp <= BP ? bp : null;
+}
+
+/** Servis ücreti tanımı: "%10", "₺50,00 sabit", "kişi başı ₺20,00". */
+export function serviceChargeText(p: { serviceChargeType: string; serviceChargeValue: number } | { type: string; value: number }): string {
+  const type = 'type' in p ? p.type : p.serviceChargeType;
+  const value = 'value' in p ? p.value : p.serviceChargeValue;
+  if (type === 'PERCENT') return percentText(value);
+  if (type === 'PER_GUEST') return `kişi başı ${fmtMoney(value)}`;
+  if (type === 'FIXED') return `${fmtMoney(value)} sabit`;
+  return '';
+}
+
+/** Tanımlı indirimlerden kapsama uyanlar (kalem ya da adisyon). */
+export function definedDiscountsFor(ops: Pick<TerminalOps, 'discounts'> | null | undefined, scope: 'LINE' | 'TICKET'): OpsDiscount[] {
+  return (ops?.discounts ?? []).filter((d) => d.scope === 'ANY' || d.scope === scope);
+}
+
+// ---- Onay ipucu (önceden) ----
+
+/** Komutun yetki bayrağı. */
+export const ACTION_CAN: Record<Exclude<ApprovalAction, 'PAYMENT_DELETE' | 'REFUND'>, keyof OpsCan> = {
+  LINE_VOID: 'void',
+  TICKET_CANCEL: 'void',
+  TREAT: 'treat',
+  PRICE_DROP: 'priceOverride',
+  WASTE: 'waste',
+  DISCOUNT: 'discount',
+  MOVE_TABLE: 'moveTable',
+  MERGE: 'mergeTable',
+  MOVE_LINES: 'moveLines',
+};
+
+/**
+ * İşlem büyük olasılıkla yönetici onayı isteyecek mi (ekrandaki ipucu)?
+ * Yetki yoksa, işletme kuralı eşiği aşılıyorsa ya da rol limiti (indirim
+ * yüzdesi/tutarı, fiyat düşüş yüzdesi) aşılıyorsa açıklamayı döner. Günlük
+ * limitler sunucuda bugünkü toplamla tartılır; burada bilinmez.
+ */
+export function approvalHint(ops: TerminalOps | null | undefined, action: keyof typeof ACTION_CAN, amount = 0, percent?: number): string | null {
+  if (!ops) return null;
+  if (!ops.can[ACTION_CAN[action]]) return 'Yetkiniz yok: yönetici onayı gerekir.';
+  // Onaycı kendi işleminde kural ve limitlerden muaftır.
+  if (ops.can.approve) return null;
+  const rule = ops.rules.find((r) => r.action === action);
+  if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? `${fmtMoney(rule.threshold)} ve üstü yönetici onayı ister.` : 'Bu işlem her zaman yönetici onayı ister.';
+  const l = ops.limit;
+  if (l && action === 'DISCOUNT') {
+    if (l.maxDiscountPercent !== null && percent !== undefined && percent > l.maxDiscountPercent) return `Rol limitiniz en çok %${l.maxDiscountPercent}: yönetici onayı gerekir.`;
+    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return `Rol limitiniz en çok ${fmtMoney(l.maxDiscountAmount)}: yönetici onayı gerekir.`;
+  }
+  if (l && action === 'PRICE_DROP' && l.maxPriceDropPercent !== null && percent !== undefined && percent > l.maxPriceDropPercent) {
+    return `Fiyat en çok %${l.maxPriceDropPercent} düşürülebilir: yönetici onayı gerekir.`;
+  }
+  return null;
+}
+
+// ---- Hatalar ----
+
+const detailsOf = (err: unknown) => (err instanceof ApiError && err.details && typeof err.details === 'object' ? (err.details as Record<string, unknown>) : {});
+
+export const errorCode = (err: unknown): string | undefined => (err instanceof ApiError ? err.code : undefined);
+
+/** 403 POS_APPROVAL_REQUIRED ise onay isteği. */
+export function approvalRequest(err: unknown): ApprovalRequest | null {
+  if (errorCode(err) !== 'POS_APPROVAL_REQUIRED') return null;
+  const d = detailsOf(err);
+  return {
+    action: (d.action as ApprovalAction) ?? 'DISCOUNT',
+    actionLabel: typeof d.actionLabel === 'string' ? d.actionLabel : 'Bu işlem',
+    amount: typeof d.amount === 'number' ? d.amount : 0,
+    reasons: Array.isArray(d.reasons) ? (d.reasons as ApprovalRequest['reasons']) : [],
+    details: Array.isArray(d.details) ? (d.details as string[]).filter((x) => typeof x === 'string') : [],
+    approvers: Array.isArray(d.approvers) ? (d.approvers as Approver[]) : null,
+  };
+}
+
+/** 400 POS_REASON_REQUIRED / POS_REASON_INVALID: sunucunun güncel sebep listesi. */
+export function reasonError(err: unknown): { kind: ReasonKind; options: OpsReason[] } | null {
+  const code = errorCode(err);
+  if (code !== 'POS_REASON_REQUIRED' && code !== 'POS_REASON_INVALID') return null;
+  const d = detailsOf(err);
+  const options = Array.isArray(d.options) ? (d.options as { name: string; needsNote?: boolean }[]).map((o) => ({ name: o.name, needsNote: !!o.needsNote })) : [];
+  return { kind: (d.kind as ReasonKind) ?? 'VOID', options };
+}
+
+/** 409 yanıtındaki adisyon listesi (TABLE_OCCUPIED, POS_TARGET_AMBIGUOUS). */
+export function conflictTickets(err: unknown): { id: string; number: number; total?: number; customerName?: string | null }[] {
+  const t = detailsOf(err).tickets;
+  return Array.isArray(t) ? (t as { id: string; number: number }[]).filter((x) => x && typeof x.id === 'string') : [];
+}
+
+export const isNetworkError = (err: unknown) => (err instanceof ApiError ? err.status === 0 : err instanceof TypeError);
+
+const FIXED: Record<string, string> = {
+  POS_APPROVER_INVALID: 'Seçilen kişi bu işlemi onaylayamaz. Başka bir yönetici seçin.',
+  POS_APPROVER_SELF: 'Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.',
+  POS_REASON_REQUIRED: 'Sebep seçin.',
+  POS_REASON_INVALID: 'Seçilen sebep artık listede yok; sebep listesi güncellendi, yeniden seçin.',
+  POS_LINE_SENT: 'Bu kalem kayda geçti; çıkarmak için iptal ya da zayi seçin.',
+  POS_PRICE_REQUIRED: 'Açık fiyatlı ürün: satış fiyatını girin.',
+  POS_TARGET_AMBIGUOUS: 'Hedef masada birden çok adisyon var; adisyonu seçin.',
+  POS_MERGE_DISCOUNT: 'Bu adisyonda indirim var. Birleştirmeden önce indirimi kaldırın; birleşen adisyonda hedefin indirimi geçerli olur.',
+  POS_UNDO_STALE: 'Birleştirmeden sonra ürünler taşındığı için geri alınamıyor.',
+  POS_UNDO_INVALID: 'Bu birleştirme zaten geri alınmış.',
+  POS_TICKET_PAID: 'Ödemesi alınmış adisyon iptal edilemez ya da birleştirilemez; iade ile geri alınır.',
+  TICKET_CLOSED: 'Adisyon kapanmış (ödendi, iptal edildi ya da birleştirildi). Güncel hali yüklendi.',
+  TICKET_VERSION: 'Adisyon başka bir terminalde değişti; güncel hali yüklendi. İşlemi yeniden deneyin.',
+  POS_DISCOUNT_DEFINED_ONLY: 'Yalnız tanımlı indirimler uygulanabilir.',
+  POS_DISCOUNT_INVALID: 'İndirim tutarı geçersiz.',
+  POS_DISCOUNT_NOT_FOUND: 'İndirim türü bulunamadı; liste güncellendi.',
+  POS_LINE_TREAT: 'İkram edilen kaleme indirim yapılamaz; önce ikramı kaldırın.',
+  POS_ALREADY_TREAT: 'Bu kalem zaten ikram.',
+  POS_NOT_TREAT: 'Bu kalem ikram değil.',
+  POS_TREAT_NOT_ALLOWED: 'İkramı kaldırma yetkiniz yok.',
+  POS_PRICE_SAME: 'Yeni fiyat eskisiyle aynı.',
+  POS_PRICE_SET: 'Menü ürününün fiyatı değiştirilemez; bileşenlerin fiyatı menüden gelir.',
+  POS_SERVICE_CHARGE_OFF: 'İşletmede servis ücreti tanımlı değil.',
+  POS_NO_SERVICE_CHARGE: 'Adisyonda servis ücreti yok.',
+  POS_NO_DISCOUNT: 'Kaldırılacak indirim yok.',
+  POS_TABLE_SAME: 'Adisyon zaten bu masada.',
+  POS_TABLE_SALES_OFF: 'Bu terminalde masalı satış kapalı.',
+  POS_TABLE_NOT_FOUND: 'Masa bulunamadı; masa planı güncellendi.',
+  POS_TARGET_SAME: 'Hedef aynı adisyon.',
+  POS_QUANTITY_INVALID: 'Adet geçersiz.',
+  POS_LINE_NOT_FOUND: 'Kalem bulunamadı; adisyon güncellendi.',
+  POS_LINE_CHILD: 'Seçenek satırı ayrıca değiştirilemez; kalemi seçin.',
+};
+
+/** POS-4 işlem hatasının Türkçe metni (koddan; bilinmiyorsa sunucunun mesajı). */
+export function opsErrorText(err: unknown): string {
+  if (isNetworkError(err)) return 'Bağlantı yok: işlem gönderilemedi. Bağlantı gelince yeniden deneyin.';
+  if (!(err instanceof ApiError)) return 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+  const d = detailsOf(err);
+  switch (err.code) {
+    case 'POS_APPROVAL_REQUIRED':
+      return `${typeof d.actionLabel === 'string' ? d.actionLabel : 'Bu işlem'} için yönetici onayı gerekli.`;
+    case 'POS_APPROVER_PIN_INVALID':
+      return typeof d.attemptsLeft === 'number' ? `Onay PIN'i hatalı. ${d.attemptsLeft} deneme hakkı kaldı.` : "Onay PIN'i hatalı.";
+    case 'POS_PIN_LOCKED': {
+      const until = typeof d.lockedUntil === 'string' ? new Date(d.lockedUntil) : null;
+      const at = until && !Number.isNaN(until.getTime()) ? ` ${until.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'e kadar` : '';
+      return `Çok fazla hatalı deneme: bu yöneticinin PIN'i${at} kilitli. Başka bir yönetici seçin.`;
+    }
+    case 'NOTE_REQUIRED':
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : 'Bu işlemde açıklama zorunlu.';
+    case 'POS_UNDO_EXPIRED':
+      return err.message || 'Geri alma süresi doldu.';
+    case 'TABLE_OCCUPIED':
+    case 'TICKET_LOCKED':
+    case 'POS_DISCOUNT_RATE_NOT_ALLOWED':
+    case 'POS_DISCOUNT_SCOPE':
+    case 'TERMINAL_ROLE':
+      return err.message;
+  }
+  if (err.code && FIXED[err.code]) return FIXED[err.code];
+  return err.message || 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+}
+
+// ---- Komut ve işlem adları ----
+
+/** Sebep türü → onay işlemi (ipucu için). */
+export const REASON_ACTION: Record<ReasonKind, keyof typeof ACTION_CAN> = {
+  VOID: 'LINE_VOID',
+  WASTE: 'WASTE',
+  TREAT: 'TREAT',
+  CANCEL: 'TICKET_CANCEL',
+  DISCOUNT: 'DISCOUNT',
+  PRICE: 'PRICE_DROP',
+};
+
+/** Sunucu kararı isteyen (kuyruğa alınmayan, çevrimiçi gönderilen) POS-4 komutları. */
+export const ONLINE_COMMANDS = new Set<TicketCommand['type']>(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES']);
+
+/** Kalemin adedi tam sayı mı (kısmi adet seçilebilir mi). */
+export const wholeQuantity = (q: number) => Number.isInteger(q) && q > 1;
+
+/** Geri alma penceresinde kalan dakika (yukarı yuvarlanmış; bittiyse 0). */
+export function minutesLeft(expiresAt: number, now: number): number {
+  return Math.max(0, Math.ceil((expiresAt - now) / 60_000));
+}

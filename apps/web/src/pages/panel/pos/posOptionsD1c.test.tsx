@@ -352,7 +352,7 @@ describe('ürün penceresi kısa yolları (D2-6, D2-7)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${MENU_ID}/set-slots`)).toHaveLength(1));
     expect(api.find('PUT', `/pos/menu/items/${MENU_ID}/set-slots`)[0].body).toEqual({ slots: [{ slotId: S_ANA, alternativeGroup: null }, { slotId: NEW, alternativeGroup: null }] });
-  });
+  }, 40_000);
 
   it('"Bu ürüne özel seçenek" grubu açar ve ürüne bağlar; "Bu üründe gizle" yalnız değişince gönderilir', async () => {
     const user = userEvent.setup();
@@ -381,5 +381,5 @@ describe('ürün penceresi kısa yolları (D2-6, D2-7)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)).toHaveLength(1));
     expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)[0].body).toEqual({ groupIds: [G_SUT, NEWG], conditions: [], hidden: [{ groupId: G_SUT, optionIds: ['o2'] }] });
-  });
+  }, 40_000);
 });

@@ -68,7 +68,16 @@ export type PermissionKey =
   | 'POS_MANAGE'
   | 'POS_TABLE_TAKEOVER'
   | 'POS_STOCK_OUT'
-  | 'POS_ASSIGN_WAITER';
+  | 'POS_ASSIGN_WAITER'
+  | 'POS_MOVE_TABLE'
+  | 'POS_MERGE_TABLE'
+  | 'POS_MOVE_LINES'
+  | 'POS_TREAT'
+  | 'POS_VOID'
+  | 'POS_WASTE'
+  | 'POS_DISCOUNT'
+  | 'POS_PRICE_OVERRIDE'
+  | 'POS_APPROVE';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

@@ -80,6 +80,13 @@ export interface PosSettingsValues {
   keepChoiceOpen: boolean;
   /** Bütün seçenekli ürünlerde seçenekleri adet boyunca dağıt (kapalıysa ürün bayrağı geçer). */
   splitOptionsPerUnit: boolean;
+  // ---- POS-4: açıklama (not) zorunlulukları; sebep seçimi her zaman zorunludur ----
+  noteOnTreat: boolean;
+  noteOnVoid: boolean;
+  noteOnWaste: boolean;
+  noteOnCancel: boolean;
+  noteOnDiscount: boolean;
+  noteOnPriceChange: boolean;
 }
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
@@ -109,6 +116,12 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   waiterCallBell: false,
   keepChoiceOpen: false,
   splitOptionsPerUnit: false,
+  noteOnTreat: false,
+  noteOnVoid: false,
+  noteOnWaste: false,
+  noteOnCancel: false,
+  noteOnDiscount: false,
+  noteOnPriceChange: false,
 };
 
 export type SettingKey = keyof PosSettingsValues;

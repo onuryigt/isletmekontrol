@@ -727,6 +727,8 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
   // d1c: ürün bağında gizlenen seçenekler.
   const [hidden, setHidden] = useState<Record<string, string[]>>(item?.optionGroupHidden ?? {});
   const [splitUnits, setSplitUnits] = useState(item?.splitOptionsPerUnit ?? false);
+  // ---- POS-4 ----
+  const [openPrice, setOpenPrice] = useState(item?.openPrice ?? false);
   const [singleLine, setSingleLine] = useState(item?.printAsSingleLine ?? false);
   const [slots, setSlots] = useState<SlotLink[]>(item?.setSlots ?? []);
   const [tried, setTried] = useState(false);
@@ -818,6 +820,8 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
     // POS-2b: adet boyunca dağıt (ürün), fişte tek satır (menü ürünü).
     if (!isSet && splitUnits !== (item?.splitOptionsPerUnit ?? false)) body.splitOptionsPerUnit = splitUnits;
     if (isSet && singleLine !== (item?.printAsSingleLine ?? false)) body.printAsSingleLine = singleLine;
+    // POS-4: açık fiyat yalnız tekil üründe anlamlı.
+    if (!isSet && openPrice !== (item?.openPrice ?? false)) body.openPrice = openPrice;
     if (item) {
       body.productCategoryId = productCategoryId || null;
       if (priceChanged) body.priceReason = priceReason.trim() || null;
@@ -984,6 +988,17 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
                 <FormControlLabel control={<Switch checked={splitUnits} onChange={(e) => setSplitUnits(e.target.checked)} />} label="Seçenekleri adet boyunca dağıt" />
                 <Typography variant="body2" color="text.secondary">
                   Birden çok adet eklenirken her adedin seçimi ayrı sorulur (ör. 3 kahve: biri yulaf sütlü, ikisi laktozsuz). Aynı seçimli adetler adisyonda tek kalem olur.
+                </Typography>
+              </Box>
+            ) : null}
+            {!isSet ? (
+              <Box>
+                <FormControlLabel
+                  control={<Switch checked={openPrice} onChange={(e) => setOpenPrice(e.target.checked)} slotProps={{ input: { 'aria-describedby': 'pos-item-open-price-hint' } }} />}
+                  label="Açık fiyatlı ürün (fiyat satışta sorulur)"
+                />
+                <Typography id="pos-item-open-price-hint" variant="body2" color="text.secondary">
+                  Satış ekranında ürün eklenirken kasiyerden fiyat istenir (ör. tartıyla satılmayan balık, günlük tatlı, kişiye özel pasta). Yukarıdaki fiyat önerilen fiyat olarak gelir. Girilen fiyat "fiyat değiştirme" sayılmaz; her giriş adisyonda ayrı kalem olur.
                 </Typography>
               </Box>
             ) : (
