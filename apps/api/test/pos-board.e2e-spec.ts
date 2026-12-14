@@ -73,7 +73,7 @@ describe('POS-6 numaratör', () => {
       // Son bağlantı güncellendi.
       expect((await S.admin().get('/pos/order-boards').query({ branchId: S.A.branchId }).expect(200)).body.boards[0].connection).toBe('ONLINE');
       // Hazır kalma süresi (1 dk) dolunca düşer.
-      await db.query(`UPDATE pos_kitchen_items SET ready_at = now() - interval '2 minutes' WHERE id = $1`, [item.id]);
+      await db.query(`UPDATE pos_kitchen_items SET ready_at = (now() AT TIME ZONE 'UTC') - interval '2 minutes' WHERE id = $1`, [item.id]);
       expect((await pub(key).expect(200)).body.columns.ready.some((x: any) => x.number === num)).toBe(false);
     } finally {
       s.close();

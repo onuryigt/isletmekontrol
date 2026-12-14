@@ -91,6 +91,16 @@ export interface RoutedUnit extends KitchenUnit {
   destinations: Destination[];
 }
 
+/** Aynı karttaki kalemler aynı yazıcılara basılır. Menü bileşeni kendi kartında kalır. */
+export function orderGroupKey(
+  item: Pick<KitchenUnit, 'lineId' | 'parentLineId'>,
+  stationId: string | null,
+  printerIds: string[],
+  heldCourse: number | null,
+) {
+  return JSON.stringify([stationId, heldCourse, [...printerIds].sort(), item.parentLineId ? item.lineId : null]);
+}
+
 const children = (lines: RouteLine[], id: string) => lines.filter((l) => l.parentLineId === id).sort((a, b) => a.sortOrder - b.sortOrder);
 
 /** Seçenek/porsiyon (ve bileşenlerin) ayrıntısı. */

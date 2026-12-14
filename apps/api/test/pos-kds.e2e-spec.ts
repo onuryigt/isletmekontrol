@@ -120,7 +120,7 @@ describe('POS-6 KDS', () => {
   it('hazırlama süresi raporu: ürün ve istasyon başına ortalama, hedefi aşan sayısı', async () => {
     const t = await S.ticket(S.W(), [id.kebap]);
     const [item] = await kitchenItems(db, t.id);
-    await db.query(`UPDATE pos_kitchen_items SET sent_at = now() - interval '20 minutes' WHERE id = $1`, [item.id]);
+    await db.query(`UPDATE pos_kitchen_items SET sent_at = (now() AT TIME ZONE 'UTC') - interval '20 minutes' WHERE id = $1`, [item.id]);
     await S.K().post(`/pos/kds/items/${item.id}/status`).send({ status: 'READY', version: item.version }).expect(200);
     const r = (await S.admin().get('/pos/kitchen/report').query({ branchId: S.A.branchId }).expect(200)).body;
     const kebap = r.products.find((p: any) => p.name === 'Kebap');

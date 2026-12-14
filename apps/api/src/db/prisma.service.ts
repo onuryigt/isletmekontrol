@@ -89,7 +89,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       this.client.$transaction(async (tx) => {
         // Salt okunur görüntüleme isteği: ilk komut olarak işlemi salt okunur yap.
         if (currentRequestMeta().readOnly) await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
-        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true)`;
+        // Oturum saat dilimi UTC: sütunlar `timestamp without time zone` ve Prisma
+        // onlara UTC yazar. SQL'deki now()/CURRENT_TIMESTAMP de UTC'ye çevrilsin;
+        // sunucunun varsayılan dilimi (ör. Europe/Istanbul) zamanı kaydırmasın.
+        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true)`;
         return fn(tx as Tx);
       }, opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined),
     );

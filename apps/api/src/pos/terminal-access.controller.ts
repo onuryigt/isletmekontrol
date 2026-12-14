@@ -1,0 +1,141 @@
+import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { IsString, Length } from 'class-validator';
+import { randomBytes } from 'node:crypto';
+import QRCode from 'qrcode';
+
+import { Access } from '../access/access';
+import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
+import { PrismaService } from '../db/prisma.service';
+import { appUrl } from '../mail/mail';
+import { AttendanceService } from '../workforce/attendance.service';
+import { PositionDto, TaskDoneDto } from '../workforce/dto';
+import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
+import { TasksService, UploadedPhoto } from '../workforce/tasks.service';
+import { membersWithAccess } from './members';
+import { PosAuthService, sha256 } from './pos-auth.service';
+import type { PosHeaders } from './remote-approval.controller';
+import { PosStaffService } from './staff.service';
+
+class CodeDto {
+  @IsString() @Length(43, 43) token!: string;
+}
+
+const expired = () => new UnauthorizedException({ statusCode: 401, code: 'POS_QR_EXPIRED', message: 'Kod geçersiz veya süresi doldu. Yeni kodu okutun.' });
+
+@Controller('pos/terminal')
+export class TerminalAccessController {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly auth: PosAuthService,
+    private readonly staff: PosStaffService,
+    private readonly tasks: TasksService,
+    private readonly attendance: AttendanceService,
+  ) {}
+
+  @Public()
+  @Post('qr')
+  async generate(@Headers() h: PosHeaders) {
+    const { accountId, terminalId } = await this.auth.terminal(h.authorization, { write: true });
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + 30000);
+    await this.db.run({ accountId }, async tx => {
+      await tx.posAccessGrant.deleteMany({ where: { terminalId, kind: 'QR' } });
+      await tx.posAccessGrant.create({ data: { accountId, terminalId, kind: 'QR', digest: sha256(token), expiresAt } });
+    });
+    const svg = await QRCode.toString(appUrl() + '/m/pos-giris#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+    return { token, svg, expiresAt };
+  }
+
+  /** Telefonda oturum açmış üye yalnız kendi hesabı ve yetkili olduğu şube için izin verir. */
+  @RequirePermission('POS_SELL')
+  @Post('qr/confirm')
+  @HttpCode(200)
+  confirm(@CurrentAccess() access: Access, @Body() dto: CodeDto) {
+    return this.db.run(access, async tx => {
+      const digest = sha256(dto.token);
+      const code = await tx.posAccessGrant.findFirst({ where: { digest, kind: 'QR', membershipId: null, expiresAt: { gt: new Date() } } });
+      if (!code) throw expired();
+      const terminal = await tx.posTerminal.findFirst({ where: { id: code.terminalId, revokedAt: null, tokenHash: { not: null } }, include: { branch: true } });
+      const pin = await tx.posStaffPin.findUnique({ where: { membershipId: access.membershipId } });
+      if (!terminal || !pin || (pin.lockedUntil && pin.lockedUntil > new Date()) || !access.coversBranch('POS_SELL', terminal.branch)) throw new ForbiddenException();
+      const hit = await tx.posAccessGrant.updateMany({ where: { digest, membershipId: null, expiresAt: { gt: new Date() } }, data: { membershipId: access.membershipId } });
+      if (!hit.count) throw expired();
+      return { terminal: terminal.name, branch: terminal.branch.name };
+    });
+  }
+
+  @Public()
+  @Post('qr/session')
+  @HttpCode(200)
+  async consume(@Headers() h: PosHeaders, @Body() dto: CodeDto) {
+    const ctx = await this.auth.terminal(h.authorization, { write: true });
+    const { accountId, terminalId } = ctx;
+    return this.db.run({ accountId }, async tx => {
+      const digest = sha256(dto.token);
+      const code = await tx.posAccessGrant.findFirst({ where: { digest, kind: 'QR', terminalId, expiresAt: { gt: new Date() } } });
+      if (!code) throw expired();
+      if (!code.membershipId) return { pending: true };
+      const [member] = await membersWithAccess(tx, accountId, { ids: [code.membershipId] });
+      const pin = await tx.posStaffPin.findUnique({ where: { membershipId: code.membershipId } });
+      if (!member || !pin || (pin.lockedUntil && pin.lockedUntil > new Date()) ||
+        !member.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw expired();
+      const hit = await tx.posAccessGrant.deleteMany({ where: { digest, terminalId, expiresAt: { gt: new Date() } } });
+      if (!hit.count) throw expired();
+      return this.staff.issue(tx, ctx, member, pin.pinHash, Date.now());
+    });
+  }
+
+  @Public()
+  @Post('logout')
+  @HttpCode(200)
+  async logout(@Headers() h: PosHeaders) {
+    const { accountId, terminalId } = await this.auth.terminal(h.authorization);
+    await this.db.run({ accountId }, tx => tx.posAccessGrant.deleteMany({ where: { terminalId, kind: 'SESSION', digest: sha256(h['x-pos-session'] ?? '') } }));
+    return { ok: true };
+  }
+
+  @Public()
+  @Get('work')
+  async work(@Headers() h: PosHeaders) {
+    const { access, branchId, membershipId, timezone } = await this.auth.staff(h.authorization, h['x-pos-session']);
+    const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone });
+    const today = calendar.format(new Date());
+    const tasks = access.has('TASK_VIEW') ? (await this.tasks.list(access, { branchId, status: 'OPEN' })).filter(t => t.canComplete && (!t.dueAt || calendar.format(t.dueAt) <= today))
+      .map(t => ({ id: t.id, title: t.title, photoRequired: t.photoRequired, noteRequired: t.noteRequired, checklist: t.checklist.map(i => i.id) })) : [];
+    return this.db.run(access, async tx => {
+      const now = new Date();
+      const open = await tx.attendanceRecord.findMany({ where: { branchId, clockOutAt: null }, select: { membershipId: true, breaks: { where: { endedAt: null }, select: { id: true } } } });
+      const shift = access.has('ATTENDANCE_SELF') && await tx.shift.findFirst({ where: { membershipId, branchId, startsAt: { lte: now }, endsAt: { gt: now } } });
+      return { present: open.length, onBreak: open.filter(a => a.breaks.length).length, start: !!shift && !open.some(a => a.membershipId === membershipId), tasks };
+    });
+  }
+
+  @Public()
+  @Post('clock-in')
+  async clockIn(@Headers() h: PosHeaders, @Body() dto: PositionDto) {
+    const ctx = await this.auth.staff(h.authorization, h['x-pos-session'], { write: true });
+    if (!ctx.access.has('ATTENDANCE_SELF')) throw new ForbiddenException();
+    return this.attendance.clockIn(ctx.access, { ...dto, branchId: ctx.branchId });
+  }
+
+  private async taskAccess(h: PosHeaders, id: string) {
+    const ctx = await this.auth.staff(h.authorization, h['x-pos-session'], { write: true });
+    if (!ctx.access.has('TASK_VIEW')) throw new ForbiddenException();
+    const task = await this.tasks.get(ctx.access, id);
+    if (task.branchId !== ctx.branchId || !task.canComplete) throw new ForbiddenException();
+    return ctx.access;
+  }
+
+  @Public()
+  @Post('tasks/:id/complete')
+  async done(@Headers() h: PosHeaders, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TaskDoneDto) {
+    return this.tasks.setDone(await this.taskAccess(h, id), id, true, dto.note);
+  }
+
+  @Public()
+  @Post('tasks/:id/photos')
+  @UseInterceptors(TaskPhotoUploadInterceptor)
+  async photo(@Headers() h: PosHeaders, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: UploadedPhoto | undefined) {
+    return this.tasks.addPhoto(await this.taskAccess(h, id), id, file);
+  }
+}

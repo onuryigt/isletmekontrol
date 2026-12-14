@@ -35,6 +35,7 @@ const OvertimePage = lazy(() => import('./pages/panel/OvertimePage').then((m) =>
 const AttendancePanelPage = lazy(() => import('./pages/panel/AttendancePanelPage').then((m) => ({ default: m.AttendancePanelPage })));
 const KiosksPage = lazy(() => import('./pages/panel/KiosksPage').then((m) => ({ default: m.KiosksPage })));
 const KioskPage = lazy(() => import('./pages/kiosk/KioskPage').then((m) => ({ default: m.KioskPage })));
+const ConfirmTerminalPage = lazy(() => import('./pages/pos/TerminalQr').then(m => ({ default: m.ConfirmTerminalPage })));
 const QrScanPage = lazy(() => import('./pages/staff/QrScanPage').then((m) => ({ default: m.QrScanPage })));
 const BillingPage = lazy(() => import('./pages/panel/BillingPage').then((m) => ({ default: m.BillingPage })));
 const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) => ({ default: m.BranchesPage })));
@@ -460,6 +461,7 @@ export function AppRoutes() {
         <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
+        <Route path="/m/pos-giris" element={<Staff><ConfirmTerminalPage /></Staff>} />
         <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
         {posAppRoute}
         {pos6AppRoutes}

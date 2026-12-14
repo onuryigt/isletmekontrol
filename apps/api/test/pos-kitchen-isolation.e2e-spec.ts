@@ -83,6 +83,9 @@ describe('POS-6 hesap sınırı ve deneme çıktıları', () => {
       ticket = (await first.cmd(first.M(), ticket, { type: 'ASSIGN_COURSE', lineIds: [line.id], course: index + 1 })).ticket;
     }
     ticket = (await first.cmd(first.M(), ticket, { type: 'SEND', holdCourses: true })).ticket;
+    const held = (await kitchenItems(env.db, ticket.id)).find(i => i.status === 'HELD')!;
+    await other.cmd(other.M(), ticket, { type: 'ASSIGN_COURSE', lineIds: [held.line_id], course: 3 }, 404);
+    expect((await kitchenItems(env.db, ticket.id)).find(i => i.id === held.id)).toEqual(held);
     const pay = { type: 'PAY', paymentMethodId: cash.id };
     expect((await first.cmd(first.M(), ticket, pay, 409)).code).toBe('POS_PENDING_COURSES');
     ticket = (await first.cmd(first.M(), ticket, { type: 'SKIP_COURSE', course: 2 })).ticket;

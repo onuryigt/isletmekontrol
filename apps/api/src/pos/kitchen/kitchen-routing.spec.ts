@@ -1,4 +1,4 @@
-import { destinationsFor, groupByDestination, kitchenUnits, routeUnits, RouteContext, RouteLine, rulesFor, suggestStation } from './kitchen-routing';
+import { destinationsFor, groupByDestination, kitchenUnits, orderGroupKey, routeUnits, RouteContext, RouteLine, rulesFor, suggestStation } from './kitchen-routing';
 
 const line = (p: Partial<RouteLine> & { id: string; name: string }): RouteLine => ({
   parentLineId: null,
@@ -52,6 +52,18 @@ function ctx(over: Partial<RouteContext> = {}): RouteContext {
 }
 
 describe('mutfak yönlendirmesi', () => {
+  it('bekleyen kartı marş, istasyon ve yazıcı kümesi belirler, menü bileşenleri ayrı kalır', () => {
+    const a = { lineId: 'ilk', parentLineId: null };
+    const b = { lineId: 'ikinci', parentLineId: null };
+    const key = orderGroupKey(a, 'sıcak', ['a', 'b'], 3);
+    expect(orderGroupKey(b, 'sıcak', ['b', 'a'], 3)).toBe(key);
+    expect(orderGroupKey(b, 'sıcak', ['a'], 3)).not.toBe(key);
+    expect(orderGroupKey(b, 'soğuk', ['a', 'b'], 3)).not.toBe(key);
+    expect(orderGroupKey(b, 'sıcak', ['a', 'b'], 2)).not.toBe(key);
+    expect(orderGroupKey({ ...a, parentLineId: 'menü' }, 'sıcak', [], 3))
+      .not.toBe(orderGroupKey({ ...b, parentLineId: 'menü' }, 'sıcak', [], 3));
+  });
+
   it('aynı istasyondaki başka yazıcıya doğrudan yönlendirilmiş ürünü sızdırmaz', () => {
     const c = ctx();
     c.printers.push({ id: 'ikinci', stationId: 'bar', kind: 'PRINTER' });

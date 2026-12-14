@@ -261,13 +261,13 @@ describe('POS-1 hızlı satış', () => {
   });
 
   it('salt okunur hesapta satış yazılamaz', async () => {
-    await db.query(`UPDATE accounts SET trial_ends_at = now() - interval '1 day' WHERE id = $1`, [A.accountId]);
+    await db.query(`UPDATE accounts SET trial_ends_at = (now() AT TIME ZONE 'UTC') - interval '1 day' WHERE id = $1`, [A.accountId]);
     try {
       const res = await T().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(403);
       expect(res.body.code).toBe('ACCOUNT_READ_ONLY');
       await T().get('/pos/menu/terminal').expect(200);
     } finally {
-      await db.query(`UPDATE accounts SET trial_ends_at = now() + interval '14 day' WHERE id = $1`, [A.accountId]);
+      await db.query(`UPDATE accounts SET trial_ends_at = (now() AT TIME ZONE 'UTC') + interval '14 day' WHERE id = $1`, [A.accountId]);
     }
   });
 });

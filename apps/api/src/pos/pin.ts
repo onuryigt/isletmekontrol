@@ -42,6 +42,7 @@ export interface StaffSessionClaims {
   v: string;
   /** Bitiş (ms). */
   exp: number;
+  nonce?: string;
 }
 
 export const SESSION_PREFIX = 'pss_';

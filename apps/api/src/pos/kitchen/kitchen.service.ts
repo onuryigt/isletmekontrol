@@ -35,7 +35,7 @@ import { checkSkip, checkUnskip, courseName, CourseError, firePlan, sendPlan } f
 import { KITCHEN_COMMANDS, setKitchenCommandRunner, setKitchenHook, type KitchenCommandArgs, type KitchenHookArgs } from './kitchen-hook';
 import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
-import { destinationsFor, routeUnits, type RouteContext, type RouteLine } from './kitchen-routing';
+import { destinationsFor, orderGroupKey, routeUnits, type RouteContext, type RouteLine } from './kitchen-routing';
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 const conflict = (code: string, message: string, extra: object = {}) => new ConflictException({ statusCode: 409, code, message, ...extra });
@@ -260,7 +260,7 @@ export class PosKitchenService implements OnModuleInit {
     for (const u of units) {
       const status = plan.statusOf(u.course);
       for (const d of u.destinations) {
-        const key = `${d.key}|${status === 'HELD' ? u.course : 'now'}|${[...d.printerIds].sort().join(',')}|${u.parentLineId ? u.lineId : ''}`;
+        const key = orderGroupKey(u, d.stationId, d.printerIds, status === 'HELD' ? u.course : null);
         const g = groups.get(key) ?? { stationId: d.stationId, printerIds: [], held: status === 'HELD', course: status === 'HELD' ? u.course : null, units: [] };
         for (const p of d.printerIds) if (!g.printerIds.includes(p)) g.printerIds.push(p);
         if (!g.units.some((x) => x.lineId === u.lineId)) g.units.push(u);
@@ -725,36 +725,46 @@ export class PosKitchenService implements OnModuleInit {
     const { tx, ctx } = env;
     if (course === undefined || !lines.length) throw bad('POS_COMMAND_INVALID', 'Marşa atanacak kalemleri seçin.');
     if (!env.values.coursesEnabled) throw bad('POS_COURSES_OFF', 'Marş sistemi kapalı (ayar: yazdırma → marş).');
+    const scope = { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: env.ticket.id };
     const courses = await tx.posTicketCourse.findMany({ where: { ticketId: env.ticket.id } });
     const row = course ? courses.find((c) => c.number === course) : undefined;
+    const moves = new Map<string, ItemRow>();
     for (const l of lines) {
       if (!l.sentAt) continue;
-      const items = await tx.posKitchenItem.findMany({ where: { OR: [{ lineId: l.id }, { parentLineId: l.id }], status: { not: 'VOIDED' } } });
+      const items = await tx.posKitchenItem.findMany({ where: { ...scope, OR: [{ lineId: l.id }, { parentLineId: l.id }], status: { not: 'VOIDED' } } });
       if (!items.length || items.some((i) => i.status !== 'HELD')) throw bad('POS_LINE_SENT', `${l.name} mutfağa gitti; marşı değiştirilemez.`, { lineId: l.id });
       if (!course) throw bad('POS_COURSE_REQUIRED', `${l.name} bekleyen marşta; bir marş seçin.`, { lineId: l.id });
       if (row?.status === 'FIRED') throw conflict('POS_COURSE_FIRED', `${course}. marş zaten gönderildi; kalemi "gönder" ile yollayın.`);
+      for (const item of items) if (item.course !== course) moves.set(item.id, item);
     }
-    const heldMoves = [];
     for (const l of lines) {
       await tx.posTicketLine.updateMany({ where: { id: { in: subtreeIds(live, [l.id]) } }, data: { course } });
-      if (!l.sentAt) continue;
-      heldMoves.push(...(await tx.posKitchenItem.findMany({ where: { OR: [{ lineId: l.id }, { parentLineId: l.id }], status: 'HELD' } })));
     }
-    if (heldMoves.length && course) {
+    if (moves.size && course) {
+      const heldMoves = [...moves.values()];
       if (!row) await tx.posTicketCourse.create({ data: { accountId: ctx.accountId, ticketId: env.ticket.id, number: course, status: 'HELD' } });
-      const oldOrders = new Set(heldMoves.map((i) => i.orderId));
+      // İlk gönderimdeki gruplamayı koru. Hedef marşta uygun bir kart varsa yenisini açma.
+      const existing = await tx.posKitchenItem.findMany({
+        where: { ...scope, course, status: 'HELD', order: { ...scope, course, kind: 'ORDER', status: 'OPEN' } },
+        select: { orderId: true, stationId: true, menuItemId: true, lineId: true, parentLineId: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      await this.routing(env, [...existing, ...heldMoves].map(i => i.menuItemId));
       const targets = new Map<string, string>();
+      for (const it of existing) {
+        const key = orderGroupKey(it, it.stationId, await this.printersOfItem(env, it), course);
+        if (!targets.has(key)) targets.set(key, it.orderId);
+      }
       for (const it of heldMoves) {
-        const key = it.orderId;
+        const key = orderGroupKey(it, it.stationId, await this.printersOfItem(env, it), course);
         let orderId = targets.get(key);
         if (!orderId) {
           orderId = (await tx.posKitchenOrder.create({ data: { ...this.orderSnapshot(env), batchId: randomUUID(), stationId: it.stationId, course, kind: 'ORDER', status: 'OPEN', sentAt: env.now } })).id;
           targets.set(key, orderId);
         }
         await tx.posKitchenItem.update({ where: { id: it.id }, data: { orderId, course, version: { increment: 1 } } });
+        this.touch(env, [it.orderId, orderId], [it.stationId], 'COURSE');
       }
-      await this.recomputeOrders(tx, [...oldOrders, ...targets.values()], env.now);
-      this.touch(env, [...oldOrders, ...targets.values()], heldMoves.map((i) => i.stationId), 'COURSE');
     }
     return { lineIds: lines.map((l) => l.id), course };
   }

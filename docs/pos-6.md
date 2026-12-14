@@ -1,5 +1,30 @@
 # POS-6: Mutfak, istasyonlar, KDS, yazıcı, yazdırma kuyruğu, cihaz köprüsü
 
+## Ana dal birleşimi
+
+1. E·S-01/06/08/11/12/13 — mutfak ve yazıcı kayıtlarını uzaktan onay, terminal girişi, mesai ve sürüm denetimiyle birleştir.
+2. B·S8, KP-101 — marş değişikliğinde istasyon ve sipariş bağını doğrula.
+3. E·P-01…08, E·S-01/02, E·A-01 — menü izinlerini ve ekran renklerini denetle. Bilinen hataları önceki koşuyla karşılaştır.
+
+**Birleşim kararı.** Prisma'da iki tarafın hesap ilişkileri, tabloları ve
+dizinleri korundu. POS-6'nın `1000` ve `1020` göçleri ile POS-10c'nin `1500`
+göçü yeterli. Modülde uzaktan onay ve terminal girişiyle birlikte mutfak,
+yazıcı ve fiş kayıtları var. Terminalde mesai sorusu ve sürüm bandı
+`KitchenEvents` içinde. El terminalinin Gönder eylemi kirayı bırakınca
+POS-6 aynı işlemde taslakları mutfağa iletiyor.
+
+**Düzeltmeler.** Marş değişikliğinde hedefteki bekleyen kart aynı hesap,
+şube, adisyon, istasyon ve yazıcı kümesine aitse kullanılıyor. Bileşenler
+ayrı kalıyor. Marş, KDS ve numaratör testlerindeki SQL saatleri UTC.
+TV ve gece kipi renkleri ortak palete taşındı. Menü testinin eski listesi
+11 yeni yönetim bağlantısını içermiyordu. Tam sıra denetimi korundu,
+satış ve onay yetkileri ayrı sınandı.
+
+**Doğrulama.** Prisma doğrulaması, 241 API birim testi (11 anlık görüntü)
+ve 157 hedefli web testi geçti. API tür denetimi geçti. Tam web koşusunda
+1.221 testten 1.212'si geçti. Web tür denetiminde ve tam web koşusunda
+yalnız §7'deki dosya adı çakışması kaldı.
+
 ## Devralma planı ve ara kayıttan kalanlar
 
 Ara kayıt `4c603ae` sunucu, göç, kasa ajanı ve e2e senaryolarını içeriyor.
@@ -309,6 +334,18 @@ port açamadı (`EPERM`). Web tip denetiminde `FloorDesigner` ve
 
 ## 7. Yapılmayanlar
 
+- **Ana dal birleşimi.** macOS'ta `FloorDesigner` ve `floorDesigner` ayrımı
+  yüzünden `posFloor.test.tsx` içindeki 9 test geçmedi. Dosyalara dokunulmadı.
+  `pos-profiles` için ana daldaki işletme kontrolü korundu. Bu test, hesap
+  sınırı, saat dilimi, uzaktan onay ve mutfak e2e sonuçları yönetici koşusunu
+  bekliyor. Önceki koşudaki `bonus` ve `task-recurrence-photos` ana dalda da
+  düştüğü için değiştirilmedi.
+- **Abonelik hatırlatması.** `billing-notices.e2e-spec.ts:165–169` bitişi
+  PostgreSQL saatiyle iki gün ileri yazıyor. `scheduledNotices` uygulama
+  saatinden kalan süreyi yukarı yuvarlıyor. Sabit zaman deneyinde 48 saat
+  için 2, 48 saat + 1 ms için 3 gün çıktı. Günlükte veritabanı ve uygulamanın
+  zaman damgaları bulunmadığından önceki koşudaki farkın kaynağı kesinleşmedi.
+  Test ve bildirim kodu ana dalla aynı. POS-6 kapsamında değiştirilmedi.
 - Veritabanı ve port isteyen e2e testleri, tüm kasa ajanı testleri ve
   tarayıcıda uçtan uca görsel denetim bu ortamda çalıştırılmadı. Aşağıdaki
   komutlar yönetici ortamında, `TEST_ADMIN_URL` tanımlanarak çalıştırılmalı.

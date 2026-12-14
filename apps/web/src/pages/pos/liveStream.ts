@@ -17,6 +17,8 @@ import { API_BASE } from '../../config';
 export type LiveStatus = 'connecting' | 'live' | 'polling';
 
 export interface LiveEvent {
+  requestId?: string;
+  state?: string;
   type: string;
   seq?: number;
   ticketId?: string;

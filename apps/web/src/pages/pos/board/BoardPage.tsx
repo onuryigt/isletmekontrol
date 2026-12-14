@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { POS_BOARD_COLORS } from '../../../design/tokens';
 import { ring, useClock } from '../deviceScreen';
 import { connectLive } from '../liveStream';
 
@@ -9,7 +10,7 @@ interface Board {
   board: { name: string; theme: string; sound: boolean }; serverNow: string; branchName: string;
   columns: Record<string, Entry[]>;
 }
-const colors: Record<string, string[]> = { DARK: ['#101820', '#f4f6f9', '#69eda1'], LIGHT: ['#fafafa', '#172536', '#006741'], CONTRAST: ['black', 'white', 'yellow'], BRAND: ['#043745', 'white', '#7cffed'] };
+
 export function BoardPage() {
   const { anahtar } = useParams();
   const [board, set] = useState<Board>();
@@ -37,7 +38,7 @@ export function BoardPage() {
       },
     });
   }, [anahtar, sound]);
-  const [bgcolor, color, ready] = colors[board?.board.theme ?? 'DARK'] ?? colors.DARK;
+  const { bg: bgcolor, ink: color, ready } = POS_BOARD_COLORS[board?.board.theme ?? 'DARK'] ?? POS_BOARD_COLORS.DARK;
   return <Box component="main" sx={{ minHeight: '100dvh', bgcolor, color, p: '3vh', textAlign: 'center' }}>
     {gone ? <Typography variant="h3">{gone}</Typography> : <>
       {offline && <Alert severity="warning">Bağlantı yok. Yeniden bağlanılıyor.</Alert>}

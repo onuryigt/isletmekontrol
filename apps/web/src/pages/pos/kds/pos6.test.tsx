@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { contrastRatio, POS_BOARD_COLORS, POS_KDS_NIGHT } from '../../../design/tokens';
 import { writeTerminalToken } from '../../../lib/posTerminal';
 import { BoardPage } from '../board/BoardPage';
 import { CustomerDisplayPage } from '../display/CustomerDisplayPage';
@@ -38,6 +39,17 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it('numaratör temalarında ve mutfak gece kipinde metinler zeminde okunur', () => {
+  for (const { bg, ink, ready } of Object.values(POS_BOARD_COLORS)) {
+    expect(contrastRatio(ink, bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(ready, bg)).toBeGreaterThanOrEqual(4.5);
+  }
+  for (const bg of [POS_KDS_NIGHT.bg, POS_KDS_NIGHT.surface]) {
+    expect(contrastRatio(POS_KDS_NIGHT.ink, bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(POS_KDS_NIGHT.accent, bg)).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 it('8 saniye sessizlikte kopar, 6 saniyede tam sorgular ve dönüşte yalnız değişen kartı birleştirir', async () => {

@@ -37,12 +37,12 @@ describe('POS-6 marş sistemi', () => {
   });
 
   /** Masaya çorba(1), kebap(2), künefe(3), çay (marşsız) ekler; marşları atar. */
-  async function coursed(table: string, save = true) {
-    let t = await S.ticket(S.W(), [id.corba, id.kebap, id.tatli, id.cay], { table, save: false });
+  async function coursed(table: string, save = true, kebap = id.kebap, tatli = id.tatli) {
+    let t = await S.ticket(S.W(), [id.corba, kebap, tatli, id.cay], { table, save: false });
     const line = (m: string) => t.lines.find((l: any) => l.menuItemId === m).id;
     t = (await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(id.corba)], course: 1 })).ticket;
-    t = (await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(id.kebap)], course: 2 })).ticket;
-    t = (await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(id.tatli)], course: 3 })).ticket;
+    t = (await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(kebap)], course: 2 })).ticket;
+    t = (await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(tatli)], course: 3 })).ticket;
     if (save) {
       await S.W().post(`/pos/tickets/${t.id}/unlock`).expect(200);
       t = await S.relock(S.W(), t.id);
@@ -101,7 +101,7 @@ describe('POS-6 marş sistemi', () => {
     t = (await S.cmd(S.W(), t, { type: 'SKIP_COURSE', course: 2 })).ticket;
     expect((await S.cmd(S.W(), t, { type: 'SKIP_COURSE', course: 2 }, 409)).code).toBe('POS_COURSE_SKIPPED');
     // 10 sn geçti: geri alınamaz.
-    await db.query(`UPDATE pos_ticket_courses SET skipped_at = now() - interval '11 seconds' WHERE ticket_id = $1 AND number = 2`, [t.id]);
+    await db.query(`UPDATE pos_ticket_courses SET skipped_at = (now() AT TIME ZONE 'UTC') - interval '11 seconds' WHERE ticket_id = $1 AND number = 2`, [t.id]);
     expect((await S.cmd(S.W(), t, { type: 'UNSKIP_COURSE', course: 2 }, 409)).code).toBe('POS_UNSKIP_EXPIRED');
     expect(await statusOf(t.id)).toMatchObject({ Kebap: 'HELD' });
     t = (await S.cmd(S.W(), t, { type: 'FIRE_COURSE', course: 3 })).ticket;
@@ -118,6 +118,10 @@ describe('POS-6 marş sistemi', () => {
 
   it('marş ataması: gönderilmiş kalem değişmez (400), bekleyen kalem başka marşa geçer', async () => {
     const { t, line } = await coursed('M5');
+    const before = await kitchenItems(db, t.id);
+    const targetId = before.find(i => i.name === 'Künefe')!.order_id;
+    const oldId = before.find(i => i.name === 'Kebap')!.order_id;
+    expect(oldId).not.toBe(targetId);
     expect((await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(id.corba)], course: 2 }, 400)).code).toBe('POS_LINE_SENT');
     expect((await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(id.kebap)], course: 1 }, 409)).code).toBe('POS_COURSE_FIRED');
     const moved = (await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(id.kebap)], course: 3 })).ticket;
@@ -125,8 +129,12 @@ describe('POS-6 marş sistemi', () => {
     const kebap = items.find((i) => i.name === 'Kebap')!;
     const kunefe = items.find((i) => i.name === 'Künefe')!;
     expect([kebap.course, kebap.status, kebap.order_id]).toEqual([3, 'HELD', kunefe.order_id]);
+    expect(kunefe.order_id).toBe(targetId);
+    expect((await db.query('SELECT id FROM pos_kitchen_orders WHERE ticket_id = $1 AND id = $2', [t.id, oldId])).rows).toEqual([]);
     await S.cmd(S.W(), moved, { type: 'FIRE_COURSE', course: 3 });
     expect(await statusOf(t.id)).toMatchObject({ Kebap: 'SENT', Künefe: 'SENT' });
+    const card = (await kds()).orders.find((o: { id: string }) => o.id === targetId);
+    expect(card.items.map((i: { name: string }) => i.name).sort()).toEqual(['Kebap', 'Künefe']);
   });
 
   it('SEND {holdCourses}: ilk marş gider, sonrakiler bekler; bekletmesiz SEND hepsini gönderir', async () => {
@@ -142,5 +150,32 @@ describe('POS-6 marş sistemi', () => {
       { number: 2, status: 'FIRED' },
       { number: 3, status: 'FIRED' },
     ]);
+  });
+
+  it('marş değişince aynı istasyondaki farklı yazıcıların kartı ve fişi karışmaz', async () => {
+    const stationId = await S.station('Hazırlık');
+    const first = await S.printer('Izgara', { stationId });
+    const second = await S.printer('Tatlı', { stationId });
+    const kebap = await S.item({ name: 'Şiş kebap', price: 15000 });
+    const tatli = await S.item({ name: 'Sade künefe', price: 6000 });
+    await S.admin().put('/pos/routes').send({ businessId: S.A.businessId, items: [
+      { menuItemId: kebap, printerIds: [first] },
+      { menuItemId: tatli, printerIds: [second] },
+    ] }).expect(200);
+    const { t, line } = await coursed('M8', true, kebap, tatli);
+    const moved = (await S.cmd(S.W(), t, { type: 'ASSIGN_COURSE', lineIds: [line(kebap)], course: 3 })).ticket;
+    const held = (await kitchenItems(db, t.id)).filter(i => i.course === 3);
+    expect(held).toHaveLength(2);
+    expect(held[0].order_id).not.toBe(held[1].order_id);
+    const before = new Set((await printJobs(db, t.id)).map(j => j.id));
+    await S.cmd(S.W(), moved, { type: 'FIRE_COURSE', course: 3 });
+    const jobs = (await printJobs(db, t.id)).filter(j => !before.has(j.id));
+    expect(jobs).toHaveLength(2);
+    const grill = slipWords(jobs.find(j => j.printer_id === first)!.content);
+    const dessert = slipWords(jobs.find(j => j.printer_id === second)!.content);
+    expect(grill).toContain('KEBAP');
+    expect(grill).not.toContain('KÜNEFE');
+    expect(dessert).toContain('KÜNEFE');
+    expect(dessert).not.toContain('KEBAP');
   });
 });

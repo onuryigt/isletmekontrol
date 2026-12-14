@@ -364,4 +364,3 @@ function viewOf(t: Row, branchName: string | null, withBlocks = true) {
     updatedAt: t.updatedAt,
   };
 }
-

@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
+import { POS_KDS_NIGHT } from '../../../design/tokens';
 import { DeviceScreen, device, ring, useClock } from '../deviceScreen';
 import { useKitchen, type Item, type Order } from './useKitchen';
 
@@ -49,9 +50,12 @@ function Kitchen() {
   }
   const toolbar = { direction: 'row', flexWrap: 'wrap', spacing: 1, useFlexGap: true } as const;
   return <Box component="main" sx={{
-    minHeight: '100dvh', p: { xs: 1, md: 3 }, bgcolor: night ? '#10161d' : 'background.default', color: night ? '#fff' : 'text.primary',
+    minHeight: '100dvh', p: { xs: 1, md: 3 }, bgcolor: night ? POS_KDS_NIGHT.bg : 'background.default', color: night ? POS_KDS_NIGHT.ink : 'text.primary',
     '& button, & .MuiSelect-select': { minHeight: 48, fontSize: 16 }, '& .MuiSelect-select': { boxSizing: 'border-box' },
-    ...(night && { '& .MuiPaper-root': { bgcolor: '#202a36', color: '#fff' }, '& .MuiButton-text, & .MuiInputBase-root, & .MuiInputLabel-root, & .MuiSvgIcon-root': { color: '#b9dfff' } })
+    ...(night && {
+      '& .MuiPaper-root': { bgcolor: POS_KDS_NIGHT.surface, color: POS_KDS_NIGHT.ink },
+      '& .MuiButton-text, & .MuiInputBase-root, & .MuiInputLabel-root, & .MuiSvgIcon-root': { color: POS_KDS_NIGHT.accent },
+    }),
   }}>
     <Stack {...toolbar} alignItems="center" mb={2}>
       <Typography variant="h5" component="h1">Mutfak</Typography>
@@ -96,7 +100,7 @@ function Kitchen() {
         const color = age === null ? 'success.main' : age >= (s?.targetMinutes ?? 10) * 60 ? 'error.main' : age >= (s?.warnMinutes ?? 5) * 60 ? 'warning.main' : 'primary.main';
         const active = o.items.filter(i => ['SENT', 'PREPARING'].includes(i.status));
         const ready = o.items.filter(i => i.status === 'READY');
-        return <Paper key={o.id} id={o.id} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus === o.id ? '4px solid orange' : undefined }}>
+        return <Paper key={o.id} id={o.id} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
           <Stack {...toolbar} justifyContent="space-between">
             <Typography variant="h5">#{o.number} {o.tableName}</Typography>
             {age !== null && <Typography variant="h6">{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}
@@ -104,7 +108,7 @@ function Kitchen() {
           {[s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
           {o.ticketNote && <Alert severity="warning">{o.ticketNote}</Alert>}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
-            {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'white', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
+            {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'error.contrastText', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
             <Typography variant="h6" sx={{ textDecoration: i.status === 'VOIDED' ? 'line-through' : 'none' }}>{i.quantity} × {i.name}</Typography>
             {i.detail.map((d, k) => <div key={k}>{d.name}</div>)}
             {i.note && <strong>{i.note}</strong>}

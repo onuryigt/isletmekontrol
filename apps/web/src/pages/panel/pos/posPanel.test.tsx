@@ -173,13 +173,22 @@ describe('satış ekranı yardımcıları', () => {
 
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
-    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', "Terminaller ve PIN'ler", "PIN'im"]);
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual([
+      'Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
+      'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', "Terminaller ve PIN'ler", "PIN'im",
+      'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
+      'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
+      'Garson zilleri', 'Mutfak raporu', 'Çekmece kaydı',
+    ]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(posAccess(false))).toBeUndefined();
     expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');
     expect(moduleBlocking(posAccess(false), 'POS_MANAGE')).toBe('POS');
     // Yalnız satış yapan personel panele girmez; yöneten girer.
     const seller = { ...staffAccess(), permissions: { ...staffAccess().permissions, POS_SELL: 'BRANCH' } } as MyAccess;
+    expect(group(seller)?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', "PIN'im"]);
+    const approver: MyAccess = { ...seller, permissions: { ...seller.permissions, POS_APPROVE: 'BRANCH' } };
+    expect(group(approver)?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Onay talepleri', "PIN'im"]);
     expect(isManager(seller)).toBe(false);
     expect(isManager({ ...seller, permissions: { ...seller.permissions, POS_MANAGE: 'BRANCH' } } as MyAccess)).toBe(true);
   });

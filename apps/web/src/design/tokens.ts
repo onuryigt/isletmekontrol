@@ -113,6 +113,15 @@ export function contrastRatio(a: string, b: string): number {
 /** POS-3: masa renk zamanlayıcısının varsayılan renkleri (uzun açık: sarı, çok uzun: kırmızı). */
 export const POS_TIMER_COLORS = { warn: '#E6A700', crit: '#D14343' } as const;
 
+/** TV'de şubenin seçtiği tema ve mutfak ekranında yerel gece kipi panel temasından bağımsızdır. */
+export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: string }> = {
+  DARK: { bg: '#101820', ink: '#F4F6F9', ready: '#69EDA1' },
+  LIGHT: { bg: '#FAFAFA', ink: '#172536', ready: '#006741' },
+  CONTRAST: { bg: '#000000', ink: '#FFFFFF', ready: '#FFFF00' },
+  BRAND: { bg: '#043745', ink: '#FFFFFF', ready: '#7CFFED' },
+};
+export const POS_KDS_NIGHT = { bg: '#10161D', surface: '#202A36', ink: '#FFFFFF', accent: '#B9DFFF' } as const;
+
 /**
  * Satış ekranı (POS-1) kategori ve ürün düğmesi renkleri: koyu yazıyla değil,
  * beyaz yazıyla okunacak orta tonlar (her biri beyaza karşı 4.5:1 üstü).
