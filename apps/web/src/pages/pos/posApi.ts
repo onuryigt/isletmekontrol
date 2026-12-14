@@ -51,6 +51,9 @@ export function createPosApi(deps: PosApiDeps) {
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
+    kitchenGet: <T>(path: string) => api.get<T>('/pos/' + path, staff()),
+    kitchenPost: <T>(path: string, body?: unknown) => api.post<T>('/pos/' + path, body, staff()),
+    streamFetch: deps.fetchImpl,
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};
       const t = deps.getDeviceToken();

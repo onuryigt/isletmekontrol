@@ -54,6 +54,8 @@ export class PosPrintTerminalService {
       });
       return {
         ...s,
+        scaleEnabled: (await this.receipts.printSettings(tx, ctx.businessId)).values.scaleEnabled,
+        canOpenDrawer: ctx.access.coversBranch('POS_CASH_DRAWER', { id: ctx.branchId, businessId: ctx.businessId }),
         terminalBridgeId: me?.bridgeTerminalId ?? null,
         printerMessages: await this.printerMessagesEnabled(tx, ctx.businessId),
         messageMax: PRINTER_MESSAGE_MAX,

@@ -171,6 +171,13 @@ describe('ESC/POS kodlayıcı', () => {
     assert.equal(hex(encodeCp857('€')), 'd5');
   });
 
+  it('beş yazıcı kopyası ve altı nüsha otuz kez basılır, çekmece yalnız bir kez açılır', () => {
+    const doc = { columns: 42, lines: [{ text: 'Fiş' }], openDrawer: true };
+    const bytes = hex(encodeDocument(doc, { copies: 30 }));
+    assert.equal(bytes.split('1b401b740d').length - 1, 30);
+    assert.equal(bytes.split('1b700019fa').length - 1, 1);
+  });
+
   it('belge: başlangıç, kod sayfası, biçim, kesim; kopya ve çekmece', () => {
     const doc = { columns: 32, lines: [{ kind: 'text', text: 'Şiş', align: 'center', bold: true, size: 2, invert: true }], cut: true, openDrawer: true, beep: true };
     const b = encodeDocument(doc, { copies: 2 });

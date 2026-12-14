@@ -32,6 +32,11 @@ export class LabelsPdfDto {
   @IsOptional() @ValidateNested() @Type(() => LabelFieldsDto) fields?: LabelFieldsDto;
 }
 
+export class LabelsPrintDto extends LabelsPdfDto {
+  @IsUUID() printerId!: string;
+  @IsUUID() clientRequestId!: string;
+}
+
 export class LabelsChangedQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;
@@ -40,6 +45,13 @@ export class LabelsChangedQueryDto {
 @Controller('pos/labels')
 export class PosLabelsController {
   constructor(private readonly labels: PosLabelsService) {}
+
+  @Post('print')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  print(@CurrentAccess() access: Access, @Body() dto: LabelsPrintDto) {
+    return this.labels.print(access, dto);
+  }
 
   @Post('pdf')
   @HttpCode(200)

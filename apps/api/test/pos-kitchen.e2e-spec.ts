@@ -11,7 +11,7 @@ import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-import { kitchenApp, kitchenItems, kitchenSetup, printJobs } from './pos6-kit';
+import { kitchenApp, kitchenItems, kitchenSetup, printJobs, slipWords } from './pos6-kit';
 
 jest.setTimeout(120_000);
 
@@ -118,9 +118,9 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
       ['Sıcak yazıcı', 'KITCHEN'],
     ]);
     const hot = jobs.find((j) => j.printer === 'Sıcak yazıcı')!;
-    expect(hot.content).toContain('KEBAP');
-    expect(hot.content).toContain('KARIŞIK TABAK');
-    expect(hot.content).not.toContain('AYRAN');
+    expect(slipWords(hot.content)).toContain('KEBAP');
+    expect(slipWords(hot.content)).toContain('KARIŞIKTABAK');
+    expect(slipWords(hot.content)).not.toContain('AYRAN');
     expect(hot.dedupe_key).toMatch(new RegExp(`:${pr.sicak}:KITCHEN$`));
     // Yeniden aç-kapat: yeni kalem yok, iş yok.
     await S.relock(S.W(), t.id);
@@ -183,15 +183,15 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     ]);
     const jobs = (await printJobs(db, t.id)).filter((j) => j.kind === 'VOID');
     expect(jobs.map((j) => j.printer).sort()).toEqual(['Bar yazıcı', 'Sıcak yazıcı']);
-    expect(jobs.find((j) => j.printer === 'Bar yazıcı')!.content).toContain('İPTAL');
-    expect(jobs.find((j) => j.printer === 'Sıcak yazıcı')!.content).toContain('ZAYİ');
+    expect(slipWords(jobs.find((j) => j.printer === 'Bar yazıcı')!.content)).toContain('İPTAL');
+    expect(slipWords(jobs.find((j) => j.printer === 'Sıcak yazıcı')!.content)).toContain('ZAYİ');
     // Adet artınca mutfağa "değişti" ve fark fişi.
     t = (await S.cmd(S.M(), t, { type: 'SET_QUANTITY', lineId: kebap.id, quantity: 4 })).ticket;
     const changed = (await kitchenItems(db, t.id)).find((i) => i.status === 'SENT')!;
     expect(changed).toMatchObject({ quantity: 4, change_note: 'Adet 2 → 4' });
     const change = (await printJobs(db, t.id)).filter((j) => j.dedupe_key.endsWith(':CHANGE'));
     expect(change.map((j) => j.printer)).toEqual(['Sıcak yazıcı']);
-    expect(change[0].content).toContain('DEĞİŞİKLİK');
+    expect(slipWords(change[0].content)).toContain('DEĞİŞİKLİK');
   });
 
   it('masa taşıma ve birleştirme: açık kalemlerin istasyonlarına fiş; mutfak kaydı yeni masayı gösterir', async () => {
@@ -200,8 +200,8 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     t = (await S.cmd(S.M(), t, { type: 'MOVE_TABLE', tableId: S.tables.M3 })).ticket;
     const move = (await printJobs(db, t.id)).filter((j) => j.kind === 'MOVE');
     expect(move.map((j) => j.printer)).toEqual(['Sıcak yazıcı']);
-    expect(move[0].content).toContain('M2');
-    expect(move[0].content).toContain('M3');
+    expect(slipWords(move[0].content)).toContain('M2');
+    expect(slipWords(move[0].content)).toContain('M3');
     expect((await db.query(`SELECT table_name FROM pos_kitchen_orders WHERE ticket_id = $1`, [t.id])).rows).toEqual([{ table_name: 'M3' }]);
     // Birleştirme: kaynak adisyonun mutfak kalemleri hedefe geçer, MASA BİRLEŞTİ fişi.
     let target = await S.ticket(S.M(), [id.ayran], { table: 'M4' });
@@ -212,7 +212,7 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     expect(merged.map((i) => i.name).sort()).toEqual(['Ayran', 'Kebap']);
     const mergeJobs = (await db.query(`SELECT content FROM pos_print_jobs WHERE ticket_id = $1 AND kind = 'MOVE' AND dedupe_key LIKE '%:MERGE'`, [target.id])).rows;
     expect(mergeJobs).toHaveLength(1);
-    expect(mergeJobs[0].content).toContain('BİRLEŞ');
+    expect(slipWords(mergeJobs[0].content)).toContain('BİRLEŞ');
   });
 
   it('hızlı satış: ödemeyle kapanan adisyonun kalemleri mutfağa gider; "hızlı satışta mutfağa gönder" kapalıyken gitmez', async () => {
@@ -236,13 +236,23 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     }
   });
 
+  it('mutfak yeniden açılınca önceki oturumun kalemleri yeni taslakla gönderilmez', async () => {
+    await S.printSettings({ quickSaleKitchen: false });
+    const t = await S.ticket(S.W(), [id.kebap]);
+    await S.printSettings({ quickSaleKitchen: true });
+    const open = await S.relock(S.W(), t.id);
+    await S.cmd(S.W(), open, { type: 'ADD_ITEM', menuItemId: id.ayran });
+    await S.W().post('/pos/tickets/' + t.id + '/unlock').expect(200);
+    expect((await kitchenItems(db, t.id)).map(i => i.name)).toEqual(['Ayran']);
+  });
+
   it('yeniden gönder (TEKRAR), hesap fişi (masa "hesap istendi"), zil numarası (elle kipte)', async () => {
     let t = await S.ticket(S.W(), [id.kebap], { table: 'M6' });
     t = await S.relock(S.W(), t.id);
     t = (await S.cmd(S.W(), t, { type: 'RESEND' })).ticket;
     const resend = (await printJobs(db, t.id)).filter((j) => j.dedupe_key.endsWith(':RESEND'));
     expect(resend.map((j) => j.printer)).toEqual(['Sıcak yazıcı']);
-    expect(resend[0].content).toContain('TEKRAR');
+    expect(slipWords(resend[0].content)).toContain('TEKRAR');
     const bill = await S.cmd(S.W(), t, { type: 'PRINT_BILL' });
     t = bill.ticket;
     expect(t.billRequestedAt).not.toBeNull();

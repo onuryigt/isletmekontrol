@@ -130,7 +130,7 @@ export function kitchenUnits(lines: RouteLine[], topIds: string[], ctx: Pick<Rou
           quantity: c.quantity,
           detail: [{ kind: 'SET', name: top.name }, ...detailOf(lines, c.id, false)],
           note: top.note,
-          course: top.course,
+          course: c.course ?? top.course,
         });
       }
       continue;
@@ -166,7 +166,7 @@ export function destinationsFor(menuItemId: string | null, ctx: RouteContext): D
   const addStation = (sid: string) => {
     if (!stationIds.has(sid)) return;
     const key = `station:${sid}`;
-    if (!out.has(key)) out.set(key, { key, stationId: sid, printerIds: stationPrinters(sid) });
+    out.set(key, { key, stationId: sid, printerIds: stationPrinters(sid) });
   };
   for (const r of rulesFor(menuItemId, ctx)) {
     if (r.stationId) addStation(r.stationId);
@@ -180,7 +180,7 @@ export function destinationsFor(menuItemId: string | null, ctx: RouteContext): D
       }
       // Doğrudan yazıcı: yazıcının istasyonu varsa o istasyonun hedefine eklenir.
       const key = p.stationId && stationIds.has(p.stationId) ? `station:${p.stationId}` : 'none';
-      const d = out.get(key) ?? { key, stationId: key === 'none' ? null : p.stationId, printerIds: key === 'none' ? [] : stationPrinters(p.stationId!) };
+      const d = out.get(key) ?? { key, stationId: key === 'none' ? null : p.stationId, printerIds: [] as string[] };
       if (!d.printerIds.includes(p.id)) d.printerIds.push(p.id);
       out.set(key, d);
     }

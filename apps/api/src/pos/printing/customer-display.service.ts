@@ -25,6 +25,7 @@ import { canSell, ROLE_LABEL, type TerminalRole } from '../settings';
 import { PosCustomerDisplayEvents } from './customer-display-events';
 import { effectivePrintSettings } from './print-settings';
 import { parseWifi } from './receipts.service';
+import QRCode from 'qrcode';
 import { activeSlides } from './slides.service';
 
 const PERM = 'POS_MANAGE';
@@ -62,6 +63,19 @@ export class PosCustomerDisplayService {
     if (role !== 'CUSTOMER_DISPLAY') throw roleError(role, 'müşteri ekranı olarak kullanılamaz');
   }
 
+  local(ctx: StaffCtx) {
+    return this.db.run({ accountId: ctx.accountId }, async tx => {
+      const pref = await tx.posPrintSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } });
+      const info = await tx.posBranchInfo.findUnique({ where: { branchId: ctx.branchId }, select: { wifi: true } });
+      return {
+        business: { name: ctx.businessName },
+        showTicket: effectivePrintSettings(pref?.settings).customerDisplayTicket,
+        slides: await activeSlides(tx, ctx.businessId, ctx.branchId),
+        wifi: parseWifi(info?.wifi),
+      };
+    });
+  }
+
   state(ctx: TerminalCtx, now = new Date()) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const [row, settings, info, business, slides] = await Promise.all([
@@ -96,7 +110,7 @@ export class PosCustomerDisplayService {
       if ((mode === 'CART' || mode === 'PAYING') && (!cart || cart.status !== 'OPEN')) mode = cart && mode === 'PAYING' ? 'DONE' : 'IDLE';
       if (mode === 'IDLE') return idle;
       const qr = mode === 'PAYING' && data.qr && new Date(data.qr.expiresAt).getTime() > now.getTime() ? data.qr : null;
-      return { ...idle, mode, cart, qr, changeDue: mode === 'DONE' ? (data.changeDue ?? cart?.changeGiven ?? 0) : null };
+      return { ...idle, mode, cart, qr: qr ? { ...qr, image: await QRCode.toDataURL(qr.value) } : null, changeDue: mode === 'DONE' ? (data.changeDue ?? cart?.changeGiven ?? 0) : null };
     });
   }
 

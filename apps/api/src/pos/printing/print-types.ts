@@ -126,6 +126,8 @@ export interface ReportReceiptData {
   categories: { name: string; quantity: number; total: number }[];
   payments: { name: string; total: number }[];
   summary: { label: string; value: string }[];
+  /** Dönemde köprünün başarıyla onayladığı satışsız açılış sayısı. */
+  noSaleOpened?: number;
   footer?: string | null;
   currency: string;
 }

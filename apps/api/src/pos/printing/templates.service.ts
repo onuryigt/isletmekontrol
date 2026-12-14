@@ -25,7 +25,8 @@ import type { BillReceiptData, ReceiptBlock, ReceiptKind } from './print-types';
 import { BlockError, defaultBlocks, DEFAULT_TEMPLATE_NAME, KIND_LABEL, normalizeBlocks, RECEIPT_KINDS, safeBlocks, sampleData, templateSchema } from './receipt-blocks';
 import { documentToText, renderReceipt, type ReceiptData } from './receipt-render';
 import { activeTemplate, kitchenFromBill, PosReceiptsService } from './receipts.service';
-import { CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
+import { PosPrintQueueService } from './print-queue.service';
+import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -40,6 +41,7 @@ export class PosTemplatesService {
   constructor(
     private readonly db: PrismaService,
     private readonly receipts: PosReceiptsService,
+    private readonly queue: PosPrintQueueService,
   ) {}
 
   private assert(access: Access, businessId: string) {
@@ -284,6 +286,18 @@ export class PosTemplatesService {
 
   // ---- Ön izleme ----
 
+  async test(access: Access, dto: TestTemplateDto) {
+    const preview = await this.preview(access, dto);
+    return this.db.run(access, async tx => {
+      const printer = await tx.posPrinter.findFirst({ where: { id: dto.printerId, businessId: dto.businessId, branchId: dto.branchId, archivedAt: null, kind: 'PRINTER' } });
+      if (!printer || !dto.branchId || printer.columns !== preview.columns) throw bad('POS_PRINTER_INVALID', 'Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.');
+      return this.queue.enqueue(tx, {
+        accountId: access.accountId, branchId: dto.branchId, printerId: printer.id,
+        kind: 'TEST', document: preview.document, content: preview.text, copies: 1, dedupeKey: 'preview:' + dto.branchId + ':' + dto.clientRequestId,
+      });
+    });
+  }
+
   async preview(access: Access, dto: PreviewTemplateDto) {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, dto.businessId);
@@ -294,7 +308,7 @@ export class PosTemplatesService {
       if (dto.blocks) blocks = this.blocks(kind, dto.blocks);
       else if (dto.templateId) {
         const t = await this.load(tx, access, dto.templateId);
-        if (t.kind !== kind) throw bad('POS_TEMPLATE_INVALID', 'Şablon türü tutmuyor.');
+        if (t.businessId !== dto.businessId || t.kind !== kind) throw bad('POS_TEMPLATE_INVALID', 'Şablon türü tutmuyor.');
         blocks = safeBlocks(kind, t.blocks);
         templateId = t.id;
       } else {

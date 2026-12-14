@@ -170,3 +170,8 @@ describe('blok doğrulama', () => {
     expect(templateSchema('BILL').sample).toMatchObject({ ticketNumber: 128 });
   });
 });
+
+it('X ve Z raporunda satışsız çekmece açılışı ayrı satırda yer alır', () => {
+  const out = text('REPORT', { ...sampleReport(), noSaleOpened: 3 }, 42);
+  expect(out).toMatch(/Satışsız çekmece açılışı +3/);
+});

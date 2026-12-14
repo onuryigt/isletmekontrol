@@ -56,3 +56,8 @@ export class PreviewTemplateDto {
   @IsOptional() @IsIn(['SAMPLE', 'LAST_TICKET']) source?: 'SAMPLE' | 'LAST_TICKET';
   @IsOptional() @IsUUID() branchId?: string;
 }
+
+export class TestTemplateDto extends PreviewTemplateDto {
+  @IsUUID() printerId!: string;
+  @IsUUID() clientRequestId!: string;
+}

@@ -123,7 +123,7 @@ export class PosDrawerService implements OnModuleInit {
   }
 
   async openForPayment(ctx: PaymentCtx, ticketId: string, paymentMethodId: string, opts: { clientRequestId?: string | null } = {}): Promise<CommandView> {
-    await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+    const payment = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const ticket = await tx.posTicket.findUnique({
         where: { id: ticketId },
         select: { branchId: true },
@@ -150,6 +150,13 @@ export class PosDrawerService implements OnModuleInit {
           code: 'POS_DRAWER_NOT_FLAGGED',
           message: 'Bu ödeme yönteminde çekmece açılmıyor.',
         });
+      const paid = await tx.posTicketPayment.findFirst({
+        where: { ticketId, paymentMethodId, takenByMembershipId: ctx.membershipId ?? undefined, amount: { gt: 0 } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      if (!paid) throw new BadRequestException({ statusCode: 400, code: 'POS_DRAWER_PAYMENT_REQUIRED', message: 'Bu yöntemle kaydedilmiş ödemeniz yok.' });
+      return paid;
     });
     return this.bridge.sendCommand({
       accountId: ctx.accountId,
@@ -162,7 +169,8 @@ export class PosDrawerService implements OnModuleInit {
       requestedByMembershipId: ctx.membershipId ?? null,
       requestedByName: ctx.staffName ?? null,
       requestedTerminalId: ctx.terminalId,
-      clientRequestId: opts.clientRequestId ?? null,
+      // İstemci yeni bir anahtar verse de aynı ödeme çekmeceyi bir kez açar.
+      clientRequestId: payment.id,
     });
   }
 

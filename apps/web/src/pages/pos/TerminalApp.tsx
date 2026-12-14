@@ -14,6 +14,7 @@ import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
 import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
+import { KitchenEvents } from './kds/TerminalKitchen';
 import { FloorScreen } from './FloorScreen';
 import { useIdleLock, useOnline } from './hooks';
 import { newOpId, type PosApi } from './posApi';
@@ -163,7 +164,7 @@ export function TerminalApp({
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
 
   return (
-    <>
+    <KitchenEvents api={api} settings={settings}>
       {view.kind === 'floor' ? (
         <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
@@ -251,7 +252,7 @@ export function TerminalApp({
           </Alert>
         ) : undefined}
       </Snackbar>
-    </>
+    </KitchenEvents>
   );
 }
 

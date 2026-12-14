@@ -297,9 +297,9 @@ export class Bridge {
         const driver = this.driverFor(spec);
         const columns = spec?.sutun ?? job.printer?.columns;
         const doc = job.document?.lines ? job.document : documentFromText(job.content ?? '', columns ?? 42);
-        const copies = Math.min(10, Math.max(1, Number(job.copies) || 1));
+        const copies = Math.min(30, Math.max(1, Number(job.copies) || 1));
         const bytes = encodeDocument(doc, { columns, copies });
-        const text = Array.from({ length: copies }, () => renderText(doc, { columns })).join('\n');
+        const text = Array.from({ length: copies }, () => job.content ?? renderText(doc, { columns })).join('\n');
         await withTimeout(driver.send(bytes, { jobId: job.id, text }), PRINT_TIMEOUT_MS, 'TIMEOUT', 'Yazıcı zamanında yanıt vermedi.');
         // Önce basıldı kaydı, sonra kuyruktan çıkarma: arada kapanırsa iş yeniden basılmaz.
         this.printed.add(job.id);

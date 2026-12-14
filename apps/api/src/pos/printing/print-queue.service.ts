@@ -31,9 +31,11 @@ import { randomUUID } from 'node:crypto';
 
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { onCommit } from '../../db/request-context';
+import { publishKitchenEvent } from '../kitchen/kitchen-events.service';
 import { PosEventsService } from '../events.service';
 import { PosBridgeRegistry } from './bridge-registry';
-import { documentToText } from './document-text';
+import { documentToText as plainText } from './document-text';
+import { documentToText } from './receipt-render';
 import { printDriverFromEnv, type DriverResult, type PrintDriver } from './print-driver';
 import { errorText, type FailContext, type JobState, type PrintHistoryEntry, PRINT_TIMEOUT_MS, type QueueEvent, RECEIVE_TIMEOUT_MS, transition } from './print-queue-machine';
 import { DEFAULT_PRINT_SETTINGS } from './print-settings';
@@ -256,8 +258,9 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     if (input.dedupeKey) {
       const hit = await tx.posPrintJob.findFirst({
         where: { accountId: input.accountId, dedupeKey: input.dedupeKey },
-        select: { id: true, status: true },
+        select: { id: true, status: true, branchId: true },
       });
+      if (hit && hit.branchId !== input.branchId) throw new BadRequestException('İş anahtarı bu şubeye ait değil.');
       if (hit) return { id: hit.id, status: hit.status, duplicate: true };
     }
     const printer = await tx.posPrinter.findUnique({
@@ -274,7 +277,10 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     if (printer.kind === 'KDS') return { id: '', status: 'SKIPPED', duplicate: false };
     const values = await this.settings(tx, printer.businessId);
     const id = randomUUID();
-    const content = input.content ?? documentToText(input.document);
+    // Serbest mesaj ve cihaz testi satır kırmayı burada yapar. Şablonlu fiş
+    // zaten biçimlendiği için editörle aynı metin işleyicisini kullanır.
+    const text = input.kind === 'TEST' || input.kind === 'MESSAGE' ? plainText : documentToText;
+    const content = input.content ?? text(input.document);
     // Aynı anahtarla eşzamanlı ikinci istek: ON CONFLICT DO NOTHING (işlem bozulmaz), sonra var olan okunur.
     await tx.posPrintJob.createMany({
       data: [
@@ -291,7 +297,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           dedupeKey: input.dedupeKey ?? null,
           content,
           document: input.document as unknown as Prisma.InputJsonValue,
-          copies: Math.max(1, Math.min(9, input.copies ?? printer.copies ?? 1)),
+          copies: Math.max(1, Math.min(30, input.copies ?? printer.copies ?? 1)),
           maxAttempts: values.maxAttempts,
           createdByName: input.createdByName ?? null,
           createdTerminalId: input.createdTerminalId ?? null,
@@ -303,8 +309,9 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     if (input.dedupeKey) {
       const row = await tx.posPrintJob.findFirst({
         where: { accountId: input.accountId, dedupeKey: input.dedupeKey },
-        select: { id: true, status: true },
+        select: { id: true, status: true, branchId: true },
       });
+      if (row && row.branchId !== input.branchId) throw new BadRequestException('İş anahtarı bu şubeye ait değil.');
       if (row && row.id !== id) return { id: row.id, status: row.status, duplicate: true };
     }
     const accountId = input.accountId;
@@ -327,15 +334,16 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       orderBy: { createdAt: 'desc' },
     });
     const failedRows = rows.filter((r) => r.status === 'FAILED');
+    const attention = rows.filter(r => r.status === 'FAILED' || r.errorCode === 'NO_BRIDGE');
     const names = await this.printerNames(
       tx,
-      failedRows.slice(0, 5).map((r) => r.printerId),
+      attention.slice(0, 5).map((r) => r.printerId),
     );
     return {
       pending: rows.filter((r) => r.status === 'PENDING' || r.status === 'DISPATCHED').length,
       printed: rows.filter((r) => r.status === 'PRINTED').length,
       failed: failedRows.length,
-      failures: failedRows.slice(0, 5).map((r) => ({
+      failures: attention.slice(0, 5).map((r) => ({
         id: r.id,
         printerName: names.get(r.printerId) ?? '',
         kind: r.kind,
@@ -417,6 +425,9 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   /** Adisyonu izleyen terminaller rozeti tazelesin. */
   private notify(job: JobRow) {
+    if (job.status === 'FAILED') publishKitchenEvent(job.branchId, {
+      type: 'print_failed', ticketId: job.ticketId, data: { jobId: job.id, errorCode: job.errorCode, error: job.error },
+    });
     if (job.ticketId)
       this.events.publish(job.branchId, {
         type: 'ticket',

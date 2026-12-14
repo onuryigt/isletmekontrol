@@ -458,7 +458,7 @@ describe('POS-6 cihaz köprüsü', () => {
           .send({ type: 'BARCODE', payload: { code: '8690000000001' } })
           .expect(200)
       ).body,
-    ).toMatchObject({ ok: true, forwarded: false });
+    ).toMatchObject({ ok: true, forwarded: true });
     expect((await S.B().post('/pos/bridge/events').send({ type: 'SMOKE' }).expect(200)).body).toMatchObject({ ok: false, errorCode: 'UNSUPPORTED' });
   });
 });

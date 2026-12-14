@@ -445,6 +445,7 @@ function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
     case 'SUMMARY':
       out.text('Tutarlar', { ...plain, bold: true, invert: b.invert });
       for (const x of d.summary) out.row(x.label, x.value, { ...plain, bold: b.bold });
+      if (d.noSaleOpened !== undefined) out.row('Satışsız çekmece açılışı', String(d.noSaleOpened), plain);
       out.row('Çıktı', dateTime(d.printedAt, d.timezone), plain);
       return;
     case 'FOOTER':

@@ -39,6 +39,7 @@ export interface PrintSettingsValues {
   /** 15 Hızlı satışta ürünleri mutfağa gönder/yazdır (KDS ve numaratörü etkiler). */
   quickSaleKitchen: boolean;
   /** Marş (kurs) sistemi. */
+  scaleEnabled: boolean;
   coursesEnabled: boolean;
   /** Marş adları (1. marş = ilk ad). */
   courseNames: string[];
@@ -90,6 +91,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettingsValues = {
   staffName: true,
   notesOnBill: true,
   quickSaleKitchen: true,
+  scaleEnabled: true,
   coursesEnabled: false,
   courseNames: ['Başlangıç', 'Ana yemek', 'Tatlı'],
   splitSetComponents: true,

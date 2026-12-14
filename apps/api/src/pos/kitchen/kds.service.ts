@@ -204,11 +204,26 @@ export class PosKdsService {
       } else {
         orders = await tx.posKitchenOrder.findMany({ where: { ...base, status: { in: ['DONE', 'VOIDED'] }, completedAt: { gte: new Date(now.getTime() - DONE_WINDOW_MS) } }, include: ORDER_INCLUDE, orderBy: [{ completedAt: 'desc' }, { id: 'asc' }], take: 100 });
       }
+      // Toplu eklenen satırların zamanı aynı olabilir. UUID sırası yerine
+      // adisyondaki ürün sırası kullanılır.
+      if (orders.some(o => o.items.length > 1)) {
+        const lines = await tx.posTicketLine.findMany({
+          where: { id: { in: orders.flatMap(o => o.items.map(i => i.lineId)) } },
+          select: { id: true, sortOrder: true },
+        });
+        const index = new Map(lines.map(l => [l.id, l.sortOrder]));
+        for (const o of orders) o.items.sort((a, b) => (index.get(a.lineId) ?? 0) - (index.get(b.lineId) ?? 0));
+      }
       // Bekleyen marşlar: kart değil ipucu ("2. marş bekliyor").
       const held = await tx.posKitchenItem.findMany({ where: { branchId: ctx.branchId, status: 'HELD', createdAt: { gte: new Date(now.getTime() - WINDOW_MS) }, ...(station ? { stationId: station.id } : {}) }, select: { ticketId: true, course: true, quantity: true, name: true, order: { select: { ticketNumber: true, tableName: true, callNumber: true } } } });
       const courseRows = held.length ? await tx.posTicketCourse.findMany({ where: { ticketId: { in: [...new Set(held.map((h) => h.ticketId))] } } }) : [];
       const heldMap = new Map<string, { ticketId: string; ticketNumber: number; tableName: string | null; course: number | null; courseName: string | null; status: string; items: { name: string; quantity: number }[] }>();
+      const open = new Set(held.length ? (await tx.posTicket.findMany({
+        where: { branchId: ctx.branchId, id: { in: [...new Set(held.map(h => h.ticketId))] }, status: 'OPEN' },
+        select: { id: true },
+      })).map(t => t.id) : []);
       for (const h of held) {
+        if (!open.has(h.ticketId)) continue;
         const key = `${h.ticketId}:${h.course}`;
         const g = heldMap.get(key) ?? { ticketId: h.ticketId, ticketNumber: h.order.ticketNumber, tableName: h.order.tableName, course: h.course, courseName: courseName(h.course, names), status: courseRows.find((c) => c.ticketId === h.ticketId && c.number === h.course)?.status ?? 'HELD', items: [] };
         g.items.push({ name: h.name, quantity: Number(h.quantity) });
@@ -228,6 +243,11 @@ export class PosKdsService {
         ...(q.since ? { since: q.since, partial: true } : { partial: false }),
         station: station ?? null,
         stations,
+        screens: await tx.posPrinter.findMany({
+          where: { branchId: ctx.branchId, archivedAt: null, kind: 'KDS' },
+          select: { id: true, name: true, stationId: true }, orderBy: { sortOrder: 'asc' },
+        }),
+        bell: (await terminalSettings(tx, ctx.terminalId)).settings.orderBell,
         counters,
         orders: orders.map((o) => this.orderView(o, target, names, now)),
         ...(removed ? { removed } : {}),
@@ -342,7 +362,7 @@ export class PosKdsService {
   /** Garsonun adisyon mutfak özeti: kalem durumu, marşlar, zil numarası, yazdırma rozeti. */
   async ticketKitchen(ctx: StaffCtx, ticketId: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, number: true, callNumber: true, billPrintedAt: true, lines: { where: { removedAt: null, parentLineId: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, quantity: true, course: true, sentAt: true } } } });
+      const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, number: true, callNumber: true, billPrintedAt: true, lines: { where: { removedAt: null, OR: [{ parentLineId: null }, { kind: 'COMPONENT' }] }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, parentLineId: true, name: true, quantity: true, course: true, sentAt: true } } } });
       if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
       const values = { ...DEFAULT_PRINT_SETTINGS, ...(await this.receipts.printSettings(tx, ctx.businessId)).values };
       const ids = t.lines.map((l) => l.id);
@@ -369,6 +389,7 @@ export class PosKdsService {
         lines: t.lines.map((l) => {
           const rows = items.filter((i) => i.lineId === l.id || i.parentLineId === l.id);
           return {
+            parentLineId: l.parentLineId,
             lineId: l.id,
             name: l.name,
             quantity: Number(l.quantity),
@@ -388,7 +409,7 @@ export class PosKdsService {
           /** "Atla"yı geri alma son anı. */
           unskipUntil: c.status === 'SKIPPED' && c.skippedAt && c.skippedAt.getTime() + UNSKIP_WINDOW_MS > now ? new Date(c.skippedAt.getTime() + UNSKIP_WINDOW_MS) : null,
           pending: items.filter((i) => i.course === c.number && i.status === 'HELD').length,
-          ready: items.some((i) => i.course === c.number) && items.filter((i) => i.course === c.number && i.status !== 'VOIDED').every((i) => i.status === 'READY' || i.status === 'SERVED'),
+          ready: items.some((i) => i.course === c.number && i.status !== 'VOIDED') && items.filter((i) => i.course === c.number && i.status !== 'VOIDED').every((i) => i.status === 'READY' || i.status === 'SERVED'),
         })),
         print: await this.queue.ticketStatus(tx, t.id),
       };

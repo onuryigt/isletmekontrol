@@ -184,3 +184,8 @@ export async function printJobs(db: Client, ticketId: string) {
     status: string;
   }[];
 }
+
+/** Büyük punto metin ön izlemesinde harf aralarına boşluk koyar. */
+export function slipWords(content: string) {
+  return content.replace(/\s+/g, '').toLocaleUpperCase('tr-TR');
+}

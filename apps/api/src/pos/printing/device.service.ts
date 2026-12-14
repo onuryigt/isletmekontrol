@@ -22,6 +22,11 @@ export class PosDeviceService {
    * `canAdd: false`): web "Ekle"yi kapatır, ağırlık oturunca yeniden okunur.
    */
   async readScale(ctx: StaffCtx) {
+    if (process.env.NODE_ENV !== 'production' && process.env.SCALE_DRIVER === 'fake') {
+      const weightKg = Number(process.env.SCALE_FAKE_KG ?? '0.35');
+      const stable = process.env.SCALE_FAKE_STABLE !== 'false' && Number.isFinite(weightKg) && weightKg > 0;
+      return { weightKg: stable ? weightKg : null, stable, canAdd: stable, warning: stable ? null : 'Tartı dengede değil.' };
+    }
     const c = await this.bridge.sendCommand({
       accountId: ctx.accountId,
       branchId: ctx.branchId,

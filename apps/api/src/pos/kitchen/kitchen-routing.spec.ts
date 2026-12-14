@@ -52,6 +52,22 @@ function ctx(over: Partial<RouteContext> = {}): RouteContext {
 }
 
 describe('mutfak yönlendirmesi', () => {
+  it('aynı istasyondaki başka yazıcıya doğrudan yönlendirilmiş ürünü sızdırmaz', () => {
+    const c = ctx();
+    c.printers.push({ id: 'ikinci', stationId: 'bar', kind: 'PRINTER' });
+    c.routes.push({ menuItemId: 'ayran', menuCategoryId: null, stationId: null, printerId: 'ikinci' });
+    expect(destinationsFor('ayran', c)[0].printerIds).toEqual(['ikinci']);
+  });
+
+  it('menü bileşeninin kendi marşı varsa üst satırın marşından önce gelir', () => {
+    const lines = [
+      line({ id: 'm', name: 'Menü', kind: 'SET', course: 1 }),
+      line({ id: 'a', parentLineId: 'm', kind: 'COMPONENT', name: 'Başlangıç' }),
+      line({ id: 'b', parentLineId: 'm', kind: 'COMPONENT', name: 'Ana yemek', course: 2 }),
+    ];
+    expect(kitchenUnits(lines, ['m'], ctx()).map(u => u.course)).toEqual([1, 2]);
+  });
+
   it('kategori kuralı, üst kategoriden kalıtım ve varsayılan istasyon', () => {
     expect(destinationsFor('ayran', ctx())).toEqual([{ key: 'station:bar', stationId: 'bar', printerIds: ['p-bar'] }]);
     expect(destinationsFor('salata', ctx())).toEqual([{ key: 'station:soguk', stationId: 'soguk', printerIds: [] }]);

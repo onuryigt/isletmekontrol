@@ -1,10 +1,26 @@
 # POS-6: Mutfak, istasyonlar, KDS, yazıcı, yazdırma kuyruğu, cihaz köprüsü
 
+## Devralma planı ve ara kayıttan kalanlar
+
+Ara kayıt `4c603ae` sunucu, göç, kasa ajanı ve e2e senaryolarını içeriyor.
+On beş ekran yer tutucuydu. Satış bağlantıları, web testleri, hesap ayrımı
+ve gerçek uçlarla sözleşme denetimi eksikti. Sıra şöyle.
+
+1. E·S-01, C·P3-18, KP-112 — KDS seçimi, expo, hazır, geri alma, bildirim, bağlantı ve rapor.
+2. E·P-02/03, E·S-06, F·K-01, KP-108/109/121 — yazıcı, istasyon, yönlendirme, köprü, kuyruk, yedek ve arşiv.
+3. E·P-06/07, E·A-01/02, B·A1, KP-73/74 — şube, Wi-Fi, kurallar, marş adları, blok editörü, ön izleme ve deneme.
+4. E·P-04/05/08, E·S-02, KP-72/120 — numaratör ve TV, arka ekran, slayt ve ödeme sinyali.
+5. E·P-01, A·S-10, E·S-10, D·S6 — etiket, tartı, garson zili, çekmece ve kayıtlar.
+6. B·S8, D·E1/2, KP-35/36/101/124 — satıştan gönderim, marş, iptal ve zayi, fiş, mesaj, durum ve uyarılar.
+7. Hesap sınırlarını, kabul maddelerini ve sahte sürücüyü test et. Sonuçları ve birleşim notlarını kaydet.
+
 Bu belge POS-6'nın ne yaptığını, sözleşmelerini (yazdırma kuyruğu, cihaz köprüsü,
 mutfak komutları) ve Kardo karşılaştırmasını anlatır. Plan: `docs/pos-plan.md`
 §4 POS-6; çizelge: `docs/pos-kardo-cizelge.md` §1.E, §3.3, §6, §7.4.
 
-Göç: `20270301001000_pos_6_mutfak_yazici` (bant `…1000`–`…1099`).
+`…1000`–`…1099` bandındaki iki göç ara kayıttan geldi.
+`20270301001000_pos_6_mutfak_yazici` tabloları, `20270301001020_pos_6_kuyruk_ek`
+kuyruk taramasını içeriyor. Devralmada yeni göç gerekmedi.
 
 ## 1. Kavramlar
 
@@ -41,7 +57,7 @@ mutfak kalemi:   HELD ──FIRE_COURSE──▶ SENT ──▶ PREPARING ──
   "geri çağır").
 - İki istasyon aynı kalemi aynı anda işaretlerse (`version` ile iyimser
   eşzamanlılık) yalnız biri geçiş yapar; diğeri `409 KDS_ITEM_CHANGED` + güncel
-  kalem alır (istemci sessizce tazeler).
+  kalem alır (istemci hatayı gösterir ve listeyi tazeler).
 
 ## 3. Kalıcı ve onaylı yazdırma kuyruğu (sözleşme)
 
@@ -62,15 +78,17 @@ FAILED (deneme hakkı bitti) ──▶ kalıcı hata: terminalde ve panelde uyar
 herhangi (PRINTED hariç) ──iptal──▶ CANCELLED
 ```
 
-- **Onay fiziksel baskıdan sonra gelir** (Kardo'da iş ana uygulamaya verilince
+- **Basıldı onayı sürücü başarı bildirdikten sonra gelir** (Kardo'da iş ana uygulamaya verilince
   onaylanıyor, yazıcı hatası kayboluyor: `K kod/C:88-91`, `K pos/14:98`).
 - **Kaybolan iş yok:** her iş veritabanında; köprü bağlanınca ve her yeniden
   bağlanmada bekleyen işleri çeker (`GET /pos/bridge/jobs`), sunucu da canlı akışla
   iter.
-- **Çift baskı yok:** iş kimliği köprüde idempotenttir: köprü basılmış iş
+- **Tekrar gelen iş** köprüde kimliğiyle tanınır. köprü basılmış iş
   kimliklerini kalıcı olarak saklar; aynı iş yeniden gelirse basmadan `PRINTED`
-  onayı yollar. Sunucu `PRINTED` işi bir daha göndermez.
-- **Çift iş yok:** iş `dedupeKey` ile oluşturulur (`<clientOpId>:<yazıcı>:<tür>` ya da
+  onayı yollar. Sunucu `PRINTED` işi bir daha göndermez. Çıktının cihaza
+  yazılması ile yerel başarı kaydı arasında elektrik kesilirse aynı fiş tekrar
+  çıkabilir. TCP/USB yazma başarısı kâğıdın çıktığını tek başına kanıtlamaz.
+- **İşin tekilliği** — iş `dedupeKey` ile oluşturulur (`<clientOpId>:<yazıcı>:<tür>` ya da
   istemcinin `clientRequestId`'si); aynı anahtarla ikinci iş oluşmaz.
 - Hata kodları: `PAPER_OUT`, `OFFLINE`, `TIMEOUT`, `COVER_OPEN`, `NO_BRIDGE`,
   `NO_PRINTER`, `UNSUPPORTED`, `DRIVER_ERROR` (bilinmeyen kod `DRIVER_ERROR` sayılır).
@@ -125,7 +143,7 @@ Uygulamada kesinleşenler:
   bekler. Komut sunucuya ulaştığında mutfak kaydı ve yazdırma işleri **sunucuda**
   oluşur; `dedupeKey` `clientOpId`'den türediği için yeniden oynatmada iş çoğalmaz.
 - Terminalden doğrudan yazdırma isteği (yeniden yazdır, hesap fişi, yazıcıya
-  mesaj, çekmece) `clientRequestId` (UUID) taşır ve idempotenttir:
+  mesaj) `clientRequestId` (UUID) taşır ve idempotenttir:
   `POST /pos/print/requests { clientRequestId, kind, ticketId?, printerId?, message?, tableId? }`.
   Çevrimdışı kuyruk aynı isteği aynı `clientRequestId` ile yeniden yollar; sunucu
   ikinci kez iş açmaz, ilk işi döndürür.
@@ -206,15 +224,137 @@ Uygulamada kesinleşenler:
   `openDrawerForPayment(ctx, ticketId, paymentMethodId)` (drawer.service.ts)
   işlem kaydedildikten sonra çağrılır. Panel: `GET /pos/drawer/log?branchId&from&to`
   (POS_MANAGE) satışsız açılış sayısıyla; X/Z için `drawerSummary(tx, branchId, from, to)`.
-- **Olaylar:** `BELL_PRESS` kayıtlı dinleyiciye gider (`setBellPressHandler`,
-  bridge.service.ts; garson çağrısı modülü kaydeder, kayıt yoksa `UNSUPPORTED`);
+- **Olaylar** — `BELL_PRESS` kayıtlı dinleyiciye gider. Özel dinleyici yoksa
+  `fakeWaiterBell` aynı hesabın şubesinde kodu kayıtlı zil için çağrı açar.
+  Tanımsız kod `UNKNOWN_BUTTON` döner.
   `SCALE` `{ weightKg, stable }` son okuma olarak saklanır; `BARCODE` `{ code }`
   `setBarcodeHandler` dinleyicisine gider; bilinmeyen tür `UNSUPPORTED`.
 
-## 5. Kardo'dan aynen alınanlar
+## 5. Devralmada tamamlananlar ve Kardo karşılaştırması
 
-(Uygulama ilerledikçe doldurulur.)
+Mevcut API, göçler, rotalar ve kasa ajanı korundu. On iki panel sayfası ve üç
+cihaz ekranı gerçek uygulama uçlarına bağlandı. İnceleme için yerel Git
+kaydındaki `origin/kardo-canli-inceleme` dalının `kod/C-altyapi.md` ve
+`kod/E-mobil-pos.md` belgeleri kullanıldı. Aşağıdaki farklar kod ve test
+senaryolarını gösterir. Gerçek cihazda karşılaştırma yapılmadı.
 
-## 6. Yapılmayanlar
+| Blok | Akış | Görünür ek |
+| --- | --- | --- |
+| E·P-01 | Ürün, barkod, alan, kopya, A4 veya 60×40 mm PDF ve etiket yazıcısı | Son basımdan beri fiyatı değişenler, kg birim fiyatı |
+| E·P-02, E·P-03 | Yazıcı ve KDS tanımı, sıra, şube, istasyon, ürün ve kategori yönlendirmesi, hazır istasyonlar | Son basım ve hata, yedek, arşiv sırasında taşıma, kategori önerisi |
+| E·P-04, E·P-05, KP-72 | KDS ve kanal seçimi, TV'de üç sütun, zil numarası, tema ve ses | QR ile bağlantı, anahtar yenileme, gecikmiş bağlantı uyarısı, kalan süreye göre düşürme |
+| E·P-06, E·P-07, KP-73/74 | Şablon listesi, kopyalama, blok seçenekleri, etkinleştirme, varsayılana dönüş | Son adisyonla ön izleme, sürümden dönüş, kaydetmeden deneme ve çıkış uyarısı, alerjen, not ve marş bandı |
+| E·A-01, E·A-02, B·A1 | Şube Wi-Fi bilgileri, QR, marş adları, tek satır ve bileşen tercihi, olay, kanal, hedef ve kopya | Kural başına ön izleme, kafe, restoran ve paket hazır ayarları |
+| E·P-08, E·S-02, KP-120 | Medya ve ürün slaytları, zamanlama, adisyon, ödeme sinyali, süreli karekod | Aynı cihazda ikinci pencere, bağlantı kaybında sepeti temizleme, kurulum adımları |
+| E·S-01, C·P3-18, KP-112 | İstasyon seçimi, aktif ve tamamlanan kartlar, sayaçlar, bildirimler, hazır, geri çağırma ve servis | Expo, gecikme rengi, gece kipi, tekli ve toplu hazır, 5 saniye geri alma, ürün hazırlama raporu |
+| E·S-06, F·K-01, KP-108/109/121 | Köprü el sıkışması, kalıcı yerel ve sunucu kuyruğu, yeniden çekme, yanıt ve hata | Terminalde hata kodu ve köprü uyarısı, panelde deneme geçmişi ve yedeğe aktarma |
+| B·S8, D·E1/2, KP-35/36/101/124 | Satıştan seçili veya toplu gönderim, bekletme, atlama, iptal, zayi, yeniden basım ve mesaj | Atlamayı 10 saniye geri alma, açık marş numarası, ödeme öncesi bekleyen marş seçimi |
+| A·S-10, E·S-10, D·S6 | Tartı, barkod, garson çağrısı, kayıtlı zil ve çekmece | Kararsız tartıda ekleme engeli, çağrı süresi raporu, satışsız açılış sayısı |
 
-(Uygulama ilerledikçe doldurulur.)
+### Uygulama kararları ve sonraki aşamalar
+
+- Oturum kapandığında yalnız kilitli işlemde görülen üst taslaklar kaydedilir.
+  Önceden kapanmış oturumlar zaman tahminiyle gönderilmez. Mutfak ve fişler
+  adisyonla aynı işlemde oluşur. Kalem ve bileşenlerin hedefleri ayrılır.
+  Kuver, kişi başına servis ücretinin uygulanması veya kişi sayısının artmasıdır.
+- Bir yazıcıda aynı fiş birden çok kurala uyarsa en yüksek kopya sayısı geçer.
+  Cihaz kopyası ile kural kopyası çarpılır. Müşteri kopyası dahil üst sınır
+  30'dur. Etiketler en çok dokuzluk işlere ayrılır. Fiyatı sunucu belirler.
+- KDS 8 saniye sinyal alamazsa 6 saniyede bir tam liste ister. Canlı yayın
+  dönünce sürüm imleciyle değişen kartları birleştirir. TV ve müşteri ekranı
+  süreleri sunucu saatine göre hesaplanır.
+- `POST /pos/receipt-templates/test` ön izlemenin belge ve metnini,
+  `POST /pos/labels/print` şubenin etiket şablonunu kuyruğa verir.
+  `GET /pos/customer-display/local` personelin oturumundaki şubeyi kullanır.
+  Misafir ağı bilgileri fişte ve müşteri ekranında görünebilir. Şube kaydına
+  yalnız müşteriye duyurulacak ağ girilmelidir.
+- POS-5 için mevcut PAY akışında bekleyen marş ödemeyi durdurur. Çekmece
+  ödeme kaydı ve yöntem bayrağı doğrulandıktan sonra ödeme kimliğiyle açılır.
+  POS-4b birleşince iptal ve zayi yetkileri yeniden sınanmalı.
+- POS-7 için masaya bağlı olmayan `TAKEAWAY` mevcut hızlı satıştır.
+  `PICKUP` gel-al, `DELIVERY` paket kabul edildi. POS-7 paket onayında
+  kilitli işlemde kalemlere `sentAt` yazdıktan sonra, oturum kapanmadan
+  `confirmDeliveryKitchen(tx, ctx, ticketId, clientOpId)` çağırmalı.
+  Yalnız o hesaba ve şubeye ait, henüz mutfak kaydı olmayan üst kalemler
+  `DELIVERY_CONFIRM` kuralından geçer.
+- POS-8 için onaylı `NO_SALE` sayısı rapor fişinde ayrı satırdır.
+  POS-10a tekrar gönderimde §3.2'deki kimliği korumalı.
+
+## 6. Test kapsamı
+
+| Kabul | Denetim |
+| --- | --- |
+| Tek gönderim, çoklu yazıcı, bileşen, iptal, zayi ve marş | `kitchen-routing`, `kitchen-hook`, `courses`, e2e `pos-kitchen`, `pos-kitchen-courses` |
+| KDS durumları, kopuş ve dönüş, TV'de iki saniye ve süre bitimi | `board`, web `kds/pos6.test.tsx`, e2e `pos-kds`, `pos-board` |
+| Yeniden deneme, yedek, onay, yinelenen iş, mesaj sınırı ve köprü yokluğu | `print-queue-machine`, `print-driver`, kasa ajanı testleri, iki web testi, e2e `pos-print-queue`, `pos-bridge` |
+| 42/48 sütun, kural ve kopyalar, şablon ile çıktı eşliği | `receipt-render`, `document-text`, `print-settings`, web `panel/pos/pos6.test.tsx`, e2e `pos-receipt`, `pos-kitchen-isolation` |
+| Çekmece, tartı, etiket, slayt ve garson | `weighed-barcode`, `labels`, `kitchen-notifications`, web cihaz testi, e2e `pos-drawer`, `pos-labels`, `pos-display`, `pos-waiter` |
+| Hesaplar arası okuma ve yazma, sahte sürücü, tekrar eden istek | `kitchen-notifications`, iki hesapla e2e `pos-kitchen-isolation` |
+
+Yerel sonuçlar aşağıdaki komutlarla alındı.
+
+```sh
+(cd apps/api && npx --offline jest --watchman=false --runInBand --selectProjects unit --runTestsByPath src/pos/kitchen/*.spec.ts src/pos/printing/*.spec.ts)
+(cd apps/web && npx --offline vitest run src/pages/pos src/pages/panel/pos/pos6.test.tsx)
+node --test --test-name-pattern='ESC/POS kodlayıcı|SSE ayrıştırıcı|kalıcı yazdırma kuyruğu|terazi ve yapılandırma' apps/kasa-ajani/test/yazdirma.test.js
+NODE_OPTIONS=--max-old-space-size=6144 npm run typecheck
+git diff --check
+```
+
+Hedefli API koşusunda 12 dosyada 81 test ve 11 anlık görüntü, webde 6
+dosyada 94 test, kasa ajanında portsuz 11 test geçti. Önceki geniş API
+koşusunda `observability/error-reporter.spec.ts` içindeki üç test yerel
+port açamadı (`EPERM`). Web tip denetiminde `FloorDesigner` ve
+`floorDesigner` çakışması kaldı. Bu dosyalara dokunulmadı.
+
+## 7. Yapılmayanlar
+
+- Veritabanı ve port isteyen e2e testleri, tüm kasa ajanı testleri ve
+  tarayıcıda uçtan uca görsel denetim bu ortamda çalıştırılmadı. Aşağıdaki
+  komutlar yönetici ortamında, `TEST_ADMIN_URL` tanımlanarak çalıştırılmalı.
+  Hesap yalıtımı ve TV'deki iki saniye hedefinin uçtan uca doğrulaması bu
+  koşuya bağlı.
+- Gerçek sürücü, yazıcı, çekmece, tartı, barkod okuyucu ve masa zili
+  denenmedi. Sahte sürücüler ve komut yanıtları kullanıldı. Cihazdan fiziksel
+  baskı teyidi, üretici durum protokolü ve donanım testi gerektiriyor.
+- Uygulama kapalıyken sipariş ve çağrı bildirimi için `KitchenPushDriver`
+  ve son 500 iletiyi bellekte tutan sahte sağlayıcı var. İşletim sistemi
+  bildirimi, cihaz belirteci, kalıcı teslim ve tekrar denemesi dış sağlayıcıya bağlı.
+- Gerçek ödeme, bölme, iade ve cari hareketi POS-5'e, paket onayı kaynağı,
+  QR menü ve sadakat bilgisi POS-7 ve ilgili aşamalara bırakıldı. Ödeme QR'ını
+  sağlayıcı vermeli. Tam X/Z akışı POS-8'e, resmi belge ve ÖKC POS-9'a,
+  çevrimdışı komut kuyruğu ve doğrudan yerel basım POS-10a'ya bağlı.
+- Eşleme kodunu mevcut terminal paneli üretir. Müşteri ekranı kod girişi ve
+  kurulumu gösterir, kendi kendine kod üretmez. TV bağlantısının açık değeri
+  oluşturma ve yenilemede gösterilir. Ayrı kiosk slayt yönetimi POS-6 dışında.
+- Köprü ve canlı yayın kayıtları tek API sürecinde çalışır. Çok süreçli
+  dağıtımda ortak olay aktarımı gerekir. Gerçek cihaz ve diğer aşamalar
+  doğrulanana kadar sayfa bazında kesin üstünlük sonucu verilmedi.
+
+```sh
+(cd apps/api && npx --offline jest --watchman=false --runInBand --selectProjects db --runTestsByPath test/pos-{board,bridge,display,drawer,kds,kitchen,kitchen-courses,kitchen-isolation,labels,print-queue,receipt,waiter}.e2e-spec.ts)
+node --test apps/kasa-ajani/test/yazdirma.test.js
+```
+
+## 8. Değişen dosyalar
+
+Ara kayıt üzerine 65 dosya güncellendi, 10 dosya eklendi. Kalın yazılanlar yenidir.
+
+| Dizin | Dosyalar |
+| --- | --- |
+| `apps/api/src/pos` | `floor-terminal.service.ts`, `tickets.service.ts` |
+| `apps/api/src/pos/kitchen` | `kds.service.ts`, `kitchen-events.service.ts`, **`kitchen-hook.spec.ts`**, `kitchen-hook.ts`, **`kitchen-notifications.spec.ts`**, **`kitchen-notifications.ts`**, `kitchen-routing.spec.ts`, `kitchen-routing.ts`, `kitchen.controller.ts`, `kitchen.service.ts`, `waiter-calls.service.ts` |
+| `apps/api/src/pos/printing` | `bridge.service.ts`, `customer-display.controller.ts`, `customer-display.service.ts`, `device.service.ts`, `drawer.service.ts`, `labels.controller.ts`, `labels.service.ts`, `print-queue.service.ts`, `print-settings.spec.ts`, `print-settings.ts`, `print-terminal.service.ts`, `print-types.ts`, `printers.dto.ts`, `printers.service.ts`, `receipt-render.spec.ts`, `receipt-render.ts`, `receipts.service.ts`, `templates.controller.ts`, `templates.dto.ts`, `templates.service.ts` |
+| `apps/api/test` | `pos-bridge.e2e-spec.ts`, `pos-drawer.e2e-spec.ts`, `pos-kitchen-courses.e2e-spec.ts`, **`pos-kitchen-isolation.e2e-spec.ts`**, `pos-kitchen.e2e-spec.ts`, `pos6-kit.ts` |
+| `apps/kasa-ajani/src/yazdirma` | `escpos.js`, `kopru.js` |
+| `apps/kasa-ajani/test` | `yazdirma.test.js` |
+| `apps/web/src/api` | `client.ts` |
+| `apps/web/src/lib` | `pos.ts`, `posFloor.ts` |
+| `apps/web/src/pages/panel/pos` | **`KitchenPanel.tsx`**, **`pos6.test.tsx`** |
+| `apps/web/src/pages/panel/pos/printers` | `PosCallButtonsPage.tsx`, `PosDrawerLogPage.tsx`, `PosKitchenReportPage.tsx`, `PosPrintQueuePage.tsx`, `PosPrintersPage.tsx`, `PosStationsPage.tsx` |
+| `apps/web/src/pages/panel/pos/receipts` | `PosBoardsPage.tsx`, `PosDisplaysPage.tsx`, `PosLabelsPage.tsx`, `PosPrintSettingsPage.tsx`, `PosTemplateEditorPage.tsx`, `PosTemplatesPage.tsx` |
+| `apps/web/src/pages/pos` | `FloorScreen.tsx`, `QuantityDialogs.tsx`, `SaleScreen.tsx`, `StatusScreens.tsx`, `TerminalApp.tsx`, **`deviceScreen.tsx`**, `liveStream.ts`, `posApi.ts` |
+| `apps/web/src/pages/pos/board` | `BoardPage.tsx` |
+| `apps/web/src/pages/pos/display` | `CustomerDisplayPage.tsx` |
+| `apps/web/src/pages/pos/kds` | `KdsPage.tsx`, **`TerminalKitchen.tsx`**, **`pos6.test.tsx`**, **`useKitchen.ts`** |
+| `docs` | `pos-6.md`, `pos-devir.md` |

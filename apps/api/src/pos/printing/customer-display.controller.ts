@@ -41,6 +41,13 @@ export class PosCustomerDisplayController {
     private readonly events: PosCustomerDisplayEvents,
   ) {}
 
+  /** Aynı kasanın ikinci penceresi. Kaynak şube yalnız cihaz oturumundan gelir. */
+  @Get('local')
+  async local(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.display.local(ctx);
+  }
+
   @Get('state')
   async state(@Headers('authorization') authorization: string | undefined) {
     const ctx = await this.auth.terminal(authorization);

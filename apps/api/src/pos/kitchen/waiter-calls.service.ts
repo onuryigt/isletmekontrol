@@ -19,6 +19,7 @@ import { onCommit } from '../../db/request-context';
 import { loadBranch } from '../../workforce/workplace';
 import type { StaffCtx } from '../pos-auth.service';
 import { CallButtonQueryDto, CreateCallButtonDto, UpdateCallButtonDto, WaiterCallReportQueryDto } from './kitchen.dto';
+import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
 
 export const WAITER_CALL_KINDS = ['WAITER', 'BILL', 'WATER', 'OTHER'] as const;
@@ -55,6 +56,12 @@ let current: PosWaiterCallsService | null = null;
  * Köprüden gelen zil (BELL_PRESS): düğme kodu → masa → çağrı. Tanımsız ya da
  * arşivdeki düğmede null (köprü olayı yine de kaydeder).
  */
+export interface WaiterBellDriver {
+  press(accountId: string, branchId: string, code: string): ReturnType<PosWaiterCallsService['pressButton']>;
+}
+
+export const fakeWaiterBell: WaiterBellDriver = { press: pressButton };
+
 export function pressButton(accountId: string, branchId: string, code: string) {
   if (!current) throw new Error('Garson çağrısı modülü yüklenmedi.');
   return current.pressButton(accountId, branchId, code);
@@ -87,6 +94,7 @@ export class PosWaiterCallsService {
     if (dup) return { call: dup, duplicate: true };
     const ticket = table ? await tx.posTicket.findFirst({ where: { tableId: table.id, status: 'OPEN' }, orderBy: { openedAt: 'asc' }, select: { id: true } }) : null;
     const call = await tx.posWaiterCall.create({ data: { accountId: o.accountId, branchId: o.branchId, tableId: table?.id ?? null, tableName: table?.name ?? null, ticketId: ticket?.id ?? null, kind: o.kind, source: o.source, buttonCode: o.buttonCode ?? null } });
+    await notifyTerminals(tx, o, 'WAITER', call.id);
     this.announce(o.branchId, 'CREATED', call);
     return { call, duplicate: false };
   }

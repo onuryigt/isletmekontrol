@@ -152,7 +152,7 @@ const columnsOf = (doc, columns) => Math.min(80, Math.max(16, Number(columns ?? 
  */
 export function encodeDocument(doc, o = {}) {
   const cols = columnsOf(doc, o.columns);
-  const copies = Math.min(10, Math.max(1, Number(o.copies) || 1));
+  const copies = Math.min(30, Math.max(1, Number(o.copies) || 1));
   const one = [];
   one.push(cmd.init(), cmd.codePage(o.codePage ?? CP857_PAGE));
   for (const l of doc?.lines ?? []) {

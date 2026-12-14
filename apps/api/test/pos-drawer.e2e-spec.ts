@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 
 import { PrismaService } from '../src/db/prisma.service';
 import { drawerSummary, openDrawerForPayment } from '../src/pos/printing/drawer.service';
+import { until } from './pos6-kit';
 import { BridgeStream, openBridgeStream, printApp, printSetup, sleep } from './pos6-print-kit';
 
 jest.setTimeout(120_000);
@@ -108,8 +109,15 @@ describe('POS-6 para çekmecesi', () => {
           .expect(201)
       ).body;
       const ticket = (await S.T().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
-      const r = (await S.T().post('/pos/drawer/payment').send({ ticketId: ticket.id, paymentMethodId: cash.id }).expect(200)).body;
-      expect(r).toMatchObject({ status: 'OK', reason: 'SALE' });
+      const request = () => S.T().post('/pos/drawer/payment').send({ ticketId: ticket.id, paymentMethodId: cash.id, clientRequestId: randomUUID() });
+      expect((await request().expect(400)).body.code).toBe('POS_DRAWER_PAYMENT_REQUIRED');
+      const item = (await S.admin().post('/pos/menu/items').send({ businessId: S.A.businessId, name: 'Deneme ürünü', price: 1000, taxRateBp: 1000 }).expect(201)).body;
+      const added = (await S.kit.cmd(S.T(), ticket, { type: 'ADD_ITEM', menuItemId: item.id })).ticket;
+      await S.kit.cmd(S.T(), added, { type: 'PAY', paymentMethodId: cash.id });
+      await until(async () => (await S.admin().get('/pos/drawer/log?branchId=' + S.A.branchId).expect(200)).body.items,
+        rows => rows.some((r: { ticketId: string; status: string }) => r.ticketId === ticket.id && r.status === 'OK'));
+      const r = (await request().expect(200)).body;
+      expect(r).toMatchObject({ status: 'OK', reason: 'SALE', duplicate: true });
       expect((await S.T().post('/pos/drawer/payment').send({ ticketId: ticket.id, paymentMethodId: card.id }).expect(400)).body.code).toBe('POS_DRAWER_NOT_FLAGGED');
       expect((await S.T().post('/pos/drawer/payment').send({ ticketId: randomUUID(), paymentMethodId: cash.id }).expect(404)).body.code).toBe('POS_TICKET_NOT_FOUND');
       // Sunucu tarafı işlev (POS-5 ödeme akışı için).
@@ -129,7 +137,7 @@ describe('POS-6 para çekmecesi', () => {
         ticket.id,
         cash.id,
       );
-      expect(fn).toMatchObject({ status: 'OK', reason: 'SALE' });
+      expect(fn).toMatchObject({ id: r.id, status: 'OK', reason: 'SALE', duplicate: true });
     } finally {
       stop();
     }
@@ -172,7 +180,7 @@ describe('POS-6 para çekmecesi', () => {
     expect(log.summary).toMatchObject({
       noSale: 3,
       noSaleOpened: 2,
-      sale: 2,
+      sale: 1,
       cashOut: 1,
       failed: 2,
     });
@@ -186,6 +194,6 @@ describe('POS-6 para çekmecesi', () => {
     await S.kit.api(S.cashier).get(`/pos/drawer/log?branchId=${S.A.branchId}`).expect(403);
     const sum = await env.app.get(PrismaService).run({ accountId: S.A.accountId }, (tx) => drawerSummary(tx, S.A.branchId, new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000)));
     expect(sum.noSale).toBe(3);
-    expect(answered).toBeGreaterThanOrEqual(5);
+    expect(answered).toBeGreaterThanOrEqual(3);
   });
 });

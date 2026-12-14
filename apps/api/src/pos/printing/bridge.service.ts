@@ -19,7 +19,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { PrismaService } from '../../db/prisma.service';
-import { pressButton } from '../kitchen/waiter-calls.service';
+import { fakeWaiterBell } from '../kitchen/waiter-calls.service';
 import type { TerminalCtx } from '../pos-auth.service';
 import { BridgeConn, COMMAND_CAPABILITY, EMPTY_CAPABILITIES, parseCapabilities, PosBridgeRegistry } from './bridge-registry';
 import { BridgeAckDto, BridgeCommandResultDto, BridgeEventDto, BridgeHelloDto } from './bridge.dto';
@@ -368,7 +368,12 @@ export class PosBridgeService {
         };
       return { row: row!, target };
     });
-    if ('existing' in prep && prep.existing) return commandView(prep.existing, true);
+    if ('existing' in prep && prep.existing) {
+      if (prep.existing.branchId !== input.branchId || prep.existing.type !== input.type) {
+        throw new BadRequestException('İstek anahtarı bu şube ve komuta ait değil.');
+      }
+      return commandView(prep.existing, true);
+    }
     const { row, target } = prep as {
       row: Prisma.PosDeviceCommandGetPayload<object>;
       target: BridgeConn | null;
@@ -499,7 +504,7 @@ export class PosBridgeService {
         const code = String(payload.code ?? payload.buttonId ?? '').trim().slice(0, 100);
         if (!code && !bellPressHandler) return { type: dto.type, ok: false, errorCode: 'BAD_READING', error: 'Zil kodu boş.' };
         try {
-          const data = bellPressHandler ? await bellPressHandler(args) : await pressButton(ctx.accountId, ctx.branchId, code);
+          const data = bellPressHandler ? await bellPressHandler(args) : await fakeWaiterBell.press(ctx.accountId, ctx.branchId, code);
           if (data === null) return { type: dto.type, ok: false, errorCode: 'UNKNOWN_BUTTON', error: `Tanımsız zil: ${code}.` };
           return { type: dto.type, ok: true, data: data ?? null };
         } catch (e) {

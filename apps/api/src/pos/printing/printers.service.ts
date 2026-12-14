@@ -348,12 +348,24 @@ export class PosPrintersService {
         },
         dto as Partial<Fields>,
       );
-      await this.checkRefs(tx, prev.branchId, f, id, prev.businessId);
+      const branchId = dto.branchId ?? prev.branchId;
+      if (branchId !== prev.branchId) {
+        const target = await this.branch(tx, access, branchId);
+        if (target.businessId !== prev.businessId) throw bad('Yazıcı yalnız aynı işletme içinde taşınabilir.');
+        const pending = await tx.posPrintJob.count({ where: { printerId: id, status: { in: ['PENDING', 'DISPATCHED', 'FAILED'] } } });
+        if (pending) throw bad('Önce bekleyen ve hatalı işleri başka yazıcıya aktarın.');
+        f.stationId = null;
+        f.backupPrinterId = null;
+        f.bridgeTerminalId = null;
+        f.isDefault = false;
+        await tx.posPrinter.updateMany({ where: { backupPrinterId: id }, data: { backupPrinterId: null } });
+      }
+      await this.checkRefs(tx, branchId, f, id, prev.businessId);
       const p = await tx.posPrinter.update({
         where: { id },
-        data: this.data(f),
+        data: { ...this.data(f), branchId },
       });
-      if (f.isDefault) await this.clearDefault(tx, prev.branchId, id);
+      if (f.isDefault) await this.clearDefault(tx, branchId, id);
       // KDS'e dönen yazıcı başka yazıcının yedeği olamaz.
       if (f.kind === 'KDS')
         await tx.posPrinter.updateMany({

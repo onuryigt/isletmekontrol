@@ -12,6 +12,8 @@ import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
 import { effectivePrice } from '../catalog.service';
+import { PosPrintQueueService } from './print-queue.service';
+import { PosReceiptsService } from './receipts.service';
 import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelSize } from './labels';
 import { diffFromDefaults, effectivePrintSettings } from './print-settings';
 
@@ -30,21 +32,55 @@ export interface LabelsPdfInput {
 
 @Injectable()
 export class PosLabelsService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly queue: PosPrintQueueService, private readonly receipts: PosReceiptsService) {}
+
+  /** Etiket yazıcısında şubenin etkin etiket şablonu ve katalog fiyatı geçer. */
+  print(access: Access, input: LabelsPdfInput & { printerId: string; clientRequestId: string }) {
+    return this.db.run(access, async tx => {
+      const { businessId, branchId, timezone, currency } = await this.scope(tx, access, input.businessId, input.branchId);
+      if (!branchId) throw bad('POS_LABEL_SCOPE', 'Şube seçin.');
+      const printer = await tx.posPrinter.findFirst({ where: { id: input.printerId, branchId, kind: 'PRINTER', deviceType: 'LABEL', archivedAt: null } });
+      if (!printer) throw bad('POS_PRINTER_INVALID', 'Etkin bir etiket yazıcısı seçin.');
+      if (input.items.reduce((n, i) => n + (i.copies ?? 1), 0) > MAX_LABELS) throw bad('POS_LABEL_TOO_MANY', 'En çok 1000 etiket basılabilir.');
+      const menu = await this.items(tx, businessId, branchId, input.items.map(i => i.menuItemId));
+      const by = await actorName(tx, access);
+      const scope = { accountId: access.accountId, businessId, branchId };
+      const jobs = [];
+      for (const [index, item] of input.items.entries()) {
+        const m = menu.find(i => i.id === item.menuItemId);
+        if (!m) throw bad('POS_LABEL_ITEM', 'Ürün bulunamadı.');
+        const doc = await this.receipts.document(tx, scope, 'LABEL', {
+          name: m.name, price: m.price, barcode: m.barcode, code: m.code, saleUnit: m.saleUnit,
+          unitPrice: m.saleUnit === 'KG' ? m.price : null, printedAt: new Date().toISOString(), timezone, currency,
+        }, { columns: printer.columns });
+        for (let n = item.copies ?? 1; n > 0; n -= 9) {
+          const job = await this.queue.enqueue(tx, {
+            ...doc, accountId: access.accountId, branchId, printerId: printer.id, kind: 'LABEL', copies: Math.min(9, n),
+            dedupeKey: ['label', branchId, input.clientRequestId, index, n].join(':'), createdByName: by,
+          });
+          if (!job.duplicate && n <= 9) await tx.posLabelPrint.create({ data: { ...scope, menuItemId: m.id, price: m.price, printedByName: by } });
+          jobs.push(job);
+        }
+      }
+      return { jobs };
+    });
+  }
 
   /** İşletme (verilmezse şubeden) ve yetki. */
   private async scope(tx: Tx, access: Access, businessId: string | undefined, branchId: string | undefined) {
     let bizId = businessId;
+    let timezone: string | null = null;
     if (branchId) {
-      const br = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true } });
+      const br = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true, timezone: true } });
       if (!br || br.archivedAt || (bizId && br.businessId !== bizId)) throw new NotFoundException('Şube bulunamadı.');
       bizId = br.businessId;
+      timezone = br.timezone;
     }
     if (!bizId) throw bad('POS_LABEL_SCOPE', 'İşletme ya da şube seçin.');
     if (!access.coversBusiness(PERM, bizId)) throw new ForbiddenException('Bu işletmenin etiketlerini basma yetkiniz yok.');
-    const b = await tx.business.findUnique({ where: { id: bizId }, select: { id: true, archivedAt: true } });
+    const b = await tx.business.findUnique({ where: { id: bizId }, select: { id: true, archivedAt: true, currency: true, timezone: true } });
     if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
-    return { businessId: bizId, branchId: branchId ?? null };
+    return { businessId: bizId, branchId: branchId ?? null, timezone: timezone ?? b.timezone, currency: b.currency };
   }
 
   /** Ürünlerin geçerli fiyatı (şube fiyatı varsa o). */

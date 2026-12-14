@@ -68,6 +68,15 @@ export class PosReceiptsService {
     const effKind = templateKindFor(kind, data);
     const [tpl, settings] = await Promise.all([activeTemplate(tx, scope, effKind, opts.stationId), this.printSettings(tx, scope.businessId)]);
     const blocks = tpl ? safeBlocks(effKind, tpl.blocks) : defaultBlocks(effKind);
+    if (effKind === 'REPORT' && 'summary' in data) {
+      const noSaleOpened = await tx.posDeviceCommand.count({
+        where: {
+          accountId: scope.accountId, branchId: scope.branchId, type: 'DRAWER_OPEN', reason: 'NO_SALE',
+          status: 'OK', createdAt: { gte: new Date(data.from), lt: new Date(data.to) },
+        },
+      });
+      data = { ...data, noSaleOpened };
+    }
     const document = renderReceipt(effKind, blocks, data, opts.columns, settings.values);
     return { document, templateId: tpl?.id ?? null, templateVersion: tpl?.version ?? null };
   }

@@ -34,8 +34,37 @@ export function setKitchenHook(fn: Hook | null) {
   hook = fn;
 }
 
+// POS-4 satırları topluca kayda geçirir. Sadece bu kilitli işlemdeki
+// taslakları sakla. Daha önce başka ayarla kapatılan oturumları gönderme.
+const drafts = new WeakMap<Tx, { ticketId: string; ids: string[] }>();
+
+export function captureKitchenDrafts(tx: Tx, ticket: Pick<KitchenCommandArgs['ticket'], 'id' | 'lines'>) {
+  const ids = ticket.lines.filter(l => !l.parentLineId && !l.removedAt && !l.sentAt).map(l => l.id);
+  drafts.set(tx, { ticketId: ticket.id, ids });
+}
+
 export async function runKitchenHook(a: KitchenHookArgs): Promise<void> {
+  if (a.type === 'UNLOCK') {
+    const batch = drafts.get(a.tx);
+    drafts.delete(a.tx);
+    if (batch?.ticketId === a.ticketId) a = { ...a, payload: { lineIds: batch.ids } };
+  }
   if (hook) await hook(a);
+}
+
+/** POS-7, kilitli adisyonda onaylanan satırları kayda geçirdikten sonra aynı işlemde çağırır. */
+export async function confirmDeliveryKitchen(tx: Tx, ctx: StaffCtx, ticketId: string, clientOpId: string) {
+  const lines = await tx.posTicketLine.findMany({
+    where: {
+      accountId: ctx.accountId, ticketId, parentLineId: null, removedAt: null, sentAt: { not: null },
+      ticket: { businessId: ctx.businessId, branchId: ctx.branchId, orderType: 'DELIVERY', tableId: null },
+    },
+    select: { id: true },
+  });
+  if (!lines.length) return;
+  await runKitchenHook({
+    tx, ctx, ticketId, type: 'DELIVERY_CONFIRM', dto: { clientOpId }, payload: { lineIds: lines.map(l => l.id) },
+  });
 }
 
 /**

@@ -19,6 +19,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
+import { CallBadge } from './kds/TerminalKitchen';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import {
@@ -415,7 +416,8 @@ export function TableCard({
   const state = tableState(t.tickets, t.dirtyAt);
   const c = stateColors(ds, state);
   const minutes = openMinutes(t.tickets, now);
-  const timer = colorFor(minutes, rules);
+  const neutral = t.tickets.some(x => x.billPrintedAt && now - Date.parse(x.billPrintedAt) < 300_000);
+  const timer = neutral ? null : colorFor(minutes, rules);
   const total = t.tickets.reduce((s, x) => s + x.total, 0);
   const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
   const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
@@ -478,7 +480,7 @@ export function TableCard({
         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: '100%', justifyContent: round ? 'center' : 'space-between' }}>
           <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 15 : 17, lineHeight: 1.15 }} noWrap>
             {showArea ? `${area.name} · ` : ''}
-            {t.name}
+            {t.name} <CallBadge id={t.id}/>
           </Typography>
           {!round && (
             <Stack direction="row" spacing={0.5} aria-hidden>

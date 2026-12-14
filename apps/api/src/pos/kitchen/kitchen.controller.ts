@@ -9,6 +9,7 @@
  * Oturumsuz: numaratör TV ekranı (gizli anahtarla).
  */
 import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import QRCode from 'qrcode';
 import type { Request, Response } from 'express';
 
 import { Access } from '../../access/access';
@@ -165,8 +166,9 @@ export class PosKitchenAdminController {
 
   @Post('order-boards')
   @RequirePermission('POS_MANAGE')
-  createBoard(@CurrentAccess() access: Access, @Body() dto: CreateBoardDto) {
-    return this.boards.create(access, dto);
+  async createBoard(@CurrentAccess() access: Access, @Body() dto: CreateBoardDto, @Headers('origin') origin?: string) {
+    const board = await this.boards.create(access, dto);
+    return { ...board, qr: await QRCode.toDataURL((origin ?? '').slice(0, 512) + board.path) };
   }
 
   @Patch('order-boards/:id')
@@ -178,8 +180,9 @@ export class PosKitchenAdminController {
   @Post('order-boards/:id/rotate-key')
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')
-  rotateBoard(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.boards.rotate(access, id);
+  async rotateBoard(@CurrentAccess() access: Access, @Id() id: string, @Headers('origin') origin?: string) {
+    const board = await this.boards.rotate(access, id);
+    return { ...board, qr: await QRCode.toDataURL((origin ?? '').slice(0, 512) + board.path) };
   }
 
   // ---- Zil düğmeleri ----
@@ -327,6 +330,7 @@ export class PosKitchenTerminalController {
     sse.send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, ...prefs() });
     const waiterDevice = () => cfg.role !== 'KDS' && cfg.role !== 'CUSTOMER_DISPLAY';
     unsubscribe = this.events.subscribe(ctx.branchId, (e: KitchenEvent) => {
+      if (e.type === 'barcode' && (!waiterDevice() || (cfg.bridge?.id ?? ctx.terminalId) !== e.data?.bridgeTerminalId)) return;
       if (e.type === 'waiter_call' && !cfg.settings.waiterCalls) return;
       if (e.type === 'course_ready' && !waiterDevice()) return;
       if (e.type === 'print_failed' && !waiterDevice()) return;

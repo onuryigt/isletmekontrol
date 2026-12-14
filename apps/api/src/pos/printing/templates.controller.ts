@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, ParseUUID
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
-import { CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, TemplateListQueryDto, TemplateSchemaQueryDto, TemplateVersionDto, UpdateTemplateDto } from './templates.dto';
+import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, TemplateListQueryDto, TemplateSchemaQueryDto, TemplateVersionDto, UpdateTemplateDto } from './templates.dto';
 import { PosTemplatesService } from './templates.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -31,6 +31,13 @@ export class PosTemplatesController {
   @RequirePermission('POS_MANAGE')
   preview(@CurrentAccess() access: Access, @Body() dto: PreviewTemplateDto) {
     return this.templates.preview(access, dto);
+  }
+
+  @Post('test')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  test(@CurrentAccess() access: Access, @Body() dto: TestTemplateDto) {
+    return this.templates.test(access, dto);
   }
 
   @Post()

@@ -1,4 +1,130 @@
-/** POS-6: yer tutucu; asıl sayfa ayrı işte yazılır. */
+import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { useState } from 'react';
+import { ErrorAlert } from '../../../components/common';
+import { DeviceScreen, device, ring, useClock } from '../deviceScreen';
+import { useKitchen, type Item, type Order } from './useKitchen';
+
 export function KdsPage() {
-  return null;
+  return <DeviceScreen><Kitchen /></DeviceScreen>;
+}
+
+const labels: Record<string, string> = { SENT: 'Sırada', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Servis edildi', VOIDED: 'İptal' };
+
+function Kitchen() {
+  const [station, setStation] = useState('');
+  const [screen, setScreen] = useState('');
+  const [done, setDone] = useState(false);
+  const [night, setNight] = useState(() => localStorage.getItem('ik.kds.gece') === '1');
+  const [sound, setSound] = useState<boolean>();
+  const [individual, setIndividual] = useState(true);
+  const [panel, setPanel] = useState(false);
+  const [focus, setFocus] = useState('');
+  const [error, setError] = useState<unknown>();
+  const [pending, setPending] = useState<{ ids: string[]; status: string }>();
+  const [undo, setUndo] = useState<{ until: number; items: Item[]; before: Item[] }>();
+  const now = useClock();
+  const { data, error: readError, offline, received, reload } = useKitchen(station, done, sound);
+  async function mark(items: Item[], status: string, order?: Order) {
+    if (pending) return;
+    setPending({ ids: items.map(i => i.id), status });
+    setError(null);
+    try {
+      if (order) await device.post('/pos/kds/orders/' + order.id + '/recall');
+      else {
+        const result = items.length === 1
+          ? [(await device.post<{ item: Item }>('/pos/kds/items/' + items[0].id + '/status', { status, version: items[0].version })).item]
+          : (await device.post<{ items: Item[] }>('/pos/kds/bulk', { status, itemIds: items.map(i => i.id) })).items;
+        if (status === 'READY') setUndo({ items: result.filter(i => i.status === 'READY'), before: items, until: Date.now() + 5000 });
+      }
+    } catch (err) { setError(err); }
+    finally { setPending(undefined); reload.current(); }
+  }
+  async function revert() {
+    if (!undo || undo.until <= Date.now()) return;
+    setUndo(undefined);
+    for (const i of undo.items) {
+      const old = undo.before.find(b => b.id === i.id);
+      if (old && i.version === old.version + 1) await mark([i], old.status);
+    }
+  }
+  const toolbar = { direction: 'row', flexWrap: 'wrap', spacing: 1, useFlexGap: true } as const;
+  return <Box component="main" sx={{
+    minHeight: '100dvh', p: { xs: 1, md: 3 }, bgcolor: night ? '#10161d' : 'background.default', color: night ? '#fff' : 'text.primary',
+    '& button, & .MuiSelect-select': { minHeight: 48, fontSize: 16 }, '& .MuiSelect-select': { boxSizing: 'border-box' },
+    ...(night && { '& .MuiPaper-root': { bgcolor: '#202a36', color: '#fff' }, '& .MuiButton-text, & .MuiInputBase-root, & .MuiInputLabel-root, & .MuiSvgIcon-root': { color: '#b9dfff' } })
+  }}>
+    <Stack {...toolbar} alignItems="center" mb={2}>
+      <Typography variant="h5" component="h1">Mutfak</Typography>
+      <TextField size="small" select label="KDS ekranı" sx={{ minWidth: 160 }} value={screen} onChange={e => {
+        setScreen(e.target.value);
+        setStation(data?.screens.find(s => s.id === e.target.value)?.stationId ?? '');
+      }}>
+        <MenuItem value="">Tüm ekranlar</MenuItem>
+        {data?.screens.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+      </TextField>
+      <TextField size="small" select label="İstasyon" sx={{ minWidth: 160 }} value={station} onChange={e => { setScreen(''); setStation(e.target.value); }}>
+        <MenuItem value="">Expo · Tümü</MenuItem>
+        {data?.stations.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+      </TextField>
+      <Button variant={!done ? 'contained' : 'text'} onClick={() => setDone(false)}>Aktif ({data?.counters.active ?? 0})</Button>
+      <Button variant={done ? 'contained' : 'text'} onClick={() => setDone(true)}>Tamamlananlar ({data?.counters.done ?? 0})</Button>
+      <Button aria-pressed={individual} onClick={() => setIndividual(!individual)}>Kalem kalem {individual ? 'açık' : 'kapalı'}</Button>
+      <Button onClick={() => setPanel(!panel)}>Bildirimler ({data?.notifications.length ?? 0})</Button>
+      <Button onClick={() => { const enabled = !(sound ?? data?.bell); if (enabled) ring(); setSound(enabled); }}>Zil {(sound ?? data?.bell) ? 'açık' : 'kapalı'}</Button>
+      <Button aria-pressed={night} onClick={() => { localStorage.setItem('ik.kds.gece', night ? '0' : '1'); setNight(!night); }}>Gece kipi</Button>
+      <Button onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>Tam ekran</Button>
+    </Stack>
+    {offline && <Alert severity="warning">Bağlantı yok. Altı saniyede bir kontrol ediliyor.</Alert>}
+    <ErrorAlert error={error || readError} />
+    {!!readError && <Button onClick={() => reload.current()}>Yeniden dene</Button>}
+    {undo && undo.until > now && <Alert severity="success" action={<Button onClick={revert}>Geri al</Button>}>Hazır işaretlendi</Alert>}
+    {panel && <Paper sx={{ p: 2, mb: 2, maxHeight: 280, overflow: 'auto' }}>
+      <Button onClick={() => setPanel(false)}>Kapat</Button>
+      {data?.notifications.map(n => <Button color="error" key={n.itemId} onClick={() => {
+        if (n.kind === 'VOID' && !data.orders.some(o => o.id === n.orderId)) setDone(true);
+        setFocus(n.orderId);
+        setTimeout(() => document.getElementById(n.orderId)?.scrollIntoView?.({ block: 'center' }), 250);
+        setTimeout(() => setFocus(''), 2250);
+      }}>#{n.number} · {n.name} · {n.kind === 'VOID' ? 'İptal' : 'Değişti'} {n.note}</Button>)}
+    </Paper>}
+    {data?.heldCourses.map(c => <Chip sx={{ mb: 2, mr: 1 }} color="warning" key={c.ticketId + c.courseName} label={'#' + c.ticketNumber + ' · ' + c.courseName + ' bekliyor'} />)}
+    {data && !data.orders.length && <Alert severity="info">{done ? 'Tamamlanan sipariş yok.' : 'Bekleyen sipariş yok.'}</Alert>}
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 2, alignItems: 'start' }}>
+      {data?.orders.map(o => {
+        const s = data.stations.find(s => s.id === o.stationId);
+        const age = o.ageSec === null ? null : Math.max(0, o.ageSec + Math.floor((now - received) / 1000));
+        const color = age === null ? 'success.main' : age >= (s?.targetMinutes ?? 10) * 60 ? 'error.main' : age >= (s?.warnMinutes ?? 5) * 60 ? 'warning.main' : 'primary.main';
+        const active = o.items.filter(i => ['SENT', 'PREPARING'].includes(i.status));
+        const ready = o.items.filter(i => i.status === 'READY');
+        return <Paper key={o.id} id={o.id} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus === o.id ? '4px solid orange' : undefined }}>
+          <Stack {...toolbar} justifyContent="space-between">
+            <Typography variant="h5">#{o.number} {o.tableName}</Typography>
+            {age !== null && <Typography variant="h6">{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}
+          </Stack>
+          {[s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
+          {o.ticketNote && <Alert severity="warning">{o.ticketNote}</Alert>}
+          {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
+            {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'white', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
+            <Typography variant="h6" sx={{ textDecoration: i.status === 'VOIDED' ? 'line-through' : 'none' }}>{i.quantity} × {i.name}</Typography>
+            {i.detail.map((d, k) => <div key={k}>{d.name}</div>)}
+            {i.note && <strong>{i.note}</strong>}
+            <Stack {...toolbar} alignItems="center">
+              {labels[pending?.ids.includes(i.id) ? pending.status : i.status]}
+              {individual && i.status === 'SENT' && <Button disabled={!!pending} onClick={() => mark([i], 'PREPARING')}>Başla</Button>}
+              {individual && active.includes(i) && <Button disabled={!!pending} variant="contained" color="success" onClick={() => mark([i], 'READY')}>Hazır</Button>}
+              {individual && ready.includes(i) && <Button disabled={!!pending} onClick={() => mark([i], 'SERVED')}>Servis edildi</Button>}
+            </Stack>
+          </Box>)}
+          <Stack {...toolbar} mt={1}>
+            {!!active.length && <>
+              <Button disabled={!!pending} onClick={() => mark(active, 'PREPARING')}>Hazırlamaya başla</Button>
+              <Button disabled={!!pending} variant="contained" onClick={() => mark(active, 'READY')}>Tümü hazır</Button>
+            </>}
+            {!!ready.length && <Button disabled={!!pending} onClick={() => mark(ready, 'SERVED')}>Hazırları servis et</Button>}
+            {done && o.items.some(i => i.status !== 'VOIDED') && <Button disabled={!!pending} onClick={() => { if (window.confirm('Sipariş yeniden hazırlansın mı?')) void mark(o.items, 'PREPARING', o); }}>Geri çağır</Button>}
+          </Stack>
+        </Paper>;
+      })}
+    </Box>
+  </Box>;
 }

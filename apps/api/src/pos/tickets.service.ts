@@ -46,6 +46,7 @@ import { priceTicket, type Pricing } from './pricing';
 import { applyPromotions, type PromoNote } from './promotions';
 import { isDraft, lockOf, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, runOp, TWO_TICKET_COMMANDS, type EventInfo } from './ticket-ops';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
+import { captureKitchenDrafts } from './kitchen/kitchen-hook';
 import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
 import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
 import { verifyPin } from './pin-check';
@@ -415,6 +416,7 @@ export class PosTicketsService {
       const mine = t.lockMembershipId === ctx.membershipId && t.lockTerminalId === ctx.terminalId;
       if (mine) {
         await tx.posTicket.update({ where: { id }, data: NO_LOCK });
+        captureKitchenDrafts(tx, t);
         // POS-4: düzenleme oturumu kapandı: taslak kalemler kayda geçer.
         await tx.posTicketLine.updateMany({ where: { ticketId: id, sentAt: null, removedAt: null }, data: { sentAt: new Date() } });
         // POS-6: kayda geçen kalemler mutfağa gider (ayara ve marşa göre).

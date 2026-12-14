@@ -8,7 +8,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 
-import { kitchenApp, kitchenItems, kitchenSetup, printJobs } from './pos6-kit';
+import { kitchenApp, kitchenItems, kitchenSetup, printJobs, slipWords } from './pos6-kit';
 
 jest.setTimeout(120_000);
 
@@ -57,8 +57,8 @@ describe('POS-6 marş sistemi', () => {
     expect(await statusOf(t.id)).toEqual({ Çorba: 'SENT', Kebap: 'HELD', Künefe: 'HELD', Çay: 'SENT' });
     const jobs = await printJobs(db, t.id);
     expect(jobs).toHaveLength(1);
-    expect(jobs[0].content).toContain('ÇORBA');
-    expect(jobs[0].content).not.toContain('KEBAP');
+    expect(slipWords(jobs[0].content)).toContain('ÇORBA');
+    expect(slipWords(jobs[0].content)).not.toContain('KEBAP');
     const state = await kds();
     const mine = state.orders.filter((o: any) => o.ticketId === t.id);
     expect(mine.flatMap((o: any) => o.items.map((i: any) => i.name)).sort()).toEqual(['Çay', 'Çorba']);
@@ -84,8 +84,8 @@ describe('POS-6 marş sistemi', () => {
     const fired = await S.cmd(S.W(), t, { type: 'FIRE_COURSE', course: 2 });
     t = fired.ticket;
     expect(await statusOf(t.id)).toMatchObject({ Kebap: 'SENT', Künefe: 'HELD' });
-    const kebapJob = (await printJobs(db, t.id)).find((j) => j.content.includes('KEBAP'))!;
-    expect(kebapJob.content).toContain('ANA YEMEK');
+    const kebapJob = (await printJobs(db, t.id)).find((j) => slipWords(j.content).includes('KEBAP'))!;
+    expect(slipWords(kebapJob.content)).toContain('ANAYEMEK');
     expect((await kds()).orders.some((o: any) => o.ticketId === t.id && o.items.some((i: any) => i.name === 'Kebap'))).toBe(true);
     // Çift dokunuş: ikinci ateşleme 409 (yeni clientOpId ile).
     expect((await S.cmd(S.W(), t, { type: 'FIRE_COURSE', course: 2 }, 409)).code).toBe('POS_COURSE_FIRED');

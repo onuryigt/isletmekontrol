@@ -32,6 +32,8 @@ describe('yazdırma ayarları', () => {
     expect(targetsFor(rules, 'ORDER', 'DINE_IN')).toHaveLength(1);
     expect(targetsFor(rules, 'CLOSE_TABLE', 'DINE_IN')).toHaveLength(0);
     expect(targetsFor(rules, 'NEW_COVER', 'DINE_IN')).toHaveLength(0);
+    expect(targetsFor(rules, 'DELIVERY_CONFIRM', 'DELIVERY')).toHaveLength(1);
+    expect(targetsFor(rules, 'DELIVERY_CONFIRM', 'QUICK')).toHaveLength(0);
     // Y-13: kuver ve gel-al satırları birer fiş üretir; kopya sayısı kadar.
     const on = defaultRules({ ...DEFAULT_PRINT_SETTINGS, printOnNewCover: true, printOnCloseTable: true, billCopies: 2, customerCopy: true });
     expect(targetsFor(on, 'NEW_COVER', 'DINE_IN')).toEqual([expect.objectContaining({ target: 'STATIONS', copies: 1 })]);

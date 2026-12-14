@@ -14,7 +14,7 @@
  */
 import { Injectable } from '@nestjs/common';
 
-export type KitchenEventType = 'kitchen' | 'waiter_call' | 'course_ready' | 'print_failed';
+export type KitchenEventType = 'kitchen' | 'waiter_call' | 'course_ready' | 'print_failed' | 'barcode';
 
 export interface KitchenEvent {
   type: KitchenEventType;

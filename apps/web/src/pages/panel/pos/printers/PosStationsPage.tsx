@@ -1,4 +1,75 @@
-/** POS-6: yer tutucu; asıl sayfa ayrı işte yazılır. */
+import { Alert, Button, TextField } from '@mui/material';
+import { useState } from 'react';
+import { ErrorAlert } from '../../../../components/common';
+import { usePosMenu } from '../../../../lib/posPanel';
+import { Check, Count, KitchenPanel, Multi, Pick, Row, Section, names, useRead, useSave, type BranchProps, type Printer, type Station } from '../KitchenPanel';
+
+const kinds = { KITCHEN: 'Mutfak', HOT: 'Sıcak', COLD: 'Soğuk', BAR: 'Bar', DESSERT: 'Tatlı', EXPO: 'Expo', OTHER: 'Diğer' };
+const blank = { name: '', kind: 'KITCHEN', targetMinutes: 10, warnMinutes: 5, isDefault: false };
 export function PosStationsPage() {
-  return null;
+  return <KitchenPanel title="Mutfak istasyonları" subtitle="Ürünün kendi yönlendirmesi yoksa üst kategorinin ayarları kullanılır.">{p => <Stations {...p} />}</KitchenPanel>;
+}
+function Stations({ businessId, branchId }: BranchProps) {
+  const q = '?businessId=' + businessId;
+  const stations = useRead<{ stations: Station[] }>('stations' + q + '&archived=true');
+  const [id, setId] = useState('');
+  const [draft, set] = useState(blank);
+  const save = useSave();
+  const reset = () => { setId(''); set(blank); };
+  return <>
+    <Section title="Hazır istasyonlar">
+      <Row>{Object.entries({ CAFE: 'Kafe', RESTAURANT: 'Restoran', BAR: 'Bar' }).map(([preset, name]) => <Button key={preset} onClick={() => save.run(a => a.post('/pos/stations/seed-defaults', { businessId, preset }))}>{name} setini kur</Button>)}</Row>
+      <ErrorAlert error={stations.error} />
+      {stations.data?.stations.map(s => <Row key={s.id}>
+        <strong>{s.name}</strong>{s.isDefault ? 'Varsayılan · ' : ''}Uyarı {s.warnMinutes} dk · Hedef {s.targetMinutes} dk
+        <Button onClick={() => { setId(s.id); set({ name: s.name, kind: s.kind, targetMinutes: s.targetMinutes, warnMinutes: s.warnMinutes, isDefault: s.isDefault }); }}>Düzenle</Button>
+        <Button onClick={() => save.run(a => a.post('/pos/stations/' + s.id + (s.archived ? '/restore' : '/archive')))}>{s.archived ? 'Geri al' : 'Arşivle'}</Button>
+      </Row>)}
+    </Section>
+    <Section title={id ? 'İstasyonu düzenle' : 'Yeni mutfak istasyonu'}>
+      <Row>
+        <TextField size="small" label="İstasyon adı" value={draft.name} onChange={e => set({ ...draft, name: e.target.value })} />
+        <Pick label="Tür" value={draft.kind} options={kinds} onChange={kind => set({ ...draft, kind })} />
+        <Count label="Hedef (dk)" value={draft.targetMinutes} onChange={targetMinutes => set({ ...draft, targetMinutes })} />
+        <Count label="Uyarı (dk)" value={draft.warnMinutes} onChange={warnMinutes => set({ ...draft, warnMinutes })} />
+        <Check label="Varsayılan" value={draft.isDefault} onChange={isDefault => set({ ...draft, isDefault })} />
+        <Button variant="contained" disabled={save.busy || !draft.name.trim()} onClick={() => save.run(async a => {
+          if (id) await a.patch('/pos/stations/' + id, draft);
+          else await a.post('/pos/stations', { businessId, ...draft });
+          reset();
+        })}>Kaydet</Button>
+        {id && <Button onClick={reset}>Vazgeç</Button>}
+      </Row>{save.feedback}
+    </Section>
+    <Routing businessId={businessId} branchId={branchId} stations={stations.data?.stations.filter(s => !s.archived) ?? []} />
+  </>;
+}
+
+interface Route { menuItemId?: string; menuCategoryId?: string; stationIds: string[]; printerIds: string[] }
+function Routing({ businessId, branchId, stations }: BranchProps & { stations: Station[] }) {
+  const q = '?businessId=' + businessId;
+  const menu = usePosMenu(businessId);
+  const printers = useRead<Printer[]>('printers?branchId=' + branchId);
+  const routes = useRead<{ items: Route[]; categories: Route[] }>('routes' + q);
+  const suggestions = useRead<{ categories: { menuCategoryId: string; stationId: string; suggested: string }[] }>('stations/suggestions' + q);
+  const [item, setItem] = useState(true);
+  const [id, select] = useState('');
+  const [draft, setDraft] = useState<Route>();
+  const current = draft ?? (item ? routes.data?.items.find(i => i.menuItemId === id) : routes.data?.categories.find(c => c.menuCategoryId === id)) ?? { stationIds: [], printerIds: [] };
+  const suggestion = !item && suggestions.data?.categories.find(c => c.menuCategoryId === id);
+  const save = useSave();
+  return <Section title="Ürün ve kategori yönlendirmesi">
+    <ErrorAlert error={menu.error || printers.error || routes.error || suggestions.error} />
+    <Row>
+      <Pick label="Kaynak" options={{ item: 'Ürün', category: 'Kategori' }} value={item ? 'item' : 'category'} onChange={v => { setItem(v === 'item'); select(''); setDraft(undefined); }} />
+      <Pick label={item ? 'Ürün' : 'Kategori'} empty="Seçin" options={names(item ? menu.data?.items : menu.data?.categories)} value={id} onChange={v => { select(v); setDraft(undefined); }} />
+    </Row>
+    {suggestion && <Alert severity="info" action={suggestion.stationId && <Button onClick={() => setDraft({ ...current, stationIds: [suggestion.stationId] })}>Uygula</Button>}>Öneri · {suggestion.suggested}</Alert>}
+    {id && <>
+      <Multi label="İstasyonlar" options={names(stations)} value={current.stationIds} onChange={stationIds => setDraft({ ...current, stationIds })} />
+      <Multi label="Şube yazıcıları ve ekranlar" options={names(printers.data?.filter(p => p.deviceType !== 'LABEL'))} value={current.printerIds} onChange={printerIds => setDraft({ ...current, printerIds })} />
+      <Button disabled={save.busy || !routes.data} onClick={() => save.run(a => a.put('/pos/routes', { businessId, [item ? 'items' : 'categories']: [{ ...current, [item ? 'menuItemId' : 'menuCategoryId']: id }] }))}>Yönlendirmeyi kaydet</Button>
+    </>}
+    {save.feedback}
+  </Section>;
 }

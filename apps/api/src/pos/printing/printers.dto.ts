@@ -50,7 +50,9 @@ export class CreatePrinterDto extends PrinterFields {
   @IsUUID() branchId!: string;
 }
 
-export class UpdatePrinterDto extends PrinterFields {}
+export class UpdatePrinterDto extends PrinterFields {
+  @IsOptional() @IsUUID() branchId?: string;
+}
 
 export class PrinterOrderDto {
   @IsUUID() branchId!: string;
