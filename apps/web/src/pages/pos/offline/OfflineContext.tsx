@@ -6,6 +6,7 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo, useSta
 
 import type { ConnSnapshot } from './connectivity';
 import type { OutboxEntry } from './outbox';
+import type { PrintJob } from './printQueue';
 import type { OfflineRuntime } from './runtime';
 import type { SyncLogEntry } from './syncLog';
 
@@ -20,6 +21,10 @@ export interface OfflineValue {
   conflicts: OutboxEntry[];
   auth: { membershipId: string; staffName: string; count: number }[];
   log: SyncLogEntry[];
+  /** POS-10b: çevrimdışı işlemlerin yazdırma kuyruğu. */
+  prints: PrintJob[];
+  /** POS-10b: bağlantı gelince mutfağa gönderilmeyi bekleyen adisyonlar (ayar ASK). */
+  kitchen: string[];
   /** Bağlantı paneli. */
   panelOpen: boolean;
   openPanel(): void;
@@ -51,6 +56,14 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
     useCallback((fn: () => void) => rt.log.subscribe(fn), [rt]),
     () => rt.log.entries(),
   );
+  const prints = useSyncExternalStore(
+    useCallback((fn: () => void) => rt.prints.subscribe(fn), [rt]),
+    () => rt.prints.list(),
+  );
+  const kitchen = useSyncExternalStore(
+    useCallback((fn: () => void) => rt.onKitchen(fn), [rt]),
+    () => rt.kitchenPending(),
+  );
   const [panelOpen, setPanel] = useState(false);
   const [conflictsOpen, setConflicts] = useState(false);
   const [authFor, setAuthFor] = useState<string | null>(null);
@@ -74,6 +87,8 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
       conflicts,
       auth: [...authMap.values()],
       log,
+      prints,
+      kitchen,
       panelOpen,
       openPanel: () => setPanel(true),
       closePanel: () => setPanel(false),
@@ -85,7 +100,7 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
       canTest,
       setCanTest,
     };
-  }, [rt, conn, entries, log, panelOpen, conflictsOpen, authFor, canTest]);
+  }, [rt, conn, entries, log, prints, kitchen, panelOpen, conflictsOpen, authFor, canTest]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

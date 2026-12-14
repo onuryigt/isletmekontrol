@@ -31,6 +31,8 @@ export interface ReceiptRow {
   closedByName: string | null;
   waiterName: string | null;
   terminalName: string | null;
+  /** POS-10b: adisyon çevrimdışı açıldı ya da ödemesi çevrimdışı alındı. */
+  offline?: boolean;
 }
 
 export interface ReceiptPage {
@@ -71,10 +73,12 @@ export interface ReceiptFilter {
   method: string;
   status: '' | 'PAID' | 'CANCELLED';
   number: string;
+  /** POS-10b: çevrimdışı işaretli adisyonlar. */
+  offline: '' | 'only' | 'exclude';
   page: number;
 }
 
-const URL_KEYS: Record<keyof ReceiptFilter, string> = { from: 'bas', to: 'bit', table: 'masa', staff: 'personel', method: 'yontem', status: 'durum', number: 'no', page: 'sayfa' };
+const URL_KEYS: Record<keyof ReceiptFilter, string> = { from: 'bas', to: 'bit', table: 'masa', staff: 'personel', method: 'yontem', status: 'durum', number: 'no', offline: 'cevrimdisi', page: 'sayfa' };
 export const HISTORY_SCREEN = 'onceki';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -107,7 +111,7 @@ export function shiftDay(day: string, n: number): string {
 /** Varsayılan süzgeç: bugün (şubenin saat diliminde). */
 export function defaultFilter(now = new Date(), timeZone?: string): ReceiptFilter {
   const today = localDay(now, timeZone);
-  return { from: today, to: today, table: '', staff: '', method: '', status: '', number: '', page: 1 };
+  return { from: today, to: today, table: '', staff: '', method: '', status: '', number: '', offline: '', page: 1 };
 }
 
 /** Adresten süzgeç (geçersiz değerler varsayılana düşer). */
@@ -123,6 +127,8 @@ export function filterFromSearch(search: string, now = new Date(), timeZone?: st
   const st = get('status');
   f.status = st === 'PAID' || st === 'CANCELLED' ? st : '';
   f.number = /^\d{1,8}$/.test(get('number')) ? get('number') : '';
+  const off = get('offline');
+  f.offline = off === 'only' || off === 'exclude' ? off : '';
   const page = Number(get('page'));
   f.page = Number.isInteger(page) && page > 0 ? page : 1;
   return f;
@@ -153,6 +159,7 @@ export function filterToQuery(f: ReceiptFilter, pageSize: number): string {
   if (f.method) q.set('method', f.method);
   if (f.status) q.set('status', f.status);
   if (f.number) q.set('number', f.number);
+  if (f.offline) q.set('offline', f.offline);
   return q.toString();
 }
 

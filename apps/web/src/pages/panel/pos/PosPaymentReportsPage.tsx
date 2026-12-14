@@ -5,10 +5,13 @@
  * personel tüketimi (Kardo İkram ve Personel › Personel), Loyalty ürünleri
  * (Kardo /loyalty/products) ve cari bakiyeleri. Süzgeçler adreste; her
  * sekme CSV indirilir. Fiş numarası fiş ayrıntısını açar.
+ * POS-10b: çevrimdışı alınan ödemelerin işareti ve süzgeci, "sonra eşle"
+ * kart ödemelerinin eşlenmesi ve kasa farkı sekmesi.
  */
 import DownloadIcon from '@mui/icons-material/Download';
-import { Alert, Box, Button, FormControlLabel, Link, MenuItem, Pagination, Switch, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
+import CloudOffIcon from '@mui/icons-material/CloudOff';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link, MenuItem, Pagination, Radio, RadioGroup, Switch, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -19,6 +22,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { usePosMenu } from '../../../lib/posPanel';
 import {
   isPaged,
+  MATCH_TEXT,
   PAYMENT_STATUS_TEXT,
   parseReportFilters,
   payKindText,
@@ -86,9 +90,15 @@ const sub = (main: ReactNode, extra: string | null) => (
   </>
 );
 
+/** POS-10b: çevrimdışı alınan ödemenin işareti (cihaz saatiyle). */
+function OfflineMark({ r }: { r: Row }) {
+  if (!r.offline) return null;
+  return <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" title={str(r.clientAt) ? `Cihazda alındı: ${fmtDateTime(String(r.clientAt))}` : 'Çevrimdışı alındı, bağlantı gelince işlendi.'} sx={{ mt: 0.5, height: 22 }} />;
+}
+
 const COLUMNS: Record<ReportTab, Col[]> = {
   payments: [
-    { key: 'at', label: 'Zaman', cell: (r) => when(pick(r, 'createdAt', 'at')) },
+    { key: 'at', label: 'Zaman', cell: (r) => (r.offline ? <>{when(pick(r, 'createdAt', 'at'))}<Box><OfflineMark r={r} /></Box></> : when(pick(r, 'createdAt', 'at'))) },
     { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} /> },
     { key: 'branch', label: 'Şube', cell: (r) => str(r.branchName) ?? '–' },
     { key: 'method', label: 'Yöntem', cell: (r) => sub(str(r.methodName) ?? payKindText(String(r.kind ?? '')), [providerText(str(r.provider)), str(r.cardLast4) ? `•••• ${r.cardLast4}` : null].filter(Boolean).join(' · ') || null) },
@@ -98,7 +108,17 @@ const COLUMNS: Record<ReportTab, Col[]> = {
       cell: (r) => {
         const s = String(r.status ?? 'SUCCESS') as keyof typeof PAYMENT_STATUS_TEXT;
         const b = PAYMENT_STATUS_TEXT[s] ?? { label: str(r.statusLabel) ?? s, status: 'locked' as const };
-        return sub(<StatusBadge status={b.status} label={str(r.statusLabel) ?? b.label} />, [str(r.failureMessage), str(r.voidedByName) ? `Silen: ${r.voidedByName}` : null, str(r.voidReason)].filter(Boolean).join(' · ') || null);
+        const m = str(r.matchStatus) ? MATCH_TEXT[String(r.matchStatus)] : null;
+        return (
+          <>
+            {sub(<StatusBadge status={b.status} label={str(r.statusLabel) ?? b.label} />, [str(r.failureMessage), str(r.voidedByName) ? `Silen: ${r.voidedByName}` : null, str(r.voidReason)].filter(Boolean).join(' · ') || null)}
+            {m && (
+              <Box sx={{ mt: 0.5 }}>
+                {sub(<StatusBadge status={m.status} label={`Kart: ${str(r.matchLabel) ?? m.label}`} />, [str(r.matchedByName), str(r.matchNote)].filter(Boolean).join(' · ') || null)}
+              </Box>
+            )}
+          </>
+        );
       },
     },
     { key: 'source', label: 'Kaynak', cell: (r) => sub(str(r.sourceLabel) ?? str(r.source) ?? '–', str(r.terminalName)) },
@@ -141,6 +161,15 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'status', label: 'Durum', cell: (r) => <StatusBadge status="behind" label={str(r.statusLabel) ?? 'Bekliyor'} /> },
     { key: 'terminal', label: 'Terminal', cell: (r) => sub(str(r.terminalName) ?? '–', str(r.takenByName)) },
     { key: 'age', label: 'Bekleme', align: 'right', cell: (r) => (num(r.ageSeconds) === null ? '–' : ageText(num(r.ageSeconds)!)) },
+    { key: 'amount', label: 'Tutar', align: 'right', cell: (r) => money(r.amount) },
+  ],
+  'cash-diffs': [
+    { key: 'at', label: 'Kayıt', cell: (r) => sub(when(r.createdAt), str(r.clientAt) ? `Cihazda: ${fmtDateTime(String(r.clientAt))}` : null) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} /> },
+    { key: 'branch', label: 'Şube', cell: (r) => sub(str(r.branchName) ?? '–', str(r.terminalName)) },
+    { key: 'resolution', label: 'Karar', cell: (r) => <StatusBadge status={r.resolution === 'KEPT' ? 'behind' : 'locked'} label={str(r.resolutionLabel) ?? String(r.resolution ?? '')} /> },
+    { key: 'reason', label: 'Neden', cell: (r) => sub(str(r.reasonLabel) ?? '–', str(r.note)) },
+    { key: 'by', label: 'Personel', cell: (r) => str(r.staffName) ?? '–' },
     { key: 'amount', label: 'Tutar', align: 'right', cell: (r) => money(r.amount) },
   ],
   'point-sales': [
@@ -204,6 +233,7 @@ const EMPTY_TEXT: Record<ReportTab, string> = {
   refunds: 'Bu aralıkta iade yok.',
   unpaid: 'Bu aralıkta ödenmez ile kapanan adisyon yok.',
   pending: 'Bekleyen kart ödemesi yok.',
+  'cash-diffs': 'Bu aralıkta kasa farkı yok: çevrimdışı alınan bütün nakit adisyonlara işlendi.',
   'point-sales': 'Bu aralıkta puanla satış yok.',
   'staff-consumption': 'Bu aralıkta personel tüketimi yok.',
   'loyalty-products': 'Bu aralıkta sadakat indirimi alan ürün yok.',
@@ -229,6 +259,7 @@ export function PosPaymentReportsPage() {
   }, [branches.data]);
   const branch = branches.data?.find((b) => b.id === f.branchId);
   const [pickedBusiness, setPickedBusiness] = useState('');
+  const [matching, setMatching] = useState<Row | null>(null);
   const businessId = branch?.businessId ?? (businesses.some((b) => b.id === pickedBusiness) ? pickedBusiness : businesses[0]?.id);
   const rangeOk = f.from <= f.to;
   const path = reportPath(f, businessId);
@@ -249,15 +280,17 @@ export function PosPaymentReportsPage() {
   const pages = Math.max(1, Math.ceil(count / REPORT_PAGE_SIZE));
   const cols = COLUMNS[f.tab];
   const label = REPORT_TABS.find((t) => t.value === f.tab)!.label;
+  // POS-10b: "sonra eşle" kart ödemesi varsa satırda "Eşle".
+  const matchable = f.tab === 'payments' && rows.some((r) => r.matchStatus === 'UNMATCHED');
 
   return (
     <>
-      <PageHeader title="Ödeme raporları" subtitle="Satış ekranı ödemeleri: durum, bahşiş, iade, ödenmez, bekleyen kart ödemeleri, puanla satışlar, personel tüketimi, sadakat indirimi ve cari bakiyeler." />
+      <PageHeader title="Ödeme raporları" subtitle="Satış ekranı ödemeleri: durum, bahşiş, iade, ödenmez, bekleyen kart ödemeleri, çevrimdışı kasa farkları, puanla satışlar, personel tüketimi, sadakat indirimi ve cari bakiyeler." />
       {businesses.length === 0 ? (
         <Alert severity="info">Satışlarını görebileceğiniz bir şube yok.</Alert>
       ) : (
         <>
-          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
             {REPORT_TABS.map((t) => (
               <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
@@ -313,6 +346,7 @@ export function PosPaymentReportsPage() {
                             {c.label}
                           </TableCell>
                         ))}
+                        {matchable && <TableCell>İşlem</TableCell>}
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -323,6 +357,15 @@ export function PosPaymentReportsPage() {
                               {c.cell(r)}
                             </TableCell>
                           ))}
+                          {matchable && (
+                            <TableCell>
+                              {r.matchStatus === 'UNMATCHED' && !r.deleted ? (
+                                <Button size="small" variant="outlined" onClick={() => setMatching(r)} aria-label={`Kart ödemesini eşle: fiş ${String(r.ticketNumber ?? '')} ${money(r.amount)}`}>
+                                  Eşle
+                                </Button>
+                              ) : null}
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))}
                     </TableBody>
@@ -336,6 +379,7 @@ export function PosPaymentReportsPage() {
               </Stack>
             )}
           </Box>
+          {matching && <MatchDialog row={matching} onClose={() => setMatching(null)} />}
         </>
       )}
     </>
@@ -390,6 +434,19 @@ function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: R
           <MenuItem value="include">Silinenler dahil</MenuItem>
           <MenuItem value="only">Yalnız silinenler</MenuItem>
         </TextField>
+        <TextField select size="small" label="Çevrimdışı" value={f.offline} onChange={(e) => update({ offline: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          <MenuItem value="only">Yalnız çevrimdışı alınanlar</MenuItem>
+          <MenuItem value="exclude">Çevrimdışı alınanlar hariç</MenuItem>
+        </TextField>
+        <TextField select size="small" label="Kart eşleme" value={f.match} onChange={(e) => update({ match: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          {Object.entries(MATCH_TEXT).map(([k, v]) => (
+            <MenuItem key={k} value={k}>
+              {v.label}
+            </MenuItem>
+          ))}
+        </TextField>
       </>
     );
   }
@@ -421,7 +478,13 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
   const t = data?.totals as Record<string, unknown> | undefined;
   if (!t) return null;
   const items: [string, string][] = [];
-  if (tab === 'payments') {
+  if (tab === 'cash-diffs') {
+    const lbl: Record<string, string> = { KEPT: 'Kasada fazla', REFUNDED: 'Müşteriye iade' };
+    for (const [k, v] of Object.entries(t)) {
+      const x = v as { count?: number; amount?: number };
+      if (x && typeof x === 'object') items.push([lbl[k] ?? k, `${x.count ?? 0} kayıt · ${fmtMoney(x.amount ?? 0)}`]);
+    }
+  } else if (tab === 'payments') {
     for (const [k, v] of Object.entries(t)) {
       const x = v as { count?: number; amount?: number; tip?: number };
       if (x && typeof x === 'object') items.push([PAYMENT_STATUS_TEXT[k as keyof typeof PAYMENT_STATUS_TEXT]?.label ?? k, `${x.count ?? 0} ödeme · ${fmtMoney(x.amount ?? 0)}${x.tip ? ` + ${fmtMoney(x.tip)} bahşiş` : ''}`]);
@@ -515,5 +578,74 @@ function LocalCsvButton({ name, cols, rows }: { name: string; cols: Col[]; rows:
     >
       CSV indir
     </Button>
+  );
+}
+
+/**
+ * POS-10b: "sonra eşle" kart ödemesini bağımsız cihazın gün sonu kaydıyla
+ * eşler. "Cihazda bulunamadı" ödemeyi silmez; durum raporda kalır, düzeltme
+ * (iade / ödeme silme) adisyondan yapılır.
+ */
+function MatchDialog({ row, onClose }: { row: Row; onClose(): void }) {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  const [result, setResult] = useState<'MATCHED' | 'NOT_FOUND'>('MATCHED');
+  const [last4, setLast4] = useState('');
+  const [auth, setAuth] = useState('');
+  const [note, setNote] = useState('');
+  const last4Bad = last4 !== '' && !/^\d{4}$/.test(last4);
+  const save = useMutation({
+    mutationFn: () =>
+      api.post(`/pos-admin/tickets/${encodeURIComponent(String(row.ticketId))}/payments/${encodeURIComponent(String(row.id))}/match`, {
+        result,
+        ...(result === 'MATCHED' && last4 ? { cardLast4: last4 } : {}),
+        ...(result === 'MATCHED' && auth.trim() ? { authCode: auth.trim() } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['pos-report'] });
+      onClose();
+    },
+  });
+  const needNote = result === 'NOT_FOUND' && !note.trim();
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="match-title">
+      <DialogTitle id="match-title">Kart ödemesini eşle</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" sx={{ mb: 1.5 }}>
+          Fiş #{String(row.ticketNumber ?? '–')} · {str(row.methodName) ?? 'Kart'} <b style={numeric}>{money(row.amount)}</b>
+          {str(row.clientAt) ? ` · cihazda ${fmtDateTime(String(row.clientAt))}` : ''}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Bağlantı yokken kart bağımsız ödeme cihazından çekildi. Cihazın gün sonu raporunda bu tutarı bulun.
+        </Typography>
+        <RadioGroup value={result} onChange={(e) => setResult(e.target.value as 'MATCHED' | 'NOT_FOUND')} aria-label="Eşleme sonucu">
+          <FormControlLabel value="MATCHED" control={<Radio />} label="Cihaz raporunda var (eşlendi)" />
+          <FormControlLabel value="NOT_FOUND" control={<Radio />} label="Cihaz raporunda yok" />
+        </RadioGroup>
+        {result === 'MATCHED' ? (
+          <Stack direction="row" spacing={1.5} sx={{ mt: 1 }}>
+            <TextField size="small" label="Son 4 hane" value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))} error={last4Bad} helperText={last4Bad ? '4 rakam' : 'İsteğe bağlı'} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField size="small" label="Onay kodu" value={auth} onChange={(e) => setAuth(e.target.value.slice(0, 40))} helperText="İsteğe bağlı" />
+          </Stack>
+        ) : (
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            Ödeme silinmez; "Cihazda bulunamadı" olarak işaretlenir. Para alınmadıysa adisyondan ödemeyi silin ya da müşteriden yeniden tahsil edin.
+          </Alert>
+        )}
+        <TextField size="small" fullWidth label={result === 'NOT_FOUND' ? 'Açıklama (zorunlu)' : 'Açıklama'} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} sx={{ mt: 1.5 }} multiline minRows={2} />
+        {save.error ? (
+          <Box sx={{ mt: 1.5 }}>
+            <ErrorAlert error={save.error} />
+          </Box>
+        ) : null}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={save.isPending || last4Bad || needNote} onClick={() => save.mutate()}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

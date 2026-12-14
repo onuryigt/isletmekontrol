@@ -4,6 +4,8 @@
  * `OfflineContext` ile okur.
  */
 import { ApiError } from '../../../api/client';
+import { fmtMoney } from '../../../lib/format';
+import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
 import { createPosApi, newOpId, type PosApi } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
@@ -20,18 +22,25 @@ export interface OfflinePolicy {
   enabled: boolean;
   /** Bu süreden uzun kesintide yeni adisyon açılmaz (dk). */
   maxMinutes: number;
-  /** POS-10b: çevrimdışı nakit. */
+  /** POS-10b: kesikken nakit ödeme ve adisyon kapama (sunucu varsayılanı açık). */
   allowCash: boolean;
+  /** POS-10b: kesikken bağımsız cihazdan çekilen kart "sonra eşle" (varsayılan kapalı). */
+  cardLater: boolean;
+  /** POS-10b: kesikken eklenip ödenmeyen ürünler bağlantı gelince mutfağa: AUTO ya da ASK (kasiyere sorulur). */
+  kitchenOnSync: 'AUTO' | 'ASK';
 }
 
-export const DEFAULT_OFFLINE_POLICY: OfflinePolicy = { enabled: true, maxMinutes: 240, allowCash: false };
+export const DEFAULT_OFFLINE_POLICY: OfflinePolicy = { enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' };
 
 /** Sunucudan gelen (eski sunucuda olmayabilir) çevrimdışı ayarı. */
 export function offlinePolicyOf(raw: unknown): OfflinePolicy {
   const o = (raw ?? {}) as Partial<OfflinePolicy>;
   const max = typeof o.maxMinutes === 'number' && o.maxMinutes > 0 ? o.maxMinutes : DEFAULT_OFFLINE_POLICY.maxMinutes;
-  return { enabled: o.enabled !== false, maxMinutes: max, allowCash: !!o.allowCash };
+  return { enabled: o.enabled !== false, maxMinutes: max, allowCash: o.allowCash !== false, cardLater: o.cardLater === true, kitchenOnSync: o.kitchenOnSync === 'AUTO' ? 'AUTO' : 'ASK' };
 }
+
+/** POS-10b: şube kasasının son bilinen durumu (POS-8). */
+export type DrawerState = 'open' | 'closed' | 'none' | null;
 
 /** Yerel (sunucuya henüz ulaşmamış) adisyon. */
 export type LocalTicket = Ticket & { localOnly?: true; tempNumber?: number };
@@ -41,7 +50,9 @@ export type UiEvent =
   | { type: 'conflict'; entry: OutboxEntry }
   | { type: 'auth'; membershipId: string; staffName: string }
   | { type: 'remap'; from: string; to: string }
-  | { type: 'moved'; from: string; to: string };
+  | { type: 'moved'; from: string; to: string }
+  /** POS-10b: bağlantı geldi; kesikte eklenen ürünler mutfağa gönderilmeyi bekliyor (ayar ASK). */
+  | { type: 'kitchen'; ticketIds: string[] };
 
 export interface RuntimeOptions {
   /** Ham fetch (testlerde sahte sunucu). */
@@ -130,6 +141,8 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
       return 'adisyon notu';
     case 'DISCARD':
       return 'boş adisyonu kapatma';
+    case 'PAY':
+      return cmd.matchLater ? `kart ödemesi (sonra eşle) ${fmtMoney(cmd.amount ?? 0)}` : `nakit ödeme ${fmtMoney(cmd.amount ?? 0)}${cmd.tendered ? ` (alınan ${fmtMoney(cmd.tendered)})` : ''}`;
     default:
       return cmd.type;
   }
@@ -153,6 +166,24 @@ export class OfflineRuntime {
   readonly log: SyncLog;
   readonly conn: Connectivity;
   readonly engine: SyncEngine;
+  /** POS-10b: çevrimdışı işlemlerin yazdırma kuyruğu (cihazda izlenir; basım sunucuda). */
+  readonly prints: PrintQueue;
+  /** POS-10b: işin sunucudaki hali (testte sahte yazıcı verilebilir). */
+  printDriver: PrintDriver;
+  /** POS-10b: bağlantı gelince mutfağa gönderilmeyi bekleyen adisyonlar (kesikte ürün eklendi). */
+  private kitchenWait = new Set<string>();
+  private kitchenListeners = new Set<() => void>();
+  private kitchenSnap: string[] = [];
+  private lastQueueReport = '';
+  private queueReportTimer: ReturnType<typeof setTimeout> | null = null;
+  private printTimer: ReturnType<typeof setInterval> | null = null;
+  /**
+   * POS-8 + POS-10b: şube kasasının son bilinen durumu (sunucu nakdi açık kasa
+   * olmadan almaz). Kesikken nakit yalnız son eşitlemede kasa açıksa alınır;
+   * `none`: eski sunucu (kasa ucu yok, kural yok); `null`: hiç öğrenilmedi.
+   */
+  drawer: { state: DrawerState; at: string | null } = { state: null, at: null };
+  private drawerListeners = new Set<() => void>();
   /** Bağlantı izleyicisinden geçen fetch: sonuçları bildirir, deneme kipinde keser. */
   readonly fetch: typeof fetch;
   private tokens = new TokenRegistry();
@@ -171,6 +202,14 @@ export class OfflineRuntime {
   staff: { membershipId: string; name: string } | null = null;
   policy: OfflinePolicy = DEFAULT_OFFLINE_POLICY;
   canTakeover = false;
+  readonly onDrawer = (fn: () => void): (() => void) => {
+    this.drawerListeners.add(fn);
+    return () => {
+      this.drawerListeners.delete(fn);
+    };
+  };
+  /** POS-10b: terminal ayarı "Ödeme tamamlanınca adisyonu kapat" (kuyruktaki ödeme yerelde kapatır mı). */
+  autoCloseOnPaid = true;
 
   constructor(private readonly o: RuntimeOptions) {
     const raw = o.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -209,8 +248,22 @@ export class OfflineRuntime {
           const hit = f.areas.flatMap((a) => a.tables).find((t) => t.id === tableId)?.tickets[0];
           return hit ? this.api(token).getTicket(hit.id) : null;
         },
+        opStatus: (opId, token) => this.api(token).opStatus(opId),
+        cashDiff: (body, token) => this.api(token).cashDiff(body),
       },
     });
+    this.prints = new PrintQueue(this.db);
+    this.printDriver = {
+      check: async (job: PrintJob) => {
+        const st = await this.api(this.o.getSessionToken()).opStatus(job.opId);
+        const jobs = st.print?.jobs ?? [];
+        const failed = jobs.find((j) => j.status === 'FAILED');
+        return { status: statusFromServer(st.applied, jobs), serverJobIds: jobs.map((j) => j.id), error: failed ? (failed.error ?? 'Yazıcı hatası.') : null };
+      },
+      retry: async (job: PrintJob) => {
+        for (const id of job.serverJobIds ?? []) await this.api(this.o.getSessionToken()).retryPrintJob(id).catch(() => undefined);
+      },
+    };
   }
 
   /** Belirli personelin jetonuyla API (kuyruk gönderimi). */
@@ -242,6 +295,20 @@ export class OfflineRuntime {
     void Promise.all([this.outbox.ready, this.snapshots.openTickets().then((list) => list.forEach((t) => this.engine.noteTicket(t)))]).then(() => {
       if (this.outbox.size && !this.conn.offline) this.engine.kick();
     });
+    // POS-10b: kuyruk özeti sunucuya (gün sonu uyarısı); yazdırma kuyruğu izlenir.
+    this.stops.push(this.outbox.subscribe(() => this.scheduleQueueReport()));
+    void this.db
+      .get<{ state: DrawerState; at: string | null }>('meta', 'drawer')
+      .then((d) => {
+        if (d && this.drawer.at === null) this.setDrawer(d);
+      })
+      .catch(() => undefined);
+    this.scheduleQueueReport();
+    this.printTimer = setInterval(() => void this.refreshPrints(), 10_000);
+    this.stops.push(() => {
+      if (this.printTimer) clearInterval(this.printTimer);
+      if (this.queueReportTimer) clearTimeout(this.queueReportTimer);
+    });
   }
 
   stop() {
@@ -258,6 +325,36 @@ export class OfflineRuntime {
     this.tokens.set(s);
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
     void this.engine.reauth(s.staff.membershipId);
+    void this.refreshDrawer();
+  }
+
+  // ---- POS-8 kasası (POS-10b) ----
+
+  private setDrawer(d: { state: DrawerState; at: string | null }) {
+    if (d.state === this.drawer.state && d.at === this.drawer.at) return;
+    this.drawer = d;
+    for (const fn of [...this.drawerListeners]) fn();
+  }
+
+  /** Sunucudan öğrenilen kasa durumu (durum ucu, ödeme yanıtı, `DRAWER_REQUIRED`). Cihazda saklanır. */
+  noteDrawer(state: Exclude<DrawerState, null>) {
+    const d = { state, at: new Date().toISOString() };
+    this.setDrawer(d);
+    void this.db.put('meta', d, 'drawer').catch(() => undefined);
+  }
+
+  /** Bağlantı varken kasa durumunu sorar (girişte ve her eşitleme sonunda). */
+  async refreshDrawer() {
+    if (this.conn.offline) return;
+    const token = this.o.getSessionToken();
+    if (!token) return;
+    try {
+      const r = await this.api(token).drawer.get<{ open: boolean }>('/drawers/status');
+      this.noteDrawer(r.open ? 'open' : 'closed');
+    } catch (err) {
+      // Eski sunucu (uç yok): kasa kuralı da yok.
+      if (err instanceof ApiError && err.status === 404 && !err.code) this.noteDrawer('none');
+    }
   }
 
   /** Kuyruk gönderimi için başka personelin jetonu (PIN sorulup alındı). */
@@ -315,7 +412,7 @@ export class OfflineRuntime {
   }
 
   setPolicy(p: OfflinePolicy) {
-    if (p.enabled === this.policy.enabled && p.maxMinutes === this.policy.maxMinutes && p.allowCash === this.policy.allowCash) return;
+    if (p.enabled === this.policy.enabled && p.maxMinutes === this.policy.maxMinutes && p.allowCash === this.policy.allowCash && p.cardLater === this.policy.cardLater && p.kitchenOnSync === this.policy.kitchenOnSync) return;
     this.policy = p;
     for (const fn of [...this.policyListeners]) fn();
   }
@@ -532,6 +629,7 @@ export class OfflineRuntime {
       const n = this.outbox.size;
       this.ui({ type: 'toast', severity: 'success', text: n ? `Bağlantı geldi: kuyruktaki ${n} işlem gönderiliyor.` : 'Bağlantı geldi.' });
       void this.engine.wake();
+      void this.refreshDrawer();
     }
   }
 
@@ -550,6 +648,9 @@ export class OfflineRuntime {
     switch (e.type) {
       case 'sent':
         if (this.log.currentOutage() || e.entry.offline) void this.log.add('sent', `${this.describe(e.entry)} gönderildi (${ticketLabel(e.ticket)}${e.duplicate ? ', sunucuda zaten vardı' : ''}).`);
+        // POS-10b: kesikte eklenen ürün, adisyon açık kaldıysa bağlantı gelince mutfağa (ayara göre).
+        if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN') this.kitchenWait.add(e.ticket.id);
+        if (e.entry.cmd?.type === 'PAY' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
         break;
       case 'retry':
         if (e.entry.attempts === 1) {
@@ -563,7 +664,15 @@ export class OfflineRuntime {
         this.ui({ type: 'remap', from: e.from, to: e.ticketId });
         break;
       case 'remap':
+        void this.prints.rewriteTicket(e.from, e.to);
+        if (this.kitchenWait.delete(e.from)) this.kitchenWait.add(e.to);
         this.ui({ type: 'remap', from: e.from, to: e.to });
+        break;
+      case 'cashdiff':
+        void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} adisyona işlenmedi — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
+        break;
+      case 'probed':
+        void this.log.add('sent', e.applied ? `${this.describe(e.entry)}: yanıtı kaybolmuştu; sunucuya soruldu, zaten işlenmiş (yeniden gönderilmedi).` : `${this.describe(e.entry)}: sunucuya soruldu, işlenmemiş; aynı anahtarla gönderiliyor.`);
         break;
       case 'conflict':
         void this.log.add('conflict', `Çakışma: ${this.describe(e.entry)} (${e.entry.staffName}) — ${e.conflict.message}`);
@@ -588,6 +697,7 @@ export class OfflineRuntime {
         break;
       case 'drained':
         if (!this.conn.offline) void this.finishOutage();
+        if (!this.conn.offline) void this.afterDrain();
         void this.flushRevokes();
         this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), this.staff?.membershipId ?? null);
         break;
@@ -634,7 +744,143 @@ export class OfflineRuntime {
   /** Eşleme kaldırıldı: bu cihazdaki bütün çevrimdışı veriler silinir. */
   async forgetDevice() {
     this.tokens.clear();
-    await Promise.all([this.snapshots.clear(), clearPins(this.db), this.outbox.clear(), this.log.clear()]);
+    await Promise.all([this.snapshots.clear(), clearPins(this.db), this.outbox.clear(), this.log.clear(), this.prints.clear()]);
+  }
+
+  // ---- POS-10b: yanıtı kaybolan (nakit dışı) ödemeler ----
+
+  /** Sonucu bilinmeyen ödeme: bağlantı gelince anahtarıyla sorulur ve kasiyere söylenir. */
+  async rememberLostOp(op: { opId: string; ticketId: string; label: string; at: string; membershipId: string }) {
+    const list = ((await this.db.get<typeof op[]>('meta', 'lostOps').catch(() => undefined)) ?? []).filter((x) => x.opId !== op.opId);
+    await this.db.put('meta', [...list, op].slice(-50), 'lostOps').catch(() => undefined);
+    void this.log.add('queued', `${op.label}: yanıt kayboldu, sonuç bilinmiyor; bağlantı gelince sunucuya sorulacak.`);
+  }
+
+  /** Bilinmeyen sonuçları sorar: uygulandıysa / uygulanmadıysa kasiyere bildirim. */
+  async checkLostOps() {
+    if (this.conn.offline) return;
+    const list = (await this.db.get<{ opId: string; ticketId: string; label: string; at: string; membershipId: string }[]>('meta', 'lostOps').catch(() => undefined)) ?? [];
+    if (!list.length) return;
+    const left: typeof list = [];
+    for (const op of list) {
+      try {
+        const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
+        if (st.applied && st.ticket) {
+          this.serverTicket(st.ticket);
+          this.ui({ type: 'toast', severity: 'success', text: `${op.label}: ödeme sunucuya ulaşmıştı (${ticketLabel(st.ticket)}). Yeniden almayın.` });
+          void this.log.add('sent', `${op.label}: sonucu soruldu, ödeme işlenmiş (${ticketLabel(st.ticket)}).`);
+        } else {
+          this.ui({ type: 'toast', severity: 'warning', text: `${op.label}: ödeme sunucuya ulaşmamıştı; tahsil edilmedi. Gerekirse yeniden alın.` });
+          void this.log.add('discarded', `${op.label}: sonucu soruldu, ödeme işlenmemiş (tahsilat yok).`);
+        }
+      } catch {
+        left.push(op);
+      }
+    }
+    await this.db.put('meta', left, 'lostOps').catch(() => undefined);
+  }
+
+  // ---- POS-10b: yazdırma kuyruğu, mutfağa gönderme, kuyruk özeti ----
+
+  /** Kuyruktaki ödemenin yazdırması (fiş ve ödemeyle mutfağa giden ürünler; sunucu aynı anahtarla basar). */
+  trackPayPrint(entry: Pick<OutboxEntry, 'opId' | 'ticketId'>, label: string) {
+    return this.prints.add({ id: printJobId(entry.opId, 'RECEIPT'), opId: entry.opId, kind: 'RECEIPT', ticketId: entry.ticketId, label });
+  }
+
+  async refreshPrints() {
+    if (this.conn.offline || !this.o.getSessionToken()) return;
+    if (!this.prints.list().some((j) => j.status !== 'printed' && j.status !== 'none')) return;
+    await this.prints.refresh(this.printDriver);
+  }
+
+  /** Mutfağa gönderilmeyi bekleyen adisyonlar (ayar ASK). */
+  kitchenPending(): string[] {
+    return this.kitchenSnap;
+  }
+
+  onKitchen(fn: () => void): () => void {
+    this.kitchenListeners.add(fn);
+    return () => {
+      this.kitchenListeners.delete(fn);
+    };
+  }
+
+  private emitKitchen() {
+    this.kitchenSnap = [...this.kitchenWait];
+    for (const fn of [...this.kitchenListeners]) fn();
+  }
+
+  /** Bağlantı geldi ve kuyruk boşaldı: yazdırmalar yoklanır; kesikte eklenen ürünler mutfağa (AUTO) ya da sorulur (ASK). */
+  private async afterDrain() {
+    void this.refreshPrints();
+    void this.refreshDrawer();
+    void this.checkLostOps();
+    const ready = [...this.kitchenWait].filter((id) => !this.outbox.entries().some((e) => e.ticketId === id));
+    if (!ready.length) return this.emitKitchen();
+    if (this.policy.kitchenOnSync === 'AUTO') {
+      for (const id of ready) await this.sendKitchen(id).catch(() => undefined);
+    } else this.ui({ type: 'kitchen', ticketIds: ready });
+    this.emitKitchen();
+  }
+
+  /** Adisyonun kayda geçmemiş ürünlerini mutfağa gönderir (POS-6 `SEND`; anahtar yazdırma kuyruğunda izlenir). */
+  async sendKitchen(ticketId: string): Promise<void> {
+    const token = this.o.getSessionToken();
+    if (this.conn.offline) throw new ApiError(0, 'İnternet gerekli: mutfağa gönderme bağlantı gelince yapılır.', 'OFFLINE');
+    const api = this.api(token);
+    const t = await api.getTicket(ticketId);
+    this.kitchenWait.delete(ticketId);
+    if (t.status !== 'OPEN') return this.emitKitchen();
+    const opId = newOpId();
+    try {
+      const res = await api.command(ticketId, { type: 'SEND', clientOpId: opId, version: t.version });
+      this.serverTicket(res.ticket);
+      await this.prints.add({ id: printJobId(opId, 'KITCHEN'), opId, kind: 'KITCHEN', ticketId, label: `${ticketLabel(res.ticket)} · mutfağa gönderildi` });
+      void this.log.add('sent', `${ticketLabel(res.ticket)}: kesikte eklenen ürünler mutfağa gönderildi.`);
+    } catch (err) {
+      // Gönderilecek ürün yok (ödemeyle zaten gitti) ya da mutfak kapalı: sessizce biter.
+      if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) {
+        this.kitchenWait.add(ticketId);
+        throw err;
+      }
+    } finally {
+      this.emitKitchen();
+    }
+  }
+
+  /** Bu adisyonu mutfağa göndermeyi bırak (kasiyer "Gönderme" dedi). */
+  skipKitchen(ticketId: string) {
+    this.kitchenWait.delete(ticketId);
+    void this.log.add('discarded', `${this.ticketName(ticketId)}: kesikte eklenen ürünler mutfağa gönderilmedi (${this.staff?.name ?? 'personel'} gönderme dedi).`);
+    this.emitKitchen();
+  }
+
+  /** Kuyruk özeti (bağlantı varken, değiştikçe): sunucu gün sonunda "cihazda gönderilmemiş ödeme var" der. */
+  private scheduleQueueReport() {
+    if (this.queueReportTimer) clearTimeout(this.queueReportTimer);
+    this.queueReportTimer = setTimeout(() => void this.reportQueue(), 1500);
+  }
+
+  async reportQueue() {
+    if (this.conn.offline) return;
+    const token = this.o.getSessionToken();
+    if (!token) return;
+    const entries = this.outbox.entries();
+    const pays = entries.filter((e) => e.cmd?.type === 'PAY');
+    const body = {
+      pending: entries.length,
+      payments: pays.length,
+      paymentTotal: pays.reduce((a, e) => a + ((e.cmd as { amount?: number }).amount ?? 0), 0),
+      oldestAt: entries.length ? entries.reduce((m, e) => (e.createdAt < m ? e.createdAt : m), entries[0].createdAt) : null,
+    };
+    const key = JSON.stringify(body);
+    if (key === this.lastQueueReport) return;
+    try {
+      await this.api(token).queueStatus(body);
+      this.lastQueueReport = key;
+    } catch {
+      // Eski sunucu ya da ağ: sonraki değişiklikte yeniden.
+    }
   }
 
   /** Yeni kesinti: kuyrukta geçici numaralı açılış kalmadıysa sayaç baştan (Ç-1). */

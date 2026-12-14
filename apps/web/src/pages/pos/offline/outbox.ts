@@ -72,6 +72,11 @@ export interface OutboxEntry {
    * kaybolmuş olabilir: sunucuda uygulanmış sayılır, kuyruktan sessizce silinemez.
    */
   maybeSent?: boolean;
+  /**
+   * POS-10b: bu ödeme kuyruğa yazıldığında adisyonun cihazdaki kalanı sıfırlandı
+   * (adisyon yerelde "Kapandı (kuyrukta)"; açık listelerden çıkar, masa boşalır).
+   */
+  closes?: boolean;
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
@@ -278,5 +283,10 @@ export class Outbox {
     this.sending.clear();
     this.emit();
     return this.serial(() => this.db.clear('outbox'));
+  }
+
+  /** POS-10b: ödemesi kuyrukta olan ve cihazda kapanmış adisyonlar. */
+  closedTickets(): Set<string> {
+    return new Set(this.snapshot.filter((e) => e.closes && e.cmd?.type === 'PAY').map((e) => e.ticketId));
   }
 }

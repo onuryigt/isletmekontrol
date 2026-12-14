@@ -1389,6 +1389,17 @@ Sale → rapor" zinciri.
   terminal, yemek kartı, cari, sadakat, ödeme silme ve iade kapalıdır.
   Ayrıntı: `docs/pos-cevrimdisi.md`. Uzaktan onay ve el terminali POS-10'da
   kalır.
+- **Durum (POS-10b, `pos/10b-cevrimdisi-odeme`):** kesikken nakit ödeme ve
+  kapama (para üstü cihazda, "Kapandı (kuyrukta)", kısmi nakit), ayarla kart
+  "sonra eşle" ve panelde eşleme, her ödemede `clientOpId` ve yeniden
+  göndermeden önce `GET /pos/ops/:clientOpId` (çift tahsilat yok), ödeme
+  çakışma ekranı ve kasa farkı kaydı (`pos_cash_diffs`; ödeme asla
+  atılmaz), cihaz kuyruğu özeti ve kasa kapanışı / POS-8 gün sonu
+  uyarıları, kalıcı yazdırma kuyruğu sözleşmesi (bağlantı panelinde
+  durum, sahte yazıcı), eşitlemede mutfağa gönderme ayarı (`AUTO`/`ASK`),
+  raporlarda "Çevrimdışı" işareti ve süzgeci, panelde çevrimdışı ayar
+  kartı. Göç `20270301001150_pos_10b_cevrimdisi_odeme`. Ayrıntı:
+  `docs/pos-cevrimdisi.md` §14–§20.
 
 - **Kardo karşılaştırması ekleri:**
   - *Kapsam:* uzaktan onay kanalları: yönetici uygulamasına push (53. paket),

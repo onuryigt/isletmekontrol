@@ -40,6 +40,8 @@ export class DayEnd {
   @IsInt() @Min(-2_000_000_000) @Max(2_000_000_000) mobile!: number;
   @IsOptional() @IsString() @MaxLength(300) reason?: string;
   @IsOptional() @IsBoolean() print?: boolean;
+  /** POS-10b: cihaz kuyruğunda gönderilmemiş çevrimdışı ödeme olduğu bilinerek kapat. */
+  @IsOptional() @IsBoolean() offlineQueueAck?: boolean;
 }
 
 export class ReportFilter {

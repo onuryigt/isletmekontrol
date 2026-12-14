@@ -43,6 +43,7 @@ import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, distributeRefund, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+import { clientTime, offlineCloseAt } from './offline-time';
 
 export const POS5_COMMANDS = new Set(['PAY', 'SET_SPLIT', 'CLOSE', 'PAYMENT_VOID', 'PAYMENT_EDIT', 'REOPEN', 'REFUND']);
 /** Ödenmiş (PAID) adisyonda çalışan komutlar; diğerleri 409 TICKET_CLOSED. */
@@ -54,6 +55,8 @@ const SPECIAL_KINDS = ['ACCOUNT', 'LOYALTY', 'STAFF_POINTS', 'UNPAID'];
 /** Tahsil edilmeyen ödemeler: iade edilmez, ciroya girmez. */
 const NOT_COLLECTED = ['UNPAID', 'STAFF_POINTS'];
 const TERMINAL_SOURCES = ['TERMINAL', 'QR'];
+/** POS-10b: kesikken "sonra eşle" ile alınabilen kart türleri (bağımsız cihazdan çekilir). */
+export const CARD_LATER_KINDS = ['CARD', 'MEAL_CARD'];
 
 type PaymentRow = Prisma.PosTicketPaymentGetPayload<object>;
 
@@ -197,9 +200,9 @@ const shareFail = (e: unknown) => {
 };
 
 /** Kapatma: durum, kira, masa kuralı. */
-async function close(env: TotalsEnv) {
+async function close(env: TotalsEnv, closeAt?: Date) {
   const { tx, ctx, t, now } = env;
-  Object.assign(env.ticketData, { status: 'PAID', closedAt: now, closedByName: ctx.staffName, payingAt: null, ...NO_LOCK });
+  Object.assign(env.ticketData, { status: 'PAID', closedAt: closeAt ?? now, closedByName: ctx.staffName, payingAt: null, ...NO_LOCK });
   await tx.posTicketLine.updateMany({ where: { ticketId: t.id, sentAt: null, removedAt: null }, data: { sentAt: now } });
   // Ayar kapalıysa ödenen masa "temizlenecek" olur (masada başka açık adisyon yoksa).
   if (t.tableId && !env.settings.closeTableOnPay) {
@@ -214,14 +217,14 @@ async function close(env: TotalsEnv) {
  * bahşiş, para üstü); `autoCloseOnPaid` açıksa ve kalan 0 (bekleyen yok)
  * ise adisyonu kapatır. `total`: adisyonun güncel tutarı.
  */
-export async function finishTotals(env: TotalsEnv, total: number): Promise<{ paid: number; pending: number; closed: boolean }> {
+export async function finishTotals(env: TotalsEnv, total: number, closeAt?: Date): Promise<{ paid: number; pending: number; closed: boolean }> {
   const rows = await env.tx.posTicketPayment.findMany({ where: { ticketId: env.t.id } });
   const s = paymentSums(rows);
   Object.assign(env.ticketData, { paidTotal: s.paid, pendingTotal: s.pending, tipTotal: s.tip, changeGiven: s.change });
   const status = (env.ticketData.status as string | undefined) ?? env.t.status;
   let closed = false;
   if (status === 'OPEN' && env.settings.autoCloseOnPaid && s.pending === 0 && s.paid === total && rows.some((p) => p.status === 'SUCCESS')) {
-    await close(env);
+    await close(env, closeAt);
     closed = true;
   }
   return { paid: s.paid, pending: s.pending, closed };
@@ -312,6 +315,26 @@ async function pay(env: PayEnv) {
   const remaining = total - sums.paid - sums.pending;
   const explicit = !!dto.mode;
   const mode: PayMode = dto.mode ?? (dto.lines?.length ? 'ITEMS' : dto.amount !== undefined ? 'AMOUNT' : 'FULL');
+  // ---- POS-10b: çevrimdışı (kuyruktan gelen) ödeme ----
+  const fromQueue = !!dto.offline;
+  const matchLater = !!dto.matchLater;
+  if (matchLater && !fromQueue) throw bad('POS_MATCH_LATER_ONLINE', '"Sonra eşle" yalnız çevrimdışı alınan kart ödemesinde kullanılır; internet varken kart terminalden çekilir.');
+  if (fromQueue) {
+    // Kesikken yalnız nakit (ve ayarla, bağımsız cihazdan çekilmiş kart "sonra eşle") alınır. Kuyruğa yazılmış
+    // nakit, ayar sonradan kapatılsa da reddedilmez: para kasaya girmiştir (bkz. docs/pos-cevrimdisi.md §14).
+    const allowed = method.kind === 'CASH' || (matchLater && CARD_LATER_KINDS.includes(method.kind));
+    if (!allowed) throw bad('POS_OFFLINE_PAYMENT_KIND', `Çevrimdışı yalnız nakit alınır; ${method.name} internet ister.`, { kind: method.kind });
+    if (mode !== 'AMOUNT' && mode !== 'FULL') throw bad('POS_OFFLINE_PAYMENT_MODE', 'Çevrimdışı ödeme tutarla alınır; kalem ve kişi bölme internet ister.');
+  }
+  // Cihazın gördüğü kalan: farklıysa adisyon başka yerde değişmiştir; ödeme başka tutarla sessizce alınmaz.
+  if (dto.expectedRemaining !== undefined && dto.expectedRemaining !== remaining) {
+    throw conflict('POS_OFFLINE_PAY_STALE', `Adisyon bu ödemeden sonra başka cihazda değişti: kalan ${tl(Math.max(0, remaining))}, cihazda ${tl(dto.expectedRemaining)} görünüyordu.`, {
+      remaining: Math.max(0, remaining),
+      expectedRemaining: dto.expectedRemaining,
+      amount: dto.amount ?? null,
+      total,
+    });
+  }
   const split = splitOf(t);
   let amount: number;
   let lineShares: { lineId: string; quantity: number; amount: number }[] | null = null;
@@ -385,6 +408,7 @@ async function pay(env: PayEnv) {
   }
 
   const paymentId = randomUUID();
+  const clientAt = clientTime(dto.clientAt, now.getTime());
   const topById = new Map(env.top.map((l) => [l.id, l]));
   let allocation: AllocationRow[] = [];
   if (special) {
@@ -419,7 +443,10 @@ async function pay(env: PayEnv) {
   let source = ctx.terminalId ? 'MANUAL' : 'PANEL';
   let requestedAt: Date | null = null;
   let settledAt: Date | null = now;
-  if (!special && ctx.terminalId && TERMINAL_CHANNELS.includes(method.terminalType) && amount + tip > 0) {
+  if (matchLater) {
+    // POS-10b: bağımsız cihazdan çekildi; terminale gitmez, yönetici panelde eşler.
+    source = 'MANUAL';
+  } else if (!special && ctx.terminalId && TERMINAL_CHANNELS.includes(method.terminalType) && amount + tip > 0) {
     if (env.terminal.available) {
       status = 'PENDING';
       source = method.terminalType === 'BANK_QR' ? 'QR' : 'TERMINAL';
@@ -459,13 +486,18 @@ async function pay(env: PayEnv) {
       reason: reason.reason,
       note: reason.note,
       ...(kind?.data ?? {}),
+      // POS-10b
+      clientOpId: dto.clientOpId,
+      offline: fromQueue,
+      clientAt: fromQueue ? clientAt : null,
+      matchStatus: matchLater ? 'UNMATCHED' : null,
     },
   });
   if (lineShares) await applyLineShares(tx, lineShares as unknown as Prisma.JsonValue, 1);
   // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
   if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;
   if (method.kind === 'UNPAID') env.event.amount = amount;
-  const done = await finishTotals(env, total);
+  const done = await finishTotals(env, total, fromQueue ? offlineCloseAt(clientAt, now, { openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt }) : undefined);
   return {
     paymentId,
     paymentMethodId: method.id,
@@ -485,6 +517,8 @@ async function pay(env: PayEnv) {
     ...(reason.reason ? { reason: reason.reason } : {}),
     ...(reason.note ? { note: reason.note } : {}),
     ...(done.closed ? { closed: true } : {}),
+    ...(fromQueue ? { offline: true } : {}),
+    ...(matchLater ? { matchLater: true } : {}),
     ...(kind?.payload ?? {}),
   };
 }

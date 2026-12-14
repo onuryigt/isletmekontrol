@@ -15,7 +15,11 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { useOffline } from './offline/OfflineContext';
 import type { OutboxEntry } from './offline/outbox';
-import { type ConflictOption, OPTION_HINT, OPTION_LABEL } from './offline/rebase';
+import { fmtMoney } from '../../lib/format';
+import { type ConflictOption, OPTION_HINT, OPTION_LABEL, payOptionText } from './offline/rebase';
+
+/** POS-10b: geri alınamayan seçenekler ikinci dokunuşla onaylanır. */
+const CONFIRM: ConflictOption[] = ['discard', 'keep_server', 'pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'];
 
 export function ConflictDialog() {
   const off = useOffline();
@@ -61,7 +65,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
   const name = rt.ticketName(entry.ticketId);
 
   const pick = async (o: ConflictOption) => {
-    if ((o === 'discard' || o === 'keep_server') && confirm !== o) {
+    if (CONFIRM.includes(o) && confirm !== o) {
       setConfirm(o);
       return;
     }
@@ -75,7 +79,9 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
     }
   };
 
-  const dropCount = confirm === 'discard' && ticketLevel ? affected.length : 1;
+  const dropCount = confirm === 'discard' && ticketLevel ? affected.filter((x) => x.cmd?.type !== 'PAY').length : 1;
+  const pay = c.kind === 'payment' ? c.pay : undefined;
+  const text = (o: ConflictOption) => (pay ? payOptionText(o, pay, fmtMoney) : { label: OPTION_LABEL[o], hint: OPTION_HINT[o] });
   return (
     <Box component="section" aria-label={`Çakışma: ${name}`} sx={{ p: 1.5, borderRadius: '12px', border: `1px solid ${ds.critSoft}`, bgcolor: ds.surface }}>
       <Stack direction="row" spacing={1} alignItems="flex-start">
@@ -88,6 +94,13 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
           </Typography>
         </Box>
       </Stack>
+      {pay && (
+        <Alert severity="info" icon={false} sx={{ mt: 1 }} role="note">
+          Bu cihazda alınan: <b>{fmtMoney(pay.amount)}</b>
+          {pay.expectedRemaining !== null ? ` (o an kalan ${fmtMoney(pay.expectedRemaining)})` : ''}.{' '}
+          {pay.closed ? 'Adisyon artık açık değil.' : pay.remaining !== null ? `Sunucudaki güncel kalan: ${fmtMoney(pay.remaining)}.` : ''} Ödeme kaydı silinmez: ya adisyona işlenir ya kasa farkı olarak kaydedilir.
+        </Alert>
+      )}
       {items.length > 0 && (
         <Box sx={{ mt: 1 }}>
           <Typography variant="body2" fontWeight={600}>
@@ -114,7 +127,9 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
         <Alert severity="warning" sx={{ mb: 1 }}>
           {confirm === 'discard'
             ? `${dropCount} işlem gönderilmeyecek. Kim, ne zaman vazgeçti eşitleme günlüğüne yazılır. Onaylamak için yeniden dokunun.`
-            : 'Sizin değişikliğiniz düşecek, diğer cihazdaki hal kalacak. Onaylamak için yeniden dokunun.'}
+            : confirm === 'keep_server'
+              ? 'Sizin değişikliğiniz düşecek, diğer cihazdaki hal kalacak. Onaylamak için yeniden dokunun.'
+              : `${text(confirm).label}: kasa farkı kaydı yazılır ve gün sonunda görünür. Onaylamak için yeniden dokunun.`}
         </Alert>
       )}
       <Box sx={{ display: 'grid', gap: 1 }}>
@@ -128,10 +143,10 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
             sx={{ minHeight: 52, justifyContent: 'flex-start', textAlign: 'left', flexDirection: 'column', alignItems: 'flex-start', py: 0.75 }}
           >
             <Box component="span" sx={{ fontWeight: 700 }}>
-              {confirm === o ? `${OPTION_LABEL[o]}: onayla` : OPTION_LABEL[o]}
+              {confirm === o ? `${text(o).label}: onayla` : text(o).label}
             </Box>
             <Box component="span" sx={{ fontSize: 12, fontWeight: 400, opacity: 0.85, textTransform: 'none' }}>
-              {OPTION_HINT[o]}
+              {text(o).hint}
             </Box>
           </Button>
         ))}

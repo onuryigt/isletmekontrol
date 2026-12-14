@@ -342,7 +342,11 @@ export interface ClosingSystem {
 }
 
 export interface ClosingWarning {
-  code: 'POS_OPEN' | 'DAY_OPEN' | 'STALE_DATA' | 'NO_TILL_DATA' | 'MANUAL_IGNORED';
+  /**
+   * POS-10b: `POS_OFFLINE_QUEUE` bir cihazın kuyruğunda gönderilmemiş ödeme
+   * (gönderim uyarı onayı, onay gerekçe ister); diğer `POS_*` kodları bilgi.
+   */
+  code: 'POS_OPEN' | 'DAY_OPEN' | 'STALE_DATA' | 'NO_TILL_DATA' | 'MANUAL_IGNORED' | 'POS_OFFLINE_QUEUE' | 'POS_OFFLINE_PAYMENTS' | 'POS_CARD_UNMATCHED' | 'POS_CASH_DIFFS';
   message: string;
   blocksApproval?: boolean;
 }

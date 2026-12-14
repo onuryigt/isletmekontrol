@@ -4,6 +4,7 @@
  * ayarları saklar; işletmede değişen ayar, profilde ya da terminalde
  * ezilmemiş her terminale geçer. Profil terminalin rolünü de belirler
  * (kasa, el terminali, mutfak ekranı…).
+ * POS-10a/10b: işletmenin çevrimdışı satış ayarı (ayrı kart; katmansız).
  */
 import AddIcon from '@mui/icons-material/Add';
 import {
@@ -29,7 +30,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime } from '../../../lib/format';
-import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL, type TerminalProfileAdmin, type TerminalRole, TERMINAL_ROLES } from '../../../lib/posFloor';
+import { type OfflineSettings, type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL, type TerminalProfileAdmin, type TerminalRole, TERMINAL_ROLES } from '../../../lib/posFloor';
 import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosSettings } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
@@ -66,6 +67,7 @@ export function PosSettingsPage() {
           ) : (
             <Stack spacing={3}>
               <BusinessSettings key={data.business.id} data={data} onDirtyChange={setDirty} />
+              {data.offline && <OfflineCard key={`off-${data.business.id}`} data={data} offline={data.offline} />}
               <Profiles data={data} />
             </Stack>
           )}
@@ -107,6 +109,61 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         </Button>
         <Button variant="contained" disabled={!dirty || !!problem || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
           Ayarları kaydet
+        </Button>
+      </Stack>
+    </SectionCard>
+  );
+}
+
+// ---- Çevrimdışı satış (POS-10a/10b) ----
+
+const OFFLINE_FALLBACK: OfflineSettings = { enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' };
+
+function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: OfflineSettings }) {
+  const ds = useDs();
+  const base = { ...OFFLINE_FALLBACK, ...offline };
+  const [v, setV] = useState<OfflineSettings>(base);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const save = useAccountMutation((api, body: OfflineSettings) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, offline: body }), POS_SETTINGS_INVALIDATE);
+  const dirty = (Object.keys(base) as (keyof OfflineSettings)[]).some((k) => base[k] !== v[k]);
+  const minutesBad = !Number.isInteger(v.maxMinutes) || v.maxMinutes < 30 || v.maxMinutes > 720;
+  const set = (patch: Partial<OfflineSettings>) => setV((x) => ({ ...x, ...patch }));
+  return (
+    <SectionCard title="Çevrimdışı satış" subtitle="İnternet kesildiğinde terminallerin ne yapabileceği. Bütün terminallere geçer; kasa bağlantı gelince kuyruğu sunucuya gönderir.">
+      <ErrorAlert error={save.error} />
+      {savedAt && !dirty && (
+        <Typography role="status" sx={{ fontSize: 13, color: ds.good, mb: 1.5 }}>
+          Çevrimdışı ayarı kaydedildi.
+        </Typography>
+      )}
+      <Stack spacing={1.5}>
+        <FormControlLabel control={<Switch checked={v.enabled} onChange={(e) => set({ enabled: e.target.checked })} />} label="Kesikken satışa devam edilsin (adisyon açma, ürün ekleme)" />
+        <TextField
+          size="small"
+          type="number"
+          label="En uzun kesinti (dakika)"
+          value={Number.isFinite(v.maxMinutes) ? v.maxMinutes : ''}
+          onChange={(e) => set({ maxMinutes: Number.parseInt(e.target.value, 10) })}
+          error={minutesBad}
+          helperText={minutesBad ? '30 ile 720 dakika arasında olmalı.' : 'Bu süreden uzun kesintide terminal yeni işlem almaz.'}
+          disabled={!v.enabled}
+          sx={{ maxWidth: 260 }}
+          slotProps={{ htmlInput: { min: 30, max: 720, step: 10, inputMode: 'numeric' } }}
+        />
+        <FormControlLabel disabled={!v.enabled} control={<Switch checked={v.allowCash} onChange={(e) => set({ allowCash: e.target.checked })} />} label="Kesikken nakit ödeme alınsın (para üstü cihazda; adisyon kuyrukta kapanır)" />
+        <FormControlLabel disabled={!v.enabled} control={<Switch checked={!!v.cardLater} onChange={(e) => set({ cardLater: e.target.checked })} />} label={'Kesikken kart "sonra eşle" alınsın (bağımsız ödeme cihazından çekilir; panelde eşlenir)'} />
+        <TextField select size="small" label="Bağlantı gelince mutfağa gönderme" value={v.kitchenOnSync ?? 'ASK'} onChange={(e) => set({ kitchenOnSync: e.target.value as 'AUTO' | 'ASK' })} disabled={!v.enabled} sx={{ maxWidth: 360 }}>
+          <MenuItem value="ASK">Kasiyere sor</MenuItem>
+          <MenuItem value="AUTO">Kendiliğinden gönder</MenuItem>
+        </TextField>
+      </Stack>
+      <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
+        {dirty && <StatusBadge status="behind" label="Kaydedilmemiş değişiklik var" />}
+        <Button disabled={!dirty || save.isPending} onClick={() => setV(base)}>
+          Vazgeç
+        </Button>
+        <Button variant="contained" disabled={!dirty || minutesBad || save.isPending} onClick={() => save.mutate(v, { onSuccess: (r) => { if (r.offline) setV({ ...OFFLINE_FALLBACK, ...r.offline }); setSavedAt(new Date().toISOString()); } })}>
+          Çevrimdışı ayarını kaydet
         </Button>
       </Stack>
     </SectionCard>

@@ -15,7 +15,7 @@ import { PosPrintQueueService } from '../printing/print-queue.service';
 import { PosReceiptsService } from '../printing/receipts.service';
 import type { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, Resolution } from './drawer.dto';
 import { FiscalEnd, FiscalZ, zNumber } from './fiscal';
-import { checks, mismatches, period, pulse, report, sales } from './report';
+import { checks, mismatches, offlineChecks, period, pulse, report, sales } from './report';
 import { checkEnd, conflict, declaration, expected, reason, sum } from './rules';
 import { json, saveClosing } from './finance';
 
@@ -94,7 +94,7 @@ export class DrawerService {
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: previous?.carryOver ?? null,
         canReport, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
         people: people.map(m => ({ id: m.membershipId, name: m.fullName, approve: m.access.coversBranch('POS_APPROVE', site) })),
-        terminals, control: { ...control, issues: issues.length }, expenses, categories, denominations: DENOMINATIONS,
+        terminals, control: { ...control, issues: issues.length, offline: await offlineChecks(tx, p) }, expenses, categories, denominations: DENOMINATIONS,
         timeline: canReport ? await history(tx, branchId, p.from, p.to) : [] };
     });
   }
@@ -234,6 +234,12 @@ export class DrawerService {
       const summary = await report(tx, p, now);
       const { stats, control } = summary;
       checkEnd(control);
+      // POS-10b: cihazda gönderilmemiş çevrimdışı ödeme varken Z alınırsa o ödemeler bu güne yazılamaz (kasa farkına düşer).
+      const offline = await offlineChecks(tx, p);
+      const queued = offline.queues;
+      if (queued.length && !input.offlineQueueAck) {
+        conflict('POS_OFFLINE_QUEUE', `Cihazda gönderilmemiş çevrimdışı ödeme var (${queued.map(q => `${q.name}: ${q.payments} ödeme, ${tl(q.amount)}`).join('; ')}). Cihazı internete bağlayıp kuyruğun gitmesini bekleyin ya da bilerek kapatın.`);
+      }
       const expenses = await tx.expense.aggregate({ where: { branchId, businessDate: s.businessDate, paymentMethod: 'CASH_REGISTER', deletedAt: null }, _sum: { amount: true } });
       const moves = await tx.posCashMovement.findMany({ where: { branchId, sessionId: s.id } });
       const system = expected(s.opening, moves, expenses._sum.amount ?? 0, stats.payments, stats.refunds, stats.collections);
@@ -247,7 +253,7 @@ export class DrawerService {
         ...count.banks.map(b => ({ label: b.name, value: tl(b.amount) })), { label: 'Mobil', value: tl(count.mobile) }, { label: 'Fark', value: tl(count.totalDiff) },
       ]) : undefined;
       const saved = await saveClosing(tx, ctx, s, stats, system, count, input.carryOver, fiscalZ, now);
-      await log(tx, ctx, s, 'Z', stats.receiptTotal, count.note, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id });
+      await log(tx, ctx, s, 'Z', stats.receiptTotal, count.note, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id, ...(queued.length ? { offlineQueue: queued } : {}), offline: offline.payments });
       if ((await tx.posDrawer.findUnique({ where: { branchId } }))?.resetStock) {
         await tx.posStockOut.deleteMany({ where: { branchId, OR: [{ remaining: null }, { remaining: 0 }] } });
       }

@@ -228,6 +228,19 @@ export interface TerminalSettings {
   version: string;
   /** Giriş yapan personelin ek yetkileri (yalnız `/pos/terminal/settings`). */
   can?: { takeover: boolean; stockOut: boolean; assignWaiter: boolean; /** D1-3: panelde terminal ayarları (POS_MANAGE). */ manage?: boolean };
+  /** POS-10a/10b: işletmenin çevrimdışı satış ayarı (eski sunucuda yok). */
+  offline?: OfflineSettings;
+}
+
+/** POS-10a/10b: işletmenin çevrimdışı satış ayarı (`PUT /pos/settings { offline }`). */
+export interface OfflineSettings {
+  enabled: boolean;
+  maxMinutes: number;
+  allowCash: boolean;
+  /** POS-10b: kesikken kart "sonra eşle". */
+  cardLater?: boolean;
+  /** POS-10b: bağlantı gelince mutfağa gönderme. */
+  kitchenOnSync?: 'AUTO' | 'ASK';
 }
 
 /** GET /pos/settings?businessId (panel). */
@@ -241,6 +254,9 @@ export interface PosSettingsAdmin {
   updatedAt: string | null;
   roles: { key: TerminalRole; label: string }[];
   profiles: TerminalProfileAdmin[];
+  /** POS-10a/10b: çevrimdışı satış ayarı ve varsayılanı (eski sunucuda yok). */
+  offline?: OfflineSettings;
+  offlineDefaults?: OfflineSettings;
 }
 
 export interface TerminalProfileAdmin {

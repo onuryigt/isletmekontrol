@@ -1,9 +1,10 @@
 # Satış ekranında çevrimdışı çalışma (POS-10a, POS-10b)
 
 > Durum: POS-10a (kalıcı kuyruk, bağlantı göstergesi, çevrimdışı açılış,
-> çevrimdışı PIN, çakışma ekranı, test kipi) bu belgeyle gelir. POS-10b
-> (çevrimdışı nakit ödeme, yazdırma kuyruğu sözleşmesi, raporda işaret)
-> ayrı PR'dır; ilgili bölümler "POS-10b" diye işaretli.
+> çevrimdışı PIN, çakışma ekranı, test kipi) ve POS-10b (çevrimdışı nakit
+> ödeme ve kapama, "sonra eşle" kart, ödeme çakışması ve kasa farkı, kasa /
+> gün sonu mutabakatı, yazdırma kuyruğu sözleşmesi, raporda işaret) bu
+> belgede. POS-10b bölümleri §14–§20.
 
 Ürün sahibinin isteği: "internet çekerse patlamayalım". Hedef: bulut kipinde
 (yerel sunucu olmadan) internet kesikken satış sürer; bağlantı gelince hiçbir
@@ -200,16 +201,17 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Hızlı satış adisyonu açma, masa açma (kişi sayısı, müşteri adı) | Açık | İstemci kimliği + geçici numara (Ç-1, Ç-2 …); dönüşte sunucu numarası. |
 | Adisyonu bekletme, başka açık adisyona geçme | Açık | Son bilinen haller. |
 | PIN ile giriş, kilit | Açık | Yalnız cihazda önceden girmiş personel. |
-| Nakit ödeme ve adisyon kapama | POS-10b | Kuyruğa girer; para üstü cihazda. |
-| Kart, terminal, yemek kartı, cari, sadakat ödemesi | Kapalı | Sunucu/cihaz doğrulaması ister. |
+| Nakit ödeme ve adisyon kapama (POS-10b) | Açık (ayar `offline.allowCash`, varsayılan açık) | Kuyruğa girer (`PAY`, tutarla, `expectedRemaining` ile); para üstü cihazda; kalan sıfırlanınca adisyon "Kapandı (kuyrukta)" olur, açık listelerden düşer, masa cihazda boşalır. Kısmi nakit de alınır (adisyon açık kalır). Bkz. §14. |
+| Kart / yemek kartı "sonra eşle" (POS-10b) | Ayarla açık (`offline.cardLater`, varsayılan kapalı) | Bağımsız ödeme cihazından çekilir, kuyruğa `matchLater` ile girer; panelde eşlenir (§18). |
+| Kart (terminal), cari, sadakat, personel puanı, diğer ödeme | Kapalı | Sunucu/cihaz doğrulaması ister ("İnternet gerekli: X ile ödeme bağlantı gelince alınır. Çevrimdışıyken yalnız nakit alınır."). |
 | Ödeme silme, iade, adisyon iptali | Kapalı | Kuyruğa yazılmaz. |
-| POS-5 ödeme ekranı: hesap bölme (1/n, kalem, kişi), kalem bazlı ödeme, "Adisyonu kapat" (`CLOSE`), ödeme düzeltme (`PAYMENT_EDIT`), yeniden açma (`REOPEN`), bekleyen kart ödemeleri (yokla / iptal), ⋮ › Cari hesaplar ve tahsilat, sadakat ve personel puanıyla ödeme, ödenmez | Kapalı | POS-5 komutları `QUEUEABLE_COMMANDS` izin listesinde yok; düğmeler "İnternet gerekli: …" der (`SaleScreen.tsx` `payGate` / `netGate`, `TicketPanel.tsx` `offlineHint`). Kuyrukta işlem bekleyen ya da çakışmalı adisyonda da ödeme alınmaz (önce kuyruk gönderilir). |
+| POS-5 ödeme ekranı: hesap bölme (1/n, kalem, kişi), kalem bazlı ödeme (kesikken ödeme yalnız tutarla; POS-10b), "Adisyonu kapat" (`CLOSE`), ödeme düzeltme (`PAYMENT_EDIT`), yeniden açma (`REOPEN`), bekleyen kart ödemeleri (yokla / iptal), ⋮ › Cari hesaplar ve tahsilat, sadakat ve personel puanıyla ödeme, ödenmez | Kapalı | POS-5 komutları `QUEUEABLE_COMMANDS` izin listesinde yok; düğmeler "İnternet gerekli: …" der (`SaleScreen.tsx` `payGate` / `netGate`, `TicketPanel.tsx` `offlineHint`). Kuyrukta işlem bekleyen ya da çakışmalı adisyonda da ödeme alınmaz (önce kuyruk gönderilir). |
 | İkram, iptal/zayi, indirim, fiyat değiştirme, servis ücreti | Kapalı | Onay ya da sunucu kuralı ister (uzaktan onay yok). |
 | Masa taşıma/birleştirme, kalem taşıma, garson atama | Kapalı | İki adisyonu birlikte değiştirir. |
 | Tükendi işaretleme, masa temizleme | Kapalı | Diğer cihazları etkiler. |
 | Eşlemeyi kaldırma | Kapalı | Kesikken cihaz kilitlenmesin. |
 | Kasa vardiyası, gün sonu, Z raporu (POS-8), ÖKC/e-belge işlemleri (POS-9) | Kapalı | Sunucu ve mali cihaz ister; e-belge araçları kesikken gizlenir. |
-| Mutfağa gönderme, marş (ata, gönder, atla), yeniden basma, servis edildi, hesap fişi, çağrı numarası (POS-6) | Kapalı | Yazıcı/KDS sunucu kuyruğundan gider; kesikken eklenen ürünler kuyruk gönderilince "Gönder" ile mutfağa gider. |
+| Mutfağa gönderme, marş (ata, gönder, atla), yeniden basma, servis edildi, hesap fişi, çağrı numarası (POS-6) | Kapalı | Yazıcı/KDS sunucu kuyruğundan gider. Kesikken eklenen ürünler kuyruk gönderilince ayara göre (`offline.kitchenOnSync`: `ASK` varsayılan / `AUTO`) mutfağa gider; bkz. §17. |
 | Kampanya / kupon uygulama ve kaldırma, silmeyi / taşımayı geri alma (POS-4b) | Kapalı | Sunucu kuralı ve süreli geri alma kaydı ister. |
 | Uzaktan onay talebi (POS-10c), paket servis ve platform siparişleri (POS-7) | Kapalı | Onaycıya / platforma ulaşmak internet ister; yerinde PIN onayı da POS-4 komutu olduğundan kapalı. |
 | Kilit (D1-13 oturum iptali) | Açık | Kesikken kilit yerelde olur; sunucudaki oturum iptali bağlantı gelince gönderilir. Kişinin kuyrukta gönderilmemiş işi varsa iptal, kuyruk o jetonla gönderilince yapılır. |
@@ -306,8 +308,177 @@ değişmiyor, katalog boş, çakışma ekranı yok, masa açılamıyor.
 
 | Madde | Neden | Nerede kapanacak |
 | --- | --- | --- |
-| Kesikken nakit ödeme, kapama, yazdırma kuyruğu, raporda işaret | Ödeme POS-5'e bağlı | POS-10b (`pos/10b-cevrimdisi-odeme`) |
+| Kesikken nakit ödeme, kapama, yazdırma kuyruğu, raporda işaret | Ödeme POS-5'e bağlı | POS-10b — kapandı (§14–§20) |
 | Hareketsizlik kilidinin ödeme penceresi açıkken durması (D1-14'ün ödeme kısmı) | D1 dalının işi; kuyruk kısmı burada yapıldı | POS-D1 |
 | Yerel ağ sunucusu (çok kasanın kesikken birbirini görmesi) | Mimari ayrı iş | POS-10 sonrası aday |
 | Kesikken uzaktan onay | Uzaktan onay henüz yok | POS-10 (uzaktan onay) |
 | Playwright testlerinin CI'da koşması | CI'da tarayıcı ve ek veritabanı yok | CI işi ayrıca eklenmeli (POS-10b ile birlikte önerilir) |
+
+## 14. Çevrimdışı ödeme (POS-10b)
+
+Kesikken yalnız **nakit** alınır (ayar `offline.allowCash`, varsayılan açık).
+Kart ve yemek kartı yalnız işletme "sonra eşle"yi açtıysa (`offline.cardLater`,
+varsayılan kapalı) ve bağımsız ödeme cihazından çekildiyse alınır. Diğer
+yöntemler, ödeme silme, iade, yeniden açma, bölme ve kalem bazlı ödeme
+"İnternet gerekli: …" ile kapalıdır.
+
+| Kural | Ayrıntı |
+| --- | --- |
+| Kayıt | `PAY` kuyruğa girer: `mode: 'AMOUNT'`, `amount`, nakitte `tendered`, `expectedRemaining` (cihazın gördüğü kalan), kartta `matchLater: true`; `clientOpId`, `offline: true`, `clientAt`. Aynı `clientOpId` sunucuda tek ödeme satırıdır (`pos_ticket_payments (account_id, client_op_id)` tekil). |
+| Para üstü | Cihazda hesaplanır ve "Ödeme alındı" ekranında gösterilir; sunucu aynı `tendered` ile aynı para üstünü yazar. |
+| Kapanış | Kalan sıfırlanır ve "ödeme tamamlanınca kapat" açıksa adisyon cihazda "Kapandı (kuyrukta)" olur: açık listelerden ve masa planından düşer (masa cihazda boşalır); iade / yeniden açma düğmeleri gizlenir. Sunucu kuyruğu alınca adisyon `PAID` olur. |
+| Kısmi nakit | Alınır; adisyon açık kalır ("Kuyruğa yazıldı: Nakit ₺X alındı, kalan ₺Y"). Kalanı bağlantı gelince başka yöntemle de ödenebilir. |
+| Kapanış zamanı | Sunucu, cihaz saati güvenli sınırdaysa (`offline-time.ts`: şimdiden ileri değil, en çok 12 sa geride, cihazdaki açılıştan 5 dk'dan önce değil) kapanışı cihaz saatine yazar; değilse sunucu saati. İş günü adisyonun iş günüdür: gece yarısını aşan kesintide ödeme alındığı güne düşer. |
+| Sunucu denetimi | Kuyruktan gelen ödemede nakit dışı yöntem `POS_OFFLINE_PAYMENT_KIND` (400), bölme/kalem kipi `POS_OFFLINE_PAYMENT_MODE` (400), çevrimiçi "sonra eşle" `POS_MATCH_LATER_ONLINE` (400), kalan değişmişse `POS_OFFLINE_PAY_STALE` (409; `remaining`, `expectedRemaining`, `amount`, `total`). Kuyruğa yazılmış nakit, ayar sonradan kapatılsa da reddedilmez: para kasaya girmiştir. |
+| Yanıt kaybı (çift tahsilat yok) | Gönderilmiş olabilecek (`maybeSent`) ödeme yeniden gönderilmeden önce `GET /pos/ops/:clientOpId` ile sorulur: uygulanmışsa adisyon sunucudan alınır, yeniden gönderilmez; uygulanmamışsa aynı anahtarla gider. Çevrimiçi ödemede yanıt kaybolursa da önce sorulur; sunucuya ulaşılamıyorsa nakit aynı `clientOpId` ile kuyruğa yazılır, nakit dışında "Ödeme sonucu bilinmiyor" denir ve bağlantı gelince yeniden sorulur. |
+
+## 15. Ödeme çakışması ve kasa farkı (POS-10b)
+
+Ödeme **hiçbir zaman** sessizce atılmaz ve "Vazgeç" seçeneği yoktur: para
+müşteriden alınmıştır. Çakışma ekranı alınan tutarı, cihazdaki ve
+sunucudaki kalanı gösterir; seçenekler tutarla yazılır.
+
+| Durum | Seçenekler |
+| --- | --- |
+| Sürüm farkı, adisyon açık | Güncel sürümle yeniden gönderilir (kalan denetimi sunucuda). |
+| Kalan değişti, alınan ≤ yeni kalan | *Alınan ₺X nakdi bu adisyona işle* / *₺X müşteriye geri verildi* / *₺X kasada fazla olarak kalsın* |
+| Kalan değişti, alınan > yeni kalan | *Kalanı (₺Y) işle, fazlasını (₺Z) müşteriye iade et* / iade / kasada fazla |
+| Adisyon başka cihazda kapandı, iptal, bulunamadı, kalan başka yerde ödendi | *müşteriye geri verildi* / *kasada fazla* |
+| Kilit, bekleyen marş, geçici 403 | *Devral* (yetkiliyse) / *Yeniden dene* / kasa farkı |
+
+"Kasa farkı" seçenekleri `POST /pos/offline/cash-diffs`
+`{ clientOpId, ticketId?, paymentMethodId?, amount, resolution: REFUNDED|KEPT, reason: TICKET_CLOSED|AMOUNT_CHANGED|OVERPAID, note?, clientAt? }`
+ile RLS'li `pos_cash_diffs` tablosuna yazılır (denetim `pos.offline_cash_diff`).
+Aynı `clientOpId` ikinci kez aynı kaydı döner; ödeme o anahtarla zaten
+işlendiyse (fazlası dışında) 409 `POS_OP_APPLIED`: aynı para hem adisyona
+hem farka yazılmaz. Onay iste­yen seçenekler (iade/kasada fazla, kısmi)
+ikinci dokunuşla onaylanır.
+
+## 16. Kasa ve gün sonu mutabakatı (POS-10b)
+
+- Cihaz kuyruğunun özeti bağlantı varken her kuyruk değişikliğinde (1,5 sn
+  birleştirilerek) `POST /pos/terminal/queue-status { pending, payments, paymentTotal, oldestAt }`
+  ile terminale yazılır (`pos_terminals.queue_*`).
+- Finans kasa kapanışı uyarıları (`closings.service.ts` `posOfflineWarnings`):
+  `POS_OFFLINE_QUEUE` (bir cihazda gönderilmemiş ödeme var; gönderim uyarı
+  onayı, finans onayı gerekçe ister — `STALE_DATA` gibi), `POS_OFFLINE_PAYMENTS`
+  (o gün çevrimdışı alınıp işlenen ödemeler: sayı, tutar),
+  `POS_CARD_UNMATCHED` (eşlenecek kartlar), `POS_CASH_DIFFS` (kasada fazla /
+  iade toplamları). Panelde uyarı rengi: kuyruk ve eşlenmemiş kart sarı,
+  diğerleri bilgi.
+- Sunucu hiç geri bağlanmayan cihazın kuyruğunu bilemez: uyarı yalnız son
+  bildirimi gösterir.
+- **POS-8 kasası:** sunucu nakdi yalnız şubenin açık kasasıyla alır
+  (veritabanı kuralı `pos_check_drawer`: `DRAWER_REQUIRED`, gün sonu
+  alındıysa `DAY_CLOSED`). Cihaz kasa durumunu bağlantı varken öğrenir ve
+  saklar (girişte, her eşitleme sonunda, bağlantı gelince, çevrimiçi nakit
+  denemesinde; IndexedDB `meta.drawer`). **Kesikte nakit yalnız son
+  eşitlemede kasa açıksa** alınır; kapalıysa "Kasa başlatılmamış:
+  çevrimdışıyken nakit alınamaz", hiç öğrenilmediyse "Kasa durumu
+  bilinmiyor" yazar (kasa ucu olmayan eski sunucuda kural yoktur).
+- Kuyruktaki nakit sunucuda `DRAWER_REQUIRED` alırsa çakışma ekranı
+  *Kasayı başlattım, yeniden dene* (aynı `clientOpId`, çift tahsilat yok) ya
+  da kasa farkı sunar; `DAY_CLOSED` alırsa yalnız kasa farkı (diğer
+  komutlarda *Yeni adisyona aktar* / *Vazgeç*). Toplu yeniden oynatma bu
+  veritabanı hatalarını 409'a çevirir; kuyruk durmaz.
+- Nakit, eşitlendiği anda açık kasa oturumuna ve adisyonun iş gününe
+  yazılır (kapanış zamanı §14); beklenen nakde ve X/Z'ye girer.
+- Gün sonu (Satış ekranı › Kasa ve gün sonu): `GET /pos/day-end`
+  `control.offline` = cihaz kuyrukları, o gün çevrimdışı alınan ödemeler,
+  eşlenecek kartlar, kasa farkları. Bir cihaz kuyruğunda ödeme bildirdiyse
+  Z `409 POS_OFFLINE_QUEUE` ile durur; ekranda kırmızı uyarı ve *Bekleyemiyorum,
+  bilerek kapat* (`offlineQueueAck: true`); bu durumda Z hareketine
+  `offlineQueue` yazılır. Z sonrası gelen o günün nakdi `DAY_CLOSED` → kasa
+  farkı.
+
+## 17. Yazdırma kuyruğu ve mutfak (POS-10b)
+
+Sözleşme (`offline/printQueue.ts`, IndexedDB `meta` deposunda `printq`):
+
+```ts
+{
+  id: `${clientOpId}:${'RECEIPT' | 'KITCHEN'}`; // tekil; sunucudaki POS-6 işinin dedupeKey'i de `<clientOpId>:<yazıcı>:<tür>`
+  opId; kind; ticketId; label;                   // "Ç-2 · Nakit ₺120,00"
+  status: 'waiting' | 'sent' | 'printed' | 'failed' | 'none';
+  createdAt; updatedAt; serverJobIds?; error?;
+}
+```
+
+- Durum metinleri: Bekliyor / Gönderildi / Basıldı / Hata / Yazdırma yok.
+  Kaynak: `GET /pos/ops/:clientOpId` yanıtındaki `print.jobs` (POS-6
+  durumları: PENDING/DISPATCHED/RECEIVED → Gönderildi, PRINTED → Basıldı,
+  FAILED → Hata, hepsi CANCELLED ya da iş yok → Yazdırma yok; işlem
+  uygulanmadıysa Bekliyor). 10 sn'de bir ve her eşitleme sonunda yenilenir.
+- "Yeniden dene" sunucudaki işi `POST /pos/print/jobs/:id/retry` ile kuyruğa
+  geri koyar. Bitmiş işler 24 sa sonra listeden düşer; bekleyen iş
+  kaldırılamaz. Geçici adisyon kimliği sunucununkine çevrilir.
+- Bağlantı panelinde "Yazdırma kuyruğu" bölümü (durum rozeti, hata metni,
+  Yeniden dene). Testler için `FakePrinter` (uygula / hata / bas / yeniden dene).
+- Mutfak: kesikken eklenen ürünlerin adisyonu kuyruk boşalınca
+  `offline.kitchenOnSync` ayarına göre `AUTO` ise kendiliğinden `SEND` edilir,
+  `ASK` (varsayılan) ise "Mutfağa gönder…" bildirimi ve bağlantı panelinde
+  "Mutfağa gönderilmeyi bekleyenler" (Mutfağa gönder / Gönderme) çıkar.
+  Gönderim yeni `clientOpId` ile; mutfak fişi de yazdırma kuyruğuna girer.
+
+## 18. Raporlarda işaret ve kart eşleme (POS-10b)
+
+- Satış ekranı "Önceki adisyonlar": "Çevrimdışı" rozeti (adisyon çevrimdışı
+  açıldı ya da ödemesi çevrimdışı alındı), süzgeç *Çevrimdışı: Tümü / Yalnız
+  çevrimdışı / Çevrimdışı hariç* (`/pos/receipts?offline=only|exclude`),
+  ayrıntıda ödeme satırında "çevrimdışı" ve "kart eşlenecek".
+- Panel › Ödeme raporları › Ödemeler: "Çevrimdışı" rozeti (cihaz saatiyle),
+  süzgeçler *Çevrimdışı* (`offline=only|exclude`) ve *Kart eşleme*
+  (`match=UNMATCHED|MATCHED|NOT_FOUND`), CSV'de iki sütun. "Eşlenecek" kart
+  satırında **Eşle**: *Cihaz raporunda var* (son 4 hane, onay kodu isteğe
+  bağlı) ya da *Cihaz raporunda yok* (açıklama zorunlu; ödeme silinmez)
+  → `POST /pos-admin/tickets/:id/payments/:paymentId/match` (`POS_PAYMENT_EDIT`,
+  denetim `pos.offline_card_matched`, adisyon olayı `PAYMENT_MATCH`).
+- Panel › Ödeme raporları › **Kasa farkı** sekmesi
+  (`/pos-admin/reports/cash-diffs`, sayfalı, CSV): kayıt ve cihaz saati, fiş,
+  şube/terminal, karar, neden, personel, tutar; özet kasada fazla / iade.
+- Panel fiş ayrıntısındaki adisyon düzeltme kartı: "Çevrimdışı" ve "Kart
+  ödemesi eşlenecek" rozetleri, ödeme satırında "Çevrimdışı alındı (saat)".
+- Panel › Satış ekranı › Ayarlar: **Çevrimdışı satış** kartı (açık/kapalı,
+  en uzun kesinti 30–720 dk, nakit, kart "sonra eşle", mutfağa gönderme)
+  → `PUT /pos/settings { businessId, offline }`.
+- Not (POS-10a hatası, burada düzeltildi): terminal çevrimdışı ayarını
+  `settings.offline` yerine yanlış yerden okuyordu; işletme ayarı terminale
+  hiç geçmiyordu (`TerminalApp.tsx`).
+
+## 19. Testler (POS-10b)
+
+- API e2e: `apps/api/test/pos-offline-payment.e2e-spec.ts` (aynı paket iki
+  kez → tek ödeme satırı; yanıt kaybı → `GET /pos/ops` ile sorgu, ikinci
+  ödeme yok; kalan değişti → 409; adisyon kapandı → kasa farkı tekil, RLS'li,
+  işlenmiş ödemeye fark yok; nakit dışı ret ve "sonra eşle" + panel eşleme;
+  cihaz saati sınır dışı → sunucu saati, rapor ve fiş listesinde işaret; gün
+  sonu kuyruk uyarısı ve gerekçe; POS-8 gün sonu `POS_OFFLINE_QUEUE` ve
+  bilerek kapatma, Z sonrası kuyruk `DAY_CLOSED` 409). Ayar beklentileri
+  `pos-offline-replay.e2e-spec.ts`te.
+- Web birim (fake-indexeddb): `offline/printQueue.test.ts` (tekil iş kimliği,
+  kalıcılık, sahte yazıcı durumları, 24 sa temizlik), `rebase.test.ts`
+  (ödeme çakışma seçenekleri, tutarlı metinler), `sync.test.ts` (gönderilmiş
+  olabilecek ödeme önce sorulur). Bileşen: `PosOfflinePayment.test.tsx`
+  (kesikte nakit + para üstü + "Kapandı (kuyrukta)" → tek ödeme; nakit
+  kapalıysa "İnternet gerekli"; yanıt kaybı; adisyon kapandı → kasa farkı;
+  kalan değişti → bu adisyona işle; kasa kapalıyken kesikte nakit yok;
+  `DRAWER_REQUIRED` → "Kasayı başlattım, yeniden dene" → tek ödeme; çevrimiçi
+  adisyona kesikte eklenen ürün ödeme tutarına girer), `drawer/Drawer.test.tsx`
+  (gün sonunda çevrimdışı uyarılar ve bilerek kapatma), `posPayments.test.tsx` (rozet, süzgeç,
+  eşleme, kasa farkı sekmesi), `posSettings.test.tsx` (çevrimdışı kartı).
+  Ortak sahte sunucu: `pages/pos/offlineTestKit.tsx`.
+- Playwright: `apps/web/e2e/scenarios/g-offline-cash.mjs` — çevrimiçi
+  adisyon, kesikte ürün + nakit (hazır tutar, para üstü) → "Kapandı
+  (kuyrukta)" → bağlan → sunucuda tek nakit ödeme satırı (çevrimdışı,
+  `client_op_id`, `client_at`), adisyon `PAID`, kopya işlem yok.
+
+## 20. Yapılmayanlar (POS-10b)
+
+| Madde | Neden | Nerede kapanacak |
+| --- | --- | --- |
+| Gerçek yazıcı / ÖKC ile çevrimdışı fiş basımı (kesikte cihazdan doğrudan yazdırma) | Yazıcı ve ÖKC sunucu kuyruğundan (POS-6/9) gider; yerel ağ köprüsü yok. Kesikte fiş bağlantı gelince basılır, durum yazdırma kuyruğunda izlenir. | Yerel ağ sunucusu / kasa ajanı (POS-10 sonrası) |
+| Kesikte kart terminali (entegre POS cihazı), cari, sadakat, personel puanı, bölme ve kalem bazlı ödeme | Sunucu ya da cihaz doğrulaması ister | Yerel ağ sunucusu ile yeniden değerlendirilir |
+| Kesikte kasa açma, ara çekim, gider, gün sonu | POS-8 kasası şube geneli ve sunucuda kilitli | Kapsam dışı (bilinçli) |
+| Hiç geri bağlanmayan cihazın kuyruğunu sunucunun bilmesi | Sunucu yalnız son bildirimi görür | Kapanmaz (uyarı metni bunu söyler) |
+| Bağımsız kart cihazının gün sonu dosyasıyla otomatik eşleme | Banka/cihaz entegrasyonu yok; eşleme elle | Banka mutabakatı işi |
+| Playwright testlerinin CI'da koşması | CI'da tarayıcı ve ek veritabanı yok | CI işi |

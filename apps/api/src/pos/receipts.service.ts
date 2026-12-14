@@ -92,6 +92,8 @@ export class PosReceiptsService {
       ...(q.number ? { number: q.number } : {}),
       ...(q.method ? { payments: { some: { paymentMethodId: q.method, status: { in: PAID_STATUSES } } } } : {}),
       ...(q.staff ? { OR: [{ openedByMembershipId: q.staff }, { waiterMembershipId: q.staff }, { payments: { some: { takenByMembershipId: q.staff, status: { in: PAID_STATUSES } } } }] } : {}),
+      // POS-10b: çevrimdışı işareti (adisyon çevrimdışı açıldı ya da ödemesi çevrimdışı alındı).
+      ...(q.offline === 'only' ? { AND: [{ OR: [{ offline: true }, { payments: { some: { offline: true } } }] }] } : q.offline === 'exclude' ? { offline: false, payments: { none: { offline: true } } } : {}),
     };
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const [total, rows, sums] = await Promise.all([
@@ -175,5 +177,7 @@ export function receiptRow(v: View) {
     closedByName: v.closedByName,
     waiterName: v.waiterName,
     terminalName: v.terminalName,
+    /** POS-10a/10b: adisyon çevrimdışı açıldı ya da ödemesi çevrimdışı alındı ("Çevrimdışı" işareti). */
+    offline: v.offline || v.payments.some((p) => p.offline),
   };
 }

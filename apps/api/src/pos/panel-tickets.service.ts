@@ -21,6 +21,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { actorName } from '../stock/stock-common';
@@ -78,6 +79,8 @@ export const EVENT_LABEL: Record<string, string> = {
   PAYMENT_RESULT: 'Terminal yanıtı',
   PAYMENT_VOID_RESULT: 'Cihazda iptal yanıtı',
   PAYMENT_CHECK: 'Terminal sorgusu',
+  // POS-10b
+  PAYMENT_MATCH: 'Kart ödemesi eşlendi (sonra eşle)',
   PAYMENT_CANCEL: 'Terminal isteği iptal edildi',
 };
 
@@ -115,6 +118,13 @@ export interface ReasonBody {
 }
 export interface RemoveBody extends ReasonBody {
   quantity?: number;
+}
+/** POS-10b: "sonra eşle" kart ödemesinin sonucu. */
+export interface MatchBody {
+  result: 'MATCHED' | 'NOT_FOUND';
+  cardLast4?: string | null;
+  authCode?: string | null;
+  note?: string | null;
 }
 
 @Injectable()
@@ -336,6 +346,8 @@ export class PosPanelTicketsService {
           removeLine: has('POS_VOID'),
           reopen: has('POS_REOPEN'),
           voidPayment: has('POS_PAYMENT_VOID'),
+          /** POS-10b: "sonra eşle" kart ödemesini eşleme. */
+          matchPayment: has('POS_PAYMENT_EDIT'),
         },
         /** POS-6: fiş yazdırma. */
         printable: false,
@@ -367,6 +379,41 @@ export class PosPanelTicketsService {
     } finally {
       await this.release(ctx, id);
     }
+  }
+
+  /**
+   * POS-10b: çevrimdışıyken bağımsız cihazdan çekilen ("sonra eşle") kart
+   * ödemesini cihazın gün sonu kaydıyla eşler. MATCHED: son 4 hane / onay
+   * kodu yazılır. NOT_FOUND: cihaz kaydında yok — ödeme silinmez (adisyon
+   * kapanmış olabilir); yönetici iade ya da ödeme silme ile düzeltir, durum
+   * raporda kalır. Para tutarı değişmediğinden kasa kapanışı kilidi aranmaz.
+   */
+  async matchPayment(access: Access, id: string, paymentId: string, body: MatchBody) {
+    this.assertModule(access);
+    const ctx = await this.db.run({ accountId: access.accountId }, async (tx) => {
+      const head = await this.head(tx, id);
+      this.assertScope(access, 'POS_PAYMENT_EDIT', head);
+      const ctx = await this.ctxFor(tx, access, head);
+      const p = await tx.posTicketPayment.findUnique({ where: { id: paymentId }, select: { ticketId: true, matchStatus: true, name: true, amount: true } });
+      if (!p || p.ticketId !== id) throw new NotFoundException({ statusCode: 404, code: 'POS_PAYMENT_NOT_FOUND', message: 'Ödeme bulunamadı.' });
+      if (!p.matchStatus) throw conflict('POS_PAYMENT_NOT_MATCHABLE', 'Bu ödeme "sonra eşle" ile alınmadı; eşlenecek bir şey yok.');
+      const at = this.now();
+      await tx.posTicketPayment.update({
+        where: { id: paymentId },
+        data: {
+          matchStatus: body.result,
+          matchedAt: at,
+          matchedByName: ctx.staffName,
+          matchNote: body.note?.trim() || null,
+          ...(body.result === 'MATCHED' && body.cardLast4 ? { cardLast4: body.cardLast4 } : {}),
+          ...(body.result === 'MATCHED' && body.authCode ? { authCode: body.authCode } : {}),
+        },
+      });
+      await audit(tx, access, { action: 'pos.offline_card_matched', entityType: 'PosTicketPayment', entityId: paymentId, meta: { ticketId: id, from: p.matchStatus, to: body.result, amount: p.amount, name: p.name } });
+      return ctx;
+    });
+    await this.logEvent(ctx, id, 'PAYMENT_MATCH', { paymentId, result: body.result, ...(body.note ? { note: body.note } : {}) });
+    return { ticket: await this.fresh(ctx, id) };
   }
 
   /** Adisyonu kapat: kalan 0 olmalı (409 TICKET_UNBALANCED / PAYMENT_PENDING). */

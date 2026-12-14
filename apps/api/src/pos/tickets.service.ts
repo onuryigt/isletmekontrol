@@ -74,6 +74,7 @@ import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
+import { clientTime } from './offline-time';
 
 export const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
@@ -301,6 +302,10 @@ export function ticketView(t: TicketRow) {
       lineShares: (p.lineShares as { lineId: string; quantity: number; amount: number }[] | null) ?? null,
       takenByName: p.takenByName,
       createdAt: p.createdAt,
+      // POS-10b: çevrimdışı alındı mı, cihaz saati, kart "sonra eşle" durumu.
+      offline: p.offline,
+      clientAt: p.clientAt,
+      matchStatus: p.matchStatus,
     })),
   };
 }
@@ -356,16 +361,8 @@ const sentError = (line: { id: string; name: string }) =>
 const idTakenError = () =>
   new ConflictException({ statusCode: 409, code: 'POS_TICKET_ID_TAKEN', message: 'Bu adisyon kimliği başka bir işlemde kullanılmış; adisyon yeni kimlikle açılmalı.' });
 
-/** POS-10a: cihaz saati en çok bu kadar ileride olabilir; fazlası sunucu saatine çekilir (reddedilmez). */
-export const CLIENT_CLOCK_SKEW_MS = 5 * 60_000;
-
-/** Kuyruktan gelen işlemin cihaz saati: yoksa ya da bozuksa null, 5 dk'dan çok ilerideyse şimdiki an. */
-export function clientTime(raw: string | undefined | null, now = Date.now()): Date | null {
-  if (!raw) return null;
-  const at = new Date(raw).getTime();
-  if (!Number.isFinite(at)) return null;
-  return new Date(at > now + CLIENT_CLOCK_SKEW_MS ? now : at);
-}
+// POS-10a: cihaz saati (ayrı dosyada; ödeme motoru da kullanır).
+export { CLIENT_CLOCK_SKEW_MS, clientTime } from './offline-time';
 
 const roleError = (role: TerminalRole, what: string) =>
   new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
@@ -583,6 +580,11 @@ export class PosTicketsService {
 
   get(ctx: StaffCtx, id: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => ticketView(await this.load(tx, ctx, id)));
+  }
+
+  /** POS-10b: açık işlem içinde adisyonun görünümü (işlem sorgusu `GET /pos/ops/:clientOpId`). */
+  async viewIn(tx: Tx, ctx: StaffCtx, id: string): Promise<TicketView> {
+    return ticketView(await this.load(tx, ctx, id));
   }
 
   /** Şubenin açık adisyonları ya da bugünkü son kapananlar. */

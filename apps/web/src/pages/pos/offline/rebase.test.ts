@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Ticket, TicketLine } from '../../../lib/pos';
-import { lineUnchanged, rebase } from './rebase';
+import { lineUnchanged, payOptionText, rebase } from './rebase';
 
 const line = (o: Partial<TicketLine> = {}): TicketLine =>
   ({ id: 'l1', menuItemId: 'cay', name: 'Çay', quantity: 1, note: null, sent: false, unitPrice: 1500, total: 1500, displayTotal: 1500, displayUnitPrice: 1500, taxRateBp: 1000, children: [], ...o }) as TicketLine;
@@ -83,5 +83,54 @@ describe('yeniden uygulama kuralları (rebase, §3)', () => {
 
   it('401 oturum: PIN istenir', () => {
     expect(rebase({ kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }, err(401, 'POS_SESSION_REQUIRED'), opts)).toEqual({ action: 'auth' });
+  });
+});
+
+describe('ödeme çakışması (POS-10b)', () => {
+  const pay = { type: 'PAY', paymentMethodId: 'pm-cash', amount: 2000, mode: 'AMOUNT', tendered: 2000, expectedRemaining: 2000 } as const;
+  const open = (total: number, paidTotal = 0) => ({ id: 't1', number: 12, version: 7, status: 'OPEN', total, paidTotal, lines: [] }) as unknown as Ticket;
+  const money = (k: number) => `${(k / 100).toFixed(2)} ₺`;
+
+  it('sürüm farkı ama adisyon açık: güncel sürümle yeniden gönderilir (beklenen kalan sunucuda denetlenir)', () => {
+    expect(rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'TICKET_VERSION', { ticket: open(2000) }), opts)).toMatchObject({ action: 'resend' });
+  });
+
+  it('adisyon kapandı: yalnız kasa farkı seçenekleri; ödeme asla "vazgeç" ile düşmez', () => {
+    const d = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'TICKET_CLOSED', { ticket: { ...open(2000), status: 'PAID' } }), opts);
+    expect(d).toMatchObject({ action: 'conflict', conflict: { kind: 'payment', options: ['pay_diff_refunded', 'pay_diff_kept'], pay: { amount: 2000, remaining: 0, closed: true } } });
+  });
+
+  it('kalan değişti: tutar kalana sığıyorsa "bu adisyona işle", sığmıyorsa "kalanı işle, fazlasını iade et"', () => {
+    const up = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(8000), remaining: 8000, expectedRemaining: 2000 }), opts);
+    expect(up).toMatchObject({ action: 'conflict', conflict: { options: ['pay_apply', 'pay_diff_refunded', 'pay_diff_kept'], message: 'Ödeme işlenemedi: Adisyon bu arada başka cihazda değişti.' } });
+    const down = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(2000, 1500), remaining: 500, expectedRemaining: 2000 }), opts);
+    expect(down).toMatchObject({ conflict: { options: ['pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'] } });
+    const paidElsewhere = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { remaining: 0, expectedRemaining: 2000 }), opts);
+    expect(paidElsewhere).toMatchObject({ conflict: { options: ['pay_diff_refunded', 'pay_diff_kept'] } });
+  });
+
+  it('kilit: devral / yeniden dene ya da kasa farkı', () => {
+    const d = rebase({ kind: 'COMMAND', cmd: pay }, err(423, 'TICKET_LOCKED', { lock: { name: 'Ali Demir' } }), opts);
+    expect(d).toMatchObject({ conflict: { options: ['takeover', 'retry', 'pay_diff_refunded', 'pay_diff_kept'] } });
+  });
+
+  it('seçenek metinleri tutarları söyler', () => {
+    const p = { amount: 12000, remaining: 3000, expectedRemaining: 12000, closed: false };
+    expect(payOptionText('pay_part_refunded', p, money).label).toBe('Kalanı (30.00 ₺) işle, fazlasını (90.00 ₺) müşteriye iade et');
+    expect(payOptionText('pay_apply', { ...p, remaining: 15000 }, money)).toEqual({ label: 'Alınan 120.00 ₺ nakdi bu adisyona işle', hint: 'Adisyon açık kalır: kalan 30.00 ₺. Başka tutar alınmaz.' });
+    expect(payOptionText('pay_apply', { ...p, remaining: 12000 }, money).hint).toBe('Adisyon kapanır. Başka tutar alınmaz.');
+    expect(payOptionText('pay_diff_kept', p, money).label).toBe('120.00 ₺ kasada fazla olarak kalsın');
+  });
+});
+
+describe('POS-8 kasası ve gün sonu (POS-10b)', () => {
+  const pay = { type: 'PAY', paymentMethodId: 'pm-cash', amount: 2000, mode: 'AMOUNT', expectedRemaining: 2000 } as const;
+  it('kasa başlatılmamış: "Kasayı başlattım, yeniden dene" ya da kasa farkı; gün kapandı: yalnız kasa farkı', () => {
+    const d = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'DRAWER_REQUIRED'), opts);
+    expect(d).toMatchObject({ action: 'conflict', conflict: { kind: 'payment', options: ['retry', 'pay_diff_refunded', 'pay_diff_kept'], pay: { drawer: true } } });
+    if (d.action !== 'conflict') throw new Error('çakışma bekleniyordu');
+    expect(payOptionText('retry', d.conflict.pay!, (k) => String(k)).label).toBe('Kasayı başlattım, yeniden dene');
+    expect(rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'DAY_CLOSED'), opts)).toMatchObject({ conflict: { options: ['pay_diff_refunded', 'pay_diff_kept'] } });
+    expect(rebase({ kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }, err(409, 'DAY_CLOSED'), opts)).toMatchObject({ conflict: { kind: 'closed', options: ['to_new_ticket', 'discard'] } });
   });
 });

@@ -104,7 +104,9 @@ describe('POS-3 masa durumu ve renk eşiği', () => {
 describe('POS-10a çevrimdışı ayarı', () => {
   it('eksik ya da geçersiz alan varsayılanı alır', () => {
     expect(readOffline(null)).toEqual(DEFAULT_OFFLINE);
-    expect(readOffline({ enabled: false, maxMinutes: 60 })).toEqual({ enabled: false, maxMinutes: 60, allowCash: true });
+    expect(readOffline({ enabled: false, maxMinutes: 60 })).toEqual({ enabled: false, maxMinutes: 60, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' });
+    expect(readOffline({ cardLater: true, kitchenOnSync: 'AUTO' })).toMatchObject({ cardLater: true, kitchenOnSync: 'AUTO' });
+    expect(readOffline({ kitchenOnSync: 'BAZEN' }).kitchenOnSync).toBe('ASK');
     expect(readOffline({ maxMinutes: 10, allowCash: 'evet' })).toEqual(DEFAULT_OFFLINE);
     expect(readOffline({ maxMinutes: 721 }).maxMinutes).toBe(240);
     expect(readOffline({ maxMinutes: 720 }).maxMinutes).toBe(720);

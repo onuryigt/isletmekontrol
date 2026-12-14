@@ -486,6 +486,8 @@ export const AUDIT_ACTIONS = {
   'pos.table_restored': 'Masa arşivden geri alındı',
   // POS-10a
   'pos.offline_sync': 'Satış terminali çevrimdışı kuyruğu eşitledi',
+  'pos.offline_cash_diff': 'Çevrimdışı alınan nakit adisyona işlenemedi: kasa farkı yazıldı',
+  'pos.offline_card_matched': 'Çevrimdışı alınan kart ödemesi eşlendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

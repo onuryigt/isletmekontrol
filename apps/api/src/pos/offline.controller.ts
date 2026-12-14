@@ -3,10 +3,10 @@
  * Kimlik diğer terminal uçlarıyla aynı: `Authorization: Bearer ipt_...` ve
  * `X-Pos-Session: pss_...` (işlemler oturumdaki personelin adına uygulanır).
  */
-import { Body, Controller, Headers, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 
 import { Public } from '../common/decorators';
-import { ReplayDto, SyncReportDto } from './offline.dto';
+import { CashDiffDto, QueueStatusDto, ReplayDto, SyncReportDto } from './offline.dto';
 import { PosOfflineService } from './offline.service';
 import { PosAuthService } from './pos-auth.service';
 
@@ -31,5 +31,29 @@ export class PosOfflineController {
   async syncReport(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: SyncReportDto) {
     const ctx = await this.auth.staff(authorization, session);
     return this.offline.report(ctx, dto);
+  }
+
+  // ---- POS-10b ----
+
+  /** İşlem bu anahtarla sunucuda uygulandı mı (yanıtı kaybolan ödeme yeniden denenmeden önce sorulur). */
+  @Get('ops/:clientOpId')
+  async opStatus(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Param('clientOpId', new ParseUUIDPipe()) clientOpId: string) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.offline.opStatus(ctx, clientOpId);
+  }
+
+  /** Kuyruktaki nakit adisyona işlenemedi: kasa farkı (müşteriye iade ya da kasada fazla). */
+  @Post('offline/cash-diffs')
+  async cashDiff(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: CashDiffDto) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.offline.cashDiff(ctx, dto);
+  }
+
+  /** Terminalin kuyruk özeti (gün sonu uyarısı). */
+  @Post('terminal/queue-status')
+  @HttpCode(200)
+  async queueStatus(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: QueueStatusDto) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.offline.queueStatus(ctx, dto);
   }
 }

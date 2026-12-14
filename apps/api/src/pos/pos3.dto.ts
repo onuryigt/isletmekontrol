@@ -121,6 +121,10 @@ export class OfflineSettingsDto {
   @Max(OFFLINE_MINUTES_MAX, { message: 'Çevrimdışı satış süresi 30–720 dakika arasında tam sayı olmalı.' })
   maxMinutes?: number;
   @IsOptional() @IsBoolean({ message: 'Çevrimdışı nakit ödeme açık/kapalı olmalı.' }) allowCash?: boolean;
+  /** POS-10b: kesikken kart "sonra eşle". */
+  @IsOptional() @IsBoolean({ message: 'Çevrimdışı kart (sonra eşle) açık/kapalı olmalı.' }) cardLater?: boolean;
+  /** POS-10b: bağlantı gelince mutfağa gönderme: AUTO ya da ASK. */
+  @IsOptional() @IsIn(['AUTO', 'ASK'], { message: 'Mutfağa gönderme AUTO ya da ASK olmalı.' }) kitchenOnSync?: 'AUTO' | 'ASK';
 }
 
 export class PutSettingsDto {

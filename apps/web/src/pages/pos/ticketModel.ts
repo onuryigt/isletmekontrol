@@ -25,6 +25,10 @@ export interface PendingOp {
   cmd: TicketCommand;
   /** POS-10a: kalıcı kuyrukta bekliyor (gönderilmiyor; kalem düzenlenebilir, "Kuyrukta" rozeti). */
   queued?: boolean;
+  /** POS-10b: kalıcı kuyruktan (gönderiliyor olsa da): kuyruktaki ödeme yanıt gelene kadar görünümde kalır. */
+  outbox?: boolean;
+  /** POS-10b: bu ödeme adisyonu cihazda kapatır (kalan sıfırlandı ve otomatik kapanış açık). */
+  closes?: boolean;
 }
 
 /**
@@ -255,8 +259,62 @@ export function applyOptimistic(
     }
   }
   const base = ticket ?? EMPTY;
-  if (!touched) return base;
-  return { ...base, lines, ...retotal(lines, ticket) };
+  const pays = pending.filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } => p.cmd.type === 'PAY' && !!p.outbox);
+  if (!touched && !pays.length) return base;
+  const totals = touched ? retotal(lines, ticket) : null;
+  // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
+  const next: TicketView = totals ? { ...base, lines, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : base;
+  return pays.length ? applyQueuedPayments(next, pays) : next;
+}
+
+/**
+ * POS-10b: kuyruktaki (çevrimdışı) ödemeler. Tutar cihazda alınan nakittir
+ * (`AMOUNT`, sunucu başka tutar almaz); para üstü alınan − tutar. Kalan 0
+ * olunca adisyon yerelde kapanır: `status: 'PAID'`, `queuedClose` ("Kapandı
+ * (kuyrukta)"). Sunucu yanıtı gelince sunucunun hali geçer.
+ */
+export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Extract<TicketCommand, { type: 'PAY' }>; closes?: boolean }[]): TicketView {
+  let paid = t.paidTotal ?? 0;
+  let change = t.changeGiven ?? 0;
+  let tip = t.tipTotal ?? 0;
+  const payments = [...(t.payments ?? [])];
+  for (const { opId, cmd } of pays) {
+    const amount = cmd.amount ?? 0;
+    const ptip = cmd.tip ?? 0;
+    const tendered = cmd.tendered ?? null;
+    const ch = tendered !== null ? Math.max(0, tendered - amount - ptip) : 0;
+    paid += amount;
+    change += ch;
+    tip += ptip;
+    payments.push({
+      id: `tmp-pay-${opId}`,
+      kind: cmd.matchLater ? 'CARD' : 'CASH',
+      name: cmd.matchLater ? 'Kart (sonra eşle)' : 'Nakit',
+      amount,
+      tendered,
+      change: ch,
+      tip: ptip,
+      takenByName: '',
+      createdAt: new Date().toISOString(),
+      status: 'SUCCESS',
+      mode: 'AMOUNT',
+      offline: true,
+      matchStatus: cmd.matchLater ? 'UNMATCHED' : null,
+      queued: true,
+    });
+  }
+  const pendingTotal = t.pendingTotal ?? 0;
+  const remaining = Math.max(0, t.total - paid - pendingTotal);
+  const closed = t.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && t.total > 0 && pays.some((p) => p.closes !== false);
+  return {
+    ...t,
+    payments,
+    paidTotal: paid,
+    changeGiven: change,
+    tipTotal: tip,
+    remaining,
+    ...(closed ? { status: 'PAID' as const, closedAt: new Date().toISOString(), queuedClose: true, canClose: false } : {}),
+  };
 }
 
 function pendingLine(

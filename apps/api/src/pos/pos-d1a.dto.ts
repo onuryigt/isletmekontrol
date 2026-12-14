@@ -20,6 +20,8 @@ export class ReceiptQueryDto {
   /** Adisyon numarası. */
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(99_999_999) number?: number;
   @IsOptional() @IsIn(['ALL', 'PAID', 'CANCELLED']) status?: 'ALL' | 'PAID' | 'CANCELLED';
+  /** POS-10b: yalnız çevrimdışı açılan ya da ödemesi çevrimdışı alınan adisyonlar. */
+  @IsOptional() @IsIn(['only', 'exclude']) offline?: 'only' | 'exclude';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(5) @Max(50) pageSize?: number;
 }

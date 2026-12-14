@@ -169,6 +169,11 @@ export interface AdminTicketPayment {
   edited?: boolean;
   takenByName?: string | null;
   createdAt?: string;
+  /** POS-10b: çevrimdışı alındı (cihaz saati `clientAt`). */
+  offline?: boolean;
+  clientAt?: string | null;
+  /** POS-10b: kart "sonra eşle" durumu. */
+  matchStatus?: string | null;
 }
 
 export interface AdminRefund {
@@ -214,6 +219,8 @@ export interface AdminTicket {
   id: string;
   number: number;
   status: AdminTicketStatus;
+  /** POS-10a: çevrimdışı açıldı. */
+  offline?: boolean;
   version?: number;
   openedAt?: string;
   closedAt?: string | null;
@@ -470,7 +477,7 @@ export function pointsOf(text: string): number | null | undefined {
 
 // ---- Raporlar ----
 
-export type ReportTab = 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
+export type ReportTab = 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'cash-diffs' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
 
 export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = [
   { value: 'payments', slug: 'odemeler', label: 'Ödemeler' },
@@ -478,6 +485,7 @@ export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = 
   { value: 'refunds', slug: 'iadeler', label: 'İadeler' },
   { value: 'unpaid', slug: 'odenmez', label: 'Ödenmez' },
   { value: 'pending', slug: 'bekleyen', label: 'Bekleyen' },
+  { value: 'cash-diffs', slug: 'kasa-farki', label: 'Kasa farkı' },
   { value: 'point-sales', slug: 'puanla', label: 'Puan ile satışlar' },
   { value: 'staff-consumption', slug: 'personel', label: 'Personel tüketimi' },
   { value: 'loyalty-products', slug: 'sadakat-urunleri', label: 'Loyalty ürünleri' },
@@ -500,7 +508,18 @@ export interface ReportFilters {
   categoryId: string;
   /** Cari bakiyeleri: yalnız vadesi geçmiş. */
   overdue: boolean;
+  /** POS-10b ödemeler: çevrimdışı alınanlar ('only' | 'exclude' | ''). */
+  offline: string;
+  /** POS-10b ödemeler: kart "sonra eşle" durumu (UNMATCHED, MATCHED, NOT_FOUND). */
+  match: string;
 }
+
+/** POS-10b: kart "sonra eşle" durumları. */
+export const MATCH_TEXT: Record<string, { label: string; status: 'behind' | 'ontrack' | 'critical' }> = {
+  UNMATCHED: { label: 'Eşlenecek', status: 'behind' },
+  MATCHED: { label: 'Eşlendi', status: 'ontrack' },
+  NOT_FOUND: { label: 'Cihazda bulunamadı', status: 'critical' },
+};
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -531,6 +550,8 @@ export function parseReportFilters(p: URLSearchParams, now = new Date()): Report
     groupBy: pick('kirilim', ['STAFF', 'ITEM', 'DAY']),
     categoryId: pick('kategori'),
     overdue: p.get('vade') === 'gecmis',
+    offline: pick('cevrimdisi', ['only', 'exclude']),
+    match: pick('esleme', ['UNMATCHED', 'MATCHED', 'NOT_FOUND']),
   };
 }
 
@@ -545,6 +566,8 @@ const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page' | 'overdue'>,
   removed: 'silinen',
   groupBy: 'kirilim',
   categoryId: 'kategori',
+  offline: 'cevrimdisi',
+  match: 'esleme',
 };
 
 export function reportSearch(f: ReportFilters): URLSearchParams {
@@ -560,7 +583,7 @@ export function reportSearch(f: ReportFilters): URLSearchParams {
 export const REPORT_PAGE_SIZE = 50;
 
 /** Sayfalı ve sunucuda CSV veren raporlar (`payment-reports`); ötekiler tek seferde döner, CSV tarayıcıda. */
-export const PAGED_REPORTS: readonly ReportTab[] = ['payments', 'tips', 'refunds', 'unpaid', 'pending'];
+export const PAGED_REPORTS: readonly ReportTab[] = ['payments', 'tips', 'refunds', 'unpaid', 'pending', 'cash-diffs'];
 export const isPaged = (t: ReportTab) => PAGED_REPORTS.includes(t);
 
 /**
@@ -570,7 +593,7 @@ export const isPaged = (t: ReportTab) => PAGED_REPORTS.includes(t);
 export function reportPath(f: ReportFilters, businessId: string | undefined, extra: Record<string, string> = {}, paged = true): string {
   const tabFilters: Record<string, string | boolean | undefined> =
     f.tab === 'payments'
-      ? { status: f.state, methodId: f.method, bank: f.bank, source: f.source, deleted: f.removed === 'only' ? 'only' : f.removed === 'include' ? 'include' : 'exclude' }
+      ? { status: f.state, methodId: f.method, bank: f.bank, source: f.source, deleted: f.removed === 'only' ? 'only' : f.removed === 'include' ? 'include' : 'exclude', offline: f.offline || undefined, match: f.match || undefined }
       : f.tab === 'tips'
         ? { methodId: f.method }
         : f.tab === 'staff-consumption'

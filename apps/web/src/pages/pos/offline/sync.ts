@@ -51,6 +51,30 @@ export interface ReplayResult {
   error?: OpError;
 }
 
+/** POS-10b: `GET /pos/ops/:clientOpId` yanıtı. */
+export interface OpStatus {
+  clientOpId: string;
+  applied: boolean;
+  type?: string;
+  ticketId?: string;
+  ticket?: Ticket;
+  payment?: { id: string; kind: string; name: string; amount: number; tendered: number | null; change: number; status: string; offline: boolean; matchStatus: string | null } | null;
+  cashDiff?: { id: string; amount: number; resolution: string; reason: string } | null;
+  print?: { status: string; jobs: { id: string; kind: string; status: string; printerName: string | null; error: string | null }[] } | null;
+}
+
+/** POS-10b: `POST /pos/offline/cash-diffs` gövdesi. */
+export interface CashDiffBody {
+  clientOpId: string;
+  ticketId?: string;
+  paymentMethodId?: string;
+  amount: number;
+  resolution: 'REFUNDED' | 'KEPT';
+  reason: 'TICKET_CLOSED' | 'AMOUNT_CHANGED' | 'OVERPAID';
+  note?: string;
+  clientAt?: string;
+}
+
 export interface SyncTransport {
   open(body: OpenBody, token: string): Promise<TicketResult>;
   command(ticketId: string, body: ReplayCommandBody, token: string): Promise<TicketResult & { addedLineIds?: string[] }>;
@@ -60,6 +84,10 @@ export interface SyncTransport {
   takeover(id: string, token: string): Promise<{ ticket: Ticket }>;
   /** Masadaki açık adisyon (masa dolu çakışmasında). */
   tableTicket(tableId: string, token: string): Promise<Ticket | null>;
+  /** POS-10b: işlem bu anahtarla uygulandı mı (yanıtı kaybolan ödeme yeniden gönderilmeden önce). Eski sunucuda yok (404). */
+  opStatus?(opId: string, token: string): Promise<OpStatus>;
+  /** POS-10b: kasa farkı kaydı (tekil, `clientOpId`). */
+  cashDiff?(body: CashDiffBody, token: string): Promise<unknown>;
 }
 
 export type SyncEvent =
@@ -73,6 +101,10 @@ export type SyncEvent =
   | { type: 'resolved'; entry: OutboxEntry; option: ConflictOption }
   | { type: 'discarded'; entries: OutboxEntry[]; reason: ConflictOption | 'auth' }
   | { type: 'moved'; from: string; to: string; tempNumber: number; count: number }
+  /** POS-10b: kuyruktaki ödeme kasa farkına yazıldı (adisyona işlenmedi). */
+  | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
+  /** POS-10b: yanıtı kaybolan ödeme sunucuya sorulda uygulanmış çıktı (yeniden gönderilmedi). */
+  | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
 
 export type SendOutcome = { status: 'ok'; ticket: Ticket; /** Sunucu yanıtının tamamı (POS-4b `campaignChoices`, `undo` …). */ result?: TicketResult } | { status: 'queued'; entry: OutboxEntry | undefined };
@@ -156,6 +188,7 @@ export function backoffMs(attempts: number, base = 1000, max = BACKOFF_MAX_MS): 
 }
 
 const isApiNotFoundRoute = (err: unknown) => err instanceof ApiError && err.status === 404 && !err.code;
+const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
 export class SyncEngine {
   private known = new Map<string, Ticket>();
@@ -168,6 +201,8 @@ export class SyncEngine {
   private replaySupported = true;
   private stopped = false;
   private markChain: Promise<unknown> = Promise.resolve();
+  /** POS-10b: bu oturumda sunucuya sorulmuş (uygulanmamış çıkan) ödeme anahtarları. */
+  private probed = new Set<string>();
 
   constructor(private readonly d: SyncDeps) {}
 
@@ -358,6 +393,7 @@ export class SyncEngine {
     const batch: OutboxEntry[] = [];
     const versioned = new Set<string>();
     const needFetch = new Map<string, { token: string; entry: OutboxEntry }>();
+    const probes: { entry: OutboxEntry; token: string }[] = [];
     let token: string | null = null;
     let progressed = false;
 
@@ -416,6 +452,12 @@ export class SyncEngine {
           continue;
         }
       }
+      // POS-10b: daha önce gönderilmiş olabilecek ödeme, yeniden gönderilmeden önce anahtarıyla sunucuya sorulur.
+      if (e.cmd?.type === 'PAY' && e.maybeSent && !this.probed.has(e.opId) && this.d.transport.opStatus) {
+        probes.push({ entry: e, token: tok });
+        blocked.add(e.ticketId);
+        continue;
+      }
       if (e.kind === 'COMMAND' && !versioned.has(e.ticketId)) {
         if (!this.known.has(e.ticketId)) {
           needFetch.set(e.ticketId, { token: tok, entry: e });
@@ -443,6 +485,30 @@ export class SyncEngine {
         if (oe.status <= 0 || oe.status >= 500) await this.retryLater(cur, oe);
         else await this.applyError(cur, oe, err);
         progressed = true;
+      }
+    }
+
+    for (const { entry, token: tok } of probes) {
+      const cur = this.d.outbox.find(entry.seq);
+      if (!cur) continue;
+      try {
+        const st = await this.d.transport.opStatus!(cur.opId, tok);
+        if (st.applied && st.ticket) {
+          this.d.onEvent({ type: 'probed', entry: cur, applied: true });
+          await this.applyOk(cur, st.ticket, true);
+        } else {
+          this.probed.add(cur.opId);
+          this.d.onEvent({ type: 'probed', entry: cur, applied: false });
+        }
+        progressed = true;
+      } catch (err) {
+        const oe = toOpError(err);
+        // Eski sunucu (uç yok): yeniden gönderim zaten tekil (aynı anahtar); sorgusuz devam.
+        if (isApiNotFoundRoute(err) || (oe.status >= 400 && oe.status < 500 && oe.status !== 401)) {
+          this.probed.add(cur.opId);
+          progressed = true;
+        } else if (oe.status === 401) await this.markAuth(cur.membershipId, cur.staffName, err);
+        else await this.retryLater(cur, oe);
       }
     }
 
@@ -651,7 +717,8 @@ export class SyncEngine {
 
   private async dropInteractive(e: OutboxEntry, error: unknown) {
     // Açılış reddedildiyse o adisyonun bütün işlemleri düşer (gönderilemezler).
-    const victims = e.kind === 'OPEN' ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId) : [e];
+    // POS-10b: bekleyen (ekranın beklemediği) ödeme kaydı düşürülmez; kendi çakışmasıyla sorulur.
+    const victims = e.kind === 'OPEN' ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && (x.cmd?.type !== 'PAY' || x.opId === e.opId || this.waiters.has(x.opId))) : [e];
     await this.d.outbox.remove(victims.map((x) => x.seq));
     for (const v of victims) this.settle(v.opId, { error });
   }
@@ -673,6 +740,31 @@ export class SyncEngine {
     return true;
   }
 
+  /**
+   * POS-10b: kasa farkı kaydı (tekil anahtar: kuyruktaki ödemenin clientOpId'si).
+   * Ödeme aslında işlenmiş çıkarsa (yanıtı kaybolmuştu: 409 POS_OP_APPLIED)
+   * fark yazılmaz; kayıt "gönderildi" sayılıp kuyruktan çıkar ve true döner.
+   */
+  private async writeCashDiff(e: OutboxEntry, d: { amount: number; resolution: 'REFUNDED' | 'KEPT'; reason: CashDiffBody['reason'] }): Promise<boolean> {
+    const tok = this.d.tokenFor(e.membershipId);
+    if (!tok) throw new ApiError(401, `${e.staffName} için PIN gerekli.`, 'POS_SESSION_REQUIRED');
+    if (!this.d.transport.cashDiff) throw new ApiError(400, 'Sunucu kasa farkı kaydını desteklemiyor; sunucu güncellenince yeniden deneyin.', 'POS_CASH_DIFF_UNSUPPORTED');
+    if (this.d.isOffline()) throw new ApiError(0, 'İnternet gerekli: kasa farkı bağlantı gelince kaydedilir.', 'OFFLINE');
+    const pay = e.cmd as Extract<TicketCommand, { type: 'PAY' }>;
+    try {
+      await this.d.transport.cashDiff({ clientOpId: e.opId, ...(isUuid(e.ticketId) && this.known.has(e.ticketId) ? { ticketId: e.ticketId } : {}), paymentMethodId: pay.paymentMethodId, amount: d.amount, resolution: d.resolution, reason: d.reason, clientAt: e.createdAt }, tok);
+      return false;
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'POS_OP_APPLIED') {
+        const st = this.d.transport.opStatus ? await this.d.transport.opStatus(e.opId, tok).catch(() => null) : null;
+        if (st?.applied && st.ticket) await this.applyOk(e, st.ticket, true);
+        else await this.d.outbox.remove(e.seq);
+        return true;
+      }
+      throw err;
+    }
+  }
+
   // ---- Çakışma çözümü ----
 
   /** Çakışmayı kişinin seçtiği yolla çözer. */
@@ -684,7 +776,9 @@ export class SyncEngine {
     switch (option) {
       case 'keep_server':
       case 'discard': {
-        const victims = option === 'discard' && ticketLevel ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId) : [e];
+        // POS-10b: kuyruktaki ödeme "Vazgeç" ile atılmaz (para kasada): adisyona işlenir ya da kasa farkı olur.
+        if (e.cmd?.type === 'PAY') throw new ApiError(400, 'Ödeme kaydı vazgeçilerek silinemez: adisyona işleyin ya da kasa farkı olarak kaydedin.', 'POS_PAYMENT_NOT_DISCARDABLE');
+        const victims = option === 'discard' && ticketLevel ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && x.cmd?.type !== 'PAY') : [e];
         await this.d.outbox.remove(victims.map((x) => x.seq));
         this.d.onEvent({ type: 'discarded', entries: victims, reason: option });
         break;
@@ -720,7 +814,8 @@ export class SyncEngine {
       }
       case 'to_new_ticket': {
         const all = this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId);
-        const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || isTmpLine(cmdLineId(x.cmd))));
+        // POS-10b: ödemeler de yeni adisyona taşınır (tutarı tutmazsa orada ödeme çakışması olarak sorulur; asla düşmez).
+        const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || x.cmd?.type === 'PAY' || isTmpLine(cmdLineId(x.cmd))));
         const drop = all.filter((x) => !keep.includes(x));
         const id = this.d.newId();
         const tempNumber = await this.d.assignTempNumber();
@@ -750,11 +845,42 @@ export class SyncEngine {
               staffName: k.staffName,
               createdAt: k.createdAt,
               offline: true,
+              ...(k.closes ? { closes: true } : {}),
             })),
           ],
         );
         if (drop.filter((x) => x.kind === 'COMMAND').length) this.d.onEvent({ type: 'discarded', entries: drop.filter((x) => x.kind === 'COMMAND'), reason: 'to_new_ticket' });
         this.d.onEvent({ type: 'moved', from: e.ticketId, to: id, tempNumber, count: keep.length });
+        break;
+      }
+      case 'pay_apply': {
+        // Tutar aynı (alınan nakit); yalnız sunucunun güncel kalanı onaylanır.
+        const p = c.pay;
+        if (!p || p.remaining === null || p.amount > p.remaining) throw new ApiError(400, 'Bu ödeme güncel kalana işlenemez; kasa farkı seçin.', 'POS_PAY_APPLY_INVALID');
+        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, rebases: 0, attempts: 0, nextAt: undefined, cmd: { ...(e.cmd as Extract<TicketCommand, { type: 'PAY' }>), expectedRemaining: p.remaining }, closes: p.amount === p.remaining });
+        this.d.onEvent({ type: 'resolved', entry: e, option });
+        break;
+      }
+      case 'pay_part_refunded': {
+        const p = c.pay;
+        if (!p || p.remaining === null || p.remaining <= 0 || p.amount <= p.remaining) throw new ApiError(400, 'Bu ödemede iade edilecek fazla yok.', 'POS_PAY_APPLY_INVALID');
+        const pay = e.cmd as Extract<TicketCommand, { type: 'PAY' }>;
+        await this.writeCashDiff(e, { amount: p.amount - p.remaining, resolution: 'REFUNDED', reason: 'OVERPAID' });
+        // Kalan kadarı işlenir; fazlası iade edildiğinden para üstü yazılmaz (alınan = işlenen).
+        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, rebases: 0, attempts: 0, nextAt: undefined, cmd: { ...pay, amount: p.remaining, tendered: p.remaining, expectedRemaining: p.remaining }, closes: true });
+        this.d.onEvent({ type: 'cashdiff', entry: e, amount: p.amount - p.remaining, resolution: 'REFUNDED' });
+        this.d.onEvent({ type: 'resolved', entry: e, option });
+        break;
+      }
+      case 'pay_diff_refunded':
+      case 'pay_diff_kept': {
+        const p = c.pay;
+        const amount = p?.amount ?? (e.cmd as Extract<TicketCommand, { type: 'PAY' }>).amount ?? 0;
+        const resolution = option === 'pay_diff_refunded' ? 'REFUNDED' : 'KEPT';
+        const applied = await this.writeCashDiff(e, { amount, resolution, reason: p?.closed ? 'TICKET_CLOSED' : 'AMOUNT_CHANGED' });
+        if (applied) break;
+        await this.d.outbox.remove(seq);
+        this.d.onEvent({ type: 'cashdiff', entry: e, amount, resolution });
         break;
       }
       case 'add_to_table_ticket': {

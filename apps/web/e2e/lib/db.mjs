@@ -92,3 +92,17 @@ export async function syncReports(terminalId) {
 export async function terminalRow(terminalId) {
   return (await sql(`SELECT * FROM pos_terminals WHERE id = $1`, [terminalId]))[0] ?? null;
 }
+
+/** POS-10b: adisyonun ödeme satırları (çevrimdışı işareti, istemci işlem kimliği). */
+export async function payments(ticketId) {
+  return sql(
+    `SELECT id, kind, status, amount, tendered, change, offline, client_op_id AS "clientOpId", client_at AS "clientAt", match_status AS "matchStatus"
+       FROM pos_ticket_payments WHERE ticket_id = $1 ORDER BY created_at`,
+    [ticketId],
+  );
+}
+
+/** POS-10b: kesin adisyon satırı (kapanış zamanı ve çevrimdışı işaret). */
+export async function ticketFull(id) {
+  return (await sql(`SELECT id, number, status, closed_at AS "closedAt", paid_total AS "paidTotal", change_given AS "changeGiven", offline FROM pos_tickets WHERE id = $1`, [id]))[0] ?? null;
+}

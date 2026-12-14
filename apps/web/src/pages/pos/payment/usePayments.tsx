@@ -78,7 +78,23 @@ export interface PaymentDeps {
   /** Bekleyen ödemenin adisyonunu aç. */
   onOpenTicket?(ticketId: string): void;
   retryDelays?: number[];
+  // ---- POS-10b: çevrimdışı ödeme ----
+  /**
+   * Ödeme kalıcı kuyruğa yazılır (`active`: kesik, adisyonun kuyruğu dolu ya
+   * da adisyon henüz yerel). Kesikte yalnız nakit (`allowCash`) ve ayarla kart
+   * "sonra eşle" (`cardLater`) alınır; tutar kuyruktaki görünümden (`view`).
+   */
+  queue?: { active: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
+  /** POS-10b: çevrimiçi öğrenilen kasa durumu (kesikte nakdin ön koşulu). */
+  onDrawerStatus?(open: boolean): void;
+  /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
+  view?: Ticket | null;
+  /** PAY gönderimi (kuyruk ya da doğrudan; yanıt kaybında anahtarla sorgu). Verilmezse `run`. */
+  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean }>;
 }
+
+/** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
+export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 
 type Special =
   | { kind: 'unpaid'; method: Method; intent: PayIntent }
@@ -115,7 +131,9 @@ export function usePayments(d: PaymentDeps) {
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [paying, setPaying] = useState(false);
 
-  const t = d.server;
+  const queued = !!d.queue?.active;
+  // POS-10b: kuyruk kipinde tutarlar iyimser görünümden (kuyruktaki ürünler ve ödemeler dahil).
+  const t = queued && d.view ? d.view : d.server;
   const amounts = amountsOf(t);
   const hasCustomer = !!t?.customerLabel;
   const loyaltyTicket = hasCustomer || !!t?.payments.some((p) => p.kind === 'LOYALTY' && paymentStatus(p) === 'SUCCESS');
@@ -135,6 +153,14 @@ export function usePayments(d: PaymentDeps) {
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft]);
+
+  /** POS-10b: kuyruk kipinde bu yöntemle (null: ödeme ekranı) ödeme alınabilir mi. */
+  const offlineOk = (m: Method | null): boolean => {
+    const q = ref.current.queue;
+    if (!q?.active || !m) return false;
+    if (m.kind === 'CASH') return q.allowCash;
+    return q.cardLater && CARD_LATER_KINDS.has(m.kind);
+  };
 
   const closeAll = useCallback(() => {
     setStep(null);
@@ -171,7 +197,8 @@ export function usePayments(d: PaymentDeps) {
   const pay = useCallback(
     async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}): Promise<Ticket | null> => {
       const dd = ref.current;
-      const cur = dd.server;
+      const viaQueue = !!dd.queue?.active && !!dd.runPay;
+      const cur = viaQueue && dd.view ? dd.view : dd.server;
       if (!cur) return null;
       const before = new Set(cur.payments.map((p) => p.id));
       const cmd = {
@@ -184,13 +211,40 @@ export function usePayments(d: PaymentDeps) {
         ...(extra.tip ? { tip: extra.tip } : {}),
       };
       if (!extra.tip) delete (cmd as { tip?: number }).tip;
+      // POS-10b: kuyruğa yazılan ödeme tutarla (alınan nakit) ve cihazın gördüğü kalanla gider; sunucu başka tutar almaz.
+      const queuedCmd = { ...cmd, mode: 'AMOUNT' as const, expectedRemaining: amountsOf(cur).remaining, ...(method.kind !== 'CASH' ? { matchLater: true } : {}) };
+      const label = `${cur.number ? `#${cur.number}` : 'Adisyon'} · ${method.name} ${fmtMoney(intent.amount)}`;
       setPaying(true);
       try {
-        const res = await approval.run((a) => dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand), `${method.name} · ${fmtMoney(intent.amount)}`);
+        if (viaQueue) {
+          const r = await dd.runPay!(queuedCmd as Extract<TicketCommand, { type: 'PAY' }>, { queue: true, label });
+          setStep(null);
+          setSpecial(null);
+          if (!r.queued) {
+            after(r.ticket, before, null, intent.amount);
+            return r.ticket;
+          }
+          if (r.ticket.status === 'PAID') {
+            closeAll();
+            dd.onPaid(r.ticket);
+          } else {
+            const left = amountsOf(r.ticket).remaining;
+            dd.notify({ severity: 'success', text: `Kuyruğa yazıldı: ${method.name} ${fmtMoney(intent.amount)} alındı${left ? `, kalan ${fmtMoney(left)}` : ''}. Bağlantı gelince sunucuya gönderilir.` });
+          }
+          return r.ticket;
+        }
+        const res = await approval.run(
+          async (a) =>
+            dd.runPay && !a
+              ? (await dd.runPay({ ...cmd } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, cashFallback: method.kind === 'CASH', label: `${label}` })).ticket
+              : dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand),
+          `${method.name} · ${fmtMoney(intent.amount)}`,
+        );
         if (!res) return null;
         after(res, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount);
         return res;
       } catch (err) {
+        if ((err as { code?: string }).code === 'DRAWER_REQUIRED') dd.onDrawerStatus?.(false);
         if ((err as { code?: string }).code === 'DRAWER_REQUIRED' && onDrawer) {
           closeAll();
           onDrawer('cash');
@@ -220,6 +274,12 @@ export function usePayments(d: PaymentDeps) {
     (m: Method, intent: PayIntent, tip = 0, opts: { oneTouch?: boolean } = {}) => {
       // İstemci engeli: tutar kalandan fazla olamaz (sunucu da 422 verir).
       if (intent.amount > amounts.remaining) return ref.current.notify({ severity: 'error', text: `Tutar kalandan fazla olamaz (kalan ${fmtMoney(amounts.remaining)}).` });
+      // POS-10b: kuyruk kipinde yalnız nakit (ve ayarla kart "sonra eşle"); hep pencereyle (para üstü / eşleme uyarısı).
+      if (ref.current.queue?.active) {
+        if (!offlineOk(m)) return ref.current.notify({ severity: 'warning', text: m.kind === 'CASH' && ref.current.queue.cashBlock ? ref.current.queue.cashBlock : `İnternet gerekli: ${m.name} ile ödeme bağlantı gelince alınır. Çevrimdışıyken yalnız nakit alınır.` });
+        if (intent.mode === 'ITEMS' || intent.mode === 'SPLIT') return ref.current.notify({ severity: 'warning', text: 'İnternet gerekli: kalem ve kişi bölme bağlantı gelince yapılır. Çevrimdışıyken tutarla nakit alınır.' });
+        return setStep({ method: m, amount: intent.amount, mode: 'AMOUNT', remaining: amounts.remaining, tip, offline: true, matchLater: m.kind !== 'CASH' });
+      }
       if (m.kind === 'UNPAID') return setSpecial({ kind: 'unpaid', method: m, intent });
       if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', method: m, intent });
       if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', method: m, intent });
@@ -233,10 +293,16 @@ export function usePayments(d: PaymentDeps) {
       if (m.kind === 'CASH' && onDrawer && ref.current.api.drawer) {
         const ticket = ref.current.server?.id;
         void ref.current.api.drawer.get<{ open: boolean }>('/drawers/status').then(({ open }) => {
+          ref.current.onDrawerStatus?.(open);
           if (ref.current.server?.id !== ticket) return;
           if (open) proceed();
           else { closeAll(); onDrawer('cash'); }
-        }).catch(err => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
+        }).catch(err => {
+          // POS-10b: kasa sorusu yolda kaldı (bağlantı o an koptu): kasa son bilinen haliyle açıksa nakit alınır, ödeme kuyruğa düşer.
+          const lost = err instanceof TypeError || (err as { status?: number }).status === 0;
+          if (lost && ref.current.queue?.allowCash && ref.current.runPay) return proceed();
+          ref.current.notify({ severity: 'error', text: payErrorText(err) });
+        });
         return;
       }
       proceed();
@@ -244,7 +310,9 @@ export function usePayments(d: PaymentDeps) {
     [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer],
   );
 
-  const fullIntent = (): PayIntent => ({ mode: 'FULL', amount: amountsOf(ref.current.server).remaining });
+  /** Tutarın kaynağı: kuyruk kipinde iyimser görünüm. */
+  const cur = (): Ticket | null => (ref.current.queue?.active && ref.current.view ? ref.current.view : ref.current.server);
+  const fullIntent = (): PayIntent => ({ mode: 'FULL', amount: amountsOf(cur()).remaining });
 
   /** Hızlı ödeme: kalanın tamamı. Adisyon yüklenmeden ya da kalan 0 iken tetiklenmez. */
   const quick = useCallback(
@@ -252,10 +320,10 @@ export function usePayments(d: PaymentDeps) {
       const dd = ref.current;
       if (!m || dd.busy || paying) return;
       if (blocked) {
-        if (dd.server && dd.server.lines.length && dd.payAllowed) dd.notify({ severity: 'warning', text: blocked });
+        if (cur()?.lines.length && dd.payAllowed) dd.notify({ severity: 'warning', text: blocked });
         return;
       }
-      if (amountsOf(dd.server).remaining <= 0) return;
+      if (amountsOf(cur()).remaining <= 0) return;
       const st = states.find((x) => x.method.id === m.id);
       if (!st) return;
       if (st.disabled) return dd.notify({ severity: 'warning', text: st.disabled });
@@ -529,6 +597,8 @@ export function usePayments(d: PaymentDeps) {
     closeTicket: () => void closeTicket().catch((err) => ref.current.notify({ severity: 'error', text: err instanceof Error ? err.message : payErrorText(err) })),
     refund: (tk: Ticket) => setSpecial({ kind: 'refund', ticket: tk }),
     reopen: (tk: Ticket) => setSpecial({ kind: 'reopen', ticket: tk }),
+    /** POS-10b: bu yöntemle (null: ödeme ekranı) şu an kuyruğa ödeme yazılabilir mi. */
+    offlineOk,
     openPending: () => setPendingOpen(true),
     openAccounts: () => setAccountsOpen(true),
     layer,
