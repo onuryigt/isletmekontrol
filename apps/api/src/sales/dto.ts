@@ -382,6 +382,7 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['yes', 'no']) deleted?: 'yes' | 'no';
   @IsOptional() @IsIn(['yes', 'no']) waste?: 'yes' | 'no';
   @IsOptional() @IsIn(['yes', 'no']) unposted?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes']) unknownKitchen?: 'yes';
   @IsOptional() @IsIn(['yes', 'no']) approved?: 'yes' | 'no';
   @IsOptional() @IsIn(['yes', 'no']) excludeStaff?: 'yes' | 'no';
   @IsOptional() @IsIn(['yes', 'no']) includeBundle?: 'yes' | 'no';

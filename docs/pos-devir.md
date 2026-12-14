@@ -116,6 +116,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…2000` | E03 uzaktan onay | ayrıldı, mevcut tablolar kullanılıyor |
 | `…2100` | E13 sadakat ve personel alımı | `20270301002100_pos_sadakat_personel` |
 | `…2200` | E12 misafir, QR ve kiosk | çalışmada, `20270301002200_pos_misafir` |
+| `…2900` | G5 satış raporları ve salon tasarımı | ayrıldı, şema değişikliği yok |
 
 POS-10b için `…1150` önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
 

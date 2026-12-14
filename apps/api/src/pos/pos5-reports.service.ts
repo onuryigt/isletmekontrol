@@ -108,6 +108,9 @@ export class PosStaffAccountReportsService {
   staffConsumption(access: Access, q: PaymentReportQueryDto) {
     return this.db.run(access, async (tx) => {
       const s = await this.scope(tx, access, q);
+      if (s.from > s.to || Date.parse(s.to) - Date.parse(s.from) >= 365 * 86_400_000) {
+        throw new BadRequestException('Personel tüketimi aralığı 1 ile 365 gün arasında olmalı.');
+      }
       const txs = await this.spends(tx, s, q);
       const flat = txs.flatMap((t) => ((t.items as unknown as StaffItem[]) ?? []).filter((i) => !q.menuItemId || i.menuItemId === q.menuItemId).map((i) => ({ t, i })));
       // Reçete maliyeti (birim, kuruş): yalnız stok modülü açıkken.

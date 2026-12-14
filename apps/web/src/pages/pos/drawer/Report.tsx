@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
 import { useLanguage } from '../terminalLanguage';
@@ -76,11 +76,30 @@ const groups = {
   tables: 'Masalar', covers: 'Kuver', channels: 'Kanallar', waste: 'Zayi', reasons: 'Sebepler',
 };
 
+function useStaffSort<T>() {
+  const [order, setOrder] = useState<{ key: keyof T; desc: boolean }>();
+  const header = (label: string, key: keyof T) => {
+    const active = order?.key === key;
+    const desc = active && order?.desc;
+    return <th key={String(key)} aria-sort={active ? desc ? 'descending' : 'ascending' : undefined}>
+      <TableSortLabel active={active} direction={desc ? 'desc' : 'asc'}
+        onClick={() => setOrder({ key, desc: active ? !desc : key !== 'name' })}>{label}</TableSortLabel>
+    </th>;
+  };
+  const sorted = (rows: T[]) => order ? [...rows].sort((a,b) => {
+    const x = a[order.key], y = b[order.key];
+    return (order.desc ? -1 : 1) * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'tr'));
+  }) : rows;
+  return { header, sorted };
+}
+
 export function Report({ data }: { data: Stats }) {
   const { t } = useLanguage();
   const [key, setKey] = useState<keyof typeof groups>('categories');
   const [open, setOpen] = useState(false);
   const [op, setOp] = useState('');
+  const summary = useStaffSort<Stats['staff'][number]>();
+  const detail = useStaffSort<Stats['staffDetail'][number]>();
   return <Stack spacing={2}>
     <Typography variant="subtitle1">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
     <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(5,1fr)' } }}>
@@ -95,12 +114,18 @@ export function Report({ data }: { data: Stats }) {
     <Box sx={wrap}>{(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
       <Button key={k} variant={key === k ? 'contained' : 'outlined'} onClick={() => setKey(k)}>{groups[k]}</Button>)}</Box>
     <Box sx={{ overflow: 'auto', '& table': { width: '100%', textAlign: 'left' }, '& td, & th': { p: 1, borderBottom: 1, borderColor: 'divider' } }}>
-      <table aria-label={groups[key]}><thead><tr><th>Oran</th><th>{key === 'covers' ? 'Kişi başı ücret' : groups[key]}</th><th>{key === 'covers' ? 'Kişi' : 'Adet'}</th><th>Tutar</th></tr></thead>
-        <tbody>{data[key].map(r => <tr key={r.name}><td>%{r.percent}</td><td>{key === 'covers' ? fmtMoney(Number(r.name)) : r.name}</td><td>{r.quantity}</td><td>{fmtMoney(r.total)}</td></tr>)}</tbody>
+      <table aria-label={groups[key]}><thead><tr>{key === 'staff' ? <>
+          {summary.header('Oran','percent')}{summary.header('Personel','name')}{summary.header('Adet','quantity')}{summary.header('Tutar','total')}
+        </> : <><th>Oran</th><th>{key === 'covers' ? 'Kişi başı ücret' : groups[key]}</th><th>{key === 'covers' ? 'Kişi' : 'Adet'}</th><th>Tutar</th></>}</tr></thead>
+        <tbody>{(key === 'staff' ? summary.sorted(data.staff) : data[key]).map(r => <tr key={r.name}><td>%{r.percent}</td><td>{key === 'covers' ? fmtMoney(Number(r.name)) : r.name}</td><td>{r.quantity}</td><td>{fmtMoney(r.total)}</td></tr>)}</tbody>
       </table>
       {key === 'staff' && <table aria-label="Personel ayrıntısı">
-        <thead><tr>{['Personel','Adisyon','Ürün','Ciro','Ortalama sepet','Ürün / fiş','İkram','Zayi','İndirim'].map(h => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{data.staffDetail.map(r => <tr key={r.name}><td>{r.name}</td><td>{r.receipts}</td><td>{r.items}</td><td>{fmtMoney(r.total)}</td>
+        <thead><tr>
+          {detail.header('Personel','name')}{detail.header('Adisyon','receipts')}{detail.header('Ürün','items')}
+          {detail.header('Ciro','total')}{detail.header('Ortalama sepet','average')}{detail.header('Ürün / fiş','perReceipt')}
+          {detail.header('İkram','treat')}{detail.header('Zayi','waste')}{detail.header('İndirim','discount')}
+        </tr></thead>
+        <tbody>{detail.sorted(data.staffDetail).map(r => <tr key={r.name}><td>{r.name}</td><td>{r.receipts}</td><td>{r.items}</td><td>{fmtMoney(r.total)}</td>
           <td>{fmtMoney(r.average)}</td><td>{r.perReceipt}</td><td>{fmtMoney(r.treat)}</td><td>{fmtMoney(r.waste)}</td><td>{fmtMoney(r.discount)}</td></tr>)}</tbody>
       </table>}
       {key === 'covers' && data.coverHours.map(h => <Typography key={h.name}>{h.name} · {h.quantity} kişi · Kişi başı ciro {fmtMoney(h.average)}</Typography>)}
