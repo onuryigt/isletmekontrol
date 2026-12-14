@@ -37,6 +37,7 @@ import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_T
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
+import { eligible, type RemotePolicyDto } from './remote-policy';
 import { planPriceChange, SKIP_CODE } from './price-plan';
 import { cappedDiscount, percentOf, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
@@ -79,7 +80,7 @@ export interface OpsEnv {
   top: LineRow[];
   ticketData: Prisma.PosTicketUncheckedUpdateInput;
   effects: { menu: boolean; floor: boolean; others: { id: string; tableId: string | null; version: number }[] };
-  approver: MemberAccess | null;
+  approver: (MemberAccess & { request?: { id: string; action: string; amount: number; via: string; requestedAt: Date; decidedAt: Date } }) | null;
   /** Olay kaydının parasal etkisi ve onay kaydı. */
   event: { amount: number | null; approvalId: string | null };
   host: OpsHost;
@@ -178,7 +179,7 @@ async function takeReason(env: OpsEnv, kind: ReasonKind, opts: { optional?: bool
 // ---- Yetki, limit, onay ----
 
 /** Bugün (şubenin saat diliminde) başlangıcı. */
-function startOfDay(tz: string, now: Date): Date {
+export function startOfDay(tz: string, now: Date): Date {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(now);
   const get = (k: string) => Number(parts.find((p) => p.type === k)?.value);
   const local = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
@@ -197,10 +198,10 @@ export async function pinHolders(tx: Tx, accountId: string): Promise<MemberAcces
 export const canApprove = (m: MemberAccess, branch: { id: string; businessId: string }, permission: string) => m.access.coversBranch('POS_APPROVE', branch) && m.access.coversBranch(permission, branch);
 
 /** Bu işlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan; kendisi hariç). */
-export async function approversFor(tx: Tx, ctx: StaffCtx, permission: string, roleIds?: string[]) {
+export async function approversFor(tx: Tx, ctx: StaffCtx, permission: string, allows: (m: MemberAccess) => boolean = () => true) {
   const members = await pinHolders(tx, ctx.accountId);
   return members
-    .filter((m) => m.membershipId !== ctx.membershipId && canApprove(m, branchOf(ctx), permission) && (!roleIds?.length || roleIds.includes(m.access.roleId)))
+    .filter((m) => m.membershipId !== ctx.membershipId && canApprove(m, branchOf(ctx), permission) && allows(m))
     .map((m) => ({ membershipId: m.membershipId, name: m.fullName }))
     .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
@@ -208,8 +209,9 @@ export async function approversFor(tx: Tx, ctx: StaffCtx, permission: string, ro
 /** Onay anındaki görüntü: ilgili kalemler (kalem işleminde kalem ve alt satırları, taşımada seçilenler, adisyon işleminde tümü), adisyon toplamı ve sürüm. */
 function approvalSnapshot(env: OpsEnv) {
   const { dto, t } = env;
-  const ids = dto.lineId ? subtree(env.live, dto.lineId).map((l) => l.id) : dto.lines?.length ? dto.lines.flatMap((p) => subtree(env.live, p.lineId).map((l) => l.id)) : null;
-  const rows = ids ? env.live.filter((l) => ids.includes(l.id)) : env.live;
+  const selected = dto.lineIds?.length ? dto.lineIds : dto.lineId ? [dto.lineId] : dto.lines?.map((p) => p.lineId);
+  const ids = new Set(selected?.flatMap((id) => subtree(env.live, id).map((l) => l.id)));
+  const rows = selected?.length ? env.live.filter((l) => ids.has(l.id)) : env.live;
   return {
     command: dto.type,
     ticketId: t.id,
@@ -222,7 +224,16 @@ function approvalSnapshot(env: OpsEnv) {
   };
 }
 
+/** Ek yetki ve rol süzgeci yalnız sunucuda kalır. Talebi uygun kişilere yöneltmek için kullanılır. */
+export class ApprovalNeeded extends ForbiddenException {
+  constructor(body: Record<string, unknown>, readonly allows: (m: MemberAccess) => boolean) {
+    super(body);
+  }
+}
+
 interface GateInput {
+  /** Aynı komutta hem düşüş hem yetkisiz artış varsa tek onaycı ikisini de yapabilmeli. */
+  needsIncrease?: boolean;
   action: GateAction;
   amount: number;
   percent?: number;
@@ -244,6 +255,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const isRuleAction = !(i.action in GATE_ONLY_LABEL);
   let limit: RoleLimitValues | null = null;
   let rule: { enabled: boolean; threshold: number } | null = null;
+  const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
+  const policy = remote?.settings as unknown as RemotePolicyDto | undefined;
   let usedToday: { amount: number; count: number } | undefined;
   if (isRuleAction && !isApprover) {
     // Kaldırma yeni bir harcama oluşturmaz. Yetki ve kural eşiği yine denetlenir.
@@ -252,7 +265,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     }
     // POS-4b: şube kuralı varsa o işlem için işletme kuralını ezer.
     const rules = await tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, action: i.action, OR: [{ branchId: null }, { branchId: ctx.branchId }] } });
-    rule = resolveRule(rules, i.action, ctx.branchId);
+    rule = resolveRule(rules, i.action, ctx.branchId, policy?.rules);
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -268,29 +281,37 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     d.reasons = [...d.reasons, 'ROLE'];
     d.details = [...d.details, `"${i.roleOnly!.name}" indirimini rolünüz kullanamaz; bu türe yetkili biri onaylamalı.`];
   }
-  if (!d.required) return null;
+  const request = env.approver?.request;
+  // Karma fiyat değişikliğinde onay yalnız artış için istenmiş olabilir.
+  if (!d.required && request?.action !== i.action) return null;
+  if (request && (request.action !== i.action || request.amount !== i.amount)) throw new ConflictException({ code: 'targets_changed', message: 'İşlem değişti.' });
   const label = isRuleAction ? APPROVAL_ACTION_LABEL[i.action as ApprovalAction] : GATE_ONLY_LABEL[i.action as keyof typeof GATE_ONLY_LABEL];
   const a = env.approver;
+  const allows = (m: MemberAccess) => roleOk(m.access.roleId) && (!i.needsIncrease || m.access.coversBranch(ACTION_PERMISSION.PRICE_INCREASE, branchOf(ctx)));
   if (!a) {
-    const approvers = await approversFor(tx, ctx, permission, i.roleOnly?.roleIds);
-    // POS-4b: onaylayabilecek kimse yoksa terminal boş PIN penceresi açmasın (POS_NO_APPROVER).
-    throw new ForbiddenException({
+    const approvers = await approversFor(tx, ctx, permission, allows);
+    // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir.
+    const available = approvers.length > 0 || (!!policy && (await membersWithAccess(tx, ctx.accountId))
+      .some((m) => m.membershipId !== ctx.membershipId && allows(m) && eligible(m, branchOf(ctx), i.action, policy)));
+    throw new ApprovalNeeded({
       statusCode: 403,
-      code: approvers.length ? 'POS_APPROVAL_REQUIRED' : 'POS_NO_APPROVER',
-      message: approvers.length ? `${label} için yönetici onayı gerekli.` : `${label} için yönetici onayı gerekli, ancak bu şubede bu işleme onay verebilecek kimse yok (satış ekranı PIN'i ve onay yetkisi olan). Yöneticinize başvurun.`,
+      code: available ? 'POS_APPROVAL_REQUIRED' : 'POS_NO_APPROVER',
+      message: available ? `${label} için yönetici onayı gerekli.` : `${label} için yönetici onayı gerekli, ancak bu şubede bu işleme onay verebilecek kimse yok (satış ekranı PIN'i ve onay yetkisi olan). Yöneticinize başvurun.`,
       approvalRequired: true,
       action: i.action,
       actionLabel: label,
+      summary: i.summary,
+      percent: i.percent,
       amount: i.amount,
       reasons: d.reasons,
       details: d.details,
       approvers,
       /** Karar süresi için: terminal onaylı yeniden gönderimde `approval.requestedAt` olarak geri yollar. */
       requestedAt: env.now.toISOString(),
-    });
+    }, allows);
   }
   if (a.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', 'Kendi işleminizi onaylayamazsınız.');
-  if (!a.access.coversBranch('POS_APPROVE', branchOf(ctx)) || !a.access.coversBranch(permission, branchOf(ctx)) || !roleOk(a.access.roleId)) {
+  if (!a.access.coversBranch('POS_APPROVE', branchOf(ctx)) || !a.access.coversBranch(permission, branchOf(ctx)) || !allows(a)) {
     throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: `${a.fullName} bu işlemi onaylayamaz.` });
   }
   const approval = await tx.posApproval.create({
@@ -303,7 +324,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       action: i.action,
       amount: i.amount,
       reasons: d.reasons,
-      method: 'PIN',
+      id: request?.id,
+      method: request && request.via !== 'POS_PIN' ? 'REMOTE' : 'PIN',
       status: 'APPROVED',
       requestedByMembershipId: ctx.membershipId,
       requestedByName: ctx.staffName,
@@ -312,8 +334,10 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       terminalId: ctx.terminalId,
       terminalName: ctx.terminalName,
       summary: i.summary.slice(0, 300),
-      ...(clampRequestedAt(env.dto.approval?.requestedAt, env.now) ?? {}),
-      decidedVia: 'POS_PIN',
+      ...(request
+        ? { requestedAt: request.requestedAt, decisionMs: Math.max(0, request.decidedAt.getTime() - request.requestedAt.getTime()) }
+        : clampRequestedAt(env.dto.approval?.requestedAt, env.now) ?? {}),
+      decidedVia: request?.via ?? 'POS_PIN',
       snapshot: approvalSnapshot(env) as Prisma.InputJsonValue,
       applyStatus: 'APPLIED',
     },
@@ -581,8 +605,9 @@ async function priceOverride(env: OpsEnv) {
   const r = await takeReason(env, 'PRICE');
   const what = plan.changes.length === 1 ? plan.changes[0].line.name : `${plan.changes.length} kalem`;
   const summary = `Fiyat: ${what} → ${tl(unitPrice)} · ${r.reason}`;
-  if (plan.totalDrop > 0) await gate(env, { action: 'PRICE_DROP', amount: plan.totalDrop, percent: plan.maxPercent, summary });
-  if (plan.increase) await gate(env, { action: 'PRICE_INCREASE', amount: 0, summary });
+  const needsIncrease = plan.increase && !ctx.access.coversBranch(ACTION_PERMISSION.PRICE_INCREASE, branchOf(ctx));
+  const dropApproval = plan.totalDrop > 0 && await gate(env, { action: 'PRICE_DROP', amount: plan.totalDrop, percent: plan.maxPercent, summary, needsIncrease });
+  if (plan.increase && !dropApproval) await gate(env, { action: 'PRICE_INCREASE', amount: 0, summary });
   for (const c of plan.changes) {
     const line = c.line.row;
     await tx.posTicketLine.update({ where: { id: line.id }, data: { unitPrice, total: lineTotal(unitPrice, c.line.quantity), listUnitPrice: line.listUnitPrice ?? line.unitPrice, priceReason: r.reason } });

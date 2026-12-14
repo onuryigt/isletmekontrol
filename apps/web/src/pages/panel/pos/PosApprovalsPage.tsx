@@ -1,10 +1,10 @@
 /**
- * Onay geçmişi (POS-4b): satış ekranında yöneticinin PIN'iyle verilen
+ * Onay geçmişi (POS-4b): yerinde PIN veya uzaktan verilen
  * onaylar ve hatalı PIN denemeleri. Üstte özet (toplam, onaylanan, hatalı
  * PIN, medyan karar süresi, en çok onaylayanlar, işlem türüne dağılım);
  * süzgeçler adres çubuğunda kalır (sayfa yenilenince korunur). Satır
  * açılınca bağlam kartı: adisyon özeti, onay anındaki kalemler, isteyenin o
- * günkü iptal/zayi/ikramı ve şüpheli işaretleri. Uzaktan onay POS-10'da.
+ * günkü iptal/zayi/ikramı ve şüpheli işaretleri.
  */
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -30,6 +30,7 @@ import {
   usePosStaffOf,
 } from '../../../lib/posApprovals';
 import { APPROVAL_REASON_TEXT } from '../../../lib/posOps';
+import { channels } from '../../pos/approvals';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 
 /** Sunucu 93 günden uzun aralığı kabul etmez. */
@@ -85,14 +86,14 @@ export function PosApprovalsPage() {
     <>
       <PageHeader
         title="Onay geçmişi"
-        subtitle="Satış ekranında yöneticinin PIN'iyle onayladığı işlemler ve hatalı PIN denemeleri: kim istedi, kim onayladı, ne kadar sürede karar verildi."
+        subtitle="Yerinde veya uzaktan onaylanıp uygulanan işlemler ve hatalı PIN denemeleri."
       />
       {!businessId ? (
         <NoUnits />
       ) : (
         <>
           <Alert severity="info" icon={false} sx={{ mb: 2 }}>
-            <Typography sx={{ fontSize: 13.5 }}>Şimdilik yalnız yerinde (satış ekranında PIN'le) verilen onaylar listelenir. Uzaktan (telefondan) onay talepleri POS-10 aşamasında burada görünecek.</Typography>
+            <Typography sx={{ fontSize: 13.5 }}>Bekleyen uzaktan onay taleplerini Onay talepleri sayfasında inceleyebilirsiniz.</Typography>
           </Alert>
           <SectionCard>
             <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" component="form" aria-label="Onay süzgeçleri" onSubmit={(e) => e.preventDefault()}>
@@ -302,6 +303,7 @@ function ApprovalRow({ it }: { it: ApprovalItem }) {
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Typography fontWeight={700}>{it.actionLabel}</Typography>
             <StatusBadge status={failed ? 'critical' : 'ontrack'} label={APPROVAL_STATUS_LABEL[it.status] ?? it.status} />
+            {it.method === 'REMOTE' && <Typography variant="caption">Uzaktan · {channels[it.decidedVia ?? ''] ?? 'Onay'}</Typography>}
             {it.flags.length > 0 && <StatusBadge status="critical" label={`${it.flags.length} işaret`} />}
           </Stack>
           <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.25 }}>

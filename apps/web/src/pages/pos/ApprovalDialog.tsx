@@ -10,6 +10,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
+import { useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
@@ -36,7 +37,11 @@ export function ApprovalDialog({
   onSubmit,
   onClose,
   loadApprovers,
+  remote,
+  offline,
 }: {
+  remote?(): Promise<void>;
+  offline?: boolean;
   request: ApprovalRequest;
   /** Onaylanacak işlemin kısa özeti ("2 × Çay iptali"). */
   summary?: string | null;
@@ -47,6 +52,7 @@ export function ApprovalDialog({
   loadApprovers?(): Promise<Approver[]>;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const ring = useFocusRing();
   const titleId = useId();
   const [approvers, setApprovers] = useState<Approver[] | null>(request.approvers);
@@ -141,7 +147,7 @@ export function ApprovalDialog({
     >
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1, [SHORT]: { py: 1.25 } }}>
         <GppMaybeOutlinedIcon sx={{ color: ds.warn }} aria-hidden />
-        Yönetici onayı
+        {t('Yönetici onayı', 'Manager approval')}
       </DialogTitle>
       <DialogContent>
         <Box sx={{ p: 1.5, mb: 2, borderRadius: '12px', bgcolor: ds.surface2, border: `1px solid ${ds.line}`, [SHORT]: { p: 1, mb: 1 } }} aria-label="Onaylanacak işlem">
@@ -172,8 +178,14 @@ export function ApprovalDialog({
           ) : null}
         </Box>
 
+        {offline ? <Alert severity="warning" sx={{ mb: 2 }}>{t('Bağlantı yok. Yalnız yerinde PIN kullanılabilir. Doğrulama için yerel sunucuya erişim gerekir.', 'Offline. Only an on-site PIN is available. Verification requires access to the local server.')}</Alert> :
+          remote && <Button fullWidth variant="contained" sx={{ minHeight: 48, mb: 2 }} disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              remote().catch(e => setError(opsErrorText(e))).finally(() => setBusy(false));
+            }}>{t('Uzaktan onay iste', 'Request remote approval')}</Button>}
         <Typography fontWeight={600} id={`${titleId}-who`} sx={{ mb: 1 }}>
-          Onaylayacak kişi
+          {t('Onaylayacak kişi', 'Approver')}
         </Typography>
         {loadingList ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}>
@@ -223,7 +235,7 @@ export function ApprovalDialog({
           </Alert>
         )}
 
-        <Box
+        {!!list.length && <Box
           role="status"
           aria-live="polite"
           aria-label={who ? `Onay PIN'i: ${pin.length} hane girildi` : "Onay PIN'i: önce kişiyi seçin"}
@@ -232,7 +244,7 @@ export function ApprovalDialog({
           {Array.from({ length: Math.max(PIN_MIN, pin.length + (pin.length < PIN_MAX ? 1 : 0)) }, (_, i) => (
             <Box key={i} sx={{ width: 16, height: 16, borderRadius: '50%', border: `2px solid ${i < pin.length ? ds.accent : ds.line2}`, bgcolor: i < pin.length ? ds.accent : 'transparent', transition: 'background-color .1s' }} />
           ))}
-        </Box>
+        </Box>}
 
         {error && (
           <Alert severity="error" role="alert" sx={{ mb: 1.5 }}>
@@ -240,11 +252,11 @@ export function ApprovalDialog({
           </Alert>
         )}
 
-        <Box role="group" aria-label="Onay PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 360, mx: 'auto' }}>
+        {!!list.length && <Box role="group" aria-label="Onay PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 360, mx: 'auto' }}>
           {KEYS.map((k) =>
             k === 'ok' ? (
               <Button key={k} variant="contained" disabled={!canSubmit} onClick={() => press('ok')} aria-keyshortcuts="Enter" sx={{ minHeight: 56, fontSize: 16, fontWeight: 700, [SHORT]: { minHeight: 48 } }}>
-                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : 'Onayla'}
+                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : t('Onayla', 'Approve')}
               </Button>
             ) : (
               <Button
@@ -260,12 +272,12 @@ export function ApprovalDialog({
               </Button>
             ),
           )}
-        </Box>
+        </Box>}
       </DialogContent>
       {/* Eylem satırı içerik kaydırmasının dışında: kısa ekranda da hep görünür. */}
       <DialogActions sx={{ justifyContent: 'center', borderTop: `1px solid ${ds.line}`, py: 1 }}>
         <Button onClick={onClose} disabled={busy} sx={{ minHeight: 48, minWidth: 160 }} aria-keyshortcuts="Escape">
-          Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+          {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
       </DialogActions>
     </Dialog>

@@ -235,6 +235,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosRoleLimit: 'accountId',
   PosApprovalRule: 'accountId',
   PosApproval: 'accountId',
+  PosApprovalRequest: 'accountId',
+  PosRemotePolicy: 'accountId',
+  PosAccessGrant: 'accountId',
   PosPromotion: 'accountId',
 };
 

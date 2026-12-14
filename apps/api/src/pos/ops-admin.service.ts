@@ -15,6 +15,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { PosEventsService } from './events.service';
+import type { RemotePolicyDto } from './remote-policy';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
@@ -443,6 +444,7 @@ export class PosOpsService {
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 86_400_000);
       if (to.getTime() - from.getTime() > 93 * 86_400_000) throw bad('POS_RANGE_TOO_LONG', 'En çok 93 günlük aralık seçin.');
       const branches = await tx.branch.findMany({ where: { businessId: q.businessId, ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, name: true, businessId: true } });
+      if (q.branchId && !branches.length) throw new NotFoundException('Şube bulunamadı.');
       const visible = branches.filter((b) => access.coversBranch(PERM, b));
       const ids = visible.map((b) => b.id);
       const branchName = new Map(visible.map((b) => [b.id, b.name]));
@@ -490,6 +492,7 @@ export class PosOpsService {
           note: (p.note as string | undefined) ?? null,
           detail: p,
           approverName: a?.approverName ?? null,
+          approvalMethod: a?.method ?? null,
           approvalReasons: a?.reasons ?? [],
           flags: flags.map((f) => ({ key: f, label: SUSPICIOUS_LABEL[f] })),
           // POS-4b: ikramın reçete maliyeti (kuruş; reçetesi yoksa boş ve "Reçete yok").
@@ -600,14 +603,21 @@ export class PosOpsService {
       const reasons: Record<string, { id: string | null; name: string; needsNote: boolean }[]> = {};
       for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ id: o.id, name: o.name, needsNote: o.needsNote }));
       const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
+      const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
+      const overrides = (remote?.settings as unknown as RemotePolicyDto | undefined)?.rules ?? [];
+      const managers = (await pinHolders(tx, ctx.accountId))
+        .filter(m => m.membershipId !== ctx.membershipId && m.access.coversBranch('POS_APPROVE', branch));
+      const local = Object.fromEntries(Object.entries(ACTION_PERMISSION).map(([key, permission]) => [key,
+        managers.filter(m => m.access.coversBranch(permission, branch)).map(m => ({ membershipId: m.membershipId, name: m.fullName }))]));
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
         reasons,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         policy,
+        local,
         // POS-4b: terminalin şubesine göre çözülmüş etkin kurallar (şube kuralı işletme kuralını ezer).
         rules: APPROVAL_ACTIONS.flatMap((a) => {
-          const r = resolveRule(rules, a, ctx.branchId);
+          const r = resolveRule(rules, a, ctx.branchId, overrides);
           return r?.enabled ? [{ action: a, threshold: r.threshold, scope: r.scope }] : [];
         }),
         limit: limit

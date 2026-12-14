@@ -104,6 +104,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…0900`–`0999` | POS-4b | dalda, kullanılanlar `0900`, `0910`, `0920`, `0930` |
 | `…1000` | POS-6 | ayrıldı |
 | `…1100` | POS-10a | dalda |
+| `…1500`–`1599` | POS-10c uzaktan onay, el terminali | dalda |
 
 POS-7, 8, 9 ve 10b için sırasıyla `…1200`, `…1300`, `…1400` ve `…1150`
 önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
@@ -153,6 +154,11 @@ Docker'la: `docker compose up -d postgres` ve
    - `task-depth`'te 2 test: önceki koşularda düşüyordu.
 
    Bunlara dokunulmaz; ayrı bir iş olarak ele alınmalı.
+   - **Saat dilimi:** `npm run test:local` TZ verilmezse Node'u ve geçici kümeyi
+     UTC'de çalıştırır (CI ve üretim veritabanı UTC). Başka dilim için açıkça
+     verin (`TZ=Europe/Istanbul`). Uygulama her işlemde oturum dilimini UTC'ye
+     sabitler (`PrismaService.run`); testte SQL'le zaman yazarken
+     `now() AT TIME ZONE 'UTC'` kullanın (sütunlar `timestamp without time zone`).
 5. Birleştirmeden sonra main'de typecheck, web derlemesi ve POS e2e dumanı koşulur.
 
 ### Görsel denetim (Playwright)
@@ -201,6 +207,7 @@ Bu tablo 14 Aralık 2026 00:00 TSİ'de `git fetch` ve PR listesiyle doğrulandı
 | D1c seçenek düzeltmeleri | `pos/d1c-secenekler` | — | sürüyor |
 | D1d masa düzeltmeleri | `pos/d1d-masalar` | — | sürüyor |
 | POS-10a çevrimdışı kuyruk | `pos/10a-cevrimdisi-kuyruk` | — | sürüyor |
+| M1 hesap sınırı (başka hesabın kimliğiyle 403/404) ve saat dilimi sağlamlığı | `pos/m1-hesap-siniri-ve-saat-dilimi` | — | PR açılıyor |
 | POS-10b | — | — | başlamadı |
 | POS-6 mutfak, KDS, yazıcı, fiş | — | — | başlamadı |
 | POS-7 paket, platform, QR | — | — | başlamadı |

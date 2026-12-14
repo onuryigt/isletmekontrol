@@ -8,6 +8,14 @@ describe('POS-4b onay kuralı çözümü (şube kuralı işletme kuralını ezer
     { action: 'DISCOUNT', branchId: 'B', enabled: false, threshold: 0 },
   ];
 
+  it('uzaktan ayardaki açık veya kapalı kural yalnız ilgili işlemi ezer', () => {
+    const overrides = [{ action: 'TREAT', enabled: false, threshold: 0 }, { action: 'WASTE', enabled: true, threshold: 800 }];
+    expect(resolveRule(rules, 'TREAT', 'A', overrides)).toEqual({ enabled: false, threshold: 0, scope: 'BRANCH' });
+    expect(resolveRule(rules, 'WASTE', 'A', overrides)).toEqual({ enabled: true, threshold: 800, scope: 'BRANCH' });
+    expect(resolveRule(rules, 'DISCOUNT', 'A', overrides)).toEqual({ enabled: true, threshold: 5_000, scope: 'BUSINESS' });
+    expect(resolveRule(rules, 'TREAT', 'A', [])).toEqual({ enabled: true, threshold: 0, scope: 'BRANCH' });
+  });
+
   it('şube kuralı varsa o geçer; yoksa işletme kuralı; hiçbiri yoksa null', () => {
     expect(resolveRule(rules, 'TREAT', 'A')).toMatchObject({ enabled: true, threshold: 0, scope: 'BRANCH' });
     expect(resolveRule(rules, 'TREAT', 'B')).toMatchObject({ enabled: false, scope: 'BUSINESS' });
@@ -101,6 +109,14 @@ describe('"son 30 günde kaç işlem onaya düşerdi" önizlemesi', () => {
     expect(disc.current).toMatchObject({ count: 1, amount: 12_000 });
     expect(disc.proposed).toMatchObject({ count: 2, amount: 13_000 });
     expect(disc.delta).toEqual({ count: 1, amount: 1_000 });
+  });
+
+  it('önizlemede uzaktan şube eşiği hem kayıtlı hem taslak kuraldan önce gelir', () => {
+    const overrides = new Map([['B', [{ action: 'DISCOUNT', enabled: true, threshold: 12_000 }]]]);
+    const proposed = [{ action: 'DISCOUNT', enabled: false, threshold: 0 }];
+    const [result] = previewRules({ events, current, proposed, overrides, branchId: 'B', days: 30 });
+    expect(result.current.count).toBe(1);
+    expect(result.proposed.count).toBe(1);
   });
 
   it('şube taslağı yalnız o şubenin olaylarını sayar ve şube kuralı olur', () => {

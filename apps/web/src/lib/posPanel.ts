@@ -30,7 +30,7 @@ export const POS_PATHS = {
   /** POS-4: otomatik promosyonlar (happy hour, X al Y öde…). */
   promotions: '/panel/satis-ekrani/promosyonlar',
   /** POS-4b: onay geçmişi (yerinde PIN onayları; uzaktan talepler POS-10). */
-  approvals: '/panel/satis-ekrani/onaylar',
+  approvals: '/panel/satis-ekrani/onaylar/gecmis',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
   screen: '/satis',
 } as const;

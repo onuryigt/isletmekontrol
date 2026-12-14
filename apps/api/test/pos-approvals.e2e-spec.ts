@@ -162,7 +162,7 @@ describe('POS-4b onay kuralları ve onay geçmişi', () => {
     const old = await ticketWith(SA(), [[cayId, 1]]);
     await cmd(SA(), old, { type: 'TREAT', lineId: old.lines[0].id, reason: 'İşletme ikramı' });
     await db.query(`ALTER TABLE pos_ticket_events DISABLE TRIGGER pos_ticket_events_immutable`);
-    await db.query(`UPDATE pos_ticket_events SET created_at = now() - interval '31 days' WHERE ticket_id = $1`, [old.id]);
+    await db.query(`UPDATE pos_ticket_events SET created_at = (now() AT TIME ZONE 'UTC') - interval '31 days' WHERE ticket_id = $1`, [old.id]);
     await db.query(`ALTER TABLE pos_ticket_events ENABLE TRIGGER pos_ticket_events_immutable`);
 
     const res = (

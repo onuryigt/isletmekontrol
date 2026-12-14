@@ -5,6 +5,10 @@ import LockIcon from '@mui/icons-material/Lock';
 import { Alert, Box, Button, ButtonBase, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { TerminalQr } from './TerminalQr';
+import { useLanguage } from './terminalLanguage';
+import { VersionBanner } from './VersionBanner';
+import type { PosApi } from './posApi';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
@@ -36,11 +40,13 @@ export function pinErrorText(err: unknown): string {
 }
 
 export function PinScreen({
+  api,
   home,
   login,
   onSession,
   onFatal,
 }: {
+  api?: PosApi;
   home: TerminalHome;
   login(membershipId: string, pin: string): Promise<StaffSession>;
   onSession(s: StaffSession): void;
@@ -49,10 +55,14 @@ export function PinScreen({
 }) {
   const ds = useDs();
   const now = useClock();
+  const { t, toggle } = useLanguage();
+  let recent: string[] = [];
+  try { recent = JSON.parse(localStorage.getItem('ik.pos.recent.' + home.terminal.id) ?? '[]'); } catch { /* İlk kullanım. */ }
   const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
 
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
+      <VersionBanner occupied={false} minimum={home.minimumVersion} />
       <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 2, px: { xs: 2, sm: 4 }, py: 2, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
@@ -62,6 +72,7 @@ export function PinScreen({
             {home.terminal.branchName} · {home.terminal.name}
           </Typography>
         </Box>
+        <Button sx={{ minHeight: 48 }} onClick={toggle}>{t('English', 'Türkçe')}</Button>
         <Box sx={{ textAlign: 'right' }}>
           <Typography sx={{ ...displayNumberSx, fontSize: 26, lineHeight: 1 }} aria-label="Saat">
             {timeOf(now)}
@@ -72,11 +83,19 @@ export function PinScreen({
         </Box>
       </Box>
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 4 } }}>
+        {!selected && recent.length > 0 && <Stack alignItems="center">
+          <Typography>{t('Son kullanıcılar', 'Recent users')}</Typography>
+          <Stack direction="row" flexWrap="wrap">{recent.map(id => {
+            const person = home.staff.find(m => m.membershipId === id);
+            return person && <Button key={id} sx={{ minHeight: 48 }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => setSelected(person)}>{person.name}</Button>;
+          })}</Stack>
+        </Stack>}
         {selected ? (
           <PinPad staff={selected} onBack={home.staff.length > 1 ? () => setSelected(null) : undefined} login={login} onSession={onSession} onFatal={onFatal} />
         ) : (
           <StaffPicker staff={home.staff} onPick={setSelected} />
         )}
+        {api && <TerminalQr api={api} onSession={onSession} />}
       </Box>
     </Box>
   );
@@ -85,6 +104,7 @@ export function PinScreen({
 function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   if (!staff.length) {
     return (
       <Alert severity="info" sx={{ maxWidth: 520 }}>
@@ -95,7 +115,7 @@ function StaffPicker({ staff, onPick }: { staff: Staff[]; onPick(s: Staff): void
   return (
     <Box sx={{ width: '100%', maxWidth: 880 }}>
       <Typography variant="h4" component="h2" textAlign="center" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', mb: 3 }}>
-        Kim satış yapıyor?
+        {t('Kim satış yapıyor?', 'Who is selling?')}
       </Typography>
       <Box component="ul" aria-label="Personel" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 200px))', justifyContent: 'center' }}>
         {staff.map((s) => (
@@ -155,6 +175,7 @@ function PinPad({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -252,7 +273,7 @@ function PinPad({
               key={k}
               onClick={() => press(k)}
               disabled={disabled}
-              aria-label={isOk ? 'Giriş' : isBack ? 'Son haneyi sil' : k}
+              aria-label={isOk ? t('Giriş', 'Sign in') : isBack ? t('Son haneyi sil', 'Delete last digit') : k}
               sx={{
                 height: 72,
                 borderRadius: '14px',
@@ -268,13 +289,13 @@ function PinPad({
                 ...ring,
               }}
             >
-              {isBack ? <BackspaceOutlinedIcon /> : isOk ? (busy ? '…' : 'Giriş') : k}
+              {isBack ? <BackspaceOutlinedIcon /> : isOk ? (busy ? '…' : t('Giriş', 'Sign in')) : k}
             </ButtonBase>
           );
         })}
       </Box>
       <Typography variant="caption" color="text.secondary" textAlign="center">
-        PIN {PIN_MIN}–{PIN_MAX} hanedir. Klavyeden de yazabilirsiniz; Enter ile girin.
+        {t('PIN 4–6 hanedir. Klavyeden de yazabilirsiniz. Enter ile girin.', 'Enter a 4–6 digit PIN and press Enter.')}
       </Typography>
     </Stack>
   );

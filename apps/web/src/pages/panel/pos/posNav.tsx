@@ -28,6 +28,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.settings, label: 'Ayarlar ve profiller', icon: <SettingsSuggestIcon />, permission: 'POS_MANAGE' as const, keywords: 'terminal profili rol garson el terminali mutfak ekranı kilit renk zamanlayıcı' },
     { to: POS_PATHS.promotions, label: 'Promosyonlar', icon: <LocalOfferIcon />, permission: 'POS_MANAGE' as const, keywords: 'kampanya happy hour indirim x al y öde 3 al 2 öde süreli indirim birincil ürün' },
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
+    { to: '/panel/satis-ekrani/onaylar', label: 'Onay talepleri', icon: <GavelIcon />, permission: 'POS_APPROVE' as const, keywords: 'uzaktan onay ret süre SMS bildirim' },
     { to: POS_PATHS.opsLog, label: 'İşlem günlüğü', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'şüpheli işlem ikram iptal zayi indirim fiyat değişikliği onay kayıt denetim' },
     { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: POS_PATHS.terminals, label: "Terminaller ve PIN'ler", icon: <TabletMacIcon />, permission: 'POS_MANAGE' as const, keywords: 'tablet cihaz eşleme kasiyer pin' },

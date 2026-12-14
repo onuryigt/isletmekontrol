@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { requireVersion } from './remote-policy';
 import type { Request, Response } from 'express';
 
 import { Access } from '../access/access';
@@ -425,6 +426,7 @@ export class PosTerminalController {
     const ctx = await this.auth.terminal(authorization);
     return {
       terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
+      minimumVersion: Number(process.env.POS_MIN_CLIENT_VERSION || 1),
       staff: await this.staff.terminalStaff(ctx),
       // POS-3: rol ve geçerli ayar (PIN ekranı rolü, hareketsizlik süresini bilsin).
       settings: await this.floor.settings(ctx),
@@ -467,8 +469,9 @@ export class PosTerminalController {
 
   @Post('tickets')
   @HttpCode(200)
-  async open(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: OpenTicketDto) {
+  async open(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: OpenTicketDto, @Headers('x-pos-version') version?: string) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
     return this.tickets.open(ctx, dto);
   }
 
@@ -491,8 +494,10 @@ export class PosTerminalController {
     @Headers('x-pos-session') session: string | undefined,
     @Id() id: string,
     @Body() dto: TicketCommandDto,
+    @Headers('x-pos-version') version?: string,
   ) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
     return this.tickets.command(ctx, id, dto);
   }
 
@@ -578,6 +583,7 @@ export class PosTerminalController {
     res.write('retry: 3000\n\n');
     send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId });
     const unsubscribe = this.events.subscribe(ctx.branchId, (e) => {
+      if (e.type === 'approval' && e.terminalId !== ctx.terminalId) return;
       // Devralma bildirimi yalnız kirayı kaybeden terminale.
       if (e.type === 'takeover' && e.terminalId !== ctx.terminalId) return;
       send(e.type, e, e.seq);

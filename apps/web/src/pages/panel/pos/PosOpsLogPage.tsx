@@ -220,7 +220,8 @@ function approverText(e: OpsLogEvent): string | null {
   if (!e.approverName) return null;
   if (e.type === 'PIN_FAILED') return `${e.approverName} (PIN hatalı)`;
   const why = e.approvalReasons.map((r) => APPROVAL_REASON_TEXT[r] ?? r).join(', ');
-  return why ? `${e.approverName} (${why})` : e.approverName;
+  const who = e.approverName + (e.approvalMethod ? e.approvalMethod === 'PIN' ? ' · PIN' : ' · Uzaktan' : '');
+  return why ? `${who} (${why})` : who;
 }
 
 function Flags({ e }: { e: OpsLogEvent }) {

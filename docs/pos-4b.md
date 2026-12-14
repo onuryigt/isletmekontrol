@@ -1,5 +1,19 @@
 # POS-4b: İşlem ekleri, onay geçmişi ve promosyon ekleri
 
+## Ana dal birleşimi için plan
+
+1. D·P1, D·P2, E·S-08, Y-3 için yerinde PIN, uzaktan karar, şube kuralı ve geçmişi birlikte doğrula.
+2. D·P3–P7, D·E1–E6, D·R1–R4 için kampanya, yetki, geri alma ve günlük bağlantılarını koru. Demo kurulumunu ve hesap sınırını denetle.
+3. E·S-11–13, A·S-01 ve A·S-15 için el terminalini, sürüm bandını ve dil seçimini satış ekranına kat. Önceki koşudaki hataları karşılaştır, yerel testleri çalıştır.
+
+## Ana dal birleşimi
+
+- POS-10c'nin el terminali, sürüm bandı ve uzaktan karar akışı POS-4b'nin kampanya, taşıma ve geri alma işlemleriyle birleştirildi. Yeni göç gerekmedi. Hesap sınırı ve UTC düzeltmeleri korundu.
+- Aynı işlem için sırasıyla uzaktan onay ayarındaki açıkça tanımlanmış eşik, şube kuralı ve işletme kuralı kullanılır. Kapalı kural da önceliklidir. Terminal, komut ve önizleme bu sırayı izler. İndirim türünün rol kısıtı iki kanalda da geçerlidir. Artış ve düşüş içeren tek fiyat komutunda gerekli yetkiler birlikte denetlenir.
+- Bekleyen talepler ve kararlar `/panel/satis-ekrani/onaylar` adresinde kaldı (`POS_APPROVE`). Uygulanan kararların kanalı ve süresi ile hatalı PIN kayıtları `/panel/satis-ekrani/onaylar/gecmis` adresinde (`POS_MANAGE`).
+- Önceki koşudaki dört demo hatası, onaycı bulunmadan kuralların açılması yüzünden aynı 422 yanıtında oluştu. Kurulum artık sahibine önce rastgele geçerli bir PIN tanımlar. PIN günlüğe yazılmaz. Sahip panelden kendi PIN'ini seçebilir.
+- Hesap yalıtımı testinde kuralları açmadan önce yetkili kişiye PIN tanımlandı. Uzaktan zayi testi stok listesindeki nedeni kullanıyor. Web denemesinde sunucunun kural nedeniyle onay istediği ikram için terminale de o kural verildi. Yetkisiz ve kuralsız işlem menüde gizli kalır.
+
 ## Uygulama planı ve ara kayıttan kalanlar
 
 1. D·P1 onay geçmişini ve D·P2 şube kurallarıyla önizlemeyi iki ayrı hesapla doğrula.
@@ -27,7 +41,7 @@ Ara kayıt `aa2e04a` üç göçü, uçları ve ekranları içeriyordu. Görsel d
 - **D·R1–R4.** Silinen kalem ve ikramın satışa aktarımı, fiyat etkisi ve işlem günlüğü mevcut testlerle korunuyor. Adisyon kapsamındaki promosyon adı ve gerekçesi, elle girilmiş bilgi yoksa satış kaydına aktarılıyor.
 - **Hesap ayrımı.** İki ayrı hesapta panel ve eşlenmiş terminal kuran dört e2e senaryosu eklendi. Aynı kupon kodunun ayrı hesaplarda kullanılabilmesi de kapsandı.
 
-Bu görevin 17 bloğundan 12'sinde çizelge bizi önde gösteriyor. D·P1, D·P2, D·E1, D·E2 ve D·E6 diğer aşamalara bağlı maddeler yüzünden Kardo'da kaldı. Ayrıntılar aşağıdaki “Yapılmayanlar” tablosunda.
+Birleşim öncesindeki değerlendirmede 17 bloğun 12’sinde öndeydik. D·P1, D·P2, D·E1, D·E2 ve D·E6 diğer aşamalara bağlı maddeler yüzünden Kardo'da kaldı. Uzaktan karar için güncel kapsam `docs/pos-10c.md` belgesinde. Bu birleşimde çizelge yeniden puanlanmadı.
 
 ### Onay kuralları ve onay geçmişi (API)
 
@@ -38,7 +52,7 @@ Kod: `pos/approvals.ts`, `pos/ops-approvals.service.ts`, `pos/ops-admin.service.
 - **Önizleme.** "Bu kurallarla son 30 günde kaç işlem onaya düşerdi": mevcut ve önerilen kural karşılaştırılır, en çok düşen 3 personel gelir. Yalnız kural sayılır (`basis: 'RULE_ONLY'`); onaycının kendi işlemleri ve taslak kalemler hariç.
 - **Onay geçmişi.** Onaylar ve hatalı PIN'ler süzgeçle, sayfalı listelenir. Özet: medyan karar süresi, en çok onaylayanlar, türe dağılım. Her satırda bağlam kartı: adisyon, işlem anının kalem görüntüsü (`snapshot`), isteyenin o günkü iptal/zayi/ikram adedi ve tutarı, şüpheli işaretler.
 - **Karar süresi.** 403 gövdesine `requestedAt` eklendi; terminal onaylı yeniden gönderimde geri yollar. `PosApproval.requestedAt` ve `decisionMs` saklanır; istek zamanı [şimdi − 2 sa, şimdi] aralığına kırpılır (`approvals.ts:41`).
-- **POS-10 hazırlığı (Y-3).** `PosApproval`'a `decidedVia`, `snapshot`, `applyStatus` alanları eklendi. Bugün yalnız yerinde PIN (`APPROVED`, `PIN_FAILED`) yazılır.
+- **Karar kanalı (Y-3).** Yerinde PIN ve uygulanan uzaktan karar için `PosApproval` kaydında `decidedVia`, `snapshot` ve `applyStatus` tutulur.
 
 | Uç | İş |
 | --- | --- |
@@ -115,7 +129,7 @@ Hata kodları: 400 `POS_PROMO_INVALID`, 400 `POS_COUPON_TAKEN`, 400 `POS_PROMO_O
 - Görsel düzeltmeler: yana kayma (ekran okuyucu metni), tablette kalem listesi (katlanır döküm) ve pencereler, indirim döküm etiketi, kroki kartları, 44 px dokunma hedefleri.
 
 **Panel** (`apps/web/src/pages/panel/pos/`):
-- **Onay geçmişi** (`/panel/satis-ekrani/onaylar`, `PosApprovalsPage.tsx`): özet kartları (medyan karar süresi dahil), adreste süzgeçler, satır bağlam kartı, "Daha fazla" ile sayfalama. Uzaktan taleplerin POS-10'da geleceği notu.
+- **Onay geçmişi** (`/panel/satis-ekrani/onaylar/gecmis`, `PosApprovalsPage.tsx`): özet kartları (medyan karar süresi dahil), adreste süzgeçler, satır bağlam kartı, "Daha fazla" ile sayfalama. Uygulanan uzaktan kararlarda kanal gösterilir.
 - **İşlem kuralları** (`PosOpsRulesPage.tsx`): kural kapsamı (işletme ya da şube, `?kapsam=`), "işletme kuralına dön", onaycısı olmayan şubede uyarı, `APPROVER_REQUIRED` gösterimi, 30 gün önizlemesi. Eşik ve rol limitleri aynı sekmede.
 - **İndirim türleri** (`OpsLists.tsx`): üst sınır, açıklama zorunlu, rol kısıtı, aktif anahtarı, son 30 gün kullanımı, arşivden çıkarma.
 - **Zayi sebepleri:** stokla ortak liste; yerleşik neden kilitli; son neden arşivlenemez.
@@ -133,9 +147,9 @@ Kaynak kısaltmaları `docs/pos-kardo-cizelge.md` §0 ile aynı: `K` = `kardo-ca
 | Konu | Kardo'da | Bizde | Bizim fazlamız |
 | --- | --- | --- | --- |
 | Onay kuralı kapsamı | İşletme başına 7 tür × eşik (`K pos/07:5-16`). | İşletme ve şube düzeyi; şube kuralı ezer, işletme kuralına dönülebilir. | Şube kırılımı; kapsam panelde adreste. |
-| Onaycı yoksa | Onaycı kişi listesinden seçiliyor, rol kullanılmıyor (`KK 11:165`). Onaycısız kaydın davranışı kayıtlarda yok (sayfa kaydedilmeden okundu). | Onaycı rolden çözülür. Kural onaycısız kaydedilmez (422); çalışma anında `POS_NO_APPROVER`, boş PIN penceresi yok. | İki uçlu denetim. Kişi olarak onaycı seçimi POS-10. |
+| Onaycı yoksa | Onaycı kişi listesinden seçiliyor, rol kullanılmıyor (`KK 11:165`). Onaycısız kaydın davranışı kayıtlarda yok (sayfa kaydedilmeden okundu). | Onaycı rolden çözülür. Kural onaycısız kaydedilmez (422); çalışma anında `POS_NO_APPROVER`, boş PIN penceresi yok. | İki uçlu denetim. Uzaktan onaycı kişi ya da rol olarak seçilebilir. |
 | Kuralın etkisini görme | Yok. | 30 günlük önizleme: mevcut/önerilen, fark, en çok düşen personel. | Bütünüyle fazla. |
-| Onay talepleri sayfası | Talep listesi, süzgeçler, bekleyen talebe karar (`K pos/07:18-19`). | Onay geçmişi: onaylar ve hatalı PIN'ler, süzgeçler, sayfalama. Bekleyen talep ve panelden karar POS-10. | Bağlam kartı, medyan karar süresi, en çok onaylayanlar, şüpheli işaretler. |
+| Onay talepleri sayfası | Talep listesi, süzgeçler, bekleyen talebe karar (`K pos/07:18-19`). | Onay geçmişi: onaylar ve hatalı PIN'ler, süzgeçler, sayfalama. Bekleyen talep ve panelden karar ayrı sayfadadır. | Bağlam kartı, medyan karar süresi, en çok onaylayanlar, şüpheli işaretler. |
 | Silmeyi geri alma | Yok; ikram ve indirim kaldırılabilir, zayi geri alınamaz (`K kod/A:81, 91`). | Taslak çıkarma, iptal ve zayi 15 sn içinde geri alınır. | Bütünüyle fazla; zayinin stok hareketi de düzelir. |
 | Taşımayı geri alma | Yok (`K pos/12:94`). | Ürün ve masa taşıma 30 dk; kalıcı (ekran yeniden açılınca da). | Bütünüyle fazla. |
 | Kişi başı servis | Kişi sayısı soruluyor; kaldırma kapısız (`K kod/A:100`, `K kod/B:65-66`). | Kişi sayısı sorulur; bilinmiyorsa ücret 0 ve uyarı. | Kaldırma yetki, sebep ve kurala tabi. |
@@ -201,16 +215,20 @@ Dar ekranda promosyon düzenleyicinin tam ekran açılması, örnek sepette ür�
 
 Bu ortamda Playwright kurulu değildi. Çevrimdışı yerel Chrome denemesi çalıştırma izni alınamadığı için ekran görüntüsü üretmedi. Yönetici demo verisiyle 360, 768 ve 1440 pikselde panelde onaylar, kurallar, indirim türü, kampanya düzenleme ve örnek sepeti, terminalde uzun ad, hatalı kupon, silmeyi geri alma ve çoklu fiyat pencerelerini kontrol etmeli. Yatay taşma, odak, dokunma alanı ve sonuç metinlerinin kesilmesi özellikle denetlenmeli.
 
-## Doğrulama ve devir
+## Birleşim öncesi doğrulama
 
 - API'de `npx jest --watchman=false --runInBand --selectProjects unit --testPathPattern=pos/` ile 13 dosyada 109/109 birim testi geçti.
 - Web'de POS paneli, terminal, fiyat raporu ve stok zayi listesini kapsayan 15 dosyada 243/243 test geçti. Bu koşuda yalnız kroki modülleri için geçici Vitest ayarında iki dosya uzantısı açıkça verildi. Standart koşuda dokuz kroki testi çakışmadan etkilendi. İlk koşuda zaman aşımına uğrayan ürün seçenekleri testi iki test süreciyle tekrar koşuldu ve geçti. Son olarak standart ayarlarda `TZ=UTC` ile `PosTicketOps.test.tsx` ve `posPromos.test.tsx` birlikte 60/60 geçti.
 - `npm run typecheck` API'yi geçti. Web'de yalnız `FloorDesigner.tsx` ile `floorDesigner.ts` kaynaklı TS1149, TS2305 ve TS1261 kaldı. Bu iki dosya ve kalıcı test ayarları değişmedi.
-- Bu iş ağacı yerel `origin/main` kaydının gerisinde. Bu yüzden devir belgesi oradan okundu ve yalnız göç tablosundaki POS-4b bandı güncellendi. Birleşimde güncel devir belgesinin diğer satırları korunmalı.
-- Test PostgreSQL bağlantısı `TEST_ADMIN_URL` tanımlandıktan sonra yöneticinin ilgili dosyalar için çalıştıracağı komut aşağıdadır. Ardından güncel main ile tam test kapısı uygulanır.
+
+## Birleşim sonrası doğrulama
+
+- İlgili API birim testleri 188/188, web testleri 320/320 geçti. Tam API birim koşusunda 868 test geçti. `error-reporter.spec.ts` içindeki üç denemede yerel sunucu port açamadı (`listen EPERM 127.0.0.1`). API tür denetimi geçti.
+- Tam web koşusunda 1.252 test geçti. Yalnız `posFloor.test.tsx` içindeki dokuz kroki testi kaldı. Web tür denetimi ve derlemesi de aynı ad çakışmasında durdu. Derleyici `FloorDesigner` bileşenini `floorDesigner.ts` içinde arıyor.
+- Yönetici test PostgreSQL bağlantısını `TEST_ADMIN_URL` ile tanımladıktan sonra ilgili e2e dosyalarını aşağıdaki komutla çalıştırabilir.
 
 ```bash
-(cd apps/api && npx jest --watchman=false --runInBand --selectProjects db --testPathPattern='pos-(4b-yalitim|approvals|ops-kalem|promotions|ticket-ops|merge-move)\.e2e-spec')
+(cd apps/api && npx jest --watchman=false --runInBand --selectProjects db --runTestsByPath test/demo-seed.e2e-spec.ts test/pos-*.e2e-spec.ts)
 ```
 
 ## Yapılmayanlar
@@ -219,11 +237,12 @@ Plandan, `docs/pos-4.md` "Yapılmayanlar"dan ve çizelgenin POS-4 bloklarından 
 
 | Madde | Durum | Neden | Nerede kapanacak |
 | --- | --- | --- | --- |
-| PostgreSQL göçleri, 39 POS-4b e2e senaryosu ve tam birleşim koşusu | Koşulmadı | Veritabanı ve port isteyen testler ile dal birleşimi yöneticiye ait. | Yönetici |
+| PostgreSQL göçleri ve tam API e2e koşusu | Koşulmadı | Veritabanı ve port isteyen testler yöneticiye ait. | Yönetici |
 | Gerçek tarayıcıda ikinci görsel denetim | Doğrulanamadı | Yerel tarayıcı başlatılamadı. Bileşen testleri gerçek yerleşimi ölçmüyor. | Yönetici |
-| Normal web tür denetimi ve kroki testi | Bilinen dosya adı çakışması | macOS aynı adlı iki modülü ayıramıyor. Bu dosyalar görev dışında. | Büyük/küçük harfe duyarlı ortam |
+| Web tür denetimi, derlemesi ve kroki testi | Bilinen dosya adı çakışması | macOS aynı adlı iki modülü ayıramıyor. Bu dosyalar görev dışında. | Büyük/küçük harfe duyarlı ortam |
+| Hata takibinin üç birim testi | Yerel port açılamadı | Test sunucusu bu ortamda dinleme izni alamıyor. | Yönetici |
 | Adisyon menüsünde tek fiş ve müşteri nüshası anahtarları | Bekliyor | Fiş ve belge akışları ayrı aşamalarda. | POS-6 ve POS-9 |
-| Uzaktan onay talebi, bekleyen talep listesi ve panelden karar, talepte süre aşımı ve iptal, geri çekme, onaycı başına bildirim kanalı, kişi olarak onaycı seçimi, Kardo'nun 10 uygulanamama kodu | Ertelendi | Uzaktan kanal POS-10'un işi. Kayıt modeli (`decidedVia`, `snapshot`, `applyStatus`) hazır; geçmiş sayfası POS-10 talepleri için de kullanılacak. | POS-10 |
+| Gerçek telefon bildirimi ve SMS | Sahte sağlayıcı | POS-10c için cihaz kaydı ve canlı sağlayıcı bağlantısı gerekiyor. | POS-10c devamı |
 | Ödeme silme ve iade onay kuralının uygulanması | Kural kaydı hazır | Ödeme silme ve iade POS-5'te. | POS-5 |
 | "Ödeme alabilir" kişi yetkisi (`POS_TAKE_PAYMENT`) | Yapılmadı | Ödeme yetkileriyle birlikte; bugün terminal rolü ve `POS_SELL`. | POS-5 |
 | Ödemeli adisyonda iptal yerine iade akışı; ödenmiş kalemin korunması (kısmi ödeme) | Yapılmadı | Kısmi ödeme ve iade POS-5'te. Bugün ödemeli adisyon iptal ve birleştirmede 409 `POS_TICKET_PAID`. | POS-5 |

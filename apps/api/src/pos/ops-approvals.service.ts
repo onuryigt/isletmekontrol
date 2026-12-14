@@ -1,7 +1,6 @@
 /**
  * POS-4b: onay kurallarının önizlemesi ("son 30 günde kaç işlem onaya
- * düşerdi") ve onay talepleri / onay geçmişi (yerinde PIN kararları; uzaktan
- * talep POS-10). Panel, POS_MANAGE işletme kapsamında.
+ * düşerdi") ve onay geçmişi (PIN ve uygulanan uzaktan kararlar). Panel, POS_MANAGE işletme kapsamında.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -9,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actionLabel, actionOfCommand, actionOfEvent, decodeCursor, encodeCursor, localDate, median, PREVIEW_EVENT_TYPES, PreviewEvent, previewRules, startOfLocalDay, storedActionsOf, suspiciousFlags } from './approvals';
+import type { RemotePolicyDto } from './remote-policy';
 import { membersWithAccess } from './members';
 import { OPS_EVENT_TYPES, SUSPICIOUS_LABEL } from './ops-admin.service';
 import { ApprovalsQueryDto, PreviewRulesDto } from './ops.dto';
@@ -72,6 +72,10 @@ export class PosApprovalsService {
         events.push({ action, amount: r.amount!, actorId: r.membershipId, actorName: r.actorName, branchId: r.ticket.branchId });
       }
       const current = await tx.posApprovalRule.findMany({ where: { businessId: dto.businessId }, select: { action: true, branchId: true, enabled: true, threshold: true } });
+      const policies = await tx.posRemotePolicy.findMany({
+        where: { branchId: { in: visible.map((b) => b.id) } }, select: { branchId: true, settings: true },
+      });
+      const overrides = new Map(policies.map((p) => [p.branchId, (p.settings as unknown as RemotePolicyDto).rules]));
       return {
         basis: 'RULE_ONLY' as const,
         businessId: dto.businessId,
@@ -83,7 +87,7 @@ export class PosApprovalsService {
         /** Onaycıların kendi işlemleri (kurallardan muaf) sayılmadı. */
         approverEventsExcluded: exempt,
         truncated: rows.length >= LIMIT,
-        actions: previewRules({ events, current, proposed: dto.rules, branchId: dto.branchId ?? null, days: PREVIEW_DAYS }),
+        actions: previewRules({ events, current, overrides, proposed: dto.rules, branchId: dto.branchId ?? null, days: PREVIEW_DAYS }),
       };
     });
   }

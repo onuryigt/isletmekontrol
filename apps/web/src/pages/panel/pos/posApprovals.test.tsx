@@ -9,7 +9,7 @@ import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, repl
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
-const PAGE = '/panel/satis-ekrani/onaylar';
+const PAGE = '/panel/satis-ekrani/onaylar/gecmis';
 const BRANCH2 = '66666666-6666-4666-8666-666666666666';
 const M_DENIZ = '77777777-7777-4777-8777-777777777777';
 const M_ECE = '88888888-8888-4888-8888-888888888888';
@@ -100,12 +100,17 @@ describe('onay geçmişi', () => {
     expect(decisionText(null)).toBe('—');
   });
 
+  it('uygulanan uzaktan onayın karar kanalı geçmişte görünür', async () => {
+    renderApp(PAGE, { ...signedIn, routes: routes({ 'GET /pos/ops/approvals': page({ items: [item({ method: 'REMOTE', decidedVia: 'SMS_LINK' })] }) }) });
+    expect(await screen.findByText('Uzaktan · SMS')).toBeVisible();
+  });
+
   it('özet kartları, uzaktan onay notu ve satır bağlam kartı', async () => {
     const user = userEvent.setup();
     renderApp(PAGE, { ...signedIn, routes: routes() });
     expect(await screen.findByText('Medyan karar süresi')).toBeInTheDocument();
     expect(screen.getByText('9,5 sn')).toBeInTheDocument();
-    expect(screen.getByText(/POS-10/)).toBeInTheDocument();
+    expect(screen.getByText(/Bekleyen uzaktan onay taleplerini Onay talepleri sayfasında/)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'En çok onaylayanlar' })).getByText('Ece Demir')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'İşlem türüne dağılım' })).getByText('Kalem iptali')).toBeInTheDocument();
 

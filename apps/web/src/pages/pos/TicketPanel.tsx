@@ -1,4 +1,5 @@
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
+import { useLanguage } from './terminalLanguage';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
@@ -61,6 +62,7 @@ export function TicketPanel({
   isDraft,
   headerAction,
   onPromotions,
+  pendingLines,
 }: {
   ticket: TicketView | null;
   methods: Method[];
@@ -104,7 +106,9 @@ export function TicketPanel({
   // ---- POS-4b ----
   /** Seçili kampanya rozetine dokununca (Kampanya / kupon penceresi). */
   onPromotions?(): void;
+  pendingLines?: string[];
 }) {
+  const { t } = useLanguage();
   const locked = readOnly;
   const ds = useDs();
   const ring = useFocusRing();
@@ -141,7 +145,7 @@ export function TicketPanel({
     >
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1 }}>
         <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18, flex: 1 }}>
-          {title ?? (ticket?.number ? `Adisyon #${ticket.number}` : 'Yeni satış')}
+          {title ?? (ticket?.number ? `${t('Adisyon', 'Ticket')} #${ticket.number}` : t('Yeni satış', 'New sale'))}
         </Typography>
         <Button
           size="small"
@@ -152,7 +156,7 @@ export function TicketPanel({
           sx={{ color: ticket?.customerLabel ? ds.accent : ds.ink2, maxWidth: 220, minHeight: 44 }}
         >
           <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {ticket?.customerLabel ?? 'Müşteri ekle'}
+            {ticket?.customerLabel ?? t('Müşteri ekle', 'Add customer')}
           </Box>
         </Button>
         {headerAction}
@@ -210,6 +214,7 @@ export function TicketPanel({
                       {l.name}
                       {l.sent && <SentMark />}
                     </Typography>
+                    {pendingLines?.includes(l.id) && <Typography component="span" color="warning.main" fontWeight={700}>{t('Onay bekliyor', 'Pending approval')}</Typography>}
                     <LineBadges line={l} />
                     {rows.length > 0 && (
                       <Box component="span" sx={{ display: 'block', mt: 0.25 }}>
@@ -299,9 +304,9 @@ export function TicketPanel({
           <Box sx={{ height: ticket?.removed?.length ? 'auto' : '100%', minHeight: 120, display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, color: ds.ink3 }}>
             <Box>
               <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
-                Adisyon boş
+                {t('Adisyon boş', 'Empty ticket')}
               </Typography>
-              <Typography variant="body2">Ürüne dokunun ya da barkod okutun.</Typography>
+              <Typography variant="body2">{t('Ürüne dokunun ya da barkod okutun.', 'Tap a product or scan a barcode.')}</Typography>
             </Box>
           </Box>
         )}
@@ -324,7 +329,7 @@ export function TicketPanel({
           aria-controls={breakdownId}
           sx={{ display: 'none', [SHORT_SCREEN]: { display: 'inline-flex' }, minHeight: 44, gap: 0.5, px: 0.5, ml: -0.5, borderRadius: '8px', color: ds.ink2, fontSize: 14, fontWeight: 600, ...ring }}
         >
-          Döküm{ticket && hasAdjustments(ticket) ? ' (indirim, servis)' : ''}
+          {t('Döküm', 'Breakdown')}{ticket && hasAdjustments(ticket) ? ' (indirim, servis)' : ''}
           {breakdownOpen ? <ExpandLessIcon fontSize="small" aria-hidden /> : <ExpandMoreIcon fontSize="small" aria-hidden />}
         </ButtonBase>
         <Box id={breakdownId} sx={breakdownOpen ? undefined : ({ [SHORT_SCREEN]: { display: 'none' } } as SxProps<Theme>)}>
@@ -333,7 +338,13 @@ export function TicketPanel({
           ) : (
             <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
               <Typography component="dt" variant="body2">
-                KDV (dahil)
+                {t('Ara toplam (KDV hariç)', 'Subtotal before VAT')}
+              </Typography>
+              <Typography component="dd" variant="body2">
+                {fmtMoney(total - tax)}
+              </Typography>
+              <Typography component="dt" variant="body2">
+                {t('KDV (dahil)', 'VAT')}
               </Typography>
               <Typography component="dd" variant="body2" aria-label="KDV">
                 {fmtMoney(tax)}
@@ -342,7 +353,7 @@ export function TicketPanel({
           )}
         </Box>
         <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mt: 1, mb: 1.5, [SHORT_SCREEN]: { mt: 0, mb: 1 } }}>
-          <Typography sx={{ fontWeight: 700, letterSpacing: '0.06em', fontSize: 13, color: ds.ink2 }}>TOPLAM</Typography>
+          <Typography sx={{ fontWeight: 700, letterSpacing: '0.06em', fontSize: 13, color: ds.ink2 }}>{t('TOPLAM', 'TOTAL')}</Typography>
           <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 32, md: 38 }, lineHeight: 1.1, [SHORT_SCREEN]: { fontSize: 30 } }}>
             {fmtMoney(total)}
           </Typography>
@@ -350,7 +361,7 @@ export function TicketPanel({
 
         {!canPay ? (
           <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 0.5 }}>
-            Bu terminal ödeme almaz; hesabı isteyin, ödeme kasada alınır.
+            {t('Bu terminal ödeme almaz. Hesabı isteyin, ödeme kasada alınır.', 'Request the bill here. Take payment at the register.')}
           </Typography>
         ) : methods.length ? (
           // Tek sıra: Nakit | Kart | Yemek kartı (üçten çoksa alt satıra).
@@ -394,10 +405,10 @@ export function TicketPanel({
         {footer ?? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1, mt: 1 }}>
             <Button variant="outlined" color="inherit" onClick={onHold} disabled={!hasLines || busy} sx={{ borderColor: ds.line2, minHeight: 44 }}>
-              Beklet
+              {t('Beklet', 'Hold')}
             </Button>
             <Button variant="outlined" color="error" onClick={onClear} disabled={!ticket || busy || locked} sx={{ borderColor: ds.line2, minHeight: 44 }}>
-              Temizle
+              {t('Temizle', 'Clear')}
             </Button>
           </Box>
         )}

@@ -1,4 +1,6 @@
 /** Satış ekranının üst çubuğu. */
+import WifiIcon from '@mui/icons-material/Wifi';
+import { useLanguage } from './terminalLanguage';
 import HistoryIcon from '@mui/icons-material/History';
 import LockIcon from '@mui/icons-material/Lock';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutline';
@@ -72,6 +74,7 @@ export function TopBar({
 }) {
   const ds = useDs();
   const now = useClock();
+  const { t } = useLanguage();
   return (
     <Box
       component="header"
@@ -95,11 +98,12 @@ export function TopBar({
           {modeLabel}
         </Typography>
       </Box>
+      {online && liveStatus !== 'polling' && <WifiIcon color="success" fontSize="small" titleAccess={t('Çevrimiçi', 'Online')} />}
       {!online && (
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.warnSoft, color: ds.warn }}>
           <WifiOffIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
-            Çevrimdışı
+            {t('Çevrimdışı', 'Offline')}
           </Typography>
         </Stack>
       )}
@@ -107,12 +111,12 @@ export function TopBar({
         <Stack direction="row" spacing={0.75} alignItems="center" role="status" title="Canlı bağlantı koptu; masalar 5 sn'de bir yenileniyor." sx={{ px: 1.25, height: 32, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2 }}>
           <SyncProblemIcon sx={{ fontSize: 18 }} />
           <Typography variant="body2" fontWeight={600}>
-            Yeniden bağlanıyor
+            {t('Yeniden bağlanıyor', 'Reconnecting')}
           </Typography>
         </Stack>
       )}
-      {onFloor && <TopButton variant="contained" color="inherit" onClick={onFloor} icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label="Masalar" />}
-      {onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label="Tükendi" />}
+      {onFloor && <TopButton variant="contained" color="inherit" onClick={onFloor} icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} />}
+      {onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label={t('Tükendi', 'Sold out')} />}
       {!hideTicketButtons && (
         <>
           <TopButton
@@ -125,16 +129,16 @@ export function TopBar({
               </Badge>
             }
             sx={{ borderColor: ds.line2 }}
-            label={`Bekleyenler (${openCount})`}
+            label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`}
           />
-          <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2 }} label="Son satışlar" />
+          <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2 }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
       <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: { md: 1 } }}>
         <Initials text={staffInitials} size={34} />
         <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.1 }}>
-            Personel
+            {t('Personel', 'Cashier')}
           </Typography>
           <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 160 }} aria-label={`Personel: ${staffName}`}>
             {staffName}
@@ -144,7 +148,7 @@ export function TopBar({
       <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label="Saat">
         {timeOf(now)}
       </Typography>
-      <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label="Ekranı kilitle" label="Kilitle" />
+      <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label="Ekranı kilitle" label={t('Kilitle', 'Lock')} />
     </Box>
   );
 }

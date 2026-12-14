@@ -35,7 +35,8 @@ import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
 import { LineActionsDialog, type LineAction, type TicketAction, TicketMenuDialog } from './OpsMenus';
 import { useTerminalOps } from './opsHooks';
-import type { PosApi } from './posApi';
+import { newOpId, type PosApi } from './posApi';
+import { actions } from './approvals';
 import { ReasonDialog, type ReasonMode, type ReasonResult } from './ReasonDialog';
 import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
 import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
@@ -77,6 +78,10 @@ type Flow =
   | { kind: 'priceMulti'; ids?: string[] };
 
 interface Pending {
+  clientOpId: string;
+  ticketId: string;
+  version: number;
+  localOnly?: boolean;
   req: ApprovalRequest;
   summary: string | null;
   cmd: TicketCommand;
@@ -105,6 +110,15 @@ export function undoTexts(u: UndoEntry): { done: string; menu: string } {
 
 /** Onay penceresinde kalan (PIN, kişi) hatalar; diğerleri pencereyi kapatıp işleme döner. */
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
+
+export function localAction(type: TicketCommand['type']): ApprovalRequest['action'] | undefined {
+  const map: Partial<Record<TicketCommand['type'], ApprovalRequest['action']>> = {
+    TREAT: 'TREAT', UNTREAT: 'TREAT', VOID_LINE: 'LINE_VOID', WASTE_LINE: 'WASTE',
+    PRICE_OVERRIDE: 'PRICE_DROP', DISCOUNT: 'DISCOUNT', SERVICE_CHARGE: 'DISCOUNT',
+    MOVE_LINES: 'MOVE_LINES', MERGE: 'MERGE', UNDO_MERGE: 'MERGE', MOVE_TABLE: 'MOVE_TABLE',
+  };
+  return map[type];
+}
 
 const OFFLINE_TEXT = 'Bağlantı yok: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
 const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
@@ -201,7 +215,9 @@ export function useTicketOps(d: TicketOpsDeps) {
   const floorOn = flow?.kind === 'pick' || flow?.kind === 'confirm';
   const floor = useFloor(d.api, d.live, fatal, floorOn);
 
-  const blocked = !d.online ? OFFLINE_TEXT : d.readOnly ? 'Adisyon salt okunur.' : null;
+  const local = useRef(ops?.local);
+  local.current = ops?.local;
+  const blocked = !d.online && !ops?.local ? OFFLINE_TEXT : d.readOnly ? 'Adisyon salt okunur.' : null;
   const close = useCallback(() => setFlow(null), []);
 
   // Adisyon değişince açık kalem menüsü eski kalemi göstermesin.
@@ -211,13 +227,21 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   /** Komutu gönderir; onay gerekirse onay penceresi sonucunu bekler (vazgeçilirse null). */
   const exec = useCallback(async (cmd: TicketCommand, summary: string | null = null): Promise<Ticket | null> => {
-    if (!depsRef.current.online) throw offlineError();
+    const current = depsRef.current;
+    if (!current.server) throw offlineError();
+    const identity = { clientOpId: newOpId(), ticketId: current.server.id, version: current.server.version };
+    if (!current.online) {
+      const action = localAction(cmd.type);
+      if (!action || !local.current) throw offlineError();
+      const req: ApprovalRequest = { action, actionLabel: actions[action], amount: 0, details: [], reasons: [], approvers: local.current[action] ?? [] };
+      return new Promise<Ticket | null>((resolve, reject) => setPending({ ...identity, req, summary, cmd, resolve, reject, localOnly: true }));
+    }
     try {
       return await depsRef.current.run(cmd);
     } catch (err) {
       const req = approvalRequest(err);
       if (!req) throw err;
-      return new Promise<Ticket | null>((resolve, reject) => setPending({ req, summary, cmd, resolve, reject }));
+      return new Promise<Ticket | null>((resolve, reject) => setPending({ ...identity, req, summary, cmd, resolve, reject }));
     }
   }, []);
 
@@ -802,6 +826,16 @@ export function useTicketOps(d: TicketOpsDeps) {
     <ApprovalDialog
       key={`${pending.req.action}-${pending.cmd.type}`}
       request={pending.req}
+      offline={!d.online || pending.localOnly}
+      remote={async () => {
+        if (!depsRef.current.online || pending.localOnly) throw offlineError();
+        await d.api.requestApproval(pending.ticketId, { ...pending.cmd, clientOpId: pending.clientOpId, version: pending.version });
+        setPending(null);
+        setFlow(null);
+        pending.resolve(null);
+        d.notify({ severity: 'success', text: 'Talep gönderildi. Yönetici kararı bekleniyor.' });
+        window.dispatchEvent(new Event('pos-approval'));
+      }}
       summary={pending.summary}
       loadApprovers={() => d.api.approvers(pending.req.action)}
       onClose={() => {
@@ -813,8 +847,20 @@ export function useTicketOps(d: TicketOpsDeps) {
         const p = pendingRef.current;
         if (!p) return;
         try {
-          // Yeni clientOpId ile aynı komut + onay; isteğin zamanı karar süresi için geri gider.
-          const t = await depsRef.current.run({ ...p.cmd, approval: { ...a, ...(p.req.requestedAt ? { requestedAt: p.req.requestedAt } : {}) } } as TicketCommand);
+          const approval = { ...a, ...(p.req.requestedAt ? { requestedAt: p.req.requestedAt } : {}) };
+          if (!depsRef.current.online || p.localOnly) {
+            // PIN ve yetki denetimi daima sunucuda. Bu istek hiçbir kuyruğa girmez.
+            const body = { ...p.cmd, approval, clientOpId: p.clientOpId, version: p.version };
+            const result = await d.api.command(p.ticketId, body);
+            const { ticket } = result;
+            onResult(p.cmd, result);
+            d.switchTo(ticket);
+            setPending(null);
+            p.resolve(ticket);
+            return;
+          }
+          // Yeni clientOpId ile aynı komut + onay.
+          const t = await depsRef.current.run({ ...p.cmd, approval } as TicketCommand);
           setPending(null);
           p.resolve(t);
         } catch (err) {

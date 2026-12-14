@@ -13,7 +13,7 @@ import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import ViewListIcon from '@mui/icons-material/ViewList';
-import { Alert, Box, Button, ButtonBase, CircularProgress, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, CircularProgress, Drawer, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -65,6 +65,8 @@ export interface FloorMoves {
 
 type DropMark = 'MOVE_TABLE' | 'MERGE' | 'BAD';
 
+import { useLanguage } from './terminalLanguage';
+
 const MINE = '__mine__';
 const VIEW_KEY = 'ik.pos.floorView';
 
@@ -101,9 +103,11 @@ function readView(): 'plan' | 'list' | null {
 export function FloorScreen({ floor, loading, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves }: FloorScreenProps) {
   const ds = useDs();
   useClock(30_000); // süreler yarım dakikada bir tazelensin
+  const { t: tr, en } = useLanguage();
   const now = serverNow();
   const areas = useMemo(() => floor?.areas ?? [], [floor]);
   const [tab, setTab] = useState<string | null>(null);
+  const [showTickets, setShowTickets] = useState(false);
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'plan' | 'list' | null>(() => readView());
   const searchRef = useRef<HTMLInputElement>(null);
@@ -239,7 +243,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
 
   return (
-    <Box sx={{ minHeight: 0, height: '100%', display: 'grid', gridTemplateColumns: { xs: '1fr', md: settings.showOpenTickets ? 'minmax(0,1fr) 320px' : '1fr' }, gridTemplateRows: 'minmax(0,1fr)' }}>
+    <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: settings.showOpenTickets ? 'minmax(0,1fr) 320px' : '1fr' }, gridTemplateRows: 'minmax(0,1fr)' }}>
       <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           {/* Sekmeler sığmazsa alt satıra iner (kesik görünmesin). */}
@@ -247,7 +251,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             {areas.map((a) => (
               <AreaTab key={a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} count={a.tables.filter((t) => t.tickets.length).length} />
             ))}
-            {showMine && <AreaTab selected={!query && current === MINE} onClick={() => setTab(MINE)} label="Benim masalarım" count={mineCount} />}
+            {showMine && <AreaTab selected={!query && current === MINE} onClick={() => setTab(MINE)} label={tr('Benim masalarım', 'My tables')} count={mineCount} />}
           </Box>
           <TextField
             inputRef={searchRef}
@@ -258,7 +262,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               if (e.key === 'Enter') submitSearch();
               if (e.key === 'Escape') setQuery('');
             }}
-            placeholder="Masa ara"
+            placeholder={tr('Masa ara', 'Search tables')}
             inputProps={{ 'aria-label': 'Masa ara (masa numarası yazıp Enter)', inputMode: settings.hideSoftKeyboard ? 'none' : 'search' }}
             InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
             sx={{ width: { xs: '100%', sm: 200 }, '& .MuiInputBase-root': { minHeight: 44 } }}
@@ -279,26 +283,29 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               <ViewListIcon fontSize="small" />
             </ToggleButton>
           </ToggleButtonGroup>
+          {settings.showOpenTickets && <Button sx={{ display: { xs: 'flex', md: 'none' }, minHeight: 48 }} onClick={() => setShowTickets(true)}>
+            {tr('Açık adisyonlar', 'Open tickets')} ({openTickets.length})
+          </Button>}
           {onQuick && (
             <Button variant="outlined" color="inherit" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ borderColor: ds.line2, minHeight: 44, whiteSpace: 'nowrap' }} endIcon={<Kbd>F4</Kbd>}>
-              Hızlı satış
+              {tr('Hızlı satış', 'Quick sale')}
             </Button>
           )}
         </Stack>
         <Legend />
         {shownView === 'list' && (
           <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
-            <TextField select size="small" label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as TableSort)} sx={{ minWidth: 180 }}>
+            <TextField select size="small" label={tr('Sırala', 'Sort')} value={sort} onChange={(e) => setSort(e.target.value as TableSort)} sx={{ minWidth: 180 }}>
               {TABLE_SORTS.map((s) => (
                 <MenuItem key={s} value={s}>
-                  {TABLE_SORT_LABEL[s]}
+                  {en ? { DEFAULT: 'Default', STATE: 'Status', LAST_ORDER: 'Last order', OPEN_LONGEST: 'Oldest first', TOTAL: 'Total' }[s] : TABLE_SORT_LABEL[s]}
                 </MenuItem>
               ))}
             </TextField>
-            <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="Masa süzgeci">
+            <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="Masa süzgeci" sx={{ maxWidth: '100%', overflowX: 'auto', '& button': { flexShrink: 0 } }}>
               {TABLE_FILTERS.map((f) => (
                 <ToggleButton key={f} value={f} sx={{ px: 1.5, minHeight: 44 }}>
-                  {TABLE_FILTER_LABEL[f]}
+                  {en ? { ALL: 'All', OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'Alerts' }[f] : TABLE_FILTER_LABEL[f]}
                   {f === 'ALERT' && alertCount ? ` (${alertCount})` : ''}
                 </ToggleButton>
               ))}
@@ -346,11 +353,21 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           {drag.over && drag.over.table.id !== drag.from.table.id ? ` → ${drag.over.table.name} · ${drag.mark === 'MOVE_TABLE' ? 'Taşı' : drag.mark === 'MERGE' ? 'Birleştir' : 'Olmaz'}` : ''}
         </Box>
       )}
+      {settings.showOpenTickets && <Drawer anchor="right" open={showTickets} onClose={() => setShowTickets(false)}>
+        <Stack sx={{ width: 'min(320px, 100vw)', '& button': { minHeight: 48 } }}>
+          <Button onClick={() => setShowTickets(false)}>{tr('Kapat', 'Close')}</Button>
+          <Typography variant="h6" sx={{ px: 2 }}>{tr('Açık adisyonlar', 'Open tickets')} · {fmtMoney(openTotal)}</Typography>
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {openTickets.map(({ ticket, label }) => <OpenTicketRow key={ticket.id} ticket={ticket} label={label} now={now} membershipId={membershipId} onOpen={() => { setShowTickets(false); onTicket(ticket); }} />)}
+          </Box>
+          {!openTickets.length && <Typography sx={{ p: 2 }}>{tr('Açık adisyon yok.', 'No open tickets.')}</Typography>}
+        </Stack>
+      </Drawer>}
       {settings.showOpenTickets && (
         <Box component="aside" aria-label="Açık adisyonlar" sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', minHeight: 0, borderLeft: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
           <Stack direction="row" alignItems="baseline" sx={{ px: 2, pt: 1.5, pb: 1 }}>
             <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, flex: 1 }}>
-              Açık adisyonlar ({openTickets.length})
+              {tr('Açık adisyonlar', 'Open tickets')} ({openTickets.length})
             </Typography>
             <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }} aria-label="Açık toplam">
               {fmtMoney(openTotal)}
@@ -361,7 +378,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               openTickets.map(({ ticket, label }) => <OpenTicketRow key={ticket.id} ticket={ticket} label={label} now={now} membershipId={membershipId} onOpen={() => onTicket(ticket)} />)
             ) : (
               <Typography component="li" variant="body2" color="text.secondary" sx={{ p: 2 }}>
-                Açık adisyon yok.
+                {tr('Açık adisyon yok.', 'No open tickets.')}
               </Typography>
             )}
           </Box>
@@ -409,6 +426,7 @@ export function stateColors(ds: ReturnType<typeof useDs>, s: TableState) {
 }
 
 function Legend() {
+  const { tableState: label } = useLanguage();
   const ds = useDs();
   const states: TableState[] = ['EMPTY', 'WAITING', 'OPEN', 'BILL', 'PAYING', 'DIRTY'];
   return (
@@ -419,7 +437,7 @@ function Legend() {
           <Stack key={s} direction="row" spacing={0.5} alignItems="center">
             <Box aria-hidden sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: c.bg, border: `2px ${s === 'DIRTY' ? 'dashed' : 'solid'} ${c.border}` }} />
             <Typography variant="caption" color="text.secondary">
-              {TABLE_STATE_LABEL[s]}
+              {label(s, TABLE_STATE_LABEL[s])}
             </Typography>
           </Stack>
         );
@@ -544,6 +562,7 @@ export function TableCard({
   const ds = useDs();
   const ring = useFocusRing();
   const gesture = useCardGesture(onMenu, drag);
+  const { t: tr, tableState: stateLabel } = useLanguage();
   const state = tableState(t.tickets, t.dirtyAt);
   const c = stateColors(ds, state);
   const minutes = openMinutes(t.tickets, now);
@@ -559,7 +578,7 @@ export function TableCard({
   const warnings = [...new Set(t.tickets.flatMap((x) => ticketWarnings(x, now)))];
   const label = [
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
-    TABLE_STATE_LABEL[state],
+    stateLabel(state, TABLE_STATE_LABEL[state]),
     t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
     total ? fmtMoney(total) : null,
     guests ? `${guests} kişi` : null,
@@ -634,7 +653,7 @@ export function TableCard({
         </Stack>
         {state === 'EMPTY' ? (
           <Typography variant="caption" noWrap sx={{ color: ds.ink3, maxWidth: '100%' }}>
-            {t.seats ? `${t.seats} kişilik` : 'Boş'}
+            {t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : tr('Boş', 'Free')}
           </Typography>
         ) : state === 'DIRTY' ? (
           <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 600 }}>
@@ -657,7 +676,7 @@ export function TableCard({
             </Stack>
             {!compact && (
               <Typography variant="caption" sx={{ color: c.fg, fontWeight: 700 }}>
-                {TABLE_STATE_LABEL[state]}
+                {stateLabel(state, TABLE_STATE_LABEL[state])}
                 {settings.showWaiterOnCard && waiters ? <Box component="span" sx={{ color: ds.ink3, fontWeight: 500 }}> · {waiters}</Box> : null}
               </Typography>
             )}

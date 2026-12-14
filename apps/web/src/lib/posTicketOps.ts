@@ -92,6 +92,7 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
+  local?: Partial<Record<ApprovalAction, Approver[]>>;
   reasons: Partial<Record<ReasonKind, OpsReason[]>>;
   discounts: OpsDiscount[];
   policy: OpsPolicy;

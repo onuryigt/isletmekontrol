@@ -27,8 +27,10 @@ export interface ResolvedRule {
   scope: 'BRANCH' | 'BUSINESS';
 }
 
-/** İşlemin bu şubede geçerli kuralı: şube kuralı > işletme kuralı > yok. */
-export function resolveRule(rules: RuleRow[], action: string, branchId: string): ResolvedRule | null {
+/** Şubeye özel uzaktan onay ayarı varsa önceliklidir. Devralırsa şube, ardından işletme kuralı geçerlidir. */
+export function resolveRule(rules: RuleRow[], action: string, branchId: string, overrides: Omit<RuleRow, 'branchId'>[] = []): ResolvedRule | null {
+  const override = overrides.find((r) => r.action === action);
+  if (override) return { enabled: override.enabled, threshold: override.threshold, scope: 'BRANCH' };
   const own = rules.find((r) => r.action === action && r.branchId === branchId);
   if (own) return { enabled: own.enabled, threshold: own.threshold, scope: 'BRANCH' };
   const biz = rules.find((r) => r.action === action && r.branchId === null);
@@ -158,14 +160,14 @@ function stats(list: PreviewEvent[], days: number): PreviewStats {
  * kuralıdır ve kendi şube kuralı olan şubeler o kuralla tartılmaya devam eder.
  * Olaylar önceden süzülmüş olmalı (onaycıların kendi işlemleri kurala tabi değildir).
  */
-export function previewRules(i: { events: PreviewEvent[]; current: RuleRow[]; proposed: { action: string; enabled: boolean; threshold: number }[]; branchId: string | null; days: number }): PreviewAction[] {
+export function previewRules(i: { events: PreviewEvent[]; current: RuleRow[]; overrides?: Map<string, Omit<RuleRow, 'branchId'>[]>; proposed: { action: string; enabled: boolean; threshold: number }[]; branchId: string | null; days: number }): PreviewAction[] {
   const events = i.branchId ? i.events.filter((e) => e.branchId === i.branchId) : i.events;
   return i.proposed.map((p) => {
     const mine = events.filter((e) => e.action === p.action);
     const draft: RuleRow = { action: p.action, branchId: i.branchId, enabled: p.enabled, threshold: p.threshold };
     const others = i.current.filter((r) => !(r.action === p.action && r.branchId === i.branchId));
-    const cur = mine.filter((e) => hits(resolveRule(i.current, p.action, e.branchId), p.action, e.amount));
-    const next = mine.filter((e) => hits(resolveRule([...others, draft], p.action, e.branchId), p.action, e.amount));
+    const cur = mine.filter((e) => hits(resolveRule(i.current, p.action, e.branchId, i.overrides?.get(e.branchId)), p.action, e.amount));
+    const next = mine.filter((e) => hits(resolveRule([...others, draft], p.action, e.branchId, i.overrides?.get(e.branchId)), p.action, e.amount));
     const current = stats(cur, i.days);
     const proposed = stats(next, i.days);
     return { action: p.action, label: actionLabel(p.action), current, proposed, delta: { count: proposed.count - current.count, amount: proposed.amount - current.amount } };
