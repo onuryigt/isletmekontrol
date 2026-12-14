@@ -116,6 +116,14 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
       const count = num(d.count);
       return { text: count === 1 ? '1 fatura onay bekliyor' : `${count} fatura onay bekliyor`, action: 'Onaya git' };
     }
+    case 'POS_LONG_OPEN':
+      return { text: num(d.count) + ' adisyon ' + num(d.minutes) + ' dakikadan uzun süredir açık', action: 'Açık adisyonlara bak' };
+    case 'POS_NO_SALE':
+      return { text: 'Çekmece satışsız ' + num(d.count) + ' kez açıldı', action: 'Kasa geçmişine bak' };
+    case 'POS_TREAT_RATE':
+      return { text: 'İkram oranı %' + num(d.ratio).toFixed(1) + ' oldu', action: 'İkramları incele' };
+    case 'POS_CASH_DIFF':
+      return { text: 'Kapanışta ödeme yöntemi veya tutar farkı var', action: 'Kasa farkına bak' };
     case 'POS_STALE': {
       const name = str(d.sourceName) ?? 'Bir kasa kaynağı';
       const mins = typeof d.minutesSince === 'number' ? d.minutesSince : null;

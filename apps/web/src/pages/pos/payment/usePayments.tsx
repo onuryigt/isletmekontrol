@@ -12,6 +12,7 @@
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 
+import { usePosShell } from '../PosShell';
 import { payDirectly } from '../../../lib/posD1a';
 import { fmtMoney } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
@@ -97,6 +98,7 @@ interface Wait {
 const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
 
 export function usePayments(d: PaymentDeps) {
+  const onDrawer = usePosShell()?.onDrawer;
   const ref = useRef(d);
   ref.current = d;
   const approval = useApproval(d.api);
@@ -189,6 +191,11 @@ export function usePayments(d: PaymentDeps) {
         after(res, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount);
         return res;
       } catch (err) {
+        if ((err as { code?: string }).code === 'DRAWER_REQUIRED' && onDrawer) {
+          closeAll();
+          onDrawer('cash');
+          return null;
+        }
         if (dd.onFatal(err)) {
           closeAll();
           return null;
@@ -205,7 +212,7 @@ export function usePayments(d: PaymentDeps) {
         setPaying(false);
       }
     },
-    [approval, after, closeAll],
+    [approval, after, closeAll, onDrawer],
   );
 
   /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
@@ -218,11 +225,23 @@ export function usePayments(d: PaymentDeps) {
       if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', method: m, intent });
       if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', method: m });
       const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, remaining: amounts.remaining, tip };
-      if (usesCashStep(m)) return setStep(base);
-      if (s.confirmPayment || !opts.oneTouch) return setStep({ ...base, confirm: s.confirmPayment });
-      void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
+      const proceed = () => {
+        if (usesCashStep(m)) return setStep(base);
+        if (s.confirmPayment || !opts.oneTouch) return setStep({ ...base, confirm: s.confirmPayment });
+        void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
+      };
+      if (m.kind === 'CASH' && onDrawer && ref.current.api.drawer) {
+        const ticket = ref.current.server?.id;
+        void ref.current.api.drawer.get<{ open: boolean }>('/drawers/status').then(({ open }) => {
+          if (ref.current.server?.id !== ticket) return;
+          if (open) proceed();
+          else { closeAll(); onDrawer('cash'); }
+        }).catch(err => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
+        return;
+      }
+      proceed();
     },
-    [amounts.remaining, s.confirmPayment, pay],
+    [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer],
   );
 
   const fullIntent = (): PayIntent => ({ mode: 'FULL', amount: amountsOf(ref.current.server).remaining });

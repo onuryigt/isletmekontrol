@@ -6,6 +6,8 @@
  */
 import { Injectable, Logger } from '@nestjs/common';
 
+import { visibleBranches } from '../finance/finance-common';
+import { period, warnings } from '../pos/drawer/report';
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { InvoicesService } from '../finance/invoices.service';
@@ -27,6 +29,20 @@ export class AttentionExtrasService {
 
   async items(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
     const parts = await Promise.all([this.stockCritical(access, q, now), this.invoiceItems(access, q, now), this.posStale(access, q, now)]);
+    if (this.manager(access, 'POS_REPORTS_VIEW')) parts.push(await this.safe<AttentionItem[]>('Kasa', () => this.db.run(access, async tx => {
+      const out: AttentionItem[] = [];
+      const branches = await visibleBranches(tx, access, ['POS_REPORTS_VIEW'], q);
+      for (const b of branches) {
+        const p = await period(tx, b, now);
+        const w = await warnings(tx, p, now);
+        for (const kind of w.alerts) out.push({
+          id: kind + ':' + b.id, kind, severity: kind === 'POS_CASH_DIFF' ? 'critical' : 'warning',
+          branchId: b.id, branchName: b.name, at: now.toISOString(), link: '/panel/satis-ekrani/kasa?sube=' + b.id,
+          data: { count: kind === 'POS_LONG_OPEN' ? w.staleCount : w.noSale, minutes: w.staleMinutes, ratio: w.ratio },
+        });
+      }
+      return out;
+    }), []));
     return parts.flat();
   }
 

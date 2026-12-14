@@ -23,6 +23,7 @@ import { agoText, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
+import { DrawerPulse, MissingRecipes } from '../../pos/drawer/Panel';
 import { useStockOverview } from '../../../lib/stock';
 import { BranchSelect } from '../BranchFilter';
 import { navFor } from '../PanelLayout';
@@ -307,6 +308,7 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
 }
 
 function StockCard({ branchId }: { branchId?: string }) {
+  const { data: access } = useAccess();
   const q = useStockOverview({ branchId });
   if (q.error && isMissing(q.error)) return null;
   const s = q.data;
@@ -326,6 +328,7 @@ function StockCard({ branchId }: { branchId?: string }) {
         <StatusBadge status={s.criticalCount ? 'behind' : 'ahead'} label={s.criticalCount ? `${s.criticalCount} ürün kritik seviyede` : 'Kritik ürün yok'} />
         {s.wasteWeek.count > 0 && <StatusBadge status="ontrack" label={`Bu hafta ${s.wasteWeek.count} zayi · ${fmtMoneyWhole(s.wasteWeek.cost)}`} />}
       </Stack>
+      {can(access, 'POS_REPORTS_VIEW') && <MissingRecipes branchId={branchId}/>}
       {s.critical.slice(0, 4).map((c) => (
         <Stack key={`${c.productId}-${c.branchId}`} direction="row" justifyContent="space-between" sx={{ py: 0.5, fontSize: 14 }}>
           <Link component={RouterLink} to={`/panel/stok/urunler/${c.productId}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
@@ -488,6 +491,7 @@ export function PanoSection() {
           </Box>
         )}
       </Stack>
+      {can(access, 'POS_REPORTS_VIEW') && <DrawerPulse branchId={branchId}/>}
       {period.error && !missing && <ErrorAlert error={period.error} onRetry={() => period.refetch()} />}
       <Grid container spacing={2}>
         {d?.sales && <SalesCards d={d} />}

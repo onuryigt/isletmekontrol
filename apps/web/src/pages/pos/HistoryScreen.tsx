@@ -1,3 +1,4 @@
+import { FiscalTools } from './FiscalTools';
 /**
  * D1-2: "Önceki adisyonlar" (Kardo `/receipt_history`). Şubenin kapanmış
  * adisyonları sayfalı; tarih aralığı, durum, masa, personel, ödeme yöntemi
@@ -455,6 +456,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
   );
   return (
     <>
+      <FiscalTools key={d.id} id={d.id} open={d.status === 'OPEN'} />
       {/* Fiş görünümü */}
       <Box sx={{ bgcolor: ds.surface, border: `1px dashed ${ds.line2}`, borderRadius: '12px', p: 2, fontVariantNumeric: 'tabular-nums' }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>

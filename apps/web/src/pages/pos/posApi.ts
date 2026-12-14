@@ -46,6 +46,22 @@ export function createPosApi(deps: PosApiDeps) {
     return { ...NO_ACCOUNT, headers };
   };
   return {
+    fiscal: {
+      get: <T>(id: string) => api.get<T>('/pos/terminal/fiscal/' + id, staff()),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/fiscal/' + path, body, staff()),
+    },
+    drawer: {
+      get: <T>(path: string) => api.get<T>('/pos' + path, staff()),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos' + path, body, staff()),
+      async photo(id: string, file: File) {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await (deps.fetchImpl ?? fetch)(API_BASE + '/pos/drawer-expenses/' + id + '/photo', {
+          method: 'POST', headers: { ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
+        });
+        if (!res.ok) throw new Error('Gider kaydedildi ancak fiş yüklenemedi. Düzenle ile yeniden deneyin.');
+      },
+    },
     delivery: {
       get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),

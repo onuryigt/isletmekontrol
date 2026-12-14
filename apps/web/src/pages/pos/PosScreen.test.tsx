@@ -295,6 +295,7 @@ function posServer(pkg: SalePackage = basePkg) {
         ? { deviceToken: 'ipt_device', terminal: { id: terminal.id, name: terminal.name, branchName: terminal.branchName, businessName: terminal.businessName } }
         : reply(400, { statusCode: 400, code: 'POS_PAIRING_INVALID', message: 'Kod geçersiz ya da süresi dolmuş. Panelden yeni kod alın.' }),
     'GET /pos/terminal': home,
+    'GET /pos/drawers/status': { open: true },
     'POST /pos/session': (req: FakeRequest) =>
       req.body.pin === '1234' ? session : reply(401, { statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: 4, message: 'PIN hatalı. 4 deneme hakkınız kaldı.' }),
     'GET /pos/session': { staff: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz' }, terminal },
@@ -344,6 +345,22 @@ function renderPos(routes: Record<string, Route>, opts: { paired?: boolean; sign
 const payButton = (name: RegExp | string) => screen.getByRole('button', { name });
 
 describe('satış ekranı (/satis)', () => {
+  it('kasa açılmamışsa nakit seçildiğinde tahsilat göndermeden açılışı sorar', async () => {
+    const server = posServer();
+    server.routes['GET /pos/drawers/status'] = { open: false };
+    server.routes['GET /pos/day-end'] = {
+      day: '2026-04-01', timezone: 'Europe/Istanbul', from: '2026-04-01T02:00:00Z', to: '2026-04-02T02:00:00Z',
+      suggested: 500, expenses: [], session: null, denominations: [], control: { open: [] },
+    };
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
+    await userEvent.click(payButton('Nakit ile öde'));
+    expect(await screen.findByText('Kasayı başlat')).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
+    expect(server.commands.some(c => c.body.type === 'PAY')).toBe(false);
+  });
+
   it('eşleme → PIN → ürün ekle → nakit öde → para üstü görünür', async () => {
     const server = posServer();
     const { api } = renderPos(server.routes);

@@ -61,6 +61,7 @@ function server(opts: { cfg?: TerminalSettings; methods?: SalePackage['paymentMe
   let ticket: Ticket | null = null;
   const commands: FakeRequest[] = [];
   const routes: Record<string, Route> = {
+    'GET /pos/drawers/status': { open: true },
     'GET /pos/terminal': { terminal, staff, settings: cfg } satisfies TerminalHome,
     'GET /pos/session': { staff: session.staff, terminal },
     'GET /pos/terminal/settings': cfg,
