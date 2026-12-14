@@ -62,6 +62,7 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
       l.maxVoidAmountDaily != null && 'Günlük iptal ' + fmtMoney(l.maxVoidAmountDaily),
     ].filter(Boolean).join(' · ') || 'Sınır yok'}</Typography>)}
     <Typography variant="subtitle1">Şube eşikleri</Typography>
+    <Typography variant="body2">Buradaki seçim şubenin işlem kurallarından önce gelir. Devral seçeneği önce şube, ardından işletme kuralını kullanır.</Typography>
     {(Object.keys(commands) as (keyof typeof commands)[]).map(action => {
       const rule = p.rules.find(r => r.action === action);
       const others = p.rules.filter(r => r.action !== action);
@@ -69,7 +70,7 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
       return <Stack key={action} spacing={1}>
         <TextField label={actions[action]} select value={!rule ? 'DEFAULT' : rule.enabled ? 'ON' : 'OFF'} onChange={e =>
           update({ rules: e.target.value === 'DEFAULT' ? others : [...others, { action, enabled: e.target.value === 'ON', threshold: rule?.threshold ?? 0 }] })}>
-          <MenuItem value="DEFAULT">İşletme kuralı</MenuItem><MenuItem value="ON">Açık</MenuItem><MenuItem value="OFF">Kapalı</MenuItem>
+          <MenuItem value="DEFAULT">Devral</MenuItem><MenuItem value="ON">Açık</MenuItem><MenuItem value="OFF">Kapalı</MenuItem>
         </TextField>
         {rule?.enabled && <TextField type="number" label="Eşik (kuruş)" inputProps={{ min: 0 }} value={rule.threshold}
           helperText={'Son 30 günde eşiğe ulaşan ' + count + ' işlem'} onChange={e => update({ rules: [...others, { ...rule, threshold: Number(e.target.value) }] })} />}

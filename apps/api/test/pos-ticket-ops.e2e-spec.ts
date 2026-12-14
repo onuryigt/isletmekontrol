@@ -61,7 +61,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     seniorRoleId = (
       await api(A)
         .post('/roles')
-        .send({ name: 'Kıdemli Garson', permissions: ['POS_SELL', 'POS_DISCOUNT', 'POS_TREAT', 'POS_VOID', 'POS_PRICE_OVERRIDE'].map((permission) => ({ permission, scope: 'BRANCH' })) })
+        .send({ name: 'Kıdemli Garson', permissions: ['POS_SELL', 'POS_DISCOUNT', 'POS_TREAT', 'POS_VOID', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE'].map((permission) => ({ permission, scope: 'BRANCH' })) })
         .expect(201)
     ).body.id;
     waiter = await invite('Personel', [{ branchId: A.branchId }], 'Ali Garson');
@@ -137,7 +137,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
   it('zayi ayrı işlem ve ayrı yetki: kısmi adet zayi edilir, satış kaydında zayi olarak görünür', async () => {
     const t = await ticketWith(M(), [[cayId, 3]]);
     const line = t.lines[0];
-    const r = await cmd(M(), t, { type: 'WASTE_LINE', lineId: line.id, quantity: 1, reason: 'Yere düştü / döküldü' });
+    const r = await cmd(M(), t, { type: 'WASTE_LINE', lineId: line.id, quantity: 1, reason: 'Kırılma ya da dökülme' });
     expect(r.ticket.lines).toEqual([expect.objectContaining({ id: line.id, quantity: 2 })]);
     expect(r.ticket.removed).toEqual([expect.objectContaining({ name: 'Çay', quantity: 1, kind: 'WASTE' })]);
     expect(r.ticket.total).toBe(4_000);
@@ -145,7 +145,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     expect(await removedOf(sale.id)).toEqual([expect.objectContaining({ name: 'Çay', quantity: 1, total: 2_000, waste: true })]);
     // Zayi yetkisi garsonda yok: onaysız yapılamaz.
     const t2 = await ticketWith(W(), [[cayId, 1]]);
-    expect((await cmd(W(), t2, { type: 'WASTE_LINE', lineId: t2.lines[0].id, reason: 'Yere düştü / döküldü' }, 403)).code).toBe('POS_APPROVAL_REQUIRED');
+    expect((await cmd(W(), t2, { type: 'WASTE_LINE', lineId: t2.lines[0].id, reason: 'Kırılma ya da dökülme' }, 403)).code).toBe('POS_APPROVAL_REQUIRED');
   });
 
   it('açıklama zorunluluğu: ayar açıkken ve "Diğer" sebebinde açıklamasız işlem 422 NOTE_REQUIRED', async () => {
@@ -250,7 +250,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     t = (await cmd(S(), t, { type: 'PRICE_OVERRIDE', lineId: line.id, unitPrice: 25_000, reason: 'Fiyat hatalı', ...approve() })).ticket;
     expect(t.total).toBe(50_000);
     // Fiyat değişiklikleri raporuna (38. aşama) kalem bazında düşer.
-    const pc = (await db.query(`SELECT old_price, new_price, reason, changed_by_name FROM sale_price_changes WHERE product_name = 'Kebap' ORDER BY changed_at`)).rows;
+    const pc = (await db.query(`SELECT old_price, new_price, reason, changed_by_name FROM sale_price_changes WHERE product_name = 'Kebap' AND account_id = $1 ORDER BY changed_at`, [A.accountId])).rows;
     expect(pc.map((r: any) => [r.old_price, r.new_price])).toEqual([
       [30_000, 35_000],
       [35_000, 25_000],
@@ -275,7 +275,9 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
   it('servis ücreti: kişi başı ve otomatik; kaldırmak indirim yetkisi ister; ödeme indirim ve servis sonrası tutarla', async () => {
     await api(A).put('/pos/ops/policy').send({ businessId: A.businessId, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1_500, serviceChargeAuto: true, serviceChargeOrderTypes: ['TAKEAWAY'], allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
     let t = await ticketWith(W(), [[kebapId, 1]]);
-    expect(t.serviceCharge).toMatchObject({ type: 'PER_GUEST', value: 1_500, amount: 1_500, guestCountMissing: true });
+    // POS-4b: kişi sayısı bilinmeden kişi başı ücret uygulanmaz (eskiden 1 kişi sayılıyordu).
+    expect(t.serviceCharge).toMatchObject({ type: 'PER_GUEST', value: 1_500, amount: 0, guestCountMissing: true });
+    expect(t.needsGuestCount).toBe(true);
     const lock = (await W().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200)).body.ticket;
     t = (await cmd(W(), lock, { type: 'SET_INFO', guestCount: 3 })).ticket;
     expect(t).toMatchObject({ serviceChargeTotal: 4_500, total: 34_500 });
@@ -288,7 +290,9 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     t = await ticketWith(M(), [[cayId, 1]]);
     t = (await cmd(M(), (await M().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200)).body.ticket, { type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', reason: 'Şikâyet telafisi' })).ticket;
     expect(t).toMatchObject({ serviceCharge: null, serviceChargeRemoved: true, total: 2_000 });
-    t = (await cmd(M(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' })).ticket;
+    // POS-4b: kişi başı ücret uygularken kişi sayısı istenir.
+    expect((await cmd(M(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' }, 400)).code).toBe('POS_GUEST_COUNT_REQUIRED');
+    t = (await cmd(M(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY', guestCount: 1 })).ticket;
     expect(t.serviceChargeTotal).toBe(1_500);
     await api(A).put('/pos/ops/policy').send({ businessId: A.businessId, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
   });
@@ -336,7 +340,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     expect(susp.events.every((e: any) => e.flags.length > 0)).toBe(true);
     expect(log.byStaff.find((s: any) => s.name === 'Ali Garson').approved).toBeGreaterThan(0);
     const ops = (await W().get('/pos/terminal/ops').expect(200)).body;
-    expect(ops.reasons.WASTE.map((r: any) => r.name)).toContain('Yanlış hazırlandı');
+    expect(ops.reasons.WASTE.map((r: any) => r.name)).toContain('Hatalı üretim');
     expect(ops.can).toMatchObject({ treat: false, void: false, moveTable: false });
     expect((await M().get('/pos/terminal/ops').expect(200)).body.can).toMatchObject({ treat: true, void: true, approve: true });
     expect((await W().get('/pos/terminal/approvers').query({ action: 'WASTE' }).expect(200)).body.map((a: any) => a.name)).toEqual(['Mine Müdür']);
@@ -366,7 +370,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     await api(A).post('/stock/recipes').send({ businessId: A.businessId, kind: 'MENU', productKey: key, name: 'Kebap', lines: [{ productId: et, quantity: 2, unitId: adet }] }).expect(201);
     await api(A).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: true, restockReturns: false }).expect(200);
     const t = await ticketWith(M(), [[kebapId, 3]]);
-    const r = await cmd(M(), t, { type: 'WASTE_LINE', lineId: t.lines[0].id, quantity: 1, reason: 'Yanlış hazırlandı' });
+    const r = await cmd(M(), t, { type: 'WASTE_LINE', lineId: t.lines[0].id, quantity: 1, reason: 'Hatalı üretim' });
     await cmd(M(), r.ticket, { type: 'PAY', paymentMethodId: cash.id, amount: 60_000 });
     const sale = await saleOf(t.id);
     // Net: satış 2 × 2 = 4 (eklenince 6 düşüldü, zayiden sonra 2 geri yazıldı), zayi 1 × 2 = 2.

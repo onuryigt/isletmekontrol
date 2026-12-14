@@ -25,6 +25,7 @@ export interface MirrorTicket {
   branchId: string;
   status: 'OPEN' | 'PAID' | 'CANCELLED';
   // POS-4
+  promoNotes?: unknown;
   discountName?: string | null;
   discountReason?: string | null;
   cancelReason?: string | null;
@@ -99,6 +100,9 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   // POS-4: indirim, ikram ve servis ücreti fiyatlamadan; verilmezse (eski çağrı) düz toplam.
   const totals = pricing ? { total: pricing.total, taxTotal: pricing.taxTotal } : plain;
   const cancelled = t.status === 'CANCELLED';
+  const ticketPromo = Array.isArray(t.promoNotes) ? t.promoNotes.filter((n) => n?.applied && n.scope === 'TICKET').map((n) => n.name).join(' + ') : '';
+  const discountName = t.discountName ?? (ticketPromo || null);
+  const discountReason = t.discountReason ?? (ticketPromo ? 'Promosyon' : null);
   return {
     externalId: t.id,
     receiptNo: String(t.number),
@@ -110,7 +114,7 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     total: totals.total,
     discountTotal: (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0),
     taxTotal: totals.taxTotal,
-    ...(t.discountName || t.discountReason ? { discountName: t.discountName ?? null, discountReason: t.discountReason ?? null } : {}),
+    ...(discountName || discountReason ? { discountName, discountReason } : {}),
     ...(cancelled ? { cancelNote: [t.cancelReason, t.cancelNote].filter(Boolean).join(' · ') || null, cancelledByName: t.cancelledByName ?? null } : {}),
     // Masanın garsonu satışın personelidir (varsayılan: adisyonu açan).
     staffId: t.waiterMembershipId ?? t.openedByMembershipId,

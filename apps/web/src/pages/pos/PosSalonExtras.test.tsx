@@ -176,6 +176,16 @@ describe('renk tabanı ve "Benim masalarım" (posFloor)', () => {
     expect(timerMinutes([tk(), tk({ payingAt: '2026-12-13T12:30:00Z' })], 'LAST_ORDER', at(90))).toBeNull();
   });
 
+  it('basılmış fiş yalnız kendi hesap isteğini karşılar, yeni istek ve ödeme nötr kalır', () => {
+    const printed = fticket({ billRequestedAt: ago(8), billPrintedAt: ago(5) });
+    const time = Date.parse(now);
+    expect(timerMinutes([printed], 'OPENED', time - 1)).toBeNull();
+    expect(timerMinutes([printed], 'OPENED', time)).toBe(45);
+    expect(timerMinutes([{ ...printed, billRequestedAt: ago(1) }], 'OPENED', time)).toBeNull();
+    expect(timerMinutes([{ ...printed, payingAt: ago(1) }], 'OPENED', time)).toBeNull();
+    expect(timerMinutes([printed, fticket({ id: 'tk-3', billRequestedAt: ago(1) })], 'OPENED', time)).toBeNull();
+  });
+
   it('isMine: garsonu ben olan açık adisyonu olan masa', () => {
     expect(isMine(table({ tickets: [fticket({ waiterMembershipId: 'm-ayse' })] }), 'm-ayse')).toBe(true);
     expect(isMine(table({ tickets: [fticket({ waiterMembershipId: 'm-ali' }), fticket({ id: 'x', waiterMembershipId: 'm-ayse' })] }), 'm-ayse')).toBe(true);
@@ -354,6 +364,22 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
     renderPos(baseRoutes(cfgOf({}), () => floorOf([open({ billRequestedAt: ago(1), lastOrderAt: null })], { colorBase: 'OPENED' })));
     const card = await screen.findByRole('button', { name: /^Masa 2, Hesap istendi/ });
     expect(card).not.toHaveAttribute('data-timer');
+  });
+
+  it('fiş basımından beş dakika sonra renk eşiğini bölümün son sipariş ayarıyla uygular', async () => {
+    const printed = (id: number, minutes: number, last: number) => table({
+      id: `tb-${id}`, name: `Masa ${id}`, x: id - 1,
+      tickets: [fticket({ id: `tk-${id}`, tableId: `tb-${id}`, lastOrderAt: ago(last), billRequestedAt: ago(minutes), billPrintedAt: ago(minutes) })],
+    });
+    renderPos(baseRoutes(cfgOf({}), () => floorOf([
+      printed(1, 4, 40), printed(2, 5, 40), printed(3, 5, 10),
+    ], { colorBase: 'LAST_ORDER' })));
+    const first = await screen.findByRole('button', { name: /^Masa 1, Hesap istendi/ });
+    expect(first).not.toHaveAttribute('data-timer');
+    const second = screen.getByRole('button', { name: /^Masa 2, Hesap istendi/ });
+    expect(second).toHaveAttribute('data-table-id', 'tb-2');
+    expect(second).toHaveAttribute('data-timer', '#E6A700');
+    expect(screen.getByRole('button', { name: /^Masa 3, Hesap istendi/ })).not.toHaveAttribute('data-timer');
   });
 
   it('daire aksesuar krokide daire çizilir', async () => {

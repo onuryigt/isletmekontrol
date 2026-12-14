@@ -6,7 +6,7 @@
 import { API_BASE } from '../../config';
 import type { RequestList } from './approvals';
 import { ApiError, createApi } from '../../api/client';
-import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
+import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 
@@ -91,7 +91,13 @@ export function createPosApi(deps: PosApiDeps) {
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
+    // ---- POS-4b ----
+    /** Elle seçilebilen kampanyalar; `ticketId` ile her biri için uygulanır mı ve neden. */
+    promotions: (ticketId?: string | null) => api.get<{ promotions: ManualPromotion[] }>(`/pos/terminal/promotions${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
+    kitchenGet: <T>(path: string) => api.get<T>('/pos/' + path, staff()),
+    kitchenPost: <T>(path: string, body?: unknown) => api.post<T>('/pos/' + path, body, staff()),
+    streamFetch: deps.fetchImpl,
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};
       const t = deps.getDeviceToken();

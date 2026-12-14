@@ -22,8 +22,8 @@ export const ROLE_LABEL: Record<TerminalRole, string> = {
 export const ROLE_HINT: Record<TerminalRole, string> = {
   CASHIER: 'Sipariş alır, ödeme alır, masa ve hızlı satış yapar.',
   ORDER: 'Garson ya da el terminali: sipariş alır, hesabı ister; ödeme kasada alınır.',
-  CUSTOMER_DISPLAY: 'Müşteriye dönük ekran. Canlı adisyon gösterimi POS-6 ile gelir.',
-  KDS: 'Mutfak ekranı. Sipariş kartları POS-6 ile gelir.',
+  CUSTOMER_DISPLAY: 'Müşteriye dönük ekranda canlı adisyon, ödeme ve slaytlar gösterilir.',
+  KDS: 'İstasyonun sipariş kartlarını ve hazırlık sürelerini gösterir.',
   KIOSK: 'Müşterinin kendi siparişi. Kiosk akışı sonraki aşamada.',
   PRINT_BRIDGE: 'Yazıcı ve ÖKC köprüsü olarak çalışan cihaz (POS-6/POS-9).',
 };
@@ -378,6 +378,7 @@ export interface FloorTicket {
   openedAt: string;
   openedByName: string;
   lastOrderAt: string | null;
+  billPrintedAt?: string | null;
   billRequestedAt: string | null;
   payingAt: string | null;
   lock: TicketLock | null;
@@ -442,13 +443,19 @@ export function colorFor(minutesOpen: number | null, rules: readonly ColorRule[]
 
 /**
  * D3-13: renk zamanlayıcısının saydığı süre. LAST_ORDER: son siparişten
- * (sipariş yoksa açılıştan), OPENED: en eski adisyonun açılışından. Hesap
- * istenen ya da ödemesi alınan masada zamanlayıcı nötrdür (null).
+ * (sipariş yoksa açılıştan), OPENED: en eski adisyonun açılışından.
+ * Ödeme sırasında, hesap isteği karşılanana kadar ve fiş basımından
+ * sonraki beş dakika boyunca zamanlayıcı nötrdür (null).
  */
-export function timerMinutes(tickets: { openedAt: string; lastOrderAt: string | null; billRequestedAt: string | null; payingAt: string | null; itemCount: number }[], base: ColorBase | undefined, now: number): number | null {
+export function timerMinutes(tickets: Pick<FloorTicket, 'openedAt' | 'lastOrderAt' | 'billRequestedAt' | 'billPrintedAt' | 'payingAt' | 'itemCount'>[], base: ColorBase | undefined, now: number): number | null {
   if (!tickets.length) return null;
-  const state = tableState(tickets, null);
-  if (state === 'BILL' || state === 'PAYING') return null;
+  for (const t of tickets) {
+    if (t.payingAt) return null;
+    // POS-6 fiş basarken hesap isteğini de kaydeder. Yeni isteği eski fiş karşılamaz.
+    const printed = t.billPrintedAt ? Date.parse(t.billPrintedAt) : null;
+    if (printed !== null && now - printed < 5 * 60_000) return null;
+    if (t.billRequestedAt && (printed === null || Date.parse(t.billRequestedAt) > printed)) return null;
+  }
   if (base !== 'LAST_ORDER') return openMinutes(tickets, now);
   // İkinci, boş bir adisyon açmak sipariş sayılmaz.
   const last = tickets.flatMap(t => t.lastOrderAt ? [Date.parse(t.lastOrderAt)] : []);

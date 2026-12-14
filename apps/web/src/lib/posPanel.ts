@@ -31,6 +31,8 @@ export const POS_PATHS = {
   promotions: '/panel/satis-ekrani/promosyonlar',
   /** POS-3 geriye dönük (D3-8): şubenin tükendi listesi. */
   stockOuts: '/panel/satis-ekrani/tukenenler',
+  /** POS-4b: onay geçmişi (yerinde PIN onayları; uzaktan talepler POS-10). */
+  approvals: '/panel/satis-ekrani/onaylar/gecmis',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
   screen: '/satis',
 } as const;

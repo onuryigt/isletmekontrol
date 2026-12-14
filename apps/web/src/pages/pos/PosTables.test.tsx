@@ -397,6 +397,7 @@ describe('masa planı (POS-3)', () => {
     renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([])));
     expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Masalar' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Paket servis' })).toHaveAttribute('href', '/satis/paket');
   });
 
   it('mutfak ekranı rolündeki terminal satış yapmaz', async () => {

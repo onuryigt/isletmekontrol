@@ -1,5 +1,30 @@
 # POS-D1d · Salon ve masalar
 
+## Ana dal birleşimi (`bc3303c`)
+
+1. **C·P3-03/15, D·P1…7** — Masa ve promosyon denetim kayıtlarını, modül kayıtlarını, panel yollarını ve menü beklentilerini birleştir.
+2. **C·P3-08…10/19, D·E3** — Ad verme, bekleyen onay, QR ve mutfak çağrılarını taşıma ve birleştirme ile aynı ekranda koru. Telefon düzeninde tek çekmece kullan.
+3. **C·P3-16** — Fiş süresiyle bölümün renk tabanını birlikte sına. Planı, çizelgeyi ve göç bantlarını denetle.
+
+On dosyadaki çakışmalar çalışma ağacında çözüldü. Yeni göç yok.
+Çizelgede C·P3-10 ve 19 için salon testleri, D·P1…7 için §8 esas alındı.
+POS-6 fişle birlikte hesap isteği de kaydettiği için ilk birleşimde renk
+eşiği beş dakika sonra geri gelmiyordu. İki testle doğrulandı ve düzeltildi.
+Kart “Hesap istendi” bilgisini korur. Yeni istek, başka adisyondaki istek
+ve ödeme sırasında zamanlayıcı nötr kalır.
+
+**Doğrulama.** Çevrimdışı Prisma üretimi ve `npm run typecheck` geçti.
+UTC'de 34 dosyada 288 API birim testi (POS, hesap süzgeci, demo) ve
+22 dosyada 375 POS web testi geçti. İstanbul saat diliminde 30 salon testi
+ayrıca geçti. İşaret taraması ve iki tarafa göre boşluk denetimi temiz.
+
+### Yapılmayanlar
+
+- C·P3-16 Kardo'da kaldı. `billPrintedAt` kuyruğa ekleme saatidir. Başarılı
+  baskıdan sonra gri gösterim POS-6 kapsamındadır.
+- Veritabanı ve port isteyen e2e testleri aşağıdaki yönetici koşusuna kaldı.
+  Git indeksine dokunulmadı. Aşağıdaki devir kaydı önceki birleşime aittir.
+
 ## Uygulama planı
 
 1. **C·P3-01…04** (D3-1, 2, 5, 10) Bölüm sayacı ve turu, masa listesi, sıra ve arşiv, açık adisyon koruması, aksesuar şekli ve boyut tutamağını doğrula.

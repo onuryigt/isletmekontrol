@@ -66,6 +66,8 @@ export function TableContext({
   const ds = useDs();
   const state = ticketState({ itemCount: ticket.lines.length, billRequestedAt: ticket.billRequestedAt ?? null, payingAt: ticket.payingAt ?? null });
   const tone = state === 'BILL' ? ds.warn : state === 'PAYING' ? ds.good : ds.ink2;
+  // Dokunulan çipler 36 px görünür, 44 px dokunma alanı (görünmez kenar).
+  const tap = { height: 36, position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-4px 0' } } as const;
   return (
     // Çipler dokunmatikte en az 36 px (C·P3-09: küçük hedef).
     <Stack direction="row" spacing={0.75} sx={{ px: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 0.75, '& .MuiChip-root': { height: 36, borderRadius: '18px', fontSize: 14 } }} aria-label="Masa bilgisi">
@@ -77,15 +79,16 @@ export function TableContext({
         onClick={readOnly ? undefined : onGuests}
         aria-label={ticket.guestCount ? `Kişi sayısı ${ticket.guestCount}, değiştir` : 'Kişi sayısı gir'}
         variant={ticket.guestCount ? 'filled' : 'outlined'}
+        sx={tap}
       />
       {ticket.customerName ? (
-        <Chip size="small" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`Adisyon adı ${ticket.customerName}, değiştir`} />
+        <Chip size="small" sx={tap} icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`Adisyon adı ${ticket.customerName}, değiştir`} />
       ) : (
         // D3-7: ad, açılışta sorulmasa da sonradan verilebilir (Kardo "Adisyona İsim Ver").
-        !readOnly && <Chip size="small" icon={<PersonOutlineIcon />} label="Ad ver" onClick={onGuests} aria-label="Adisyona ad ver" variant="outlined" />
+        !readOnly && <Chip size="small" sx={tap} icon={<PersonOutlineIcon />} label="Ad ver" onClick={onGuests} aria-label="Adisyona ad ver" variant="outlined" />
       )}
       {showWaiter && (
-        <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" />
+        <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" sx={tap} />
       )}
       <Chip size="small" label={`${stateLabel(state, TABLE_STATE_LABEL[state])}${sinceText ? ` · ${sinceText}` : ''}`} sx={{ color: tone, borderColor: tone, fontWeight: 700 }} variant="outlined" />
       <Box sx={{ flex: 1 }} />
@@ -117,14 +120,22 @@ export function TableFooter({
   const { t } = useLanguage();
   const ds = useDs();
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 1, mt: 1 }}>
-      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2 }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr)', gap: 1, mt: 1 }}>
+      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, minHeight: 44 }}>
         {t('Temizle', 'Clear')}
       </Button>
-      <Button variant={billRequested ? 'contained' : 'outlined'} color={billRequested ? 'warning' : 'inherit'} startIcon={<ReceiptOutlinedIcon />} onClick={onBill} disabled={!hasLines || busy || readOnly} aria-pressed={billRequested} sx={{ borderColor: ds.line2 }}>
+      <Button
+        variant={billRequested ? 'contained' : 'outlined'}
+        color={billRequested ? 'warning' : 'inherit'}
+        startIcon={<ReceiptOutlinedIcon sx={{ fontSize: '18px !important' }} />}
+        onClick={onBill}
+        disabled={!hasLines || busy || readOnly}
+        aria-pressed={billRequested}
+        sx={{ borderColor: ds.line2, minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, '& .MuiButton-startIcon': { mr: 0.5 } }}
+      >
         {billRequested ? t('Hesap istendi', 'Bill requested') : t('Hesap iste', 'Request bill')}
       </Button>
-      <Button variant="contained" color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy} title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`} aria-label={`Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}>
+      <Button variant="contained" color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy} title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`} aria-label={`Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
         {t('Kaydet', 'Save')}
       </Button>
     </Box>

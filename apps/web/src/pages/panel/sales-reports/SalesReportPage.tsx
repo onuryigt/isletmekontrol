@@ -65,6 +65,7 @@ import {
   useSalesReport,
   useSalesReportCatalog,
   useSalesReportOptions,
+  withQtyImpact,
 } from '../../../lib/salesReports';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
@@ -358,7 +359,7 @@ export function SalesReportPage() {
     return <EmptyState title="Böyle bir rapor yok" text="Adres değişmiş olabilir." action={<Button component={RouterLink} to={REPORTS_PATH} variant="contained">Satış raporlarına dön</Button>} />;
   }
 
-  const data = report.data && report.data.slug === entry.slug ? report.data : undefined;
+  const data = report.data && report.data.slug === entry.slug ? withQtyImpact(report.data) : undefined;
   const chart = data?.chart && data.chart.labels.length > 1 && data.chart.labels.length <= 62 ? data.chart : undefined;
   const limit = Number(params.get('limit')) || 100;
   const offset = Number(params.get('offset')) || 0;
