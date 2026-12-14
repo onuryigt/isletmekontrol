@@ -3,7 +3,7 @@
 // sürümde basılmaz; satırın metni varsa metin basılır.
 //
 // Belge biçimi (apps/api/src/pos/printing/print-types.ts PrintDocument):
-//   { columns, lines: [{ kind, text, value, align, bold, size, invert, char }], cut, openDrawer, beep }
+//   { columns, lines: [{ kind, text, value, align, bold, size, invert, char, font }], cut, openDrawer, beep }
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -57,6 +57,8 @@ export const cmd = {
     return Buffer.from([GS, 0x21, (k << 4) | k]);
   },
   invert: (on) => Buffer.from([GS, 0x42, on ? 1 : 0]),
+  /** ESC M n: yazı tipi A (normal) ya da B (sık/küçük). */
+  font: (f) => Buffer.from([ESC, 0x4d, f === 'B' ? 1 : 0]),
   feed: (n = 1) => Buffer.from([ESC, 0x64, Math.min(255, Math.max(0, n))]),
   /** GS V 66 n: n nokta ilerlet, kısmi kes. */
   cut: () => Buffer.from([GS, 0x56, 0x42, 0x03]),
@@ -176,9 +178,14 @@ export function encodeDocument(doc, o = {}) {
       // text ve image (görsel basılmaz; metni varsa basılır)
       if (kind === 'image' && !l.text) continue;
       const size = Number(l.size) || 1;
+      const small = l.font === 'B';
+      if (small) one.push(cmd.font('B'));
       one.push(cmd.bold(!!l.bold), cmd.size(size), cmd.invert(!!l.invert));
-      for (const row of wrap(l.text ?? '', widthFor(cols, size))) one.push(encodeCp857(row), Buffer.from([LF]));
+      // B yazı tipinde satıra yaklaşık 4/3 kat karakter sığar.
+      const width = small ? Math.floor((cols * 4) / 3) : cols;
+      for (const row of wrap(l.text ?? '', widthFor(width, size))) one.push(encodeCp857(row), Buffer.from([LF]));
       one.push(cmd.invert(false), cmd.size(1), cmd.bold(false));
+      if (small) one.push(cmd.font('A'));
     }
   }
   one.push(cmd.align('left'));

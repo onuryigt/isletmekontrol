@@ -32,14 +32,15 @@ export class PrintQueue extends FileQueue {
   }
 
   /**
-   * İşi kuyruğa yazar. Aynı iş zaten kuyruktaysa yeni deneme numarası kaydedilir.
+   * İşi kuyruğa yazar. Aynı iş zaten kuyruktaysa sırası korunur, yeni denemenin bilgisi kaydedilir.
    * @returns {{ name: string, existed: boolean }}
    */
   add(job) {
     const name = this.find(job.id);
     if (name) {
       const item = this.read(name);
-      if (Number(job.attempt) > Number(item.job.attempt ?? 0)) this.save(name, { ...item, job: { ...item.job, attempt: job.attempt } });
+      // Yeni deneme (ör. yedek yazıcıya aktarılmış) eskisinin yerine geçer.
+      if (Number(job.attempt) > Number(item.job.attempt ?? 0)) this.save(name, { ...item, job });
       return { name, existed: true };
     }
     return { name: this.push({ job, alindi: new Date().toISOString() }), existed: false };
@@ -102,6 +103,8 @@ export class AckOutbox extends FileQueue {
       return this.flushing;
     }
     this.flushing = (async () => {
+      // İlk adımı ertele: boş kutuda da `flushing` atandıktan sonra temizlenir.
+      await null;
       let sent = 0;
       let dropped = 0;
       try {

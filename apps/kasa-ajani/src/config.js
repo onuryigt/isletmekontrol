@@ -23,7 +23,7 @@ const num = (v, def, min, max) => {
 };
 
 /** Dosyayı okur, doğrular ve varsayılanları doldurur. */
-export function loadConfig(path) {
+export function loadConfig(path, opts = {}) {
   const file = resolve(path);
   let raw;
   try {
@@ -31,16 +31,18 @@ export function loadConfig(path) {
   } catch (e) {
     throw new ConfigError(`Yapılandırma dosyası okunamadı (${file}): ${e.message}`);
   }
-  return normalizeConfig(raw, dirname(file));
+  return normalizeConfig(raw, dirname(file), opts);
 }
 
-export function normalizeConfig(raw, baseDir = process.cwd()) {
+/** opts.kopru: komut satırından köprü istendi (--kopru, --kopru-esle, --yazici-dene). */
+export function normalizeConfig(raw, baseDir = process.cwd(), opts = {}) {
   if (!raw || typeof raw !== 'object') throw new ConfigError('Yapılandırma dosyası boş.');
   const sunucu = String(raw.sunucu ?? '').replace(/\/+$/, '');
   if (!/^https?:\/\//.test(sunucu)) throw new ConfigError('"sunucu" adresi http:// ya da https:// ile başlamalı.');
   let kopru;
   try {
     kopru = normalizeKopru(raw);
+    if (opts.kopru) kopru.kopru.etkin = true;
   } catch (e) {
     if (e instanceof KopruConfigError) throw new ConfigError(e.message);
     throw e;

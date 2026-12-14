@@ -1,0 +1,332 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`anlık görüntü (42 ve 48 sütun) adisyon fişi 42 1`] = `
+"                Örnek Kafe
+                 ADİSYON
+Masa: Bahçe 4
+Tarih: 13.12.2026 21:42
+Adisyon: #128
+Personel: Mehmet Öztürk
+Müşteri: Gül Şahin, 3 kişi
+WiFi: OrnekKafe-Misafir / Şifre: kahve2026
+Ürün                      Birim      Tutar
+2 x Latte                 95,00     190,00
+  + Yulaf sütü
+  + Ekstra shot
+  İndirim                           -19,00
+1 x Izgara köfte         420,00     420,00
+(çift porsiyon, pilav
+ve közlenmiş biber
+ile)
+  1,5 porsiyon
+  Not: Az pişmiş, soğansız
+3 x Çay                   20,00      İKRAM
+Ara toplam                          670,00
+İkram                               -60,00
+İndirim                             -54,00
+GENEL TOPLAM                       ₺556,00
+ÖDENEN TUTAR                       ₺556,00
+KALAN TUTAR                          ₺0,00
+ÖDEMELER
+Nakit                               300,00
+  Verilen                           400,00
+  Para üstü                         100,00
+Kredi kartı                         256,00
+KDV %          Matrah       KDV     Toplam
+%10            414,55     41,45     456,00
+%20             83,33     16,67     100,00
+Not: Doğum günü; tatlıyla mum gelsin.
+             Görüşünüzü yazın
+     [QR] https://ornek.example/yorum
+ Bizi tercih ettiğiniz için teşekkürler!
+           Mali değeri yoktur.
+           Örnek Gıda Ltd. Şti.
+      Caferağa Mah. Moda Cad. No:12
+             Kadıköy/İstanbul
+           Tel: 0216 555 01 02
+      V.D.: Kadıköy VKN: 1234567890
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) adisyon fişi 48 1`] = `
+"                   Örnek Kafe
+                    ADİSYON
+Masa: Bahçe 4
+Tarih: 13.12.2026 21:42
+Adisyon: #128
+Personel: Mehmet Öztürk
+Müşteri: Gül Şahin, 3 kişi
+WiFi: OrnekKafe-Misafir / Şifre: kahve2026
+Ürün                            Birim      Tutar
+2 x Latte                       95,00     190,00
+  + Yulaf sütü
+  + Ekstra shot
+  İndirim                                 -19,00
+1 x Izgara köfte (çift         420,00     420,00
+porsiyon, pilav ve
+közlenmiş biber ile)
+  1,5 porsiyon
+  Not: Az pişmiş, soğansız
+3 x Çay                         20,00      İKRAM
+Ara toplam                                670,00
+İkram                                     -60,00
+İndirim                                   -54,00
+GENEL TOPLAM                             ₺556,00
+ÖDENEN TUTAR                             ₺556,00
+KALAN TUTAR                                ₺0,00
+ÖDEMELER
+Nakit                                     300,00
+  Verilen                                 400,00
+  Para üstü                               100,00
+Kredi kartı                               256,00
+KDV %                Matrah       KDV     Toplam
+%10                  414,55     41,45     456,00
+%20                   83,33     16,67     100,00
+Not: Doğum günü; tatlıyla mum gelsin.
+                Görüşünüzü yazın
+        [QR] https://ornek.example/yorum
+    Bizi tercih ettiğiniz için teşekkürler!
+              Mali değeri yoktur.
+              Örnek Gıda Ltd. Şti.
+ Caferağa Mah. Moda Cad. No:12 Kadıköy/İstanbul
+              Tel: 0216 555 01 02
+         V.D.: Kadıköy VKN: 1234567890
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) etiket 32 1`] = `
+"     Kuru kayısı (Malatya)
+    ₺ 4 2 0 , 0 0   /   k g
+   Birim fiyat: ₺420,00 / kg
+     [BARKOD] 8690000000017
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) iptal fişi 42 1`] = `
+"[# 1 2 8   İ P T A L                     ]
+M a s a :   B a h ç e   4
+A d i s y o n :   # 1 2 8
+S a a t :   2 1 : 4 2
+T ü r :   M a s a
+G a r s o n :   M e h m e t   Ö z t ü r k
+K i ş i :   3
+İ s t a s y o n :   S ı c a k
+M a r ş :   2 .   A n a   y e m e k
+1   x   I z g a r a   k ö f t e
+( ç i f t   p o r s i y o n ,   p i l a v
+v e   k ö z l e n m i ş   b i b e r
+i l e )
+    1 , 5   p o r s i y o n
+    +   A c ı l ı
+    N O T :   S o ğ a n s ı z
+------------------------------------------
+2   x   M e r c i m e k   ç o r b a s ı
+    N O T :   A L E R J E N :
+    g l u t e n   y o k
+------------------------------------------
+1   x   Ö ğ l e   m e n ü s ü
+    -   T a v u k   ş i ş
+    -   A y r a n
+N O T :   D o ğ u m   g ü n ü
+m a s a s ı
+S E B E P :   M ü ş t e r i
+v a z g e ç t i
+!   M e r c i m e k   ç o r b a s ı :
+A L E R J E N :   g l u t e n   y o k
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) iptal fişi 48 1`] = `
+"[# 1 2 8   İ P T A L                           ]
+M a s a :   B a h ç e   4
+A d i s y o n :   # 1 2 8
+S a a t :   2 1 : 4 2
+T ü r :   M a s a
+G a r s o n :   M e h m e t   Ö z t ü r k
+K i ş i :   3
+İ s t a s y o n :   S ı c a k
+M a r ş :   2 .   A n a   y e m e k
+1   x   I z g a r a   k ö f t e   ( ç i f t
+p o r s i y o n ,   p i l a v   v e
+k ö z l e n m i ş   b i b e r   i l e )
+    1 , 5   p o r s i y o n
+    +   A c ı l ı
+    N O T :   S o ğ a n s ı z
+------------------------------------------------
+2   x   M e r c i m e k   ç o r b a s ı
+    N O T :   A L E R J E N :   g l u t e n
+    y o k
+------------------------------------------------
+1   x   Ö ğ l e   m e n ü s ü
+    -   T a v u k   ş i ş
+    -   A y r a n
+N O T :   D o ğ u m   g ü n ü   m a s a s ı
+S E B E P :   M ü ş t e r i   v a z g e ç t i
+!   M e r c i m e k   ç o r b a s ı :
+A L E R J E N :   g l u t e n   y o k
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) mutfak fişi 42 (marş bandı, seçenek, not, alerjen) 1`] = `
+"[# 1 2 8   2 .   M A R Ş                 ]
+M a s a :   B a h ç e   4
+A d i s y o n :   # 1 2 8
+S a a t :   2 1 : 4 2
+T ü r :   M a s a
+G a r s o n :   M e h m e t   Ö z t ü r k
+K i ş i :   3
+İ s t a s y o n :   S ı c a k
+M a r ş :   2 .   A n a   y e m e k
+1   x   I z g a r a   k ö f t e
+( ç i f t   p o r s i y o n ,   p i l a v
+v e   k ö z l e n m i ş   b i b e r
+i l e )
+    1 , 5   p o r s i y o n
+    +   A c ı l ı
+    N O T :   S o ğ a n s ı z
+------------------------------------------
+2   x   M e r c i m e k   ç o r b a s ı
+    N O T :   A L E R J E N :
+    g l u t e n   y o k
+------------------------------------------
+1   x   Ö ğ l e   m e n ü s ü
+    -   T a v u k   ş i ş
+    -   A y r a n
+N O T :   D o ğ u m   g ü n ü
+m a s a s ı
+!   M e r c i m e k   ç o r b a s ı :
+A L E R J E N :   g l u t e n   y o k
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) mutfak fişi 48 (marş bandı, seçenek, not, alerjen) 1`] = `
+"[# 1 2 8   2 .   M A R Ş                       ]
+M a s a :   B a h ç e   4
+A d i s y o n :   # 1 2 8
+S a a t :   2 1 : 4 2
+T ü r :   M a s a
+G a r s o n :   M e h m e t   Ö z t ü r k
+K i ş i :   3
+İ s t a s y o n :   S ı c a k
+M a r ş :   2 .   A n a   y e m e k
+1   x   I z g a r a   k ö f t e   ( ç i f t
+p o r s i y o n ,   p i l a v   v e
+k ö z l e n m i ş   b i b e r   i l e )
+    1 , 5   p o r s i y o n
+    +   A c ı l ı
+    N O T :   S o ğ a n s ı z
+------------------------------------------------
+2   x   M e r c i m e k   ç o r b a s ı
+    N O T :   A L E R J E N :   g l u t e n
+    y o k
+------------------------------------------------
+1   x   Ö ğ l e   m e n ü s ü
+    -   T a v u k   ş i ş
+    -   A y r a n
+N O T :   D o ğ u m   g ü n ü   m a s a s ı
+!   M e r c i m e k   ç o r b a s ı :
+A L E R J E N :   g l u t e n   y o k
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) rapor fişi 42 1`] = `
+"                Örnek Kafe
+           Gün sonu (Z) raporu
+                   Moda
+   13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Kategori              %   Adet       Tutar
+Sıcak içecekler     %26     84    5.120,00
+Ana yemekler        %66     31   13.020,00
+Tatlılar             %8     12    1.680,00
+Toplam                           19.820,00
+Ödeme türleri
+Nakit                      %31    6.200,00
+Kredi kartı                %69   13.620,00
+Toplam                           19.820,00
+Tutarlar
+Adisyon sayısı                          57
+Açık masa tutarı                     ₺0,00
+İkram                              ₺120,00
+İptal / iade                    2 / ₺85,00
+Çıktı                     14.12.2026 00:05
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) rapor fişi 48 1`] = `
+"                   Örnek Kafe
+              Gün sonu (Z) raporu
+                      Moda
+      13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Kategori                    %   Adet       Tutar
+Sıcak içecekler           %26     84    5.120,00
+Ana yemekler              %66     31   13.020,00
+Tatlılar                   %8     12    1.680,00
+Toplam                                 19.820,00
+Ödeme türleri
+Nakit                            %31    6.200,00
+Kredi kartı                      %69   13.620,00
+Toplam                                 19.820,00
+Tutarlar
+Adisyon sayısı                                57
+Açık masa tutarı                           ₺0,00
+İkram                                    ₺120,00
+İptal / iade                          2 / ₺85,00
+Çıktı                           14.12.2026 00:05
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) taşıma fişi 42 1`] = `
+"[# 1 2 8   M A S A   T A Ş I N D I       ]
+T a ş ı n d ı :   S a l o n   2   →
+B a h ç e   4
+M a s a :   B a h ç e   4
+A d i s y o n :   # 1 2 8
+S a a t :   2 1 : 4 2
+T ü r :   M a s a
+G a r s o n :   M e h m e t   Ö z t ü r k
+K i ş i :   3
+İ s t a s y o n :   S ı c a k
+M a r ş :   2 .   A n a   y e m e k
+1 x Izgara köfte (çift porsiyon, pilav ve
+közlenmiş biber ile)
+  1,5 porsiyon
+  + Acılı
+  NOT: Soğansız
+------------------------------------------
+2 x Mercimek çorbası
+  NOT: ALERJEN: gluten yok
+------------------------------------------
+1 x Öğle menüsü
+  - Tavuk şiş
+  - Ayran
+"
+`;
+
+exports[`anlık görüntü (42 ve 48 sütun) taşıma fişi 48 1`] = `
+"[# 1 2 8   M A S A   T A Ş I N D I             ]
+T a ş ı n d ı :   S a l o n   2   →   B a h ç e
+4
+M a s a :   B a h ç e   4
+A d i s y o n :   # 1 2 8
+S a a t :   2 1 : 4 2
+T ü r :   M a s a
+G a r s o n :   M e h m e t   Ö z t ü r k
+K i ş i :   3
+İ s t a s y o n :   S ı c a k
+M a r ş :   2 .   A n a   y e m e k
+1 x Izgara köfte (çift porsiyon, pilav ve
+közlenmiş biber ile)
+  1,5 porsiyon
+  + Acılı
+  NOT: Soğansız
+------------------------------------------------
+2 x Mercimek çorbası
+  NOT: ALERJEN: gluten yok
+------------------------------------------------
+1 x Öğle menüsü
+  - Tavuk şiş
+  - Ayran
+"
+`;

@@ -76,6 +76,8 @@ export type QueueEvent =
   | { type: 'RETRY'; at: Date; extraAttempts: number }
   /** Elle "başka yazıcıya gönder". */
   | { type: 'REROUTE'; at: Date; printerId: string; extraAttempts: number }
+  /** Basılamaz (yazıcı silinmiş/arşivde, yedek yok): deneme hakkı beklemeden kalıcı hata. */
+  | { type: 'ABORT'; at: Date; code: string; message?: string | null }
   | { type: 'CANCEL'; at: Date };
 
 export interface Transition {
@@ -241,6 +243,12 @@ export function transition(s: JobState, e: QueueEvent): Transition {
       };
       next.history = push(s, { at: e.at.toISOString(), attempt: s.attempts, status: 'REROUTE', printerId: e.printerId, note: `Önceki yazıcı: ${s.printerId}` });
       return { state: next, changed: true };
+    }
+    case 'ABORT': {
+      if (s.status === 'PRINTED' || s.status === 'CANCELLED') return same('TERMINAL');
+      const code = normalizeErrorCode(e.code);
+      const error = e.message ?? errorText(code);
+      return { state: { ...s, status: 'FAILED', nextAttemptAt: null, failedAt: e.at, errorCode: code, error, bridgeTerminalId: null, history: push(s, entry(s, e.at, 'FAILED', { code, note: error })) }, changed: true };
     }
     case 'CANCEL': {
       if (s.status === 'PRINTED' || s.status === 'CANCELLED') return same('TERMINAL');

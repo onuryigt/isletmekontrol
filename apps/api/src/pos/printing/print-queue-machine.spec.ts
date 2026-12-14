@@ -168,6 +168,12 @@ describe('yazdırma işi durum makinesi', () => {
     expect(transition(dispatch(job()), { type: 'RETRY', at: at(0), extraAttempts: 1 }).ignored).toBe('WRONG_STATE');
   });
 
+  it('ABORT: deneme beklemeden kalıcı hata', () => {
+    const s = transition(job(), { type: 'ABORT', at: at(0), code: 'NO_PRINTER' }).state;
+    expect(s).toMatchObject({ status: 'FAILED', nextAttemptAt: null, errorCode: 'NO_PRINTER', attempts: 0 });
+    expect(isTerminal(s)).toBe(true);
+  });
+
   it('bilinmeyen hata kodu DRIVER_ERROR olur; açıklama Türkçe', () => {
     let s = dispatch(job());
     s = ack(s, 'FAILED', 0, { code: 'WHAT' }).state;

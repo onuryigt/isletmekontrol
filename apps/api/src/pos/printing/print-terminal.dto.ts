@@ -1,0 +1,20 @@
+/** POS-6 terminalden yazdırma istekleri (docs/pos-6.md §3.2). */
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+
+export const PRINT_REQUEST_KINDS = ['REPRINT_BILL', 'TEST', 'MESSAGE', 'REPRINT_KITCHEN'] as const;
+export type PrintRequestKind = (typeof PRINT_REQUEST_KINDS)[number];
+
+export class PrintRequestDto {
+  /** İstemcinin ürettiği UUID: çevrimdışı kuyruk aynı isteği aynı kimlikle yeniden yollar. */
+  @IsUUID() clientRequestId!: string;
+  @IsIn(PRINT_REQUEST_KINDS) kind!: PrintRequestKind;
+  @IsOptional() @IsUUID() ticketId?: string;
+  @IsOptional() @IsUUID() printerId?: string;
+  /** MESSAGE: en çok 200 karakter (fazlası 400 POS_MESSAGE_TOO_LONG; doğrulama serviste). */
+  @IsOptional() @IsString() @MaxLength(2000) message?: string;
+  @IsOptional() @IsUUID() tableId?: string;
+}
+
+export class RerouteDto {
+  @IsUUID() printerId!: string;
+}
