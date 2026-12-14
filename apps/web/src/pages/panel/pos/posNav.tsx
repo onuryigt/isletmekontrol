@@ -15,6 +15,7 @@ import TabletMacIcon from '@mui/icons-material/TabletMac';
 import TuneIcon from '@mui/icons-material/Tune';
 
 import { POS_ANY, POS_PATHS } from '../../../lib/posPanel';
+import { POS6_NAV_ITEMS } from './pos6Nav';
 
 export const POS_NAV_GROUP = {
   label: 'Satış ekranı',
@@ -30,5 +31,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.opsLog, label: 'İşlem günlüğü', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'şüpheli işlem ikram iptal zayi indirim fiyat değişikliği onay kayıt denetim' },
     { to: POS_PATHS.terminals, label: "Terminaller ve PIN'ler", icon: <TabletMacIcon />, permission: 'POS_MANAGE' as const, keywords: 'tablet cihaz eşleme kasiyer pin' },
     { to: POS_PATHS.myPin, label: "PIN'im", icon: <PasswordIcon />, permission: 'POS_SELL' as const, keywords: 'şifre satış ekranı giriş' },
+    // POS-6: mutfak, yazıcı, fiş, numaratör, müşteri ekranı.
+    ...POS6_NAV_ITEMS,
   ],
 };

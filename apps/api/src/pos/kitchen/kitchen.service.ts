@@ -17,7 +17,7 @@
  * (`dedupeKey` = `<clientOpId|gönderim>:<yazıcı>:<tür>`; yeniden oynatmada
  * iş çoğalmaz). Canlı yayın işlem kaydedilince (`onCommit`).
  */
-import { BadRequestException, ConflictException, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -144,7 +144,7 @@ export function fallbackRules(v: PrintSettingsValues): PrintRule[] {
 }
 
 @Injectable()
-export class PosKitchenService implements OnModuleInit, OnModuleDestroy {
+export class PosKitchenService implements OnModuleInit {
   constructor(
     private readonly receipts: PosReceiptsService,
     private readonly queue: PosPrintQueueService,
@@ -154,11 +154,6 @@ export class PosKitchenService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     setKitchenHook((a) => this.hook(a));
     setKitchenCommandRunner((a) => this.command(a));
-  }
-
-  onModuleDestroy() {
-    setKitchenHook(null);
-    setKitchenCommandRunner(null);
   }
 
   // ---------------------------------------------------------------------------
