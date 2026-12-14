@@ -59,6 +59,7 @@ import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
 import { verifyPin } from './pin-check';
+import { discardEmptyTickets } from './empty-ticket';
 
 const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
@@ -502,7 +503,7 @@ export class PosTicketsService {
   /** Kirayı bırak (adisyondan çıkınca, ekran kilitlenince). Yalnız kendi kirası; değilse dokunmaz. */
   async unlock(ctx: StaffCtx, id: string) {
     const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const t = await this.load(tx, ctx, id);
       const mine = t.lockMembershipId === ctx.membershipId && t.lockTerminalId === ctx.terminalId;
       if (mine) {
@@ -513,9 +514,12 @@ export class PosTicketsService {
         // POS-6: kayda geçen kalemler mutfağa gider (ayara ve marşa göre).
         await runKitchenHook({ tx, ctx, ticketId: id, type: 'UNLOCK', before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number } });
       }
-      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine };
+      // D3-4: hiç kalem eklenmeden bırakılan masa adisyonu açık kalmaz.
+      const discarded = mine ? await discardEmptyTickets(tx, { id, accountId: ctx.accountId, branchId: ctx.branchId }, 'released', { name: ctx.staffName, terminalId: ctx.terminalId, membershipId: ctx.membershipId }) : [];
+      return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine, discarded: discarded.length > 0 };
     });
     if (res.released) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
+    if (res.discarded) this.events.publish(ctx.branchId, { type: 'floor', tableId: res.ticket.tableId });
     return res;
   }
 
@@ -1161,9 +1165,9 @@ export class PosTicketsService {
 
 
   /**
-   * POS-3: tükendi ve kalan adet sayacı. `delta` > 0 satış (sayaç düşer,
-   * yetmezse 400), < 0 iade (kalemden çıkarma; sayaç geri artar). Sayaç
-   * değişirse paket değişir: `menu` olayı yayılır.
+   * Günlük sınır ve elle konan sayaç. Mevcut kalemin açılış zamanı hem
+   * iş günü denetimi hem de sayaç hatasında 409 ayrımı için kullanılır.
+   * Satış sayacı düşürür, iade artırır. Değişiklikte `menu` olayı yayılır.
    */
   private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }, createdAt?: Date) {
     if (!delta) return;
@@ -1171,17 +1175,25 @@ export class PosTicketsService {
     const row = await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId }, select: { id: true, remaining: true } });
     if (!row) return limitStart;
     const units = Math.ceil(Math.abs(delta));
+    // D3-8: adisyonda zaten olan kalemin adedini artırmak 409 (kalem durur, yalnız artış reddedilir); yeni ekleme 400.
+    const existingLine = createdAt !== undefined;
+    const refuse = existingLine ? conflictError : bad;
     if (delta > 0) {
-      if (row.remaining === null || row.remaining <= 0) throw bad('POS_ITEM_UNAVAILABLE', `${name} tükendi.`, { soldOut: true, menuItemId });
+      if (row.remaining === null || row.remaining <= 0) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? `${name} tükendi; adedi artırılamaz.` : `${name} tükendi.`, { soldOut: true, menuItemId });
       // Koşullu düşüm: iki terminal son adedi aynı anda satamaz.
       const done = await tx.posStockOut.updateMany({ where: { id: row.id, remaining: { gte: units } }, data: { remaining: { decrement: units } } });
-      if (!done.count) throw bad('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
+      if (!done.count) throw refuse('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
     } else if (row.remaining !== null) {
       await tx.posStockOut.update({ where: { id: row.id }, data: { remaining: { increment: units } } });
     } else return;
     effects.menu = true;
     return limitStart;
   }
+}
+
+/** D3-8: var olan kalemin adet artışı reddi (409). */
+function conflictError(code: string, message: string, extra: object = {}) {
+  return new ConflictException({ statusCode: 409, code, message, ...extra });
 }
 
 /** Olay günlüğü için seçimin kısa dökümü. */

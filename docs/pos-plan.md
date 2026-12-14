@@ -593,12 +593,22 @@ Sale → rapor" zinciri.
   güncelleme; adisyonu olmayan masaların listesi.
 - **Kardo:** KP-01, KP-02, KP-03, KP-06, KP-11 (cihazlar arası kısım).
 - **Veri:** `PosArea`, `PosTable` (konum, şekil, kapasite), `PosTicket.tableId`,
-  `guestCount`, `waiterMembershipId`, `lockedByTerminalId`, `lockExpiresAt`.
+  `guestCount`, `waiterMembershipId`, kira alanları `lockMembershipId`,
+  `lockTerminalId`, `lockSince`, `lockExpiresAt` (kilit personel bazlı).
   `Sale.tableKey` artık gerçek masa kimliğinden.
-- **API:** `/pos/areas`, `/pos/tables`, `GET /pos/stream` (SSE, şube başına;
-  Nest `@Sse`, yeni bağımlılık yok; bağlantı koparsa 5 sn yoklamaya düşer),
-  `POST /pos/tickets/:id/lock|unlock`.
-- **Ekran:** `/satis/salon` plan görünümü, `/panel/satis-ekrani/salon` düzenleyici.
+- **API:** `/pos/areas` (bölüm; `PUT /pos/areas/:id/layout` yerleşim kaydı:
+  tekil masa ekleme/silme/taşıma bununla; `POST /pos/areas/:id/tables` toplu
+  masa; `PUT /pos/areas/:id/tables/order` masa sırası), `PATCH /pos/tables/:id`
+  (masa arşivi / geri alma), `POST /pos/tables/:id/clean` (terminal: masa
+  temizlendi). Ayrı bir genel `/pos/tables` CRUD ucu yok: masalar krokiyle
+  birlikte kaydedilir. `GET /pos/stream` (SSE, şube başına; `@Res()` ile elle
+  yazılır, `@Sse` yerine — başlıkla kimlik ve 15 sn ping için; yeni bağımlılık
+  yok; bağlantı koparsa 5 sn yoklamaya düşer; çok süreçte PostgreSQL
+  LISTEN/NOTIFY köprüsü), `POST /pos/tickets/:id/lock|unlock`.
+- **Ekran:** masa planı `/satis` içinde bir görünümdür (ayrı `/satis/salon`
+  rotası yok: PIN sonrası açılış sayfası ve "Masalar" düğmesiyle açılır),
+  `/panel/satis-ekrani/salon` düzenleyici, `/panel/satis-ekrani/tukenenler`
+  şubenin tükendi listesi.
 - **Kabul:** iki terminal aynı adisyonu aynı anda değiştiremez (ikincisi
   "X'te açık, salt okunur" görür, kira 60 sn sonra düşer); masa durumu
   diğer terminale 2 sn içinde yansır; masa raporu gerçek masa listesini
@@ -646,7 +656,8 @@ Sale → rapor" zinciri.
   Kardo kayıtlarında olup bu bölümde yazılmayanlar POS-3'e alındı: bölüm
   başına "POS'ta kroki/liste" anahtarı; Kardo'nun ızgara boyutları (5×8 …
   13×21) ve on aksesuarın tam listesi; toplu masa ("Masa Adedi"); bölüm ve
-  masa sürükle sıralama ve arşivi; açılışta kişi sayısının *zorunlu*
+  masa sürükle sıralama ve arşivi (masa sırası ve masa arşivinin geri alınması
+  geriye dönük düzeltmede geldi: bölüm detayında "Masalar (n)" listesi); açılışta kişi sayısının *zorunlu*
   olabilmesi ve müşteri adı (`customerName`); masa kartında garson adı
   anahtarı; köprü terminal ("Bağlı bulunduğu terminal"), görünüm seçeneğinde
   "ekrana göre", garson çağrısında zil; `POS_ASSIGN_WAITER` (Kardo "masayı
@@ -698,6 +709,16 @@ Sale → rapor" zinciri.
     limiti 20 olan ürünün 21. eklemesi `POS_ITEM_UNAVAILABLE`, ertesi iş
     günü açılır; renk tabanı "son sipariş" seçiliyken yeni kalem rengi
     sıfırlar (saat sahte).
+
+- **[D1d doğrulaması](pos-d1d.md)** — C·P3-01…19 ve D3-1…13 için
+  kanıtlar, Kardo farkları ve kalan bağımlılıklar burada izlenir. Onay
+  rozeti POS-10c taleplerinden gelir. ÖKC durumu POS-9'a bağlıdır.
+- **[D1a ve D1d ortak kabulü](pos-d1a.md)** — Günlük sınır dolunca satış
+  durur. Salonda ve satışta tükendi anahtarı yalnız elle konan işareti
+  gösterir. Masa adında terminal klavyesi açıkken dokunmayla tek klavye
+  açılır ve seçili metin değiştirilebilir.
+  POS-6'nın sağladığı `billPrintedAt` ile renk eşiği beş dakika gizlenir.
+  Bu saat yazdırma kuyruğuna ekleme anıdır.
 
 ### POS-4: Adisyon işlemleri ve yerinde onay
 - **Kapsam:** masa taşıma, masa birleştirme, kalem taşıma (adisyonlar arası),

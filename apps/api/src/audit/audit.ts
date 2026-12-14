@@ -469,6 +469,10 @@ export const AUDIT_ACTIONS = {
   'pos.promotion_toggled': 'Promosyon açıldı/kapatıldı',
   'pos.promotion_restored': 'Promosyon arşivden çıkarıldı',
   'pos.promotion_order_updated': 'Promosyon öncelik sırası değişti',
+  // POS-3 geriye dönük (D3-1)
+  'pos.tables_reordered': 'Masa sırası değiştirildi',
+  'pos.table_archived': 'Masa arşivlendi',
+  'pos.table_restored': 'Masa arşivden geri alındı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

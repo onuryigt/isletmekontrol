@@ -120,7 +120,10 @@ export function SaleScreen({
   const [receipt, setReceipt] = useState(false);
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, en } = useLanguage();
-  const items = useMemo(() => localize(pkg?.items ?? [], en), [pkg, en]);
+  const items = useMemo(() => {
+    const list = localize(pkg?.items ?? [], en);
+    return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
+  }, [pkg, en, settings.showImages]);
   const categories = useMemo(() => localize(pkg?.categories ?? [], en), [pkg, en]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
@@ -772,7 +775,7 @@ export function SaleScreen({
       setGuestBusy(true);
       setGuestError(null);
       try {
-        await send({ type: 'SET_INFO', guestCount: v.guestCount, ...(settings.askCustomerName || ticket.server?.customerName ? { customerName: v.customerName } : {}) });
+        await send({ type: 'SET_INFO', guestCount: v.guestCount, customerName: v.customerName });
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
@@ -781,7 +784,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, settings.askCustomerName, ticket.server, onFatal],
+    [send, onFatal],
   );
 
   const pickWaiter = useCallback(
@@ -1331,7 +1334,8 @@ export function SaleScreen({
         title="Kişi sayısı ve müşteri"
         askGuests
         guestsRequired={settings.guestCountRequired}
-        askName={settings.askCustomerName || !!ticket.server?.customerName}
+        askName
+        hideSoftKeyboard={settings.hideSoftKeyboard}
         initial={{ guestCount: ticket.server?.guestCount ?? null, customerName: ticket.server?.customerName ?? null }}
         busy={guestBusy}
         error={guestError}
@@ -1358,7 +1362,7 @@ export function SaleScreen({
           }
         }} />
       )}
-      {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={stockOpen && pkg ? { ...pkg, items: pkg.items.map(i => i.dailyLimits ? { ...i, soldOut: i.manualSoldOut } : i) } : pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} />}
+      {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       {opsCtl.layer}
       <PaidScreen ticket={paid} onNew={newSale} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />

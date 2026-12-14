@@ -68,6 +68,10 @@ export interface PosSettingsValues {
   noteOnCancel: boolean;
   noteOnDiscount: boolean;
   noteOnPriceChange: boolean;
+  /** D3-13: renk zamanlayıcısı tabanı (son sipariş ya da açılış). */
+  colorBase: ColorBase;
+  /** C·P3-17: "uzun süre açık" adisyon eşiği (dk), 60–2880. */
+  staleMinutes: number;
 }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
@@ -106,6 +110,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnCancel: false,
   noteOnDiscount: false,
   noteOnPriceChange: false,
+  colorBase: 'LAST_ORDER',
+  staleMinutes: 720,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
@@ -123,9 +129,11 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'showOpenTickets', label: 'Açık adisyonlar listesini göster', group: 'Masa' },
   { key: 'myTablesTab', label: '"Benim masalarım" sekmesi', hint: 'Giriş yapan personelin garsonu olduğu masalar.', group: 'Masa' },
   { key: 'showWaiterOnCard', label: 'Masa kartında garson adı', group: 'Masa' },
-  { key: 'colorRules', label: 'Renk zamanlayıcısı', hint: 'Masa açıldıktan sonra geçen süreye göre kart rengi. Bölüm kendi kuralını tanımlayabilir.', group: 'Masa' },
+  { key: 'colorRules', label: 'Renk zamanlayıcısı', hint: 'Masada geçen süreye göre kart rengi (son siparişten ya da açılıştan, aşağıdaki ayar). Bölüm kendi kuralını tanımlayabilir.', group: 'Masa' },
+  { key: 'staleMinutes', label: 'Uzun açık adisyon uyarısı', hint: 'Bu süreden uzun açık kalan adisyon masa kartında ve açık adisyonlarda uyarıyla işaretlenir ("Uyarılı" süzgeci).', group: 'Masa' },
+  { key: 'colorBase', label: 'Renk zamanlayıcısı neye göre saysın', hint: 'Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.', group: 'Masa' },
   { key: 'layout', label: 'Ekran yerleşimi', group: 'Cihaz' },
-  { key: 'showImages', label: 'Ürün görseli göster', hint: 'Ürün görseli kataloğa eklendiğinde.', group: 'Cihaz' },
+  { key: 'showImages', label: 'Ürün görseli göster', hint: 'Satış ekranında ürün kartlarındaki fotoğrafları gösterir.', group: 'Cihaz' },
   { key: 'orderBell', label: 'Yeni siparişte zil', hint: 'Mutfak ve paket siparişleriyle (POS-6/7) çalışır.', group: 'Cihaz' },
   { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
   { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
@@ -140,6 +148,22 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'noteOnCancel', label: 'Adisyon iptalinde açıklama zorunlu', group: 'İşlemler' },
   { key: 'noteOnDiscount', label: 'İndirimde açıklama zorunlu', group: 'İşlemler' },
   { key: 'noteOnPriceChange', label: 'Fiyat değiştirmede açıklama zorunlu', group: 'İşlemler' },
+];
+
+/** D3-13: renk zamanlayıcısı tabanı (Kardo son siparişten sayar, K kod/A:145). */
+export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
+export type ColorBase = (typeof COLOR_BASES)[number];
+export const COLOR_BASE_LABEL: Record<ColorBase, string> = { LAST_ORDER: 'Son siparişten', OPENED: 'Masa açılışından' };
+
+/**
+ * D3-6: Kardo'da olup davranışı sonraki aşamada gelecek ayarlar. Panelde
+ * "Yakında" rozetiyle, pasif görünür (Kardo kullanıcısı aradığında bulsun);
+ * sunucuya gönderilmez.
+ */
+export const SETTING_SOON: { key: string; label: string; hint: string; group: 'Akış' | 'Masa' | 'Cihaz'; stage: string }[] = [
+  { key: 'closeTicketOnPay', label: 'Ödeme tamamlanınca adisyonu kapat', hint: 'Bugün tam ödeme adisyonu her zaman kapatır; parçalı ödemeyle birlikte ayar olur.', group: 'Masa', stage: 'POS-5' },
+  { key: 'orderBellNumber', label: 'Sipariş zil numarası tanımla', hint: 'Gel-al ve self serviste siparişe zil (çağrı cihazı) numarası sorulur.', group: 'Akış', stage: 'POS-6' },
+  { key: 'billPrintColor', label: 'Hesap yazdırılınca masa rengi', hint: 'Hesap fişi basılınca masa 5 dk gri görünür. Bugün "Hesap iste" masayı "Hesap istendi" yapar ve renk zamanlayıcısı nötr olur.', group: 'Masa', stage: 'POS-6' },
 ];
 
 export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;
@@ -246,12 +270,16 @@ export interface LayoutFixture {
   h: number;
   rotation: 0 | 90 | 180 | 270;
   label?: string;
+  /** D3-2: görünüm; yoksa dikdörtgen. */
+  shape?: 'RECT' | 'ROUND';
 }
 
 /** GET /pos/floor-plan?branchId (panel). */
 export interface FloorPlanAdmin {
   branch: { id: string; name: string; businessId: string };
   defaultColorRules: ColorRule[];
+  /** D3-13: işletmenin renk tabanı (bölüm seçmediyse geçer). */
+  defaultColorBase?: ColorBase;
   areas: AreaAdmin[];
 }
 export interface AreaAdmin {
@@ -263,12 +291,16 @@ export interface AreaAdmin {
   showPlan: boolean;
   /** null: işletmenin kuralları geçer. */
   colorRules: ColorRule[] | null;
+  /** D3-13: null/yok: işletme ayarı geçer. */
+  colorBase?: ColorBase | null;
   fixtures: LayoutFixture[];
   layoutVersion: number;
   archived: boolean;
   updatedByName: string | null;
   updatedAt: string;
-  tables: (Required<Omit<LayoutTable, 'id'>> & { id: string; openTickets: number })[];
+  tables: (Required<Omit<LayoutTable, 'id'>> & { id: string; openTickets: number; dirty?: boolean })[];
+  /** D3-1: `archivedTables=true` ile istenince bölümün arşivli masaları. */
+  archivedTables?: { id: string; name: string; seats: number; archivedAt: string | null }[];
 }
 
 /** Döndürülmüş öğenin ızgarada kapladığı alan. */
@@ -297,6 +329,19 @@ export function layoutProblem(grid: { cols: number; rows: number }, tables: { na
   for (const x of fixtures) {
     const f = footprint(x);
     if (f.x < 0 || f.y < 0 || f.x + f.w > grid.cols || f.y + f.h > grid.rows) return 'Bir aksesuar ızgaranın dışına taşıyor.';
+  }
+  return null;
+}
+
+/** Aksesuar adı (yazı aksesuarında yazının kendisi). */
+export const fixtureName = (f: { kind: FixtureKind; label?: string }) => f.label?.trim() || FIXTURE_LABEL[f.kind];
+
+/** Sunucudaki aksesuar–masa çakışma denetiminin aynısı (C·P3-04): metin ya da null. */
+export function fixtureClash(tables: { name: string; x: number; y: number; w: number; h: number; rotation: number }[], fixtures: LayoutFixture[]): string | null {
+  for (const x of fixtures) {
+    const f = footprint(x);
+    const hit = tables.find((t) => overlaps(footprint(t), f));
+    if (hit) return `"${fixtureName(x)}" aksesuarı "${hit.name}" masasının üstüne biniyor.`;
   }
   return null;
 }
@@ -374,6 +419,8 @@ export interface FloorArea {
   gridRows: number;
   showPlan: boolean;
   colorRules: ColorRule[];
+  /** D3-13: renk tabanı (bölüm ya da işletme); eski sunucuda yok: açılıştan. */
+  colorBase?: ColorBase;
   fixtures: LayoutFixture[];
   tables: FloorTable[];
 }
@@ -404,6 +451,27 @@ export function colorFor(minutesOpen: number | null, rules: readonly ColorRule[]
   let hit: ColorRule | null = null;
   for (const r of rules) if (minutesOpen >= r.minutes && (!hit || r.minutes >= hit.minutes)) hit = r;
   return hit?.color ?? null;
+}
+
+/**
+ * D3-13: renk zamanlayıcısının saydığı süre. LAST_ORDER: son siparişten
+ * (sipariş yoksa açılıştan), OPENED: en eski adisyonun açılışından.
+ * Ödeme sırasında, hesap isteği karşılanana kadar ve fiş basımından
+ * sonraki beş dakika boyunca zamanlayıcı nötrdür (null).
+ */
+export function timerMinutes(tickets: Pick<FloorTicket, 'openedAt' | 'lastOrderAt' | 'billRequestedAt' | 'billPrintedAt' | 'payingAt' | 'itemCount'>[], base: ColorBase | undefined, now: number): number | null {
+  if (!tickets.length) return null;
+  for (const t of tickets) {
+    if (t.payingAt) return null;
+    // POS-6 fiş basarken hesap isteğini de kaydeder. Yeni isteği eski fiş karşılamaz.
+    const printed = t.billPrintedAt ? Date.parse(t.billPrintedAt) : null;
+    if (printed !== null && now - printed < 5 * 60_000) return null;
+    if (t.billRequestedAt && (printed === null || Date.parse(t.billRequestedAt) > printed)) return null;
+  }
+  if (base !== 'LAST_ORDER') return openMinutes(tickets, now);
+  // İkinci, boş bir adisyon açmak sipariş sayılmaz.
+  const last = tickets.flatMap(t => t.lastOrderAt ? [Date.parse(t.lastOrderAt)] : []);
+  return last.length ? Math.max(0, Math.floor((now - Math.max(...last)) / 60_000)) : openMinutes(tickets, now);
 }
 
 /** Sunucu saatine göre şimdi (terminal saati kaysa da süre doğru kalır). */
@@ -459,10 +527,16 @@ export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
   ZERO: 'Kalemli ama toplam sıfır',
 };
 
-/** Adisyon anomalisi: çok uzun açık, eksi toplam, kalemli ama sıfır toplam. */
-export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number): TicketWarning[] {
+/** C·P3-17: eşik seçenekleri (dk) ve etiket. */
+export const STALE_CHOICES = [120, 240, 360, 480, 720, 960, 1440, 2880] as const;
+export const staleText = (min: number) => (min % 60 ? durationText(min) : `${min / 60} saat`);
+/** Uyarı metni; uzun açık eşiği ayardan. */
+export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w !== 'STALE' ? TICKET_WARNING_LABEL[w] : staleMin % 60 ? `${durationText(staleMin)} üstü açık` : `${staleMin / 60} saatten uzun açık`);
+
+/** Adisyon anomalisi: çok uzun açık (eşik ayardan), eksi toplam, kalemli ama sıfır toplam. */
+export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {
   const out: TicketWarning[] = [];
-  if ((minutesSince(t.openedAt, now) ?? 0) >= STALE_MINUTES) out.push('STALE');
+  if ((minutesSince(t.openedAt, now) ?? 0) >= staleMin) out.push('STALE');
   if (t.total < 0) out.push('NEGATIVE');
   else if (t.total === 0 && t.itemCount > 0) out.push('ZERO');
   return out;
@@ -484,14 +558,14 @@ export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: 'Tümü', 
 const STATE_ORDER: Record<TableState, number> = { PAYING: 0, BILL: 1, OPEN: 2, WAITING: 3, DIRTY: 4, EMPTY: 5 };
 
 /** Liste görünümü süzgeci ve sıralaması (kararlı: eşitlikte yerleşim sırası). */
-export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSort, filter: TableFilter, now: number): T[] {
+export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSort, filter: TableFilter, now: number, staleMin: number = STALE_MINUTES): T[] {
   const st = (r: T) => tableState(r.t.tickets, r.t.dirtyAt);
   const kept = rows.filter((r) => {
     const s = st(r);
     if (filter === 'OPEN') return r.t.tickets.length > 0;
     if (filter === 'EMPTY') return s === 'EMPTY' || s === 'DIRTY';
     if (filter === 'BILL') return s === 'BILL' || s === 'PAYING';
-    if (filter === 'ALERT') return r.t.tickets.some((x) => ticketWarnings(x, now).length > 0);
+    if (filter === 'ALERT') return r.t.tickets.some((x) => ticketWarnings(x, now, staleMin).length > 0);
     return true;
   });
   if (sort === 'DEFAULT') return kept;
@@ -508,3 +582,12 @@ export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSo
 
 /** Masa planı ve adisyon için kısa masa adı: "Bahçe · Masa 3". */
 export const tableLabel = (tableName: string | null | undefined, areaName: string | null | undefined) => (tableName ? (areaName ? `${areaName} · ${tableName}` : tableName) : null);
+
+/** İşaretin günü ve saati terminalin ya da paneli açan cihazın değil, şubenin saat dilimindedir. */
+export function stockOutWhen(iso: string, timeZone: string, now = Date.now(), short = false): string {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString('tr-TR', { timeZone, hour: '2-digit', minute: '2-digit' });
+  const day = (d: Date) => d.toLocaleDateString('tr-TR', { timeZone });
+  if (day(date) === day(new Date(now))) return `${short ? 'bugün' : 'Bugün'} ${time}`;
+  return `${date.toLocaleDateString('tr-TR', { timeZone, day: 'numeric', month: short ? 'short' : 'long' })} ${time}`;
+}

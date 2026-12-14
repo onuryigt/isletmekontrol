@@ -4,8 +4,20 @@ import { checkDailyLimit, limitDay } from './daily-limits.service';
 import type { StaffCtx } from './pos-auth.service';
 import { issuedAt, SESSION_TTL_MS, sessionRevoked, type StaffSessionClaims } from './pin';
 import { dayRange, RECEIPT_MAX_DAYS, receiptRow } from './receipts.service';
+import { effectiveSettings, normalizePartial, SettingsError } from './settings';
 
 const claims = (o: Partial<StaffSessionClaims> = {}): StaffSessionClaims => ({ a: 'a', t: 't', m: 'm', v: 'v', exp: 2_000_000, ...o });
+
+it('ödeme sonrası yönlendirme ile masa rengi ve süre eşiği birlikte devralınır', () => {
+  const { values } = effectiveSettings({
+    business: { afterPayment: 'PIN', colorBase: 'OPENED' },
+    profile: { staleMinutes: 180 },
+    terminal: { onScreenKeyboard: true },
+  });
+  expect(values).toMatchObject({ afterPayment: 'PIN', colorBase: 'OPENED', staleMinutes: 180, onScreenKeyboard: true });
+  expect(() => normalizePartial({ afterPayment: 'OPENED' })).toThrow(SettingsError);
+  expect(() => normalizePartial({ colorBase: 'PIN' })).toThrow(SettingsError);
+});
 
 describe('D1-13 oturum iptali', () => {
   it('veriliş anı yoksa bitişten geriye sayılır', () => {

@@ -23,6 +23,8 @@ export type OskLayout = 'text' | 'numeric';
 interface Binding {
   value: string;
   onChange(v: string): void;
+  /** Seçim aralığını kendisi yöneten alanlara yazılacak karakter, silmede boş dize. */
+  onEdit?(character: string): void;
   onEnter?(): void;
   layout: OskLayout;
   label?: string;
@@ -134,7 +136,8 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
       cur.onEnter?.();
       return;
     }
-    cur.onChange(applyOskKey(cur.value, key, { upper, maxLength: cur.maxLength, layout: cur.layout }));
+    if (cur.onEdit) cur.onEdit(applyOskKey('', key, { upper }));
+    else cur.onChange(applyOskKey(cur.value, key, { upper, maxLength: cur.maxLength, layout: cur.layout }));
     if (upper) setUpper(false);
   };
 

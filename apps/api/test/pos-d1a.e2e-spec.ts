@@ -333,9 +333,14 @@ describe('D1a satış ekranı', () => {
     // Dünkü açık adisyon bugünkü hakkı tüketmez, yeni ürün eski satırla birleşmez.
     await db.query("UPDATE pos_ticket_lines SET created_at = created_at - interval '1 day' WHERE account_id = $1 AND id = $2", [A.accountId, full.lines[0].id]);
     expect(await item()).toMatchObject({ dailyRemaining: 20, soldOut: false });
-    expect((await cmd(T, full, { type: 'ADD_ITEM', menuItemId: id })).ticket.lines).toHaveLength(2);
+    expect((await cmd(T, full, { type: 'SET_QUANTITY', lineId: full.lines[0].id, quantity: 21 }, 400)).code).toBe('POS_QUANTITY_INVALID');
+    const updated = (await cmd(T, full, { type: 'ADD_ITEM', menuItemId: id })).ticket;
+    expect(updated.lines).toHaveLength(2);
     expect(await item()).toMatchObject({ dailyRemaining: 19, soldOut: false });
     await T.put('/pos/stock-outs').send({ menuItemId: id, out: true }).expect(200);
+    const today = updated.lines.find((line: { id: string }) => line.id !== full.lines[0].id);
+    expect((await cmd(T, updated, { type: 'SET_QUANTITY', lineId: today.id, quantity: 2 }, 409)).code).toBe('POS_ITEM_UNAVAILABLE');
+    expect(await item()).toMatchObject({ dailyRemaining: 19, manualSoldOut: true, soldOut: true });
     await T.put(path).send({ limits: Array(7).fill(0) }).expect(200);
     expect((await item()).soldOut).toBe(true);
     expect(await item()).not.toHaveProperty('dailyLimits');

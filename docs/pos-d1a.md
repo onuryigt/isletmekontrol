@@ -1,5 +1,41 @@
 # POS-D1a satış ekranı
 
+## D1d ile birleşim planı
+
+1. A·S-06 ve C·P3-15 için günlük sınırı, elle tükenmeyi, kalan adedi ve işaretleyen bilgisini satışta ve salonda birlikte koru.
+2. A·S-06/14 ve C·P3-06/10/16/17/18 için ad klavyelerini, ödeme sonrasını, renk tabanını ve uyarı eşiğini birleştir.
+3. A·S-03 ve C·P3-01…19 için iki dalın menü beklentilerini, plan ve çizelge satırlarını, modül kayıtlarını ve göç bantlarını doğrula. POS testlerini ve tür denetimlerini çalıştır.
+
+### Birleşim sonucu
+
+Yedi çakışma çalışma ağacında çözüldü. İki dalın plan, çizelge ve panel menü testine eklediği satırlar ortak ataya göre karşılaştırıldı. Kayıp yok. Göçler D1a için `0800`–`0802`, D1d için `0860`. Yeni göç gerekmedi.
+
+- **A·S-06 ve C·P3-15** — Kalemin eklenme zamanı önceki iş gününün denetiminde ve mevcut kalemi ayırt etmekte kullanılır. Günlük sınır aşımı 400 döner. Elle konan sayaç yetmezse yeni ekleme 400, mevcut kalemi artırma 409 döner. İki sınır da varsa önce günlük sınır denetlenir. Kardo’ya göre fazlamız olan günlük bakiye ve elle konan sayaç ayrı kalır. İki ekranda da işaretleyen kişi ve şube saati görünür. Pencere açıkken kilit sayacı durur.
+- **A·S-06 ve C·P3-10/18** — İki klavye de etkinse dokunmada terminal klavyesine öncelik verildi. Ad klavyesi düğmeyle açılır. İkisi de seçimi ve 60 karakter sınırını korur.
+- **A·S-14 ve C·P3-06/16/17** — Ödeme sonrası yönlendirme, renk tabanı ve uzun açık eşiği aynı ayar katmanlarında korunur. Cihaz eksikleri nedeniyle C·P3-18 oyu Kardo’da kaldı.
+
+### Doğrulama
+
+Prisma istemcisi çevrimdışı üretildi. `npm run typecheck` API ve web için geçti. UTC’de 35 dosyada 299 API birim testi ve 27 dosyada 419 web testi geçti. Kilit beklentileri eklendikten sonra `PosSalonExtras.test.tsx` UTC’de tekrar geçti. İstanbul saatinde üç dosyada 73 test geçti.
+
+```sh
+export npm_config_offline=true NODE_OPTIONS=--max-old-space-size=4096 TZ=UTC
+PRISMA_GENERATE_SKIP_AUTOINSTALL=true CHECKPOINT_DISABLE=1 npm run prisma:generate -w apps/api
+npm run typecheck
+(cd apps/api && npx jest --watchman=false --runInBand --selectProjects unit --testPathPattern='src/(pos/|demo/demo-pos|db/tenant-filter)')
+(cd apps/web && npx vitest run src/pages/pos src/lib/pos src/pages/panel/pos/ src/fileCaseCollisions.test.ts --maxWorkers=3)
+(cd apps/web && npx vitest run src/pages/pos/PosSalonExtras.test.tsx)
+(cd apps/web && TZ=Europe/Istanbul npx vitest run src/pages/pos/PosSalonExtras.test.tsx src/pages/pos/PosD1a.test.tsx src/pages/panel/pos/posSalonExtras.test.tsx --maxWorkers=3)
+```
+
+### Yapılmayanlar
+
+Veritabanı ve port gerektiren e2e testleri yönetici ortamına kaldı. `TEST_ADMIN_URL` ayrı test sunucusuna ayarlandığında aşağıdaki komut birleşim senaryolarını da kapsar. Git indeksine dokunulmadı. Aşağıdaki ana dal ve devir notları önceki koşulara aittir.
+
+```sh
+(cd apps/api && TZ=UTC npx jest --watchman=false --runInBand --selectProjects db --runTestsByPath test/pos-*.e2e-spec.ts)
+```
+
 ## Uygulama planı
 
 1. A·S-01, A·S-14 (D1-11/13/14) — Doğrudan PIN, yardım, kilit ve işlem sırasında beklemeyi POS-10c oturum kayıtları, QR ve son kullanıcılarla birleştir.

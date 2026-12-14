@@ -69,7 +69,8 @@ export function TableContext({
   // Dokunulan çipler 36 px görünür, 44 px dokunma alanı (görünmez kenar).
   const tap = { height: 36, position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-4px 0' } } as const;
   return (
-    <Stack direction="row" spacing={0.75} sx={{ px: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 0.75 }} aria-label="Masa bilgisi">
+    // Çipler dokunmatikte en az 36 px (C·P3-09: küçük hedef).
+    <Stack direction="row" spacing={0.75} sx={{ px: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 0.75, '& .MuiChip-root': { height: 36, borderRadius: '18px', fontSize: 14 } }} aria-label="Masa bilgisi">
       {ticket.areaName && <Chip size="small" label={ticket.areaName} variant="outlined" />}
       <Chip
         size="small"
@@ -80,7 +81,12 @@ export function TableContext({
         variant={ticket.guestCount ? 'filled' : 'outlined'}
         sx={tap}
       />
-      {ticket.customerName && <Chip size="small" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} sx={tap} />}
+      {ticket.customerName ? (
+        <Chip size="small" sx={tap} icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`Adisyon adı ${ticket.customerName}, değiştir`} />
+      ) : (
+        // D3-7: ad, açılışta sorulmasa da sonradan verilebilir (Kardo "Adisyona İsim Ver").
+        !readOnly && <Chip size="small" sx={tap} icon={<PersonOutlineIcon />} label="Ad ver" onClick={onGuests} aria-label="Adisyona ad ver" variant="outlined" />
+      )}
       {showWaiter && (
         <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" sx={tap} />
       )}

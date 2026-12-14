@@ -17,13 +17,14 @@ import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState 
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
 import { useFloorMoves } from './FloorMoves';
-import { FloorScreen } from './FloorScreen';
+import { FloorScreen, PendingTickets } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
 import { useIdleHold, useIdleLock, useOnline } from './hooks';
 import { newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
+import { FloorStockOut } from './FloorStockOut';
 import { useLanguage } from './terminalLanguage';
 import { TerminalTools } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
@@ -97,6 +98,9 @@ export function TerminalApp({
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [chooser, setChooser] = useState<{ table: FloorTable } | null>(null);
+  // D3-8: masa planından da tükendi penceresi.
+  const [pendingTickets, setPendingTickets] = useState<ReadonlySet<string>>(() => new Set());
+  const [stockOpen, setStockOpen] = useState(false);
 
   const goFloor = useCallback(() => {
     setView({ kind: 'floor' });
@@ -139,12 +143,13 @@ export function TerminalApp({
           void floor.refresh();
           return;
         }
-        setOpenError(errorText(err));
+        if (settings.askGuestCount || settings.askCustomerName) setOpenError(errorText(err));
+        else setNotice({ severity: 'error', text: errorText(err) });
       } finally {
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal],
+    [api, floor, onFatal, settings.askGuestCount, settings.askCustomerName],
   );
 
   const startTable = useCallback(
@@ -180,7 +185,7 @@ export function TerminalApp({
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
   const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get('ekran') === HISTORY_SCREEN);
-  useIdleHold(historyOpen || !!opening || !!chooser || openBusy);
+  useIdleHold(historyOpen || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
   const [hDetail, setHDetail] = useState<string | null>(() => new URLSearchParams(window.location.search).get('adisyon'));
@@ -287,24 +292,27 @@ export function TerminalApp({
             onRecent={settings.quickSales ? goQuick : () => undefined}
             onLock={onLock}
             hideTicketButtons
+            onStockOut={cfg.can?.stockOut ? () => setStockOpen(true) : undefined}
           />
-          <FloorScreen
-            floor={floor.floor}
-            loading={floor.loading}
-            error={floor.error}
-            now={floor.now}
-            settings={settings}
-            membershipId={membershipId}
-            onRetry={() => void floor.refresh()}
-            onTable={onTable}
-            onTicket={(t: FloorTicket) => void openTicket(t)}
-            onClean={(t) => void clean(t)}
-            onQuick={settings.quickSales ? goQuick : undefined}
-            onTableMenu={floorMoves.openMenu}
-            moves={floorMoves.moves}
-          />
+          <PendingTickets.Provider value={pendingTickets}>
+            <FloorScreen
+              floor={floor.floor}
+              loading={floor.loading}
+              error={floor.error}
+              now={floor.now}
+              settings={settings}
+              membershipId={membershipId}
+              onRetry={() => void floor.refresh()}
+              onTable={onTable}
+              onTicket={(t: FloorTicket) => void openTicket(t)}
+              onClean={(t) => void clean(t)}
+              onQuick={settings.quickSales ? goQuick : undefined}
+              onTableMenu={floorMoves.openMenu}
+              moves={floorMoves.moves}
+            />
+          </PendingTickets.Provider>
           {floorMoves.layer}
-          <TerminalTools api={api} live={live} onFatal={onFatal} />
+          <TerminalTools onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
         <SaleScreen
@@ -331,12 +339,14 @@ export function TerminalApp({
           askGuests={settings.askGuestCount}
           guestsRequired={settings.guestCountRequired}
           askName={settings.askCustomerName}
+          hideSoftKeyboard={settings.hideSoftKeyboard}
           busy={openBusy}
           error={openError}
           onClose={() => setOpening(null)}
           onSubmit={(v) => void createTicket(opening.table, v)}
         />
       )}
+      {stockOpen && view.kind === 'floor' && cfg.can?.stockOut && <FloorStockOut api={api} live={live} terminalId={home.terminal.id} onFatal={onFatal} onClose={() => setStockOpen(false)} />}
       {chooser && (
         <TicketChooser
           open

@@ -7832,6 +7832,8 @@ model PosArea {
   showPlan      Boolean   @default(true) @map("show_plan")
   /// Renk zamanlayıcısı: açık kalma süresine göre masa rengi, artan eşik. [{ minutes, color }]
   colorRules    Json?     @map("color_rules")
+  /// Renk zamanlayıcısının tabanı: OPENED (açılıştan) ya da LAST_ORDER (son siparişten). Boş: işletme ayarı.
+  colorBase     String?   @map("color_base")
   /// Aksesuarlar (kasa, kapı, bölücü …): [{ id, kind, x, y, w, h, rotation, label }]
   fixtures      Json?
   /// Yerleşim her kaydedildiğinde artar; iki yöneticinin aynı anda kaydı çakışmasın.
