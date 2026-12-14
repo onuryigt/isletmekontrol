@@ -175,3 +175,29 @@ it.each(['UNPAID', 'STAFF_POINTS'] as const)('kupon adı, %s ikramı, sadakat pa
   expect(sale.items[0].total).toBe(sale.total);
   expect(sale.payments).toEqual([expect.objectContaining({ amount: 6600 })]);
 });
+
+it('yalnız kalem kampanyasında indirim özeti de ad ve sebep taşır', () => {
+  const item = line({ id: 'a', quantity: 1, unitPrice: 24000, promoName: 'Set indirimi' });
+  const pricing = priceTicket([{ ...item, id: 'a', parentLineId: null, promoAmount: 6000 }], {});
+  const sale = ticketToSale(ticket, [item], [], null, pricing);
+  expect(sale.items[0].discountName).toBe('Set indirimi');
+  expect(sale).toMatchObject({ discountName: 'Set indirimi', discountReason: 'Promosyon', discountTotal: 6000 });
+});
+
+it('yalnız fiş indirimi paylaştırıldığında adı kalem dökümünde de yer alır', () => {
+  const item = line({ id: 'a', quantity: 1, unitPrice: 5000 });
+  const pricing = priceTicket([{ ...item, id: 'a', parentLineId: null }], { discountType: 'AMOUNT', discountValue: 500 });
+  const sale = ticketToSale({ ...ticket, discountName: 'Sabit indirim' }, [item], [], null, pricing);
+  expect(sale.items[0]).toMatchObject({ discountName: 'Sabit indirim', discountTotal: 500 });
+});
+
+it('silinen ürün raporu eski seçimi dışarıda tutar, iç içe seçenekleri toplar', () => {
+  const root = { quantity: 1, removedAt: closed, removeKind: 'VOID' };
+  const rows = [
+    line({ ...root, id: 'set', unitPrice: 4000 }),
+    line({ ...root, id: 'bileşen', parentLineId: 'set', unitPrice: 0 }),
+    line({ ...root, id: 'ek', parentLineId: 'bileşen', unitPrice: 1000 }),
+    line({ ...root, id: 'eski', parentLineId: 'set', unitPrice: 500, removedAt: new Date(closed.getTime() - 1000) }),
+  ];
+  expect(ticketToSale(ticket, rows, [], null).removedItems).toMatchObject([{ total: 5000 }]);
+});

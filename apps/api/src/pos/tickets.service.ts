@@ -39,7 +39,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
 import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
-import { ticketToSale } from './mirror';
+import { removedTrees, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from './selection';
@@ -119,6 +119,17 @@ const subtreeTotal = (c: { total: number; children: { total: number; children: u
 
 export { pricingOf };
 
+/** İptal ve zayi onayındaki brüt tutar, iç içe seçimlerin tamamını kapsar. */
+export function removedRows(lines: LineRow[]) {
+  return removedTrees(lines).map(({ line: l, options }) => {
+    return {
+      ...l,
+      name: options.length ? l.name + ' (' + options.map(c => c.name).join(', ') + ')' : l.name,
+      total: options.reduce((sum, c) => sum + c.total, l.total),
+    };
+  });
+}
+
 export function ticketView(t: TicketRow) {
   const live = t.lines.filter((l) => !l.removedAt);
   const active = live.filter((l) => !l.parentLineId);
@@ -143,8 +154,8 @@ export function ticketView(t: TicketRow) {
     businessDate: t.businessDate ? t.businessDate.toISOString().slice(0, 10) : null,
     total: t.total,
     taxTotal: t.taxTotal,
-    paidTotal: t.paidTotal,
-    changeGiven: t.changeGiven,
+    paidTotal: sums.paid,
+    changeGiven: sums.change,
     itemCount: active.reduce((a, l) => a + Number(l.quantity), 0),
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
@@ -249,8 +260,8 @@ export function ticketView(t: TicketRow) {
       };
     }),
     /** Bu adisyondan iptal ya da zayi ile çıkarılan kalemler (iz). */
-    removed: t.lines
-      .filter((l) => l.removedAt && !l.parentLineId && (l.removeKind === 'VOID' || l.removeKind === 'WASTE'))
+    removed: removedRows(t.lines)
+      .filter((l) => l.removeKind === 'VOID' || l.removeKind === 'WASTE')
       .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, kind: l.removeKind, reason: l.removeReason, note: l.removeNote, byName: l.removedByName, at: l.removedAt })),
     payments: t.payments.map((p) => ({
       id: p.id,

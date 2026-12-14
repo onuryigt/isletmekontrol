@@ -85,6 +85,11 @@ describe('POS-4b kampanya koşulları (n birincil → m ikincil)', () => {
   const cond = (o: object = {}) => ({ title: '2 burger → 1 kola', primary: { qty: 2, itemIds: ['burger'], categoryIds: [] }, secondary: { qty: 1, itemIds: ['kola'], categoryIds: [] }, effectType: 'PERCENT', effectValue: 5000, ...o });
   const camp = (conditions: object[], o: Partial<PromotionDef> = {}) => promo({ name: 'Kamp', effectType: 'CONDITIONS', effectValue: 0, conditions, ...o });
 
+  it('hedef ürün yoksa saat uyarısı vermez', () => {
+    const result = applyPromotions([camp([cond()])], [line('burger', 20000, 2)], ctx);
+    expect(result.notes[0].text).toContain('İndirim uygulanacak ürün');
+  });
+
   it('2 burger alana 1 kola %50; tekrar eder (4 burger → 2 kola); yetmezse nedeni', () => {
     const lines = (b: number, k: number) => [line('burger', 20_000, b), line('kola', 4_000, k)];
     expect(applyPromotions([camp([cond()])], lines(2, 1), ctx).lines.get('kola')!.amount).toBe(2_000);

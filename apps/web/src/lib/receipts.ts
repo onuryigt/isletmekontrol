@@ -214,7 +214,7 @@ function listQuery(f: ReceiptFilters): URLSearchParams {
   if (f.method) p.set('method', f.method);
   if (f.q.trim()) p.set('q', f.q.trim());
   if (f.sort !== 'soldAt') p.set('sort', f.sort);
-  if (f.dir === 'asc') p.set('dir', 'asc');
+  if (f.dir === 'asc' || f.sort === 'receipt' || f.sort === 'table') p.set('dir', f.dir);
   return p;
 }
 

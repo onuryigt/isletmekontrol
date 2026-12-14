@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney, timeOf } from '../../../lib/format';
+import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, type PosAccount } from './AccountPicker';
@@ -44,7 +45,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
   const ring = useFocusRing();
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<PosAccount[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; blocked: boolean } | null>(null);
   const [sel, setSel] = useState<PosAccount | null>(null);
 
   const load = useCallback(async (query: string) => {
@@ -52,7 +53,10 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
       setRows(listOf<PosAccount>(await api.accounts(query), 'accounts', 'items', 'rows'));
       setError(null);
     } catch (err) {
-      setError(payErrorText(err));
+      setRows(null);
+      setSel(null);
+      const code = errorCode(err);
+      setError({ message: payErrorText(err), blocked: code === 'ACCOUNTS_DISABLED' || code === 'POS_ACCOUNT_NOT_ALLOWED' });
     }
   }, [api]);
 
@@ -79,16 +83,16 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
       </Stack>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '400px minmax(0,1fr)' }, minHeight: 0, flex: 1 }}>
         <Box sx={{ display: { xs: sel ? 'none' : 'flex', md: 'flex' }, flexDirection: 'column', minHeight: 0, borderRight: { md: `1px solid ${ds.line}` } }}>
-          <Box sx={{ p: 1.5 }}>
+          {!error?.blocked && <Box sx={{ p: 1.5 }}>
             <TextField label="Ara (ad ya da telefon)" value={q} onChange={(e) => setQ(e.target.value)} fullWidth autoComplete="off" />
-          </Box>
+          </Box>}
           {error && (
             <Alert severity="error" sx={{ mx: 1.5 }}>
-              {error}
+              {error.message}
             </Alert>
           )}
           <Box sx={{ overflow: 'auto', px: 1.5, pb: 1.5 }}>
-            {!rows ? (
+            {error ? null : !rows ? (
               <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
                 <CircularProgress aria-label="Yükleniyor" />
               </Box>
@@ -122,7 +126,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
           </Box>
         </Box>
         <Box sx={{ display: { xs: sel ? 'block' : 'none', md: 'block' }, overflow: 'auto', p: 2 }}>
-          {sel ? (
+          {error ? null : sel ? (
             <AccountDetail key={sel.id} api={api} account={sel} onChanged={() => void load(q.trim())} />
           ) : (
             <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>

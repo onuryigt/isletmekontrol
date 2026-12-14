@@ -13,7 +13,7 @@ import { PrismaService } from '../db/prisma.service';
 import type { StaffCtx } from './pos-auth.service';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
-import { TICKET_INCLUDE as INCLUDE, ticketView } from './tickets.service';
+import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView } from './tickets.service';
 
 export const RECEIPT_PAGE_SIZE = 20;
 /** Tarih verilmezse son 7 gün. Bir sorguda en çok 92 gün. */
@@ -57,11 +57,18 @@ export const EVENT_LABEL: Record<string, string> = {
   WASTE_LINE: 'Zayi',
   CANCEL_TICKET: 'Adisyon iptal edildi',
   MOVE_TABLE: 'Masa taşındı',
+  MERGE_IN: 'Birleştirme',
   MERGE: 'Adisyonlar birleştirildi',
   UNDO_MERGE: 'Birleştirme geri alındı',
   MOVE_LINES: 'Kalem taşındı',
   SET_TICKET_NOTE: 'Adisyon notu',
 };
+
+function eventLabel(type: string, payload: Prisma.JsonValue) {
+  const from = (payload as { from?: { number?: number } } | null)?.from;
+  if (type === 'MERGE_IN' && from?.number) return 'Birleştirme · #' + from.number;
+  return EVENT_LABEL[type] ?? type;
+}
 
 /** Gün aralığı → [başlangıç, bitiş) anları (şubenin saat diliminde, uçlar dahil). */
 export function dayRange(q: { from?: string; to?: string }, timeZone: string, now = new Date()): { from: Date; to: Date; fromDay: string; toDay: string } {
@@ -97,7 +104,7 @@ export class PosReceiptsService {
       const [total, rows, sums] = await Promise.all([
         tx.posTicket.count({ where }),
         tx.posTicket.findMany({ where, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
-        tx.posTicket.aggregate({ where: { ...where, status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true }, _count: true }),
+        tx.posTicket.aggregate({ where: { ...where, status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true, refundedTotal: true }, _count: true }),
       ]);
       return {
         from: range.fromDay,
@@ -107,7 +114,8 @@ export class PosReceiptsService {
         total,
         pages: Math.max(1, Math.ceil(total / pageSize)),
         /** Süzgece uyan ödenmiş adisyonların toplamı (sayfadan bağımsız). */
-        summary: { paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0 },
+        summary: { paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
+          ...(sums._sum.refundedTotal ? { refundedTotal: sums._sum.refundedTotal, netTotal: (sums._sum.total ?? 0) - sums._sum.refundedTotal } : {}) },
         rows: rows.map((t) => receiptRow(ticketView(t))),
       };
     });
@@ -119,15 +127,14 @@ export class PosReceiptsService {
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
       const view = ticketView(t);
-      const removed = t.lines
-        .filter((l) => l.removedAt && !l.parentLineId)
+      const removed = removedRows(t.lines)
         .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, removedAt: l.removedAt, removedByName: l.removedByName, addedByName: l.addedByName }));
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       return {
         ...receiptRow(view),
         ticket: view,
         removedLines: removed,
-        events: events.map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
+        events: events.map((e) => ({ id: e.id, type: e.type, label: eventLabel(e.type, e.payload), actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
           .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
@@ -165,6 +172,8 @@ export function receiptRow(v: View) {
     total: v.total,
     /** Ödemelerin toplamı (adisyona sayılan). */
     paymentTotal: paid,
+    refundedTotal: v.refundedTotal,
+    netTotal: v.total - (v.refundedTotal ?? 0),
     changeGiven: v.changeGiven,
     /** Ödeme ile tutar farkı: +fazla, −eksik (iptalde 0). */
     paymentDiff: v.status === 'PAID' ? paid - v.total : 0,

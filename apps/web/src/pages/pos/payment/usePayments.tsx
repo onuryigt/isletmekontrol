@@ -73,6 +73,7 @@ export interface PaymentDeps {
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
   onPaid(t: Ticket): void;
+  onRefunded?(t: Ticket): void;
   /** Adisyon yeniden açıldı: ekrana alınır. */
   onReopened(t: Ticket): void;
   /** Bekleyen ödemenin adisyonunu aç. */
@@ -162,7 +163,7 @@ export function usePayments(d: PaymentDeps) {
       }
       const left = amountsOf(res).remaining;
       if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
-      else dd.notify({ severity: 'success', text: paidNoticeText(amount, left) });
+      else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left) });
     },
     [closeAll],
   );
@@ -451,7 +452,7 @@ export function usePayments(d: PaymentDeps) {
     }} />;
   } else if (sp?.kind === 'refund' || sp?.kind === 'reopen') {
     specialLayer = <ClosedTicketAction action={sp} api={d.api} retryDelays={d.retryDelays} ops={d.ops} can={can}
-      onClose={() => setSpecial(null)} onReopened={d.onReopened} notify={d.notify} />;
+      onClose={() => setSpecial(null)} onRefunded={d.onRefunded} onReopened={d.onReopened} notify={d.notify} />;
   }
 
   const layer = (
@@ -538,8 +539,8 @@ export function usePayments(d: PaymentDeps) {
 export type ClosedAction = Extract<Special, { kind: 'refund' | 'reopen' }>;
 
 /** Son satışlar, ödeme sonucu ve önceki adisyonlar aynı gerekçe ve onay akışını kullanır. */
-export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onClose, onReopened, notify }:
-  Pick<PaymentDeps, 'api' | 'retryDelays' | 'ops' | 'onReopened' | 'notify'> & {
+export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onClose, onReopened, onRefunded, notify }:
+  Pick<PaymentDeps, 'api' | 'retryDelays' | 'ops' | 'onReopened' | 'onRefunded' | 'notify'> & {
     action: ClosedAction;
     can: Pick<ReturnType<typeof payCan>, 'refund' | 'reopen'>;
     onClose(): void;
@@ -574,7 +575,9 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
           const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', tk.total);
           if (!res) return;
           onClose();
-          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${res.refundedTotal ? ` (${fmtMoney(res.refundedTotal)})` : ''}.` });
+          onRefunded?.(res);
+          const amount = (res.refundedTotal ?? 0) - (tk.refundedTotal ?? 0);
+          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)})` : ''}.` });
         }}
       />
     );

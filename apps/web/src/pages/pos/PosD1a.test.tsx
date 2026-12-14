@@ -132,6 +132,12 @@ async function addTea() {
 }
 
 describe('PIN ekranı (D1-11)', () => {
+  it('dil değişince PIN yardımı da değişir', async () => {
+    renderPos(server().routes, { signedIn: false });
+    await userEvent.click(await screen.findByRole('button', { name: 'English' }));
+    expect(screen.getByText('Help and support')).toBeInTheDocument();
+    expect(screen.getByText(/Forgot your PIN/)).toBeInTheDocument();
+  });
   it('ad seçmeden PIN: ortak hane sayısında kendiliğinden girer; yardım bağlantısı ve ⋮ menü', async () => {
     const s = server();
     s.routes['POST /pos/session/pin'] = (req: FakeRequest) => (req.body.pin === '2580' ? session : reply(409, { statusCode: 409, code: 'POS_PIN_AMBIGUOUS', message: 'Bu PIN birden çok kişide tanımlı. Adınızı seçerek girin.' }));
@@ -208,6 +214,18 @@ const row = (n: number, over: Partial<ReceiptRow> = {}): ReceiptRow => ({
 });
 
 describe('önceki adisyonlar (D1-2)', () => {
+  it('tam iade edilen adisyonda brüt ödemeyi korur, iadeyi ve net tutarı belirtir', async () => {
+    const s = server();
+    s.routes['GET /pos/receipts'] = { total: 1, pages: 1, page: 1, summary: { paidCount: 1, total: 3000, refundedTotal: 3000, netTotal: 0 },
+      rows: [{ ...row(8), refundedTotal: 3000, netTotal: 0 }] };
+    renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByText('Önceki adisyonlar'));
+    const table = await screen.findByRole('table', { name: 'Önceki adisyonlar' });
+    expect(table).toHaveTextContent('İade ₺30,00 · net ₺0,00');
+    expect(screen.getByText(/ödenen 1 adisyon/)).toHaveTextContent('net ₺0,00');
+  });
+
   it('sayfalı; süzgeçler adreste; detayda fiş, ödemeler, işlemler; fazla ödeme rozeti', async () => {
     const s = server();
     let fail = false;
@@ -704,7 +722,12 @@ describe('D1a ve ana dal birlikte', () => {
     s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
     localStorage.setItem('ik.pos.recent.' + terminal.id, JSON.stringify([session.staff.membershipId]));
     renderPos(s.routes, { signedIn: false });
-    expect(await screen.findByRole('img', { name: 'Terminal QR' })).toBeVisible();
+    const qr = await screen.findByRole('img', { name: 'Terminal QR' });
+    expect(qr).toBeVisible();
+    const scroll = vi.fn();
+    qr.scrollIntoView = scroll;
+    await userEvent.click(screen.getByText('Telefonla giriş'));
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }));
     expect(screen.getByRole('region', { name: 'PIN ile doğrudan giriş' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(screen.getByRole('region', { name: 'Direct PIN sign-in' })).toBeVisible();

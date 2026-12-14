@@ -153,6 +153,7 @@ const BUNDLE_EXTRA = sql`LEFT JOIN LATERAL (
 ) bx ON true`;
 const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const METHODS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
+const REPORT_METHODS = [...METHODS, 'ACCOUNT', 'MOBILE', 'LOYALTY', 'UNPAID', 'STAFF_POINTS'] as const;
 const STATUS_LABEL: Record<string, string> = { COMPLETED: 'Tamamlandı', CANCELLED: 'İptal', OPEN: 'Açık' };
 const PAY_STATE_LABEL: Record<string, string> = { OK: 'Geçerli', FAILED: 'Başarısız', PENDING: 'Bekliyor', REMOVED: 'Silindi' };
 const statusText = (status: unknown, type: unknown) => (status === 'COMPLETED' && type === 'RETURN' ? 'İade' : (STATUS_LABEL[String(status)] ?? String(status)));
@@ -427,6 +428,7 @@ export class SalesDepthService {
         tx.productReportGroup.findMany({ where: { archivedAt: null }, select: { id: true, name: true, accountingCode: true }, orderBy: { name: 'asc' } }),
       ]);
       return {
+        today: ctx.scope.period.toDay,
         staff: staff.map((s) => ({ value: s.ref, label: s.name ?? s.ref })),
         categories: categories.map((x) => x.v),
         devices,
@@ -457,7 +459,8 @@ export class SalesDepthService {
     const [rows, [t]] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${stamp(LOCAL)} AS at, to_char(s.business_date, 'YYYY-MM-DD') AS day, br.name AS branch, s.id::text AS sale_id, ${RECEIPT} AS receipt,
-          s.table_name, i.name, i.product_code, i.category, i.quantity::float8 AS quantity, i.unit_price, i.total, i.discount_total, i.discount_name,
+          s.table_name, i.name, i.product_code, i.category, i.quantity::float8 AS quantity, i.unit_price, i.total, i.discount_total,
+          COALESCE(i.discount_name, CASE WHEN i.discount_total > 0 THEN s.discount_name END) AS discount_name,
           i.treat, CASE WHEN i.treat THEN ${TREAT_VALUE} END AS treat_value, i.in_bundle, COALESCE(i.staff_name, s.staff_name) AS staff, s.channel, s.status::text AS status, s.type::text AS type, i.note
         ${J} WHERE ${W} ORDER BY s.sold_at DESC, s.id, i.id ${this.page(ctx)}`),
       ctx.tx.$queryRaw<Row[]>(sql`
@@ -589,7 +592,7 @@ export class SalesDepthService {
       if (!row) {
         row = { receipts: 0, guests: 0, gross: 0, returns: 0, net: 0, taxBase: 0, tax: 0, taxUnknown: 0, discount: 0, treat: 0, service: 0, tip: 0, cancelled: 0, cancelledCount: 0, removed: 0, waste: 0, open: 0, openCount: 0 };
         for (const bp of rates) row[`tax_${bp}`] = 0;
-        for (const m of METHODS) row[`pay_${m}`] = 0;
+        for (const m of REPORT_METHODS) row[`pay_${m}`] = 0;
         out.set(key2, row);
       }
       return row;
@@ -623,7 +626,7 @@ export class SalesDepthService {
       c('taxBase', 'KDV matrahı', 'money'), ...rates.map((bp) => c(`tax_${bp}`, `KDV %${bp / 100}`, 'money')), c('tax', 'KDV toplamı', 'money'), c('taxUnknown', 'KDV oranı bilinmeyen satış', 'money'),
       c('discount', 'İndirim', 'money'), c('treat', 'İkram', 'money'), c('service', 'Servis ücreti', 'money'), c('tip', 'Bahşiş', 'money'),
       c('cancelled', 'İptal', 'money'), c('removed', 'Silinen ürün', 'money'), c('waste', 'Atık', 'money'),
-      ...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('openCount', 'Açık adisyon', 'number'),
+      ...REPORT_METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('openCount', 'Açık adisyon', 'number'),
     ];
   }
 
@@ -706,7 +709,7 @@ export class SalesDepthService {
         {
           title: 'Ödeme tipleri',
           columns: [c('method', 'Ödeme tipi'), c('amount', 'Tutar', 'money'), c('share', 'Pay', 'percent')],
-          rows: METHODS.filter((m) => num(fig[`pay_${m}`])).map((m) => ({ method: PAYMENT_LABEL[m], amount: num(fig[`pay_${m}`]), share: pct(num(fig[`pay_${m}`]), net) })),
+          rows: REPORT_METHODS.filter((m) => num(fig[`pay_${m}`])).map((m) => ({ method: PAYMENT_LABEL[m], amount: num(fig[`pay_${m}`]), share: pct(num(fig[`pay_${m}`]), net) })),
         },
       ],
     };
@@ -733,14 +736,14 @@ export class SalesDepthService {
           avgBasket: receipts ? Math.round(num(r.gross) / receipts) : 0, perGuest: guests ? Math.round(net / guests) : null, discount: num(r.discount), treat: num(r.treat),
           cancelled: num(r.cancelled), prevNet, change: change(net, prevNet), _link: { slug: 'ledger', params: { branchId: b.id } },
         };
-        for (const m of METHODS) row[`pay_${m}`] = num(r[`pay_${m}`]);
+        for (const m of REPORT_METHODS) row[`pay_${m}`] = num(r[`pay_${m}`]);
         return row;
       })
       .sort((a, b) => num(b.net) - num(a.net));
     const columns = [
       c('branch', 'Şube'), c('business', 'İşletme'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('gross', 'Brüt satış', 'money'), c('returns', 'İade', 'money'), c('net', 'Net ciro', 'money'),
       c('share', 'Pay', 'percent'), c('avgBasket', 'Ortalama hesap', 'money'), c('perGuest', 'Kişi başı', 'money'), c('discount', 'İndirim', 'money'), c('treat', 'İkram', 'money'), c('cancelled', 'İptal', 'money'),
-      ...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('prevNet', 'Önceki dönem', 'money'), c('change', 'Değişim', 'percent'),
+      ...REPORT_METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('prevNet', 'Önceki dönem', 'money'), c('change', 'Değişim', 'percent'),
     ];
     const totals = this.sum(rows, columns.filter((col) => !['avgBasket', 'perGuest'].includes(col.key)));
     const prevTotal = num(totals.prevNet);
@@ -793,7 +796,7 @@ export class SalesDepthService {
     const total = raw.reduce((a, r) => a + num(r.amount), 0);
     const title: Record<string, string> = { payment: 'Ödeme', bank: 'Banka', origin: 'Ödeme kaynağı', channel: 'Kanal', orderType: 'Satış türü', device: 'Cihaz', staff: 'Kasiyer / garson', section: 'Bölüm' };
     const rows = raw.map((r) => ({
-      label: by === 'orderType' ? (orderTypeText(r.label === '-' ? null : r.label) ?? 'Tür bilgisi yok') : by === 'payment' && METHODS.includes(String(r.label) as (typeof METHODS)[number]) ? methodText(r.label) : r.label,
+      label: by === 'orderType' ? (orderTypeText(r.label === '-' ? null : r.label) ?? 'Tür bilgisi yok') : by === 'payment' && REPORT_METHODS.includes(String(r.label) as (typeof REPORT_METHODS)[number]) ? methodText(r.label) : r.label,
       ...(by === 'payment' ? { method: methodText(r.method) } : {}),
       count: num(r.n), receipts: num(r.receipts), ...(payBased ? {} : { guests: num(r.guests) }), amount: num(r.amount), share: pct(num(r.amount), total),
       avg: num(r.receipts) ? Math.round(num(r.amount) / num(r.receipts)) : 0,
@@ -993,7 +996,7 @@ export class SalesDepthService {
     const columns = [c('label', { total: 'Kırılım', branch: 'Şube', channel: 'Kanal', staff: 'Garson', payment: 'Ödeme', category: 'Kategori', product: 'Ürün' }[dim]!), ...keys.map((k) => c(`b_${k}`, bk.label(k), kind)), c('total', 'Toplam', kind)];
     const totals: Row = { total: round(rows.reduce((a, r) => a + num(r.total), 0)) };
     for (const k of keys) totals[`b_${k}`] = round(rows.reduce((a, r) => a + num(r[`b_${k}`]), 0));
-    const best = keys.reduce<string | null>((a, k) => (a === null || num(totals[`b_${k}`]) > num(totals[`b_${a}`]) ? k : a), null);
+    const best = keys.filter(k => num(totals[`b_${k}`]) !== 0).reduce<string | null>((a, k) => (a === null || num(totals[`b_${k}`]) > num(totals[`b_${a}`]) ? k : a), null);
     const filled = keys.filter((k) => num(totals[`b_${k}`]) !== 0).length;
     const receiptsDistinct = measure === 'receipts' && (itemLevel || dim === 'payment');
     return {
@@ -1070,6 +1073,7 @@ export class SalesDepthService {
   private async dayCompare(ctx: Ctx): Promise<ReportResult> {
     const dayA = this.oneDay(ctx, ctx.q.day);
     const dayB = this.oneDay(ctx, ctx.q.day2 ?? addDays(dayA, -7));
+    if (dayA > ctx.scope.period.toDay || dayB > ctx.scope.period.toDay) throw new BadRequestException('Gelecek günleri karşılaştıramazsınız.');
     let until = ctx.q.until;
     if (!until && dayA === ctx.scope.period.toDay) {
       const tz = ctx.scope.branches[0]?.timezone ?? 'Europe/Istanbul';
@@ -1122,6 +1126,7 @@ export class SalesDepthService {
     const today = ctx.scope.period.toDay;
     const days = ctx.q.days ? [...new Set(ctx.q.days.split(','))].sort() : Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
     if (days.some((d) => Number.isNaN(Date.parse(d)))) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
+    if (days.some(d => d > today)) throw new BadRequestException('Gelecek günleri karşılaştıramazsınız.');
     const W = and([this.ids(ctx.scope), sql`s.business_date = ANY(${days}::date[])`, this.untilFilter(ctx.q.until), ...this.saleFilters(ctx.q)]);
     const K = sql`to_char(s.business_date, 'YYYY-MM-DD')`;
     const [sales, pays, channels] = await Promise.all([
@@ -1363,14 +1368,14 @@ export class SalesDepthService {
       count: num(t.n),
       columns: [c('opened', 'Açılış'), c('closed', 'Kapanış'), c('minutes', 'Süre', 'minutes'), c('branch', 'Şube'), c('table', 'Masa'), c('section', 'Bölüm'), c('receipt', 'Fiş no'), c('guests', 'Kişi', 'number'), c('staff', 'Garson'), c('total', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('payments', 'Ödeme'), c('status', 'Durum')],
       rows: rows.map((r) => ({
-        opened: r.opened, closed: r.closed, minutes: r.minutes === null ? null : num(r.minutes), branch: r.branch, table: r.table_name, section: r.table_section, receipt: r.receipt,
+        opened: r.opened, closed: r.status === 'OPEN' ? null : r.closed, minutes: r.status === 'OPEN' || r.minutes === null ? null : num(r.minutes), branch: r.branch, table: r.table_name, section: r.table_section, receipt: r.receipt,
         guests: r.guest_count === null ? null : num(r.guest_count), staff: r.staff_name, total: num(r.total), discount: num(r.discount_total), payments: r.pays, status: statusText(r.status, r.type), _saleId: r.sale_id,
       })),
       totals: { total: num(t.net), guests: num(t.guests) },
       cards: [
-        { key: 'receipts', label: 'Adisyon', value: num(t.receipts), kind: 'number' },
+        { key: 'receipts', label: 'Kapanan adisyon', value: num(t.receipts), kind: 'number' },
         { key: 'net', label: 'Ciro', value: num(t.net), kind: 'money' },
-        { key: 'guests', label: 'Kişi', value: num(t.guests), kind: 'number' },
+        { key: 'guests', label: 'Kapanan adisyonlarda kişi', value: num(t.guests), kind: 'number' },
         { key: 'minutes', label: 'Ortalama oturma', value: t.avg_min === null ? null : Math.round(num(t.avg_min)), kind: 'minutes' },
       ],
       notes: ctx.q.table ? undefined : ['Masa seçilmediği için masası olan bütün adisyonlar listelenir. Masa raporundan bir masaya tıklayarak yalnızca o masayı görebilirsiniz.'],
@@ -1489,7 +1494,15 @@ export class SalesDepthService {
   private async discounts(ctx: Ctx): Promise<ReportResult> {
     const range = this.range(ctx);
     const by = ['name', 'reason', 'staff'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'name';
-    const key = by === 'name' ? sql`COALESCE(s.discount_name, 'Adı girilmemiş')` : by === 'reason' ? sql`COALESCE(s.discount_reason, 'Sebep girilmemiş')` : sql`COALESCE(s.staff_name, ${NO_STAFF})`;
+    // Eski kayıtlarda yalnız kalemde bulunan adı veya sebebi fişi çoğaltmadan al.
+    const fromItems = (field: Sql) => sql`(
+      SELECT string_agg(DISTINCT ${field}, ' + ' ORDER BY ${field})
+      FROM sale_items i WHERE i.account_id = s.account_id AND i.sale_id = s.id AND i.discount_total > 0 AND NOT i.treat
+      HAVING SUM(i.discount_total) = s.discount_total
+    )`;
+    const key = by === 'name' ? sql`COALESCE(s.discount_name, ${fromItems(sql`i.discount_name`)}, 'Adı girilmemiş')`
+      : by === 'reason' ? sql`COALESCE(s.discount_reason, ${fromItems(sql`i.discount_reason`)}, 'Sebep girilmemiş')`
+      : sql`COALESCE(s.staff_name, ${NO_STAFF})`;
     const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`s.discount_total > 0`, ...this.saleFilters(ctx.q)]);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${key} AS label, COUNT(*)::int AS n, COALESCE(SUM(${signed(sql`s.discount_total`)}), 0)::float8 AS discount, COALESCE(SUM(${signed(sql`s.total + s.discount_total`)}), 0)::float8 AS before

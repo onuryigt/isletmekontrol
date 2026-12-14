@@ -257,6 +257,7 @@ export interface DayDraft {
 }
 
 export interface PromoDraft {
+  requiresPair?: boolean;
   name: string;
   description: string;
   active: boolean;
@@ -435,6 +436,10 @@ const COUPON = /^[A-Za-z0-9_-]{3,32}$/;
 export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; problem: null } | { body: null; problem: string } {
   const fail = (problem: string) => ({ body: null, problem }) as const;
   if (!d.name.trim()) return fail('Promosyonun adını yazın.');
+  if (d.requiresPair && d.effectType !== 'CONDITIONS' &&
+      ((!d.triggerItemIds.length && !d.triggerCategoryIds.length) || (!d.itemIds.length && !d.categoryIds.length))) {
+    return fail('Tetikleyen ve indirim uygulanacak ürünleri veya kategorileri seçin.');
+  }
   const priority = intOf(d.priority || '0', -1000, 1000);
   if (priority === null) return fail('Öncelik -1000 ile 1000 arasında tam sayı olmalı.');
   // Uygulama biçimi
@@ -677,7 +682,7 @@ export const PROMO_TEMPLATES: PromoTemplate[] = [
     key: 'campaign',
     label: 'Kampanya (X alana Y indirimli)',
     hint: 'Tetikleyen ürünü (ör. burger) alana seçtiğiniz üründe (ör. içecek) %50.',
-    draft: () => ({ ...EMPTY_DRAFT, name: 'Kampanya', triggerQty: '1', effectType: 'PERCENT', effectValue: '50' }),
+    draft: () => ({ ...EMPTY_DRAFT, requiresPair: true, name: 'Kampanya', triggerQty: '1', effectType: 'PERCENT', effectValue: '50' }),
   },
   {
     key: 'buy3pay2',

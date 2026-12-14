@@ -471,7 +471,7 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
     save.mutate({ paymentMethodId: picked, amount: k, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Drawer anchor="right" open onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
+    <Drawer anchor="right" open onClose={onClose} sx={{ zIndex: theme => theme.zIndex.modal + 1 }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
       <Box component="form" onSubmit={submit} noValidate>
         <Typography id={titleId} component="h2" sx={{ fontSize: 18, fontWeight: 600, mb: 0.5 }}>
           Ödeme ekle
@@ -483,7 +483,7 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
           {methods.pending ? (
             <Loading label="Ödeme yöntemleri yükleniyor" rows={1} />
           ) : (
-            <TextField select label="Ödeme yöntemi" value={picked} onChange={(e) => setMethodId(e.target.value)} required helperText={methods.list.length ? 'Cari, sadakat, personel puanı ve ödenmez satış ekranından alınır.' : 'Panelden alınabilecek açık ödeme yöntemi yok.'}>
+            <TextField select slotProps={{ select: { MenuProps: { sx: { zIndex: theme => theme.zIndex.modal + 2 } } } }} label="Ödeme yöntemi" value={picked} onChange={(e) => setMethodId(e.target.value)} required helperText={methods.list.length ? 'Cari, sadakat, personel puanı ve ödenmez satış ekranından alınır.' : 'Panelden alınabilecek açık ödeme yöntemi yok.'}>
               {methods.list.map((m) => (
                 <MenuItem key={m.id} value={m.id}>
                   {m.name}

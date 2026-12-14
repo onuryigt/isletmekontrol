@@ -20,6 +20,7 @@ import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { QR_TIMEOUT_MS } from '../card-terminal';
+import { paymentSums } from '../payments';
 import { priceOf } from '../pricing';
 import { terminalSettings } from '../profiles.service';
 import { canSell, ROLE_LABEL, type TerminalRole } from '../settings';
@@ -123,16 +124,20 @@ export class PosCustomerDisplayService {
             ? { value: payment.qrPayload, expiresAt: new Date(expires).toISOString() } : null;
         }
       }
-      return { ...idle, mode, cart, qr: qr ? { ...qr, image: await QRCode.toDataURL(qr.value) } : null, changeDue: mode === 'DONE' ? (data.changeDue ?? cart?.changeGiven ?? 0) : null };
+      return { ...idle, mode, cart, qr: qr ? { ...qr, image: await QRCode.toDataURL(qr.value) } : null, changeDue: mode === 'DONE' ? (cart?.changeDue ?? 0) : null };
     });
   }
 
   /** Adisyonun müşteriye gösterilen özeti: kalemler (seçimlerle) ve toplamlar. */
   private async cart(tx: Tx, ticketId: string, branchId: string) {
-    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, include: { lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } });
+    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, include: {
+      lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
+      payments: { orderBy: { createdAt: 'asc' }, select: { status: true, amount: true, change: true, tip: true } },
+    } });
     if (!t || t.branchId !== branchId) return null;
     const live = t.lines.filter((l) => !l.removedAt);
     const pricing = priceOf(t);
+    const sums = paymentSums(t.payments);
     const kids = new Map<string, typeof live>();
     for (const l of live) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
     const names = (id: string): string[] => (kids.get(id) ?? []).flatMap((c) => [c.name, ...names(c.id)]);
@@ -153,9 +158,9 @@ export class PosCustomerDisplayService {
       treatTotal: pricing.treatTotal,
       serviceCharge: pricing.serviceCharge,
       total: t.status === 'OPEN' ? pricing.total : t.total,
-      paidTotal: t.paidTotal,
-      remaining: Math.max(0, (t.status === 'OPEN' ? pricing.total : t.total) - t.paidTotal - t.pendingTotal),
-      changeGiven: t.changeGiven,
+      paidTotal: sums.paid,
+      remaining: Math.max(0, (t.status === 'OPEN' ? pricing.total : t.total) - sums.paid - sums.pending),
+      changeDue: t.payments.filter(p => p.status === 'SUCCESS').at(-1)?.change ?? 0,
     };
   }
 
@@ -171,7 +176,6 @@ export class PosCustomerDisplayService {
       if ((dto.mode === 'CART' || dto.mode === 'PAYING') && !dto.ticketId) throw bad('POS_DISPLAY_INVALID', 'Adisyon gösterilecekse adisyon seçin.');
       const data: Record<string, unknown> = {};
       if (dto.mode === 'PAYING' && dto.qr) data.qr = { value: dto.qr, expiresAt: new Date(Date.now() + PAYMENT_QR_TTL_MS).toISOString() };
-      if (dto.mode === 'DONE' && dto.changeDue !== undefined && dto.changeDue !== null) data.changeDue = dto.changeDue;
       const displays = await tx.posCustomerDisplay.findMany({ where: { sourceTerminalId: ctx.terminalId }, select: { terminalId: true } });
       if (displays.length) {
         await tx.posCustomerDisplay.updateMany({

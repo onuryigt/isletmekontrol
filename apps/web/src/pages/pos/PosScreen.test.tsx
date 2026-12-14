@@ -2,7 +2,7 @@ import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SaleItem, SaleOptionGroup, SalePackage, StaffSession, TerminalHome, Ticket, TicketChildLine, TicketLine } from '../../lib/pos';
 import { lineTotal } from '../../lib/pos';
@@ -700,6 +700,23 @@ describe('satış ekranı (/satis)', () => {
       await userEvent.click(within(note).getByRole('button', { name: 'Kaydet' }));
       await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'SET_NOTE', note: 'köpüksüz · Soğansız' }));
       expect(await within(lines).findByText('köpüksüz · Soğansız')).toBeInTheDocument();
+    });
+
+    it('kapalı bileşen reddedilince seçimi kapatır ve menüyü yeniler', async () => {
+      const server = posServer();
+      const menu = vi.fn(() => basePkg);
+      server.routes['GET /pos/menu/terminal'] = menu;
+      server.routes['POST /pos/tickets/t1/commands'] = reply(400, { code: 'POS_SET_INVALID', message: 'Bu ürün menüde seçilemiyor.' });
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Öğle menüsü,/ }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Öğle menüsü' }));
+      await userEvent.click(dialog.getByRole('radio', { name: 'Az pişmiş' }));
+      await userEvent.click(dialog.getByRole('button', { name: 'İleri' }));
+      await userEvent.click(dialog.getByRole('radio', { name: 'Tatlı' }));
+      await userEvent.click(dialog.getByRole('radio', { name: 'Sufle, +₺30,00' }));
+      await userEvent.click(dialog.getByRole('button', { name: /^Ekle · ₺380,00/ }));
+      await waitFor(() => expect(menu).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('dialog', { name: 'Öğle menüsü' })).toBeNull();
     });
 
     it('set menü: adım adım, bileşen seçeneği, alternatif bölüm, özet ve doğru bileşen yükü', async () => {

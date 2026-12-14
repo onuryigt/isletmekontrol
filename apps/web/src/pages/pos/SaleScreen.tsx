@@ -566,13 +566,19 @@ export function SaleScreen({
           setChoice(null);
           return;
         }
+        if (r.components && ['POS_SET_INVALID', 'POS_SET_PAUSED', 'POS_OPTION_UNAVAILABLE', 'POS_ITEM_UNAVAILABLE'].includes(errorCode(err) ?? '')) {
+          closeChoice();
+          fail(err);
+          await refreshPkg();
+          return;
+        }
         // Seçim hatası (400) ya da çatışma: pencere açık kalır, sunucunun Türkçe mesajı gösterilir.
         setChoiceError(errorText(err));
       } finally {
         setChoiceBusy(false);
       }
     },
-    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen],
+    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen, closeChoice, fail, refreshPkg],
   );
 
   // Pencere açılırken bir kez: son seçim ve düzenlenen kalemin seçimi.
@@ -707,6 +713,7 @@ export function SaleScreen({
     onFatal,
     notify: setNotice,
     onPaid: paidDone,
+    onRefunded: (t) => { if (paid?.id === t.id) newSale(); },
     onReopened: (t) => {
       setPaid(null);
       setDrawer(null);
@@ -1085,7 +1092,7 @@ export function SaleScreen({
       }),
       ...(phone && {
         '& button': { minHeight: 48, minWidth: 48 },
-        '& > header': { flexWrap: 'nowrap', overflowX: 'auto', gap: 1, px: 1, '& > *': { flexShrink: 0 }, '& button': { whiteSpace: 'nowrap' } },
+        '& > header': { flexWrap: 'wrap', gap: 0.5, px: 1, '& button': { whiteSpace: 'nowrap' } },
         '& > main': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: receipt ? 'minmax(0,1fr)' : 'auto minmax(0,1fr)' },
         '& > main > nav': { display: receipt ? 'none' : 'flex', flexDirection: 'row', overflowX: 'auto', maxHeight: 76, '& button': { flexShrink: 0 } },
         '& > main > section': { display: receipt ? 'none' : 'flex' },

@@ -9,7 +9,7 @@
 import DownloadIcon from '@mui/icons-material/Download';
 import { Alert, Box, Button, FormControlLabel, Link, MenuItem, Pagination, Switch, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -240,6 +240,10 @@ export function PosPaymentReportsPage() {
     if (!('page' in patch)) next.page = 1;
     setParams(reportSearch(next), { replace: true });
   };
+
+  useEffect(() => {
+    document.getElementById('pr-tab-' + f.tab)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [f.tab, businesses.length]);
 
   if (branches.isPending) return <Loading />;
   if (branches.isError) return <ErrorAlert error={branches.error} />;

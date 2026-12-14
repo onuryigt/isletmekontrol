@@ -282,33 +282,35 @@ export function useTicketOps(d: TicketOpsDeps) {
     (line: ViewLine, qty?: number, kind: 'VOID' | 'WASTE' = 'VOID') => {
       const draft = isDraft(line);
       const o = depsRef.current;
-      const whole = wholeQuantity(line.quantity);
+      const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
+      if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin.' });
+      const whole = wholeQuantity(unpaid);
       const verb = (k: string) => (k === 'WASTE' ? 'zayi' : 'iptal');
       reason({
         title: `${line.name}: iptal / zayi`,
-        subtitle: `${qtyText(line.quantity)} adet · ${draft ? 'henüz gönderilmedi' : 'kayda geçti'}`,
+        subtitle: `${qtyText(unpaid)} adet · ${draft ? 'henüz gönderilmedi' : 'kayda geçti'}`,
         modes: [
           { kind: 'VOID', label: 'İptal', hint: 'Hazırlanmadı: ürün satıştan çıkar, kalan adet sayacı geri döner.' },
           { kind: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk): stokta zayi olarak kaydedilir. Nedenler stoktaki zayi nedenleriyle ortaktır.' },
         ],
         initialKind: kind,
-        quantity: whole ? { max: line.quantity, initial: Math.min(qty ?? line.quantity, line.quantity) } : undefined,
+        quantity: whole ? { max: unpaid, initial: Math.min(qty ?? unpaid, unpaid) } : undefined,
         reasonOptional: (k) => k === 'VOID' && draft,
-        effect: (k, q) => ({ label: `${k === 'WASTE' ? 'Zayi' : 'İptal'} edilecek tutar`, amount: lineShare(line, whole ? q : line.quantity) }),
-        confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : line.quantity))}`,
+        effect: (k, q) => ({ label: `${k === 'WASTE' ? 'Zayi' : 'İptal'} edilecek tutar`, amount: lineShare(line, whole ? q : unpaid) }),
+        confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid))}`,
         danger: () => true,
-        approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : line.quantity))),
+        approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid))),
         submit: async (r) => {
-          const partial = whole && r.quantity < line.quantity;
+          const amount = whole ? r.quantity : unpaid;
           const t = await exec(
-            { type: r.kind === 'WASTE' ? 'WASTE_LINE' : 'VOID_LINE', lineId: line.id, ...(partial ? { quantity: r.quantity } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) },
-            `${qtyText(partial ? r.quantity : line.quantity)} × ${line.name} ${verb(r.kind)}`,
+            { type: r.kind === 'WASTE' ? 'WASTE_LINE' : 'VOID_LINE', lineId: line.id, ...(amount < line.quantity ? { quantity: amount } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) },
+            `${qtyText(amount)} × ${line.name} ${verb(r.kind)}`,
           );
           if (!t) return;
           setFlow(null);
           // Geri alma önerisi geldiyse bildirim onunla (5 sn "Geri al").
           if (lastOffer(r.kind === 'WASTE' ? 'WASTE_LINE' : 'VOID_LINE')?.type === 'UNDO_REMOVE') return;
-          o.notify({ severity: 'success', text: `${qtyText(partial ? r.quantity : line.quantity)} × ${line.name} ${r.kind === 'WASTE' ? 'zayi olarak düşüldü' : 'iptal edildi'}.` });
+          o.notify({ severity: 'success', text: `${qtyText(amount)} × ${line.name} ${r.kind === 'WASTE' ? 'zayi olarak düşüldü' : 'iptal edildi'}.` });
         },
       });
     },

@@ -22,6 +22,8 @@ export interface ReceiptRow {
   productTotal: number;
   total: number;
   paymentTotal: number;
+  refundedTotal?: number;
+  netTotal?: number;
   changeGiven: number;
   paymentDiff: number;
   paymentNames: string[];
@@ -40,7 +42,7 @@ export interface ReceiptPage {
   pageSize: number;
   total: number;
   pages: number;
-  summary: { paidCount: number; total: number; paidTotal: number };
+  summary: { refundedTotal?: number; netTotal?: number; paidCount: number; total: number; paidTotal: number };
   rows: ReceiptRow[];
 }
 

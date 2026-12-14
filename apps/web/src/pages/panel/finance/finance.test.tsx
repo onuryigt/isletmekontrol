@@ -280,6 +280,9 @@ describe('kasa kapanışı ekranı', () => {
     expect(within(dialog).getByText('Ekmek')).toBeInTheDocument();
 
     await user.type(within(dialog).getByLabelText('200 TL adedi'), '5');
+    await user.click(within(dialog).getByRole('button', { name: 'Toplam tutar' }));
+    expect(within(dialog).getByLabelText('Sayılan nakit')).toHaveValue('1000');
+    await user.click(within(dialog).getByRole('button', { name: 'Banknot dökümü' }));
     await user.type(within(dialog).getByLabelText('Kredi kartı'), '1.250,50');
     // Sayılan 1.000 − açılış 500 + kasadan ödenen 150 = nakit satış 650; toplam 1.900,50.
     const summary = within(dialog).getByRole('region', { name: 'Özet' });

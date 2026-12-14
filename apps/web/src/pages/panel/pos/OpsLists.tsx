@@ -219,6 +219,8 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
         list(live, 'İndirim türleri')
       )}
       <Typography sx={{ fontSize: 12.5, color: ds.ink3, mt: 1 }}>
+        Son 30 günün sayacı uygulama anındaki tutarları toplar. Kaldırılan ve değiştirilen indirimler de sayılır.
+        Net indirim için indirim raporuna bakın.
         Pasif tür satış ekranında görünmez ama listede kalır. Rol kısıtlı türü listede olmayan bir rol seçerse işlem yöneticinin onayına düşer.
       </Typography>
       {showArchived && (

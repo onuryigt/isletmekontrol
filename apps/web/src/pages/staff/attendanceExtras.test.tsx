@@ -84,6 +84,21 @@ describe('giriş-çıkış: ikinci onay ve mola hakkı', () => {
 });
 
 describe('giriş-çıkış: kiosk kodu', () => {
+  it('mola bitince kiosk kodunun eski başarı mesajı kalkar', async () => {
+    const pause = { id: 'b1', attendanceRecordId: 'r1', membershipId: 'm-staff', breakTypeId: null, open: true, long: false, source: 'SELF' as const, edited: false, startedAt: '2026-12-12T13:00:00Z', endedAt: null, minutes: 0, typeName: null, paid: false, limitMinutes: 30 };
+    let active = false;
+    renderApp('/m/giris-cikis', { ...signedIn, routes: base(me(), {
+      'GET /attendance/me': () => me({ open: rec({ openBreak: active ? pause : null }) }),
+      'POST /attendance/code': () => { active = true; return { action: 'break-start', break: pause }; },
+      'POST /attendance/break/end': () => { active = false; return { ...pause, endedAt: '2026-12-12T13:01:00Z' }; },
+    }) });
+    await userEvent.type(await screen.findByLabelText('Kiosk kodu'), '4321');
+    await userEvent.click(screen.getByRole('button', { name: 'Kodu gönder' }));
+    await screen.findByText('Mola başladı.');
+    await userEvent.click(await screen.findByRole('button', { name: /Molayı bitir/ }));
+    await waitFor(() => expect(screen.queryByText('Mola başladı.')).toBeNull());
+  });
+
   it('dört haneli kodu gönderir; yanlış kodda kalan hakkı, kilitte bekleme süresini gösterir', async () => {
     let n = 0;
     const { api } = renderApp('/m/giris-cikis', {

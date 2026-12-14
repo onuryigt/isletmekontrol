@@ -405,6 +405,7 @@ describe('satış derinliği', () => {
       expect(card(h, 'net')).toBe(40000);
       const all = await report('table-history', merkez);
       expect(all.count).toBe(3);
+      expect(all.rows.find((r: { status: string }) => r.status === 'Açık')).toMatchObject({ closed: null, minutes: null });
     });
 
     it('silinen ürünler: liste, atık, kişiye göre', async () => {
@@ -418,6 +419,22 @@ describe('satış derinliği', () => {
       expect(by.rows.map((x: any) => [x.label, x.total])).toEqual([['Silen bilgisi yok', 9000], ['Ali Garson', 3000]]);
       const net = (await report('sell-counts', merkez)).rows.find((x: any) => x.label === 'Tost');
       expect(net).toBeUndefined();
+    });
+
+    it('eski fişlerde yalnız kaleme veya fişe yazılmış indirimin adını iki raporda da gösterir', async () => {
+      const items = [{ ...s1.items[0], discount: 30 }, ...s1.items.slice(1)];
+      try {
+        await push(merkezKey).send({ sales: [{ ...s1, items }] }).expect(200);
+        const first = await report('items', { ...merkez, line: 'discounted' });
+        expect(first.rows).toMatchObject([{ discountName: s1.discountName, discount: 3000 }]);
+        const named = [{ ...items[0], discountName: 'Deneme indirimi', discountReason: 'Deneme' }, ...items.slice(1)];
+        await push(merkezKey).send({ sales: [{ ...s1, discountName: null, discountReason: null, items: named }] }).expect(200);
+        expect((await report('discounts', merkez)).rows).toMatchObject([{ label: 'Deneme indirimi', discount: 3000 }]);
+        expect((await report('discounts', { ...merkez, groupBy: 'reason' })).rows[0].label).toBe('Deneme');
+        expect((await report('discounts', range, B, B)).rows).toHaveLength(0);
+      } finally {
+        await push(merkezKey).send({ sales: [s1] }).expect(200);
+      }
     });
 
     it('indirimler ve ikramlar', async () => {

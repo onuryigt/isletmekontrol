@@ -200,7 +200,7 @@ export function MyAttendancePage() {
                 <Button component={RouterLink} to="/m/qr" startIcon={<QrCodeScannerIcon />} disabled={busy}>
                   Kiosk QR'ı ile {open ? 'çıkış' : 'giriş'}
                 </Button>
-                {me.data.policy?.codeEntryEnabled !== false && <CodeEntry />}
+                {me.data.policy?.codeEntryEnabled !== false && <CodeEntry key={[clockIn, clockOut, startBreak, endBreak].map(m => m.submittedAt).join('-')} />}
               </Box>
             )}
           </Box>

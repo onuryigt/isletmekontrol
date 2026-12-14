@@ -93,12 +93,12 @@ const printStyles = (
 
 type Setter = (patch: Record<string, string | undefined>) => void;
 
-function Pick(props: { label: string; value: string; onChange(v: string): void; options: { value: string; label: string }[]; all?: string; width?: number }) {
+function Pick(props: { label: string; value: string; onChange(v: string): void; options: { value: string; label: string; disabled?: boolean }[]; all?: string; width?: number }) {
   return (
     <TextField select size="small" label={props.label} value={props.options.some((o) => o.value === props.value) ? props.value : ''} onChange={(e) => props.onChange(e.target.value)} sx={{ minWidth: props.width ?? 170 }}>
       {props.all !== undefined && <MenuItem value="">{props.all}</MenuItem>}
       {props.options.map((o) => (
-        <MenuItem key={o.value} value={o.value}>
+        <MenuItem key={o.value} value={o.value} disabled={o.disabled}>
           {o.label}
         </MenuItem>
       ))}
@@ -106,8 +106,10 @@ function Pick(props: { label: string; value: string; onChange(v: string): void; 
   );
 }
 
-function Day(props: { label: string; value: string; onChange(v: string): void }) {
-  return <TextField size="small" type="date" label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />;
+function Day(props: { max?: string; label: string; value: string; onChange(v: string): void }) {
+  return <TextField size="small" type="date" label={props.label} value={props.value} onChange={(e) => {
+    if (!props.max || e.target.value <= props.max) props.onChange(e.target.value);
+  }} slotProps={{ htmlInput: { max: props.max }, inputLabel: { shrink: true } }} />;
 }
 
 /** Yazılan metni kısa bir beklemeden sonra süzgece işler. */
@@ -123,7 +125,7 @@ function TextFilter(props: { label: string; value: string; onCommit(v: string): 
   return <TextField size="small" label={props.label} type={props.type} value={text} onChange={(e) => setText(e.target.value)} sx={{ width: props.width ?? 200 }} />;
 }
 
-function DaysPicker({ value, onChange }: { value: string; onChange(v: string): void }) {
+function DaysPicker({ value, onChange, today }: { today?: string; value: string; onChange(v: string): void }) {
   const days = value ? value.split(',') : [];
   const [next, setNext] = useState('');
   const add = () => {
@@ -133,7 +135,7 @@ function DaysPicker({ value, onChange }: { value: string; onChange(v: string): v
   };
   return (
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" role="group" aria-label="Karşılaştırılacak günler">
-      <Day label="Gün ekle" value={next} onChange={setNext} />
+      <Day max={today} label="Gün ekle" value={next} onChange={setNext} />
       <Button size="small" variant="outlined" onClick={add} disabled={!next || days.length >= 10}>
         Ekle
       </Button>
@@ -218,6 +220,10 @@ function Filters({ entry, params, set, options }: { entry: CatalogEntry; params:
   const v = (k: string) => params.get(k) ?? '';
   const one = (k: string) => (value: string) => set({ [k]: value || undefined });
   const presets = datePresets();
+  const itemScope = (dim: string) => dim !== 'payment' && (['category', 'product'].includes(dim) || !!(v('category') || v('product') || v('groupId')));
+  const measures = entry.slug === 'matrix' && !itemScope(v('dim'))
+    ? MEASURES.map(m => m.value === 'quantity' ? { ...m, disabled: true, label: 'Adet (ürün veya kategori seçin)' } : m)
+    : MEASURES;
   const text = (list: string[] | undefined) => (list ?? []).map((x) => ({ value: x, label: x }));
   return (
     <Box className="no-print" sx={{ mb: 2.5 }}>
@@ -227,15 +233,15 @@ function Filters({ entry, params, set, options }: { entry: CatalogEntry; params:
         {has('range') && <Day label="Bitiş" value={v('to')} onChange={one('to')} />}
         {has('range2') && <Day label="İkinci başlangıç" value={v('from2')} onChange={one('from2')} />}
         {has('range2') && <Day label="İkinci bitiş" value={v('to2')} onChange={one('to2')} />}
-        {has('day') && <Day label="Gün" value={v('day')} onChange={one('day')} />}
-        {has('day2') && <Day label="Karşılaştırılan gün" value={v('day2')} onChange={one('day2')} />}
+        {has('day') && <Day max={has('day2') ? options?.today : undefined} label="Gün" value={v('day')} onChange={one('day')} />}
+        {has('day2') && <Day max={options?.today} label="Karşılaştırılan gün" value={v('day2')} onChange={one('day2')} />}
         {has('until') && <TextField size="small" type="time" label="Bu saate kadar" value={v('until')} onChange={(e) => set({ until: e.target.value || undefined })} slotProps={{ inputLabel: { shrink: true } }} />}
         {has('groupBy') && GROUP_BY[entry.slug] && (
           <Pick label="Kırılım" value={v('groupBy') || GROUP_BY[entry.slug][0].value} onChange={(value) => set({ groupBy: entry.slug === 'days-side' && value === 'total' ? undefined : value })} options={GROUP_BY[entry.slug]} />
         )}
-        {has('dim') && <Pick label="Satırlar" value={v('dim') || 'total'} onChange={one('dim')} options={DIMS} />}
+        {has('dim') && <Pick label="Satırlar" value={v('dim') || 'total'} onChange={dim => set({ dim, ...(v('measure') === 'quantity' && !itemScope(dim) ? { measure: undefined } : {}) })} options={DIMS} />}
         {has('bucket') && BUCKETS[entry.slug] && <Pick label="Sütunlar" value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
-        {has('measure') && <Pick label="Ölçü" value={v('measure') || 'revenue'} onChange={one('measure')} options={entry.slug === 'staff-matrix' || entry.slug === 'days-side' ? MEASURES.slice(0, 2) : MEASURES} width={130} />}
+        {has('measure') && <Pick label="Ölçü" value={v('measure') || 'revenue'} onChange={one('measure')} options={entry.slug === 'staff-matrix' || entry.slug === 'days-side' ? MEASURES.slice(0, 2) : measures} width={130} />}
         {has('state') && <Pick label="Fiş durumu" value={v('state') || 'done'} onChange={one('state')} options={STATES} width={150} />}
         {has('line') && LINES[entry.slug] && <Pick label="Kalem türü" value={v('line')} onChange={one('line')} all="Hepsi" options={LINES[entry.slug]} />}
         {has('method') && <Pick label="Ödeme tipi" value={v('method')} onChange={one('method')} all="Hepsi" options={options?.methods ?? []} />}
@@ -264,7 +270,7 @@ function Filters({ entry, params, set, options }: { entry: CatalogEntry; params:
       )}
       {has('days') && (
         <Box sx={{ mt: 1.5 }}>
-          <DaysPicker value={v('days')} onChange={one('days')} />
+          <DaysPicker today={options?.today} value={v('days')} onChange={one('days')} />
         </Box>
       )}
     </Box>
@@ -354,7 +360,7 @@ export function SalesReportPage() {
   const qs = reportQs(params);
   const report = useSalesReport(slug, qs, !!entry);
   const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, branchId: params.get('branchId') ?? undefined });
-  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'category', 'group', 'channel', 'device', 'table', 'method', 'optionGroups'].includes(f));
+  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'category', 'group', 'channel', 'device', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f));
   const options = useSalesReportOptions(optionQs, needsOptions);
   const [saleId, setSaleId] = useState<string | null>(null);
 

@@ -581,6 +581,7 @@ describe('işlem ekleri: indirim türü, zayi nedenleri, günlük (POS-4b)', () 
     expect(rows[1]).toHaveTextContent('%10 · en çok ₺50,00');
     expect(rows[1]).toHaveTextContent('Açıklama zorunlu · Yalnız Kasiyer');
     expect(rows[1]).toHaveTextContent('7 kez · ₺42,00');
+    expect(screen.getByText(/Kaldırılan ve değiştirilen/)).toBeInTheDocument();
     expect(rows[2]).toHaveTextContent('Pasif');
     expect(rows[2]).toHaveTextContent('Kullanılmadı');
     expect(within(table).queryByText('Eski kampanya')).not.toBeInTheDocument();
