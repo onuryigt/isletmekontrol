@@ -11,13 +11,26 @@ export const PRINTER_MESSAGE_MAX = 200;
 
 const fmt = (at: Date, timezone: string) => {
   try {
-    return new Intl.DateTimeFormat('tr-TR', { timeZone: timezone, dateStyle: 'short', timeStyle: 'short' }).format(at);
+    return new Intl.DateTimeFormat('tr-TR', {
+      timeZone: timezone,
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(at);
   } catch {
     return at.toISOString().slice(0, 16).replace('T', ' ');
   }
 };
 
-export function testDocument(p: { printerName: string; connection: string; columns: number; branchName: string; businessName: string; staffName?: string | null; at: Date; timezone: string }): PrintDocument {
+export function testDocument(p: {
+  printerName: string;
+  connection: string;
+  columns: number;
+  branchName: string;
+  businessName: string;
+  staffName?: string | null;
+  at: Date;
+  timezone: string;
+}): PrintDocument {
   const columns = clampColumns(p.columns);
   return {
     columns,
@@ -42,7 +55,16 @@ export function testDocument(p: { printerName: string; connection: string; colum
   };
 }
 
-export function messageDocument(p: { message: string; printerName: string; columns: number; staffName: string; terminalName: string; tableName?: string | null; at: Date; timezone: string }): PrintDocument {
+export function messageDocument(p: {
+  message: string;
+  printerName: string;
+  columns: number;
+  staffName: string;
+  terminalName: string;
+  tableName?: string | null;
+  at: Date;
+  timezone: string;
+}): PrintDocument {
   return {
     columns: clampColumns(p.columns),
     cut: true,

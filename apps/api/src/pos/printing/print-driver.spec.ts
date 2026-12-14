@@ -1,7 +1,21 @@
 import { DisabledPrintDriver, FakePrintDriver, printDriverFromEnv } from './print-driver';
 
-const job = (attempt = 1) => ({ id: 'j1', attempt, kind: 'TEST', content: 'x', document: {}, copies: 1 });
-const printer = (settings: unknown) => ({ id: 'p1', name: 'Mutfak', connection: 'CLOUD', deviceType: 'THERMAL', columns: 48, settings });
+const job = (attempt = 1) => ({
+  id: 'j1',
+  attempt,
+  kind: 'TEST',
+  content: 'x',
+  document: {},
+  copies: 1,
+});
+const printer = (settings: unknown) => ({
+  id: 'p1',
+  name: 'Mutfak',
+  connection: 'CLOUD',
+  deviceType: 'THERMAL',
+  columns: 48,
+  settings,
+});
 
 describe('yazdırma sürücüsü', () => {
   it('ortamdan seçilir; üretimde fake reddedilir, varsayılan none', () => {
@@ -19,6 +33,9 @@ describe('yazdırma sürücüsü', () => {
     expect(await d.print(job(), printer({ fakeMode: 'timeout' }))).toMatchObject({ ok: false, code: 'TIMEOUT' });
     expect(await d.print(job(1), printer({ fakeMode: 'flaky', fakeFailFirst: 1 }))).toMatchObject({ ok: false, code: 'OFFLINE' });
     expect(await d.print(job(2), printer({ fakeMode: 'flaky', fakeFailFirst: 1 }))).toEqual({ ok: true });
-    expect(await new DisabledPrintDriver().print()).toMatchObject({ ok: false, code: 'NO_PRINTER' });
+    expect(await new DisabledPrintDriver().print()).toMatchObject({
+      ok: false,
+      code: 'NO_PRINTER',
+    });
   });
 });

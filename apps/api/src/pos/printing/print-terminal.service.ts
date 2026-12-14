@@ -48,7 +48,10 @@ export class PosPrintTerminalService {
   async status(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const s = await this.queue.branchStatus(tx, ctx.branchId);
-      const me = await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { bridgeTerminalId: true } });
+      const me = await tx.posTerminal.findUnique({
+        where: { id: ctx.terminalId },
+        select: { bridgeTerminalId: true },
+      });
       return {
         ...s,
         terminalBridgeId: me?.bridgeTerminalId ?? null,
@@ -68,19 +71,36 @@ export class PosPrintTerminalService {
 
   private async ticket(tx: Tx, ctx: StaffCtx, id: string | undefined) {
     if (!id) throw bad('POS_TICKET_REQUIRED', 'Adisyon seçilmedi.');
-    const t = await tx.posTicket.findUnique({ where: { id }, select: { id: true, branchId: true } });
-    if (!t || t.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon bulunamadı.' });
+    const t = await tx.posTicket.findUnique({
+      where: { id },
+      select: { id: true, branchId: true },
+    });
+    if (!t || t.branchId !== ctx.branchId)
+      throw new NotFoundException({
+        statusCode: 404,
+        code: 'POS_TICKET_NOT_FOUND',
+        message: 'Adisyon bulunamadı.',
+      });
     return t;
   }
 
   private async views(tx: Tx, jobs: PosPrintJob[]): Promise<JobView[]> {
-    const names = await this.queue.printerNames(tx, jobs.map((j) => j.printerId));
+    const names = await this.queue.printerNames(
+      tx,
+      jobs.map((j) => j.printerId),
+    );
     return jobs.map((j) => jobView(j, names.get(j.printerId) ?? null));
   }
 
   private async findJobs(tx: Tx, ctx: StaffCtx, clientRequestId: string) {
     const key = requestKey(clientRequestId);
-    return tx.posPrintJob.findMany({ where: { branchId: ctx.branchId, OR: [{ dedupeKey: key }, { dedupeKey: { startsWith: `${key}:` } }] }, orderBy: { createdAt: 'asc' } });
+    return tx.posPrintJob.findMany({
+      where: {
+        branchId: ctx.branchId,
+        OR: [{ dedupeKey: key }, { dedupeKey: { startsWith: `${key}:` } }],
+      },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 
   private async answer(tx: Tx, ctx: StaffCtx, clientRequestId: string, duplicate: boolean) {
@@ -102,7 +122,12 @@ export class PosPrintTerminalService {
   async getRequest(ctx: StaffCtx, clientRequestId: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const jobs = await this.findJobs(tx, ctx, clientRequestId);
-      if (!jobs.length) throw new NotFoundException({ statusCode: 404, code: 'POS_PRINT_REQUEST_UNKNOWN', message: 'Bu yazdırma isteği sunucuya ulaşmadı.' });
+      if (!jobs.length)
+        throw new NotFoundException({
+          statusCode: 404,
+          code: 'POS_PRINT_REQUEST_UNKNOWN',
+          message: 'Bu yazdırma isteği sunucuya ulaşmadı.',
+        });
       return this.answer(tx, ctx, clientRequestId, false);
     });
   }
@@ -112,13 +137,38 @@ export class PosPrintTerminalService {
     const now = new Date();
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       if ((await this.findJobs(tx, ctx, dto.clientRequestId)).length) return this.answer(tx, ctx, dto.clientRequestId, true);
-      const base = { accountId: ctx.accountId, branchId: ctx.branchId, createdByName: ctx.staffName, createdTerminalId: ctx.terminalId };
+      const base = {
+        accountId: ctx.accountId,
+        branchId: ctx.branchId,
+        createdByName: ctx.staffName,
+        createdTerminalId: ctx.terminalId,
+      };
       let duplicate = false;
       switch (dto.kind) {
         case 'TEST': {
-          const p = await this.printer(tx, ctx, dto.printerId, { required: 'Denenecek yazıcıyı seçin.' });
-          const doc = testDocument({ printerName: p.name, connection: p.connection, columns: p.columns, branchName: ctx.branchName, businessName: ctx.businessName, staffName: ctx.staffName, at: now, timezone: ctx.timezone });
-          duplicate = (await this.queue.enqueue(tx, { ...base, printerId: p.id, kind: 'TEST', document: doc, copies: 1, dedupeKey: key })).duplicate;
+          const p = await this.printer(tx, ctx, dto.printerId, {
+            required: 'Denenecek yazıcıyı seçin.',
+          });
+          const doc = testDocument({
+            printerName: p.name,
+            connection: p.connection,
+            columns: p.columns,
+            branchName: ctx.branchName,
+            businessName: ctx.businessName,
+            staffName: ctx.staffName,
+            at: now,
+            timezone: ctx.timezone,
+          });
+          duplicate = (
+            await this.queue.enqueue(tx, {
+              ...base,
+              printerId: p.id,
+              kind: 'TEST',
+              document: doc,
+              copies: 1,
+              dedupeKey: key,
+            })
+          ).duplicate;
           break;
         }
         case 'MESSAGE': {
@@ -126,32 +176,78 @@ export class PosPrintTerminalService {
           const message = (dto.message ?? '').trim();
           if (!message) throw bad('POS_MESSAGE_EMPTY', 'Mesaj boş olamaz.');
           if ([...message].length > PRINTER_MESSAGE_MAX) throw bad('POS_MESSAGE_TOO_LONG', `Mesaj en çok ${PRINTER_MESSAGE_MAX} karakter olabilir.`);
-          const p = await this.printer(tx, ctx, dto.printerId, { required: 'Mesajın gideceği yazıcıyı seçin.' });
+          const p = await this.printer(tx, ctx, dto.printerId, {
+            required: 'Mesajın gideceği yazıcıyı seçin.',
+          });
           if (p.deviceType === 'LABEL') throw bad('POS_MESSAGE_LABEL_PRINTER', 'Etiket yazıcısına mesaj gönderilemez.');
           let tableName: string | null = null;
           if (dto.tableId) {
-            const t = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { name: true, branchId: true } });
+            const t = await tx.posTable.findUnique({
+              where: { id: dto.tableId },
+              select: { name: true, branchId: true },
+            });
             if (!t || t.branchId !== ctx.branchId) throw bad('POS_TABLE_INVALID', 'Masa bulunamadı.');
             tableName = t.name;
           }
-          const doc = messageDocument({ message, printerName: p.name, columns: p.columns, staffName: ctx.staffName, terminalName: ctx.terminalName, tableName, at: now, timezone: ctx.timezone });
-          duplicate = (await this.queue.enqueue(tx, { ...base, printerId: p.id, kind: 'MESSAGE', document: doc, copies: 1, dedupeKey: key })).duplicate;
+          const doc = messageDocument({
+            message,
+            printerName: p.name,
+            columns: p.columns,
+            staffName: ctx.staffName,
+            terminalName: ctx.terminalName,
+            tableName,
+            at: now,
+            timezone: ctx.timezone,
+          });
+          duplicate = (
+            await this.queue.enqueue(tx, {
+              ...base,
+              printerId: p.id,
+              kind: 'MESSAGE',
+              document: doc,
+              copies: 1,
+              dedupeKey: key,
+            })
+          ).duplicate;
           break;
         }
         case 'REPRINT_BILL': {
           const t = await this.ticket(tx, ctx, dto.ticketId);
           const p = dto.printerId ? await this.printer(tx, ctx, dto.printerId, { required: '' }) : await this.defaultPrinter(tx, ctx);
-          const scope = { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId };
-          let rendered: { document: PrintDocument; templateId: string | null; templateVersion: number | null };
+          const scope = {
+            accountId: ctx.accountId,
+            businessId: ctx.businessId,
+            branchId: ctx.branchId,
+          };
+          let rendered: {
+            document: PrintDocument;
+            templateId: string | null;
+            templateVersion: number | null;
+          };
           try {
             const data = await this.receipts.billData(tx, scope, t.id, 'BILL');
-            rendered = await this.receipts.document(tx, scope, 'BILL', data, { columns: p.columns });
+            rendered = await this.receipts.document(tx, scope, 'BILL', data, {
+              columns: p.columns,
+            });
           } catch (e) {
             if (e instanceof HttpException) throw e;
-            throw new ServiceUnavailableException({ statusCode: 503, code: 'POS_RECEIPT_UNAVAILABLE', message: 'Hesap fişi hazırlanamadı.' });
+            throw new ServiceUnavailableException({
+              statusCode: 503,
+              code: 'POS_RECEIPT_UNAVAILABLE',
+              message: 'Hesap fişi hazırlanamadı.',
+            });
           }
           duplicate = (
-            await this.queue.enqueue(tx, { ...base, printerId: p.id, kind: 'BILL', document: rendered.document, templateId: rendered.templateId, templateVersion: rendered.templateVersion, ticketId: t.id, dedupeKey: key })
+            await this.queue.enqueue(tx, {
+              ...base,
+              printerId: p.id,
+              kind: 'BILL',
+              document: rendered.document,
+              templateId: rendered.templateId,
+              templateVersion: rendered.templateVersion,
+              ticketId: t.id,
+              dedupeKey: key,
+            })
           ).duplicate;
           break;
         }
@@ -159,14 +255,23 @@ export class PosPrintTerminalService {
           const t = await this.ticket(tx, ctx, dto.ticketId);
           if (dto.printerId) await this.printer(tx, ctx, dto.printerId, { required: '' });
           const jobs = await tx.posPrintJob.findMany({
-            where: { ticketId: t.id, kind: 'KITCHEN', status: { not: 'CANCELLED' }, ...(dto.printerId ? { printerId: dto.printerId } : {}), NOT: { dedupeKey: { startsWith: 'req:' } } },
+            where: {
+              ticketId: t.id,
+              kind: 'KITCHEN',
+              status: { not: 'CANCELLED' },
+              ...(dto.printerId ? { printerId: dto.printerId } : {}),
+              NOT: { dedupeKey: { startsWith: 'req:' } },
+            },
             orderBy: { createdAt: 'asc' },
           });
           if (!jobs.length) throw bad('POS_NOTHING_TO_REPRINT', 'Bu adisyonun mutfak fişi yok.');
           let n = 0;
           for (const j of jobs) {
             const doc = j.document as unknown as PrintDocument;
-            const again: PrintDocument = { ...doc, lines: [{ text: 'TEKRAR', align: 'center', bold: true, invert: true }, ...(doc.lines ?? [])] };
+            const again: PrintDocument = {
+              ...doc,
+              lines: [{ text: 'TEKRAR', align: 'center', bold: true, invert: true }, ...(doc.lines ?? [])],
+            };
             n += 1;
             const r = await this.queue.enqueue(tx, {
               ...base,
@@ -191,14 +296,26 @@ export class PosPrintTerminalService {
 
   /** Şubenin varsayılan (adisyon) yazıcısı; yoksa 400. */
   private async defaultPrinter(tx: Tx, ctx: StaffCtx): Promise<PosPrinter> {
-    const p = await tx.posPrinter.findFirst({ where: { branchId: ctx.branchId, isDefault: true, archivedAt: null, kind: { not: 'KDS' } } });
+    const p = await tx.posPrinter.findFirst({
+      where: {
+        branchId: ctx.branchId,
+        isDefault: true,
+        archivedAt: null,
+        kind: { not: 'KDS' },
+      },
+    });
     if (!p) throw bad('POS_NO_BILL_PRINTER', 'Şubede varsayılan (adisyon) yazıcısı yok. Panelden bir yazıcıyı varsayılan yapın.');
     return p;
   }
 
   private guard(ctx: StaffCtx) {
     return (job: PosPrintJob) => {
-      if (job.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_PRINT_JOB_NOT_FOUND', message: 'Yazdırma işi bulunamadı.' });
+      if (job.branchId !== ctx.branchId)
+        throw new NotFoundException({
+          statusCode: 404,
+          code: 'POS_PRINT_JOB_NOT_FOUND',
+          message: 'Yazdırma işi bulunamadı.',
+        });
     };
   }
 

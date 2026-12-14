@@ -1,0 +1,215 @@
+/**
+ * POS-6: müşteri ekranı (Kardo `/customer-display`, `K pos/11:58-59`).
+ *
+ * - Ekran, rolü "Müşteri ekranı" (`CUSTOMER_DISPLAY`) olan eşlenmiş terminaldir;
+ *   cihaz anahtarıyla konuşur, personel oturumu istemez. Eşlenmemişse 401,
+ *   rolü başkaysa 403 `TERMINAL_ROLE`.
+ * - Panelde ekran bir satış terminaline bağlanır (`PosCustomerDisplay.sourceTerminalId`).
+ *   Bağlanmamışsa durum `UNCONFIGURED` ve kurulum adımları (Kardo'da boş ekran).
+ * - Satış terminali `POST /pos/customer-display/push` ile kipi bildirir:
+ *   IDLE (boşta slayt), CART (canlı adisyon), PAYING (ödeme; QR 60 sn sonra
+ *   kalkar, `K kod/C:367`), DONE (teşekkür, para üstü büyük puntoyla).
+ * - "Arka ekranda adisyon göster" (Kardo Genel ayarı; bizde
+ *   `customerDisplayTicket`) kapalıysa ekran her zaman boşta slayt gösterir.
+ * - Bağlantı kopunca istemci son sepeti dondurmaz; yeniden bağlanınca durumu tazeler.
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../../access/access';
+import { PrismaService, Tx } from '../../db/prisma.service';
+import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
+import { priceTicket } from '../pricing';
+import { terminalSettings } from '../profiles.service';
+import { canSell, ROLE_LABEL, type TerminalRole } from '../settings';
+import { PosCustomerDisplayEvents } from './customer-display-events';
+import { effectivePrintSettings } from './print-settings';
+import { parseWifi } from './receipts.service';
+import { activeSlides } from './slides.service';
+
+const PERM = 'POS_MANAGE';
+export const DISPLAY_MODES = ['IDLE', 'CART', 'PAYING', 'DONE'] as const;
+export type DisplayMode = (typeof DISPLAY_MODES)[number];
+/** Ödeme QR'ı ekranda bu kadar kalır (Kardo `K kod/C:367`: 60 sn). */
+export const PAYMENT_QR_TTL_MS = 60_000;
+const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
+const roleError = (role: TerminalRole, what: string) =>
+  new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
+
+export const SETUP_STEPS = [
+  'Panelde Satış ekranı › Terminaller sayfasında bu cihaza "Müşteri ekranı" rolü olan bir profil verin.',
+  'Panelde Satış ekranı › Müşteri ekranları sayfasında bu ekranı kasadaki satış terminaline bağlayın.',
+  'Ekran bağlanınca kasada açılan adisyon burada canlı görünür; boşta slaytlar döner.',
+];
+
+export interface PushInput {
+  ticketId?: string | null;
+  mode: DisplayMode;
+  qr?: string | null;
+  changeDue?: number | null;
+}
+
+@Injectable()
+export class PosCustomerDisplayService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly events: PosCustomerDisplayEvents,
+  ) {}
+
+  /** Cihaz anahtarı çözülmüş terminalin müşteri ekranı olduğunu denetler. */
+  async assertDisplay(ctx: TerminalCtx) {
+    const role = await this.db.run({ accountId: ctx.accountId }, async (tx) => (await terminalSettings(tx, ctx.terminalId)).role);
+    if (role !== 'CUSTOMER_DISPLAY') throw roleError(role, 'müşteri ekranı olarak kullanılamaz');
+  }
+
+  state(ctx: TerminalCtx, now = new Date()) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const [row, settings, info, business, slides] = await Promise.all([
+        tx.posCustomerDisplay.findUnique({ where: { terminalId: ctx.terminalId } }),
+        tx.posPrintSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } }),
+        tx.posBranchInfo.findUnique({ where: { branchId: ctx.branchId }, select: { wifi: true } }),
+        tx.business.findUnique({ where: { id: ctx.businessId }, select: { id: true, name: true, logoKey: true } }),
+        activeSlides(tx, ctx.businessId, ctx.branchId, now),
+      ]);
+      const base = {
+        serverNow: now.toISOString(),
+        terminal: { id: ctx.terminalId, name: ctx.terminalName },
+        business: { name: business?.name ?? ctx.businessName, hasLogo: !!business?.logoKey },
+        branchName: ctx.branchName,
+        currency: ctx.currency,
+        wifi: parseWifi(info?.wifi).map((w) => ({ ssid: w.ssid, password: w.password, label: w.label })),
+        slides,
+      };
+      if (!row || !row.sourceTerminalId) {
+        return { ...base, mode: 'UNCONFIGURED' as const, source: null, setup: { steps: SETUP_STEPS, terminalName: ctx.terminalName }, cart: null, qr: null, changeDue: null };
+      }
+      const source = await tx.posTerminal.findUnique({ where: { id: row.sourceTerminalId }, select: { id: true, name: true, revokedAt: true } });
+      if (!source || source.revokedAt) {
+        return { ...base, mode: 'UNCONFIGURED' as const, source: null, setup: { steps: SETUP_STEPS, terminalName: ctx.terminalName }, cart: null, qr: null, changeDue: null };
+      }
+      const showTicket = effectivePrintSettings(settings?.settings).customerDisplayTicket;
+      const idle = { ...base, mode: 'IDLE' as DisplayMode, source: { id: source.id, name: source.name }, setup: null, cart: null, qr: null, changeDue: null, showTicket };
+      let mode = (DISPLAY_MODES as readonly string[]).includes(row.mode) ? (row.mode as DisplayMode) : 'IDLE';
+      if (!showTicket || mode === 'IDLE') return idle;
+      const data = (row.data ?? {}) as { qr?: { value: string; expiresAt: string } | null; changeDue?: number | null };
+      const cart = row.ticketId ? await this.cart(tx, row.ticketId, ctx.branchId) : null;
+      if ((mode === 'CART' || mode === 'PAYING') && (!cart || cart.status !== 'OPEN')) mode = cart && mode === 'PAYING' ? 'DONE' : 'IDLE';
+      if (mode === 'IDLE') return idle;
+      const qr = mode === 'PAYING' && data.qr && new Date(data.qr.expiresAt).getTime() > now.getTime() ? data.qr : null;
+      return { ...idle, mode, cart, qr, changeDue: mode === 'DONE' ? (data.changeDue ?? cart?.changeGiven ?? 0) : null };
+    });
+  }
+
+  /** Adisyonun müşteriye gösterilen özeti: kalemler (seçimlerle) ve toplamlar. */
+  private async cart(tx: Tx, ticketId: string, branchId: string) {
+    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, include: { lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } });
+    if (!t || t.branchId !== branchId) return null;
+    const live = t.lines.filter((l) => !l.removedAt);
+    const pricing = priceTicket(
+      live.map((l) => ({ id: l.id, parentLineId: l.parentLineId, unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp, treat: l.treat, discountType: l.discountType, discountValue: l.discountValue, promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
+      { discountType: t.discountType, discountValue: t.discountValue, serviceChargeType: t.serviceChargeType, serviceChargeValue: t.serviceChargeValue, guestCount: t.guestCount, promoAmount: t.promoDiscount },
+    );
+    const kids = new Map<string, typeof live>();
+    for (const l of live) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
+    const names = (id: string): string[] => (kids.get(id) ?? []).flatMap((c) => [c.name, ...names(c.id)]);
+    const lines = live
+      .filter((l) => !l.parentLineId)
+      .map((l) => {
+        const p = pricing.tops.get(l.id);
+        return { id: l.id, name: l.name, quantity: Number(l.quantity), detail: names(l.id), total: p?.gross ?? l.total, net: p ? p.net : l.total, treat: l.treat };
+      });
+    return {
+      ticketId: t.id,
+      number: t.number,
+      status: t.status,
+      lines,
+      itemCount: lines.reduce((a, l) => a + l.quantity, 0),
+      subtotal: pricing.subtotal,
+      discountTotal: pricing.discountTotal + pricing.promoTotal,
+      treatTotal: pricing.treatTotal,
+      serviceCharge: pricing.serviceCharge,
+      total: t.status === 'OPEN' ? pricing.total : t.total,
+      paidTotal: t.paidTotal,
+      remaining: Math.max(0, (t.status === 'OPEN' ? pricing.total : t.total) - t.paidTotal),
+      changeGiven: t.changeGiven,
+    };
+  }
+
+  /** Satış terminali: bağlı müşteri ekranlarının kipini bildirir. */
+  async push(ctx: StaffCtx, dto: PushInput) {
+    const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const role = (await terminalSettings(tx, ctx.terminalId)).role;
+      if (!canSell(role)) throw roleError(role, 'müşteri ekranına adisyon gönderemez');
+      if (dto.ticketId) {
+        const t = await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { branchId: true } });
+        if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
+      }
+      if ((dto.mode === 'CART' || dto.mode === 'PAYING') && !dto.ticketId) throw bad('POS_DISPLAY_INVALID', 'Adisyon gösterilecekse adisyon seçin.');
+      const data: Record<string, unknown> = {};
+      if (dto.mode === 'PAYING' && dto.qr) data.qr = { value: dto.qr, expiresAt: new Date(Date.now() + PAYMENT_QR_TTL_MS).toISOString() };
+      if (dto.mode === 'DONE' && dto.changeDue !== undefined && dto.changeDue !== null) data.changeDue = dto.changeDue;
+      const displays = await tx.posCustomerDisplay.findMany({ where: { sourceTerminalId: ctx.terminalId }, select: { terminalId: true } });
+      if (displays.length) {
+        await tx.posCustomerDisplay.updateMany({
+          where: { sourceTerminalId: ctx.terminalId },
+          data: { mode: dto.mode, ticketId: dto.mode === 'IDLE' ? null : (dto.ticketId ?? null), data: data as Prisma.InputJsonValue },
+        });
+      }
+      return displays.map((d) => d.terminalId);
+    });
+    if (res.length) this.events.publish(res, { type: 'state', mode: dto.mode });
+    return { displays: res.length, mode: dto.mode, qrExpiresInSec: dto.mode === 'PAYING' && dto.qr ? PAYMENT_QR_TTL_MS / 1000 : null };
+  }
+
+  // ---- Panel: ekran ↔ satış terminali ----
+
+  private assert(access: Access, businessId: string) {
+    if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin müşteri ekranlarını yönetme yetkiniz yok.');
+  }
+
+  list(access: Access, businessId: string) {
+    return this.db.run(access, async (tx) => {
+      this.assert(access, businessId);
+      const b = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true } });
+      if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+      const terms = await tx.posTerminal.findMany({ where: { revokedAt: null, branch: { businessId, archivedAt: null } }, select: { id: true, name: true, branchId: true, lastSeenAt: true, branch: { select: { name: true } } }, orderBy: [{ branchId: 'asc' }, { name: 'asc' }] });
+      const roles = new Map<string, TerminalRole>();
+      for (const t of terms) roles.set(t.id, (await terminalSettings(tx, t.id)).role);
+      const rows = await tx.posCustomerDisplay.findMany({ where: { terminalId: { in: terms.map((t) => t.id) } } });
+      const byTerminal = new Map(rows.map((r) => [r.terminalId, r]));
+      const name = new Map(terms.map((t) => [t.id, t.name]));
+      return {
+        displays: terms
+          .filter((t) => roles.get(t.id) === 'CUSTOMER_DISPLAY')
+          .map((t) => {
+            const r = byTerminal.get(t.id);
+            return { terminalId: t.id, name: t.name, branchId: t.branchId, branchName: t.branch.name, lastSeenAt: t.lastSeenAt, sourceTerminalId: r?.sourceTerminalId ?? null, sourceTerminalName: r?.sourceTerminalId ? (name.get(r.sourceTerminalId) ?? null) : null, mode: r?.mode ?? null };
+          }),
+        sources: terms.filter((t) => canSell(roles.get(t.id)!)).map((t) => ({ terminalId: t.id, name: t.name, branchId: t.branchId })),
+      };
+    });
+  }
+
+  async assign(access: Access, dto: { terminalId: string; sourceTerminalId: string | null }) {
+    const id = await this.db.run(access, async (tx) => {
+      const t = await tx.posTerminal.findUnique({ where: { id: dto.terminalId }, select: { id: true, branchId: true, revokedAt: true, branch: { select: { businessId: true } } } });
+      if (!t || t.revokedAt) throw new NotFoundException('Terminal bulunamadı.');
+      this.assert(access, t.branch.businessId);
+      if ((await terminalSettings(tx, t.id)).role !== 'CUSTOMER_DISPLAY') throw bad('POS_DISPLAY_ROLE', 'Bu terminalin rolü "Müşteri ekranı" değil; önce profilini değiştirin.');
+      if (dto.sourceTerminalId) {
+        if (dto.sourceTerminalId === t.id) throw bad('POS_DISPLAY_INVALID', 'Ekran kendisine bağlanamaz.');
+        const s = await tx.posTerminal.findUnique({ where: { id: dto.sourceTerminalId }, select: { branchId: true, revokedAt: true } });
+        if (!s || s.revokedAt || s.branchId !== t.branchId) throw bad('POS_DISPLAY_INVALID', 'Satış terminali aynı şubede olmalı.');
+        if (!canSell((await terminalSettings(tx, dto.sourceTerminalId)).role)) throw bad('POS_DISPLAY_INVALID', 'Seçilen terminal satış yapmıyor.');
+      }
+      await tx.posCustomerDisplay.upsert({
+        where: { terminalId: t.id },
+        create: { accountId: access.accountId, branchId: t.branchId, terminalId: t.id, sourceTerminalId: dto.sourceTerminalId, mode: 'IDLE' },
+        update: { branchId: t.branchId, sourceTerminalId: dto.sourceTerminalId, mode: 'IDLE', ticketId: null, data: Prisma.DbNull },
+      });
+      return t.branch.businessId;
+    });
+    this.events.publish([dto.terminalId], { type: 'config' });
+    return (await this.list(access, id)).displays.find((d) => d.terminalId === dto.terminalId) ?? null;
+  }
+}

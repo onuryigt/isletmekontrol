@@ -66,10 +66,30 @@ export interface FailContext {
 export type QueueEvent =
   | { type: 'DISPATCH'; at: Date; bridgeTerminalId?: string | null }
   | { type: 'NO_BRIDGE'; at: Date; message?: string }
-  | { type: 'ACK'; at: Date; attempt: number; status: 'RECEIVED' | 'PRINTED' | 'FAILED'; code?: string | null; message?: string | null; fail?: FailContext }
-  | { type: 'TIMEOUT_CHECK'; at: Date; fail?: FailContext; receiveTimeoutMs?: number; printTimeoutMs?: number }
+  | {
+      type: 'ACK';
+      at: Date;
+      attempt: number;
+      status: 'RECEIVED' | 'PRINTED' | 'FAILED';
+      code?: string | null;
+      message?: string | null;
+      fail?: FailContext;
+    }
+  | {
+      type: 'TIMEOUT_CHECK';
+      at: Date;
+      fail?: FailContext;
+      receiveTimeoutMs?: number;
+      printTimeoutMs?: number;
+    }
   /** Doğrudan hata (sürücü/yapılandırma): deneme sayılmış bir gönderimden sonra. */
-  | { type: 'FAIL'; at: Date; code: string; message?: string | null; fail?: FailContext }
+  | {
+      type: 'FAIL';
+      at: Date;
+      code: string;
+      message?: string | null;
+      fail?: FailContext;
+    }
   /** Bekleyen yeniden denemenin zamanı geldi: FAILED → PENDING. */
   | { type: 'REQUEUE'; at: Date }
   /** Elle "yeniden dene": yeni deneme hakkıyla PENDING. */
@@ -90,8 +110,7 @@ export interface Transition {
   failedOver?: boolean;
 }
 
-export const isTerminal = (s: Pick<JobState, 'status' | 'nextAttemptAt'>) =>
-  s.status === 'PRINTED' || s.status === 'CANCELLED' || (s.status === 'FAILED' && s.nextAttemptAt === null);
+export const isTerminal = (s: Pick<JobState, 'status' | 'nextAttemptAt'>) => s.status === 'PRINTED' || s.status === 'CANCELLED' || (s.status === 'FAILED' && s.nextAttemptAt === null);
 
 export function backoffMs(attempts: number): number {
   const i = Math.min(Math.max(attempts - 1, 0), PRINT_BACKOFF_MS.length - 1);
@@ -119,7 +138,13 @@ export function normalizeErrorCode(code: string | null | undefined): PrintErrorC
 }
 
 function entry(s: JobState, at: Date, status: string, extra: Partial<PrintHistoryEntry> = {}): PrintHistoryEntry {
-  return { at: at.toISOString(), attempt: s.attempts, status, printerId: s.printerId, ...extra };
+  return {
+    at: at.toISOString(),
+    attempt: s.attempts,
+    status,
+    printerId: s.printerId,
+    ...extra,
+  };
 }
 
 /** Geçmiş en çok bu kadar satır tutar (en yeniler). */
@@ -131,8 +156,21 @@ function failState(s: JobState, at: Date, rawCode: string | null | undefined, me
   const code = normalizeErrorCode(rawCode);
   const error = (message ?? '').trim().slice(0, 500) || errorText(code);
   const streak = s.failStreak + 1;
-  const base: JobState = { ...s, failStreak: streak, failedAt: at, errorCode: code, error };
-  base.history = push(s, entry(s, at, 'FAILED', { code, bridgeTerminalId: s.bridgeTerminalId, note: error }));
+  const base: JobState = {
+    ...s,
+    failStreak: streak,
+    failedAt: at,
+    errorCode: code,
+    error,
+  };
+  base.history = push(
+    s,
+    entry(s, at, 'FAILED', {
+      code,
+      bridgeTerminalId: s.bridgeTerminalId,
+      note: error,
+    }),
+  );
   const canRetry = s.attempts < s.maxAttempts;
   if (canRetry && ctx.backupPrinterId && ctx.backupPrinterId !== s.printerId && streak >= Math.max(1, ctx.failoverAfter)) {
     const next: JobState = {
@@ -144,15 +182,37 @@ function failState(s: JobState, at: Date, rawCode: string | null | undefined, me
       nextAttemptAt: at,
       bridgeTerminalId: null,
     };
-    next.history = push(base, { at: at.toISOString(), attempt: s.attempts, status: 'FAILOVER', printerId: ctx.backupPrinterId, code, note: `Yedek yazıcıya aktarıldı (${streak} hata).` });
+    next.history = push(base, {
+      at: at.toISOString(),
+      attempt: s.attempts,
+      status: 'FAILOVER',
+      printerId: ctx.backupPrinterId,
+      code,
+      note: `Yedek yazıcıya aktarıldı (${streak} hata).`,
+    });
     return { state: next, changed: true, failedOver: true };
   }
-  if (!canRetry) return { state: { ...base, status: 'FAILED', nextAttemptAt: null }, changed: true };
-  return { state: { ...base, status: 'FAILED', nextAttemptAt: new Date(at.getTime() + backoffMs(s.attempts)) }, changed: true };
+  if (!canRetry)
+    return {
+      state: { ...base, status: 'FAILED', nextAttemptAt: null },
+      changed: true,
+    };
+  return {
+    state: {
+      ...base,
+      status: 'FAILED',
+      nextAttemptAt: new Date(at.getTime() + backoffMs(s.attempts)),
+    },
+    changed: true,
+  };
 }
 
 export function transition(s: JobState, e: QueueEvent): Transition {
-  const same = (ignored?: Transition['ignored']): Transition => ({ state: s, changed: false, ignored });
+  const same = (ignored?: Transition['ignored']): Transition => ({
+    state: s,
+    changed: false,
+    ignored,
+  });
   switch (e.type) {
     case 'DISPATCH': {
       if (s.status !== 'PENDING') return same('WRONG_STATE');
@@ -168,21 +228,44 @@ export function transition(s: JobState, e: QueueEvent): Transition {
         errorCode: null,
         error: null,
       };
-      next.history = push(s, { at: e.at.toISOString(), attempt: attempts, status: 'DISPATCHED', printerId: s.printerId, bridgeTerminalId: e.bridgeTerminalId ?? null });
+      next.history = push(s, {
+        at: e.at.toISOString(),
+        attempt: attempts,
+        status: 'DISPATCHED',
+        printerId: s.printerId,
+        bridgeTerminalId: e.bridgeTerminalId ?? null,
+      });
       return { state: next, changed: true };
     }
     case 'NO_BRIDGE': {
       if (s.status !== 'PENDING') return same('WRONG_STATE');
       if (s.errorCode === 'NO_BRIDGE') return same();
       const error = e.message ?? errorText('NO_BRIDGE');
-      return { state: { ...s, errorCode: 'NO_BRIDGE', error, nextAttemptAt: null, history: push(s, entry(s, e.at, 'NO_BRIDGE', { code: 'NO_BRIDGE' })) }, changed: true };
+      return {
+        state: {
+          ...s,
+          errorCode: 'NO_BRIDGE',
+          error,
+          nextAttemptAt: null,
+          history: push(s, entry(s, e.at, 'NO_BRIDGE', { code: 'NO_BRIDGE' })),
+        },
+        changed: true,
+      };
     }
     case 'ACK': {
       if (s.status === 'PRINTED' || s.status === 'CANCELLED') return same('TERMINAL');
       if (e.attempt !== s.attempts) return same('STALE');
       if (e.status === 'PRINTED') {
         // Bu denemenin basıldı onayı: zaman aşımına düşmüş ya da yedeğe aktarılmış olsa da fiş basıldı.
-        const next: JobState = { ...s, status: 'PRINTED', printedAt: e.at, nextAttemptAt: null, failStreak: 0, errorCode: null, error: null };
+        const next: JobState = {
+          ...s,
+          status: 'PRINTED',
+          printedAt: e.at,
+          nextAttemptAt: null,
+          failStreak: 0,
+          errorCode: null,
+          error: null,
+        };
         if (!next.receivedAt) next.receivedAt = e.at;
         next.history = push(s, entry(s, e.at, 'PRINTED', { bridgeTerminalId: s.bridgeTerminalId }));
         return { state: next, changed: true };
@@ -190,7 +273,19 @@ export function transition(s: JobState, e: QueueEvent): Transition {
       if (s.status !== 'DISPATCHED') return same('WRONG_STATE');
       if (e.status === 'RECEIVED') {
         if (s.receivedAt) return same();
-        return { state: { ...s, receivedAt: e.at, history: push(s, entry(s, e.at, 'RECEIVED', { bridgeTerminalId: s.bridgeTerminalId })) }, changed: true };
+        return {
+          state: {
+            ...s,
+            receivedAt: e.at,
+            history: push(
+              s,
+              entry(s, e.at, 'RECEIVED', {
+                bridgeTerminalId: s.bridgeTerminalId,
+              }),
+            ),
+          },
+          changed: true,
+        };
       }
       return failState(s, e.at, e.code, e.message, e.fail);
     }
@@ -211,7 +306,16 @@ export function transition(s: JobState, e: QueueEvent): Transition {
     }
     case 'REQUEUE': {
       if (s.status !== 'FAILED' || !s.nextAttemptAt || s.nextAttemptAt.getTime() > e.at.getTime()) return same();
-      return { state: { ...s, status: 'PENDING', nextAttemptAt: null, bridgeTerminalId: null, history: push(s, entry(s, e.at, 'PENDING', { code: s.errorCode })) }, changed: true };
+      return {
+        state: {
+          ...s,
+          status: 'PENDING',
+          nextAttemptAt: null,
+          bridgeTerminalId: null,
+          history: push(s, entry(s, e.at, 'PENDING', { code: s.errorCode })),
+        },
+        changed: true,
+      };
     }
     case 'RETRY': {
       if (s.status === 'PRINTED' || s.status === 'CANCELLED' || s.status === 'DISPATCHED') return same('WRONG_STATE');
@@ -241,18 +345,44 @@ export function transition(s: JobState, e: QueueEvent): Transition {
         errorCode: null,
         error: null,
       };
-      next.history = push(s, { at: e.at.toISOString(), attempt: s.attempts, status: 'REROUTE', printerId: e.printerId, note: `Önceki yazıcı: ${s.printerId}` });
+      next.history = push(s, {
+        at: e.at.toISOString(),
+        attempt: s.attempts,
+        status: 'REROUTE',
+        printerId: e.printerId,
+        note: `Önceki yazıcı: ${s.printerId}`,
+      });
       return { state: next, changed: true };
     }
     case 'ABORT': {
       if (s.status === 'PRINTED' || s.status === 'CANCELLED') return same('TERMINAL');
       const code = normalizeErrorCode(e.code);
       const error = e.message ?? errorText(code);
-      return { state: { ...s, status: 'FAILED', nextAttemptAt: null, failedAt: e.at, errorCode: code, error, bridgeTerminalId: null, history: push(s, entry(s, e.at, 'FAILED', { code, note: error })) }, changed: true };
+      return {
+        state: {
+          ...s,
+          status: 'FAILED',
+          nextAttemptAt: null,
+          failedAt: e.at,
+          errorCode: code,
+          error,
+          bridgeTerminalId: null,
+          history: push(s, entry(s, e.at, 'FAILED', { code, note: error })),
+        },
+        changed: true,
+      };
     }
     case 'CANCEL': {
       if (s.status === 'PRINTED' || s.status === 'CANCELLED') return same('TERMINAL');
-      return { state: { ...s, status: 'CANCELLED', nextAttemptAt: null, history: push(s, entry(s, e.at, 'CANCELLED')) }, changed: true };
+      return {
+        state: {
+          ...s,
+          status: 'CANCELLED',
+          nextAttemptAt: null,
+          history: push(s, entry(s, e.at, 'CANCELLED')),
+        },
+        changed: true,
+      };
     }
   }
 }

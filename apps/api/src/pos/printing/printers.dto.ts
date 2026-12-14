@@ -23,9 +23,19 @@ class PrinterFields {
   @IsOptional() @IsIn(PRINTER_KINDS) kind?: (typeof PRINTER_KINDS)[number];
   @IsOptional() @IsIn(DEVICE_TYPES) deviceType?: (typeof DEVICE_TYPES)[number];
   @IsOptional() @IsIn(CONNECTIONS) connection?: (typeof CONNECTIONS)[number];
-  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @MaxLength(253) host?: string | null;
+  @IsOptional()
+  @ValidateIf(nullable)
+  @Transform(trim)
+  @IsString()
+  @MaxLength(253)
+  host?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(65535) port?: number | null;
-  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @MaxLength(120) usbName?: string | null;
+  @IsOptional()
+  @ValidateIf(nullable)
+  @Transform(trim)
+  @IsString()
+  @MaxLength(120)
+  usbName?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsUUID() bridgeTerminalId?: string | null;
   @IsOptional() @IsInt() columns?: number;
   @IsOptional() @ValidateIf(nullable) @IsUUID() stationId?: string | null;
@@ -53,7 +63,9 @@ export class MoveRoutesDto {
 
 export class PrintJobQueryDto {
   @IsUUID() branchId!: string;
-  @IsOptional() @IsIn(['PENDING', 'DISPATCHED', 'PRINTED', 'FAILED', 'CANCELLED']) status?: string;
+  @IsOptional()
+  @IsIn(['PENDING', 'DISPATCHED', 'PRINTED', 'FAILED', 'CANCELLED'])
+  status?: string;
   @IsOptional() @IsUUID() printerId?: string;
   @IsOptional() @IsDateString() from?: string;
   @IsOptional() @IsDateString() to?: string;

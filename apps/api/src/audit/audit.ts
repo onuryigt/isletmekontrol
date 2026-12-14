@@ -290,6 +290,13 @@ export const AUDIT_ACTIONS = {
   'pos.connection_secret_changed': 'Kasa bağlantısının anahtarı değişti',
   'pos.sync_run': 'Kasadan satış elle çekildi',
   'pos.mapping_changed': 'Kasa eşlemesi değişti',
+  // POS-6: yazıcılar
+  'pos.printer_created': 'Yazıcı eklendi',
+  'pos.printer_updated': 'Yazıcı ayarları değişti',
+  'pos.printer_archived': 'Yazıcı arşivlendi',
+  'pos.printer_restored': 'Yazıcı arşivden çıkarıldı',
+  'pos.printer_default': 'Varsayılan yazıcı değişti',
+  'pos.printer_routes_moved': 'Arşivlenen yazıcının yönlendirmeleri taşındı',
   'pos.rescan': 'Kasa eşlemeleri geçmiş satışlardan tarandı',
   'pos.category_created': 'Ürün kategorisi eklendi',
   'pos.category_updated': 'Ürün kategorisi değişti',

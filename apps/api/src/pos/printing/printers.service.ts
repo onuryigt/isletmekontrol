@@ -24,7 +24,16 @@ const PERM = 'POS_MANAGE';
  * İşlem kaydı: `pos.printer_*` eylemleri audit.ts'deki listeye eklenince
  * yazılır (liste paylaşılan dosyada; eklenene dek kayıt atlanır).
  */
-async function auditPrinter(tx: Tx, access: Access, e: { action: string; entityType: string; entityId: string; meta?: Record<string, unknown> }) {
+async function auditPrinter(
+  tx: Tx,
+  access: Access,
+  e: {
+    action: string;
+    entityType: string;
+    entityId: string;
+    meta?: Record<string, unknown>;
+  },
+) {
   if (!(e.action in AUDIT_ACTIONS)) return;
   await audit(tx, access, { ...e, action: e.action as AuditAction });
 }
@@ -79,7 +88,18 @@ export function normalizePrinter(prev: Partial<Fields> | null, dto: Partial<Fiel
   if (f.kind === 'KDS') {
     if (dto.isDefault === true) throw bad('Mutfak ekranı (KDS) varsayılan yazıcı olamaz.', 'POS_PRINTER_DEFAULT_INVALID');
     // Mutfak ekranı basılmaz: bağlantı yok, varsayılan olamaz, yedeği yok.
-    return { ...f, connection: 'NONE', deviceType: 'THERMAL', host: null, port: null, usbName: null, bridgeTerminalId: null, backupPrinterId: null, isDefault: false, copies: 1 };
+    return {
+      ...f,
+      connection: 'NONE',
+      deviceType: 'THERMAL',
+      host: null,
+      port: null,
+      usbName: null,
+      bridgeTerminalId: null,
+      backupPrinterId: null,
+      isDefault: false,
+      copies: 1,
+    };
   }
   if (f.connection === 'NONE') throw bad('Yazıcının bağlantı türünü seçin (ağ, USB ya da bulut).');
   if (f.connection === 'NETWORK') {
@@ -130,13 +150,29 @@ export class PosPrintersService {
   private async views(tx: Tx, rows: PosPrinter[], branchIds: string[]) {
     const now = new Date();
     const counts = await this.queue.printerCounts(tx, branchIds, now);
-    const routeCounts = await tx.posStationRoute.groupBy({ by: ['printerId'], where: { printerId: { in: rows.map((r) => r.id) } }, _count: { _all: true } });
+    const routeCounts = await tx.posStationRoute.groupBy({
+      by: ['printerId'],
+      where: { printerId: { in: rows.map((r) => r.id) } },
+      _count: { _all: true },
+    });
     const routes = new Map(routeCounts.map((r) => [r.printerId, r._count._all]));
     const names = new Map(rows.map((r) => [r.id, r.name]));
-    const terms = await tx.posTerminal.findMany({ where: { id: { in: rows.flatMap((r) => (r.bridgeTerminalId ? [r.bridgeTerminalId] : [])) } }, select: { id: true, name: true } });
+    const terms = await tx.posTerminal.findMany({
+      where: {
+        id: {
+          in: rows.flatMap((r) => (r.bridgeTerminalId ? [r.bridgeTerminalId] : [])),
+        },
+      },
+      select: { id: true, name: true },
+    });
     const tNames = new Map(terms.map((t) => [t.id, t.name]));
     return rows.map((p) => {
-      const c = counts.get(p.id) ?? { pending: 0, failed: 0, retrying: 0, noBridge: 0 };
+      const c = counts.get(p.id) ?? {
+        pending: 0,
+        failed: 0,
+        retrying: 0,
+        noBridge: 0,
+      };
       const needsBridge = BRIDGE_CONNECTIONS.includes(p.connection) && p.kind !== 'KDS';
       const bridge = needsBridge && !p.archivedAt ? this.registry.findForPrinter(p, now.getTime()) : null;
       return {
@@ -166,8 +202,23 @@ export class PosPrintersService {
         lastError: p.lastError,
         routeCount: routes.get(p.id) ?? 0,
         ...c,
-        bridge: needsBridge ? { online: !!bridge, terminalId: bridge?.conn.terminalId ?? null, terminalName: bridge?.conn.terminalName ?? null, streaming: bridge?.push ?? false } : null,
-        health: printerHealth({ kind: p.kind, archived: !!p.archivedAt, lastPrintedAt: p.lastPrintedAt, lastErrorAt: p.lastErrorAt, ...c, needsBridge, bridgeOnline: !!bridge }),
+        bridge: needsBridge
+          ? {
+              online: !!bridge,
+              terminalId: bridge?.conn.terminalId ?? null,
+              terminalName: bridge?.conn.terminalName ?? null,
+              streaming: bridge?.push ?? false,
+            }
+          : null,
+        health: printerHealth({
+          kind: p.kind,
+          archived: !!p.archivedAt,
+          lastPrintedAt: p.lastPrintedAt,
+          lastErrorAt: p.lastErrorAt,
+          ...c,
+          needsBridge,
+          bridgeOnline: !!bridge,
+        }),
         updatedByName: p.updatedByName,
         createdAt: p.createdAt,
       };
@@ -177,32 +228,55 @@ export class PosPrintersService {
   list(access: Access, q: PrinterQueryDto) {
     return this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, q.branchId);
-      const rows = await tx.posPrinter.findMany({ where: { branchId: b.id, ...(q.archived ? {} : { archivedAt: null }) }, orderBy: [{ archivedAt: { sort: 'desc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      const rows = await tx.posPrinter.findMany({
+        where: { branchId: b.id, ...(q.archived ? {} : { archivedAt: null }) },
+        orderBy: [{ archivedAt: { sort: 'desc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      });
       return this.views(tx, rows, [b.id]);
     });
   }
 
   private async checkRefs(tx: Tx, branchId: string, f: Fields, selfId: string | null, businessId: string) {
-    const dup = await tx.posPrinter.findFirst({ where: { branchId, archivedAt: null, name: { equals: f.name, mode: 'insensitive' }, ...(selfId ? { id: { not: selfId } } : {}) }, select: { id: true } });
+    const dup = await tx.posPrinter.findFirst({
+      where: {
+        branchId,
+        archivedAt: null,
+        name: { equals: f.name, mode: 'insensitive' },
+        ...(selfId ? { id: { not: selfId } } : {}),
+      },
+      select: { id: true },
+    });
     if (dup) throw bad('Bu şubede aynı adlı bir yazıcı var.', 'POS_PRINTER_NAME_TAKEN');
     if (f.bridgeTerminalId) {
-      const t = await tx.posTerminal.findUnique({ where: { id: f.bridgeTerminalId }, select: { branchId: true, revokedAt: true } });
+      const t = await tx.posTerminal.findUnique({
+        where: { id: f.bridgeTerminalId },
+        select: { branchId: true, revokedAt: true },
+      });
       if (!t || t.revokedAt || t.branchId !== branchId) throw bad('Köprü terminali aynı şubedeki bir terminal olmalı.', 'POS_BRIDGE_INVALID');
     }
     if (f.backupPrinterId) {
       if (f.backupPrinterId === selfId) throw bad('Yazıcı kendi yedeği olamaz.', 'POS_BACKUP_INVALID');
-      const b = await tx.posPrinter.findUnique({ where: { id: f.backupPrinterId }, select: { branchId: true, archivedAt: true, kind: true } });
+      const b = await tx.posPrinter.findUnique({
+        where: { id: f.backupPrinterId },
+        select: { branchId: true, archivedAt: true, kind: true },
+      });
       if (!b || b.archivedAt || b.branchId !== branchId || b.kind === 'KDS') throw bad('Yedek yazıcı aynı şubedeki etkin bir yazıcı olmalı (KDS olamaz).', 'POS_BACKUP_INVALID');
     }
     if (f.stationId) {
-      const s = await tx.posStation.findUnique({ where: { id: f.stationId }, select: { businessId: true, branchId: true, archivedAt: true } });
+      const s = await tx.posStation.findUnique({
+        where: { id: f.stationId },
+        select: { businessId: true, branchId: true, archivedAt: true },
+      });
       if (!s || s.archivedAt || s.businessId !== businessId || (s.branchId && s.branchId !== branchId)) throw bad('Mutfak istasyonu bulunamadı ya da bu şubenin değil.', 'POS_STATION_INVALID');
     }
   }
 
   /** Şubede tek varsayılan: yenisi seçilince öteki düşer. */
   private async clearDefault(tx: Tx, branchId: string, exceptId: string) {
-    await tx.posPrinter.updateMany({ where: { branchId, isDefault: true, id: { not: exceptId } }, data: { isDefault: false } });
+    await tx.posPrinter.updateMany({
+      where: { branchId, isDefault: true, id: { not: exceptId } },
+      data: { isDefault: false },
+    });
   }
 
   private data(f: Fields): Omit<Prisma.PosPrinterUncheckedCreateInput, 'accountId' | 'businessId' | 'branchId'> {
@@ -231,10 +305,32 @@ export class PosPrintersService {
       if (b.archivedAt) throw new NotFoundException('Şube bulunamadı.');
       const f = normalizePrinter(null, rest as Partial<Fields>);
       await this.checkRefs(tx, b.id, f, null, b.businessId);
-      const max = await tx.posPrinter.aggregate({ where: { branchId: b.id }, _max: { sortOrder: true } });
-      const p = await tx.posPrinter.create({ data: { ...this.data(f), accountId: access.accountId, businessId: b.businessId, branchId: b.id, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: null } });
+      const max = await tx.posPrinter.aggregate({
+        where: { branchId: b.id },
+        _max: { sortOrder: true },
+      });
+      const p = await tx.posPrinter.create({
+        data: {
+          ...this.data(f),
+          accountId: access.accountId,
+          businessId: b.businessId,
+          branchId: b.id,
+          sortOrder: (max._max.sortOrder ?? -1) + 1,
+          updatedByName: null,
+        },
+      });
       if (f.isDefault) await this.clearDefault(tx, b.id, p.id);
-      await auditPrinter(tx, access, { action: 'pos.printer_created', entityType: 'PosPrinter', entityId: p.id, meta: { branchId: b.id, name: p.name, kind: p.kind, connection: p.connection } });
+      await auditPrinter(tx, access, {
+        action: 'pos.printer_created',
+        entityType: 'PosPrinter',
+        entityId: p.id,
+        meta: {
+          branchId: b.id,
+          name: p.name,
+          kind: p.kind,
+          connection: p.connection,
+        },
+      });
       return { view: (await this.views(tx, [p], [b.id]))[0], branchId: b.id };
     });
     this.events.publish(res.branchId, { type: 'settings' });
@@ -245,14 +341,35 @@ export class PosPrintersService {
     const res = await this.db.run(access, async (tx) => {
       const prev = await this.load(tx, access, id);
       if (prev.archivedAt) throw bad('Arşivdeki yazıcı düzenlenemez; önce geri alın.', 'POS_PRINTER_ARCHIVED');
-      const f = normalizePrinter({ ...prev, settings: (prev.settings as Record<string, unknown> | null) ?? null }, dto as Partial<Fields>);
+      const f = normalizePrinter(
+        {
+          ...prev,
+          settings: (prev.settings as Record<string, unknown> | null) ?? null,
+        },
+        dto as Partial<Fields>,
+      );
       await this.checkRefs(tx, prev.branchId, f, id, prev.businessId);
-      const p = await tx.posPrinter.update({ where: { id }, data: this.data(f) });
+      const p = await tx.posPrinter.update({
+        where: { id },
+        data: this.data(f),
+      });
       if (f.isDefault) await this.clearDefault(tx, prev.branchId, id);
       // KDS'e dönen yazıcı başka yazıcının yedeği olamaz.
-      if (f.kind === 'KDS') await tx.posPrinter.updateMany({ where: { backupPrinterId: id }, data: { backupPrinterId: null } });
-      await auditPrinter(tx, access, { action: 'pos.printer_updated', entityType: 'PosPrinter', entityId: id, meta: { changes: Object.keys(dto) } });
-      return { view: (await this.views(tx, [p], [p.branchId]))[0], branchId: p.branchId };
+      if (f.kind === 'KDS')
+        await tx.posPrinter.updateMany({
+          where: { backupPrinterId: id },
+          data: { backupPrinterId: null },
+        });
+      await auditPrinter(tx, access, {
+        action: 'pos.printer_updated',
+        entityType: 'PosPrinter',
+        entityId: id,
+        meta: { changes: Object.keys(dto) },
+      });
+      return {
+        view: (await this.views(tx, [p], [p.branchId]))[0],
+        branchId: p.branchId,
+      };
     });
     this.events.publish(res.branchId, { type: 'settings' });
     return res.view;
@@ -261,24 +378,52 @@ export class PosPrintersService {
   order(access: Access, dto: PrinterOrderDto) {
     return this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, dto.branchId);
-      const rows = await tx.posPrinter.findMany({ where: { branchId: b.id }, select: { id: true } });
+      const rows = await tx.posPrinter.findMany({
+        where: { branchId: b.id },
+        select: { id: true },
+      });
       const own = new Set(rows.map((r) => r.id));
       if (dto.ids.some((id) => !own.has(id))) throw bad('Listede bu şubenin olmayan yazıcı var.');
       for (const [i, id] of dto.ids.entries()) await tx.posPrinter.update({ where: { id }, data: { sortOrder: i } });
-      const all = await tx.posPrinter.findMany({ where: { branchId: b.id, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      const all = await tx.posPrinter.findMany({
+        where: { branchId: b.id, archivedAt: null },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      });
       return this.views(tx, all, [b.id]);
     });
   }
 
   /** Arşivdeki yazıcıya bağlı yönlendirmeler, istasyon ve onu yedek gösteren yazıcılar. */
   private async bindings(tx: Tx, p: PosPrinter) {
-    const routes = await tx.posStationRoute.findMany({ where: { printerId: p.id } });
-    const items = await tx.posMenuItem.findMany({ where: { id: { in: routes.flatMap((r) => (r.menuItemId ? [r.menuItemId] : [])) } }, select: { id: true, name: true } });
-    const cats = await tx.posMenuCategory.findMany({ where: { id: { in: routes.flatMap((r) => (r.menuCategoryId ? [r.menuCategoryId] : [])) } }, select: { id: true, name: true } });
+    const routes = await tx.posStationRoute.findMany({
+      where: { printerId: p.id },
+    });
+    const items = await tx.posMenuItem.findMany({
+      where: {
+        id: { in: routes.flatMap((r) => (r.menuItemId ? [r.menuItemId] : [])) },
+      },
+      select: { id: true, name: true },
+    });
+    const cats = await tx.posMenuCategory.findMany({
+      where: {
+        id: {
+          in: routes.flatMap((r) => (r.menuCategoryId ? [r.menuCategoryId] : [])),
+        },
+      },
+      select: { id: true, name: true },
+    });
     const iName = new Map(items.map((i) => [i.id, i.name]));
     const cName = new Map(cats.map((c) => [c.id, c.name]));
-    const backupOf = await tx.posPrinter.findMany({ where: { backupPrinterId: p.id, archivedAt: null }, select: { id: true, name: true } });
-    const station = p.stationId ? await tx.posStation.findUnique({ where: { id: p.stationId }, select: { id: true, name: true } }) : null;
+    const backupOf = await tx.posPrinter.findMany({
+      where: { backupPrinterId: p.id, archivedAt: null },
+      select: { id: true, name: true },
+    });
+    const station = p.stationId
+      ? await tx.posStation.findUnique({
+          where: { id: p.stationId },
+          select: { id: true, name: true },
+        })
+      : null;
     return {
       routes: routes.map((r) => ({
         id: r.id,
@@ -296,9 +441,24 @@ export class PosPrintersService {
   async archive(access: Access, id: string) {
     const res = await this.db.run(access, async (tx) => {
       const p0 = await this.load(tx, access, id);
-      const p = p0.archivedAt ? p0 : await tx.posPrinter.update({ where: { id }, data: { archivedAt: new Date(), isDefault: false } });
-      if (!p0.archivedAt) await auditPrinter(tx, access, { action: 'pos.printer_archived', entityType: 'PosPrinter', entityId: id, meta: { name: p.name } });
-      return { printer: (await this.views(tx, [p], [p.branchId]))[0], ...(await this.bindings(tx, p)), branchId: p.branchId };
+      const p = p0.archivedAt
+        ? p0
+        : await tx.posPrinter.update({
+            where: { id },
+            data: { archivedAt: new Date(), isDefault: false },
+          });
+      if (!p0.archivedAt)
+        await auditPrinter(tx, access, {
+          action: 'pos.printer_archived',
+          entityType: 'PosPrinter',
+          entityId: id,
+          meta: { name: p.name },
+        });
+      return {
+        printer: (await this.views(tx, [p], [p.branchId]))[0],
+        ...(await this.bindings(tx, p)),
+        branchId: p.branchId,
+      };
     });
     this.events.publish(res.branchId, { type: 'settings' });
     const { branchId: _b, ...out } = res;
@@ -308,12 +468,34 @@ export class PosPrintersService {
   async restore(access: Access, id: string) {
     const res = await this.db.run(access, async (tx) => {
       const p0 = await this.load(tx, access, id);
-      if (!p0.archivedAt) return { view: (await this.views(tx, [p0], [p0.branchId]))[0], branchId: p0.branchId };
-      const dup = await tx.posPrinter.findFirst({ where: { branchId: p0.branchId, archivedAt: null, name: { equals: p0.name, mode: 'insensitive' } }, select: { id: true } });
+      if (!p0.archivedAt)
+        return {
+          view: (await this.views(tx, [p0], [p0.branchId]))[0],
+          branchId: p0.branchId,
+        };
+      const dup = await tx.posPrinter.findFirst({
+        where: {
+          branchId: p0.branchId,
+          archivedAt: null,
+          name: { equals: p0.name, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
       if (dup) throw bad('Bu şubede aynı adlı etkin bir yazıcı var; önce birinin adını değiştirin.', 'POS_PRINTER_NAME_TAKEN');
-      const p = await tx.posPrinter.update({ where: { id }, data: { archivedAt: null } });
-      await auditPrinter(tx, access, { action: 'pos.printer_restored', entityType: 'PosPrinter', entityId: id, meta: { name: p.name } });
-      return { view: (await this.views(tx, [p], [p.branchId]))[0], branchId: p.branchId };
+      const p = await tx.posPrinter.update({
+        where: { id },
+        data: { archivedAt: null },
+      });
+      await auditPrinter(tx, access, {
+        action: 'pos.printer_restored',
+        entityType: 'PosPrinter',
+        entityId: id,
+        meta: { name: p.name },
+      });
+      return {
+        view: (await this.views(tx, [p], [p.branchId]))[0],
+        branchId: p.branchId,
+      };
     });
     this.events.publish(res.branchId, { type: 'settings' });
     return res.view;
@@ -325,16 +507,45 @@ export class PosPrintersService {
       const from = await this.load(tx, access, id);
       const to = await tx.posPrinter.findUnique({ where: { id: toPrinterId } });
       if (!to || to.id === from.id || to.branchId !== from.branchId || to.archivedAt) throw bad('Hedef yazıcı aynı şubedeki başka bir etkin yazıcı olmalı.', 'POS_PRINTER_TARGET_INVALID');
-      const routes = await tx.posStationRoute.updateMany({ where: { printerId: from.id }, data: { printerId: to.id } });
-      const backups = await tx.posPrinter.updateMany({ where: { backupPrinterId: from.id, id: { not: to.id } }, data: { backupPrinterId: to.kind === 'KDS' ? null : to.id } });
+      const routes = await tx.posStationRoute.updateMany({
+        where: { printerId: from.id },
+        data: { printerId: to.id },
+      });
+      const backups = await tx.posPrinter.updateMany({
+        where: { backupPrinterId: from.id, id: { not: to.id } },
+        data: { backupPrinterId: to.kind === 'KDS' ? null : to.id },
+      });
       let stationMoved = false;
       if (from.stationId && !to.stationId) {
-        await tx.posPrinter.update({ where: { id: to.id }, data: { stationId: from.stationId } });
-        await tx.posPrinter.update({ where: { id: from.id }, data: { stationId: null } });
+        await tx.posPrinter.update({
+          where: { id: to.id },
+          data: { stationId: from.stationId },
+        });
+        await tx.posPrinter.update({
+          where: { id: from.id },
+          data: { stationId: null },
+        });
         stationMoved = true;
       }
-      await auditPrinter(tx, access, { action: 'pos.printer_routes_moved', entityType: 'PosPrinter', entityId: from.id, meta: { to: to.id, routes: routes.count, backups: backups.count, stationMoved } });
-      return { moved: { routes: routes.count, backups: backups.count, station: stationMoved }, branchId: from.branchId };
+      await auditPrinter(tx, access, {
+        action: 'pos.printer_routes_moved',
+        entityType: 'PosPrinter',
+        entityId: from.id,
+        meta: {
+          to: to.id,
+          routes: routes.count,
+          backups: backups.count,
+          stationMoved,
+        },
+      });
+      return {
+        moved: {
+          routes: routes.count,
+          backups: backups.count,
+          station: stationMoved,
+        },
+        branchId: from.branchId,
+      };
     });
     this.events.publish(res.branchId, { type: 'settings' });
     return res.moved;
@@ -345,10 +556,21 @@ export class PosPrintersService {
       const p0 = await this.load(tx, access, id);
       if (p0.archivedAt) throw bad('Arşivdeki yazıcı varsayılan yapılamaz.', 'POS_PRINTER_ARCHIVED');
       if (p0.kind === 'KDS' || p0.deviceType === 'LABEL') throw bad('Mutfak ekranı ya da etiket yazıcısı varsayılan yapılamaz.', 'POS_PRINTER_DEFAULT_INVALID');
-      const p = await tx.posPrinter.update({ where: { id }, data: { isDefault: true } });
+      const p = await tx.posPrinter.update({
+        where: { id },
+        data: { isDefault: true },
+      });
       await this.clearDefault(tx, p.branchId, p.id);
-      await auditPrinter(tx, access, { action: 'pos.printer_default', entityType: 'PosPrinter', entityId: id, meta: { name: p.name } });
-      return { view: (await this.views(tx, [p], [p.branchId]))[0], branchId: p.branchId };
+      await auditPrinter(tx, access, {
+        action: 'pos.printer_default',
+        entityType: 'PosPrinter',
+        entityId: id,
+        meta: { name: p.name },
+      });
+      return {
+        view: (await this.views(tx, [p], [p.branchId]))[0],
+        branchId: p.branchId,
+      };
     });
     this.events.publish(res.branchId, { type: 'settings' });
     return res.view;
@@ -361,9 +583,29 @@ export class PosPrintersService {
       if (p.archivedAt) throw bad('Arşivdeki yazıcı denenemez.', 'POS_PRINTER_ARCHIVED');
       if (p.kind === 'KDS') throw bad('Mutfak ekranına deneme çıktısı gönderilemez.', 'POS_PRINTER_IS_KDS');
       const b = await loadBranch(tx, p.branchId);
-      const me = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
-      const doc = testDocument({ printerName: p.name, connection: p.connection, columns: p.columns, branchName: b.name, businessName: b.business.name, staffName: me?.fullName ?? null, at: new Date(), timezone: b.timezone ?? b.business.timezone });
-      const r = await this.queue.enqueue(tx, { accountId: access.accountId, branchId: p.branchId, printerId: p.id, kind: 'TEST', document: doc, copies: 1, createdByName: me?.fullName ?? null });
+      const me = await tx.user.findUnique({
+        where: { id: access.userId },
+        select: { fullName: true },
+      });
+      const doc = testDocument({
+        printerName: p.name,
+        connection: p.connection,
+        columns: p.columns,
+        branchName: b.name,
+        businessName: b.business.name,
+        staffName: me?.fullName ?? null,
+        at: new Date(),
+        timezone: b.timezone ?? b.business.timezone,
+      });
+      const r = await this.queue.enqueue(tx, {
+        accountId: access.accountId,
+        branchId: p.branchId,
+        printerId: p.id,
+        kind: 'TEST',
+        document: doc,
+        copies: 1,
+        createdByName: me?.fullName ?? null,
+      });
       return { jobId: r.id, status: r.status };
     });
   }
@@ -376,13 +618,34 @@ export class PosPrintersService {
       const where: Prisma.PosPrintJobWhereInput = { branchId: b.id };
       if (q.status) where.status = q.status;
       if (q.printerId) where.OR = [{ printerId: q.printerId }, { originalPrinterId: q.printerId }];
-      if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lt: new Date(q.to) } : {}) };
-      const rows = await tx.posPrintJob.findMany({ where, orderBy: { createdAt: 'desc' }, take: 300 });
-      const names = await this.queue.printerNames(tx, rows.flatMap((r) => [r.printerId, r.originalPrinterId ?? '']));
-      const counts = await tx.posPrintJob.groupBy({ by: ['status'], where: { branchId: b.id, createdAt: { gte: new Date(Date.now() - 24 * 3_600_000) } }, _count: { _all: true } });
+      if (q.from || q.to)
+        where.createdAt = {
+          ...(q.from ? { gte: new Date(q.from) } : {}),
+          ...(q.to ? { lt: new Date(q.to) } : {}),
+        };
+      const rows = await tx.posPrintJob.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: 300,
+      });
+      const names = await this.queue.printerNames(
+        tx,
+        rows.flatMap((r) => [r.printerId, r.originalPrinterId ?? '']),
+      );
+      const counts = await tx.posPrintJob.groupBy({
+        by: ['status'],
+        where: {
+          branchId: b.id,
+          createdAt: { gte: new Date(Date.now() - 24 * 3_600_000) },
+        },
+        _count: { _all: true },
+      });
       return {
         summary: Object.fromEntries(counts.map((c) => [c.status, c._count._all])),
-        items: rows.map((r) => ({ ...jobView(r, names.get(r.printerId) ?? null), originalPrinterName: r.originalPrinterId ? (names.get(r.originalPrinterId) ?? null) : null })),
+        items: rows.map((r) => ({
+          ...jobView(r, names.get(r.printerId) ?? null),
+          originalPrinterName: r.originalPrinterId ? (names.get(r.originalPrinterId) ?? null) : null,
+        })),
       };
     });
   }
@@ -394,13 +657,21 @@ export class PosPrintersService {
       if (!j) throw new NotFoundException('Yazdırma işi bulunamadı.');
       await this.branch(tx, access, j.branchId);
       const names = await this.queue.printerNames(tx, [j.printerId]);
-      return { ...jobView(j, names.get(j.printerId) ?? null), content: j.content, document: j.document, history: j.history ?? [] };
+      return {
+        ...jobView(j, names.get(j.printerId) ?? null),
+        content: j.content,
+        document: j.document,
+        history: j.history ?? [],
+      };
     });
   }
 
   async manual(access: Access, id: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }) {
     const branchId = await this.db.run(access, async (tx) => {
-      const j = await tx.posPrintJob.findUnique({ where: { id }, select: { branchId: true } });
+      const j = await tx.posPrintJob.findUnique({
+        where: { id },
+        select: { branchId: true },
+      });
       if (!j) throw new NotFoundException('Yazdırma işi bulunamadı.');
       await this.branch(tx, access, j.branchId);
       return j.branchId;

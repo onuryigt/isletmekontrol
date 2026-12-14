@@ -7,6 +7,4 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   WHERE j.status IN ('PENDING', 'DISPATCHED')
      OR (j.status = 'FAILED' AND j.next_attempt_at IS NOT NULL)
 $$;
--- Not: diğer *_account_ids işlevlerinden farklı olarak PUBLIC'ten geri
--- alınmadı; uygulama rolüne yetki scripts/apply-app-role.js'e eklenince
--- `REVOKE ALL ON FUNCTION pos_print_queue_account_ids() FROM PUBLIC;` yapılabilir.
+REVOKE ALL ON FUNCTION pos_print_queue_account_ids() FROM PUBLIC;

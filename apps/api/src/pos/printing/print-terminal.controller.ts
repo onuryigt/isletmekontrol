@@ -74,7 +74,9 @@ export class PosPrintTerminalController {
   @HttpCode(200)
   async drawerPayment(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: DrawerPaymentDto) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
-    return this.drawer.openForPayment(ctx, dto.ticketId, dto.paymentMethodId, { clientRequestId: dto.clientRequestId });
+    return this.drawer.openForPayment(ctx, dto.ticketId, dto.paymentMethodId, {
+      clientRequestId: dto.clientRequestId,
+    });
   }
 
   /** Tartıdan ağırlık oku: `{ weightKg, stable, canAdd, warning }`. */

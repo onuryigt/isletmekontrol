@@ -82,7 +82,12 @@ export class PosBridgeController {
       res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
     };
     res.write('retry: 3000\n\n');
-    send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, bridgeId: conn.bridgeId });
+    send('hello', {
+      serverNow: new Date().toISOString(),
+      terminalId: ctx.terminalId,
+      branchId: ctx.branchId,
+      bridgeId: conn.bridgeId,
+    });
     const detach = this.registry.attach(ctx.terminalId, send);
     const ping = setInterval(() => {
       send('ping', { serverNow: new Date().toISOString() });

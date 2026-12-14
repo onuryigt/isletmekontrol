@@ -19,6 +19,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { PrismaService } from '../../db/prisma.service';
+import { pressButton } from '../kitchen/waiter-calls.service';
 import type { TerminalCtx } from '../pos-auth.service';
 import { BridgeConn, COMMAND_CAPABILITY, EMPTY_CAPABILITIES, parseCapabilities, PosBridgeRegistry } from './bridge-registry';
 import { BridgeAckDto, BridgeCommandResultDto, BridgeEventDto, BridgeHelloDto } from './bridge.dto';
@@ -44,9 +45,10 @@ let bellPressHandler: BridgeEventHandler | null = null;
 let barcodeHandler: BridgeEventHandler | null = null;
 
 /**
- * Masadaki kablosuz zilin basılması (`BELL_PRESS`, payload `{ buttonId | code, ... }`).
- * Garson çağrısı modülü (kitchen/) açılışta kaydeder; kayıtlı değilse olay
- * `{ ok: false, errorCode: 'UNSUPPORTED' }` ile yanıtlanır.
+ * Masadaki kablosuz zilin basılması (`BELL_PRESS`, payload `{ code | buttonId, ... }`).
+ * Varsayılan: garson çağrısı modülünün `pressButton(accountId, branchId, code)`'u
+ * (kitchen/waiter-calls.service.ts). Bu işlev onu değiştirir (test, başka modül);
+ * null verilince varsayılana döner.
  */
 export function setBellPressHandler(fn: BridgeEventHandler | null) {
   bellPressHandler = fn;
@@ -134,16 +136,48 @@ export class PosBridgeService {
     const { bridge, printers } = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const bridge = await tx.posBridge.upsert({
         where: { terminalId: ctx.terminalId },
-        create: { accountId: ctx.accountId, branchId: ctx.branchId, terminalId: ctx.terminalId, version: dto.version ?? null, platform: dto.platform ?? null, capabilities: capabilities as unknown as Prisma.InputJsonValue, lastHelloAt: now, lastSeenAt: now },
-        update: { branchId: ctx.branchId, version: dto.version ?? null, platform: dto.platform ?? null, capabilities: capabilities as unknown as Prisma.InputJsonValue, lastHelloAt: now, lastSeenAt: now, lastError: null },
+        create: {
+          accountId: ctx.accountId,
+          branchId: ctx.branchId,
+          terminalId: ctx.terminalId,
+          version: dto.version ?? null,
+          platform: dto.platform ?? null,
+          capabilities: capabilities as unknown as Prisma.InputJsonValue,
+          lastHelloAt: now,
+          lastSeenAt: now,
+        },
+        update: {
+          branchId: ctx.branchId,
+          version: dto.version ?? null,
+          platform: dto.platform ?? null,
+          capabilities: capabilities as unknown as Prisma.InputJsonValue,
+          lastHelloAt: now,
+          lastSeenAt: now,
+          lastError: null,
+        },
       });
       const printers = await tx.posPrinter.findMany({
-        where: { branchId: ctx.branchId, archivedAt: null, kind: { not: 'KDS' }, connection: { in: BRIDGE_CONNECTIONS }, OR: [{ bridgeTerminalId: null }, { bridgeTerminalId: ctx.terminalId }] },
+        where: {
+          branchId: ctx.branchId,
+          archivedAt: null,
+          kind: { not: 'KDS' },
+          connection: { in: BRIDGE_CONNECTIONS },
+          OR: [{ bridgeTerminalId: null }, { bridgeTerminalId: ctx.terminalId }],
+        },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       });
       return { bridge, printers };
     });
-    const conn = this.registry.upsert({ accountId: ctx.accountId, branchId: ctx.branchId, terminalId: ctx.terminalId, terminalName: ctx.terminalName, bridgeId: bridge.id, version: dto.version ?? null, platform: dto.platform ?? null, capabilities });
+    const conn = this.registry.upsert({
+      accountId: ctx.accountId,
+      branchId: ctx.branchId,
+      terminalId: ctx.terminalId,
+      terminalName: ctx.terminalName,
+      bridgeId: bridge.id,
+      version: dto.version ?? null,
+      platform: dto.platform ?? null,
+      capabilities,
+    });
     return {
       bridgeId: bridge.id,
       terminalId: ctx.terminalId,
@@ -174,13 +208,35 @@ export class PosBridgeService {
       return live;
     }
     const row = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posBridge.findUnique({ where: { terminalId: ctx.terminalId } }));
-    if (!row) throw new BadRequestException({ statusCode: 400, code: 'POS_BRIDGE_HELLO_REQUIRED', message: 'Önce köprü el sıkışması (hello) gerekli.' });
-    return this.registry.upsert({ accountId: ctx.accountId, branchId: ctx.branchId, terminalId: ctx.terminalId, terminalName: ctx.terminalName, bridgeId: row.id, version: row.version, platform: row.platform, capabilities: parseCapabilities(row.capabilities ?? EMPTY_CAPABILITIES) });
+    if (!row)
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'POS_BRIDGE_HELLO_REQUIRED',
+        message: 'Önce köprü el sıkışması (hello) gerekli.',
+      });
+    return this.registry.upsert({
+      accountId: ctx.accountId,
+      branchId: ctx.branchId,
+      terminalId: ctx.terminalId,
+      terminalName: ctx.terminalName,
+      bridgeId: row.id,
+      version: row.version,
+      platform: row.platform,
+      capabilities: parseCapabilities(row.capabilities ?? EMPTY_CAPABILITIES),
+    });
   }
 
   async seen(ctx: TerminalCtx, error?: string | null) {
     await this.db
-      .run({ accountId: ctx.accountId }, (tx) => tx.posBridge.updateMany({ where: { terminalId: ctx.terminalId }, data: { lastSeenAt: new Date(), ...(error !== undefined ? { lastError: error } : {}) } }))
+      .run({ accountId: ctx.accountId }, (tx) =>
+        tx.posBridge.updateMany({
+          where: { terminalId: ctx.terminalId },
+          data: {
+            lastSeenAt: new Date(),
+            ...(error !== undefined ? { lastError: error } : {}),
+          },
+        }),
+      )
       .catch(() => undefined);
   }
 
@@ -189,20 +245,49 @@ export class PosBridgeService {
   async jobs(ctx: TerminalCtx) {
     await this.connFor(ctx);
     await this.seen(ctx);
-    return { jobs: await this.queue.pullForBridge(ctx.accountId, ctx.branchId, ctx.terminalId) };
+    return {
+      jobs: await this.queue.pullForBridge(ctx.accountId, ctx.branchId, ctx.terminalId),
+    };
   }
 
   async ack(ctx: TerminalCtx, jobId: string, dto: BridgeAckDto) {
     await this.connFor(ctx);
-    const res = await this.queue.ack(ctx.accountId, jobId, { attempt: dto.attempt, status: dto.status, errorCode: dto.errorCode ?? null, error: dto.error ?? null }, new Date(), (job) => {
-      if (job.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_PRINT_JOB_NOT_FOUND', message: 'Yazdırma işi bulunamadı.' });
-      // Başka köprüye gönderilmiş işin onayı (eski bağlantı) yalnız PRINTED ise kabul edilir: fiş basıldıysa bir daha basılmasın.
-      if (job.bridgeTerminalId && job.bridgeTerminalId !== ctx.terminalId && dto.status !== 'PRINTED') {
-        throw new ForbiddenException({ statusCode: 403, code: 'POS_BRIDGE_NOT_ASSIGNED', message: 'Bu iş başka köprüye gönderildi.' });
-      }
-    });
+    const res = await this.queue.ack(
+      ctx.accountId,
+      jobId,
+      {
+        attempt: dto.attempt,
+        status: dto.status,
+        errorCode: dto.errorCode ?? null,
+        error: dto.error ?? null,
+      },
+      new Date(),
+      (job) => {
+        if (job.branchId !== ctx.branchId)
+          throw new NotFoundException({
+            statusCode: 404,
+            code: 'POS_PRINT_JOB_NOT_FOUND',
+            message: 'Yazdırma işi bulunamadı.',
+          });
+        // Başka köprüye gönderilmiş işin onayı (eski bağlantı) yalnız PRINTED ise kabul edilir: fiş basıldıysa bir daha basılmasın.
+        if (job.bridgeTerminalId && job.bridgeTerminalId !== ctx.terminalId && dto.status !== 'PRINTED') {
+          throw new ForbiddenException({
+            statusCode: 403,
+            code: 'POS_BRIDGE_NOT_ASSIGNED',
+            message: 'Bu iş başka köprüye gönderildi.',
+          });
+        }
+      },
+    );
     await this.seen(ctx);
-    return { id: jobId, ok: true, applied: res.applied, ignored: res.ignored ?? null, status: res.job.status, attempt: res.job.attempts };
+    return {
+      id: jobId,
+      ok: true,
+      applied: res.applied,
+      ignored: res.ignored ?? null,
+      status: res.job.status,
+      attempt: res.job.attempts,
+    };
   }
 
   // ---------------------------------------------------------------- komutlar
@@ -217,13 +302,18 @@ export class PosBridgeService {
     const now = new Date();
     const prep = await this.db.run({ accountId: input.accountId }, async (tx) => {
       if (input.clientRequestId) {
-        const hit = await tx.posDeviceCommand.findFirst({ where: { clientRequestId: input.clientRequestId } });
+        const hit = await tx.posDeviceCommand.findFirst({
+          where: { clientRequestId: input.clientRequestId },
+        });
         if (hit) return { existing: hit };
       }
       // Hedef köprü: isteyen terminalin köprüsü; o yoksa terminalin kendisi; o da değilse şubedeki uygun köprü.
       let preferred: string | null = null;
       if (input.requestedTerminalId) {
-        const t = await tx.posTerminal.findUnique({ where: { id: input.requestedTerminalId }, select: { bridgeTerminalId: true } });
+        const t = await tx.posTerminal.findUnique({
+          where: { id: input.requestedTerminalId },
+          select: { bridgeTerminalId: true },
+        });
         preferred = t?.bridgeTerminalId ?? (this.registry.get(input.requestedTerminalId) ? input.requestedTerminalId : null);
       }
       const cap = COMMAND_CAPABILITY[input.type];
@@ -270,29 +360,63 @@ export class PosBridgeService {
         skipDuplicates: true,
       });
       const row = await tx.posDeviceCommand.findUnique({ where: { id } });
-      if (!row && input.clientRequestId) return { existing: await tx.posDeviceCommand.findFirstOrThrow({ where: { clientRequestId: input.clientRequestId } }) };
+      if (!row && input.clientRequestId)
+        return {
+          existing: await tx.posDeviceCommand.findFirstOrThrow({
+            where: { clientRequestId: input.clientRequestId },
+          }),
+        };
       return { row: row!, target };
     });
     if ('existing' in prep && prep.existing) return commandView(prep.existing, true);
-    const { row, target } = prep as { row: Prisma.PosDeviceCommandGetPayload<object>; target: BridgeConn | null };
+    const { row, target } = prep as {
+      row: Prisma.PosDeviceCommandGetPayload<object>;
+      target: BridgeConn | null;
+    };
     if (!target || row.status !== 'PENDING') return commandView(row);
 
     const waiting = this.registry.waitCommand(row.id, input.timeoutMs ?? this.commandTimeoutMs);
-    const pushed = this.registry.push(target.terminalId, 'command', { id: row.id, type: row.type, payload: row.payload ?? {} });
+    const pushed = this.registry.push(target.terminalId, 'command', {
+      id: row.id,
+      type: row.type,
+      payload: row.payload ?? {},
+    });
     if (!pushed) {
-      this.registry.resolveCommand(row.id, { ok: false, errorCode: 'NO_BRIDGE', error: 'Köprü bağlantısı koptu.' });
+      this.registry.resolveCommand(row.id, {
+        ok: false,
+        errorCode: 'NO_BRIDGE',
+        error: 'Köprü bağlantısı koptu.',
+      });
     } else {
-      await this.db.run({ accountId: input.accountId }, (tx) => tx.posDeviceCommand.updateMany({ where: { id: row.id, status: 'PENDING' }, data: { status: 'SENT', sentAt: new Date() } }));
+      await this.db.run({ accountId: input.accountId }, (tx) =>
+        tx.posDeviceCommand.updateMany({
+          where: { id: row.id, status: 'PENDING' },
+          data: { status: 'SENT', sentAt: new Date() },
+        }),
+      );
     }
     const answer = await waiting;
     const final = await this.db.run({ accountId: input.accountId }, async (tx) => {
       if (!answer) {
         await tx.posDeviceCommand.updateMany({
           where: { id: row.id, status: { in: ['PENDING', 'SENT'] } },
-          data: { status: 'TIMEOUT', errorCode: 'TIMEOUT', error: 'Köprü 5 sn içinde yanıt vermedi.', respondedAt: new Date() },
+          data: {
+            status: 'TIMEOUT',
+            errorCode: 'TIMEOUT',
+            error: 'Köprü 5 sn içinde yanıt vermedi.',
+            respondedAt: new Date(),
+          },
         });
       } else if (!pushed) {
-        await tx.posDeviceCommand.updateMany({ where: { id: row.id }, data: { status: 'NO_BRIDGE', errorCode: 'NO_BRIDGE', error: answer.error ?? null, respondedAt: new Date() } });
+        await tx.posDeviceCommand.updateMany({
+          where: { id: row.id },
+          data: {
+            status: 'NO_BRIDGE',
+            errorCode: 'NO_BRIDGE',
+            error: answer.error ?? null,
+            respondedAt: new Date(),
+          },
+        });
       }
       return tx.posDeviceCommand.findUniqueOrThrow({ where: { id: row.id } });
     });
@@ -306,17 +430,52 @@ export class PosBridgeService {
     const now = new Date();
     const row = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const c = await tx.posDeviceCommand.findUnique({ where: { id } });
-      if (!c || c.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_DEVICE_COMMAND_NOT_FOUND', message: 'Komut bulunamadı.' });
-      if (c.bridgeTerminalId && c.bridgeTerminalId !== ctx.terminalId) throw new ForbiddenException({ statusCode: 403, code: 'POS_BRIDGE_NOT_ASSIGNED', message: 'Bu komut başka köprüye gönderildi.' });
+      if (!c || c.branchId !== ctx.branchId)
+        throw new NotFoundException({
+          statusCode: 404,
+          code: 'POS_DEVICE_COMMAND_NOT_FOUND',
+          message: 'Komut bulunamadı.',
+        });
+      if (c.bridgeTerminalId && c.bridgeTerminalId !== ctx.terminalId)
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'POS_BRIDGE_NOT_ASSIGNED',
+          message: 'Bu komut başka köprüye gönderildi.',
+        });
       const result = (dto.data ?? null) as Prisma.InputJsonValue | null;
       if (c.status === 'PENDING' || c.status === 'SENT') {
-        return tx.posDeviceCommand.update({ where: { id }, data: { status, errorCode, error: dto.error ?? null, result: result ?? Prisma.JsonNull, respondedAt: now } });
+        return tx.posDeviceCommand.update({
+          where: { id },
+          data: {
+            status,
+            errorCode,
+            error: dto.error ?? null,
+            result: result ?? Prisma.JsonNull,
+            respondedAt: now,
+          },
+        });
       }
       // Geç gelen yanıt (zaman aşımından sonra): durumu değiştirmez, sonucu saklar.
-      if (!c.result) return tx.posDeviceCommand.update({ where: { id }, data: { result: { late: true, ok: dto.ok, errorCode, data: result } as Prisma.InputJsonValue } });
+      if (!c.result)
+        return tx.posDeviceCommand.update({
+          where: { id },
+          data: {
+            result: {
+              late: true,
+              ok: dto.ok,
+              errorCode,
+              data: result,
+            } as Prisma.InputJsonValue,
+          },
+        });
       return c;
     });
-    this.registry.resolveCommand(id, { ok: dto.ok, errorCode, error: dto.error ?? null, data: dto.data });
+    this.registry.resolveCommand(id, {
+      ok: dto.ok,
+      errorCode,
+      error: dto.error ?? null,
+      data: dto.data,
+    });
     await this.seen(ctx);
     return { id, ok: true, status: row.status };
   }
@@ -327,32 +486,65 @@ export class PosBridgeService {
     const conn = await this.connFor(ctx);
     await this.seen(ctx);
     const payload = dto.payload ?? {};
-    const args: BridgeEventArgs = { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, bridgeTerminalId: ctx.terminalId, payload, at: new Date() };
+    const args: BridgeEventArgs = {
+      accountId: ctx.accountId,
+      businessId: ctx.businessId,
+      branchId: ctx.branchId,
+      bridgeTerminalId: ctx.terminalId,
+      payload,
+      at: new Date(),
+    };
     switch (dto.type) {
       case 'BELL_PRESS': {
-        if (!bellPressHandler) return { type: dto.type, ok: false, errorCode: 'UNSUPPORTED', error: 'Masa zili bu sunucuda tanımlı değil.' };
+        const code = String(payload.code ?? payload.buttonId ?? '').trim().slice(0, 100);
+        if (!code && !bellPressHandler) return { type: dto.type, ok: false, errorCode: 'BAD_READING', error: 'Zil kodu boş.' };
         try {
-          return { type: dto.type, ok: true, data: (await bellPressHandler(args)) ?? null };
+          const data = bellPressHandler ? await bellPressHandler(args) : await pressButton(ctx.accountId, ctx.branchId, code);
+          if (data === null) return { type: dto.type, ok: false, errorCode: 'UNKNOWN_BUTTON', error: `Tanımsız zil: ${code}.` };
+          return { type: dto.type, ok: true, data: data ?? null };
         } catch (e) {
           const body = (e as { getResponse?: () => unknown }).getResponse?.() as { code?: string; message?: string } | undefined;
-          return { type: dto.type, ok: false, errorCode: body?.code ?? 'DRIVER_ERROR', error: body?.message ?? (e as Error).message };
+          if (!body) return { type: dto.type, ok: false, errorCode: 'UNSUPPORTED', error: 'Masa zili bu sunucuda tanımlı değil.' };
+          return { type: dto.type, ok: false, errorCode: body.code ?? 'DRIVER_ERROR', error: body.message ?? (e as Error).message };
         }
       }
       case 'SCALE': {
         const weightKg = Number(payload.weightKg);
-        if (!Number.isFinite(weightKg) || weightKg < 0 || weightKg > 1000) return { type: dto.type, ok: false, errorCode: 'BAD_READING', error: 'Geçersiz tartı okuması.' };
-        this.registry.lastScale.set(conn.terminalId, { weightKg, stable: payload.stable === true, at: args.at.toISOString(), bridgeTerminalId: conn.terminalId });
+        if (!Number.isFinite(weightKg) || weightKg < 0 || weightKg > 1000)
+          return {
+            type: dto.type,
+            ok: false,
+            errorCode: 'BAD_READING',
+            error: 'Geçersiz tartı okuması.',
+          };
+        this.registry.lastScale.set(conn.terminalId, {
+          weightKg,
+          stable: payload.stable === true,
+          at: args.at.toISOString(),
+          bridgeTerminalId: conn.terminalId,
+        });
         return { type: dto.type, ok: true };
       }
       case 'BARCODE': {
         const code = typeof payload.code === 'string' ? payload.code.trim().slice(0, 100) : '';
-        if (!code) return { type: dto.type, ok: false, errorCode: 'BAD_READING', error: 'Barkod boş.' };
+        if (!code)
+          return {
+            type: dto.type,
+            ok: false,
+            errorCode: 'BAD_READING',
+            error: 'Barkod boş.',
+          };
         if (!barcodeHandler) return { type: dto.type, ok: true, forwarded: false };
         await barcodeHandler({ ...args, payload: { ...payload, code } });
         return { type: dto.type, ok: true, forwarded: true };
       }
       default:
-        return { type: dto.type, ok: false, errorCode: 'UNSUPPORTED', error: `Bilinmeyen olay türü: ${dto.type}.` };
+        return {
+          type: dto.type,
+          ok: false,
+          errorCode: 'UNSUPPORTED',
+          error: `Bilinmeyen olay türü: ${dto.type}.`,
+        };
     }
   }
 

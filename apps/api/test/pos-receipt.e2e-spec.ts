@@ -45,7 +45,7 @@ describe('POS-6 fiş şablonları ve yazdırma ayarları', () => {
     expect(list.kinds.map((k: any) => k.kind)).toEqual(['BILL', 'KITCHEN', 'VOID', 'MOVE', 'REPORT', 'LABEL']);
     expect(list.kinds.every((k: any) => k.builtinActive && !k.templates.length)).toBe(true);
     // Başka hesabın işletmesi.
-    await api().get(T()).query({ businessId: w.B.businessId }).expect(403);
+    await api().get(T()).query({ businessId: w.B.businessId }).expect(404);
   });
 
   it('oluştur, kaydet (sürüm ve 409), sürümler, sürüme dön, varsayılana dön, kopyala', async () => {

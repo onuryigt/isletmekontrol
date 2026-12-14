@@ -34,7 +34,16 @@ export interface BridgeCapabilities {
   ecr: unknown[];
 }
 
-export const EMPTY_CAPABILITIES: BridgeCapabilities = { print: [], drawer: false, bell: false, barcode: false, scale: false, customerDisplay: false, beep: false, ecr: [] };
+export const EMPTY_CAPABILITIES: BridgeCapabilities = {
+  print: [],
+  drawer: false,
+  bell: false,
+  barcode: false,
+  scale: false,
+  customerDisplay: false,
+  beep: false,
+  ecr: [],
+};
 
 /** Gelen yetenek nesnesini güvenli biçime çevirir (bilinmeyen alanlar atılır). */
 export function parseCapabilities(raw: unknown): BridgeCapabilities {
@@ -116,7 +125,11 @@ export class PosBridgeRegistry {
 
   upsert(c: Omit<BridgeConn, 'streams' | 'lastSeenAt'>, now = Date.now()): BridgeConn {
     const prev = this.bridges.get(c.terminalId);
-    const conn: BridgeConn = { ...c, lastSeenAt: now, streams: prev?.streams ?? new Set() };
+    const conn: BridgeConn = {
+      ...c,
+      lastSeenAt: now,
+      streams: prev?.streams ?? new Set(),
+    };
     this.bridges.set(c.terminalId, conn);
     return conn;
   }
@@ -174,7 +187,15 @@ export class PosBridgeRegistry {
    * Yazıcıyı basabilecek çevrimiçi köprü. Canlı akışı açık olan önce gelir
    * (iş hemen itilir); yalnız çekme kipindeki köprü işi kendisi çeker.
    */
-  findForPrinter(printer: { id: string; name: string; branchId: string; bridgeTerminalId: string | null }, now = Date.now()): { conn: BridgeConn; push: boolean } | null {
+  findForPrinter(
+    printer: {
+      id: string;
+      name: string;
+      branchId: string;
+      bridgeTerminalId: string | null;
+    },
+    now = Date.now(),
+  ): { conn: BridgeConn; push: boolean } | null {
     const able = this.forBranch(printer.branchId, now).filter((c) => this.canPrint(c, printer));
     const streaming = able.find((c) => this.isStreaming(c));
     if (streaming) return { conn: streaming, push: true };

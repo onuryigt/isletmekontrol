@@ -36,8 +36,21 @@ export interface DrawerSummary {
 
 /** Çekmece açılış özeti (X/Z raporu bunu kullanır). */
 export async function drawerSummary(tx: Tx, branchId: string, from: Date, to: Date): Promise<DrawerSummary> {
-  const rows = await tx.posDeviceCommand.findMany({ where: { branchId, type: 'DRAWER_OPEN', createdAt: { gte: from, lt: to } }, select: { reason: true, status: true } });
-  const s: DrawerSummary = { total: rows.length, opened: 0, noSale: 0, noSaleOpened: 0, sale: 0, refund: 0, cashIn: 0, cashOut: 0, failed: 0 };
+  const rows = await tx.posDeviceCommand.findMany({
+    where: { branchId, type: 'DRAWER_OPEN', createdAt: { gte: from, lt: to } },
+    select: { reason: true, status: true },
+  });
+  const s: DrawerSummary = {
+    total: rows.length,
+    opened: 0,
+    noSale: 0,
+    noSaleOpened: 0,
+    sale: 0,
+    refund: 0,
+    cashIn: 0,
+    cashOut: 0,
+    failed: 0,
+  };
   for (const r of rows) {
     const ok = r.status === 'OK';
     if (ok) s.opened += 1;
@@ -53,7 +66,10 @@ export async function drawerSummary(tx: Tx, branchId: string, from: Date, to: Da
   return s;
 }
 
-type PaymentCtx = TerminalCtx & { membershipId?: string | null; staffName?: string | null };
+type PaymentCtx = TerminalCtx & {
+  membershipId?: string | null;
+  staffName?: string | null;
+};
 
 let instance: PosDrawerService | null = null;
 
@@ -80,8 +96,17 @@ export class PosDrawerService implements OnModuleInit {
   }
 
   async openManual(ctx: StaffCtx, dto: DrawerOpenDto): Promise<CommandView> {
-    if (!ctx.access.coversBranch('POS_CASH_DRAWER', { id: ctx.branchId, businessId: ctx.businessId })) {
-      throw new ForbiddenException({ statusCode: 403, code: 'POS_DRAWER_NOT_ALLOWED', message: 'Para çekmecesini elle açma yetkiniz yok.' });
+    if (
+      !ctx.access.coversBranch('POS_CASH_DRAWER', {
+        id: ctx.branchId,
+        businessId: ctx.businessId,
+      })
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'POS_DRAWER_NOT_ALLOWED',
+        message: 'Para çekmecesini elle açma yetkiniz yok.',
+      });
     }
     return this.bridge.sendCommand({
       accountId: ctx.accountId,
@@ -99,11 +124,32 @@ export class PosDrawerService implements OnModuleInit {
 
   async openForPayment(ctx: PaymentCtx, ticketId: string, paymentMethodId: string, opts: { clientRequestId?: string | null } = {}): Promise<CommandView> {
     await this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const ticket = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true } });
-      if (!ticket || ticket.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon bulunamadı.' });
-      const m = await tx.posPaymentMethod.findUnique({ where: { id: paymentMethodId }, select: { businessId: true, openDrawer: true } });
-      if (!m || m.businessId !== ctx.businessId) throw new NotFoundException({ statusCode: 404, code: 'POS_PAYMENT_METHOD_NOT_FOUND', message: 'Ödeme yöntemi bulunamadı.' });
-      if (!m.openDrawer) throw new BadRequestException({ statusCode: 400, code: 'POS_DRAWER_NOT_FLAGGED', message: 'Bu ödeme yönteminde çekmece açılmıyor.' });
+      const ticket = await tx.posTicket.findUnique({
+        where: { id: ticketId },
+        select: { branchId: true },
+      });
+      if (!ticket || ticket.branchId !== ctx.branchId)
+        throw new NotFoundException({
+          statusCode: 404,
+          code: 'POS_TICKET_NOT_FOUND',
+          message: 'Adisyon bulunamadı.',
+        });
+      const m = await tx.posPaymentMethod.findUnique({
+        where: { id: paymentMethodId },
+        select: { businessId: true, openDrawer: true },
+      });
+      if (!m || m.businessId !== ctx.businessId)
+        throw new NotFoundException({
+          statusCode: 404,
+          code: 'POS_PAYMENT_METHOD_NOT_FOUND',
+          message: 'Ödeme yöntemi bulunamadı.',
+        });
+      if (!m.openDrawer)
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'POS_DRAWER_NOT_FLAGGED',
+          message: 'Bu ödeme yönteminde çekmece açılmıyor.',
+        });
     });
     return this.bridge.sendCommand({
       accountId: ctx.accountId,
@@ -127,8 +173,23 @@ export class PosDrawerService implements OnModuleInit {
       const to = q.to ? new Date(q.to) : new Date();
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 24 * 3_600_000);
       if (from >= to) throw new BadRequestException('Başlangıç bitişten önce olmalı.');
-      const rows = await tx.posDeviceCommand.findMany({ where: { branchId: branch.id, type: 'DRAWER_OPEN', createdAt: { gte: from, lt: to } }, orderBy: { createdAt: 'desc' }, take: 1000 });
-      const terms = await tx.posTerminal.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => (r.requestedTerminalId ? [r.requestedTerminalId] : [])))] } }, select: { id: true, name: true } });
+      const rows = await tx.posDeviceCommand.findMany({
+        where: {
+          branchId: branch.id,
+          type: 'DRAWER_OPEN',
+          createdAt: { gte: from, lt: to },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 1000,
+      });
+      const terms = await tx.posTerminal.findMany({
+        where: {
+          id: {
+            in: [...new Set(rows.flatMap((r) => (r.requestedTerminalId ? [r.requestedTerminalId] : [])))],
+          },
+        },
+        select: { id: true, name: true },
+      });
       const tName = new Map(terms.map((t) => [t.id, t.name]));
       return {
         from,

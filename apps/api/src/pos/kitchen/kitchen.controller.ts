@@ -1,0 +1,395 @@
+/**
+ * POS-6 mutfak uçları.
+ *
+ * Panel (POS_MANAGE): istasyonlar, yönlendirme, numaratör ekranları, zil
+ * düğmeleri; raporlar (POS_MANAGE ya da SALES_VIEW).
+ * Terminal (cihaz anahtarı): KDS (rolü "Mutfak ekranı" olan terminal,
+ * personel oturumu istemez); personel oturumlu uçlar: adisyonun mutfak
+ * özeti, garson çağrısı, terminal olay akışı.
+ * Oturumsuz: numaratör TV ekranı (gizli anahtarla).
+ */
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+
+import { Access } from '../../access/access';
+import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
+import { PrismaService } from '../../db/prisma.service';
+import { PosAuthService } from '../pos-auth.service';
+import { terminalSettings } from '../profiles.service';
+import { PosBoardsService } from './boards.service';
+import { PosKdsService } from './kds.service';
+import { PosKitchenEventsService, type KitchenEvent } from './kitchen-events.service';
+import {
+  BoardQueryDto,
+  BusinessQueryDto,
+  CallButtonQueryDto,
+  CreateBoardDto,
+  CreateCallButtonDto,
+  CreateStationDto,
+  CreateWaiterCallDto,
+  KdsBulkDto,
+  KdsStateQueryDto,
+  KdsStatusDto,
+  KitchenReportQueryDto,
+  PutRoutesDto,
+  SeedStationsDto,
+  StationQueryDto,
+  UpdateBoardDto,
+  UpdateCallButtonDto,
+  UpdateStationDto,
+  WaiterCallQueryDto,
+  WaiterCallReportQueryDto,
+} from './kitchen.dto';
+import { PosStationsService } from './stations.service';
+import { PosWaiterCallsService } from './waiter-calls.service';
+
+/** SSE canlılık sinyali (KDS 8 sn'den eski sinyalde "bağlantı yok" der). */
+export const KITCHEN_PING_MS = 15_000;
+const RECHECK_MS = 60_000;
+/** Numaratör: hazır numaraların süresi dolunca düşmesi için periyodik tazeleme. */
+const BOARD_REFRESH_MS = 30_000;
+const BOARD_DEBOUNCE_MS = 150;
+
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+
+/** SSE yanıtını açar; `send` ve `end` döner. */
+function openSse(req: Request, res: Response, onEnd: () => void) {
+  res.status(200);
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+  let closed = false;
+  const timers: NodeJS.Timeout[] = [];
+  const send = (type: string, data: unknown, id?: number) => {
+    if (closed) return;
+    res.write(`${id !== undefined ? `id: ${id}\n` : ''}event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+  const end = () => {
+    if (closed) return;
+    closed = true;
+    timers.forEach((t) => clearInterval(t));
+    onEnd();
+    res.end();
+  };
+  res.write('retry: 3000\n\n');
+  timers.push(setInterval(() => send('ping', { serverNow: new Date().toISOString() }), KITCHEN_PING_MS));
+  req.on('close', end);
+  return { send, end, every: (ms: number, fn: () => void) => timers.push(setInterval(fn, ms)), closed: () => closed };
+}
+
+const errBody = (err: unknown) => (err as { getResponse?: () => unknown }).getResponse?.() ?? { message: 'Bağlantı kapandı.' };
+
+@Controller('pos')
+export class PosKitchenAdminController {
+  constructor(
+    private readonly stations: PosStationsService,
+    private readonly boards: PosBoardsService,
+    private readonly calls: PosWaiterCallsService,
+    private readonly kds: PosKdsService,
+  ) {}
+
+  // ---- İstasyonlar ----
+  @Get('stations')
+  @RequirePermission('POS_MANAGE')
+  listStations(@CurrentAccess() access: Access, @Query() q: StationQueryDto) {
+    return this.stations.list(access, q);
+  }
+
+  @Get('stations/suggestions')
+  @RequirePermission('POS_MANAGE')
+  suggestions(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
+    return this.stations.suggestions(access, q.businessId);
+  }
+
+  @Post('stations')
+  @RequirePermission('POS_MANAGE')
+  createStation(@CurrentAccess() access: Access, @Body() dto: CreateStationDto) {
+    return this.stations.create(access, dto);
+  }
+
+  @Post('stations/seed-defaults')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  seed(@CurrentAccess() access: Access, @Body() dto: SeedStationsDto) {
+    return this.stations.seed(access, dto);
+  }
+
+  @Patch('stations/:id')
+  @RequirePermission('POS_MANAGE')
+  updateStation(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateStationDto) {
+    return this.stations.update(access, id, dto);
+  }
+
+  @Post('stations/:id/archive')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  archiveStation(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.stations.update(access, id, { archived: true });
+  }
+
+  @Post('stations/:id/restore')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  restoreStation(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.stations.update(access, id, { archived: false });
+  }
+
+  // ---- Yönlendirme ----
+  @Get('routes')
+  @RequirePermission('POS_MANAGE')
+  routes(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
+    return this.stations.routes(access, q.businessId);
+  }
+
+  @Put('routes')
+  @RequirePermission('POS_MANAGE')
+  putRoutes(@CurrentAccess() access: Access, @Body() dto: PutRoutesDto) {
+    return this.stations.putRoutes(access, dto);
+  }
+
+  // ---- Numaratör ----
+  @Get('order-boards')
+  @RequirePermission('POS_MANAGE')
+  listBoards(@CurrentAccess() access: Access, @Query() q: BoardQueryDto) {
+    return this.boards.list(access, q);
+  }
+
+  @Post('order-boards')
+  @RequirePermission('POS_MANAGE')
+  createBoard(@CurrentAccess() access: Access, @Body() dto: CreateBoardDto) {
+    return this.boards.create(access, dto);
+  }
+
+  @Patch('order-boards/:id')
+  @RequirePermission('POS_MANAGE')
+  updateBoard(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateBoardDto) {
+    return this.boards.update(access, id, dto);
+  }
+
+  @Post('order-boards/:id/rotate-key')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  rotateBoard(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.boards.rotate(access, id);
+  }
+
+  // ---- Zil düğmeleri ----
+  @Get('call-buttons')
+  @RequirePermission('POS_MANAGE')
+  buttons(@CurrentAccess() access: Access, @Query() q: CallButtonQueryDto) {
+    return this.calls.buttons(access, q);
+  }
+
+  @Post('call-buttons')
+  @RequirePermission('POS_MANAGE')
+  createButton(@CurrentAccess() access: Access, @Body() dto: CreateCallButtonDto) {
+    return this.calls.createButton(access, dto);
+  }
+
+  @Patch('call-buttons/:id')
+  @RequirePermission('POS_MANAGE')
+  updateButton(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateCallButtonDto) {
+    return this.calls.updateButton(access, id, dto);
+  }
+
+  // ---- Raporlar (POS_MANAGE ya da SALES_VIEW; kapsam serviste) ----
+  @Get('kitchen/report')
+  kitchenReport(@CurrentAccess() access: Access, @Query() q: KitchenReportQueryDto) {
+    return this.kds.report(access, q);
+  }
+
+  @Get('waiter-calls/report')
+  callReport(@CurrentAccess() access: Access, @Query() q: WaiterCallReportQueryDto) {
+    return this.calls.report(access, q);
+  }
+}
+
+@Controller('pos')
+@Public()
+export class PosKitchenTerminalController {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly auth: PosAuthService,
+    private readonly kds: PosKdsService,
+    private readonly calls: PosWaiterCallsService,
+    private readonly events: PosKitchenEventsService,
+  ) {}
+
+  // ---- KDS (cihaz anahtarı, rol "Mutfak ekranı") ----
+  @Get('kds/state')
+  async kdsState(@Headers('authorization') authorization: string | undefined, @Query() q: KdsStateQueryDto) {
+    const ctx = await this.kds.kdsCtx(authorization);
+    return this.kds.state(ctx, q);
+  }
+
+  @Post('kds/items/:id/status')
+  @HttpCode(200)
+  async kdsStatus(@Headers('authorization') authorization: string | undefined, @Id() id: string, @Body() dto: KdsStatusDto) {
+    const ctx = await this.kds.kdsCtx(authorization, true);
+    return this.kds.setStatus(ctx, id, dto);
+  }
+
+  @Post('kds/bulk')
+  @HttpCode(200)
+  async kdsBulk(@Headers('authorization') authorization: string | undefined, @Body() dto: KdsBulkDto) {
+    const ctx = await this.kds.kdsCtx(authorization, true);
+    return this.kds.bulk(ctx, dto);
+  }
+
+  @Post('kds/orders/:id/recall')
+  @HttpCode(200)
+  async kdsRecall(@Headers('authorization') authorization: string | undefined, @Id() id: string) {
+    const ctx = await this.kds.kdsCtx(authorization, true);
+    return this.kds.recall(ctx, id);
+  }
+
+  /**
+   * KDS canlı akışı: `hello` (sunucu saati), `kitchen` (seq'li; istemci
+   * `state?since=` ile tazeler), 15 sn'de bir `ping`. Terminal kaldırılır ya
+   * da rolü değişirse `session` olayıyla kapanır.
+   */
+  @Get('kds/stream')
+  async kdsStream(@Headers('authorization') authorization: string | undefined, @Req() req: Request, @Res() res: Response) {
+    const ctx = await this.kds.kdsCtx(authorization);
+    let unsubscribe = () => {};
+    const sse = openSse(req, res, () => unsubscribe());
+    sse.send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, pingMs: KITCHEN_PING_MS });
+    unsubscribe = this.events.subscribe(ctx.branchId, (e) => {
+      if (e.type === 'kitchen') sse.send('kitchen', e, e.seq);
+    });
+    sse.every(5 * RECHECK_MS, () => {
+      this.kds.kdsCtx(authorization).catch((err: unknown) => {
+        sse.send('session', errBody(err));
+        sse.end();
+      });
+    });
+  }
+
+  // ---- Garson terminali (personel oturumu) ----
+
+  /** Adisyonun mutfak özeti: kalem durumu, marşlar, zil numarası, yazdırma rozeti. */
+  @Get('kitchen/tickets/:id')
+  async ticketKitchen(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.kds.ticketKitchen(ctx, id);
+  }
+
+  @Post('waiter-calls')
+  @HttpCode(200)
+  async createCall(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: CreateWaiterCallDto) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.calls.create(ctx, dto);
+  }
+
+  @Get('waiter-calls')
+  async listCalls(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Query() q: WaiterCallQueryDto) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.calls.list(ctx, q.status);
+  }
+
+  @Post('waiter-calls/:id/ack')
+  @HttpCode(200)
+  async ackCall(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.calls.ack(ctx, id);
+  }
+
+  @Post('waiter-calls/:id/done')
+  @HttpCode(200)
+  async doneCall(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.calls.done(ctx, id);
+  }
+
+  /**
+   * Terminalin kendi olay akışı: `waiter_call` (yalnız "garson çağrısı alır"
+   * açık terminale), `course_ready` (yalnız satış/garson terminaline; KDS ve
+   * müşteri ekranına gitmez), `print_failed` (satış terminallerine), `kitchen`
+   * (adisyon rozetleri için kısa özet). Ayar 1 dk'da bir yeniden okunur.
+   */
+  @Get('terminal-events/stream')
+  async terminalStream(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Req() req: Request, @Res() res: Response) {
+    const ctx = await this.auth.staff(authorization, session);
+    const read = () => this.db.run({ accountId: ctx.accountId }, (tx) => terminalSettings(tx, ctx.terminalId));
+    let cfg = await read();
+    let unsubscribe = () => {};
+    const sse = openSse(req, res, () => unsubscribe());
+    const prefs = () => ({ role: cfg.role, waiterCalls: !!cfg.settings.waiterCalls, waiterCallBell: !!cfg.settings.waiterCallBell });
+    sse.send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, ...prefs() });
+    const waiterDevice = () => cfg.role !== 'KDS' && cfg.role !== 'CUSTOMER_DISPLAY';
+    unsubscribe = this.events.subscribe(ctx.branchId, (e: KitchenEvent) => {
+      if (e.type === 'waiter_call' && !cfg.settings.waiterCalls) return;
+      if (e.type === 'course_ready' && !waiterDevice()) return;
+      if (e.type === 'print_failed' && !waiterDevice()) return;
+      if (e.type === 'kitchen') return sse.send('kitchen', { type: e.type, seq: e.seq, at: e.at, ticketId: e.ticketId, reason: e.reason }, e.seq);
+      sse.send(e.type, e, e.seq);
+    });
+    sse.every(RECHECK_MS, () => {
+      this.auth
+        .staff(authorization, session)
+        .then(read)
+        .then((next) => {
+          const changed = JSON.stringify(prefs()) !== JSON.stringify({ role: next.role, waiterCalls: !!next.settings.waiterCalls, waiterCallBell: !!next.settings.waiterCallBell });
+          cfg = next;
+          if (changed) sse.send('settings', prefs());
+        })
+        .catch((err: unknown) => {
+          sse.send('session', errBody(err));
+          sse.end();
+        });
+    });
+  }
+}
+
+/** Numaratör TV ekranı: gizli anahtarla, oturumsuz. */
+@Controller('pos/board')
+@Public()
+export class PosBoardController {
+  constructor(
+    private readonly boards: PosBoardsService,
+    private readonly events: PosKitchenEventsService,
+  ) {}
+
+  @Get(':key')
+  async screen(@Param('key') key: string) {
+    const { accountId: _a, branchId: _b, ...screen } = await this.boards.screen(key);
+    return screen;
+  }
+
+  /**
+   * Canlı akış: `board` (tam sütunlar) mutfakta her değişiklikte (150 ms
+   * birleştirmeyle) ve 30 sn'de bir; `ping` 15 sn'de bir. Pano kapanır ya da
+   * anahtar yenilenirse `gone` olayıyla (kodla) kapanır.
+   */
+  @Get(':key/stream')
+  async stream(@Param('key') key: string, @Req() req: Request, @Res() res: Response) {
+    const first = await this.boards.screen(key);
+    let unsubscribe = () => {};
+    const sse = openSse(req, res, () => unsubscribe());
+    const { accountId: _a, branchId, ...body } = first;
+    sse.send('hello', { serverNow: new Date().toISOString(), pingMs: KITCHEN_PING_MS });
+    sse.send('board', body);
+    let timer: NodeJS.Timeout | null = null;
+    const refresh = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (sse.closed()) return;
+        this.boards
+          .screen(key)
+          .then(({ accountId: _x, branchId: _y, ...b }) => sse.send('board', b))
+          .catch((err: unknown) => {
+            sse.send('gone', errBody(err));
+            sse.end();
+          });
+      }, BOARD_DEBOUNCE_MS);
+    };
+    unsubscribe = this.events.subscribe(branchId, (e) => {
+      if (e.type === 'kitchen') refresh();
+    });
+    sse.every(BOARD_REFRESH_MS, refresh);
+    req.on('close', () => timer && clearTimeout(timer));
+  }
+}

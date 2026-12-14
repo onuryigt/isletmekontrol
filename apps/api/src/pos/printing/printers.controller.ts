@@ -99,7 +99,10 @@ export class PosPrintersController {
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')
   reroute(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: AdminRerouteDto) {
-    return this.printers.manual(access, id, { type: 'REROUTE', printerId: dto.printerId });
+    return this.printers.manual(access, id, {
+      type: 'REROUTE',
+      printerId: dto.printerId,
+    });
   }
 
   @Post('print-jobs/:id/cancel')

@@ -47,6 +47,7 @@ import { applyPromotions, type PromoNote } from './promotions';
 import { isDraft, lockOf, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, runOp, TWO_TICKET_COMMANDS, type EventInfo } from './ticket-ops';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
 import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
+import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
 import { verifyPin } from './pin-check';
 
 const TICKET_INCLUDE = {
@@ -544,6 +545,11 @@ export class PosTicketsService {
 
   /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }): Promise<Record<string, unknown>> {
+    // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
+    if (dto.barcode && !dto.menuItemId) {
+      const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode);
+      if (w) dto = { ...dto, barcode: undefined, menuItemId: w.menuItemId, quantity: w.quantity };
+    }
     const live = t.lines.filter((l) => !l.removedAt);
     const top = live.filter((l) => !l.parentLineId);
     const qty = dto.quantity ?? 1;

@@ -43,7 +43,10 @@ export async function printApp() {
 /** Hesap + POS modülü + kasiyer (Personel) + sorumlu (çekmece yetkili) + kasa terminali + köprü terminali. */
 export async function printSetup(app: INestApplication, name = 'Yazıcı Kafe') {
   let A!: SignedUp;
-  const kit = posKit(() => app, () => A);
+  const kit = posKit(
+    () => app,
+    () => A,
+  );
   A = await signup(app, name);
   await kit.api(A).put('/modules/POS').send({ enabled: true }).expect(200);
   const cashier: Person = await kit.invite('Personel', [{ branchId: A.branchId }], 'Ayşe Kasiyer');
@@ -80,53 +83,71 @@ export async function createPrinter(api: { post: (u: string) => request.Test }, 
 /** Köprünün canlı akışı (gerçek HTTP bağlantısı). */
 export function openBridgeStream(port: number, deviceToken: string): Promise<BridgeStream> {
   return new Promise((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/pos/bridge/stream', headers: { Authorization: `Bearer ${deviceToken}`, Accept: 'text/event-stream' }, agent: false }, (res) => {
-      const waiters: { pred: (e: SseEvent) => boolean; resolve: (e: SseEvent) => void }[] = [];
-      let buf = '';
-      const s: BridgeStream = {
-        status: res.statusCode ?? 0,
-        events: [],
-        waitFor(pred, ms = 3_000) {
-          const hit = s.events.find(pred);
-          if (hit) return Promise.resolve(hit);
-          return new Promise((ok, fail) => {
-            const w = { pred, resolve: (e: SseEvent) => (clearTimeout(timer), ok(e)) };
-            const timer = setTimeout(() => {
-              waiters.splice(waiters.indexOf(w), 1);
-              fail(new Error(`Olay ${ms} ms içinde gelmedi; gelenler: ${JSON.stringify(s.events.map((e) => e.event))}`));
-            }, ms);
-            waiters.push(w);
-          });
+    const req = http.get(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/pos/bridge/stream',
+        headers: {
+          Authorization: `Bearer ${deviceToken}`,
+          Accept: 'text/event-stream',
         },
-        close() {
-          req.destroy();
-        },
-      };
-      res.setEncoding('utf8');
-      res.on('data', (chunk: string) => {
-        buf += chunk;
-        let i: number;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const block = buf.slice(0, i);
-          buf = buf.slice(i + 2);
-          const e: Partial<SseEvent> = {};
-          for (const line of block.split('\n')) {
-            const at = line.indexOf(':');
-            if (at <= 0) continue;
-            const k = line.slice(0, at);
-            const v = line.slice(at + 1).replace(/^ /, '');
-            if (k === 'event') e.event = v;
-            else if (k === 'data') e.data = JSON.parse(v);
+        agent: false,
+      },
+      (res) => {
+        const waiters: {
+          pred: (e: SseEvent) => boolean;
+          resolve: (e: SseEvent) => void;
+        }[] = [];
+        let buf = '';
+        const s: BridgeStream = {
+          status: res.statusCode ?? 0,
+          events: [],
+          waitFor(pred, ms = 3_000) {
+            const hit = s.events.find(pred);
+            if (hit) return Promise.resolve(hit);
+            return new Promise((ok, fail) => {
+              const w = {
+                pred,
+                resolve: (e: SseEvent) => (clearTimeout(timer), ok(e)),
+              };
+              const timer = setTimeout(() => {
+                waiters.splice(waiters.indexOf(w), 1);
+                fail(new Error(`Olay ${ms} ms içinde gelmedi; gelenler: ${JSON.stringify(s.events.map((e) => e.event))}`));
+              }, ms);
+              waiters.push(w);
+            });
+          },
+          close() {
+            req.destroy();
+          },
+        };
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          buf += chunk;
+          let i: number;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const block = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            const e: Partial<SseEvent> = {};
+            for (const line of block.split('\n')) {
+              const at = line.indexOf(':');
+              if (at <= 0) continue;
+              const k = line.slice(0, at);
+              const v = line.slice(at + 1).replace(/^ /, '');
+              if (k === 'event') e.event = v;
+              else if (k === 'data') e.data = JSON.parse(v);
+            }
+            if (!e.event) continue;
+            s.events.push(e as SseEvent);
+            for (const w of [...waiters]) if (w.pred(e as SseEvent)) (waiters.splice(waiters.indexOf(w), 1), w.resolve(e as SseEvent));
           }
-          if (!e.event) continue;
-          s.events.push(e as SseEvent);
-          for (const w of [...waiters]) if (w.pred(e as SseEvent)) (waiters.splice(waiters.indexOf(w), 1), w.resolve(e as SseEvent));
-        }
-      });
-      res.on('error', () => undefined);
-      if (s.status !== 200) res.on('end', () => resolve(s));
-      else resolve(s);
-    });
+        });
+        res.on('error', () => undefined);
+        if (s.status !== 200) res.on('end', () => resolve(s));
+        else resolve(s);
+      },
+    );
     req.on('error', (err) => ((err as NodeJS.ErrnoException).code === 'ECONNRESET' ? undefined : reject(err)));
   });
 }

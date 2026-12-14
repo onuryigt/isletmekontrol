@@ -466,7 +466,7 @@ export function sampleReport(): ReportReceiptData {
 }
 
 export function sampleLabel(): LabelReceiptData {
-  return { name: 'Kuru kayısı (Malatya)', price: 42_000, saleUnit: 'KG', unitPrice: 42_000, barcode: '8690000000017', code: 'KYS', printedAt: SAMPLE_AT, timezone: 'Europe/Istanbul', currency: 'TRY' };
+  return { name: 'Kuru kayısı (Malatya)', price: 42_000, saleUnit: 'KG', unitPrice: 42_000, barcode: '8690000000012', code: 'KYS', printedAt: SAMPLE_AT, timezone: 'Europe/Istanbul', currency: 'TRY' };
 }
 
 export function sampleData(kind: ReceiptKind) {

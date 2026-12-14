@@ -22,13 +22,28 @@ export class PosDeviceService {
    * `canAdd: false`): web "Ekle"yi kapatır, ağırlık oturunca yeniden okunur.
    */
   async readScale(ctx: StaffCtx) {
-    const c = await this.bridge.sendCommand({ accountId: ctx.accountId, branchId: ctx.branchId, type: 'SCALE_READ', requestedByMembershipId: ctx.membershipId, requestedByName: ctx.staffName, requestedTerminalId: ctx.terminalId });
+    const c = await this.bridge.sendCommand({
+      accountId: ctx.accountId,
+      branchId: ctx.branchId,
+      type: 'SCALE_READ',
+      requestedByMembershipId: ctx.membershipId,
+      requestedByName: ctx.staffName,
+      requestedTerminalId: ctx.terminalId,
+    });
     const data = (c.result && typeof c.result === 'object' ? c.result : {}) as Record<string, unknown>;
     const weightKg = Number(data.weightKg);
     const valid = c.ok && Number.isFinite(weightKg) && weightKg >= 0;
     const stable = valid && data.stable === true;
     let warning: string | null = null;
-    if (!c.ok) warning = c.errorCode === 'NO_BRIDGE' ? 'Tartı bağlı değil (köprü yok).' : c.errorCode === 'UNSUPPORTED' ? 'Köprüde tartı yok.' : c.errorCode === 'TIMEOUT' ? 'Tartı yanıt vermedi.' : (c.error ?? 'Tartı okunamadı.');
+    if (!c.ok)
+      warning =
+        c.errorCode === 'NO_BRIDGE'
+          ? 'Tartı bağlı değil (köprü yok).'
+          : c.errorCode === 'UNSUPPORTED'
+            ? 'Köprüde tartı yok.'
+            : c.errorCode === 'TIMEOUT'
+              ? 'Tartı yanıt vermedi.'
+              : (c.error ?? 'Tartı okunamadı.');
     else if (!valid) warning = 'Tartı geçersiz değer gönderdi.';
     else if (!stable) warning = 'Tartı dengede değil; ağırlık oturunca yeniden okuyun.';
     else if (weightKg <= 0) warning = 'Tartı boş.';

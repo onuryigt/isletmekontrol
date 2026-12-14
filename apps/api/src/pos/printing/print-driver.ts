@@ -55,18 +55,38 @@ export class FakePrintDriver implements PrintDriver {
     const mode = (FAKE_MODES as readonly string[]).includes(String(s.fakeMode)) ? (s.fakeMode as FakeMode) : 'success';
     switch (mode) {
       case 'paper_out':
-        return { ok: false, code: 'PAPER_OUT', message: 'Yazıcıda kağıt bitti (sahte sürücü).' };
+        return {
+          ok: false,
+          code: 'PAPER_OUT',
+          message: 'Yazıcıda kağıt bitti (sahte sürücü).',
+        };
       case 'offline':
-        return { ok: false, code: 'OFFLINE', message: 'Yazıcıya ulaşılamıyor (sahte sürücü).' };
+        return {
+          ok: false,
+          code: 'OFFLINE',
+          message: 'Yazıcıya ulaşılamıyor (sahte sürücü).',
+        };
       case 'cover_open':
-        return { ok: false, code: 'COVER_OPEN', message: 'Yazıcının kapağı açık (sahte sürücü).' };
+        return {
+          ok: false,
+          code: 'COVER_OPEN',
+          message: 'Yazıcının kapağı açık (sahte sürücü).',
+        };
       case 'timeout':
-        return { ok: false, code: 'TIMEOUT', message: 'Yazıcı yanıt vermedi (sahte sürücü).' };
+        return {
+          ok: false,
+          code: 'TIMEOUT',
+          message: 'Yazıcı yanıt vermedi (sahte sürücü).',
+        };
       case 'flaky': {
         const n = Number(s.fakeFailFirst ?? 2);
         if (job.attempt <= (Number.isFinite(n) ? n : 2)) {
           const code = (typeof s.fakeFailCode === 'string' ? s.fakeFailCode : 'OFFLINE') as PrintErrorCode;
-          return { ok: false, code, message: `Sahte sürücü ${job.attempt}. denemede düştü.` };
+          return {
+            ok: false,
+            code,
+            message: `Sahte sürücü ${job.attempt}. denemede düştü.`,
+          };
         }
         break;
       }
@@ -81,7 +101,11 @@ export class FakePrintDriver implements PrintDriver {
 export class DisabledPrintDriver implements PrintDriver {
   readonly name = 'none';
   async print(): Promise<DriverResult> {
-    return { ok: false, code: 'NO_PRINTER', message: 'Sunucu yazdırma sürücüsü kapalı (PRINT_DRIVER=none). Yazıcıyı ağ/USB olarak köprüye bağlayın.' };
+    return {
+      ok: false,
+      code: 'NO_PRINTER',
+      message: 'Sunucu yazdırma sürücüsü kapalı (PRINT_DRIVER=none). Yazıcıyı ağ/USB olarak köprüye bağlayın.',
+    };
   }
 }
 

@@ -45,7 +45,13 @@ export interface TicketPrintSummary {
   printed: number;
   failed: number;
   /** Son başarısız işlerin kısa özeti (rozet ipucu). */
-  failures: { id: string; printerName: string; kind: string; errorCode: string | null; error: string | null }[];
+  failures: {
+    id: string;
+    printerName: string;
+    kind: string;
+    errorCode: string | null;
+    error: string | null;
+  }[];
   /** Köprüsü bağlı olmadığı için bekleyen iş var: "mutfağa gitmedi". */
   noBridge: boolean;
 }
@@ -176,7 +182,16 @@ export function bridgeJobPayload(j: JobRow, p: PosPrinter) {
     id: j.id,
     attempt: j.attempts,
     kind: j.kind,
-    printer: { id: p.id, name: p.name, connection: p.connection, host: p.host, port: p.port, usbName: p.usbName, columns: p.columns, deviceType: p.deviceType },
+    printer: {
+      id: p.id,
+      name: p.name,
+      connection: p.connection,
+      host: p.host,
+      port: p.port,
+      usbName: p.usbName,
+      columns: p.columns,
+      deviceType: p.deviceType,
+    },
     document: j.document,
     content: j.content,
     copies: j.copies,
@@ -186,7 +201,13 @@ export function bridgeJobPayload(j: JobRow, p: PosPrinter) {
 
 type DispatchOutcome =
   | { mode: 'cloud'; job: JobRow; printer: PosPrinter }
-  | { mode: 'bridge'; job: JobRow; printer: PosPrinter; terminalId: string; push: boolean }
+  | {
+      mode: 'bridge';
+      job: JobRow;
+      printer: PosPrinter;
+      terminalId: string;
+      push: boolean;
+    }
   | { mode: 'idle'; job?: JobRow; again?: boolean };
 
 @Injectable()
@@ -233,12 +254,21 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   async enqueue(tx: Tx, input: EnqueueInput): Promise<{ id: string; status: string; duplicate: boolean }> {
     if (input.dedupeKey) {
-      const hit = await tx.posPrintJob.findFirst({ where: { accountId: input.accountId, dedupeKey: input.dedupeKey }, select: { id: true, status: true } });
+      const hit = await tx.posPrintJob.findFirst({
+        where: { accountId: input.accountId, dedupeKey: input.dedupeKey },
+        select: { id: true, status: true },
+      });
       if (hit) return { id: hit.id, status: hit.status, duplicate: true };
     }
-    const printer = await tx.posPrinter.findUnique({ where: { id: input.printerId } });
+    const printer = await tx.posPrinter.findUnique({
+      where: { id: input.printerId },
+    });
     if (!printer || printer.branchId !== input.branchId) {
-      throw new BadRequestException({ statusCode: 400, code: 'POS_PRINTER_INVALID', message: 'Yazıcı bulunamadı ya da bu şubenin değil.' });
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'POS_PRINTER_INVALID',
+        message: 'Yazıcı bulunamadı ya da bu şubenin değil.',
+      });
     }
     // KDS'e iş basılmaz (mutfak ekranı kendi kaydını okur).
     if (printer.kind === 'KDS') return { id: '', status: 'SKIPPED', duplicate: false };
@@ -271,7 +301,10 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       skipDuplicates: true,
     });
     if (input.dedupeKey) {
-      const row = await tx.posPrintJob.findFirst({ where: { accountId: input.accountId, dedupeKey: input.dedupeKey }, select: { id: true, status: true } });
+      const row = await tx.posPrintJob.findFirst({
+        where: { accountId: input.accountId, dedupeKey: input.dedupeKey },
+        select: { id: true, status: true },
+      });
       if (row && row.id !== id) return { id: row.id, status: row.status, duplicate: true };
     }
     const accountId = input.accountId;
@@ -282,16 +315,33 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   async ticketStatus(tx: Tx, ticketId: string): Promise<TicketPrintSummary> {
     const rows = await tx.posPrintJob.findMany({
       where: { ticketId, status: { not: 'CANCELLED' } },
-      select: { id: true, status: true, kind: true, errorCode: true, error: true, printerId: true, createdAt: true },
+      select: {
+        id: true,
+        status: true,
+        kind: true,
+        errorCode: true,
+        error: true,
+        printerId: true,
+        createdAt: true,
+      },
       orderBy: { createdAt: 'desc' },
     });
     const failedRows = rows.filter((r) => r.status === 'FAILED');
-    const names = await this.printerNames(tx, failedRows.slice(0, 5).map((r) => r.printerId));
+    const names = await this.printerNames(
+      tx,
+      failedRows.slice(0, 5).map((r) => r.printerId),
+    );
     return {
       pending: rows.filter((r) => r.status === 'PENDING' || r.status === 'DISPATCHED').length,
       printed: rows.filter((r) => r.status === 'PRINTED').length,
       failed: failedRows.length,
-      failures: failedRows.slice(0, 5).map((r) => ({ id: r.id, printerName: names.get(r.printerId) ?? '', kind: r.kind, errorCode: r.errorCode, error: r.error })),
+      failures: failedRows.slice(0, 5).map((r) => ({
+        id: r.id,
+        printerName: names.get(r.printerId) ?? '',
+        kind: r.kind,
+        errorCode: r.errorCode,
+        error: r.error,
+      })),
       noBridge: rows.some((r) => r.status === 'PENDING' && r.errorCode === 'NO_BRIDGE'),
     };
   }
@@ -306,16 +356,31 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   private async settings(tx: Tx, businessId: string) {
     try {
       const s = await this.receipts.printSettings(tx, businessId);
-      return { maxAttempts: Math.max(1, Math.min(20, s.values.maxAttempts || DEFAULT_PRINT_SETTINGS.maxAttempts)), failoverAfter: Math.max(1, s.values.failoverAfter || DEFAULT_PRINT_SETTINGS.failoverAfter), printerMessages: s.values.printerMessages };
+      return {
+        maxAttempts: Math.max(1, Math.min(20, s.values.maxAttempts || DEFAULT_PRINT_SETTINGS.maxAttempts)),
+        failoverAfter: Math.max(1, s.values.failoverAfter || DEFAULT_PRINT_SETTINGS.failoverAfter),
+        printerMessages: s.values.printerMessages,
+      };
     } catch {
-      return { maxAttempts: DEFAULT_PRINT_SETTINGS.maxAttempts, failoverAfter: DEFAULT_PRINT_SETTINGS.failoverAfter, printerMessages: DEFAULT_PRINT_SETTINGS.printerMessages };
+      return {
+        maxAttempts: DEFAULT_PRINT_SETTINGS.maxAttempts,
+        failoverAfter: DEFAULT_PRINT_SETTINGS.failoverAfter,
+        printerMessages: DEFAULT_PRINT_SETTINGS.printerMessages,
+      };
     }
   }
 
   /** Kullanılabilir yedek: arşivlenmemiş, KDS değil, aynı şube. */
   private async failContext(tx: Tx, printerId: string): Promise<FailContext> {
-    const p = await tx.posPrinter.findUnique({ where: { id: printerId }, include: { backup: true } });
-    if (!p) return { failoverAfter: DEFAULT_PRINT_SETTINGS.failoverAfter, backupPrinterId: null };
+    const p = await tx.posPrinter.findUnique({
+      where: { id: printerId },
+      include: { backup: true },
+    });
+    if (!p)
+      return {
+        failoverAfter: DEFAULT_PRINT_SETTINGS.failoverAfter,
+        backupPrinterId: null,
+      };
     const { failoverAfter } = await this.settings(tx, p.businessId);
     const b = p.backup;
     const usable = b && !b.archivedAt && b.kind !== 'KDS' && b.connection !== 'NONE' && b.branchId === p.branchId && b.id !== p.id;
@@ -333,15 +398,30 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   /** Yazıcının son basım / son hata alanları. */
   private async markPrinter(tx: Tx, printerId: string, s: JobState, at: Date) {
-    if (s.status === 'PRINTED') await tx.posPrinter.updateMany({ where: { id: printerId }, data: { lastPrintedAt: at } });
+    if (s.status === 'PRINTED')
+      await tx.posPrinter.updateMany({
+        where: { id: printerId },
+        data: { lastPrintedAt: at },
+      });
     else if (s.errorCode && s.errorCode !== 'NO_BRIDGE') {
-      await tx.posPrinter.updateMany({ where: { id: printerId }, data: { lastErrorAt: at, lastErrorCode: s.errorCode, lastError: s.error } });
+      await tx.posPrinter.updateMany({
+        where: { id: printerId },
+        data: {
+          lastErrorAt: at,
+          lastErrorCode: s.errorCode,
+          lastError: s.error,
+        },
+      });
     }
   }
 
   /** Adisyonu izleyen terminaller rozeti tazelesin. */
   private notify(job: JobRow) {
-    if (job.ticketId) this.events.publish(job.branchId, { type: 'ticket', ticketId: job.ticketId });
+    if (job.ticketId)
+      this.events.publish(job.branchId, {
+        type: 'ticket',
+        ticketId: job.ticketId,
+      });
   }
 
   /**
@@ -360,11 +440,37 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     if (out.mode === 'cloud') {
       let result: DriverResult;
       try {
-        result = await this.driver.print({ id: out.job.id, attempt: out.job.attempts, kind: out.job.kind, content: out.job.content, document: out.job.document, copies: out.job.copies }, out.printer);
+        result = await this.driver.print(
+          {
+            id: out.job.id,
+            attempt: out.job.attempts,
+            kind: out.job.kind,
+            content: out.job.content,
+            document: out.job.document,
+            copies: out.job.copies,
+          },
+          out.printer,
+        );
       } catch (e) {
-        result = { ok: false, code: 'DRIVER_ERROR', message: (e as Error).message };
+        result = {
+          ok: false,
+          code: 'DRIVER_ERROR',
+          message: (e as Error).message,
+        };
       }
-      await this.ack(accountId, out.job.id, result.ok ? { attempt: out.job.attempts, status: 'PRINTED' } : { attempt: out.job.attempts, status: 'FAILED', errorCode: result.code, error: result.message }, new Date());
+      await this.ack(
+        accountId,
+        out.job.id,
+        result.ok
+          ? { attempt: out.job.attempts, status: 'PRINTED' }
+          : {
+              attempt: out.job.attempts,
+              status: 'FAILED',
+              errorCode: result.code,
+              error: result.message,
+            },
+        new Date(),
+      );
       return;
     }
     if (out.mode === 'bridge') {
@@ -390,26 +496,51 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     if (s.status !== 'PENDING' || (s.nextAttemptAt && s.nextAttemptAt > now)) {
       return changed ? { mode: 'idle', job: await this.save(tx, jobId, s) } : { mode: 'idle' };
     }
-    const printer = await tx.posPrinter.findUnique({ where: { id: s.printerId } });
+    const printer = await tx.posPrinter.findUnique({
+      where: { id: s.printerId },
+    });
     const usable = printer && !printer.archivedAt && printer.kind !== 'KDS' && printer.connection !== 'NONE';
     if (!usable) {
       const ctx = printer ? await this.failContext(tx, printer.id) : { failoverAfter: 2, backupPrinterId: null };
       if (ctx.backupPrinterId && ctx.backupPrinterId !== s.printerId) {
-        s = transition(s, { type: 'REROUTE', at: now, printerId: ctx.backupPrinterId, extraAttempts: 0 }).state;
-        return { mode: 'idle', job: await this.save(tx, jobId, s), again: true };
+        s = transition(s, {
+          type: 'REROUTE',
+          at: now,
+          printerId: ctx.backupPrinterId,
+          extraAttempts: 0,
+        }).state;
+        return {
+          mode: 'idle',
+          job: await this.save(tx, jobId, s),
+          again: true,
+        };
       }
       const why = !printer ? 'Yazıcı silinmiş.' : printer.archivedAt ? 'Yazıcı arşivlenmiş.' : 'Bu kayıt yazıcı değil (mutfak ekranı).';
-      s = transition(s, { type: 'ABORT', at: now, code: 'NO_PRINTER', message: `${why} Başka yazıcıya gönderin.` }).state;
+      s = transition(s, {
+        type: 'ABORT',
+        at: now,
+        code: 'NO_PRINTER',
+        message: `${why} Başka yazıcıya gönderin.`,
+      }).state;
       const saved = await this.save(tx, jobId, s);
       if (printer) await this.markPrinter(tx, printer.id, s, now);
       return { mode: 'idle', job: saved };
     }
     if (printer.connection === 'CLOUD') {
-      s = transition(s, { type: 'DISPATCH', at: now, bridgeTerminalId: null }).state;
+      s = transition(s, {
+        type: 'DISPATCH',
+        at: now,
+        bridgeTerminalId: null,
+      }).state;
       return { mode: 'cloud', job: await this.save(tx, jobId, s), printer };
     }
     if (!BRIDGE_CONNECTIONS.includes(printer.connection)) {
-      s = transition(s, { type: 'ABORT', at: now, code: 'UNSUPPORTED', message: `Bilinmeyen bağlantı türü: ${printer.connection}.` }).state;
+      s = transition(s, {
+        type: 'ABORT',
+        at: now,
+        code: 'UNSUPPORTED',
+        message: `Bilinmeyen bağlantı türü: ${printer.connection}.`,
+      }).state;
       return { mode: 'idle', job: await this.save(tx, jobId, s) };
     }
     // Köprü: çekme isteği yapan köprü önce; yoksa canlı akışı açık köprü.
@@ -431,19 +562,36 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (!target) {
-      const t = transition(s, { type: 'NO_BRIDGE', at: now, message: this.noBridgeMessage(printer) });
+      const t = transition(s, {
+        type: 'NO_BRIDGE',
+        at: now,
+        message: this.noBridgeMessage(printer),
+      });
       if (t.changed || changed) return { mode: 'idle', job: await this.save(tx, jobId, t.state) };
       return { mode: 'idle' };
     }
-    s = transition(s, { type: 'DISPATCH', at: now, bridgeTerminalId: target.terminalId }).state;
-    await tx.posBridge.updateMany({ where: { terminalId: target.terminalId }, data: { lastSeenAt: now } }).catch(() => undefined);
-    return { mode: 'bridge', job: await this.save(tx, jobId, s), printer, terminalId: target.terminalId, push: target.push };
+    s = transition(s, {
+      type: 'DISPATCH',
+      at: now,
+      bridgeTerminalId: target.terminalId,
+    }).state;
+    await tx.posBridge
+      .updateMany({
+        where: { terminalId: target.terminalId },
+        data: { lastSeenAt: now },
+      })
+      .catch(() => undefined);
+    return {
+      mode: 'bridge',
+      job: await this.save(tx, jobId, s),
+      printer,
+      terminalId: target.terminalId,
+      push: target.push,
+    };
   }
 
   private noBridgeMessage(printer: PosPrinter) {
-    return printer.bridgeTerminalId
-      ? `"${printer.name}" yazıcısının köprüsü bağlı değil ya da bu yazıcıyı bildirmedi.`
-      : `"${printer.name}" yazıcısını basabilecek bağlı köprü yok.`;
+    return printer.bridgeTerminalId ? `"${printer.name}" yazıcısının köprüsü bağlı değil ya da bu yazıcıyı bildirmedi.` : `"${printer.name}" yazıcısını basabilecek bağlı köprü yok.`;
   }
 
   // ---------------------------------------------------------------- onay
@@ -455,26 +603,53 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   async ack(
     accountId: string,
     jobId: string,
-    a: { attempt: number; status: 'RECEIVED' | 'PRINTED' | 'FAILED'; errorCode?: string | null; error?: string | null },
+    a: {
+      attempt: number;
+      status: 'RECEIVED' | 'PRINTED' | 'FAILED';
+      errorCode?: string | null;
+      error?: string | null;
+    },
     now = new Date(),
     guard?: (job: JobRow) => void,
   ): Promise<{ job: JobView; applied: boolean; ignored?: string }> {
     const res = await this.db.run({ accountId }, async (tx) => {
       const job = await this.lock(tx, jobId);
-      if (!job) throw new NotFoundException({ statusCode: 404, code: 'POS_PRINT_JOB_NOT_FOUND', message: 'Yazdırma işi bulunamadı.' });
+      if (!job)
+        throw new NotFoundException({
+          statusCode: 404,
+          code: 'POS_PRINT_JOB_NOT_FOUND',
+          message: 'Yazdırma işi bulunamadı.',
+        });
       guard?.(job);
       const before = toState(job);
       const fail = a.status === 'FAILED' ? await this.failContext(tx, before.printerId) : undefined;
-      const ev: QueueEvent = { type: 'ACK', at: now, attempt: a.attempt, status: a.status, code: a.errorCode ?? null, message: a.error ?? null, fail };
+      const ev: QueueEvent = {
+        type: 'ACK',
+        at: now,
+        attempt: a.attempt,
+        status: a.status,
+        code: a.errorCode ?? null,
+        message: a.error ?? null,
+        fail,
+      };
       const t = transition(before, ev);
       if (!t.changed) return { job, applied: false, ignored: t.ignored, again: false };
       const saved = await this.save(tx, jobId, t.state);
       if (a.status !== 'RECEIVED') await this.markPrinter(tx, before.printerId, t.state, now);
-      return { job: saved, applied: true, ignored: undefined, again: t.state.status === 'PENDING' };
+      return {
+        job: saved,
+        applied: true,
+        ignored: undefined,
+        again: t.state.status === 'PENDING',
+      };
     });
     if (res.applied && res.job.status !== 'DISPATCHED') this.notify(res.job);
     if (res.again) this.dispatchSoon(accountId, jobId);
-    return { job: jobView(res.job), applied: res.applied, ignored: res.ignored };
+    return {
+      job: jobView(res.job),
+      applied: res.applied,
+      ignored: res.ignored,
+    };
   }
 
   // ---------------------------------------------------------------- zamanlayıcı
@@ -509,14 +684,19 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           OR: [
             { status: 'DISPATCHED' },
             { status: 'FAILED', nextAttemptAt: { lte: now } },
-            { status: 'PENDING', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+            {
+              status: 'PENDING',
+              OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+            },
           ],
         },
         select: { id: true, status: true, errorCode: true, printerId: true },
         orderBy: { createdAt: 'asc' },
         take: 500,
       });
-      const printers = await tx.posPrinter.findMany({ where: { id: { in: [...new Set(jobs.map((j) => j.printerId))] } } });
+      const printers = await tx.posPrinter.findMany({
+        where: { id: { in: [...new Set(jobs.map((j) => j.printerId))] } },
+      });
       return { jobs, printers };
     });
     const byId = new Map(printers.map((p) => [p.id, p]));
@@ -542,7 +722,13 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       if (!job || job.status !== 'DISPATCHED') return null;
       const before = toState(job);
       const fail = await this.failContext(tx, before.printerId);
-      const t = transition(before, { type: 'TIMEOUT_CHECK', at: now, fail, receiveTimeoutMs: this.receiveTimeoutMs, printTimeoutMs: this.printTimeoutMs });
+      const t = transition(before, {
+        type: 'TIMEOUT_CHECK',
+        at: now,
+        fail,
+        receiveTimeoutMs: this.receiveTimeoutMs,
+        printTimeoutMs: this.printTimeoutMs,
+      });
       if (!t.changed) return null;
       const saved = await this.save(tx, jobId, t.state);
       await this.markPrinter(tx, before.printerId, t.state, now);
@@ -561,11 +747,23 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     const conn = this.registry.get(terminalId);
     if (!conn) return [];
     return this.db.run({ accountId }, async (tx) => {
-      const printers = await tx.posPrinter.findMany({ where: { branchId, archivedAt: null, connection: { in: BRIDGE_CONNECTIONS }, kind: { not: 'KDS' } } });
+      const printers = await tx.posPrinter.findMany({
+        where: {
+          branchId,
+          archivedAt: null,
+          connection: { in: BRIDGE_CONNECTIONS },
+          kind: { not: 'KDS' },
+        },
+      });
       const able = printers.filter((p) => this.registry.canPrint(conn, p)).map((p) => p.id);
       if (!able.length) return [];
       const jobs = await tx.posPrintJob.findMany({
-        where: { branchId, printerId: { in: able }, status: 'PENDING', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }] },
+        where: {
+          branchId,
+          printerId: { in: able },
+          status: 'PENDING',
+          OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
+        },
         select: { id: true },
         orderBy: { createdAt: 'asc' },
         take: 200,
@@ -582,8 +780,13 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
    */
   async onBridgeConnected(accountId: string, branchId: string, terminalId: string) {
     const inFlight = await this.db.run({ accountId }, async (tx) => {
-      const jobs = await tx.posPrintJob.findMany({ where: { bridgeTerminalId: terminalId, status: 'DISPATCHED' }, orderBy: { createdAt: 'asc' } });
-      const printers = await tx.posPrinter.findMany({ where: { id: { in: jobs.map((j) => j.printerId) } } });
+      const jobs = await tx.posPrintJob.findMany({
+        where: { bridgeTerminalId: terminalId, status: 'DISPATCHED' },
+        orderBy: { createdAt: 'asc' },
+      });
+      const printers = await tx.posPrinter.findMany({
+        where: { id: { in: jobs.map((j) => j.printerId) } },
+      });
       const byId = new Map(printers.map((p) => [p.id, p]));
       return jobs.flatMap((j) => (byId.get(j.printerId) ? [bridgeJobPayload(j, byId.get(j.printerId)!)] : []));
     });
@@ -595,8 +798,14 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   async pullForBridge(accountId: string, branchId: string, terminalId: string) {
     for (const id of await this.pendingForBridge(accountId, branchId, terminalId)) await this.dispatch(accountId, id, new Date(), { viaPull: terminalId });
     return this.db.run({ accountId }, async (tx) => {
-      const jobs = await tx.posPrintJob.findMany({ where: { bridgeTerminalId: terminalId, status: 'DISPATCHED' }, orderBy: { createdAt: 'asc' }, take: 200 });
-      const printers = await tx.posPrinter.findMany({ where: { id: { in: jobs.map((j) => j.printerId) } } });
+      const jobs = await tx.posPrintJob.findMany({
+        where: { bridgeTerminalId: terminalId, status: 'DISPATCHED' },
+        orderBy: { createdAt: 'asc' },
+        take: 200,
+      });
+      const printers = await tx.posPrinter.findMany({
+        where: { id: { in: jobs.map((j) => j.printerId) } },
+      });
       const byId = new Map(printers.map((p) => [p.id, p]));
       return jobs.flatMap((j) => (byId.get(j.printerId) ? [bridgeJobPayload(j, byId.get(j.printerId)!)] : []));
     });
@@ -605,31 +814,55 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   // ---------------------------------------------------------------- elle işlemler
 
   /** Elle yeniden dene / başka yazıcıya gönder / iptal. `guard` şube ve yetkiyi denetler. */
-  async manual(
-    accountId: string,
-    jobId: string,
-    action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' },
-    guard: (job: JobRow) => void,
-  ): Promise<JobView> {
+  async manual(accountId: string, jobId: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }, guard: (job: JobRow) => void): Promise<JobView> {
     const now = new Date();
     const res = await this.db.run({ accountId }, async (tx) => {
       const job = await this.lock(tx, jobId);
-      if (!job) throw new NotFoundException({ statusCode: 404, code: 'POS_PRINT_JOB_NOT_FOUND', message: 'Yazdırma işi bulunamadı.' });
+      if (!job)
+        throw new NotFoundException({
+          statusCode: 404,
+          code: 'POS_PRINT_JOB_NOT_FOUND',
+          message: 'Yazdırma işi bulunamadı.',
+        });
       guard(job);
-      const p0 = await tx.posPrinter.findUnique({ where: { id: job.printerId }, select: { businessId: true } });
+      const p0 = await tx.posPrinter.findUnique({
+        where: { id: job.printerId },
+        select: { businessId: true },
+      });
       const { maxAttempts } = p0 ? await this.settings(tx, p0.businessId) : { maxAttempts: DEFAULT_PRINT_SETTINGS.maxAttempts };
       let ev: QueueEvent;
       if (action.type === 'REROUTE') {
-        const p = await tx.posPrinter.findUnique({ where: { id: action.printerId } });
-        if (!p || p.branchId !== job.branchId || p.archivedAt) throw new BadRequestException({ statusCode: 400, code: 'POS_PRINTER_INVALID', message: 'Hedef yazıcı bulunamadı, arşivde ya da bu şubenin değil.' });
-        if (p.kind === 'KDS') throw new BadRequestException({ statusCode: 400, code: 'POS_PRINTER_IS_KDS', message: 'Mutfak ekranına (KDS) fiş gönderilemez.' });
-        ev = { type: 'REROUTE', at: now, printerId: p.id, extraAttempts: maxAttempts };
+        const p = await tx.posPrinter.findUnique({
+          where: { id: action.printerId },
+        });
+        if (!p || p.branchId !== job.branchId || p.archivedAt)
+          throw new BadRequestException({
+            statusCode: 400,
+            code: 'POS_PRINTER_INVALID',
+            message: 'Hedef yazıcı bulunamadı, arşivde ya da bu şubenin değil.',
+          });
+        if (p.kind === 'KDS')
+          throw new BadRequestException({
+            statusCode: 400,
+            code: 'POS_PRINTER_IS_KDS',
+            message: 'Mutfak ekranına (KDS) fiş gönderilemez.',
+          });
+        ev = {
+          type: 'REROUTE',
+          at: now,
+          printerId: p.id,
+          extraAttempts: maxAttempts,
+        };
       } else if (action.type === 'RETRY') ev = { type: 'RETRY', at: now, extraAttempts: maxAttempts };
       else ev = { type: 'CANCEL', at: now };
       const t = transition(toState(job), ev);
       if (!t.changed) {
         const msg = job.status === 'PRINTED' ? 'İş zaten basıldı.' : job.status === 'CANCELLED' ? 'İş iptal edilmiş.' : 'İş şu an gönderiliyor; onayı bekleyin.';
-        throw new BadRequestException({ statusCode: 400, code: 'POS_PRINT_JOB_STATE', message: msg });
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'POS_PRINT_JOB_STATE',
+          message: msg,
+        });
       }
       return this.save(tx, jobId, t.state);
     });
@@ -644,7 +877,10 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   async printerNames(tx: Tx, ids: string[]) {
     const uniq = [...new Set(ids.filter(Boolean))];
     if (!uniq.length) return new Map<string, string>();
-    const rows = await tx.posPrinter.findMany({ where: { id: { in: uniq } }, select: { id: true, name: true } });
+    const rows = await tx.posPrinter.findMany({
+      where: { id: { in: uniq } },
+      select: { id: true, name: true },
+    });
     return new Map(rows.map((r) => [r.id, r.name]));
   }
 
@@ -652,12 +888,26 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   async printerCounts(tx: Tx, branchIds: string[], now = new Date()) {
     const since = new Date(now.getTime() - HEALTH_WINDOW_MS);
     const rows = await tx.posPrintJob.findMany({
-      where: { branchId: { in: branchIds }, status: { in: ACTIVE }, createdAt: { gte: since } },
-      select: { printerId: true, status: true, nextAttemptAt: true, errorCode: true },
+      where: {
+        branchId: { in: branchIds },
+        status: { in: ACTIVE },
+        createdAt: { gte: since },
+      },
+      select: {
+        printerId: true,
+        status: true,
+        nextAttemptAt: true,
+        errorCode: true,
+      },
     });
     const out = new Map<string, { pending: number; failed: number; retrying: number; noBridge: number }>();
     for (const r of rows) {
-      const c = out.get(r.printerId) ?? { pending: 0, failed: 0, retrying: 0, noBridge: 0 };
+      const c = out.get(r.printerId) ?? {
+        pending: 0,
+        failed: 0,
+        retrying: 0,
+        noBridge: 0,
+      };
       if (r.status === 'PENDING' || r.status === 'DISPATCHED') c.pending += 1;
       if (r.status === 'PENDING' && r.errorCode === 'NO_BRIDGE') c.noBridge += 1;
       if (r.status === 'FAILED') {
@@ -671,8 +921,14 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   /** Köprü bilgisi (kayıt + çevrimiçi durumu). */
   async bridges(tx: Tx, branchIds: string[], now = Date.now()) {
-    const rows = await tx.posBridge.findMany({ where: { branchId: { in: branchIds } }, orderBy: { lastHelloAt: 'desc' } });
-    const terms = await tx.posTerminal.findMany({ where: { id: { in: rows.map((r) => r.terminalId) } }, select: { id: true, name: true, revokedAt: true } });
+    const rows = await tx.posBridge.findMany({
+      where: { branchId: { in: branchIds } },
+      orderBy: { lastHelloAt: 'desc' },
+    });
+    const terms = await tx.posTerminal.findMany({
+      where: { id: { in: rows.map((r) => r.terminalId) } },
+      select: { id: true, name: true, revokedAt: true },
+    });
     const names = new Map(terms.map((t) => [t.id, t]));
     return rows
       .filter((r) => !names.get(r.terminalId)?.revokedAt)
@@ -697,12 +953,20 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   /** Şubenin yazdırma özeti: terminaldeki 3 parçalı durum göstergesi ve panel. */
   async branchStatus(tx: Tx, branchId: string, now = new Date()) {
-    const printers = await tx.posPrinter.findMany({ where: { branchId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+    const printers = await tx.posPrinter.findMany({
+      where: { branchId, archivedAt: null },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
     const counts = await this.printerCounts(tx, [branchId], now);
     const bridges = await this.bridges(tx, [branchId], now.getTime());
     const live = this.registry.forBranch(branchId, now.getTime());
     const views = printers.map((p) => {
-      const c = counts.get(p.id) ?? { pending: 0, failed: 0, retrying: 0, noBridge: 0 };
+      const c = counts.get(p.id) ?? {
+        pending: 0,
+        failed: 0,
+        retrying: 0,
+        noBridge: 0,
+      };
       const needsBridge = BRIDGE_CONNECTIONS.includes(p.connection) && p.kind !== 'KDS';
       const bridge = needsBridge ? this.registry.findForPrinter(p, now.getTime()) : null;
       return {
@@ -719,7 +983,15 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
         lastError: p.lastError,
         bridgeOnline: needsBridge ? !!bridge : null,
         bridgeTerminalId: bridge?.conn.terminalId ?? p.bridgeTerminalId,
-        health: printerHealth({ kind: p.kind, archived: false, lastPrintedAt: p.lastPrintedAt, lastErrorAt: p.lastErrorAt, ...c, needsBridge, bridgeOnline: !!bridge }),
+        health: printerHealth({
+          kind: p.kind,
+          archived: false,
+          lastPrintedAt: p.lastPrintedAt,
+          lastErrorAt: p.lastErrorAt,
+          ...c,
+          needsBridge,
+          bridgeOnline: !!bridge,
+        }),
       };
     });
     const pending = views.reduce((n, v) => n + v.pending, 0);
@@ -735,7 +1007,12 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     else bridgePart = { state: 'ok', label: 'Köprü bağlı' };
     const printable = views.filter((v) => v.kind !== 'KDS');
     const worst = printable.some((v) => v.health === 'error') ? 'error' : printable.some((v) => v.health === 'warn') ? 'warn' : printable.length ? 'ok' : 'none';
-    const printerLabel = { error: 'Yazıcı hatası', warn: 'Yazıcı uyarısı', ok: 'Yazıcılar hazır', none: 'Yazıcı yok' }[worst];
+    const printerLabel = {
+      error: 'Yazıcı hatası',
+      warn: 'Yazıcı uyarısı',
+      ok: 'Yazıcılar hazır',
+      none: 'Yazıcı yok',
+    }[worst];
     const warnings: string[] = [];
     if (noBridge) warnings.push(`${noBridge} fiş mutfağa gitmedi: köprü bağlı değil.`);
     for (const v of printable) if (v.failed) warnings.push(`${v.name}: ${v.failed} fiş basılamadı (${v.lastError ?? errorText(v.lastErrorCode)}).`);
