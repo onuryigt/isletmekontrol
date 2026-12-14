@@ -19,7 +19,8 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
-import { priceTicket } from '../pricing';
+import { QR_TIMEOUT_MS } from '../card-terminal';
+import { priceOf } from '../pricing';
 import { terminalSettings } from '../profiles.service';
 import { canSell, ROLE_LABEL, type TerminalRole } from '../settings';
 import { PosCustomerDisplayEvents } from './customer-display-events';
@@ -32,7 +33,7 @@ const PERM = 'POS_MANAGE';
 export const DISPLAY_MODES = ['IDLE', 'CART', 'PAYING', 'DONE'] as const;
 export type DisplayMode = (typeof DISPLAY_MODES)[number];
 /** Ödeme QR'ı ekranda bu kadar kalır (Kardo `K kod/C:367`: 60 sn). */
-export const PAYMENT_QR_TTL_MS = 60_000;
+export const PAYMENT_QR_TTL_MS = QR_TIMEOUT_MS;
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 const roleError = (role: TerminalRole, what: string) =>
   new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
@@ -109,7 +110,19 @@ export class PosCustomerDisplayService {
       const cart = row.ticketId ? await this.cart(tx, row.ticketId, ctx.branchId) : null;
       if ((mode === 'CART' || mode === 'PAYING') && (!cart || cart.status !== 'OPEN')) mode = cart && mode === 'PAYING' ? 'DONE' : 'IDLE';
       if (mode === 'IDLE') return idle;
-      const qr = mode === 'PAYING' && data.qr && new Date(data.qr.expiresAt).getTime() > now.getTime() ? data.qr : null;
+      let qr = mode === 'PAYING' && data.qr && new Date(data.qr.expiresAt).getTime() > now.getTime() ? data.qr : null;
+      if (mode === 'PAYING' && cart) {
+        // Ekran yeniden açılsa da süre, bankaya ilk istekten başlar.
+        const payment = await tx.posTicketPayment.findFirst({
+          where: { accountId: ctx.accountId, ticketId: cart.ticketId, source: 'QR', ticket: { branchId: ctx.branchId } },
+          select: { status: true, qrPayload: true, requestedAt: true }, orderBy: { createdAt: 'desc' },
+        });
+        if (payment) {
+          const expires = payment.requestedAt && +payment.requestedAt + PAYMENT_QR_TTL_MS;
+          qr = payment.status === 'PENDING' && payment.qrPayload && expires && expires > +now
+            ? { value: payment.qrPayload, expiresAt: new Date(expires).toISOString() } : null;
+        }
+      }
       return { ...idle, mode, cart, qr: qr ? { ...qr, image: await QRCode.toDataURL(qr.value) } : null, changeDue: mode === 'DONE' ? (data.changeDue ?? cart?.changeGiven ?? 0) : null };
     });
   }
@@ -119,10 +132,7 @@ export class PosCustomerDisplayService {
     const t = await tx.posTicket.findUnique({ where: { id: ticketId }, include: { lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } });
     if (!t || t.branchId !== branchId) return null;
     const live = t.lines.filter((l) => !l.removedAt);
-    const pricing = priceTicket(
-      live.map((l) => ({ id: l.id, parentLineId: l.parentLineId, unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp, treat: l.treat, discountType: l.discountType, discountValue: l.discountValue, promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
-      { discountType: t.discountType, discountValue: t.discountValue, serviceChargeType: t.serviceChargeType, serviceChargeValue: t.serviceChargeValue, guestCount: t.guestCount, promoAmount: t.promoDiscount },
-    );
+    const pricing = priceOf(t);
     const kids = new Map<string, typeof live>();
     for (const l of live) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
     const names = (id: string): string[] => (kids.get(id) ?? []).flatMap((c) => [c.name, ...names(c.id)]);
@@ -144,7 +154,7 @@ export class PosCustomerDisplayService {
       serviceCharge: pricing.serviceCharge,
       total: t.status === 'OPEN' ? pricing.total : t.total,
       paidTotal: t.paidTotal,
-      remaining: Math.max(0, (t.status === 'OPEN' ? pricing.total : t.total) - t.paidTotal),
+      remaining: Math.max(0, (t.status === 'OPEN' ? pricing.total : t.total) - t.paidTotal - t.pendingTotal),
       changeGiven: t.changeGiven,
     };
   }

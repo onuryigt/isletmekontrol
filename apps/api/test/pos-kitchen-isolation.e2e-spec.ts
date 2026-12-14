@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { CARD_TERMINAL } from '../src/pos/card-terminal';
+import { FakeCardTerminal } from '../src/pos/card-terminal-drivers';
+import { PosDrawerService } from '../src/pos/printing/drawer.service';
 import { kitchenApp, kitchenItems, kitchenSetup, printJobs, until } from './pos6-kit';
 
 jest.setTimeout(120_000);
@@ -87,11 +90,56 @@ describe('POS-6 hesap sınırı ve deneme çıktıları', () => {
     await other.cmd(other.M(), ticket, { type: 'ASSIGN_COURSE', lineIds: [held.line_id], course: 3 }, 404);
     expect((await kitchenItems(env.db, ticket.id)).find(i => i.id === held.id)).toEqual(held);
     const pay = { type: 'PAY', paymentMethodId: cash.id };
+    await other.cmd(other.M(), ticket, pay, 404);
+    expect((await first.cmd(first.M(), ticket, { ...pay, mode: 'AMOUNT', amount: 1200 }, 409)).code).toBe('POS_PENDING_COURSES');
     expect((await first.cmd(first.M(), ticket, pay, 409)).code).toBe('POS_PENDING_COURSES');
+    expect((await first.M().get('/pos/tickets/' + ticket.id).expect(200)).body.payments).toEqual([]);
+    await other.M().post('/pos/customer-display/push').send({ mode: 'PAYING', ticketId: ticket.id }).expect(404);
     ticket = (await first.cmd(first.M(), ticket, { type: 'SKIP_COURSE', course: 2 })).ticket;
     expect((await first.cmd(first.M(), ticket, pay)).ticket).toMatchObject({ status: 'PAID', total: 6500 });
     const state = (await first.K().get('/pos/kds/state').expect(200)).body;
     expect(state.heldCourses.some((c: {ticketId: string}) => c.ticketId === ticket.id)).toBe(false);
+  });
+
+  it('kısmi ödeme ve kart reddi kapanış fişi üretmez, çekmece yalnız onaydan sonra bir kez açılır', async () => {
+    await first.printer('Hesap yazıcısı', { isDefault: true });
+    await first.printSettings({ printOnCloseQuick: true });
+    const businessId = first.A.businessId;
+    const method = async (kind: string, openDrawer: boolean) => (await first.admin().post('/pos/payment-methods').send({
+      businessId, kind, name: 'Deneme ' + kind, openDrawer, ...(kind === 'CARD' ? { terminalType: 'CARD' } : {}),
+    }).expect(201)).body.id;
+    const cash = await method('CASH', false);
+    const card = await method('CARD', true);
+    const fake = env.app.get<FakeCardTerminal>(CARD_TERMINAL, { strict: false });
+    let t = await first.ticket(first.M(), [menuItemId], { save: false });
+    const receipts = async () => (await printJobs(env.db, t.id)).filter(j => j.kind === 'RECEIPT');
+    const drawer = () => first.M().post('/pos/drawer/payment').send({ ticketId: t.id, paymentMethodId: card });
+    t = (await first.cmd(first.M(), t, { type: 'PAY', mode: 'AMOUNT', amount: 500, paymentMethodId: cash })).ticket;
+    expect(await receipts()).toHaveLength(0);
+    fake.queue('DECLINED');
+    t = (await first.cmd(first.M(), t, { type: 'PAY', paymentMethodId: card })).ticket;
+    expect(t).toMatchObject({ status: 'OPEN', remaining: 2000 });
+    expect(await receipts()).toHaveLength(0);
+    expect((await drawer().expect(400)).body.code).toBe('POS_DRAWER_PAYMENT_REQUIRED');
+    t = (await first.cmd(first.M(), t, { type: 'PAY', paymentMethodId: card })).ticket;
+    expect(t.status).toBe('PAID');
+    expect(await receipts()).toHaveLength(1);
+    expect(await kitchenItems(env.db, t.id)).toHaveLength(1);
+    await until(async () => (await first.admin().get('/pos/drawer/log?branchId=' + first.A.branchId).expect(200)).body.items,
+      rows => rows.some((row: { ticketId: string }) => row.ticketId === t.id));
+    expect((await drawer().expect(200)).body).toMatchObject({ duplicate: true, reason: 'SALE' });
+    const next = await first.ticket(first.M(), [menuItemId], { save: false });
+    fake.queue('TIMEOUT');
+    const pending = (await first.cmd(first.M(), next, { type: 'PAY', paymentMethodId: card })).ticket;
+    expect(pending.pendingTotal).toBe(next.total);
+    const opened = jest.spyOn(env.app.get(PosDrawerService), 'openForPayment');
+    try {
+      const checked = await first.W().post(`/pos/tickets/${next.id}/payments/${pending.payments[0].id}/check`).expect(200);
+      expect(checked.body.ticket.status).toBe('PAID');
+      expect(opened).not.toHaveBeenCalled();
+    } finally {
+      opened.mockRestore();
+    }
   });
 
   it('etiket kopyalarını böler ve aynı isteğin her bölümünü tek kez işler', async () => {

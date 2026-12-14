@@ -162,6 +162,8 @@ export interface NormalizedSale {
 }
 
 export const PAYMENT_METHODS: SalePaymentMethod[] = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'];
+/** POS-5: satış ekranının ek ödeme türleri (dosya ve kasa eşlemesinde kullanılmaz). */
+export const POS_PAYMENT_KINDS: SalePaymentMethod[] = [...PAYMENT_METHODS, 'MOBILE', 'ACCOUNT', 'LOYALTY', 'UNPAID', 'STAFF_POINTS'];
 
 export const PAYMENT_LABEL: Record<SalePaymentMethod | 'UNKNOWN', string> = {
   CASH: 'Nakit',
@@ -169,6 +171,12 @@ export const PAYMENT_LABEL: Record<SalePaymentMethod | 'UNKNOWN', string> = {
   MEAL_CARD: 'Yemek kartı',
   ONLINE: 'Online / paket platformu',
   OTHER: 'Diğer',
+  // POS-5
+  MOBILE: 'Mobil ödeme',
+  ACCOUNT: 'Cari hesap',
+  LOYALTY: 'Sadakat puanı',
+  UNPAID: 'Ödenmez',
+  STAFF_POINTS: 'Personel puanı',
   UNKNOWN: 'Belirtilmemiş',
 };
 

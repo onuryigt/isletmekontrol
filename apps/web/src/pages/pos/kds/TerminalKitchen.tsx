@@ -6,6 +6,7 @@ import type { PosSettingsValues } from '../../../lib/posFloor';
 import { Check, Pick, Row, callKinds, names } from '../../panel/pos/KitchenPanel';
 import { ring, useClock } from '../deviceScreen';
 import type { Display } from '../display/CustomerDisplayPage';
+import { paymentQr } from '../payment/paymentModel';
 import { connectLive } from '../liveStream';
 import { newOpId, type PosApi } from '../posApi';
 
@@ -124,21 +125,24 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   }, [api, id, ticket?.version, events.revision]);
   const mode = paid ? 'DONE' : !ticket ? 'IDLE' : paying ? 'PAYING' : 'CART';
   const t = paid ?? ticket;
+  // Terminal karekodu ilk bekleme bildiriminden sonra aynı adisyon sürümüne yazabilir.
+  const qrPayment = mode === 'PAYING' ? t?.payments.filter(p => p.source === 'QR').at(-1) : undefined;
   const project = useRef(events.project);
   project.current = events.project;
   useEffect(() => {
     const update = () => project.current?.(navigator.onLine ? {
       mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue: t?.changeGiven,
-      cart: t ? { number: t.number, total: t.total, remaining: Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netTotal ?? l.displayTotal })) } : undefined,
+      qr: paymentQr(qrPayment, Date.now()),
+      cart: t ? { number: t.number, total: t.total, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
     } : null);
     update();
     const timer = setInterval(update, 2000);
     return () => clearInterval(timer);
-  }, [t, mode]);
+  }, [t, mode, qrPayment]);
   useEffect(() => {
     const timer = setTimeout(() => void api.kitchenPost('customer-display/push', { mode, ticketId: t?.id, changeDue: paid?.changeGiven }).catch(() => { }), 80);
     return () => clearTimeout(timer);
-  }, [api, mode, t?.id, t?.version, paid?.changeGiven]);
+  }, [api, mode, t?.id, t?.version, paid?.changeGiven, qrPayment?.qrSvg]);
   useEffect(() => () => { project.current?.(null); void api.kitchenPost('customer-display/push', { mode: 'IDLE' }).catch(() => { }); }, [api]);
   return summary?.ticketId === id ? summary : undefined;
 }

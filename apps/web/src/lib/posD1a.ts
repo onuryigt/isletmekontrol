@@ -59,7 +59,7 @@ export interface ReceiptDetail extends ReceiptRow {
   removedLines: { id: string; name: string; quantity: number; total: number; removedAt: string; removedByName: string | null; addedByName: string }[];
   events: ReceiptEvent[];
   priceChanges: ReceiptEvent[];
-  can: { reprint: boolean; reopen: boolean };
+  can: { reprint: boolean; reopen: boolean; refund?: boolean };
 }
 
 /** Süzgeçler (adreste Türkçe anahtarlarla durur). */
@@ -171,9 +171,9 @@ export function diffBadge(diff: number): { kind: 'over' | 'under'; label: string
 
 // ---- D1-10: kısayol tuşları ve hızlı ödeme ----
 
-export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F5', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
+export const PAYMENT_SHORTCUTS = ['F1', 'F3', 'F5', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 
-type KeyedMethod = { id: string; kind: PaymentKind; shortcut?: string | null };
+type KeyedMethod = { id: string; kind: PaymentKind; shortcutKey?: string | null; shortcut?: string | null };
 
 /**
  * Yöntem → kısayol tuşu. Panelde verilen tuşlar esastır; hiçbir yönteme
@@ -183,10 +183,11 @@ export function methodKeys(methods: readonly KeyedMethod[]): Map<string, string>
   const out = new Map<string, string>();
   const used = new Set<string>();
   for (const m of methods) {
-    // F2 arama, F4/F6 POS-4 işlemleri: eski kayıtta kalmış olsa da yönteme verilmez.
-    if (m.shortcut && !used.has(m.shortcut) && (PAYMENT_SHORTCUTS as readonly string[]).includes(m.shortcut)) {
-      out.set(m.id, m.shortcut);
-      used.add(m.shortcut);
+    // F2 arama, F4/F6 POS-4 işlemleri, F7 ödeme ekranı: eski kayıtta kalmış olsa da yönteme verilmez.
+    const key = (m.shortcutKey ?? m.shortcut)?.toUpperCase();
+    if (key && !used.has(key) && (PAYMENT_SHORTCUTS as readonly string[]).includes(key)) {
+      out.set(m.id, key);
+      used.add(key);
     }
   }
   const fallback = (key: string, kind: PaymentKind) => {

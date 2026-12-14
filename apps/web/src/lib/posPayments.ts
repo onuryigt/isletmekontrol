@@ -1,0 +1,709 @@
+/**
+ * POS-5 panel: ödeme yöntemi bayrakları, işletme ödeme ayarları, panelden
+ * adisyon düzeltme (ödeme ekle, kapat, kalem kaldır), personel puanı ve
+ * ödeme raporları. Tutarlar kuruş; puanlar tam sayı. API: `/pos-admin/*`,
+ * `/pos/ops`, `/me/staff-points`.
+ */
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+
+import { financeQs } from './finance';
+import { PAYMENT_KIND_LABEL, TERMINAL_TYPE_INFO } from './pos';
+import { parseTl } from './posHub';
+import { useSession } from './session';
+
+// ---- Ödeme türleri ve yöntem bayrakları ----
+
+/** POS-5 ile ödeme türleri (satış ekranı `lib/pos.ts` güncellenene kadar burada da). */
+export type PosPayKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER' | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
+
+const KIND_FALLBACK: Record<PosPayKind, string> = {
+  CASH: 'Nakit',
+  CARD: 'Kredi/banka kartı',
+  MEAL_CARD: 'Yemek kartı',
+  ONLINE: 'Online / paket platformu',
+  OTHER: 'Diğer',
+  MOBILE: 'Mobil ödeme',
+  ACCOUNT: 'Cari hesap (veresiye)',
+  LOYALTY: 'Sadakat puanı',
+  UNPAID: 'Ödenmez',
+  STAFF_POINTS: 'Personel puanı',
+};
+
+/** Tür etiketleri: satış ekranının tablosu önceliklidir, eksik tür burada tamamlanır. */
+export const PAY_KIND_TEXT: Record<PosPayKind, string> = { ...KIND_FALLBACK, ...(PAYMENT_KIND_LABEL as Partial<Record<PosPayKind, string>>) };
+export const PAY_KINDS = Object.keys(KIND_FALLBACK) as PosPayKind[];
+export const payKindText = (k: string) => PAY_KIND_TEXT[k as PosPayKind] ?? k;
+
+/** Ciroya girmeyen, kuralı sunucuda olan türler: ad kilitli değil ama davranış türe bağlı. */
+export const SPECIAL_KIND_HINT: Partial<Record<PosPayKind, string>> = {
+  ACCOUNT: 'Müşterinin cari hesabına yazılır. İşlem kurallarındaki "Cari hesap" ayarı açık olmalı ve müşteri kartında "POS cari hesabı" işaretli olmalı.',
+  LOYALTY: 'Sadakat üyesinin puanıyla ödenir; ciroya sadakat indirimi olarak yansır.',
+  UNPAID: 'Ödenmez: sebep zorunludur, ciroya girmez, ikram raporunda görünür. Yalnız "Ödenmez ödeme yapabilir" yetkisi olan görür.',
+  STAFF_POINTS: 'Personel kendi puanıyla ürün alır (PIN ya da telefondan QR onayı). Ürün puanları "Personel ürün puanları" sayfasında.',
+};
+
+/** Yemek kartı sağlayıcıları (serbest metin de olur). */
+export const MEAL_PROVIDERS: { key: string; label: string }[] = [
+  { key: 'MULTINET', label: 'Multinet' },
+  { key: 'PLUXEE', label: 'Pluxee (Sodexo)' },
+  { key: 'EDENRED', label: 'Edenred (Ticket)' },
+  { key: 'SETCARD', label: 'Setcard' },
+  { key: 'METROPOL', label: 'Metropol' },
+  { key: 'TOKENFLEX', label: 'Tokenflex' },
+];
+export const providerText = (p: string | null | undefined) => (p ? (MEAL_PROVIDERS.find((x) => x.key === p)?.label ?? p) : null);
+
+
+/** POS ödeme tipleri (BANK_QR POS-5 ile). Satış ekranı tablosu önceliklidir. */
+const TERMINAL_FALLBACK: Record<string, { label: string; hint: string }> = {
+  BANK_QR: { label: 'Banka QR', hint: 'Cihaz ya da ekranda banka QR kodu gösterilir; müşteri telefonundan öder. 60 sn içinde onay gelmezse ödeme geçmez.' },
+};
+export const TERMINAL_TEXT: Record<string, { label: string; hint: string }> = { ...TERMINAL_FALLBACK, ...(TERMINAL_TYPE_INFO as Record<string, { label: string; hint: string }>) };
+export const TERMINAL_KEYS = [...new Set([...Object.keys(TERMINAL_TYPE_INFO), 'BANK_QR'])];
+
+/** POS-5 yöntem alanları (eski sunucuda yok). */
+export interface MethodPos5 {
+  provider?: string | null;
+  fastPayment?: boolean;
+  shortcutKey?: string | null;
+  loyaltyAllowed?: boolean;
+  allowTip?: boolean;
+}
+
+/** Kısayol işletmede tekil: aynı tuş başka açık yöntemdeyse onun adı. */
+export function shortcutOwner(methods: readonly { id: string; name: string; archived: boolean; shortcut?: string | null; shortcutKey?: string | null }[], key: string | null, exceptId?: string | null): string | null {
+  if (!key) return null;
+  return methods.find((m) => !m.archived && m.id !== exceptId && (m.shortcutKey ?? m.shortcut) === key)?.name ?? null;
+}
+
+// ---- İşletme ödeme ayarları (PosOpsPolicy POS-5 alanları) ----
+
+export type TipDistribution = 'TAKER' | 'WAITER' | 'POOL';
+export const TIP_DISTRIBUTION_TEXT: Record<TipDistribution, { label: string; hint: string }> = {
+  TAKER: { label: 'Ödemeyi alan', hint: 'Bahşiş, ödemeyi satış ekranında alan kişiye yazılır.' },
+  WAITER: { label: 'Masanın garsonu', hint: 'Bahşiş, adisyonun garsonuna yazılır; garson yoksa ödemeyi alana.' },
+  POOL: { label: 'Ortak havuz', hint: 'Bahşişler şubede toplanır; raporda gün içinde çalışanlara bölüştürülmek üzere gösterilir.' },
+};
+
+export interface PaymentPolicy {
+  accountsEnabled: boolean;
+  tipDistribution: TipDistribution;
+  branchStaffPoints: boolean;
+  staffNoFreeExtras: boolean;
+  excludeAccountFromAvg: boolean;
+  excludeTreatFromAvg: boolean;
+}
+
+export const PAYMENT_POLICY_DEFAULTS: PaymentPolicy = {
+  accountsEnabled: false,
+  tipDistribution: 'TAKER',
+  branchStaffPoints: false,
+  staffNoFreeExtras: false,
+  excludeAccountFromAvg: false,
+  excludeTreatFromAvg: false,
+};
+
+export const PAYMENT_POLICY_SWITCHES: { key: Exclude<keyof PaymentPolicy, 'tipDistribution'>; label: string; hint: string }[] = [
+  { key: 'accountsEnabled', label: 'Cari hesap (veresiye) açık', hint: 'Satış ekranında "Cari hesap" ödemesi alınabilir. Müşteri kartında "POS cari hesabı" işaretli olmalı; limit kartta tanımlanır.' },
+  { key: 'branchStaffPoints', label: 'Şube personel puanı', hint: 'Ürünün personel puanı şubede ayrıca tanımlanabilir (şube fiyatı gibi). Kapalıyken işletme puanı her şubede geçerlidir.' },
+  { key: 'staffNoFreeExtras', label: 'Personel ek ücretli seçeneği puanla alamaz', hint: 'Personel puanıyla alınan üründe ek ücretli seçeneklerin payı puanla ödenmez; yalnız ana ürün karşılanır.' },
+  { key: 'excludeAccountFromAvg', label: 'Ortalamadan cariyi hariç tut', hint: 'Raporlardaki adisyon ortalamasında cari hesaba yazılan satışlar sayılmaz.' },
+  { key: 'excludeTreatFromAvg', label: 'Ortalamadan ikramı hariç tut', hint: 'Raporlardaki adisyon ortalamasında tamamı ikram ya da ödenmez olan adisyonlar sayılmaz.' },
+];
+
+/** Politika yanıtındaki POS-5 alanları (eski sunucuda yoksa varsayılan). */
+export function paymentPolicyOf(p: object | null | undefined): PaymentPolicy {
+  const src = (p ?? {}) as Partial<PaymentPolicy>;
+  const out = { ...PAYMENT_POLICY_DEFAULTS };
+  for (const k of Object.keys(out) as (keyof PaymentPolicy)[]) if (src[k] !== undefined && src[k] !== null) (out as Record<string, unknown>)[k] = src[k];
+  return out;
+}
+
+/** Politikada POS-5 alanları var mı (sunucu güncel mi). */
+export const policyHasPayment = (p: object | null | undefined) => !!p && 'accountsEnabled' in p;
+
+// ---- Panelden adisyon (D·P14) ----
+
+export type AdminTicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
+export type AdminPaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID';
+
+export interface AdminTicketLine {
+  id: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  netTotal?: number;
+  displayTotal?: number;
+  addedByName?: string | null;
+  createdAt?: string;
+  paidQuantity?: number;
+  paidAmount?: number;
+  unpaidNet?: number;
+  refundedQuantity?: number;
+  treat?: unknown;
+}
+
+export interface AdminTicketPayment {
+  id: string;
+  kind: string;
+  name: string;
+  amount: number;
+  tip?: number;
+  status?: AdminPaymentStatus;
+  mode?: string | null;
+  provider?: string | null;
+  source?: string | null;
+  bankName?: string | null;
+  authCode?: string | null;
+  cardLast4?: string | null;
+  failureMessage?: string | null;
+  partyName?: string | null;
+  staffName?: string | null;
+  note?: string | null;
+  reason?: string | null;
+  voidedAt?: string | null;
+  voidedByName?: string | null;
+  voidReason?: string | null;
+  refundedAmount?: number;
+  edited?: boolean;
+  takenByName?: string | null;
+  createdAt?: string;
+}
+
+export interface AdminRefund {
+  id: string;
+  seq?: number;
+  kind?: string;
+  amount: number;
+  reason?: string | null;
+  byName?: string | null;
+  createdAt: string;
+  lines?: { lineId: string; name: string; quantity: number; amount: number }[];
+}
+
+export interface AdminTicketEvent {
+  id: string;
+  type: string;
+  label?: string | null;
+  at?: string;
+  createdAt?: string;
+  actorName?: string | null;
+  terminalName?: string | null;
+  amount?: number | null;
+  approverName?: string | null;
+  /** Panelden yapılan işlem. */
+  panel?: boolean;
+  payload?: Record<string, unknown> | null;
+}
+
+/** Ticket görünümündeki iptal/zayi ile çıkarılmış kalemler (`ticket.removed`). */
+export interface AdminRemovedLine {
+  id: string;
+  name: string;
+  quantity: number;
+  total: number;
+  kind?: string | null;
+  reason?: string | null;
+  note?: string | null;
+  byName?: string | null;
+  at?: string | null;
+}
+
+export interface AdminTicket {
+  id: string;
+  number: number;
+  status: AdminTicketStatus;
+  version?: number;
+  openedAt?: string;
+  closedAt?: string | null;
+  businessDate?: string | null;
+  total: number;
+  paidTotal: number;
+  pendingTotal?: number;
+  remaining?: number;
+  tipTotal?: number;
+  refundedTotal?: number;
+  reopenCount?: number;
+  partyName?: string | null;
+  canClose?: boolean;
+  lines: AdminTicketLine[];
+  payments: AdminTicketPayment[];
+  removed?: AdminRemovedLine[];
+}
+
+/** Panel düzeltme durumu (by-sale yanıtındaki `panel`). */
+export interface AdminPanelState {
+  closingLocked: boolean;
+  closingApprovedByName?: string | null;
+  editWindowDays: number;
+  /** Kapanmış adisyonda kalem kaldırma/geri almanın son anı. */
+  editUntil?: string | null;
+  editable: boolean;
+  /** Geri alınabilir kalem kimlikleri. */
+  restorable: string[];
+  can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean };
+  printable?: boolean;
+}
+
+/** GET /pos-admin/tickets/by-sale/:saleId */
+export interface AdminTicketResponse {
+  ticket: AdminTicket;
+  events?: AdminTicketEvent[];
+  refunds?: AdminRefund[];
+  panel?: AdminPanelState;
+  /** Panelden ödeme eklenebilecek yöntemler (sunucu verirse; yoksa işletmenin yöntemleri okunur). */
+  paymentMethods?: { id: string; name: string; kind: string; archived?: boolean }[];
+}
+
+/** Panelden doğrudan alınabilen türler (cari, sadakat, personel puanı ve ödenmez satış ekranında). */
+export const PANEL_PAY_KINDS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER', 'MOBILE'];
+
+export const EDIT_WINDOW_DAYS = 14;
+
+export const TICKET_STATUS_TEXT: Record<AdminTicketStatus, { label: string; status: 'info' | 'ahead' | 'critical' | 'locked' }> = {
+  OPEN: { label: 'Açık', status: 'info' },
+  PAID: { label: 'Kapandı', status: 'ahead' },
+  CANCELLED: { label: 'İptal', status: 'critical' },
+  MERGED: { label: 'Birleştirildi', status: 'locked' },
+};
+
+export const PAYMENT_STATUS_TEXT: Record<AdminPaymentStatus, { label: string; status: 'ahead' | 'behind' | 'critical' | 'locked' }> = {
+  SUCCESS: { label: 'Başarılı', status: 'ahead' },
+  PENDING: { label: 'Bekliyor', status: 'behind' },
+  FAILED: { label: 'Geçmedi', status: 'critical' },
+  VOIDED: { label: 'Silindi', status: 'locked' },
+  PENDING_DEVICE_VOID: { label: 'Cihazda iptal bekliyor', status: 'behind' },
+};
+
+export const PAYMENT_SOURCE_TEXT: Record<string, string> = {
+  POS: 'Satış ekranı',
+  TERMINAL: 'Kart cihazı',
+  MANUAL: 'Elle onay',
+  QR: 'QR',
+  PANEL: 'Panel',
+  STAFF_QR: 'Personel QR',
+};
+
+/** Kalan: sunucu vermediyse toplam − ödenen − bekleyen (≥ 0). */
+export const remainingOf = (t: Pick<AdminTicket, 'total' | 'paidTotal' | 'pendingTotal' | 'remaining'>) => t.remaining ?? Math.max(0, t.total - t.paidTotal - (t.pendingTotal ?? 0));
+
+/** "Adisyonu kapat" neden pasif; kapatılabiliyorsa null. */
+export function closeBlocker(t: AdminTicket): string | null {
+  if (t.status !== 'OPEN') return 'Adisyon açık değil.';
+  if ((t.pendingTotal ?? 0) > 0) return 'Bekleyen kart ödemesi var; sonuçlanınca kapatılabilir.';
+  const rest = remainingOf(t);
+  if (rest > 0) return `Kalan ${moneyText(rest)} ödenmeden adisyon kapatılamaz.`;
+  if (t.paidTotal > t.total) return 'Ödenen, adisyon toplamından fazla; önce fazla ödemeyi silin.';
+  if (t.canClose === false) return 'Adisyon şu an kapatılamıyor.';
+  return null;
+}
+
+/** Kalem panelden kaldırılabilir mi (14 gün, ödenmemiş adet); değilse neden. */
+export function lineRemoveBlocker(l: AdminTicketLine, status: AdminTicketStatus, panel: AdminPanelState | undefined): string | null {
+  if (!panel) return 'Sunucu düzeltme durumunu bildirmedi.';
+  if (!panel.can.removeLine) return 'Kalem iptali yetkiniz yok.';
+  if (panel.closingLocked) return 'Günün kasa kapanışı onaylı.';
+  if (!panel.editable) return `Kapanıştan sonra ${panel.editWindowDays} gün geçti; kalem değiştirilemez.`;
+  if (status !== 'OPEN' && status !== 'PAID') return 'Adisyon iptal edilmiş ya da birleştirilmiş.';
+  if (status === 'OPEN' && (l.paidQuantity ?? 0) >= l.quantity) return 'Kalemin tamamı ödenmiş; önce ödemeyi silin.';
+  return null;
+}
+
+/** Olay günlüğündeki tür adları (sunucu `label` verirse o kullanılır). */
+export const EVENT_TEXT: Record<string, string> = {
+  OPEN: 'Adisyon açıldı',
+  ADD_LINE: 'Kalem eklendi',
+  ADD_LINES: 'Kalem eklendi',
+  REMOVE_LINE: 'Kalem kaldırıldı',
+  RESTORE_LINE: 'Kalem geri alındı',
+  VOID_LINE: 'Kalem iptal',
+  WASTE_LINE: 'Zayi',
+  TREAT: 'İkram',
+  DISCOUNT: 'İndirim',
+  PRICE_OVERRIDE: 'Fiyat değişti',
+  SET_QUANTITY: 'Adet değişti',
+  PAY: 'Ödeme alındı',
+  PAYMENT_ADD: 'Panelden ödeme eklendi',
+  PAYMENT_VOID: 'Ödeme silindi',
+  PAYMENT_EDIT: 'Ödeme düzenlendi',
+  PAYMENT_FAILED: 'Ödeme geçmedi',
+  PAYMENT_PENDING: 'Ödeme bekliyor',
+  SET_SPLIT: 'Hesap bölündü',
+  CLOSE: 'Adisyon kapandı',
+  CLOSED: 'Adisyon kapandı',
+  REOPEN: 'Yeniden açıldı',
+  REFUND: 'İade',
+  CANCEL_TICKET: 'Adisyon iptal',
+  MOVE_TABLE: 'Masa taşındı',
+  MERGE: 'Birleştirildi',
+  MOVE_LINES: 'Kalem taşındı',
+  SET_CUSTOMER: 'Müşteri bağlandı',
+  UNPAID: 'Ödenmez',
+};
+export const eventText = (e: Pick<AdminTicketEvent, 'type' | 'label'>) => e.label || EVENT_TEXT[e.type] || e.type;
+export const eventAt = (e: Pick<AdminTicketEvent, 'at' | 'createdAt'>) => e.at ?? e.createdAt ?? '';
+
+/** Panel hata kodlarının açıklaması (sunucu mesajı yoksa). */
+export const ADMIN_ERROR_TEXT: Record<string, string> = {
+  CLOSING_LOCKED: 'O günün kasa kapanışı onaylanmış; bu adisyona ödeme eklenemez. Önce kasa kapanışının onayını kaldırın.',
+  TICKET_UNBALANCED: 'Ödenen tutar adisyon toplamını tutmuyor; kalan ödenmeden adisyon kapanmaz.',
+  PAYMENT_PENDING: 'Bekleyen kart ödemesi var.',
+  POS_EDIT_WINDOW: '14 günden eski adisyon değiştirilemez.',
+  LINE_PAID: 'Kalemin ödenmiş adedi kaldırılamaz; önce ödemeyi silin.',
+  PAYMENT_EXCEEDS_REMAINING: 'Tutar kalandan fazla olamaz.',
+  TICKET_OVERPAID: 'Ödenen tutar toplamı aşıyor; önce ödemeyi silin.',
+};
+
+// ---- Personel puanı ----
+
+export interface StaffPointItem {
+  id: string;
+  name: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  price: number;
+  active?: boolean;
+  staffAllowed: boolean;
+  staffPoints: number | null;
+  /** Şube verilirse şubenin puanı. */
+  branchPoints?: number | null;
+  effectivePoints?: number | null;
+}
+
+/** GET /pos-admin/staff-points/items */
+export interface StaffPointItems {
+  items: StaffPointItem[];
+  categories?: { id: string; name: string }[];
+  branchStaffPoints?: boolean;
+  staffNoFreeExtras?: boolean;
+}
+
+/** GET /pos-admin/staff-points/logs → `items` */
+export interface StaffPointLog {
+  id: string;
+  createdAt: string;
+  byName: string | null;
+  itemName: string | null;
+  branchName?: string | null;
+  fromPoints: number | null;
+  toPoints: number | null;
+  fromAllowed: boolean | null;
+  toAllowed: boolean | null;
+}
+
+/** GET /pos-admin/staff-points/wallets → `items` */
+export interface StaffWallet {
+  membershipId: string;
+  name: string;
+  /** Biriken (yüklenen) puan. */
+  balance: number;
+  dailyPoints: number;
+  usedToday: number;
+  dailyLeft?: number;
+  available?: number;
+  updatedByName?: string | null;
+  updatedAt?: string | null;
+}
+
+/** POST apply-category (önizleme ya da uygulama) yanıtı. */
+export interface ApplyPreview {
+  categoryName?: string;
+  count: number;
+  total?: number;
+  items?: { id: string; name: string; fromAllowed?: boolean; toAllowed?: boolean; fromPoints?: number | null; toPoints?: number | null }[];
+  updated?: number;
+}
+
+/** Personel telefonu: GET /me/staff-points */
+export interface MyStaffPoints {
+  business: { id: string; name: string } | null;
+  businesses?: { id: string; name: string }[];
+  balance: number;
+  dailyPoints: number;
+  dailyUsed: number;
+  dailyLeft: number;
+  available: number;
+  items: { menuItemId: string; name: string; categoryName?: string | null; price?: number; points: number; affordable?: boolean; missing?: number }[];
+  transactions: { id: string; kind: string; points: number; dailyPoints?: number; ticketNumber?: number | null; items?: unknown; amount?: number | null; note?: string | null; byName?: string | null; reversed?: boolean; createdAt: string }[];
+}
+
+/** GET /me/staff-points/purchases/:token */
+export interface StaffPurchase {
+  id: string;
+  status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED' | string;
+  businessName?: string;
+  branchName?: string | null;
+  ticketNumber?: number | null;
+  items: { name: string; quantity: number; pointsEach?: number; points: number }[];
+  required: number;
+  short: number;
+  wallet: { balance: number; dailyLeft: number; available: number };
+  expiresAt?: string | null;
+  mine?: boolean;
+}
+
+/** Bugün kalan günlük puan (sunucu verdiyse o). */
+export const dailyLeft = (w: { dailyPoints: number; usedToday?: number; dailyUsed?: number; dailyLeft?: number }) => w.dailyLeft ?? Math.max(0, w.dailyPoints - (w.usedToday ?? w.dailyUsed ?? 0));
+/** Harcanabilir puan: günlük kalan + biriken. */
+export const spendable = (w: { balance: number; dailyPoints: number; usedToday?: number; dailyUsed?: number; dailyLeft?: number; available?: number }) => w.available ?? dailyLeft(w) + Math.max(0, w.balance);
+
+export const STAFF_TX_TEXT: Record<string, string> = {
+  GRANT: 'Puan yüklendi',
+  USE: 'Ürün alımı',
+  DAILY: 'Günlük puan',
+  SPEND: 'Harcama',
+  PURCHASE: 'Ürün alımı',
+  REVERSE: 'Geri alındı',
+  REFUND: 'İade',
+  ADJUST: 'Düzeltme',
+};
+
+/** Puan girişi: boş → null (puanla alınmaz), 0–100000 tam sayı; geçersizse undefined. */
+export function pointsOf(text: string): number | null | undefined {
+  const t = text.trim();
+  if (!t) return null;
+  if (!/^\d{1,6}$/.test(t)) return undefined;
+  const v = Number(t);
+  return v <= 100_000 ? v : undefined;
+}
+
+// ---- Raporlar ----
+
+export type ReportTab = 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
+
+export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = [
+  { value: 'payments', slug: 'odemeler', label: 'Ödemeler' },
+  { value: 'tips', slug: 'bahsis', label: 'Bahşiş' },
+  { value: 'refunds', slug: 'iadeler', label: 'İadeler' },
+  { value: 'unpaid', slug: 'odenmez', label: 'Ödenmez' },
+  { value: 'pending', slug: 'bekleyen', label: 'Bekleyen' },
+  { value: 'point-sales', slug: 'puanla', label: 'Puan ile satışlar' },
+  { value: 'staff-consumption', slug: 'personel', label: 'Personel tüketimi' },
+  { value: 'loyalty-products', slug: 'sadakat-urunleri', label: 'Loyalty ürünleri' },
+  { value: 'accounts', slug: 'cari', label: 'Cari bakiyeleri' },
+];
+
+export interface ReportFilters {
+  tab: ReportTab;
+  branchId: string;
+  from: string;
+  to: string;
+  page: number;
+  state: string;
+  method: string;
+  bank: string;
+  source: string;
+  removed: string;
+  /** Personel tüketimi kırılımı: STAFF (kişi), ITEM (ürün), DAY (gün). */
+  groupBy: string;
+  categoryId: string;
+  /** Cari bakiyeleri: yalnız vadesi geçmiş. */
+  overdue: boolean;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Adresten süzgeç: sekme, sube, bas, bit, sayfa, durum, yontem, banka, kaynak, silinen, tur, kategori, ara. */
+export function parseReportFilters(p: URLSearchParams, now = new Date()): ReportFilters {
+  const tab = REPORT_TABS.find((t) => t.slug === p.get('sekme'))?.value ?? 'payments';
+  const week = new Date(now);
+  week.setDate(week.getDate() - 6);
+  const from = DAY.test(p.get('bas') ?? '') ? p.get('bas')! : iso(week);
+  const to = DAY.test(p.get('bit') ?? '') ? p.get('bit')! : iso(now);
+  const page = Math.max(1, Number.parseInt(p.get('sayfa') ?? '1', 10) || 1);
+  const pick = (k: string, allowed?: readonly string[]) => {
+    const v = (p.get(k) ?? '').trim();
+    return allowed && !allowed.includes(v) ? '' : v;
+  };
+  return {
+    tab,
+    branchId: pick('sube'),
+    from,
+    to,
+    page,
+    state: pick('durum', ['SUCCESS', 'PENDING', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID']),
+    method: pick('yontem'),
+    bank: pick('banka'),
+    source: pick('kaynak'),
+    removed: pick('silinen', ['only', 'include']),
+    groupBy: pick('kirilim', ['STAFF', 'ITEM', 'DAY']),
+    categoryId: pick('kategori'),
+    overdue: p.get('vade') === 'gecmis',
+  };
+}
+
+const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page' | 'overdue'>, string> = {
+  branchId: 'sube',
+  from: 'bas',
+  to: 'bit',
+  state: 'durum',
+  method: 'yontem',
+  bank: 'banka',
+  source: 'kaynak',
+  removed: 'silinen',
+  groupBy: 'kirilim',
+  categoryId: 'kategori',
+};
+
+export function reportSearch(f: ReportFilters): URLSearchParams {
+  const out = new URLSearchParams();
+  const slug = REPORT_TABS.find((t) => t.value === f.tab)!.slug;
+  if (slug !== 'odemeler') out.set('sekme', slug);
+  for (const [k, param] of Object.entries(PARAM_OF) as [keyof typeof PARAM_OF, string][]) if (f[k]) out.set(param, String(f[k]));
+  if (f.overdue) out.set('vade', 'gecmis');
+  if (f.page > 1) out.set('sayfa', String(f.page));
+  return out;
+}
+
+export const REPORT_PAGE_SIZE = 50;
+
+/** Sayfalı ve sunucuda CSV veren raporlar (`payment-reports`); ötekiler tek seferde döner, CSV tarayıcıda. */
+export const PAGED_REPORTS: readonly ReportTab[] = ['payments', 'tips', 'refunds', 'unpaid', 'pending'];
+export const isPaged = (t: ReportTab) => PAGED_REPORTS.includes(t);
+
+/**
+ * Sunucu yolu: `/pos-admin/reports/<tab>?businessId&branchId&from&to&…`.
+ * Sunucu bilinmeyen sorgu alanını reddeder: her rapora yalnız kendi alanları gider.
+ */
+export function reportPath(f: ReportFilters, businessId: string | undefined, extra: Record<string, string> = {}, paged = true): string {
+  const tabFilters: Record<string, string | boolean | undefined> =
+    f.tab === 'payments'
+      ? { status: f.state, methodId: f.method, bank: f.bank, source: f.source, deleted: f.removed === 'only' ? 'only' : f.removed === 'include' ? 'include' : 'exclude' }
+      : f.tab === 'tips'
+        ? { methodId: f.method }
+        : f.tab === 'staff-consumption'
+          ? { groupBy: f.groupBy || undefined }
+          : f.tab === 'loyalty-products'
+            ? { categoryId: f.categoryId }
+            : f.tab === 'accounts'
+              ? { overdue: f.overdue ? 'true' : undefined }
+              : {};
+  const dated = f.tab !== 'pending' && f.tab !== 'accounts';
+  return `/pos-admin/reports/${f.tab}${financeQs({
+    businessId,
+    branchId: f.tab === 'accounts' ? undefined : f.branchId,
+    ...(dated ? { from: f.from, to: f.to } : {}),
+    ...(paged && isPaged(f.tab) ? { limit: REPORT_PAGE_SIZE, offset: (f.page - 1) * REPORT_PAGE_SIZE } : {}),
+    ...tabFilters,
+    ...extra,
+  })}`;
+}
+
+/** Sunucu CSV'si (sayfalı raporlar): aynı süzgeçler, sayfasız. */
+export function reportCsvPath(f: ReportFilters, businessId: string | undefined): string {
+  return reportPath(f, businessId, { format: 'csv' }, false);
+}
+
+/** Tarayıcıda CSV (Türkçe Excel uyumlu: noktalı virgül, BOM). */
+export function toCsv(header: string[], rows: (string | number | null | undefined)[][]): string {
+  const cell = (v: string | number | null | undefined) => {
+    const t = v === null || v === undefined ? '' : String(v);
+    return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  return `\uFEFF${[header, ...rows].map((r) => r.map(cell).join(';')).join('\r\n')}`;
+}
+
+export interface ReportPage {
+  rows?: Record<string, unknown>[];
+  items?: Record<string, unknown>[];
+  count?: number;
+  total?: number;
+  totals?: Record<string, unknown>;
+  /** Ödemeler: süzgeç seçenekleri. */
+  options?: {
+    statuses?: { key: string; label: string }[];
+    methods?: { id: string | null; name: string; kind: string }[];
+    banks?: string[];
+    sources?: { key: string; label: string }[];
+  };
+  /** Bahşiş: kişi toplamları ve dağıtım kuralı. */
+  byStaff?: { staffName: string; tip: number; cashPayout: number }[];
+  rules?: { businessId: string; rule: string; label: string }[];
+  /** Açıklama (ör. maliyet hesaplanamadı). */
+  note?: string | null;
+}
+
+export const reportRows = (d: ReportPage | undefined) => d?.rows ?? d?.items ?? [];
+
+export function useReport(path: string, enabled: boolean) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: ['pos-report', accountId, path], queryFn: () => api.get<ReportPage>(path), enabled: !!accountId && enabled, placeholderData: keepPreviousData });
+}
+
+// ---- Ortak ----
+
+/** "₺12,50" (kuruş). */
+export function moneyText(kurus: number): string {
+  return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(kurus / 100);
+}
+
+/** TL girişi → kuruş (> 0); geçersizse null. */
+export function positiveKurus(text: string): number | null {
+  const tl = parseTl(text);
+  if (tl === null || tl <= 0) return null;
+  return Math.round(tl * 100);
+}
+
+/** Kuruş → giriş metni: 2500 → "25", 1250 → "12,50". */
+export function kurusText(kurus: number): string {
+  const whole = Math.trunc(kurus / 100);
+  const rest = Math.abs(kurus % 100);
+  return `${whole}${rest ? `,${String(rest).padStart(2, '0')}` : ''}`;
+}
+
+export const POS_ADMIN_TICKET_INVALIDATE = ['pos-admin-ticket', 'sale-detail', 'sales-list', 'pos-report'];
+export const STAFF_POINTS_INVALIDATE = ['pos-staff-points', 'pos-staff-points-log', 'pos-staff-wallets'];
+export const MY_STAFF_POINTS_INVALIDATE = ['my-staff-points', 'my-staff-purchase'];
+
+export function useAdminTicket(saleId: string, enabled: boolean) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: ['pos-admin-ticket', accountId, saleId],
+    queryFn: () => api.get<AdminTicketResponse>(`/pos-admin/tickets/by-sale/${saleId}`),
+    enabled: !!accountId && enabled && !!saleId,
+    retry: false,
+  });
+}
+
+function useSimple<T>(name: string, path: string, enabled: boolean) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: !!accountId && enabled, placeholderData: keepPreviousData });
+}
+
+export const useStaffPointItems = (businessId: string | undefined, categoryId: string, q: string) =>
+  useSimple<StaffPointItems>('pos-staff-points', `/pos-admin/staff-points/items${financeQs({ businessId, categoryId, q: q.trim() })}`, !!businessId);
+export const useStaffPointLogs = (businessId: string | undefined, enabled: boolean) =>
+  useSimple<{ items: StaffPointLog[] }>('pos-staff-points-log', `/pos-admin/staff-points/logs${financeQs({ businessId })}`, !!businessId && enabled);
+export const useStaffWallets = (businessId: string | undefined) =>
+  useSimple<{ today?: string; items: StaffWallet[] }>('pos-staff-wallets', `/pos-admin/staff-points/wallets${financeQs({ businessId })}`, !!businessId);
+export const useMyStaffPoints = () => useSimple<MyStaffPoints>('my-staff-points', '/me/staff-points', true);
+export const useStaffPurchase = (token: string) => useSimple<StaffPurchase>('my-staff-purchase', `/me/staff-points/purchases/${encodeURIComponent(token)}`, !!token);
+
+/** POS cari hareketleri (parti detayı): GET /pos-admin/reports/accounts?partyId= */
+export interface PosAccountEntry {
+  id: string;
+  at: string;
+  kind: string;
+  amount: number;
+  balanceAfter?: number | null;
+  saleId?: string | null;
+  ticketNumber?: number | string | null;
+  branchName?: string | null;
+  byName?: string | null;
+  note?: string | null;
+  reversed?: boolean;
+}
+
+export const ACCOUNT_ENTRY_TEXT: Record<string, string> = {
+  SPEND: 'POS harcaması',
+  CHARGE: 'POS harcaması',
+  PAYMENT: 'Tahsilat',
+  COLLECTION: 'Tahsilat',
+  REVERSAL: 'Geri alındı',
+  REFUND: 'İade',
+  ADJUST: 'Düzeltme',
+};
+
+export const COLLECTION_METHOD_TEXT: Record<string, string> = { CASH: 'Nakit', CARD: 'Kart', EFT: 'Havale/EFT', PAID_TO_ACCOUNT: 'Hesaba ödendi', OTHER: 'Diğer' };

@@ -43,6 +43,7 @@ import { cappedDiscount, percentOf, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
 import { applyPromotion, removePromotion } from './promo-ops';
+import { lineShare } from './split';
 import { treatCostOf } from './treat-cost';
 
 /** `tickets.service` ile paylaşılan satır ve adisyon biçimi (döngüsel bağımlılık olmasın diye gevşek). */
@@ -358,13 +359,14 @@ async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineR
   if (!isValidQuantity(qty) || qty >= total) throw bad('POS_QUANTITY_INVALID', `Adet 0 ile ${total} arasında olmalı.`);
   const rows = subtree(env.live, line.id);
   const ratio = qty / total;
+  const share = (amount: number) => lineShare(amount, total, qty);
   const idMap = new Map<string, string>();
   let created: LineRow | null = null;
   for (const r of rows) {
     const q = roundQty(Number(r.quantity) * ratio);
     const { id: _id, updatedAt: _u, ...rest } = r;
-    const splitAmount = r.discountType === 'AMOUNT' && r.discountValue ? Math.round(r.discountValue * ratio) : r.discountValue;
-    const splitCost = r.treatCost !== null ? Math.round(r.treatCost * ratio) : null;
+    const splitAmount = r.discountType === 'AMOUNT' && r.discountValue ? share(r.discountValue) : r.discountValue;
+    const splitCost = r.treatCost !== null ? share(r.treatCost) : null;
     const row = await env.tx.posTicketLine.create({
       data: {
         ...rest,
@@ -373,9 +375,14 @@ async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineR
         quantity: new Prisma.Decimal(q),
         total: lineTotal(r.unitPrice, q),
         discountValue: splitAmount,
-        discountMaxAmount: r.discountMaxAmount === null ? null : Math.round(r.discountMaxAmount * ratio),
+        promoDiscount: share(r.promoDiscount),
+        discountMaxAmount: r.discountMaxAmount === null ? null : share(r.discountMaxAmount),
         treatCost: splitCost,
         sortOrder: r.sortOrder,
+        // POS-5: ayrılan adet ödenmemiş adetten gelir (ödenmiş adet kalanda kalır).
+        paidQuantity: new Prisma.Decimal(0),
+        paidAmount: 0,
+        refundedQuantity: new Prisma.Decimal(0),
         // Ayrılan kalem kalanın hemen arkasında görünsün (sıra eşitse zamana bakılır).
         createdAt: new Date(r.createdAt.getTime() + 1),
       },
@@ -386,12 +393,13 @@ async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineR
   // Kalanı: üst kalemin adedi düşer (alt satırlar birlikte); tutar indiriminin kalan payı.
   await env.host.setLineQuantity(env.tx, line, env.live, roundQty(total - qty));
   if (line.discountType === 'AMOUNT' && line.discountValue) {
-    await env.tx.posTicketLine.update({ where: { id: line.id }, data: { discountValue: line.discountValue - Math.round(line.discountValue * ratio) } });
+    await env.tx.posTicketLine.update({ where: { id: line.id }, data: { discountValue: line.discountValue - share(line.discountValue) } });
   }
+  if (line.promoDiscount) await env.tx.posTicketLine.update({ where: { id: line.id }, data: { promoDiscount: line.promoDiscount - share(line.promoDiscount) } });
   if (line.discountMaxAmount !== null) {
-    await env.tx.posTicketLine.update({ where: { id: line.id }, data: { discountMaxAmount: line.discountMaxAmount - Math.round(line.discountMaxAmount * ratio) } });
+    await env.tx.posTicketLine.update({ where: { id: line.id }, data: { discountMaxAmount: line.discountMaxAmount - share(line.discountMaxAmount) } });
   }
-  if (line.treatCost !== null) await env.tx.posTicketLine.update({ where: { id: line.id }, data: { treatCost: line.treatCost - Math.round(line.treatCost * ratio) } });
+  if (line.treatCost !== null) await env.tx.posTicketLine.update({ where: { id: line.id }, data: { treatCost: line.treatCost - share(line.treatCost) } });
   return created!;
 }
 
@@ -400,6 +408,7 @@ async function rejoin(env: OpsEnv, kept: LineRow, piece: LineRow, live: LineRow[
   await env.host.setLineQuantity(env.tx, kept, live, roundQty(Number(kept.quantity) + Number(piece.quantity)));
   const data: Prisma.PosTicketLineUncheckedUpdateInput = {};
   if (kept.discountType === 'AMOUNT' && piece.discountType === 'AMOUNT') data.discountValue = (kept.discountValue ?? 0) + (piece.discountValue ?? 0);
+  if (piece.promoDiscount) data.promoDiscount = kept.promoDiscount + piece.promoDiscount;
   if (kept.discountMaxAmount !== null && piece.discountMaxAmount !== null) data.discountMaxAmount = kept.discountMaxAmount + piece.discountMaxAmount;
   if (kept.treatCost !== null || piece.treatCost !== null) data.treatCost = (kept.treatCost ?? 0) + (piece.treatCost ?? 0);
   if (Object.keys(data).length) await env.tx.posTicketLine.update({ where: { id: kept.id }, data });
@@ -413,6 +422,7 @@ async function treat(env: OpsEnv) {
   if (line.treat) throw bad('POS_ALREADY_TREAT', 'Bu kalem zaten ikram.');
   const r = await takeReason(env, 'TREAT');
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
+  paidGuard(line, qty);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
   await gate(env, { action: 'TREAT', amount, summary: `İkram: ${qty} × ${line.name} (${tl(amount)}) · ${r.reason}` });
   if (qty < Number(line.quantity)) {
@@ -442,6 +452,7 @@ async function voidLine(env: OpsEnv, waste: boolean) {
   const draft = isDraft(line, env.t, ctx.membershipId);
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
   if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet geçersiz.');
+  paidGuard(line, qty);
   // Taslak kalemi iptal etmek sebepsiz ve onaysızdır (gönderilmeden çıkarıldı); zayi her zaman kayıtlıdır.
   const kind: ReasonKind = waste ? 'WASTE' : 'VOID';
   const r = !waste && draft ? await takeReason(env, kind, { optional: true }) : await takeReason(env, kind);
@@ -516,12 +527,17 @@ async function discount(env: OpsEnv) {
       }
     }
   }
+  // POS-5: sadakat ödemesi alınmış adisyonda elle indirim yapılmaz (Kardo: sadakat ve elle indirim birlikte olmaz).
+  if (livePayments(env.t).some((p) => p.kind === 'LOYALTY')) {
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_WITH_DISCOUNT', message: 'Sadakat puanıyla ödeme alınmış adisyonda elle indirim yapılamaz; önce sadakat ödemesini silin.' });
+  }
   const r = await takeReason(env, 'DISCOUNT', name ? { fallback: name } : {});
   let base: number;
   let line: LineRow | null = null;
   if (forLine) {
     line = topLine(env, dto.lineId);
     if (line.treat) throw bad('POS_LINE_TREAT', 'İkram kaleme indirim yapılamaz.');
+    paidGuard(line, Number(line.quantity));
     base = grossOf(subtree(env.live, line.id));
   } else {
     // Taban: kalem indirimleri ve otomatik promosyonlardan sonra (fiyatlamadaki sırayla aynı).
@@ -550,6 +566,7 @@ async function removeDiscount(env: OpsEnv) {
   if (dto.lineId) {
     const line = topLine(env, dto.lineId);
     if (!line.discountType) throw bad('POS_NO_DISCOUNT', 'Bu kalemde indirim yok.');
+    paidGuard(line, Number(line.quantity));
     env.event.amount = pricing.tops.get(line.id)?.lineDiscount ?? 0;
     await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: `Kalem indirimi kaldırıldı: ${line.name}` });
     await tx.posTicketLine.update({ where: { id: line.id }, data: clear });
@@ -600,6 +617,8 @@ async function priceOverride(env: OpsEnv) {
   if (dto.unitPrice === undefined) throw bad('POS_COMMAND_INVALID', 'Yeni fiyatı girin.');
   const unitPrice = dto.unitPrice;
   const rows = ids.map((id) => topLine(env, id));
+  // Fiyat planında atlanacak olsa bile ödenmiş bir kalem seçildiyse isteğin tamamını reddet.
+  for (const row of rows) paidGuard(row, Number(row.quantity));
   const plan = planPriceChange(rows.map((row) => ({ id: row.id, name: row.name, kind: row.kind, unitPrice: row.unitPrice, quantity: Number(row.quantity), treat: row.treat, row })), unitPrice);
   if (!plan.changes.length) {
     const first = plan.skipped[0];
@@ -641,7 +660,8 @@ async function priceOverride(env: OpsEnv) {
 
 async function cancelTicket(env: OpsEnv) {
   const { ctx, t, now } = env;
-  if (t.payments.length || t.paidTotal > 0) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır.' });
+  // POS-5: başarılı ya da bekleyen ödeme (silinen ve geçmeyen ödeme sayılmaz).
+  if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da kapanınca iade edin.' });
   const allDraft = env.top.every((l) => isDraft(l, t, ctx.membershipId));
   const r = allDraft ? await takeReason(env, 'CANCEL', { optional: true }) : await takeReason(env, 'CANCEL');
   const amount = t.total;
@@ -700,7 +720,7 @@ async function merge(env: OpsEnv) {
   const { tx, ctx, t, dto, now } = env;
   if (!dto.targetTicketId) throw bad('POS_COMMAND_INVALID', 'Birleştirilecek adisyonu seçin.');
   const target = await loadTarget(env, dto.targetTicketId);
-  if (t.payments.length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon birleştirilemez.' });
+  if (livePayments(t).length || livePayments(target).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon birleştirilemez.' });
   if (t.discountType) throw new ConflictException({ statusCode: 409, code: 'POS_MERGE_DISCOUNT', message: 'Önce bu adisyonun indirimini kaldırın (birleşen adisyonda hedefin indirimi geçerlidir).' });
   await gate(env, { action: 'MERGE', amount: 0, summary: `Birleştirme #${t.number} → #${target.number}` });
   await tableLock(tx, [t.tableId, target.tableId]);
@@ -733,6 +753,7 @@ async function undoMerge(env: OpsEnv) {
   const ids = p.lineIds ?? [];
   const here = t.lines.filter((l) => ids.includes(l.id));
   if (!ids.length || here.length !== ids.length) throw new ConflictException({ statusCode: 409, code: 'POS_UNDO_STALE', message: 'Birleştirmeden sonra ürünler taşındı; geri alınamaz.' });
+  for (const line of here) paidGuard(line, Number(line.quantity));
   await gate(env, { action: 'MERGE', amount: 0, summary: `Birleştirme geri alındı #${source.number} ← #${t.number}` });
   await tableLock(tx, [t.tableId, source.tableId]);
   if (source.tableId && source.tableId !== t.tableId) {
@@ -777,6 +798,7 @@ async function moveLines(env: OpsEnv) {
   for (const pick of picks) {
     let line = topLine(env, pick.lineId);
     const qty = pick.quantity !== undefined && pick.quantity < Number(line.quantity) ? pick.quantity : Number(line.quantity);
+    paidGuard(line, qty);
     if (qty < Number(line.quantity)) {
       const kept = line;
       line = await splitLine(env, line, qty);
@@ -961,6 +983,7 @@ async function undoMoveLines(env: OpsEnv, ev: EventRow) {
   const ids = p.rows.map((r) => r.id);
   const rows = dst.lines.filter((l) => ids.includes(l.id));
   if (rows.length !== ids.length || rows.some((r) => r.removedAt)) throw stale('Taşınan ürünler o arada değişti; geri alınamaz.');
+  for (const line of rows) paidGuard(line, Number(line.quantity));
   for (const f of p.fingerprint ?? []) {
     const row = rows.find((r) => r.id === f.lineId);
     if (!row || !sameFingerprint(row, f)) throw stale('Taşınan ürünlere hedefte dokunuldu; geri alınamaz.');
@@ -1026,9 +1049,9 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
       return moveLines(env);
     // POS-4b: elle kampanya ve kupon (promo-ops.ts)
     case 'APPLY_PROMOTION':
-      return applyPromotion(env);
     case 'REMOVE_PROMOTION':
-      return removePromotion(env);
+      if (livePayments(env.t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Kampanyayı değiştirmek için önce ödemeyi silin veya bekleyen ödemeyi iptal edin.' });
+      return env.dto.type === 'APPLY_PROMOTION' ? applyPromotion(env) : removePromotion(env);
     case 'UNDO_REMOVE':
       return undoRemove(env);
     case 'UNDO_MOVE':
@@ -1037,3 +1060,33 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
       throw bad('POS_COMMAND_INVALID', 'Bilinmeyen komut.');
   }
 }
+
+// ---- POS-5: ödenmiş kalem koruması ve ödeme motoruna açılanlar ----
+
+/** Adisyona sayılan ödemeler: başarılı, bekleyen ve cihazda iptali beklenen (silinen ve geçmeyen hariç). */
+export const LIVE_PAYMENT_STATUSES = ['SUCCESS', 'PENDING', 'PENDING_DEVICE_VOID'] as const;
+export function livePayments<P extends { status: string }>(t: { payments: P[] }): P[] {
+  return t.payments.filter((p) => (LIVE_PAYMENT_STATUSES as readonly string[]).includes(p.status));
+}
+
+/**
+ * Ödenmiş kalem koruması: kalem bazlı ödemeyle ödenmiş adet ödeme
+ * silinmeden değiştirilemez. `qty` işlemin dokunduğu adet; ödenmemiş adedi
+ * aşarsa 409 LINE_PAID.
+ */
+export function paidGuard(line: { id: string; name: string; quantity: Prisma.Decimal | number; paidQuantity: Prisma.Decimal | number }, qty: number) {
+  const paid = Number(line.paidQuantity);
+  if (paid <= 0) return;
+  const open = roundQty(Number(line.quantity) - paid);
+  if (qty > open + 1e-9) {
+    throw new ConflictException({
+      statusCode: 409,
+      code: 'LINE_PAID',
+      lineId: line.id,
+      paidQuantity: paid,
+      message: open > 0 ? `${line.name}: ${paid} adedin ödemesi alınmış; en çok ${open} adet değiştirilebilir.` : `${line.name} ödendi; değiştirmek için önce ödemesini silin.`,
+    });
+  }
+}
+
+export { gate, takeReason, tl };

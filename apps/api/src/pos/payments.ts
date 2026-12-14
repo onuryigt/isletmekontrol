@@ -1,0 +1,820 @@
+/**
+ * POS-5: ödeme motoru (docs/pos-5.md). `PosTicketsService.apply` komutu
+ * sürüm, kira ve terminal rolü denetiminden geçirdikten sonra POS-5
+ * komutlarını buraya yollar:
+ *
+ * - PAY: parçalı ödeme. Biçimler: FULL (kalanın tamamı; kalem gönderilmez,
+ *   indirimli/servisli adisyon "kısmi" sayılmaz), AMOUNT (serbest tutar ≤
+ *   kalan), ITEMS (kalem + adet; tutar sunucuda kalemin net payından), SPLIT
+ *   (süren bölmenin sıradaki payı). Nakitte alınan ve para üstü kaydedilir;
+ *   bahşiş adisyon toplamına sayılmaz. Kart terminaline giden ödeme PENDING
+ *   yazılır; terminal işlem bittikten sonra çağrılır (`after.charges`) ve
+ *   sonucu ikinci işlemde uygulanır (`applyChargeResult` + `finishTotals`).
+ * - SET_SPLIT: 1/n (2–999 kişi) ya da kişiye/kaleme göre bölme; null bitirir.
+ * - CLOSE: tutar eşitliğiyle kapatma (autoCloseOnPaid kapalıyken).
+ * - PAYMENT_VOID / PAYMENT_EDIT: ödeme silme (kartlıda cihazda iptal) ve
+ *   yöntem düzeltme; onay kuralı PAYMENT_DELETE / PAYMENT_EDIT.
+ * - REOPEN: ödenmiş adisyonu yeniden açar (onay kuralı REOPEN).
+ * - REFUND: ödenmiş adisyonda kısmi/tam iade; ayrı RETURN satış kaydı.
+ *
+ * Tür kuralları (cari, sadakat, personel puanı) `payment-kinds.ts`'te;
+ * ödenmezin kuralı (yetki, sebep, paylaştırma) buradadır.
+ *
+ * Kardo'dan aynen alınan sabitler: 1/n kişi sayısı 2–999 ve kuruşun son
+ * kişide kalması (kod/B-odeme.md §1.3), bekleyen kartta 10/90 sn, banka
+ * QR'da 60 sn (§1.9; `card-terminal.ts`).
+ */
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+
+import type { Tx } from '../db/prisma.service';
+import type { NotificationsService } from '../notifications/notifications.service';
+import type { NormalizedSale } from '../sales/normalized';
+import type { CardTerminal, TerminalResult } from './card-terminal';
+import { posTableKey, taxLabelOf } from './mirror';
+import { allocate, vatOf } from './money';
+import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
+import type { PayMode } from './pos.dto';
+import type { StaffCtx } from './pos-auth.service';
+import { priceOf, type Pricing } from './pricing';
+import { assertMethodLoyaltyAllowed } from './loyalty-pay';
+import { writeMirror } from './sales-bridge';
+import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
+import { allocateOpen, distributeRefund, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
+import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+
+export const POS5_COMMANDS = new Set(['PAY', 'SET_SPLIT', 'CLOSE', 'PAYMENT_VOID', 'PAYMENT_EDIT', 'REOPEN', 'REFUND']);
+/** Ödenmiş (PAID) adisyonda çalışan komutlar; diğerleri 409 TICKET_CLOSED. */
+export const PAID_TICKET_COMMANDS = new Set(['REOPEN', 'REFUND', 'PAYMENT_EDIT']);
+/** Kart terminaline giden yöntem türleri (yöntemin `terminalType`'ı). */
+export const TERMINAL_CHANNELS = ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'];
+/** Tür kuralı olan ödemeler: terminale gitmez, bahşiş almaz, düzenlenemez. */
+const SPECIAL_KINDS = ['ACCOUNT', 'LOYALTY', 'STAFF_POINTS', 'UNPAID'];
+/** Tahsil edilmeyen ödemeler: iade edilmez, ciroya girmez. */
+const NOT_COLLECTED = ['UNPAID', 'STAFF_POINTS'];
+const TERMINAL_SOURCES = ['TERMINAL', 'QR'];
+
+type PaymentRow = Prisma.PosTicketPaymentGetPayload<object>;
+
+export interface ChargeJob {
+  paymentId: string;
+  amount: number;
+  tip: number;
+  channel: string;
+  provider: string | null;
+}
+
+/** İşlem bittikten sonra yapılacak terminal çağrıları (terminal işlem içinde çağrılmaz). */
+export interface AfterOps {
+  charges: ChargeJob[];
+  voids: { paymentId: string; txId: string | null }[];
+  refunds: { refundId: string; paymentId: string; txId: string | null; amount: number; saleId?: string | null }[];
+}
+export const emptyAfter = (): AfterOps => ({ charges: [], voids: [], refunds: [] });
+
+export interface PayEnv extends OpsEnv {
+  role: TerminalRole;
+  terminal: CardTerminal;
+  notifications: NotificationsService | null;
+  after: AfterOps;
+}
+
+/** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
+export type TotalsEnv = Pick<OpsEnv, 'tx' | 'ctx' | 't' | 'ticketData' | 'settings' | 'now' | 'effects'>;
+
+const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
+const conflict = (code: string, message: string, extra: object = {}) => new ConflictException({ statusCode: 409, code, message, ...extra });
+const unprocessable = (code: string, message: string, extra: object = {}) => new UnprocessableEntityException({ statusCode: 422, code, message, ...extra });
+const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, lockTerminalName: null, lockSince: null, lockExpiresAt: null };
+const branchOf = (ctx: StaffCtx) => ({ id: ctx.branchId, businessId: ctx.businessId });
+const round3 = (q: number) => Math.round(q * 1000) / 1000;
+
+// ---- Hesap ----
+
+export { priceOf };
+
+export const PAID_STATUSES = ['SUCCESS', 'PENDING_DEVICE_VOID'];
+
+/** Ödemelerin toplamları: ödenen (bahşiş hariç), bekleyen, bahşiş, para üstü. Cihazda iptali beklenen ödeme hâlâ ödenmiş sayılır. */
+export function paymentSums(payments: { status: string; amount: number; tip: number; change: number }[]) {
+  let paid = 0;
+  let pending = 0;
+  let tip = 0;
+  let change = 0;
+  for (const p of payments) {
+    if (PAID_STATUSES.includes(p.status)) {
+      paid += p.amount;
+      tip += p.tip;
+      change += p.change;
+    } else if (p.status === 'PENDING') pending += p.amount;
+  }
+  return { paid, pending, tip, change };
+}
+
+export function shareLines(t: Pick<TicketRowLike, 'lines'>, pricing: Pricing): ShareLine[] {
+  return t.lines
+    .filter((l) => !l.removedAt && !l.parentLineId)
+    .map((l) => ({ id: l.id, net: pricing.tops.get(l.id)?.net ?? 0, quantity: Number(l.quantity), paidQuantity: Number(l.paidQuantity), paidAmount: l.paidAmount }));
+}
+
+// ---- Bölme ----
+
+export type SplitState = { mode: 'EQUAL'; parts: number; since: string } | { mode: 'ITEMS'; groups: { label: string; lines: { lineId: string; quantity: number }[] }[]; since: string };
+
+function splitOf(t: { split: Prisma.JsonValue | null }): SplitState | null {
+  const s = t.split as SplitState | null;
+  return s && (s.mode === 'EQUAL' || s.mode === 'ITEMS') ? s : null;
+}
+
+/** 1/n bölmede ödenen pay sayısı: bölme başladıktan sonra bu bölmeyle alınan (geçerli) ödemeler. */
+function equalPaidParts(payments: PaymentRow[], s: { parts: number; since: string }) {
+  const since = new Date(s.since).getTime();
+  return livePayments({ payments }).filter((p) => p.mode === 'SPLIT' && p.splitOf === s.parts && p.createdAt.getTime() >= since).length;
+}
+
+/** Ekrandaki bölme özeti (TicketView.split). */
+export function splitView(t: { split: Prisma.JsonValue | null; payments: PaymentRow[]; lines: LineRow[] }, pricing: Pricing, remaining: number) {
+  const s = splitOf(t);
+  if (!s) return null;
+  if (s.mode === 'EQUAL') {
+    const paidParts = Math.min(s.parts, equalPaidParts(t.payments, s));
+    return { mode: 'EQUAL' as const, parts: s.parts, paidParts, nextShare: equalShare(remaining, Math.max(1, s.parts - paidParts)) };
+  }
+  const live = livePayments(t);
+  const shares = shareLines(t, pricing);
+  return {
+    mode: 'ITEMS' as const,
+    groups: s.groups.map((g) => {
+      const pay = live.find((p) => p.mode === 'SPLIT' && p.splitLabel === g.label);
+      let amount = pay?.amount ?? 0;
+      if (!pay) {
+        try {
+          amount = itemShares(shares, g.lines).reduce((a, x) => a + x.amount, 0);
+        } catch {
+          amount = 0;
+        }
+      }
+      return { label: g.label, lines: g.lines, amount, paid: !!pay };
+    }),
+  };
+}
+
+// ---- Ortak ----
+
+function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
+  if (!canTakePayment(env.role)) throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role: env.role, message: `Bu terminal "${ROLE_LABEL[env.role]}" olarak ayarlı; ödeme alamaz, hesabı kasaya gönderin.` });
+  if (!env.ctx.access.coversBranch('POS_TAKE_PAYMENT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
+}
+
+/** Taslak kalem kuralı: ayar açıksa taslak varken ödeme/kapanış yok; kapalıysa bu kişinin taslakları kayda geçer. */
+async function settleDrafts(env: PayEnv) {
+  const drafts = env.top.filter((l) => !l.sentAt);
+  if (!drafts.length) return;
+  if (env.settings.payRequiresSaved) {
+    throw conflict('POS_DRAFT_LINES', `Kaydedilmemiş ürünler var: ${drafts.map((l) => l.name).join(', ')}. Önce kaydedin.`, { lines: drafts.map((l) => ({ id: l.id, name: l.name, mine: isDraft(l, env.t, env.ctx.membershipId) })) });
+  }
+  await env.tx.posTicketLine.updateMany({ where: { ticketId: env.t.id, sentAt: null, removedAt: null, addedByMembershipId: env.ctx.membershipId }, data: { sentAt: env.now } });
+}
+
+async function findMethod(env: PayEnv, id: string | undefined) {
+  if (!id) throw bad('POS_COMMAND_INVALID', 'Ödeme yöntemini seçin.');
+  const m = await env.tx.posPaymentMethod.findUnique({ where: { id } });
+  if (!m || m.businessId !== env.ctx.businessId || m.archivedAt) throw bad('POS_PAYMENT_METHOD_INVALID', 'Ödeme yöntemi bulunamadı.');
+  return m;
+}
+
+function findPayment(env: PayEnv, id: string | undefined): PaymentRow {
+  if (!id) throw bad('POS_COMMAND_INVALID', 'Ödemeyi seçin.');
+  const p = env.t.payments.find((x) => x.id === id);
+  if (!p) throw new NotFoundException({ statusCode: 404, code: 'POS_PAYMENT_NOT_FOUND', message: 'Ödeme bulunamadı.' });
+  return p;
+}
+
+const shareFail = (e: unknown) => {
+  if (e instanceof ShareError) return e.code === 'LINE_PAID' ? conflict('LINE_PAID', e.message, { lineId: e.lineId }) : bad(e.code, e.message, { lineId: e.lineId });
+  return e;
+};
+
+/** Kapatma: durum, kira, masa kuralı. */
+async function close(env: TotalsEnv) {
+  const { tx, ctx, t, now } = env;
+  Object.assign(env.ticketData, { status: 'PAID', closedAt: now, closedByName: ctx.staffName, payingAt: null, ...NO_LOCK });
+  await tx.posTicketLine.updateMany({ where: { ticketId: t.id, sentAt: null, removedAt: null }, data: { sentAt: now } });
+  // Ayar kapalıysa ödenen masa "temizlenecek" olur (masada başka açık adisyon yoksa).
+  if (t.tableId && !env.settings.closeTableOnPay) {
+    const others = await tx.posTicket.count({ where: { tableId: t.tableId, status: 'OPEN', id: { not: t.id } } });
+    if (!others) await tx.posTable.update({ where: { id: t.tableId }, data: { dirtyAt: now } });
+  }
+  if (t.tableId) env.effects.floor = true;
+}
+
+/**
+ * Ödemelerden adisyon toplamlarını yeniden hesaplar (ödenen, bekleyen,
+ * bahşiş, para üstü); `autoCloseOnPaid` açıksa ve kalan 0 (bekleyen yok)
+ * ise adisyonu kapatır. `total`: adisyonun güncel tutarı.
+ */
+export async function finishTotals(env: TotalsEnv, total: number): Promise<{ paid: number; pending: number; closed: boolean }> {
+  const rows = await env.tx.posTicketPayment.findMany({ where: { ticketId: env.t.id } });
+  const s = paymentSums(rows);
+  Object.assign(env.ticketData, { paidTotal: s.paid, pendingTotal: s.pending, tipTotal: s.tip, changeGiven: s.change });
+  const status = (env.ticketData.status as string | undefined) ?? env.t.status;
+  let closed = false;
+  if (status === 'OPEN' && env.settings.autoCloseOnPaid && s.pending === 0 && s.paid === total && rows.some((p) => p.status === 'SUCCESS')) {
+    await close(env);
+    closed = true;
+  }
+  return { paid: s.paid, pending: s.pending, closed };
+}
+
+/** Paket sürücüsünün doğruladığı tahsilat. Kapıdaki kartı kasada yeniden çekmeyiz. */
+export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRole }, channel: string, amount: number) {
+  requireTakePayment(env);
+  const { tx, ctx, t, now } = env;
+  if (channel !== 'ONLINE' && channel !== 'CARD' && channel !== 'CASH') throw bad('POS_PAYMENT_METHOD_INVALID', 'Paket ödeme türü geçersiz.');
+  if (livePayments(t).length || amount !== priceOf(t).total || amount !== t.total) {
+    throw conflict('TICKET_UNBALANCED', 'Paket tahsilatı adisyonla uyuşmuyor.');
+  }
+  const name = { ONLINE: 'Çevrimiçi ödendi', CARD: 'Teslimde kart', CASH: 'Teslimde nakit' }[channel];
+  const payment = await tx.posTicketPayment.create({
+    data: {
+      accountId: ctx.accountId, ticketId: t.id, kind: channel, name, amount, status: 'SUCCESS', source: 'DELIVERY',
+      tendered: channel === 'CASH' ? amount : null, takenByMembershipId: ctx.membershipId, takenByName: ctx.staffName, settledAt: now,
+    },
+  });
+  // Teslim, paket panosunda açıkça verilen kapatma komutudur.
+  const done = await finishTotals({ ...env, settings: { ...env.settings, autoCloseOnPaid: true } }, amount);
+  if (!done.closed) throw conflict('TICKET_UNBALANCED', 'Paket tahsilatı tamamlanamadı.');
+  return { paymentId: payment.id, kind: channel, amount, name };
+}
+
+/** Kalem paylarını (ödenen adet/tutar) ekler ya da geri alır. */
+async function applyLineShares(tx: Tx, shares: Prisma.JsonValue | null, sign: 1 | -1) {
+  for (const s of (shares as { lineId: string; quantity: number; amount: number }[] | null) ?? []) {
+    await tx.posTicketLine.update({ where: { id: s.lineId }, data: { paidQuantity: { increment: new Prisma.Decimal(sign * s.quantity) }, paidAmount: { increment: sign * s.amount } } });
+  }
+}
+
+const refOf = (p: PaymentRow): PaymentRef => ({ id: p.id, kind: p.kind, amount: p.amount, partyId: p.partyId, loyaltyMemberId: p.loyaltyMemberId, loyaltyTxId: p.loyaltyTxId, staffMembershipId: p.staffMembershipId });
+
+/** Tür hareketini (cari, sadakat, personel puanı) geri alır. */
+async function reverseKind(tx: Tx, ctx: StaffCtx, p: PaymentRow, amount: number, why: string) {
+  if (amount <= 0) return;
+  if (p.kind === 'ACCOUNT') await reverseAccountPayment(tx, ctx, refOf(p), amount, why);
+  else if (p.kind === 'LOYALTY') await reverseLoyaltyPayment(tx, ctx, refOf(p), amount, why);
+  else if (p.kind === 'STAFF_POINTS') await reverseStaffPointsPayment(tx, ctx, refOf(p), amount, why);
+}
+
+/** Ödemeyi siler (VOIDED): kalem payları ve tür hareketi geri alınır. */
+export async function voidPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, info: { at: Date; reason: string | null; note: string | null; approvalId: string | null }) {
+  await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'VOIDED', voidedAt: info.at, voidedByName: ctx.staffName, voidReason: info.reason, voidNote: info.note, ...(info.approvalId ? { approvalId: info.approvalId } : {}) } });
+  await applyLineShares(tx, p.lineShares, -1);
+  await reverseKind(tx, ctx, p, p.amount - p.refundedAmount, 'Ödeme silindi');
+}
+
+/**
+ * Terminal sonucunu bekleyen ödemeye uygular. APPROVED → SUCCESS (banka
+ * künyesiyle), DECLINED/CANCELLED → FAILED (kalem payları geri), TIMEOUT
+ * ve PENDING → değişmez. Değiştiyse true.
+ */
+export async function applyChargeResult(tx: Tx, p: PaymentRow, r: TerminalResult, now: Date): Promise<boolean> {
+  if (p.status !== 'PENDING') return false;
+  if (r.outcome === 'APPROVED') {
+    await tx.posTicketPayment.update({
+      where: { id: p.id },
+      data: { status: 'SUCCESS', settledAt: now, terminalTxId: r.txId ?? null, bankName: r.bankName ?? null, authCode: r.authCode ?? null, referenceNo: r.referenceNo ?? null, cardLast4: r.cardLast4 && /^\d{4}$/.test(r.cardLast4) ? r.cardLast4 : null, failureCode: null, failureMessage: null },
+    });
+    return true;
+  }
+  if (r.outcome === 'DECLINED' || r.outcome === 'CANCELLED') {
+    await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'FAILED', settledAt: now, failureCode: r.failureCode ?? r.outcome, failureMessage: r.message ?? (r.outcome === 'DECLINED' ? 'Ödeme reddedildi.' : 'Ödeme iptal edildi.') } });
+    await applyLineShares(tx, p.lineShares, -1);
+    return true;
+  }
+  return false;
+}
+
+// ---- PAY ----
+
+async function pay(env: PayEnv) {
+  const { tx, ctx, t, dto, now, settings } = env;
+  if (dto.skipDeviceValidation !== undefined) throw bad('POS_SKIP_VALIDATION_REJECTED', 'Cihaz doğrulaması istemciden kapatılamaz; yöntemin ayarı geçerlidir.');
+  requireTakePayment(env);
+  if (!env.top.length) throw bad('POS_TICKET_EMPTY', 'Adisyonda ürün yok.');
+  const pricing = priceOf(t);
+  const total = pricing.total;
+  // Tamamı ikram ya da %100 indirimli adisyon 0 ₺ ile kapanır.
+  if (total <= 0 && pricing.subtotal <= 0) throw bad('POS_TICKET_EMPTY', 'Adisyon tutarı sıfır.');
+  const method = await findMethod(env, dto.paymentMethodId);
+  await settleDrafts(env);
+  const live = livePayments(t);
+  const sums = paymentSums(live);
+  const remaining = total - sums.paid - sums.pending;
+  const explicit = !!dto.mode;
+  const mode: PayMode = dto.mode ?? (dto.lines?.length ? 'ITEMS' : dto.amount !== undefined ? 'AMOUNT' : 'FULL');
+  const split = splitOf(t);
+  let amount: number;
+  let lineShares: { lineId: string; quantity: number; amount: number }[] | null = null;
+  let splitPart: number | null = null;
+  let splitOfN: number | null = null;
+  let splitLabel: string | null = null;
+  const shares = shareLines(t, pricing);
+  try {
+    if (mode === 'FULL') amount = remaining;
+    else if (mode === 'AMOUNT') {
+      if (dto.amount === undefined) throw bad('POS_PAYMENT_AMOUNT', 'Tutarı girin.');
+      amount = dto.amount;
+      // POS-1 uyumu: biçim verilmeden gelen tutar kalan tutara eşit olmalı (kısmi ödeme `mode: AMOUNT` ister).
+      if (!explicit && amount !== remaining) throw bad('POS_PAYMENT_AMOUNT', 'Ödeme tutarı kalan tutara eşit olmalı; kısmi ödeme için "Tutar" biçimini seçin.', { remaining });
+    } else if (mode === 'ITEMS') {
+      lineShares = itemShares(shares, dto.lines ?? []);
+      amount = lineShares.reduce((a, s) => a + s.amount, 0);
+    } else {
+      if (!split) throw bad('POS_SPLIT_NONE', 'Süren bir hesap bölme yok.');
+      if (split.mode === 'EQUAL') {
+        const paidParts = equalPaidParts(t.payments, split);
+        if (paidParts >= split.parts) throw bad('POS_SPLIT_DONE', 'Bölmenin bütün payları ödendi.');
+        amount = equalShare(remaining, split.parts - paidParts);
+        splitPart = paidParts + 1;
+        splitOfN = split.parts;
+      } else {
+        const paidLabels = new Set(live.filter((p) => p.mode === 'SPLIT' && p.splitLabel).map((p) => p.splitLabel));
+        const wanted = dto.lines?.length ? new Set(dto.lines.map((l) => l.lineId)) : null;
+        const group = split.groups.find((g) => !paidLabels.has(g.label) && (!wanted || (g.lines.length === wanted.size && g.lines.every((l) => wanted.has(l.lineId)))));
+        if (!group) throw bad('POS_SPLIT_DONE', wanted ? 'Bu parça bulunamadı ya da ödendi.' : 'Bölmenin bütün parçaları ödendi.');
+        lineShares = itemShares(shares, group.lines);
+        amount = lineShares.reduce((a, s) => a + s.amount, 0);
+        splitLabel = group.label;
+      }
+    }
+  } catch (e) {
+    throw shareFail(e);
+  }
+  if (amount < 0 || (amount === 0 && total > 0)) throw bad('POS_PAYMENT_AMOUNT', 'Ödenecek tutar yok.', { remaining });
+  if (amount > remaining) {
+    if (remaining <= 0 && sums.pending > 0) throw conflict('PAYMENT_PENDING', 'Bekleyen kart ödemesi var; sonucunu bekleyin.', { pendingTotal: sums.pending });
+    throw unprocessable('PAYMENT_EXCEEDS_REMAINING', `Tutar kalan tutardan (${tl(Math.max(0, remaining))}) fazla.`, { remaining: Math.max(0, remaining), amount });
+  }
+  // Sadakatli adisyonda izinsiz yöntem (Kardo `loyalty_payment_method_not_allowed`).
+  if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', `Sadakat kullanılan adisyonda ${method.name} ile ödeme alınamaz.`);
+  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, customerRef: t.customerRef }, method);
+  const special = SPECIAL_KINDS.includes(method.kind);
+  const tip = dto.tip ?? 0;
+  if (tip > 0) {
+    if (!settings.tipsEnabled) throw bad('POS_TIP_DISABLED', 'Bu terminalde bahşiş kapalı.');
+    if (!method.allowTip || special) throw bad('POS_TIP_NOT_ALLOWED', `${method.name} ile bahşiş alınmaz.`);
+  }
+  // Nakit: alınan ve para üstü kaydedilir. Alınan kalan tutardan azsa kısmi ödemedir (yalnız biçim verilmişse).
+  let tendered: number | null = null;
+  let change = 0;
+  if (method.kind === 'CASH') {
+    tendered = dto.tendered ?? amount + tip;
+    if (tendered < amount + tip) {
+      if (explicit && (mode === 'FULL' || mode === 'AMOUNT') && tendered > tip) amount = tendered - tip;
+      else throw bad('POS_TENDERED_SHORT', 'Alınan nakit tutardan az.', { due: amount + tip });
+    }
+    change = tendered - amount - tip;
+  }
+  if (method.kind === 'STAFF_POINTS' && mode !== 'ITEMS') throw bad('POS_STAFF_ITEMS', 'Personel puanıyla ödeme kalem seçilerek alınır.');
+
+  // Ödenmez: yetki (yerinde onay yok), sebep zorunlu.
+  let reason: { reason: string | null; note: string | null } = { reason: null, note: null };
+  if (method.kind === 'UNPAID') {
+    if (!ctx.access.coversBranch('POS_UNPAID', branchOf(ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_UNPAID_NOT_ALLOWED', message: '"Ödenmez" ile kapatma yetkiniz yok.' });
+    reason = await takeReason(env, 'UNPAID');
+  }
+
+  const paymentId = randomUUID();
+  const topById = new Map(env.top.map((l) => [l.id, l]));
+  let allocation: AllocationRow[] = [];
+  if (special) {
+    const rows = lineShares
+      ? lineShares.map((s) => ({ lineId: s.lineId, amount: s.amount, quantity: s.quantity }))
+      : allocateOpen(amount, shares.map((s) => ({ id: s.id, open: unpaidNetOf(s) })), pricing.serviceCharge).map((r) => ({ ...r, quantity: undefined }));
+    allocation = rows.map((r) => {
+      const l = topById.get(r.lineId);
+      return { lineId: r.lineId, name: l?.name ?? 'Servis ücreti', menuItemId: l?.menuItemId ?? null, categoryName: l?.categoryName ?? null, amount: r.amount, ...(r.quantity !== undefined ? { quantity: r.quantity } : {}) };
+    });
+  }
+
+  // Tür kuralları (cari, sadakat, personel puanı): aynı işlemde; hata fırlatırsa ödeme yazılmaz.
+  let kind: KindResult | null = null;
+  if (method.kind === 'ACCOUNT' || method.kind === 'LOYALTY' || method.kind === 'STAFF_POINTS') {
+    const input: KindInput = {
+      tx,
+      ctx,
+      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
+      amount,
+      allocation,
+      paymentId,
+      dto: { partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote },
+      approver: env.approver,
+    };
+    kind = method.kind === 'ACCOUNT' ? await prepareAccountPayment(input) : method.kind === 'LOYALTY' ? await prepareLoyaltyPayment(input) : await prepareStaffPointsPayment(input);
+    if (kind.approvalId) env.event.approvalId = kind.approvalId;
+  }
+
+  // Kart terminali: PENDING yazılır, terminal işlem bittikten sonra çağrılır. Panelden alınan ödeme terminale gitmez.
+  let status = 'SUCCESS';
+  let source = ctx.terminalId ? 'MANUAL' : 'PANEL';
+  let requestedAt: Date | null = null;
+  let settledAt: Date | null = now;
+  if (!special && ctx.terminalId && TERMINAL_CHANNELS.includes(method.terminalType) && amount + tip > 0) {
+    if (env.terminal.available) {
+      status = 'PENDING';
+      source = method.terminalType === 'BANK_QR' ? 'QR' : 'TERMINAL';
+      requestedAt = now;
+      settledAt = null;
+      env.after.charges.push({ paymentId, amount, tip, channel: method.terminalType, provider: method.provider });
+    } else if (!method.allowCloseWithoutIntegration) {
+      throw conflict('TERMINAL_UNAVAILABLE', `${method.name} için ödeme cihazına ulaşılamıyor; başka bir yöntem seçin.`);
+    }
+  }
+
+  await tx.posTicketPayment.create({
+    data: {
+      id: paymentId,
+      accountId: ctx.accountId,
+      ticketId: t.id,
+      paymentMethodId: method.id,
+      kind: method.kind,
+      name: method.name,
+      amount,
+      tendered,
+      change,
+      takenByMembershipId: ctx.membershipId,
+      takenByName: ctx.staffName,
+      status,
+      tip,
+      mode,
+      lineShares: lineShares ?? Prisma.DbNull,
+      splitPart,
+      splitOf: splitOfN,
+      splitLabel,
+      provider: method.provider,
+      source,
+      requestedAt,
+      settledAt,
+      allocation: allocation.length ? (allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+      reason: reason.reason,
+      note: reason.note,
+      ...(kind?.data ?? {}),
+    },
+  });
+  if (lineShares) await applyLineShares(tx, lineShares as unknown as Prisma.JsonValue, 1);
+  // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
+  if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;
+  if (method.kind === 'UNPAID') env.event.amount = amount;
+  const done = await finishTotals(env, total);
+  return {
+    paymentId,
+    paymentMethodId: method.id,
+    kind: method.kind,
+    name: method.name,
+    mode,
+    amount,
+    tip,
+    tendered,
+    change,
+    status,
+    remainingBefore: remaining,
+    partial: amount < remaining,
+    ...(lineShares ? { lines: lineShares } : {}),
+    ...(splitPart ? { splitPart, splitOf: splitOfN } : {}),
+    ...(splitLabel ? { splitLabel } : {}),
+    ...(reason.reason ? { reason: reason.reason } : {}),
+    ...(reason.note ? { note: reason.note } : {}),
+    ...(done.closed ? { closed: true } : {}),
+    ...(kind?.payload ?? {}),
+  };
+}
+
+// ---- SET_SPLIT / CLOSE ----
+
+async function setSplit(env: PayEnv) {
+  requireTakePayment(env);
+  const s = env.dto.split;
+  if (!s) {
+    if (!env.t.split) throw bad('POS_SPLIT_NONE', 'Süren bir hesap bölme yok.');
+    env.ticketData.split = Prisma.DbNull;
+    return { cleared: true };
+  }
+  if (s.mode === 'EQUAL') {
+    if (!isValidSplitParts(s.parts)) throw bad('POS_SPLIT_INVALID', 'Kişi sayısı 2 ile 999 arasında olmalı.');
+    env.ticketData.split = { mode: 'EQUAL', parts: s.parts, since: env.now.toISOString() };
+    const p = priceOf(env.t);
+    const sums = paymentSums(livePayments(env.t));
+    return { mode: 'EQUAL', parts: s.parts, remaining: p.total - sums.paid - sums.pending };
+  }
+  const groups = s.groups ?? [];
+  if (!groups.length) throw bad('POS_SPLIT_INVALID', 'En az bir parça tanımlayın.');
+  const labels = new Set<string>();
+  const used = new Map<string, number>();
+  const top = new Map(env.top.map((l) => [l.id, l]));
+  const out: { label: string; lines: { lineId: string; quantity: number }[] }[] = [];
+  for (const g of groups) {
+    if (labels.has(g.label)) throw bad('POS_SPLIT_INVALID', `"${g.label}" adı iki kez kullanıldı.`);
+    labels.add(g.label);
+    if (!g.lines.length) throw bad('POS_SPLIT_INVALID', `"${g.label}" parçasında ürün yok.`);
+    const lines: { lineId: string; quantity: number }[] = [];
+    for (const x of g.lines) {
+      const l = top.get(x.lineId);
+      if (!l) throw bad('POS_SPLIT_INVALID', 'Parçadaki kalem bulunamadı.', { lineId: x.lineId });
+      const open = round3(Number(l.quantity) - Number(l.paidQuantity));
+      const q = x.quantity ?? open;
+      const total = round3((used.get(l.id) ?? 0) + q);
+      if (q <= 0 || total > open + 1e-9) throw bad('POS_SPLIT_INVALID', `${l.name}: parçalara en çok ${open} adet dağıtılabilir.`, { lineId: l.id });
+      used.set(l.id, total);
+      lines.push({ lineId: l.id, quantity: q });
+    }
+    out.push({ label: g.label, lines });
+  }
+  env.ticketData.split = { mode: 'ITEMS', groups: out, since: env.now.toISOString() } as unknown as Prisma.InputJsonValue;
+  return { mode: 'ITEMS', groups: out };
+}
+
+async function closeCommand(env: PayEnv) {
+  requireTakePayment(env);
+  if (!env.top.length) throw bad('POS_TICKET_EMPTY', 'Adisyonda ürün yok.');
+  const total = priceOf(env.t).total;
+  const s = paymentSums(livePayments(env.t));
+  if (s.pending > 0) throw conflict('PAYMENT_PENDING', 'Bekleyen kart ödemesi var; sonucu gelmeden adisyon kapanmaz.', { pendingTotal: s.pending });
+  if (s.paid > total) throw conflict('TICKET_OVERPAID', `Ödenen (${tl(s.paid)}) adisyon toplamından (${tl(total)}) fazla; önce ödemeyi silin.`, { total, paidTotal: s.paid });
+  if (s.paid !== total) throw conflict('TICKET_UNBALANCED', `Ödemeler adisyon toplamını tutmuyor: kalan ${tl(total - s.paid)}.`, { total, paidTotal: s.paid, remaining: total - s.paid });
+  await settleDrafts(env);
+  await close(env);
+  await finishTotals(env, total);
+  return { total, paidTotal: s.paid };
+}
+
+// ---- PAYMENT_VOID / PAYMENT_EDIT ----
+
+async function paymentVoid(env: PayEnv) {
+  const { tx, ctx, now } = env;
+  const p = findPayment(env, env.dto.paymentId);
+  if (p.status !== 'SUCCESS') throw bad('POS_PAYMENT_STATE', p.status === 'PENDING' ? 'Bekleyen ödeme silinmez; iptal edin.' : 'Bu ödeme zaten geçersiz.');
+  const r = await takeReason(env, 'PAYMENT_VOID');
+  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
+  if (TERMINAL_SOURCES.includes(p.source) && env.terminal.available) {
+    // Cihazda iptal: önce PENDING_DEVICE_VOID; terminal onaylarsa VOIDED (bkz. tickets.service).
+    await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'PENDING_DEVICE_VOID', voidReason: r.reason, voidNote: r.note, voidedByName: ctx.staffName, ...(approvalId ? { approvalId } : {}) } });
+    env.after.voids.push({ paymentId: p.id, txId: p.terminalTxId });
+  } else {
+    await voidPaymentRow(tx, ctx, p, { at: now, reason: r.reason, note: r.note, approvalId });
+  }
+  env.event.amount = p.amount;
+  await finishTotals(env, priceOf(env.t).total);
+  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device: TERMINAL_SOURCES.includes(p.source) && env.terminal.available };
+}
+
+async function paymentEdit(env: PayEnv) {
+  const { tx, ctx, now, dto } = env;
+  const p = findPayment(env, dto.paymentId);
+  if (p.status !== 'SUCCESS') throw bad('POS_PAYMENT_STATE', 'Yalnız başarılı ödeme düzeltilir.');
+  const method = await findMethod(env, dto.paymentMethodId);
+  if (method.id === p.paymentMethodId) throw bad('POS_PAYMENT_SAME', 'Ödeme zaten bu yöntemle.');
+  if (SPECIAL_KINDS.includes(p.kind) || SPECIAL_KINDS.includes(method.kind)) throw conflict('PAYMENT_EDIT_KIND', 'Cari, sadakat, personel puanı ve ödenmez ödemeleri düzeltilmez; silip yeniden alın.');
+  const newTerminal = TERMINAL_CHANNELS.includes(method.terminalType) && env.terminal.available && !!ctx.terminalId;
+  if (TERMINAL_SOURCES.includes(p.source) || newTerminal) throw conflict('PAYMENT_EDIT_TERMINAL', 'Ödeme cihazından geçen (ya da geçecek) ödemenin yöntemi değiştirilemez; önce ödemeyi silin, sonra yeniden alın.');
+  if (p.tip > 0 && !method.allowTip) throw bad('POS_TIP_NOT_ALLOWED', `${method.name} ile bahşiş alınmaz.`);
+  const r = await takeReason(env, 'PAYMENT_VOID', { optional: true });
+  await gate(env, { action: 'PAYMENT_EDIT', amount: p.amount, summary: `Ödeme düzeltme: ${p.name} → ${method.name} ${tl(p.amount)}` });
+  const from = { kind: p.kind, name: p.name, paymentMethodId: p.paymentMethodId };
+  const to = { kind: method.kind, name: method.name, paymentMethodId: method.id };
+  const edits = [...((p.edits as unknown[] | null) ?? []), { at: now.toISOString(), byName: ctx.staffName, from, to, ...(r.reason ? { reason: r.reason } : {}) }];
+  const cash = method.kind === 'CASH';
+  await tx.posTicketPayment.update({
+    where: { id: p.id },
+    data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0 }) },
+  });
+  await finishTotals(env, priceOf(env.t).total);
+  return { paymentId: p.id, amount: p.amount, from, to, ...(r.reason ? { reason: r.reason } : {}) };
+}
+
+// ---- REOPEN ----
+
+async function reopen(env: PayEnv) {
+  const { tx, ctx, t, now } = env;
+  if (t.status === 'OPEN') throw bad('POS_TICKET_OPEN', 'Adisyon zaten açık.');
+  if (t.refundedTotal > 0) throw conflict('POS_REOPEN_REFUNDED', 'İadesi yapılmış adisyon yeniden açılamaz.');
+  const r = await takeReason(env, 'REOPEN');
+  await gate(env, { action: 'REOPEN', amount: t.total, summary: `Yeniden açma #${t.number} (${tl(t.total)}) · ${r.reason ?? ''}` });
+  if (t.tableId && !env.settings.multiTicket) {
+    const open = await tx.posTicket.findFirst({ where: { tableId: t.tableId, status: 'OPEN', id: { not: t.id } }, select: { number: true } });
+    if (open) throw conflict('TABLE_OCCUPIED', `Masada açık adisyon var (#${open.number}); yeniden açılamaz.`);
+  }
+  Object.assign(env.ticketData, { status: 'OPEN', closedAt: null, closedByName: null, reopenCount: t.reopenCount + 1, reopenedAt: now });
+  if (t.tableId) {
+    await tx.posTable.update({ where: { id: t.tableId }, data: { dirtyAt: null } });
+    env.effects.floor = true;
+  }
+  void ctx;
+  return { reason: r.reason, ...(r.note ? { note: r.note } : {}), reopenCount: t.reopenCount + 1, total: t.total };
+}
+
+// ---- REFUND ----
+
+interface RefundLine {
+  lineId: string;
+  name: string;
+  quantity: number;
+  amount: number;
+  productKey: string;
+  taxRateBp: number;
+}
+
+export function refundablePayments(t: Pick<TicketRowLike, 'payments'>) {
+  const collectible = t.payments.filter(p => p.status === 'SUCCESS' && !NOT_COLLECTED.includes(p.kind)).sort((a, b) => +a.createdAt - +b.createdAt);
+  return { collectible, left: collectible.reduce((a, p) => a + p.amount - p.refundedAmount, 0) };
+}
+
+async function refund(env: PayEnv) {
+  const { tx, ctx, t, dto, now } = env;
+  if (t.status !== 'PAID') throw bad('POS_REFUND_INVALID', 'Yalnız ödenip kapanmış adisyon iade edilir; açık adisyonda ödemeyi silin.');
+  const r = await takeReason(env, 'REFUND');
+  const restock = dto.restock ?? true;
+  const pricing = priceOf(t);
+  const prior = await tx.posRefund.findMany({ where: { ticketId: t.id }, orderBy: { seq: 'asc' } });
+  const doneByLine = new Map<string, { quantity: number; amount: number }>();
+  for (const rf of prior) {
+    for (const l of rf.lines as unknown as RefundLine[]) {
+      const cur = doneByLine.get(l.lineId) ?? { quantity: 0, amount: 0 };
+      doneByLine.set(l.lineId, { quantity: round3(cur.quantity + l.quantity), amount: cur.amount + l.amount });
+    }
+  }
+  const { collectible, left } = refundablePayments(t);
+  if (left <= 0) throw bad('POS_REFUND_INVALID', 'İade edilecek tahsilat kalmadı.');
+  const top = env.top;
+  const open = (l: LineRow) => round3(Number(l.quantity) - Number(l.refundedQuantity));
+  const openNet = (l: LineRow) => Math.max(0, (pricing.tops.get(l.id)?.net ?? 0) - (doneByLine.get(l.id)?.amount ?? 0));
+  const full = !dto.lines?.length;
+  const picks: { line: LineRow; quantity: number }[] = [];
+  if (full) {
+    for (const l of top) if (open(l) > 0) picks.push({ line: l, quantity: open(l) });
+  } else {
+    const want = new Map<string, number>();
+    for (const x of dto.lines!) {
+      const l = top.find((y) => y.id === x.lineId);
+      if (!l) throw bad('POS_REFUND_INVALID', 'İade edilecek kalem bulunamadı.', { lineId: x.lineId });
+      want.set(l.id, round3((want.get(l.id) ?? 0) + (x.quantity ?? open(l))));
+    }
+    for (const [id, q] of want) {
+      const l = top.find((y) => y.id === id)!;
+      if (q <= 0 || q > open(l) + 1e-9) throw bad('POS_REFUND_INVALID', `${l.name}: en çok ${open(l)} adet iade edilebilir.`, { lineId: id });
+      picks.push({ line: l, quantity: q });
+    }
+  }
+  if (!picks.length) throw bad('POS_REFUND_INVALID', 'İade edilecek kalem kalmadı.');
+  const lineAmounts = picks.map((p) => lineShare(openNet(p.line), open(p.line), p.quantity));
+  // Tam iadede kalan tahsilatın tamamı (servis ücreti dahil); kısmide kalem payları, tahsil edilenle sınırlı.
+  const amount = full ? left : Math.min(left, lineAmounts.reduce((a, x) => a + x, 0));
+  if (amount <= 0) throw bad('POS_REFUND_INVALID', 'İade tutarı sıfır.');
+  // Satış kaydı ve iade belgesi için kalem tutarları iade tutarına paylaştırılır (kuruşu kuruşuna).
+  const itemTotals = allocate(amount, lineAmounts.some((x) => x > 0) ? lineAmounts : picks.map((p) => p.quantity));
+  const lines: RefundLine[] = picks.map((p, i) => ({ lineId: p.line.id, name: p.line.name, quantity: p.quantity, amount: itemTotals[i], productKey: p.line.productKey, taxRateBp: p.line.taxRateBp }));
+  const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount)} · ${r.reason ?? ''}` });
+
+  const refundId = randomUUID();
+  const dist = distributeRefund(amount, collectible.map((p) => ({ id: p.id, available: p.amount - p.refundedAmount })));
+  const parts: { paymentId: string; kind: string; name: string; amount: number; status: string }[] = [];
+  for (const part of dist.parts) {
+    const p = collectible.find((x) => x.id === part.id)!;
+    const device = TERMINAL_SOURCES.includes(p.source) && env.terminal.available;
+    if (device) env.after.refunds.push({ refundId, paymentId: p.id, txId: p.terminalTxId, amount: part.amount });
+    else await reverseKind(tx, ctx, p, part.amount, 'İade');
+    await tx.posTicketPayment.update({ where: { id: p.id }, data: { refundedAmount: { increment: part.amount } } });
+    parts.push({ paymentId: p.id, kind: p.kind, name: p.name, amount: part.amount, status: device ? 'PENDING' : 'SUCCESS' });
+  }
+  for (const l of lines) await tx.posTicketLine.update({ where: { id: l.lineId }, data: { refundedQuantity: { increment: new Prisma.Decimal(l.quantity) } } });
+  const seq = (prior.at(-1)?.seq ?? 0) + 1;
+  await tx.posRefund.create({
+    data: {
+      id: refundId,
+      accountId: ctx.accountId,
+      businessId: ctx.businessId,
+      branchId: ctx.branchId,
+      ticketId: t.id,
+      seq,
+      kind: full ? 'FULL' : 'PARTIAL',
+      lines: lines as unknown as Prisma.InputJsonValue,
+      amount,
+      payments: parts as unknown as Prisma.InputJsonValue,
+      restock,
+      reason: r.reason ?? '',
+      note: r.note,
+      byMembershipId: ctx.membershipId,
+      byName: ctx.staffName,
+      terminalId: ctx.terminalId,
+      approvalId,
+    },
+  });
+  env.ticketData.refundedTotal = t.refundedTotal + amount;
+
+  // Satış kaydı: ayrı RETURN fişi. Stoğa alınmayan iadede adet 0 yazılır (stok dönmez; para iadesi raporda kalır).
+  const saleId = await writeReturnSale(env, { seq, amount, lines, parts, restock, reason: [r.reason, r.note].filter(Boolean).join(' · ') });
+  // İade belgesi satış kaydı bağlanınca değiştirilemez: cihaz iadesi bekleyen belgede bağ, cihaz sonuçlarıyla birlikte yazılır (tickets.service).
+  const jobs = env.after.refunds.filter((j) => j.refundId === refundId);
+  if (jobs.length) for (const j of jobs) j.saleId = saleId;
+  else await tx.posRefund.update({ where: { id: refundId }, data: { saleId } });
+  await reverseLoyaltyEarn(env, amount, saleId, seq);
+  env.event.amount = amount;
+  return { refundId, seq, kind: full ? 'FULL' : 'PARTIAL', amount, restock, reason: r.reason, ...(r.note ? { note: r.note } : {}), lines: lines.map(({ lineId, name, quantity, amount: a }) => ({ lineId, name, quantity, amount: a })), payments: parts };
+}
+
+async function writeReturnSale(env: PayEnv, rf: { seq: number; amount: number; lines: RefundLine[]; parts: { kind: string; name: string; amount: number }[]; restock: boolean; reason: string }): Promise<string | null> {
+  const { tx, ctx, t, now } = env;
+  const byId = new Map(t.lines.map((l) => [l.id, l]));
+  const table = t.tableId ? t.table : null;
+  const terminal = ctx.terminalId ? await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { name: true } }) : null;
+  const sale: NormalizedSale = {
+    externalId: `${t.id}:refund:${rf.seq}`,
+    receiptNo: `${t.number}-İ${rf.seq}`,
+    branchId: ctx.branchId,
+    soldAt: now,
+    type: 'RETURN',
+    status: 'COMPLETED',
+    total: rf.amount,
+    discountTotal: 0,
+    taxTotal: rf.lines.reduce((a, l) => a + vatOf(l.amount, l.taxRateBp), 0),
+    staffId: ctx.membershipId,
+    staffName: ctx.staffName,
+    ...(t.tableId ? { tableKey: posTableKey(t.tableId), tableName: table?.name ?? null, tableSection: table?.area.name ?? null } : {}),
+    orderType: t.orderType === 'DINE_IN' || t.orderType === 'DELIVERY' ? t.orderType : 'TAKEAWAY',
+    channel: 'Satış ekranı',
+    deviceName: terminal?.name ?? ctx.terminalName ?? null,
+    openedAt: now,
+    closedAt: now,
+    customerRef: t.customerRef,
+    cancelNote: null,
+    items: rf.lines.map((l) => {
+      const src = byId.get(l.lineId);
+      const qty = rf.restock ? l.quantity : 0;
+      return {
+        name: l.name,
+        category: src?.categoryName ?? null,
+        productCode: src?.code ?? null,
+        productKey: l.productKey,
+        quantity: qty,
+        unitPrice: l.quantity ? Math.round(l.amount / l.quantity) : l.amount,
+        total: l.amount,
+        taxLabel: taxLabelOf(l.taxRateBp),
+        taxRateBp: l.taxRateBp,
+        staffId: ctx.membershipId,
+        staffName: ctx.staffName,
+        note: [`İade #${t.number}`, rf.restock ? null : `${l.quantity} adet, stoğa alınmadı`, rf.reason || null].filter(Boolean).join(' · '),
+      };
+    }),
+    payments: rf.parts.map((p) => ({ method: p.kind as NormalizedSale['payments'][number]['method'], label: p.name, amount: p.amount, paidAt: now, staffId: ctx.membershipId, staffName: ctx.staffName, origin: 'Satış ekranı' })),
+  };
+  const res = await writeMirror(
+    tx,
+    env.notifications,
+    { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: ctx.currency },
+    sale,
+    {
+      products: [],
+      payments: [...new Map(rf.parts.map((p) => [`${p.kind}|${p.name}`, { label: p.name, kind: p.kind as NormalizedSale['payments'][number]['method'] }])).values()],
+      staff: [{ membershipId: ctx.membershipId, name: ctx.staffName }],
+    },
+    { existingSaleId: null },
+  );
+  return res.saleId;
+}
+
+/** Sadakat kazanımı iade oranında geri alınır (asıl satışın kazanımı durur; iade fişine bağlı düzeltme hareketi). */
+async function reverseLoyaltyEarn(env: PayEnv, amount: number, returnSaleId: string | null, seq: number) {
+  const { tx, t } = env;
+  if (!t.saleId) return;
+  const earn = await tx.loyaltyTransaction.findFirst({ where: { saleId: t.saleId, kind: 'EARN', reversedAt: null } });
+  if (!earn || earn.points <= 0 || !earn.amount) return;
+  const points = Math.min(earn.points, Math.round((earn.points * amount) / earn.amount));
+  if (points <= 0) return;
+  await tx.loyaltyTransaction.create({
+    data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, kind: 'ADJUST', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
+  });
+  await tx.loyaltyMember.update({ where: { id: earn.memberId }, data: { balance: { increment: -points }, lastActivityAt: new Date() } });
+}
+
+/** POS-5 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
+export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> {
+  switch (env.dto.type) {
+    case 'PAY':
+      return pay(env);
+    case 'SET_SPLIT':
+      return setSplit(env);
+    case 'CLOSE':
+      return closeCommand(env);
+    case 'PAYMENT_VOID':
+      return paymentVoid(env);
+    case 'PAYMENT_EDIT':
+      return paymentEdit(env);
+    case 'REOPEN':
+      return reopen(env);
+    case 'REFUND':
+      return refund(env);
+    default:
+      throw bad('POS_COMMAND_INVALID', 'Bilinmeyen komut.');
+  }
+}
+
+export type { PosSettingsValues };

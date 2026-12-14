@@ -105,6 +105,11 @@ export interface Party {
   overdueCount: number;
   lastDocumentDate: string | null;
   canManage: boolean;
+  // ---- POS-5: satış ekranında cari (eski sunucuda yok) ----
+  posAccount?: boolean;
+  allowNegative?: boolean;
+  /** Kuruş; null: limitsiz. */
+  creditLimit?: number | null;
 }
 
 export interface PartyList {
@@ -124,6 +129,8 @@ export interface PartyDetail extends Party {
   lastPayment: { id: string; kind: InvoiceKind; kindLabel: string; date: string; amount: number } | null;
   recurringCosts: { id: string; name: string; amount: number; schedule: string; branchName: string }[];
   directExpenses: { count: number; amount: number };
+  /** POS-5: satış ekranı cari hesabı özeti (bakiye eksi: müşterinin borcu). */
+  pos?: { enabled: boolean; balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: string | null; entryCount: number };
 }
 
 export interface StatementRow {
@@ -157,6 +164,27 @@ export interface Statement {
   rows: StatementRow[];
   truncated: boolean;
   unapproved: { count: number; amount: number };
+  /** POS-5: satış ekranı cari hareketleri (fişe bağlı). */
+  pos?: { opening: number; closing: number; truncated: boolean; rows: PosStatementRow[] };
+}
+
+/** POS-5: satış ekranı cari hareketi (borç: harcama, alacak: tahsilat). */
+export interface PosStatementRow {
+  id: string;
+  date: string;
+  createdAt: string;
+  kind: string;
+  kindLabel: string;
+  methodLabel: string | null;
+  ticketNumber: number | null;
+  saleId: string | null;
+  branchName: string | null;
+  note: string | null;
+  byName: string | null;
+  debit: number;
+  credit: number;
+  reversed: boolean;
+  balance: number;
 }
 
 export interface InvoiceCan {

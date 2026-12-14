@@ -39,6 +39,7 @@ import {
   tl,
 } from './ledger-common';
 import { CreatePartyDto, PartyListQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
+import { posAccountSummary, posStatementRows } from '../pos/accounts';
 
 type PartyRow = Prisma.LedgerPartyGetPayload<{ include: { business: { select: { name: true } } } }>;
 const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.LedgerPartyInclude;
@@ -87,6 +88,10 @@ export class PartiesService {
       overdueCount: balance?.overdueCount ?? 0,
       lastDocumentDate: balance?.lastDocumentDate ?? null,
       canManage,
+      // POS-5: satış ekranında cari.
+      posAccount: p.posAccount,
+      allowNegative: p.allowNegative,
+      creditLimit: p.creditLimit,
     };
   }
 
@@ -231,6 +236,10 @@ export class PartiesService {
       data.iban = iban;
     }
     if (dto.paymentTermDays !== undefined) data.paymentTermDays = dto.paymentTermDays;
+    // POS-5: satış ekranında cari.
+    if (dto.posAccount !== undefined) data.posAccount = dto.posAccount;
+    if (dto.allowNegative !== undefined) data.allowNegative = dto.allowNegative;
+    if (dto.creditLimit !== undefined) data.creditLimit = dto.creditLimit;
     return data;
   }
 
@@ -447,6 +456,8 @@ export class PartiesService {
         recurringCosts: recurring.map((c) => ({ id: c.id, name: c.name, amount: c.amount, schedule: c.schedule, branchName: c.branch.name })),
         /** Faturasız girilen giderler (47. aşama gider kayıtları): cari bakiyeye girmez, bilgi içindir. */
         directExpenses: { count: expenses._count._all, amount: expenses._sum.amount ?? 0 },
+        /** POS-5: satış ekranı cari hesabı (veresiye) özeti: bakiye (eksi: borç), kalan limit, vadesi geçmiş. */
+        pos: await posAccountSummary(tx, row),
       };
     });
   }
@@ -517,6 +528,8 @@ export class PartiesService {
       counted: r.counted,
     }));
     const waiting = rows.filter((r) => !r.counted);
+    // POS-5: satış ekranı cari hareketleri (fişe bağlı; fiş no tıklanınca `/panel/fisler?saleId=`).
+    const posRows = await posStatementRows(tx, id, range, scope.branchIds);
     return {
       party: { id: row.id, name: row.name, taxId: row.taxId, taxOffice: row.taxOffice, isSupplier: row.isSupplier, isCustomer: row.isCustomer, businessName: row.business.name },
       side,
@@ -531,6 +544,7 @@ export class PartiesService {
       truncated: found.length > STATEMENT_LIMIT,
       /** Onay bekleyen ya da taslak belgeler: listede görünür, bakiyeyi değiştirmez. */
       unapproved: { count: waiting.length, amount: waiting.reduce((a, r) => a + r.debit - r.credit, 0) },
+      pos: posRows,
     };
   }
 

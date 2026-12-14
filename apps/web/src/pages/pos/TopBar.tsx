@@ -9,8 +9,9 @@ import WifiOffIcon from '@mui/icons-material/WifiOff';
 import SyncProblemIcon from '@mui/icons-material/SyncProblem';
 import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import { Badge, Box, Button, type ButtonProps, Stack, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
+import { type ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -53,6 +54,7 @@ export function TopBar({
   onFloor,
   onStockOut,
   hideTicketButtons,
+  menu,
 }: {
   branchName: string;
   terminalName: string;
@@ -73,6 +75,8 @@ export function TopBar({
   onStockOut?(): void;
   /** Masa planında "Bekleyenler / Son satışlar" gizlenir. */
   hideTicketButtons?: boolean;
+  /** POS-5: ⋮ menüsü (Bekleyen ödemeler, Cari hesaplar…; yetkiye göre). */
+  menu?: { label: string; onClick(): void }[];
 }) {
   const ds = useDs();
   const now = useClock();
@@ -155,7 +159,7 @@ export function TopBar({
         {timeOf(now)}
       </Typography>
       <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
-      {shell && <MoreMenu />}
+      {(shell || !!menu?.length) && <MoreMenu extra={menu?.map((m) => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> }))} />}
     </Box>
   );
 }

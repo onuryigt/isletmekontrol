@@ -69,11 +69,25 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
       await a.act(id, 'deliver', {}, 409);
       const row = (await a.get()).body.orders.find((o: { id: string }) => o.id === id);
       expect(row).toMatchObject({ status: 'READY', collected: false });
+      expect((await a.t.get('/pos/tickets/' + spy.mock.calls[0][1].ticketId).expect(200)).body.payments).toEqual([]);
       await a.act(id, 'deliver');
       const report = (await a.api.get(a.panel + '/orders').expect(200)).body;
       expect(report.closing.payments).toContainEqual({ paymentChannel: 'CARD', total: 10000 });
     } finally { spy.mockRestore(); }
   });
+  it.each(['CASH', 'CARD', 'ONLINE'])('%s tesliminde POS ödemesi tekildir ve diğer hesaba görünmez', async paymentChannel => {
+    const { id, ticketId } = (await a.post('/orders', a.order({ paymentChannel }))).body;
+    await a.act(id, 'approve', { minutes: 10 });
+    await a.act(id, 'prepared');
+    await b.act(id, 'deliver', {}, 404);
+    await a.act(id, 'deliver');
+    await a.act(id, 'deliver', {}, 409);
+    await b.t.get('/pos/tickets/' + ticketId).expect(404);
+    const ticket = (await a.t.get('/pos/tickets/' + ticketId).expect(200)).body;
+    expect(ticket).toMatchObject({ status: 'PAID', paidTotal: 10000, pendingTotal: 0, remaining: 0 });
+    expect(ticket.payments).toEqual([expect.objectContaining({ kind: paymentChannel, source: 'DELIVERY', status: 'SUCCESS', amount: 10000 })]);
+  });
+
   it('19.30 teslim 19.00 öncesi mutfağa düşmez, iki taramada tek çıktı', async () => {
     const zone = (await a.get()).body.timezone;
     const day = addDays(localClock(new Date(), zone).day, 1);

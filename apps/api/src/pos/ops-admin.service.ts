@@ -120,7 +120,7 @@ export class PosOpsService {
       const policyRow = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { updatedByName: true, updatedAt: true } });
       return {
         business: { id: b.id, name: b.name },
-        policy: { ...policy, updatedByName: policyRow?.updatedByName ?? null, updatedAt: policyRow?.updatedAt ?? null },
+        policy: { ...policy, ...(await pos5Policy(tx, businessId)), updatedByName: policyRow?.updatedByName ?? null, updatedAt: policyRow?.updatedAt ?? null },
         reasonKinds: REASON_KINDS.map((k) => ({ key: k, label: REASON_KIND_LABEL[k] })),
         reasons: [
           ...reasons.map((r) => ({ id: r.id, kind: r.kind, name: r.name, needsNote: r.needsNote, sortOrder: r.sortOrder, archived: !!r.archivedAt, source: 'POS' as const })),
@@ -148,7 +148,7 @@ export class PosOpsService {
         })),
         rules: APPROVAL_ACTIONS.map((a) => {
           const r = ruleOf.get(a);
-          return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: a === 'PAYMENT_DELETE' || a === 'REFUND' ? 'POS-5' : null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
+          return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
         }),
         limits: roles
           .filter((r) => !r.isOwner && r.permissions.some((p) => p.permission === 'POS_SELL'))
@@ -352,6 +352,13 @@ export class PosOpsService {
         serviceChargeOrderTypes: [...new Set(dto.serviceChargeOrderTypes)],
         allowedDiscountRates: [...new Set(dto.allowedDiscountRates)].sort((a, b) => a - b),
         onlyDefinedDiscounts: dto.onlyDefinedDiscounts,
+        // POS-5: ödeme ayarları (verilmeyen alan değişmez).
+        ...(dto.accountsEnabled !== undefined ? { accountsEnabled: dto.accountsEnabled } : {}),
+        ...(dto.excludeAccountFromAvg !== undefined ? { excludeAccountFromAvg: dto.excludeAccountFromAvg } : {}),
+        ...(dto.excludeTreatFromAvg !== undefined ? { excludeTreatFromAvg: dto.excludeTreatFromAvg } : {}),
+        ...(dto.tipDistribution !== undefined ? { tipDistribution: dto.tipDistribution } : {}),
+        ...(dto.branchStaffPoints !== undefined ? { branchStaffPoints: dto.branchStaffPoints } : {}),
+        ...(dto.staffNoFreeExtras !== undefined ? { staffNoFreeExtras: dto.staffNoFreeExtras } : {}),
         updatedByName: await actorName(tx, access),
       };
       await tx.posOpsPolicy.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
@@ -602,6 +609,8 @@ export class PosOpsService {
       ]);
       const reasons: Record<string, { id: string | null; name: string; needsNote: boolean }[]> = {};
       for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ id: o.id, name: o.name, needsNote: o.needsNote }));
+      // POS-5: ödeme düzeltme, motorda ödeme silmeyle aynı sebep listesini kullanır.
+      reasons.PAYMENT_EDIT = reasons.PAYMENT_VOID ?? [];
       const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
       const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
       const overrides = (remote?.settings as unknown as RemotePolicyDto | undefined)?.rules ?? [];
@@ -613,7 +622,8 @@ export class PosOpsService {
       return {
         reasons,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
-        policy,
+        // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
+        policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
         local,
         // POS-4b: terminalin şubesine göre çözülmüş etkin kurallar (şube kuralı işletme kuralını ezer).
         rules: APPROVAL_ACTIONS.flatMap((a) => {
@@ -642,6 +652,15 @@ export class PosOpsService {
           mergeTable: has('POS_MERGE_TABLE'),
           moveLines: has('POS_MOVE_LINES'),
           approve: has('POS_APPROVE'),
+          // POS-5: ödeme işlemleri.
+          takePayment: has('POS_TAKE_PAYMENT'),
+          unpaid: has('POS_UNPAID'),
+          paymentVoid: has('POS_PAYMENT_VOID'),
+          paymentEdit: has('POS_PAYMENT_EDIT'),
+          refund: has('POS_REFUND'),
+          reopen: has('POS_REOPEN'),
+          loyalty: has('POS_LOYALTY'),
+          accountManage: has('POS_ACCOUNT_MANAGE'),
         },
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
         // POS-4b: geri alma süreleri.
@@ -653,8 +672,22 @@ export class PosOpsService {
   }
 
   approvers(ctx: StaffCtx, action: string) {
-    const permission = ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
+    // POS-5: cari limit aşımını cari yetkilisi onaylar.
+    const permission = action === 'ACCOUNT_LIMIT' ? 'POS_ACCOUNT_MANAGE' : ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
     if (!permission) throw bad('POS_COMMAND_INVALID', 'Bilinmeyen işlem.');
     return this.db.run({ accountId: ctx.accountId }, (tx) => approversFor(tx, ctx, permission));
   }
+}
+
+/** POS-5: işletmenin ödeme ayarları (cari, ortalamalar, bahşiş dağıtımı, personel puanı). */
+async function pos5Policy(tx: Tx, businessId: string) {
+  const p = await tx.posOpsPolicy.findUnique({ where: { businessId } });
+  return {
+    accountsEnabled: p?.accountsEnabled ?? false,
+    excludeAccountFromAvg: p?.excludeAccountFromAvg ?? false,
+    excludeTreatFromAvg: p?.excludeTreatFromAvg ?? false,
+    tipDistribution: p?.tipDistribution ?? 'TAKER',
+    branchStaffPoints: p?.branchStaffPoints ?? false,
+    staffNoFreeExtras: p?.staffNoFreeExtras ?? false,
+  };
 }

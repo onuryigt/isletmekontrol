@@ -13,7 +13,7 @@ import { errorText } from '../../components/common';
 import { Box } from '@mui/material';
 import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
-import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
+import { canTakePayment, canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
 import { useFloorMoves } from './FloorMoves';
@@ -31,6 +31,7 @@ import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
 import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
 import { readCachedPackage } from '../../lib/posTerminal';
+import { ClosedTicketAction, type ClosedAction } from './payment/usePayments';
 import { HistoryScreen } from './HistoryScreen';
 import { OskProvider } from './OnScreenKeyboard';
 import { type PosShell, PosShellContext } from './PosShell';
@@ -185,6 +186,7 @@ export function TerminalApp({
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
   const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get('ekran') === HISTORY_SCREEN);
+  const [historyAction, setHistoryAction] = useState<ClosedAction | null>(null);
   useIdleHold(historyOpen || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
@@ -242,7 +244,7 @@ export function TerminalApp({
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, tableSales && view.kind === 'floor');
+  const opsState = useTerminalOps(api, live, opsFatal, historyOpen || (tableSales && view.kind === 'floor'));
   const floorMoves = useFloorMoves({
     api,
     ops: opsState.ops,
@@ -378,7 +380,16 @@ export function TerminalApp({
       <HistoryScreen
         open={historyOpen}
         filter={hFilter}
-        detailId={hDetail}
+        detailId={historyAction ? null : hDetail}
+        onAction={canTakePayment(cfg.role) ? setHistoryAction : undefined}
+        onReprint={async (id) => {
+          const res = await api.kitchenPost<{ noBridge: boolean; error: string | null }>('print/requests', {
+            kind: 'REPRINT_BILL', ticketId: id, clientRequestId: newOpId(),
+          });
+          if (res.noBridge) return 'Yazıcı köprüsü yok. Fiş sırada bekliyor.';
+          if (res.error) throw new Error(res.error);
+          return 'Fiş yazdırma kuyruğuna eklendi.';
+        }}
         options={historyOptions}
         timeZone={tz}
         load={loadReceipts}
@@ -391,6 +402,24 @@ export function TerminalApp({
           setHFilter(defaultFilter(new Date(), tz));
         }}
       />
+      {historyAction && (
+        <ClosedTicketAction
+          action={historyAction}
+          api={api}
+          retryDelays={retryDelays}
+          ops={opsState.ops}
+          can={{ refund: historyAction.kind === 'refund', reopen: historyAction.kind === 'reopen' }}
+          onClose={() => setHistoryAction(null)}
+          notify={setNotice}
+          onReopened={(ticket) => {
+            setHistoryOpen(false);
+            setHDetail(null);
+            // Sürmekte olan satışın kuyruğunu bırakma. Açılan adisyon Bekleyenler'den seçilebilir.
+            if (view.kind === 'floor' || !occupied) setView({ kind: 'sale', ticket, key: ++viewSeq });
+            void floor.refresh();
+          }}
+        />
+      )}
     </KitchenEvents>
     </OskProvider>
     </PosShellContext.Provider>

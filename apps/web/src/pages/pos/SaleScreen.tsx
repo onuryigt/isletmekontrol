@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { type SaleItem, type SalePackage, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
+import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
 import { parseMultiplier } from '../../lib/posCatalog';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
@@ -44,10 +44,10 @@ import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, filterItems, mat
 import { CustomerDialog } from './CustomerDialog';
 import { useClock, useIdleHold, useOnline, useSalePackage } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
-import { methodForKey, payDirectly } from '../../lib/posD1a';
 import { NoteDialog } from './NoteEditor';
 import { OptionDialog } from './OptionDialog';
-import { PaidScreen, PaymentDialog } from './PaymentDialog';
+import { PaidScreen } from './PaymentDialog';
+import { usePayments } from './payment/usePayments';
 import { conflictTicket, type PosApi } from './posApi';
 import { KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
@@ -64,7 +64,6 @@ import { ClosedBanner } from './TicketOpsView';
 import { DailyLimitDialog } from './DailyLimitDialog';
 import { useTicketOps } from './useTicketOps';
 
-type Method = SalePackage['paymentMethods'][number];
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
 type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; selection?: OptionSelection; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
@@ -211,17 +210,10 @@ export function SaleScreen({
   const [kgError, setKgError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
-  const [payMethod, setPayMethod] = useState<Method | null>(null);
   const [paid, setPaid] = useState<Ticket | null>(null);
-  const kitchen = useKitchenTicket(api, ticket.server, !!payMethod, paid);
   const station = useStationEvents();
   const [kitchenOpen, setKitchenOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const held = kitchen?.courses.find(c => c.status === 'HELD' && c.pending);
-  // Marş başka terminalden gönderilirse pencereyle birlikte kilit beklemesi de biter.
-  useEffect(() => {
-    if (!held) setWaiting(false);
-  }, [held]);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [drawer, setDrawer] = useState<DrawerMode | null>(null);
@@ -694,50 +686,44 @@ export function SaleScreen({
     [ticket, loadOpen],
   );
 
-  const openPay = useCallback(
-    (m: Method | undefined) => {
-      const t = ticket.server;
-      if (!m || ticket.busy || !lines.length || !t || t.status !== 'OPEN' || readOnly || !payAllowed) return;
-      if (held) return setWaiting(true);
-      // D1-10: hızlı ödeme yöntemi, onay kapalıyken hesaplayıcısız yöntem ya da
-      // (POS-1b) hesaplayıcısı kapalı nakit: tam tutar tek dokunuşla alınır.
-      if (payDirectly(m, settings.confirmPayment)) {
-        send({ type: 'PAY', paymentMethodId: m.id, amount: t.total }).then(paidDone, fail);
-        return;
-      }
-      setPayMethod(m);
-      // Masada: diğer terminallere "ödeme alınıyor" görünsün.
-      if (t.tableId && !t.payingAt) void send({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
+  // ---- POS-5: ödeme ----
+  const payments = usePayments({
+    api,
+    server: ticket.server,
+    methods,
+    settings: cfg?.version === 'yerel' ? undefined : settings,
+    ops: opsCtl.ops,
+    can: cfg?.can as Record<string, unknown> | undefined,
+    staff,
+    online,
+    busy: ticket.busy,
+    readOnly,
+    payAllowed,
+    isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
+    run: ticket.run,
+    adopt: ticket.adopt,
+    onFatal,
+    notify: setNotice,
+    onPaid: paidDone,
+    onReopened: (t) => {
+      setPaid(null);
+      setDrawer(null);
+      ticket.switchTo(t);
+      setSelectedLineId(null);
     },
-    [held, ticket.busy, ticket.server, lines.length, readOnly, payAllowed, send, paidDone, fail, settings.confirmPayment],
-  );
-  const cancelPay = useCallback(() => {
-    setPayMethod(null);
-    const t = ticket.server;
-    if (t?.tableId && t.status === 'OPEN' && t.payingAt) void send({ type: 'SET_STAGE', stage: t.billRequestedAt ? 'BILL' : 'ORDERING' }).catch(() => undefined);
-  }, [ticket.server, send]);
+    onOpenTicket: (id) => void api.getTicket(id).then((t) => {
+      ticket.switchTo(t);
+      setSelectedLineId(null);
+    }, fail),
+    retryDelays,
+  });
+  const kitchen = useKitchenTicket(api, ticket.server, payments.paying, paid);
+  const held = kitchen?.courses.find(c => c.status === 'HELD' && c.pending);
 
-  const confirmPay = useCallback(
-    async (tendered: number | undefined) => {
-      const t = ticket.server;
-      if (!payMethod || !t) return;
-      try {
-        const res = await send({ type: 'PAY', paymentMethodId: payMethod.id, amount: t.total, ...(tendered !== undefined ? { tendered } : {}) });
-        setPayMethod(null);
-        paidDone(res);
-      } catch (err) {
-        if (onFatal(err)) return;
-        // Adisyon başka cihazda değişti ya da kapandı: pencere kapanır, güncel hal ekranda.
-        if (conflictTicket(err)) {
-          setPayMethod(null);
-          fail(err);
-          return;
-        }
-        throw err;
-      }
-    },
-    [payMethod, ticket, send, onFatal, fail, paidDone],
-  );
+  // Marş başka terminalden gönderilirse pencereyle birlikte kilit beklemesi de biter.
+  useEffect(() => {
+    if (!held) setWaiting(false);
+  }, [held]);
 
   const newSale = useCallback(() => {
     const fromTable = !!paid?.tableId;
@@ -944,7 +930,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = kitchenOpen || waiting || !!payMethod || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   useIdleHold(dialogOpen || ticket.busy || queued > 0);
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
   const opsOn = opsCtl.available && !!ticket.server && ticket.server.status === 'OPEN';
@@ -989,8 +975,11 @@ export function SaleScreen({
   }, [setMultDraft]);
 
   const backToFloor = useMemo(() => (onFloor && settings.tableSales ? () => void lease.release().then(onFloor) : undefined), [onFloor, settings.tableSales, lease]);
-  const keyState = useRef({ dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
-  keyState.current = { dialogOpen, selectedLineId, lines, methods, openPay, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
+  // Marş seçimi hızlı ödeme, klavye ve elle kapatma için ortaktır.
+  const quickPay: typeof payments.quick = (...args) => held ? setWaiting(true) : payments.quick(...args);
+  const showPayment = () => held ? setWaiting(true) : payments.openScreen();
+  const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
+  keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keyState.current;
@@ -1012,13 +1001,16 @@ export function SaleScreen({
         else s.ticketMenu();
         return;
       }
-      // D1-10: yöntem kısayolları (F2 arama, F4/F6 POS-4 işlemleri); verilmemişse F8 nakit, F9 kart.
-      if (/^F([1-9]|1[0-2])$/.test(e.key)) {
-        const m = methodForKey(s.methods, e.key);
-        if (m) {
-          e.preventDefault();
-          s.openPay(m);
-        }
+      // POS-5: F7 ödeme ekranı; F1–F12 yöntem kısayolu (varsayılan F8 nakit, F9 kart) tek dokunuşla tam ödeme.
+      if (e.key === 'F7' && !s.readOnly) {
+        e.preventDefault();
+        s.payScreen();
+        return;
+      }
+      const fm = s.fKeys.get(e.key);
+      if (fm) {
+        e.preventDefault();
+        s.quick(fm, true);
         return;
       }
       if (isEditableTarget(e.target)) return;
@@ -1111,6 +1103,10 @@ export function SaleScreen({
         liveStatus={live?.status}
         onFloor={backToFloor}
         onStockOut={cfg?.can?.stockOut ? () => setStockOpen(true) : undefined}
+        menu={[
+          ...(payAllowed ? [{ label: 'Bekleyen ödemeler', onClick: payments.openPending }] : []),
+          ...(payments.can.accountManage ? [{ label: 'Cari hesaplar', onClick: payments.openAccounts }] : []),
+        ]}
       />
       </PosShellContext.Provider>
       <Box
@@ -1160,7 +1156,12 @@ export function SaleScreen({
           timeZone={pkg?.terminal?.timezone}
           pendingLines={pendingLines}
           ticket={en && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view}
-          methods={methods}
+          methods={payments.fast}
+          confirmPayment={settings.confirmPayment}
+          fKeys={payments.fKeys}
+          onPayScreen={payAllowed ? showPayment : undefined}
+          payBlocked={ticket.server?.status === 'OPEN' && lines.length ? payments.blocked : null}
+          onCloseTicket={held ? () => setWaiting(true) : payments.closeTicket}
           selectedLineId={selectedLineId}
           onSelectLine={setSelectedLineId}
           onQuantity={changeQty}
@@ -1173,7 +1174,7 @@ export function SaleScreen({
           isEditable={isEditable}
           unitOf={unitOf}
           onEditQuantity={editKg}
-          onPay={openPay}
+          onPay={quickPay}
           onCustomer={() => setCustomerOpen(true)}
           onHold={hold}
           onClear={askClear}
@@ -1385,7 +1386,7 @@ export function SaleScreen({
           </>}
         </DialogActions>
       </Dialog>
-      <PaymentDialog method={payMethod} total={ticket.server?.total ?? 0} onClose={cancelPay} onConfirm={confirmPay} />
+      {payments.layer}
       <GuestDialog
         open={guestOpen}
         title="Kişi sayısı ve müşteri"
@@ -1421,7 +1422,7 @@ export function SaleScreen({
       )}
       {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       {opsCtl.layer}
-      <PaidScreen ticket={paid} onNew={newSale} />
+      <PaidScreen ticket={paid} onNew={newSale} onRefund={payAllowed ? payments.refund : undefined} onReopen={payAllowed ? payments.reopen : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         mode={drawer}
@@ -1432,6 +1433,8 @@ export function SaleScreen({
         now={now}
         onClose={() => setDrawer(null)}
         onResume={(t) => void resume(t)}
+        onRefund={payAllowed ? (t) => { setDrawer(null); payments.refund(t); } : undefined}
+        onReopen={payAllowed ? (t) => { setDrawer(null); payments.reopen(t); } : undefined}
       />
       <Dialog open={confirmClear} onClose={() => setConfirmClear(false)} aria-labelledby="pos-clear-title">
         <DialogTitle id="pos-clear-title" fontWeight={700}>

@@ -745,3 +745,21 @@ describe('gider ve kasa bağlantısı', () => {
     expect(within(band).getByText(`${fmtMoney(250000)} gecikmiş`)).toBeInTheDocument();
   });
 });
+
+describe('POS cari hesabı (POS-5)', () => {
+  it('müşteri kartında POS cari, eksi bakiye izni ve borç limiti gönderilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/finans/musteri-isletmeler', {
+      ...signedIn,
+      routes: { ...baseRoutes(ledgerAccess()), 'POST /finance/parties': (r: FakeRequest) => reply(201, party({ id: 'p3', ...(r.body as object) })) },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Müşteri işletme ekle' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Firma adı/), 'Kaya Ltd.');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'POS cari hesabı (satış ekranında veresiye)' }));
+    await user.type(within(dialog).getByLabelText(/Borç limiti/), '2000');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/finance/parties')).toHaveLength(1));
+    expect(api.find('POST', '/finance/parties')[0].body).toMatchObject({ name: 'Kaya Ltd.', isCustomer: true, posAccount: true, allowNegative: true, creditLimit: 200_000 });
+  });
+});

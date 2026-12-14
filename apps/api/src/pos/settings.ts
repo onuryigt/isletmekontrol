@@ -94,6 +94,20 @@ export interface PosSettingsValues {
   noteOnCancel: boolean;
   noteOnDiscount: boolean;
   noteOnPriceChange: boolean;
+  // ---- POS-5: ödeme ----
+  /** Kalan sıfırlanınca adisyon kendiliğinden kapanır; kapalıysa "Adisyonu kapat" ile kapanır. */
+  autoCloseOnPaid: boolean;
+  /** Adisyonda hızlı ödeme düğmeleri (tek dokunuşla kalanın tamamı). */
+  fastPayment: boolean;
+  /** Ödeme ekranında tutar alanının varsayılanı: kalan tutar ya da boş. */
+  defaultPaymentAmount: 'REMAINING' | 'EMPTY';
+  /** Satış ekranında bahşiş alınır ve hızlı yüzdeler. */
+  tipsEnabled: boolean;
+  tipPresets: number[];
+  /** Ödemeye geçmek için taslak kalem kalmamalı (kapalıysa taslaklar ödemede kayda geçer). */
+  payRequiresSaved: boolean;
+  /** Kısmi ödemede tek mali fiş (POS-9'da uygulanır). */
+  singleFiscalReceipt: boolean;
   /**
    * Renk zamanlayıcısının tabanı (D3-13): LAST_ORDER son siparişten (Kardo ile
    * aynı, K kod/A:145), OPENED masanın açılışından. Bölüm kendi tabanını seçebilir.
@@ -134,7 +148,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
-  confirmPayment: true,
+  confirmPayment: false,
   afterPayment: 'AUTO',
   onScreenKeyboard: false,
   keepChoiceOpen: false,
@@ -145,6 +159,13 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnCancel: false,
   noteOnDiscount: false,
   noteOnPriceChange: false,
+  autoCloseOnPaid: true,
+  fastPayment: true,
+  defaultPaymentAmount: 'REMAINING',
+  tipsEnabled: true,
+  tipPresets: [5, 10, 15],
+  payRequiresSaved: false,
+  singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
 };
@@ -184,9 +205,22 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   startPage: ['TABLES', 'QUICK'],
   afterOrder: ['PIN', 'TABLES', 'STAY'],
   layout: ['AUTO', 'DESKTOP', 'TABLET', 'PHONE'],
+  defaultPaymentAmount: ['REMAINING', 'EMPTY'],
   afterPayment: ['AUTO', 'TABLES', 'PIN'],
   colorBase: COLOR_BASES,
 };
+
+/** POS-5: bahşiş yüzdeleri: 0–5 değer, her biri 1–100 tam yüzde, tekil; sıralı döner. */
+export function normalizeTipPresets(raw: unknown): number[] {
+  if (!Array.isArray(raw)) throw new SettingsError('Bahşiş yüzdeleri liste olmalı.');
+  if (raw.length > 5) throw new SettingsError('En çok 5 bahşiş yüzdesi tanımlanabilir.');
+  const out: number[] = [];
+  for (const v of raw) {
+    if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 100) throw new SettingsError('Bahşiş yüzdesi 1 ile 100 arasında tam sayı olmalı.');
+    if (!out.includes(v as number)) out.push(v as number);
+  }
+  return out.sort((a, b) => a - b);
+}
 
 /**
  * Bir katmanın kısmi ayarlarını doğrular. `null` değer "üsttekini kullan"
@@ -202,6 +236,7 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
     const key = k as SettingKey;
     const def = DEFAULT_SETTINGS[key];
     if (key === 'colorRules') out[key] = normalizeColorRules(v);
+    else if (key === 'tipPresets') out[key] = normalizeTipPresets(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.');
@@ -239,7 +274,7 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);

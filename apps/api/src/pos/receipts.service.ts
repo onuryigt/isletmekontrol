@@ -12,14 +12,8 @@ import { zonedInstant } from '../common/clock';
 import { PrismaService } from '../db/prisma.service';
 import type { StaffCtx } from './pos-auth.service';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
-import { ticketView } from './tickets.service';
-
-const INCLUDE = {
-  lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
-  payments: { orderBy: { createdAt: 'asc' } },
-  terminal: { select: { name: true } },
-  table: { select: { id: true, name: true, area: { select: { name: true } } } },
-} satisfies Prisma.PosTicketInclude;
+import { PAID_STATUSES } from './payments';
+import { TICKET_INCLUDE as INCLUDE, ticketView } from './tickets.service';
 
 export const RECEIPT_PAGE_SIZE = 20;
 /** Tarih verilmezse son 7 gün. Bir sorguda en çok 92 gün. */
@@ -40,6 +34,12 @@ export const EVENT_LABEL: Record<string, string> = {
   REMOVE_LINE: 'Kalem çıkarıldı',
   SET_CUSTOMER: 'Müşteri',
   PAY: 'Ödeme alındı',
+  PAYMENT_VOID: 'Ödeme silindi',
+  PAYMENT_EDIT: 'Ödeme düzeltildi',
+  REOPEN: 'Adisyon yeniden açıldı',
+  REFUND: 'İade alındı',
+  CLOSE: 'Adisyon kapatıldı',
+  SET_SPLIT: 'Hesap bölümü değişti',
   DISCARD: 'Adisyon iptal edildi',
   UPDATE_LINE: 'Kalem düzenlendi',
   SET_NOTE: 'Kalem notu',
@@ -90,8 +90,8 @@ export class PosReceiptsService {
       closedAt: { gte: range.from, lt: range.to },
       ...(q.table === 'QUICK' ? { tableId: null } : q.table ? { tableId: q.table } : {}),
       ...(q.number ? { number: q.number } : {}),
-      ...(q.method ? { payments: { some: { paymentMethodId: q.method } } } : {}),
-      ...(q.staff ? { OR: [{ openedByMembershipId: q.staff }, { waiterMembershipId: q.staff }, { payments: { some: { takenByMembershipId: q.staff } } }] } : {}),
+      ...(q.method ? { payments: { some: { paymentMethodId: q.method, status: { in: PAID_STATUSES } } } } : {}),
+      ...(q.staff ? { OR: [{ openedByMembershipId: q.staff }, { waiterMembershipId: q.staff }, { payments: { some: { takenByMembershipId: q.staff, status: { in: PAID_STATUSES } } } }] } : {}),
     };
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const [total, rows, sums] = await Promise.all([
@@ -131,8 +131,11 @@ export class PosReceiptsService {
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
           .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
-        // İşlemler: tekrar yazdırma POS-6, yeniden açma POS-5 ile çalışır; düğmeler yetkiye göre görünür.
-        can: { reprint: true, reopen: ctx.access.coversBranch('POS_MANAGE', branch) },
+        can: {
+          reprint: true,
+          reopen: t.status === 'PAID' && !t.refundedTotal && ctx.access.coversBranch('POS_REOPEN', branch),
+          refund: t.status === 'PAID' && view.refundableTotal > 0 && ctx.access.coversBranch('POS_REFUND', branch),
+        },
       };
     });
   }
@@ -143,7 +146,8 @@ type View = ReturnType<typeof ticketView>;
 /** Liste satırı: Adisyon No, Masa, Ürünler, Ürün toplamı, Tutar, Ödeme toplamı, Kapanma. */
 export function receiptRow(v: View) {
   const productTotal = v.lines.reduce((a, l) => a + l.displayTotal, 0);
-  const paid = v.payments.reduce((a, p) => a + p.amount, 0);
+  const counted = v.payments.filter((p) => PAID_STATUSES.includes(p.status ?? 'SUCCESS'));
+  const paid = counted.reduce((a, p) => a + p.amount, 0);
   return {
     id: v.id,
     number: v.number,
@@ -164,7 +168,7 @@ export function receiptRow(v: View) {
     changeGiven: v.changeGiven,
     /** Ödeme ile tutar farkı: +fazla, −eksik (iptalde 0). */
     paymentDiff: v.status === 'PAID' ? paid - v.total : 0,
-    paymentNames: [...new Set(v.payments.map((p) => p.name))],
+    paymentNames: [...new Set(counted.map((p) => p.name))],
     openedAt: v.openedAt,
     openedByName: v.openedByName,
     closedAt: v.closedAt,

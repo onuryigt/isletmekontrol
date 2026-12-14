@@ -505,24 +505,38 @@ export class PosKitchenService implements OnModuleInit {
         }
         break;
       }
-      case 'PAY': {
-        const held = await tx.posTicketCourse.findMany({ where: { ticketId: a.ticketId, status: 'HELD' }, select: { number: true } });
-        if (held.length && await tx.posKitchenItem.count({ where: { ticketId: a.ticketId, status: 'HELD', course: { in: held.map(c => c.number) } } })) {
-          throw conflict('POS_PENDING_COURSES', 'Ödemeden önce bekleyen marşları gönderin, atlayın veya iptal edin.');
-        }
-        const methodId = p.paymentMethodId;
-        if (typeof methodId === 'string' && await tx.posPaymentMethod.count({ where: { id: methodId, businessId: ctx.businessId, openDrawer: true } })) {
-          onCommit(() => openDrawerForPayment(ctx, a.ticketId, methodId));
-        }
-        // Ödemeyle kapanan adisyonun kayda geçmemiş kalemleri mutfağa gider (hızlı satışta ayara bağlı).
-        if (this.kitchenOn(env)) {
-          const drafts = await tx.posTicketLine.findMany({ where: { ticketId: env.ticket.id, removedAt: null, sentAt: null } });
-          if (drafts.length) {
-            await tx.posTicketLine.updateMany({ where: { id: { in: drafts.map((l) => l.id) } }, data: { sentAt: env.now } });
-            await this.sendLines(env, drafts.filter((l) => !l.parentLineId).map((l) => l.id), false);
+      case 'CLOSE':
+      case 'PAY':
+      case 'PAYMENT_RESULT': {
+        // Kart sonucu dışarıdan geldikten sonra tahsilatı geri çeviremeyiz.
+        if (a.type !== 'PAYMENT_RESULT') {
+          const held = await tx.posTicketCourse.findMany({ where: { ticketId: a.ticketId, status: 'HELD' }, select: { number: true } });
+          if (held.length && await tx.posKitchenItem.count({ where: { ticketId: a.ticketId, status: 'HELD', course: { in: held.map(c => c.number) } } })) {
+            throw conflict('POS_PENDING_COURSES', 'Ödemeden önce bekleyen marşları gönderin, atlayın veya iptal edin.');
           }
         }
-        await this.closeSlip(env);
+        const { paymentMethodId, paymentId } = p;
+        if (ctx.terminalId && p.status === 'SUCCESS' && p.amount > 0 && typeof paymentId === 'string' && typeof paymentMethodId === 'string' &&
+            await tx.posPaymentMethod.count({ where: { id: paymentMethodId, businessId: ctx.businessId, openDrawer: true } })) {
+          // Bekleyen çekimi başka bir kasa veya personel yokladığında oradaki çekmeceyi açma.
+          const ownPayment = a.type === 'PAY' || await tx.posTicketEvent.count({
+            where: {
+              accountId: ctx.accountId, ticketId: a.ticketId, type: 'PAY',
+              terminalId: ctx.terminalId, membershipId: ctx.membershipId,
+              payload: { path: ['paymentId'], equals: paymentId },
+            },
+          });
+          if (ownPayment) onCommit(() => openDrawerForPayment(ctx, a.ticketId, paymentMethodId, { paymentId }));
+        }
+        // POS-5 sentAt alanını doldurdu. Yalnız bu komutta kayda geçen taslakları gönder.
+        if (this.kitchenOn(env) && p.lineIds?.length) {
+          const saved = await tx.posTicketLine.findMany({
+            where: { accountId: ctx.accountId, ticketId: a.ticketId, id: { in: p.lineIds }, removedAt: null, sentAt: { not: null } },
+            select: { id: true },
+          });
+          await this.sendLines(env, await this.withoutKitchen(tx, saved.map(l => l.id)), false);
+        }
+        if (env.ticket.status === 'PAID') await this.closeSlip(env);
         break;
       }
       case 'TREAT':

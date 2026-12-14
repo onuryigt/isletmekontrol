@@ -35,6 +35,8 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { LEDGER_INVALIDATE, type LedgerTag, type Party, type PartyRole, partyPath, taxIdHint, useParties } from '../../../lib/ledger';
+import { parseTl } from '../../../lib/posHub';
+import { kurusText } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { ExportButtons } from './common';
 import { BusinessSelect, NUM, TagChips, TagFilter, TagPicker, useLedgerBranches } from './ledgerCommon';
@@ -73,6 +75,10 @@ interface Draft {
   paymentTermDays: string;
   note: string;
   tags: LedgerTag[];
+  // POS-5: satış ekranında cari (veresiye)
+  posAccount: boolean;
+  allowNegative: boolean;
+  creditLimit: string;
 }
 
 export function PartyDialog({ party, role, businessId, onClose, onSaved }: { party: Party | null; role: PartyRole; businessId: string; onClose(): void; onSaved?(p: Party): void }) {
@@ -91,6 +97,9 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
     paymentTermDays: party?.paymentTermDays !== null && party?.paymentTermDays !== undefined ? String(party.paymentTermDays) : '',
     note: party?.note ?? '',
     tags: party?.tags ?? [],
+    posAccount: !!party?.posAccount,
+    allowNegative: party?.allowNegative ?? true,
+    creditLimit: party?.creditLimit !== null && party?.creditLimit !== undefined ? kurusText(party.creditLimit) : '',
   }));
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
@@ -105,7 +114,14 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
     if (taxHint) return setError(taxHint);
     const term = d.paymentTermDays.trim() ? Number(d.paymentTermDays) : null;
     if (term !== null && (!Number.isInteger(term) || term < 0 || term > 365)) return setError('Vade günü 0 ile 365 arasında olmalı.');
+    const limitTl = d.creditLimit.trim() ? parseTl(d.creditLimit) : null;
+    if (d.posAccount && d.allowNegative && d.creditLimit.trim() && (limitTl === null || limitTl < 0)) return setError('Borç limitini TL olarak yazın (ör. 2000) ya da boş bırakın.');
     setError(null);
+    // POS-5 alanları: kart zaten cari ise ya da cari açılıyorsa gönderilir (eski sunucuyu bozmamak için).
+    const posFields =
+      party?.posAccount !== undefined || d.posAccount
+        ? { posAccount: d.posAccount, allowNegative: d.allowNegative, creditLimit: d.allowNegative && limitTl !== null ? Math.round(limitTl * 100) : null }
+        : {};
     const text = (v: string) => v.trim() || null;
     save.mutate(
       {
@@ -123,6 +139,7 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
         paymentTermDays: term,
         note: text(d.note),
         tagIds: d.tags.map((t) => t.id),
+        ...posFields,
       },
       {
         onSuccess: (saved) => {
@@ -180,6 +197,26 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
             />
           </Stack>
           <TagPicker businessId={businessId} value={d.tags} onChange={(tags) => set({ tags })} />
+          {d.isCustomer && (
+            <Stack spacing={1} role="group" aria-label="Satış ekranında cari">
+              <FormControlLabel control={<Checkbox checked={d.posAccount} onChange={(e) => set({ posAccount: e.target.checked })} />} label="POS cari hesabı (satış ekranında veresiye)" />
+              {d.posAccount && (
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
+                  <FormControlLabel control={<Checkbox checked={d.allowNegative} onChange={(e) => set({ allowNegative: e.target.checked })} />} label="Eksi bakiyeye izin ver" />
+                  <TextField
+                    size="small"
+                    label="Borç limiti (TL)"
+                    value={d.creditLimit}
+                    disabled={!d.allowNegative}
+                    onChange={(e) => set({ creditLimit: e.target.value })}
+                    helperText={d.allowNegative ? 'Boş: limitsiz. Limiti aşan harcama yetkili PIN ister.' : 'Eksi bakiye kapalı: önce bakiye yüklenmeli.'}
+                    slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
+                    sx={{ flex: 1 }}
+                  />
+                </Stack>
+              )}
+            </Stack>
+          )}
           <TextField size="small" label="Not" value={d.note} onChange={(e) => set({ note: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
@@ -312,6 +349,11 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                         {p.isSupplier && p.isCustomer && (
                           <Typography variant="caption" color="text.secondary" component="div">
                             Tedarikçi ve müşteri
+                          </Typography>
+                        )}
+                        {p.posAccount && (
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            POS cari hesabı{p.allowNegative === false ? ' · eksi bakiye yok' : p.creditLimit ? ` · limit ${fmtMoney(p.creditLimit)}` : ''}
                           </Typography>
                         )}
                         <TagChips tags={p.tags} />

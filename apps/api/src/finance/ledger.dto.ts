@@ -56,6 +56,10 @@ export class CreatePartyDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(365) paymentTermDays?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) note?: string | null;
   @TagIds() tagIds?: string[];
+  // POS-5: satış ekranında cari (veresiye), eksi bakiyeye izin ve borç limiti (kuruş; boş: limitsiz).
+  @IsOptional() @IsBoolean() posAccount?: boolean;
+  @IsOptional() @IsBoolean() allowNegative?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) creditLimit?: number | null;
 }
 
 export class UpdatePartyDto {
@@ -74,6 +78,10 @@ export class UpdatePartyDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(365) paymentTermDays?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) note?: string | null;
   @TagIds() tagIds?: string[];
+  // POS-5: satış ekranında cari (veresiye), eksi bakiyeye izin ve borç limiti (kuruş; boş: limitsiz).
+  @IsOptional() @IsBoolean() posAccount?: boolean;
+  @IsOptional() @IsBoolean() allowNegative?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) creditLimit?: number | null;
 }
 
 export class PartyListQueryDto {
