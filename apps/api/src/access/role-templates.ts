@@ -58,6 +58,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ...widest('BUSINESS', ['POS_SELL', 'POS_MANAGE']),
       ...widest('BUSINESS', ['POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER']),
       ...widest('BUSINESS', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
+      ...widest('BUSINESS', ['POS_REPORTS_VIEW']),
       ...widest('BUSINESS', ['POS_CASH_DRAWER']),
       ...widest('BUSINESS', ['POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND', 'POS_UNPAID', 'POS_LOYALTY', 'POS_ACCOUNT_MANAGE', 'POS_REOPEN']),
       ['AUDIT_VIEW', 'ACCOUNT'],
@@ -87,6 +88,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ...widest('BRANCH', ['POS_SELL', 'POS_MANAGE']),
       ...widest('BRANCH', ['POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER']),
       ...widest('BRANCH', ['POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE']),
+      ...widest('BRANCH', ['POS_REPORTS_VIEW']),
       ...widest('BRANCH', ['POS_CASH_DRAWER']),
       ...widest('BRANCH', ['POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND', 'POS_UNPAID', 'POS_LOYALTY', 'POS_ACCOUNT_MANAGE', 'POS_REOPEN']),
       ['ATTENDANCE_SELF', 'OWN'],
@@ -117,6 +119,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       ['POS_TAKE_PAYMENT', 'BRANCH'],
       ['POS_LOYALTY', 'BRANCH'],
       // POS-6: vardiya sorumlusu çekmeceyi elle açabilir (her açılış kayıtlı).
+      ['POS_REPORTS_VIEW', 'BRANCH'],
       ['POS_CASH_DRAWER', 'BRANCH'],
       ['ATTENDANCE_SELF', 'OWN'],
       ['COUNT_SUBMIT', 'OWN'],

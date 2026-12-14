@@ -48,6 +48,8 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   API_MANAGE: 'API_ACCESS',
   AI_USE: 'AI',
   AI_MANAGE: 'AI',
+  POS_REPORTS_VIEW: 'POS',
+  POS_CASH_DRAWER: 'POS',
   POS_SELL: 'POS',
   POS_MANAGE: 'POS',
   POS_TABLE_TAKEOVER: 'POS',

@@ -79,6 +79,7 @@ export type PermissionKey =
   | 'POS_PRICE_OVERRIDE'
   | 'POS_PRICE_INCREASE'
   | 'POS_APPROVE'
+  | 'POS_REPORTS_VIEW'
   | 'POS_CASH_DRAWER';
 
 export const SCOPE_LABEL: Record<Scope, string> = {

@@ -146,6 +146,7 @@ export const PERMISSIONS = [
   { key: 'POS_ACCOUNT_MANAGE', label: 'Satış ekranında cari hesapları gör, cariye yaz, tahsilat al ve cari limitini onayla', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_REOPEN', label: 'Kapanmış adisyonu yeniden aç', group: 'Satış ekranı', scopes: ABR },
   // POS-6: para çekmecesi (ödeme yöntemi bayrağıyla açılış yetki istemez; elle/satışsız açılış ister ve raporlanır).
+  { key: 'POS_REPORTS_VIEW', label: 'Satış ekranı ve kasa raporlarını gör', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_CASH_DRAWER', label: 'Satış ekranında para çekmecesini elle (satışsız) aç', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];
 

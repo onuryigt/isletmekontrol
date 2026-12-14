@@ -3039,6 +3039,8 @@ model PosDayClose {
   sourceId      String?           @map("source_id") @db.Uuid
   businessDate  DateTime          @map("business_date") @db.Date
   zNo           String?           @map("z_no")
+  /// Şubenin iş günü için cihaz sonuçları ve POS ile mutabakat.
+  fiscalZ       Json?             @map("fiscal_z")
   /// Net satış (iade düşülmüş, KDV dahil), kuruş.
   total         Int
   receiptCount  Int?              @map("receipt_count")
@@ -3595,6 +3597,7 @@ enum ExpensePaymentMethod {
 }
 
 enum ExpenseSource {
+  POS
   MANUAL
   /// Sabit maliyet "ödendi" işaretlenince oluştu.
   RECURRING
@@ -7233,6 +7236,7 @@ model PosMenuCategory {
 /// (bkz. sales/normalized.ts productKeyOf): reçete ve raporlar buna bağlanır,
 /// ad değişse de anahtar değişmez.
 model PosMenuItem {
+  fiscalTaxGroupId String? @map("fiscal_tax_group_id") @db.Uuid
   id                  String    @id @default(uuid()) @db.Uuid
   accountId           String    @map("account_id") @db.Uuid
   businessId          String    @map("business_id") @db.Uuid
@@ -9396,4 +9400,169 @@ model PosDailyLimit {
   @@id([branchId, itemId])
   @@index([accountId])
   @@map("pos_daily_limits")
+}
+
+// POS-9 · Kasa bağlantısı ve mali belgeler
+model PosFiscalDevice {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  terminalId String? @map("terminal_id") @db.Uuid
+  name String
+  brand String
+  deviceModel String @map("device_model")
+  serial String
+  registration String
+  connection String
+  host String?
+  port Int?
+  protocol String
+  pinSealed String? @map("pin_sealed")
+  mode String @default("OK")
+  version String?
+  lastSeenAt DateTime? @map("last_seen_at")
+  lastActionAt DateTime? @map("last_action_at")
+  lastReceipt String? @map("last_receipt")
+  lastZ String? @map("last_z")
+  error String?
+  @@unique([accountId, id])
+  @@unique([accountId, serial])
+  @@unique([branchId, terminalId])
+  @@map("pos_fiscal_devices")
+}
+
+model PosFiscalConfig {
+  branchId String @id @map("branch_id") @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  integration String @default("NONE")
+  fiscalOnSend String @default("skip") @map("fiscal_on_send")
+  profiles Json @default("{}")
+  tsmCode String? @map("tsm_code")
+  lastSyncAt DateTime? @map("last_sync_at")
+  threshold Int @default(3)
+  accounting String @default("NONE")
+  mappings Json @default("[]")
+  @@index([accountId])
+  @@map("pos_fiscal_configs")
+}
+
+model PosTaxGroup {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  name String
+  rateBp Int @map("rate_bp")
+  fiscalDepartment Int? @map("fiscal_department")
+  history Json @default("[]")
+  @@unique([accountId, id])
+  @@unique([businessId, fiscalDepartment])
+  @@map("pos_tax_groups")
+}
+
+model PosTaxOffice {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  city String
+  name String
+  version Int
+  @@unique([accountId, city, name, version])
+  @@map("pos_tax_offices")
+}
+
+model PosFiscalTicket {
+  ticketId String @id @map("ticket_id") @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  deviceId String? @map("device_id") @db.Uuid
+  owner String?
+  state String @default("READY")
+  number String?
+  single Boolean?
+  copy Boolean @default(false)
+  decision String?
+  exceptions Json @default("{}")
+  reason String?
+  actorId String? @map("actor_id") @db.Uuid
+  version Int?
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([accountId, branchId, state])
+  @@map("pos_fiscal_tickets")
+}
+
+model PosFiscalDocument {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  ticketId String? @map("ticket_id") @db.Uuid
+  deviceId String? @map("device_id") @db.Uuid
+  key String
+  kind String
+  status String
+  number String?
+  ettn String?
+  amount Int
+  payload Json
+  error String?
+  attempts Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@unique([accountId, key])
+  @@index([accountId, branchId, status])
+  @@index([ticketId])
+  @@map("pos_fiscal_documents")
+}
+
+// POS-8. Şubenin ortak kasası, kasiyer devirleri hareketlerde tutulur.
+model PosDrawer {
+  id           String @id @default(uuid()) @db.Uuid
+  accountId    String @map("account_id") @db.Uuid
+  branchId     String @unique @map("branch_id") @db.Uuid
+  noSaleLimit  Int @default(3) @map("no_sale_limit")
+  treatPoints  Int @default(5) @map("treat_points")
+  deviation    Int @default(50)
+  resetStock   Boolean @default(false) @map("reset_stock")
+
+  @@unique([accountId, id])
+  @@map("pos_drawers")
+}
+
+model PosDrawerSession {
+  id           String @id @default(uuid()) @db.Uuid
+  accountId    String @map("account_id") @db.Uuid
+  branchId     String @map("branch_id") @db.Uuid
+  drawerId     String @map("drawer_id") @db.Uuid
+  terminalId   String @map("terminal_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  cashierId    String @map("cashier_id") @db.Uuid
+  cashier      String
+  openedAt     DateTime @default(now()) @map("opened_at")
+  openedBy     String @map("opened_by")
+  opening      Int
+  counted      Int?
+  carryOver    Int? @map("carry_over")
+  closedAt     DateTime? @map("closed_at")
+  closedBy     String? @map("closed_by")
+  snapshot     Json?
+
+  @@unique([accountId, id])
+  @@unique([branchId, businessDate])
+  @@map("pos_drawer_sessions")
+}
+
+model PosCashMovement {
+  id           String @id @default(uuid()) @db.Uuid
+  accountId    String @map("account_id") @db.Uuid
+  branchId     String @map("branch_id") @db.Uuid
+  sessionId    String? @map("session_id") @db.Uuid
+  memberId     String @map("member_id") @db.Uuid
+  actor        String
+  kind         String
+  amount       Int @default(0)
+  reason       String?
+  reference    String? @db.Uuid
+  detail       Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountId, branchId, createdAt])
+  @@map("pos_cash_movements")
 }

@@ -44,6 +44,7 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethodKey, string> = {
 export const EXPENSE_SOURCE_LABEL: Record<string, string> = {
   MANUAL: 'Elle',
   RECURRING: 'Sabit maliyet',
+  POS: 'Satış ekranı',
   CLOSING: 'Kasa kapanışı',
   INVOICE: 'Fatura',
 };
@@ -95,7 +96,7 @@ const METHOD_OF_KIND: Record<LineKind, string | null> = {
 };
 
 /** Türk lirası banknot ve madeni paraları (kuruş), büyükten küçüğe. */
-export const DENOMINATIONS: readonly number[] = [20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5];
+export const DENOMINATIONS: readonly number[] = [50000, 20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5];
 
 export interface DenominationCount {
   value: number;
@@ -426,7 +427,7 @@ export function closingFigures(
 // Bayat veri ve açık gün denetimi
 // ---------------------------------------------------------------------------
 
-export type ClosingWarningCode = 'DAY_OPEN' | 'STALE_DATA' | 'NO_TILL_DATA' | 'MANUAL_IGNORED';
+export type ClosingWarningCode = 'POS_OPEN' | 'DAY_OPEN' | 'STALE_DATA' | 'NO_TILL_DATA' | 'MANUAL_IGNORED';
 
 export interface ClosingWarning {
   code: ClosingWarningCode;

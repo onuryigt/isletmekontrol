@@ -55,6 +55,7 @@ const BRANCH_SELECT = {
   name: true,
   businessId: true,
   timezone: true,
+  dayCutoffHour: true,
   archivedAt: true,
   business: { select: { name: true, timezone: true, archivedAt: true } },
   salesTarget: { select: { openHour: true, closeHour: true } },
@@ -68,7 +69,7 @@ const toFinBranch = (b: BranchRow): FinBranch => ({
   businessId: b.businessId,
   businessName: b.business.name,
   tz: b.timezone ?? b.business.timezone,
-  shift: b.salesTarget ? businessDayShift({ openHour: b.salesTarget.openHour, closeHour: b.salesTarget.closeHour }) : 0,
+  shift: b.dayCutoffHour != null ? b.dayCutoffHour * 60 : b.salesTarget ? businessDayShift({ openHour: b.salesTarget.openHour, closeHour: b.salesTarget.closeHour }) : 0,
   archived: !!(b.archivedAt || b.business.archivedAt),
 });
 

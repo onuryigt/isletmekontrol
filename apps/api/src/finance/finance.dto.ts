@@ -108,7 +108,7 @@ export class RangeQueryDto {
 export class ExpenseListQueryDto extends RangeQueryDto {
   @IsOptional() @IsUUID() categoryId?: string;
   @IsOptional() @IsIn(METHODS) paymentMethod?: MethodKey;
-  @IsOptional() @IsIn(['MANUAL', 'RECURRING', 'CLOSING', 'INVOICE']) source?: 'MANUAL' | 'RECURRING' | 'CLOSING' | 'INVOICE';
+  @IsOptional() @IsIn(['MANUAL', 'RECURRING', 'CLOSING', 'INVOICE', 'POS']) source?: 'MANUAL' | 'RECURRING' | 'CLOSING' | 'INVOICE' | 'POS';
   @IsOptional() @IsUUID() supplierId?: string;
   @IsOptional() @IsUUID() tagId?: string;
   /** Açıklamada ya da tedarikçi adında arama. */

@@ -1,0 +1,267 @@
+import { Alert, Box, Button, Card, Chip, Divider, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { FormEvent, ReactNode, useCallback, useState } from 'react';
+import { ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { useAccountQuery } from '../../../lib/queries';
+import { useSession } from '../../../lib/session';
+import { BuyerForm, DocumentList, FiscalDoc, FiscalState, Office, Post } from '../../pos/FiscalTools';
+import { BranchPicker, NoUnits, usePosBranch } from './common';
+
+type Row = {id:string;name:string};
+type Device = Row & {terminalId?:string; brand:string; deviceModel:string; serial:string; registration:string; connection:string;
+  host?:string; port?:number; protocol:string; mode:string; version?:string; lastSeenAt?:string; lastActionAt?:string; lastReceipt?:string; lastZ?:string; online:boolean; error?:string};
+type Group = Row & {rateBp:number;fiscalDepartment?:number;history:{rateBp:number; at:string}[]};
+type Mapping = {id:string;type:string;account:string};
+type Config = {integration:string;tsmCode?:string;lastSyncAt?:string;fiscalOnSend:string;profiles:Record<string,string>;threshold:number;accounting:string;mappings:Mapping[]};
+type Data = {config?:Config;devices:Device[];terminals:Row[];profiles:Row[];groups:Group[];items:(Row & {taxRateBp:number;fiscalTaxGroupId?:string})[];
+  methods:(Row & {allowCloseWithoutIntegration:boolean})[];tickets:{id:string;number:number;status:string;total:number;channel?:string;lines:(Row & {taxRateBp:number})[]}[];
+  offices:Office[];states:(FiscalState & {deviceId:string})[];documents:FiscalDoc[];failures:FiscalDoc[];commands:string[]};
+type Save = (path:string,body?:unknown,method?:'put'|'post'|'delete')=>Promise<boolean>;
+const brands = ['Ingenico','Pavo','inPos','Beko','Hugin','PayGo','Beko Cloud','Pay.nl'];
+const modes = {skip:'Gönderme',auto:'Otomatik gönder',ask:'Kasiyere sor'};
+const date = (v?:string) => v ? fmtDateTime(v):'—';
+const options = (list:string[]) => Object.fromEntries(list.map(x=>[x,x]));
+const byName = (list:Row[]) => Object.fromEntries(list.map(x=>[x.id,x.name]));
+const grid = {display:'grid',gap:2,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,215px),1fr))'};
+const submit = (fn:(s:(key:string)=>string)=>void) => (e:FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  const f = new FormData(e.currentTarget);
+  fn(k=>String(f.get(k) ?? '').trim());
+};
+function Select({name,label,values,value}:{name:string;label:string;values:Record<string,string>;value:string}) {
+  return <TextField select name={name} label={label} defaultValue={value}>
+    {Object.entries(values).map(([id,text])=><MenuItem key={id} value={id}>{text}</MenuItem>)}
+  </TextField>;
+}
+function Section({title,children}:{title:string;children:ReactNode}) {
+  return <Card variant="outlined" sx={{p:2}}><Stack spacing={2}><Typography variant="h6">{title}</Typography>{children}</Stack></Card>;
+}
+
+export default function PosFiscalPage() {
+  const {branch,units,setBranchId} = usePosBranch();
+  if (units.query.isPending) return <Loading/>;
+  if (units.query.isError) return <ErrorAlert error={units.query.error}/>;
+  if (!branch) return <NoUnits/>;
+  return <Stack spacing={2}>
+    <PageHeader title="ÖKC ve satış belgeleri" subtitle={branch.name+' · Deneme ortamı. Resmi belge düzenlenmez.'}
+      action={<BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId}/>}/>
+    <Branch key={branch.id} id={branch.id}/>
+  </Stack>;
+}
+
+function Branch({id}:{id:string}) {
+  const {api} = useSession();
+  const path = '/pos/fiscal/'+id;
+  const q = useAccountQuery<Data>('pos-fiscal',path,true,[id]);
+  const [tab,setTab] = useState(0);
+  const [notice,setNotice] = useState<{text:string;error:boolean}>();
+  const [busy,setBusy] = useState(false);
+  const post:Post = useCallback((part,body)=>api.post(path+'/'+part,body),[api,path]);
+  const save:Save = async (part,body={},method='put') => {
+    setBusy(true);
+    try {
+      const res = await api[method]<{ok?:boolean;message?:string;error?:string;count?:number;failed?:number}>(path+'/'+part,body);
+      setNotice({text:res.error ?? res.message ?? (res.failed !== undefined ? res.count+' adisyon · '+res.failed+' başarısız':'İşlem tamamlandı.'),
+        error:!!res.error || res.ok === false || !!res.failed});
+      await q.refetch();return true;
+    } catch(e) {setNotice({text:errorText(e),error:true});return false;}
+    finally {setBusy(false);}
+  };
+  if (q.isPending) return <Loading/>;
+  if (q.isError) return <ErrorAlert error={q.error}/>;
+  const d = q.data;
+  const count = d.states.filter(s=>s.state==='UNMATCHED').length;
+  return <>
+    <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+      <Chip label={d.devices.filter(x=>x.online).length+' / '+d.devices.length+' cihaz bağlı'}/>
+      <Chip color={count?'warning':'default'} label={count+' eşlenmemiş fiş'}/>
+      <Button onClick={()=>void q.refetch()}>Yenile</Button>
+    </Stack>
+    <Tabs variant="scrollable" scrollButtons="auto" value={tab} onChange={(_,v)=>{setTab(v);setNotice(undefined);}}>
+      {['Cihazlar','TSM','KDV grupları','Belgeler','Muhasebe','Eşleme'].map(label=><Tab key={label} label={label}/>)}
+    </Tabs>
+    {notice && <Alert severity={notice.error?'error':'success'} onClose={()=>setNotice(undefined)}>{notice.text}</Alert>}
+    <Stack component="fieldset" disabled={busy} spacing={2} sx={{border:0,minWidth:0,m:0,p:0}}>
+      {tab===0 && <Devices d={d} save={save}/>}
+      {tab===1 && <Tsm d={d} save={save}/>}
+      {tab===2 && <Taxes d={d} save={save}/>}
+      {tab===3 && <Documents d={d} save={save} post={post} done={()=>void q.refetch()}/>}
+      {tab===4 && <Settings d={d} save={save} accounting/>}
+      {tab===5 && <Section title="Entegrasyonsuz kapananlar">
+        {!d.failures.some(f=>f.kind==='BYPASS') && <Typography>Eşleme kaydı yok.</Typography>}
+        {d.failures.filter(f=>f.kind==='BYPASS').map(f=><Stack key={f.id} direction="row" gap={1} alignItems="center" flexWrap="wrap">
+          <Typography>#{d.tickets.find(t=>t.id===f.ticketId)?.number ?? f.ticketId} · {fmtMoney(f.amount)} · {f.reason}</Typography>
+          {f.status==='UNMATCHED' ? <Button onClick={()=>void save('action/'+f.ticketId,{action:'MATCH'},'post')}>ÖKC’ye eşle</Button>:<Chip label="Eşlendi"/>}
+        </Stack>)}
+      </Section>}
+    </Stack>
+  </>;
+}
+
+type Props = {d:Data;save:Save};
+function Devices({d,save}:Props) {
+  const [edit,setEdit] = useState<Device>();
+  const [connection,setConnection] = useState('ETHERNET');
+  const choose = (x?:Device) => { setEdit(x);setConnection(x?.connection ?? 'ETHERNET'); };
+  return <>
+    <Box sx={grid}>{d.devices.map(x=><Section title={x.name} key={x.id}>
+      <Typography>{x.brand} · {x.deviceModel} · {x.protocol} · {x.version || 'Sürüm bekleniyor'}</Typography>
+      <Typography>{d.terminals.find(t=>t.id===x.terminalId)?.name ?? 'Şube varsayılanı'} · {x.connection}</Typography>
+      <Alert severity={x.online?'success':'warning'}>{x.error || (x.online?'Bağlı':'Cihaz bağlı değil')}</Alert>
+      <Typography variant="body2">Son sinyal {date(x.lastSeenAt)}<br/>Son işlem {date(x.lastActionAt)}<br/>Son fiş {x.lastReceipt || '—'} · Son Z {x.lastZ || '—'}</Typography>
+      <Stack direction="row" flexWrap="wrap">
+        <Button onClick={()=>choose(x)}>Düzenle</Button>
+        {Object.entries({PAIR:'Bağlantıyı sına',LAST:'Son fiş',X:'X raporu'}).map(([command,text])=>
+          <Button key={command} onClick={()=>void save('device/'+x.id,{command},'post')}>{text}</Button>)}
+      </Stack>
+    </Section>)}</Box>
+    <Section title={edit?'Cihazı düzenle':'Cihaz ekle'}>
+      <form key={edit?.id ?? d.devices.length} onSubmit={submit(async v=>{
+        const ok = await save('device',{id:edit?.id,name:v('name'),brand:v('brand'),deviceModel:v('deviceModel'),serial:v('serial'),registration:v('registration'),
+          terminalId:v('terminalId') || null,connection,host:v('host') || null,port:Number(v('port')) || null,protocol:v('protocol'),mode:v('mode'),pin:v('pin') || undefined});
+        if (ok) choose();
+      })}>
+        <Box sx={grid}>
+          <TextField required name="name" label="Cihaz adı" defaultValue={edit?.name}/>
+          <Select name="brand" label="Marka" values={options(brands)} value={edit?.brand ?? brands[0]}/>
+          <TextField required name="deviceModel" label="Model" placeholder="IDE280, IWE280, MOVE 5000F, PAX A910SF" defaultValue={edit?.deviceModel}/>
+          <TextField required name="serial" label="Seri numarası" defaultValue={edit?.serial}/>
+          <TextField required name="registration" label="Sicil numarası" defaultValue={edit?.registration}/>
+          <Select name="terminalId" label="Terminal" values={{'':'Şube varsayılanı',...byName(d.terminals)}} value={edit?.terminalId ?? ''}/>
+          <TextField select label="Bağlantı" value={connection} onChange={e=>setConnection(e.target.value)}>
+            <MenuItem value="ETHERNET">Ethernet</MenuItem><MenuItem value="USB">USB · kasa köprüsü</MenuItem><MenuItem value="CLOUD">Üretici bulutu</MenuItem>
+          </TextField>
+          {connection==='ETHERNET' && <><TextField required name="host" label="IP adresi" defaultValue={edit?.host}/><TextField type="number" required name="port" label="Port" defaultValue={edit?.port}/></>}
+          <Select name="protocol" label="Protokol" values={options(['GMP-3','TSM'])} value={edit?.protocol ?? 'GMP-3'}/>
+          <TextField type="password" autoComplete="new-password" name="pin" label="Yönetici PIN" helperText="4–16 rakam. Boşsa değişmez."/>
+          <Select name="mode" label="Deneme durumu" values={{OK:'Hazır',PAPER:'Kâğıt bitti',OFFLINE:'Yanıt yok',BUSY:'İşlemde'}} value={edit?.mode ?? 'OK'}/>
+          <Button variant="contained" type="submit">Cihazı kaydet</Button>
+          {edit && <Button onClick={()=>choose()}>Vazgeç</Button>}
+        </Box>
+      </form>
+    </Section>
+    <Settings d={d} save={save}/>
+  </>;
+}
+function Settings({d,save,accounting=false}:Props & {accounting?:boolean}) {
+  const cfg = d.config;
+  const failures = d.failures.filter(f=>f.kind==='TRANSFER');
+  return <Section title={accounting?'Muhasebe aktarımı':'Şube ve profiller'}>
+    <form key={JSON.stringify(cfg)} onSubmit={submit(v=>void save('config',{
+      integration:v('integration') || cfg?.integration || 'NONE', fiscalOnSend:v('send') || cfg?.fiscalOnSend || 'skip',
+      profiles:d.profiles.map(p=>({id:p.id,mode:accounting?cfg?.profiles[p.id]:v(p.id)})).filter(p=>p.mode),
+      threshold:Number(v('threshold') || (cfg?.threshold ?? 3)), accounting:v('accounting') || cfg?.accounting || 'NONE',
+      mappings:accounting ? d.methods.map(m=>({id:m.id,type:v('type'+m.id),account:v('account'+m.id)})).filter(m=>m.type || m.account):cfg?.mappings ?? [],
+    }))}>
+      <Stack spacing={2}>
+        {accounting ? <>
+          <Typography>Kapanan adisyonlar anında aktarılır. Son 48 saat her saat yeniden taranır. Aktarımda belge kesilmez.</Typography>
+          <Select name="accounting" label="Deneme sürücüsü" values={{NONE:'Kapalı',WEGS:'WEGS',PARASUT:'Paraşüt',WEFACT:'WeFact'}} value={cfg?.accounting ?? 'NONE'}/>
+          {d.methods.map(m=>{
+            const map = cfg?.mappings.find(x=>x.id===m.id);
+            return <Box sx={grid} key={m.id}><Typography>{m.name}</Typography>
+              <TextField label="Entegratör ödeme tipi" name={'type'+m.id} defaultValue={map?.type}/>
+              <TextField label="Kasa veya banka" name={'account'+m.id} defaultValue={map?.account}/></Box>;
+          })}
+        </> : <Box sx={grid}>
+          <Select name="integration" label="POS entegrasyon tipi" values={{NONE:'Yok',AUTO:'Terminal eşlemesi',...options(brands)}} value={cfg?.integration ?? 'NONE'}/>
+          <Select name="send" label="Kayda geçerken" values={modes} value={cfg?.fiscalOnSend ?? 'skip'}/>
+          <TextField label="Eşlenmemiş fiş uyarı eşiği" type="number" name="threshold" defaultValue={cfg?.threshold ?? 3}/>
+          {d.profiles.map(p=><Select key={p.id} label={p.name} name={p.id} values={{'':'Şubeden al',...modes}} value={cfg?.profiles[p.id] ?? ''}/>)}
+        </Box>}
+        <Button type="submit" variant="contained">Ayarları kaydet</Button>
+      </Stack>
+    </form>
+    {accounting && <>
+      <Button disabled={!cfg || cfg.accounting==='NONE'} onClick={()=>void save('batch',{},'post')}>Son 48 saati aktar</Button>
+      <Typography fontWeight={700}>Aktarılamayanlar · {failures.length}</Typography>
+      {failures.map(f=><Alert key={f.id} severity="warning" action={<Button onClick={()=>void save('transfer/'+f.ticketId,{},'post')}>Yeniden dene</Button>}>
+        #{d.tickets.find(t=>t.id===f.ticketId)?.number ?? f.ticketId} · {f.error} · {f.attempts} deneme</Alert>)}
+    </>}
+  </Section>;
+}
+
+function Tsm({d,save}:Props) {
+  const devices = d.devices.filter(x=>x.protocol==='TSM');
+  const rows = d.states.filter(s=>devices.some(x=>x.id===s.deviceId));
+  return <Section title="TSM ayarları">
+    <form onSubmit={submit(v=>void save('tsm',{code:v('code')}))}>
+      <Box sx={grid}><TextField name="code" label="TSM işyeri kodu" defaultValue={d.config?.tsmCode}/><Button variant="contained" type="submit">TSM ayarını kaydet</Button></Box>
+    </form>
+    <Typography>Son eşitleme {date(d.config?.lastSyncAt)} · {rows.filter(r=>r.state==='SENT').length} gönderildi · {rows.filter(r=>['BUSY','RETRY'].includes(r.state)).length} bekliyor</Typography>
+    {!devices.length && <Alert severity="info">Cihazlar bölümünde TSM protokolünü seçin.</Alert>}
+    {devices.map(x=><Alert key={x.id} severity={x.online?'success':'warning'} action={<Button onClick={()=>void save('device/'+x.id,{command:'PAIR'},'post')}>Sına</Button>}>
+      {x.name} · {x.online?'Bağlı':x.error || 'İşyeri kodunu ve bağlantıyı kontrol edin.'}</Alert>)}
+    {rows.map(s=><Stack key={s.ticketId} direction="row" flexWrap="wrap"><Typography>{s.owner} · {s.number}</Typography>
+      <Button onClick={()=>void save('action/'+s.ticketId,{action:'CHECK'},'post')}>Fiş sorgula</Button>
+      {s.state==='RETRY' && <Button onClick={()=>void save('action/'+s.ticketId,{action:'SEND'},'post')}>TSM’ye yeniden gönder</Button>}
+      {s.state==='SENT' && <Button onClick={()=>void save('action/'+s.ticketId,{action:'CANCEL'},'post')}>TSM’den geri çek</Button>}</Stack>)}
+  </Section>;
+}
+
+function Taxes({d,save}:Props) {
+  const [edit,setEdit] = useState<Group>();
+  const [search,setSearch] = useState('');
+  return <>
+    <Section title="KDV ve ÖKC departmanları">
+      <Stack direction="row" flexWrap="wrap" alignItems="center">
+        <Typography>Hazır gruplar</Typography>
+        {[10,20,1,0].map(rate=><Button key={rate} disabled={d.groups.some(g=>g.rateBp===rate*100)}
+          onClick={()=>void save('group',{name:'KDV %'+rate,rateBp:rate*100})}>%{rate} ekle</Button>)}
+      </Stack>
+      <form key={edit?.id ?? d.groups.length} onSubmit={submit(async v=>{
+        if(await save('group',{id:edit?.id,name:v('name'),rateBp:Math.round(Number(v('rate').replace(',','.'))*100),fiscalDepartment:Number(v('dept')) || null}))setEdit(undefined);
+      })}><Box sx={grid}>
+        <TextField required name="name" label="Grup adı" defaultValue={edit?.name}/>
+        <TextField required name="rate" label="KDV (%)" placeholder="0, 1, 10, 20 veya özel" defaultValue={edit && edit.rateBp/100}/>
+        <TextField name="dept" type="number" label="ÖKC departman sırası" defaultValue={edit?.fiscalDepartment}/>
+        <Button variant="contained" type="submit">{edit?'Güncelle':'Grup ekle'}</Button>
+        {edit && <Button onClick={()=>setEdit(undefined)}>Vazgeç</Button>}
+      </Box></form>
+      {d.groups.map(g=><Stack key={g.id} spacing={1}>
+        <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
+          <Typography fontWeight={700}>{g.name} · %{g.rateBp/100}</Typography>
+          <Chip color={g.fiscalDepartment?'default':'error'} label={g.fiscalDepartment?'Sıra '+g.fiscalDepartment:'Departman eksik'}/>
+          <Button onClick={()=>setEdit(g)}>Düzenle</Button>
+          <Button color="error" disabled={d.items.some(x=>x.fiscalTaxGroupId===g.id)} onClick={()=>void save('group/'+g.id,{},'delete')}>Sil</Button>
+        </Stack>
+        <Typography variant="caption">{g.history.map(h=>date(h.at)+' · %'+h.rateBp/100).join(' → ')}</Typography>
+      </Stack>)}
+    </Section>
+    <Section title="Ürün eşleme">
+      <TextField label="Ürün ara" value={search} onChange={e=>setSearch(e.target.value)}/>
+      {d.items.filter(x=>x.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))).map(x=>
+        <TextField key={x.id} select label={x.name+' · %'+x.taxRateBp/100} value={x.fiscalTaxGroupId ?? ''} error={!x.fiscalTaxGroupId}
+          onChange={e=>void save('item/'+x.id,{groupId:e.target.value || null})}>
+          <MenuItem value="">Grup seçin</MenuItem>{d.groups.map(g=><MenuItem key={g.id} value={g.id}>{g.name} · %{g.rateBp/100}</MenuItem>)}
+        </TextField>)}
+    </Section>
+  </>;
+}
+
+function Documents({d,save,post,done}:Props & {post:Post;done:()=>void}) {
+  const [id,setId] = useState('');
+  const row = d.tickets.find(r=>r.id===id);
+  return <>
+    <Section title="Satıştan belge düzenle">
+      <TextField select label="Adisyon" value={id} onChange={e=>setId(e.target.value)}>
+        <MenuItem value="">Seçin</MenuItem>{d.tickets.map(t=><MenuItem key={t.id} value={t.id}>#{t.number} · {fmtMoney(t.total)} · {t.status==='OPEN'?'Açık':'Ödendi'}</MenuItem>)}
+      </TextField>
+      {row && <>
+        {row.channel && row.status==='OPEN' && <form key={id} onSubmit={submit(v=>void save('action/'+id,{action:'OPTIONS',lines:row.lines.filter(l=>v(l.id)).map(l=>({id:l.id,groupId:v(l.id)}))},'post'))}>
+          <Stack spacing={2}>{row.lines.map(l=><Select key={l.id} label={l.name} name={l.id} value="" values={{'':'Ürün kartı · %'+l.taxRateBp/100,...byName(d.groups)}}/>)}
+            <Button type="submit">Paket KDV seçimini kaydet</Button></Stack></form>}
+        <BuyerForm key={id} id={id} open={row.status==='OPEN'} offices={d.offices} post={post} done={done}/>
+        {row.status==='PAID' && <Button onClick={()=>void save('transfer/'+id,{},'post')}>Muhasebeye aktar</Button>}
+      </>}
+      <Divider/>
+      <DocumentList rows={d.documents.filter(r=>!id || r.ticketId===id)}/>
+    </Section>
+    <Section title="Vergi daireleri">
+      <form onSubmit={submit(v=>void save('office',{city:v('city'),name:v('name'),version:Number(v('version'))},'post'))}>
+        <Box sx={grid}><TextField required label="Şehir" name="city"/><TextField required label="Vergi dairesi" name="name"/>
+          <TextField required type="number" label="Sürüm" name="version"/><Button type="submit">Daire ekle</Button></Box>
+      </form>
+    </Section>
+  </>;
+}

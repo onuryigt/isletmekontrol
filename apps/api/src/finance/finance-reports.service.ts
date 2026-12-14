@@ -1,3 +1,4 @@
+import { posSnapshot, posSystem } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -123,8 +124,8 @@ export class FinanceReportsService {
         const manual = revenue.manual.get(key);
         const system = manual?.origin === 'CLOSING' && r.source === 'MANUAL' ? null : systemByLine(lines, revenue.till.get(key), manual);
         const f = closingFigures(
-          { openingFloat: c.openingFloat, countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses: e?.cashRegister ?? 0, lines: c.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })) },
-          system,
+          { openingFloat: c.openingFloat + (posSnapshot(c)?.cashAdjustment ?? 0), countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses: e?.cashRegister ?? 0, lines: c.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })) },
+          posSystem(c) ?? system,
           settings.get(b.id)!.closingTolerance,
         );
         diff = f.totalDiff;
@@ -288,13 +289,13 @@ export class FinanceReportsService {
         const tolerance = (await settingsOf(tx, [branch.id])).get(branch.id)!.closingTolerance;
         const f = closingFigures(
           {
-            openingFloat: closing.openingFloat,
+            openingFloat: closing.openingFloat + (posSnapshot(closing)?.cashAdjustment ?? 0),
             countedCash: closing.countedCash,
             carryOver: closing.carryOver,
             cashExpenses: expenses.filter((e) => e.paymentMethod === 'CASH_REGISTER').reduce((a, e) => a + e.amount, 0),
             lines: closing.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })),
           },
-          sys,
+          posSystem(closing) ?? sys,
           tolerance,
         );
         closingView = {
@@ -414,7 +415,7 @@ export class FinanceReportsService {
       for (const r of rows) {
         const bk = bucketOf(dayOf(r.businessDate), size);
         const amount = r._sum.amount ?? 0;
-        acc.get(bk)![r.source] += amount;
+        acc.get(bk)![r.source === 'POS' ? 'CLOSING' : r.source] += amount;
         const c = catAcc.get(r.categoryId) ?? new Map<string, number>();
         c.set(bk, (c.get(bk) ?? 0) + amount);
         catAcc.set(r.categoryId, c);

@@ -1,3 +1,4 @@
+import { FiscalBoundary } from './FiscalTools';
 /**
  * POS-3: personel girişinden sonraki satış ekranı akışı. Terminalin rolü ve
  * ayarı (işletme → profil → terminal) canlı izlenir; PIN sonrası açılış
@@ -26,6 +27,7 @@ import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { useLanguage } from './terminalLanguage';
+import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
@@ -237,9 +239,10 @@ export function TerminalApp({
     () => ({ internet: !online ? 'offline' : live.status === 'polling' ? 'degraded' : 'ok', bridge: cfg.bridge ? 'unknown' : 'none', device: 'none' }),
     [online, live.status, cfg.bridge],
   );
+  const [drawerView, setDrawerView] = useState<DrawerView>();
   const shell = useMemo<PosShell>(
-    () => ({ onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
-    [cfg.can?.manage, status, cfg.bridge],
+    () => ({ onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
+    [cfg.role, cfg.can?.manage, status, cfg.bridge],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
@@ -271,8 +274,10 @@ export function TerminalApp({
 
   return (
     <PosShellContext.Provider value={shell}>
+    <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
+      {drawerView && <Drawer initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
         action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
@@ -422,6 +427,7 @@ export function TerminalApp({
       )}
     </KitchenEvents>
     </OskProvider>
+    </FiscalBoundary>
     </PosShellContext.Provider>
   );
 }

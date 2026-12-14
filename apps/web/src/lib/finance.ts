@@ -342,7 +342,7 @@ export interface ClosingSystem {
 }
 
 export interface ClosingWarning {
-  code: 'DAY_OPEN' | 'STALE_DATA' | 'NO_TILL_DATA' | 'MANUAL_IGNORED';
+  code: 'POS_OPEN' | 'DAY_OPEN' | 'STALE_DATA' | 'NO_TILL_DATA' | 'MANUAL_IGNORED';
   message: string;
   blocksApproval?: boolean;
 }
@@ -359,6 +359,7 @@ export interface ClosingLine {
 }
 
 export interface Closing {
+  cashAdjustment?: number;
   id: string;
   businessId: string;
   branchId: string;

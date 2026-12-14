@@ -19,6 +19,7 @@ export interface Panel {
 }
 export type Shift = Staff & { id: string; cash: number; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
+  ticketId?: string;
   id: string; number: number; total: number; orderType: string; channel: string; paymentChannel: string; status: string; externalId?: string;
   collected: boolean; name?: string; phone?: string; address?: string; location?: string; addressNote?: string; note?: string;
   scheduled: boolean; age: number; late: boolean; urgent: boolean; promisedAt?: string; kitchenAt?: string; kitchenDue?: string;

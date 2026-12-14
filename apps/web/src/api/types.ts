@@ -1998,6 +1998,10 @@ export type AttentionKind =
   | 'STOCK_CRITICAL'
   | 'INVOICE_OVERDUE'
   | 'INVOICE_AWAITING'
+  | 'POS_LONG_OPEN'
+  | 'POS_NO_SALE'
+  | 'POS_TREAT_RATE'
+  | 'POS_CASH_DIFF'
   | 'POS_STALE';
 
 /** "Dikkat isteyenler" satırı. Para alanları türüne göre: COUNT_DIFF TL, SALES_BEHIND kuruş. */

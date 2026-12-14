@@ -38,12 +38,12 @@ export interface Pos5 {
   close: () => Promise<void>;
 }
 
-export async function pos5Setup(name: string, extraModules: string[] = []): Promise<Pos5> {
+export async function pos5Setup(name: string, extraModules: string[] = [], startDrawer = true): Promise<Pos5> {
   const app = await createTestApp();
   const db = new Client({ connectionString: testEnv().ownerUrl });
   await db.connect();
   let A!: SignedUp;
-  const kit = posKit(() => app, () => A);
+  const kit = posKit(() => app, () => A, { startDrawer });
   const { api, invite, pairedTerminal, terminal, login, cmd } = kit;
   A = await signup(app, name);
   for (const m of ['POS', ...extraModules]) await api(A).put(`/modules/${m}`).send({ enabled: true }).expect(200);

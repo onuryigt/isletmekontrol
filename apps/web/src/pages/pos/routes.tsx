@@ -9,9 +9,11 @@ import { Route } from 'react-router-dom';
 
 import type { PermissionKey } from '../../lib/permissions';
 
+const DrawerPanel = lazy(() => import('./drawer/Panel'));
 const ApprovalPage = lazy(() => import('./ApprovalPage').then(m => ({ default: m.ApprovalPage })));
 const PosCatalogPage = lazy(() => import('../panel/pos/PosCatalogPage').then((m) => ({ default: m.PosCatalogPage })));
 const PosPaymentMethodsPage = lazy(() => import('../panel/pos/PosPaymentMethodsPage').then((m) => ({ default: m.PosPaymentMethodsPage })));
+const PosFiscalPage = lazy(() => import('../panel/pos/PosFiscalPage'));
 const PosTerminalsPage = lazy(() => import('../panel/pos/PosTerminalsPage').then((m) => ({ default: m.PosTerminalsPage })));
 const PosOptionsPage = lazy(() => import('../panel/pos/PosOptionsPage').then((m) => ({ default: m.PosOptionsPage })));
 const PosFloorPage = lazy(() => import('../panel/pos/PosFloorPage').then((m) => ({ default: m.PosFloorPage })));
@@ -40,10 +42,12 @@ export const deliveryRoutes = [
 
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
   { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
+  { path: 'satis-ekrani/kasa', permission: 'POS_REPORTS_VIEW', Page: DrawerPanel },
   { path: 'satis-ekrani/onaylar', permission: 'POS_APPROVE', Page: ApprovalPage },
   { path: 'satis-ekrani/katalog', permission: 'POS_MANAGE', Page: PosCatalogPage },
   { path: 'satis-ekrani/secenekler', permission: 'POS_MANAGE', Page: PosOptionsPage },
   { path: 'satis-ekrani/odeme-yontemleri', permission: 'POS_MANAGE', Page: PosPaymentMethodsPage },
+  { path: 'satis-ekrani/mali', permission: 'POS_MANAGE', Page: PosFiscalPage },
   { path: 'satis-ekrani/terminaller', permission: 'POS_MANAGE', Page: PosTerminalsPage },
   { path: 'satis-ekrani/salon', permission: 'POS_MANAGE', Page: PosFloorPage },
   { path: 'satis-ekrani/ayarlar', permission: 'POS_MANAGE', Page: PosSettingsPage },

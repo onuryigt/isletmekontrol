@@ -5339,3 +5339,13 @@ D·A1 ve D·E7 yalnız başka aşamaya bağlı maddeler (POS-8/9, POS-6) yüzün
 Kardo'da; D·P2 ve D·S7'de başka aşamaya bağlı maddelerin yanında planda
 olmayan madde de var. Başka aşamaya bağlı madde VAR sayılmadı; o aşama
 bitmeden bu bloklara "biz" yazılmadı.
+
+## 10. POS-8 ve POS-9 birleşimi
+
+§6.1'deki ÖKC komutları düzeltmesi dikkate alındı. Aşağıdaki karşılaştırma deneme sağlayıcısı içindir. Gerçek cihaz ve PostgreSQL koşusu doğrulanana kadar genel oy sayıları korunur.
+
+| Blok | Birleşik akış ve görünür fazlamız | Kanıt |
+| --- | --- | --- |
+| D·E11, D·S5 | Kör sayım, yöntem farkı ve gerekçesi, açık adisyon ve bekleyen ödeme engeli, eşlenmemiş adisyonların gerekçesi, kapanış fişi ve PIN'e dönüş. Sayım farkı ile mali fark ayrı görünür. | `drawer/Drawer.tsx`, `drawer/Report.tsx`, `Drawer.test.tsx`, `pos-day-end.e2e-spec.ts` |
+| D·E15, E·P-15 | Panelde ÖKC X komutu, terminalde vardiya X'i, gün sonunda cihaz başına Z komutu. Kardo komut sonucunu göstermiyor (K kod/B:125). Bizde cihaz, numara, POS ve ÖKC toplamı, işaretli fark, kesinti nedeni ve yetkili yeniden deneme var. | `FiscalPanel.check`, `FiscalEnd.close`, `FiscalService.zReport`, `drawer/fiscal.spec.ts`, `pos-device-health.e2e-spec.ts`, `pos-day-end.e2e-spec.ts` |
+| E·S-07 | Gerekçeli kesintiyle kapanan adisyon, gün sonu listesinde numarasıyla görünür. Eşlemeden sonra listeden çıkar. Eksik belge Z farkında görünür. | `DrawerService.state`, `pos-fiscal-fake.e2e-spec.ts`, `Drawer.test.tsx` |

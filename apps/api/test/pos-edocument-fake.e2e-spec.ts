@@ -1,0 +1,85 @@
+import { PrismaService } from '../src/db/prisma.service';
+import { MemoryOutgoing } from '../src/pos/edocument/drivers';
+import { SalesDocuments } from '../src/pos/edocument/documents';
+import { deliveryKit } from './pos-delivery-kit';
+import { pos5Setup, Pos5 } from './pos5-kit';
+import { Kit, setup, root } from './pos9-kit';
+
+jest.setTimeout(120000);
+describe('Satış belgesi · alıcı, aktarım ve hesap sınırı',()=>{
+  let k:Pos5,f:Kit;
+  const taxId='0123456789';
+  const invalid={taxId:'0123456780'};
+  const body={kind:'ARCHIVE',name:'Deneme alıcısı',taxId:'1234567808'};
+  beforeAll(async()=>{
+    k=await pos5Setup('Belge deneme',['FINANCE']); f=await setup(k);
+    await f.api.post('/pos/printers').send({branchId:k.A.branchId,name:'Deneme yazıcı',connection:'CLOUD',isDefault:true,columns:42}).expect(201);
+  });
+  afterAll(async()=>k?.close());
+  afterEach(()=>jest.restoreAllMocks());
+
+  it('panel ve terminal her belgede VKN ve TCKN sağlamasını zorunlu tutar',async()=>{
+    const t=await f.sale();
+    for (const input of [invalid,{taxId:'00000000000'}]) {
+      const b={kind:'ARCHIVE',...input};
+      expect((await f.api.post(f.url+'/document/'+t.id).send(b).expect(422)).body.code).toBe('TAX_ID_INVALID');
+      expect((await k.M().post(root+'document/'+t.id).send(b).expect(422)).body.code).toBe('TAX_ID_INVALID');
+    }
+  });
+
+  it('cari müşterinin VKN ile bulunması, e-Adisyon ve tahsilattan sonra tek e-Fatura',async()=>{
+    const {businessId,accountId}=k.A;
+    await f.api.put('/pos/ops/policy').send({businessId,serviceChargeType:'NONE',serviceChargeValue:0,serviceChargeAuto:false,
+      serviceChargeOrderTypes:['DINE_IN'],allowedDiscountRates:[],onlyDefinedDiscounts:false,accountsEnabled:true}).expect(200);
+    const method=(await f.api.post('/pos/payment-methods').send({businessId,kind:'ACCOUNT',name:'Deneme cari'}).expect(201)).body;
+    const party=await k.app.get(PrismaService).run({accountId},tx=>tx.ledgerParty.create({data:{businessId,accountId,name:'Deneme cari',isCustomer:true,
+      taxId,posAccount:true,allowNegative:true,creditLimit:50000,city:'Deneme',taxOffice:'Örnek',createdByName:'Deneme'}}));
+    const office=(await f.api.post(f.url+'/office').send({city:'Deneme',name:'Örnek',version:1}).expect(201)).body;
+    const who=(await k.M().post(root+'buyer').send({taxId}).expect(201)).body;
+    expect(who).toMatchObject({party:{id:party.id,name:party.name},taxpayer:true});
+    const t=await f.sale();
+    const url=root+'document/'+t.id;
+    await k.M().post(url).send({kind:'ADDITION',taxId}).expect(201);
+    await f.pay(t,{paymentMethodId:method.id,partyId:party.id});
+    const dto={kind:'INVOICE',taxId,officeId:office.id};
+    const doc=(await k.M().post(url).send(dto).expect(201)).body;
+    expect(doc).toMatchObject({status:'OK',amount:t.total,ettn:expect.any(String)});
+    expect((await f.api.post(f.url+'/document/'+t.id).send(dto).expect(201)).body.id).toBe(doc.id);
+    const prints=await k.db.query('SELECT document FROM pos_print_jobs WHERE ticket_id=$1',[t.id]);
+    expect(JSON.stringify(prints.rows)).toContain(doc.ettn);
+    expect(JSON.stringify(prints.rows)).toContain(doc.number);
+
+    const p=await deliveryKit(k.app,'Belge yalıtım');
+    const other='/pos/fiscal/'+p.branchId;
+    expect((await p.t.post(root+'buyer').send({taxId}).expect(201)).body.party).toBeNull();
+    await p.api.post(other+'/document/'+t.id).send(dto).expect(404);
+    await p.t.post(url).send(dto).expect(404);
+    expect((await p.api.get(other)).body.offices).toEqual([]);
+  });
+
+  it('e-Arşiv hatası kılavuzla saklanır ve tekrar aynı belge numarasıyla tekilleşir',async()=>{
+    const t=await f.sale();await f.pay(t);
+    const url=f.url+'/document/'+t.id;
+    jest.spyOn(k.app.get(MemoryOutgoing),'issue').mockReturnValueOnce(null);
+    const failed=(await f.api.post(url).send(body).expect(201)).body;
+    expect(failed.error).toContain('Ne yapmalı');
+    const doc=(await f.api.post(url).send(body).expect(201)).body;
+    expect(doc).toMatchObject({status:'OK',attempts:2,id:failed.id});
+    expect((await f.api.post(url).send(body).expect(201)).body.number).toBe(doc.number);
+  });
+
+  it('anlık aktarım eksik eşlemede kuyruğa girer, 48 saatlik toplu deneme belge kesmez',async()=>{
+    await f.cfg({accounting:'WEGS'});
+    const t=await f.sale();await f.pay(t);
+    const transfer=async()=> (await k.db.query("SELECT * FROM pos_fiscal_documents WHERE ticket_id=$1 AND kind='TRANSFER'",[t.id])).rows;
+    expect((await transfer())[0].status).toBe('FAILED');
+    await f.cfg({accounting:'WEGS',mappings:[{id:k.methods.cash.id,type:'Nakit',account:'Kasa'}]});
+    const docs=k.app.get(SalesDocuments);
+    const now=new Date('2030-05-10T12:00:00.000Z');
+    await k.db.query("UPDATE pos_tickets SET closed_at=timestamp '2030-05-08 12:00:00' WHERE id=$1",[t.id]);
+    await docs.batch(k.A,now);
+    await docs.batch(k.A,now);
+    expect(await transfer()).toEqual([expect.objectContaining({status:'OK',attempts:2,ettn:null,number:null})]);
+    expect((await f.detail(t.id)).documents.map((d:{kind:string})=>d.kind)).toEqual(['RECEIPT']);
+  });
+});
