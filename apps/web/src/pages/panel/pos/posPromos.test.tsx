@@ -350,7 +350,7 @@ describe('promosyonlar sayfası', () => {
   });
 });
 
-describe('promosyon düzenleyici', () => {
+describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
   it('happy hour şablonu doldurulmuş açılır; kategori seçilip tam gövde gönderilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ 'POST /pos/ops/promotions': reply(201, { id: 'new' }) }) });

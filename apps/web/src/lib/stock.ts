@@ -343,6 +343,10 @@ export interface Waste {
   cancelledByName: string | null;
   cancelReason: string | null;
   canCancel: boolean;
+  /** POS-4b: satış ekranından (adisyondan) gelen zayi; iptali satış ekranındaki geri almayla olur. */
+  source?: 'POS' | 'MANUAL';
+  posTicketId?: string | null;
+  posTicketNumber?: number | string | null;
 }
 
 export type WasteGroupBy = 'reason' | 'product' | 'day';

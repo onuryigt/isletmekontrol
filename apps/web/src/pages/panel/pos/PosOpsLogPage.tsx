@@ -21,6 +21,8 @@ import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 const MAX_DAYS = 93;
 const VOID_TYPES = ['VOID_LINE', 'WASTE_LINE', 'CANCEL_TICKET'];
 const PIN_FAILED_LABEL = "Onay PIN'i hatalı";
+/** POS-4b: geri alma olayları (sunucu typeLabels göndermezse). */
+const EXTRA_TYPE_LABEL: Record<string, string> = { UNDO_REMOVE: 'Silme geri alındı', UNDO_MOVE: 'Taşıma geri alındı' };
 
 const sum = (staff: OpsStaffSummary[], pick: (s: OpsStaffSummary) => number) => staff.reduce((a, s) => a + pick(s), 0);
 
@@ -46,7 +48,7 @@ export function PosOpsLogPage() {
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
   const data = log.data;
-  const typeLabel = (t: string) => (t === 'PIN_FAILED' ? PIN_FAILED_LABEL : (data?.typeLabels[t] ?? t));
+  const typeLabel = (t: string) => (t === 'PIN_FAILED' ? PIN_FAILED_LABEL : (data?.typeLabels[t] ?? EXTRA_TYPE_LABEL[t] ?? t));
   const types = data ? [...new Set(data.events.map((e) => e.type))].sort((a, b) => typeLabel(a).localeCompare(typeLabel(b), 'tr')) : [];
   const rows = data ? (values.tur ? data.events.filter((e) => e.type === values.tur) : data.events) : [];
 
@@ -232,6 +234,19 @@ function Flags({ e }: { e: OpsLogEvent }) {
   );
 }
 
+/** POS-4b: ikram maliyeti ve "geri alındı" rozeti. */
+function EventExtras({ e }: { e: OpsLogEvent }) {
+  const ds = useDs();
+  const cost = e.cost != null ? `Reçete maliyeti ${fmtMoney(e.cost)}` : e.costNote ? `Maliyet: ${e.costNote.toLocaleLowerCase('tr')}` : null;
+  if (!cost && !e.undoneAt) return null;
+  return (
+    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+      {cost && <Typography sx={{ fontSize: 12.5, color: ds.ink2 }}>{cost}</Typography>}
+      {e.undoneAt && <StatusBadge status="locked" label={`Geri alındı · ${fmtDateTime(e.undoneAt)}`} />}
+    </Stack>
+  );
+}
+
 function ReasonText({ e }: { e: OpsLogEvent }) {
   if (!e.reason && !e.note) return <>—</>;
   return (
@@ -266,7 +281,7 @@ function EventTable({ rows, typeLabel }: { rows: OpsLogEvent[]; typeLabel(t: str
           {rows.map((e) => {
             const detail = eventDetailText(e);
             return (
-              <TableRow key={`${e.type}-${e.id}`} sx={e.flags.length ? { bgcolor: ds.critSoft } : undefined}>
+              <TableRow key={`${e.type}-${e.id}`} sx={{ ...(e.flags.length ? { bgcolor: ds.critSoft } : {}), ...(e.undoneAt ? { opacity: 0.7 } : {}) }}>
                 <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtDateTime(e.at)}</TableCell>
                 <TableCell>
                   <Typography variant="body2" fontWeight={600}>
@@ -277,6 +292,7 @@ function EventTable({ rows, typeLabel }: { rows: OpsLogEvent[]; typeLabel(t: str
                       {detail}
                     </Typography>
                   )}
+                  <EventExtras e={e} />
                   <Flags e={e} />
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{ticketText(e)}</TableCell>
@@ -326,6 +342,7 @@ function EventCard({ e, typeLabel }: { e: OpsLogEvent; typeLabel(t: string): str
           <ReasonText e={e} />
         </Typography>
       )}
+      <EventExtras e={e} />
       <Flags e={e} />
     </Card>
   );
