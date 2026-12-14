@@ -45,7 +45,7 @@ günceller.**
 | `docs/pos-plan.md` | Ana plan. §3 mimari kararlar, §4 aşamalar (POS-1…10, her birinde kapsam, kabul, test ve "Kardo ekleri"), §5 izlenebilirlik (KP maddeleri), §6 53–56 çakışma kuralları, §7 sahte sağlayıcılar. |
 | `docs/pos-kardo-cizelge.md` | Kardo ile sayfa sayfa karşılaştırma ve oylama. 1. bölüm bloklar (A·…F·), §2 bitmiş aşamaların düzeltme işleri (D1-…, D2-…, D3-…), §3 ileri aşama fazlaları ve plan eksikleri, §4 oylama ve riskler, §6 Kardo kaynak kodu düzeltmeleri, §7 canlı yakalama ve mobil uygulamalar. Güncel dağılım: §7.6. |
 | `docs/pos-1.md`, `pos-1b.md`, `pos-2.md`, `pos-2b.md`, `pos-3.md`, `pos-4.md` | Biten aşamaların belgeleri: ne yapıldı, ekranlar, Kardo karşılaştırması, Yapılmayanlar, testler. Bundan sonraki aşamalar `docs/pos-N.md` adıyla eklenir. |
-| `docs/pos-cevrimdisi.md` | Henüz yok. POS-10a dalı ekleyecek. |
+| `docs/pos-cevrimdisi.md` | Çevrimdışı çalışma (POS-10a/10b): kuyruk, gösterge, çakışma, çevrimdışı PIN, Playwright testleri (`apps/web/e2e/`). |
 | `origin/kardo-canli-inceleme:docs/kardo-inceleme/` | Kardo canlı inceleme ve kod incelemesi; atıf biçimi `K pos/NN:satır`, `K kod/X:satır`. |
 | `origin/kardo-kayitlari:docs/kardo-kayitlari/` | Kardo panel envanteri ve `site-semasi-eslesme.md` (231 sayfa, atıf `ESL:satır`). |
 
@@ -106,7 +106,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…1100` | POS-10a | dalda |
 
 POS-7, 8, 9 ve 10b için sırasıyla `…1200`, `…1300`, `…1400` ve `…1150`
-önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
+önerilir (10b `…1150` bandını kullanır). Bir bant kullanılmadan önce bu tabloya yazın.
 
 ### Doğrulama komutları (depo kökünde)
 

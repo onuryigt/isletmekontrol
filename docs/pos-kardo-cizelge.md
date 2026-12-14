@@ -2870,6 +2870,15 @@ Ortak bulgular (her blokta tekrar yazılmadı):
 - Bugün kazanan: **biz** — Kardo'nun bu konudaki tek maddesi (gösterge) bizde var; üstüne idempotent yeniden deneme kodda ve testli. (Fark küçük; asıl fark POS-10'da.)
 - Kazanmak için iş: plandaki 30 dk çevrimdışı satış; çevrimdışıyken "kuyrukta N işlem" sayacı; kalıcı (sayfa yenilenince kaybolmayan) kuyruk; Kardo gibi göstergeyi çevrimiçiyken de küçük simgeyle göstermek (bugün yalnız çevrimdışıyken görünür).
 - Kullanılabilirlik (bizim ekran): gösterge `role="status"`, simge + metin (yalnız renge dayanmıyor), uyarı rengi `ds.warnSoft`; yükseklik 32 px (dokunmatik hedef değil, yalnız bilgi). Kuyrukta bekleyen komut sayısı ekranda gösterilmiyor (`CommandQueue.pending` var, arayüzde kullanılmıyor).
+- **POS-10a güncellemesi (`pos/10a-cevrimdisi-kuyruk`, ayrıntı `docs/pos-cevrimdisi.md`):**
+  - Kalıcı komut kuyruğu (IndexedDB) — **VAR**: kesikken eklenen kalem "Kuyrukta" rozetiyle kalır, yenileme/kapanmada korunur, dönüşte aynı `clientOpId` ile toplu gönderilir (`POST /pos/replay`); Playwright a, e: sunucuda tam bir kez.
+  - "Kuyrukta N işlem" sayacı ve her zaman görünen üç durumlu gösterge (Çevrimiçi / Bağlantı zayıf / Çevrimdışı) — **VAR** (`ConnectionIndicator.tsx`); "Wi-Fi var internet yok" ≤ 4,5 sn (Playwright d).
+  - Çakışma ekranı ve 409'da yeniden uygulama — **VAR** (`ConflictDialog.tsx`, `offline/rebase.ts`; Playwright f1–f4).
+  - Kesikken açılış ve çevrimdışı PIN — **VAR** (Playwright b, c).
+  - İnternet gerektiren işlemlerde açık uyarı ("İnternet gerekli: …") ve panelde kesikken açık/kapalı listesi — **VAR**.
+  - Çevrimdışı ayarı (`offline_configuration` karşılığı: açık mı, en çok süre, nakit izni) ve test kipi (`offline_test_active` karşılığı: "Çevrimdışını dene", eşitleme günlüğü, panelde son eşitleme raporu) — **VAR** (Y-10).
+  - Kardo'da kalan: yerel ağ sunucusu kipi (çok kasa kesikken birbirini görür). Nakit ödeme ve yazdırma kuyruğu POS-10b'de.
+  - Önerilen oy: **biz** (bulut kipinde Kardo'da hiç olmayan kuyruk, sayaç, gerçek internet göstergesi, çakışma ekranı, çevrimdışı PIN ve deneme raporu; yerel sunucu Kardo'da).
 
 ##### E·S-10 Garson çağırma / Wi-Fi zili
 - Kaynak: `K pos/10:24, 78`; `KK yeni-panel/13:78-79`; plan 301 KP-91.
@@ -4303,8 +4312,8 @@ Durumlar `(M)`'ye göredir; `(P4)` notu ayrıca yazıldı. Yeni bloklardaki
 | E·S-07 | Kısmi ödemede tek ÖKC fişi (`single_pos_receipt_on_partial_payment`) | K pos/16:64 | **EKSİK.** Planda yok. |
 | E·S-07 | ÖKC kilidinin sahibi adisyonda (`tsm_locked_by`; ayrıca `pavo_id`) | K pos/16:35 | **PLANLI (POS-9)**, plan:848-850 ("kilit nedeni ve belge numarası adisyonda görünür"). |
 | E·S-07 | Ödeme isteğinde cihaz doğrulamasını atlama (`skip_pos_validation`) | K pos/16:25 | **PLANLI (POS-9)**, plan:859-861: bizde entegrasyonsuz kapatma yöntem bayrağı, yetki ve zorunlu nedenle olur. İstemci bayrağı kabul edilmez; bu Kardo'ya göre fazla. |
-| E·S-09 | Sunucuda çevrimdışı yapılandırma ayarı (`offline_configuration`) | K pos/16:69 | **EKSİK.** Kodda ve planda (plan:881-940) yok. |
-| E·S-09 | Çevrimdışı test kipi (`offline_test_active`) | K pos/16:69, 87 | **EKSİK.** Kodda ve planda yok. |
+| E·S-09 | Sunucuda çevrimdışı yapılandırma ayarı (`offline_configuration`) | K pos/16:69 | **EKSİK.** Kodda ve planda (plan:881-940) yok. → **VAR (POS-10a):** işletme ayarı `offline {enabled, maxMinutes, allowCash}`. |
+| E·S-09 | Çevrimdışı test kipi (`offline_test_active`) | K pos/16:69, 87 | **EKSİK.** Kodda ve planda yok. → **VAR (POS-10a):** "Çevrimdışını dene", eşitleme günlüğü ve sunucuya rapor. |
 | E·P-13 | En az sepet tutarı (`minimum_cart_amount`) | K pos/16:68 | **EKSİK.** Planda yok (POS-7). Kapsamı (paket mi, QR mi, mobil mi) doğrulanamadı. |
 | E·P-19 | Müşteri mobil uygulamasında bahşiş (`mobile_app_tips`) | K pos/16:70, 76 | **EKSİK.** Müşteri mobil uygulamamız yok; planda müşteri uygulaması yok. Bizim Kardo bağlantı adaptörü Kardo açık API'sindeki `tip_amount` alanını okuyor ((M) `apps/api/src/pos-hub/adapters/kardo.ts:296`) ve fiş detayında "Bahşiş (toplama girmez)" diye gösteriyor (`apps/web/src/pages/panel/sales-reports/ReceiptDepth.tsx:31`). |
 | F·P-01 | Ortalama adisyon | K pos/16:48 | **VAR.** "Sepet ortalaması" (`apps/web/src/pages/panel/pano/PanoSection.tsx:152`); "Ortalama sepet" (`DailyOverview.tsx:330`). |

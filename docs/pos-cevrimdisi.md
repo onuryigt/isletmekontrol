@@ -42,8 +42,11 @@ Kuyruk kaydı (`OutboxEntry`):
   createdAt: string;        // cihaz saati (ISO)
   state: 'queued' | 'sending' | 'conflict' | 'auth';
   attempts: number; lastError?: { status: number; code?: string; message: string };
+  maybeSent?: boolean;      // gönderim denendi: yanıt kaybolmuş olabilir (aşağıya bakın)
 }
 ```
+
+Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 
 - Her komut önce kuyruğa yazılır (IndexedDB), sonra gönderilir. Çevrimiçiyken
   gecikme bir IndexedDB yazımıdır (ms).
@@ -52,6 +55,23 @@ Kuyruk kaydı (`OutboxEntry`):
   `clientOpId` gider; sunucu tekrarı tek uygular (`duplicate: true`).
 - Ekranda kuyruktaki kalem "Kuyrukta" rozetiyle durur; gönderildiğinde rozet
   kalkar.
+- **Gönderilmiş olabilir:** her gönderimden önce kayda `maybeSent` yazılır.
+  Yanıtı kaybolmuş (zaman aşımı, sayfa yenileme) bir eklemenin kalemi
+  silinirse ekleme yerelde atılmaz; arkasına `REMOVE_LINE` kuyruklanır. Böylece
+  sunucuda ekranda görünmeyen kalem kalmaz.
+- **Geçici kalem kimlikleri:** sunucu her `ADD_ITEM` yanıtında (tekrar
+  yanıtında da, olay kaydından) oluşturduğu/birleştirdiği kalemlerin
+  kimliklerini `addedLineIds` ile döner; kuyruktaki sonraki komutların
+  `tmp-…` kimlikleri bunlarla yeniden yazılır. Eski sunucuda yalnız bir önceki
+  sürümle tam fark alınabiliyorsa eşlenir; değilse çakışma çıkar (yanlış kalem
+  asla düzenlenmez).
+- **Tek gönderen:** aynı cihazdaki sekmeler `navigator.locks`
+  (`ik-pos-outbox`) ile tek gönderende buluşur; silinmiş kayıt güncellemeyle
+  geri gelmez. "Yeni adisyona aktar" gibi taşımalar tek IndexedDB işleminde
+  yazılır.
+- Yalnız çevrimiçi komutlar (ödeme, ikram, iptal, indirim, taşıma …) kuyruğa
+  girmez; o adisyonun kuyruğu boşalınca bellekteki eski yolla (3 deneme, aynı
+  `clientOpId`) gönderilir. Kesikken "İnternet gerekli: …" ile reddedilir.
 - Sıra: aynı adisyonun komutları sırayla; bir adisyonda çakışma varsa o
   adisyonun sonraki komutları bekler, diğer adisyonlar sürer.
 - Sınırlar: en çok **500** kayıt; %80'de uyarı; doluyken yeni komut kabul
@@ -67,22 +87,29 @@ Kuyruk kaydı (`OutboxEntry`):
 | --- | --- | --- |
 | `ADD_ITEM`, `SET_CUSTOMER`, `SET_TICKET_NOTE` gibi eklemeli komutlar | Sürüm farklı | Güncel sürümle yeniden gönderilir. |
 | `SET_QUANTITY`, `UPDATE_LINE`, `SET_NOTE`, `REMOVE_LINE` | Hedef kalem duruyor ve komut anındaki hali (`base`) değişmemiş | Yeniden gönderilir. |
-| Aynı | Hedef kalem silinmiş/kayda geçmiş/hali değişmiş | Çakışma: "Kalem başka cihazda değişti." Seçenek: *Benim değişikliğimi uygula* (güncel halin üzerine) / *Sunucudakini koru*. |
+| Aynı | Hedef kalem silinmiş ya da hali değişmiş | Çakışma: "Kalem başka cihazda değişti." Seçenek: *Benim değişikliğimi uygula* (komut olduğu gibi güncel sürüme gönderilir: adet mutlak değerdir, son yazan kazanır) / *Sunucudakini koru*. Bu denetim 409 beklenmeden, gönderimden önce `base` ile de yapılır. |
+| Aynı | Hedef kalem kayda geçmiş (taslak değil) ve adet düşürülüyor | Sunucu 400 (`POS_LINE_SENT`): çakışma, seçenek *Vazgeç* (kayda geçmiş kalem iptal/zayi ile çıkar; kesikken kapalı). |
 | Her komut | `TICKET_CLOSED` | Çakışma: "Adisyon başka cihazda kapandı/iptal edildi." Seçenek: *Kuyruktaki ürünleri yeni adisyona aktar* / *Vazgeç*. |
 | Her komut | `TICKET_LOCKED` (başka personelin kirası) | Çakışma: "Adisyonu X (Y cihazında) düzenliyor." Seçenek: *Devral* (yetkiliyse) / *Yeni adisyona aktar* / *Vazgeç*. |
-| `OPEN` masaya | `TABLE_OCCUPIED` | Çakışma: "Masa başka cihazda açıldı (#N)." Seçenek: *Masadaki adisyona ekle* / *Ayrı adisyon aç* (çoklu adisyon açıksa) / *Vazgeç*. |
+| `OPEN` masaya | `TABLE_OCCUPIED` | Çakışma: "Masa başka cihazda açıldı (#N)." Seçenek: *Masadaki adisyona ekle* / *Vazgeç*. (*Ayrı adisyon aç* yok: sunucu bu hatayı yalnız çoklu adisyon kapalıyken verir.) |
 | Her komut | 400 (ürün silinmiş, seçim geçersiz) | Çakışma: sunucunun mesajı. Seçenek: *Vazgeç*. |
+| Her komut | 403 geçici (hesap salt okunur/askıda, şube kapalı, terminal rolü, modül kapalı) | Çakışma: *Yeniden dene* / *Vazgeç*. |
 | Her komut | 401 oturum | `auth`: personelin PIN'i istenir, sonra sürer. |
 
 "Vazgeç" bile kayda geçer (eşitleme günlüğü: kim, ne zaman, hangi işlem).
 
 ## 4. Bağlantı durumu
 
-- **Çevrimdışı:** `navigator.onLine === false` ya da sağlık yoklaması art
-  arda 2 kez başarısız (yoklama 1,5 sn arayla; herhangi bir API isteği ağ
-  hatası alınca hemen yoklanır). "Wi-Fi var internet yok" ≤ 5 sn'de yakalanır.
+- **Çevrimdışı:** `navigator.onLine === false` ya da sağlık yoklaması
+  (`GET /api/health`, 3 sn'de bir) art arda 2 kez başarısız (1,5 sn arayla;
+  herhangi bir API isteği ağ hatası alınca hemen yoklanır). "Wi-Fi var
+  internet yok" en çok 4,5 sn'de yakalanır (Playwright d: 2,5 sn). API
+  istekleri 10 sn'de zaman aşımına düşer (yanıt veremeyen ağ da kesik sayılır).
 - **Bağlantı zayıf:** yoklama başarılı ama yavaş (> 2 sn), ya da son 30 sn'de
   ağ hatası + başarı karışık, ya da canlı akış koptu ama yoklama başarılı.
+  Kesintiden dönüşte gösterge 30 sn "Bağlantı zayıf" kalır (bilinçli: dalgalı
+  bağlantıda "Çevrimiçi" ile "Çevrimdışı" arasında çırpınmasın); kuyruk bu
+  sırada gönderilir.
 - **Çevrimiçi:** yoklama hızlı ve canlı akış bağlı.
 - Üst çubukta her zaman küçük gösterge (simge + metin; yalnız renge dayanmaz,
   `role="status"`), kuyrukta işlem varsa "Kuyrukta N işlem" sayacı. Göstergeye
@@ -142,12 +169,27 @@ Kuyruk kaydı (`OutboxEntry`):
 - `POST /pos/tickets` gövdesine isteğe bağlı `id` (UUID v4, istemci üretir),
   `offline: true`, `clientAt` (ISO), `tempNumber`. Aynı `clientOpId` ile
   ikinci istek aynı adisyonu döner; aynı `id` başka işlemle gelirse 409.
-- `POST /pos/tickets/:id/commands` gövdesine isteğe bağlı `offline`, `clientAt`.
+- `POST /pos/tickets/:id/commands` gövdesine isteğe bağlı `offline`, `clientAt`
+  (5 dk'dan ileri cihaz saati sunucu saatine çekilir, reddedilmez). `ADD_ITEM`
+  yanıtında `addedLineIds` (tekrar yanıtında da). Adisyonun `openedAt`'i
+  sunucu saatidir; cihazın saati `clientOpenedAt`'te durur (cihaz saati
+  kayabilir; iş günü ve satış kaydı sunucu saatinden türer).
 - `POST /pos/replay` `{ ops: [{ kind: 'OPEN', body } | { kind: 'COMMAND', ticketId, body }] }`
   (en çok 100): sırayla uygulanır; her biri için `{ opId, status: 'ok' | 'duplicate' | 'error' | 'skipped', ticket?, error? }`.
   Bir adisyonda hata olunca aynı adisyonun sonraki işlemleri `skipped`.
-- `POST /pos/terminal/sync-reports`: eşitleme raporu (kopma/dönüş zamanı,
-  kuyruklanan/gönderilen/çakışan sayısı, test kipi mi); `PosTerminal.lastSyncAt`.
+  Bütün işlemler oturumdaki personel adına, normal `open`/`command` yolundan
+  geçer (kural, kira, sürüm, tekrar denetimi aynı); canlı olaylar yayılır.
+- `POST /pos/terminal/sync-reports` `{ id?, startedAt, endedAt?, queued, sent, conflicts, discarded?, test?, detail?: [{ at, type, opId?, ticketId?, code?, message?, staffName?, count? }] (≤200) }`:
+  eşitleme raporu; `PosTerminal.lastSyncAt` ve denetim kaydı
+  `pos.offline_sync`. Panelde terminal listesinde son eşitleme ve son kesinti
+  özeti görünür (`GET /pos/terminals`: `lastSyncAt`, `lastSync`).
+- Ayar: `PUT /pos/settings { businessId, offline: { enabled, maxMinutes (30–720), allowCash } }`
+  (işletme düzeyi; terminal `settings.offline` ile okur). Kapalıysa terminal
+  kesikken işlem kuyruklamaz; sunucu zaten kuyruklanmış işlemi reddetmez
+  (kayıtlı satışı atmamak için).
+- Göç: `20270301001100_pos_10a_cevrimdisi` (adisyon/olay `offline`,
+  `offline_number`, `client_opened_at`, `client_at`; terminal `last_sync_at`;
+  `pos_settings.offline`; RLS'li `pos_sync_reports`).
 - Adisyon ve olaylarda `offline` işareti (POS-10b raporlarda gösterir).
 
 ## 8. Kesikken açık / kapalı işlemler
@@ -173,6 +215,93 @@ Kapalı düğmeler görünür ama devre dışıdır ve "İnternet gerekli" etike
 Kardo bulut kipinde istemci kuyruğu yoktur; kesikken satış durur, ödeme
 yanıtı kaybolursa istemci bilmez (`K pos/14:92`, `K kod/C:281`). Ayrı yerel
 ağ sunucusu kipi (KardoOffline) vardır; o kipte yazdırma kuyruğu kalıcıdır
-(`K kod/C:16-19, 85-98`). Bizim fazlamız: bulut kipinde kesintisiz satış,
-kalıcı kuyruk ve sayacı, üç durumlu gösterge, çakışma ekranı, çevrimdışı
-PIN, test kipi ve eşitleme günlüğü.
+(`K kod/C:16-19, 85-98`). Kaynak: `origin/kardo-canli-inceleme`
+`docs/kardo-inceleme/pos/17-cevrimdisi-davranis.md`. Kardo kodundan sabit
+alınmadı; yalnız davranış karşılaştırıldı.
+
+| Konu | Kardo (bulut kipi) | Kardo (KardoOffline) | Biz (POS-10a) |
+| --- | --- | --- | --- |
+| Kesikken satış | Durur (`K pos/17` §1) | Yerel sunucuda sürer | Sürer; kalıcı kuyruk (IndexedDB) |
+| Bekleyen işlem sayacı | Yok | Yok (istemcide) | "Kuyrukta N işlem" + liste |
+| Çift kayıt koruması | Yok | Bilinmiyor | `clientOpId`, toplu yeniden oynatmada da |
+| Wi-Fi var internet yok | Uyarı çıkmaz (yalnız `navigator.onLine`) | Yerel sunucu bildirir | ≤ 4,5 sn'de "Çevrimdışı" (yoklama + istek sonucu) |
+| Kesikken yenileme | PIN ekranı açılır, giriş/ürün düşer | — | Satış ekranı son verilerle açılır |
+| Kesikken PIN | Yok | — | PBKDF2 doğrulayıcı + şifreli jeton |
+| Masa kilidi kesintide | Sessizce TTL'e bırakılır | — | Yerelde tutulur; dönüşte alınamazsa çakışma ekranı |
+| Çakışma | Bilinmez | — | Açık ekran: ne oldu, seçenekler; "Vazgeç" bile günlükte |
+| Deneme kipi | `offline_test_active` ayarı var, içeriği bilinmiyor | — | "Çevrimdışını dene" + eşitleme günlüğü + panelde rapor |
+| Ödeme yanıtı kaybı | İstemci bilmez | — | POS-10b: aynı anahtarla sorgu |
+| Yazdırma kuyruğu | Yok | Kalıcı | POS-10b: kuyruk sözleşmesi + sahte yazıcı |
+
+Kardo'nun önünde olduğu tek yer yerel ağ sunucusu kipidir (birden çok
+kasa kesikken birbirini görür). Bizde kesikken her cihaz kendi kuyruğunu
+tutar; iki cihaz aynı adisyonu değiştirirse dönüşte çakışma ekranı çıkar.
+Yerel ağ sunucusu (kasa ajanı üzerinden LAN hub) POS-10 sonrası aday.
+
+## 10. Ekranlar
+
+| Ne | Bileşen |
+| --- | --- |
+| Üst çubuk göstergesi (Çevrimiçi / Bağlantı zayıf / Çevrimdışı, "Kuyrukta N işlem", çakışma sayısı) | `pages/pos/ConnectionIndicator.tsx` (`TopBar connection=`) |
+| Bağlantı paneli (durum, kuyruk, çakışmalar, eşitleme günlüğü, "Şimdi gönder", "Çevrimdışını dene", kesikken açık/kapalı listesi, stok uyarısı) | `ConnectionPanel.tsx` |
+| Çakışma ekranı | `ConflictDialog.tsx` ("Çakışmayı aç" bildiriminden ya da panelden) |
+| Deneme kipi bandı, eşitleme bildirimleri ("Ç-1 → #41"), kuyruk için PIN | `OfflineLayer.tsx` |
+| Kuyrukta rozeti | `QueuedBadge.tsx` (adisyon satırlarında) |
+| Çevrimdışı PIN bandı, kişi başına "çevrimdışı girebilir/giremez" | `PinScreen.tsx` |
+| Ödemede "İnternet gerekli" | `TicketPanel.tsx` (`offlineHint`) |
+
+"Çevrimdışını dene" terminalde onay yetkisi (`POS_APPROVE`) olan personele
+görünür (terminalde `POS_MANAGE` bayrağı yok). Deneme kipi bütün `/api`
+isteklerini gerçek kesinti gibi (ağ hatası) düşürür.
+
+## 11. Testler
+
+- Web birim (fake-indexeddb): `offline/outbox.test.ts`, `rebase.test.ts`,
+  `sync.test.ts`, `connectivity.test.ts`, `offlinePin.test.ts`,
+  `runtime.test.ts`; bileşen: `PosOffline.test.tsx`; hizmet çalışanı:
+  `src/pwa.test.ts`.
+- API e2e: `apps/api/test/pos-offline-replay.e2e-spec.ts` (aynı komut iki kez
+  → tek kayıt; aynı toplu yeniden oynatma iki kez; sırasız; sürüm çakışması
+  ve atlama; masa dolu; kimlik çakışması; kira; rapor; ayar; hesap yalıtımı;
+  `addedLineIds`); birim `src/pos/offline.spec.ts`.
+
+### Uçtan uca (Playwright) testler
+
+`apps/web/e2e/` satış ekranının çevrimdışı davranışını gerçek tarayıcıda (üretim derlemesi, gerçek hizmet çalışanı) dener: duman testi, çevrimdışı ekleme (a), kesikken yenileme (b), çevrimdışı PIN (c), "Wi-Fi var internet yok" (d), hızlandırılmış 30 dk kesinti (e, Playwright saat API'si), iki cihazlı çakışmalar (f1 kalem değişti, f2 adisyon kapandı, f3 devralındı, f4 masa dolu). Asıl iddia: işlem sunucuda **tam bir kez** (SQL ile denetlenir).
+
+- Çalıştırma: `node apps/web/e2e/run.mjs` (hepsi) ya da `node apps/web/e2e/run.mjs smoke a f` (ad öneki yeter; `f` → f1–f4).
+- Gerekenler: Chromium + `playwright` kütüphanesi ve PostgreSQL süper kullanıcı bağlantısı (`E2E_ADMIN_URL`, varsayılan `localhost:5434`). Paket kurulmaz, `prisma generate` çalıştırılmaz.
+- Her koşuda `isletme_pw` veritabanı yeniden açılır, migration'lar ve uygulama rolü uygulanır. API kaynaktan (ts-node) :3901'de, web `vite build` çıktısı :4901'de çalışır; `/api` aynı kökenden vekillenir. Tohum HTTP ile yazılır.
+- `--keep` ortamı açık bırakır (sonraki koşu yeniden kullanır), `--no-build` var olan derlemeyi kullanır, `setup` / `teardown [--drop]` ayrı komutlardır.
+- `--ref <git-sürümü>` API ve web'i o sürümün kopyasından çalıştırır ("önce" ölçümü için; çalışma ağacına dokunmaz). `E2E_LENIENT=1` ön koşulları uyarıya çevirir (eksik özelliği belgelemek için).
+- Bağlantı dönünce gösterge 30 sn "Bağlantı zayıf" kalabilir (§4); testler "Çevrimiçi"yi 40 sn bekler.
+- Ekran etiketleri tek dosyada: `apps/web/e2e/lib/selectors.mjs`. Hata olursa ekran görüntüsü ve günlükler `E2E_WORK_DIR` altında (`artifacts/`, `logs/`).
+- CI'da koşmaz (CI'da tarayıcı ve ikinci veritabanı kümesi yok); PR öncesi elle koşulur.
+
+"Önce" ölçümü (`--ref 4889fd2`, özellik yokken): a–f'nin hepsi düştü —
+kesikken eklenen ürün "Sunucuya ulaşılamadı" ile siliniyor, yenilemede
+"Satış ekranı açılamadı", PIN açılmıyor, internet kesik ama gösterge
+değişmiyor, katalog boş, çakışma ekranı yok, masa açılamıyor.
+
+## 12. Varsayımlar
+
+- Plan ile çizelge çelişkisi şöyle çözüldü: kesikken yalnız **nakit**
+  alınabilir (POS-10b); kart/terminal/yemek kartı/cari/sadakat, ödeme silme
+  ve iade kesikken kapalıdır.
+- Çevrimdışı süre sınırı varsayılanı 240 dk (plan ölçütü en az 30 dk).
+- Kuyruk 500 kayıt; 400'de uyarı. Sayaç kayıt sayar (çevrimdışı açılan
+  adisyon da bir "işlem").
+- Kesikken açılan adisyonun açılış saati sunucuya ulaştığı andır; cihaz saati
+  ayrıca saklanır.
+- Personel jetonu kuyruk kaydında tutulmaz; sekme kapanırsa bekleyen
+  işlemler için personelin PIN'i istenir.
+
+## 13. Yapılmayanlar (POS-10a)
+
+| Madde | Neden | Nerede kapanacak |
+| --- | --- | --- |
+| Kesikken nakit ödeme, kapama, yazdırma kuyruğu, raporda işaret | Ödeme POS-5'e bağlı | POS-10b (`pos/10b-cevrimdisi-odeme`) |
+| Hareketsizlik kilidinin ödeme penceresi açıkken durması (D1-14'ün ödeme kısmı) | D1 dalının işi; kuyruk kısmı burada yapıldı | POS-D1 |
+| Yerel ağ sunucusu (çok kasanın kesikken birbirini görmesi) | Mimari ayrı iş | POS-10 sonrası aday |
+| Kesikken uzaktan onay | Uzaktan onay henüz yok | POS-10 (uzaktan onay) |
+| Playwright testlerinin CI'da koşması | CI'da tarayıcı ve ek veritabanı yok | CI işi ayrıca eklenmeli (POS-10b ile birlikte önerilir) |
