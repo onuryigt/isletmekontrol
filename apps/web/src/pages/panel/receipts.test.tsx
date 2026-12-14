@@ -279,6 +279,15 @@ describe('fişler sekmesi', () => {
     expect(lastQuery(api, '/sales').get('from')).toBe(yesterday.from);
   });
 
+  it('fiş no yönü ikinci dokunuşta sunucuya azalan gider', async () => {
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': salesList([row()]) }) });
+    const header = await screen.findByRole('button', { name: 'Fiş no' });
+    await userEvent.click(header);
+    await waitFor(() => expect(lastQuery(api, '/sales').get('dir')).toBe('asc'));
+    await userEvent.click(header);
+    await waitFor(() => expect(lastQuery(api, '/sales').get('dir')).toBe('desc'));
+  });
+
   it('masa, kişi ve açılış-kapanış sütunları; başlığa basınca sıralanır, adres ve dışa aktarma sıralamayı taşır (57. aşama)', async () => {
     const rows = [
       row({ tableName: 'B4', tableSection: 'Bahçe', guestCount: 3, openedAt: '2026-12-12T08:40:00Z', closedAt: '2026-12-12T10:15:00Z', openMinutes: 95 }),
@@ -760,6 +769,26 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(within(section).getByRole('button', { name: 'Tekrar yazdır' })).toBeDisabled();
   });
 
+  it.each(['fare', 'klavye'])('öndeki panel ödemesi %s ile tek kayıt gönderir', async (arac) => {
+    const user = userEvent.setup();
+    const path = `/pos-admin/tickets/${TICKET}/payments`;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, {
+      ...signedIn,
+      routes: posRoutes({ [`POST ${path}`]: { ticket: ticket().ticket } }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ödeme ekle' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const save = within(drawer).getByRole('button', { name: 'Ödemeyi kaydet' });
+    await waitFor(() => expect(save).toBeEnabled());
+    if (arac === 'fare') await user.click(save);
+    else {
+      save.focus();
+      await user.keyboard('{Enter}');
+    }
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
+    expect(api.find('POST', path).map(r => r.body)).toMatchObject([{ amount: 4000, paymentMethodId: 'pm1' }]);
+  });
+
   it('ödeme ekle: yöntem ve kalan tutar önerilir; kasa kapanışı onaylıysa sunucunun mesajı gösterilir', async () => {
     const user = userEvent.setup();
     let locked = false;
@@ -773,6 +802,8 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     const dialog = await screen.findByRole('dialog', { name: /Fiş 57/ });
     await user.click(await within(dialog).findByRole('button', { name: 'Ödeme ekle' }));
     const drawer = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const layer = (element: HTMLElement) => Number(getComputedStyle(element.closest('.MuiModal-root')!).zIndex);
+    expect(layer(drawer)).toBeGreaterThan(layer(dialog));
     expect(within(drawer).getByLabelText(/Tutar/)).toHaveValue('40');
     // Cari ve diğer özel türler panelden alınmaz.
     await user.click(await within(drawer).findByLabelText(/Ödeme yöntemi/));

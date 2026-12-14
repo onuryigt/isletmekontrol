@@ -85,6 +85,7 @@ export interface CatalogEntry {
 }
 
 export interface ReportOptions {
+  today?: string;
   staff: { value: string; label: string }[];
   categories: string[];
   devices: string[];

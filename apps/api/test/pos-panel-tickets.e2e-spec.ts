@@ -146,6 +146,20 @@ describe('POS-5 panelden adisyon düzeltme', () => {
     }
   });
 
+  it('kendi açık adisyonundaki panel iptali yeniden okunduğunda geri alınabilir', async () => {
+    const m = M();
+    let t = (await m.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    for (const menuItemId of [kebapId, cayId]) t = (await cmd(m, t, { type: 'ADD_ITEM', menuItemId })).ticket;
+    const lineId = t.lines.find((l: { menuItemId: string }) => l.menuItemId === cayId).id;
+    const path = `/pos-admin/tickets/${t.id}/lines/${lineId}`;
+    await post(path + '/remove', { reason: 'Yanlış giriş' }, manager).expect(200);
+    const detail = await panelGet(t.id);
+    expect(detail.panel.restorable).toContain(lineId);
+    expect(detail.ticket.removed).toMatchObject([{ id: lineId, kind: 'VOID', total: 2000 }]);
+    const back = await post(path + '/restore', {}, manager).expect(200);
+    expect(back.body.ticket.total).toBe(32_000);
+  });
+
   it('açık adisyonda kalem kaldır (sebep zorunlu) ve geri al; olay günlüğünde iz', async () => {
     const t = await ticketWith(W(), [[kebapId, 1], [cayId, 2]]);
     const kebap = t.lines.find((l: any) => l.menuItemId === kebapId);

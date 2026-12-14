@@ -444,7 +444,12 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       continue;
     }
     // Kalem kapsamlı: sipariş anında geçerli, elle indirimsiz, birleştirme kuralına uyan kalemler.
-    const timed = (conds.length ? scoped.filter((l) => conds.some((c) => sideMatches(l, c.secondary))) : scoped).filter((l) => activeAt(p, l.at, ctx.timezone));
+    const targets = conds.length ? scoped.filter(l => conds.some(c => sideMatches(l, c.secondary))) : scoped;
+    if (!targets.length) {
+      note(false, 0, 'İndirim uygulanacak ürün adisyonda yok.');
+      continue;
+    }
+    const timed = targets.filter(l => activeAt(p, l.at, ctx.timezone));
     if (!timed.length) {
       note(false, 0, 'Kalemlerin sipariş saati geçerli saat ya da gün dışında.');
       continue;

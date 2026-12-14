@@ -230,7 +230,7 @@ export function HistoryScreen({
 
         <Stack direction={{ xs: 'column', sm: 'row' }} alignItems="center" spacing={1} sx={{ px: 2, py: 1, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} aria-live="polite">
-            {data ? `${data.total.toLocaleString('tr-TR')} adisyon · ödenen ${data.summary.paidCount.toLocaleString('tr-TR')} adisyon, ${fmtMoney(data.summary.total)}` : ' '}
+            {data ? `${data.total.toLocaleString('tr-TR')} adisyon · ödenen ${data.summary.paidCount.toLocaleString('tr-TR')} adisyon, ${fmtMoney(data.summary.total)}${data.summary.refundedTotal ? ' · net ' + fmtMoney(data.summary.netTotal!) : ''}` : ' '}
           </Typography>
           {data && data.pages > 1 && (
             <Pagination
@@ -259,6 +259,7 @@ function StatusChips({ row }: { row: ReceiptRow }) {
           <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" />
         </Tooltip>
       )}
+      {!!row.refundedTotal && <Chip size="small" color="warning" label={`İade ${fmtMoney(row.refundedTotal)} · net ${fmtMoney(row.netTotal!)}`} />}
       {badge && (
         <Tooltip title={`Ödeme toplamı ${fmtMoney(row.paymentTotal)}, tutar ${fmtMoney(row.total)}`}>
           <Chip size="small" color={badge.kind === 'over' ? 'warning' : 'error'} label={`${badge.label} ${fmtMoney(Math.abs(row.paymentDiff))}`} />
@@ -521,7 +522,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
         {row('Ödeme toplamı', fmtMoney(d.paymentTotal), true)}
         {!!t.tipTotal && row('Bahşiş', fmtMoney(t.tipTotal))}
         {!!t.refundedTotal && row('İade', fmtMoney(t.refundedTotal))}
-        {d.status === 'PAID' && row('Kalan', fmtMoney(Math.max(0, -d.paymentDiff)))}
+        {d.status === 'PAID' && row('Kalan', fmtMoney(t.remaining ?? Math.max(0, -d.paymentDiff)))}
         {d.changeGiven > 0 && row('Para üstü', fmtMoney(d.changeGiven))}
         {badge && (
           <Alert severity={badge.kind === 'over' ? 'warning' : 'error'} sx={{ mt: 1 }}>

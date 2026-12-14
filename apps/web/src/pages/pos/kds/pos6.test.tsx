@@ -7,7 +7,7 @@ import { BoardPage } from '../board/BoardPage';
 import { CustomerDisplayPage } from '../display/CustomerDisplayPage';
 import { device } from '../deviceScreen';
 import { KgDialog } from '../QuantityDialogs';
-import { KitchenTools, type Summary } from './TerminalKitchen';
+import { KitchenEvents, KitchenTools, type Summary } from './TerminalKitchen';
 import type { PosApi } from '../posApi';
 import type { Ticket } from '../../../lib/pos';
 import { KdsPage } from './KdsPage';
@@ -149,8 +149,13 @@ it('terminal köprü uyarısını ve hata kodunu verir, marşı açık numarası
     courses: [{ number: 2, name: 'Ana yemek', status: 'HELD', pending: 2 }],
     print: { pending: 1, printed: 0, failed: 1, noBridge: true, failures: [{ id: 'x', errorCode: 'PAPER_OUT', printerName: 'Kasa' }] },
   } as unknown as Summary;
-  render(<KitchenTools api={{ kitchenPost: retry } as unknown as PosApi} open toggle={() => { }} send={send}
-    ticket={{ id: 't', tableId: 'm', number: 1 } as Ticket} summary={summary} disabled={false} />);
+  const station = { kitchenGet: async () => ({ printers: [], indicator: {}, warnings: [], printerMessages: true }), streamHeaders: () => ({}), streamFetch: () => new Promise(() => {}) };
+  render(<KitchenEvents api={station as never} settings={{} as never}><KitchenTools api={{ kitchenPost: retry } as unknown as PosApi} open toggle={() => { }} send={send}
+    ticket={{ id: 't', tableId: 'm', number: 1 } as Ticket} summary={summary} disabled={false} /></KitchenEvents>);
+  await tick();
+  const message = screen.getByLabelText('Yazıcıya mesaj');
+  fireEvent.change(message, { target: { value: 'a'.repeat(201) } });
+  expect(message).toHaveValue('a'.repeat(200));
   expect(screen.getByText(/Mutfağa gitmedi/)).toHaveTextContent('Köprü yok');
   expect(screen.getAllByText(/PAPER_OUT/)).toHaveLength(2);
   fireEvent.click(screen.getByText('Marşı gönder'));
@@ -159,4 +164,15 @@ it('terminal köprü uyarısını ve hata kodunu verir, marşı açık numarası
   fireEvent.click(screen.getByText('Yeniden dene'));
   await tick();
   expect(retry).toHaveBeenCalledWith('print/jobs/x/retry');
+});
+
+it('müşteri ekranında ikramla kapanan sıfır tutarlı fişte ödeme ve para üstü yazmaz', async () => {
+  vi.spyOn(device, 'get').mockResolvedValue({
+    mode: 'DONE', business: { name: 'Deneme' }, serverNow: '2026-01-01T00:00:00Z', wifi: [], slides: [],
+    cart: { number: 1, lines: [], total: 0, remaining: 0, treatTotal: 5000 },
+  });
+  render(<CustomerDisplayPage />);
+  await tick();
+  expect(screen.queryByText(/Para üstü/)).toBeNull();
+  expect(screen.getByText('İkramla kapatıldı')).toBeVisible();
 });

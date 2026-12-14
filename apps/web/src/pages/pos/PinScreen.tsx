@@ -161,17 +161,18 @@ export function PinScreen({
 
 /** D1-11: PIN ekranında yardım ve destek. */
 function HelpFooter() {
+  const { t } = useLanguage();
   const ds = useDs();
   return (
     <Stack component="footer" direction="row" spacing={2} justifyContent="center" alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 2, py: 1.25, borderTop: `1px solid ${ds.line}`, color: ds.ink2 }}>
-      <Typography variant="body2">PIN'inizi mi unuttunuz? Yöneticiniz panelden yeniler.</Typography>
+      <Typography variant="body2">{t("PIN'inizi mi unuttunuz? Yöneticiniz panelden yeniler.", 'Forgot your PIN? Your manager can reset it in the panel.')}</Typography>
       <Link
         component="button"
         variant="body2"
         onClick={() => shellNav.go(PANEL_HELP)}
         sx={{ minHeight: 44, fontWeight: 600 }}
       >
-        Yardım ve destek
+        {t('Yardım ve destek', 'Help and support')}
       </Link>
       {SUPPORT_PHONE && (
         <Link href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`} variant="body2" sx={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', fontWeight: 600 }}>

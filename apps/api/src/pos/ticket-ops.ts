@@ -452,7 +452,8 @@ async function untreat(env: OpsEnv) {
 async function voidLine(env: OpsEnv, waste: boolean) {
   const { tx, ctx, dto, now } = env;
   let line = topLine(env, dto.lineId);
-  const draft = isDraft(line, env.t, ctx.membershipId);
+  // Paneldeki gerekçeli kaldırma, aynı kişinin terminalde açtığı taslakta da iptaldir.
+  const draft = !!ctx.terminalId && isDraft(line, env.t, ctx.membershipId);
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
   if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet geçersiz.');
   paidGuard(line, qty);

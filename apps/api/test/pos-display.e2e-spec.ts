@@ -149,6 +149,15 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       await push({ mode: 'IDLE' }).expect(200);
     });
 
+    it('başka hesabın terminali bu fişi müşteri ekranına gönderemez', async () => {
+      const t = await ticketWith(w, kasa.client, [{ item: 'Latte' }], true);
+      const other = await w.kit.invite('Personel', [{ branchId: w.B.branchId }], 'Deneme çalışanı', w.B);
+      await w.kit.api(w.B, w.B).put(`/pos/staff/${other.membershipId}/pin`).send({ pin: '1357' }).expect(200);
+      const { deviceToken } = await w.kit.pairedTerminal(w.B, w.B.branchId, 'Diğer kasa');
+      const session = await w.kit.login(deviceToken, other.membershipId, '1357');
+      await w.kit.terminal(deviceToken, session).post('/pos/customer-display/push').send({ ticketId: t.id, mode: 'DONE' }).expect(404);
+    });
+
     it('push → durum: CART, PAYING (QR 60 sn), DONE (para üstü); canlı akış', async () => {
       const stream = await openStream(port, display.deviceToken);
       await waitFor(() => app.get(PosCustomerDisplayEvents).listeners(display.id) === 1);
@@ -173,7 +182,7 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       expect((await D().expect(200)).body).toMatchObject({ mode: 'PAYING', qr: null });
 
       t = (await w.kit.cmd(kasa.client, t, { type: 'PAY', paymentMethodId: w.cash.id, tendered: t.total + 1_000 })).ticket;
-      await push({ ticketId: t.id, mode: 'DONE', changeDue: 1_000 }).expect(200);
+      await push({ ticketId: t.id, mode: 'DONE', changeDue: 9_999 }).expect(200);
       s = (await D().expect(200)).body;
       expect(s).toMatchObject({ mode: 'DONE', changeDue: 1_000, cart: { status: 'PAID', remaining: 0 } });
       await push({ mode: 'IDLE' }).expect(200);

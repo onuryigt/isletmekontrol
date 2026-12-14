@@ -6,7 +6,7 @@ import type { PosSettingsValues } from '../../../lib/posFloor';
 import { Check, Pick, Row, callKinds, names } from '../../panel/pos/KitchenPanel';
 import { ring, useClock } from '../deviceScreen';
 import type { Display } from '../display/CustomerDisplayPage';
-import { paymentQr } from '../payment/paymentModel';
+import { lastChange, paymentQr } from '../payment/paymentModel';
 import { connectLive } from '../liveStream';
 import { newOpId, type PosApi } from '../posApi';
 
@@ -125,24 +125,25 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   }, [api, id, ticket?.version, events.revision]);
   const mode = paid ? 'DONE' : !ticket ? 'IDLE' : paying ? 'PAYING' : 'CART';
   const t = paid ?? ticket;
+  const changeDue = paid ? lastChange(paid) : undefined;
   // Terminal karekodu ilk bekleme bildiriminden sonra aynı adisyon sürümüne yazabilir.
   const qrPayment = mode === 'PAYING' ? t?.payments.filter(p => p.source === 'QR').at(-1) : undefined;
   const project = useRef(events.project);
   project.current = events.project;
   useEffect(() => {
     const update = () => project.current?.(navigator.onLine ? {
-      mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue: t?.changeGiven,
+      mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
       qr: paymentQr(qrPayment, Date.now()),
-      cart: t ? { number: t.number, total: t.total, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
+      cart: t ? { number: t.number, total: t.total, treatTotal: t.treatTotal, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
     } : null);
     update();
     const timer = setInterval(update, 2000);
     return () => clearInterval(timer);
-  }, [t, mode, qrPayment]);
+  }, [t, mode, qrPayment, changeDue]);
   useEffect(() => {
-    const timer = setTimeout(() => void api.kitchenPost('customer-display/push', { mode, ticketId: t?.id, changeDue: paid?.changeGiven }).catch(() => { }), 80);
+    const timer = setTimeout(() => void api.kitchenPost('customer-display/push', { mode, ticketId: t?.id }).catch(() => { }), 80);
     return () => clearTimeout(timer);
-  }, [api, mode, t?.id, t?.version, paid?.changeGiven, qrPayment?.qrSvg]);
+  }, [api, mode, t?.id, t?.version, qrPayment?.qrSvg]);
   useEffect(() => () => { project.current?.(null); void api.kitchenPost('customer-display/push', { mode: 'IDLE' }).catch(() => { }); }, [api]);
   return summary?.ticketId === id ? summary : undefined;
 }
@@ -232,7 +233,7 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
           <Button disabled={busy || !printerId} onClick={() => act(() => api.kitchenPost('print/jobs/' + f.id + '/reroute', { printerId }))}>Seçilen yazıcıya gönder</Button>
         </Row>)}
         {status?.printerMessages && <Row>
-          <TextField label="Yazıcıya mesaj" size="small" value={message} helperText={[...message].length + '/200'} onChange={e => write(e.target.value)} />
+          <TextField label="Yazıcıya mesaj" size="small" value={message} helperText={[...message].length + '/200'} onChange={e => write([...e.target.value].slice(0, 200).join(''))} />
           <Button disabled={busy || !printerId || !message.trim() || [...message].length > 200} onClick={() => request('MESSAGE')}>Mesaj gönder</Button>
         </Row>}
         {status?.canOpenDrawer && <Row>

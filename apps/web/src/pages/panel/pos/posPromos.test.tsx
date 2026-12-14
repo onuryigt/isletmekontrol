@@ -422,6 +422,9 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     await user.click(await screen.findByRole('button', { name: 'Şablon: Kampanya (X alana Y indirimli)' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Tetikleyenden en az')).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Promosyonu ekle' }));
+    expect(api.find('POST', '/pos/ops/promotions')).toHaveLength(0);
+    expect(await within(dialog).findByText(/Tetikleyen ve indirim uygulanacak/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('combobox', { name: 'Tetikleyen ürünler' }));
     await user.click(await screen.findByRole('option', { name: 'Burger' }));
     await user.click(within(dialog).getByRole('combobox', { name: 'Ürünler' }));

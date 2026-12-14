@@ -186,8 +186,8 @@ export function ReasonDialog({
           {quantity && quantity.max > 1 && (
             <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
               <Typography fontWeight={600}>Adet</Typography>
-              <QtyStepper label="Adet" value={qty} min={1} max={quantity.max} onChange={setQty} size={48} />
-              <Button variant={qty === quantity.max ? 'contained' : 'outlined'} color="inherit" onClick={() => setQty(quantity.max)} sx={{ minHeight: 44, borderColor: ds.line2 }} aria-pressed={qty === quantity.max}>
+              <QtyStepper label="Adet" value={qty} min={1} max={quantity.max} onChange={value => { setQty(value); setError(null); }} size={48} />
+              <Button variant={qty === quantity.max ? 'contained' : 'outlined'} color="inherit" onClick={() => { setQty(quantity.max); setError(null); }} sx={{ minHeight: 44, borderColor: ds.line2 }} aria-pressed={qty === quantity.max}>
                 Tümü ({quantity.max})
               </Button>
             </Stack>

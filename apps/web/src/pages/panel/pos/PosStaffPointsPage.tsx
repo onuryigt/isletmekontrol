@@ -4,7 +4,7 @@
  * süzgeci adreste. "Kategoriye uygula" önce etkilenecek ürünleri gösterir,
  * sonra yazar. Değişiklik geçmişi ayrı sekmede (kim, ne zaman, önce/sonra).
  */
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography, useMediaQuery } from '@mui/material';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -44,6 +44,7 @@ export function PosStaffPointsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
+  const compact = useMediaQuery('(max-width:599px)');
   const items = useStaffPointItems(businessId, categoryId, q);
   const menu = usePosMenu(businessId);
   const [applying, setApplying] = useState(false);
@@ -106,19 +107,22 @@ export function PosStaffPointsPage() {
                 ) : (
                   <SectionCard padding={0}>
                     <TableContainer>
-                      <Table size="small" aria-label="Personel ürün puanları">
+                      <Table size="small" aria-label="Personel ürün puanları" sx={compact ? {
+                        tableLayout: 'fixed', '& th, & td': { px: 0.5, overflowWrap: 'anywhere' },
+                        '& th:nth-of-type(2)': { width: 74 }, '& th:last-child': { width: 96 },
+                      } : undefined}>
                         <TableHead>
                           <TableRow>
                             <TableCell>Ürün</TableCell>
-                            <TableCell>Kategori</TableCell>
-                            <TableCell align="right">Satış fiyatı</TableCell>
+                            {!compact && <TableCell>Kategori</TableCell>}
+                            {!compact && <TableCell align="right">Satış fiyatı</TableCell>}
                             <TableCell>Personel alabilir</TableCell>
                             <TableCell>Puan</TableCell>
                           </TableRow>
                         </TableHead>
                         <TableBody>
                           {rows.map((i) => (
-                            <ItemRow key={i.id} item={i} />
+                            <ItemRow key={i.id} item={i} compact={compact} />
                           ))}
                         </TableBody>
                       </Table>
@@ -136,7 +140,7 @@ export function PosStaffPointsPage() {
 }
 
 /** Satır içi düzenleme: anahtar hemen kaydedilir; puan Enter ya da alandan çıkınca. */
-function ItemRow({ item }: { item: StaffPointItem }) {
+function ItemRow({ item, compact }: { item: StaffPointItem; compact: boolean }) {
   const [text, setText] = useState(item.staffPoints === null ? '' : String(item.staffPoints));
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -149,15 +153,16 @@ function ItemRow({ item }: { item: StaffPointItem }) {
     setProblem(null);
     if (v === item.staffPoints) return;
     setSaved(false);
-    save.mutate({ staffPoints: v, ...(v !== null && !item.staffAllowed ? { staffAllowed: true } : {}) }, { onSuccess: () => setSaved(true) });
+    save.mutate({ staffPoints: v }, { onSuccess: () => setSaved(true) });
   };
   return (
     <TableRow>
-      <TableCell sx={{ fontWeight: 600 }}>{item.name}</TableCell>
-      <TableCell>{item.categoryName ?? '–'}</TableCell>
-      <TableCell align="right" sx={numeric}>
-        {fmtMoney(item.price)}
+      <TableCell sx={{ fontWeight: 600 }}>
+        {item.name}
+        {compact && <Typography display="block" variant="caption">{item.categoryName ?? '–'} · {fmtMoney(item.price)}</Typography>}
       </TableCell>
+      {!compact && <TableCell>{item.categoryName ?? '–'}</TableCell>}
+      {!compact && <TableCell align="right" sx={numeric}>{fmtMoney(item.price)}</TableCell>}
       <TableCell>
         <Switch
           checked={item.staffAllowed}
@@ -170,7 +175,7 @@ function ItemRow({ item }: { item: StaffPointItem }) {
         />
       </TableCell>
       <TableCell>
-        <Stack direction="row" spacing={1} alignItems="center">
+        <Stack direction={compact ? 'column' : 'row'} spacing={1} alignItems="center">
           <TextField
             size="small"
             value={text}
@@ -192,7 +197,7 @@ function ItemRow({ item }: { item: StaffPointItem }) {
             error={!!problem}
             disabled={save.isPending}
             slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, 'aria-label': `${item.name} puanı`, 'aria-describedby': hintId } }}
-            sx={{ width: 110 }}
+            sx={{ width: compact ? '100%' : 110 }}
           />
           <Typography id={hintId} variant="body2" color={problem || save.error ? 'error' : 'text.secondary'} role={problem || save.error ? 'alert' : undefined} sx={{ fontSize: 12 }}>
             {problem ?? (save.error ? errorText(save.error) : saved ? 'Kaydedildi' : !item.staffAllowed ? 'Personele kapalı' : item.staffPoints === null ? 'Puan yok' : '')}

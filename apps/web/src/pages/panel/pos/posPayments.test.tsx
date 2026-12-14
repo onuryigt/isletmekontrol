@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { PosPaymentMethodsResponse } from '../../../lib/pos';
@@ -188,6 +188,18 @@ const items = (over: object = {}) => ({
 });
 
 describe('personel ürün puanları', () => {
+  it('telefon genişliğinde ürün bilgileri izin ve puana yer bırakır', async () => {
+    const query = window.matchMedia;
+    window.matchMedia = q => ({ ...query(q), matches: q.includes('max-width') });
+    try {
+      renderApp('/panel/satis-ekrani/personel-puanlari', { ...signedIn, routes: routes({ 'GET /pos-admin/staff-points/items': items() }) });
+      const table = await screen.findByRole('table', { name: 'Personel ürün puanları' });
+      expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
+      expect(within(table).getByRole('textbox', { name: 'Latte puanı' })).toBeVisible();
+      expect(within(table).getByRole('switch', { name: 'Latte: personel alabilir' })).not.toBeChecked();
+    } finally { window.matchMedia = query; }
+  });
+
   it('satır içinde puan ve izin kaydedilir; kategori süzgeci adrese yazılır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/personel-puanlari', {
@@ -198,7 +210,7 @@ describe('personel ürün puanları', () => {
     const input = within(table).getByRole('textbox', { name: 'Latte puanı' });
     await user.type(input, '40{Enter}');
     await waitFor(() => expect(api.find('PUT', `/pos-admin/staff-points/items/${ITEM}`)).toHaveLength(1));
-    expect(api.find('PUT', `/pos-admin/staff-points/items/${ITEM}`)[0].body).toEqual({ staffPoints: 40, staffAllowed: true });
+    expect(api.find('PUT', `/pos-admin/staff-points/items/${ITEM}`)[0].body).toEqual({ staffPoints: 40 });
     await user.click(within(table).getByRole('switch', { name: 'Filtre kahve: personel alabilir' }));
     await waitFor(() => expect(api.find('PUT', '/pos-admin/staff-points/items/i2')).toHaveLength(1));
     expect(api.find('PUT', '/pos-admin/staff-points/items/i2')[0].body).toEqual({ staffAllowed: false });
@@ -330,7 +342,11 @@ describe('ödeme raporları', () => {
       }),
     });
     expect(await screen.findByText('İadeler: kayıt yok')).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Cari bakiyeleri' }));
+    const tab = screen.getByRole('tab', { name: 'Cari bakiyeleri' });
+    const scroll = vi.fn();
+    tab.scrollIntoView = scroll;
+    await user.click(tab);
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ inline: 'nearest' })));
     const table = await screen.findByRole('table', { name: 'Cari bakiyeleri' });
     expect(within(table).getByRole('link', { name: 'Kaya Ltd.' })).toHaveAttribute('href', '/panel/finans/cariler/pa1');
     expect(within(table).getByText('Geçti: ₺450,00')).toBeInTheDocument();

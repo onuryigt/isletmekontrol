@@ -188,8 +188,21 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     cutDiscount += serviceCut - treatService;
   }
   const ticketPromo = Array.isArray(t.promoNotes) ? t.promoNotes.filter((n) => n?.applied && n.scope === 'TICKET').map((n) => n.name).join(' + ') : '';
-  const discountName = t.discountName ?? (ticketPromo || null);
-  const discountReason = t.discountReason ?? (ticketPromo ? 'Promosyon' : null);
+  const items = saleItems(active, pricing, cuts.rows);
+  const discounted = items.filter(i => i.discountTotal && !i.treat);
+  // Fiş indiriminin dağıtılan payında kaynağın adını koru.
+  const headerName = t.discountName ?? (ticketPromo || null);
+  const headerReason = t.discountReason ?? (ticketPromo ? 'Promosyon' : null);
+  for (const item of discounted) {
+    if (!item.discountName) {
+      item.discountName = headerName;
+      item.discountReason ??= headerReason;
+    }
+  }
+  const labels = (key: 'discountName' | 'discountReason') =>
+    [...new Set(discounted.map(i => i[key]).filter(Boolean))].join(' + ') || null;
+  const discountName = headerName ?? labels('discountName');
+  const discountReason = headerReason ?? labels('discountReason');
   return {
     externalId: t.id,
     receiptNo: String(t.number),
@@ -217,7 +230,7 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     tipTotal: t.tipTotal ?? 0,
     serviceCharge: (pricing?.serviceCharge ?? 0) - serviceCut,
     ...(pricing ? { treatTotal: pricing.treatTotal + cutTreat } : {}),
-    items: saleItems(active, pricing, cuts.rows),
+    items,
     removedItems: removedItems(lines),
     payments: payments.filter((p) => !ALLOCATED_KINDS[p.kind]).map(salePayment),
   };
@@ -309,6 +322,19 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<st
   return out;
 }
 
+export function removedTrees<T extends Pick<MirrorLine, 'id' | 'parentLineId' | 'removedAt'>>(lines: T[]) {
+  const kids = new Map<string, T[]>();
+  for (const l of lines) {
+    if (l.removedAt && l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
+  }
+  // Seçim değişiminde eski seçenek de aynı üst satıra bağlı kalır.
+  // İptal ve zayi tek işlemle bütün alt satırlara aynı zamanı yazar.
+  const descendants = (parent: T): T[] => (parent.id ? kids.get(parent.id) ?? [] : [])
+    .filter(c => c.removedAt?.getTime() === parent.removedAt?.getTime())
+    .flatMap(c => [c, ...descendants(c)]);
+  return lines.filter(l => l.removedAt && !l.parentLineId).map(line => ({ line, options: descendants(line) }));
+}
+
 /**
  * POS-4: iptal ve zayi ile çıkarılan kalemler satış kaydında "silinen kalem"
  * olur (38. aşamanın silinen ürün ve zayi raporları). Taslak (gönderilmeden
@@ -317,10 +343,9 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<st
  */
 export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
   const out: NormalizedRemovedItem[] = [];
-  for (const l of lines) {
-    if (!l.removedAt || l.parentLineId || (l.removeKind !== 'VOID' && l.removeKind !== 'WASTE')) continue;
-    const kids = lines.filter((c) => c.parentLineId === l.id);
-    const total = totalsOf([l, ...kids]).total;
+  for (const { line: l, options } of removedTrees(lines)) {
+    if (!l.removedAt || (l.removeKind !== 'VOID' && l.removeKind !== 'WASTE')) continue;
+    const total = totalsOf([l, ...options]).total;
     out.push({
       name: l.name,
       category: l.categoryName,
