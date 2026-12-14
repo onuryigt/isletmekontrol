@@ -96,6 +96,16 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   ...(dto.allowTip !== undefined ? { allowTip: dto.allowTip } : {}),
 });
 
+/**
+ * İşletme bu hesapta ve açık mı? Başka hesabın işletmesi satır düzeyi
+ * güvenlik yüzünden görünmez: 404 (aksi hâlde hazır yöntemleri eklemeye
+ * çalışıp veritabanı reddiyle 409/500 dönüyordu).
+ */
+async function ensureBusiness(tx: Tx, businessId: string) {
+  const b = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true } });
+  if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+}
+
 /** İşletmenin etkin ödeme yöntemleri; işletmede hiç yöntem yoksa hazırları açılır. */
 export async function activePaymentMethods(tx: Tx, accountId: string, businessId: string) {
   const any = await tx.posPaymentMethod.findFirst({ where: { businessId }, select: { id: true } });
@@ -126,6 +136,7 @@ export class PosPaymentMethodsService {
   list(access: Access, businessId: string) {
     this.assertBusiness(access, businessId);
     return this.db.run(access, async (tx) => {
+      await ensureBusiness(tx, businessId);
       await activePaymentMethods(tx, access.accountId, businessId);
       const [rows, lines] = await Promise.all([
         tx.posPaymentMethod.findMany({ where: { businessId }, include: { closingLine: { select: { id: true, name: true, kind: true, archivedAt: true } } }, orderBy: [{ archivedAt: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }] }),
@@ -176,6 +187,7 @@ export class PosPaymentMethodsService {
   create(access: Access, dto: CreatePaymentMethodDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await ensureBusiness(tx, dto.businessId);
       await activePaymentMethods(tx, access.accountId, dto.businessId);
       await this.assertUniqueName(tx, dto.businessId, dto.name);
       await this.assertUniqueShortcut(tx, dto.businessId, dto.shortcutKey);

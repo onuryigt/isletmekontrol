@@ -16,6 +16,8 @@ import { multiplierText } from '../../lib/posCatalog';
 import { qtyText } from './ticketModel';
 import { categoryColor, displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
 
+import { useLanguage } from './terminalLanguage';
+
 export const ALL = 'all';
 
 /** Satış ekranındaki kategori düzeni: kökler, alt kategorileri ve gizliler. */
@@ -156,7 +158,8 @@ export function CategoryRail({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
-  const all = [{ id: ALL, name: 'Tümü', color: ds.ink3 }, ...categories.map((c) => ({ id: c.id, name: c.name, color: colors.get(c.id)! }))];
+  const { t } = useLanguage();
+  const all = [{ id: ALL, name: t('Tümü', 'All'), color: ds.ink3 }, ...categories.map((c) => ({ id: c.id, name: c.name, color: colors.get(c.id)! }))];
   return (
     <Box
       component="nav"
@@ -259,6 +262,7 @@ export function CatalogPane({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   const fallback = ds.line2;
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -430,7 +434,7 @@ export function CatalogPane({
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={onKey}
-          placeholder="Ürün adı, kodu ya da barkod"
+          placeholder={t('Ürün adı, kodu ya da barkod', 'Name, code or barcode')}
           autoComplete="off"
           slotProps={{
             htmlInput: { 'aria-label': 'Ürün ara', 'aria-keyshortcuts': 'F2', enterKeyHint: 'search' },

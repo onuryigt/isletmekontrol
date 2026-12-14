@@ -12,6 +12,8 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
+import { membersWithAccess } from './members';
+import type { RemotePolicyDto } from './remote-policy';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, HHMM, PromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
@@ -298,6 +300,7 @@ export class PosOpsService {
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 86_400_000);
       if (to.getTime() - from.getTime() > 93 * 86_400_000) throw bad('POS_RANGE_TOO_LONG', 'En çok 93 günlük aralık seçin.');
       const branches = await tx.branch.findMany({ where: { businessId: q.businessId, ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, name: true, businessId: true } });
+      if (q.branchId && !branches.length) throw new NotFoundException('Şube bulunamadı.');
       const visible = branches.filter((b) => access.coversBranch(PERM, b));
       const ids = visible.map((b) => b.id);
       const branchName = new Map(visible.map((b) => [b.id, b.name]));
@@ -339,6 +342,7 @@ export class PosOpsService {
           note: (p.note as string | undefined) ?? null,
           detail: p,
           approverName: a?.approverName ?? null,
+          approvalMethod: a?.method ?? null,
           approvalReasons: a?.reasons ?? [],
           flags: flags.map((f) => ({ key: f, label: SUSPICIOUS_LABEL[f] })),
         };
@@ -428,6 +432,26 @@ export class PosOpsService {
     };
   }
 
+  /**
+   * Promosyonun ürün, kategori ve şube kimlikleri bu işletmenin mi? Diziler
+   * yabancı anahtarsız tutulduğu için veritabanı denetlemez; başka hesabın
+   * (ya da başka işletmenin) kimliği RLS altında görünmediğinden reddedilir.
+   */
+  private async checkPromoRefs(tx: Tx, businessId: string, dto: PromotionDto) {
+    const uniq = (ids: string[] | undefined) => [...new Set(ids ?? [])];
+    const items = uniq([...(dto.itemIds ?? []), ...(dto.triggerItemIds ?? [])]);
+    const cats = uniq([...(dto.categoryIds ?? []), ...(dto.triggerCategoryIds ?? [])]);
+    const branches = uniq(dto.branchIds);
+    const [i, c, b] = await Promise.all([
+      items.length ? tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) : 0,
+      cats.length ? tx.posMenuCategory.count({ where: { businessId, id: { in: cats } } }) : 0,
+      branches.length ? tx.branch.count({ where: { businessId, id: { in: branches } } }) : 0,
+    ]);
+    if (i !== items.length) throw bad('POS_PROMO_INVALID', 'Promosyonda bu işletmeye ait olmayan ürün var.');
+    if (c !== cats.length) throw bad('POS_PROMO_INVALID', 'Promosyonda bu işletmeye ait olmayan kategori var.');
+    if (b !== branches.length) throw bad('POS_PROMO_INVALID', 'Promosyonda bu işletmeye ait olmayan şube var.');
+  }
+
   promotions(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
@@ -447,6 +471,7 @@ export class PosOpsService {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
       const data = this.promoData(dto);
+      await this.checkPromoRefs(tx, dto.businessId, dto);
       const p = await tx.posPromotion.create({ data: { accountId: access.accountId, businessId: dto.businessId, ...data, updatedByName: await actorName(tx, access) } });
       await audit(tx, access, { action: 'pos.promotion_saved', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, effectType: p.effectType } });
       await this.notify(tx, dto.businessId);
@@ -460,6 +485,7 @@ export class PosOpsService {
       if (!p) throw new NotFoundException('Promosyon bulunamadı.');
       this.assert(access, p.businessId);
       const data = this.promoData(dto);
+      await this.checkPromoRefs(tx, p.businessId, dto);
       await tx.posPromotion.update({ where: { id }, data: { ...data, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? new Date() : null } : {}), updatedByName: await actorName(tx, access) } });
       await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_saved', entityType: 'PosPromotion', entityId: id, meta: { name: data.name } });
       await this.notify(tx, p.businessId);
@@ -483,13 +509,22 @@ export class PosOpsService {
       // POS-5: ödeme düzeltme, motorda ödeme silmeyle aynı sebep listesini kullanır.
       reasons.PAYMENT_EDIT = reasons.PAYMENT_VOID ?? [];
       const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
+      const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
+      const overrides = (remote?.settings as unknown as RemotePolicyDto | undefined)?.rules ?? [];
+      const pins = await tx.posStaffPin.findMany({ select: { membershipId: true } });
+      const managers = (await membersWithAccess(tx, ctx.accountId, { ids: pins.map(p => p.membershipId) }))
+        .filter(m => m.membershipId !== ctx.membershipId && m.access.coversBranch('POS_APPROVE', branch));
+      const local = Object.fromEntries(Object.entries(ACTION_PERMISSION).map(([key, permission]) => [key,
+        managers.filter(m => m.access.coversBranch(permission, branch)).map(m => ({ membershipId: m.membershipId, name: m.fullName }))]));
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
         reasons,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
-        rules: rules.map((r) => ({ action: r.action as ApprovalAction, threshold: r.threshold })),
+        local,
+        rules: [...rules.filter(r => !overrides.some(o => o.action === r.action)), ...overrides.filter(r => r.enabled)]
+          .map((r) => ({ action: r.action as ApprovalAction, threshold: r.threshold })),
         limit: limit
           ? {
               maxDiscountPercent: limit.maxDiscountPercent,

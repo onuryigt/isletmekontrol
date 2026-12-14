@@ -124,6 +124,7 @@ export interface OpsLogEvent {
   reason: string | null;
   note: string | null;
   detail: Record<string, unknown> | null;
+  approvalMethod?: string | null;
   approverName: string | null;
   approvalReasons: string[];
   flags: OpsLogFlag[];

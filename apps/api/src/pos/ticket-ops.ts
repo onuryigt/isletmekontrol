@@ -69,7 +69,7 @@ export interface OpsEnv {
   top: LineRow[];
   ticketData: Prisma.PosTicketUncheckedUpdateInput;
   effects: { menu: boolean; floor: boolean; others: { id: string; tableId: string | null; version: number }[] };
-  approver: MemberAccess | null;
+  approver: (MemberAccess & { request?: { id: string; action: string; amount: number; via: string } }) | null;
   /** Olay kaydının parasal etkisi ve onay kaydı. */
   event: { amount: number | null; approvalId: string | null };
   host: OpsHost;
@@ -152,7 +152,7 @@ async function takeReason(env: OpsEnv, kind: ReasonKind, opts: { optional?: bool
 // ---- Yetki, limit, onay ----
 
 /** Bugün (şubenin saat diliminde) başlangıcı. */
-function startOfDay(tz: string, now: Date): Date {
+export function startOfDay(tz: string, now: Date): Date {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(now);
   const get = (k: string) => Number(parts.find((p) => p.type === k)?.value);
   const local = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
@@ -195,6 +195,9 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   if (isRuleAction && !isApprover) {
     limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
     rule = await tx.posApprovalRule.findUnique({ where: { businessId_action: { businessId: ctx.businessId, action: i.action } } });
+    const policy = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
+    const override = (policy?.settings as unknown as import('./remote-policy').RemotePolicyDto | undefined)?.rules.find(r => r.action === i.action);
+    if (override) rule = override;
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -204,7 +207,9 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     }
   }
   const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule });
-  if (!d.required) return null;
+  const request = env.approver?.request;
+  if (request && (request.action !== i.action || request.amount !== i.amount)) throw new ConflictException({ code: 'targets_changed', message: 'İşlem değişti.' });
+  if (!d.required && !request) return null;
   const label = isRuleAction ? APPROVAL_ACTION_LABEL[i.action as ApprovalAction] : { MOVE_TABLE: 'Masa taşıma', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma' }[i.action as 'MOVE_TABLE'];
   const a = env.approver;
   if (!a) {
@@ -214,6 +219,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       message: `${label} için yönetici onayı gerekli.`,
       action: i.action,
       actionLabel: label,
+      summary: i.summary,
+      percent: i.percent,
       amount: i.amount,
       reasons: d.reasons,
       details: d.details,
@@ -234,7 +241,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       action: i.action,
       amount: i.amount,
       reasons: d.reasons,
-      method: 'PIN',
+      id: request?.id,
+      method: request && request.via !== 'POS_PIN' ? 'REMOTE' : 'PIN',
       status: 'APPROVED',
       requestedByMembershipId: ctx.membershipId,
       requestedByName: ctx.staffName,

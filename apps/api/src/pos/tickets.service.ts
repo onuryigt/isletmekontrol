@@ -33,6 +33,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 
+import { onCommit } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
@@ -925,12 +926,37 @@ export class PosTicketsService {
     }
   }
 
+  /** Talep denemesi de aynı kapıdan geçer. Onaysız biten deneme mutlaka geri alınır. */
+  async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
+    if (!POS4_COMMANDS.has(dto.type) || dto.approval) throw bad('POS_COMMAND_INVALID', 'Bu işlem için uzaktan onay istenemez.');
+    try {
+      await this.apply(tx, ctx, id, dto);
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        const body = err.getResponse() as { code: string; action: string; amount: number; summary: string; reasons: string[]; percent?: number };
+        if (body.code === 'POS_APPROVAL_REQUIRED') return body;
+      }
+      throw err;
+    }
+    throw bad('POS_APPROVAL_UNNECESSARY', 'Bu işlem onay gerektirmiyor.');
+  }
+
+  async applyRequest(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto, approver: NonNullable<OpsEnv['approver']>) {
+    const r = await this.apply(tx, ctx, id, dto, approver);
+    if (r.duplicate) throw new ConflictException({ code: 'targets_changed' });
+    onCommit(() => {
+      this.announce(ctx, r);
+      for (const o of r.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
+      if (r.floor) this.events.publish(ctx.branchId, { type: 'floor' });
+    });
+  }
+
   private async apply(
     tx: Tx,
     ctx: StaffCtx,
     id: string,
     dto: TicketCommandDto,
-    approver: MemberAccess | null = null,
+    approver: OpsEnv['approver'] = null,
     after: AfterOps = emptyAfter(),
   ): Promise<{ ticket: TicketView; duplicate: boolean; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean }> {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
@@ -1110,6 +1136,7 @@ export class PosTicketsService {
       }
     }
 
+    if (approver?.request && event.approvalId !== approver.request.id) throw new ConflictException({ code: 'targets_changed' });
     await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId });
     return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false, menuChanged: effects.menu, others: effects.others, floor: effects.floor };
   }
