@@ -109,7 +109,7 @@ export class ExpensesService {
       updatedByName: e.updatedByName,
       updatedAt: e.updatedAt,
       documents: docs.get(e.id) ?? [],
-      canManage: canManage && e.source !== 'INVOICE',
+      canManage: canManage && e.source !== 'INVOICE' && e.source !== 'POS',
     };
   }
 
@@ -294,6 +294,7 @@ export class ExpensesService {
     return this.db.run(access, async (tx) => {
       const e = await tx.expense.findUnique({ where: { id }, include: EXPENSE_INCLUDE });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
+      if (e.source === 'POS') throw new ConflictException('Bu gider satış ekranında yönetici onayıyla değiştirilebilir.');
       if (e.source === 'INVOICE') throw new ConflictException('Bu gider onaylı bir faturadan oluştu. Değiştirmek için faturanın onayını kaldırın.');
       await this.assertCanChange(tx, access, e);
       const branch = await coveredBranch(tx, access, e.branchId, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
@@ -354,6 +355,7 @@ export class ExpensesService {
     return this.db.run(access, async (tx) => {
       const e = await tx.expense.findUnique({ where: { id }, include: EXPENSE_INCLUDE });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
+      if (e.source === 'POS') throw new ConflictException('Bu gider satış ekranında yönetici onayıyla değiştirilebilir.');
       if (e.source === 'INVOICE') throw new ConflictException('Bu gider onaylı bir faturadan oluştu. Silmek için faturanın onayını kaldırın ya da faturayı iptal edin.');
       await this.assertCanChange(tx, access, e);
       if (e.occurrence) throw new ConflictException('Bu gider bir sabit maliyet ödemesinden oluştu. Silmek için sabit maliyetler sayfasında ödemeyi geri alın.');

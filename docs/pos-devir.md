@@ -105,6 +105,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…1000`–`1099` | POS-6 | dalda, `1000` ve `1020` |
 | `…1100` | POS-10a | dalda |
 | `…1200`–`1299` | POS-7 paket, platform ve QR | main'de, `1200` |
+| `…1300`–`1399` | POS-8 kasa vardiyası ve gün sonu | dalda, `1300` |
 | `…1500`–`1599` | POS-10c uzaktan onay, el terminali | main'de |
 
 POS-7, 8, 9 ve 10b için sırasıyla `…1200`, `…1300`, `…1400` ve `…1150`

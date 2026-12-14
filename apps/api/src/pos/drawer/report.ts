@@ -1,0 +1,231 @@
+import { BadRequestException } from '@nestjs/common';
+import { addDays, localClock, zonedInstant } from '../../common/clock';
+import type { Tx } from '../../db/prisma.service';
+import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/finance-common';
+import { receiptIssues } from '../../pos-hub/reconcile';
+import { PLATFORMS } from '../delivery/delivery.dto';
+import { LABELS } from '../delivery/workflow';
+import type { PromoNote } from '../promotions';
+import { effectiveSettings } from '../settings';
+import { attention, mean, money, sum, treatWarning } from './rules';
+import type { ReportFilter } from './drawer.dto';
+
+export function group(rows: { name: string; total: number; quantity?: number }[]) {
+  const groups = new Map<string, { name: string; total: number; quantity: number }>();
+  for (const r of rows) {
+    const g = groups.get(r.name) ?? { name: r.name, total: 0, quantity: 0 };
+    g.total += r.total;
+    g.quantity = Math.round((g.quantity + (r.quantity ?? 1)) * 1000) / 1000;
+    groups.set(r.name, g);
+  }
+  const total = sum(rows, r => r.total);
+  return [...groups.values()].map(r => ({ ...r, percent: total ? Math.round(1000 * r.total / total) / 10 : 0 }));
+}
+
+export async function period(tx: Tx, branch: FinBranch, now: Date, day?: string, filter: ReportFilter = {}) {
+  const b = await tx.branch.findUniqueOrThrow({ where: { id: branch.id }, select: { dayCutoffHour: true } });
+  const site = { ...branch, shift: b.dayCutoffHour == null ? branch.shift : b.dayCutoffHour * 60 };
+  const date = day ?? businessToday(site, now);
+  const parse = (s: string) => {
+    if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s)) throw new BadRequestException('Şube saatini girin.');
+    return zonedInstant(s.slice(0, 10), Number(s.slice(11, 13)) * 60 + Number(s.slice(14)), site.tz);
+  };
+  const from = filter.from ? parse(filter.from) : dayStart(site, date);
+  const to = filter.to ? parse(filter.to) : dayEnd(site, date);
+  if (!(to > from) || +to - +from > 93 * 86400000) throw new BadRequestException('Geçerli bir tarih aralığı seçin (en çok 92 gün).');
+  return { site, day: date, from, to };
+}
+
+type Period = Awaited<ReturnType<typeof period>>;
+export async function checks(tx: Tx, p: Period, now: Date) {
+  const { site, from, to } = p;
+  const branchId = site.id;
+  const settings = await tx.posSettings.findUnique({ where: { businessId: site.businessId } });
+  const { staleMinutes, colorRules } = effectiveSettings({ business: settings?.settings }).values;
+  const tickets = await tx.posTicket.findMany({ where: { branchId, status: 'OPEN', openedAt: { lt: to } }, orderBy: { openedAt: 'asc' },
+    select: { id: true, number: true, table: { select: { name: true } }, openedAt: true, total: true, paidTotal: true, terminalId: true, openedByMembershipId: true } });
+  const open = tickets.map(t => ({ id: t.id, name: t.table?.name ?? '#' + t.number, openedAt: t.openedAt, total: t.total,
+    unpaid: t.total - t.paidTotal, stale: attention(t.openedAt, now, staleMinutes), terminalId: t.terminalId, memberId: t.openedByMembershipId }));
+  const pending = await tx.posTicketPayment.groupBy({ by: ['status'], where: { ticket: { branchId }, status: { in: ['PENDING', 'PENDING_DEVICE_VOID'] } }, _count: true });
+  const pendingRefund = await tx.posRefund.count({ where: { branchId, payments: { array_contains: [{ status: 'PENDING' }] } } });
+  const approvals = await tx.posApprovalRequest.count({ where: { branchId, OR: [
+    { decision: 'PENDING', expiresAt: { gt: now } }, { decision: 'APPROVED', result: null },
+  ] } });
+  const couriers = await tx.posCourierShift.count({ where: { branchId, closedAt: null, cash: { gt: 0 }, createdAt: { lt: to } } });
+  const manual = await tx.posTicketPayment.count({ where: { ticket: { branchId }, status: 'SUCCESS', source: { in: ['MANUAL','PANEL'] },
+    kind: { in: ['CARD','MOBILE','MEAL_CARD'] }, createdAt: { gte: from, lt: to } } });
+  return { open, staleMinutes, couriers, tableMinutes: colorRules[0]?.minutes ?? null, pending: (pending.find(r => r.status === 'PENDING')?._count ?? 0) + pendingRefund,
+    pendingVoid: pending.find(r => r.status === 'PENDING_DEVICE_VOID')?._count ?? 0, approvals, manual };
+}
+
+export async function sales(tx: Tx, p: Period) {
+  return tx.sale.findMany({ where: { branchId: p.site.id, status: 'COMPLETED', soldAt: { gte: p.from, lt: p.to } },
+    select: { id: true, externalId: true, type: true, receiptNo: true, soldAt: true, openedAt: true, closedAt: true, staffName: true, staffMembershipId: true,
+      channel: true, orderType: true, source: { select: { kind: true, reconcileTolerance: true } }, status: true,
+      total: true, nonRevenueTotal: true, serviceCharge: true, tableName: true, guestCount: true, discountTotal: true, treatTotal: true,
+      payments: { select: { amount: true, method: true } }, items: { select: { productKey: true, category: true, quantity: true, total: true } } } });
+}
+type Sale = Awaited<ReturnType<typeof sales>>[number];
+export const net = (s: Pick<Sale, 'type' | 'total' | 'nonRevenueTotal'>) => (s.type === 'RETURN' ? -1 : 1) * (s.total - s.nonRevenueTotal);
+
+// Kasa mutabakatında ciro dışı kalem için alınan para da fişin parçasıdır.
+export const receiptTotal = (rows: Pick<Sale, 'type' | 'total'>[]) =>
+  money(sum(rows, r => r.type === 'RETURN' ? -r.total : r.total));
+
+export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
+  const errors = rows.filter(r => receiptIssues(r, r.source.kind === 'POS' ? 0 : r.source.reconcileTolerance).length);
+  const notes = errors.length ? await tx.posCashMovement.findMany({ where: { branchId, kind: 'RESOLVE', reference: { in: errors.map(r => r.id) } }, orderBy: { createdAt: 'desc' } }) : [];
+  return errors.map(r => {
+    const types = receiptIssues(r, r.source.kind === 'POS' ? 0 : r.source.reconcileTolerance);
+    const itemDiff = sum(r.items, t => t.total) + r.serviceCharge - r.total;
+    const diff = types.includes('PAYMENTS') ? sum(r.payments, t => t.amount) - r.total :
+      Math.abs(itemDiff) < Math.abs(itemDiff - r.discountTotal) ? itemDiff : itemDiff - r.discountTotal;
+    return { id: r.id, receipt: r.receiptNo ?? r.externalId, types, diff, note: notes.find(n => n.reference === r.id)?.reason };
+  });
+}
+
+export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter = {}) {
+  const { from, to, site } = p;
+  const branchId = site.id;
+  const range = { gte: from, lt: to };
+  const { memberId, terminalId } = filter;
+  const tickets = await tx.posTicket.findMany({ where: { branchId, terminalId, closedAt: range },
+    select: { id: true, openedByMembershipId: true, serviceChargeType: true, serviceChargeValue: true, promoNotes: true,
+      payments: { where: { status: 'SUCCESS' }, select: { takenByMembershipId: true } }, deliveries: { select: { channel: true, shiftId: true } } } });
+  const byId = new Map(tickets.map(t => [t.id, t]));
+  const rows = (await sales(tx, p)).filter(r => {
+    const t = byId.get(r.externalId.split(':')[0]);
+    return r.source.kind === 'POS' && (!terminalId || !!t) && (!memberId || (t?.payments.length ?
+      t.payments.some(v => v.takenByMembershipId === memberId) : (t?.openedByMembershipId ?? r.staffMembershipId) === memberId));
+  });
+  const completed = rows.filter(s => s.type === 'SALE');
+  const payments = await tx.posTicketPayment.findMany({ where: { ticket: { branchId, terminalId }, status: 'SUCCESS', takenByMembershipId: memberId,
+    OR: [{ settledAt: range }, { settledAt: null, createdAt: range }] },
+    select: { kind: true, name: true, amount: true, tip: true, bankName: true, tendered: true, change: true, source: true,
+      takenByName: true, createdAt: true, ticket: { select: { number: true, deliveries: { select: { shiftId: true } } } } }, orderBy: { createdAt: 'asc' } });
+  const refundRows = await tx.posRefund.findMany({ where: { branchId, terminalId, byMembershipId: memberId, createdAt: range }, select: { payments: true } });
+  const refunds = refundRows.flatMap(r => r.payments as unknown as { kind: string; amount: number; status: string }[]);
+  const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, createdAt: range, terminalId, byMembershipId: memberId },
+    select: { amount: true, method: true } });
+  const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId }, createdAt: range, terminalId, membershipId: memberId,
+    type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
+    select: { type: true, payload: true, actorName: true, amount: true } });
+  const operations = events.map(e => {
+    const data = (e.payload ?? {}) as Record<string, unknown>;
+    return { type: e.type, staff: e.actorName, name: String(data.name ?? ''), reason: String(data.reason ?? '—'), quantity: Number(data.quantity ?? 1),
+      total: e.amount ?? 0, cost: typeof data.cost === 'number' ? data.cost : null };
+  });
+  for (const sale of completed) {
+    const notes = (byId.get(sale.externalId)?.promoNotes ?? []) as unknown as PromoNote[];
+    for (const n of notes.filter(n => n.applied)) operations.push({
+      type: 'APPLY_PROMOTION', staff: sale.staffName ?? '—', name: n.name, quantity: n.quantity ?? 1,
+      total: n.amount, reason: n.mode === 'COUPON' ? 'Kupon' : 'Kampanya', cost: null,
+    });
+  }
+  const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: site.businessId } });
+  const control = await checks(tx, p, now);
+  const open = control.open.filter(t => (!terminalId || t.terminalId === terminalId) && (!memberId || t.memberId === memberId));
+  const items = completed.flatMap(s => s.items);
+  const voids = operations.filter(e => ['VOID_LINE','CANCEL_TICKET'].includes(e.type));
+  const returns = rows.filter(s => s.type === 'RETURN');
+  const revenue = money(sum(rows, net));
+  const cards = [
+    { label: 'Toplam ciro', value: revenue }, { label: 'Açık masa tutarı', value: sum(open, o => o.total) },
+    { label: 'Ürün adedi', value: Math.round(sum(items, i => Number(i.quantity)) * 1000) / 1000, count: true }, { label: 'Ürün tutarı', value: sum(items, i => i.total) },
+    { label: 'İkram', value: sum(completed, r => r.treatTotal) }, { label: 'İptal ve iade adedi', value: voids.length + returns.length, count: true },
+    { label: 'İptal ve iade tutarı', value: sum(voids, v => v.total) + sum(returns, r => r.total) }, { label: 'İndirim', value: sum(completed, r => r.discountTotal) },
+    { label: 'Ödeme adedi', value: payments.length, count: true }, { label: 'Ödeme tutarı', value: sum(payments, t => t.amount) },
+  ];
+  const channel = (s: Sale) => {
+    const key = byId.get(s.externalId)?.deliveries[0]?.channel ?? s.channel ?? s.orderType ?? 'Diğer';
+    return LABELS[key] ?? key;
+  };
+  const weighed = new Set((await tx.posMenuItem.findMany({ where: { businessId: site.businessId, saleUnit: 'KG' },
+    select: { productKey: true } })).map(i => i.productKey));
+  const kg = Math.round(sum(items, i => i.productKey && weighed.has(i.productKey) ? Number(i.quantity) : 0) * 1000) / 1000;
+  const covers = completed.filter(s => byId.get(s.externalId)?.serviceChargeType === 'PER_GUEST' && s.serviceCharge > 0);
+  const hourly = (s: Sale) => String(Math.floor(localClock(s.soldAt, site.tz).minute / 60)).padStart(2, '0') + ':00';
+  const staffRows = new Map<string, { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number }>();
+  const staffRow = (name: string) => {
+    if (!staffRows.has(name)) staffRows.set(name,{ name, receipts: 0, items: 0, total: 0, treat: 0, discount: 0, waste: 0 });
+    return staffRows.get(name)!;
+  };
+  for (const sale of completed) {
+    const row = staffRow(sale.staffName ?? '—');
+    row.receipts++;
+    row.total += net(sale);
+    row.items += sum(sale.items, i => Number(i.quantity));
+    row.treat += sale.treatTotal;
+    row.discount += sale.discountTotal;
+  }
+  for (const o of operations) if (o.type === 'WASTE_LINE') staffRow(o.staff ?? '—').waste += o.total;
+  const staffDetail = [...staffRows.values()].map(r => ({ ...r, items: Math.round(1000*r.items)/1000,
+    average: r.receipts ? Math.round(r.total/r.receipts) : 0, perReceipt: r.receipts ? Math.round(100*r.items/r.receipts)/100 : 0 }));
+  const coverHours = group(completed.filter(s => s.guestCount).map(s => ({ name: hourly(s), total: net(s), quantity: s.guestCount! })))
+    .map(h => ({ ...h, average: Math.round(h.total / h.quantity) })).sort((a,b) => a.name.localeCompare(b.name));
+  const seating = group(completed.filter(s => s.tableName && s.openedAt && s.closedAt)
+    .map(s => ({ name: s.tableName!, total: +s.closedAt! - +s.openedAt! })))
+    .map(r => ({ name: r.name, minutes: Math.round(r.total / r.quantity / 60000) }));
+  const stats = {
+    staffDetail, coverHours, seating, tableMinutes: control.tableMinutes,
+    day: p.day, from, to, timezone: site.tz, cards, kg, open, revenue, receiptTotal: receiptTotal(rows), receipts: completed.length,
+    average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
+    categories: group(items.map(i => ({ name: i.category ?? 'Kategorisiz', quantity: Number(i.quantity), total: i.total }))),
+    methods: group(payments.map(t => ({ name: t.name, total: t.amount }))),
+    staff: group(completed.map(s => ({ name: s.staffName ?? '—', total: net(s) }))),
+    hours: group(completed.map(s => ({ name: hourly(s), total: net(s) }))).sort((a, b) => a.name.localeCompare(b.name)),
+    platforms: group(completed.filter(s => s.orderType === 'DELIVERY' || byId.get(s.externalId)?.deliveries.length).map(s => ({ name: channel(s), total: net(s) }))),
+    channels: group(completed.map(s => ({ name: channel(s), total: net(s) }))),
+    tables: group(completed.map(s => ({ name: s.tableName ?? 'Masasız', total: net(s) }))),
+    covers: group(covers.map(s => ({ name: String(byId.get(s.externalId)?.serviceChargeValue ?? 0), quantity: s.guestCount ?? 0, total: s.serviceCharge }))),
+    waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
+    reasons: group(operations.map(o => ({ ...o, name: o.reason }))),
+    operations, payments: payments.map(({ ticket, ...p }) => ({ ...p, ticket: { number: ticket.number },
+      courierShift: ticket.deliveries.some(d => !!d.shiftId) })), collections, refunds,
+  };
+  return { stats, control };
+}
+
+export async function warnings(tx: Tx, p: Period, now: Date) {
+  const { site, day } = p;
+  const branchId = site.id;
+  const settings = await tx.posSettings.findUnique({ where: { businessId: site.businessId } });
+  const { staleMinutes } = effectiveSettings({ business: settings?.settings }).values;
+  const staleCount = await tx.posTicket.count({ where: { branchId, status: 'OPEN', openedAt: { lte: new Date(+now - staleMinutes * 60000) } } });
+  const session = await tx.posDrawerSession.findFirst({ where: { branchId, businessDate: new Date(day), closedAt: { not: null } }, select: { snapshot: true } });
+  const snapshot = session?.snapshot as { totalDiff: number; diff: Record<string,number> } | null;
+  const drawer = await tx.posDrawer.findUnique({ where: { branchId } });
+  const history = await tx.sale.aggregate({ where: { branchId, type: 'SALE', status: 'COMPLETED', source: { kind: 'POS' },
+    businessDate: { gte: new Date(addDays(day, -28)), lt: new Date(day) } }, _sum: { total: true, treatTotal: true } });
+  const current = await tx.sale.aggregate({ where: { branchId, type: 'SALE', status: 'COMPLETED', source: { kind: 'POS' },
+    businessDate: new Date(day) }, _sum: { total: true, treatTotal: true } });
+  const rate = (t: number, n: number) => t + n ? 100 * t / (t + n) : 0;
+  const ratio = rate(current._sum.treatTotal ?? 0, current._sum.total ?? 0);
+  const past = rate(history._sum.treatTotal ?? 0, history._sum.total ?? 0);
+  const noSale = await tx.posDeviceCommand.count({ where: { branchId, type: 'DRAWER_OPEN', status: 'OK', reason: 'NO_SALE', createdAt: { gte: p.from, lt: p.to } } });
+  const alerts: ('POS_LONG_OPEN' | 'POS_TREAT_RATE' | 'POS_NO_SALE' | 'POS_CASH_DIFF')[] = [];
+  if (staleCount) alerts.push('POS_LONG_OPEN');
+  if (treatWarning(ratio, past, drawer?.treatPoints ?? 5, drawer?.deviation ?? 50)) alerts.push('POS_TREAT_RATE');
+  if (noSale > (drawer?.noSaleLimit ?? 3)) alerts.push('POS_NO_SALE');
+  if (snapshot && Object.values(snapshot.diff).some(Boolean)) alerts.push('POS_CASH_DIFF');
+  return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: snapshot?.totalDiff ?? 0, drawer };
+}
+
+export async function pulse(tx: Tx, p: Period, now: Date) {
+  const { site, day } = p;
+  const branchId = site.id;
+  const { open } = await checks(tx, p, now);
+  const rows = await sales(tx, p);
+  const warning = await warnings(tx, p, now);
+  const syncs = await tx.stockSaleSync.findMany({ where: { branchId, businessDate: new Date(day), status: { in: ['PARTIAL','NO_RECIPE'] } }, select: { lines: true } });
+  const missing = sum(syncs, r => Array.isArray(r.lines) ? r.lines.filter(l => (l as { status?: string } | null)?.status === 'NO_RECIPE').length : 0);
+  const channels = group([...['Satış ekranı','Kasa','Pazar yeri'].map(name => ({ name, total: 0, quantity: 0 })),
+    ...rows.map(s => ({ name: PLATFORMS.some(k => k === s.channel || LABELS[k] === s.channel) || (s.source.kind !== 'POS' && s.orderType === 'DELIVERY') ? 'Pazar yeri' :
+      s.source.kind === 'POS' ? 'Satış ekranı' : 'Kasa', total: net(s) }))]);
+  const closing = await tx.cashClosing.findFirst({ where: { branchId, businessDate: new Date(day) }, select: { status: true } });
+  const z = await tx.posDayClose.findMany({ where: { branchId, businessDate: new Date(day) }, select: { zNo: true, total: true } });
+  const issues = await mismatches(tx, branchId, rows);
+  return { branchId, name: site.name, timezone: site.tz, day, open, ...warning, drawer: warning.drawer && { noSaleLimit: warning.drawer.noSaleLimit, treatPoints: warning.drawer.treatPoints,
+      deviation: warning.drawer.deviation, resetStock: warning.drawer.resetStock }, total: sum(open, t => t.total), unpaid: sum(open, t => t.unpaid),
+    channels, missing, z, closing: closing?.status, issues };
+}

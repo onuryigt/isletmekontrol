@@ -132,6 +132,7 @@ export function CashClosingPage() {
           )
         }
       />
+      <Button onClick={() => window.print()}>Kapanışları yazdır / PDF</Button>
       <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange}>
         <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
           {STATUS_FILTERS.map((s) => (

@@ -39,6 +39,7 @@ const SOURCES = [
   { value: '', label: 'Bütün kaynaklar' },
   { value: 'MANUAL', label: 'Elle girilen' },
   { value: 'RECURRING', label: 'Sabit maliyetten' },
+  { value: 'POS', label: 'Satış ekranı' },
   { value: 'CLOSING', label: 'Kasa kapanışından' },
   { value: 'INVOICE', label: 'Onaylı faturadan' },
 ];

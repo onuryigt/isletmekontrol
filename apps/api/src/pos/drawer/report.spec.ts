@@ -1,0 +1,71 @@
+import { DEFAULT_PAYMENT_LINES } from '../../finance/finance';
+import { saveClosing } from './finance';
+import { mismatches, receiptTotal, report } from './report';
+import { declaration, expected } from './rules';
+
+const now = new Date('2026-04-05T09:00:00Z');
+const day = '2026-04-05';
+const many = (rows: unknown[] = []) => ({ findMany: async () => rows });
+const none = { findUnique: async () => null, count: async () => 0 };
+
+describe('X ve Z dökümü', () => {
+  it('kuver, zayi, ikram maliyeti, kupon, tartılı ürün ve paket aynı satıştan okunur', async () => {
+    const sale = { type: 'SALE' as const, staffName: 'Görevli', tableName: 'Masa', openedAt: new Date(+now - 5400000), closedAt: now, source: { kind: 'POS' }, externalId: 'a', soldAt: now, guestCount: 3,
+      total: 1600, serviceCharge: 600, nonRevenueTotal: 0, treatTotal: 100, discountTotal: 300,
+      items: [{ productKey: 'p', total: 1000, quantity: 0.125 }], payments: [{ method: 'CASH' }] };
+    const waste = { type: 'WASTE_LINE', actorName: 'Görevli', amount: 350, payload: { name: 'Ürün', quantity: 2, reason: 'Döküldü' } };
+    const tx = {
+      posTicket: { findMany: async ({ where }: { where: { closedAt?: unknown } }) => where.closedAt ?
+        [{ id: 'a', serviceChargeType: 'PER_GUEST', serviceChargeValue: 200, deliveries: [{ channel: 'MOBILE' }],
+          promoNotes: [{ applied: true, name: 'Deneme', mode: 'COUPON', amount: 300 }] }] : [] },
+      sale: many([sale]), posTicketPayment: { ...many(), groupBy: async () => [], ...none },
+      posRefund: { ...many(), ...none }, posAccountEntry: many(), posMenuItem: many([{ productKey: 'p' }]),
+      posTicketEvent: many([waste,waste,{ type: 'TREAT', amount: 100, payload: { cost: 65 } }]),
+      posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
+    };
+    const { stats } = await report(tx as never, { from: now, to: now, day, site: { tz: 'Europe/Istanbul' } } as never, now);
+    expect(stats.covers[0]).toMatchObject({ name: '200', quantity: 3, total: 600 });
+    expect(receiptTotal([sale, { type: 'RETURN', total: 100 }])).toBe(1500);
+    expect(stats.revenue).toBe(1000 + 3 * 200);
+    expect(stats.seating).toEqual([{ name: 'Masa', minutes: 90 }]);
+    expect(stats.staffDetail[0]).toMatchObject({ receipts: 1, average: 1600, perReceipt: 0.13, waste: 700, discount: 300, treat: 100 });
+    expect(stats.coverHours[0]).toMatchObject({ name: '12:00', average: 533, quantity: 3 });
+    expect(stats.kg).toBe(0.125);
+    expect(stats.platforms[0]).toMatchObject({ name: 'Mobil uygulama', total: 1600 });
+    expect(stats.waste[0]).toMatchObject({ name: 'Ürün · Döküldü', quantity: 4, total: 700 });
+    expect(stats.operations.find(o => o.type === 'TREAT')?.cost).toBe(65);
+    expect(stats.operations.find(o => o.reason === 'Kupon')?.total).toBe(300);
+  });
+
+  it('kalem ve ödeme hatalarını farklı hesaplar, servis ücretini hata saymaz', async () => {
+    const sale = { status: 'COMPLETED', total: 600, serviceCharge: 100, discountTotal: 0,
+      source: { kind: 'POS' }, items: [{ total: 500 }], payments: [{ amount: 600 }] };
+    const rows = await mismatches({ posCashMovement: many() } as never, 'b', [sale,
+      { ...sale, payments: [{ amount: 650 }] }, { ...sale, items: [{ total: 300 }] }] as never);
+    expect(rows.map(r => [r.types,r.diff])).toEqual([[['PAYMENTS'],50],[['ITEMS'],-200]]);
+  });
+
+  it('devir, tahsilat ve bahşiş Z cirosunu büyütmez, iadeyi bir defa düşer', async () => {
+    const tx = {
+      cashClosing: { findFirst: async () => null, create: jest.fn(async () => ({ id: 'd' })) },
+      salesSource: { findFirst: async () => ({ id: 's' }) }, posDayClose: { create: jest.fn() },
+      closingPaymentLine: { count: async () => 3, ...many(DEFAULT_PAYMENT_LINES.map(l => ({ ...l, id: l.kind, labelMatch: [] }))) },
+      cashClosingLine: { createMany: jest.fn() }, posDrawerSession: { update: jest.fn() },
+    };
+    const payments = [{ kind: 'CASH', amount: 800, tip: 0 },{ kind: 'CARD', amount: 600, tip: 50 },
+      { kind: 'MOBILE', amount: 500, tip: 10 }].map(p => ({ ...p, change: 0, name: p.kind, bankName: null, source: 'MANUAL', tendered: null }));
+    const refunds = [{ kind: 'CARD', amount: 100, status: 'SUCCESS' }];
+    const collections = [{ method: 'CASH', amount: 300 },{ method: 'CARD', amount: 200 }];
+    const system = expected(1000,[{ kind: 'DROP', amount: 400 }],80,payments,refunds,collections);
+    const count = declaration({ sessionId: 'a', cash: 1560, banks: [{ name: 'Bir',amount: 750 }], mobile: 510, carryOver: 0 },system);
+    await saveClosing(tx as never, {} as never, { opening: 1000, businessDate: new Date(day) } as never,
+      { payments, refunds, collections, revenue: 1700, receiptTotal: 1800 } as never,system,count,0,'Z',now);
+    expect(tx.posDayClose.create).toHaveBeenCalledWith({ data: expect.objectContaining({ cashTotal: 800,cardTotal: 500,total: 1800 }) });
+    expect(tx.cashClosing.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      systemSnapshot: expect.objectContaining({ cashAdjustment: -160, byLine: { CASH: 800, CARD: 500, ONLINE: 500 }, totalDiff: 0 }),
+    }) });
+    expect(tx.cashClosingLine.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
+      expect.objectContaining({ kind: 'CARD',declaredAmount: 500 }),expect.objectContaining({ kind: 'ONLINE',declaredAmount: 500 }),
+    ]) });
+  });
+});

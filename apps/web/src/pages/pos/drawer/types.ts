@@ -1,0 +1,52 @@
+export interface Choice { id: string; name: string; approve?: boolean }
+export interface OpenTicket extends Choice { openedAt: string; total: number; unpaid: number; stale: boolean }
+export interface Entry { id: string; actor: string; kind: string; amount: number; reason?: string; createdAt: string }
+export interface Expense { id: string; description: string; categoryId: string; createdAt: string; createdByName: string; amount: number; source: string }
+export interface State {
+  id: string; session: { id: string; opening: number; cashierId: string; cashier: string } | null;
+  closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
+  canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
+  control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number };
+  expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
+}
+export interface Count {
+  zNo?: string;
+  cash: number; card: number; mobile: number; banks: { name: string; amount: number }[];
+  totalDiff: number; diff: { cash: number; card: number; mobile: number };
+  system: { cash: number; card: number; mobile: number; courier: number; cashPayout: number; collections: number; expenses: number; flow: number; refund: number };
+  note?: string;
+}
+export interface Issue { types: string[]; id: string; receipt: string; diff: number; note?: string }
+export interface Group { name: string; quantity: number; total: number; percent: number }
+export interface Stats {
+  kg?: number;
+  staffDetail: { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number; average: number; perReceipt: number }[];
+  coverHours: (Group & { average: number })[];
+  seating: { name: string; minutes: number }[];
+  tableMinutes: number | null;
+  day: string; from: string; to: string; timezone: string; cards: { label: string; value: number; count?: boolean }[]; open: OpenTicket[]; average: number;
+  categories: Group[]; methods: Group[]; staff: Group[]; hours: Group[]; platforms: Group[]; channels: Group[]; tables: Group[]; covers: Group[]; waste: Group[]; reasons: Group[];
+  operations: { type: string; name: string; reason: string; quantity: number; staff: string; total: number; cost: number | null }[];
+  payments: { ticket: { number: number }; takenByName: string; createdAt: string; amount: number; tip: number; bankName?: string; name: string }[];
+}
+export interface Rules { noSaleLimit: number; treatPoints: number; deviation: number; resetStock: boolean }
+export interface Pulse {
+  timezone: string;
+  branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: Group[];
+  noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;
+  diff: number; closing?: string; z: { zNo: string; total: number }[];
+}
+export interface Panel {
+  stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
+  sessions: { id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; status?: string; snapshot?: Count }[];
+}
+export const localInput = (date: string, timeZone: string) => new Intl.DateTimeFormat('sv-SE', {
+  timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).format(new Date(date)).replace(' ', 'T');
+
+export function kurus(text: string) {
+  if (!/^-?\d+([,.]\d{0,2})?$/.test(text)) throw new Error('Tutarı en fazla iki ondalıkla girin.');
+  const [units, cents = ''] = text.replace('-', '').split(/[,.]/);
+  return (Number(units) * 100 + Number(cents.padEnd(2, '0'))) * (text.startsWith('-') ? -1 : 1);
+}
+export const decimal = (n: number) => (n / 100).toFixed(2).replace('.', ',');

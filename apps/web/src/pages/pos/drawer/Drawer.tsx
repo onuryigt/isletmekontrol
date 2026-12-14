@@ -1,0 +1,232 @@
+import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { useCallback, useEffect, useState } from 'react';
+import { errorText } from '../../../components/common';
+import { fmtMoney } from '../../../lib/format';
+import { newOpId, PosApi } from '../posApi';
+import { useLanguage } from '../terminalLanguage';
+import { OpenList, Report, Result, Timeline, wrap } from './Report';
+import { Count, decimal, Expense, kurus, localInput, State, Stats } from './types';
+
+export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
+type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void };
+
+export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
+  const { t } = useLanguage();
+  const [state, setState] = useState<State>();
+  const [tab, setTab] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [result, setResult] = useState<Count>();
+  const [stats, setStats] = useState<Stats>();
+  const [filter, setFilter] = useState({ from: '', to: '', terminalId: '', memberId: '' });
+  const [values, setValues] = useState<Record<string,string>>({});
+  const [focus, setFocus] = useState('opening');
+  const [move, setMove] = useState('IN');
+  const [why, setWhy] = useState('');
+  const [next, setNext] = useState('');
+  const [expense, setExpense] = useState<Expense>();
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('');
+  const [photo, setPhoto] = useState<File>();
+  const [manager, setManager] = useState('');
+  const [pin, setPin] = useState('');
+  const [banks, setBanks] = useState(['']);
+  const [count, setCount] = useState(true);
+  const [print, setPrint] = useState(false);
+  const [diffReason, setDiffReason] = useState('');
+  const [scope, setScope] = useState('shift');
+
+  const refresh = useCallback(async () => {
+    const data = await api.drawer.get<State>('/day-end');
+    setState(data);
+    setFocus(!data.session ? 'opening' : initial === 'expense' ? 'expense' : initial === 'close' ? 'coin0' : 'movement');
+    setValues(old => ({ opening: decimal(data.suggested ?? 0), ...old }));
+    setFilter(old => old.from ? old : { ...old, from: localInput(data.from, data.timezone), to: localInput(data.to, data.timezone) });
+  }, [api, initial]);
+  const run = useCallback(async (work: () => Promise<void>) => {
+    setError(''); setNotice(''); setBusy(true);
+    try { await work(); } catch (e) { setError(e instanceof Error && e.constructor === Error ? e.message : errorText(e)); } finally { setBusy(false); }
+  }, []);
+  useEffect(() => { void run(refresh); }, [run, refresh]);
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(lock, 10000);
+    return () => clearTimeout(timer);
+  }, [result, lock]);
+
+  const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
+  const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
+    onFocus={() => setFocus(key)} onChange={e => set(key, e.target.value)} inputProps={{ inputMode: 'decimal' }}
+    sx={{ minWidth: 105, flex: 1, '& input': { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}/>;
+  const keypad = <Box aria-label="Tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 0.75 }}>
+    {['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k => <Button variant="outlined" key={k} sx={{ minHeight: 46, fontSize: 19 }}
+      onClick={() => {
+        const prev = values[focus] ?? '';
+        const raw = k === '⌫' ? prev.slice(0,-1) : (prev === '0,00' ? '' : prev) + k;
+        if ((focus.startsWith('coin') ? /^\d{0,6}$/ : /^-?\d{0,8}([,.]\d{0,2})?$/).test(raw)) set(focus, raw);
+      }}>{k}</Button>)}
+  </Box>;
+  const view = state && !state.session && !['history','report'].includes(tab) ? 'cash' : tab;
+  const path = '/drawers/' + state?.id;
+  const switchTab = (v: DrawerView) => {
+    setTab(v); setError(''); setNotice(''); setWhy('');
+    setFocus(v === 'expense' ? 'expense' : v === 'close' ? (count ? 'coin0' : 'cash') : state?.session ? 'movement' : 'opening');
+  };
+  const changeExpense = (row?: Expense) => {
+    setExpense(row); setCategory(row?.categoryId ?? ''); setDescription(row?.description ?? '');
+    set('expense', row ? decimal(row.amount) : ''); setWhy(''); setPhoto(undefined); setManager(''); setPin('');
+    if (row) switchTab('expense');
+  };
+  const saveExpense = (remove: boolean) => run(async () => {
+    const body = { id: expense?.id, reason: why, remove, description, categoryId: category || state?.categories[0]?.id,
+      amount: remove ? undefined : kurus(values.expense ?? ''), approval: manager ? { membershipId: manager, pin } : undefined };
+    const saved = await api.drawer.post<{ id: string }>(path + '/expenses', body);
+    changeExpense(); await refresh();
+    if (photo && !remove) await api.drawer.photo(saved.id, photo);
+    setNotice(t('Gider kaydedildi.', 'Expense saved.'));
+  });
+  const expenseList = state && <Stack spacing={1}>
+    <Typography variant="h6">{t('Kasadan giderler','Register expenses')}</Typography>
+    {!state.expenses.length && <Typography color="text.secondary">{t('Henüz gider yok.','No expenses yet.')}</Typography>}
+    {state.expenses.map(r => <Box key={r.id} sx={{ ...wrap, borderBottom: 1, borderColor: 'divider', py: 1 }}>
+      <Box sx={{ flex: 1 }}><b>{r.description}</b><Typography variant="body2">{r.createdByName} · {localInput(r.createdAt,state.timezone).replace('T',' ')}</Typography></Box>
+      <b>{fmtMoney(r.amount)}</b>
+      {r.source === 'POS' && <Button onClick={() => changeExpense(r)}>{t('Düzenle','Edit')}</Button>}
+    </Box>)}
+  </Stack>;
+  const x = (printing = false, mode = scope) => run(async () => {
+    const q = new URLSearchParams({ scope: mode });
+    if (mode === 'branch') for (const [k,v] of Object.entries(filter)) if (v) q.set(k,v);
+    if (printing) q.set('print','yes');
+    setStats(await api.drawer.get<Stats>('/reports/x?' + q));
+    setScope(mode);
+    if (printing) setNotice('X raporu yazdırma kuyruğunda.');
+  });
+  const s = state?.session;
+  const control = state?.control;
+  const blocked = control && !!(control.open.length || control.pending || control.pendingVoid || control.couriers || control.approvals);
+  const coins = (state?.denominations ?? []).map((value,i) => ({ value, count: Number(values['coin'+i] || 0) }));
+  const end = () => run(async () => {
+    const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
+    setResult(await api.drawer.post<Count>('/day-end', {
+      sessionId: s?.id, reason: diffReason, print, banks: rows, carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
+      ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
+    }));
+  });
+
+  return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : result ? lock : dismiss} aria-labelledby="drawer-title">
+    <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
+      {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + fmtMoney(s.opening)}/>}</DialogTitle>
+    {!result && state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { switchTab(v); if (v === 'report') void x(); }}>
+      <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
+      <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
+      {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
+      {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}
+    </Tabs>}
+    <DialogContent dividers>
+      {busy && <CircularProgress size={24}/>}
+      {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
+      {notice && <Alert severity="success">{notice}</Alert>}
+      {result ? <Result data={result}/> : state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+        {view === 'report' && <Stack spacing={2}>
+          <Box sx={wrap}>
+            {(['from','to'] as const).map((k,i) => <TextField key={k} type="datetime-local" label={i ? 'Bitiş' : 'Başlangıç'} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}/>)}
+            {(['memberId','terminalId'] as const).map((k,i) => <TextField key={k} select sx={{ minWidth: 140 }} label={i ? 'Terminal' : 'Personel'} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}>
+              <MenuItem value="">{t('Tümü','All')}</MenuItem>{(i ? state.terminals : state.people).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
+            </TextField>)}
+            <Button variant="contained" onClick={() => x(false, 'branch')}>{t('Filtrele','Filter')}</Button>
+            <Button onClick={() => x(false,'shift')}>{t('Vardiyam','My shift')}</Button><Button onClick={() => x(true)}>{t('Yazdır','Print')}</Button>
+          </Box>
+          {stats && <Report data={stats}/>}
+        </Stack>}
+        {view === 'history' && <Timeline rows={state.timeline} tz={state.timezone}/>}
+        {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 236px' } }}>
+          <Stack spacing={2}>
+            {view === 'cash' && (!s ? state.closed ? <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert> : <>
+              <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
+              {input('opening', t('Açılış tutarı (₺)','Opening amount (₺)'))}
+              {state.suggested !== null && <Alert severity={decimal(state.suggested) === values.opening ? 'info' : 'warning'}>
+                {decimal(state.suggested) !== values.opening && 'Açılış tutarı farklı. '}Önceki kapanışta bırakılan {fmtMoney(state.suggested)}</Alert>}
+              <Button variant="contained" onClick={() => run(async () => {
+                await api.drawer.post(path + '/open', { opening: kurus(values.opening) });
+                await refresh(); setNotice(t('Kasa açıldı. Nakit ödeme alabilirsiniz.','Register open. Cash payments are available.'));
+              })}>{t('Kasayı aç','Open register')}</Button>
+            </> : <>
+              <Box sx={wrap}>
+                {['IN','OUT','DROP','HANDOVER',...(state.canOpenDrawer ? ['NO_SALE'] : [])].map((k,i) =>
+                  <Button key={k} variant={move === k ? 'contained' : 'outlined'} onClick={() => { setMove(k); setFocus('movement'); }}>{[t('Para girişi','Cash in'),t('Para çıkışı','Cash out'),t('Ara çekim','Cash drop'),t('Vardiya devri','Handover'),t('Çekmeceyi aç','Open drawer')][i]}</Button>)}
+              </Box>
+              {move === 'HANDOVER' ? <TextField select label={t('Yeni kasiyer','New cashier')} value={next} onChange={e => setNext(e.target.value)}>
+                {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
+              </TextField> : move !== 'NO_SALE' && input('movement',t('Tutar (₺)','Amount (₺)'))}
+              <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
+              <Button variant="contained" disabled={!why.trim()} onClick={() => run(async () => {
+                if (move === 'NO_SALE') {
+                  const command = await api.drawer.post<{ status: string }>('/drawer/open', { reason: move, note: why, clientRequestId: newOpId() });
+                  setNotice('Çekmece komutu · ' + command.status);
+                } else {
+                  await api.drawer.post(path + '/movements', { kind: move, reason: why, ...(move === 'HANDOVER' ? { cashierId: next } : { amount: kurus(values.movement ?? '') }) });
+                  if (move === 'HANDOVER') return lock();
+                  setNotice(t('Kasa hareketi kaydedildi.','Register movement recorded.'));
+                }
+                setWhy(''); set('movement',''); await refresh();
+              })}>{move === 'NO_SALE' ? t('Açma isteği gönder','Request opening') : t('Kaydet','Save')}</Button>
+            </>)}
+            {view === 'expense' && <>
+              <Box sx={wrap}>{state.categories.map(c => <Chip key={c.id} label={c.name} onClick={() => { setCategory(c.id); if (!description) setDescription(c.name); }}
+                color={(category || state.categories[0]?.id) === c.id ? 'primary' : 'default'}/>)}</Box>
+              <TextField label={t('Açıklama','Description')} required value={description} onChange={e => setDescription(e.target.value)}/>
+              {input('expense',t('Gider tutarı (₺)','Expense amount (₺)'))}
+              <Button component="label">{photo?.name ?? t('Fiş fotoğrafı ekle','Add receipt photo')}<input hidden type="file" accept="image/*" capture="environment" onChange={e => setPhoto(e.target.files?.[0])}/></Button>
+              {expense && <>
+                <TextField label={t('Değişiklik / silme gerekçesi','Reason for editing or deleting')} value={why} onChange={e => setWhy(e.target.value)}/>
+                {!state.canApprove && <Box sx={wrap}>
+                  <TextField select label={t('Onaylayan','Approver')} value={manager} sx={{ minWidth: 150 }} onChange={e => setManager(e.target.value)}>
+                    {state.people.filter(p => p.approve && p.id !== memberId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
+                  </TextField>
+                  <TextField type="password" label={t('Yönetici PIN','Manager PIN')} value={pin} onChange={e => setPin(e.target.value)}/>
+                </Box>}
+              </>}
+              <Box sx={wrap}>
+                <Button variant="contained" onClick={() => saveExpense(false)}>{expense ? t('Düzeltmeyi onayla','Approve edit') : t('Gider ekle','Add expense')}</Button>
+                {expense && <><Button color="error" onClick={() => saveExpense(true)}>{t('Silmeyi onayla','Approve deletion')}</Button><Button onClick={() => changeExpense()}>{t('Vazgeç','Cancel')}</Button></>}
+              </Box>
+              {expenseList}
+            </>}
+            {view === 'close' && control && <>
+              <Typography variant="h6">{t('1 · Kapanış kontrolleri','1 · Closing checks')}</Typography>
+              <OpenList rows={control.open}/>
+              <Box sx={wrap}>{[t('Bekleyen ödeme / iade','Pending payment / refund'),t('Cihaz iptali','Device reversal'),t('Yönetici onayı','Manager approval'),t('Kurye nakdi bekliyor','Pending courier cash'),t('Tutarı tutmayan fiş','Receipt mismatch'),t('Entegrasyonsuz ödeme','Manual payment')].map((label,i) => {
+                const n = [control.pending, control.pendingVoid, control.approvals, control.couriers ?? 0, control.issues, control.manual][i];
+                return <Chip key={label} color={n ? i < 4 ? 'error' : 'warning' : 'success'} label={label + ' · ' + n}/>;
+              })}</Box>
+              {blocked && <Alert severity="warning">{t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
+              {expenseList}<Button onClick={() => switchTab('expense')}>{t('Gider ekle','Add expense')}</Button>
+              <Typography variant="h6">{t('2 · Kör sayım','2 · Blind count')}</Typography>
+              <FormControlLabel control={<Checkbox checked={count} onChange={e => { setCount(e.target.checked); setFocus(e.target.checked ? 'coin0' : 'cash'); }}/>} label={t('Küpür adediyle say','Count by denomination')}/>
+              {count ? <><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 1.5 }}>
+                {coins.map((c,i) => input('coin'+i, fmtMoney(c.value) + ' × adet'))}
+              </Box><b>Sayılan nakit {fmtMoney(coins.reduce((a,c) => a + c.value * (c.count || 0),0))}</b></> : input('cash',t('Nakit (₺)','Cash (₺)'))}
+              {banks.map((b,i) => <Box key={i} sx={wrap}>
+                <TextField size="small" label={t('Banka adı','Bank name')} value={b} onChange={e => setBanks(banks.map((v,j) => i === j ? e.target.value : v))}/>
+                {input('bank'+i,t('Kart (₺)','Card (₺)'))}
+              </Box>)}
+              <Box sx={wrap}><Button onClick={() => setBanks([...banks,''])}>{t('Banka ekle','Add bank')}</Button>{banks.length > 1 && <Button onClick={() => setBanks(banks.slice(0,-1))}>{t('Son bankayı kaldır','Remove last bank')}</Button>}</Box>
+              {input('mobile',t('Mobil ödeme (₺)','Mobile payment (₺)'))}{input('carry',t('Kasada bırakılan (₺)','Float left (₺)'))}
+              <Typography variant="h6">{t('3 · Gün sonu','3 · Day end')}</Typography>
+              <TextField label={t('Fark varsa gerekçesi','Reason for any difference')} value={diffReason} onChange={e => setDiffReason(e.target.value)}/>
+              <FormControlLabel control={<Checkbox checked={print} onChange={e => setPrint(e.target.checked)}/>} label={t('Kapanış fişini yazdır','Print closing receipt')}/>
+              <Button color="primary" variant="contained" disabled={!!blocked} onClick={end}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
+            </>}
+          </Stack>
+          {!state.closed && <Box sx={{ position: { md: 'sticky' }, top: 0, alignSelf: 'start' }}>{keypad}</Box>}
+        </Box>}
+      </Box>}
+    </DialogContent>
+    <DialogActions>
+      {!result && <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>}
+      <Button disabled={busy} onClick={result ? lock : dismiss}>{result ? t('PIN ekranına dön','Return to PIN') : t('Kapat','Close')}</Button>
+    </DialogActions>
+  </Dialog>;
+}

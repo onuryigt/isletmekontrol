@@ -61,3 +61,11 @@ import { PosStaffPointsService } from './staff-points.service';
 (POS_CONTROLLERS as unknown[]).unshift(PosStaffAccountReportsController);
 (POS_CONTROLLERS as unknown[]).push(PosPaymentExtrasTerminalController, MyStaffPointsController, PosStaffPointsAdminController);
 (POS_PROVIDERS as unknown[]).push(PosAccountsService, PosStaffPointsService, PosStaffAccountReportsService);
+
+// POS-8 kasa vardiyası, X ve gün sonu
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { DrawerController, DrawerErrors, DrawerPanelController } from './drawer/drawer.controller';
+import { DrawerService } from './drawer/drawer.service';
+import { FiscalEnd, MemoryFiscalEnd } from './drawer/fiscal';
+(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController);
+(POS_PROVIDERS as unknown[]).push(DrawerService, { provide: FiscalEnd, useClass: MemoryFiscalEnd }, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });

@@ -184,6 +184,7 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
 
   const home: TerminalHome = { terminal, staff: [{ membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY', locked: false }], settings: cfg };
   const routes: Record<string, Route> = {
+    'GET /pos/drawers/status': { open: true },
     'GET /pos/terminal': home,
     'GET /pos/session': { staff: session.staff, terminal },
     'GET /pos/terminal/settings': cfg,

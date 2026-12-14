@@ -3595,6 +3595,7 @@ enum ExpensePaymentMethod {
 }
 
 enum ExpenseSource {
+  POS
   MANUAL
   /// Sabit maliyet "ödendi" işaretlenince oluştu.
   RECURRING
@@ -9396,4 +9397,59 @@ model PosDailyLimit {
   @@id([branchId, itemId])
   @@index([accountId])
   @@map("pos_daily_limits")
+}
+
+// POS-8. Şubenin ortak kasası, kasiyer devirleri hareketlerde tutulur.
+model PosDrawer {
+  id           String @id @default(uuid()) @db.Uuid
+  accountId    String @map("account_id") @db.Uuid
+  branchId     String @unique @map("branch_id") @db.Uuid
+  noSaleLimit  Int @default(3) @map("no_sale_limit")
+  treatPoints  Int @default(5) @map("treat_points")
+  deviation    Int @default(50)
+  resetStock   Boolean @default(false) @map("reset_stock")
+
+  @@unique([accountId, id])
+  @@map("pos_drawers")
+}
+
+model PosDrawerSession {
+  id           String @id @default(uuid()) @db.Uuid
+  accountId    String @map("account_id") @db.Uuid
+  branchId     String @map("branch_id") @db.Uuid
+  drawerId     String @map("drawer_id") @db.Uuid
+  terminalId   String @map("terminal_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  cashierId    String @map("cashier_id") @db.Uuid
+  cashier      String
+  openedAt     DateTime @default(now()) @map("opened_at")
+  openedBy     String @map("opened_by")
+  opening      Int
+  counted      Int?
+  carryOver    Int? @map("carry_over")
+  closedAt     DateTime? @map("closed_at")
+  closedBy     String? @map("closed_by")
+  snapshot     Json?
+
+  @@unique([accountId, id])
+  @@unique([branchId, businessDate])
+  @@map("pos_drawer_sessions")
+}
+
+model PosCashMovement {
+  id           String @id @default(uuid()) @db.Uuid
+  accountId    String @map("account_id") @db.Uuid
+  branchId     String @map("branch_id") @db.Uuid
+  sessionId    String? @map("session_id") @db.Uuid
+  memberId     String @map("member_id") @db.Uuid
+  actor        String
+  kind         String
+  amount       Int @default(0)
+  reason       String?
+  reference    String? @db.Uuid
+  detail       Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountId, branchId, createdAt])
+  @@map("pos_cash_movements")
 }

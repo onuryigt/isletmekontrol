@@ -29,6 +29,7 @@ import { useLanguage } from './terminalLanguage';
 
 export interface PosShell {
   /** Önceki adisyonlar ekranı. */
+  onDrawer?(view: 'cash' | 'expense' | 'close'): void;
   onHistory?(): void;
   /** Ürün satış durumu (tükendi), yetkiliyse. */
   onStockOut?(): void;
@@ -72,6 +73,12 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
   if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: 'Adisyon işlemleri', hint: 'F6 · taşı, birleştir, indirim, ikram, iptal', icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
   if (!locked && shell?.onStockOut) items.push({ key: 'stock', label: 'Ürün satış durumu (tükendi)', icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onStockOut });
   if (!locked && shell?.onLimits) items.push({ key: 'limits', label: 'Günlük satış sınırı', icon: <FactCheckOutlinedIcon />, run: shell.onLimits });
+  const { t: tr } = useLanguage();
+  if (!locked && shell?.onDrawer) items.push(
+    { key: 'cash', label: tr('Kasa ve vardiya','Register and shift'), icon: <CreditCardOutlinedIcon />, run: () => shell.onDrawer?.('cash') },
+    { key: 'expenses', label: tr('Giderler','Expenses'), icon: <ReceiptLongOutlinedIcon />, run: () => shell.onDrawer?.('expense') },
+    { key: 'end', label: tr('Gün sonu ve raporlar','Day end and reports'), icon: <FactCheckOutlinedIcon />, run: () => shell.onDrawer?.('close') },
+  );
   items.push(...extra);
   if (locked || shell?.canManage) items.push({ key: 'terminal', label: 'Terminal ayarları', hint: 'Panelde açılır', icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });
   if (!locked && shell?.canManage) items.push({ key: 'opslog', label: 'İşlem günlüğü', hint: 'Panelde açılır', icon: <FactCheckOutlinedIcon />, run: () => shellNav.go(PANEL_OPS_LOG) });
