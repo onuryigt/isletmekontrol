@@ -3,7 +3,7 @@
  * personel telefonu (`/me/staff-points`), panelde personel puanı ve cari /
  * personel / sadakat raporları (`/pos-admin/...`).
  */
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -193,7 +193,7 @@ export class PosStaffAccountReportsController {
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
-    return file.body;
+    return Buffer.isBuffer(file.body) ? new StreamableFile(file.body, { type: file.mime, length: file.body.length }) : file.body;
   }
 
   @Get('point-sales')
@@ -206,6 +206,24 @@ export class PosStaffAccountReportsController {
   @RequirePermission('SALES_VIEW')
   async staffConsumption(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
     return this.out(access, 'staff-consumption', q, res, await this.reports.staffConsumption(access, q));
+  }
+
+  @Get('loyalty-cards')
+  @RequirePermission('LOYALTY_MANAGE')
+  async loyaltyCards(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto) {
+    return this.reports.loyaltyCards(access, q);
+  }
+
+  @Get('loyalty-activity')
+  @RequirePermission('LOYALTY_MANAGE')
+  async loyaltyActivity(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto) {
+    return this.reports.loyaltyActivity(access, q);
+  }
+
+  @Get('loyalty-tickets')
+  @RequirePermission('SALES_VIEW')
+  async loyaltyTickets(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
+    return this.out(access, 'loyalty-tickets', q, res, await this.reports.loyaltyTickets(access, q));
   }
 
   @Get('loyalty-products')

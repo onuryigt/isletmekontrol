@@ -39,7 +39,9 @@ import {
   toCsv,
   useReport,
 } from '../../../lib/posPayments';
-import { useSession } from '../../../lib/session';
+import { canAny } from '../../../lib/permissions';
+import { moduleOn } from '../../../lib/modules';
+import { useAccess, useSession } from '../../../lib/session';
 
 type Row = Record<string, unknown>;
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
@@ -95,6 +97,9 @@ function OfflineMark({ r }: { r: Row }) {
   if (!r.offline) return null;
   return <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" title={str(r.clientAt) ? `Cihazda alındı: ${fmtDateTime(String(r.clientAt))}` : 'Çevrimdışı alındı, bağlantı gelince işlendi.'} sx={{ mt: 0.5, height: 22 }} />;
 }
+
+const consentLabels: Record<string, string> = { yes:'Evet', no:'Hayır', unknown:'Bilgi yok' };
+const activityStatus: Record<string, string> = { SUCCESS: 'İşlendi', VOIDED: 'Geri alındı', PENDING: 'Beklemede', FAILED: 'Reddedildi' };
 
 const COLUMNS: Record<ReportTab, Col[]> = {
   payments: [
@@ -172,6 +177,32 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'by', label: 'Personel', cell: (r) => str(r.staffName) ?? '–' },
     { key: 'amount', label: 'Tutar', align: 'right', cell: (r) => money(r.amount) },
   ],
+  'loyalty-cards': [
+    { key: 'customer', label: 'Müşteri', cell: r => str(r.customer), csv: r => str(r.customer) },
+    { key: 'code', label: 'Kart kodu', cell: r => str(r.code), csv: r => str(r.code) },
+    { key: 'email', label: 'E-posta', cell: r => str(r.email) || '–', csv: r => str(r.email) },
+    { key: 'verified', label: 'Doğrulandı', cell: r => consentLabels[String(r.verified)], csv: r => consentLabels[String(r.verified)] },
+    { key: 'campaign', label: 'İzin', cell: r => consentLabels[String(r.campaign)], csv: r => consentLabels[String(r.campaign)] },
+  ],
+  'loyalty-activity': [
+    { key: 'at', label: 'Tarih', cell: r => when(r.createdAt), csv: r => str(r.createdAt) },
+    { key: 'customer', label: 'Müşteri', cell: r => str(r.customer), csv: r => str(r.customer) },
+    { key: 'kind', label: 'Hareket', cell: r => str(r.kind), csv: r => str(r.kind) },
+    { key: 'status', label: 'Durum', cell: r => activityStatus[String(r.status)], csv: r => activityStatus[String(r.status)] },
+    { key: 'points', label: 'Bakiye değişimi', cell: r => num(r.points) ?? '–', csv: r => num(r.points) },
+    { key: 'amount', label: 'İşlem tutarı', cell: r => money(r.amount), csv: r => tlOf(r.amount) },
+    { key: 'receipt', label: 'Fiş', cell: r => r.saleId ? <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`}>Fişi aç</Link> : '–' },
+  ],
+  'loyalty-tickets': [
+    { key: 'at', label: 'Tarih', cell: r => when(r.createdAt), csv: r => str(r.createdAt) },
+    { key: 'ticket', label: 'Adisyon no', cell: r => <TicketLink r={r} />, csv: r => num(r.ticketNumber) },
+    { key: 'customer', label: 'Müşteri', cell: r => sub(str(r.customer), str(r.branchName)), csv: r => str(r.customer) },
+    { key: 'mode', label: 'Mod', cell: r => str(r.mode), csv: r => str(r.mode) },
+    { key: 'discount', label: 'Sadakat indirimi', align: 'right', cell: r => money(r.discount), csv: r => tlOf(r.discount) },
+    { key: 'refunded', label: 'İade', align: 'right', cell: r => money(r.refunded), csv: r => tlOf(r.refunded) },
+    { key: 'amount', label: 'Fiş toplamı', align: 'right', cell: r => money(r.amount), csv: r => tlOf(r.amount) },
+    { key: 'actions', label: 'İşlemler', cell: r => <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`}>Fişi aç</Link> },
+  ],
   'point-sales': [
     { key: 'at', label: 'Zaman', cell: (r) => when(pick(r, 'createdAt', 'date')), csv: (r) => str(pick(r, 'createdAt', 'date')) },
     { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} />, csv: (r) => str(r.ticketNumber) },
@@ -234,6 +265,9 @@ const EMPTY_TEXT: Record<ReportTab, string> = {
   unpaid: 'Bu aralıkta ödenmez ile kapanan adisyon yok.',
   pending: 'Bekleyen kart ödemesi yok.',
   'cash-diffs': 'Bu aralıkta kasa farkı yok: çevrimdışı alınan bütün nakit adisyonlara işlendi.',
+  'loyalty-cards': 'Bu süzgeçlere uyan sadakat kartı yok.',
+  'loyalty-activity': 'Bu süzgeçlere uyan sadakat hareketi yok.',
+  'loyalty-tickets': 'Bu aralıkta müşteri sadakat indirimi yok.',
   'point-sales': 'Bu aralıkta puanla satış yok.',
   'staff-consumption': 'Bu aralıkta personel tüketimi yok.',
   'loyalty-products': 'Bu aralıkta sadakat indirimi alan ürün yok.',
@@ -249,6 +283,8 @@ interface ReportBranch {
 
 export function PosPaymentReportsPage() {
   const { api, accountId } = useSession();
+  const { data: access } = useAccess();
+  const activityAllowed = moduleOn(access, 'LOYALTY') && canAny(access, ['LOYALTY_MANAGE']);
   const [params, setParams] = useSearchParams();
   const f = useMemo(() => parseReportFilters(params), [params]);
   const branches = useQuery({ queryKey: ['pos-report-branches', accountId], queryFn: () => api.get<ReportBranch[]>('/me/branches?permission=SALES_VIEW'), enabled: !!accountId });
@@ -262,7 +298,10 @@ export function PosPaymentReportsPage() {
   const [matching, setMatching] = useState<Row | null>(null);
   const businessId = branch?.businessId ?? (businesses.some((b) => b.id === pickedBusiness) ? pickedBusiness : businesses[0]?.id);
   const rangeOk = f.from <= f.to;
-  const path = reportPath(f, businessId);
+  // Telefon tarayıcı geçmişine yazılmasın.
+  const [activitySearch, setActivitySearch] = useState('');
+  const [emailSearch, setEmailSearch] = useState('');
+  const path = reportPath(f, businessId, f.tab === 'loyalty-cards' ? { q:emailSearch } : f.tab === 'loyalty-activity' ? { q: activitySearch } : {});
   const report = useReport(path, !!businessId && rangeOk);
   const menu = usePosMenu(f.tab === 'loyalty-products' ? businessId : undefined);
 
@@ -282,6 +321,8 @@ export function PosPaymentReportsPage() {
   const rows = reportRows(report.data);
   const count = report.data?.count ?? report.data?.total ?? rows.length;
   const pages = Math.max(1, Math.ceil(count / REPORT_PAGE_SIZE));
+  const offset = (Math.min(f.page, pages) - 1) * REPORT_PAGE_SIZE;
+  const visibleRows = isPaged(f.tab) ? rows : rows.slice(offset, offset + REPORT_PAGE_SIZE);
   const cols = COLUMNS[f.tab];
   const label = REPORT_TABS.find((t) => t.value === f.tab)!.label;
   // POS-10b: "sonra eşle" kart ödemesi varsa satırda "Eşle".
@@ -294,8 +335,8 @@ export function PosPaymentReportsPage() {
         <Alert severity="info">Satışlarını görebileceğiniz bir şube yok.</Alert>
       ) : (
         <>
-          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-            {REPORT_TABS.map((t) => (
+          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+            {REPORT_TABS.filter(t => !['loyalty-cards','loyalty-activity'].includes(t.value) || activityAllowed || f.tab === t.value).map((t) => (
               <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
           </Tabs>
@@ -317,12 +358,30 @@ export function PosPaymentReportsPage() {
                 </MenuItem>
               ))}
             </TextField>
-            {f.tab !== 'pending' && f.tab !== 'accounts' && (
+            {f.tab !== 'pending' && f.tab !== 'accounts' && f.tab !== 'loyalty-cards' && (
               <>
                 <TextField size="small" type="date" label="Başlangıç" value={f.from} onChange={(e) => e.target.value && update({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField size="small" type="date" label="Bitiş" value={f.to} onChange={(e) => e.target.value && update({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} error={!rangeOk} />
               </>
             )}
+            {f.tab === 'loyalty-cards' && <>
+              <TextField size="small" label="Ad, kart veya izinli e-posta" value={emailSearch} onChange={e => { setEmailSearch(e.target.value); update({ page:1 }); }}/>
+              {(['verified','campaign'] as const).map(key => <TextField key={key} select size="small"
+                label={key === 'verified' ? 'E-posta doğrulaması' : 'Kampanya izni'} value={f[key] ?? ''} onChange={e => update({ [key]:e.target.value })}>
+                <MenuItem value="">Tümü</MenuItem>
+                {Object.entries(consentLabels).map(([value,label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+              </TextField>)}
+            </>}
+            {f.tab === 'loyalty-activity' && <>
+              <TextField size="small" label="Müşteri adı veya telefon" value={activitySearch} onChange={e => { setActivitySearch(e.target.value); update({ page: 1 }); }}/>
+              <TextField select size="small" label="Hareket durumu" value={f.state} onChange={e => update({ state:e.target.value })}>
+                <MenuItem value="">Tümü</MenuItem>
+                {Object.entries(activityStatus).map(([key,label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
+              </TextField>
+            </>}
+            {f.tab === 'loyalty-tickets' && <TextField size="small" label="Müşteri veya adisyon no" value={f.q ?? ''} onChange={e => update({ q: e.target.value })} />}
+            {f.tab === 'staff-consumption' && <Button component={RouterLink} to={`/panel/satis-raporlari/treats?from=${f.from}&to=${f.to}&branchId=${f.branchId}`}>İkramlar</Button>}
+            {f.tab === 'payments' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name="pos-odemeler" disabled={!businessId || !rangeOk} xlsx />}
             <TabFilters f={f} data={report.data} categories={(menu.data?.categories ?? []).filter((c) => !c.archived)} update={update} />
             <Box sx={{ flex: 1 }} />
             {isPaged(f.tab) ? (
@@ -333,6 +392,7 @@ export function PosPaymentReportsPage() {
           </Stack>
           {!rangeOk && <Alert severity="warning" sx={{ mb: 2 }}>Başlangıç bitişten sonra olamaz.</Alert>}
           <Box role="tabpanel" id="pr-panel" aria-labelledby={`pr-tab-${f.tab}`}>
+            {f.tab === 'loyalty-cards' && <Typography variant="body2" sx={{ mb:1 }}>Yalnızca doğrulanmış ve kampanya izni bulunan adresler gösterilir. Şube seçimi o şubede hareketi olan kartları getirir.</Typography>}
             <Totals tab={f.tab} data={report.data} />
             <ErrorAlert error={report.error} />
             {report.isPending && rangeOk ? (
@@ -354,7 +414,7 @@ export function PosPaymentReportsPage() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {rows.map((r, i) => (
+                      {visibleRows.map((r, i) => (
                         <TableRow key={String(r.id ?? i)} sx={r.deleted ? { opacity: 0.65 } : undefined}>
                           {cols.map((c) => (
                             <TableCell key={c.key} align={c.align} sx={c.align === 'right' ? numeric : undefined}>
@@ -502,6 +562,8 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
     m('listValue', 'Liste değeri');
     m('cost', 'Maliyet');
     m('discount', 'Toplam indirim');
+    m('refunded', 'İade');
+    m('netDiscount', 'Net sadakat indirimi');
     m('productRevenue', 'Ürün cirosu');
     m('debt', 'Toplam borç');
     m('credit', 'Toplam alacak');
@@ -534,7 +596,7 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
   );
 }
 
-function CsvButton({ path, name, disabled }: { path: string; name: string; disabled?: boolean }) {
+function CsvButton({ path, name, disabled, xlsx }: { xlsx?: boolean; path: string; name: string; disabled?: boolean }) {
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -549,7 +611,7 @@ function CsvButton({ path, name, disabled }: { path: string; name: string; disab
           setBusy(true);
           setError(null);
           try {
-            const file = await api.download(path, `${name}.csv`);
+            const file = await api.download(path, `${name}.${xlsx ? 'xlsx' : 'csv'}`);
             saveBlob(file.blob, file.filename);
           } catch (e) {
             setError(e);
@@ -558,7 +620,7 @@ function CsvButton({ path, name, disabled }: { path: string; name: string; disab
           }
         }}
       >
-        CSV indir
+        {xlsx ? 'XLSX indir' : 'CSV indir'}
       </Button>
       {!!error && (
         <Box sx={{ mt: 1 }}>

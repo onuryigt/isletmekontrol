@@ -32,6 +32,7 @@ import {
 import { Fragment, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { ReportComparison } from '../sales-reports/ReportComparison';
 import { BarChart } from '../../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
@@ -492,6 +493,12 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
               </Grid>
             )}
           </Grid>
+          {d.buckets.some(b => b.revenue === null) && <Typography variant="body2">Ciro kaydı olmayan dönemlerde gelir serisi boş bırakılır.</Typography>}
+          {d.buckets.some(b => b.revenue !== null) && <ReportComparison title="Gelir ve gider" kind="money"
+            labels={d.buckets.map(b => b.label)} series={[
+              { name: 'Ciro', values: d.buckets.map(b => b.revenue ?? Number.NaN) },
+              { name: 'Gider', values: d.buckets.map(b => b.total) },
+            ]}/>}
           {d.total.amount === 0 ? (
             <EmptyState title="Bu aralıkta gider yok" text="Tarih aralığını ya da şubeyi değiştirin." />
           ) : (

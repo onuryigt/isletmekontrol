@@ -325,6 +325,8 @@ describe('ödeme raporları', () => {
     });
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('status') === 'FAILED' && c.query.get('deleted') === 'include')).toBe(true));
 
+    await user.click(screen.getByRole('button', { name: 'XLSX indir' }));
+    await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some(c => c.query.get('format') === 'xlsx' && c.query.get('status') === 'FAILED')).toBe(true));
     await user.click(screen.getByRole('button', { name: 'CSV indir' }));
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('format') === 'csv')).toBe(true));
     const csv = api.find('GET', '/pos-admin/reports/payments').find((c) => c.query.get('format') === 'csv')!;
@@ -373,6 +375,15 @@ describe('ödeme raporları', () => {
     await user.click(await screen.findByRole('option', { name: 'Yalnız çevrimdışı alınanlar' }));
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('offline') === 'only')).toBe(true));
     expect(new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '').get('cevrimdisi')).toBe('only');
+    await user.click(screen.getByLabelText('Kart eşleme'));
+    await user.click(await screen.findByRole('option', { name: 'Eşlenecek' }));
+    await user.click(screen.getByRole('button', { name: 'XLSX indir' }));
+    await waitFor(() => {
+      const file = api.find('GET', '/pos-admin/reports/payments').find(c => c.query.get('format') === 'xlsx');
+      expect(file?.query.get('offline')).toBe('only');
+      expect(file?.query.get('match')).toBe('UNMATCHED');
+      expect(file?.query.has('limit')).toBe(false);
+    });
 
     await user.click(within(await screen.findByRole('table', { name: 'Ödemeler' })).getByRole('button', { name: /^Kart ödemesini eşle: fiş 43/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Kart ödemesini eşle' });
@@ -387,6 +398,9 @@ describe('ödeme raporları', () => {
     expect(within(diffs).getByText('Kasada fazla')).toBeInTheDocument();
     expect(within(diffs).getByText('Adisyon başka cihazda kapandı')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Özet' })).toHaveTextContent('1 kayıt · ₺20,00');
-    expect(new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '').get('sekme')).toBe('kasa-farki');
+    const params = new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '');
+    expect(params.get('sekme')).toBe('kasa-farki');
+    expect(params.has('cevrimdisi')).toBe(false);
+    expect(params.has('esleme')).toBe(false);
   });
 });

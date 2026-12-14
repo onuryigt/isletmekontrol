@@ -177,6 +177,7 @@ describe('genel bakış ekranı', () => {
     expect(within(hero).getByText(/Bu saatte beklenen ₺2\.000/)).toBeInTheDocument();
 
     // Saatlik grafik: üzerine gelince o saatin iki tutarı; tablo görünümü.
+    expect(within(hero).getByText('En yoğun saat · 10:00')).toBeInTheDocument();
     expect(within(hero).getByText('Saatlere göre ciro')).toBeInTheDocument();
     await userEvent.hover(within(hero).getByTestId('hour-10'));
     const tip = within(hero).getByRole('tooltip');

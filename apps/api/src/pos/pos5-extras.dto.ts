@@ -94,6 +94,10 @@ export class GrantPointsDto {
 // ---- Raporlar ----
 
 export class PaymentReportQueryDto {
+  @IsOptional() @IsIn(['yes', 'no', 'unknown']) verified?: string;
+  @IsOptional() @IsIn(['yes', 'no', 'unknown']) campaign?: string;
+  @IsOptional() @IsIn(['PENDING', 'FAILED', 'SUCCESS', 'VOIDED']) status?: string;
+  @IsOptional() @IsString() @Length(0, 80) q?: string;
   @IsUUID() businessId!: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;

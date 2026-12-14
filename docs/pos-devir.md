@@ -112,6 +112,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…1600` | E08 terminal ve satış | ayrıldı, JSON ayarları ve mevcut kayıtlar kullanılıyor |
 | `…1700` | E09 katalog doğruluğu | `20270301001700_pos_katalog_dogrulugu` |
 | `…1800` | E07 baskı ve mutfak | `20270301001800_pos_terminal_yazdirma` |
+| `…1900` | E14 rapor bütünlüğü | `20270301001900_pos_rapor_sadakat_izin` |
 
 POS-10b için `…1150` önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
 

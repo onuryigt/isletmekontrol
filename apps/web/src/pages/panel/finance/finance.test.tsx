@@ -476,6 +476,11 @@ describe('gider ekranları', () => {
           sourceLabels: { TILL: 'Kasa verisi', MANUAL: 'Elle ciro', NONE: 'Veri yok' },
           wasteIncluded: false,
         },
+        'GET /finance/reports/expenses': {
+          total: { amount:45000, manual:45000, recurring:0, closing:0, ratioPct:15 },
+          sourceLabels:{}, categories:[],
+          buckets: [{key:'2026-12-12', label:'12 Ara', revenue:300000, total:45000, ratioPct:15}],
+        },
         'GET /finance/reports/profit': {
           from: '2026-12-01',
           to: '2026-12-13',
@@ -503,6 +508,16 @@ describe('gider ekranları', () => {
     expect(within(screen.getByRole('table', { name: 'Tahmini kâr' })).getByText(/2\.050,00/)).toBeInTheDocument();
     expect(api.find('GET', '/finance/reports/profit')[0].query.get('groupBy')).toBe('day');
     expect(api.find('GET', '/finance/reports/profit')[0].query.get('spread')).toBeNull();
+
+    // X-R11/01–05 gelir ile gider aynı dönemi izler.
+    await user.click(screen.getByRole('tab', { name:'Gider grafiği' }));
+    const chart = await screen.findByRole('img', { name:'Gelir ve gider' });
+    expect(chart).toHaveTextContent('Ciro');
+    expect(chart).toHaveTextContent('Gider');
+    for (const [label, key] of [['Gün','day'],['Hafta','week'],['Ay','month'],['Yıl','year']]) {
+      await user.click(screen.getByRole('button', {name:label}));
+      await waitFor(() => expect(api.find('GET','/finance/reports/expenses').at(-1)!.query.get('groupBy')).toBe(key));
+    }
   });
 
   it('raporlar: stok açıkken fire maliyeti özete, şube ve gün satırlarına ve gün dökümüne girer (57. aşama)', async () => {

@@ -1,0 +1,245 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { datePresets, reportQs, type SalesReport } from '../../../lib/salesReports';
+import { ReportComparison, ReportSelection } from './ReportComparison';
+
+const signedIn = { token: 'oturum', accountId: ACCOUNT_ID };
+const from = '2026-01-02';
+const qs = 'from=' + from + '&to=2026-01-05&branchId=' + BRANCH_ID;
+function page(slug: string, filters: string[], over: Partial<SalesReport> = {}) {
+  const entry = { slug, filters, title:'Deneme raporu', description:'', group:'Deneme' };
+  return renderApp('/panel/satis-raporlari/'+slug+'?'+qs, {
+    ...signedIn,
+    routes: {
+      ...signedInRoutes(ownerAccess()),
+      'GET /sales-reports': [entry],
+      'GET /sales-reports/options': { categories:['Alt','Başka'], platforms:['Deneme'], methods:[],optionGroups:[{value:BRANCH_ID,label:'Sıcaklık'}] },
+      'GET /sales-reports/ledger/export': 'dosya',
+      'GET /sales-reports/items/export': 'dosya',
+      ['GET /sales-reports/'+slug]: { ...entry, columns:[{key:'name',label:'Ad',kind:'text'}], rows:[{name:'Deneme'}], ...over },
+    },
+  });
+}
+
+describe('E14 rapor denetimleri', () => {
+  it('D·S2/08–09 ve X-R16/09–10 aynı şube ve aralıkla açık adisyonlar ve iki dosya', async () => {
+    const {api} = page('ledger',['range']);
+    expect(await screen.findByRole('link',{name:'Açık adisyonlar'})).toHaveAttribute('href','/panel/satis-raporlari/open-checks?'+qs);
+    expect(screen.getByText(/92 iş günü/)).toBeInTheDocument();
+    for (const [name,slug] of [['Günlük rapor XLSX','ledger'],['Kalem listesi XLSX','items']]) {
+      await userEvent.click(screen.getByRole('button',{name}));
+      await waitFor(() => expect(api.find('GET','/sales-reports/'+slug+'/export')[0].query.toString()).toBe('format=xlsx&'+qs));
+    }
+  });
+
+  it('X-R00/09–11,18–19,22–23 kayan dönemler, uygula ve temizle', async () => {
+    const presets = datePresets(new Date(2024,2,31,12));
+    expect(presets.filter(p => /^m\d/.test(p.key)).map(p => p.from)).toEqual(['2024-02-01','2024-01-01','2023-10-01','2023-04-01','2022-04-01']);
+    const {api} = page('sell-counts',['range','channel']);
+    await screen.findByText('Son 2 yıl');
+    fireEvent.change(screen.getByLabelText('Başlangıç'),{target:{value:'2026-01-01'}});
+    const last = () => api.find('GET','/sales-reports/sell-counts').at(-1)!.query;
+    expect(last().get('from')).toBe(from);
+    await userEvent.click(screen.getByText('Tarihi uygula'));
+    await waitFor(() => expect(last().get('from')).toBe('2026-01-01'));
+    await userEvent.click(screen.getByText('Tarihi temizle'));
+    await waitFor(() => expect(last().has('from')).toBe(false));
+  });
+
+  it('X-R01/17–19,26–27,30 POS ve Paket, platform ve çalışan süzgeçleri', async () => {
+    const {api} = page('sell-counts',['channel']);
+    const last = () => api.find('GET','/sales-reports/sell-counts').at(-1)!.query;
+    await userEvent.click(await screen.findByRole('tab',{name:'POS'}));
+    expect(last().get('segment')).toBe('pos');
+    await userEvent.click(screen.getByLabelText('Paket satışlarını dahil et'));
+    expect(last().has('segment')).toBe(false);
+    await userEvent.click(screen.getByRole('tab',{name:'Paket'}));
+    await userEvent.click(screen.getByLabelText('Platform'));
+    await userEvent.click(await screen.findByRole('option',{name:'Deneme'}));
+    await userEvent.click(screen.getByLabelText('Çalışan satışlarını hariç tut'));
+    await userEvent.click(screen.getByLabelText('Silinmiş ürünleri göster'));
+    expect(Object.fromEntries(last())).toMatchObject({segment:'delivery',platform:'Deneme',excludeStaff:'yes',deleted:'yes'});
+  });
+
+  it('X-R15/18–25 bağımsız süzgeçler ve gönderilmeden silinen kalem rozeti', async () => {
+    const {api} = page('items',[],{columns:[{key:'kitchen',label:'Mutfak',kind:'text'}],rows:[{kitchen:'Mutfağa gönderilmeden silindi',deleted:true}]});
+    expect(await screen.findByText('Mutfağa gönderilmeden silindi')).toBeInTheDocument();
+    for (const [label,value] of [['Masaya eklenmedi','Evet'],['Onaylandı','Hayır']]) {
+      await userEvent.click(screen.getByLabelText(label));
+      await userEvent.click(await screen.findByRole('option',{name:value}));
+    }
+    expect(Object.fromEntries(api.find('GET','/sales-reports/items').at(-1)!.query)).toMatchObject({unposted:'yes',approved:'no'});
+    expect(reportQs({treated:'yes',deleted:'yes',waste:'no',discounted:'no'})).toBe('treated=yes&discounted=no&deleted=yes&waste=no');
+  });
+
+  it('X-R02/06–09 ve X-R04/15 günlük sayfa, adetle tutar ve yedi günlük kısayol', async () => {
+    const {api} = page('matrix',['minQty'],{columns:[{key:'b_2026-01-05',kind:'money',label:'5 Ocak'}],rows:[{'b_2026-01-05':500,'pair_b_2026-01-05':2}]});
+    const table = await screen.findByRole('table',{name:'Deneme raporu'});
+    expect(table).toHaveTextContent('₺5,002');
+    await userEvent.click(screen.getByRole('tab',{name:'5 Ocak'}));
+    await userEvent.click(screen.getByText('7 günlük ürün tablosu'));
+    expect(Object.fromEntries(api.find('GET','/sales-reports/matrix').at(-1)!.query)).toMatchObject({from:'2025-12-30',to:'2026-01-05',dim:'product',bucket:'day',weekly:'yes'});
+  });
+
+  it('X-R04 çoklu kategoriyle adet seçilir, son kategori kaldırılınca veya ödeme tipine geçince temizlenir', async () => {
+    const { api } = page('matrix', ['dim', 'measure', 'category']);
+    const last = () => api.find('GET', '/sales-reports/matrix').at(-1)!.query;
+    const select = async () => {
+      await userEvent.click(await screen.findByText('Kategoriler · Tümü'));
+      await userEvent.click(await screen.findByLabelText('Alt'));
+      await userEvent.click(screen.getByText('Tamam'));
+      await userEvent.click(screen.getByLabelText('Ölçü'));
+      await userEvent.click(await screen.findByRole('option', { name: 'Adet' }));
+      await waitFor(() => expect(Object.fromEntries(last())).toMatchObject({ categories: 'Alt', measure: 'quantity' }));
+    };
+    await select();
+    await userEvent.click(screen.getByText(/^Kategoriler · 1/));
+    await userEvent.click(screen.getByText('Temizle'));
+    await userEvent.click(screen.getByText('Tamam'));
+    await waitFor(() => expect(last().has('measure')).toBe(false));
+    await select();
+    await userEvent.click(screen.getByLabelText('Satırlar'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Ödeme tipi' }));
+    await waitFor(() => expect(last().get('dim')).toBe('payment'));
+    expect(last().has('categories')).toBe(false);
+    expect(last().has('measure')).toBe(false);
+  });
+
+  it('X-R03/08–11, X-R04/07–09,16–17, X-R06/04–07 ve X-R11/01–05 çoklu seri, iki eksen, çizgi ve dosya', async () => {
+    render(<ReportComparison title="Dağılım" kind="number" labels={['A','B']} series={[{name:'Adet',values:[1,2]},{name:'Ciro',axis:'right',values:[-10,300]}]}/>);
+    const svg = screen.getByRole('img',{name:'Dağılım'});
+    expect(svg.querySelectorAll('rect')).toHaveLength(4);
+    expect(svg).toHaveTextContent('Ciro · sağ');
+    await userEvent.click(screen.getByText('Çizgi'));
+    expect(svg.querySelectorAll('polyline')).toHaveLength(2);
+    await userEvent.click(screen.getByText('Grafiği indir'));
+    await userEvent.click(screen.getByText('Çubuk'));
+    expect(svg.querySelectorAll('rect')).toHaveLength(4);
+  });
+
+  it.each(['Kategoriler','Ödeme yöntemleri','Entegrasyonlar'])('X-R04/10–14, X-R10/09, X-R12/06–11 %s seçimi', async title => {
+    const change = vi.fn();
+    render(<ReportSelection title={title} options={['Alt','Başka']} parents={[{name:'Alt',parent:'Üst'}]} value="" onChange={change}/>);
+    await userEvent.click(screen.getByText(title+' · Tümü'));
+    await userEvent.type(screen.getByLabelText(title+' ara'),'Üst');
+    await userEvent.click(screen.getByText('Tümünü seç'));
+    expect(screen.getByLabelText('Alt')).toBeChecked();
+    await userEvent.click(screen.getByText('Temizle'));
+    await userEvent.click(screen.getByLabelText('Üst'));
+    await userEvent.click(screen.getByText('Tamam'));
+    expect(change).toHaveBeenCalledWith('Alt');
+    await userEvent.click(screen.getByText(title+' · Tümü'));
+    await userEvent.click(screen.getByText('Kapat'));
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it('D·R6/06 X-R08/09–11,17–18 bölüm cirosu ve açma kapama', async () => {
+    page('tables',[],{rows:[{name:'M1',section:'İç',net:300},{name:'M2',section:'İç',net:450}]});
+    const group = (await screen.findByText(/İç · ₺7,50/)).closest('details')!;
+    await userEvent.click(screen.getByText('Tüm bölümleri kapat'));
+    expect(document.querySelector('details')?.open).toBe(false);
+    await userEvent.click(screen.getByText('Tüm bölümleri aç'));
+    expect(document.querySelector('details')?.open).toBe(true);
+    expect(group).toHaveTextContent('M1');
+  });
+
+  it('B·R267/11–12 seçilebilir grupları tek tıkla işaretler', async () => {
+    const {api} = page('option-sales',['optionGroups']);
+    await userEvent.click(await screen.findByText('Tümünü seç'));
+    await userEvent.click(screen.getByText('Kapat'));
+    expect(api.find('GET','/sales-reports/option-sales').at(-1)!.query.get('optionGroups')).toBe(BRANCH_ID);
+  });
+
+  it('X-R05/09,23–24 seçili günler temizlenince önceki tablo kalkar', async () => {
+    const {api} = page('days-side',['days']);
+    await userEvent.click(await screen.findByLabelText('Arşivli kategorileri göster'));
+    expect(api.find('GET','/sales-reports/days-side').at(-1)!.query.get('archived')).toBe('no');
+    await userEvent.click(screen.getByText('Son 4 aynı gün'));
+    await userEvent.click(screen.getByText('Günleri temizle'));
+    expect(screen.getByText(/Karşılaştırmak için gün seçin/)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('X-R09/08, X-R10/07–08 personel hücresinde pay ve menü süzgeci', async () => {
+    const {api} = page('staff-matrix',[],{columns:[{key:'c_0',kind:'number',label:'Alt'}],rows:[{c_0:2,share_c_0:50}]});
+    expect(await screen.findByText('%50,0')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Menü satışlarını dahil et'));
+    expect(api.find('GET','/sales-reports/staff-matrix').at(-1)!.query.get('includeBundle')).toBe('no');
+  });
+
+  it('X-R13/07 aynı saate kadar anahtarı süreyi ekler ve kaldırır', async () => {
+    const {api} = page('day-compare',['until']);
+    await userEvent.click(await screen.findByLabelText('Aynı saate kadar'));
+    expect(api.find('GET','/sales-reports/day-compare').at(-1)!.query.get('until')).toMatch(/^\d\d:\d\d$/);
+    await userEvent.click(screen.getByLabelText('Aynı saate kadar'));
+    expect(api.find('GET','/sales-reports/day-compare').at(-1)!.query.has('until')).toBe(false);
+  });
+
+  it('D·R3/06–07 ikram ve personel arasında dönem ve şube taşınır', async () => {
+    page('treats',[]);
+    expect(await screen.findByRole('link',{name:'Personel tüketimi'})).toHaveAttribute('href','/panel/satis-ekrani/odeme-raporlari?sekme=personel&bas=2026-01-02&bit=2026-01-05&sube='+BRANCH_ID);
+  });
+
+  it('X-L06/09–13 izinli e-postada arama, doğrulama, kampanya ve izin sütunları', async () => {
+    const access = ownerAccess();
+    const path = '/pos-admin/reports/loyalty-cards';
+    const {api} = renderApp('/panel/satis-ekrani/odeme-raporlari?sekme=sadakat-kartlari',{
+      ...signedIn, routes:{
+        ...signedInRoutes({...access, modules:{...access.modules,POS:true,LOYALTY:true}}),
+        'GET /me/branches':[{id:BRANCH_ID,businessId:BUSINESS_ID,name:'Şube',businessName:'Deneme'}],
+        ['GET '+path]:{rows:[{id:'1',customer:'Deneme',email:'kart@example.invalid',verified:'yes',campaign:'yes'},{id:'2',customer:'Başka',verified:'unknown',campaign:'unknown'}]},
+      },
+    });
+    const table = await screen.findByRole('table',{name:'Sadakat kartları'});
+    for (const label of ['İzin','E-posta','kart@example.invalid','Bilgi yok']) expect(table).toHaveTextContent(label);
+    for (const label of ['E-posta doğrulaması','Kampanya izni']) {
+      await userEvent.click(screen.getByLabelText(label));
+      await userEvent.click(screen.getByRole('option',{name:'Evet'}));
+    }
+    fireEvent.change(screen.getByLabelText('Ad, kart veya izinli e-posta'),{target:{value:'kart@'}});
+    await waitFor(() => expect(Object.fromEntries(api.find('GET',path).at(-1)!.query)).toMatchObject({q:'kart@',verified:'yes',campaign:'yes'}));
+  });
+
+  it('X-L05/08–12 sadakat hareketlerinin durumu ve telefon araması', async () => {
+    const access = ownerAccess();
+    const path = '/pos-admin/reports/loyalty-activity';
+    const {api} = renderApp('/panel/satis-ekrani/odeme-raporlari?sekme=sadakat-hareketleri&bas=2026-01-02&bit=2026-01-05',{
+      ...signedIn, routes:{
+        ...signedInRoutes({...access, modules:{...access.modules,POS:true,LOYALTY:true}}),
+        'GET /me/branches':[{id:BRANCH_ID,businessId:BUSINESS_ID,name:'Şube',businessName:'Deneme'}],
+        ['GET '+path]:{rows:[{id:'1',customer:'Deneme',status:'FAILED',kind:'Kullanım'},{id:'2',customer:'Deneme',status:'PENDING',kind:'Kullanım'}]},
+      },
+    });
+    const table = await screen.findByRole('table',{name:'Sadakat hareketleri'});
+    expect(table).toHaveTextContent('Beklemede');
+    expect(table).toHaveTextContent('Reddedildi');
+    await userEvent.click(screen.getByLabelText('Hareket durumu'));
+    await userEvent.click(screen.getByRole('option',{name:'Reddedildi'}));
+    for (const q of ['Deneme','0000']) {
+      fireEvent.change(screen.getByLabelText('Müşteri adı veya telefon'),{target:{value:q}});
+      await waitFor(() => expect(api.find('GET',path).at(-1)!.query.get('q')).toBe(q));
+      expect(api.find('GET',path).at(-1)!.query.get('status')).toBe('FAILED');
+    }
+  });
+
+  it('D·P13 ve X-L04/01–08 personel puanından ayrı sadakat defterinde arama ve fiş bağlantısı', async () => {
+    const access = ownerAccess();
+    const path = '/pos-admin/reports/loyalty-tickets';
+    const {api} = renderApp('/panel/satis-ekrani/odeme-raporlari?sekme=sadakat-adisyonlari&bas=2026-01-02&bit=2026-01-05',{
+      ...signedIn, routes:{
+        ...signedInRoutes({...access, modules:{...access.modules,POS:true}}),
+        'GET /me/branches':[{id:BRANCH_ID,businessId:BUSINESS_ID,name:'Şube',businessName:'Deneme'}],
+        ['GET '+path]:{rows:[{id:'t',ticketNumber:14,saleId:'f',createdAt:'2026-01-03T12:00:00Z',customer:'Kart sahibi',mode:'Puan',discount:150,refunded:50,amount:380}],totals:{amount:380,discount:150,netDiscount:100}},
+      },
+    });
+    const table = await screen.findByRole('table',{name:'Sadakat adisyonları'});
+    expect(screen.getByRole('tab',{name:'Personel puanıyla satışlar'})).toBeInTheDocument();
+    for (const text of ['#14','Kart sahibi','Tarih','Puan','₺1,50','₺3,80']) expect(table).toHaveTextContent(text);
+    expect(within(table).getByText('Fişi aç')).toHaveAttribute('href','/panel/fisler?fis=f');
+    fireEvent.change(screen.getByLabelText('Müşteri veya adisyon no'),{target:{value:'Kart sahibi'}});
+    await waitFor(() => expect(api.find('GET',path).at(-1)!.query.get('q')).toBe('Kart sahibi'));
+  });
+});
