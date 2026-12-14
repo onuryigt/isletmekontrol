@@ -17,6 +17,14 @@ describe('marş durum makinesi', () => {
     expect(none.statusOf(null)).toBe('SENT');
   });
 
+  it('kısmi gönderimde seçili bileşen giderken mevcut marşları ateşlemez', () => {
+    const existing = [{ number: 2, status: 'HELD' }, { number: 3, status: 'SKIPPED' }];
+    const plan = sendPlan({ enabled: true, hold: false, selectedOnly: true, courses: [2, 3, 4], existing });
+    expect(plan.fire).toEqual([4]);
+    expect(plan.statusOf(2)).toBe('SENT');
+    expect(plan.statusOf(3)).toBe('SENT');
+  });
+
   it('ilk gönderimde en düşük marş ateşlenir, sonrakiler bekler', () => {
     const p = sendPlan({ enabled: true, hold: true, existing: [], courses: [null, 2, 1, 3, 2] });
     expect([p.statusOf(null), p.statusOf(1), p.statusOf(2), p.statusOf(3)]).toEqual(['SENT', 'SENT', 'HELD', 'HELD']);

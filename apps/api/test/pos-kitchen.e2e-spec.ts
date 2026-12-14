@@ -129,7 +129,7 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     expect(await printJobs(db, t.id)).toHaveLength(3);
   });
 
-  it('menü bileşenleri kendi istasyonlarına bölünür; tek satır menü tek kalemdir', async () => {
+  it('tek satır müşteri fişinde de her bileşen kendi istasyonuna ayrı kartla gider', async () => {
     const comps = [
       { slotId: id.sAna, menuItemId: id.kebap },
       { slotId: id.sIc, menuItemId: id.ayran },
@@ -145,11 +145,10 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
       ['Ayran', 'Bar'],
       ['Kebap', 'Sıcak'],
     ]);
-    const single = items.filter((i) => i.line_id === lines[1].id);
-    expect(single.map((i) => [i.name, i.station])).toEqual([['Tek satır menü', 'Sıcak']]);
-    const detail = (await db.query(`SELECT detail FROM pos_kitchen_items WHERE id = $1`, [single[0].id])).rows[0].detail;
-    expect(detail.map((d: any) => d.name)).toEqual(['Kebap', 'Ayran']);
-    expect(items).toHaveLength(3);
+    const single = items.filter(i => i.parent_line_id === lines[1].id);
+    expect(single.map(i => [i.name, i.station]).sort()).toEqual([['Ayran', 'Bar'], ['Kebap', 'Sıcak']]);
+    expect(new Set(items.map(i => i.order_id)).size).toBe(4);
+    expect(items).toHaveLength(4);
   });
 
   it('SEND: aynı clientOpId ikinci kez uygulanmaz, kalemler bir kez gider; sonra kayda geçirmek çoğaltmaz', async () => {
@@ -298,5 +297,25 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
       .send({ target: 'item:' + item, channel: 'TAKEAWAY', price: 12_000 }).expect(201);
     const ticket = await S.ticket(S.W(), [{ barcode: ean('270045601250') }], { save: false });
     expect(ticket.lines).toMatchObject([{ menuItemId: item, quantity: 1.25, unitPrice: 12_000, total: 15_000 }]);
+  });
+
+  it('B·S8 seçili bileşen gider, kardeşi bekler, yeniden baskı ve servis ayrı çalışır', async () => {
+    await S.printSettings({ coursesEnabled: true, splitSetComponents: true, setMenuSingleLine: true });
+    let t = await S.ticket(S.M(), [{ menuItemId: id.tekmenu, components: [
+      { slotId: id.sAna, menuItemId: id.kebap }, { slotId: id.sIc, menuItemId: id.ayran },
+    ] }], { table: 'M8', save: false });
+    const summary = (await S.M().get('/pos/kitchen/tickets/' + t.id).expect(200)).body;
+    const lineIds = [summary.lines.find((l: { name: string }) => l.name === 'Ayran').lineId];
+    t = (await S.cmd(S.M(), t, { type: 'ASSIGN_COURSE', course: 1, lineIds })).ticket;
+    t = (await S.cmd(S.M(), t, { type: 'SEND', lineIds, holdCourses: true })).ticket;
+    const rows = await kitchenItems(db, t.id);
+    expect(rows.map(i => [i.name, i.status, i.course]).sort()).toEqual([['Ayran', 'SENT', 1], ['Kebap', 'HELD', 2]]);
+    t = (await S.cmd(S.M(), t, { type: 'RESEND', lineIds })).ticket;
+    expect((await printJobs(db, t.id)).map(j => j.printer)).toEqual(['Bar yazıcı', 'Bar yazıcı']);
+    const drink = rows.find(i => i.name === 'Ayran')!;
+    await S.K().post('/pos/kds/items/' + drink.id + '/status').send({ status: 'READY', version: drink.version }).expect(200);
+    t = (await S.cmd(S.M(), t, { type: 'MARK_SERVED', lineIds })).ticket;
+    await S.cmd(S.M(), t, { type: 'FIRE_COURSE', course: 2 });
+    expect((await kitchenItems(db, t.id)).map(i => [i.name, i.status]).sort()).toEqual([['Ayran', 'SERVED'], ['Kebap', 'SENT']]);
   });
 });

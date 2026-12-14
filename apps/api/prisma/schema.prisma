@@ -7155,6 +7155,10 @@ model PosTerminal {
   // ---- POS-10a ----
   /// Son eşitleme: çevrimdışı kuyruğun başarılı gönderimi ya da eşitleme raporu (sunucu saati).
   lastSyncAt       DateTime? @map("last_sync_at")
+  /// E07 · Şube kapsamında doğrulanan fiş yazıcısı ve bağımsız yazdırma köprüsü.
+  billPrinterId    String?   @map("bill_printer_id") @db.Uuid
+  printBridgeId    String?   @map("print_bridge_id") @db.Uuid
+  paymentDrawerEnabled Boolean @default(true) @map("payment_drawer_enabled")
   // ---- D1-13/D1-11: personel oturumunun sunucuda bitirilmesi, PIN'le doğrudan giriş ----
   /// Bu andan önce (dahil) bu terminalde verilmiş personel oturumları geçersiz ("Kilitle").
   staffSessionsValidAfter DateTime? @map("staff_sessions_valid_after")

@@ -385,6 +385,7 @@ export class PosKdsService {
         callNumberMode: values.callNumberMode,
         billPrintedAt: t.billPrintedAt,
         coursesEnabled: values.coursesEnabled,
+        splitSetComponents: values.splitSetComponents,
         courseNames: values.courseNames,
         lines: t.lines.map((l) => {
           const rows = items.filter((i) => i.lineId === l.id || i.parentLineId === l.id);

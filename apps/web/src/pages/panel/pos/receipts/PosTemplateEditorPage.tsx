@@ -11,7 +11,7 @@ interface Block { type: string; enabled: boolean; align: string; bold: boolean; 
 interface Field { key: string; label: string; type: string; help?: string }
 interface Spec { type: string; label: string; help?: string; options: Field[] }
 interface Template { id: string; businessId: string; kind: string; name: string; version: number; stationIds: string[]; blocks: Block[] }
-interface Preview { text: string; fallback?: string }
+interface Preview { document?: { lines: { family?: string }[] }; text: string; fallback?: string }
 export function PosTemplateEditorPage() {
   const { id } = useParams();
   return <KitchenPanel key={id} title="Fiş düzenleyici">{p => <Editor {...p} />}</KitchenPanel>;
@@ -79,7 +79,7 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
                 <Stack spacing={2} sx={{ py: 2 }}>{spec?.help}
                   <Row>
                     <Pick label="Hizalama" value={b.align} options={{ left: 'Sol', center: 'Orta', right: 'Sağ' }} onChange={align => update({ align })} />
-                    <Pick label="Yazı tipi" value={b.font} options={{ A: 'Standart', B: 'Sık', C: 'Eş aralıklı', D: 'Tırnaklı' }} onChange={font => update({ font })} />
+                    <Pick label="Yazı tipi" value={b.font} options={{ A: 'Standart', B: 'Sık', C: 'Eş aralıklı', D: 'Tırnaklı', Roboto: 'Roboto', 'Roboto Mono': 'Roboto Mono', 'Open Sans': 'Open Sans', Merriweather: 'Merriweather' }} onChange={font => update({ font })} />
                     <Count label="Punto" min={12} max={60} value={b.size} onChange={size => update({ size })} />
                     <Pick label="Alt boşluk" value={b.spaceAfter} options={{ NONE: 'Yok', SMALL: 'Az', MEDIUM: 'Orta', LARGE: 'Çok' }} onChange={spaceAfter => update({ spaceAfter })} />
                     <Check label="Kalın" value={b.bold} onChange={bold => update({ bold })} />
@@ -104,7 +104,11 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
               <Check label="Son adisyon" value={last} onChange={sample} /></Row>
             <ErrorAlert error={error || printers.error} />
             {preview?.fallback && <Alert severity="info">{preview.fallback}</Alert>}
-            <Box component="pre" sx={{ overflow: 'auto', maxHeight: '52vh', p: 1.5, bgcolor: 'white', color: 'black', fontSize: 13 }}>{preview?.text}</Box>
+            <Box component="pre" sx={{ overflow: 'auto', maxHeight: '52vh', p: 1.5, bgcolor: 'white', color: 'black', fontSize: 13 }}>{preview?.text.split('\n').map((line, i) => {
+              const family = preview.document?.lines[i]?.family;
+              return <span key={i} style={{ fontFamily: family ? '"' + family + '", monospace' : undefined }}>{line}{'\n'}</span>;
+            })}</Box>
+            {blocks.some(b => b.font.length > 1) && <small>Ön izleme cihazda kurulu yazı tiplerini kullanır. Termal baskı yazıcının yerleşik yazı tipiyle çıkar.</small>}
             <Row>
               <Pick label="Deneme yazıcısı" options={names(printers.data?.filter(p => p.kind === 'PRINTER' && p.columns === columns))} value={printerId} onChange={pick} />
               <Button disabled={!preview || !printerId || save.busy} onClick={() => save.run(a => a.post('/pos/receipt-templates/test', { ...JSON.parse(body), printerId, clientRequestId: crypto.randomUUID() }), 'Deneme kuyruğa eklendi.')}>Deneme çıktısı</Button>

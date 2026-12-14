@@ -17,14 +17,46 @@ function Labels({ branchId, businessId }: BranchProps) {
   const [counts, set] = useState<Record<string, number>>({});
   const [input, setInput] = useState('');
   const [paste, showPaste] = useState(false);
-  const index = useMemo(() => menu.data ? barcodeIndex(menu.data) : new Map(), [menu.data]);
+  const index = useMemo<ReturnType<typeof barcodeIndex>>(() => menu.data ? barcodeIndex(menu.data) : new Map(), [menu.data]);
   const matches = useMemo(() => matchBarcodes(index, input), [index, input]);
-  const tooMany = Object.values(matches.counts).some(n => n > 100);
+  const copies = Object.values(matches.counts);
+  const overItemLimit = copies.some(n => n > 100);
+  const overListLimit = copies.length > 500 || copies.reduce((n, v) => n + v, 0) > 1000;
   const defaults = menu.data ? labelDefaults(menu.data) : [];
   const [search, filter] = useState('');
+  const [result, report] = useState('');
   const [fields, edit] = useState<Record<string, boolean>>({ name: true, price: true, unitPrice: true, barcode: true });
   const items = Object.entries(counts).filter(([, n]) => n > 0).map(([menuItemId, copies]) => ({ menuItemId, copies }));
-  const results = menu.data?.items.filter(i => !i.archived && i.name.toLocaleLowerCase('tr').includes(search.trim().toLocaleLowerCase('tr')));
+  const totalCopies = items.reduce((n, i) => n + i.copies, 0);
+  const tooMany = items.length > 500 || totalCopies > 1000;
+  const query = search.trim().toLocaleLowerCase('tr');
+  const results = menu.data?.items.filter(i => !i.archived && [i.name, i.barcode, ...(i.barcodes ?? [])]
+    .some(v => v?.toLocaleLowerCase('tr').includes(query)));
+
+  function addToSelection() {
+    const next = { ...counts };
+    const issues = new Set<string>();
+    let added = 0;
+    let distinct = items.length;
+    // Sınıra ulaşıldığında yapıştırma sırasını koru.
+    for (const code of input.split(/[\s,;|]+/).filter(Boolean)) {
+      const owners = index.get(code) ?? [];
+      if (owners.length > 1) { issues.add(code + ' (çakışıyor)'); continue; }
+      const id = owners[0]?.item?.id;
+      if (!id) { issues.add(code + ' (bulunamadı)'); continue; }
+      if (next[id] >= 100 || totalCopies + added >= 1000 || (!next[id] && distinct >= 500)) {
+        issues.add(code + ' (sınır aşıldı)');
+        continue;
+      }
+      if (!next[id]) distinct++;
+      next[id] = (next[id] ?? 0) + 1;
+      added++;
+    }
+    set(next);
+    report([added + ' etiket eklendi.', ...issues].join(' · '));
+    setInput('');
+    filter('');
+  }
   const save = useSave();
   const body = { items, branchId, size: size || changed.data?.size, fields };
   return <Section title="Barkod ve fiyat etiketleri">
@@ -32,7 +64,7 @@ function Labels({ branchId, businessId }: BranchProps) {
     <Row>
       <Pick label="Ölçü" options={{ A4: 'A4 · 3 × 8', '60x40': '60 × 40 mm' }} value={body.size ?? 'A4'} onChange={width} />
       {Object.entries({ name: 'Ad', price: 'KDV dahil fiyat', unitPrice: 'Birim fiyat', barcode: 'Barkod' }).map(([k, label]) => <Check key={k} label={label} value={fields[k]} onChange={v => edit({ ...fields, [k]: v })} />)}
-      <Button disabled={!items.length || save.busy} onClick={() => save.run(async a => {
+      <Button disabled={tooMany || !items.length || save.busy} onClick={() => save.run(async a => {
         const { blob, filename } = await a.download('/pos/labels/pdf', 'etiketler.pdf', { postBody: body });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob); link.download = filename; link.click();
@@ -41,7 +73,7 @@ function Labels({ branchId, businessId }: BranchProps) {
     </Row>
     <Row>
       <Pick label="Etiket yazıcısı" options={names(printers.data?.filter(p => p.deviceType === 'LABEL'))} value={printerId} onChange={pick} />
-      <Button disabled={!items.length || !printerId || save.busy} onClick={() => save.run(a => a.post('/pos/labels/print', { branchId, items, printerId, clientRequestId: crypto.randomUUID() }), 'Etiketler kuyruğa alındı.')}>Etkin şablonla yazdır</Button>
+      <Button disabled={tooMany || !items.length || !printerId || save.busy} onClick={() => save.run(a => a.post('/pos/labels/print', { branchId, items, printerId, clientRequestId: crypto.randomUUID() }), 'Etiketler kuyruğa alındı.')}>Etkin şablonla yazdır</Button>
     </Row>
     <Row><TextField size="small" label="Ürün ara" value={search} onChange={e => filter(e.target.value)} />
       <Button onClick={() => { set(Object.fromEntries((changed.data?.items ?? []).map(i => [i.menuItemId, 1]))); filter(''); }}>Fiyatı değişenleri seç ({changed.data?.items.length ?? 0})</Button>
@@ -50,17 +82,22 @@ function Labels({ branchId, businessId }: BranchProps) {
       <Button onClick={() => set({})}>Seçimi temizle ({items.length})</Button>
     </Row>
     {paste && <>
-      <TextField label="Barkodlar" multiline minRows={3} fullWidth value={input} onChange={e => setInput(e.target.value)}
-        helperText="Satır, boşluk, virgül veya noktalı virgülle ayırın. Tekrarlar adede eklenir. Eşleştirme mevcut seçimi değiştirir. Etikette ürünün ana barkodu kullanılır." />
+      <TextField label="Barkodlar" multiline minRows={3} fullWidth value={input} onChange={e => { setInput(e.target.value); report(''); }}
+        helperText="Satır, boşluk, virgül, noktalı virgül veya | ile ayırın. Tekrarlar adede eklenir. Etikette ürünün ana barkodu kullanılır." />
       <Row>
-        <Typography role="status">{matches.total} barkod · {Object.keys(matches.counts).length} ürün</Typography>
-        <Button variant="contained" disabled={!Object.keys(matches.counts).length || tooMany} onClick={() => { set(matches.counts); filter(''); }}>Eşleştir</Button>
+        <Typography role="status">{matches.total} barkod · {copies.length} ürün</Typography>
+        <Button variant="contained" disabled={!copies.length || overItemLimit || overListLimit}
+          onClick={() => { set(matches.counts); filter(''); }}>{items.length ? 'Seçimi değiştir' : 'Eşleştir'}</Button>
+        <Button disabled={!copies.length || tooMany} onClick={addToSelection}>Seçime ekle</Button>
       </Row>
-      {tooMany && <Alert severity="error">Ürün başına en fazla 100 etiket seçin.</Alert>}
+      {overItemLimit && <Alert severity="error">Ürün başına en fazla 100 etiket seçin.</Alert>}
+      {overListLimit && <Alert severity="warning">Listede en fazla 500 ürün ve 1000 etiket olabilir.</Alert>}
       {!!matches.missing.length && <Alert severity="warning">Ürün bulunamadı · {matches.missing.join(', ')}</Alert>}
       {!!matches.ambiguous.length && <Alert severity="warning">Çakıştığı için seçilmedi · {matches.ambiguous.join(', ')}</Alert>}
+      {result && <Alert severity="info">{result}</Alert>}
     </>}
-    {!items.length && <Typography color="text.secondary">Henüz ürün seçilmedi.</Typography>}
+    <strong>{items.length ? items.length + ' ürün · ' + totalCopies + ' etiket' : 'Henüz ürün seçilmedi.'}</strong>
+    {tooMany && <Alert severity="warning">Bir seferde en fazla 500 ürün ve 1000 etiket seçin.</Alert>}
     {results?.length === 0 && <Alert severity="info">Ürün bulunamadı.</Alert>}
     {results?.map(i => <Row key={i.id}>
       <Check label={i.name} value={!!counts[i.id]} onChange={on => set({ ...counts, [i.id]: on ? 1 : 0 })} />{i.barcode}

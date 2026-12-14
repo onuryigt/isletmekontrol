@@ -8,7 +8,10 @@ import type { PosPrinter, PosPrintJob } from '@prisma/client';
 
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import type { StaffCtx } from '../pos-auth.service';
-import { DEFAULT_PRINT_SETTINGS } from './print-settings';
+import { channelOf } from '../kitchen/board';
+import { isReprint } from './print-queue-machine';
+import { billPrinter } from './terminal-print';
+import { targetsFor, DEFAULT_PRINT_SETTINGS } from './print-settings';
 import { jobView, PosPrintQueueService, type JobView } from './print-queue.service';
 import { messageDocument, PRINTER_MESSAGE_MAX, testDocument } from './print-queue-docs';
 import type { PrintRequestDto } from './print-terminal.dto';
@@ -50,12 +53,15 @@ export class PosPrintTerminalService {
       const s = await this.queue.branchStatus(tx, ctx.branchId);
       const me = await tx.posTerminal.findUnique({
         where: { id: ctx.terminalId },
-        select: { bridgeTerminalId: true },
+        select: { bridgeTerminalId: true, printBridgeId: true, paymentDrawerEnabled: true },
       });
       return {
         ...s,
         scaleEnabled: (await this.receipts.printSettings(tx, ctx.businessId)).values.scaleEnabled,
         canOpenDrawer: ctx.access.coversBranch('POS_CASH_DRAWER', { id: ctx.branchId, businessId: ctx.businessId }),
+        billPrinterId: (await billPrinter(tx, ctx))?.id ?? null,
+        printBridgeId: me?.printBridgeId ?? null,
+        paymentDrawerEnabled: me?.paymentDrawerEnabled ?? false,
         terminalBridgeId: me?.bridgeTerminalId ?? null,
         printerMessages: await this.printerMessagesEnabled(tx, ctx.businessId),
         messageMax: PRINTER_MESSAGE_MAX,
@@ -75,7 +81,7 @@ export class PosPrintTerminalService {
     if (!id) throw bad('POS_TICKET_REQUIRED', 'Adisyon seçilmedi.');
     const t = await tx.posTicket.findUnique({
       where: { id },
-      select: { id: true, branchId: true },
+      select: { id: true, branchId: true, orderType: true, tableId: true },
     });
     if (!t || t.branchId !== ctx.branchId)
       throw new NotFoundException({
@@ -215,7 +221,11 @@ export class PosPrintTerminalService {
         }
         case 'REPRINT_BILL': {
           const t = await this.ticket(tx, ctx, dto.ticketId);
-          const p = dto.printerId ? await this.printer(tx, ctx, dto.printerId, { required: '' }) : await this.defaultPrinter(tx, ctx);
+          const settings = await this.receipts.printSettings(tx, ctx.businessId);
+          const rule = targetsFor(settings.rules, 'BILL', channelOf(t.orderType, !!t.tableId))[0];
+          const id = dto.printerId ?? rule?.printerId;
+          const p = id ? await this.printer(tx, ctx, id, { required: '' }) : await this.defaultPrinter(tx, ctx);
+          if (p.deviceType === 'LABEL') throw bad('POS_PRINTER_INVALID', 'Etiket yazıcısına hesap fişi gönderilemez.');
           const scope = {
             accountId: ctx.accountId,
             businessId: ctx.businessId,
@@ -244,6 +254,7 @@ export class PosPrintTerminalService {
               ...base,
               printerId: p.id,
               kind: 'BILL',
+              copies: (rule?.copies ?? settings.values.billCopies) * p.copies,
               document: rendered.document,
               templateId: rendered.templateId,
               templateVersion: rendered.templateVersion,
@@ -256,9 +267,9 @@ export class PosPrintTerminalService {
         case 'REPRINT_KITCHEN': {
           const t = await this.ticket(tx, ctx, dto.ticketId);
           if (dto.printerId) await this.printer(tx, ctx, dto.printerId, { required: '' });
-          const jobs = await tx.posPrintJob.findMany({
+          const rows = await tx.posPrintJob.findMany({
             where: {
-              ticketId: t.id,
+              accountId: ctx.accountId, branchId: ctx.branchId, ticketId: t.id,
               kind: 'KITCHEN',
               status: { not: 'CANCELLED' },
               ...(dto.printerId ? { printerId: dto.printerId } : {}),
@@ -266,6 +277,7 @@ export class PosPrintTerminalService {
             },
             orderBy: { createdAt: 'asc' },
           });
+          const jobs = rows.filter(j => !isReprint(j.kind, j.dedupeKey));
           if (!jobs.length) throw bad('POS_NOTHING_TO_REPRINT', 'Bu adisyonun mutfak fişi yok.');
           let n = 0;
           for (const j of jobs) {
@@ -296,16 +308,8 @@ export class PosPrintTerminalService {
     });
   }
 
-  /** Şubenin varsayılan (adisyon) yazıcısı; yoksa 400. */
   private async defaultPrinter(tx: Tx, ctx: StaffCtx): Promise<PosPrinter> {
-    const p = await tx.posPrinter.findFirst({
-      where: {
-        branchId: ctx.branchId,
-        isDefault: true,
-        archivedAt: null,
-        kind: { not: 'KDS' },
-      },
-    });
+    const p = await billPrinter(tx, ctx);
     if (!p) throw bad('POS_NO_BILL_PRINTER', 'Şubede varsayılan (adisyon) yazıcısı yok. Panelden bir yazıcıyı varsayılan yapın.');
     return p;
   }

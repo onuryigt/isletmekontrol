@@ -175,3 +175,20 @@ it('X ve Z raporunda satışsız çekmece açılışı ayrı satırda yer alır'
   const out = text('REPORT', { ...sampleReport(), noSaleOpened: 3 }, 42);
   expect(out).toMatch(/Satışsız çekmece açılışı +3/);
 });
+
+describe('E07 fiş alanları', () => {
+  it.each(['Roboto', 'Roboto Mono', 'Open Sans', 'Merriweather'])('%s seçimini ön izleme satırlarına taşır, şube bilgilerini yalnız fişte değiştirir', font => {
+    const data = sampleBill();
+    const options = { titleText: 'Test Unvan', addressText: 'Test Adres', phoneText: '0000', taxText: '0000000000' };
+    const blocks = normalizeBlocks('BILL', [{ type: 'BUSINESS_INFO', font, options }]);
+    const doc = renderReceipt('BILL', blocks, data, 48);
+    for (const value of Object.values(options)) expect(documentToText(doc)).toContain(value);
+    expect(doc.lines.some(l => l.family === font)).toBe(true);
+    expect(data.business.address).not.toBe('Test Adres');
+  });
+
+  it.each([true, false])('mutfak başlığında adisyondan bağımsız Wi-Fi zili %s', wifiBell => {
+    const blocks = normalizeBlocks('KITCHEN', [{ type: 'HEADER', size: 20, options: { ticket: false, wifiBell } }]);
+    expect(text('KITCHEN', { ...sampleKitchen(), callNumber: 'Z42' }, 42, blocks).includes('Zil: Z42')).toBe(wifiBell);
+  });
+});

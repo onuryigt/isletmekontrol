@@ -209,6 +209,7 @@ export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: R
     else if (kind === 'REPORT') renderReport(out, b, data as ReportReceiptData);
     else if (kind === 'LABEL') renderLabel(out, b, data as LabelReceiptData);
     if (out.lines.length === before) continue;
+    if (b.font.length > 1) for (const line of out.lines.slice(before)) line.family = b.font;
     if (b.divider) out.divider();
     out.feed(SPACE_FEEDS[b.spaceAfter] ?? 0);
   }
@@ -332,7 +333,13 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       return;
     }
     case 'BUSINESS_INFO': {
-      const biz = d.business;
+      const biz = {
+        ...d.business,
+        legalName: optText(b, 'titleText') || d.business.legalName,
+        address: optText(b, 'addressText') || d.business.address,
+        phone: optText(b, 'phoneText') || d.business.phone,
+        taxNumber: optText(b, 'taxText') || d.business.taxNumber,
+      };
       if (opt(b, 'legalName') && biz.legalName) out.text(biz.legalName, s);
       if (opt(b, 'address') && biz.address) out.text(biz.address, s);
       if (opt(b, 'phone') && biz.phone) out.text(`Tel: ${biz.phone}`, s);
@@ -372,7 +379,8 @@ function renderKitchen(out: Out, b: ReceiptBlock, d: KitchenReceiptData, cfg: Re
     }
     case 'HEADER': {
       if (opt(b, 'table')) out.text(d.tableName ? `Masa: ${d.tableName}` : `Tür: ${ORDER_TYPE_LABEL[d.orderType] ?? d.orderType}`, s);
-      if (opt(b, 'ticket')) out.text(`Adisyon: #${d.ticketNumber}${d.callNumber ? ` Zil: ${d.callNumber}` : ''}`, s);
+      if (opt(b, 'ticket')) out.text(`Adisyon: #${d.ticketNumber}`, s);
+      if (opt(b, 'wifiBell') && d.callNumber) out.text(`Zil: ${d.callNumber}`, { ...s, bold: true });
       if (opt(b, 'date')) out.text(`Saat: ${dateTime(d.at, d.timezone, false)}`, s);
       if (opt(b, 'orderType') && d.tableName) out.text(`Tür: ${ORDER_TYPE_LABEL[d.orderType] ?? d.orderType}`, s);
       if (opt(b, 'staff')) out.text(`Garson: ${d.waiterName || d.staffName}`, s);

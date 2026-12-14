@@ -7,9 +7,11 @@ import { BoardPage } from '../board/BoardPage';
 import { CustomerDisplayPage } from '../display/CustomerDisplayPage';
 import { device } from '../deviceScreen';
 import { KgDialog } from '../QuantityDialogs';
-import { KitchenEvents, KitchenTools, type Summary } from './TerminalKitchen';
+import { PinScreen } from '../PinScreen';
+import type { PosSettingsValues } from '../../../lib/posFloor';
+import { KitchenEvents, DrawerShortcut, KitchenTools, type Summary } from './TerminalKitchen';
 import type { PosApi } from '../posApi';
-import type { Ticket } from '../../../lib/pos';
+import type { TerminalHome, Ticket } from '../../../lib/pos';
 import { KdsPage } from './KdsPage';
 
 const item = { id: 'kalem', quantity: 2, name: 'Çorba', version: 3, status: 'SENT', detail: [{ name: 'Acısız' }] };
@@ -175,4 +177,74 @@ it('müşteri ekranında ikramla kapanan sıfır tutarlı fişte ödeme ve para 
   await tick();
   expect(screen.queryByText(/Para üstü/)).toBeNull();
   expect(screen.getByText('İkramla kapatıldı')).toBeVisible();
+});
+
+it('zil kapalıyken de yeni siparişi ve iptali bildirir', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue({ ...state, bell: false });
+  render(<KdsPage />);
+  await tick();
+  get.mockResolvedValue({ ...state, bell: false, orders: [{ ...order, id: 'yeni', number: '22' }] });
+  event('kitchen');
+  await tick();
+  expect(screen.getByText('Yeni sipariş · #22')).toBeVisible();
+  get.mockResolvedValue({ ...state, notifications: [{ itemId: 'kalem', number: '15', at: '2026-06-01T12:00:01Z', kind: 'VOID', name: 'Çorba' }] });
+  event('kitchen');
+  await tick();
+  expect(screen.getByText('#15 · Çorba iptal edildi')).toBeVisible();
+});
+
+it.each([
+  ['Marşa ata', 'ASSIGN_COURSE'], ['Seçilenleri gönder', 'SEND'], ['Yeniden bas', 'RESEND'], ['Servis edildi', 'MARK_SERVED'],
+])('bileşen seçiminde yalnız alt kalem kimliği gider · %s', async (label, type) => {
+  const send = vi.fn().mockResolvedValue({});
+  const summary = {
+    lines: [{ lineId: 'm', name: 'Menü', quantity: 1 }, { lineId: 'a', name: 'Çay', quantity: 1, parentLineId: 'm' }],
+    courses: [], courseNames: [], coursesEnabled: true, splitSetComponents: true,
+  } as unknown as Summary;
+  render(<KitchenTools api={{} as PosApi} open toggle={() => { }} send={send}
+    ticket={{ id: 't', tableId: 'm' } as Ticket} summary={summary} disabled={false} />);
+  fireEvent.click(screen.getByLabelText(/Çay/));
+  fireEvent.click(screen.getByText(label));
+  await tick();
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ type, lineIds: ['a'] }));
+});
+
+it('elle zil numarası ve hesap fişi doğrudan kasadan, belirsiz teslim uyarısı görünür', async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const summary = { ticketId: 't', lines: [], courses: [], callNumberMode: 'MANUAL', print: {
+    failures: [{ id: 'a', printerName: 'Kasa', errorCode: 'DELIVERY_UNKNOWN' }],
+  } } as unknown as Summary;
+  render(<KitchenTools api={{} as PosApi} open={false} toggle={() => { }} send={send}
+    ticket={{ id: 't' } as Ticket} summary={summary} disabled={false} />);
+  expect(screen.getByText('Teslim belirsiz · Kasa')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Sipariş zil numarası'), { target: { value: 'A2' } });
+  fireEvent.click(screen.getByText('Zili kaydet'));
+  await tick();
+  expect(send).toHaveBeenCalledWith({ type: 'SET_CALL_NUMBER', callNumber: 'A2' });
+  fireEvent.click(screen.getByText('Hesap yazdır'));
+  await tick();
+  expect(send).toHaveBeenLastCalledWith({ type: 'PRINT_BILL' });
+});
+
+it('masa ve adisyon çekmece kısayolu yetkiyle açılır ve gerekçeyi gönderir', async () => {
+  const post = vi.fn().mockResolvedValue({ ok: true });
+  const get = vi.fn().mockResolvedValue({ printers: [], canOpenDrawer: true });
+  const api = { kitchenGet: get, kitchenPost: post, streamHeaders: () => ({}) } as unknown as PosApi;
+  render(<KitchenEvents api={api} settings={{} as PosSettingsValues}><DrawerShortcut /></KitchenEvents>);
+  expect(screen.queryByText('Çekmece aç')).toBeNull();
+  await tick();
+  fireEvent.click(screen.getByText('Çekmece aç'));
+  fireEvent.click(screen.getByText('Aç'));
+  await tick();
+  expect(post).toHaveBeenCalledWith('drawer/open', expect.objectContaining({ reason: 'NO_SALE', clientRequestId: expect.any(String) }));
+  expect(screen.getByText('Çekmece açıldı.')).toBeVisible();
+});
+
+it('PIN öncesi mutfak kısayolunu yalnız KDS terminalinde gösterir', async () => {
+  const home = { terminal: { id: 'd', name: 'Ekran' }, staff: [], settings: { role: 'KDS' } } as unknown as TerminalHome;
+  const props = { login: vi.fn(), onSession: vi.fn(), onFatal: vi.fn() };
+  const view = render(<MemoryRouter><PinScreen {...props} home={home} /></MemoryRouter>);
+  expect(screen.getByText('Mutfak ekranını aç')).toHaveAttribute('href', '/mutfak');
+  view.rerender(<MemoryRouter><PinScreen {...props} home={{ ...home, settings: undefined }} /></MemoryRouter>);
+  expect(screen.queryByText('Mutfak ekranını aç')).toBeNull();
 });

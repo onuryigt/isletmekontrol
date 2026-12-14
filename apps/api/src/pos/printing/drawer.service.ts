@@ -16,6 +16,7 @@ import { PrismaService, type Tx } from '../../db/prisma.service';
 import { loadBranch } from '../../workforce/workplace';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { PosBridgeService, type CommandView } from './bridge.service';
+import { paymentDrawerEnabled } from './terminal-print';
 import type { DrawerLogQueryDto, DrawerOpenDto } from './drawer.dto';
 
 export interface DrawerSummary {
@@ -144,6 +145,9 @@ export class PosDrawerService implements OnModuleInit {
           code: 'POS_PAYMENT_METHOD_NOT_FOUND',
           message: 'Ödeme yöntemi bulunamadı.',
         });
+      if (!await paymentDrawerEnabled(tx, ctx)) throw new BadRequestException({
+        statusCode: 400, code: 'POS_DRAWER_DISABLED', message: 'Bu terminalde ödemeyle çekmece açma kapalı.',
+      });
       if (!m.openDrawer)
         throw new BadRequestException({
           statusCode: 400,

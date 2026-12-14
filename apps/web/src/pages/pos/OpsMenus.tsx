@@ -4,6 +4,7 @@
  * ücreti, masa taşıma, birleştirme, ürün taşıma, kişi sayısı, garson, adisyon
  * iptali, geri al). Yetki yoksa ilgili kural açıkken onay istenebilir.
  */
+import { DrawerShortcut } from './kds/TerminalKitchen';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
@@ -252,6 +253,7 @@ export function TicketMenuDialog({
           </Alert>
         )}
         <ActionGrid label="Adisyon işlemleri" items={visibleItems(items, ops)} onPick={onPick} />
+        <DrawerShortcut />
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
           <Button onClick={onClose} sx={{ minHeight: 48 }} aria-keyshortcuts="Escape">
             Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>

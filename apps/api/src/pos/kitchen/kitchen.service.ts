@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import type { Tx } from '../../db/prisma.service';
 import { onCommit } from '../../db/request-context';
 import type { StaffCtx } from '../pos-auth.service';
+import { billPrinter, paymentDrawerEnabled } from '../printing/terminal-print';
 import { openDrawerForPayment } from '../printing/drawer.service';
 import { setBarcodeHandler } from '../printing/bridge.service';
 import { PosPrintQueueService } from '../printing/print-queue.service';
@@ -242,7 +243,7 @@ export class PosKitchenService implements OnModuleInit {
    * başına; bekleyen marş ayrı sipariş) ve kalemleri açılır, hemen gidenler
    * basılır. `hold`: marşlar bekletilsin mi.
    */
-  private async sendLines(env: Env, topIds: string[], hold: boolean): Promise<{ sent: number; held: number; batchId: string | null }> {
+  private async sendLines(env: Env, topIds: string[], hold: boolean, waiting: string[] = []): Promise<{ sent: number; held: number; batchId: string | null }> {
     const { tx, ctx, now } = env;
     if (!topIds.length) return { sent: 0, held: 0, batchId: null };
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: env.ticket.id, removedAt: null } });
@@ -250,15 +251,19 @@ export class PosKitchenService implements OnModuleInit {
     const units = routeUnits(lines.map(routeLine), topIds, r.ctx);
     if (!units.length) return { sent: 0, held: 0, batchId: null };
     const existing = await tx.posTicketCourse.findMany({ where: { ticketId: env.ticket.id } });
-    const plan = sendPlan({ enabled: this.coursesOn(env), hold, existing, courses: units.map((u) => u.course) });
+    const delayed = new Set(waiting);
+    const plan = sendPlan({
+      enabled: this.coursesOn(env), hold, existing, selectedOnly: delayed.size > 0,
+      courses: units.filter(u => !delayed.has(u.lineId)).map(u => u.course),
+    });
     for (const n of plan.fire) await this.markCourse(env, n, 'FIRED');
     for (const n of plan.hold) await tx.posTicketCourse.create({ data: { accountId: ctx.accountId, ticketId: env.ticket.id, number: n, status: 'HELD' } });
     // Bekletmesiz gönderim: kalemlerin marşlarında bekleyen eski kalemler de gider.
-    if (!hold && plan.fire.length) await this.fireHeld(env, plan.fire);
+    if (!hold && !delayed.size && plan.fire.length) await this.fireHeld(env, plan.fire);
     const batchId = randomUUID();
     const groups = new Map<string, { stationId: string | null; printerIds: string[]; held: boolean; course: number | null; units: typeof units }>();
     for (const u of units) {
-      const status = plan.statusOf(u.course);
+      const status = delayed.has(u.lineId) ? 'HELD' : plan.statusOf(u.course);
       for (const d of u.destinations) {
         const key = orderGroupKey(u, d.stationId, d.printerIds, status === 'HELD' ? u.course : null);
         const g = groups.get(key) ?? { stationId: d.stationId, printerIds: [], held: status === 'HELD', course: status === 'HELD' ? u.course : null, units: [] };
@@ -526,7 +531,7 @@ export class PosKitchenService implements OnModuleInit {
               payload: { path: ['paymentId'], equals: paymentId },
             },
           });
-          if (ownPayment) onCommit(() => openDrawerForPayment(ctx, a.ticketId, paymentMethodId, { paymentId }));
+          if (ownPayment && await paymentDrawerEnabled(tx, ctx)) onCommit(() => openDrawerForPayment(ctx, a.ticketId, paymentMethodId, { paymentId }));
         }
         // POS-5 sentAt alanını doldurdu. Yalnız bu komutta kayda geçen taslakları gönder.
         if (this.kitchenOn(env) && p.lineIds?.length) {
@@ -639,7 +644,7 @@ export class PosKitchenService implements OnModuleInit {
     const pick = (onlySent: boolean | null) => {
       if (dto.lineIds?.length) {
         return [...new Set(dto.lineIds)].map((id) => {
-          const l = tops.find((x) => x.id === id) ?? (dto.type === 'ASSIGN_COURSE' && env.values.splitSetComponents && !env.values.setMenuSingleLine
+          const l = tops.find((x) => x.id === id) ?? (env.values.splitSetComponents
             ? live.find(x => x.id === id && x.kind === 'COMPONENT') : undefined);
           if (!l) throw live.some((x) => x.id === id) ? bad('POS_LINE_CHILD', 'Seçenek satırı ayrıca seçilemez; kalemi seçin.') : bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
           return l;
@@ -650,10 +655,33 @@ export class PosKitchenService implements OnModuleInit {
     switch (dto.type) {
       case 'SEND': {
         if (!this.kitchenOn(env)) throw bad('POS_QUICK_KITCHEN_OFF', 'Hızlı satışta mutfak kapalı.');
-        const drafts = pick(false).filter((l) => !l.sentAt);
+        const chosen = pick(false).filter(l => !l.sentAt);
+        const parents = new Set(chosen.map(l => l.parentLineId ?? l.id));
+        const drafts = tops.filter(l => parents.has(l.id) && !l.sentAt);
+        // Menü fiyat ve iptal açısından tek kalem kalır. Seçilmemiş kardeşleri
+        // taslak bırakmak yerine bekleyen marşa al, böylece kayıtta tekrar gitmez.
+        const ids = new Set(chosen.map(l => l.id));
+        const rest = live.filter(l => l.kind === 'COMPONENT' && l.parentLineId && parents.has(l.parentLineId) && !ids.has(l.parentLineId) && !ids.has(l.id));
+        if (rest.length) {
+          if (!this.coursesOn(env)) throw bad('POS_COURSES_OFF', 'Bileşenleri ayrı göndermek için masada marş sistemini açın.');
+          const existing = await tx.posTicketCourse.findMany({ where: { accountId: ctx.accountId, ticketId: env.ticket.id } });
+          const selectedCourses = drafts.flatMap(top => {
+            const parts = live.filter(l => l.kind === 'COMPONENT' && l.parentLineId === top.id && (ids.has(top.id) || ids.has(l.id)));
+            return parts.length ? parts.map(l => l.course ?? top.course ?? 0) : [top.course ?? 0];
+          });
+          const blocked = new Set([...selectedCourses, ...existing.filter(c => c.status !== 'HELD').map(c => c.number)]);
+          const free = Array.from({ length: 9 }, (_, i) => i + 1).filter(n => !blocked.has(n));
+          const next = free.find(n => n > Math.max(...selectedCourses)) ?? free[0];
+          for (const l of rest) {
+            const course = l.course && !blocked.has(l.course) ? l.course : next;
+            if (!course) throw bad('POS_COURSE_REQUIRED', 'Kalan bileşenlere ayrı bir marş atayın.');
+            await tx.posTicketLine.updateMany({ where: { accountId: ctx.accountId, ticketId: env.ticket.id, id: l.id }, data: { course } });
+            if (!existing.some(c => c.number === course)) await this.markCourse(env, course, 'HELD');
+          }
+        }
         if (!drafts.length) throw bad('POS_NOTHING_TO_SEND', 'Mutfağa gönderilecek yeni ürün yok.');
         await tx.posTicketLine.updateMany({ where: { id: { in: subtreeIds(live, drafts.map((l) => l.id)) } }, data: { sentAt: now } });
-        const r = await this.sendLines(env, drafts.map((l) => l.id), !!dto.holdCourses);
+        const r = await this.sendLines(env, drafts.map((l) => l.id), !!dto.holdCourses, rest.map(l => l.id));
         return { lineIds: drafts.map((l) => l.id), sent: r.sent, held: r.held, batchId: r.batchId, ...(dto.holdCourses ? { holdCourses: true } : {}) };
       }
       case 'ASSIGN_COURSE':
@@ -692,7 +720,7 @@ export class PosKitchenService implements OnModuleInit {
       case 'RESEND': {
         const lines = pick(true).filter((l) => l.sentAt);
         const items = lines.length
-          ? await tx.posKitchenItem.findMany({ where: { OR: [{ lineId: { in: lines.map((l) => l.id) } }, { parentLineId: { in: lines.map((l) => l.id) } }], status: { in: [...OPEN_ITEM_STATUSES, 'SERVED'] } }, orderBy: { createdAt: 'asc' } })
+          ? await tx.posKitchenItem.findMany({ where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: env.ticket.id, OR: [{ lineId: { in: lines.map((l) => l.id) } }, { parentLineId: { in: lines.map((l) => l.id) } }], status: { in: [...OPEN_ITEM_STATUSES, 'SERVED'] } }, orderBy: { createdAt: 'asc' } })
           : [];
         if (!items.length) throw bad('POS_NOTHING_SENT', 'Mutfağa gönderilmiş ürün yok.');
         const byOrder = new Map<string, ItemRow[]>();
@@ -723,7 +751,7 @@ export class PosKitchenService implements OnModuleInit {
       case 'MARK_SERVED': {
         const lines = pick(true);
         const ids = lines.map((l) => l.id);
-        const items = ids.length ? await tx.posKitchenItem.findMany({ where: { OR: [{ lineId: { in: ids } }, { parentLineId: { in: ids } }], status: 'READY' } }) : [];
+        const items = ids.length ? await tx.posKitchenItem.findMany({ where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: env.ticket.id, OR: [{ lineId: { in: ids } }, { parentLineId: { in: ids } }], status: 'READY' } }) : [];
         if (!items.length) throw bad('POS_NOTHING_READY', 'Servis edilecek hazır ürün yok.');
         await tx.posKitchenItem.updateMany({ where: { id: { in: items.map((i) => i.id) } }, data: { status: 'SERVED', servedAt: now, servedByName: ctx.staffName, version: { increment: 1 } } });
         this.touch(env, items.map((i) => i.orderId), items.map((i) => i.stationId), 'STATUS');
@@ -791,7 +819,7 @@ export class PosKitchenService implements OnModuleInit {
       if (!p || p.branchId !== ctx.branchId || p.archivedAt || p.kind !== 'PRINTER' || p.deviceType === 'LABEL') throw bad('POS_PRINTER_NOT_FOUND', 'Yazıcı bulunamadı.');
       return p;
     }
-    return tx.posPrinter.findFirst({ where: { branchId: ctx.branchId, archivedAt: null, kind: 'PRINTER', isDefault: true } });
+    return billPrinter(tx, ctx);
   }
 
   private scope(env: Env) {
@@ -901,7 +929,7 @@ export class PosKitchenService implements OnModuleInit {
         if (rule.target === 'STATIONS') for (const b of batches) for (const p of b.printerIds) add(p, [b], copies);
         else if (rule.target === 'PRINTER' && rule.printerId) add(rule.printerId, batches, copies);
         else if (rule.target === 'BILL_PRINTER') {
-          const def = r.printers.find((p) => p.isDefault && p.kind === 'PRINTER');
+          const def = await this.billPrinter(env);
           if (def) add(def.id, batches, copies);
         }
       }

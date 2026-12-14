@@ -1,4 +1,12 @@
-import { backoffMs, errorText, isTerminal, JobState, PRINT_BACKOFF_MS, transition } from './print-queue-machine';
+import { isReprint, backoffMs, errorText, isTerminal, JobState, PRINT_BACKOFF_MS, transition } from './print-queue-machine';
+
+it('tekrar baskıyı ilk işten ve yazıcı testinden ayırır, bölünmüş fişleri de tanır', () => {
+  expect(isReprint('KITCHEN', 'iş:yazıcı:RESEND:2')).toBe(true);
+  expect(isReprint('KITCHEN', 'iş:yazıcı:RESEND')).toBe(true);
+  expect(isReprint('KITCHEN', 'iş:yazıcı:KITCHEN')).toBe(false);
+  expect(isReprint('BILL', 'req:istek')).toBe(true);
+  expect(isReprint('TEST', 'req:istek')).toBe(false);
+});
 
 const T0 = new Date('2027-03-01T10:00:00.000Z');
 const at = (ms: number) => new Date(T0.getTime() + ms);
@@ -35,6 +43,16 @@ const ack = (s: JobState, status: 'RECEIVED' | 'PRINTED' | 'FAILED', ms = 0, ext
   });
 
 describe('yazdırma işi durum makinesi', () => {
+  it('belirsiz teslimde yedek, otomatik ve elle tekrar durur, aynı denemenin geç onayı kabul edilir', () => {
+    const s = dispatch(job());
+    const f = ack(s, 'FAILED', 50, { code: 'DELIVERY_UNKNOWN', fail: { failoverAfter: 1, backupPrinterId: 'yedek' } }).state;
+    expect(f).toMatchObject({ status: 'FAILED', printerId: 'p1', nextAttemptAt: null });
+    expect(transition(f, { type: 'REQUEUE', at: at(100000) }).changed).toBe(false);
+    expect(transition(f, { type: 'RETRY', at: at(100000), extraAttempts: 1 }).changed).toBe(false);
+    for (const state of [s, f]) expect(transition(state, { type: 'REROUTE', printerId: 'yedek', at: at(100000), extraAttempts: 1 }).changed).toBe(false);
+    expect(ack(f, 'PRINTED', 100001).state.status).toBe('PRINTED');
+  });
+
   it('PENDING → DISPATCHED → RECEIVED → PRINTED; geçmiş yazılır', () => {
     let s = dispatch(job());
     expect(s).toMatchObject({
@@ -151,14 +169,14 @@ describe('yazdırma işi durum makinesi', () => {
     expect(transition(s, { type: 'REQUEUE', at: at(10 ** 9) }).changed).toBe(false);
   });
 
-  it('5 sn alındı onayı gelmezse ve 60 sn basıldı onayı gelmezse TIMEOUT', () => {
+  it('5 sn alındı onayı gelmezse ve 60 sn basıldı onayı gelmezse teslim belirsiz', () => {
     const s = dispatch(job());
     expect(transition(s, { type: 'TIMEOUT_CHECK', at: at(4_999) }).changed).toBe(false);
     const t = transition(s, { type: 'TIMEOUT_CHECK', at: at(5_000) });
-    expect(t.state).toMatchObject({ status: 'FAILED', errorCode: 'TIMEOUT' });
+    expect(t.state).toMatchObject({ status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN', nextAttemptAt: null });
     const r = ack(s, 'RECEIVED', 1_000).state;
     expect(transition(r, { type: 'TIMEOUT_CHECK', at: at(30_000) }).changed).toBe(false);
-    expect(transition(r, { type: 'TIMEOUT_CHECK', at: at(61_000) }).state).toMatchObject({ status: 'FAILED', errorCode: 'TIMEOUT' });
+    expect(transition(r, { type: 'TIMEOUT_CHECK', at: at(61_000) }).state).toMatchObject({ status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN', nextAttemptAt: null });
     // DISPATCHED değilse etkisiz.
     expect(transition(job(), { type: 'TIMEOUT_CHECK', at: at(10 ** 6) }).changed).toBe(false);
   });

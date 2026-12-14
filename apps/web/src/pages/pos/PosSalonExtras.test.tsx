@@ -398,7 +398,10 @@ describe('renk tabanı ve aksesuar şekli satış ekranında (D3-13, D3-2)', () 
     ], { colorBase: 'LAST_ORDER' })));
     const first = await screen.findByRole('button', { name: /^Masa 1, Hesap istendi/ });
     expect(first).not.toHaveAttribute('data-timer');
+    expect(first).toHaveAccessibleName(/Hesap yazdırıldı/);
+    expect(first).toHaveStyle({ borderColor: '#9e9e9e' });
     const second = screen.getByRole('button', { name: /^Masa 2, Hesap istendi/ });
+    expect(second).not.toHaveAccessibleName(/Hesap yazdırıldı/);
     expect(second).toHaveAttribute('data-table-id', 'tb-2');
     expect(second).toHaveAttribute('data-timer', '#E6A700');
     expect(screen.getByRole('button', { name: /^Masa 3, Hesap istendi/ })).not.toHaveAttribute('data-timer');

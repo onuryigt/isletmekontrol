@@ -17,6 +17,13 @@ export class PrinterQueryDto {
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
 }
 
+export class TerminalPrintDto {
+  @IsUUID() branchId!: string;
+  @ValidateIf(nullable) @IsUUID() billPrinterId!: string | null;
+  @ValidateIf(nullable) @IsUUID() printBridgeId!: string | null;
+  @IsBoolean() paymentDrawerEnabled!: boolean;
+}
+
 class PrinterFields {
   /** Boşsa "Yazıcı adı boş olamaz" (serviste). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) name?: string;

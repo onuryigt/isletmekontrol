@@ -5,7 +5,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
-import { AdminRerouteDto, BridgeQueryDto, CreatePrinterDto, MoveRoutesDto, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
+import { TerminalPrintDto, AdminRerouteDto, BridgeQueryDto, CreatePrinterDto, MoveRoutesDto, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
 import { PosPrintersService } from './printers.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -13,6 +13,18 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 @Controller('pos')
 export class PosPrintersController {
   constructor(private readonly printers: PosPrintersService) {}
+
+  @Get('printer-terminals')
+  @RequirePermission('POS_MANAGE')
+  terminals(@CurrentAccess() access: Access, @Query() q: PrinterQueryDto) {
+    return this.printers.terminals(access, q.branchId);
+  }
+
+  @Put('printer-terminals/:id')
+  @RequirePermission('POS_MANAGE')
+  terminal(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: TerminalPrintDto) {
+    return this.printers.saveTerminal(access, id, dto);
+  }
 
   @Get('printers')
   @RequirePermission('POS_MANAGE')

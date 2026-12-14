@@ -143,6 +143,7 @@ export function PinScreen({
       {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
       {api && target === 'shift' && <AttendanceCode api={api} />}
       <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 2, lg: 4 } }}>
+        {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>Mutfak ekranını aç</Button>}
         {!selected && recent.length > 0 && <Stack alignItems="center">
           <Typography>{t('Son kullanıcılar', 'Recent users')}</Typography>
           <Stack direction="row" flexWrap="wrap">{recent.map(id => {

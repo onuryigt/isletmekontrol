@@ -1,6 +1,6 @@
 // Yazdırma ve cihaz hataları: panelin anladığı kodlarla (docs/pos-6.md §3.1).
 
-export const PRINT_ERROR_CODES = ['PAPER_OUT', 'OFFLINE', 'TIMEOUT', 'COVER_OPEN', 'NO_PRINTER', 'UNSUPPORTED', 'DRIVER_ERROR'];
+export const PRINT_ERROR_CODES = ['DELIVERY_UNKNOWN', 'PAPER_OUT', 'OFFLINE', 'TIMEOUT', 'COVER_OPEN', 'NO_PRINTER', 'UNSUPPORTED', 'DRIVER_ERROR'];
 
 export class PrintError extends Error {
   /** @param {string} code PRINT_ERROR_CODES'tan biri */
