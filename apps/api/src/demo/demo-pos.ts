@@ -61,7 +61,8 @@ export async function seedDemoPos(ctx: DemoPosContext) {
   const extras = await seedDemoOptions(ctx);
   const floor = await seedDemoFloor(ctx);
   const ops = await seedDemoOps(ctx);
-  ctx.log(`Satış ekranı: ${byCategory.size} kategori, ${ctx.branchIds.length} terminal, ${extras}, ${floor}, ${ops}`);
+  const pay = await seedDemoPayments(ctx);
+  ctx.log(`Satış ekranı: ${byCategory.size} kategori, ${ctx.branchIds.length} terminal, ${extras}, ${floor}, ${ops}, ${pay}`);
 }
 
 type MenuRow = { id: string; name: string; menuCategoryId: string | null };
@@ -170,4 +171,50 @@ async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'Happy hour', description: 'Hafta içi 17:00–19:00 içeceklerde %20', priority: 10, categoryIds: drinks, weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: 2000 });
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'İçecekte 3 al 2 öde', priority: 5, categoryIds: drinks, effectType: 'BUY_X_PAY_Y', buyQty: 3, payQty: 2, active: false });
   return '3 indirim türü, 2 promosyon, servis ücreti ve onay kuralları';
+}
+
+/** POS-5 demo: yemek kartı sağlayıcıları, mobil ödeme, ödenmez, cari, personel puanı, ödeme onay kuralları. */
+async function seedDemoPayments(ctx: DemoPosContext): Promise<string> {
+  const { call, owner, businessId } = ctx;
+  const { methods } = await call<{ methods: { id: string; kind: string; name: string }[] }>(owner, 'GET', `/pos/payment-methods?businessId=${businessId}`);
+  const meal = methods.find((m) => m.kind === 'MEAL_CARD');
+  if (meal) await call(owner, 'PATCH', `/pos/payment-methods/${meal.id}`, { name: 'Multinet', provider: 'MULTINET', loyaltyAllowed: false });
+  await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'MEAL_CARD', name: 'Pluxee (Sodexo)', provider: 'PLUXEE', terminalType: 'MEAL_CARD_APP', loyaltyAllowed: false });
+  await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'MOBILE', name: 'Banka QR', terminalType: 'BANK_QR', shortcutKey: 'F10' });
+  await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'UNPAID', name: 'Ödenmez' });
+  await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'ACCOUNT', name: 'Cari hesap' });
+  await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'STAFF_POINTS', name: 'Personel puanı' });
+  const { policy } = await call<{ policy: Record<string, unknown> }>(owner, 'GET', `/pos/ops?businessId=${businessId}`);
+  await call(owner, 'PUT', '/pos/ops/policy', { ...pick(policy, ['serviceChargeType', 'serviceChargeValue', 'serviceChargeAuto', 'serviceChargeOrderTypes', 'allowedDiscountRates', 'onlyDefinedDiscounts']), businessId, accountsEnabled: true, tipDistribution: 'WAITER' });
+  await call(owner, 'PUT', '/pos/ops/rules', { businessId, rules: [{ action: 'PAYMENT_DELETE', enabled: true, threshold: 0 }, { action: 'REFUND', enabled: true, threshold: 50_000 }, { action: 'REOPEN', enabled: true, threshold: 0 }] });
+  // Cari müşteri (Gider ve kasa modülü kapalıysa atlanır).
+  let accounts = 0;
+  for (const p of [
+    { name: 'Ege Mimarlık Ofisi', phone: '0232 555 01 01', allowNegative: true, creditLimit: 500_000, paymentTermDays: 30 },
+    { name: 'Deniz Yılmaz (veresiye)', phone: '0532 555 02 02', allowNegative: true, creditLimit: 100_000 },
+  ]) {
+    try {
+      await call(owner, 'POST', '/finance/parties', { businessId, isCustomer: true, posAccount: true, ...p });
+      accounts += 1;
+    } catch {
+      /* Gider ve kasa modülü kapalı */
+    }
+  }
+  // Personel puanı: içecekler 1 puan, tatlılar 2 puan; personele günlük 2 puan.
+  const menu = await call<{ items: MenuRow[]; categories: { id: string; name: string }[] }>(owner, 'GET', `/pos/menu?businessId=${businessId}`);
+  let staffItems = 0;
+  for (const c of menu.categories) {
+    const points = /[iİ]çecek|kahve|çay|meşrubat/i.test(c.name) ? 1 : /tatlı/i.test(c.name) ? 2 : 0;
+    if (!points) continue;
+    const r = await call<{ count: number }>(owner, 'POST', '/pos-admin/staff-points/apply-category', { businessId, categoryId: c.id, staffAllowed: true, staffPoints: points });
+    staffItems += r.count ?? 0;
+  }
+  const wallets = await call<{ items?: { membershipId: string }[] } | { membershipId: string }[]>(owner, 'GET', `/pos-admin/staff-points/wallets?businessId=${businessId}`);
+  const list = Array.isArray(wallets) ? wallets : (wallets.items ?? []);
+  for (const w of list.slice(0, 12)) await call(owner, 'PUT', `/pos-admin/staff-points/wallets/${w.membershipId}`, { businessId, dailyPoints: 2 });
+  return `ödeme yöntemleri (yemek kartı sağlayıcıları, banka QR, ödenmez, cari, personel puanı), ${accounts} cari, ${staffItems} personel puanlı ürün`;
+}
+
+function pick(o: Record<string, unknown>, keys: string[]) {
+  return Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 }

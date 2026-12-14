@@ -75,6 +75,10 @@ export const EVENT_LABEL: Record<string, string> = {
   REFUND: 'İade',
   RESTORE_LINE: 'Kaldırılan kalem geri alındı',
   PANEL_CORRECTION: 'Panel düzeltmesi',
+  PAYMENT_RESULT: 'Terminal yanıtı',
+  PAYMENT_VOID_RESULT: 'Cihazda iptal yanıtı',
+  PAYMENT_CHECK: 'Terminal sorgusu',
+  PAYMENT_CANCEL: 'Terminal isteği iptal edildi',
 };
 
 /** Yetkiyi yalnız bu istekte genişletir (panel düzeltme zincirinin iç adımları için). */

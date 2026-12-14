@@ -37,6 +37,8 @@ export function Keypad({
       title={opts.title}
       sx={{
         minHeight: 56,
+        // Kısa ekranda (tablet yatay 768) özet ve yöntemler görünür kalsın.
+        '@media (max-height: 820px)': { minHeight: 46, fontSize: 20 },
         borderRadius: '12px',
         border: `1px solid ${ds.line2}`,
         bgcolor: opts.tone === 'accent' ? ds.accentSoft : opts.tone === 'soft' ? ds.surface2 : ds.surface,

@@ -65,6 +65,7 @@ export function PaymentDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cashRef = useRef<HTMLInputElement>(null);
   const method = s?.method ?? null;
   const cash = !!method && usesCashStep(method);
   const key = s ? `${s.method.id}|${s.amount}|${s.mode}|${s.tip}` : '';
@@ -104,7 +105,16 @@ export function PaymentDialog({
 
   const kindText = method ? `${PAYMENT_KIND_LABEL[method.kind] ?? method.kind}${method.provider ? ` · ${method.provider}` : ''}` : '';
   return (
-    <Dialog open={!!s} onClose={submitting ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-title">
+    <Dialog
+      open={!!s}
+      onClose={submitting ? undefined : onClose}
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby="pos-pay-title"
+      // Ödeme ekranının (tam ekran pencere) üstünde açılınca autoFocus kaybolabiliyor: odak geçişten sonra
+      // nakitte alınan tutar alanına, diğerlerinde onay düğmesine verilir (Enter ile ödeme).
+      slotProps={{ transition: { onEntered: () => (cashRef.current ?? confirmRef.current)?.focus() } }}
+    >
       {s && method && (
         <Box component="form" onSubmit={submit} noValidate>
           <DialogTitle id="pos-pay-title" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
@@ -143,6 +153,7 @@ export function PaymentDialog({
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   autoFocus
+                  inputRef={cashRef}
                   fullWidth
                   autoComplete="off"
                   placeholder={fmtMoney(need).replace('₺', '')}

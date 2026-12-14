@@ -12,7 +12,7 @@
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
@@ -306,6 +306,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 onPayGroup={(ls) => setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])))}
                 disabled={t.status !== 'OPEN' || p.busy}
               />
+              <TicketAdjustments t={t} />
             </Box>
             <Box component="section" aria-labelledby={`${titleId}-h`} sx={{ minHeight: 0, overflow: 'auto', borderTop: `1px solid ${ds.line2}` }}>
               <Typography id={`${titleId}-h`} component="h2" sx={{ px: 1.5, pt: 1, fontWeight: 700 }}>
@@ -318,7 +319,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           {/* Sağ: özet, tutar, tuş takımı, yöntemler */}
           <Box sx={{ minHeight: 0, overflow: 'auto', p: 2, order: { xs: 1, md: 2 } }}>
             <Stack spacing={1.5} sx={{ maxWidth: 560, mx: 'auto' }}>
-              <Box component="dl" aria-label="Ödeme özeti" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 1, '& > div': { p: 1, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }, '& dt': { fontSize: 12, color: ds.ink2, fontWeight: 600 }, '& dd': { m: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }}>
+              <Box component="dl" aria-label="Ödeme özeti" sx={{ m: 0, position: 'sticky', top: -16, zIndex: 2, pt: 0.5, pb: 0.5, bgcolor: ds.bg, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 1, '& > div': { p: 1, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }, '& dt': { fontSize: 12, color: ds.ink2, fontWeight: 600 }, '& dd': { m: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }}>
                 <div>
                   <dt>Seçilen</dt>
                   <dd aria-label="Seçilen">{fmtMoney(sel)}</dd>
@@ -379,7 +380,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     <Typography
                       aria-label="Ödenecek tutar"
                       aria-live="polite"
-                      sx={{ ...displayNumberSx, fontSize: { xs: 40, md: 48 }, lineHeight: 1.1, color: shown === null ? ds.ink3 : ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', borderRadius: '6px', display: 'inline-block', px: 0.5 }}
+                      sx={{ ...displayNumberSx, fontSize: { xs: 40, md: 48 }, '@media (max-height: 820px)': { fontSize: 36 }, lineHeight: 1.1, color: shown === null ? ds.ink3 : ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', borderRadius: '6px', display: 'inline-block', px: 0.5 }}
                     >
                       {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
                     </Typography>
@@ -532,5 +533,32 @@ export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSub
         </Box>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Kalemlerin altında toplamı değiştirenler (indirim, promosyon, ikram, servis ücreti): toplam kalemlerle neden tutmuyor görünsün. */
+function TicketAdjustments({ t }: { t: Ticket }) {
+  const ds = useDs();
+  const rows = [
+    { label: 'İndirim', amount: -(t.discountTotal ?? 0) },
+    { label: 'Promosyon', amount: -(t.promoTotal ?? 0) },
+    { label: 'İkram', amount: -(t.treatTotal ?? 0) },
+    { label: 'Servis ücreti', amount: t.serviceChargeTotal ?? 0 },
+  ].filter((r) => r.amount !== 0);
+  if (!rows.length) return null;
+  return (
+    <Box component="dl" aria-label="Toplamı değiştirenler" sx={{ m: 0, px: 1.5, py: 1, borderTop: `1px dashed ${ds.line2}`, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.5 }}>
+      {rows.map((r) => (
+        <Fragment key={r.label}>
+          <Typography component="dt" variant="body2" color="text.secondary">
+            {r.label}
+          </Typography>
+          <Typography component="dd" variant="body2" sx={{ m: 0, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+            {r.amount < 0 ? '−' : '+'}
+            {fmtMoney(Math.abs(r.amount))}
+          </Typography>
+        </Fragment>
+      ))}
+    </Box>
   );
 }

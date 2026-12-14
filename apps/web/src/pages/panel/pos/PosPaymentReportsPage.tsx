@@ -262,7 +262,7 @@ export function PosPaymentReportsPage() {
               <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
           </Tabs>
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }} role="group" aria-label="Süzgeçler">
+          <Stack direction="row" spacing={1.5} sx={{ mb: 2, '& > *': { flex: '1 1 180px', maxWidth: { sm: 260 } } }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label="Süzgeçler">
             {businesses.length > 1 && !f.branchId && (
               <TextField select size="small" label="İşletme" value={businessId ?? ''} onChange={(e) => setPickedBusiness(e.target.value)} sx={{ minWidth: 200 }}>
                 {businesses.map((b) => (
@@ -305,7 +305,7 @@ export function PosPaymentReportsPage() {
             ) : rows.length > 0 ? (
               <SectionCard padding={0}>
                 <TableContainer>
-                  <Table size="small" aria-label={label}>
+                  <Table size="small" aria-label={label} sx={{ "& td, & th": { whiteSpace: "nowrap" } }}>
                     <TableHead>
                       <TableRow>
                         {cols.map((c) => (
