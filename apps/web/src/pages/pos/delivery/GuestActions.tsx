@@ -1,0 +1,69 @@
+import { useEffect, useRef, useState } from 'react';
+import { errorText } from '../../../components/common';
+import type { Client } from './types';
+
+export type Receipt = { id: string; number: string; status: string };
+const stages: Record<string, string> = {
+  PENDING: 'Siparişiniz garson onayı bekliyor.', APPROVED: 'Siparişiniz alındı.', REJECTED: 'Sipariş kabul edilmedi.',
+  QUEUED: 'Sırada', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Teslim edildi', CLOSED: 'Sipariş kapandı.',
+};
+
+export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; api: Client; session: string; reset?: () => void }) {
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => { card.current?.scrollIntoView?.({ block: 'center' }); }, []);
+  const [current, set] = useState(receipt);
+  const [offline, warn] = useState(false);
+  useEffect(() => {
+    if (!receipt.id || ['SERVED', 'CLOSED', 'REJECTED'].includes(current.status)) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const result = await api.post<Receipt>('/track', { id: receipt.id, session });
+        if (!stopped) { set(result); warn(false); }
+      } catch { if (!stopped) warn(true); }
+      if (!stopped) timer = setTimeout(poll, 4000);
+    }
+    timer = setTimeout(poll, 3000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [api, session, receipt.id, current.status]);
+  useEffect(() => {
+    if (reset) {
+      const timer = setTimeout(reset, 20000);
+      return () => clearTimeout(timer);
+    }
+  }, [reset]);
+  return <section ref={card} className="card stack" role="status">
+    {current.number && <h2>Sipariş no · {current.number}</h2>}
+    <strong>{stages[current.status]}</strong>
+    {offline && 'Durum güncellenemedi. Yeniden deneniyor.'}
+    {reset && <><p>Numaranızı ekrandan takip edin. Ödemeyi kasada yapabilirsiniz.</p>
+      <button className="go" onClick={reset}>Yeni sipariş</button></>}
+  </section>;
+}
+
+export function Feedback({ api, session }: { api: Client; session: string }) {
+  const [sent, done] = useState(false);
+  const [stars, rate] = useState(0);
+  const [mood, setMood] = useState('');
+  const [recommend, choose] = useState<boolean>();
+  const [comment, write] = useState('');
+  const [error, fail] = useState('');
+  const [busy, wait] = useState(false);
+  if (sent) return <p role="status">Görüşünüz için teşekkür ederiz.</p>;
+  return <details className="card"><summary>Geri bildirim ver</summary>
+    <div className="stack">
+      <div className="row">Puanınız {[1, 2, 3, 4, 5].map(n => <button key={n} aria-label={n + ' yıldız'} aria-pressed={stars === n} onClick={() => rate(n)}>{n <= stars ? '★' : '☆'}</button>)}</div>
+      <div className="row">Deneyiminiz nasıldı? {Object.entries({ GOOD: '🙂 İyi', OK: '😐 Orta', BAD: '🙁 Kötü' }).map(([id, label]) =>
+        <button key={id} aria-pressed={mood === id} onClick={() => setMood(id)}>{label}</button>)}</div>
+      <div className="row">Tavsiye eder misiniz? {[true, false].map(v => <button key={String(v)} aria-pressed={recommend === v} onClick={() => choose(v)}>{v ? 'Evet' : 'Hayır'}</button>)}</div>
+      <label>Görüşünüz<textarea value={comment} onChange={e => write(e.target.value)} maxLength={500} /></label>
+      {error && <p role="alert">{error}</p>}
+      <button disabled={busy || !(stars || mood || recommend != null || comment.trim())} onClick={async () => {
+        wait(true);
+        try { await api.post('/feedback', { session, stars: stars || undefined, mood: mood || undefined, recommend, comment }); done(true); }
+        catch (e) { fail(errorText(e)); } finally { wait(false); }
+      }}>Görüşümü gönder</button>
+    </div>
+  </details>;
+}

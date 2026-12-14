@@ -96,8 +96,8 @@ export class KitchenReportQueryDto {
 
 // ---- Numaratör ----
 
-export const BOARD_THEMES = ['DARK', 'LIGHT', 'CONTRAST', 'BRAND'] as const;
-export const BOARD_CHANNELS = ['DINE_IN', 'QUICK', 'TAKEAWAY', 'DELIVERY'] as const;
+export const BOARD_THEMES = ['DARK', 'LIGHT', 'CONTRAST', 'BRAND', 'BLUE_ORANGE', 'WARM'] as const;
+export const BOARD_CHANNELS = ['DINE_IN', 'QUICK', 'TAKEAWAY', 'DELIVERY', 'KIOSK'] as const;
 
 export class BoardQueryDto {
   @IsUUID() branchId!: string;
@@ -111,7 +111,7 @@ export class CreateBoardDto {
   @IsOptional() @IsBoolean() sound?: boolean;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('all', { each: true }) stationIds?: string[];
-  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(BOARD_CHANNELS, { each: true }) channels?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsIn(BOARD_CHANNELS, { each: true }) channels?: string[];
 }
 
 export class UpdateBoardDto {
@@ -121,7 +121,7 @@ export class UpdateBoardDto {
   @IsOptional() @IsBoolean() sound?: boolean;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('all', { each: true }) stationIds?: string[];
-  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(BOARD_CHANNELS, { each: true }) channels?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsIn(BOARD_CHANNELS, { each: true }) channels?: string[];
   /** Sil (arşivle): adres hemen düşer. */
   @IsOptional() @IsBoolean() archived?: boolean;
 }

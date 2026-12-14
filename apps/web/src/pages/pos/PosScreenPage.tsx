@@ -30,6 +30,7 @@ import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
+import { SalesKiosk } from './delivery/SalesKiosk';
 import { TerminalApp } from './TerminalApp';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
@@ -221,6 +222,10 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     };
   }, [api, deviceToken, reload, onFatal, rt]);
 
+  useEffect(() => {
+    if (home?.settings?.role === 'KIOSK' && sessionRef.current) userLock();
+  }, [home, userLock]);
+
   // Çevrimdışı açıldıysa bağlantı gelince terminal bilgisi tazelenir.
   const prevState = useRef(conn.state);
   useEffect(() => {
@@ -333,6 +338,8 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
           : null;
       screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={network || queued ? undefined : unpair} note={note} />;
     } else screen = <LoadingScreen />;
+  } else if (home.settings?.role === 'KIOSK') {
+    return <SalesKiosk api={api.kiosk} />;
   } else if (!session) {
     screen = <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
   } else {

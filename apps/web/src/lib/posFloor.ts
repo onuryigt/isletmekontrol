@@ -24,7 +24,7 @@ export const ROLE_HINT: Record<TerminalRole, string> = {
   ORDER: 'Garson ya da el terminali: sipariş alır, hesabı ister; ödeme kasada alınır.',
   CUSTOMER_DISPLAY: 'Müşteriye dönük ekranda canlı adisyon, ödeme ve slaytlar gösterilir.',
   KDS: 'İstasyonun sipariş kartlarını ve hazırlık sürelerini gösterir.',
-  KIOSK: 'Müşterinin kendi siparişi. Kiosk akışı sonraki aşamada.',
+  KIOSK: 'Müşterinin kendi siparişi. Şubede QR ve mobil menü ayarlarından etkinleştirilir.',
   PRINT_BRIDGE: 'Yazıcı ve ÖKC köprüsü olarak çalışan cihaz (POS-6/POS-9).',
 };
 

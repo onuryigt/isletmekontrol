@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
@@ -103,22 +104,38 @@ export function ChannelPrices({ p, save }: SettingsProps) {
   </section>;
 }
 
-export function MenuSettings({ p, save, download }: { download: () => void } & SettingsProps) {
+export function MenuSettings({ p, save, download, upload }: { download: (card?: string) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
   const q = p.qr;
   const [products, setProducts] = useState(q.products);
+  const [images, setImages] = useState({ logo: q.logo, cover: q.cover });
+  const [slides, setSlides] = useState(q.slides ?? []);
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState('');
+  const [notice, info] = useState('');
+  function picker(label: string, done: (url: string) => void) {
+    return <label>{label} yükle<input type="file" disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={async e => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      wait(true); fail('');
+      try { done(await upload(file)); } catch (err) { fail(errorText(err)); } finally { wait(false); }
+    }} /></label>;
+  }
   function update(row: QrProduct) {
     setProducts(prev => [...prev.filter(p => p.itemId !== row.itemId), row]);
   }
   return <>
     <form className="stack card" onSubmit={submit(f => save('/menu', {
-      ...q, products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
+      ...q, ...images, slides, kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
       showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'),
-      ...Object.fromEntries(['start', 'end', 'theme', 'color', 'logo', 'cover', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
+      ...Object.fromEntries(['start', 'end', 'theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
     }))}>
       <h2>QR ve mobil menü</h2>
-      <small>Ürünler satış kataloğundan güncel okunur. Ürünler için garson onayı her zaman gereklidir.</small>
+      <small>Ürünler satış kataloğundan güncel okunur. Masadan siparişlerde varsayılan olarak garson onayı gerekir. Kiosk siparişleri doğrudan mutfağa gider. Yazdırma ayarlarında hızlı satışta mutfağa gönderimi açın.</small>
       <div className="grid">
         <Check name="published" label="Yayında" value={q.published} /><Check name="orders" label="Masadan sipariş" value={q.orders} />
+        <Check name="direct" label="Masadan doğrudan mutfağa gönder" value={!!q.direct} />
+        <Check name="kiosk" label="Kiosk siparişlerini aç" value={!!q.kiosk} />
         <Check name="calls" label="Garson çağırma" value={q.calls} /><Check name="show" label="Fiyatları göster" value={q.showRequestPrice} />
         <Check name="validate" label="Göndermeden önce müşteriye doğrulat" value={q.validateProductRequest} />
         <Check name="gps" label="Şube konumunu doğrula" value={q.gps} />
@@ -127,31 +144,68 @@ export function MenuSettings({ p, save, download }: { download: () => void } & S
       <div className="grid">
         <label>Mutfak açılışı<input type="time" name="start" defaultValue={q.start} required /></label>
         <label>Mutfak kapanışı<input type="time" name="end" defaultValue={q.end} required /></label>
-        <label>Tema<select name="theme" defaultValue={q.theme}><option value="LIGHT">Açık</option><option value="DARK">Koyu</option></select></label>
+        <label>Tema<select name="theme" defaultValue={q.theme}><option value="LIGHT">Açık</option><option value="DARK">Koyu</option>
+          <option value="OLIVE">Zeytin</option><option value="SEA">Deniz</option><option value="SPICE">Baharat</option></select></label>
         <label>Vurgu rengi<input type="color" name="color" defaultValue={q.color} /></label>
-        {(['logo', 'cover'] as const).map(k => <label key={k}>{k === 'logo' ? 'Logo' : 'Kapak'}<select name={k} defaultValue={q[k]}><option value="">Görsel yok</option>
-          {p.items.filter(i => i.imageUrl).map(i => <option value={i.imageUrl} key={i.id}>{i.name}</option>)}</select></label>)}
+        {(['logo', 'cover'] as const).map(k => {
+          const label = k === 'logo' ? 'Logo' : 'Kapak';
+          const choose = (url: string) => setImages(prev => ({ ...prev, [k]: url }));
+          return <div key={k} className="stack">
+            <label>{label}<select value={images[k]} onChange={e => choose(e.target.value)}><option value="">Görsel yok</option>
+              {images[k] && !p.items.some(i => i.imageUrl === images[k]) && <option value={images[k]}>Yüklenen görsel</option>}
+              {p.items.filter(i => i.imageUrl).map(i => <option value={i.imageUrl} key={i.id}>{i.name}</option>)}</select></label>
+            {picker(label, choose)}
+            {images[k] && <img className="photo" src={API_BASE + images[k]} alt={label} />}
+          </div>;
+        })}
+        <label>Instagram<input name="instagram" type="url" defaultValue={q.instagram} /></label>
+        <label>Facebook<input name="facebook" type="url" defaultValue={q.facebook} /></label>
+        <label>Web sitesi<input name="website" type="url" defaultValue={q.website} /></label>
         <label>Konuk Wi-Fi bilgileri<input name="wifi" defaultValue={q.wifi} /></label>
         <label>Sosyal bağlantı<input name="social" type="url" defaultValue={q.social} /></label>
         <label>Google yorum bağlantısı<input name="reviews" type="url" defaultValue={q.reviews} /></label>
       </div>
       <small>Şube çalışma saatleri de uygulanır. Eşit saatler mutfak için ek kısıt koymaz. Wi-Fi bilgisi menüde herkese görünür.</small>
+      {error && <p role="alert">{error}</p>}
+      <details id="kiosk" open={location.hash === '#kiosk'}><summary>Kiosk slaytları · {slides.length} / 12</summary>
+        <p>Boştayken görseller 6 saniyede bir değişir. En çok 2 MB, JPEG, PNG veya WebP.</p>
+        {slides.map((url, i) => <div key={url + i} className="row">
+          <img alt={'Slayt ' + (i + 1)} className="photo" src={API_BASE + url} />
+          <button type="button" disabled={!i} onClick={() => {
+            const next = [...slides];
+            [next[i - 1], next[i]] = [next[i], next[i - 1]];
+            setSlides(next);
+          }}>Öne al</button>
+          <button type="button" onClick={() => setSlides(slides.filter((_, j) => j !== i))}>Kaldır</button>
+        </div>)}
+        {slides.length < 12 && picker('Slayt', url => setSlides(prev => [...prev, url]))}
+      </details>
+      <button type="button" onClick={() => {
+        const added = p.items.filter(i => !products.some(x => x.itemId === i.id)).map((i, n) => ({
+          itemId: i.id, rank: products.length + n, description: '', allergens: '', hidden: false,
+        }));
+        setProducts([...products, ...added]);
+        info(added.length + ' ürün eklendi. Önceki etiketler ve görünürlük korundu.');
+      }}>Satış kataloğundan içe aktar</button>
+      {notice && <small role="status">{notice}</small>}
       <details><summary>Ürün sırası, görünürlük ve alerjenler</summary>
         {p.items.map((item, i) => {
           const r = products.find(x => x.itemId === item.id) ?? { itemId: item.id, hidden: false, rank: i, description: '', allergens: '', calories: undefined };
           return <div className="rule" key={item.id}><h3>{item.name}</h3><div className="grid">
             <label><input type="checkbox" checked={r.hidden} onChange={e => update({ ...r, hidden: e.target.checked })} />Gizle</label>
             <label>Sıra<input type="number" min={0} value={r.rank} onChange={e => update({ ...r, rank: Number(e.target.value) })} /></label>
+            <label>Ürün etiketi<input maxLength={48} value={r.tag ?? ''} onChange={e => update({ ...r, tag: e.target.value })} /></label>
             <label>Açıklama<input value={r.description} onChange={e => update({ ...r, description: e.target.value })} /></label>
             <label>Alerjenler<input value={r.allergens} onChange={e => update({ ...r, allergens: e.target.value })} /></label>
             <label>Kalori<input type="number" min={0} value={r.calories ?? ''} onChange={e => update({ ...r, calories: e.target.value ? Number(e.target.value) : undefined })} /></label>
           </div></div>;
         })}
       </details>
-      <button className="go">Menüyü kaydet</button>
+      <button className="go" disabled={busy}>Menüyü kaydet</button>
     </form>
-    <section className="card stack"><div className="row spread"><h2>Kalıcı masa kodları</h2><button onClick={download}>Toplu QR PDF indir</button></div>
-      <div className="row">{p.links.map(l => <a className="link" key={l.url} target="_blank" rel="noreferrer" href={l.url}>{l.name} ↗</a>)}</div>
+    <section className="card stack"><div className="row spread"><h2>Kalıcı masa kodları</h2><button onClick={() => download()}>Toplu QR PDF indir</button></div>
+      <div className="row">{p.links.map(l => <div key={l.url} className="row"><a className="link" target="_blank" rel="noreferrer" href={l.url}>{l.name} ↗</a>
+        <button onClick={() => download(l.id ?? 'branch')}>{l.name} QR indir</button></div>)}</div>
     </section>
   </>;
 }

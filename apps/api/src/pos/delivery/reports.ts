@@ -5,8 +5,10 @@ import { imageUrlOf } from '../catalog-extras';
 import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
+import { storedCart } from '../qr/cart';
 import { menuLinks } from '../qr/menu';
 import { channelPrices } from './channels';
+import { addressContact } from './customers';
 import { PAYMENTS, PROVIDERS } from './delivery.dto';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { allowedReasons, manager } from './orders.service';
@@ -46,7 +48,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       id: d.id, ticketId: d.ticketId, ...d.ticket, externalId: d.externalOrders[0]?.externalId,
       channel: d.channel, status: d.status, group: d.group, paymentChannel: d.paymentChannel, collected: d.collected,
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
-      address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
+      addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
       scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(l => ({ ...l, quantity: Number(l.quantity) })),
@@ -105,7 +107,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const cfg = await settings(tx, ctx);
   const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: null, ...(!prefs.waiterCalls ? { kind: 'PHONE' } : {}) }, orderBy: { createdAt: 'asc' } });
   const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'PENDING', ticket: { status: 'OPEN' } }, include: { ticket: { select: { tableId: true, number: true } } } });
-  const names = await tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, id: { in: requests.map(r => r.itemId) } }, select: { name: true, id: true } });
+  const names = await tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, id: { in: requests.flatMap(r => storedCart(r.selection).map(l => l.menuItemId)) } }, select: { name: true, id: true } });
   const list = await tables(tx, ctx);
   const name = (id: string | null) => list.find(t => t.id === id)?.name;
   return {
@@ -115,7 +117,8 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
       id: c.id, kind: c.kind, tableId: c.tableId, table: name(c.tableId), createdAt: c.createdAt,
       phone: c.phoneCipher ? openConnectionSecret<string>(connectionId(ctx, c.id), c.phoneCipher) : null
     })),
-    requests: requests.map(r => ({ id: r.id, selection: r.selection, number: r.ticket.number, table: name(r.ticket.tableId), name: names.find(n => n.id === r.itemId)?.name }))
+    requests: requests.map(r => ({ id: r.id, selection: storedCart(r.selection)[0],
+      lines: storedCart(r.selection).map(l => ({ ...l, name: names.find(n => n.id === l.menuItemId)?.name })), number: r.ticket.number, table: name(r.ticket.tableId), name: names.find(n => n.id === r.itemId)?.name }))
   };
 }
 
@@ -146,7 +149,15 @@ export async function panel(tx: Tx, s: BranchScope) {
 export async function qrReport(tx: Tx, s: BranchScope) {
   const { branchId } = s;
   const visits = await tx.posQrVisit.findMany({ where: { branchId } });
-  const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'APPROVED' }, select: { itemId: true, lineId: true, sessionHash: true, ticket: { select: { status: true } } } });
+  const feedback = await tx.posQrFeedback.findMany({
+    where: { accountId: s.accountId, branchId }, orderBy: { createdAt: 'desc' }, take: 100,
+    select: { stars: true, mood: true, recommend: true, comment: true, createdAt: true },
+  });
+  const rows = await tx.posQrRequest.findMany({ where: { accountId: s.accountId, branchId, kiosk: false, status: 'APPROVED' },
+    select: { selection: true, lineIds: true, lineId: true, sessionHash: true, ticket: { select: { status: true } } } });
+  const requests = rows.flatMap(r => storedCart(r.selection).map((l, i) => ({
+    itemId: l.menuItemId, lineId: r.lineIds[i] ?? r.lineId, sessionHash: r.sessionHash, ticket: r.ticket,
+  })));
   const paid = new Set((await tx.posTicketLine.findMany({
     where: {
       id: { in: requests.flatMap(r => r.lineId && r.ticket.status === 'PAID' ? [r.lineId] : []) }, removedAt: null, treat: false,
@@ -162,7 +173,7 @@ export async function qrReport(tx: Tx, s: BranchScope) {
   }
   const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy) }));
   return {
-    hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
+    feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: products.map(p => {
       const seen = new Set(visits.filter(v => v.itemId === p.id).map(v => v.sessionHash));
       const bought = new Set(requests.filter(r => r.itemId === p.id && r.lineId && paid.has(r.lineId) && seen.has(r.sessionHash)).map(r => r.sessionHash));

@@ -478,6 +478,7 @@ model Branch {
   posExternalOrderRows PosExternalOrder[]
   posQrRequestRows PosQrRequest[]
   posQrVisitRows PosQrVisit[]
+  posQrFeedbackRows PosQrFeedback[]
   posServiceCallRows PosServiceCall[]
   posStockOuts         PosStockOut[]
   posDailyLimits PosDailyLimit[]
@@ -9072,6 +9073,7 @@ model PosBranchInfo {
 
 /// Numaratör (sipariş durum panosu) ekranı: gizli anahtarlı TV adresi.
 model PosOrderBoard {
+  keyCipher String? @map("key_cipher")
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
   businessId   String    @map("business_id") @db.Uuid
@@ -9271,6 +9273,8 @@ model PosCustomer {
 }
 
 model PosAddress {
+  label String @default("")
+  contactCipher String? @map("contact_cipher")
   id         String      @id @default(uuid()) @db.Uuid
   accountId  String      @map("account_id") @db.Uuid
   branchId   String      @map("branch_id") @db.Uuid
@@ -9360,7 +9364,26 @@ model PosExternalOrder {
   @@map("pos_external_orders")
 }
 
+model PosQrFeedback {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  branch Branch @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  sessionHash String @map("session_hash")
+  stars Int?
+  mood String?
+  recommend Boolean?
+  comment String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, branchId, sessionHash])
+  @@index([accountId, branchId, createdAt])
+  @@map("pos_qr_feedback")
+}
+
 model PosQrRequest {
+  kiosk Boolean @default(false)
+  lineIds String[] @default([]) @map("line_ids") @db.Uuid
   requestId   String    @map("request_id") @db.Uuid
   lineId      String?   @map("line_id") @db.Uuid
   id          String    @id @default(uuid()) @db.Uuid

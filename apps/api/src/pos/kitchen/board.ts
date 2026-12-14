@@ -24,7 +24,7 @@ export interface BoardOrderInput {
   ticketNumber: number;
   callNumber: string | null;
   stationId: string | null;
-  channel: BoardChannel;
+  channel: BoardChannel | 'KIOSK';
   sentAt: Date;
   items: { status: string; readyAt: Date | null }[];
 }

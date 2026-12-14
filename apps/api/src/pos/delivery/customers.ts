@@ -13,6 +13,9 @@ export function phoneOf(raw: string) {
   if (!number) throw new BadRequestException('Geçerli bir cep telefonu girin.');
   return number;
 }
+export function addressContact(s: Scope, a: { id: string; contactCipher: string | null }) {
+  return a.contactCipher ? openConnectionSecret<string>(connectionId(s, a.id), a.contactCipher) : '';
+}
 export async function customers(tx: Tx, s: Scope, query = '', all = false) {
   const { branchId } = s;
   const q = query.trim();
@@ -25,7 +28,7 @@ export async function customers(tx: Tx, s: Scope, query = '', all = false) {
   });
   const list = rows.map(({ id, name, kind, phoneCipher, addresses }) => ({
     id, name, kind, phone: openConnectionSecret<string>(connectionId(s, id), phoneCipher),
-    addresses: addresses.map(({ id, address, note, location, expiresAt }) => ({ id, address, note, location, expiresAt })),
+    addresses: addresses.map(a => ({ id: a.id, address: a.address, note: a.note, location: a.location, expiresAt: a.expiresAt, label: a.label, contact: addressContact(s, a) })),
   })).filter(c => number || (digits && c.phone.includes(digits)) || [c.name, c.kind].some(v => v.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr'))));
   if (all) return list;
   const result = list.slice(0, 30);
@@ -55,10 +58,13 @@ export async function saveCustomers(tx: Tx, s: Scope, rows: CustomerDto[]) {
     const scope = { branchId, customerId: id };
     const found = await tx.posAddress.findFirst({ where: { ...scope, ...(row.addressId ? { id: row.addressId } : { address }) } });
     if (row.addressId && !found) throw new NotFoundException('Adres bulunamadı.');
+    const addressId = found?.id ?? randomUUID();
+    const contactCipher = row.contact?.trim() ? sealConnectionSecret(connectionId(s, addressId), phoneOf(row.contact)) : null;
+    Object.assign(data, { label: row.label?.trim() ?? found?.label ?? '', contactCipher: row.contact === undefined ? found?.contactCipher : contactCipher });
     if (found) {
       await checkAddress(tx, s, found.id);
-      await tx.posAddress.update({ where: { id: found.id }, data });
-    } else await tx.posAddress.create({ data: { accountId, ...scope, ...data } });
+      await tx.posAddress.update({ where: { id: found.id, accountId, branchId }, data });
+    } else await tx.posAddress.create({ data: { id: addressId, accountId, ...scope, ...data } });
   }
   return { ids };
 }
@@ -74,6 +80,6 @@ export async function removeAddress(tx: Tx, s: Scope, id: string) {
 }
 export async function exportAddresses(tx: Tx, s: Scope) {
   const list = await customers(tx, s, '', true);
-  const rows = list.flatMap(c => (c.addresses.length ? c.addresses : [null]).map(a => [c.name, c.kind, c.phone, a?.address ?? '', a?.note ?? '', a?.location ?? '']));
-  return buildXlsx([{ name: 'Adresler', rows: [['Ad', 'Tip', 'Telefon', 'Adres', 'Not', 'Konum'], ...rows], widths: [24, 16, 18, 50, 32, 28] }]);
+  const rows = list.flatMap(c => (c.addresses.length ? c.addresses : [null]).map(a => [c.name, c.kind, c.phone, a?.address ?? '', a?.note ?? '', a?.location ?? '', a?.label ?? '', a?.contact ?? '']));
+  return buildXlsx([{ name: 'Adresler', rows: [['Ad', 'Tip', 'Telefon', 'Adres', 'Not', 'Konum', 'Adres adı', 'İrtibat telefonu'], ...rows], widths: [24, 16, 18, 50, 32, 28, 22, 18] }]);
 }
