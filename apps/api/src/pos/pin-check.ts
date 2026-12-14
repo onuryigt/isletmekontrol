@@ -39,6 +39,7 @@ export async function verifyPin(db: PrismaService, ctx: StaffCtx, membershipId: 
           reasons: [],
           method: 'PIN',
           status: 'PIN_FAILED',
+          decidedVia: 'POS_PIN',
           requestedByMembershipId: ctx.membershipId,
           requestedByName: ctx.staffName,
           approverMembershipId: m.membershipId,

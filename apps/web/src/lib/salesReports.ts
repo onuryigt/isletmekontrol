@@ -175,7 +175,7 @@ export const FILTER_PARAMS = [
   'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until', 'branchId', 'staff', 'category', 'product', 'products', 'groupId', 'device', 'channel', 'orderType', 'table', 'method', 'payState',
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
   // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
-  'optionGroups',
+  'optionGroups', 'optionArchive',
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
@@ -380,3 +380,32 @@ export const useReportGroups = (archived: boolean, enabled = true) => useReportQ
 export const useGroupProducts = (q: string, enabled = true) =>
   useReportQuery<GroupProduct[]>('sales-report-group-products', `/sales-report-groups/products${q ? `?q=${encodeURIComponent(q)}` : ''}`, enabled, true);
 export const useDayRules = (enabled = true) => useReportQuery<DayRule[]>('sales-day-rules', '/sales-reports/day-rule', enabled);
+
+// ---- POS-4b: fiyat değişikliği raporunda 7 günlük adet etkisi ----
+
+/** "12 → 18 adet (+%50,0)"; partial ise " · sürüyor". */
+export function qtyImpactText(row: ReportRow): string | null {
+  const before = row.qtyBefore7;
+  const after = row.qtyAfter7;
+  if (typeof before !== 'number' || typeof after !== 'number') return null;
+  const n = (v: number) => v.toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+  const pct = row.qtyChangePercent;
+  const pctText = typeof pct === 'number' ? ` (${pct >= 0 ? '+' : '−'}%${Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : '';
+  return `${n(before)} → ${n(after)} adet${pctText}${row.partial ? ' · sürüyor' : ''}`;
+}
+
+/**
+ * Fiyat değişiklikleri raporuna "7 günlük adet etkisi" sütunu: sunucu
+ * satırlara qtyBefore7/qtyAfter7/qtyChangePercent/partial ekler; sütun
+ * tanımı gelmezse burada metin sütunu olarak eklenir.
+ */
+export function withQtyImpact(report: SalesReport): SalesReport {
+  if (report.slug !== 'price-changes' || !report.rows.some((r) => typeof r.qtyBefore7 === 'number')) return report;
+  if (report.columns.some((c) => ['qtyImpact7', 'qtyBefore7', 'qtyAfter7'].includes(c.key))) return report;
+  return {
+    ...report,
+    columns: [...report.columns, { key: 'qtyImpact7', label: '7 günlük adet etkisi', kind: 'text' }],
+    rows: report.rows.map((r) => ({ ...r, qtyImpact7: qtyImpactText(r) ?? '—' })),
+    notes: [...(report.notes ?? []), '7 günlük adet etkisi: değişiklikten önceki 7 gün ile sonraki 7 gün satılan adet. "Sürüyor": 7 gün henüz dolmadı.'],
+  };
+}

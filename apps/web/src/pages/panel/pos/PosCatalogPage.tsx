@@ -11,6 +11,7 @@ import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import DownloadIcon from '@mui/icons-material/Download';
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import TableViewIcon from '@mui/icons-material/TableView';
 import {
   Alert,
@@ -31,6 +32,7 @@ import {
   ListItem,
   ListItemButton,
   ListItemText,
+  Menu,
   MenuItem,
   Stack,
   Switch,
@@ -74,6 +76,7 @@ import {
 } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
+import { srOnly } from '../srOnly';
 import { BulkPriceTab } from './BulkPriceTab';
 import { BarcodesField, barcodeTaken, I18nFields, ItemImageField, PriceHistory, ScheduledPrices } from './CatalogExtras';
 import { BusinessPicker, ColorDot, ColorField, NoUnits, useNarrow, usePosBusiness } from './common';
@@ -303,12 +306,12 @@ function CategoriesCard({ menu, canEdit, selected, onSelect }: { menu: MenuAdmin
       subtitle="Satış ekranında soldaki sırayla görünür; alt kategoriler üst kategori seçilince çip olarak çıkar."
       action={
         canEdit && (
-          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-            <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing({ parentId: null })}>
+          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent="flex-end" sx={{ flexShrink: 0 }}>
+            <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing({ parentId: null })} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
               Kategori ekle
             </Button>
             {roots.length > 0 && (
-              <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing({ parentId: selectedRoot?.id ?? roots[0].id })}>
+              <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing({ parentId: selectedRoot?.id ?? roots[0].id })} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                 Alt kategori ekle
               </Button>
             )}
@@ -584,6 +587,38 @@ function ItemList({
         ))}
     </Stack>
   );
+  /**
+   * Tabloda: "Düzenle" görünür, diğer işlemler "⋯" menüsünde (sütun dar
+   * kalsın, satır uzamasın). Tek işlem varsa doğrudan düğme.
+   */
+  const tableActions = (i: PosMenuItem) => {
+    const extra = [
+      !i.archived && menu.branches.length > 0 ? { key: 'prices', label: `Şube fiyatları${own(i) ? ` (${own(i)})` : ''}`, aria: `${i.name} şube fiyatları`, run: () => onPrices(i) } : null,
+      canEdit && !i.archived ? { key: 'archive', label: 'Arşivle', aria: `${i.name} ürününü arşivle`, run: () => archive.mutate(i.id), danger: true, disabled: archive.isPending } : null,
+    ].filter((x): x is NonNullable<typeof x> => !!x);
+    const primary = canEdit && !i.archived;
+    return (
+      <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center" sx={{ whiteSpace: 'nowrap' }}>
+        {primary && (
+          <Button size="small" onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`} sx={{ minHeight: 36 }}>
+            Düzenle
+          </Button>
+        )}
+        {canEdit && i.archived && (
+          <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={`${i.name} ürününü arşivden geri al`}>
+            Geri al
+          </Button>
+        )}
+        {!primary && extra.length === 1 ? (
+          <Button size="small" onClick={extra[0].run} aria-label={extra[0].aria}>
+            {extra[0].label}
+          </Button>
+        ) : (
+          extra.length > 0 && <RowMenu label={`${i.name}: diğer işlemler`} items={extra} />
+        )}
+      </Stack>
+    );
+  };
   const recipeHint = (i: PosMenuItem) =>
     i.kind !== 'SET' && !i.recipe && canEdit && !i.archived ? (
       <Button size="small" onClick={() => onEdit(i)} sx={{ p: 0, minWidth: 0 }}>
@@ -626,13 +661,13 @@ function ItemList({
           ))}
         </Stack>
       ) : (
-        <TableContainer>
+        <TableContainer sx={{ overflowX: 'auto' }}>
           <Table size="small" aria-label="Ürünler">
             <TableHead>
               <TableRow>
                 {sortable && (
                   <TableCell padding="checkbox">
-                    <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                    <Box component="span" sx={srOnly}>
                       Sıra
                     </Box>
                   </TableCell>
@@ -644,8 +679,8 @@ function ItemList({
                 <TableCell align="right">Maliyet</TableCell>
                 <TableCell>Marj</TableCell>
                 <TableCell>Durum</TableCell>
-                <TableCell align="right">
-                  <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+                <TableCell align="right" sx={{ position: 'sticky', right: 0, bgcolor: 'background.paper', zIndex: 1 }}>
+                  <Box component="span" sx={srOnly}>
                     İşlemler
                   </Box>
                 </TableCell>
@@ -690,7 +725,9 @@ function ItemList({
                     </Stack>
                   </TableCell>
                   <TableCell>{stateLabel(i)}</TableCell>
-                  <TableCell align="right">{actions(i)}</TableCell>
+                  <TableCell align="right" sx={{ position: 'sticky', right: 0, bgcolor: 'background.paper', zIndex: 1 }}>
+                    {tableActions(i)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -1293,3 +1330,31 @@ function ImportDialog({ menu, businessId, onClose }: { menu: MenuAdmin; business
   );
 }
 
+
+/** Satır işlemleri menüsü ("⋯"): dokunmatikte 44 px hedef, klavyeyle açılır. */
+function RowMenu({ label, items }: { label: string; items: { key: string; label: string; aria: string; run(): void; danger?: boolean; disabled?: boolean }[] }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <IconButton aria-label={label} aria-haspopup="menu" aria-expanded={!!anchor} onClick={(e) => setAnchor(e.currentTarget)} sx={{ width: 44, height: 44 }}>
+        <MoreHorizIcon />
+      </IconButton>
+      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+        {items.map((it) => (
+          <MenuItem
+            key={it.key}
+            aria-label={it.aria}
+            disabled={it.disabled}
+            onClick={() => {
+              setAnchor(null);
+              it.run();
+            }}
+            sx={{ minHeight: 44, color: it.danger ? 'error.main' : undefined }}
+          >
+            {it.label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}

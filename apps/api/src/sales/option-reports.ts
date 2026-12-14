@@ -27,6 +27,7 @@ export interface OptionReportCtx {
   q?: string;
   /** d1c: seçim grubu çoklu süzgeci (grup kimlikleri). */
   groupIds?: string[];
+  activeOnly?: boolean;
   limit: number;
 }
 
@@ -35,7 +36,8 @@ export const OPTION_REPORT_MAX_DAYS = 730;
 
 /** Seçim grubu çoklu süzgeci (`col` grup kimliği sütunu). */
 function groupFilter(ctx: OptionReportCtx, col: Sql): Sql {
-  return ctx.groupIds?.length ? sql`${col} = ANY(${ctx.groupIds}::uuid[])` : sql`TRUE`;
+  const selected = ctx.groupIds?.length ? sql`${col} = ANY(${ctx.groupIds}::uuid[])` : sql`TRUE`;
+  return ctx.activeOnly ? sql`${selected} AND g.archived_at IS NULL` : selected;
 }
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
@@ -66,7 +68,7 @@ const EXTRA = sql`(CASE WHEN l.kind = 'PORTION' THEN ROUND(l.price_delta * l.qua
 export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
   // Arama üst kalemin ürün adına da bakar ("Latte" yazınca Latte'de seçilenler).
   const search = ctx.q?.trim()
-    ? sql`(l.name ILIKE ${like(ctx.q)} OR l.group_name ILIKE ${like(ctx.q)} OR EXISTS (SELECT 1 FROM pos_ticket_lines pp WHERE pp.id = l.parent_line_id AND pp.name ILIKE ${like(ctx.q)}))`
+    ? sql`(l.name ILIKE ${like(ctx.q)} OR l.group_name ILIKE ${like(ctx.q)} OR EXISTS (SELECT 1 FROM pos_ticket_lines pp WHERE pp.ticket_id = l.ticket_id AND pp.id = l.parent_line_id AND pp.name ILIKE ${like(ctx.q)}))`
     : sql`TRUE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type,
@@ -161,13 +163,19 @@ export async function setComponents(ctx: OptionReportCtx): Promise<ReportResult>
     ${LINES}
     JOIN pos_ticket_lines p ON p.id = l.parent_line_id
     LEFT JOIN pos_menu_items mi ON mi.id = p.menu_item_id
+    LEFT JOIN pos_set_menu_slots slot ON slot.account_id = l.account_id AND slot.id = l.slot_id
     WHERE ${ctx.where} AND l.kind = 'COMPONENT' AND ${search}
+      AND ${ctx.activeOnly ? sql`slot.archived_at IS NULL AND mi.archived_at IS NULL` : sql`TRUE`}
     GROUP BY 1, 2, 3 ORDER BY 1, 2, quantity DESC LIMIT ${ctx.limit}`);
   const menuQty = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT COALESCE(mi.name, l.name) AS menu, COALESCE(SUM(l.quantity), 0)::float8 AS qty, COALESCE(SUM(sub.total), 0)::float8 AS revenue
     ${LINES} LEFT JOIN pos_menu_items mi ON mi.id = l.menu_item_id
     LEFT JOIN LATERAL (SELECT SUM(x.total) AS total FROM pos_ticket_lines x WHERE x.parent_line_id = l.id AND x.removed_at IS NULL) sub ON TRUE
-    WHERE ${ctx.where} AND l.kind = 'SET' GROUP BY 1`);
+    WHERE ${ctx.where} AND l.kind = 'SET'
+      AND ${ctx.activeOnly ? sql`mi.archived_at IS NULL AND EXISTS (
+        SELECT 1 FROM pos_ticket_lines c JOIN pos_set_menu_slots slot ON slot.id = c.slot_id AND slot.account_id = c.account_id
+        WHERE c.parent_line_id = l.id AND c.ticket_id = l.ticket_id AND c.removed_at IS NULL AND slot.archived_at IS NULL
+      )` : sql`TRUE`} GROUP BY 1`);
   const setQty = new Map(menuQty.map((r) => [String(r.menu), num(r.qty)]));
   const slotQty = new Map<string, number>();
   for (const r of raw) slotQty.set(`${r.menu}|${r.slot}`, (slotQty.get(`${r.menu}|${r.slot}`) ?? 0) + num(r.quantity));

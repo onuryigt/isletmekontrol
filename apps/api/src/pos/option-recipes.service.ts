@@ -5,8 +5,7 @@
  * Seçeneğin stok düşümü, ürünün menü reçetesindeki aynı satış anahtarlı
  * opsiyondan gelir (`stock_recipe_options.sale_key`; bkz. options.service
  * `addStockOption`). Bir seçim grubu birçok ürüne bağlı olduğundan malzeme,
- * grubu kullanan her ürünün reçetesine (yoksa açılır) ve o anahtarı zaten
- * taşıyan reçetelere aynı biçimde yazılır. Okurken reçeteler arasında fark
+ * grubu kullanan her ürünün reçetesine (yoksa açılır) aynı biçimde yazılır. Okurken reçeteler arasında fark
  * varsa "ürünlere göre farklı" denir.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -28,23 +27,23 @@ export class PosOptionRecipesService {
   constructor(private readonly db: PrismaService) {}
 
   private async group(tx: Tx, access: Access, id: string) {
-    const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } });
+    const g = await tx.posOptionGroup.findUnique({ where: { id, accountId: access.accountId }, include: { options: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } });
     if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
     if (!access.coversBusiness(PERM, g.businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
     return g;
   }
 
   /** Grubu kullanan (arşivde olmayan, menü olmayan) ürünler. */
-  private async items(tx: Tx, groupId: string) {
-    const links = await tx.posMenuItemOptionGroup.findMany({ where: { groupId, item: { archivedAt: null, kind: 'ITEM' } }, include: { item: { select: { id: true, name: true, productKey: true } } }, orderBy: { createdAt: 'asc' } });
+  private async items(tx: Tx, group: { id: string; businessId: string }) {
+    const links = await tx.posMenuItemOptionGroup.findMany({ where: { groupId: group.id, item: { businessId: group.businessId, archivedAt: null, kind: 'ITEM' } }, include: { item: { select: { id: true, name: true, productKey: true } } }, orderBy: { createdAt: 'asc' } });
     return links.map((l) => l.item);
   }
 
   /** Detay sayfasının adresinden (yalnız kimlik) grubun ya da bölümün işletmesi. */
   owner(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const g = await tx.posOptionGroup.findUnique({ where: { id }, select: { businessId: true } });
-      const s = g ? null : await tx.posSetMenuSlot.findUnique({ where: { id }, select: { businessId: true } });
+      const g = await tx.posOptionGroup.findUnique({ where: { id, accountId: access.accountId }, select: { businessId: true } });
+      const s = g ? null : await tx.posSetMenuSlot.findUnique({ where: { id, accountId: access.accountId }, select: { businessId: true } });
       const businessId = g?.businessId ?? s?.businessId;
       if (!businessId || !access.coversBusiness(PERM, businessId)) throw new NotFoundException('Seçim grubu ya da menü bölümü bulunamadı.');
       return { kind: g ? 'group' : 'slot', businessId };
@@ -55,11 +54,12 @@ export class PosOptionRecipesService {
   recipes(access: Access, groupId: string) {
     return this.db.run(access, async (tx) => {
       const g = await this.group(tx, access, groupId);
-      const items = await this.items(tx, groupId);
+      const items = await this.items(tx, g);
       const keys = g.options.map((o) => o.saleKey);
       const rows = keys.length
         ? await tx.stockRecipeOption.findMany({
-            where: { saleKey: { in: keys }, recipe: { businessId: g.businessId, kind: 'MENU', archivedAt: null } },
+            orderBy: { recipeId: 'asc' },
+            where: { accountId: access.accountId, saleKey: { in: keys }, recipe: { businessId: g.businessId, kind: 'MENU', archivedAt: null } },
             include: { recipe: { select: { productKey: true, name: true } }, lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { product: { select: { name: true } }, unit: { select: { abbreviation: true } } } } },
           })
         : [];
@@ -68,7 +68,8 @@ export class PosOptionRecipesService {
         group: { id: g.id, name: g.name, kind: g.kind },
         items: items.map((i) => ({ id: i.id, name: i.name })),
         options: g.options.map((o) => {
-          const mine = rows.filter((r) => r.saleKey === o.saleKey);
+          const matches = rows.filter((r) => r.saleKey === o.saleKey);
+          const mine = matches.filter((r) => r.recipe.productKey && itemKeys.has(r.recipe.productKey));
           const sig = (r: (typeof mine)[number]) => JSON.stringify(r.lines.map((l) => [l.productId, l.quantity.toString(), l.unitId]));
           const first = mine.find((r) => r.lines.length) ?? mine[0];
           return {
@@ -81,7 +82,7 @@ export class PosOptionRecipesService {
             /** Reçeteler arasında malzeme farkı var. */
             varies: new Set(mine.map(sig)).size > 1,
             /** Grubu kullanmayan bir ürünün reçetesinde de bu seçenek var. */
-            elsewhere: mine.filter((r) => r.recipe.productKey && !itemKeys.has(r.recipe.productKey)).map((r) => r.recipe.name),
+            elsewhere: matches.filter((r) => r.recipe.productKey && !itemKeys.has(r.recipe.productKey)).map((r) => r.recipe.name),
           };
         }),
       };
@@ -118,10 +119,10 @@ export class PosOptionRecipesService {
   /** Girdiyi doğrular, stok birimine çevirir. */
   private async prepare(tx: Tx, businessId: string, input: LineIn[]) {
     const units = await unitMap(tx);
-    const products = await tx.stockProduct.findMany({ where: { id: { in: input.map((l) => l.productId) } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
+    const products = await tx.stockProduct.findMany({ where: { businessId, id: { in: input.map((l) => l.productId) } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
     return input.map((l) => {
       const p = products.find((x) => x.id === l.productId);
-      if (!p || p.businessId !== businessId || p.archivedAt) throw bad('Stok kartı bulunamadı.');
+      if (!p || p.businessId !== businessId || p.archivedAt) throw new NotFoundException('Stok kartı bulunamadı.');
       let base;
       try {
         const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
@@ -137,12 +138,12 @@ export class PosOptionRecipesService {
 
   /**
    * Seçeneklerin reçete opsiyonlarını yazar: grubu kullanan her ürünün menü
-   * reçetesinde (yoksa açılır) ve anahtarı zaten taşıyan reçetelerde.
+   * reçetesinde (yoksa açılır). Kopya grubun satış anahtarı aynı olabilir.
    * `replace`: opsiyonun bütün satırları verilenlerle değişir; `merge`:
    * yalnız verilen stok kartlarının satırı değişir, diğerleri kalır.
    */
   private async write(tx: Tx, access: Access, g: { id: string; name: string; businessId: string }, options: { id: string; name: string; saleKey: string; priceDelta: number }[], lines: Awaited<ReturnType<PosOptionRecipesService['prepare']>>, mode: 'replace' | 'merge') {
-    const items = await this.items(tx, g.id);
+    const items = await this.items(tx, g);
     const actor = await actorName(tx, access);
     const touched = new Set<string>();
     let recipesCreated = 0;
@@ -157,14 +158,15 @@ export class PosOptionRecipesService {
       }
       recipes.set(recipe.id, { id: recipe.id });
     }
-    // Anahtarı zaten taşıyan başka reçeteler (seçenek bir reçete opsiyonuna elle bağlanmışsa).
-    const existing = await tx.stockRecipeOption.findMany({ where: { saleKey: { in: options.map((o) => o.saleKey) }, recipe: { businessId: g.businessId, kind: 'MENU', archivedAt: null } }, select: { id: true, recipeId: true, saleKey: true } });
-    for (const e of existing) recipes.set(e.recipeId, { id: e.recipeId });
     if (!recipes.size) throw bad('Grup hiçbir ürüne bağlı değil; malzeme ürünün reçetesine yazılır. Önce grubu bir ürüne bağlayın.');
 
+    const existing = await tx.stockRecipeOption.findMany({
+      where: { accountId: access.accountId, recipeId: { in: [...recipes.keys()] }, saleKey: { in: options.map((o) => o.saleKey) } },
+      select: { id: true, recipeId: true, saleKey: true },
+    });
     for (const recipe of recipes.values()) {
       for (const o of options) {
-        let ro = existing.find((e) => e.recipeId === recipe.id && e.saleKey === o.saleKey) ?? (await tx.stockRecipeOption.findFirst({ where: { recipeId: recipe.id, saleKey: o.saleKey }, select: { id: true, recipeId: true, saleKey: true } }));
+        let ro = existing.find((e) => e.recipeId === recipe.id && e.saleKey === o.saleKey);
         if (!ro) {
           let rg = await tx.stockRecipeGroup.findFirst({ where: { recipeId: recipe.id, name: g.name } });
           if (!rg) {
@@ -173,6 +175,7 @@ export class PosOptionRecipesService {
           }
           const omax = await tx.stockRecipeOption.aggregate({ where: { groupId: rg.id }, _max: { sortOrder: true } });
           ro = await tx.stockRecipeOption.create({ data: { accountId: access.accountId, recipeId: recipe.id, groupId: rg.id, name: o.name, saleKey: o.saleKey, extraPrice: o.priceDelta, sortOrder: (omax._max.sortOrder ?? -1) + 1 }, select: { id: true, recipeId: true, saleKey: true } });
+          existing.push(ro);
         }
         if (mode === 'replace') await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id } });
         else await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id, productId: { in: lines.map((l) => l.productId) } } });

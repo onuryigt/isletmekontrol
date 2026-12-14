@@ -100,10 +100,12 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…0500`, `…0510` | POS-1b, POS-2b | main'de |
 | `…0600`, `…0610` | POS-4 | main'de |
 | `…0700` | POS-5 | dalda |
-| `…0800`–`0860` | D1 geriye dönük düzeltmeler: d1a `0800`, d1b `0820`, d1c `0840`, d1d `0860` | dalda |
-| `…0900` | POS-4b | ayrıldı |
-| `…1000` | POS-6 | ayrıldı |
+| `…0800`–`0860` | D1 geriye dönük düzeltmeler: d1a `0800`, d1b `0820`, d1c `0840` (kullanıldı, `20270301000840_pos_2_geriye_donuk_secenekler`), d1d `0860` | dalda |
+| `…0900`–`0999` | POS-4b | dalda, kullanılanlar `0900`, `0910`, `0920`, `0930` |
+| `…1000`–`1099` | POS-6 | dalda, `1000` ve `1020` |
 | `…1100` | POS-10a | dalda |
+| `…1200`–`1299` | POS-7 paket, platform ve QR | main'de, `1200` |
+| `…1500`–`1599` | POS-10c uzaktan onay, el terminali | main'de |
 
 POS-7, 8, 9 ve 10b için sırasıyla `…1200`, `…1300`, `…1400` ve `…1150`
 önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
@@ -153,6 +155,11 @@ Docker'la: `docker compose up -d postgres` ve
    - `task-depth`'te 2 test: önceki koşularda düşüyordu.
 
    Bunlara dokunulmaz; ayrı bir iş olarak ele alınmalı.
+   - **Saat dilimi:** `npm run test:local` TZ verilmezse Node'u ve geçici kümeyi
+     UTC'de çalıştırır (CI ve üretim veritabanı UTC). Başka dilim için açıkça
+     verin (`TZ=Europe/Istanbul`). Uygulama her işlemde oturum dilimini UTC'ye
+     sabitler (`PrismaService.run`); testte SQL'le zaman yazarken
+     `now() AT TIME ZONE 'UTC'` kullanın (sütunlar `timestamp without time zone`).
 5. Birleştirmeden sonra main'de typecheck, web derlemesi ve POS e2e dumanı koşulur.
 
 ### Görsel denetim (Playwright)
@@ -192,6 +199,8 @@ Bu tablo 14 Aralık 2026 00:00 TSİ'de `git fetch` ve PR listesiyle doğrulandı
 | POS-1b, POS-2b, POS-3 | `pos/01b…`, `pos/02b…`, `pos/03-masalar` → `pos/03b-birlesim` | #105–107 kapandı, #108 | main'de |
 | POS-4 adisyon işlemleri, onay, promosyon | `pos/04-islemler` | #111 | main'de |
 | CI bellek düzeltmesi | `fix/ci-tsc-bellek` | #113 | main'de |
+| Devir belgesi | `pos/00g-devir` | #114 | main'de |
+| Vergi/kimlik no doğrulama kitaplığı (A1) | `pos/a1-vergi-no-ve-derleme-bellegi` | #116 | main'de |
 | POS-5 ödeme, bölme, iade, cari | `pos/05-odeme` | — | sürüyor |
 | POS-4b işlem ekleri | `pos/04b-islem-ekleri` (henüz uzakta yok) | — | sürüyor (bildirildi, dal görülmedi) |
 | D1a satış ekranı düzeltmeleri | `pos/d1a-satis-ekrani` | — | sürüyor |
@@ -199,12 +208,14 @@ Bu tablo 14 Aralık 2026 00:00 TSİ'de `git fetch` ve PR listesiyle doğrulandı
 | D1c seçenek düzeltmeleri | `pos/d1c-secenekler` | — | sürüyor |
 | D1d masa düzeltmeleri | `pos/d1d-masalar` | — | sürüyor |
 | POS-10a çevrimdışı kuyruk | `pos/10a-cevrimdisi-kuyruk` | — | sürüyor |
+| M1 hesap sınırı (başka hesabın kimliğiyle 403/404) ve saat dilimi sağlamlığı | `pos/m1-hesap-siniri-ve-saat-dilimi` | #118 | main'de |
+| POS-10c uzaktan onay, el terminali, sürüm uyarısı | `pos/10c-uzaktan-onay-el-terminali` | #120 | main'de |
 | POS-10b | — | — | başlamadı |
 | POS-6 mutfak, KDS, yazıcı, fiş | — | — | başlamadı |
-| POS-7 paket, platform, QR | — | — | başlamadı |
+| POS-7 paket, platform, QR | `pos/07-paket-platform` | #121 | main'de |
 | POS-8 kasa, gün sonu | — | — | başlamadı |
 | POS-9 ÖKC, e-belge | — | — | başlamadı |
-| POS-10 (10a/10b dışı) uzaktan onay, el terminali | — | — | başlamadı |
+| POS-10 (10a/10b/10c dışı) kalanı | — | — | başlamadı |
 | Çizelgede POS-4'ün yeniden oylanması | — | — | başlamadı |
 
 ## 5. Nereden devam edilir

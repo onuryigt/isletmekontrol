@@ -391,6 +391,8 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsUUID() groupId?: string;
   /** d1c: seçenek raporlarında seçim grubu çoklu süzgeci (virgülle ayrılmış kimlikler). */
   @IsOptional() @IsString() @MaxLength(4000) optionGroups?: string;
+  /** Geçmiş satışlar varsayılan olarak arşivdeki tanımları da içerir. */
+  @IsOptional() @IsIn(['all', 'active']) optionArchive?: 'all' | 'active';
   @IsOptional() @IsString() @MaxLength(120) device?: string;
   @IsOptional() @IsString() @MaxLength(120) channel?: string;
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';

@@ -17,7 +17,8 @@ import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { initialsOf, membersWithAccess } from './members';
 import { PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
-import type { TerminalCtx } from './pos-auth.service';
+import { sha256, type TerminalCtx } from './pos-auth.service';
+import { randomUUID } from 'node:crypto';
 
 const MANAGE = 'POS_MANAGE';
 const SELL = 'POS_SELL';
@@ -168,17 +169,24 @@ export class PosStaffService {
       }
       await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now) } });
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { lastStaffName: m.fullName } });
-      const expiresAt = now + SESSION_TTL_MS;
-      const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(p.pinHash), exp: expiresAt });
-      return {
-        sessionToken: token,
-        expiresAt: new Date(expiresAt),
-        staff: { membershipId, name: m.fullName, initials: initialsOf(m.fullName) },
-      };
+      return this.issue(tx, ctx, m, p.pinHash, now);
     }).then((r) => {
       // Hatalı deneme sayısı işlem içinde kaydedilsin diye hata işlem bittikten sonra atılır.
       if ('error' in r) throw r.error;
       return r;
     });
+  }
+
+  async issue(tx: Tx, ctx: TerminalCtx, m: { membershipId: string; fullName: string }, hash: string, now: number) {
+    const membershipId = m.membershipId;
+    const expiresAt = now + SESSION_TTL_MS;
+    const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(hash), exp: expiresAt, nonce: randomUUID() });
+    await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, expiresAt: { lte: new Date(now) } } });
+    await tx.posAccessGrant.create({ data: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, kind: 'SESSION', digest: sha256(token), expiresAt: new Date(expiresAt) } });
+    return {
+      sessionToken: token,
+      expiresAt: new Date(expiresAt),
+      staff: { membershipId, name: m.fullName, initials: initialsOf(m.fullName) },
+    };
   }
 }

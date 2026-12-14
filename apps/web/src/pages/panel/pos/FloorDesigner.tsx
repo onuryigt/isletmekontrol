@@ -43,6 +43,7 @@ import { useDs } from '../../../design/ds';
 import { type AreaAdmin, FIXTURE_KINDS, FIXTURE_LABEL, type FixtureKind, footprint, GRID_MAX, GRID_MIN, GRID_PRESETS, type LayoutFixture } from '../../../lib/posFloor';
 import { POS_FLOOR_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { srOnly } from '../srOnly';
 import {
   addFixture,
   addTable,
@@ -369,7 +370,7 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
       <SrOnly id={helpId}>
         Öğeyi seçip oklarla hücre hücre taşıyın. Shift ve ok boyutu değiştirir, R döndürür, Delete siler, Ctrl D çoğaltır, Escape seçimi bırakır. Ctrl Z geri alır, Ctrl Shift Z yineler.
       </SrOnly>
-      <Box role="status" aria-live="polite" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+      <Box role="status" aria-live="polite" sx={srOnly}>
         {msg}
       </Box>
 

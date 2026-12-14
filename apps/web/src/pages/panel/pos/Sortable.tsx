@@ -10,7 +10,8 @@ import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import { Box, IconButton } from '@mui/material';
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 
-const srOnly = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
+import { srOnly } from '../srOnly';
+
 
 export function SrOnly({ children, id }: { children: string; id?: string }) {
   return (
@@ -187,7 +188,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
               }
             }, 150);
           }}
-          sx={{ touchAction: 'none', cursor: picked ? 'grabbing' : 'grab', color: picked ? 'primary.main' : 'text.secondary', minWidth: 36, minHeight: 36 }}
+          sx={{ touchAction: 'none', cursor: picked ? 'grabbing' : 'grab', color: picked ? 'primary.main' : 'text.secondary', minWidth: 44, minHeight: 44 }}
         >
           <DragIndicatorIcon fontSize="small" />
         </IconButton>

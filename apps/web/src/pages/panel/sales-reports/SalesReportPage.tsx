@@ -11,6 +11,8 @@ import {
   Box,
   Button,
   Chip,
+  Checkbox,
+  FormControlLabel,
   GlobalStyles,
   MenuItem,
   Stack,
@@ -65,6 +67,7 @@ import {
   useSalesReport,
   useSalesReportCatalog,
   useSalesReportOptions,
+  withQtyImpact,
 } from '../../../lib/salesReports';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
@@ -240,6 +243,9 @@ function Filters({ entry, params, set, options }: { entry: CatalogEntry; params:
         {has('staff') && <Pick label="Garson" value={v('staff')} onChange={one('staff')} all="Hepsi" options={options?.staff ?? []} />}
         {has('category') && <Pick label="Kategori" value={v('category')} onChange={one('category')} all="Hepsi" options={text(options?.categories)} />}
         {has('products') && <ProductsPicker value={v('products')} onChange={(value) => set({ products: value })} />}
+        {has('optionArchive') && (
+          <FormControlLabel label="Arşivdekileri göster" control={<Checkbox checked={v('optionArchive') !== 'active'} onChange={(e) => set({ optionArchive: e.target.checked ? undefined : 'active' })} />} />
+        )}
         {has('optionGroups') && <OptionGroupsPicker value={v('optionGroups')} options={options?.optionGroups ?? []} onChange={(value) => set({ optionGroups: value })} />}
         {has('orderType') && <Pick label="Satış türü" value={v('orderType')} onChange={one('orderType')} all="Hepsi" options={ORDER_TYPES} width={150} />}
         {has('group') && <Pick label="Rapor grubu" value={v('groupId')} onChange={one('groupId')} all="Hepsi" options={(options?.groups ?? []).map((g) => ({ value: g.id, label: g.name }))} />}
@@ -380,7 +386,7 @@ export function SalesReportPage() {
     return <EmptyState title="Böyle bir rapor yok" text="Adres değişmiş olabilir." action={<Button component={RouterLink} to={REPORTS_PATH} variant="contained">Satış raporlarına dön</Button>} />;
   }
 
-  const data = report.data && report.data.slug === entry.slug ? report.data : undefined;
+  const data = report.data && report.data.slug === entry.slug ? withQtyImpact(report.data) : undefined;
   const chart = data?.chart && data.chart.labels.length > 1 && data.chart.labels.length <= 62 ? data.chart : undefined;
   const limit = Number(params.get('limit')) || 100;
   const offset = Number(params.get('offset')) || 0;

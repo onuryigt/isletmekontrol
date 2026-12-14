@@ -4,7 +4,7 @@
  * ayrıştırmasının özellik testi (tohumlu 1000 rastgele menü).
  */
 import { lineTotal, totalsOf, vatOf } from './money';
-import { type CatalogComponent, type CatalogGroup, type CatalogItem, type CatalogSlot, defaultOptions, pausedBlocker, resolveSelection, SelectionError, setSellable } from './selection';
+import { type CatalogComponent, type CatalogGroup, type CatalogItem, type CatalogSlot, defaultOptions, pausedBlocker, resolveSelection, SelectionError, setSellable, visibleSlots } from './selection';
 
 const code = (fn: () => unknown) => {
   try {
@@ -35,6 +35,14 @@ describe('menü bölümü geçici kapalı', () => {
     expect(setSellable(menu.slots)).toBe(false);
   });
 
+  it('zorunlu dal kapalı olsa da pakette kalan alternatiften seçim istenir', () => {
+    const a = slot('Patates', { alternativeGroup: 'yan', paused: true });
+    const b = slot('Salata', { alternativeGroup: 'yan', minSelect: 0 });
+    const dessert = slot('Tatlı', { minSelect: 0 });
+    expect(visibleSlots([a, b, dessert])).toEqual([{ ...b, minSelect: 1 }, dessert]);
+    expect(visibleSlots([{ ...a, minSelect: 0 }, b])).toEqual([b]);
+  });
+
   it('alternatif grupta bir dal kapalıysa diğeriyle satılır; hepsi kapalıysa satılamaz', () => {
     const a = slot('Patates', { alternativeGroup: 'yan', paused: true, components: [] });
     const b = slot('Salata', { alternativeGroup: 'yan' });
@@ -48,6 +56,17 @@ describe('menü bölümü geçici kapalı', () => {
 });
 
 describe('alternatif grubun bütün dalları boşsa menü satıştan düşer (D2-10)', () => {
+  it('kapalı veya en az seçimi dolduramayan dal tek başına menüyü satışta tutmaz', () => {
+    const a = slot('A', { paused: true, alternativeGroup: 'yan' });
+    const b = slot('B', { alternativeGroup: 'yan', minSelect: 2, maxSelect: 2 });
+    expect(setSellable([a, b])).toBe(false);
+    expect(setSellable([a, { ...b, allowRepeat: true }])).toBe(true);
+    const noChoice = slot('tek', { minSelect: 0, paused: true });
+    expect(setSellable([noChoice])).toBe(false);
+    const menu: CatalogItem = { id: 'm', name: 'Menü', kind: 'SET', price: 2000, taxRateBp: 1000, groups: [], slots: [noChoice] };
+    expect(code(() => resolveSelection(menu))).toBe('POS_SET_REQUIRED');
+  });
+
   it('bağımsız zorunlu boş bölüm, alternatif grubun bütün dallarının boşalması; isteğe bağlı grup engel değil', () => {
     expect(setSellable([])).toBe(false);
     expect(setSellable([slot('ana', { components: [] })])).toBe(false);
@@ -64,6 +83,17 @@ describe('ürün bağında gizlenen seçenek', () => {
   const opt = (id: string, isDefault = false) => ({ id, name: id, priceDelta: 0, isDefault, active: true, saleKey: `o:${id}` });
   const sut: CatalogGroup = { id: 'g', name: 'Süt', kind: 'OPTION', minSelect: 1, maxSelect: 1, allowRepeat: false, options: [opt('tam', true), opt('yulaf'), opt('laktozsuz')], hidden: ['yulaf'] };
   const latte: CatalogItem = { id: 'latte', name: 'Latte', kind: 'ITEM', price: 9000, taxRateBp: 1000, groups: [sut], slots: [] };
+
+  it('menü bileşeninde gizli seçenek reddedilir', () => {
+    const menu: CatalogItem = { ...latte, kind: 'SET', groups: [], slots: [slot('içecek', { components: [comp(latte.id, latte.price, { groups: [sut] })] })] };
+    expect(code(() => resolveSelection(menu, { components: [{ slotId: 'içecek', menuItemId: latte.id, options: [{ optionId: 'yulaf' }] }] }))).toBe('POS_OPTION_INVALID');
+  });
+
+  it('okutulan boy koşullu grubun varsayılanını da belirler', () => {
+    const size: CatalogGroup = { ...sut, id: 'boy', kind: 'PORTION', options: [opt('orta', true), opt('büyük')] };
+    expect(defaultOptions([size, { ...sut, showWhen: ['büyük'] }], 'büyük').map((o) => o.optionId)).toEqual(['büyük', 'tam']);
+    expect(defaultOptions([size, { ...sut, showWhen: ['orta'] }], 'büyük').map((o) => o.optionId)).toEqual(['büyük']);
+  });
 
   it('gizli seçenek bu üründe seçilemez; diğerleri seçilir; varsayılan gizliyse uygulanmaz', () => {
     expect(code(() => resolveSelection(latte, { options: [{ optionId: 'yulaf' }] }))).toBe('POS_OPTION_INVALID');

@@ -53,6 +53,7 @@ import {
   usePosSetSlots,
 } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { srOnly } from '../srOnly';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
@@ -146,7 +147,9 @@ function useListParams() {
       { replace: true },
     );
   return {
-    showArchived: params.get('arsiv') === '1',
+    showArchived: ['1', 'dahil'].includes(params.get('arsiv') ?? ''),
+    includeActive: params.get('arsiv') === 'dahil',
+    setIncludeActive: (v: boolean) => set('arsiv', v ? 'dahil' : '1'),
     setShowArchived: (v: boolean) => set('arsiv', v ? '1' : null),
     nameSort: nameSortFromParam(params.get('sirala')),
     setNameSort: (v: NameSort) => set('sirala', NAME_SORT_PARAM[v]),
@@ -194,10 +197,14 @@ function ListToolbar({
   children?: ReactNode;
 }) {
   const narrow = useNarrow();
+  const { includeActive, setIncludeActive } = useListParams();
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
       <TextField size="small" label="Ara" placeholder={placeholder} value={search} onChange={(e) => onSearch(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { type: 'search' } }} />
       <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onShowArchived(e.target.checked)} />} label="Arşivdekileri göster" sx={{ minHeight: 44 }} />
+      {showArchived && (
+        <FormControlLabel control={<Checkbox checked={includeActive} onChange={(e) => setIncludeActive(e.target.checked)} />} label="Etkinleri de göster" sx={{ minHeight: 44 }} />
+      )}
       {narrow && nameSort && onNameSort && (
         <TextField select size="small" label="Sıralama" value={nameSort} onChange={(e) => onNameSort(e.target.value as NameSort)} sx={{ minWidth: 200 }}>
           <MenuItem value="manual">Elle sıra</MenuItem>
@@ -210,7 +217,7 @@ function ListToolbar({
   );
 }
 
-const visuallyHidden = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } as const;
+const visuallyHidden = srOnly;
 
 // ---- Seçim grupları ----
 
@@ -264,7 +271,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
   const businessId = menu.business.id;
   const narrow = useNarrow();
   const q = usePosOptionGroups(businessId);
-  const { groupFilter: filter, setGroupFilter: setFilter, showArchived, setShowArchived, nameSort, setNameSort } = useListParams();
+  const { groupFilter: filter, setGroupFilter: setFilter, showArchived, setShowArchived, includeActive, nameSort, setNameSort } = useListParams();
   const [search, setSearch] = useState('');
   const [copying, setCopying] = useState<OptionGroupAdmin | null>(null);
   const [editing, setEditing] = useState<OptionGroupAdmin | 'new' | GroupTemplate | null>(null);
@@ -275,7 +282,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/option-groups/${v.id}`, { archived: v.archived }), POS_GROUPS_INVALIDATE);
 
   const all = q.data?.groups ?? [];
-  const pool = all.filter((g) => g.archived === showArchived);
+  const pool = all.filter((g) => includeActive || g.archived === showArchived);
   const term = fold(search);
   const matches = (g: OptionGroupAdmin) => !term || [g.name, g.prompt ?? '', ...g.options.map((o) => o.name)].some((s) => fold(s).includes(term));
   const visible = sortByName(
@@ -322,6 +329,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
       <Link component={RouterLink} to={optionGroupPath(g.id)} variant="body2" fontWeight={600} underline="hover" sx={{ display: 'inline-block', py: 0.25 }} aria-label={`${g.name} grubunun ayrıntısı`}>
         {g.name}
       </Link>
+      {g.archived && <StatusBadge status="locked" label="Arşivde" />}
       {g.prompt && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
           {g.prompt}
@@ -336,10 +344,10 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
       subtitle="Ürün dokununca satış ekranında sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez; sıra, ürünün sorulma sırası için varsayılandır."
       action={
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          <Button variant="outlined" size="small" startIcon={<Inventory2OutlinedIcon />} onClick={() => setFromStock(true)} disabled={q.isPending}>
+          <Button variant="outlined" size="small" startIcon={<Inventory2OutlinedIcon />} onClick={() => setFromStock(true)} disabled={q.isPending} sx={touchSx}>
             Stok kartından ekle
           </Button>
-          <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+          <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
             Seçim grubu ekle
           </Button>
         </Stack>
@@ -360,7 +368,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
           text="Seçim grubu, ürün satılırken sorulan sorudur: Boy (küçük, orta, büyük), Pişme derecesi, Süt (tam yağlı, laktozsuz, yulaf), Ekstralar (ekstra peynir +15 ₺). Bir kez kurun, istediğiniz ürünlere bağlayın."
           action={
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center">
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
                 İlk grubu ekle
               </Button>
               <Button variant="outlined" onClick={() => setEditing(BOY_TEMPLATE)}>
@@ -515,7 +523,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
   const narrow = useNarrow();
   const q = usePosSetSlots(businessId);
   const [search, setSearch] = useState('');
-  const { showArchived, setShowArchived, nameSort, setNameSort } = useListParams();
+  const { showArchived, setShowArchived, includeActive, nameSort, setNameSort } = useListParams();
   const [editing, setEditing] = useState<SetSlotAdmin | 'new' | null>(null);
   const [archiving, setArchiving] = useState<SetSlotAdmin | null>(null);
   const [copying, setCopying] = useState<SetSlotAdmin | null>(null);
@@ -528,7 +536,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
   const all = q.data?.slots ?? [];
   const term = fold(search);
   const visible = sortByName(
-    all.filter((s) => s.archived === showArchived && (!term || [s.name, s.prompt ?? '', ...s.items.map((i) => i.name)].some((x) => fold(x).includes(term)))),
+    all.filter((s) => (includeActive || s.archived === showArchived) && (!term || [s.name, s.prompt ?? '', ...s.items.map((i) => i.name)].some((x) => fold(x).includes(term)))),
     nameSort,
     groupName,
   );
@@ -588,7 +596,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
       title="Menü bölümleri"
       subtitle="Set menüde müşterinin seçim yaptığı adımlar. Bir bölümü birden çok menüde kullanabilirsiniz; menüye bağlamak için katalogda ürünü düzenleyin."
       action={
-        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
           Bölüm ekle
         </Button>
       }
@@ -606,7 +614,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
           title="Henüz menü bölümü yok"
           text="Menü bölümü, set menünün bir adımıdır: Ana yemek (hamburger, tavuk burger), Yan ürün (patates, soğan halkası), İçecek (bir kategorinin bütün ürünleri). Bölümleri kurup katalogda bir ürünü “menü ürünü” yaparak bağlayın."
           action={
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
               İlk bölümü ekle
             </Button>
           }
@@ -753,6 +761,8 @@ function NotesTab({ businessId }: { businessId: string }) {
   const all = q.data?.notes ?? [];
   const active = all.filter((n) => !n.archived);
   const archived = all.filter((n) => n.archived);
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const matches = archived.filter((n) => fold(n.text).includes(fold(archiveQuery)));
   const sort = useSortable<NotePresetAdmin>({ items: active, getId: groupId, getLabel: (n: NotePresetAdmin) => n.text, onReorder: (ids) => reorder.mutateAsync(mergeOrder(all.map((n) => n.id), ids)) });
   // d1c: elle sırayı bir kez alfabetik yapar; önceki sıra "Geri al" ile döner.
   const [sorted, setSorted] = useState<{ before: string[] } | null>(null);
@@ -817,7 +827,7 @@ function NotesTab({ businessId }: { businessId: string }) {
             slotProps={{ htmlInput: { maxLength: 60 } }}
             sx={{ flex: 1, maxWidth: 420 }}
           />
-          <Button type="submit" variant="contained" startIcon={<AddIcon />} disabled={add.isPending} sx={{ minHeight: 40 }}>
+          <Button type="submit" variant="contained" startIcon={<AddIcon />} disabled={add.isPending} sx={touchSx}>
             Ekle
           </Button>
         </Stack>
@@ -842,9 +852,11 @@ function NotesTab({ businessId }: { businessId: string }) {
       )}
       {archived.length > 0 && (
         <Box sx={{ mt: 2.5 }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>Arşivdeki notlar</Typography>
+          <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>Arşivdeki notlar ({matches.length}/{archived.length})</Typography>
+          <TextField label="Arşivde not ara" type="search" value={archiveQuery} onChange={(e) => setArchiveQuery(e.target.value)} size="small" sx={{ my: 1 }} />
+          {!matches.length && <Typography role="status" variant="body2">Arşivde bu metne uyan not yok.</Typography>}
           <Stack component="ul" aria-label="Arşivdeki notlar" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-            {archived.map((n) => (
+            {matches.map((n) => (
               <Stack key={n.id} component="li" direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ py: 0.5 }}>
                 <Typography variant="body2" color="text.secondary">
                   {n.text}

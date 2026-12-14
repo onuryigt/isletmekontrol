@@ -27,9 +27,10 @@ import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
 import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
 import { applyDuePrices } from './price-schedule';
+import { applyChannel } from './delivery/channels';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
-import { type CatalogGroup, type CatalogItem, setSellable } from './selection';
+import { type CatalogGroup, type CatalogItem, setSellable, visibleSlots } from './selection';
 
 const PERM = 'POS_MANAGE';
 
@@ -67,6 +68,12 @@ export class PosCatalogService {
 
   private assertBusiness(access: Access, businessId: string) {
     if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
+  }
+
+  /** İşletme bu hesapta ve açık mı (başka hesabınki RLS yüzünden görünmez: 404). */
+  private async ensureBusiness(tx: Tx, businessId: string) {
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true } });
+    if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
   }
 
   private async business(tx: Tx, access: Access, businessId: string) {
@@ -164,6 +171,18 @@ export class PosCatalogService {
   }
 
   /** Ürün anahtarına bağlı menü reçeteleri ve son maliyetleri. */
+  async deliveryCost(tx: Tx, businessId: string, ticketId: string) {
+    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null, kind: { not: 'SET' }, asSaleLine: true } });
+    const costs = await this.recipeCosts(tx, businessId, lines.map(l => l.productKey));
+    let total = 0;
+    for (const line of lines) {
+      const recipe = costs.get(line.productKey);
+      if (!recipe || recipe.incomplete || recipe.cost === null) return null;
+      total += Math.round(recipe.cost * Number(line.quantity));
+    }
+    return lines.length ? total : null;
+  }
+
   private async recipeCosts(tx: Tx, businessId: string, keys: string[]) {
     const out = new Map<string, { id: string; name: string; cost: number | null; incomplete: boolean }>();
     if (!keys.length) return out;
@@ -230,6 +249,7 @@ export class PosCatalogService {
   linkOptions(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
       this.assertBusiness(access, businessId);
+      await this.ensureBusiness(tx, businessId);
       const used = new Set((await tx.posMenuItem.findMany({ where: { businessId }, select: { productKey: true } })).map((i) => i.productKey));
       const recipes = await tx.stockRecipe.findMany({ where: { businessId, kind: 'MENU', archivedAt: null, ignored: false, productKey: { not: null } }, select: { id: true, name: true, productKey: true, salePrice: true, category: true }, orderBy: { name: 'asc' } });
       const sold = await saleProducts(tx, businessId, 180);
@@ -346,6 +366,7 @@ export class PosCatalogService {
   reorderCategories(access: Access, dto: ReorderDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await this.ensureBusiness(tx, dto.businessId);
       const rows = await tx.posMenuCategory.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
       if (rows.length !== new Set(dto.ids).size) throw new BadRequestException('Sıralamada bu işletmeye ait olmayan kategori var.');
       for (const [i, id] of dto.ids.entries()) await tx.posMenuCategory.update({ where: { id }, data: { sortOrder: i } });
@@ -506,6 +527,7 @@ export class PosCatalogService {
   reorderItems(access: Access, dto: ReorderDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
+      await this.ensureBusiness(tx, dto.businessId);
       const rows = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
       if (rows.length !== new Set(dto.ids).size) throw new BadRequestException('Sıralamada bu işletmeye ait olmayan ürün var.');
       for (const [i, id] of dto.ids.entries()) await tx.posMenuItem.update({ where: { id }, data: { sortOrder: i } });
@@ -591,7 +613,7 @@ export class PosCatalogService {
   // ---- Terminal ----
 
   /** Terminalin satış paketi: kategoriler, şubede satıştaki ürünler (geçerli fiyatla) ve ödeme yöntemleri. */
-  terminalPackage(ctx: TerminalCtx) {
+  terminalPackage(ctx: TerminalCtx, channel = 'TAKEAWAY') {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       // POS-1b: zamanı gelen ileri tarihli fiyat pakete girmeden uygulanır.
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
@@ -602,6 +624,7 @@ export class PosCatalogService {
         tx.posNotePreset.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }], select: { id: true, text: true } }),
         loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),
       ]);
+      await applyChannel(tx, ctx.branchId, channel, defs);
       // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.
       const optionGroups = new Map<string, unknown>();
       const groupIds = (groups: CatalogGroup[]) =>
@@ -618,9 +641,10 @@ export class PosCatalogService {
           id: i.id,
           categoryId: i.menuCategoryId && live.has(i.menuCategoryId) ? i.menuCategoryId : null,
           name: i.name,
+          nameI18n: i18nOf(i.nameI18n),
           code: i.code,
           barcode: i.barcode,
-          price: e.price,
+          price: defs.items.get(i.id)?.price ?? e.price,
           taxRateBp: i.taxRateBp,
           color: i.color,
           sortOrder: i.sortOrder,
@@ -641,7 +665,7 @@ export class PosCatalogService {
         .filter((i) => i.kind !== 'SET' || setSellable(defs.items.get(i.id)?.slots ?? []));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
-        categories: categories.map((c) => ({ id: c.id, name: c.name, color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos })),
+        categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos })),
         items: sellable,
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m) })),
         optionGroups: [...optionGroups.values()],
@@ -657,7 +681,7 @@ export class PosCatalogService {
 function selectionOf(def: CatalogItem | undefined, groupIds: (groups: CatalogGroup[]) => string[]) {
   if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], conditions: {} as Record<string, string[]>, slots: [] as ReturnType<typeof slotView>[] };
   const hidden = hiddenOf(def.groups);
-  return { kind: def.kind, groupIds: groupIds(def.groups), conditions: conditionsOf(def.groups), slots: def.slots.filter((s) => !s.paused).map((s) => slotView(s, groupIds)), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
+  return { kind: def.kind, groupIds: groupIds(def.groups), conditions: conditionsOf(def.groups), slots: visibleSlots(def.slots).map((s) => slotView(s, groupIds)), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
 }
 
 /** Ürün bağında gizlenen seçenekler { grup: [seçenekler] } (yalnız gizlisi olan grup yazılır). */

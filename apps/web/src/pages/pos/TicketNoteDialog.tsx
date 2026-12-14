@@ -11,16 +11,26 @@ export const TICKET_NOTE_MAX = 300;
 
 const fold = (s: string) => s.trim().toLocaleLowerCase('tr-TR');
 
-/** Hazır not metinde var mı (virgülle ayrılmış parçalar, büyük/küçük harf duyarsız). */
-export function hasPreset(note: string, text: string): boolean {
-  return note.split(',').some((p) => fold(p) === fold(text));
+// Hazır notun kendisi de virgül içerebilir. Tam metni parça sınırlarında ara.
+function presetIndex(parts: string[], text: string) {
+  const count = text.split(',').length;
+  const index = parts.findIndex((_, i) => fold(parts.slice(i, i + count).join(',')) === fold(text));
+  return { index, count };
 }
 
-/** Hazır notu metne ekler ya da (varsa) çıkarır. */
+export function hasPreset(note: string, text: string): boolean {
+  return presetIndex(note.split(','), text).index >= 0;
+}
+
 export function togglePreset(note: string, text: string): string {
-  const parts = note.split(',').map((p) => p.trim()).filter(Boolean);
-  const next = hasPreset(note, text) ? parts.filter((p) => fold(p) !== fold(text)) : [...parts, text];
-  return next.join(', ').slice(0, TICKET_NOTE_MAX);
+  const parts = note.split(',');
+  const { index, count } = presetIndex(parts, text);
+  if (index >= 0) {
+    parts.splice(index, count);
+    return parts.join(',').trim();
+  }
+  const next = note.trim() ? `${note.trimEnd()}, ${text}` : text;
+  return next.length <= TICKET_NOTE_MAX ? next : note;
 }
 
 export function TicketNoteDialog({
@@ -65,6 +75,7 @@ export function TicketNoteDialog({
                   key={p.id}
                   label={p.text}
                   clickable
+                  disabled={busy || (!on && togglePreset(value, p.text) === value)}
                   color={on ? 'primary' : 'default'}
                   variant={on ? 'filled' : 'outlined'}
                   aria-pressed={on}
@@ -105,7 +116,7 @@ export function TicketNoteDialog({
           sx={{ mt: presets.length ? 0 : 1 }}
         />
         <Typography id={hintId} variant="caption" color="text.secondary" component="p" sx={{ mt: 1, mb: 0 }}>
-          Adisyon notu, açıklama istenen ikram, iptal, zayi ve adisyon iptalinde açıklama yerine de geçer.
+          İkram, iptal ve zayide adisyon notu açıklama yerine geçer. Seçtiğiniz sebep ayrıca açıklama istiyorsa onu da yazın.
         </Typography>
       </DialogContent>
       <DialogActions>

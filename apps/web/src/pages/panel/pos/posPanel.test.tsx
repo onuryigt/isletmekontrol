@@ -173,13 +173,23 @@ describe('satış ekranı yardımcıları', () => {
 
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
-    expect(group(posAccess())?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', "Terminaller ve PIN'ler", "PIN'im"]);
+    expect(group(posAccess())?.items.map((i) => i.label)).toEqual([
+      'Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
+      'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler',
+      'QR ve mobil menü', "Terminaller ve PIN'ler", "PIN'im",
+      'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
+      'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
+      'Garson zilleri', 'Mutfak raporu', 'Çekmece kaydı',
+    ]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(posAccess(false))).toBeUndefined();
     expect(navFor(posAccess(false)).locked.map((n) => n.module)).toContain('POS');
     expect(moduleBlocking(posAccess(false), 'POS_MANAGE')).toBe('POS');
     // Yalnız satış yapan personel panele girmez; yöneten girer.
     const seller = { ...staffAccess(), permissions: { ...staffAccess().permissions, POS_SELL: 'BRANCH' } } as MyAccess;
+    expect(group(seller)?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', "PIN'im"]);
+    const approver: MyAccess = { ...seller, permissions: { ...seller.permissions, POS_APPROVE: 'BRANCH' } };
+    expect(group(approver)?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Onay talepleri', "PIN'im"]);
     expect(isManager(seller)).toBe(false);
     expect(isManager({ ...seller, permissions: { ...seller.permissions, POS_MANAGE: 'BRANCH' } } as MyAccess)).toBe(true);
   });
@@ -303,7 +313,9 @@ describe('satış kataloğu', () => {
       ...signedIn,
       routes: routes(posAccess(), { [`PUT /pos/menu/items/${ITEM_ID}/branches/${BRANCH_ID}`]: { branchId: BRANCH_ID, price: 9000, available: true, effectivePrice: 9000 } }),
     });
-    await user.click(await screen.findByRole('button', { name: 'Latte şube fiyatları' }));
+    // Tabloda "Şube fiyatları" satırın "⋯" menüsündedir (sütun dar kalsın).
+    await user.click(await screen.findByRole('button', { name: 'Latte: diğer işlemler' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Latte şube fiyatları' }));
     const dialog = await screen.findByRole('dialog', { name: /Latte: şube fiyatları/ });
     const row = within(dialog).getByRole('form', { name: 'Kadıköy şubesi' });
     await user.type(within(row).getByLabelText('Kendi fiyatı'), '90');

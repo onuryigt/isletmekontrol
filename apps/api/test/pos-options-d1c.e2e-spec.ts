@@ -14,9 +14,6 @@ import { Person, posKit } from './pos-helpers';
 
 jest.setTimeout(120_000);
 
-const DAY = 86_400_000;
-const istDay = (offset: number) => new Date(Date.now() + 3 * 3600_000 - offset * DAY).toISOString().slice(0, 10);
-
 describe('POS-2 geriye dönük (d1c)', () => {
   let app: INestApplication;
   let A: SignedUp;
@@ -117,6 +114,9 @@ describe('POS-2 geriye dönük (d1c)', () => {
       expect((await api(A).get(`/pos/option-owner/${g}`).expect(200)).body).toEqual({ kind: 'group', businessId: A.businessId });
       expect((await api(A).get(`/pos/option-owner/${ids.icecek}`).expect(200)).body).toEqual({ kind: 'slot', businessId: A.businessId });
       await api(B, B).get(`/pos/option-owner/${ids.icecek}`).expect(404);
+      await api(B, B).get(`/pos/option-owner/${g}`).expect(404);
+      await api(B, B).patch(`/pos/set-slots/${ids.icecek}`).send({ paused: true }).expect(404);
+      await api(B, B).post(`/pos/option-groups/${g}/copy`).send({ name: 'Kopya' }).expect(404);
       await api(A).get(`/pos/option-owner/${randomUUID()}`).expect(404);
       // Başka hesap kopyalayamaz.
       await api(B, B).post(`/pos/set-slots/${ids.icecek}/copy`).send({ name: 'Sızma' }).expect(404);
@@ -174,6 +174,11 @@ describe('POS-2 geriye dönük (d1c)', () => {
       t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.cay, options: [{ optionId: opt('Badem') }] })).ticket;
       expect(t.lines.map((l: any) => l.children.map((c: any) => c.name).join())).toEqual(['Yulaf', 'Badem']);
 
+      await api(B, B).put(`/pos/menu/items/${ids.cay}/option-groups`).send({ groupIds: [sut], hidden: [] }).expect(404);
+      // Grup düzenlenirken yalnız gizli seçeneği açık bırakmak da reddedilir.
+      await api(A).patch(`/pos/option-groups/${sut}`).send({
+        options: g.options.map((o: { id: string; name: string }) => ({ id: o.id, name: o.name, active: o.name === 'Yulaf' })),
+      }).expect(400);
       // `hidden` verilmeden (eski istemci) kaydedilince gizleme korunur; boş liste açar.
       await api(A).put(`/pos/menu/items/${ids.cay}/option-groups`).send({ groupIds: [sut] }).expect(200);
       expect((await pkgItem(ids.cay)).hiddenOptions).toEqual({ [sut]: [opt('Yulaf')] });
@@ -256,6 +261,15 @@ describe('POS-2 geriye dönük (d1c)', () => {
       await api(A).put(`/pos/option-groups/${sos}/options/${cheddarSos}/recipe`).send({ lines: [{ productId: cheddar, quantity: 30, unitId: gram }, { productId: cheddar, quantity: 10, unitId: gram }] }).expect(400);
       expect((await api(A).put(`/pos/option-groups/${sos}/options/${cheddarSos}/recipe`).send({ lines: [{ productId: cheddar, quantity: 1, unitId: ids.adet }] }).expect(400)).body.message).toMatch(/birim/);
       await api(B, B).get(`/pos/option-groups/${sos}/recipes`).expect(404);
+      await api(B, B).put(`/pos/option-groups/${sos}/options/${cheddarSos}/recipe`).send({ lines: [] }).expect(404);
+      await api(B, B).post(`/pos/option-groups/${sos}/recipes/apply-all`).send({ productId: kap, quantity: 3, unitId: ids.adet }).expect(404);
+      const other = (await api(B, B).post('/pos/option-groups').send({ businessId: B.businessId, name: 'Başka sos', options: [{ name: 'Acı' }] }).expect(201)).body.id;
+      const foreign = await api(B, B).post(`/pos/option-groups/${other}/recipes/apply-all`).send({ productId: kap, quantity: 1, unitId: ids.adet }).expect(404);
+      expect(foreign.body.message).toBe('Stok kartı bulunamadı.');
+      expect((await api(A).get(`/pos/option-groups/${sos}/recipes`).expect(200)).body).toEqual(r);
+      // Aynı satış anahtarını taşıyan kopya başka ürünün reçetesini değiştiremez.
+      const copy = (await api(A).post(`/pos/option-groups/${sos}/copy`).send({ name: 'Başka ürünün sosu' }).expect(201)).body.id;
+      await api(A).post(`/pos/option-groups/${copy}/recipes/apply-all`).send({ productId: kap, quantity: 6, unitId: ids.adet }).expect(400);
       // Boş liste malzemeleri kaldırır.
       await api(A).put(`/pos/option-groups/${sos}/options/${cheddarSos}/recipe`).send({ lines: [] }).expect(200);
       r = (await api(A).get(`/pos/option-groups/${sos}/recipes`).expect(200)).body;
@@ -279,15 +293,22 @@ describe('POS-2 geriye dönük (d1c)', () => {
       // Filtrede büyük boy gizli: aday listesinde görünmez.
       const buyuk = (await groups()).find((x: any) => x.id === boy).options.find((o: any) => o.name === 'Büyük').id;
       await api(A).put(`/pos/menu/items/${ids.filtre}/option-groups`).send({ groupIds: [boy], hidden: [{ groupId: boy, optionIds: [buyuk] }] }).expect(200);
+      const price = (value: number | null) => api(A).post(`/pos/delivery/${A.branchId}/prices`).send({ target: 'item:' + ids.americano, channel: 'TAKEAWAY', price: value }).expect(201);
+      await price(9000);
       let t = await open();
       const e = (await send(t, { type: 'ADD_ITEM', barcode: 'BOY-BUYUK-1' }).expect(400)).body;
       expect(e).toMatchObject({ code: 'POS_BARCODE_AMBIGUOUS', barcode: 'BOY-BUYUK-1' });
       expect(e.candidates).toEqual([
-        { menuItemId: ids.americano, name: 'Americano', portionName: 'Büyük', unitPrice: 9_500 },
+        { menuItemId: ids.americano, name: 'Americano', portionName: 'Büyük', unitPrice: 10_500 },
         { menuItemId: ids.mocha, name: 'Mocha', portionName: 'Büyük', unitPrice: 12_500 },
       ]);
       t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.mocha, barcode: 'BOY-BUYUK-1' })).ticket;
       expect(t.lines[0]).toMatchObject({ name: 'Mocha (Büyük)', unitPrice: 12_500 });
+      await Lead().put('/pos/stock-outs').send({ menuItemId: ids.mocha, out: true }).expect(200);
+      const single = (await cmd(T(), await open(), { type: 'ADD_ITEM', barcode: 'BOY-BUYUK-1' })).ticket;
+      expect(single.lines[0]).toMatchObject({ name: 'Americano (Büyük)', unitPrice: 10_500 });
+      await Lead().put('/pos/stock-outs').send({ menuItemId: ids.mocha, out: false }).expect(200);
+      await price(null);
       // Ürünün kendi barkodu değilse ve boyu yoksa barkod yok sayılır (ürün varsayılanla eklenir).
       t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.kola, barcode: 'BOY-BUYUK-1' })).ticket;
       expect(t.lines[1]).toMatchObject({ name: 'Kola', unitPrice: 6_000 });
@@ -295,6 +316,7 @@ describe('POS-2 geriye dönük (d1c)', () => {
   });
 
   describe('seçenek raporlarının sınırları (D2-5)', () => {
+    let range: { from: string; to: string };
     beforeAll(async () => {
       // Satış: Latte (Yulaf), Sütlü çay (Badem) ve Mocha (Büyük) ödenir.
       let t = await open();
@@ -303,19 +325,20 @@ describe('POS-2 geriye dönük (d1c)', () => {
       t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.latte, options: [{ optionId: opt('Yulaf') }] })).ticket;
       t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.cay, options: [{ optionId: opt('Badem') }] })).ticket;
       t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.mocha, barcode: 'BOY-BUYUK-1' })).ticket;
-      await cmd(T(), t, { type: 'PAY', paymentMethodId: cash.id, tendered: t.total });
+      const paid = (await cmd(T(), t, { type: 'PAY', paymentMethodId: cash.id, tendered: t.total })).ticket;
+      range = { from: paid.businessDate, to: paid.businessDate };
     });
     const report = async (slug: string, query: Record<string, string>) => (await api(A).get(`/sales-reports/${slug}`).query(query).expect(200)).body;
 
     it('700 günlük aralık kabul edilir, 731 reddedilir; diğer raporların sınırı değişmez', async () => {
-      for (const slug of ['option-sales', 'product-options', 'set-components', 'option-groups']) await report(slug, { from: istDay(699), to: istDay(0) });
-      const e = await api(A).get('/sales-reports/option-sales').query({ from: istDay(731), to: istDay(0) }).expect(400);
+      for (const slug of ['option-sales', 'product-options', 'set-components', 'option-groups']) await report(slug, { from: '2024-01-01', to: '2025-11-30' });
+      await report('option-sales', { from: '2024-01-01', to: '2025-12-30' });
+      const e = await api(A).get('/sales-reports/option-sales').query({ from: '2024-01-01', to: '2025-12-31' }).expect(400);
       expect(e.body.message).toMatch(/730/);
-      await api(A).get('/sales-reports/sell-counts').query({ from: istDay(699), to: istDay(0) }).expect(400);
+      await api(A).get('/sales-reports/sell-counts').query({ from: '2024-01-01', to: '2025-11-30' }).expect(400);
     });
 
     it('seçim grubu çoklu süzgeci; arama üst kalemin ürün adına da bakar; süzgeç seçeneklerinde gruplar', async () => {
-      const range = { from: istDay(1), to: istDay(0) };
       const boy = (await groups()).find((x: any) => x.name === 'Boy').id;
       const both = await report('option-sales', { ...range, optionGroups: `${ids.sut},${boy}` });
       expect(both.rows.map((r: any) => r.option).sort()).toEqual(['Badem', 'Büyük', 'Yulaf']);
@@ -330,7 +353,20 @@ describe('POS-2 geriye dönük (d1c)', () => {
       expect(opts.optionGroups.map((g: any) => g.label)).toEqual(expect.arrayContaining(['Süt', 'Boy', 'Sos']));
       // Başka hesabın grupları görünmez.
       const other = (await api(B, B).get('/sales-reports/options').query(range).expect(200)).body;
-      expect(other.optionGroups).toEqual([]);
+      expect(other.optionGroups.map((x: { value: string }) => x.value)).not.toContain(boy);
+      for (const slug of ['option-sales', 'option-groups', 'product-options']) {
+        await api(B, B).get('/sales-reports/' + slug).query({ ...range, optionGroups: boy }).expect(404);
+      }
+    });
+
+    it('arşivlenen grup geçmiş satışta korunur, etkin süzgecinde gizlenir', async () => {
+      await api(A).patch(`/pos/option-groups/${ids.sut}`).send({ archived: true }).expect(200);
+      for (const slug of ['option-sales', 'option-groups', 'product-options']) {
+        const q = { ...range, optionGroups: ids.sut };
+        expect((await report(slug, q)).rows.length).toBeGreaterThan(0);
+        expect((await report(slug, { ...q, optionArchive: 'active' })).rows).toEqual([]);
+      }
+      await api(A).patch(`/pos/option-groups/${ids.sut}`).send({ archived: false }).expect(200);
     });
   });
 
@@ -338,11 +374,15 @@ describe('POS-2 geriye dönük (d1c)', () => {
     let t = await open();
     t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.menu, quantity: 2 })).ticket;
     t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.menu, components: [{ slotId: ids.ana, menuItemId: ids.burger }, { slotId: ids.icecek, menuItemId: ids.ayran }] })).ticket;
-    await cmd(T(), t, { type: 'PAY', paymentMethodId: cash.id, tendered: t.total });
-    const r = (await api(A).get('/sales-reports/set-components').query({ from: istDay(1), to: istDay(0) }).expect(200)).body;
+    const paid = (await cmd(T(), t, { type: 'PAY', paymentMethodId: cash.id, tendered: t.total })).ticket;
+    const range = { from: paid.businessDate, to: paid.businessDate };
+    const r = (await api(A).get('/sales-reports/set-components').query(range).expect(200)).body;
     const card = (k: string) => r.cards.find((c: any) => c.key === k)?.value;
     expect(card('top')).toMatch(/^Burger \(Ana yemek, %100\)$/);
     expect(card('low')).toMatch(/İçecek/);
+    await api(A).patch(`/pos/set-slots/${ids.icecek}`).send({ archived: true }).expect(200);
+    const active = await api(A).get('/sales-reports/set-components').query({ ...range, optionArchive: 'active' }).expect(200);
+    expect(active.body.rows.map((x: { slot: string }) => x.slot)).toEqual(['Ana yemek']);
   });
 
   it('terminal profili varsayılanı: bar profilinde "açık kalsın" açık, salonda kapalı; "dağıt" profilde açılabilir (D2b-1)', async () => {

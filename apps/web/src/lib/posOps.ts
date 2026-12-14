@@ -8,6 +8,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { financeQs } from './finance';
+import type { BranchRule, OpsBranch } from './posApprovals';
 import { fmtMoney } from './format';
 import { parseTl } from './posHub';
 import { useSession } from './session';
@@ -41,6 +42,10 @@ export interface OpsReason {
   needsNote: boolean;
   sortOrder: number;
   archived: boolean;
+  /** POS-4b: zayi nedenleri stoktaki zayi nedenleriyle ortak (STOCK). */
+  source?: 'POS' | 'STOCK';
+  /** POS-4b: stokta yerleşik neden (ör. "Diğer"). */
+  builtin?: boolean;
 }
 
 export interface OpsDiscount {
@@ -52,6 +57,17 @@ export interface OpsDiscount {
   scope: DiscountScope;
   sortOrder: number;
   archived: boolean;
+  // ---- POS-4b ----
+  /** Yüzdeli türde tek seferde en çok indirim (kuruş); null: sınırsız. */
+  maxAmount?: number | null;
+  /** Uygulanırken açıklama zorunlu. */
+  noteRequired?: boolean;
+  /** Yalnız bu roller onaysız uygular; boş: herkes. */
+  roleIds?: string[];
+  /** Pasif tür satış ekranında görünmez (arşivden farklı: listede kalır). */
+  active?: boolean;
+  /** Son 30 gün kullanım. */
+  usage?: { count: number; amount: number };
 }
 
 export interface OpsRule {
@@ -96,6 +112,16 @@ export interface OpsAdmin {
   rules: OpsRule[];
   limits: OpsRoleLimit[];
   mergeUndoMinutes: number;
+  /** POS-4b: şube kuralları (o işlem için işletme kuralını ezer). */
+  branchRules?: BranchRule[];
+  /** POS-4b: şubeler ve her birinde onay verebilecek (PIN'i olan) kişi sayısı. */
+  branches?: OpsBranch[];
+  /** POS-4b: işletme genelinde onay verebilecek kişi sayısı. */
+  approverCount?: number;
+  /** POS-4b: sebep listesinin kaynağı (WASTE: STOCK = stoktaki zayi nedenleri). */
+  reasonSources?: Partial<Record<ReasonKindKey, 'POS' | 'STOCK'>>;
+  /** POS-4b: indirim türü rol kısıtı için roller. */
+  roles?: { id: string; name: string }[];
 }
 
 export interface OpsLogFlag {
@@ -117,9 +143,15 @@ export interface OpsLogEvent {
   reason: string | null;
   note: string | null;
   detail: Record<string, unknown> | null;
+  approvalMethod?: string | null;
   approverName: string | null;
   approvalReasons: string[];
   flags: OpsLogFlag[];
+  /** POS-4b: ikramda reçete maliyeti (kuruş); yoksa costNote ("Reçete yok"). */
+  cost?: number | null;
+  costNote?: string | null;
+  /** POS-4b: işlem geri alındıysa zamanı. */
+  undoneAt?: string | null;
 }
 
 export interface OpsStaffSummary {
@@ -292,6 +324,7 @@ export function thresholdText(threshold: number): string {
 
 /** Onay nedeni (sunucudaki ApprovalReason). */
 export const APPROVAL_REASON_TEXT: Record<string, string> = {
+  ROLE: 'rol kısıtı',
   PERMISSION: 'yetkisi yok',
   LIMIT: 'rol limiti',
   RULE: 'işletme kuralı',
@@ -338,7 +371,8 @@ export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string
 export const OPS_PERMISSION_TEXT: Record<string, string> = {
   POS_VOID: 'iptal yetkisi',
   POS_TREAT: 'ikram yetkisi',
-  POS_PRICE_OVERRIDE: 'fiyat değiştirme yetkisi',
+  POS_PRICE_OVERRIDE: 'fiyat düşürme yetkisi',
+  POS_PRICE_INCREASE: 'fiyat artırma yetkisi',
   POS_WASTE: 'zayi yetkisi',
   POS_DISCOUNT: 'indirim yetkisi',
 };

@@ -25,8 +25,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const terminal = { id: 'term-1', name: 'Bar 1', branchName: 'Kadıköy', businessName: 'Yılmaz Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' };
-const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), staff: { membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY' } };
+const terminal = { id: 'term-1', name: 'Bar 1', branchName: 'Kadıköy', businessName: 'Deneme Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' };
+const session: StaffSession = { sessionToken: 'pss_ayse', expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), staff: { membershipId: 'm-ayse', name: 'Deneme Kasiyeri', initials: 'AY' } };
 
 const AMERICANO = '0c000000-0000-4000-8000-000000000001';
 const MOCHA = '0c000000-0000-4000-8000-000000000002';
@@ -56,13 +56,13 @@ function cfg(over: Partial<PosSettingsValues> = {}): TerminalSettings {
   return { role: 'CASHIER', roleLabel: 'Kasa', profile: { id: 'p-bar', name: 'Bar' }, bridge: null, settings, source: Object.fromEntries(Object.keys(settings).map((k) => [k, 'default'])) as TerminalSettings['source'], version: 'v' };
 }
 
-function server(settings: TerminalSettings = cfg()) {
+function server(settings: TerminalSettings = cfg(), requireChoice = false) {
   let ticket: Ticket | null = null;
   const commands: FakeRequest[] = [];
   const line = (it: SaleItem, name: string, unitPrice: number): TicketLine => ({
-    id: `line-${commands.length}`, menuItemId: it.id, kind: 'ITEM', name, code: null, categoryName: null, unitPrice, quantity: 1, total: unitPrice, taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: 'k', children: [], displayUnitPrice: unitPrice, displayTotal: unitPrice,
+    id: `line-${commands.length}`, menuItemId: it.id, kind: 'ITEM', name, code: null, categoryName: null, unitPrice, quantity: 1, total: unitPrice, taxRateBp: 1000, addedByName: 'Deneme Kasiyeri', note: null, configKey: 'k', children: [], displayUnitPrice: unitPrice, displayTotal: unitPrice,
   });
-  const home: TerminalHome = { terminal, staff: [{ membershipId: 'm-ayse', name: 'Ayşe Yılmaz', initials: 'AY', locked: false }], settings };
+  const home: TerminalHome = { terminal, staff: [{ membershipId: 'm-ayse', name: 'Deneme Kasiyeri', initials: 'AY', locked: false }], settings };
   const routes: Record<string, Route> = {
     'GET /pos/terminal': home,
     'GET /pos/session': { staff: session.staff, terminal },
@@ -70,7 +70,7 @@ function server(settings: TerminalSettings = cfg()) {
     'GET /pos/menu/terminal': pkg,
     'GET /pos/tickets': [],
     'POST /pos/tickets': () => {
-      ticket = { id: 't1', number: 5, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Bar 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
+      ticket = { id: 't1', number: 5, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: '2026-12-13T10:00:00.000Z', openedByName: 'Deneme Kasiyeri', closedAt: null, closedByName: null, terminalName: 'Bar 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
       return { ticket, duplicate: false };
     },
     'POST /pos/tickets/t1/commands': (req: FakeRequest) => {
@@ -87,6 +87,9 @@ function server(settings: TerminalSettings = cfg()) {
             { menuItemId: MOCHA, name: 'Mocha', portionName: 'Büyük', unitPrice: 12500 },
           ],
         });
+      }
+      if (requireChoice && b.menuItemId === MOCHA && !b.options) {
+        return reply(400, { statusCode: 400, code: 'POS_OPTION_REQUIRED', message: 'Süt seçin.', menuItemId: MOCHA, portionPick: 'o-buyuk' });
       }
       const it = pkg.items.find((i) => i.id === b.menuItemId)!;
       const big = b.barcode === 'BOY-BUYUK-1';
@@ -148,6 +151,39 @@ describe('çoklu barkod eşleşmesi (D2-11)', () => {
     expect(s.commands[2].body).toMatchObject({ menuItemId: MOCHA, barcode: 'BOY-BUYUK-1' });
   });
 
+  it('adaydan sonra zorunlu seçim sorulursa okutulan boy korunur', async () => {
+    const s = server(cfg(), true);
+    renderPos(s.routes);
+    await screen.findByRole('button', { name: /^Mocha,/ });
+    await userEvent.keyboard('BOY-BUYUK-1{Enter}');
+    const list = await screen.findByRole('dialog', { name: 'Hangi ürün?' });
+    await userEvent.click(within(list).getByRole('button', { name: /^Mocha/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Mocha' });
+    expect(within(dialog).getByRole('radio', { name: /Büyük/ })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Badem/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle ·/ }));
+    await waitFor(() => expect(s.commands[2]?.body.options).toEqual([expect.objectContaining({ optionId: 'o-buyuk' }), expect.objectContaining({ optionId: 'o-badem' })]));
+  });
+
+  it('açık fiyatlı adayda fiyat ve okutulan boy birlikte korunur', async () => {
+    const s = server(cfg(), true);
+    s.routes['GET /pos/menu/terminal'] = { ...pkg, items: pkg.items.map((i) => i.id === MOCHA ? { ...i, openPrice: true } : i) };
+    renderPos(s.routes);
+    await screen.findByRole('button', { name: /^Mocha,/ });
+    await userEvent.keyboard('BOY-BUYUK-1{Enter}');
+    const list = await screen.findByRole('dialog', { name: 'Hangi ürün?' });
+    await userEvent.click(within(list).getByRole('button', { name: /^Mocha/ }));
+    const price = await screen.findByRole('dialog', { name: 'Mocha: fiyat' });
+    const input = within(price).getByLabelText('Birim fiyat');
+    await userEvent.clear(input);
+    await userEvent.type(input, '135,50');
+    await userEvent.click(within(price).getByRole('button', { name: 'Adisyona ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Mocha' });
+    expect(within(dialog).getByRole('radio', { name: /Büyük/ })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle ·/ }));
+    await waitFor(() => expect(s.commands[2]?.body).toMatchObject({ unitPrice: 13550, options: expect.arrayContaining([expect.objectContaining({ optionId: 'o-buyuk' })]) }));
+  });
+
   it('bozuk gövdede aday yoksa liste açılmaz', () => {
     expect(barcodeCandidatesOf(undefined)).toEqual([]);
     expect(barcodeCandidatesOf({ candidates: [{ name: 'x' }] })).toEqual([]);
@@ -179,6 +215,15 @@ describe('terminal profili varsayılanı (D2b-1)', () => {
     await userEvent.click(keep);
     expect(keep).not.toBeChecked();
     expect(localStorage.getItem(KEEP_OPEN_KEY)).toBe('0');
+  });
+
+  it('dağıtım açıkken çarpanla açılan pencerede eksik adet oluşmaz', async () => {
+    renderPos(server(cfg({ splitOptionsPerUnit: true })).routes);
+    const item = await screen.findByRole('button', { name: /^Mocha,/ });
+    await userEvent.keyboard('3*');
+    await userEvent.click(item);
+    const dialog = await screen.findByRole('dialog', { name: 'Mocha' });
+    expect(within(dialog).getAllByRole('tab')).toHaveLength(3);
   });
 
   it('salon profilinde (kapalı) kapalı gelir; "adet boyunca dağıt" profilde açıksa bayraksız üründe de adetler ayrı sorulur', async () => {

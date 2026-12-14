@@ -51,11 +51,12 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
   );
 
   const lock = useCallback(() => {
+    if (sessionRef.current) void api.logout().catch(() => undefined);
     writeStaffSession(null);
     sessionRef.current = null;
     setSession(null);
     setReload((n) => n + 1); // personel listesi (kilitli PIN'ler) tazelensin
-  }, []);
+  }, [api]);
 
   const unpair = useCallback(() => {
     writeTerminalToken(null);
@@ -111,10 +112,18 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
   const live = usePosLive(api, !!session && !!home, (err) => void onFatal(err), { fetchImpl, backoffMs: liveBackoffMs });
 
   const onSession = useCallback((s: StaffSession) => {
+    if (sessionRef.current) return;
+    if (home) {
+      const key = 'ik.pos.recent.' + home.terminal.id;
+      try {
+        const old: string[] = JSON.parse(localStorage.getItem(key) ?? '[]');
+        localStorage.setItem(key, JSON.stringify([s.staff.membershipId, ...old.filter(id => id !== s.staff.membershipId)].slice(0, 3)));
+      } catch { /* Tarayıcı saklamaya izin vermedi. */ }
+    }
     writeStaffSession(s);
     sessionRef.current = s.sessionToken;
     setSession(s);
-  }, []);
+  }, [home]);
 
   if (moduleError) {
     return (
@@ -148,7 +157,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs }: Pos
   }
 
   if (!session) {
-    return <PinScreen key={reload} home={home} login={api.login} onSession={onSession} onFatal={onFatal} />;
+    return <PinScreen api={api} key={reload} home={home} login={api.login} onSession={onSession} onFatal={onFatal} />;
   }
 
   return <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={lock} idleMs={idleMs} retryDelays={retryDelays} />;

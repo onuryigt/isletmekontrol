@@ -188,10 +188,21 @@ describe('seçenekler listesi (D2-3, D2-4)', () => {
     expect(rowNames(screen.getByRole('table', { name: 'Seçim grupları' }))).toEqual(['Boy']);
   });
 
-  it('arsiv=1 arşivdekileri gösterir; menü bölümleri sekmesinde de adres geçerli', async () => {
+  it('arsiv=1 yalnız arşivi açar, etkin gruplar da eklenebilir', async () => {
     renderApp(`${PAGE}?arsiv=1`, { ...signedIn, routes: routes() });
     expect(await screen.findByRole('checkbox', { name: 'Arşivdekileri göster' })).toBeChecked();
     expect(rowNames(screen.getByRole('table', { name: 'Seçim grupları' }))).toEqual(['Ekstralar']);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Etkinleri de göster' }));
+    expect(rowNames(screen.getByRole('table', { name: 'Seçim grupları' }))).toEqual(['Süt', 'Boy', 'Ekstralar']);
+    expect(screen.getByText('Arşivde')).toBeInTheDocument();
+  });
+
+  it('menü bölümlerinde arşiv dahil adresiyle etkin ve arşivdeki bölümler birlikte açılır', async () => {
+    renderApp(`${PAGE}?sekme=bolumler&arsiv=dahil`, {
+      ...signedIn, routes: routes({ 'GET /pos/set-slots': { slots: [slot(), slot({ id: S_ICECEK, name: 'İçecek', archived: true })] } }),
+    });
+    expect(rowNames(await screen.findByRole('table', { name: 'Menü bölümleri' }))).toEqual(['Ana yemek', 'İçecek']);
+    expect(screen.getByRole('button', { name: 'İçecek bölümünü arşivden geri al' })).toBeInTheDocument();
   });
 
   it('Ad başlığı: elle sıra → A→Z → Z→A; sıralıyken sürükleme tutamağı yok', async () => {
@@ -243,6 +254,19 @@ describe('seçenekler listesi (D2-3, D2-4)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Geçici kapat' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/set-slots/${S_ANA}`)[0]?.body).toEqual({ paused: true }));
     expect(await screen.findByText('"Ana yemek" geçici kapatıldı; satış ekranında sorulmaz.')).toBeInTheDocument();
+  });
+
+  it('arşivde arama etkin notları etkilemez, bulunan not yerinde geri alınır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PAGE}?sekme=notlar`, { ...signedIn, routes: routes({
+      'GET /pos/note-presets': { notes: [ ...notes(), { id: 'n4', text: 'Buzlu', archived: true }, { id: 'n5', text: 'Ilık', archived: true } ] },
+      'PATCH /pos/note-presets/n4': { id: 'n4', text: 'Buzlu', archived: false },
+    }) });
+    await user.type(await screen.findByLabelText('Arşivde not ara'), 'buz');
+    expect(screen.getByRole('list', { name: 'Arşivdeki notlar' })).not.toHaveTextContent('Ilık');
+    expect(screen.getByRole('list', { name: 'Hazır notlar' })).toHaveTextContent('Soğansız');
+    await user.click(screen.getByRole('button', { name: /Buzlu.*geri al/ }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/note-presets/n4')[0]?.body).toEqual({ archived: false }));
   });
 
   it('notlar: "A→Z sırala" sırayı bir kez alfabetik yapar; "Geri al" önceki sırayı gönderir', async () => {

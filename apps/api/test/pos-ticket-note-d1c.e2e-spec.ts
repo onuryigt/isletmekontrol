@@ -39,7 +39,7 @@ describe('adisyon notu (d1c)', () => {
     await api(A).put('/modules/POS').send({ enabled: true }).expect(200);
     await api(A)
       .post('/roles')
-      .send({ name: 'Kıdemli Garson', permissions: ['POS_SELL', 'POS_TREAT', 'POS_VOID', 'POS_DISCOUNT'].map((permission) => ({ permission, scope: 'BRANCH' })) })
+      .send({ name: 'Kıdemli Garson', permissions: ['POS_SELL', 'POS_TREAT', 'POS_VOID', 'POS_WASTE', 'POS_DISCOUNT'].map((permission) => ({ permission, scope: 'BRANCH' })) })
       .expect(201);
     senior = await invite('Kıdemli Garson', [{ branchId: A.branchId }], 'Can Kıdemli');
     await api(A).put(`/pos/staff/${senior.membershipId}/pin`).send({ pin: '2468' }).expect(200);
@@ -63,6 +63,17 @@ describe('adisyon notu (d1c)', () => {
     expect(again).toMatchObject({ duplicate: true, ticket: { ticketNote: 'Doğum günü, pasta 21:00', version: t.version + 1 } });
     const n = (await db.query(`SELECT COUNT(*)::int AS n FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'SET_TICKET_NOTE'`, [t.id])).rows[0].n;
     expect(n).toBe(1);
+  });
+
+  it('adisyon notu zayi açıklamasını karşılayınca stok sebebinin kimliği olayda korunur', async () => {
+    await putSettings({ noteOnWaste: true });
+    let t = await saved([[cayId, 2]]);
+    t = (await cmd(S(), t, { type: 'SET_TICKET_NOTE', ticketNote: 'Tepsi devrildi' })).ticket;
+    const reason = 'Kırılma ya da dökülme';
+    await cmd(S(), t, { type: 'WASTE_LINE', lineId: t.lines[0].id, quantity: 1, reason });
+    const event = await db.query(`SELECT payload FROM pos_ticket_events WHERE account_id = $1 AND ticket_id = $2 AND type = 'WASTE_LINE'`, [A.accountId, t.id]);
+    expect(event.rows[0].payload).toMatchObject({ reason, reasonId: expect.any(String), note: 'Adisyon notu: Tepsi devrildi' });
+    await putSettings({ noteOnWaste: null });
   });
 
   it('ayar açıklama isterken adisyon notu ikramda açıklama yerine geçer (iptal/zayi/adisyon iptali aynı yoldan); "Diğer" ve indirim için geçmez', async () => {

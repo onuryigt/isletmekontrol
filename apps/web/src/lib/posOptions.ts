@@ -413,7 +413,10 @@ export function defaultSetSelection(item: Pick<SaleItem, 'slots'>, groups: Group
     sel.slots[s.id] = picks.map((c) => newChoice(s, c.menuItemId, groups));
     if (picks.length && s.alternativeGroup) sel.alt[s.alternativeGroup] = s.id;
   }
-  // Hiçbiri dolmayan alternatif grupta ilk bölüm seçili görünür.
+  // Varsayılanı olmayan alternatif grupta tükenmiş dalı atla.
+  for (const s of item.slots) {
+    if (s.alternativeGroup && !sel.alt[s.alternativeGroup] && s.components.length >= (s.allowRepeat ? 1 : Math.max(1, s.minSelect))) sel.alt[s.alternativeGroup] = s.id;
+  }
   for (const s of item.slots) if (s.alternativeGroup && !sel.alt[s.alternativeGroup]) sel.alt[s.alternativeGroup] = s.id;
   return sel;
 }
@@ -513,6 +516,9 @@ export function validateSet(item: Pick<SaleItem, 'slots'>, sel: SetSelection, gr
     if (!s.satisfied && !firstMissing) firstMissing = { stepKey: step.key, message: s.message! };
   }
   if (!item.slots.length) firstMissing = { stepKey: '', message: 'Bu menüde bölüm tanımlı değil.' };
+  if (!firstMissing && !Object.values(states).some((s) => s.count > 0)) {
+    firstMissing = { stepKey: Object.keys(states)[0], message: 'En az bir menü bileşeni seçin.' };
+  }
   return { valid: !firstMissing, states, firstMissing };
 }
 

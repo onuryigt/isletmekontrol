@@ -1,0 +1,167 @@
+import { localClock, zonedInstant } from '../../common/clock';
+import type { Tx } from '../../db/prisma.service';
+import { openConnectionSecret } from '../../pos-hub/secret';
+import { imageUrlOf } from '../catalog-extras';
+import { loadMenuDefs } from '../option-defs';
+import { StaffCtx } from '../pos-auth.service';
+import { terminalSettings } from '../profiles.service';
+import { menuLinks } from '../qr/menu';
+import { channelPrices } from './channels';
+import { PAYMENTS, PROVIDERS } from './delivery.dto';
+import { connectionId, DeliveryDrivers } from './drivers';
+import { allowedReasons, manager } from './orders.service';
+import { BranchScope, settings, staffList } from './settings';
+import { LABELS, nextActions, timing } from './workflow';
+
+const mean = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+const count = (values: string[]) => Object.fromEntries([...new Set(values)].map(v => [v, values.filter(x => x === v).length]));
+export async function tables(tx: Tx, s: BranchScope) {
+  return tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, orderBy: { name: 'asc' }, select: { id: true, name: true } });
+}
+
+export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, filter = 'ALL', page = 0, ctx?: StaffCtx, mine = false) {
+  const cfg = await settings(tx, s);
+  const now = new Date();
+  const today = zonedInstant(localClock(now, s.timezone).day, 0, s.timezone);
+  const branchId = s.branchId;
+  const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
+  const rows = await tx.posDelivery.findMany({
+    where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
+    include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true } }, externalOrders: { select: { externalId: true } } }, orderBy: { createdAt: 'desc' }
+  });
+  const all = rows.map(d => ({ ...d, ...timing(d, now, cfg.platforms[d.channel]?.alertMinutes ?? cfg.branch.alertMinutes) }));
+  const keys = ['ALL', 'PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED', 'SCHEDULED', 'LATE'];
+  const matches = (d: typeof all[number], key: string) => key === 'ALL' || key === d.group || (key === 'SCHEDULED' && d.scheduled) || (key === 'LATE' && d.late);
+  const counts = Object.fromEntries(keys.map(key => [key, all.filter(d => matches(d, key)).length]));
+  const filtered = all.filter(d => matches(d, filter));
+  const slice = filtered.slice(page * 25, page * 25 + 25);
+  const addresses = await tx.posAddress.findMany({ where: { branchId, id: { in: slice.flatMap(d => d.addressId ? [d.addressId] : []) } } });
+  const clients = await tx.posCustomer.findMany({ where: { branchId, id: { in: slice.flatMap(d => d.customerId ? [d.customerId] : []) } } });
+  const lines = await tx.posTicketLine.findMany({ where: { ticketId: { in: slice.map(d => d.ticketId) }, removedAt: null }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, name: true, quantity: true, total: true, note: true, kind: true } });
+  const orders = slice.map(d => {
+    const customer = clients.find(c => c.id === d.customerId);
+    const address = addresses.find(a => a.id === d.addressId);
+    return {
+      id: d.id, ticketId: d.ticketId, ...d.ticket, externalId: d.externalOrders[0]?.externalId,
+      channel: d.channel, status: d.status, group: d.group, paymentChannel: d.paymentChannel, collected: d.collected,
+      name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
+      address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
+      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
+      timeline: d.timeline, reason: d.reason, courier: d.courier, shiftId: d.shiftId,
+      lines: lines.filter(l => l.ticketId === d.ticketId).map(l => ({ ...l, quantity: Number(l.quantity) })),
+      nextActions: nextActions(d, cfg.branch.assign), reasons: allowedReasons(drivers, s, cfg, d)
+    };
+  });
+  const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
+  const couriers = shifts.map(shift => {
+    const assigned = all.filter(d => d.shiftId === shift.id);
+    return {
+      ...shift, active: assigned.filter(d => !d.completedAt).length, daily: all.filter(d => d.createdAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
+    };
+  });
+  const platforms = PROVIDERS.map(platform => {
+    const c = cfg.platforms[platform];
+    return { platform, state: !c ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED' };
+  });
+  const staff = (await staffList(tx, s)).filter(m => cfg.branch.couriers.includes(m.membershipId) && (!mine || m.membershipId === ctx?.membershipId));
+  const base = {
+    counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
+    canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
+  };
+  if (ctx) return base;
+
+  const done = all.filter(d => d.group === 'DONE');
+  const channels = [...new Set(all.map(d => d.channel))].map(channel => {
+    const list = all.filter(d => d.channel === channel);
+    const delivered = list.filter(d => d.group === 'DONE');
+    const gross = sum(delivered.map(d => d.ticket.total));
+    const commission = sum(delivered.map(d => Math.round(d.ticket.total * d.commissionBp / 10000)));
+    const net = gross - commission;
+    const cancelled = list.filter(d => d.status === 'CANCELLED');
+    return {
+      channel, count: list.length, shareBp: Math.round(list.length * 10000 / all.length), gross, commission, net,
+      profit: delivered.some(d => d.cost === null) ? null : net - sum(delivered.map(d => d.ticket.taxTotal + (d.cost ?? 0))),
+      acceptSeconds: mean(list.filter(d => d.acceptedAt).map(d => (Number(d.acceptedAt) - Number(d.createdAt)) / 1000)),
+      rejected: list.filter(d => d.status === 'REJECTED').length, cancelled: cancelled.length, cancelBp: Math.round(cancelled.length * 10000 / list.length),
+      reasons: count(list.filter(d => d.reason).map(d => d.status + ' · ' + d.reason))
+    };
+  });
+  const closing = {
+    cashFromCouriers: sum(shifts.filter(d => d.closedAt).map(d => d.cash)),
+    payments: PAYMENTS.map(paymentChannel => ({ paymentChannel, total: sum(done.filter(d => d.paymentChannel === paymentChannel).map(d => d.ticket.total)) }))
+  };
+  return { ...base, channels, closing };
+}
+
+export async function inbox(tx: Tx, ctx: StaffCtx) {
+  const { branchId } = ctx;
+  const { settings: prefs } = await terminalSettings(tx, ctx.terminalId);
+  const cfg = await settings(tx, ctx);
+  const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: null, ...(!prefs.waiterCalls ? { kind: 'PHONE' } : {}) }, orderBy: { createdAt: 'asc' } });
+  const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'PENDING', ticket: { status: 'OPEN' } }, include: { ticket: { select: { tableId: true, number: true } } } });
+  const names = await tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, id: { in: requests.map(r => r.itemId) } }, select: { name: true, id: true } });
+  const list = await tables(tx, ctx);
+  const name = (id: string | null) => list.find(t => t.id === id)?.name;
+  return {
+    bell: prefs.waiterCallBell, tables: list,
+    calls: calls.filter(c => c.kind !== 'PHONE' || cfg.branch.phone).map(c => ({
+      id: c.id, kind: c.kind, tableId: c.tableId, table: name(c.tableId), createdAt: c.createdAt,
+      phone: c.phoneCipher ? openConnectionSecret<string>(connectionId(ctx, c.id), c.phoneCipher) : null
+    })),
+    requests: requests.map(r => ({ id: r.id, selection: r.selection, number: r.ticket.number, table: name(r.ticket.tableId), name: names.find(n => n.id === r.itemId)?.name }))
+  };
+}
+
+export async function panel(tx: Tx, s: BranchScope) {
+  const { branchId, businessId } = s;
+  const cfg = await settings(tx, s);
+  const defs = await loadMenuDefs(tx, businessId, branchId, null);
+  const items = await tx.posMenuItem.findMany({ where: { businessId, active: true, archivedAt: null }, select: { id: true, name: true, imageKey: true } });
+  const last = await tx.posExternalOrder.groupBy({ by: ['platform'], where: { branchId }, _max: { createdAt: true } });
+  const platforms = PROVIDERS.map(platform => {
+    const c = cfg.platforms[platform];
+    const { secret, ...safe } = c ?? {};
+    return {
+      ...safe, platform, configured: !!secret, last: last.find(r => r.platform === platform)?._max.createdAt,
+      unmatched: items.filter(i => !c?.mappings.some(m => m.itemId === i.id)).length
+    };
+  });
+  const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { name: true, id: true } });
+  const receivers = [];
+  for (const t of terminals) if ((await terminalSettings(tx, t.id)).settings.waiterCalls) receivers.push(t.name);
+  return {
+    branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
+    items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
+  };
+}
+
+export async function qrReport(tx: Tx, s: BranchScope) {
+  const { branchId } = s;
+  const visits = await tx.posQrVisit.findMany({ where: { branchId } });
+  const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'APPROVED' }, select: { itemId: true, lineId: true, sessionHash: true, ticket: { select: { status: true } } } });
+  const paid = new Set((await tx.posTicketLine.findMany({
+    where: {
+      id: { in: requests.flatMap(r => r.lineId && r.ticket.status === 'PAID' ? [r.lineId] : []) }, removedAt: null, treat: false,
+    }, select: { id: true }
+  })).map(l => l.id));
+  const products = await tx.posMenuItem.findMany({ where: { businessId: s.businessId, id: { in: visits.flatMap(v => v.itemId ? [v.itemId] : []) } }, select: { id: true, name: true } });
+  const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: { not: null }, tableId: { not: null } } });
+  const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, opens: 0, clicks: 0, occupancy: [] as number[] }));
+  for (const v of visits) {
+    const bucket = buckets[Math.floor(localClock(v.createdAt, s.timezone).minute / 60)];
+    bucket[v.itemId ? 'clicks' : 'opens']++;
+    if (v.occupancyBp !== null) bucket.occupancy.push(v.occupancyBp);
+  }
+  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy) }));
+  return {
+    hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
+    products: products.map(p => {
+      const seen = new Set(visits.filter(v => v.itemId === p.id).map(v => v.sessionHash));
+      const bought = new Set(requests.filter(r => r.itemId === p.id && r.lineId && paid.has(r.lineId) && seen.has(r.sessionHash)).map(r => r.sessionHash));
+      return { name: p.name, views: seen.size, bought: bought.size, missedBp: Math.round((seen.size - bought.size) * 10000 / seen.size) };
+    })
+  };
+}

@@ -7,13 +7,17 @@
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import GppMaybeOutlinedIcon from '@mui/icons-material/GppMaybeOutlined';
 import LockIcon from '@mui/icons-material/Lock';
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
+import { useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { APPROVAL_REASON_LABEL, type ApprovalRequest, type Approver, errorCode, opsErrorText } from '../../lib/posTicketOps';
+
+/** Kısa ekran (tablet yatay): tuşlar ve boşluklar küçülür, pencere kaydırma istemez. */
+const SHORT = '@media (max-height: 820px)';
 import { PIN_MAX, PIN_MIN } from './PinScreen';
 import { Initials, Kbd, useFocusRing } from './ui';
 
@@ -33,7 +37,11 @@ export function ApprovalDialog({
   onSubmit,
   onClose,
   loadApprovers,
+  remote,
+  offline,
 }: {
+  remote?(): Promise<void>;
+  offline?: boolean;
   request: ApprovalRequest;
   /** Onaylanacak işlemin kısa özeti ("2 × Çay iptali"). */
   summary?: string | null;
@@ -44,6 +52,7 @@ export function ApprovalDialog({
   loadApprovers?(): Promise<Approver[]>;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const ring = useFocusRing();
   const titleId = useId();
   const [approvers, setApprovers] = useState<Approver[] | null>(request.approvers);
@@ -136,12 +145,12 @@ export function ApprovalDialog({
         }
       }}
     >
-      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
+      <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1, [SHORT]: { py: 1.25 } }}>
         <GppMaybeOutlinedIcon sx={{ color: ds.warn }} aria-hidden />
-        Yönetici onayı
+        {t('Yönetici onayı', 'Manager approval')}
       </DialogTitle>
       <DialogContent>
-        <Box sx={{ p: 1.5, mb: 2, borderRadius: '12px', bgcolor: ds.surface2, border: `1px solid ${ds.line}` }} aria-label="Onaylanacak işlem">
+        <Box sx={{ p: 1.5, mb: 2, borderRadius: '12px', bgcolor: ds.surface2, border: `1px solid ${ds.line}`, [SHORT]: { p: 1, mb: 1 } }} aria-label="Onaylanacak işlem">
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
             <Typography fontWeight={700}>{request.actionLabel}</Typography>
             {request.amount > 0 && (
@@ -155,31 +164,35 @@ export function ApprovalDialog({
               {summary}
             </Typography>
           )}
-          {request.reasons.length > 0 && (
-            <Stack direction="row" spacing={0.5} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 0.5 }}>
-              {request.reasons.map((r) => (
-                <Chip key={r} size="small" label={APPROVAL_REASON_LABEL[r] ?? r} variant="outlined" />
-              ))}
-            </Stack>
-          )}
-          {request.details.length > 0 && (
-            <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, color: ds.ink2, fontSize: 14 }}>
+          {/* Sebep maddeleri ayrıntıyı söyler; çip yalnız ayrıntı yoksa (eski gövde). */}
+          {request.details.length > 0 ? (
+            <Box component="ul" sx={{ m: 0, mt: 0.75, pl: 2.5, color: ds.ink2, fontSize: 14 }}>
               {request.details.map((d) => (
                 <li key={d}>{d}</li>
               ))}
             </Box>
-          )}
+          ) : request.reasons.length > 0 ? (
+            <Typography variant="body2" sx={{ mt: 0.5, color: ds.ink2 }}>
+              {request.reasons.map((r) => APPROVAL_REASON_LABEL[r] ?? r).join(' · ')}
+            </Typography>
+          ) : null}
         </Box>
 
+        {offline ? <Alert severity="warning" sx={{ mb: 2 }}>{t('Bağlantı yok. Yalnız yerinde PIN kullanılabilir. Doğrulama için yerel sunucuya erişim gerekir.', 'Offline. Only an on-site PIN is available. Verification requires access to the local server.')}</Alert> :
+          remote && <Button fullWidth variant="contained" sx={{ minHeight: 48, mb: 2 }} disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              remote().catch(e => setError(opsErrorText(e))).finally(() => setBusy(false));
+            }}>{t('Uzaktan onay iste', 'Request remote approval')}</Button>}
         <Typography fontWeight={600} id={`${titleId}-who`} sx={{ mb: 1 }}>
-          Onaylayacak kişi
+          {t('Onaylayacak kişi', 'Approver')}
         </Typography>
         {loadingList ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}>
             <CircularProgress size={24} aria-label="Yükleniyor" />
           </Box>
         ) : list.length ? (
-          <Box role="radiogroup" aria-labelledby={`${titleId}-who`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1, mb: 2 }}>
+          <Box role="radiogroup" aria-labelledby={`${titleId}-who`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1, mb: 2, [SHORT]: { mb: 1 } }}>
             {list.map((a) => {
               const on = a.membershipId === who;
               const isLocked = locked.has(a.membershipId);
@@ -222,16 +235,16 @@ export function ApprovalDialog({
           </Alert>
         )}
 
-        <Box
+        {!!list.length && <Box
           role="status"
           aria-live="polite"
           aria-label={who ? `Onay PIN'i: ${pin.length} hane girildi` : "Onay PIN'i: önce kişiyi seçin"}
-          sx={{ display: 'flex', justifyContent: 'center', gap: 1.25, my: 1.5, minHeight: 20 }}
+          sx={{ display: 'flex', justifyContent: 'center', gap: 1.25, my: 1.5, minHeight: 20, [SHORT]: { my: 1 } }}
         >
           {Array.from({ length: Math.max(PIN_MIN, pin.length + (pin.length < PIN_MAX ? 1 : 0)) }, (_, i) => (
             <Box key={i} sx={{ width: 16, height: 16, borderRadius: '50%', border: `2px solid ${i < pin.length ? ds.accent : ds.line2}`, bgcolor: i < pin.length ? ds.accent : 'transparent', transition: 'background-color .1s' }} />
           ))}
-        </Box>
+        </Box>}
 
         {error && (
           <Alert severity="error" role="alert" sx={{ mb: 1.5 }}>
@@ -239,11 +252,11 @@ export function ApprovalDialog({
           </Alert>
         )}
 
-        <Box role="group" aria-label="Onay PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 360, mx: 'auto' }}>
+        {!!list.length && <Box role="group" aria-label="Onay PIN tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 360, mx: 'auto' }}>
           {KEYS.map((k) =>
             k === 'ok' ? (
-              <Button key={k} variant="contained" disabled={!canSubmit} onClick={() => press('ok')} aria-keyshortcuts="Enter" sx={{ minHeight: 56, fontSize: 16, fontWeight: 700 }}>
-                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : 'Onayla'}
+              <Button key={k} variant="contained" disabled={!canSubmit} onClick={() => press('ok')} aria-keyshortcuts="Enter" sx={{ minHeight: 56, fontSize: 16, fontWeight: 700, [SHORT]: { minHeight: 48 } }}>
+                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : t('Onayla', 'Approve')}
               </Button>
             ) : (
               <Button
@@ -253,19 +266,20 @@ export function ApprovalDialog({
                 disabled={busy}
                 onClick={() => press(k)}
                 aria-label={k === 'back' ? 'Son haneyi sil' : k}
-                sx={{ minHeight: 56, fontSize: 22, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums', ...ring }}
+                sx={{ minHeight: 56, fontSize: 22, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums', [SHORT]: { minHeight: 48 }, ...ring }}
               >
                 {k === 'back' ? <BackspaceOutlinedIcon /> : k}
               </Button>
             ),
           )}
-        </Box>
-        <Stack direction="row" justifyContent="center" sx={{ mt: 2 }}>
-          <Button onClick={onClose} disabled={busy} sx={{ minHeight: 48, minWidth: 160 }} aria-keyshortcuts="Escape">
-            Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
-          </Button>
-        </Stack>
+        </Box>}
       </DialogContent>
+      {/* Eylem satırı içerik kaydırmasının dışında: kısa ekranda da hep görünür. */}
+      <DialogActions sx={{ justifyContent: 'center', borderTop: `1px solid ${ds.line}`, py: 1 }}>
+        <Button onClick={onClose} disabled={busy} sx={{ minHeight: 48, minWidth: 160 }} aria-keyshortcuts="Escape">
+          {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+        </Button>
+      </DialogActions>
     </Dialog>
   );
 }

@@ -190,6 +190,17 @@ export function pausedBlocker(slots: CatalogSlot[]): string | null {
 }
 
 /**
+ * Geçici kapalı dalı pakete koyma. Zorunluluğu getiren tek dal oysa
+ * kalan alternatiflerden yine en az bir seçim istenir.
+ */
+export function visibleSlots(slots: CatalogSlot[]): CatalogSlot[] {
+  const required = new Set(slots.filter((s) => s.paused && s.minSelect > 0).map((s) => s.alternativeGroup));
+  return slots.filter((s) => !s.paused).map((s) =>
+    s.alternativeGroup && required.has(s.alternativeGroup) && s.minSelect === 0 ? { ...s, minSelect: 1 } : s,
+  );
+}
+
+/**
  * Menü satılabilir mi (satış paketi süzgeci): bölümü olmalı, kapalı zorunlu
  * bölümü olmamalı; her zorunlu bağımsız bölümün ve her zorunlu alternatif
  * grubun en az bir dalının seçilebilir bileşeni olmalı. Şubede satışa kapalı
@@ -197,18 +208,19 @@ export function pausedBlocker(slots: CatalogSlot[]): string | null {
  * bütün dalları biterse menü satılamaz).
  */
 export function setSellable(slots: CatalogSlot[]): boolean {
-  if (!slots.length || pausedBlocker(slots)) return false;
+  const usable = (s: CatalogSlot) => !s.paused && s.components.length >= (s.allowRepeat ? 1 : Math.max(1, s.minSelect));
+  if (pausedBlocker(slots) || !slots.some(usable)) return false;
   const alt = new Map<string, CatalogSlot[]>();
   for (const s of slots) {
     if (s.alternativeGroup) alt.set(s.alternativeGroup, [...(alt.get(s.alternativeGroup) ?? []), s]);
-    else if (s.minSelect > 0 && !s.components.length) return false;
+    else if (s.minSelect > 0 && !usable(s)) return false;
   }
-  for (const list of alt.values()) if (list.some((s) => s.minSelect > 0) && !list.some((s) => s.components.length > 0)) return false;
+  for (const list of alt.values()) if (list.some((s) => s.minSelect > 0) && !list.some(usable)) return false;
   return true;
 }
 
 /** Varsayılan seçimler: zorunlu gruplarda varsayılan seçenekler (en çok kadar). İsteğe bağlı grupta da varsayılan işaretli olanlar. Koşulu sağlanmayan grup atlanır. */
-export function defaultOptions(all: CatalogGroup[]): OptionPick[] {
+export function defaultOptions(all: CatalogGroup[], portionPick?: string): OptionPick[] {
   const groups = visibleGroups(all);
   const out: OptionPick[] = [];
   const chosen = new Set<string>();
@@ -216,7 +228,8 @@ export function defaultOptions(all: CatalogGroup[]): OptionPick[] {
     if (!groupActive(g, chosen)) continue;
     const live = g.options.filter((o) => o.active);
     const max = groupMax(g) ?? Infinity;
-    for (const o of live.filter((x) => x.isDefault).slice(0, max)) {
+    const scanned = g.kind === 'PORTION' && portionPick ? live.find((o) => o.id === portionPick) : undefined;
+    for (const o of scanned ? [scanned] : live.filter((x) => x.isDefault).slice(0, max)) {
       out.push({ optionId: o.id, quantity: 1 });
       chosen.add(o.id);
     }
@@ -314,7 +327,7 @@ function resolveSet(item: CatalogItem, sel: Selection): Resolved {
   const bySlot = new Map<string, { slot: CatalogSlot; comp: CatalogComponent; pick: ComponentPick; qty: number }[]>();
   for (const p of picks) {
     const slot = slotOf.get(p.slotId);
-    if (!slot) throw new SelectionError('POS_SET_INVALID', `${item.name}: geçersiz menü bölümü.`);
+    if (!slot || slot.paused) throw new SelectionError('POS_SET_INVALID', `${item.name}: geçersiz menü bölümü.`);
     const comp = slot.components.find((c) => c.menuItemId === p.menuItemId);
     if (!comp) throw new SelectionError('POS_SET_INVALID', `${slot.name}: bu ürün menüde seçilemiyor.`, { slotId: slot.id });
     const qty = pickQty(p.quantity);
@@ -354,6 +367,7 @@ function resolveSet(item: CatalogItem, sel: Selection): Resolved {
       const base = Math.max(0, x.comp.listPrice + opts.portionDelta);
       for (let i = 0; i < x.qty; i++) units.push({ slot: s, comp: x.comp, base, delta: x.comp.priceDelta, opts });
     }
+  if (!units.length) throw new SelectionError('POS_SET_REQUIRED', `${item.name}: en az bir bileşen seçin.`);
   if (units.some((u) => u.delta < 0)) throw new SelectionError('POS_SET_INVALID', 'Menü bileşeninin fiyat farkı eksi olamaz.');
   const shares = allocate(item.price, units.map((u) => u.base));
   const children: ResolvedChild[] = units.map((u, i) => ({
@@ -382,7 +396,7 @@ export function defaultComponents(slots: CatalogSlot[]): ComponentPick[] {
   const out: ComponentPick[] = [];
   const doneAlt = new Set<string>();
   for (const s of slots) {
-    if (s.alternativeGroup && doneAlt.has(s.alternativeGroup)) continue;
+    if (s.paused || (s.alternativeGroup && doneAlt.has(s.alternativeGroup))) continue;
     let picks = s.components.filter((c) => c.isDefault).slice(0, s.maxSelect);
     // Tek seçeneği olan zorunlu slot (alternatifsiz ve ücretsiz) kendiliğinden dolar.
     if (!picks.length && !s.alternativeGroup && s.minSelect > 0 && s.components.length === 1 && s.components[0].priceDelta === 0) picks = s.components;

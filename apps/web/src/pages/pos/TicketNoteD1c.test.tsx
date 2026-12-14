@@ -61,6 +61,14 @@ describe('adisyon notu penceresi (d1c)', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(null));
   });
 
+  it('virgüllü hazır not bütün olarak çıkarılır ve sınırı aşan not yarım eklenmez', () => {
+    const text = 'Az tuzlu, acısız';
+    const note = togglePreset('Masa 2,  3', text);
+    expect(hasPreset(note, text)).toBe(true);
+    expect(togglePreset(note, text)).toBe('Masa 2,  3');
+    expect(togglePreset('a'.repeat(295), text)).toBe('a'.repeat(295));
+  });
+
   it('yardımcılar', () => {
     expect(togglePreset('a, Doğum günü', 'doğum günü')).toBe('a');
     expect(togglePreset('', 'Acele')).toBe('Acele');
