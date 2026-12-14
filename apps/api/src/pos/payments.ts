@@ -37,7 +37,7 @@ import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
-import { priceTicket, type Pricing } from './pricing';
+import { priceOf, type Pricing } from './pricing';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
@@ -92,15 +92,7 @@ const round3 = (q: number) => Math.round(q * 1000) / 1000;
 
 // ---- Hesap ----
 
-/** Adisyonun fiyatlaması (tickets.service `pricingOf` ile aynı). */
-export function priceOf(t: Pick<TicketRowLike, 'lines' | 'discountType' | 'discountValue' | 'serviceChargeType' | 'serviceChargeValue' | 'guestCount' | 'promoDiscount'>): Pricing {
-  return priceTicket(
-    t.lines
-      .filter((l) => !l.removedAt)
-      .map((l) => ({ id: l.id, parentLineId: l.parentLineId, unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp, treat: l.treat, discountType: l.discountType, discountValue: l.discountValue, promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
-    { discountType: t.discountType, discountValue: t.discountValue, serviceChargeType: t.serviceChargeType, serviceChargeValue: t.serviceChargeValue, guestCount: t.guestCount, promoAmount: t.promoDiscount },
-  );
-}
+export { priceOf };
 
 /** Ödemelerin toplamları: ödenen (bahşiş hariç), bekleyen, bahşiş, para üstü. Cihazda iptali beklenen ödeme hâlâ ödenmiş sayılır. */
 export function paymentSums(payments: { status: string; amount: number; tip: number; change: number }[]) {
@@ -168,7 +160,7 @@ export function splitView(t: { split: Prisma.JsonValue | null; payments: Payment
 
 // ---- Ortak ----
 
-function requireTakePayment(env: PayEnv) {
+function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
   if (!canTakePayment(env.role)) throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role: env.role, message: `Bu terminal "${ROLE_LABEL[env.role]}" olarak ayarlı; ödeme alamaz, hesabı kasaya gönderin.` });
   if (!env.ctx.access.coversBranch('POS_TAKE_PAYMENT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
 }
@@ -231,6 +223,27 @@ export async function finishTotals(env: TotalsEnv, total: number): Promise<{ pai
     closed = true;
   }
   return { paid: s.paid, pending: s.pending, closed };
+}
+
+/** Paket sürücüsünün doğruladığı tahsilat. Kapıdaki kartı kasada yeniden çekmeyiz. */
+export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRole }, channel: string, amount: number) {
+  requireTakePayment(env);
+  const { tx, ctx, t, now } = env;
+  if (channel !== 'ONLINE' && channel !== 'CARD' && channel !== 'CASH') throw bad('POS_PAYMENT_METHOD_INVALID', 'Paket ödeme türü geçersiz.');
+  if (livePayments(t).length || amount !== priceOf(t).total || amount !== t.total) {
+    throw conflict('TICKET_UNBALANCED', 'Paket tahsilatı adisyonla uyuşmuyor.');
+  }
+  const name = { ONLINE: 'Çevrimiçi ödendi', CARD: 'Teslimde kart', CASH: 'Teslimde nakit' }[channel];
+  const payment = await tx.posTicketPayment.create({
+    data: {
+      accountId: ctx.accountId, ticketId: t.id, kind: channel, name, amount, status: 'SUCCESS', source: 'DELIVERY',
+      tendered: channel === 'CASH' ? amount : null, takenByMembershipId: ctx.membershipId, takenByName: ctx.staffName, settledAt: now,
+    },
+  });
+  // Teslim, paket panosunda açıkça verilen kapatma komutudur.
+  const done = await finishTotals({ ...env, settings: { ...env.settings, autoCloseOnPaid: true } }, amount);
+  if (!done.closed) throw conflict('TICKET_UNBALANCED', 'Paket tahsilatı tamamlanamadı.');
+  return { paymentId: payment.id, kind: channel, amount, name };
 }
 
 /** Kalem paylarını (ödenen adet/tutar) ekler ya da geri alır. */
@@ -608,6 +621,11 @@ interface RefundLine {
   taxRateBp: number;
 }
 
+export function refundablePayments(t: Pick<TicketRowLike, 'payments'>) {
+  const collectible = t.payments.filter(p => p.status === 'SUCCESS' && !NOT_COLLECTED.includes(p.kind)).sort((a, b) => +a.createdAt - +b.createdAt);
+  return { collectible, left: collectible.reduce((a, p) => a + p.amount - p.refundedAmount, 0) };
+}
+
 async function refund(env: PayEnv) {
   const { tx, ctx, t, dto, now } = env;
   if (t.status !== 'PAID') throw bad('POS_REFUND_INVALID', 'Yalnız ödenip kapanmış adisyon iade edilir; açık adisyonda ödemeyi silin.');
@@ -622,8 +640,7 @@ async function refund(env: PayEnv) {
       doneByLine.set(l.lineId, { quantity: round3(cur.quantity + l.quantity), amount: cur.amount + l.amount });
     }
   }
-  const collectible = t.payments.filter((p) => p.status === 'SUCCESS' && !NOT_COLLECTED.includes(p.kind)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  const left = collectible.reduce((a, p) => a + p.amount - p.refundedAmount, 0);
+  const { collectible, left } = refundablePayments(t);
   if (left <= 0) throw bad('POS_REFUND_INVALID', 'İade edilecek tahsilat kalmadı.');
   const top = env.top;
   const open = (l: LineRow) => round3(Number(l.quantity) - Number(l.refundedQuantity));

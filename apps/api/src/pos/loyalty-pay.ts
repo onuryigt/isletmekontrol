@@ -19,7 +19,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { codeMatches } from '../phone/phone-code';
 import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
-import { priceTicket, Pricing } from './pricing';
+import { priceOf, type Pricing } from './pricing';
 
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 const MAX_CODE_ATTEMPTS = 5;
@@ -39,11 +39,8 @@ export async function ticketPricing(tx: Tx, ticketId: string, exceptPaymentId?: 
   const t = await tx.posTicket.findUnique({ where: { id: ticketId }, include: { lines: true, payments: true } });
   if (!t) throw new BadRequestException('Adisyon bulunamadı.');
   const live = t.lines.filter((l) => !l.removedAt);
-  const pricing: Pricing = priceTicket(
-    live.map((l) => ({ id: l.id, parentLineId: l.parentLineId, unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp, treat: l.treat, discountType: l.discountType, discountValue: l.discountValue, promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
-    { discountType: t.discountType, discountValue: t.discountValue, serviceChargeType: t.serviceChargeType, serviceChargeValue: t.serviceChargeValue, guestCount: t.guestCount, promoAmount: t.promoDiscount },
-  );
-  const taken = t.payments.filter((p) => p.id !== exceptPaymentId && (p.status === 'SUCCESS' || p.status === 'PENDING')).reduce((a, p) => a + p.amount, 0);
+  const pricing = priceOf(t);
+  const taken = t.payments.filter((p) => p.id !== exceptPaymentId && (p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID' || p.status === 'PENDING')).reduce((a, p) => a + p.amount, 0);
   return { ticket: t, live, pricing, remaining: Math.max(0, pricing.total - taken) };
 }
 

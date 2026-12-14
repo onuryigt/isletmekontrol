@@ -17,7 +17,7 @@ import type { Ticket } from '../../../lib/pos';
 import type { PosApi } from '../posApi';
 import { displayNumberSx } from '../ui';
 import { ticketOf } from './directCommand';
-import { paymentStatus, payErrorText } from './paymentModel';
+import { paymentQr, paymentStatus, payErrorText } from './paymentModel';
 
 /** Kardo ile aynı süreler (sunucu `card-terminal.ts`). */
 export const CHECK_AFTER_MS = 10_000;
@@ -80,6 +80,16 @@ export function TerminalWait({
     }
   };
 
+  const qr = paymentQr(payment, Date.now());
+  const bankQr = payment?.source === 'QR';
+  const check = useRef(act);
+  check.current = act;
+  useEffect(() => {
+    if (!bankQr || status !== 'PENDING' || busy) return;
+    const timer = setTimeout(() => void check.current('check'), 500);
+    return () => clearTimeout(timer);
+  }, [bankQr, status, busy]);
+
   const failed = status === 'FAILED' || status === 'VOIDED';
   const secs = Math.floor(elapsed / 1000);
   const amount = (payment?.amount ?? 0) + (payment?.tip ?? 0);
@@ -90,7 +100,7 @@ export function TerminalWait({
       </DialogTitle>
       <DialogContent>
         <Stack alignItems="center" spacing={1.5} sx={{ textAlign: 'center', py: 1 }}>
-          {failed ? <ErrorOutlineIcon sx={{ fontSize: 56, color: ds.crit }} /> : (
+          {qr ? <Box component="img" alt="Ödeme karekodu" src={qr.image} sx={{ width: 220, maxWidth: '100%' }} /> : failed ? <ErrorOutlineIcon sx={{ fontSize: 56, color: ds.crit }} /> : (
             <Box sx={{ position: 'relative', display: 'grid', placeItems: 'center' }}>
               <CircularProgress size={72} thickness={3} aria-hidden />
               <CreditCardIcon sx={{ position: 'absolute', fontSize: 32, color: ds.accent }} />
@@ -110,7 +120,7 @@ export function TerminalWait({
                 {payment?.failureCode ? ` (${payment.failureCode})` : ''}
               </Alert>
             ) : (
-              <Typography sx={{ color: ds.ink2 }}>Müşteri kartı cihaza okutsun. {secs > 0 ? `${secs} sn` : ''}</Typography>
+              <Typography sx={{ color: ds.ink2 }}>{bankQr ? (qr ? 'Müşteri karekodu okutsun.' : 'Banka yanıtı bekleniyor.') : 'Müşteri kartı cihaza okutsun.'} {secs > 0 ? `${secs} sn` : ''}</Typography>
             )}
           </Box>
           {error && (

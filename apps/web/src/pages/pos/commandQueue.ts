@@ -18,6 +18,8 @@ export interface CommandQueueOptions {
   send(ticketId: string, body: CommandBody): Promise<TicketResult>;
   /** Sunucudan gelen her güncel adisyon (başarı ya da çatışma). */
   onTicket?(ticket: Ticket): void;
+  /** POS-4b: başarılı komutun yanıtının tamamı (ör. ADD_ITEM `campaignChoices`). */
+  onResult?(cmd: TicketCommand, result: TicketResult): void;
   /** Yeniden deneme bekleme süreleri (ms); uzunluğu deneme sayısıdır. */
   retryDelays?: number[];
   sleep?(ms: number): Promise<void>;
@@ -100,6 +102,7 @@ export class CommandQueue {
       const res = await this.withRetry(() => this.opts.send(ticket.id, body));
       this.current = res.ticket;
       this.opts.onTicket?.(res.ticket);
+      this.opts.onResult?.(cmd, res);
       return res.ticket;
     } catch (err) {
       const fresh = conflictTicket(err);

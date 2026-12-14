@@ -147,7 +147,7 @@ export function createApi(opts: ApiOptions) {
   }
 
   /** Dosya indirir (CSV, JSON). Ad, sunucunun Content-Disposition başlığından alınır. */
-  async function download(path: string, fallbackName: string, init?: RequestInitExtra): Promise<{ blob: Blob; filename: string }> {
+  async function download(path: string, fallbackName: string, init?: RequestInitExtra & { postBody?: unknown }): Promise<{ blob: Blob; filename: string }> {
     const headers: Record<string, string> = { ...(init?.headers ?? {}) };
     const token = opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -155,7 +155,9 @@ export function createApi(opts: ApiOptions) {
     if (accountId) headers['X-Account-Id'] = accountId;
     let res: Response;
     try {
-      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: 'GET', headers });
+      const body = init?.postBody;
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: body === undefined ? 'GET' : 'POST', headers, body: JSON.stringify(body) });
     } catch {
       throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
     }

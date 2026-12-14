@@ -25,6 +25,7 @@ export interface MirrorTicket {
   branchId: string;
   status: 'OPEN' | 'PAID' | 'CANCELLED';
   // POS-4
+  promoNotes?: unknown;
   discountName?: string | null;
   discountReason?: string | null;
   cancelReason?: string | null;
@@ -105,7 +106,7 @@ const ALLOCATED_KINDS: Partial<Record<string, { as: 'treat' | 'discount'; label:
   STAFF_POINTS: { as: 'treat', label: 'Personel tüketimi' },
   LOYALTY: { as: 'discount', label: 'Sadakat' },
 };
-const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'Banka QR', ECR: 'ÖKC', PANEL: 'Panel' };
+const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'Banka QR', ECR: 'ÖKC', PANEL: 'Panel', DELIVERY: 'Paket' };
 /** Adisyona sayılan (başarılı ya da cihazda iptali beklenen) ödeme. */
 const counts = (p: MirrorPayment) => !p.status || p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID';
 
@@ -184,6 +185,9 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     cutTreat += treatService;
     cutDiscount += serviceCut - treatService;
   }
+  const ticketPromo = Array.isArray(t.promoNotes) ? t.promoNotes.filter((n) => n?.applied && n.scope === 'TICKET').map((n) => n.name).join(' + ') : '';
+  const discountName = t.discountName ?? (ticketPromo || null);
+  const discountReason = t.discountReason ?? (ticketPromo ? 'Promosyon' : null);
   return {
     externalId: t.id,
     receiptNo: String(t.number),
@@ -195,7 +199,7 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
     total: totals.total - cutTotal,
     discountTotal: (pricing?.discountTotal ?? 0) + (pricing?.promoTotal ?? 0) + cutDiscount,
     taxTotal: totals.taxTotal - cutTax,
-    ...(t.discountName || t.discountReason ? { discountName: t.discountName ?? null, discountReason: t.discountReason ?? null } : {}),
+    ...(discountName || discountReason ? { discountName, discountReason } : {}),
     ...(cancelled ? { cancelNote: [t.cancelReason, t.cancelNote].filter(Boolean).join(' · ') || null, cancelledByName: t.cancelledByName ?? null } : {}),
     // Masanın garsonu satışın personelidir (varsayılan: adisyonu açan).
     staffId: t.waiterMembershipId ?? t.openedByMembershipId,

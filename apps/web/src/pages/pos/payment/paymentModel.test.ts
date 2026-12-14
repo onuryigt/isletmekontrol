@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { TicketLine } from '../../../lib/pos';
+import { refundShare } from './RefundDialog';
+import type { TicketLine, TicketPayment } from '../../../lib/pos';
 import {
   amountsOf,
   amountText,
@@ -17,6 +18,7 @@ import {
   methodStates,
   parseSplitCount,
   partialCash,
+  paymentQr,
   payCan,
   payIntent,
   selectAllUnpaid,
@@ -119,7 +121,7 @@ describe('kalem bazlı seçim', () => {
     const u = lineUnpaid(tost);
     expect(u).toEqual({ quantity: 3, net: 10_000, paid: false });
     expect(lineSelectionAmount(u, 1)).toBe(3333);
-    expect(lineSelectionAmount(u, 2)).toBe(6666);
+    expect(lineSelectionAmount(u, 2)).toBe(6667);
     expect(lineSelectionAmount(u, 3)).toBe(10_000);
     expect(lineUnpaid(line({ quantity: 3, displayTotal: 9000, paidQuantity: 1, paidAmount: 3000 }))).toEqual({ quantity: 2, net: 6000, paid: false });
   });
@@ -128,7 +130,7 @@ describe('kalem bazlı seçim', () => {
     expect(lineUnpaid(cay).paid).toBe(true);
     expect(toggleLine(new Map(), cay).size).toBe(0);
     expect([...selectAllUnpaid([tost, cay]).entries()]).toEqual([['tost', 3]]);
-    expect(selectionTotal([tost, cay], new Map([['tost', 2]]))).toBe(6666);
+    expect(selectionTotal([tost, cay], new Map([['tost', 2]]))).toBe(6667);
   });
 
   it('ödeme biçimi: kalem → ITEMS, bölme payı → SPLIT, kalanın tamamı → FULL, aksi AMOUNT', () => {
@@ -184,4 +186,19 @@ describe('yöntemler ve kısayollar', () => {
     const legacy = [m({ id: 'a', kind: 'CASH', name: 'Nakit' }), m({ id: 'b', kind: 'CARD', name: 'Kart' })];
     expect(fastMethods(legacy, { fastPayment: false })).toHaveLength(2);
   });
+});
+
+it('kuponlu kalemde ödeme ve iade önizlemesi sunucunun yuvarlamasını izler', () => {
+  const l = line({ quantity: 3, netAfterDiscounts: 23302, netTotal: 27003, unpaidNet: 23302 });
+  expect(lineSelectionAmount(lineUnpaid(l), 2)).toBe(15535);
+  expect(refundShare(l, 2)).toBe(15535);
+  expect(refundShare({ ...l, refundedQuantity: 2 }, 1, 15535)).toBe(7767);
+});
+
+it('ödeme karekodu ilk isteğin süre sınırında veya ödeme sonuçlanınca gizlenir', () => {
+  const end = '2031-06-20T13:00:00.000Z';
+  const p: TicketPayment = { id: 'p', kind: 'MOBILE', name: 'Deneme', amount: 100, tendered: null, change: 0, status: 'PENDING', source: 'QR', qrSvg: '<svg />', qrExpiresAt: end, createdAt: end, takenByName: 'Kasa' };
+  expect(paymentQr(p, Date.parse(end) - 1)?.image).toContain('data:image/svg+xml');
+  expect(paymentQr(p, Date.parse(end))).toBeUndefined();
+  expect(paymentQr({ ...p, status: 'FAILED' }, Date.parse(end) - 1)).toBeUndefined();
 });

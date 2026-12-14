@@ -60,6 +60,15 @@ describe('adisyon → satış kaydı', () => {
     expect(s.payments).toEqual([]);
   });
 
+  it('adisyon kuponunun adı indirim özetine gider, uygulanmayan ve kalem promosyonları karışmaz', () => {
+    const promoNotes = [
+      { name: 'Deneme kuponu', scope: 'TICKET', applied: true },
+      { name: 'Pasif', scope: 'TICKET', applied: false },
+      { name: 'Kalem', scope: 'LINE', applied: true },
+    ];
+    expect(ticketToSale({ ...ticket, promoNotes }, [line()], [], null)).toMatchObject({ discountName: 'Deneme kuponu', discountReason: 'Promosyon' });
+  });
+
   it('KDV etiketi', () => {
     expect(taxLabelOf(1000)).toBe('%10');
     expect(taxLabelOf(2000)).toBe('%20');
@@ -150,4 +159,18 @@ describe('POS-5 ödemelerin satış kaydı', () => {
     const v = ticketToSale(ticket, lines, [pay({ kind: 'LOYALTY', name: 'Sadakat', amount: 3_000, status: 'VOIDED', allocation: [{ lineId: 'a', amount: 3_000 }] })], null, pricing);
     expect(v).toMatchObject({ total: 18_000, discountTotal: 0 });
   });
+});
+
+it('kupon adı, ikram, sadakat payı ve bahşiş aynı satışa birer kez yansır', () => {
+  const item = line({ id: 'a', quantity: 1, unitPrice: 11000 });
+  const pricing = priceTicket([{ ...item, id: 'a', parentLineId: null }], { promoAmount: 1100 });
+  const promoNotes = [{ name: 'Örnek kupon', scope: 'TICKET', applied: true }];
+  const base = { createdAt: closed, takenByMembershipId: null, takenByName: 'Kasa' };
+  const sale = ticketToSale({ ...ticket, promoNotes, tipTotal: 73 }, [item], [
+    { ...base, kind: 'LOYALTY', name: 'Puan', amount: 1100, allocation: [{ lineId: 'a', amount: 1100 }] },
+    { ...base, kind: 'UNPAID', name: 'Ödenmez', amount: 2200, allocation: [{ lineId: 'a', amount: 2200 }] },
+    { ...base, kind: 'CASH', name: 'Nakit', amount: 6600 },
+  ], null, pricing);
+  expect(sale).toMatchObject({ total: 6600, taxTotal: 600, discountTotal: 2200, discountName: 'Örnek kupon', treatTotal: 2200, tipTotal: 73 });
+  expect(sale.payments).toEqual([expect.objectContaining({ amount: 6600 })]);
 });

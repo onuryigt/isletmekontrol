@@ -148,7 +148,7 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 export function lineSelectionAmount(u: LineUnpaid, qty: number): number {
   if (qty <= 0 || u.quantity <= 0) return 0;
   if (qty >= u.quantity) return u.net;
-  return Math.floor((u.net * qty) / u.quantity);
+  return Math.round((u.net * Math.round(qty * 1000)) / Math.round(u.quantity * 1000));
 }
 
 export type Selection = ReadonlyMap<string, number>;
@@ -419,3 +419,9 @@ export function payErrorText(err: unknown): string {
 
 /** "₺150,00 · kalan ₺50,00" */
 export const paidNoticeText = (amount: number, remaining: number) => (remaining > 0 ? `${fmtMoney(amount)} alındı · kalan ${fmtMoney(remaining)}` : `${fmtMoney(amount)} alındı.`);
+
+/** Kasa ve ikinci pencere yalnız bekleyen ve süresi dolmamış ödeme kodunu gösterir. */
+export function paymentQr(p: TicketPayment | null | undefined, now: number) {
+  if (p?.status !== 'PENDING' || p.source !== 'QR' || !p.qrSvg || !p.qrExpiresAt || !(Date.parse(p.qrExpiresAt) > now)) return undefined;
+  return { image: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(p.qrSvg), expiresAt: p.qrExpiresAt };
+}

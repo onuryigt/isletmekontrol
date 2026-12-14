@@ -158,6 +158,31 @@ describe('POS-5 ödeme', () => {
     await k.kit.api(k.A).put('/pos/ops/policy').send({ businessId: k.A.businessId, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
   });
 
+  it('kupon ve tavanlı indirim bölmede donar, ödenmiş kalem toplu fiyat değişikliğine girmez, iade net paydan düşer', async () => {
+    const api = k.kit.api(k.A);
+    const businessId = k.A.businessId;
+    const coupon = (await api.post('/pos/ops/promotions').send({
+      businessId, name: 'Deneme kuponu', effectType: 'PERCENT', effectValue: 1000, scope: 'TICKET', applyMode: 'COUPON', couponCode: 'BOL10',
+    }).expect(201)).body;
+    const discount = (await api.post('/pos/ops/discounts').send({
+      businessId, name: 'Deneme tavanı', type: 'PERCENT', value: 5000, maxAmount: 1001, scope: 'TICKET',
+    }).expect(201)).body;
+    let t = await k.ticketWith(k.M(), [[k.items.tatli, 3]]);
+    t = (await cmd(k.M(), t, { type: 'APPLY_PROMOTION', couponCode: 'BOL10' })).ticket;
+    t = (await cmd(k.M(), t, { type: 'DISCOUNT', discountId: discount.id })).ticket;
+    expect(t).toMatchObject({ total: 25999, promoTotal: 3000, discountTotal: 1001, selectedPromotionIds: [coupon.id] });
+    const lineId = t.lines[0].id;
+    t = (await cmd(k.M(), t, { type: 'PAY', mode: 'ITEMS', lines: [{ lineId, quantity: 2 }], paymentMethodId: k.methods.cash.id, tip: 101 })).ticket;
+    expect(t).toMatchObject({ paidTotal: 17333, remaining: 8666, tipTotal: 101 });
+    expect((await cmd(k.M(), t, { type: 'REMOVE_PROMOTION', promotionId: coupon.id }, 409)).code).toBe('POS_TICKET_PAID');
+    expect((await cmd(k.M(), t, { type: 'PRICE_OVERRIDE', lineIds: [lineId], unitPrice: 9000 }, 409)).code).toBe('LINE_PAID');
+    t = (await cmd(k.M(), t, { type: 'PAY', mode: 'FULL', paymentMethodId: k.methods.card.id })).ticket;
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 25999, remaining: 0, refundableTotal: 25999 });
+    expect(k.fake.calls[0]).toMatchObject({ op: 'charge', amount: 8666 });
+    t = (await cmd(k.M(), t, { type: 'REFUND', lines: [{ lineId, quantity: 2 }], reason: 'Müşteri iade etti' })).ticket;
+    expect(t).toMatchObject({ refundedTotal: 17333, refundableTotal: 8666, tipTotal: 101 });
+  });
+
   it('ödemeli adisyon iptal edilemez ve birleştirilemez (409 POS_TICKET_PAID); toplam ödenenin altına düşemez (409 TICKET_OVERPAID)', async () => {
     let t = await k.ticketWith(k.M(), [[k.items.kebap, 1], [k.items.cay, 1]]);
     const other = await k.ticketWith(k.M(), [[k.items.cay, 1]]);

@@ -25,6 +25,7 @@ import { LegalPage } from './pages/legal/LegalPage';
 import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
 import { deliveryRoutes } from './pages/pos/routes';
 import { posAppRoute, posPanelRoutes } from './pages/pos/routes';
+import { pos6AppRoutes, pos6PanelRoutes } from './pages/pos/pos6Routes';
 import { LandingPage } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
 
@@ -397,6 +398,7 @@ export function AppRoutes() {
           <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW"><PosPaymentReportsPage /></RequirePermission>} />
           <Route path="satis-ekrani/personel-puanlari" element={<RequirePermission permission="POS_MANAGE"><PosStaffPointsPage /></RequirePermission>} />
           <Route path="satis-ekrani/personel-indirimleri" element={<RequirePermission permission="POS_MANAGE"><PosStaffWalletsPage /></RequirePermission>} />
+          {pos6PanelRoutes(RequirePermission)}
           <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
           <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
           <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
@@ -472,6 +474,7 @@ export function AppRoutes() {
         <Route path="/m/pos-giris" element={<Staff><ConfirmTerminalPage /></Staff>} />
         <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
         {posAppRoute}
+        {pos6AppRoutes}
         {deliveryRoutes}
         <Route
           path="/kiosk"

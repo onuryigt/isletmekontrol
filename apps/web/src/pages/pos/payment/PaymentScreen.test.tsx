@@ -145,7 +145,7 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
             const l = next.lines[i];
             const left = l.quantity - (l.paidQuantity ?? 0);
             if (x.quantity > left) return bad(409, { code: 'LINE_PAID', message: 'Kalem ödenmiş.' });
-            const share = x.quantity === left ? l.displayTotal - (l.paidAmount ?? 0) : Math.floor(((l.displayTotal - (l.paidAmount ?? 0)) * x.quantity) / left);
+            const share = x.quantity === left ? l.displayTotal - (l.paidAmount ?? 0) : Math.round(((l.displayTotal - (l.paidAmount ?? 0)) * x.quantity) / left);
             amount += share;
             next.lines[i] = { ...l, paidQuantity: (l.paidQuantity ?? 0) + x.quantity, paidAmount: (l.paidAmount ?? 0) + share };
           }
@@ -517,6 +517,26 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.click(close);
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     expect(srv.cmds.at(-1)!.body).toMatchObject({ type: 'CLOSE' });
+  });
+
+  it('bekleyen marş varken F7 ve hızlı kart ödeme yerine marş seçeneklerini gösterir', async () => {
+    const srv = payServer();
+    srv.routes['GET /pos/kitchen/tickets/t1'] = {
+      ticketId: 't1', lines: [], courseNames: [], courses: [{ number: 2, name: 'Tatlı', pending: 1, status: 'HELD' }],
+      print: { pending: 1, printed: 0, failed: 0, failures: [] },
+    };
+    renderPos(srv.routes);
+    await addItems(srv, ['Çay']);
+    await screen.findByText(/Bekliyor 1 · Basıldı 0/);
+    await userEvent.keyboard('{F7}');
+    const dialog = await screen.findByRole('dialog', { name: 'Bekleyen marş var' });
+    expect(within(dialog).getByText(/Tatlı için 1 kalem/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Kredi kartı ile öde' }));
+    const again = await screen.findByRole('dialog', { name: 'Bekleyen marş var' });
+    await userEvent.click(within(again).getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'FIRE_COURSE', course: 2 }));
+    expect(srv.pays()).toHaveLength(0);
   });
 
   it('bağlantı hatasında PAY aynı clientOpId ile yeniden denenir ve tek uygulanır', async () => {

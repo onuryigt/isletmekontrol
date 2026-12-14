@@ -249,7 +249,7 @@ export function usePayments(d: PaymentDeps) {
   const openScreen = useCallback(() => {
     const dd = ref.current;
     if (!dd.server || !dd.payAllowed) return;
-    if (blocked && dd.server.status === 'OPEN' && dd.server.lines.length) dd.notify({ severity: 'warning', text: blocked });
+    if (blocked && dd.server.status === 'OPEN' && dd.server.lines.length) return dd.notify({ severity: 'warning', text: blocked });
     setScreen(true);
     if (dd.server.tableId && dd.server.status === 'OPEN' && !dd.server.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
   }, [blocked]);
@@ -549,6 +549,7 @@ export function usePayments(d: PaymentDeps) {
     quick,
     openScreen,
     screenOpen: screen,
+    paying: screen || !!step || waitOn || paying,
     dialogOpen: screen || !!step || !!special || waitOn || approval.open || pendingOpen || accountsOpen,
     closeTicket: () => void closeTicket().catch((err) => ref.current.notify({ severity: 'error', text: err instanceof Error ? err.message : payErrorText(err) })),
     refund: (tk: Ticket) => setSpecial({ kind: 'refund', ticket: tk }),

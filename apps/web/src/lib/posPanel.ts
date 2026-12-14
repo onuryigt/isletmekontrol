@@ -35,6 +35,8 @@ export const POS_PATHS = {
   staffWallets: '/panel/satis-ekrani/personel-indirimleri',
   /** POS-5: ödemeler, bahşiş, iade, ödenmez, bekleyen, puanla satış, personel tüketimi, sadakat ürünleri, cari bakiyeleri. */
   paymentReports: '/panel/satis-ekrani/odeme-raporlari',
+  /** POS-4b: onay geçmişi (yerinde PIN onayları; uzaktan talepler POS-10). */
+  approvals: '/panel/satis-ekrani/onaylar/gecmis',
   /** Tam ekran satış ekranı (panel kabuğunun dışında). */
   screen: '/satis',
 } as const;

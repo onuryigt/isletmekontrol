@@ -1,3 +1,6 @@
+import { priceOf } from './pricing';
+import { distributeRefund, equalShares, itemShares, lineShare } from './split';
+import { paymentSums } from './payments';
 import { activeAt, applyPromotions, PromoLine, PromotionDef } from './promotions';
 
 const TZ = 'Europe/Istanbul';
@@ -87,5 +90,43 @@ describe('POS-4 promosyon motoru', () => {
   it('adisyon kapsamlı yüzde indirim kapsamdaki kalemlerin toplamına', () => {
     const r = applyPromotions([promo({ name: 'T', scope: 'TICKET', effectValue: 1000, categoryIds: ['icecek'] })], [line('a', 10_000), line('b', 5_000, 1, { categoryId: 'yemek' })], ctx);
     expect(r.ticket.amount).toBe(1_000);
+  });
+});
+
+describe('POS-4b ve POS-5 birlikte', () => {
+  it('elle kampanya, kupon, tavanlı indirim ve servis sonrası paylar ile iade kuruşu kuruşuna kapanır', () => {
+    const manual = promo({ name: 'Elle', applyMode: 'MANUAL', priority: 2, stackable: true });
+    const coupon = promo({ name: 'Kupon', applyMode: 'COUPON', scope: 'TICKET', stackable: true });
+    const result = applyPromotions([manual, coupon], [line('a', 10_001, 3)], { ...ctx, selectedIds: [manual.id, coupon.id] });
+    expect(result.lines.get('a')?.amount).toBe(3000);
+    expect(result.ticket.amount).toBe(2700);
+    const pricing = priceOf({
+      lines: [{ id: 'a', parentLineId: null, quantity: 3, unitPrice: 10_001, taxRateBp: 1000, removedAt: null, promoDiscount: result.lines.get('a')!.amount }],
+      promoDiscount: result.ticket.amount, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 1001,
+      serviceChargeType: 'PERCENT', serviceChargeValue: 1000,
+    });
+    expect(pricing).toMatchObject({ subtotal: 30003, promoTotal: 5700, discountTotal: 1001, serviceCharge: 2330, total: 25632 });
+    const net = pricing.tops.get('a')!.net;
+    const [first] = itemShares([{ id: 'a', quantity: 3, net, paidQuantity: 0, paidAmount: 0 }], [{ lineId: 'a', quantity: 1 }]);
+    expect(first.amount).toBe(7767);
+    const [second, last] = equalShares(pricing.total - first.amount, 2);
+    expect([second, last]).toEqual([8932, 8933]);
+    const rows = [first.amount, second, last].map((amount, i) => ({ status: 'SUCCESS', amount, tip: i === 1 ? 211 : 0, change: i === 2 ? 67 : 0 }));
+    expect(paymentSums([...rows, { status: 'FAILED', amount: 1000, tip: 100, change: 0 }])).toEqual({ paid: 25632, pending: 0, tip: 211, change: 67 });
+    const partial = lineShare(net, 3, 2);
+    expect(partial).toBe(15535);
+    expect(distributeRefund(partial, rows.map((r, i) => ({ id: String(i), available: r.amount })))).toEqual({
+      parts: [{ id: '2', amount: 8933 }, { id: '1', amount: 6602 }], rest: 0,
+    });
+    expect(pricing.total - partial).toBe(lineShare(net - partial, 1, 1) + pricing.serviceCharge);
+  });
+
+  it('kalem ve adisyon tavanı ayrı, kaldırılmış kalem ve alt satırın kuponu hesaba girmez', () => {
+    const root = { id: 'a', parentLineId: null, unitPrice: 5000, quantity: 1, removedAt: null, taxRateBp: 1000, promoDiscount: 0, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 501 };
+    const p = priceOf({
+      lines: [root, { ...root, id: 'b', parentLineId: 'a', unitPrice: 101, promoDiscount: 80 }, { ...root, id: 'c', removedAt: at('18:00') }],
+      promoDiscount: 0, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 701,
+    });
+    expect(p).toMatchObject({ lineDiscountTotal: 501, ticketDiscount: 701, promoTotal: 0, total: 3899 });
   });
 });

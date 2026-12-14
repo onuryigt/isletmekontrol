@@ -125,7 +125,7 @@ export class OrdersService {
       if (!ok) throw new ConflictException('Tahsilat doğrulanmadı.');
       Object.assign(change, { collected: true, completedAt: now });
       if (d.shiftId && d.paymentChannel === 'CASH') await tx.posCourierShift.update({ where: { id: d.shiftId, branchId, closedAt: null }, data: { cash: { increment: d.ticket.total } } });
-      await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, '', null);
+      await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, '', null, { channel: d.paymentChannel, amount: d.ticket.total });
     }
     await tx.posDelivery.update({ where: { branchId, id }, data: change });
     if (action === 'approve') await dispatch(tx, ctx, id, now, this.drivers);

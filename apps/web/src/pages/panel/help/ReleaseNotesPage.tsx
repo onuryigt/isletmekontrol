@@ -15,6 +15,7 @@ import { useDs } from '../../../design/ds';
 import { fmtDay } from '../../../lib/format';
 import { type ReleaseNoteItem, noteBlocks, useMarkRead, useReleaseNote, useReleaseNotes } from '../../../lib/releaseNotes';
 import { useDebounced } from '../../../lib/useDebounced';
+import { srOnly } from '../srOnly';
 
 const effectiveFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
 /** Yürürlük anı bir zaman damgasıdır; kullanıcının saatine göre gün olarak yazılır. */
@@ -51,7 +52,7 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
         <Link id={`note-${n.id}`} component={RouterLink} to={`/panel/yenilikler/${n.slug}`} underline="hover" color="text.primary" sx={{ display: 'block', mt: 0.75, fontWeight: n.read ? 500 : 600, fontSize: 16 }}>
           {n.title}
           {!n.read && (
-            <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+            <Box component="span" sx={srOnly}>
               {' '}
               (okunmadı)
             </Box>

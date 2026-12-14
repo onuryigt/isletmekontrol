@@ -88,7 +88,7 @@ describe('POS-5 eşzamanlılık, terminal ve ödeme işlemleri', () => {
     expect(t.payments[0].qrPayload).toContain('FAKEQR:');
     expect(t.payments[0].qrSvg).toContain('<svg');
     expect((await k.W().get(`/pos/tickets/${t.id}`).expect(200)).body.payments[0].qrSvg).toContain('<svg');
-    await k.db.query(`UPDATE pos_ticket_payments SET requested_at = now() - interval '61 seconds' WHERE id = $1`, [t.payments[0].id]);
+    await k.db.query(`UPDATE pos_ticket_payments SET requested_at = (now() AT TIME ZONE 'UTC') - interval '61 seconds' WHERE id = $1`, [t.payments[0].id]);
     const chk = (await k.W().post(`/pos/tickets/${t.id}/payments/${t.payments[0].id}/check`).expect(200)).body;
     expect(chk.payment).toMatchObject({ status: 'FAILED', failureCode: 'QR_TIMEOUT' });
     expect(chk.ticket).toMatchObject({ status: 'OPEN', remaining: 4_000 });

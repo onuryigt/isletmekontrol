@@ -206,7 +206,7 @@ describe('işlem kuralları sayfası', () => {
     await user.type(within(section).getByRole('textbox', { name: 'Kişi başı tutar' }), 'abc');
     expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
     expect(screen.getByText(/Servis ücreti tutarını TL olarak yazın/)).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Onay kuralları' }));
+    await user.click(screen.getByRole('tab', { name: 'Onay kuralları ve rol limitleri' }));
     const dialog = await screen.findByRole('dialog', { name: 'Kaydedilmemiş değişiklikler' });
     await user.click(within(dialog).getByRole('button', { name: 'Değişiklikleri at' }));
     expect(await screen.findByRole('list', { name: 'Onay kuralları' })).toBeInTheDocument();
@@ -283,7 +283,7 @@ describe('işlem kuralları sayfası', () => {
     await user.click(await screen.findByRole('option', { name: 'Yalnız kalemde' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/ops/discounts')).toHaveLength(1));
-    expect(api.find('POST', '/pos/ops/discounts')[0].body).toEqual({ businessId: BUSINESS_ID, name: 'Kusurlu ürün', type: 'AMOUNT', value: 2000, scope: 'LINE' });
+    expect(api.find('POST', '/pos/ops/discounts')[0].body).toEqual({ businessId: BUSINESS_ID, name: 'Kusurlu ürün', type: 'AMOUNT', value: 2000, scope: 'LINE', maxAmount: null, noteRequired: false, roleIds: [], active: true });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'İndirim türü ekle' })).not.toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Öğrenci indirimini düzenle' }));
@@ -408,5 +408,246 @@ describe('işlem günlüğü', () => {
     renderApp(LOG, { ...signedIn, routes: routes({ 'GET /pos/ops/log': reply(400, { statusCode: 400, code: 'POS_RANGE_TOO_LONG', message: 'En çok 93 günlük aralık seçin.' }) }) });
     expect(await screen.findByText('En çok 93 günlük aralık seçin.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+  });
+});
+
+/** Dar/orta ekranı taklit eder: `max-width` sorguları eşleşir. */
+function withNarrowScreen(run: () => Promise<void>) {
+  const orig = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ ...orig(query), matches: query.includes('max-width'), media: query })) as typeof window.matchMedia;
+  return run().finally(() => {
+    window.matchMedia = orig;
+  });
+}
+
+const previewSide = (count: number, amount: number, staff: { name: string; count: number }[] = []) => ({
+  count,
+  amount,
+  perDay: count / 30,
+  topStaff: staff.map((s) => ({ membershipId: null, name: s.name, count: s.count, amount: 0 })),
+});
+
+const preview = (over: Record<string, unknown> = {}) => ({
+  basis: 'RULE_ONLY',
+  businessId: BUSINESS_ID,
+  branchId: null,
+  timezone: 'Europe/Istanbul',
+  days: 30,
+  from: '2026-11-14T21:00:00.000Z',
+  to: '2026-12-13T20:00:00.000Z',
+  approverEventsExcluded: 4,
+  truncated: false,
+  actions: [
+    { action: 'TICKET_CANCEL', label: 'Adisyon iptali', current: previewSide(3, 45000), proposed: previewSide(3, 45000), delta: { count: 0, amount: 0 } },
+    { action: 'TREAT', label: 'İkram', current: previewSide(0, 0), proposed: previewSide(12, 96000, [{ name: 'Deniz Kaya', count: 7 }]), delta: { count: 12, amount: 96000 } },
+    { action: 'WASTE', label: 'Zayi', current: previewSide(0, 0), proposed: previewSide(0, 0), delta: { count: 0, amount: 0 } },
+  ],
+  ...over,
+});
+
+const branchOps = (over: Partial<OpsAdmin> = {}) =>
+  ops({
+    branches: [
+      { id: BRANCH_ID, name: 'Kadıköy', approverCount: 2 },
+      { id: BRANCH2, name: 'Moda', approverCount: 0 },
+    ],
+    approverCount: 2,
+    branchRules: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', action: 'TREAT', label: 'İkram', enabled: true, threshold: 30000, permission: 'POS_TREAT', updatedByName: 'Ayşe Yılmaz', updatedAt: '2026-12-10T09:00:00.000Z' }],
+    ...over,
+  });
+
+describe('onay kuralları: şube kapsamı ve önizleme (POS-4b)', () => {
+  it('işletme kapsamında şube kuralı görünür; şube seçilince işletme kuralını kullanan işlem ve "işletme kuralına dön" (inherit) gönderilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': branchOps(), 'PUT /pos/ops/rules': { ok: true }, 'POST /pos/ops/rules/preview': preview() }) });
+    const list = await screen.findByRole('list', { name: 'Onay kuralları' });
+    expect(within(list).getByRole('listitem', { name: 'İkram' })).toHaveTextContent(/Şube kuralı: Kadıköy \(₺300,00 ve üstü onay ister\)/);
+
+    await user.click(screen.getByRole('combobox', { name: 'Kural kapsamı' }));
+    await user.click(await screen.findByRole('option', { name: /Kadıköy · 1 özel kural/ }));
+    expect(screen.getByTestId('location').dataset.search).toContain(`kapsam=${BRANCH_ID}`);
+    const blist = await screen.findByRole('list', { name: 'Onay kuralları' });
+    const treat = within(blist).getByRole('listitem', { name: 'İkram' });
+    expect(within(treat).getByText('Şubeye özel')).toBeInTheDocument();
+    expect(within(treat).getByLabelText('İkram eşiği')).toHaveValue('300');
+    const waste = within(blist).getByRole('listitem', { name: 'Zayi' });
+    expect(waste).toHaveTextContent('İşletme kuralını kullanıyor: kural kapalı');
+    expect(within(waste).queryByLabelText('Zayi eşiği')).not.toBeInTheDocument();
+
+    // İkram işletme kuralına döner; Zayi şubeye özel olur.
+    await user.click(within(treat).getByRole('button', { name: 'İkram: işletme kuralına dön' }));
+    await user.click(within(waste).getByRole('button', { name: 'Zayi: şubeye özel kural' }));
+    await user.click(within(waste).getByRole('switch', { name: 'Zayi' }));
+    await user.type(within(waste).getByLabelText('Zayi eşiği'), '100');
+    await user.click(screen.getByRole('button', { name: 'Kuralları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/ops/rules')).toHaveLength(1));
+    const body = api.find('PUT', '/pos/ops/rules')[0].body;
+    expect(body.branchId).toBe(BRANCH_ID);
+    expect(body.rules).toHaveLength(8);
+    expect(body.rules.find((r: { action: string }) => r.action === 'TREAT')).toEqual({ action: 'TREAT', inherit: true });
+    expect(body.rules.find((r: { action: string }) => r.action === 'WASTE')).toEqual({ action: 'WASTE', enabled: true, threshold: 10000 });
+    expect(body.rules.find((r: { action: string }) => r.action === 'LINE_VOID')).toEqual({ action: 'LINE_VOID', inherit: true });
+  });
+
+  it('onaycısı olmayan şubede uyarı; 422 APPROVER_REQUIRED anlaşılır gösterilir', async () => {
+    const user = userEvent.setup();
+    renderApp(`${RULES}?sekme=onay&kapsam=${BRANCH2}`, {
+      ...signedIn,
+      routes: routes({
+        'GET /pos/ops': branchOps(),
+        'POST /pos/ops/rules/preview': preview({ branchId: BRANCH2 }),
+        'PUT /pos/ops/rules': reply(422, { statusCode: 422, code: 'APPROVER_REQUIRED', actions: ['TREAT'], branchId: BRANCH2, message: 'Moda şubesinde İkram için onay verebilecek kimse yok.' }),
+      }),
+    });
+    expect(await screen.findByText(/Moda şubesinde onay verebilecek kimse yok/)).toBeInTheDocument();
+    const treat = within(screen.getByRole('list', { name: 'Onay kuralları' })).getByRole('listitem', { name: 'İkram' });
+    await user.click(within(treat).getByRole('button', { name: 'İkram: şubeye özel kural' }));
+    await user.click(within(treat).getByRole('switch', { name: 'İkram' }));
+    await user.click(screen.getByRole('button', { name: 'Kuralları kaydet' }));
+    const alert = await screen.findByText("Bu kapsamda onay verebilecek, PIN'i olan kimse yok; kurallar kaydedilmedi.");
+    expect(alert.closest('[role="alert"]')).toHaveTextContent('Etkilenen işlemler: İkram.');
+  });
+
+  it('önizleme taslak değişince yeniden sorulur; fark ve en çok düşen personel görünür', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': branchOps(), 'POST /pos/ops/rules/preview': preview() }) });
+    const box = await screen.findByRole('list', { name: 'Önizleme' }, { timeout: 3000 });
+    const treat = within(box).getByRole('listitem', { name: 'İkram' });
+    expect(treat).toHaveTextContent('Fark +12 · +₺960,00');
+    expect(treat).toHaveTextContent('En çok düşen: Deniz Kaya (7)');
+    expect(within(box).queryByRole('listitem', { name: 'Zayi' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Onaycıların kendi işlemleri kurallardan muaf olduğu için sayılmadı \(4 işlem\)/)).toBeInTheDocument();
+    const first = api.find('POST', '/pos/ops/rules/preview')[0].body;
+    expect(first).toMatchObject({ businessId: BUSINESS_ID });
+    expect(first.branchId).toBeUndefined();
+    expect(first.rules.find((r: { action: string }) => r.action === 'TICKET_CANCEL')).toEqual({ action: 'TICKET_CANCEL', enabled: true, threshold: 0 });
+
+    const list = screen.getByRole('list', { name: 'Onay kuralları' });
+    const treatRule = within(list).getByRole('listitem', { name: 'İkram' });
+    await user.click(within(treatRule).getByRole('switch', { name: 'İkram' }));
+    await user.type(within(treatRule).getByLabelText('İkram eşiği'), '250');
+    await waitFor(() => expect(api.find('POST', '/pos/ops/rules/preview').some((c) => c.body.rules.some((r: { action: string; enabled: boolean; threshold: number }) => r.action === 'TREAT' && r.enabled && r.threshold === 25000))).toBe(true), {
+      timeout: 3000,
+    });
+  });
+
+  it('rol limitleri eşikle aynı sekmede; eski ?sekme=limitler adresi o bölüme iner', async () => {
+    renderApp(`${RULES}?sekme=limitler`, { ...signedIn, routes: routes() });
+    expect(await screen.findByRole('list', { name: 'Onay kuralları' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Onay kuralları ve rol limitleri' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('table', { name: 'Rol limitleri' })).toBeInTheDocument();
+  });
+
+  it('dar ekranda rol limitleri ve işlem günlüğü kart olarak gösterilir', async () => {
+    await withNarrowScreen(async () => {
+      renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes() });
+      expect(await screen.findByRole('list', { name: 'Rol limitleri' })).toBeInTheDocument();
+      expect(screen.queryByRole('table', { name: 'Rol limitleri' })).not.toBeInTheDocument();
+    });
+    await withNarrowScreen(async () => {
+      renderApp(LOG, { ...signedIn, routes: routes() });
+      expect(await screen.findByRole('list', { name: 'İşlem kayıtları' })).toBeInTheDocument();
+      expect(screen.queryByRole('table', { name: 'İşlem kayıtları' })).not.toBeInTheDocument();
+    });
+  });
+});
+
+const ROLE_CASHIER = '99999999-9999-4999-8999-999999999999';
+
+describe('işlem ekleri: indirim türü, zayi nedenleri, günlük (POS-4b)', () => {
+  const extOps = () =>
+    ops({
+      roles: [
+        { id: ROLE_WAITER, name: 'Garson' },
+        { id: ROLE_CASHIER, name: 'Kasiyer' },
+      ],
+      discounts: [
+        { id: 'd1', name: 'Öğrenci', type: 'PERCENT', value: 1000, scope: 'ANY', sortOrder: 0, archived: false, maxAmount: 5000, noteRequired: true, roleIds: [ROLE_CASHIER], active: true, usage: { count: 7, amount: 4200 } },
+        { id: 'd2', name: 'Personel', type: 'PERCENT', value: 5000, scope: 'TICKET', sortOrder: 1, archived: false, maxAmount: null, noteRequired: false, roleIds: [], active: false, usage: { count: 0, amount: 0 } },
+        { id: 'd3', name: 'Eski kampanya', type: 'AMOUNT', value: 2000, scope: 'LINE', sortOrder: 2, archived: true, active: true },
+      ],
+      reasonSources: { WASTE: 'STOCK' },
+      reasons: [
+        { id: 'w1', kind: 'WASTE', name: 'Döküldü', needsNote: false, sortOrder: 0, archived: false, source: 'STOCK' },
+        { id: 'w2', kind: 'WASTE', name: 'Diğer', needsNote: true, sortOrder: 1, archived: false, source: 'STOCK', builtin: true },
+      ],
+    });
+
+  it('indirim türünde üst sınır, kısıtlar, son 30 gün kullanımı; aktif anahtarı ve arşivden çıkar PATCH', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: routes({ 'GET /pos/ops': extOps(), 'PATCH /pos/ops/discounts/d2': { ok: true }, 'PATCH /pos/ops/discounts/d3': { ok: true } }) });
+    const table = await screen.findByRole('table', { name: 'İndirim türleri' });
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('%10 · en çok ₺50,00');
+    expect(rows[1]).toHaveTextContent('Açıklama zorunlu · Yalnız Kasiyer');
+    expect(rows[1]).toHaveTextContent('7 kez · ₺42,00');
+    expect(rows[2]).toHaveTextContent('Pasif');
+    expect(rows[2]).toHaveTextContent('Kullanılmadı');
+    expect(within(table).queryByText('Eski kampanya')).not.toBeInTheDocument();
+
+    await user.click(within(table).getByRole('switch', { name: 'Personel: aktif' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d2')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d2')[0].body).toEqual({ active: true });
+
+    await user.click(screen.getByLabelText('Arşivi göster (1)'));
+    const arch = screen.getByRole('table', { name: 'Arşivdeki indirim türleri' });
+    await user.click(within(arch).getByRole('button', { name: 'Eski kampanya indirimini arşivden çıkar' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d3')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d3')[0].body).toEqual({ archived: false });
+  });
+
+  it('indirim türü düzenlemede üst sınır, açıklama zorunluluğu ve roller yalnız değişince gider', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: routes({ 'GET /pos/ops': extOps(), 'PATCH /pos/ops/discounts/d2': { ok: true } }) });
+    await user.click(await screen.findByRole('button', { name: 'Personel indirimini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    await user.type(within(dialog).getByLabelText('Üst sınır'), '100');
+    await user.click(within(dialog).getByLabelText('Açıklama zorunlu'));
+    await user.click(within(dialog).getByRole('combobox', { name: 'Uygulayabilecek roller' }));
+    await user.click(await screen.findByRole('option', { name: 'Garson' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d2')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d2')[0].body).toEqual({ maxAmount: 10000, noteRequired: true, roleIds: [ROLE_WAITER] });
+  });
+
+  it('zayi nedenleri stokla ortak: not ve bağlantı, yerleşik neden kilitli, son neden hatası gösterilir', async () => {
+    const user = userEvent.setup();
+    renderApp(`${RULES}?sekme=sebepler`, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/ops': extOps(), 'PATCH /pos/ops/reasons/w1': reply(400, { statusCode: 400, code: 'POS_REASON_LAST', message: 'Son açık neden arşivlenemez.' }) }),
+    });
+    await user.click(await screen.findByRole('tab', { name: 'Zayi (2)' }));
+    expect(await screen.findByText(/Stoktaki zayi nedenleriyle ortak/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Stok zayi kayıtları' })).toHaveAttribute('href', '/panel/stok/zayi');
+    const list = screen.getByRole('list', { name: 'Zayi sebepleri' });
+    const other = within(list).getByRole('listitem', { name: 'Diğer' });
+    expect(within(other).getByText('Yerleşik')).toBeInTheDocument();
+    expect(within(other).getByText('Açıklama ister')).toBeInTheDocument();
+    expect(within(other).getByRole('button', { name: 'Diğer sebebini arşivle' })).toBeDisabled();
+    expect(within(list).queryByRole('switch', { name: 'Döküldü: açıklama ister' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Açıklama istesin')).not.toBeInTheDocument();
+    await user.click(within(list).getByRole('button', { name: 'Döküldü sebebini arşivle' }));
+    expect(await screen.findByText('Son açık neden arşivlenemez.')).toBeInTheDocument();
+  });
+
+  it('günlükte ikram maliyeti, geri alındı rozeti ve geri alma türleri', async () => {
+    const user = userEvent.setup();
+    const log = opsLog({
+      events: [
+        event({ id: 'e1', type: 'TREAT', label: 'İkram', cost: 3150, flags: [], approverName: null, approvalReasons: [] }),
+        event({ id: 'e2', type: 'TREAT', label: 'İkram', cost: null, costNote: 'Reçete yok', flags: [], approverName: null, approvalReasons: [] }),
+        event({ id: 'e3', type: 'VOID_LINE', label: 'Kalem iptali', undoneAt: '2026-12-12T18:31:00.000Z', flags: [], approverName: null, approvalReasons: [] }),
+        event({ id: 'e4', type: 'UNDO_REMOVE', label: '', flags: [], approverName: null, approvalReasons: [], amount: null }),
+      ],
+    });
+    renderApp(LOG, { ...signedIn, routes: routes({ 'GET /pos/ops/log': log }) });
+    const table = await screen.findByRole('table', { name: 'İşlem kayıtları' });
+    expect(within(table).getByText('Reçete maliyeti ₺31,50')).toBeInTheDocument();
+    expect(within(table).getByText('Maliyet: reçete yok')).toBeInTheDocument();
+    expect(within(table).getByText(/^Geri alındı · /)).toBeInTheDocument();
+    expect(within(table).getByText('Silme geri alındı')).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'İşlem türü' }));
+    expect(await screen.findByRole('option', { name: 'Silme geri alındı' })).toBeInTheDocument();
   });
 });

@@ -1,5 +1,13 @@
 # POS-5: Ödeme, hesap bölme, iade
 
+## Ana dal birleşimi için uygulama planı
+
+1. D·P2, D·S7, D·A1 ve A·P-87 için iki dalın şema, yetki, onay, ayar ve menü kayıtlarını birleştir.
+2. D·P3–P7, D·E1–E6 için kuponu, kampanyayı, indirim tavanını ve geri almayı ödenmiş kalem korumasıyla birlikte doğrula.
+3. A·S-12/13, D·E7–E10 ve D·S1–S4 için net tutarı, bölmeyi, bahşişi, iadeyi ve satış kaydını kuruş bazında sına.
+4. E·P-02/07, E·S-01–03, D·E7/9 ve D·P14 için marş, fiş, çekmece, müşteri ekranı ve paket tahsilatının bağlantılarını incele. Güvenle bağlananları bileşen ve API testleriyle doğrula.
+5. İki dalın çizelge kayıtlarını koru, tür denetimlerini ve yerel testleri çalıştır. Veritabanı koşusunu yöneticiye bırak.
+
 - **Plan:** `docs/pos-plan.md`, POS-5 bölümü (kapsam, "Kardo karşılaştırması ekleri", `K pos/10` ekleri, "REA ve kod incelemesi ekleri").
 - **Önceki aşama:** `docs/pos-4.md`. POS-4'ün "POS-5 için notlar" bölümü uygulandı (toplam `pricingOf(t).total`, ödenmiş adisyon koruması, `PAYMENT_DELETE` ve `REFUND` kuralları `gate()` ile, bölmede `PricedLine.net`).
 - **Kardo kayıtları yeniden okundu:**
@@ -7,7 +15,80 @@
   - `docs/pos-kardo-cizelge.md` POS-5 blokları (A·S-12, A·S-13, A·P-87, D·P2, D·P8–P15, D·S1–S4, D·S7, D·A1, D·E7–E10) ve §3.2, §6, §7'deki POS-5 satırları.
 - **Dal:** `pos/05-odeme`. Göçler `20270301000700_pos_5_odeme`, `20270301000710_pos_5_qr_payload`.
 
-Çizelgenin POS-5 sonrası oylaması `docs/pos-kardo-cizelge.md` §8'de.
+Çizelgenin POS-5 sonrası oylaması `docs/pos-kardo-cizelge.md` §9'da.
+
+## Ana dal birleşimi
+
+22 dosyadaki çakışmalar çalışma ağacında çözüldü. Git dizininde yönetici
+çözümleri ekleyene kadar bu yollar `U` görünür. Yeni göç yok. POS-5'in
+`0700` ve `0710` göçleri POS-4b ve POS-6 göçleriyle birlikte kullanılacak.
+
+- **POS-4b ve POS-5.** Kupon, elle seçilen kampanya, kalem ve adisyon
+  indirim tavanları ödeme, sadakat, fiş ve müşteri ekranında aynı
+  `priceOf` hesabından geçer. İlk geçerli veya bekleyen ödemeyle kampanya
+  seçimi donar. Tüm ödemeler silinir veya reddedilirse açık adisyonda
+  yeniden hesaplanır. Toplu fiyat, taşıma ve geri alma da ödenmiş adedi korur.
+  Kalem payı binde bir adet üzerinden en yakın kuruşa yuvarlanır. Eşit
+  bölmede sıradaki pay aşağı yuvarlanır, son kişi kalanı öder. İadede
+  önceki iadeler düşülür. Bahşiş, ödenmez ve personel puanı iade edilebilir
+  ürün tahsilatına girmez.
+- **POS-6.** Bekleyen marşta kasiyer gönderme, atlama veya iptal yolunu
+  seçer. Sunucu `PAY` ve `CLOSE` komutlarını marş sonuçlanana kadar reddeder.
+  Ödeme ile kayda geçen taslak mutfağa tek kez gönderilir. Kart sonucunu
+  beklerken sipariş kaydı korunur. Kapanış fişi yalnız `PAID` durumunda,
+  masa veya hızlı satışın yazıcı kuralına göre çıkar. Çekmece için pozitif
+  tutar, başarılı ödeme ve yöntemde `openDrawer` gerekir. Bekleyen çekimi
+  başka personel veya terminal yokladığında çekmece açılmaz. Aynı ödeme
+  kimliği tekrar açmaz. Kasa ve müşteri ekranı banka karekodunun
+  sunucudaki 60 saniyelik süresini kullanır. Bekleyen tutar kalandan düşer.
+- **POS-7.** Teslimde doğrulanan nakit, kart ve çevrimiçi tahsilat,
+  adisyon kilidi altında aynı işlemde `source=DELIVERY` ile kaydedilir.
+  Şube yetkisi, terminal rolü, tek tahsilat ve net toplam kontrol edilir.
+  Teslim açık bir kapatma emri sayıldı. Çevrimiçi ödeme ve kapıda kart
+  kasada tekrar çekilmez. Kanal için tanımlanmış tek bir yöntem olmadığından
+  `paymentMethodId` boş kalır. Dış doğrulama sürücüsü sahtedir.
+- **Görünür fazlamız.** Ödeme öncesi bekleyen marş için doğrudan işlem
+  seçenekleri, indirimli kalemin kuruşu kuruşuna ödeme ve iade ön izlemesi,
+  müşteri ekranında süreli karekod ve güncel kalan birlikte çalışır.
+  Çizelgedeki §8 ve §9 ayrı oylamalardır. Birleşik sürümde eksik maddesi
+  olan bloklar için yeni bir kazanım yazılmadı.
+
+### Birleşim denetimi
+
+Yerelde API tür denetimi geçti. Web tür denetiminde macOS'taki
+`FloorDesigner.tsx` ve `floorDesigner.ts` ad çakışması kaldı.
+API'de port isteyen `observability/error-reporter.spec.ts` dışındaki 120
+dosyada 1.012 test, web'de `posFloor.test.tsx` hariç seçilen 21 dosyada
+355 test geçti. Son çekmece değişikliğinden sonra POS, yetki, modül,
+hesap süzgeci ve demo grubundaki 369 birim testi yeniden geçti.
+
+- `promotions.spec.ts`, `split.spec.ts` ve `mirror.spec.ts` kupon, tavan,
+  servis, tartılı ürün, bölme, bahşiş, iade ve satış kaydı tutarlarını sınar.
+  `demo-pos.spec.ts` ödeme yöntemleriyle politika yanıtlarını taklit eder.
+  PIN'den sonra hem işlem hem ödeme onaylarının yazılmasını denetler.
+- `PaymentScreen.test.tsx` ve `paymentModel.test.ts` marş, hızlı ödeme,
+  kalem payı, iade ve karekod süresini kapsar.
+- Veritabanı gereken birleşim testleri `apps/api/test` altında
+  `pos-payments`, `pos-payment-concurrency`, `pos-kitchen-isolation`,
+  `pos-display` ve `pos-delivery` dosyalarındadır. Başka hesaptan ödeme,
+  ekrana yansıtma ve teslim denemeleri de sınanır. Yönetici, ayrı test
+  veritabanı için `TEST_ADMIN_URL` tanımladıktan sonra POS grubunu çalıştırır.
+
+```sh
+(cd apps/api && npx --offline jest --watchman=false --runInBand --selectProjects db --testPathPattern='test/pos-.*[.]e2e-spec[.]ts$')
+```
+
+### Test sitesinde deneme
+
+1. Test kasasında `/satis` yolunu aç, ödeme yetkili personelin PIN'iyle gir.
+2. Masalar'dan boş masa seç, kişi sayısını gir, bir üründen üç adet ekle.
+3. Varsa kuponu ve tavanlı indirimi uygula. Siparişi kaydet. Bekleyen
+   marş varsa F7 ile uyarıyı gör, marşı gönder veya atla.
+4. **Böl / diğer** (F7) ile 1/2 seç, **Nakit** ve Enter ile ilk payı al.
+   Ödenen ile kalanın toplamı indirimli tutarı vermeli. Masa açık kalmalı.
+5. Kalanı nakit veya sahte kart ile al. Otomatik kapanış kapalıysa
+   **Adisyonu kapat** seç. Kalan sıfır, masa ayara göre boş veya temizlenecek
+   olmalı. Panelde tek satış, iki tahsilat ve ayar açıksa tek kapanış fişi olmalı.
 
 ## Kapsam ve kabul ölçütleri
 
@@ -38,7 +119,7 @@ Plandaki kabul ölçütleri ve kodda nerede karşılandıkları:
 | İstemcinin cihaz doğrulamasını atlama alanı reddedilir | `payments.ts` `pay` (400 `POS_SKIP_VALIDATION_REJECTED`) | `pos-payments` |
 | Panelden ödeme ekleme, kapatma, kalem kaldırma; kasa kapanışı onaylıysa `409 CLOSING_LOCKED` | `panel-tickets.service.ts` `addPayment`, `close`, `removeLine`, `restoreLine` | `pos-panel-tickets` |
 
-Bekleyen marş şartı POS-6'ya kaldı (aşağıda "Yapılmayanlar").
+Bekleyen marş şartı ana dal birleşiminde POS-6 ile bağlandı.
 
 ## Ne yapıldı
 
@@ -419,8 +500,6 @@ Kardo'da tam nakit 3–4 dokunuş (Ödeme Al → Nakit → hızlı tutar/Tamamla
 | --- | --- | --- |
 | Cari tahsilatın kasa kapanışına "cari tahsilat" kalemi olarak düşmesi | Kasa oturumu ve kapanışın POS verisiyle dolması POS-8'in işi; tahsilat `PosAccountEntry`'de yöntemiyle hazır. | POS-8 |
 | Kısmi ödemede tek mali fiş (`singleFiscalReceipt`) | Ayar yalnız saklanıyor; mali fiş yok. | POS-9 |
-| Ödemeye geçişte bekleyen marş şartı | Marş ve mutfağa gönderim POS-6'da; bugün yalnız taslak kalem şartı var (`payRequiresSaved`). | POS-6 |
-| Müşteri ekranında ödeme QR'ı (60 sn) | Müşteri ekranı POS-6'da; QR görseli (`qrSvg`) ve süre hazır. | POS-6 |
 | Personel PIN'i ve sadakat SMS kodunda yanlış deneme sayacının kalıcı olması | Tür kuralı ödemeyle aynı işlemde çalışır; komut reddedilince sayaç da geri alınır. Onay PIN'indeki gibi ayrı işlemde sayılmalı. | POS-10 ya da sonraki düzeltme |
 | `staffNoFreeExtras` açıkken ekstrayı ayrı ödeyip ana ürünü puanla alma | Bugün ek ücretli seçenekli kalem bütünüyle reddedilir (`STAFF_NOT_ALLOWED`). | Sonraki tur |
 | Şube bazında personel puanı düzenleme arayüzü | Ayar ve API var (`PUT /pos-admin/staff-points/items/:id` şube puanıyla); panelde şube seçimi yok. | Sonraki tur |
@@ -435,19 +514,22 @@ Kardo'da tam nakit 3–4 dokunuş (Ödeme Al → Nakit → hızlı tutar/Tamamla
 | Yeni denetim (audit) işlem adları | Eklenmedi; yöntem sırası `pos.payment_method_updated`, rapor dışa aktarma `report.exported` ile yazılıyor. POS işlemleri olay günlüğünde. | Gerekirse sonraki tur |
 | "Puan ile satışlar" raporunda müşteri puanı | Rapor yalnız personel puanı (Kardo'da da Çalışan Raporları altında); müşteri puanı kullanımı sadakat hareketlerinde ve "Loyalty ürünleri"nde. | Bilinçli |
 | D·A1 "POS entegrasyon tipi" (Yok/Ingenico/Hugin) | ÖKC entegrasyonu. | POS-9 |
-| Ödeme yöntemi çıktısı ve çekmece bayraklarının davranışı | Yazdırma ve çekmece yok. | POS-6 (fiş), POS-8 (çekmece) |
+| Yöntemin `printReceipt` bayrağıyla bağımsız çıktı | POS-6 kapanış kuralıyla önceliği tanımlı değil. Çift fiş üretmemek için masa ve hızlı satış kuralları korunuyor. | Yazdırma politikası netleşince |
+| Panelde tekrar yazdırma | Panelin yazıcı hedefi tanımlanmadı. Kasadaki tekrar yazdırma kullanılabilir. | POS-6 panel bağlantısı |
+| Pakette yönteme göre çekmece, parçalı tahsilat, cari ve iade | Paket sürücüsü tek kanal ve tek doğrulanmış toplam sağlıyor. Yöntem eşlemesi ve iade sözleşmesi yok. | POS-7 |
+| Paket mutfağı, kurye ve mali belge sürücüleri | Paket ödeme kaydı bağlandı. Bu dış bağlantılar ödeme birleşiminin kapsamını aşıyor. | POS-6/7/9 |
+| Veritabanı ve test sitesi doğrulaması | Bu çalışma ortamında bağlantı ve port açma yok. Komut ve adımlar yukarıda. | Yönetici |
 | Adisyon panelinde hızlı ödeme düğmelerinin panel sırasına uyması | Ödeme ekranı paket sırasını izliyor; adisyon panelindeki düğmeler hâlâ türe göre dizili (`TicketPanel.tsx`). | Sonraki tur |
 | Hazır "Ödenmez" ve "Sadakat" sistem yöntemleri, adı kilitli | Türler var, yöntem panelde eklenir (demo verisi ekler); hazır gelmez, adı değiştirilebilir. | Sonraki tur |
 
-## POS-6 için notlar
+## POS-6 ve sonraki aşamalar için notlar
 
-- **Ödeme sonrası fiş ve çekmece:** yöntem bayrakları `printReceipt` ve `openDrawer` (`apps/api/src/pos/payment-methods.service.ts` `MethodFlags`, `DEFAULT_METHODS`) satış paketine iniyor; davranış yok. Ödeme sonrası ekran `PaidScreen` (`apps/web/src/pages/pos/PaymentDialog.tsx`) fiş/çekmece tetiğinin doğal yeri.
+- Kapanış fişi ve çekmece işlemlerini sunucu yönetir. Ekranda ikinci bir tetik eklenmemeli.
 - **Bekleyen ödemeler:** `GET /pos/payments/pending` (`tickets.service.ts` `pendingPayments`). Cihaz köprüsü bağlanınca bekleyen ödeme sonuçları buradan izlenebilir.
 - **Kart terminali arayüzü:** `apps/api/src/pos/card-terminal.ts` (`CardTerminal`, `TerminalResult`, `CARD_TERMINAL` belirteci) ve `card-terminal-drivers.ts` (`FakeCardTerminal` kuyruğu, `cardTerminalFromEnv`) köprü sözleşmesi için örnek: işlem dışında çağrı, kimlikle tekil istek, sonucun ikinci işlemde uygulanması, sürücü seçimi ve üretimde sahte sürücünün reddi.
-- **Taslak ve marş şartı:** `payRequiresSaved` ayarı ve `payments.ts` `settleDrafts`. Marş gelince "bekleyen marş varken ödeme yok" şartı buraya eklenir; ödeme ekranındaki engel metni `usePayments.tsx` `blocked`.
+- Taslak şartı `payRequiresSaved` ve `settleDrafts` ile, bekleyen marş şartı `PosKitchenService.hook` ile denetlenir.
 - **"Tekrar yazdır":** panel fiş ayrıntısında yer tutucu, sunucu `printable: false` döner (`panel-tickets.service.ts` `detail`; `PosReceiptActions.tsx`).
-- **Müşteri ekranında QR:** banka QR görseli adisyon görünümünde `payments[i].qrSvg` (`tickets.service.ts`); süre `QR_TIMEOUT_MS`.
-- **Sıradaki göç numarası:** `20270301000720`.
+- Müşteri ekranı son banka karekodunu bekleyen ödeme kaydından okur. İptal ve süre aşımı karekodu kaldırır.
 
 ## Bilinen eksikler
 
@@ -464,7 +546,7 @@ Kardo'da tam nakit 3–4 dokunuş (Ödeme Al → Nakit → hızlı tutar/Tamamla
   - `src/pos/pos5-kinds.spec.ts`: cari limiti, vade, şube puanı, günlük puan, kalem payı.
   - `src/pos/mirror.spec.ts`: satış kaydına ödeme durumu ve payların yansıması.
 - **API e2e** (`apps/api/test/`, yardımcı `pos5-kit.ts`):
-  - `pos-payments.e2e-spec.ts` (11): kısmi nakit, para üstü, yemek kartı ve mobil, sıralama, ITEMS ve `LINE_PAID`, bahşiş, indirimli tam ödeme, `POS_TICKET_PAID`/`TICKET_OVERPAID`, `CLOSE` ve taslak, cihaz doğrulaması/yetki/terminal rolü, satış kaydı ve "tutar hatalı" listesi.
+  - `pos-payments.e2e-spec.ts` (12): kısmi nakit, para üstü, yemek kartı ve mobil, sıralama, ITEMS ve `LINE_PAID`, bahşiş, indirimli tam ödeme, `POS_TICKET_PAID`/`TICKET_OVERPAID`, `CLOSE` ve taslak, cihaz doğrulaması/yetki/terminal rolü, satış kaydı ve "tutar hatalı" listesi.
   - `pos-split.e2e-spec.ts` (4), `pos-refund.e2e-spec.ts` (2), `pos-unpaid.e2e-spec.ts` (3), `pos-balance-guard.e2e-spec.ts` (3).
   - `pos-payment-concurrency.e2e-spec.ts` (7): eşzamanlı ödeme, sahte terminal zaman aşımı ve "Kontrol et", banka QR, ödeme silme ve cihazda iptal, düzeltme, yeniden açma, panel bağlamı.
   - `pos-account-limit.e2e-spec.ts` (7), `pos-loyalty-pay.e2e-spec.ts` (7), `pos-staff-points.e2e-spec.ts` (5), `pos-panel-tickets.e2e-spec.ts` (8), `pos-payment-reports.e2e-spec.ts` (7).

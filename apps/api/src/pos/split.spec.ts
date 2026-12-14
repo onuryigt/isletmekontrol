@@ -68,6 +68,19 @@ describe('POS-5 1/n bölme', () => {
 });
 
 describe('POS-5 kalem payları', () => {
+  it('tartılı kalemi ayırıp geri katınca indirim tavanı, kupon ve tahsilat kuruş kaybetmez', () => {
+    const line = { id: 'a', parentLineId: null, quantity: 0.7, unitPrice: 10000, taxRateBp: 1000, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 1001, promoAmount: 103 };
+    const part = { ...line, id: 'b', quantity: 0.2, discountMaxAmount: lineShare(line.discountMaxAmount, line.quantity, 0.2), promoAmount: lineShare(line.promoAmount, line.quantity, 0.2) };
+    const rest = { ...line, quantity: 0.5, discountMaxAmount: line.discountMaxAmount - part.discountMaxAmount, promoAmount: line.promoAmount - part.promoAmount };
+    expect(part).toMatchObject({ discountMaxAmount: 286, promoAmount: 29 });
+    const original = priceTicket([line], {});
+    const split = priceTicket([part, rest], {});
+    expect(split).toMatchObject({ total: original.total, promoTotal: 103, discountTotal: 1001 });
+    const paid = lineShare(original.total, line.quantity, 0.2);
+    expect(paid).toBe(split.tops.get('b')!.net);
+    expect(original.total - paid).toBe(split.tops.get('a')!.net);
+  });
+
   it('ödenmemiş net × adet / ödenmemiş adet; son adet kalan kuruşu alır', () => {
     expect(lineShare(1000, 3, 1)).toBe(333);
     expect(lineShare(1000, 3, 3)).toBe(1000);
