@@ -11,6 +11,8 @@ import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { COLOR_BASE_LABEL, SETTING_SOON, STALE_CHOICES, staleText } from '../../../lib/posFloor';
+import { POS_LANGUAGES } from '../../../lib/posFloor';
+import { languageNames } from '../../pos/terminalLanguage';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
 import { dropKey, type Layer, parseTipPresets, setKey, valueText } from './settingsLayers';
 
@@ -63,6 +65,22 @@ export function SettingsEditor({
 
   const control = (k: SettingKey, label: string) => {
     switch (k) {
+      case 'selfServiceTable':
+        return <TextField size="small" label={label} value={value(k)} disabled={disabled} onChange={e => set(k, e.target.value)} />;
+      case 'languages': {
+        const active = value(k);
+        return <Stack>
+          <TextField select label="Varsayılan dil" size="small" disabled={disabled} value={active[0]} onChange={e => {
+            const first = active.find(code => code === e.target.value);
+            if (first) set(k, [first, ...active.filter(code => code !== first)]);
+          }}>
+            {active.map(code => <MenuItem key={code} value={code}>{languageNames[code]}</MenuItem>)}
+          </TextField>
+          <Box>{POS_LANGUAGES.map(code => <FormControlLabel key={code} label={languageNames[code]}
+            control={<Switch checked={active.includes(code)} disabled={disabled || active[0] === code}
+              onChange={(_, checked) => set(k, checked ? [...active, code] : active.filter(c => c !== code))} />} />)}</Box>
+        </Stack>;
+      }
       case 'startPage':
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':

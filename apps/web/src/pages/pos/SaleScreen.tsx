@@ -1,4 +1,5 @@
-import { useFiscalEnabled } from './FiscalTools';
+import { fmtMoney } from '../../lib/format';
+import { lineNet } from './TicketOpsView';
 import { FiscalTools } from './FiscalTools';
 /**
  * Satış ekranı: üst çubuk, kategoriler, ürün ızgarası, adisyon. Hızlı
@@ -8,8 +9,10 @@ import { FiscalTools } from './FiscalTools';
  * canlı akıştan adisyon ve paket tazeleme, sipariş terminalinde ödeme yok.
  */
 import { useMediaQuery } from '@mui/material';
-import { TerminalTools } from './TerminalTools';
+import { TerminalTools, type Tool } from './TerminalTools';
 import { localize, useLanguage } from './terminalLanguage';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip } from '@mui/material';
@@ -59,7 +62,7 @@ import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
 import { TopBar } from './TopBar';
-import { PosShellContext, usePosShell } from './PosShell';
+import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { useTicket } from './useTicket';
@@ -86,6 +89,7 @@ const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, b
 import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
 export function SaleScreen({
+  initialTool,
   api,
   session,
   terminal,
@@ -100,6 +104,7 @@ export function SaleScreen({
   onOccupied,
 }: {
   onOccupied?(value: boolean): void;
+  initialTool?: Tool;
   api: PosApi;
   session: StaffSession;
   terminal: { id: string; name: string; branchName: string };
@@ -131,12 +136,12 @@ export function SaleScreen({
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
   const [receipt, setReceipt] = useState(false);
   const [pendingLines, setPendingLines] = useState<string[]>([]);
-  const { t: tr, en } = useLanguage();
+  const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
-    const list = localize(pkg?.items ?? [], en);
+    const list = localize(pkg?.items ?? [], language);
     return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
-  }, [pkg, en, settings.showImages]);
-  const categories = useMemo(() => localize(pkg?.categories ?? [], en), [pkg, en]);
+  }, [pkg, language, settings.showImages]);
+  const categories = useMemo(() => localize(pkg?.categories ?? [], language), [pkg, language]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
   const colors = nav.colors;
@@ -192,7 +197,23 @@ export function SaleScreen({
   const lease = useLease(api, ticket.server?.localOnly ? null : ticket.server, liveHub, { terminalId: terminal.id, onTicket: ticket.adopt, onFatal });
   // POS-4: birleştirilmiş ya da iptal edilmiş adisyon salt okunur açılır.
   const closed = !!ticket.server && ticket.server.status !== 'OPEN' && ticket.server.status !== 'PAID';
+  const [sending, setSending] = useState(false);
+  const [leave, setLeave] = useState<{ next(): void; id: string; version: number }>();
   const readOnly = !!lease.readOnly || closed;
+  const basket = lines.filter(l => l.sent === false || ((l.pending || l.queued) && !l.sent));
+  const warnOnExit = !!basket.length && !readOnly && !sending && ticket.server?.status === 'OPEN';
+  useEffect(() => {
+    if (!warnOnExit) return;
+    // Tarayıcı kendi uyarısını gösterir. Buradan sipariş veya iptal gönderilmez.
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [warnOnExit]);
+  const heldLines = (course: number) => lines.filter(line => kitchen?.lines.some(k =>
+    k.course === course && k.status === 'HELD' && (k.parentLineId || k.lineId) === line.id));
   const refreshing = useRef('');
   const serverRef = useRef(ticket.server);
   serverRef.current = ticket.server;
@@ -846,6 +867,7 @@ export function SaleScreen({
   // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).
   const parentShell = usePosShell();
   const queued = ticket.pendingCount ?? 0;
+  const orderBlocked = sending || ticket.busy || queued > 0 || !!ticket.server?.localOnly || !online;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
   const opsCan = opsCtl.ops?.can;
   const anyOpsRight = !!opsCan && (opsCan.treat || opsCan.void || opsCan.waste || opsCan.discount || opsCan.priceOverride || opsCan.moveTable || opsCan.mergeTable || opsCan.moveLines);
@@ -897,16 +919,12 @@ export function SaleScreen({
     [detail, detailBusy, ticket.server, send, selectAdded, onFatal],
   );
 
-  /** Masada "Kaydet": komutlar zaten kayıtlı; ayara göre PIN, masa planı ya da adisyonda kal. */
-  const fiscalEnabled = useFiscalEnabled();
-  const saveAndLeave = useCallback(async () => {
-    if (ticket.busy) return;
-    if (fiscalEnabled && ticket.server && lines.length && !readOnly) return sendOrder();
-    if (settings.afterOrder === 'STAY') return setNotice({ severity: 'success', text: 'Kaydedildi.' });
-    await lease.release();
-    if (settings.afterOrder === 'PIN') onLock();
-    else onFloor?.();
-  }, [ticket.busy, settings.afterOrder, lease, onLock, onFloor]);
+  function saveAndLeave() {
+    if (ticket.busy || sending) return;
+    if (ticket.server && lines.length && !readOnly) return sendOrder();
+    if (settings.afterOrder === 'STAY') return;
+    requestLeave(settings.afterOrder === 'PIN' ? onLock : onFloor);
+  }
 
   const requestBill = useCallback(() => {
     const t = ticket.server;
@@ -1077,7 +1095,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold(dialogOpen || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1122,7 +1140,43 @@ export function SaleScreen({
     setMultDraft('');
   }, [setMultDraft]);
 
-  const backToFloor = useMemo(() => (onFloor && settings.tableSales ? () => void lease.release().then(onFloor) : undefined), [onFloor, settings.tableSales, lease]);
+  function requestLeave(next?: () => void) {
+    if (!next || sending) return;
+    if (ticket.busy || (queued && online)) {
+      setNotice({ severity: 'warning', text: tr('Önce bekleyen işlemin tamamlanmasını bekleyin.', 'Wait for the pending operation.') });
+      return;
+    }
+    // Kesikken taslaklar kalıcı kuyrukta kalır. Sunucudan onay ya da silme istenmez.
+    if (!online || readOnly || !ticket.server) return next();
+    if (basket.length) return setLeave({ next, id: ticket.server.id, version: ticket.server.version });
+    setSending(true);
+    void lease.release().then(next, fail).finally(() => setSending(false));
+  }
+
+  async function decideLeave(discard: boolean) {
+    if (!leave || orderBlocked || readOnly) return;
+    if (ticket.server?.id !== leave.id || ticket.server.version !== leave.version) {
+      setLeave(undefined);
+      setNotice({ severity: 'warning', text: tr('Adisyon değişti. Sepeti yeniden kontrol edin.', 'Ticket changed. Check the basket again.') });
+      return;
+    }
+    setSending(true);
+    try {
+      if (discard) {
+        opsCtl.suppressRemoveUndo(true);
+        for (const line of basket) await send({ type: 'REMOVE_LINE', lineId: line.id });
+      }
+      await lease.sendOrder(leave.id);
+      leave.next();
+    } catch (err) { fail(err); }
+    finally {
+      opsCtl.suppressRemoveUndo(false);
+      setSending(false);
+      setLeave(undefined);
+    }
+  }
+  const backToFloor = onFloor && settings.tableSales ? () => requestLeave(onFloor) : undefined;
+  const delivery = () => requestLeave(() => shellNav.go('/satis/paket'));
   // Marş seçimi hızlı ödeme, klavye ve elle kapatma için ortaktır.
   // POS-10a: ödeme (POS-5'in bütün ödeme akışları) yalnız çevrimiçi ve adisyonun kuyruğu boşken; nedeni söylenir.
   // POS-10b: kuyruk kipinde nakit (ve ayarla kart "sonra eşle") geçer; usePayments yöntemi ayrıca denetler.
@@ -1139,6 +1193,7 @@ export function SaleScreen({
   };
   const quickPay: typeof payments.quick = (...args) => (!payGate(args[0] ?? null) ? undefined : held ? setWaiting(true) : payments.quick(...args));
   const showPayment = () => (!payGate() ? undefined : held ? setWaiting(true) : payments.openScreen());
+  const loyalty = payAllowed && methods.find(m => m.kind === 'LOYALTY');
   const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
   keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
   useEffect(() => {
@@ -1212,17 +1267,16 @@ export function SaleScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const [sending, setSending] = useState(false);
   async function sendOrder() {
-    if (sending || !ticket.server || ticket.busy || readOnly || !lines.length || !online) return;
+    if (!ticket.server || orderBlocked || readOnly || !lines.length) return;
     setSending(true);
     try {
-      // POS-6 gelene dek gönderme noktası POS-4'ün kayda geçirme işlemidir.
+      // Kira bırakılınca sunucu taslakları kayda geçirir.
       ticket.adopt(await lease.sendOrder(ticket.server.id));
       if (settings.afterOrder === 'PIN') onLock();
-      else if (settings.afterOrder === 'STAY') {
+      else if (settings.afterOrder === 'STAY' || !onFloor || !tableMode) {
         await lease.retry();
-        setNotice({ severity: 'success', text: 'Sipariş kayda geçti.' });
+        setNotice({ severity: 'success', text: tr('Sipariş kayda geçti.', 'Order saved.') });
       } else onFloor?.();
     } catch (e) { fail(e); }
     finally { setSending(false); }
@@ -1259,7 +1313,8 @@ export function SaleScreen({
         online={online}
         onOpenTickets={() => void showDrawer('OPEN')}
         onRecent={() => void showDrawer('RECENT')}
-        onLock={onLock}
+        onDelivery={delivery}
+        onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masa', 'Table') : tr('Hızlı satış', 'Quick sale')}
         liveStatus={live?.status}
         onFloor={backToFloor}
@@ -1317,7 +1372,7 @@ export function SaleScreen({
         <TicketPanel
           timeZone={pkg?.terminal?.timezone}
           pendingLines={pendingLines}
-          ticket={en && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view}
+          ticket={language !== 'tr' && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view}
           methods={payments.fast}
           confirmPayment={settings.confirmPayment}
           fKeys={payments.fKeys}
@@ -1328,6 +1383,7 @@ export function SaleScreen({
           onSelectLine={setSelectedLineId}
           onQuantity={changeQty}
           onRemove={removeLine}
+          onVoid={opsCtl.available ? opsCtl.openRemove : undefined}
           onEdit={editLine}
           onNote={(l) => {
             setNoteError(null);
@@ -1338,7 +1394,8 @@ export function SaleScreen({
           onEditQuantity={editKg}
           onPay={quickPay}
           onCustomer={() => setCustomerOpen(true)}
-          onHold={hold}
+          onHold={basket.length ? () => requestLeave(hold) : hold}
+          onSend={!tableMode && basket.length && !orderBlocked && !readOnly ? () => void sendOrder() : undefined}
           onClear={askClear}
           busy={ticket.busy}
           readOnly={readOnly}
@@ -1349,8 +1406,18 @@ export function SaleScreen({
           onLineActions={opsCtl.available ? (l) => lineActions(l) : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
-          headerAction={
-            opsOn ? (
+          headerAction={<>
+            {ticket.server?.status === 'OPEN' && <>
+              <IconButton aria-label={tr('Yazdır', 'Print')} aria-haspopup="dialog" disabled={!online || ticket.server.localOnly || readOnly || ticket.busy} onClick={() => setKitchenOpen(true)} sx={{ width: 44, height: 44 }}>
+                <PrintOutlinedIcon />
+              </IconButton>
+              {loyalty && !!lines.length && (ticket.server.remaining ?? 1) > 0 &&
+                <IconButton aria-label={tr('Sadakat kullan', 'Use loyalty')} aria-haspopup="dialog" disabled={readOnly || ticket.busy || !!payHint}
+                  onClick={() => ticket.server?.customerLabel ? quickPay(loyalty) : setCustomerOpen(true)} sx={{ width: 44, height: 44 }}>
+                  <CardGiftcardOutlinedIcon />
+                </IconButton>}
+            </>}
+            {opsOn && (
               <>
                 <IconButton aria-label={ticket.server?.ticketNote ? 'Adisyon notunu düzenle' : 'Adisyon notu ekle'} aria-haspopup="dialog"
                   onClick={opsCtl.openTicketNote} disabled={!!opsCtl.blocked || ticket.busy}
@@ -1365,8 +1432,8 @@ export function SaleScreen({
                 </span>
               </Tooltip>
               </>
-            ) : undefined
-          }
+            )}
+          </>}
           context={
             <>
               {ticket.server && !ticket.server.localOnly && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN' && online} />}
@@ -1429,13 +1496,14 @@ export function SaleScreen({
           footer={
             tableMode ? (
               <TableFooter
-                busy={ticket.busy}
+                busy={orderBlocked}
                 readOnly={readOnly}
                 billRequested={!!ticket.server?.billRequestedAt}
                 hasLines={lines.length > 0}
                 canClear={!!ticket.server}
                 afterOrder={settings.afterOrder}
                 onBill={requestBill}
+                basket={!!basket.length}
                 onSave={() => void saveAndLeave()}
                 onClear={askClear}
               />
@@ -1445,11 +1513,11 @@ export function SaleScreen({
       </Box>
 
       {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
-      <TerminalTools onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
+      <TerminalTools initialTool={initialTool} onFloor={backToFloor} onDelivery={delivery} onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
       {phone && <Box component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 0.5, p: 0.5, pb: 'max(4px, env(safe-area-inset-bottom))', bgcolor: ds.surface }}>
         <Button sx={{ minHeight: 48 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
-        <Button sx={{ minHeight: 48 }} variant="outlined" onClick={() => setReceipt(!receipt)}>{receipt ? tr('Ürünler', 'Products') : tr('Adisyon', 'Ticket') + ' ' + lines.length}</Button>
-        <Button sx={{ minHeight: 48 }} variant="contained" disabled={sending || !online || !tableMode || ticket.busy || !lines.length || readOnly} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
+        <Button sx={{ minHeight: 48 }} variant="outlined" onClick={() => setReceipt(!receipt)}>{receipt ? tr('Ürünler', 'Products') : tr('Adisyon', 'Ticket') + ' ' + lines.length + (basket.length ? ' · ' + tr('Sepet', 'Basket') + ' ' + basket.length + ' · ' + fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0)) : '')}</Button>
+        <Button sx={{ minHeight: 48 }} variant="contained" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
       {choice &&
@@ -1537,20 +1605,30 @@ export function SaleScreen({
         />
       )}
       <Dialog open={waiting && !!held} onClose={()=>setWaiting(false)}>
-        <DialogTitle>Bekleyen marş var</DialogTitle>
-        <DialogContent>{held?.name} için {held?.pending} kalem bekliyor. Atlanan marşın tutarı adisyonda kalır. İptalde kalemi seçip iptal veya zayi nedenini girin.</DialogContent>
+        <DialogTitle>{tr('Bekleyen marş var', 'Course pending')}</DialogTitle>
+        <DialogContent>{held?.name}{tr(' için ', ' · ')}{held?.pending} {tr('kalem', 'items')}. {tr('Atlanan marşın tutarı adisyonda kalır.', 'Skipping keeps the price.')}</DialogContent>
         <DialogActions sx={{flexWrap:'wrap'}}>
-          <Button onClick={()=>setWaiting(false)}>Vazgeç</Button>
-          <Button onClick={()=>{
-            setWaiting(false);
-            const line = lines.find(l=>kitchen?.lines.some(k=>k.course===held?.number && k.status==='HELD' && (k.parentLineId||k.lineId)===l.id));
-            if(line) opsCtl.openRemove(line);
-          }}>Kalemi iptal et</Button>
+          <Button onClick={()=>setWaiting(false)}>{tr('Vazgeç', 'Cancel')}</Button>
+          {held && heldLines(held.number).map(line => <Button key={line.id} color="error" disabled={readOnly || !opsCtl.available || ticket.busy}
+            onClick={() => { setWaiting(false); opsCtl.openRemove(line); }}>
+            {tr('Kalemi iptal et', 'Void item')} · {line.name}
+          </Button>)}
           {held && <>
-            <Button onClick={()=>{setWaiting(false);void send({type:'SKIP_COURSE',course:held.number}).then(station.refresh,fail);}}>Atla</Button>
-            <Button onClick={()=>{setWaiting(false);void send({type:'FIRE_COURSE',course:held.number}).then(station.refresh,fail);}}>Gönder</Button>
+            <Button onClick={()=>{setWaiting(false);void send({type:'SKIP_COURSE',course:held.number}).then(station.refresh,fail);}}>{tr('Atla', 'Skip')}</Button>
+            <Button onClick={()=>{setWaiting(false);void send({type:'FIRE_COURSE',course:held.number}).then(station.refresh,fail);}}>{tr('Gönder', 'Send')}</Button>
           </>}
         </DialogActions>
+      </Dialog>
+      <Dialog open={!!leave || sending} onClose={sending ? undefined : () => setLeave(undefined)}>
+        <DialogTitle>{leave ? tr('Gönderilmemiş kalemler', 'Unsaved items') : tr('Kaydediliyor…', 'Saving…')}</DialogTitle>
+        {leave && <>
+          <DialogContent>{basket.map(l => <div key={l.id}>{l.quantity} × {l.name}</div>)}</DialogContent>
+          <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
+            <Button disabled={sending} onClick={() => setLeave(undefined)}>{tr('Vazgeç', 'Cancel')}</Button>
+            <Button color="error" disabled={orderBlocked || readOnly || basket.some(l => !opsCtl.isDraft(l))} onClick={() => void decideLeave(true)}>{tr('Sil ve çık', 'Discard and leave')}</Button>
+            <Button variant="contained" disabled={orderBlocked || readOnly} onClick={() => void decideLeave(false)}>{tr('Onayla ve çık', 'Send and leave')}</Button>
+          </DialogActions>
+        </>}
       </Dialog>
       {payments.layer}
       <GuestDialog
@@ -1598,7 +1676,10 @@ export function SaleScreen({
         activeId={activeId}
         now={now}
         onClose={() => setDrawer(null)}
-        onResume={(t) => void resume(t)}
+        onResume={(t) => {
+          setDrawer(null);
+          if (t.id !== activeId) requestLeave(() => void resume(t));
+        }}
         onRefund={payAllowed ? (t) => { setDrawer(null); netGate('iade', () => payments.refund(t))(); } : undefined}
         onReopen={payAllowed ? (t) => { setDrawer(null); netGate('yeniden açma', () => payments.reopen(t))(); } : undefined}
       />

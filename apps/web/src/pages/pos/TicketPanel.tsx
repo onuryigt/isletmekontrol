@@ -1,4 +1,5 @@
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
+import { PaidOpenWarning } from './PaidOpenWarning';
 import { useLanguage } from './terminalLanguage';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -46,6 +47,7 @@ export function TicketPanel({
   onSelectLine,
   onQuantity,
   onRemove,
+  onVoid,
   onEdit,
   onNote,
   isEditable,
@@ -54,6 +56,7 @@ export function TicketPanel({
   onPay,
   onCustomer,
   onHold,
+  onSend,
   onClear,
   busy,
   readOnly = false,
@@ -81,6 +84,7 @@ export function TicketPanel({
   onSelectLine(id: string | null): void;
   onQuantity(line: ViewLine, delta: number): void;
   onRemove(line: ViewLine): void;
+  onVoid?(line: ViewLine, quantity?: number): void;
   /** Seçimli kalemin seçimini düzenle (UPDATE_LINE). */
   onEdit?(line: ViewLine): void;
   /** Kalem notu (SET_NOTE). */
@@ -94,6 +98,7 @@ export function TicketPanel({
   onPay(method: Method): void;
   onCustomer(): void;
   onHold(): void;
+  onSend?(): void;
   onClear(): void;
   busy: boolean;
   // ---- POS-3 ----
@@ -140,6 +145,24 @@ export function TicketPanel({
   const ds = useDs();
   const ring = useFocusRing();
   const lines = ticket?.lines ?? [];
+  const [tab, setTab] = useState<'basket' | 'history' | 'all'>();
+  const [units, setUnits] = useState<string>();
+  const draft = (l: ViewLine) => !l.sent;
+  const basket = lines.filter(draft);
+  const history = lines.length - basket.length;
+  const selectedTab = tab ?? (basket.length && history ? 'all' : basket.length ? 'basket' : 'history');
+  const separate = lines.some(l => l.sent !== undefined || l.queued);
+  const shown = separate && selectedTab !== 'all' ? lines.filter(l => !!draft(l) === (selectedTab === 'basket')) : lines;
+  const lastTap = useRef({ id: '', at: 0 });
+  const editTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(editTimer.current), [ticket?.id, locked, busy]);
+  const previous = useRef({ id: ticket?.id, count: basket.length });
+  useEffect(() => {
+    const last = previous.current;
+    setTab(ticket?.id === last.id && basket.length > last.count ? 'basket' : undefined);
+    setUnits(undefined);
+    previous.current = { id: ticket?.id, count: basket.length };
+  }, [ticket?.id, basket.length]);
   const hasLines = lines.length > 0;
   const total = ticket?.total ?? 0;
   const tax = ticket?.taxTotal ?? 0;
@@ -171,6 +194,7 @@ export function TicketPanel({
       aria-label="Adisyon"
       sx={{
         minHeight: 0,
+        overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',
         bgcolor: ds.surface,
@@ -178,8 +202,8 @@ export function TicketPanel({
         borderTop: { xs: `1px solid ${ds.line}`, md: 0 },
       }}
     >
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1 }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ flex: 1, minWidth: 104 }}>
           <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18 }} noWrap>
           {title ?? (ticket?.number ? `${t('Adisyon', 'Ticket')} #${ticket.number}` : t('Yeni satış', 'New sale'))}
           </Typography>
@@ -210,12 +234,21 @@ export function TicketPanel({
         {headerAction}
       </Stack>
       {context}
+      {separate && <Box role="tablist" aria-label={t('Adisyon', 'Ticket')} sx={{ display: 'flex', px: 1, gap: 1 }}>
+        {!!basket.length && !!history && <Button role="tab" aria-selected={selectedTab === 'all'} onClick={() => { setTab('all'); onSelectLine(null); }}>{t('Tümü', 'All')}</Button>}
+        {(['basket', 'history'] as const).map(key => <Button key={key} role="tab" aria-selected={selectedTab === key}
+          color={key === 'basket' ? 'warning' : 'inherit'} variant={selectedTab === key ? 'outlined' : 'text'}
+          sx={{ flex: 1, minHeight: 48, bgcolor: key === 'basket' && basket.length ? ds.warnSoft : undefined }}
+          onClick={() => { setTab(key); onSelectLine(null); }}>
+          {key === 'basket' ? t('Sepet', 'Basket') + ' · ' + basket.length : t('Geçmiş', 'History') + ' · ' + history}
+        </Button>)}
+      </Box>}
       {!!ticket?.promotions?.some((n) => n.selected) && <SelectedPromotions notes={ticket.promotions} onOpen={locked ? undefined : onPromotions} />}
 
       <Box sx={{ flex: 1, minHeight: { xs: 120, md: 240 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', borderTop: `1px solid ${ds.line}` }}>
-        {hasLines ? (
+        {shown.length ? (
           <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-            {lines.map((l) => {
+            {shown.map((l) => {
               const selected = l.id === selectedLineId;
               const editable = !!onEdit && !!isEditable?.(l) && !l.pending && !locked;
               const rows = childRows(l.children ?? []);
@@ -240,7 +273,7 @@ export function TicketPanel({
                     px: 1.5,
                     py: 1,
                     borderBottom: `1px solid ${ds.line}`,
-                    bgcolor: selected ? ds.accentSoft : 'transparent',
+                    bgcolor: selected ? ds.accentSoft : separate && draft(l) ? ds.warnSoft : 'transparent',
                     boxShadow: selected ? `inset 3px 0 0 ${ds.accent}` : 'none',
                     opacity: l.pending ? 0.6 : 1,
                     // Kısa ekranda seçili olmayan kalemin düğme satırı gizlenir (dokununca seçilir; uzun basış menüyü açar).
@@ -249,9 +282,19 @@ export function TicketPanel({
                 >
                   <ButtonBase
                     onClick={() => {
+                      clearTimeout(editTimer.current);
+                      const at = Date.now();
+                      if (onVoid && !busy && lastTap.current.id === l.id && at - lastTap.current.at < 350) {
+                        lastTap.current.id = '';
+                        onVoid(l);
+                        return;
+                      }
+                      lastTap.current = { id: l.id, at };
                       if (editable) {
                         onSelectLine(l.id);
-                        onEdit!(l);
+                        // İkinci dokunuşta düzenleme penceresi iptal kararının önüne geçmesin.
+                        if (onVoid) editTimer.current = setTimeout(() => onEdit!(l), 350);
+                        else onEdit!(l);
                       } else onSelectLine(selected ? null : l.id);
                     }}
                     disabled={l.pending || locked}
@@ -319,6 +362,8 @@ export function TicketPanel({
                         </IconButton>
                       </>
                     )}
+                    {onVoid && !isKg && Number.isInteger(l.quantity) && l.quantity > 1 &&
+                      <Button size="small" aria-expanded={units === l.id} onClick={() => setUnits(units === l.id ? undefined : l.id)}>{t('Tek tek', 'Units')}</Button>}
                     <Box sx={{ flex: 1 }} />
                     {selected && (
                       // Dokunulabilir görünmesin diye düz yazı (kısayollar düğmelerde aria-keyshortcuts ile).
@@ -345,6 +390,7 @@ export function TicketPanel({
                       <DeleteOutlineIcon />
                     </IconButton>
                   </Stack>
+                  {units === l.id && onVoid && <UnitList line={l} disabled={busy || locked || !!l.pending} onVoid={() => onVoid(l, 1)} />}
                 </LineItem>
               );
             })}
@@ -353,7 +399,7 @@ export function TicketPanel({
           <Box sx={{ height: ticket?.removed?.length ? 'auto' : '100%', minHeight: 120, display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, color: ds.ink3 }}>
             <Box>
               <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
-                {t('Adisyon boş', 'Empty ticket')}
+                {hasLines ? (selectedTab === 'basket' ? t('Sepet boş', 'Empty basket') : t('Gönderilmiş ürün yok', 'No sent items')) : t('Adisyon boş', 'Empty ticket')}
               </Typography>
               <Typography variant="body2">{t('Ürüne dokunun ya da barkod okutun.', 'Tap a product or scan a barcode.')}</Typography>
             </Box>
@@ -419,13 +465,14 @@ export function TicketPanel({
             </Typography>
           </Box>
         )}
+        {settled && pending === 0 && paid > 0 && <PaidOpenWarning />}
         {!canPay ? (
           <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 0.5 }}>
             {t('Bu terminal ödeme almaz. Hesabı isteyin, ödeme kasada alınır.', 'Request the bill here. Take payment at the register.')}
           </Typography>
         ) : settled && onCloseTicket ? (
           <Button variant="contained" color="success" fullWidth onClick={onCloseTicket} disabled={busy || locked || pending > 0 || !!offlineHint} sx={{ minHeight: 56, fontSize: 16, fontWeight: 700 }}>
-            Adisyonu kapat
+            {t('Adisyonu kapat', 'Close ticket')}
           </Button>
         ) : methods.length || onPayScreen ? (
           <>
@@ -480,7 +527,7 @@ export function TicketPanel({
                   sx={{ minHeight: 56, fontSize: 16, fontWeight: 700, justifyContent: 'space-between', gridColumn: '1 / -1', borderColor: ds.line2, ...ring }}
                   endIcon={<Kbd>F7</Kbd>}
                 >
-                  {sorted.length ? 'Böl / diğer' : 'Ödeme al'}
+                  {sorted.length ? t('Böl / diğer', 'Split / other') : t('Ödeme al', 'Take payment')}
                 </Button>
               )}
             </Box>
@@ -498,6 +545,9 @@ export function TicketPanel({
         )}
         {footer ?? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1, mt: 1 }}>
+            {onSend && <Button sx={{ gridColumn: '1 / -1', minHeight: 48 }} variant="contained" onClick={onSend} disabled={busy || locked}>
+              {t('Adisyona ekle', 'Add to ticket')}
+            </Button>}
             <Button variant="outlined" color="inherit" onClick={onHold} disabled={!hasLines || busy} sx={{ borderColor: ds.line2, minHeight: 44 }}>
               {t('Beklet', 'Hold')}
             </Button>
@@ -561,3 +611,16 @@ const sinceText = (min: number | null) => (min === null ? '' : min < 1 ? 'az ön
 const hasAdjustments = (t: TicketView) => t.subtotal !== undefined && !!((t.treatTotal ?? 0) || (t.discountTotal ?? 0) || (t.serviceChargeTotal ?? 0) || (t.promoTotal ?? 0) || t.promotions?.length);
 
 const qtyBtn = (border: string) => ({ border: `1px solid ${border}`, borderRadius: '10px', width: 44, height: 44 });
+
+/** Büyük toplu girişte binlerce düğme oluşturma. Her seçim aynı kalemin tek adetlik iptal akışını açar. */
+function UnitList({ line, disabled, onVoid }: { line: ViewLine; disabled: boolean; onVoid(): void }) {
+  const [count, setCount] = useState(10);
+  const { t } = useLanguage();
+  return <Box sx={{ gridColumn: '1 / -1' }}>
+    {Array.from({ length: Math.min(count, line.quantity) }, (_, i) =>
+      <Button key={i} disabled={disabled} sx={{ minHeight: 48 }} onClick={onVoid}>
+        {i + 1} · {line.name} · {t('Kalemi iptal et', 'Void item')}
+      </Button>)}
+    {count < line.quantity && <Button onClick={() => setCount(n => n + 10)}>+10</Button>}
+  </Box>;
+}

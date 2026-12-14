@@ -105,6 +105,7 @@ export function TableFooter({
   afterOrder,
   onBill,
   onSave,
+  basket,
   onClear,
 }: {
   busy: boolean;
@@ -115,6 +116,7 @@ export function TableFooter({
   afterOrder: PosSettingsValues['afterOrder'];
   onBill(): void;
   onSave(): void;
+  basket?: boolean;
   onClear(): void;
 }) {
   const { t } = useLanguage();
@@ -135,8 +137,8 @@ export function TableFooter({
       >
         {billRequested ? t('Hesap istendi', 'Bill requested') : t('Hesap iste', 'Request bill')}
       </Button>
-      <Button variant="contained" color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy} title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`} aria-label={`Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
-        {t('Kaydet', 'Save')}
+      <Button variant="contained" color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy} title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`} aria-label={basket ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`} sx={{ minHeight: 48, whiteSpace: 'normal', px: 0.5 }}>
+        {basket ? t('Adisyona ekle', 'Add to ticket') : t('Kaydet', 'Save')}
       </Button>
     </Box>
   );

@@ -36,7 +36,13 @@ export interface ColorRule {
   color: string;
 }
 
+export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+export type PosLanguage = typeof POS_LANGUAGES[number];
+
 export interface PosSettingsValues {
+  /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
+  languages: PosLanguage[];
+  selfServiceTable: string;
   /** Masalı satış açık mı. */
   tableSales: boolean;
   /** Hızlı (masasız) satış açık mı. */
@@ -124,6 +130,8 @@ export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
 export type ColorBase = (typeof COLOR_BASES)[number];
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
+  languages: [...POS_LANGUAGES],
+  selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,
   startPage: 'TABLES',
@@ -235,7 +243,15 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
     if (v === null || v === undefined) continue;
     const key = k as SettingKey;
     const def = DEFAULT_SETTINGS[key];
-    if (key === 'colorRules') out[key] = normalizeColorRules(v);
+    if (key === 'languages') {
+      if (!Array.isArray(v) || !v.length || new Set(v).size !== v.length || !v.every(x => POS_LANGUAGES.includes(x))) {
+        throw new SettingsError('En az bir dil seçin. Her dil yalnız bir kez seçilebilir.');
+      }
+      out[key] = [...v];
+    } else if (key === 'selfServiceTable') {
+      if (typeof v !== 'string' || v.length > 160) throw new SettingsError('Self Servis masa adı en çok 160 karakter olmalı.');
+      out[key] = v.trim();
+    } else if (key === 'colorRules') out[key] = normalizeColorRules(v);
     else if (key === 'tipPresets') out[key] = normalizeTipPresets(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {

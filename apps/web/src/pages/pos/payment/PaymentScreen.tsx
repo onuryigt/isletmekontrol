@@ -9,6 +9,7 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
+import { PaidOpenWarning } from '../PaidOpenWarning';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, TextField, Typography } from '@mui/material';
@@ -319,6 +320,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           {/* Sağ: özet, tutar, tuş takımı, yöntemler */}
           <Box sx={{ minHeight: 0, overflow: 'auto', p: 2, order: { xs: 1, md: 2 } }}>
             <Stack spacing={1.5} sx={{ maxWidth: 560, mx: 'auto' }}>
+              {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
               <Box component="dl" aria-label="Ödeme özeti" sx={{ m: 0, position: 'sticky', top: -16, zIndex: 2, pt: 0.5, pb: 0.5, bgcolor: ds.bg, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 1, '& > div': { p: 1, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }, '& dt': { fontSize: 12, color: ds.ink2, fontWeight: 600 }, '& dd': { m: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }}>
                 <div>
                   <dt>Seçilen</dt>

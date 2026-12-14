@@ -109,6 +109,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…1300`–`1399` | POS-8 kasa vardiyası ve gün sonu | dalda, `1300` |
 | `…1400`–`1499` | POS-9 ÖKC ve satış e-belgesi | dalda, `1400` ve gün sonu bağlantısı `1410` |
 | `…1500`–`1599` | POS-10c uzaktan onay, el terminali | main'de |
+| `…1600` | E08 terminal ve satış | ayrıldı, JSON ayarları ve mevcut kayıtlar kullanılıyor |
 
 POS-10b için `…1150` önerilir. Bir bant kullanılmadan önce bu tabloya yazın.
 

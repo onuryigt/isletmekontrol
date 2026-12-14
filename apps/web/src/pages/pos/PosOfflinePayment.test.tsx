@@ -8,7 +8,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ITEM_CAY, ITEM_TOST, offlineServer, renderPos } from './offlineTestKit';
+import { ITEM_CAY, ITEM_TOST, offlineServer, pkg, renderPos } from './offlineTestKit';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -19,6 +19,59 @@ const indicator = (re: RegExp, timeout?: number) => screen.findByRole('button', 
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
 describe('çevrimdışı nakit ödeme (POS-10b)', () => {
+  it('D·E7 · kısmi tahsilattan sonra çevrimdışı kapanış yalnız son nakdin para üstünü gösterir', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Tost, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Beklet' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Beklet' }));
+    const [ticket] = srv.tickets.values();
+    srv.otherDevice(ticket.id, { type: 'PAY', paymentMethodId: pkg.paymentMethods[0].id, amount: 1000, tendered: 2000 });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: `Adisyon #${ticket.number} devam et` }));
+    expect(await screen.findByLabelText('Kalan')).toHaveTextContent('₺50,00');
+
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    srv.net.down = true;
+    await userEvent.click(tea);
+    await indicator(/^Bağlantı: Çevrimdışı/);
+    await waitFor(() => expect(screen.getByLabelText('Kalan')).toHaveTextContent('₺65,00'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    await userEvent.keyboard('{F8}');
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(dialog).getByRole('button', { name: '₺100,00 alındı' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺35,00');
+    srv.net.down = false;
+    await waitFor(() => expect(srv.tickets.get(ticket.id)?.status).toBe('PAID'));
+    expect(srv.tickets.get(ticket.id)?.payments.map(p => p.change)).toEqual([1000, 3500]);
+    expect(srv.applied.filter(c => c.type === 'PAY' && c.offline)).toHaveLength(1);
+  });
+
+  it('A·S-02, A·S-06 · kesikken iki paket kısayolu da kapalıdır, bekletilen sepet kuyruktan geri açılır', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    const item = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    srv.net.down = true;
+    await userEvent.click(item);
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+    await screen.findByText('Kuyrukta');
+    expect(screen.getByRole('tab', { name: 'Sepet · 1' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Paket servis (İnternet gerekli)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Paket servis' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Beklet' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Beklet' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon Ç-1 devam et' }));
+    expect(await screen.findByLabelText('Toplam')).toHaveTextContent('₺15,00');
+    expect(await screen.findByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    expect(srv.opens).toHaveLength(1);
+  });
+
   it('kesikken nakit alınır, para üstü cihazda gösterilir, adisyon "Kapandı (kuyrukta)" olur; bağlantı gelince tek ödeme satırı ve kapanmış adisyon', async () => {
     const srv = offlineServer({ replay: true });
     renderPos(srv, { signedIn: true });

@@ -6,25 +6,38 @@ import { ApprovalDialog } from './ApprovalDialog';
 import { actions, type RequestRow, states } from './approvals';
 import type { LiveHub } from './floorHooks';
 import { useOnline } from './hooks';
+import { useOfflineOptional } from './offline/OfflineContext';
 import type { PosApi, TerminalWork } from './posApi';
+import { AttendanceCode, AttendanceList } from './AttendancePanel';
+import { branchTime } from '../../lib/posD1a';
+import { shellNav } from './PosShell';
+import { LanguagePicker } from './LanguagePicker';
 import { useLanguage } from './terminalLanguage';
 
-export function TerminalTools({ api, live, ticketId, onFatal, onPending, onPendingTickets }: {
+export type Tool = 'tasks' | 'shift';
+export type Destination = Tool | 'floor' | 'delivery' | 'cash' | 'expense' | 'kitchen';
+
+export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api, live, ticketId, onFatal, onPending, onPendingTickets }: {
+  initialTool?: Tool;
+  onFloor?(): void;
+  onDelivery?(): void;
+  delivery?: boolean;
   onPendingTickets?(ids: ReadonlySet<string>): void;
   onPending?(ids: string[]): void;
   api: PosApi; live: LiveHub; ticketId?: string; onFatal(e: unknown): boolean;
 }) {
   const [rows, setRows] = useState<RequestRow[]>([]);
   const [work, setWork] = useState<TerminalWork>();
-  const [open, setOpen] = useState<'tasks' | 'approvals' | 'shift'>();
+  const [open, setOpen] = useState<Tool | 'approvals' | undefined>(initialTool);
   const [tab, setTab] = useState(1);
   const [detail, setDetail] = useState('');
   const [pin, setPin] = useState<RequestRow>();
   const [workError, setWorkError] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const online = useOnline();
-  const { t, toggle } = useLanguage();
+  const offline = useOfflineOptional()?.offline;
+  const online = useOnline() && !offline;
+  const { t } = useLanguage();
   const seq = useRef(0);
   const refresh = useCallback(async () => {
     const n = ++seq.current;
@@ -72,13 +85,15 @@ export function TerminalTools({ api, live, ticketId, onFatal, onPending, onPendi
   const close = () => { setOpen(undefined); setError(''); };
   const waiting = current.length ? t('Onay bekliyor', 'Pending') : t('Onaylar', 'Approvals');
   return <>
-    <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', overflowX: 'auto', '& button': { minHeight: 48, flex: 1, fontSize: 13, px: 0.5 } }}>
+    <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))', sm: 'repeat(5,minmax(0,1fr)) auto' }, '& button': { minHeight: 48, minWidth: 0, fontSize: 13, px: 0.5, lineHeight: 1.15, overflowWrap: 'anywhere' } }}>
+      <Button color="inherit" disabled={!onFloor} aria-label={t('Masalar sekmesi', 'Tables tab')} onClick={onFloor}>{t('Masalar', 'Tables')}</Button>
+      <Button color="inherit" onClick={() => { loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>
+      <Button color="inherit" onClick={() => { loadWork(); setOpen('shift'); }}> <span aria-hidden>QR&nbsp;</span>{t('Mesai', 'Shift')} {work && work.present + '/' + work.onBreak}</Button>
+      <Button color="inherit" disabled={!online} aria-current={delivery ? 'page' : undefined} onClick={onDelivery ?? (() => shellNav.go('/satis/paket'))}>{t('Paket servis', 'Delivery')}</Button>
       <Button color={pending.length ? 'warning' : 'inherit'} onClick={() => { setTab(current.length ? 0 : pending.some(r => r.canDecide) ? 2 : 1); setOpen('approvals'); if (online) void refresh(); }}>
         {waiting} {pending.length}
       </Button>
-      <Button color="inherit" onClick={() => { loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>
-      <Button color="inherit" onClick={() => { loadWork(); setOpen('shift'); }}>{t('Mesai', 'Shift')} {work && work.present + '/' + work.onBreak}</Button>
-      <Button sx={{ maxWidth: 55 }} onClick={toggle}>{t('EN', 'TR')}</Button>
+      <LanguagePicker compact />
     </Stack>
     {notice && <Alert sx={{ position: 'fixed', top: 4, right: 4, zIndex: 1200 }} onClose={() => setNotice('')}>{notice}</Alert>}
     <Dialog open={!!open} onClose={close} fullWidth>
@@ -97,13 +112,17 @@ export function TerminalTools({ api, live, ticketId, onFatal, onPending, onPendi
         </Stack>}
         {open === 'tasks' && <Stack spacing={2}>
           {!work?.tasks.length && <Typography>{t('Bekleyen görev yok.', 'No tasks due.')}</Typography>}
-          {work?.tasks.map(task => <Task key={task.id} task={task} api={api} reload={loadWork} />)}
-          <Button href="/m/gorevler" target="_blank">{t('Telefonda görevler ve kontrol listeleri', 'Open tasks and checklists on your phone')}</Button>
+          {work?.tasks.map(task => <Task timezone={work.timezone} key={task.id} task={task} api={api} reload={loadWork} />)}
+          {!!work?.completed?.length && <Typography fontWeight={700}>{t('Bugün tamamlananlar', 'Completed today')}</Typography>}
+          {work?.completed?.map(task => <Typography key={task.id}>{task.title} · {task.by ?? '—'} · {task.dueAt ? branchTime(task.dueAt, work.timezone) + ' → ' : ''}{branchTime(task.at, work.timezone)}</Typography>)}
+          <Button href="/m/gorevler"  target="_blank">{t('Telefonda görevler ve kontrol listeleri', 'Open tasks and checklists on your phone')}</Button>
         </Stack>}
         {open === 'shift' && <Stack spacing={1}>
           <Typography>{t('İçeride', 'Present')} {work?.present} · {t('Molada', 'On break')} {work?.onBreak}</Typography>
           {work?.start && <Button onClick={() => void api.clockIn().then(loadWork, e => setWorkError(errorText(e)))}>{t('Mesaiyi başlat', 'Clock in')}</Button>}
-          <Button href="/m/qr" target="_blank">{t('QR ile giriş, çıkış ve mola', 'Scan a QR code to clock in, clock out or take a break')}</Button>
+          <AttendanceCode api={api} />
+          {work && <AttendanceList work={work} />}
+          <Button href="/m/qr"  target="_blank">{t('QR ile giriş, çıkış ve mola', 'Scan a QR code to clock in, clock out or take a break')}</Button>
           <Button href="/m/vardiya" target="_blank">{t('Vardiyam', 'My shift')}</Button>
           <Button href="/panel/giris-cikis" target="_blank">{t('Personel giriş ve çıkışları', 'Staff attendance')}</Button>
         </Stack>}
@@ -116,7 +135,7 @@ export function TerminalTools({ api, live, ticketId, onFatal, onPending, onPendi
   </>;
 }
 
-function Task({ task, api, reload }: { task: TerminalWork['tasks'][number]; api: PosApi; reload(): void }) {
+function Task({ task, api, reload, timezone }: { timezone?: string; task: TerminalWork['tasks'][number]; api: PosApi; reload(): void }) {
   const { t } = useLanguage();
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<File>();
@@ -132,7 +151,7 @@ function Task({ task, api, reload }: { task: TerminalWork['tasks'][number]; api:
     finally { setBusy(false); }
   }
   return <Stack spacing={1}>
-    <Typography fontWeight={700}>{task.title}</Typography>
+    <Typography fontWeight={700}>{task.title}{task.dueAt && ' · ' + branchTime(task.dueAt, timezone)}</Typography>
     {!!task.checklist.length && <Button href="/m/gorevler" target="_blank">{t('Kontrol listesini aç', 'Open checklist')}</Button>}
     <TextField label={t('Yanıt', 'Response')} required={task.noteRequired} value={note} onChange={e => setNote(e.target.value)} />
     <Button component="label">{photo?.name || (task.photoRequired ? t('Fotoğraf gerekli', 'Photo required') : t('Fotoğraf ekle', 'Add photo'))}

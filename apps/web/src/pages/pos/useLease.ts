@@ -1,6 +1,6 @@
 /**
  * POS-3: adisyonun düzenleme kirası (kilit). Ekranda açık adisyon için kira
- * alınır ve 20 sn'de bir yenilenir (sunucuda 60 sn). Başka personel
+ * alınır ve 4 sn'de bir yenilenir (sunucuda 60 sn). Başka personel
  * düzenliyorsa ekran salt okunur olur ve kimin, hangi terminalde
  * düzenlediği gösterilir; yetkili kişi "Devral" ile alır. Adisyondan
  * çıkınca kira bırakılır. Devralma bildirimi canlı akıştan gelir.
@@ -19,7 +19,7 @@ import type { LiveHub } from './floorHooks';
 import { useOfflineOptional } from './offline/OfflineContext';
 import type { PosApi } from './posApi';
 
-export const LEASE_RENEW_MS = 20_000;
+export const LEASE_RENEW_MS = 4_000;
 
 export interface ReadOnlyReason {
   kind: 'locked' | 'taken';
@@ -46,6 +46,9 @@ export function useLease(
   const id = ticket && ticket.status === 'OPEN' ? ticket.id : null;
   const optsRef = useRef(opts);
   optsRef.current = opts;
+  const releasing = useRef(false);
+  const generation = useRef(0);
+  const acquiring = useRef<number | undefined>(undefined);
   const held = useRef<string | null>(null);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
@@ -56,13 +59,18 @@ export function useLease(
 
   const acquire = useCallback(
     async (ticketId: string, takeover = false) => {
+      if (releasing.current || offlineRef.current) return false;
+      const request = ++generation.current;
+      acquiring.current = request;
       try {
         const res = await api.lock(ticketId, takeover);
+        if (request !== generation.current) return false;
         held.current = ticketId;
         setReadOnly(null);
         optsRef.current.onTicket(res.ticket);
         return true;
       } catch (err) {
+        if (request !== generation.current) return false;
         const reason = lockedReason(err);
         if (reason) {
           held.current = null;
@@ -75,6 +83,8 @@ export function useLease(
         // Kapanmış adisyon ya da ağ hatası: kira alınamadı; komutlar sunucuda yine denetlenir.
         if (takeover) throw err;
         return false;
+      } finally {
+        if (acquiring.current === request) acquiring.current = undefined;
       }
     },
     [api],
@@ -82,17 +92,19 @@ export function useLease(
 
   // Adisyon değişince kira al; çıkınca bırak.
   useEffect(() => {
+    releasing.current = false;
     if (!id) return;
     setReadOnly(null);
     void acquire(id);
     const renew = setInterval(() => {
-      if (!readOnlyRef.current && !offlineRef.current) void acquire(id);
+      if (!readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
     }, optsRef.current.renewMs ?? LEASE_RENEW_MS);
     return () => {
+      generation.current++;
       clearInterval(renew);
       if (held.current === id) {
         held.current = null;
-        void api.unlock(id).catch(() => undefined);
+        if (!offlineRef.current) void api.unlock(id).catch(() => undefined);
       }
     };
   }, [id, api, acquire]);
@@ -111,6 +123,7 @@ export function useLease(
       live.subscribe((e) => {
         if (e.type === 'takeover' && e.ticketId && e.ticketId === id && e.terminalId === optsRef.current.terminalId) {
           held.current = null;
+          generation.current++;
           setReadOnly({ kind: 'taken', name: e.byName ?? null, terminalName: e.byTerminalName ?? null, sameStaff: e.sameStaff });
         }
       }),
@@ -131,26 +144,32 @@ export function useLease(
   const markLocked = useCallback((err: unknown) => {
     const reason = lockedReason(err);
     if (reason) {
+      generation.current++;
       held.current = null;
       setReadOnly(reason);
     }
     return !!reason;
   }, []);
 
-  const release = useCallback(async () => {
-    const current = held.current;
-    if (!current) return;
-    held.current = null;
-    await api.unlock(current).catch(() => undefined);
+  // Son komutun ardından yenilemeyi durdur. Eski kilit yanıtı yeni oturuma taşınmaz.
+  const sendOrder = useCallback(async (ticketId: string) => {
+    releasing.current = true;
+    const request = ++generation.current;
+    try {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      if (request !== generation.current) throw new Error('Adisyon kilidi değişti.');
+      const saved = await api.unlock(ticketId);
+      if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
+      if (held.current === ticketId) held.current = null;
+      return saved.ticket;
+    } finally {
+      releasing.current = false;
+    }
   }, [api]);
 
-  /** Gönderme başarılı olunca çıkış temizliği aynı kirayı ikinci kez bırakmaz. */
-  const sendOrder = useCallback(async (ticketId: string) => {
-    const saved = await api.unlock(ticketId);
-    if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
-    if (held.current === ticketId) held.current = null;
-    return saved.ticket;
-  }, [api]);
+  const release = useCallback(async () => {
+    if (held.current) await sendOrder(held.current);
+  }, [sendOrder]);
 
   return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
 }
