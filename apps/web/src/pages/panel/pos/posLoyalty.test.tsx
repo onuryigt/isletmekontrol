@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
+import { contrastRatio, loyaltyCardInk, POS_LOYALTY_COLORS } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -61,10 +62,17 @@ describe('Kasada sadakat', () => {
     expect(api.find('PUT', '/pos-admin/loyalty')).toHaveLength(1);
   }, 20000);
 
+  it('X-L03 hazır temalarda ve özel kart renginde yazı okunur', () => {
+    for (const bg of [...Object.values(POS_LOYALTY_COLORS), '#767676', '#777777']) {
+      expect(contrastRatio(loyaltyCardInk(bg), bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('X-L03 kart görünümü, üç önizleme, temalar, simgeler, konum, doğrulama ve QR', async () => {
     const user = userEvent.setup();
     const { api } = setup();
     await user.click(await screen.findByText('Kart görünümü'));
+    expect(screen.getByLabelText('Samsung arka planı')).toHaveValue(POS_LOYALTY_COLORS['Gece Yarısı']);
     await user.click(screen.getByLabelText('Tema'));
     expect(screen.getAllByRole('option')).toHaveLength(7);
     await user.click(screen.getByRole('option', { name: 'Nane' }));

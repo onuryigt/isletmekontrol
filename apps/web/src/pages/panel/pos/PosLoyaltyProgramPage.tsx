@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
+import { loyaltyCardInk, POS_LOYALTY_COLORS as themes } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import { LOYALTY_INVALIDATE, type LoyaltyProgram, useLoyaltyProgram } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
@@ -14,10 +15,6 @@ import { PosLoyaltyRecords } from './PosLoyaltyRecords';
 
 type Rule = { itemId: string; points: number };
 type Item = { id: string; name: string; price: number; menuCategoryId: string | null; menuCategory: { name: string } | null };
-const themes = {
-  Kahve: '#50342b', Latte: '#896142', Espresso: '#301e1a', Nane: '#0b655b',
-  'Gece Yarısı': '#172444', 'Viva Magenta': '#a61748', 'Cloud Dancer': '#e8ebed',
-};
 const icons = { Kahve: '☕', Pizza: '🍕', Lahmacun: '🫓', Şarap: '🍷', Restoran: '🍽', 'Kapaklı Bardak': '🥤' };
 const modes = { POINTS: 'Para puan', PRODUCT: 'Ürün puanı', STAMP: 'Damga', DISCOUNT: 'Yüzde indirim' };
 const steps = ['Mod seçimi', 'Kart görünümü', 'Puan kazandıracak ürünler', 'Ödül ürünleri'];
@@ -56,7 +53,7 @@ interface Setup {
 }
 const empty: Rules = {
   productMode: false, earn: [], rewards: [], theme: 'Kahve', icon: 'Kahve',
-  location: '', verifyEmail: false, appleLogo: '', samsungLogo: '', samsungColor: '#172444',
+  location: '', verifyEmail: false, appleLogo: '', samsungLogo: '', samsungColor: themes['Gece Yarısı'],
 };
 
 export function PosLoyaltyProgramPage() {
@@ -170,7 +167,7 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
           <Tabs value={preview} onChange={(_, n) => show(n)} variant="scrollable" aria-label="Kart önizlemesi">
             {['Web', 'Apple Wallet', 'Samsung Wallet'].map((t) => <Tab key={t} label={t} />)}
           </Tabs>
-          <Box sx={{ bgcolor: color, color: [1, 3, 5].reduce((a, i, n) => a + parseInt(color.slice(i, i + 2), 16) * [0.299, 0.587, 0.114][n], 0) > 150 ? '#151921' : '#fff', p: 2, my: 2, borderRadius: 3, overflowWrap: 'anywhere' }}>
+          <Box sx={{ bgcolor: color, color: loyaltyCardInk(color), p: 2, my: 2, borderRadius: 3, overflowWrap: 'anywhere' }}>
             {preview > 0 && logo.startsWith('data:image/png;base64,')
               ? <Box component="img" src={logo} alt={preview === 1 ? 'Apple kart logosu' : 'Samsung kart logosu'} sx={{ maxWidth: '100%', maxHeight: 56 }} />
               : <Typography fontWeight={700}>{logo || f.cardTitle || f.name}</Typography>}

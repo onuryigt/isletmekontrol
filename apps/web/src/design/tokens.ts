@@ -117,6 +117,15 @@ export function contrastRatio(a: string, b: string): number {
 /** POS-3: masa renk zamanlayıcısının varsayılan renkleri (uzun açık: sarı, çok uzun: kırmızı). */
 export const POS_TIMER_COLORS = { warn: '#E6A700', crit: '#D14343' } as const;
 
+/** Sadakat kartının kayıtlı teması panelin açık veya koyu görünümünden bağımsızdır. */
+export const POS_LOYALTY_COLORS = {
+  Kahve: '#50342b', Latte: '#896142', Espresso: '#301e1a', Nane: '#0b655b',
+  'Gece Yarısı': '#172444', 'Viva Magenta': '#a61748', 'Cloud Dancer': '#e8ebed',
+} as const;
+
+/** İşletmenin seçtiği özel zeminde de en az 4,5:1 karşıtlık sağla. */
+export const loyaltyCardInk = (bg: string) => contrastRatio(bg, lightTokens.buttonText) >= 4.5 ? lightTokens.buttonText : '#000000';
+
 /** TV'de şubenin seçtiği tema ve mutfak ekranında yerel gece kipi panel temasından bağımsızdır. */
 export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: string }> = {
   DARK: { bg: '#101820', ink: '#F4F6F9', ready: '#69EDA1' },

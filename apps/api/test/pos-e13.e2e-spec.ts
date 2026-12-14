@@ -92,12 +92,12 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     const reward = { type: 'PAY', paymentMethodId: points, mode: 'ITEMS', lines: [{ lineId: g.lines[0].id, quantity: 1 }] };
     const used = (await cmd(pos(), g, reward)).ticket;
     expect(await balance(m.id)).toBe(0);
-    await cmd(pos(), used, { type: 'REFUND', reason: 'Deneme iadesi' });
+    await cmd(pos(), used, { type: 'REFUND', reason: 'Müşteri iade etti', reasonNote: 'Deneme iadesi' });
     expect(await balance(m.id)).toBe(1002);
     await api(a).put(root).send(setup({ earn: [{ itemId: item, points: 10 }] })).expect(200);
-    const partial = (await cmd(pos(), paid, { type: 'REFUND', reason: 'Kısmi iade', lines: [{ lineId: paid.lines[0].id, quantity: 1 }] })).ticket;
+    const partial = (await cmd(pos(), paid, { type: 'REFUND', reason: 'Müşteri iade etti', reasonNote: 'Kısmi iade', lines: [{ lineId: paid.lines[0].id, quantity: 1 }] })).ticket;
     expect(await balance(m.id)).toBe(501);
-    await cmd(pos(), partial, { type: 'REFUND', reason: 'Kalan iade' });
+    await cmd(pos(), partial, { type: 'REFUND', reason: 'Müşteri iade etti', reasonNote: 'Kalan iade' });
     expect(await balance(m.id)).toBe(0);
     const records = (await api(a).get(root + '/records').query({ businessId: a.businessId, view: 'tickets', q: '#' + paid.number }).expect(200)).body;
     expect(records.items).toEqual([expect.objectContaining({ number: paid.number, mode: 'PRODUCT', points: 1002, refundedTotal: 4000 })]);
@@ -114,7 +114,11 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     expect(pending.body.items).toEqual([expect.objectContaining({ points: -1002 })]);
     const paid = (await cmd(pos(), mixed, { type: 'PAY', paymentMethodId: cash })).ticket;
     expect(await balance(m.id)).toBe(501);
-    await cmd(pos(), paid, { type: 'REFUND', reason: 'Ödül iadesi', lines });
+    const refunded = (await cmd(pos(), paid, { type: 'REFUND', reason: 'Müşteri iade etti', reasonNote: 'Ödül iadesi', lines })).ticket;
+    expect(refunded.payments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'LOYALTY', amount: 2000, refundedAmount: 2000 }),
+      expect.objectContaining({ kind: 'CASH', amount: 2000, refundedAmount: 0 }),
+    ]));
     expect(await balance(m.id)).toBe(1503);
     const after = await db.query('SELECT earned_total, redeemed_total FROM loyalty_members WHERE id=$1', [m.id]);
     expect(after.rows[0]).toEqual({ earned_total: 501, redeemed_total: 0 });
@@ -189,7 +193,7 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     }
     const trial = await ticket(item, 2);
     const pinned = (await cmd(pos(), trial, { type: 'PAY', mode: 'ITEMS', paymentMethodId: staff, lines: [{ lineId: trial.lines[0].id, quantity: 1 }], staffMembershipId: id, staffPin: '8642' })).ticket;
-    await cmd(pos(), pinned, { type: 'PAYMENT_VOID', paymentId: pinned.payments[0].id, reason: 'Deneme iptali' });
+    await cmd(pos(), pinned, { type: 'PAYMENT_VOID', paymentId: pinned.payments[0].id, reason: 'Diğer', reasonNote: 'Deneme iptali' });
     const denied = await request();
     await api(b, b).post(denied.path + '/reject').expect(404);
     expect((await api(manager).post(denied.path + '/reject').expect(200)).body.status).toBe('REJECTED');

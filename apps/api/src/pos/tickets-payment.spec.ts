@@ -4,7 +4,7 @@ import type { AfterOps } from './payments';
 import type { StaffCtx } from './pos-auth.service';
 import type { TicketCommandDto } from './pos.dto';
 import * as bridge from './sales-bridge';
-import { runOp, type OpsEnv } from './ticket-ops';
+import { runOp, takeReason, type OpsEnv } from './ticket-ops';
 import { PosTicketsService, type TicketView } from './tickets.service';
 
 const ctx = {
@@ -157,12 +157,24 @@ describe('ödeme sonrası kalem ve adisyon koruması', () => {
     const t = { id: 'kaynak', lines: [], payments: [{ status, kind: 'LOYALTY' }] };
     const target = { id: 'hedef', status: 'OPEN', lines: [], payments: [payment(targetStatus, 100)] };
     return {
-      ctx, t, now, dto: { ...command, type, targetTicketId: target.id }, live: [], top: [],
+      ctx, t, now, dto: { ...command, type, targetTicketId: target.id }, live: [], top: [], settings: { noteOnVoid: false },
       tx: { posOpsPolicy: { findUnique: async () => null }, posRemotePolicy: { findUnique: async () => null }, posReason: { findMany: async () => [] } },
       host: { load: async () => target, commitOther: async () => target },
       ticketData: {}, event: {}, effects: { others: [] },
     } as unknown as OpsEnv;
   }
+
+  it.each([
+    ['REFUND', 'Müşteri iade etti', 'Ödül iadesi'],
+    ['PAYMENT_VOID', 'Diğer', 'Deneme iptali'],
+  ] as const)('%s için sebep listeden seçilir, serbest metin açıklamaya yazılır', async (kind, reason, note) => {
+    const op = env(kind, 'SUCCESS');
+    op.dto.reason = note;
+    await expect(takeReason(op, kind)).rejects.toMatchObject({ status: 400, response: { code: 'POS_REASON_INVALID', kind } });
+    op.dto.reason = reason;
+    op.dto.reasonNote = note;
+    await expect(takeReason(op, kind)).resolves.toMatchObject({ reason, note });
+  });
 
   it.each([1000, 900])('toplu fiyat %i kuruş olsa da ikinci sıradaki kısmen ödenmiş kalem tüm işlemi durdurur', async unitPrice => {
     const op = env('PRICE_OVERRIDE', 'SUCCESS');
