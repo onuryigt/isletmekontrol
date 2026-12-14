@@ -13,6 +13,7 @@ import SettingsSuggestIcon from '@mui/icons-material/SettingsSuggest';
 import TableRestaurantIcon from '@mui/icons-material/TableRestaurant';
 import TabletMacIcon from '@mui/icons-material/TabletMac';
 import TuneIcon from '@mui/icons-material/Tune';
+import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 
 import { POS_ANY, POS_PATHS } from '../../../lib/posPanel';
 
@@ -28,6 +29,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.promotions, label: 'Promosyonlar', icon: <LocalOfferIcon />, permission: 'POS_MANAGE' as const, keywords: 'kampanya happy hour indirim x al y öde 3 al 2 öde süreli indirim birincil ürün' },
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
     { to: POS_PATHS.opsLog, label: 'İşlem günlüğü', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'şüpheli işlem ikram iptal zayi indirim fiyat değişikliği onay kayıt denetim' },
+    { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
     { to: POS_PATHS.terminals, label: "Terminaller ve PIN'ler", icon: <TabletMacIcon />, permission: 'POS_MANAGE' as const, keywords: 'tablet cihaz eşleme kasiyer pin' },
     { to: POS_PATHS.myPin, label: "PIN'im", icon: <PasswordIcon />, permission: 'POS_SELL' as const, keywords: 'şifre satış ekranı giriş' },
   ],
