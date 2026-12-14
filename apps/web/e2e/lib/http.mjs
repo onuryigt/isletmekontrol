@@ -49,6 +49,17 @@ export function terminalApi(device, session) {
     get: (p, opts = {}) => call('GET', p, { ...o, ...opts }),
     post: (p, body, opts = {}) => call('POST', p, { ...o, body, ...opts }),
     login: async (membershipId, pin) => (await call('POST', '/pos/session', { device, body: { membershipId, pin } })).sessionToken,
+    /** POS-8: nakit işlemden önce şubenin kasası açık olmalı (açıksa dokunmaz). */
+    async ensureDrawer() {
+      const state = await call('GET', '/pos/drawers', o);
+      if (state && state.id && !state.session && !state.closed) {
+        try {
+          await call('POST', `/pos/drawers/${state.id}/open`, { ...o, body: { opening: 0 } });
+        } catch (e) {
+          if (!/ALREADY_OPEN/.test(String(e?.message ?? e))) throw e;
+        }
+      }
+    },
     /** Komut: sürüm verilmezse güncel sürüm okunur. */
     async cmd(ticketId, body) {
       const version = body.version ?? (await call('GET', `/pos/tickets/${ticketId}`, o)).version;

@@ -27,6 +27,7 @@ export default {
     await expireLock(A.T.id);
     const B = await t.apiTerminal('B', 'lead');
     const cash = (await t.owner.get(`/pos/payment-methods?businessId=${t.seed.owner.businessId}`)).methods.find((m) => m.kind === 'CASH');
+    await B.api.ensureDrawer();
     await B.api.cmd(A.T.id, { type: 'PAY', paymentMethodId: cash.id });
     assert.equal((await ticket(A.T.id)).status, 'PAID');
     t.log(`B #${A.T.number} adisyonunu nakit kapattı`);
