@@ -10,6 +10,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
+import { useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
@@ -33,7 +34,11 @@ export function ApprovalDialog({
   onSubmit,
   onClose,
   loadApprovers,
+  remote,
+  offline,
 }: {
+  remote?(): Promise<void>;
+  offline?: boolean;
   request: ApprovalRequest;
   /** Onaylanacak işlemin kısa özeti ("2 × Çay iptali"). */
   summary?: string | null;
@@ -44,6 +49,7 @@ export function ApprovalDialog({
   loadApprovers?(): Promise<Approver[]>;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const ring = useFocusRing();
   const titleId = useId();
   const [approvers, setApprovers] = useState<Approver[] | null>(request.approvers);
@@ -138,7 +144,7 @@ export function ApprovalDialog({
     >
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
         <GppMaybeOutlinedIcon sx={{ color: ds.warn }} aria-hidden />
-        Yönetici onayı
+        {t('Yönetici onayı', 'Manager approval')}
       </DialogTitle>
       <DialogContent>
         <Box sx={{ p: 1.5, mb: 2, borderRadius: '12px', bgcolor: ds.surface2, border: `1px solid ${ds.line}` }} aria-label="Onaylanacak işlem">
@@ -171,8 +177,14 @@ export function ApprovalDialog({
           )}
         </Box>
 
+        {offline ? <Alert severity="warning" sx={{ mb: 2 }}>{t('Bağlantı yok. Yalnız yerinde PIN kullanılabilir. Doğrulama için yerel sunucuya erişim gerekir.', 'Offline. Only an on-site PIN is available. Verification requires access to the local server.')}</Alert> :
+          remote && <Button fullWidth variant="contained" sx={{ minHeight: 48, mb: 2 }} disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              remote().catch(e => setError(opsErrorText(e))).finally(() => setBusy(false));
+            }}>{t('Uzaktan onay iste', 'Request remote approval')}</Button>}
         <Typography fontWeight={600} id={`${titleId}-who`} sx={{ mb: 1 }}>
-          Onaylayacak kişi
+          {t('Onaylayacak kişi', 'Approver')}
         </Typography>
         {loadingList ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 2 }}>
@@ -243,7 +255,7 @@ export function ApprovalDialog({
           {KEYS.map((k) =>
             k === 'ok' ? (
               <Button key={k} variant="contained" disabled={!canSubmit} onClick={() => press('ok')} aria-keyshortcuts="Enter" sx={{ minHeight: 56, fontSize: 16, fontWeight: 700 }}>
-                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : 'Onayla'}
+                {busy ? <CircularProgress size={22} color="inherit" aria-label="Onaylanıyor" /> : t('Onayla', 'Approve')}
               </Button>
             ) : (
               <Button
@@ -262,7 +274,7 @@ export function ApprovalDialog({
         </Box>
         <Stack direction="row" justifyContent="center" sx={{ mt: 2 }}>
           <Button onClick={onClose} disabled={busy} sx={{ minHeight: 48, minWidth: 160 }} aria-keyshortcuts="Escape">
-            Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+            {t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
           </Button>
         </Stack>
       </DialogContent>

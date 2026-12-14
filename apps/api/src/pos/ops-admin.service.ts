@@ -12,6 +12,8 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
+import { membersWithAccess } from './members';
+import type { RemotePolicyDto } from './remote-policy';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, HHMM, PromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
@@ -333,6 +335,7 @@ export class PosOpsService {
           note: (p.note as string | undefined) ?? null,
           detail: p,
           approverName: a?.approverName ?? null,
+          approvalMethod: a?.method ?? null,
           approvalReasons: a?.reasons ?? [],
           flags: flags.map((f) => ({ key: f, label: SUSPICIOUS_LABEL[f] })),
         };
@@ -497,12 +500,21 @@ export class PosOpsService {
       const reasons: Record<string, { name: string; needsNote: boolean }[]> = {};
       for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ name: o.name, needsNote: o.needsNote }));
       const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
+      const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
+      const overrides = (remote?.settings as unknown as RemotePolicyDto | undefined)?.rules ?? [];
+      const pins = await tx.posStaffPin.findMany({ select: { membershipId: true } });
+      const managers = (await membersWithAccess(tx, ctx.accountId, { ids: pins.map(p => p.membershipId) }))
+        .filter(m => m.membershipId !== ctx.membershipId && m.access.coversBranch('POS_APPROVE', branch));
+      const local = Object.fromEntries(Object.entries(ACTION_PERMISSION).map(([key, permission]) => [key,
+        managers.filter(m => m.access.coversBranch(permission, branch)).map(m => ({ membershipId: m.membershipId, name: m.fullName }))]));
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
         reasons,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope })),
         policy,
-        rules: rules.map((r) => ({ action: r.action as ApprovalAction, threshold: r.threshold })),
+        local,
+        rules: [...rules.filter(r => !overrides.some(o => o.action === r.action)), ...overrides.filter(r => r.enabled)]
+          .map((r) => ({ action: r.action as ApprovalAction, threshold: r.threshold })),
         limit: limit
           ? {
               maxDiscountPercent: limit.maxDiscountPercent,
