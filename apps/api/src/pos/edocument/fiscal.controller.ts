@@ -1,0 +1,251 @@
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Access } from '../../access/access';
+import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
+import { PrismaService, Tx } from '../../db/prisma.service';
+import { sealConnectionSecret } from '../../pos-hub/secret';
+import { PosAuthService } from '../pos-auth.service';
+import type { PosHeaders } from '../remote-approval.controller';
+import { deliveryMethods, ActionDto, BuyerDto, CheckDto, ConfigDto, DeviceDto, DocumentDto, GroupDto, LinkDto, OfficeDto, TsmDto } from './fiscal.dto';
+import { commands, errors, health, reconcile } from './drivers';
+import { json, lockTicket, SalesDocuments, ticket } from './documents';
+import { Actor, FiscalService, requireFiscal, saveState } from './fiscal.service';
+
+const Id = (name='id') => Param(name,new ParseUUIDPipe());
+const business = (s:Actor) => {
+  if (!s.access.coversBusiness('POS_MANAGE',s.businessId)) throw new ForbiddenException();
+};
+const hidden = () => new NotFoundException('Kayıt bulunamadı.');
+const visible = {id:true,number:true,kind:true,ettn:true,ticketId:true,deviceId:true,amount:true,status:true,error:true,attempts:true,createdAt:true};
+async function issue(tx:Tx,s:Actor,docs:SalesDocuments,id:string,dto:DocumentDto) {
+  const doc = await docs.issue(tx,s,id,dto);
+  if (doc.kind !== 'ADDITION' && doc.status === 'OK' && !await tx.posFiscalTicket.count({where:{ticketId:id,state:{in:['ISSUED','UNMATCHED']}}}))
+    await saveState(tx,s,id,{state:'INVOICED',number:doc.number});
+  const {payload,...out} = doc;
+  return out;
+}
+
+@RequirePermission('POS_MANAGE')
+@Controller('pos/fiscal')
+export class FiscalPanel {
+  constructor(private readonly db:PrismaService,private readonly service:FiscalService,private readonly docs:SalesDocuments) {}
+
+  private run<T>(a:Access,branchId:string,fn:(tx:Tx,c:Actor)=>Promise<T>) {
+    return this.db.run(a,async tx => {
+      const b = await tx.branch.findFirst({where:{id:branchId,archivedAt:null}});
+      if (!b || !a.coversBranch('POS_MANAGE',b)) throw new ForbiddenException();
+      return fn(tx,{accountId:a.accountId,branchId,businessId:b.businessId,access:a,membershipId:a.membershipId});
+    }).catch(e => {
+      if (e.code === 'P2002') throw new ConflictException('Bu sıra, cihaz veya bağlantı zaten kayıtlı.');
+      throw e;
+    });
+  }
+
+  @Get(':branch')
+  panel(@CurrentAccess() a:Access,@Id('branch') branchId:string) {
+    return this.run(a,branchId,async (tx,c) => {
+      const {businessId} = c;
+      const config = await tx.posFiscalConfig.findUnique({where:{branchId}});
+      const devices = (await tx.posFiscalDevice.findMany({where:{branchId}})).map(({pinSealed,...d}) => ({...d,online:health(d)}));
+      const terminals = await tx.posTerminal.findMany({where:{branchId,revokedAt:null},select:{id:true,name:true,bridgeTerminalId:true,lastSeenAt:true}});
+      const profiles = await tx.posTerminalProfile.findMany({where:{businessId,archivedAt:null},select:{id:true,name:true}});
+      const groups = await tx.posTaxGroup.findMany({where:{businessId},orderBy:{fiscalDepartment:'asc'}});
+      const items = await tx.posMenuItem.findMany({where:{businessId,archivedAt:null},select:{id:true,name:true,taxRateBp:true,fiscalTaxGroupId:true},orderBy:{name:'asc'}});
+      const methods = await tx.posPaymentMethod.findMany({where:{businessId,archivedAt:null},select:{id:true,name:true,allowCloseWithoutIntegration:true}});
+      methods.push(...deliveryMethods.map(m=>({...m,allowCloseWithoutIntegration:false})));
+      const tickets = await tx.posTicket.findMany({where:{branchId,status:{in:['OPEN','PAID']}},orderBy:{openedAt:'desc'},take:150,
+        select:{id:true,number:true,status:true,total:true,channel:true,lines:{where:{removedAt:null},select:{id:true,name:true,taxRateBp:true}}}});
+      const states = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','UNMATCHED']}}});
+      const documents = await tx.posFiscalDocument.findMany({where:{branchId},orderBy:{createdAt:'desc'},take:150,select:visible});
+      const failures = await tx.posFiscalDocument.findMany({where:{branchId,status:{in:['FAILED','UNMATCHED','MATCHED']}},orderBy:{createdAt:'desc'},
+        select:{...visible,payload:true}});
+      const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
+      return {config,devices,terminals,profiles,groups,items,methods,tickets,states,documents,offices,commands,
+        failures:failures.map(({payload,...d}) => ({...d,reason:(payload as {reason?:string}).reason}))};
+    });
+  }
+
+  @Put(':branch/device')
+  device(@CurrentAccess() a:Access,@Id('branch') b:string,@Body() dto:DeviceDto) {
+    return this.run(a,b,async (tx,c) => {
+      const {accountId,branchId} = c;
+      const {pin,id,terminalId,...fields} = dto;
+      if (fields.connection === 'ETHERNET' && (!fields.host || !fields.port)) throw new BadRequestException('IP ve port girin.');
+      if (terminalId && !await tx.posTerminal.count({where:{branchId,id:terminalId,revokedAt:null}})) throw hidden();
+      if (id && !await tx.posFiscalDevice.count({where:{id,branchId}})) throw hidden();
+      const deviceId = id ?? randomUUID();
+      const data = {...fields,terminalId:terminalId ?? null,host:dto.host ?? null,port:dto.port ?? null,
+        pinSealed:pin ? sealConnectionSecret(accountId+':'+deviceId,pin):undefined, error:dto.mode === 'PAPER' || dto.mode === 'OFFLINE' ? errors[dto.mode]:null};
+      if (id) await tx.posFiscalDevice.update({where:{id,branchId},data});
+      else await tx.posFiscalDevice.create({data:{...data,accountId,branchId,id:deviceId}});
+      await tx.posFiscalConfig.upsert({where:{branchId},create:{accountId,branchId,integration:'AUTO'},update:{}});
+      return {id:deviceId};
+    });
+  }
+
+  @Put(':branch/config')
+  config(@CurrentAccess() a:Access,@Id('branch') branchId:string,@Body() dto:ConfigDto) {
+    return this.run(a,branchId,async (tx,c) => {
+      const {businessId,accountId} = c;
+      const methods = dto.mappings.filter(m=>!deliveryMethods.some(d=>d.id===m.id));
+      if (new Set(dto.mappings.map(m=>m.id)).size !== dto.mappings.length) throw new BadRequestException('Bir yöntem iki kez eşlenemez.');
+      if (dto.profiles.length !== await tx.posTerminalProfile.count({where:{businessId,id:{in:dto.profiles.map(p => p.id)}}}) ||
+          methods.length !== await tx.posPaymentMethod.count({where:{businessId,id:{in:methods.map(m => m.id)}}})) throw hidden();
+      if (dto.integration === 'NONE' && await tx.posFiscalTicket.count({where:{branchId,state:{in:['BUSY','SENT','PARTIAL']}}})) throw new ConflictException('Önce bekleyen fişleri tamamlayın.');
+      const data = {...dto,profiles:Object.fromEntries(dto.profiles.map(p => [p.id,p.mode])),mappings:json(dto.mappings)};
+      return tx.posFiscalConfig.upsert({where:{branchId},create:{accountId,branchId,...data},update:data});
+    });
+  }
+
+  @Put(':branch/tsm')
+  tsm(@CurrentAccess() a:Access,@Id('branch') branchId:string,@Body() dto:TsmDto) {
+    return this.run(a,branchId,async (tx,c) => {
+      const tsmCode = dto.code.trim() || null;
+      return tx.posFiscalConfig.upsert({where:{branchId},create:{branchId,accountId:c.accountId,tsmCode},update:{tsmCode}});
+    });
+  }
+
+  @Post(':branch/device/:id')
+  check(@CurrentAccess() a:Access,@Id('branch') branchId:string,@Id() id:string,@Body() dto:CheckDto) {
+    return this.run(a,branchId,async (tx,c) => {
+      const d = await tx.posFiscalDevice.findFirst({where:{branchId,id}});
+      const cfg = await tx.posFiscalConfig.findUnique({where:{branchId}});
+      if (!d || !cfg) throw hidden();
+      const error = this.service.problem(d,cfg);
+      let message = 'Cihaza ulaşıldı. Sicil eşleşti · '+d.registration;
+      if (dto.command === 'LAST') message = 'Son fiş · '+(d.lastReceipt ?? 'Henüz yok');
+      if (dto.command === 'X') {
+        const z = await tx.posFiscalDocument.findFirst({where:{branchId,deviceId:id,kind:'Z'},orderBy:{createdAt:'desc'}});
+        const rows = await tx.posFiscalDocument.findMany({where:{branchId,deviceId:id,status:'OK',kind:{in:['RECEIPT','REFUND']},createdAt:{gt:z?.createdAt}}});
+        message = 'X toplamı · '+reconcile(rows,0).amount+' kuruş';
+      }
+      await this.service.record(tx,c,d,dto.command,undefined,{message},error);
+      return {message:error ? errors[error]:message,ok:!error};
+    });
+  }
+
+  @Put(':branch/group')
+  group(@CurrentAccess() a:Access,@Id('branch') b:string,@Body() dto:GroupDto) {
+    return this.run(a,b,async (tx,c) => {
+      business(c);
+      const {accountId,businessId} = c;
+      const {id,...rest} = dto;
+      const fields = {...rest,fiscalDepartment:dto.fiscalDepartment ?? null};
+      if (id) await tx.$queryRaw`SELECT id FROM pos_tax_groups WHERE id=${id}::uuid AND account_id=${accountId}::uuid AND business_id=${businessId}::uuid FOR UPDATE`;
+      const old = id && await tx.posTaxGroup.findFirst({where:{id,businessId}});
+      if (id && !old) throw hidden();
+      const history = json([...(old ? old.history as unknown[] : []),{...fields,at:new Date()}]);
+      if (!id) return tx.posTaxGroup.create({data:{accountId,businessId,...fields,history}});
+      const row = await tx.posTaxGroup.update({where:{id,businessId},data:{...fields,history}});
+      await tx.posMenuItem.updateMany({where:{businessId,fiscalTaxGroupId:id},data:{taxRateBp:fields.rateBp}});
+      return row;
+    });
+  }
+  @Delete(':branch/group/:id')
+  remove(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string) {
+    return this.run(a,b,async (tx,c) => {
+      business(c);
+      if (await tx.posMenuItem.count({where:{businessId:c.businessId,fiscalTaxGroupId:id}})) throw new ConflictException('Kullanımdaki grup silinemez.');
+      if (!(await tx.posTaxGroup.deleteMany({where:{businessId:c.businessId,id}})).count) throw hidden();
+      return {deleted:true};
+    });
+  }
+  @Put(':branch/item/:id')
+  link(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string,@Body() dto:LinkDto) {
+    return this.run(a,b,async (tx,c) => {
+      business(c);
+      const {businessId} = c;
+      if (dto.groupId && !await tx.posTaxGroup.count({where:{id:dto.groupId,businessId}})) throw hidden();
+      if (!(await tx.posMenuItem.updateMany({where:{id,businessId},data:{fiscalTaxGroupId:dto.groupId ?? null}})).count) throw hidden();
+      return {id};
+    });
+  }
+  @Post(':branch/office')
+  office(@CurrentAccess() a:Access,@Id('branch') b:string,@Body() dto:OfficeDto) {
+    return this.run(a,b,async (tx,c) => {
+      business(c);
+      return tx.posTaxOffice.create({data:{...dto,accountId:c.accountId}});
+    });
+  }
+  @Post(':branch/buyer')
+  lookup(@CurrentAccess() a:Access,@Id('branch') b:string,@Body() dto:BuyerDto) {
+    return this.run(a,b,(tx,c) => this.docs.lookup(tx,c,dto.taxId));
+  }
+  @Post(':branch/document/:id')
+  document(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string,@Body() dto:DocumentDto) {
+    return this.run(a,b,(tx,c) => issue(tx,c,this.docs,id,dto));
+  }
+  @Post(':branch/action/:id')
+  act(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string,@Body() dto:ActionDto) {
+    return this.run(a,b,(tx,c) => this.service.action(tx,c,id,dto));
+  }
+  @Post(':branch/transfer/:id')
+  transfer(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string) {
+    return this.run(a,b,async (tx,c) => {
+      const cfg = await tx.posFiscalConfig.findUnique({where:{branchId:b}});
+      if (!cfg) throw hidden();
+      await lockTicket(tx,c,id);
+      const {status,error} = await this.docs.transfer(tx,await ticket(tx,c,id),cfg);
+      return {status,error};
+    });
+  }
+  @Post(':branch/batch')
+  async batch(@CurrentAccess() a:Access,@Id('branch') b:string) {
+    return this.docs.batch(await this.run(a,b,async (_tx,c) => c));
+  }
+}
+
+@Public()
+@Controller('pos/terminal/fiscal')
+export class FiscalTerminal {
+  constructor(private readonly auth:PosAuthService,private readonly db:PrismaService,private readonly service:FiscalService,private readonly docs:SalesDocuments) {}
+  private async run<T>(h:PosHeaders,fn:(tx:Tx,c:Actor)=>Promise<T>) {
+    const c = await this.auth.staff(h.authorization,h['x-pos-session'],{write:true});
+    return this.db.run(c,tx => fn(tx,c));
+  }
+  @Post('heartbeat')
+  beat(@Headers() h:PosHeaders) {
+    return this.run(h,async (tx,c) => {
+      const {branchId} = c;
+      const cfg = await tx.posFiscalConfig.findUnique({where:{branchId}});
+      const route = cfg && cfg.integration !== 'NONE' ? await this.service.route(tx,c,cfg):null;
+      const d = route?.device;
+      const error = d && cfg ? this.service.problem(d,cfg,route?.terminalId) : 'OFFLINE';
+      if (d) await tx.posFiscalDevice.update({where:{id:d.id,branchId},data:{
+        error:error ? errors[error]:null,...(!error ? {lastSeenAt:new Date(),version:'Deneme 1.0'}:{})}});
+      const select = {ticketId:true,state:true,number:true,owner:true};
+      const active = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','SKIPPED','UNMATCHED']}},select});
+      const recent = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['INVOICED','ISSUED']}},select,orderBy:{updatedAt:'desc'},take:100});
+      const states = [...active,...recent];
+      return {bridgeOnline:route?.bridgeOnline,enabled:!!route,online:!error,error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
+        mode:route?.mode,single:route?.single,states,manage:c.access.coversBranch('POS_MANAGE',{id:branchId,businessId:c.businessId})};
+    });
+  }
+
+  @Get(':id')
+  async details(@Headers() h:PosHeaders,@Id() id:string) {
+    const c = await this.auth.staff(h.authorization,h['x-pos-session']);
+    return this.db.run(c,async tx => {
+      const {branchId} = c;
+      if (!await tx.posTicket.count({where:{id,branchId}})) throw hidden();
+      const state = await tx.posFiscalTicket.findFirst({where:{ticketId:id,branchId},select:{state:true,owner:true,number:true,single:true,copy:true,decision:true}});
+      const documents = await tx.posFiscalDocument.findMany({where:{ticketId:id,branchId,kind:{not:'TRANSFER'}},select:visible});
+      const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
+      const groups = await tx.posTaxGroup.findMany({where:{businessId:c.businessId,fiscalDepartment:{not:null}},select:{id:true,name:true,rateBp:true}});
+      const lines = await tx.posTicketLine.findMany({where:{ticketId:id,removedAt:null,ticket:{branchId,channel:{not:null}}},select:{id:true,name:true,taxRateBp:true}});
+      return {state,documents,offices,groups,lines};
+    });
+  }
+  @Post('buyer')
+  buyer(@Headers() h:PosHeaders,@Body() dto:BuyerDto) {
+    return this.run(h,(tx,c) => { requireFiscal(c); return this.docs.lookup(tx,c,dto.taxId); });
+  }
+  @Post('document/:id')
+  document(@Headers() h:PosHeaders,@Id() id:string,@Body() dto:DocumentDto) {
+    return this.run(h,(tx,c) => { requireFiscal(c); return issue(tx,c,this.docs,id,dto); });
+  }
+  @Post('action/:id')
+  action(@Headers() h:PosHeaders,@Id() id:string,@Body() dto:ActionDto) {
+    return this.run(h,(tx,c) => this.service.action(tx,c,id,dto));
+  }
+}

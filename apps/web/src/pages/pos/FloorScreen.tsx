@@ -1,3 +1,4 @@
+import { FiscalBadge } from './FiscalTools';
 /**
  * POS-3: masa planı (satış ekranı). Bölüm sekmeleri, kroki ya da liste,
  * "Benim masalarım", masa no ile arama (yaz + Enter), açık adisyonlar
@@ -711,6 +712,7 @@ export function TableCard({
             </Stack>
           )}
         </Stack>
+        {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
         {state === 'EMPTY' ? (
           <Typography variant="caption" noWrap sx={{ color: ds.ink3, maxWidth: '100%' }}>
             {t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : tr('Boş', 'Free')}

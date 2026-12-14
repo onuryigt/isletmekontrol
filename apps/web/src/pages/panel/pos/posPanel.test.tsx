@@ -177,6 +177,7 @@ describe('satış ekranı yardımcıları', () => {
       'Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
       'Tükenen ürünler', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler',
       'QR ve mobil menü', 'Ödeme raporları', 'Personel ürün puanları', 'Personel indirimleri', "Terminaller ve PIN'ler", "PIN'im",
+      'ÖKC ve satış belgeleri',
       'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
       'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
       'Garson zilleri', 'Mutfak raporu', 'Çekmece kaydı',

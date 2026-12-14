@@ -1,3 +1,4 @@
+import { FiscalBoundary, FiscalTools } from '../FiscalTools';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
@@ -86,6 +87,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
       setApproval(undefined); await refresh();
     } catch (e) {
       if (onFatal(e)) return;
+      if (action === 'deliver' && ['FISCAL_UNAVAILABLE', 'FISCAL_DEPARTMENT'].includes(errorCode(e) ?? '')) return setReceiptError(errorText(e));
       if (errorCode(e) === 'POS_DELIVERY_RECEIPT') return setReceiptError(errorText(e));
       if (pin) throw e;
       const request = approvalRequest(e);
@@ -94,6 +96,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     } finally { setBusy(false); }
   }
   return <>
+    {o.ticketId && <FiscalTools key={o.ticketId} id={o.ticketId} open={!!o.nextActions.length} />}
     {o.nextActions.includes('approve') && <label>Hazırlama süresi
       <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">{b.branch.requireMinutes ? 'Süre seçin' : 'Varsayılan süre'}</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
@@ -141,6 +144,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
     </header>
     {error && <p role="alert">{error}</p>}
     {!b && !error && <p>Yükleniyor…</p>}
+    <FiscalBoundary api={api}>
     {b && <>
       {!courier && <>
         <strong>Bağlantılar · {b.platforms.filter(p => p.state === 'OPEN').length}/{b.platforms.length} açık</strong>
@@ -174,5 +178,6 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
       </>}
       <small>Deneme ortamı · Gerçek ödeme alınmaz. Şube saati {b.timezone}</small>
     </>}
+    </FiscalBoundary>
   </div></main>;
 }

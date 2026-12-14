@@ -61,3 +61,15 @@ import { PosStaffPointsService } from './staff-points.service';
 (POS_CONTROLLERS as unknown[]).unshift(PosStaffAccountReportsController);
 (POS_CONTROLLERS as unknown[]).push(PosPaymentExtrasTerminalController, MyStaffPointsController, PosStaffPointsAdminController);
 (POS_PROVIDERS as unknown[]).push(PosAccountsService, PosStaffPointsService, PosStaffAccountReportsService);
+
+// POS-9: ödeme, mutfak, paket ve uzaktan onay aynı mali kilide uyar.
+import { FiscalPanel, FiscalTerminal } from './edocument/fiscal.controller';
+import { FiscalService } from './edocument/fiscal.service';
+import { FiscalTickets } from './edocument/fiscal-tickets';
+import { SalesDocuments } from './edocument/documents';
+import { MemoryOutgoing } from './edocument/drivers';
+(POS_CONTROLLERS as unknown[]).push(FiscalPanel, FiscalTerminal);
+(POS_PROVIDERS as unknown[]).push(MemoryOutgoing, SalesDocuments, FiscalService, { provide: PosTicketsService, useClass: FiscalTickets });
+import { FiscalOrders, FiscalPrintQueue } from './edocument/fiscal-links';
+import { PosPrintQueueService } from './printing/print-queue.service';
+(POS_PROVIDERS as unknown[]).push({ provide: OrdersService, useClass: FiscalOrders }, { provide: PosPrintQueueService, useClass: FiscalPrintQueue });

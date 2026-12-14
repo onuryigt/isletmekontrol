@@ -44,6 +44,10 @@ export function createPosApi(deps: PosApiDeps) {
     return { ...NO_ACCOUNT, headers };
   };
   return {
+    fiscal: {
+      get: <T>(id: string) => api.get<T>('/pos/terminal/fiscal/' + id, staff()),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/fiscal/' + path, body, staff()),
+    },
     delivery: {
       get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),

@@ -1,3 +1,5 @@
+import { useFiscalEnabled } from './FiscalTools';
+import { FiscalTools } from './FiscalTools';
 /**
  * Satış ekranı: üst çubuk, kategoriler, ürün ızgarası, adisyon. Hızlı
  * (masasız) satışta ve POS-3 ile masadaki adisyonda aynı ekran kullanılır.
@@ -789,8 +791,10 @@ export function SaleScreen({
   );
 
   /** Masada "Kaydet": komutlar zaten kayıtlı; ayara göre PIN, masa planı ya da adisyonda kal. */
+  const fiscalEnabled = useFiscalEnabled();
   const saveAndLeave = useCallback(async () => {
     if (ticket.busy) return;
+    if (fiscalEnabled && ticket.server && lines.length && !readOnly) return sendOrder();
     if (settings.afterOrder === 'STAY') return setNotice({ severity: 'success', text: 'Kaydedildi.' });
     await lease.release();
     if (settings.afterOrder === 'PIN') onLock();
@@ -1205,6 +1209,7 @@ export function SaleScreen({
           }
           context={
             <>
+              {ticket.server && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN'} />}
               <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly} open={kitchenOpen} toggle={setKitchenOpen}/>
               {closed && ticket.server && (
                 <ClosedBanner

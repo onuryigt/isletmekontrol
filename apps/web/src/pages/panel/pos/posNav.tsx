@@ -44,6 +44,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.staffWallets, label: 'Personel indirimleri', icon: <CardGiftcardIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puan cüzdan günlük puan yükleme kalan puan' },
     { to: POS_PATHS.terminals, label: "Terminaller ve PIN'ler", icon: <TabletMacIcon />, permission: 'POS_MANAGE' as const, keywords: 'tablet cihaz eşleme kasiyer pin' },
     { to: POS_PATHS.myPin, label: "PIN'im", icon: <PasswordIcon />, permission: 'POS_SELL' as const, keywords: 'şifre satış ekranı giriş' },
+    { to: '/panel/satis-ekrani/mali', label: 'ÖKC ve satış belgeleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'TSM KDV e-Arşiv e-Fatura e-Adisyon mali fiş muhasebe' },
     // POS-6: mutfak, yazıcı, fiş, numaratör, müşteri ekranı.
     ...POS6_NAV_ITEMS,
   ],

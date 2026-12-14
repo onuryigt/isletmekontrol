@@ -1,3 +1,4 @@
+import { FiscalBoundary } from './FiscalTools';
 /**
  * POS-3: personel girişinden sonraki satış ekranı akışı. Terminalin rolü ve
  * ayarı (işletme → profil → terminal) canlı izlenir; PIN sonrası açılış
@@ -271,6 +272,7 @@ export function TerminalApp({
 
   return (
     <PosShellContext.Provider value={shell}>
+    <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
@@ -422,6 +424,7 @@ export function TerminalApp({
       )}
     </KitchenEvents>
     </OskProvider>
+    </FiscalBoundary>
     </PosShellContext.Provider>
   );
 }
