@@ -85,6 +85,10 @@ export function internalBarcode(rand: (max: number) => number = randomInt): stri
   return body + String(ean13CheckDigit(body));
 }
 
+export function shortBarcode(rand: (max: number) => number = randomInt): string {
+  return 'S' + String(rand(1_000_000_000)).padStart(9, '0');
+}
+
 /** Barkodu kim kullanıyor: ürünün asıl barkodu, ek barkodu ya da porsiyon barkodu. */
 export async function barcodeOwner(tx: Tx, businessId: string, barcode: string, exceptItemId: string | null): Promise<string | null> {
   const not = exceptItemId ? { id: { not: exceptItemId } } : {};

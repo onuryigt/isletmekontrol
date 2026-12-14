@@ -362,4 +362,26 @@ describe('POS-4b promosyonlar', () => {
     expect((await M().get('/pos/terminal/promotions').query({ ticketId: here.id }).expect(200)).body.promotions).toEqual([]);
     expect((await K().get('/pos/terminal/promotions').query({ ticketId: there.id }).expect(200)).body.promotions).toHaveLength(1);
   });
+
+  it.each(['CAMPAIGN', 'HAPPY_HOUR', 'TIMED'])('D·P3/19 D·P5/22 D·P6/20 %s silinince geçmiş satışın bağı ve tutarı korunur', async kind => {
+    const other = await signup(app, 'Deneme ' + kind);
+    await api(other, other).put('/modules/POS').send({ enabled: true }).expect(200);
+    const { id } = await create({ name: 'Deneme indirimi', kind, itemIds: [burgerId] });
+    const path = P + '/' + id;
+    await api(other, other).delete(path).expect(404);
+    expect((await api(A).get(path).expect(200)).body.promotion.kind).toBe(kind);
+    const ticket = await ticketWith(M(), [[burgerId, 1]]);
+    await api(A).delete(path).expect(409);
+    await pay(M(), ticket);
+    const sale = async () => (await db.query(
+      `SELECT t.total, t.promo_notes, l.promo_id, l.promo_name, l.promo_discount
+       FROM pos_tickets t JOIN pos_ticket_lines l ON l.ticket_id = t.id AND l.account_id = t.account_id
+       WHERE t.account_id = $1 AND t.id = $2 AND t.status = 'PAID'`, [A.accountId, ticket.id])).rows;
+    const before = await sale();
+    expect(before[0]).toMatchObject({ total: 18000, promo_id: id, promo_name: 'Deneme indirimi', promo_discount: 2000 });
+    await api(A).delete(path).expect(200);
+    await api(A).get(path).expect(404);
+    expect((await list(true)).promotions.some((p: { id: string }) => p.id === id)).toBe(false);
+    expect(await sale()).toEqual(before);
+  });
 });

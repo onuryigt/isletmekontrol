@@ -175,6 +175,23 @@ describe('ürün detay sayfası (D1-6)', () => {
     expect(editor.getByRole('combobox', { name: /1. malzeme/, hidden: true })).toBeDisabled();
   });
 
+  it('A·P-58/56–57 S barkodu ister, boş ek barkodla kaydetmez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}/urun/${LATTE}`, {
+      ...signedIn, routes: routes({ 'POST /pos/menu/barcodes/generate': { barcode: 'S000000001' } }),
+    });
+    const card = within(await screen.findByRole('region', { name: 'Barkodlar' }));
+    await user.type(card.getByLabelText('Barkod'), ' ');
+    expect(card.getByText(/Barkod boş olamaz/)).toBeVisible();
+    await user.click(card.getByText('S barkodu üret'));
+    expect(await card.findByDisplayValue('S000000001')).toBeInTheDocument();
+    expect(api.find('POST', '/pos/menu/barcodes/generate')[0].query.get('format')).toBe('S10');
+    await user.click(card.getByText('Ek barkod ekle'));
+    expect(card.getByText(/Ek barkod boş olamaz/)).toBeInTheDocument();
+    expect(card.getByText('Barkodları kaydet')).toBeDisabled();
+    expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)).toHaveLength(0);
+  });
+
   it('kopyala: kopyanın sayfasına gider; seçenekler ve barkodlar karttan kaydedilir', async () => {
     const user = userEvent.setup();
     const copyId = '77777777-7777-4777-8777-77777777777a';

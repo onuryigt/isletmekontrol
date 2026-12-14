@@ -97,6 +97,47 @@ describe('reçeteler', () => {
 });
 
 describe('birim maliyetler', () => {
+  it('A·P-58/45 ve /51 hazır miligram ve milimetre çevrimleri, özel birim uyarısı', async () => {
+    const items = [
+      { id: 'mg', name: 'Miligram', abbreviation: 'mg', example: '1 mg = 0,001 g', builtin: true },
+      { id: 'mm', name: 'Milimetre', abbreviation: 'mm', example: '1 mm = 0,1 cm', builtin: true },
+    ];
+    renderApp('/panel/stok/tanimlar?sekme=birimler', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()), 'GET /stock/units': { items, canManage: true },
+    } });
+    const table = await screen.findByRole('table', { name: 'Stok birimleri' });
+    for (const u of items) {
+      const row = within(table).getByText(u.name).closest('tr');
+      expect(row).toHaveTextContent('Hazır');
+      expect(row).toHaveTextContent(u.example);
+    }
+    expect(screen.queryByText(/özel birim korundu/)).toBeNull();
+  });
+
+  it('çakışan özel birimi ve kendi çevrimini gösterir', async () => {
+    const items = [{ id: 'ozel', name: 'Özel ölçü', abbreviation: 'MG', example: '1 MG = 2 adet', builtin: false }];
+    renderApp('/panel/stok/tanimlar?sekme=birimler', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()), 'GET /stock/units': { items, canManage: true },
+    } });
+    expect(await screen.findByText(/özel birim korundu/)).toHaveTextContent('Özel ölçü');
+    expect(screen.getByText('1 MG = 2 adet')).toBeVisible();
+  });
+
+  it.each(['MENU', 'SEMI'])('X-24/16–19 %s ürün tipi ile boş reçete, seçenek ve opsiyonları ayrı gösterir', async kind => {
+    const user = userEvent.setup();
+    const row = { id: 'r', kind, name: 'Örnek ürün', cost: 0, costMin: 0, costMax: 0, unitCost: 0, yieldQuantity: 1, yieldUnit: 'g', grossProfit: null, margin: null, salePrice: null };
+    renderApp('/panel/stok/maliyet', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()),
+      'GET /stock/costs': { items: [row], total: { count: 1, averageMargin: null, lowMargin: 0, incomplete: 0 } },
+      'GET /stock/costs/r': { ...row, lines: [], history: [], groups: [] },
+    } });
+    await user.click(await screen.findByText('Örnek ürün'));
+    const dialog = await screen.findByRole('dialog', { name: 'Maliyet: Örnek ürün' });
+    for (const text of ['Ürün tipi', kind === 'MENU' ? 'Menü ürünü' : 'Yarı mamul', 'Bu reçetede malzeme yok.', 'Bu reçetede seçenek grubu yok.', 'Bu reçetede opsiyon yok.']) {
+      expect(within(dialog).getByText(text)).toBeVisible();
+    }
+  });
+
   it('yeniden hesaplama onay ister', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp('/panel/stok/maliyet', {

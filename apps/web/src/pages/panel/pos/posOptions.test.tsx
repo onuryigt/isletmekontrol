@@ -329,7 +329,7 @@ describe('seçenekler: seçim grupları', () => {
 });
 
 describe('seçenekler: menü bölümleri', () => {
-  it('bölümleri listeler; yeni bölümü ürünleri ve fiyat farkıyla gönderir', async () => {
+  it('B·P68/29 ve /31 X ile çıkarır, kaydı bildirir, bölümleri listeler; yeni bölümü ürünleri ve fiyat farkıyla gönderir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${PAGE}?sekme=bolumler`, { ...signedIn, routes: routes({ 'POST /pos/set-slots': reply(201, { id: 'new-slot' }) }) });
     const table = await screen.findByRole('table', { name: 'Menü bölümleri' });
@@ -351,6 +351,10 @@ describe('seçenekler: menü bölümleri', () => {
     await user.keyboard('{Escape}');
     await user.click(within(dialog).getByLabelText('Ürün ekle'));
     await user.click(await screen.findByRole('option', { name: /Filtre kahve/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Filtre kahve ürününü bölümden çıkar' }));
+    expect(within(dialog).queryByRole('listitem', { name: 'Filtre kahve' })).toBeNull();
+    await user.click(within(dialog).getByLabelText('Ürün ekle'));
+    await user.click(await screen.findByRole('option', { name: /Filtre kahve/ }));
     const ayran = within(dialog).getByRole('listitem', { name: 'Ayran' });
     await user.type(within(ayran).getByLabelText('Ayran fiyat farkı'), '5');
     await user.click(within(ayran).getByRole('checkbox', { name: 'Varsayılan' }));
@@ -359,6 +363,7 @@ describe('seçenekler: menü bölümleri', () => {
     await user.keyboard(' {ArrowUp} ');
     await user.click(within(dialog).getByRole('button', { name: 'Bölümü ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/set-slots')).toHaveLength(1));
+    expect(await screen.findByText('Menü bölümü eklendi.')).toBeInTheDocument();
     expect(api.find('POST', '/pos/set-slots')[0].body).toEqual({
       businessId: BUSINESS_ID,
       name: 'İçecek seçimi',

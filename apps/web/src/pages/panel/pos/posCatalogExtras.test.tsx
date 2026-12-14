@@ -310,6 +310,20 @@ describe('ürün kartı (POS-1b)', () => {
 });
 
 describe('toplu fiyat (POS-1b)', () => {
+  it('A·P-60/15–16 işletmenin özel oranını gösterir, boş seçimde Uygula kapanır', async () => {
+    const user = userEvent.setup();
+    const data = menu({ taxGroups: [{ id: 'ozel', name: 'Özel', rateBp: 775 }] });
+    renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({ 'GET /pos/menu': data }) });
+    const select = await screen.findByLabelText('Şarküteri kategorisine KDV');
+    const apply = screen.getByRole('button', { name: 'Şarküteri kategorisindeki ürünlere KDV uygula' });
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: '%7,75' }));
+    expect(apply).toBeEnabled();
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: 'Oran seçilmedi' }));
+    expect(apply).toBeDisabled();
+  });
+
   it('kategori ürün sayısını ve menü rozetini gösterir, menünün KDV oranını bileşenlerine bırakır', async () => {
     const data = menu({ items: [item({ kind: 'SET', name: 'Örnek menü' }), item({ id: FILTRE, name: 'Filtre kahve' })] });
     renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({ 'GET /pos/menu': data }) });
@@ -422,6 +436,28 @@ describe('Excel ile fiyat (POS-1b)', () => {
       { row: 5, status: 'notFound', itemId: null, name: 'Simit', oldPrice: null, newPrice: null, oldTaxRateBp: null, newTaxRateBp: null, message: 'Ürün bulunamadı.' },
     ],
   };
+
+  it('A·P-61/06–07 aranan alt kategoriyi indirir, yalnız 25 MB üstünü reddeder', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'GET /pos/menu/price-list': 'dosya' }) });
+    await user.click(await screen.findByRole('button', { name: 'Excel ile fiyat' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Excel ile fiyat' }));
+    const search = d.getByRole('combobox', { name: 'Kategori' });
+    await user.clear(search);
+    await user.type(search, 'Soğuk');
+    await user.click(await screen.findByRole('option', { name: /Soğuk kahveler/ }));
+    await user.click(d.getByText('CSV indir'));
+    expect(api.find('GET', '/pos/menu/price-list')[0].query.get('categoryId')).toBe(SUB);
+    const upload = (size: number) => {
+      const file = new File(['Ürün;Fiyat\nÇay;12'], 'fiyat.csv');
+      Object.defineProperty(file, 'size', { value: size });
+      fireEvent.change(d.getByLabelText('Fiyat dosyası'), { target: { files: [file] } });
+    };
+    upload(25 * 1024 * 1024 + 1);
+    expect(await d.findByText(/Fiyat dosyası en çok 25 MB/)).toBeInTheDocument();
+    upload(25 * 1024 * 1024);
+    expect(await d.findByRole('button', { name: 'Devam et' })).toBeEnabled();
+  });
 
   it('dışa aktarır; dosyayı okuyup ön izler, satır no ve mesajı gösterir, Uygula yalnız geçerlileri uygular', async () => {
     const user = userEvent.setup();

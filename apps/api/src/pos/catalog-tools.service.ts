@@ -20,7 +20,7 @@ import { CsvColumn, toCsv } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
 import { buildXlsx } from '../timesheet/xlsx';
 import { detectImage } from '../workforce/task-photo-storage';
-import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, MAX_ITEM_IMAGE_BYTES, priceCellToKurus, readImage, removeImage, saveImage, taxCellToBp } from './catalog-extras';
+import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, MAX_ITEM_IMAGE_BYTES, priceCellToKurus, readImage, removeImage, saveImage, taxCellToBp } from './catalog-extras';
 import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
@@ -384,12 +384,12 @@ export class PosCatalogToolsService {
 
   // ---- İç barkod ----
 
-  generateBarcode(access: Access, businessId: string) {
+  generateBarcode(access: Access, businessId: string, format: 'EAN13' | 'S10' = 'EAN13') {
     this.assertBusiness(access, businessId);
     return this.db.run(access, async (tx) => {
       await this.ownBusiness(tx, businessId);
       for (let i = 0; i < 20; i++) {
-        const code = internalBarcode();
+        const code = format === 'S10' ? shortBarcode() : internalBarcode();
         if (!(await barcodeOwner(tx, businessId, code, null))) return { barcode: code };
       }
       throw new BadRequestException('Boş bir iç barkod bulunamadı; yeniden deneyin.');

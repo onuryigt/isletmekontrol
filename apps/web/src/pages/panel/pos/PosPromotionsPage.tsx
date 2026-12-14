@@ -4,7 +4,7 @@
  * seçilen ya da kupon kodlu. Listede durum (etkin / başlamasına kalan /
  * bitti / pasif / arşivde), tek dokunuşla aç-kapa, kullanım sayacı ve ciro
  * etkisi, bitmiş promosyonun özeti, günlük kullanım ayrıntısı ve sürükleyerek
- * (ya da klavyeyle) öncelik sırası. Silme yok; arşivlenir.
+ * (ya da klavyeyle) öncelik sırası. Arşiv ve onaylı silme.
  */
 import AddIcon from '@mui/icons-material/Add';
 import {
@@ -17,6 +17,8 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  MenuItem,
+  TextField,
   Stack,
   Switch,
   ToggleButton,
@@ -25,6 +27,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
@@ -34,6 +37,10 @@ import { usePosMenu } from '../../../lib/posPanel';
 import {
   APPLY_MODE_LABEL,
   conditionText,
+  type PromoKind,
+  PROMO_KINDS,
+  effectText,
+  WEEKDAYS,
   draftOf,
   EMPTY_DRAFT,
   type PromoDraft,
@@ -78,11 +85,39 @@ function StatusChip({ p }: { p: Promotion }) {
   }
 }
 
+type View = 'ALL' | PromoKind;
+const views = { ALL: 'Tümü', CAMPAIGN: 'Kampanyalar', HAPPY_HOUR: 'Happy Hour', TIMED: 'Süreli indirimler' };
+const emptyTitles = { ALL: 'Henüz promosyon yok', CAMPAIGN: 'Henüz kampanya yok', HAPPY_HOUR: 'Henüz Happy Hour yok', TIMED: 'Henüz süreli indirim yok' };
+
+function KindBadges({ p }: { p: Promotion }) {
+  if (p.kind === 'HAPPY_HOUR') {
+    const days = p.schedule?.length ? p.schedule.map(s => s.weekday) : p.weekdays;
+    return <>
+      <StatusBadge status="info" label={effectText(p)} />
+      {WEEKDAYS.filter(w => !days.length || days.includes(w.n)).map(w => <StatusBadge key={w.n} status="ontrack" label={w.short} />)}
+    </>;
+  }
+  if (p.kind !== 'TIMED') return null;
+  return <>
+    {p.display && <StatusBadge status="info" label={p.display.period} />}
+    {!!p.itemIds.length && <StatusBadge status="ontrack" label={'Ürün · ' + p.itemIds.length} />}
+    {!!p.categoryIds.length && <StatusBadge status="ontrack" label={'Kategori · ' + p.categoryIds.length} />}
+    {!p.itemIds.length && !p.categoryIds.length && <StatusBadge status="ontrack" label="Tüm ürünler" />}
+  </>;
+}
+
 export function PosPromotionsPage() {
   const ds = useDs();
-  const { units, businessId, setBusinessId } = usePosBusiness();
+  const { units, businessId: initialBusiness } = usePosBusiness();
+  const [params, setParams] = useSearchParams();
+  const businessId = units.businesses.find(b => b.id === params.get('isletme'))?.id ?? initialBusiness;
+  const detailId = params.get('ayrinti');
+  const [view, setView] = useState<View>('ALL');
+  const [listing, setListing] = useState('priority');
+  const [deleting, setDeleting] = useState<Promotion | null>(null);
+  const remove = useAccountMutation((api, id: string) => api.delete(`/pos/ops/promotions/${id}`), POS_PROMOS_INVALIDATE);
   const [showArchived, setShowArchived] = useState(false);
-  const promos = usePosPromotions(businessId, showArchived);
+  const promos = usePosPromotions(businessId, showArchived || !!detailId);
   const menu = usePosMenu(businessId);
   const [period, setPeriod] = useState<Period>('last30');
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -95,16 +130,61 @@ export function PosPromotionsPage() {
   const data = promos.data && promos.data.business.id === businessId ? promos.data : undefined;
   const all = data?.promotions ?? [];
   const live = useMemo(() => all.filter((p) => !p.archived), [all]);
-  const archived = all.filter((p) => p.archived);
-  const sort = useSortable({ items: live, getId: (p) => p.id, getLabel: (p) => p.name, onReorder: (ids) => order.mutateAsync(ids), disabled: patch.isPending });
+  const canReorder = view === 'ALL' && listing === 'priority';
+  const visible = (rows: Promotion[]) => {
+    const filtered = rows.filter(p => view === 'ALL' || p.kind === view);
+    if (listing === 'priority') return filtered;
+    const direction = listing.endsWith('Desc') ? -1 : 1;
+    return filtered.sort((a, b) => {
+      const name = a.name.localeCompare(b.name, 'tr');
+      if (listing.startsWith('name')) return direction * name;
+      const start = (a.startsAt ? Date.parse(a.startsAt) : -Infinity) - (b.startsAt ? Date.parse(b.startsAt) : -Infinity);
+      const end = (a.endsAt ? Date.parse(a.endsAt) : Infinity) - (b.endsAt ? Date.parse(b.endsAt) : Infinity);
+      return direction * (start || end) || name;
+    });
+  };
+  const archived = visible(all.filter(p => p.archived));
+  const sort = useSortable({ items: live, getId: (p) => p.id, getLabel: (p) => p.name, onReorder: (ids) => order.mutateAsync(ids), disabled: patch.isPending || !canReorder });
+  const shown = visible(sort.ordered);
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
   const menuData = menu.data && menu.data.business.id === businessId ? menu.data : undefined;
   const ready = !!data && !!menuData;
   const tz = data?.business.timezone;
-  const liveNow = live.filter((p) => statusOf(p) === 'ACTIVE').length;
+  const liveNow = shown.filter((p) => statusOf(p) === 'ACTIVE').length;
   const open = (p: Promotion | null, draft: PromoDraft, title: string) => setEditing({ id: p?.id ?? null, draft, title });
+
+  const add = () => {
+    const template = view === 'HAPPY_HOUR' ? 'happy-hour' : view === 'TIMED' ? 'timed' : null;
+    const draft = PROMO_TEMPLATES.find(t => t.key === template)?.draft(new Date(), tz) ?? EMPTY_DRAFT;
+    open(null, draft, view === 'ALL' ? 'Promosyon ekle' : PROMO_KINDS[view] + ' ekle');
+  };
+
+  if (detailId) {
+    const p = all.find(x => x.id === detailId);
+    return <Stack spacing={2}>
+      <Box><Button onClick={() => setParams(businessId ? { isletme: businessId } : {})}>← Promosyonlara dön</Button></Box>
+      {promos.isError || menu.isError ? <ErrorAlert error={promos.error ?? menu.error} /> :
+        businessId && !ready ? <Loading /> : !p ? <EmptyState title="Promosyon bulunamadı" /> : <>
+          <PageHeader title={p.name} subtitle={p.description || p.display?.period} action={!p.archived &&
+            <Button variant="contained" onClick={() => open(p, draftOf(p, tz), p.name + ' promosyonu')}>Düzenle</Button>} />
+          <SectionCard title="Koşullar" subtitle={promoSummary(p, names)}>
+            <Stack spacing={1.5}>
+              {p.conditions?.map((c, i) => <Box key={i}>
+                <Typography fontWeight={600}>{c.title}</Typography>
+                <Typography>{conditionText(c, names)}</Typography>
+              </Box>)}
+              <Typography>{p.branchIds.length ? menuData?.branches.filter(b => p.branchIds.includes(b.id)).map(b => b.name).join(', ') : 'Tüm şubeler'}</Typography>
+              {p.display && <Typography>{p.display.period} · {p.display.days} · {p.display.hours}</Typography>}
+              <Typography>Öncelik {p.priority} · {p.stackable ? 'Birleştirilebilir' : 'Tek başına uygulanır'}</Typography>
+              <UsageLine p={p} period="allTime" />
+            </Stack>
+          </SectionCard>
+          {editing && menuData && data && businessId && <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} onClose={() => setEditing(null)} />}
+        </>}
+    </Stack>;
+  }
 
   const row = (p: Promotion, sortable: boolean) => (
     <Card key={p.id} component="li" variant="outlined" aria-label={p.name} {...(sortable ? sort.rowProps(p) : {})} sx={{ p: 1.5, borderColor: statusOf(p) === 'ACTIVE' ? ds.good : undefined, ...draggingSx }}>
@@ -114,6 +194,8 @@ export function PosPromotionsPage() {
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography fontWeight={700}>{p.name}</Typography>
+              {p.kind && <StatusBadge status="ontrack" label={PROMO_KINDS[p.kind]} />}
+              <KindBadges p={p} />
               <StatusChip p={p} />
               {p.applyMode && p.applyMode !== 'AUTO' && <StatusBadge status="ontrack" label={p.applyMode === 'COUPON' && p.couponCode ? `Kupon: ${p.couponCode}` : APPLY_MODE_LABEL[p.applyMode]} />}
               <StatusBadge status="ontrack" label={`Öncelik ${p.priority}`} />
@@ -153,7 +235,7 @@ export function PosPromotionsPage() {
             )}
           </Box>
         </Stack>
-        <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ flexShrink: 0 }}>
+        <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: { md: 360 }, justifyContent: { md: 'flex-end' } }}>
           {p.archived ? (
             <Button disabled={patch.isPending} onClick={() => patch.mutate({ id: p.id, archived: false })} aria-label={`${p.name} promosyonunu arşivden çıkar`} sx={{ minHeight: 44 }}>
               Arşivden çıkar
@@ -184,8 +266,14 @@ export function PosPromotionsPage() {
               </Button>
             </>
           )}
+          <Button onClick={() => setParams({ isletme: businessId!, ayrinti: p.id })} aria-label={p.name + ' koşulları'} sx={{ minHeight: 44 }}>
+            Koşullar
+          </Button>
+          <Button color="error" onClick={() => { remove.reset(); setDeleting(p); }} aria-label={p.name + ' kalıcı sil'} sx={{ minHeight: 44 }}>
+            Kalıcı sil
+          </Button>
           <Button onClick={() => setDetail(p)} aria-label={`${p.name} günlük kullanım`} sx={{ minHeight: 44 }}>
-            Ayrıntı
+            Günlük kullanım
           </Button>
         </Stack>
       </Stack>
@@ -199,8 +287,8 @@ export function PosPromotionsPage() {
         subtitle="Saatli, süreli ve ürüne bağlı indirimler; otomatik, kasiyerin seçtiği ya da kupon kodlu. Onay istemez; kalemde hangi promosyonun neden uygulandığı (ya da uygulanmadığı) görünür."
         action={
           businessId && (
-            <Button variant="contained" startIcon={<AddIcon />} disabled={!ready} onClick={() => open(null, EMPTY_DRAFT, 'Promosyon ekle')} sx={{ whiteSpace: 'nowrap', flexShrink: 0, minHeight: 44 }}>
-              Promosyon ekle
+            <Button variant="contained" startIcon={<AddIcon />} disabled={!ready} onClick={add} sx={{ whiteSpace: 'nowrap', flexShrink: 0, minHeight: 44 }}>
+              {view === 'ALL' ? 'Promosyon ekle' : PROMO_KINDS[view] + ' ekle'}
             </Button>
           )
         }
@@ -210,7 +298,7 @@ export function PosPromotionsPage() {
       ) : (
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
-            <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+            <BusinessPicker businesses={units.businesses} value={businessId} onChange={id => setParams({ isletme: id })} />
             <FormControlLabel control={<Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label="Arşivi göster" sx={{ minHeight: 44 }} />
             <ToggleButtonGroup exclusive size="small" value={period} onChange={(_, v: Period | null) => v && setPeriod(v)} aria-label="Kullanım dönemi">
               <ToggleButton value="last30" sx={{ minHeight: 44 }}>
@@ -221,40 +309,52 @@ export function PosPromotionsPage() {
               </ToggleButton>
             </ToggleButtonGroup>
           </Stack>
+          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+            <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label="Promosyon görünümü" sx={{ flexWrap: 'wrap' }}>
+              {Object.entries(views).map(([key, label]) => <ToggleButton key={key} value={key}>{label}</ToggleButton>)}
+            </ToggleButtonGroup>
+            <TextField select size="small" label="Liste sırası" value={listing} onChange={e => setListing(e.target.value)} sx={{ minWidth: 210 }}>
+              <MenuItem value="priority">Öncelik</MenuItem>
+              <MenuItem value="name">Başlık A–Z</MenuItem>
+              <MenuItem value="nameDesc">Başlık Z–A</MenuItem>
+              <MenuItem value="date">{view === 'TIMED' ? 'Dönem' : 'Tarih'} artan</MenuItem>
+              <MenuItem value="dateDesc">{view === 'TIMED' ? 'Dönem' : 'Tarih'} azalan</MenuItem>
+            </TextField>
+          </Stack>
           {promos.isError || menu.isError ? (
             <ErrorAlert error={promos.error ?? menu.error} onRetry={() => void (promos.isError ? promos.refetch() : menu.refetch())} />
           ) : !ready ? (
             <Loading label="Promosyonlar yükleniyor" />
           ) : (
             <Stack spacing={2}>
-              <SectionCard title="Hazır şablonlar" subtitle="Bir şablonla başlayın; ürünleri ve değerleri düzenleyip kaydedin.">
+              {view === 'ALL' && <SectionCard title="Hazır şablonlar" subtitle="Bir şablonla başlayın; ürünleri ve değerleri düzenleyip kaydedin.">
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                   {PROMO_TEMPLATES.map((t) => (
                     <Tooltip key={t.key} title={t.hint}>
-                      <Button variant="outlined" onClick={() => open(null, t.draft(), `Promosyon ekle: ${t.label}`)} aria-label={`Şablon: ${t.label}`} sx={{ minHeight: 44 }}>
+                      <Button variant="outlined" onClick={() => open(null, t.draft(new Date(), tz), `Promosyon ekle: ${t.label}`)} aria-label={`Şablon: ${t.label}`} sx={{ minHeight: 44 }}>
                         {t.label}
                       </Button>
                     </Tooltip>
                   ))}
                 </Stack>
-              </SectionCard>
+              </SectionCard>}
               <ErrorAlert error={archiving ? null : (patch.error ?? order.error)} />
               {liveNow > 0 && (
                 <Typography role="status" sx={{ fontSize: 13, color: ds.ink2 }}>
                   Şu an {liveNow} promosyon geçerli ({data.business.timezone} saatine göre).
                 </Typography>
               )}
-              {live.length === 0 ? (
+              {shown.length === 0 ? (
                 <EmptyState
-                  title="Henüz promosyon yok"
-                  text='Yukarıdaki şablonlardan biriyle başlayın: hafta içi happy hour, bir haftalık indirim, "burger alana içecek %50", "3 al 2 öde", kasiyerin seçtiği kampanya ya da kupon.'
+                  title={emptyTitles[view]}
+                  text={view === 'ALL' ? 'Yukarıdaki şablonlardan biriyle başlayın.' : 'Üstteki ekleme düğmesiyle ilk kaydı oluşturun.'}
                 />
               ) : (
                 <>
                   {sort.live}
-                  <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>Yukarıdaki önce değerlendirilir. Sırayı tutamaktan sürükleyerek ya da tutamağa odaklanıp Boşluk ve oklarla değiştirin.</Typography>
-                  <Stack component="ul" spacing={1.5} aria-label="Promosyonlar" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-                    {sort.ordered.map((p) => row(p, live.length > 1))}
+                  {canReorder ? <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>Yukarıdaki önce değerlendirilir. Sırayı tutamaktan sürükleyerek ya da tutamağa odaklanıp Boşluk ve oklarla değiştirin.</Typography> : <Typography variant="body2">Liste sırası uygulama önceliğini değiştirmez.</Typography>}
+                  <Stack component="ul" spacing={1.5} aria-label={view === 'ALL' ? 'Promosyonlar' : views[view]} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                    {shown.map((p) => row(p, canReorder && live.length > 1))}
                   </Stack>
                 </>
               )}
@@ -283,6 +383,17 @@ export function PosPromotionsPage() {
         <PromotionDialog menu={menuData} businessId={businessId} timezone={data.business.timezone} promotionId={editing.id} initial={editing.draft} title={editing.title} onClose={() => setEditing(null)} />
       )}
       {detail && <SummaryDialog promotion={detail} onClose={() => setDetail(null)} />}
+      <ConfirmDialog
+        open={!!deleting}
+        title="Promosyonu kalıcı sil"
+        text={deleting ? `${deleting.name} kalıcı olarak silinsin mi? Bu işlem geri alınamaz. Geçmiş satışlarda promosyonun adı ve indirim tutarı korunur.` : ''}
+        confirmLabel="Kalıcı sil"
+        danger
+        busy={remove.isPending}
+        error={remove.error}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+      />
       <ConfirmDialog
         open={!!archiving}
         title="Promosyonu arşivle"

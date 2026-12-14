@@ -175,6 +175,7 @@ export class ScheduleSlotDto {
 
 /** POS-4: promosyon (kampanya, happy hour, süreli indirim). */
 export class PromotionDto {
+  @ValidateIf((_, v) => v !== undefined) @IsIn(['CAMPAIGN', 'HAPPY_HOUR', 'TIMED']) kind?: 'CAMPAIGN' | 'HAPPY_HOUR' | 'TIMED';
   @Transform(trim) @IsString() @Length(1, 80) name!: string;
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 300) description?: string | null;
   @IsOptional() @IsBoolean() active?: boolean;

@@ -1,3 +1,5 @@
+import type { Tx } from '../db/prisma.service';
+import { ensureUnits } from './stock-common';
 import {
   convertQuantity,
   convertUnitPrice,
@@ -27,12 +29,35 @@ const unit = (key: string) => {
 };
 
 describe('stok birimleri', () => {
-  it('on hazır birim gelir; her ailenin temel birimi 1 oranındadır', () => {
-    expect(DEFAULT_UNITS).toHaveLength(10);
-    expect(new Set(DEFAULT_UNITS.map((u) => u.key)).size).toBe(10);
+  it('on iki hazır birim gelir; her ailenin temel birimi 1 oranındadır', () => {
+    expect(DEFAULT_UNITS).toHaveLength(12);
+    expect(new Set(DEFAULT_UNITS.map((u) => u.key)).size).toBe(12);
     for (const family of ['WEIGHT', 'VOLUME', 'LENGTH', 'PIECE']) {
       expect(DEFAULT_UNITS.filter((u) => u.family === family && u.ratio === 1)).toHaveLength(1);
     }
+  });
+
+  it('A·P-58/45 ve /51 miligramı grama, milimetreyi santimetreye çevirir', () => {
+    expect(convertQuantity(1000, unit('MG'), unit('G')).toString()).toBe('1');
+    expect(convertQuantity(10, unit('MM'), unit('CM')).toString()).toBe('1');
+    expect(ratioExample(unit('MG'))).toBe('1 mg = 0,001 g');
+    expect(ratioExample(unit('MM'))).toBe('1 mm = 0,1 cm');
+  });
+
+  it('özel birim adı ve kısaltması çakışırsa yalnız o hesaptaki hazır birimi atlar', async () => {
+    const defaults = DEFAULT_UNITS.slice(0, 10).map(u => ({ ...u, systemKey: u.key }));
+    const existing = [...defaults, { name: ' MİLİGRAM ', abbreviation: 'özel' }, { name: 'Başka', abbreviation: 'MM' }];
+    const findMany = jest.fn().mockResolvedValueOnce(existing).mockResolvedValueOnce(defaults);
+    const createMany = jest.fn();
+    const tx = { stockUnit: { findMany, createMany } } as unknown as Tx;
+    await ensureUnits(tx, 'ilk');
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { accountId: 'ilk', archivedAt: null } }));
+    expect(createMany).not.toHaveBeenCalled();
+    await ensureUnits(tx, 'ikinci');
+    expect(createMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({ systemKey: 'MG', accountId: 'ikinci', ratio: 0.001 }),
+      expect.objectContaining({ systemKey: 'MM', accountId: 'ikinci', ratio: 0.1 }),
+    ]);
   });
 
   it('miktarı aynı aile içinde çevirir ve 4 haneye yuvarlar', () => {

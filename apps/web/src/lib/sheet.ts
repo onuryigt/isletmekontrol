@@ -230,8 +230,10 @@ function fileBytes(file: FileLike): Promise<ArrayBuffer> {
 }
 
 /** Dosyayı türüne göre okur. */
-export async function readSheetFile(file: FileLike): Promise<Table> {
-  if (file.size > MAX_FILE_BYTES) throw new SheetError('Dosya 15 MB’tan büyük. Daha kısa bir tarih aralığıyla dışa aktarın.');
+export async function readSheetFile(file: FileLike, purpose?: 'price'): Promise<Table> {
+  if (purpose === 'price') {
+    if (file.size > 25 * 1024 * 1024) throw new SheetError('Fiyat dosyası en çok 25 MB olabilir.');
+  } else if (file.size > MAX_FILE_BYTES) throw new SheetError('Dosya 15 MB’tan büyük. Daha kısa bir tarih aralığıyla dışa aktarın.');
   const bytes = new Uint8Array(await fileBytes(file));
   const lower = file.name.toLowerCase();
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;

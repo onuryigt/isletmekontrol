@@ -55,6 +55,8 @@ import {
   emptyCondition,
   maskDate,
   maskTime,
+  type PromoKind,
+  PROMO_KINDS,
   type PromoDraft,
   type PromoEffect,
   promoBody,
@@ -71,6 +73,7 @@ import {
 } from '../../../lib/posPromos';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { PromotionCalendar } from './PromotionCalendar';
 import { salesQuery } from '../salesFilters';
 import { useNarrow } from './common';
 
@@ -207,6 +210,9 @@ export function PromotionDialog({
         <DialogContent dividers>
           <Stack spacing={2}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField select label="Promosyon türü" value={d.kind} onChange={e => set({ kind: e.target.value as PromoKind })} sx={{ minWidth: 170 }}>
+                {Object.entries(PROMO_KINDS).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+              </TextField>
               <TextField autoFocus label="Ad" required value={d.name} onChange={(e) => set({ name: e.target.value })} helperText="Satış ekranında kalemin yanında ve fişte görünür." slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ flex: 1 }} />
               <TextField label="Açıklama" value={d.description} onChange={(e) => set({ description: e.target.value })} helperText="İsteğe bağlı; personel için not." slotProps={{ htmlInput: { maxLength: 300 } }} sx={{ flex: 1.4 }} />
             </Stack>
@@ -393,8 +399,12 @@ export function PromotionDialog({
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }} flexWrap="wrap" useFlexGap>
                 <DateField label="Başlangıç günü" value={d.startDate} onChange={(v) => set({ startDate: v })} helperText="Boş: hemen" />
                 <TimeField label="Başlangıç saati" value={d.startTime} onChange={(v) => set({ startTime: v })} helperText="Boş: gün başı" />
+                <PromotionCalendar label="Başlangıç" timezone={timezone} date={d.startDate} time={d.startTime}
+                  onChange={(startDate, startTime) => set({ startDate, startTime })} />
                 <DateField label="Bitiş günü" value={d.endDate} onChange={(v) => set({ endDate: v })} helperText="Boş: süresiz" />
                 <TimeField label="Bitiş saati" value={d.endTime} onChange={(v) => set({ endTime: v })} helperText="Boş: gün sonu" />
+                <PromotionCalendar label="Bitiş" timezone={timezone} date={d.endDate} time={d.endTime} start={d.startDate}
+                  onChange={(endDate, endTime) => set({ endDate, endTime })} />
               </Stack>
               <ToggleButtonGroup
                 exclusive
