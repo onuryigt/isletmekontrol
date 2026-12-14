@@ -4,6 +4,7 @@
  * sayfası, masa planı ↔ adisyon geçişi, masa açma (kişi sayısı, müşteri
  * adı), çoklu adisyon seçimi, masa temizleme burada.
  */
+import { DeliveryScreen, ServiceNotices } from './delivery/DeliveryScreen';
 import { Alert, Snackbar } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -162,8 +163,13 @@ export function TerminalApp({
 
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
 
+  if (['/satis/paket', '/m/kurye'].includes(window.location.pathname)) {
+    return <DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={window.location.pathname === '/m/kurye'} />;
+  }
+
   return (
     <>
+      <ServiceNotices api={api} onFatal={onFatal}>
       {view.kind === 'floor' ? (
         <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
@@ -210,6 +216,7 @@ export function TerminalApp({
           onFloor={tableSales ? goFloor : undefined}
         />
       )}
+      </ServiceNotices>
       {opening && (
         <GuestDialog
           open

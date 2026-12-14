@@ -91,6 +91,7 @@ export function TopBar({
           </Typography>
         </Stack>
       )}
+      <Button href="/satis/paket" color="inherit">Paket servis</Button>
       {onFloor && (
         <Button variant="contained" color="inherit" onClick={onFloor} startIcon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape">
           Masalar

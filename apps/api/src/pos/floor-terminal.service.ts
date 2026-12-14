@@ -44,7 +44,7 @@ export class PosFloorTerminalService {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         }),
         tx.posTicket.findMany({
-          where: { branchId: ctx.branchId, status: 'OPEN' },
+          where: { branchId: ctx.branchId, status: 'OPEN', deliveries: { none: {} } },
           orderBy: { openedAt: 'asc' },
           select: {
             id: true, number: true, version: true, tableId: true, total: true, guestCount: true, customerName: true, customerLabel: true,

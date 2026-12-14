@@ -5,6 +5,7 @@
  * süre, son siparişten beri süre, garson ve kalıcı rozetler (düzenleniyor /
  * kilitli, temizlenecek, hesap istendi). Veri `useFloor`'dan canlı gelir.
  */
+import { CallBadge } from './delivery/CallBadge';
 import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
 import GridViewIcon from '@mui/icons-material/GridView';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
@@ -480,6 +481,7 @@ export function TableCard({
             {showArea ? `${area.name} · ` : ''}
             {t.name}
           </Typography>
+          <CallBadge tableId={t.id} />
           {!round && (
             <Stack direction="row" spacing={0.5} aria-hidden>
               {warnings.length > 0 && badge(<WarningAmberIcon sx={{ fontSize: 13 }} />, 'warn')}

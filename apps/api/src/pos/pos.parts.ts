@@ -16,5 +16,12 @@ import { PosProfilesService } from './profiles.service';
 import { PosOpsAdminController, PosOpsTerminalController } from './ops.controller';
 import { PosOpsService } from './ops-admin.service';
 
-export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController];
-export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService];
+import { DeliveryAdminController, DeliveryTerminalController } from './delivery/delivery.controller';
+import { OrdersService } from './delivery/orders.service';
+import { DeliveryDrivers } from './delivery/drivers';
+import { DeliveryClock } from './delivery/dispatch';
+import { QrController } from './qr/qr.controller';
+import { QrService } from './qr/qr.service';
+
+export const POS_CONTROLLERS = [PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosOpsAdminController, PosOpsTerminalController, DeliveryAdminController, DeliveryTerminalController, QrController];
+export const POS_PROVIDERS = [PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, OrdersService, DeliveryDrivers, DeliveryClock, QrService];

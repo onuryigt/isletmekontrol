@@ -27,6 +27,7 @@ import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
 import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
 import { applyDuePrices } from './price-schedule';
+import { applyChannel } from './delivery/channels';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import type { CatalogGroup, CatalogItem } from './selection';
@@ -162,6 +163,18 @@ export class PosCatalogService {
   }
 
   /** Ürün anahtarına bağlı menü reçeteleri ve son maliyetleri. */
+  async deliveryCost(tx: Tx, businessId: string, ticketId: string) {
+    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null, kind: { not: 'SET' }, asSaleLine: true } });
+    const costs = await this.recipeCosts(tx, businessId, lines.map(l => l.productKey));
+    let total = 0;
+    for (const line of lines) {
+      const recipe = costs.get(line.productKey);
+      if (!recipe || recipe.incomplete || recipe.cost === null) return null;
+      total += Math.round(recipe.cost * Number(line.quantity));
+    }
+    return lines.length ? total : null;
+  }
+
   private async recipeCosts(tx: Tx, businessId: string, keys: string[]) {
     const out = new Map<string, { id: string; name: string; cost: number | null; incomplete: boolean }>();
     if (!keys.length) return out;
@@ -589,7 +602,7 @@ export class PosCatalogService {
   // ---- Terminal ----
 
   /** Terminalin satış paketi: kategoriler, şubede satıştaki ürünler (geçerli fiyatla) ve ödeme yöntemleri. */
-  terminalPackage(ctx: TerminalCtx) {
+  terminalPackage(ctx: TerminalCtx, channel = 'TAKEAWAY') {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       // POS-1b: zamanı gelen ileri tarihli fiyat pakete girmeden uygulanır.
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
@@ -600,6 +613,7 @@ export class PosCatalogService {
         tx.posNotePreset.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }], select: { id: true, text: true } }),
         loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),
       ]);
+      await applyChannel(tx, ctx.branchId, channel, defs);
       // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.
       const optionGroups = new Map<string, unknown>();
       const groupIds = (groups: CatalogGroup[]) =>
@@ -618,7 +632,7 @@ export class PosCatalogService {
           name: i.name,
           code: i.code,
           barcode: i.barcode,
-          price: e.price,
+          price: defs.items.get(i.id)?.price ?? e.price,
           taxRateBp: i.taxRateBp,
           color: i.color,
           sortOrder: i.sortOrder,

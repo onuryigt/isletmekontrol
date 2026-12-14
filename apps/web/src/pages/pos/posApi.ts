@@ -26,6 +26,11 @@ export function createPosApi(deps: PosApiDeps) {
     return { ...NO_ACCOUNT, headers };
   };
   return {
+    delivery: {
+      get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),
+      menu: (channel: string) => api.get<SalePackage>('/pos/menu/terminal?channel=' + encodeURIComponent(channel), staff()),
+    },
     pair: (code: string) => api.post<{ deviceToken: string; terminal: { id: string; name: string; branchName: string; businessName: string } }>('/pos/terminal/pair', { code }, NO_ACCOUNT),
     home: () => api.get<TerminalHome>('/pos/terminal', NO_ACCOUNT),
     login: (membershipId: string, pin: string) => api.post<StaffSession>('/pos/session', { membershipId, pin }, NO_ACCOUNT),

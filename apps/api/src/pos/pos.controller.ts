@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
+import { CHANNELS } from './delivery/delivery.dto';
 import { PosCatalogService } from './catalog.service';
 import { PosOptionsService } from './options.service';
 import { PosPaymentMethodsService } from './payment-methods.service';
@@ -451,11 +452,12 @@ export class PosTerminalController {
   async menu(
     @Headers('authorization') authorization: string | undefined,
     @Headers('x-pos-session') session: string | undefined,
+    @Query('channel') channel: string,
     @Headers('if-none-match') ifNoneMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     const ctx = await this.auth.staff(authorization, session);
-    const pkg = await this.catalog.terminalPackage(ctx);
+    const pkg = await this.catalog.terminalPackage(ctx, CHANNELS.includes(channel) ? channel : 'TAKEAWAY');
     res.setHeader('ETag', pkg.etag);
     res.setHeader('Cache-Control', 'private, no-cache');
     if (ifNoneMatch && ifNoneMatch === pkg.etag) {

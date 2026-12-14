@@ -1,0 +1,113 @@
+import type { INestApplication } from '@nestjs/common';
+import { addDays, localClock, zonedInstant } from '../src/common/clock';
+import { DeliveryClock } from '../src/pos/delivery/dispatch';
+import { defaults } from '../src/pos/delivery/settings';
+import { createTestApp } from './helpers';
+import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
+
+jest.setTimeout(120000);
+describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
+  let app: INestApplication, a: DeliveryKit, b: DeliveryKit;
+  beforeAll(async () => {
+    app = await createTestApp(); a = await deliveryKit(app); b = await deliveryKit(app, 'İkinci deneme şubesi');
+  });
+  afterAll(async () => app?.close());
+  it('çoklu adres, XLSX dışa aktarma, telefonla bulma ve silme', async () => {
+    await a.save('/import', { rows: [a.customer, { ...a.customer, address: 'İkinci adres' }] });
+    const r = await a.post('/customers', { query: 'Bireysel' });
+    expect(r.body).toHaveLength(1);
+    expect(r.body[0].addresses).toHaveLength(2);
+    const id = r.body[0].addresses[0].id;
+    await a.post('/customer', { ...a.customer, addressId: id, address: 'Güncel adres' });
+    const x = await a.api.get(a.panel + '/export').expect(200);
+    expect(x.headers['content-type']).toContain('spreadsheetml');
+    await a.post('/address/' + id + '/remove', {});
+    expect((await a.post('/customers', { query: '905000000000' })).body[0].addresses).toHaveLength(1);
+  });
+  it('gelen çağrı ve kapalı cihaz bildirimi bir kez, jeton hatası üç kez', async () => {
+    const bad = await a.post('/push', { token: 'fake-error' });
+    expect(bad.body).toEqual({ registered: false, attempts: 3 });
+    await a.post('/push', { token: 'deneme-jetonu' });
+    const { id } = (await a.post('/incoming', { phone: a.customer.phone })).body;
+    expect((await a.get('/inbox')).body.calls).toContainEqual(expect.objectContaining({ id, phone: '905000000000' }));
+    await a.post('/answer/' + id, {});
+    const dto = a.order();
+    const created = await a.post('/orders', dto);
+    expect((await a.post('/orders', dto)).body.duplicate).toBe(true);
+    const sent = [...a.drivers.push.sent.values()].filter(r => r.terminalId === a.terminal.id);
+    expect(sent.map(s => s.id)).toEqual([id, created.body.id]);
+  });
+  it('nakit teslimatın zaman çizelgesi ve kapanışı, tahsilat bir kez', async () => {
+    const membershipId = a.membershipId;
+    await a.save('/settings', { ...defaults.branch, couriers: [membershipId] });
+    const shift = (await a.post('/shift/open', { membershipId })).body;
+    const { id } = (await a.post('/orders', a.order({ ...await a.address(), orderType: 'DELIVERY' }))).body;
+    const spy = jest.spyOn(a.drivers.payment, 'collect');
+    await a.act(id, 'deliver', {}, 409);
+    await a.act(id, 'approve', { minutes: 15 });
+    await a.act(id, 'prepared');
+    await a.act(id, 'call', { shiftId: shift.id });
+    await a.post('/shift/close', { membershipId }, 409);
+    await a.act(id, 'handover'); await a.act(id, 'arrive'); await a.act(id, 'deliver');
+    await a.act(id, 'deliver', {}, 409);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toMatchObject({ paymentChannel: 'CASH', amount: 10000, alreadyPaid: false });
+    spy.mockRestore();
+    expect((await a.post('/shift/close', { membershipId })).body.cash).toBe(10000);
+    const r = (await a.api.get(a.panel + '/orders').expect(200)).body;
+    expect(r.closing.cashFromCouriers).toBe(10000);
+    expect(r.closing.payments).toHaveLength(3);
+    expect(r.orders.find((o: { id: string }) => o.id === id).timeline.map((t: { action: string }) => t.action)).toEqual(['create', 'approve', 'prepared', 'call', 'handover', 'arrive', 'deliver']);
+  });
+  it('kapıda kart doğrulanmazsa teslim açık kalır ve yeniden denenebilir', async () => {
+    const { id } = (await a.post('/orders', a.order({ paymentChannel: 'CARD' }))).body;
+    await a.act(id, 'approve', { minutes: 10 });
+    await a.act(id, 'prepared');
+    const spy = jest.spyOn(a.drivers.payment, 'collect').mockResolvedValueOnce(false);
+    try {
+      await a.act(id, 'deliver', {}, 409);
+      const row = (await a.get()).body.orders.find((o: { id: string }) => o.id === id);
+      expect(row).toMatchObject({ status: 'READY', collected: false });
+      await a.act(id, 'deliver');
+      const report = (await a.api.get(a.panel + '/orders').expect(200)).body;
+      expect(report.closing.payments).toContainEqual({ paymentChannel: 'CARD', total: 10000 });
+    } finally { spy.mockRestore(); }
+  });
+  it('19.30 teslim 19.00 öncesi mutfağa düşmez, iki taramada tek çıktı', async () => {
+    const zone = (await a.get()).body.timezone;
+    const day = addDays(localClock(new Date(), zone).day, 1);
+    const due = zonedInstant(day, 19 * 60, zone);
+    const { id } = (await a.post('/orders', a.order({ promisedLocal: day + 'T19:30' }))).body;
+    await a.act(id, 'approve', { minutes: 30 });
+    const clock = app.get(DeliveryClock);
+    await clock.run(a.accountId, new Date(+due - 1));
+    expect(a.drivers.kitchenJobs.has(id)).toBe(false);
+    await a.act(id, 'prepared', {}, 409);
+    const send = jest.spyOn(a.drivers.kitchen, 'send');
+    await clock.run(a.accountId, due); await clock.run(a.accountId, due);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(a.drivers.kitchenJobs.get(id)?.print).toBe(true);
+    send.mockRestore();
+  });
+  it('fiyat enjeksiyonu ve en az sepet ihlali kayda girmez', async () => {
+    await a.post('/orders', a.order({ items: [{ ...a.line, unitPrice: 1 }] }), 400);
+    await a.save('/settings', { ...defaults.branch, minimum: 10001 });
+    await a.post('/orders', a.order(), 400);
+    await a.save('/settings', defaults.branch);
+  });
+  it('başka hesap adresi, siparişi, fiyatı, paneli ve çağrısı okunamaz veya değiştirilemez', async () => {
+    const address = await a.address();
+    const { id } = (await a.post('/orders', a.order(address))).body;
+    await b.api.get(a.panel).expect(404);
+    expect((await b.post('/customers', { query: a.customer.phone })).body).toEqual([]);
+    await b.post('/orders', b.order(address), 404);
+    await b.post('/orders', b.order({ items: [a.line] }), 400);
+    await b.post('/address/' + address.addressId + '/remove', {}, 404);
+    await b.save('/prices', { channel: 'GETIR', target: 'item:' + a.item, price: 12 }, 404);
+    await b.act(id, 'approve', { minutes: 15 }, 404);
+    const call = await a.post('/incoming', { phone: a.customer.phone });
+    await b.post('/answer/' + call.body.id, {}, 404);
+    expect((await b.get()).body.counts.ALL).toBe(0);
+    await a.kit.terminal(a.terminal.deviceToken).get(a.root).expect(401);
+  });
+});
