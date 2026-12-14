@@ -26,6 +26,7 @@ import { APP_VERSION, SUPPORT_PHONE } from '../../config';
 import { useDs } from '../../design/ds';
 import { type StatusParts, statusSummary } from '../../lib/posD1a';
 import { useLanguage } from './terminalLanguage';
+import { HandheldSettings } from './Handheld';
 
 export interface PosShell {
   /** Önceki adisyonlar ekranı. */
@@ -69,6 +70,7 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
   const id = useId();
   const close = () => setAnchor(null);
   const items: Item[] = [];
+  const [handheld, setHandheld] = useState(false);
   if (!locked && shell?.onHistory) items.push({ key: 'history', label: 'Önceki adisyonlar', icon: <HistoryIcon />, run: shell.onHistory });
   if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: 'Adisyon işlemleri', hint: 'F6 · taşı, birleştir, indirim, ikram, iptal', icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
   if (!locked && shell?.onStockOut) items.push({ key: 'stock', label: 'Ürün satış durumu (tükendi)', icon: <RemoveShoppingCartOutlinedIcon />, run: shell.onStockOut });
@@ -80,6 +82,7 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
     { key: 'end', label: tr('Gün sonu ve raporlar','Day end and reports'), icon: <FactCheckOutlinedIcon />, run: () => shell.onDrawer?.('close') },
   );
   items.push(...extra);
+  if (!locked) items.push({ key: 'handheld', label: tr('El terminali', 'Handheld'), icon: <PhoneOutlinedIcon />, run: () => setHandheld(true) });
   if (locked || shell?.canManage) items.push({ key: 'terminal', label: 'Terminal ayarları', hint: 'Panelde açılır', icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });
   if (!locked && shell?.canManage) items.push({ key: 'opslog', label: 'İşlem günlüğü', hint: 'Panelde açılır', icon: <FactCheckOutlinedIcon />, run: () => shellNav.go(PANEL_OPS_LOG) });
   items.push({ key: 'panel', label: 'Panele dön', icon: <DashboardOutlinedIcon />, run: () => shellNav.go(PANEL_HOME) });
@@ -87,6 +90,7 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
 
   return (
     <>
+      {handheld && <HandheldSettings close={() => setHandheld(false)} />}
       <IconButton
         aria-label="Diğer işlemler"
         aria-haspopup="menu"

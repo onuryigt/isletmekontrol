@@ -1,0 +1,184 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Screen } from '../src/ui/Screen';
+import ApprovalRoute from '../app/(personel)/satis-onay';
+import { NotificationsScreen } from '../src/screens/NotificationsScreen';
+import { PosReport } from '../src/screens/manager/pos/Report';
+import { approvalLink } from '../src/screens/manager/pos/links';
+import { access, fakeFetch, renderWithSession, seedSession } from '../test/helpers';
+
+const now = '2026-01-05T10:15:00.000Z';
+const me = { user: { id: 'u', fullName: 'Deneme Yetkili' }, accounts: [{ id: 'acc-1', name: 'Örnek' }] };
+const request = {
+  id: 'r', amount: 1234, decision: 'PENDING', action: 'WASTE', branchId: 's', summary: 'Zayi istendi',
+  requesterName: 'Görevli', canDecide: true, createdAt: now, expiresAt: '2026-01-05T10:17:00.000Z',
+  snapshot: {
+    number: 71, branchName: 'Şube A', tableName: 'Masa 5', total: 10000, version: 2, discountTotal: 123,
+    discountType: 'PERCENT', discountValue: 1200, unitPrice: 1540, reason: 'Hatalı üretim', note: 'Yenilendi',
+    lines: [{ id: 'l', name: 'Ürün', quantity: 2, unitPrice: 1200, selected: true }],
+    payments: [{ id: 'p', name: 'Nakit', amount: 100, status: 'SUCCESS' }], voids: { count: 4 }, treats: { count: 3 }, suspicious: true,
+  },
+};
+const branches = [{ id: 's', name: 'Şube A', businessId: 'i', businessName: 'Örnek' }];
+const base = {
+  'GET /me': me, 'GET /me/access': access({ POS_APPROVE: 'BRANCH', SALES_VIEW: 'BRANCH', ATTENDANCE_VIEW: 'BRANCH' }),
+  'GET /me/branches': branches, 'GET /notifications': { items: [], unread: 0 },
+  'GET /pos-admin/mobile/notices': { sessions: [], orders: [] },
+  'GET /pos/approvals': { branches, rows: [request] }, 'POST /pos/approvals/r/decision': {},
+};
+const dates = { timezone: 'Europe/Istanbul', localFrom: '2026-01-05T00:00', localTo: '2026-01-06T00:00' };
+const router = () => require('expo-router').__router as { push: jest.Mock };
+
+beforeEach(async () => {
+  await seedSession();
+  jest.spyOn(Date, 'now').mockReturnValue(Date.parse(now));
+});
+afterEach(() => { jest.restoreAllMocks(); });
+
+it('F·M-01/01–11,13–24,30,34–35,39–40 · listeden karta, çekerek yenileme ve iki aşamalı ret', async () => {
+  const f = fakeFetch(base);
+  await renderWithSession(<ApprovalRoute />, f.impl);
+  await screen.findByText('Bekleyenler (1)');
+  expect(screen.getByText('Bekliyor')).toBeTruthy();
+  for (const text of [/Zayi ·/, /Şube A · Masa 5 · #71/, /Görevli ·/, /Kalan süre · 2 dk/, /Zayi istendi/]) expect(screen.getByText(text)).toBeTruthy();
+  await act(async () => { screen.UNSAFE_getByType(Screen).props.onRefresh(); });
+  await waitFor(() => expect(f.calls.filter(c => c.path === '/pos/approvals').length).toBeGreaterThan(1));
+  await fireEvent.press(screen.getByText('Geçmiş'));
+  expect(screen.getByText(/Son 30 günde/)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Bekleyenler (1)'));
+  await fireEvent.press(screen.getByText('Talep ayrıntısı'));
+  for (const text of [/Ürün/, /Nakit/, /İstenen indirim %12/, /Yeni fiyat/, /Hatalı üretim · Yenilendi/, /Şüpheli işlem/]) expect(screen.getByText(text)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Onayla'));
+  await fireEvent.changeText(screen.getByLabelText('Karar notu'), 'a'.repeat(501));
+  await fireEvent.press(screen.getByText('Reddet'));
+  expect(f.calls.some(c => c.method === 'POST')).toBe(false);
+  await fireEvent.press(screen.getByText('Reddetmeyi doğrula'));
+  await waitFor(() => expect(f.calls.find(c => c.method === 'POST')).toMatchObject({
+    path: '/pos/approvals/r/decision', headers: { 'X-Account-Id': 'acc-1' }, body: { channel: 'APP', decision: 'REJECTED', note: 'a'.repeat(500) },
+  }));
+});
+
+it('F·M-01/12,19,22 ve D·P1/53 · uygulamadan onay, iade izni ve karar geçmişi', async () => {
+  let done = false;
+  const f = fakeFetch({ ...base,
+    'GET /pos/approvals': () => ({ body: { branches, rows: [{ ...request, action: 'REFUND',
+      ...(done && { decision: 'APPROVED', decidedVia: 'APP', decidedAt: now, decisionNote: 'İncelendi', result: 'APPLIED' }) }] } }),
+    'POST /pos/approvals/r/decision': () => { done = true; return { body: {} }; },
+  });
+  await renderWithSession(<ApprovalRoute />, f.impl);
+  await fireEvent.press(await screen.findByText('Talep ayrıntısı'));
+  await fireEvent.press(screen.getByText('Onayla'));
+  await screen.findByText('İade izni verildi');
+  expect(screen.getByText(/Yönetici uygulaması.*İncelendi/)).toBeTruthy();
+  expect(f.calls.find(c => c.method === 'POST')?.body).toMatchObject({ channel: 'APP', decision: 'APPROVED' });
+});
+
+it('yetkisiz kişi satış onaylarını sorgulamaz', async () => {
+  const f = fakeFetch({ ...base, 'GET /me/access': access({}) });
+  await renderWithSession(<ApprovalRoute />, f.impl);
+  await screen.findByText(/talebe erişilemiyor/);
+  expect(f.calls.some(c => c.path === '/pos/approvals')).toBe(false);
+});
+
+it('F·M-01/34–35 · başka hesaba ait bağlantıyı açmaz', async () => {
+  const params = require('expo-router').useLocalSearchParams as jest.Mock;
+  params.mockReturnValue({ hesap: 'acc-2', id: 'r' });
+  try {
+    const f = fakeFetch(base);
+    await renderWithSession(<ApprovalRoute />, f.impl);
+    await screen.findByText(/talebe erişilemiyor/);
+    expect(f.calls.some(c => c.path === '/pos/approvals')).toBe(false);
+  } finally { params.mockReturnValue({}); }
+});
+
+it('F·M-01/11–12 · başarısız iade izin rozeti ve karar düğmesi göstermez', async () => {
+  const f = fakeFetch({ ...base, 'GET /pos/approvals': { branches, rows: [{ ...request, action: 'REFUND',
+    decision: 'APPROVED', result: 'FAILED', failureCode: 'targets_changed', decidedAt: now }] } });
+  await renderWithSession(<ApprovalRoute />, f.impl);
+  await fireEvent.press(await screen.findByText('Geçmiş'));
+  await fireEvent.press(await screen.findByText('Talep ayrıntısı'));
+  expect(screen.getByText(/Adisyon değişti/)).toBeTruthy();
+  expect(screen.queryByText('İade izni verildi')).toBeNull();
+  expect(screen.queryByText('Onayla')).toBeNull();
+});
+
+it('F·M-01/36–38 · üç uyarı tercihi bu hesap ve kullanıcı için saklanır', async () => {
+  const kinds = ['POS_DRAWER_OPEN', 'POS_DELIVERY', 'SALES_SUSPICIOUS'];
+  const f = fakeFetch({ ...base, 'GET /notifications': { unread: 1, items: [{ id: 'n', kind: kinds[2], title: 'Şüpheli kayıt', read: false }] },
+    'GET /pos-admin/mobile/notices': { sessions: [{ branchId: 's', openedAt: now }], orders: [{ branchId: 's', count: 2 }] },
+  });
+  await renderWithSession(<ApprovalRoute />, f.impl);
+  await fireEvent.press(await screen.findByText('Bildirim tercihleri'));
+  const alerts = [/Kasa açıldı/, /Bekleyen paket 2/, /Şüpheli kayıt/];
+  for (const text of alerts) await screen.findByText(text);
+  for (const label of ['Kasa açılışı', 'Paket servis', 'Şüpheli işlem']) await fireEvent(screen.getByLabelText(label), 'valueChange', false);
+  expect(require('expo-secure-store').__store.get('ik.pos.notices.acc-1.u')).toBe(kinds.join(','));
+  for (const text of alerts) expect(screen.queryByText(text)).toBeNull();
+});
+
+it('F·M-01/41 · aynı bildirime 3 saniyede bir geçiş, hesaplar bağımsız', async () => {
+  const link = approvalLink();
+  expect(link('a', 'r', 0)).toBe('/satis-onay?hesap=a&id=r');
+  expect(link('a', 'r', 2999)).toBeUndefined();
+  expect(link('b', 'r', 2999)).toContain('hesap=b');
+  expect(link('a', 'r', 3000)).toBeTruthy();
+  const f = fakeFetch({ ...base, 'GET /notifications': { unread: 0, items: [{ id: 'n', read: true, title: 'Talep', createdAt: now, kind: 'POS_APPROVAL', entityId: 'r' }] } });
+  await renderWithSession(<NotificationsScreen />, f.impl);
+  await fireEvent.press(await screen.findByText('Talep'));
+  await fireEvent.press(screen.getByText('Talep'));
+  expect(router().push.mock.calls).toEqual([['/satis-onay?hesap=acc-1&id=r']]);
+});
+
+const ref = { ticketId: 't', number: 7 };
+const sales = {
+  ...dates, revenue: 4000, receipts: 2, perReceipt: 1.5, cost: { amount: 800, missing: 0, untracked: 0 },
+  open: [{ ...ref, at: now, name: 'Salon', staff: 'Görevli', total: 4000, unpaid: 200 }],
+  losses: ['İptal', 'Zayi', 'İndirim', 'İkram'].map(kind => ({ ...ref, kind, name: 'Ürün', quantity: 1, at: now, staff: 'Görevli', reason: 'Neden', note: 'Not', total: 300 })),
+  lossTotals: [], orders: [{ ...ref, channel: 'Paket', createdAt: now, note: 'Kapıya', status: 'READY', total: 4200 }],
+  payments: [{ ...ref, name: 'Puan', staffName: 'Görevli', status: 'SUCCESS', kind: 'STAFF_POINTS', amount: 1200, createdAt: now }],
+  breakdowns: { Kanallar: [{ name: 'POS', quantity: 1, total: 4000, percent: 100 }] },
+};
+
+it('F·M-02/07–29,30–33,45–47 · dönem, satış, kayıp, paket, personel alımı ve kart geçmişi', async () => {
+  const f = fakeFetch({ ...base, 'GET /pos-admin/mobile/s/sales': sales, 'GET /pos-admin/tickets/t': { ticket: {
+    number: 7, total: 4000, paidTotal: 3800, remaining: 200, pendingTotal: 0, serviceChargeTotal: 250, lines: [], removed: [],
+    discountTotal: 0, promoTotal: 0, treatTotal: 0, payments: [{ id: 'p', status: 'SUCCESS', name: 'Kart', cardLast4: '0123', amount: 3800, createdAt: now }],
+  } } });
+  await renderWithSession(<PosReport attendance={false} />, f.impl);
+  await screen.findByText(/Net ciro/);
+  for (const day of ['Dün', 'Bu hafta', 'Bu ay', 'Bugün']) {
+    await fireEvent.press(screen.getByText(day));
+    await screen.findByText(/Net ciro/);
+  }
+  await fireEvent.press(screen.getByText('Özel tarih'));
+  await fireEvent.changeText(screen.getByLabelText('Başlangıç'), '2026-01-05 12:30');
+  await fireEvent.press(screen.getByText('Dönemi uygula'));
+  await screen.findByText(/Stok hareketi maliyeti/);
+  expect(f.calls.some(c => c.path.includes('from=2026-01-05T12%3A30'))).toBe(true);
+  for (const kind of ['İptal', 'Zayi', 'İndirim', 'İkram']) {
+    await fireEvent.press(screen.getByText(kind));
+    expect(screen.getByText(/Görevli · Neden · Not/)).toBeTruthy();
+  }
+  await fireEvent.press(screen.getByText('Paketler'));
+  expect(screen.getByText(/Hazır.*Kapıya/)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Personel alımı'));
+  expect(screen.getByText(/Alındı · Görevli/)).toBeTruthy();
+  await fireEvent.press(screen.getByText(/#7 · Puan/));
+  await fireEvent.press(await screen.findByText('Listeye dön'));
+  expect(screen.getByText(/Alındı · Görevli/)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Kanallar'));
+  expect(screen.getByText(/Pay %100/)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Açık adisyonlar'));
+  await fireEvent.press(screen.getByText(/#7 · Salon/));
+  await screen.findByText(/•••• 0123/);
+  for (const text of [/Servis/, /Kart.*Alındı/, /Kalan/, /Ödeme geçmişi/]) expect(screen.getByText(text)).toBeTruthy();
+});
+
+it('E·S-05/05–11 · şubede mola, net süre, eksik çıkış ve gecikme', async () => {
+  const f = fakeFetch({ ...base, 'GET /pos-admin/mobile/s/attendance': { ...dates, rows: [
+    { id: 'v', name: 'Görevli', start: now, minutes: 20, pause: 5, resting: true, late: 2, missing: false },
+  ] } });
+  await renderWithSession(<PosReport attendance />, f.impl);
+  await screen.findByText(/Görevli · Net 20 dk/);
+  for (const text of [/13:15.*Çıkış —/, /Molada · 5 dk/, /Geç giriş 2 dk/]) expect(screen.getByText(text)).toBeTruthy();
+  expect(f.calls.some(c => c.path.includes('/sales'))).toBe(false);
+});

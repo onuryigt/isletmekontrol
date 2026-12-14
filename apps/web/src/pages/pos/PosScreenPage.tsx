@@ -32,10 +32,12 @@ import { classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { SalesKiosk } from './delivery/SalesKiosk';
 import { TerminalApp } from './TerminalApp';
+import { useSalesManifest } from './Handheld';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
 /** Rota bileşeni (/satis). */
 export function PosScreenPage() {
+  useSalesManifest();
   const { fetchImpl } = useSession();
   return <PosScreen fetchImpl={fetchImpl} />;
 }

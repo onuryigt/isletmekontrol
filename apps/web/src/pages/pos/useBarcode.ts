@@ -61,12 +61,22 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /** Pencere düzeyinde barkod dinleyicisi. `enabled` false iken (pencere açık, kilitli) çalışmaz. */
-export function useBarcode(onScan: (code: string) => void, enabled = true) {
+export function useBarcode(onScan: (code: string) => void, enabled = true, market = false) {
   const scanRef = useRef(onScan);
   scanRef.current = onScan;
   useEffect(() => {
     if (!enabled) return;
-    const buffer = createBarcodeBuffer({ onScan: (c) => scanRef.current(c) });
+    let timer: ReturnType<typeof setTimeout>;
+    let joined = '';
+    const buffer = createBarcodeBuffer({ minLength: market ? 1 : 4, onScan: (c) => {
+      if (!market) return scanRef.current(c);
+      joined += c;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (/^[0-9A-Za-z.-]{3,40}$/.test(joined) && !document.hidden && !document.querySelector('[role="dialog"], [role="menu"]')) scanRef.current(joined);
+        joined = '';
+      }, 150);
+    } });
     const handler = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target) || document.querySelector('[role="dialog"], [role="menu"]')) {
         buffer.reset();
@@ -78,6 +88,6 @@ export function useBarcode(onScan: (code: string) => void, enabled = true) {
       }
     };
     window.addEventListener('keydown', handler, true);
-    return () => window.removeEventListener('keydown', handler, true);
-  }, [enabled]);
+    return () => { clearTimeout(timer); window.removeEventListener('keydown', handler, true); };
+  }, [enabled, market]);
 }

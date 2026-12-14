@@ -1,4 +1,5 @@
 import { FiscalBoundary } from './FiscalTools';
+import { useKeepScreen } from './Handheld';
 /**
  * POS-3: personel girişinden sonraki satış ekranı akışı. Terminalin rolü ve
  * ayarı (işletme → profil → terminal) canlı izlenir; PIN sonrası açılış
@@ -68,6 +69,7 @@ export function TerminalApp({
   idleMs?: number;
   retryDelays?: number[];
 }) {
+  useKeepScreen(home.terminal.id);
   const ds = useDs();
   const off = useOffline();
   const rt = off.rt;

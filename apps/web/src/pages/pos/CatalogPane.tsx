@@ -215,6 +215,7 @@ export function CategoryRail({
 }
 
 export function CatalogPane({
+  camera,
   items,
   showImages = true,
   allItems,
@@ -239,6 +240,7 @@ export function CatalogPane({
   readOnly,
   onDetail,
 }: {
+  camera?: React.ReactNode;
   items: SaleItem[];
   showImages?: boolean;
   allItems: SaleItem[];
@@ -278,6 +280,7 @@ export function CatalogPane({
   const fallback = ds.line2;
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!(e.target instanceof HTMLInputElement)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       onSearchEnter();
@@ -509,6 +512,7 @@ export function CatalogPane({
               ),
               endAdornment: (
                 <InputAdornment position="end">
+                  {camera}
                   <Kbd>F2</Kbd>
                 </InputAdornment>
               ),

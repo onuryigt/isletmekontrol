@@ -64,6 +64,8 @@ import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
 import { isEditableTarget, useBarcode } from './useBarcode';
+import { SaleCamera } from './SaleCamera';
+import { useTerminalOption } from './Handheld';
 import { useTicket } from './useTicket';
 import { type BarcodeChoice, BarcodeChoiceDialog, barcodeCandidatesOf } from './BarcodeChoiceDialog';
 import type { BarcodeCandidate } from '../../lib/pos';
@@ -1112,7 +1114,8 @@ export function SaleScreen({
   const ticketMenu = useCallback(() => {
     if (opsOn) opsRef.current?.openTicketMenu();
   }, [opsOn]);
-  useBarcode(scan, !dialogOpen && !!pkg);
+  const [market] = useTerminalOption('market');
+  useBarcode(scan, !dialogOpen && !!pkg, market);
   useEffect(() => {
     if (dialogOpen || !pkg) return;
     const read = (e: Event) => {
@@ -1350,6 +1353,7 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
+          camera={<SaleCamera disabled={dialogOpen || !pkg || readOnly} market={market} onScan={scan} />}
           items={visible}
           showImages={settings.showImages}
           allItems={items}

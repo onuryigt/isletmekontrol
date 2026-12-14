@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { useRef } from 'react';
+import { approvalLink } from './manager/pos/links';
+import { PosShortcuts } from './manager/pos/Shortcuts';
 import { Pressable, Text, View } from 'react-native';
 
 import type { NotificationItem } from '../api/types';
@@ -13,7 +16,8 @@ import { colors, space } from '../ui/theme';
 
 export function NotificationsScreen() {
   const list = useNotifications();
-  const { api } = useSession();
+  const { api, accountId } = useSession();
+  const openApproval = useRef(approvalLink());
   const qc = useQueryClient();
   const router = useRouter();
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['notifications'] }), qc.invalidateQueries({ queryKey: ['notifications-unread'] })]);
@@ -23,6 +27,11 @@ export function NotificationsScreen() {
 
   function open(n: NotificationItem) {
     if (!n.read) markOne.mutate(n.id);
+    if (n.kind === 'POS_APPROVAL' && n.entityId && accountId) {
+      const path = openApproval.current(accountId, n.entityId);
+      if (path) router.push(path);
+      return;
+    }
     const to = routeForNotification(n.kind, n.entityId);
     if (to !== '/bildirimler') router.push(to as never);
   }
@@ -30,6 +39,7 @@ export function NotificationsScreen() {
   return (
     <Screen refreshing={list.isRefetching} onRefresh={() => void list.refetch()}>
       <ErrorBanner error={list.error ?? markAll.error} />
+      <PosShortcuts />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: space(1) }}>
         <Button tone="plain" title="Bildirim ayarları" onPress={() => router.push('/bildirim-ayarlari')} />
         {(list.data?.unread ?? 0) > 0 ? <Button tone="plain" title="Tümünü okundu yap" onPress={() => markAll.mutate()} disabled={markAll.isPending} /> : null}
