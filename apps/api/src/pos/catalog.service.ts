@@ -106,6 +106,17 @@ export class PosCatalogService {
         }),
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       ]);
+      const delivery = new Map<string, { branchId: string; price: number }[]>();
+      const prices = await tx.posChannelPrice.findMany({
+        where: { channel: 'DELIVERY', branchId: { in: editable.map((b) => b.id) }, target: { startsWith: 'item:' } },
+        select: { target: true, branchId: true, price: true },
+      });
+      for (const { target, branchId, price } of prices) {
+        const id = target.slice('item:'.length);
+        const rows = delivery.get(id) ?? [];
+        rows.push({ branchId, price });
+        delivery.set(id, rows);
+      }
       const costs = await this.recipeCosts(tx, businessId, items.map((i) => i.productKey));
       const visible = new Set(branches.map((b) => b.id));
       const setCost = await this.setCosts(tx, businessId, items, costs);
@@ -123,6 +134,9 @@ export class PosCatalogService {
           parentId: c.parentId,
           showOnPos: c.showOnPos,
           nameI18n: i18nOf(c.nameI18n),
+          // D1b
+          kind: c.kind,
+          imageUrl: imageUrlOf(c.imageKey),
           archived: !!c.archivedAt,
           itemCount: items.filter((i) => i.menuCategoryId === c.id && !i.archivedAt).length,
         })),
@@ -162,6 +176,7 @@ export class PosCatalogService {
             scheduledPrices: i.priceSchedules
               .filter((p) => p.branchId === null || visible.has(p.branchId))
               .map((p) => ({ id: p.id, branchId: p.branchId, price: p.price, effectiveFrom: p.effectiveFrom, reason: p.reason, createdByName: p.createdByName })),
+            deliveryPrices: delivery.get(i.id) ?? [],
             branchPrices: i.prices.filter((p) => visible.has(p.branchId)).map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, marginBp: p.price !== null ? marginBp(p.price, i.taxRateBp, recipe?.cost ?? null) : null })),
           };
         }),
@@ -323,6 +338,7 @@ export class PosCatalogService {
           showOnPos: dto.showOnPos ?? true,
           nameI18n: jsonOrNull(names),
           sortOrder: (max._max.sortOrder ?? -1) + 1,
+          ...(dto.kind ? { kind: dto.kind } : {}),
         },
       });
       await audit(tx, access, { action: 'pos.menu_category_created', entityType: 'PosMenuCategory', entityId: c.id, meta: { name: c.name } });
@@ -351,6 +367,7 @@ export class PosCatalogService {
           ...(dto.parentId !== undefined ? { parentId: dto.parentId } : {}),
           ...(dto.showOnPos !== undefined ? { showOnPos: dto.showOnPos } : {}),
           ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
+          ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.color !== undefined ? { color: dto.color } : {}),
           ...(dto.productCategoryId !== undefined ? { productCategoryId: dto.productCategoryId } : {}),
@@ -374,6 +391,25 @@ export class PosCatalogService {
   }
 
   // ---- Ürünler ----
+
+  /** Ürünle aynı işlemde yalnız değiştirilen şubelerin POS-7 paket fiyatlarını yaz. */
+  private async setDeliveryPrices(tx: Tx, access: Access, item: { id: string; businessId: string }, rows: CreateItemDto['deliveryPrices']) {
+    if (!rows?.length) return;
+    const branches = await tx.branch.findMany({
+      where: { id: { in: rows.map((r) => r.branchId) }, businessId: item.businessId, archivedAt: null },
+      select: { id: true, businessId: true },
+    });
+    if (branches.length !== rows.length || !branches.every((b) => access.coversBranch(PERM, b))) {
+      throw new NotFoundException('Paket fiyatları için her şube bu işletmeye ait olmalı ve bir kez seçilmeli.');
+    }
+    for (const { branchId, price } of rows) {
+      const key = { branchId, channel: 'DELIVERY', target: `item:${item.id}` };
+      if (price === null) await tx.posChannelPrice.deleteMany({ where: key });
+      else await tx.posChannelPrice.upsert({
+        where: { branchId_channel_target: key }, create: { ...key, accountId: access.accountId, price }, update: { price },
+      });
+    }
+  }
 
   createItem(access: Access, dto: CreateItemDto) {
     this.assertBusiness(access, dto.businessId);
@@ -424,8 +460,9 @@ export class PosCatalogService {
           updatedByName: name,
         },
       });
+      await this.setDeliveryPrices(tx, access, item, dto.deliveryPrices);
       if (extraCodes.length) await this.writeBarcodes(tx, access.accountId, dto.businessId, item.id, extraCodes);
-      await audit(tx, access, { action: 'pos.item_created', entityType: 'PosMenuItem', entityId: item.id, meta: { name: item.name, price: item.price } });
+      await audit(tx, access, { action: 'pos.item_created', entityType: 'PosMenuItem', entityId: item.id, meta: { name: item.name, price: item.price, ...(dto.deliveryPrices?.length ? { deliveryPrices: dto.deliveryPrices } : {}) } });
       return item;
     });
   }
@@ -474,6 +511,7 @@ export class PosCatalogService {
           updatedByName: name,
         },
       });
+      await this.setDeliveryPrices(tx, access, item, dto.deliveryPrices);
       if (dto.price !== undefined && dto.price !== item.price) {
         // Varsayılan fiyat değişti: kendi fiyatı olmayan şubelerde geçerli fiyat değişir.
         const branches = await tx.branch.findMany({ where: { businessId: item.businessId, archivedAt: null }, select: { id: true } });
@@ -506,7 +544,7 @@ export class PosCatalogService {
         action: dto.archived ? 'pos.item_archived' : restoring ? 'pos.item_restored' : 'pos.item_updated',
         entityType: 'PosMenuItem',
         entityId: id,
-        meta: { name: row.name, ...(dto.price !== undefined && dto.price !== item.price ? { oldPrice: item.price, newPrice: dto.price } : {}) },
+        meta: { name: row.name, ...(dto.deliveryPrices?.length ? { deliveryPrices: dto.deliveryPrices } : {}), ...(dto.price !== undefined && dto.price !== item.price ? { oldPrice: item.price, newPrice: dto.price } : {}) },
       });
       return row;
     });
@@ -665,7 +703,7 @@ export class PosCatalogService {
         .filter((i) => i.kind !== 'SET' || (i.slots.length > 0 && i.slots.every((s) => s.components.length > 0 || s.minSelect === 0 || !!s.alternativeGroup)));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
-        categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos })),
+        categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey) })),
         items: sellable,
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m) })),
         optionGroups: [...optionGroups.values()],

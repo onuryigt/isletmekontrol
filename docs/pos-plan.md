@@ -184,7 +184,7 @@ planda var ama ayrıntısı yanlış/eksikti: 26**. (a): KP-02, 03, 04, 06, 07,
   (doğrulandı: pos/14 — 4 sn kalp atışı, devralma, `423` sebebi personel /
   ÖKC-TSM / kapanmış adisyon [K pos/14:40-43]; ayrıntı KP-100.)
 - KP-13 Ürün ve KDV: KDV bir **grup** (%0/%1/%10/%20/özel; ÖKC departman
-  sırası "Pos Sırası"), ürün tipi Adet/Kilogram/Konaklama, etiket yazdır,
+  sırası "Pos Sırası"), ürün tipi Adet/Kilogram/Konaklama (etiket yazdırma yalnız KP-75, POS-6),
   kategori tipi (ana ürün/ekstra/dahil edilmeyecek), "POS ekranında göster"
   [K pos/01:22; KK 01:33-44, 64-67; KK 05:109-125]. → POS-1b, POS-9.
 - KP-14 Opsiyonlar: grup **tekli/çoklu**, zorunlu/opsiyonel, min/maks,
@@ -501,6 +501,9 @@ Sale → rapor" zinciri.
   - *Test:* e2e `pos-catalog` genişler (alt kategori, ek barkod, kg,
     zamanlı fiyat, Excel içe alma hatalı satır raporu); birim `money.spec.ts`
     kg yuvarlama; web katalog formu.
+- **Katalog düzeltmeleri (D1b)** için [kapsam ve testler](pos-d1b.md).
+  Ürün formu POS-4 açık fiyatını ve POS-7 şube bazlı paket fiyatını kullanır.
+  Kategori tipi ve görseli D1b-1 ile, toplu fiyatı geri alma D1b-3 ile geldi.
 - **Kardo'dan iyi (somut):** menü değişikliği Kardo'daki gibi elle
   "POS'a aktar" gerektirmez, kaydedilince ETag ile terminale iner (unutulan
   yayın yok); ileri tarihli fiyat Kardo'da yok; fiyat değişikliği nedeniyle

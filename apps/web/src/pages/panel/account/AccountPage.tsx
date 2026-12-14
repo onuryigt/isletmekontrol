@@ -43,6 +43,7 @@ import { ProfilePhotoEditor } from '../../../components/ProfilePhotoEditor';
 import { fmtDateTime } from '../../../lib/format';
 import { MY_ACCOUNT_KEYS, useMyAccount, useMySecurityEvents, useMySessions } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
+import { MyPinCard } from '../pos/PosPinExtras';
 
 const TABS = [
   { slug: 'profil', label: 'Profil' },
@@ -79,6 +80,12 @@ export function AccountContent({ header = true }: { header?: boolean }) {
       </Tabs>
       <ErrorAlert error={overview.error} />
       {overview.isPending ? <Loading /> : overview.data && (tab === 'profil' ? <ProfileSection data={overview.data} /> : <SecuritySection data={overview.data} />)}
+      {/* D1b (A·P-129): kişi kendi satış ekranı PIN'ini buradan değiştirir. */}
+      {tab === 'profil' && overview.data && (
+        <Box sx={{ mt: 2 }}>
+          <MyPinCard />
+        </Box>
+      )}
     </Box>
   );
 }

@@ -60,6 +60,10 @@ export class PinLoginDto {
 
 // ---- Katalog ----
 
+/** D1b: kategori tipi. EXCLUDED kategorinin satışı ciroya girmez. */
+export const CATEGORY_KINDS = ['MAIN', 'EXTRA', 'EXCLUDED'] as const;
+export type CategoryKind = (typeof CATEGORY_KINDS)[number];
+
 export class MenuQueryDto {
   @IsUUID() businessId!: string;
 }
@@ -74,6 +78,8 @@ export class CreateCategoryDto {
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   /** POS-1b: { "en": "...", ... }; boş metin o dili siler. */
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** D1b: MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı). */
+  @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
 }
 
 export class UpdateCategoryDto {
@@ -84,11 +90,18 @@ export class UpdateCategoryDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
 }
 
 export class ReorderDto {
   @IsUUID() businessId!: string;
   @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) ids!: string[];
+}
+
+/** Paket servisinde boş fiyat, şube fiyatına dönüş demektir. */
+export class ItemDeliveryPriceDto {
+  @IsUUID() branchId!: string;
+  @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) price!: number | null;
 }
 
 export class CreateItemDto {
@@ -119,6 +132,7 @@ export class CreateItemDto {
   @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
 }
 
 export class UpdateItemDto {
@@ -143,6 +157,7 @@ export class UpdateItemDto {
   @IsOptional() @IsBoolean() printAsSingleLine?: boolean;
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
 }
 
 // ---- POS-1b: ileri tarihli fiyat, toplu fiyat, Excel ile fiyat ----

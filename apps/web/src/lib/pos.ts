@@ -131,7 +131,15 @@ export interface MenuCategory {
   showOnPos: boolean;
   /** Dil → ad (yalnız dolu diller; Türkçe asıl `name`). */
   nameI18n: Record<string, string>;
+  // ---- D1b ----
+  /** MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı: satışı ciroya girmez). */
+  kind?: CategoryKind;
+  /** Kategori görseli (API göreli yol). */
+  imageUrl?: string | null;
 }
+
+/** D1b: kategori tipi. */
+export type CategoryKind = 'MAIN' | 'EXTRA' | 'EXCLUDED';
 
 /** Bekleyen ileri tarihli fiyat (uygulanmamış, iptal edilmemiş). */
 export interface ScheduledPrice {
@@ -210,6 +218,7 @@ export interface MenuItem {
   /** Net fiyata göre kâr marjı, on binde (2500 = %25). */
   marginBp: number | null;
   branchPrices: MenuItemBranchPrice[];
+  deliveryPrices?: { branchId: string; price: number }[];
   // ---- POS-2 ----
   /** ITEM: ürün; SET: menü ürünü (fiyatı bileşenlere paylaştırılır, KDV ve stok bileşenlerden). */
   kind: ItemKind;

@@ -632,6 +632,8 @@ model Invitation {
   acceptedAt  DateTime? @map("accepted_at")
   revokedAt   DateTime? @map("revoked_at")
   createdAt   DateTime  @default(now()) @map("created_at")
+  /// D1b: davette belirlenen satış ekranı PIN'inin özeti; kabul edilince kişinin PIN'i olur.
+  posPinHash  String?   @map("pos_pin_hash")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
@@ -1874,6 +1876,8 @@ model Sale {
   serviceCharge       Int        @default(0) @map("service_charge")
   /// İkram edilen ürünlerin liste değeri (kuruş; fiş toplamına dahil değildir).
   treatTotal          Int        @default(0) @map("treat_total")
+  /// D1b: ciro dışı kategorilerden satılan satırların toplamı (kuruş; fiş toplamına dahildir, ciroya girmez).
+  nonRevenueTotal     Int        @default(0) @map("non_revenue_total")
   discountName        String?    @map("discount_name")
   discountReason      String?    @map("discount_reason")
   cancelNote          String?    @map("cancel_note")
@@ -1950,6 +1954,8 @@ model SaleItem {
   discountName      String? @map("discount_name")
   discountReason    String? @map("discount_reason")
   note              String?
+  /// D1b: ciro dışı (satış ekranında ciro dışı kategoriden satıldı).
+  nonRevenue        Boolean @default(false) @map("non_revenue")
 
   account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
   sale        Sale             @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
@@ -7177,6 +7183,11 @@ model PosMenuCategory {
   showOnPos         Boolean   @default(true) @map("show_on_pos")
   /// Diğer dillerde ad: { "en": "...", "ru": "..." }.
   nameI18n          Json?     @map("name_i18n")
+  // ---- D1b ----
+  /// Kategori tipi: MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı: satışı ciroya girmez).
+  kind              String    @default("MAIN")
+  /// Kategori görseli (ürün görseliyle aynı klasör: `pos-items/<hesap>/<dosya>.<uzantı>`).
+  imageKey          String?   @map("image_key")
   archivedAt        DateTime? @map("archived_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
@@ -7325,6 +7336,30 @@ model PosMenuPriceSchedule {
   @@index([businessId, effectiveFrom])
   @@index([itemId])
   @@map("pos_menu_price_schedules")
+}
+
+/// D1b: toplu fiyat değişikliği (toplu fiyat sekmesi ya da Excel ile fiyat). Tek
+/// adımda geri almak için her ürünün önceki fiyatı ve KDV'si, ileri tarihli
+/// fiyatın kaydı saklanır. Hesap ve işletme bağları göçte (FK) kurulur.
+model PosPriceBatch {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  /// BULK (toplu fiyat) ya da IMPORT (Excel ile fiyat).
+  source        String
+  reason        String?
+  effectiveFrom DateTime? @map("effective_from")
+  /// [{ itemId, name, price, taxRateBp, newPrice?, newTaxRateBp?, scheduleId? }]
+  entries       Json
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdByName String?   @map("created_by_name")
+  undoneAt      DateTime? @map("undone_at")
+  undoneByName  String?   @map("undone_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("pos_price_batches")
 }
 
 /// Satış ekranının ödeme yöntemi: tür (rapor), ad (fişte ve kasada görünen) ve
