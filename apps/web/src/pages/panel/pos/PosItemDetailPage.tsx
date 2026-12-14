@@ -14,11 +14,6 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   Grid,
   Link,
   List,
@@ -48,9 +43,9 @@ import { SALE_UNIT_LABEL } from '../../../lib/posCatalog';
 import { CATEGORY_KIND_LABEL, categoryPath, fillDays, itemPath, kindOf, useItemSales } from '../../../lib/posD1b';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
-import { useProductLookup } from '../../../lib/stock';
+import { StockLinkDialog } from './StockLinkDialog';
+import { useArchiveConfirm } from './CatalogSettings';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, useRecipe } from '../../../lib/stock2';
-import { ProductPicker } from '../stock/common';
 import { RecipeDialog, type RecipeTarget } from '../stock/RecipesPage';
 import { BarcodesField, barcodeTaken, ItemImageField, ScheduledPrices } from './CatalogExtras';
 import { useArchiveUndo } from './CatalogD1b';
@@ -107,6 +102,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
   const category = menu.categories.find((c) => c.id === item.menuCategoryId);
   const parent = category?.parentId ? menu.categories.find((c) => c.id === category.parentId) : undefined;
   const copy = useAccountMutation((api) => api.post<PosMenuItem>(`/pos/menu/items/${item.id}/copy`, {}), POS_MENU_INVALIDATE);
+  const confirm = useArchiveConfirm();
   const archive = useAccountMutation((api, archived: boolean) => api.patch(`/pos/menu/items/${item.id}`, { archived }), POS_MENU_INVALIDATE);
   const undo = useArchiveUndo('item');
   const sales = useItemSales(item.id);
@@ -153,29 +149,30 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
                 Arşivden geri al
               </Button>
             ) : (
-              <Button color="error" disabled={archive.isPending} onClick={() => archive.mutate(true, { onSuccess: () => undo.notify(item.id, item.name) })} sx={{ minHeight: 44 }}>
+              <Button color="error" disabled={archive.isPending} onClick={() => confirm.ask(item.name, () => archive.mutate(true, { onSuccess: () => undo.notify(item.id, item.name) }))} sx={{ minHeight: 44 }}>
                 Arşivle
               </Button>
             )}
           </Stack>
         )}
       </Stack>
+      {confirm.dialog}
       <ErrorAlert error={copy.error ?? archive.error} />
 
       <Grid container spacing={1.5} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={item.saleUnit === 'KG' ? 'Fiyat (1 kg)' : 'Fiyat'} value={fmtMoney(item.price)} note={`KDV ${taxLabel(item.taxRateBp)} · net ${fmtMoney(net)}`} />
+          <StatTile label={item.saleUnit === 'KG' ? 'Fiyat (1 kg)' : item.saleUnit === 'LODGING' ? 'Gecelik fiyat' : 'Fiyat'} value={fmtMoney(item.price)} note={`KDV ${taxLabel(item.taxRateBp)} · net ${fmtMoney(net)}`} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label="Maliyet" value={isSet ? (item.setCost ? fmtMoney(item.setCost.min) : '—') : cost !== null ? fmtMoney(cost) : '—'} note={isSet ? 'en ucuz bileşenlerle' : item.recipe ? item.recipe.name : 'reçete bağlı değil'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Kâr marjı" value={marginText(item.marginBp)} trend={item.marginBp === null ? 'neutral' : marginStatus(item.marginBp) === 'critical' ? 'bad' : 'neutral'} note="net fiyata göre" />
+          <StatTile label="Kâr marjı" value={marginText(item.marginBp)} trend={item.marginBp === null ? 'neutral' : marginStatus(item.marginBp) === 'critical' ? 'bad' : 'neutral'} note={item.grossProfit != null ? 'Brüt kâr ' + fmtMoney(item.grossProfit) : 'net fiyata göre'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
             label={`Son ${sales.data?.days ?? 30} gün`}
-            value={sales.data ? `${sales.data.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 3 })} ${item.saleUnit === 'KG' ? 'kg' : 'adet'}` : '—'}
+            value={sales.data ? `${sales.data.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 3 })} ${item.saleUnit === 'KG' ? 'kg' : item.saleUnit === 'LODGING' ? 'gece' : 'adet'}` : '—'}
             note={sales.data ? `${fmtMoney(sales.data.revenue)} · ${sales.data.receipts} fiş` : sales.isError ? 'yüklenemedi' : 'yükleniyor'}
           />
         </Grid>
@@ -184,7 +181,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, lg: 6 }}>
           <Stack spacing={2}>
-            <SalesCard itemId={item.id} unit={item.saleUnit === 'KG' ? 'kg' : 'adet'} />
+            <SalesCard itemId={item.id} unit={item.saleUnit === 'KG' ? 'kg' : item.saleUnit === 'LODGING' ? 'gece' : 'adet'} />
             <PriceCard menu={menu} item={item} canEdit={canEdit} />
             <InfoCard menu={menu} item={item} onPrices={() => setPrices(true)} />
           </Stack>
@@ -434,6 +431,10 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
         ) : undefined
       }
     >
+      <details>
+        <summary>Ham madde rehberi</summary>
+        <Typography variant="body2" sx={{ my: 1 }}>Bir satış biriminde kullanılan her malzemeyi stok kartından seçin. Örneğin bir fincan için 18 g kahve girin. Alış fiyatı eksikse maliyet eksik kalır. Kartı değiştirmek için eski satırı silip yeni satır ekleyin.</Typography>
+      </details>
       {!item.recipe ? (
         <>
           <Typography color="text.secondary">
@@ -485,56 +486,9 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
           </Typography>
         </>
       )}
-      {target && <RecipeDialog target={target} businessId={businessId} onClose={close} />}
+      {target && <RecipeDialog target={{ ...target, catalog: true }} businessId={businessId} onClose={close} />}
       {stocking && <StockLinkDialog businessId={businessId} item={item} onClose={() => { setStocking(false); close(); }} />}
     </SectionCard>
-  );
-}
-
-/**
- * "Stoğa ekle" (Kardo'nun ürün formundaki anahtarın karşılığı): hazır satılan
- * ürün (şişe su, paketli kek) bir stok kartına 1'e 1 bağlanır; satışta o
- * karttan 1 birim düşülür, maliyeti kartın son alış fiyatıdır. Arkada tek
- * satırlı bir menü reçetesi açılır.
- */
-function StockLinkDialog({ businessId, item, onClose }: { businessId: string; item: PosMenuItem; onClose(): void }) {
-  const lookup = useProductLookup(businessId);
-  const [productId, setProductId] = useState('');
-  const products = lookup.data?.items ?? [];
-  const picked = products.find((p) => p.id === productId);
-  const save = useAccountMutation(
-    (api) =>
-      api.post('/stock/recipes', {
-        businessId,
-        kind: 'MENU',
-        productKey: item.productKey,
-        name: item.name,
-        lines: [{ productId, quantity: 1, unitId: picked!.displayUnitId ?? picked!.unitId }],
-      }),
-    [...POS_MENU_INVALIDATE, ...STOCK2_INVALIDATE],
-  );
-  return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-stock-link-title">
-      <DialogTitle id="pos-stock-link-title">Stoğa ekle</DialogTitle>
-      <DialogContent>
-        <DialogContentText sx={{ mb: 2 }}>
-          "{item.name}" her satışta seçtiğiniz stok kartından 1 birim düşsün. Maliyet ve kâr marjı kartın son alış fiyatından hesaplanır.
-        </DialogContentText>
-        {lookup.isPending ? <Loading rows={1} /> : <ProductPicker products={products} value={productId} onChange={(p) => setProductId(p?.id ?? '')} label="Stok kartı" fullWidth autoFocus />}
-        {!lookup.isPending && products.length === 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            Bu işletmede stok kartı yok; önce Stok › Ürünler sayfasından ekleyin.
-          </Typography>
-        )}
-        <ErrorAlert error={lookup.error ?? save.error} />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" disabled={!picked || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-          Stoğa ekle
-        </Button>
-      </DialogActions>
-    </Dialog>
   );
 }
 

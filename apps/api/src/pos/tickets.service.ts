@@ -41,9 +41,12 @@ import { onCommit } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
+import { checkChangedQuantity, checkNights } from './catalog-settings';
 import { changeFor, isValidQuantity, lineTotal, totalsOf } from './money';
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
-import { ticketToSale } from './mirror';
+import { LoyaltyRefusal } from './loyalty-pay';
+import { settleProductEarn } from './loyalty-products';
+import { removedTrees, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from './selection';
@@ -124,6 +127,17 @@ const subtreeTotal = (c: { total: number; children: { total: number; children: u
 
 export { pricingOf };
 
+/** İptal ve zayi onayındaki brüt tutar, iç içe seçimlerin tamamını kapsar. */
+export function removedRows(lines: LineRow[]) {
+  return removedTrees(lines).map(({ line: l, options }) => {
+    return {
+      ...l,
+      name: options.length ? l.name + ' (' + options.map(c => c.name).join(', ') + ')' : l.name,
+      total: options.reduce((sum, c) => sum + c.total, l.total),
+    };
+  });
+}
+
 export function ticketView(t: TicketRow) {
   const live = t.lines.filter((l) => !l.removedAt);
   const active = live.filter((l) => !l.parentLineId);
@@ -148,8 +162,8 @@ export function ticketView(t: TicketRow) {
     businessDate: t.businessDate ? t.businessDate.toISOString().slice(0, 10) : null,
     total: t.total,
     taxTotal: t.taxTotal,
-    paidTotal: t.paidTotal,
-    changeGiven: t.changeGiven,
+    paidTotal: sums.paid,
+    changeGiven: sums.change,
     itemCount: active.reduce((a, l) => a + Number(l.quantity), 0),
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
@@ -258,8 +272,8 @@ export function ticketView(t: TicketRow) {
       };
     }),
     /** Bu adisyondan iptal ya da zayi ile çıkarılan kalemler (iz). */
-    removed: t.lines
-      .filter((l) => l.removedAt && !l.parentLineId && (l.removeKind === 'VOID' || l.removeKind === 'WASTE'))
+    removed: removedRows(t.lines)
+      .filter((l) => l.removeKind === 'VOID' || l.removeKind === 'WASTE')
       .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, kind: l.removeKind, reason: l.removeReason, note: l.removeNote, byName: l.removedByName, at: l.removedAt })),
     payments: t.payments.map((p) => ({
       id: p.id,
@@ -703,6 +717,12 @@ export class PosTicketsService {
       if (dto.type === 'ADD_ITEM' && !livePayments(res.ticket).length) return { ...announced, campaignChoices: await this.campaignChoices(ctx, res.ticket, dto.menuItemId) };
       return announced;
     } catch (e) {
+      if (e instanceof LoyaltyRefusal) {
+        // Ödeme işlemi geri alındı. Yalnız reddi, komut başına bir kez kaydet.
+        await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posLoyaltyRejection.createMany({
+          data: [{ accountId: ctx.accountId, clientOpId: dto.clientOpId, memberId: e.memberId }], skipDuplicates: true,
+        }));
+      }
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
       throw e;
@@ -1083,6 +1103,7 @@ export class PosTicketsService {
       const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION', items: { some: { itemId: item.id } } } }, select: { id: true } });
       if (opt) portionPick = opt.id;
     }
+    checkNights(item.saleUnit, qty);
     const e = effectivePrice(item, item.prices[0]);
     if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
@@ -1143,7 +1164,9 @@ export class PosTicketsService {
 
   /** Talep denemesi de aynı kapıdan geçer. Onaysız biten deneme mutlaka geri alınır. */
   async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
-    if (!POS4_COMMANDS.has(dto.type) || dto.approval) throw bad('POS_COMMAND_INVALID', 'Bu işlem için uzaktan onay istenemez.');
+    const payment = dto.type === 'PAYMENT_VOID' || PAID_TICKET_COMMANDS.has(dto.type);
+    if (payment && !canTakePayment((await this.settingsFor(tx, ctx)).role)) throw new ForbiddenException('Ödeme işlemi için kasa gerekir.');
+    if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', 'Bu işlem için uzaktan onay istenemez.');
     try {
       await this.apply(tx, ctx, id, dto);
     } catch (err) {
@@ -1157,13 +1180,17 @@ export class PosTicketsService {
   }
 
   async applyRequest(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto, approver: NonNullable<OpsEnv['approver']>) {
-    const r = await this.apply(tx, ctx, id, dto, approver);
+    const after = emptyAfter();
+    const r = await this.apply(tx, ctx, id, dto, approver, after);
     if (r.duplicate) throw new ConflictException({ code: 'targets_changed' });
     onCommit(() => {
       this.announce(ctx, r);
       for (const o of r.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
       if (r.floor) this.events.publish(ctx.branchId, { type: 'floor' });
     });
+    // Cihaz işi yalnız başarılı veritabanı işleminden sonra başlatılır.
+    if (after.voids.length || after.refunds.length) return () => this.afterCommand(ctx, id, after, r);
+    return null;
   }
 
   private async apply(
@@ -1203,6 +1230,7 @@ export class PosTicketsService {
     if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
     const cfg = await this.settingsFor(tx, ctx);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
+    if (approver?.request && POS5_COMMANDS.has(dto.type) && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
     let payload: Record<string, unknown> = {};
     const active = t.lines.filter((l) => !l.removedAt);
     const live = active;
@@ -1254,6 +1282,7 @@ export class PosTicketsService {
         paidGuard(line, Number(line.quantity));
         const qty = dto.quantity ?? Number(line.quantity);
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+        await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
@@ -1285,6 +1314,7 @@ export class PosTicketsService {
           break;
         }
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+        await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         await this.setLineQuantity(tx, line, live, qty);
         payload = { lineId: line.id, name: line.name, from: Number(line.quantity), to: qty };
         break;
@@ -1301,6 +1331,9 @@ export class PosTicketsService {
         break;
       }
       case 'SET_CUSTOMER': {
+        if (t.payments.some((p) => p.kind === 'LOYALTY' && p.status === 'SUCCESS')) {
+          throw new ConflictException('Üyeyi değiştirmeden önce sadakat ödemesini kaldırın.');
+        }
         const raw = dto.customer?.trim() || null;
         if (!raw) {
           ticketData.customerRef = null;
@@ -1495,6 +1528,9 @@ export class PosTicketsService {
         },
         { existingSaleId: updated.saleId },
       );
+      if (res.saleId && updated.status === 'PAID' && updated.customerRef) {
+        await settleProductEarn(tx, updated, res.saleId, after, pricing, payments);
+      }
       if (res.saleId !== updated.saleId || (res.businessDate?.getTime() ?? null) !== (updated.businessDate?.getTime() ?? null)) {
         await tx.posTicket.update({ where: { id: t.id }, data: { saleId: res.saleId, businessDate: res.businessDate } });
       }

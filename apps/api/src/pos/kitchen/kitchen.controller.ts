@@ -177,6 +177,14 @@ export class PosKitchenAdminController {
     return this.boards.update(access, id, dto);
   }
 
+  @Post('order-boards/:id/link')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  async boardLink(@CurrentAccess() access: Access, @Id() id: string, @Headers('origin') origin?: string) {
+    const board = await this.boards.link(access, id);
+    return { ...board, qr: await QRCode.toDataURL((origin ?? '').slice(0, 512) + board.path) };
+  }
+
   @Post('order-boards/:id/rotate-key')
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')

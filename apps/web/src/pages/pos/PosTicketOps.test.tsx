@@ -404,6 +404,15 @@ async function openTable1(api: ReturnType<typeof fakeApi>) {
 }
 
 describe('adisyon işlemleri (POS-4)', () => {
+  it('ödenmiş adedi iptal ve zayi seçimine katmaz', async () => {
+    const srv = opsServer({ lines: [line({ quantity: 2, paidQuantity: 1, paidAmount: 1500 })] });
+    await openTable1(renderPos(srv.routes));
+    await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
+    expect(within(dlg).getByLabelText('İptal edilecek tutar')).toHaveTextContent('₺15,00');
+    expect(within(dlg).queryByText('Tümü (2)')).toBeNull();
+  });
+
   it('kayda geçmiş kalemin iptali yönetici onayı ister; yanlış PIN kalan hakkı söyler; doğru PIN ile aynı komut onayla yeniden gider', async () => {
     const srv = opsServer({ approval: ['VOID_LINE'] });
     const api = renderPos(srv.routes);

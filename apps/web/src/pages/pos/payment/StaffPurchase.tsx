@@ -205,6 +205,7 @@ export function StaffPurchase({
               })}
             </Box>
             <Typography sx={{ fontWeight: 700, mb: 1 }}>Gereken: {points.toLocaleString('tr-TR')} puan</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Günlük içecek hakkı varsa personel tanındığında düşülür.</Typography>
             <ToggleButtonGroup exclusive value={tab} onChange={(_, v) => v && setTab(v)} size="small" sx={{ mb: 1.5 }} aria-label="Doğrulama yolu">
               <ToggleButton value="pin" sx={{ minHeight: 44, px: 2 }} disabled={!!purchase}>
                 PIN ile

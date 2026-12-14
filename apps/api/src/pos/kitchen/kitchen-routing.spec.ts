@@ -71,6 +71,12 @@ describe('mutfak yönlendirmesi', () => {
     expect(destinationsFor('ayran', c)[0].printerIds).toEqual(['ikinci']);
   });
 
+  it('başka şubenin yazıcısı bu şubenin kategori yönlendirmesini bastırmaz', () => {
+    const c = ctx();
+    c.routes.push({ menuItemId: 'ayran', menuCategoryId: null, stationId: null, printerId: 'uzak' });
+    expect(destinationsFor('ayran', c)).toEqual([{ key: 'station:bar', stationId: 'bar', printerIds: ['p-bar'] }]);
+  });
+
   it('menü bileşeninin kendi marşı varsa üst satırın marşından önce gelir', () => {
     const lines = [
       line({ id: 'm', name: 'Menü', kind: 'SET', course: 1 }),
@@ -107,7 +113,7 @@ describe('mutfak yönlendirmesi', () => {
     expect(destinationsFor('kebap', c)).toEqual([{ key: 'station:bar', stationId: 'bar', printerIds: ['p-bar'] }]);
   });
 
-  it('menü bileşenleri kendi istasyonlarına bölünür; tek satır menü tek kalemdir', () => {
+  it('tek satır fiş seçimi bileşenlerin istasyonunu ve marşını değiştirmez', () => {
     const lines = [
       line({ id: 'm', kind: 'SET', menuItemId: 'menu', name: 'Kebap Menü', quantity: 2, course: 2, note: 'acısız' }),
       line({ id: 'm1', parentLineId: 'm', kind: 'COMPONENT', menuItemId: 'kebap', name: 'Kebap', quantity: 2, sortOrder: 1 }),
@@ -120,14 +126,10 @@ describe('mutfak yönlendirmesi', () => {
       ['m2', 'm', 'Ayran', 2, 2, 'acısız', ['station:bar']],
     ]);
     expect(units[0].detail).toEqual([{ kind: 'SET', name: 'Kebap Menü' }, { kind: 'OPTION', name: 'Az pişmiş', group: 'Pişirme' }]);
-    // Tek satır (ayar): menü tek kalem, bileşenler ayrıntıda.
-    const single = kitchenUnits(lines, ['m'], { ...ctx(), settings: { ...ctx().settings, setMenuSingleLine: true } });
-    expect(single).toHaveLength(1);
-    expect(single[0]).toMatchObject({ lineId: 'm', name: 'Kebap Menü', quantity: 2 });
-    expect(single[0].detail.map((d) => d.name)).toEqual(['Kebap', 'Az pişmiş', 'Ayran']);
-    // Ürün bayrağı da tek satır yapar; bölme kapalıysa da tek kalem.
+    const single = routeUnits(lines, ['m'], { ...ctx(), settings: { ...ctx().settings, setMenuSingleLine: true } });
+    expect(single).toEqual(units);
     const flagged = lines.map((l) => (l.id === 'm' ? { ...l, menuItemId: 'tekmenu' } : l));
-    expect(kitchenUnits(flagged, ['m'], ctx())).toHaveLength(1);
+    expect(routeUnits(flagged, ['m'], ctx())).toEqual(units);
     expect(kitchenUnits(lines, ['m'], { ...ctx(), settings: { ...ctx().settings, splitSetComponents: false } })).toHaveLength(1);
   });
 

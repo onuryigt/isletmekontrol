@@ -54,7 +54,7 @@ export function createAgDriver(p, o = {}) {
           clearTimeout(timer);
           if (err) {
             socket.destroy();
-            reject(err);
+            reject(writing ? new PrintError('DELIVERY_UNKNOWN', 'Yazma sırasında bağlantı kesildi. Çıktıyı kontrol edin.') : err);
           } else resolve();
         };
         const arm = (ms, code, message) => {
@@ -62,6 +62,7 @@ export function createAgDriver(p, o = {}) {
           timer = setTimeout(() => finish(new PrintError(code, message)), ms);
         };
         let connected = false;
+        let writing = false;
         socket.on('error', (e) => {
           if (!connected) finish(new PrintError('OFFLINE', `Yazıcıya bağlanılamadı (${host}:${port}): ${e.code ?? e.message}`));
           else if (e.code === 'ECONNRESET' || e.code === 'EPIPE') finish(new PrintError('OFFLINE', `Yazıcı bağlantıyı kapattı (${host}:${port}).`));
@@ -70,6 +71,8 @@ export function createAgDriver(p, o = {}) {
         arm(connectTimeoutMs, 'OFFLINE', `Yazıcı ${connectTimeoutMs / 1000} sn içinde yanıt vermedi (${host}:${port}).`);
 
         const write = () => {
+          if (done) return;
+          writing = true;
           arm(writeTimeoutMs, 'TIMEOUT', `Yazıcı veriyi ${Math.round(writeTimeoutMs / 1000)} sn içinde almadı (${host}:${port}).`);
           socket.write(bytes, (err) => {
             if (err) return; // 'error' olayı yakalar.

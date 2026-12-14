@@ -175,6 +175,14 @@ export function ReceiptsPage() {
           <Tab key={t.value} value={t.value} label={t.value === 'supheli' && pending > 0 ? `${t.label} (${count(pending)})` : t.label} />
         ))}
       </Tabs>
+      {filters.tab === 'fisler' && (
+        <Stack direction="row" spacing={1} sx={{ mb: 1 }} aria-label="Adisyon durumu">
+          {(['ALL', 'OPEN', 'SALE'] as const).map((kind, i) => (
+            <Button key={kind} size="small" aria-pressed={filters.kind === kind} variant={filters.kind === kind ? 'contained' : 'outlined'}
+              onClick={() => update({ kind })}>{['Tümü', 'Açık', 'Kapalı'][i]}</Button>
+          ))}
+        </Stack>
+      )}
       {filters.tab === 'fisler' && <ReceiptList filters={filters} update={update} enabled={enabled} canManage={can(access.data, 'SALES_MANAGE')} />}
       {filters.tab === 'supheli' && <ReceiptAlerts filters={filters} update={update} summary={summary} enabled={enabled} membershipId={access.data?.membershipId} />}
       {filters.tab === 'indirim' && <ReceiptDiscounts filters={filters} update={update} enabled={enabled} />}

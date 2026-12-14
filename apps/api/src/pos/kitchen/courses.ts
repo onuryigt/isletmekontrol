@@ -42,10 +42,15 @@ export interface SendPlan {
  * Gönderim planı. `hold`: marşlar bekletilsin mi (oturum kapanışı ve
  * `SEND {holdCourses}`); kapalıysa gönderilen kalemlerin bütün marşları ateşlenir.
  */
-export function sendPlan(o: { enabled: boolean; hold: boolean; existing: CourseRow[]; courses: (number | null)[] }): SendPlan {
+export function sendPlan(o: { enabled: boolean; hold: boolean; selectedOnly?: boolean; existing: CourseRow[]; courses: (number | null)[] }): SendPlan {
   const numbers = [...new Set(o.courses.filter((c): c is number => c !== null))].sort((a, b) => a - b);
   if (!o.enabled || !numbers.length) return { statusOf: () => 'SENT', fire: [], hold: [] };
   const fired = new Set(o.existing.filter((c) => c.status === 'FIRED').map((c) => c.number));
+  if (o.selectedOnly) {
+    // Seçilen bileşen hemen gider. Aynı marşta bekleyen eski siparişlerin durumunu değiştirme.
+    const known = new Set(o.existing.map(c => c.number));
+    return { statusOf: () => 'SENT', fire: numbers.filter(n => !known.has(n)), hold: [] };
+  }
   if (!o.hold) {
     return { statusOf: () => 'SENT', fire: numbers.filter((n) => !fired.has(n)), hold: [] };
   }

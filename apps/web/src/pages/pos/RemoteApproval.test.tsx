@@ -133,6 +133,8 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Masa 1, Free/ }));
     expect(await screen.findByRole('button', { name: /^Tea,/ })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    const bar = screen.getByRole('button', { name: 'Lock screen' }).closest('header')!;
+    expect(getComputedStyle(bar).flexWrap).toBe('wrap');
   });
 
   it('talep anındaki sürümü kullanır, uzaktan onay isteği doğrudan gider', async () => {

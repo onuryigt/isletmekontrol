@@ -108,20 +108,24 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
       if (!r.length) throw new SheetError('Dosyada dolu satır yok.');
       if (r.length > MAX_ROWS) throw new SheetError(`Dosyada ${r.length} satır var; bir seferde en çok ${MAX_ROWS} satır alınır.`);
       setRows(r);
-      run.mutate(
-        { dryRun: true, rows: r },
-        {
-          onSuccess: (res) => {
-            setPreview(res);
-            setFilter(res.summary.changes ? 'change' : res.summary.errors ? 'error' : res.summary.notFound ? 'notFound' : 'same');
-          },
-        },
-      );
     } catch (err) {
       setReadProblem(err instanceof SheetError ? err.message : 'Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.');
     } finally {
       setReading(false);
     }
+  };
+
+  const previewRows = () => {
+    if (!rows) return;
+    run.mutate(
+      { dryRun: true, rows },
+      {
+        onSuccess: (res) => {
+          setPreview(res);
+          setFilter(res.summary.changes ? 'change' : res.summary.errors ? 'error' : res.summary.notFound ? 'notFound' : 'same');
+        },
+      },
+    );
   };
 
   const apply = () => {
@@ -155,7 +159,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
           1. Fiyat listesini indirin
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Dosyada Kimlik, Kategori, Ürün, Kod, Barkod, Birim, Fiyat (TL) ve KDV (%) sütunları olur. Fiyat ve KDV sütunlarını değiştirip geri yükleyin; Kimlik sütununa dokunmayın.
+          Excel dosyasında Katalog sayfası boş kategorilerle birlikte ağacı gösterir. Fiyatlar sayfasında Kimlik, Kategori, Ürün, Kod, Barkod, Birim, Fiyat (TL) ve KDV (%) sütunları olur. Fiyat ve KDV sütunlarını değiştirip geri yükleyin; Kimlik sütununa dokunmayın.
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
           <TextField select size="small" label="Kategori" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 200 }}>
@@ -220,6 +224,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
               Dosya okunuyor ve ürünler eşleniyor…
             </Typography>
           )}
+          {rows && !preview && !run.isPending && <Button variant="contained" onClick={previewRows}>Devam et</Button>}
           {readProblem && <Alert severity="error">{readProblem}</Alert>}
           {found.length > 0 && !readProblem && (
             <Typography variant="body2" color="text.secondary">

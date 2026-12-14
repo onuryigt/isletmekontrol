@@ -401,6 +401,8 @@ export interface StaffPointLog {
 
 /** GET /pos-admin/staff-points/wallets → `items` */
 export interface StaffWallet {
+  drinkItemId?: string | null;
+  drinkUsed?: boolean;
   membershipId: string;
   name: string;
   /** Biriken (yüklenen) puan. */
@@ -424,6 +426,8 @@ export interface ApplyPreview {
 
 /** Personel telefonu: GET /me/staff-points */
 export interface MyStaffPoints {
+  drinkItemId?: string | null;
+  drinkUsed?: boolean;
   business: { id: string; name: string } | null;
   businesses?: { id: string; name: string }[];
   balance: number;
@@ -437,6 +441,7 @@ export interface MyStaffPoints {
 
 /** GET /me/staff-points/purchases/:token */
 export interface StaffPurchase {
+  drinkSaving?: number;
   id: string;
   status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED' | string;
   businessName?: string;
@@ -477,7 +482,7 @@ export function pointsOf(text: string): number | null | undefined {
 
 // ---- Raporlar ----
 
-export type ReportTab = 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'cash-diffs' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
+export type ReportTab = 'loyalty-cards' | 'loyalty-activity' | 'loyalty-tickets' | 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'cash-diffs' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
 
 export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = [
   { value: 'payments', slug: 'odemeler', label: 'Ödemeler' },
@@ -486,13 +491,19 @@ export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = 
   { value: 'unpaid', slug: 'odenmez', label: 'Ödenmez' },
   { value: 'pending', slug: 'bekleyen', label: 'Bekleyen' },
   { value: 'cash-diffs', slug: 'kasa-farki', label: 'Kasa farkı' },
-  { value: 'point-sales', slug: 'puanla', label: 'Puan ile satışlar' },
+  { value: 'point-sales', slug: 'puanla', label: 'Personel puanıyla satışlar' },
+  { value: 'loyalty-cards', slug: 'sadakat-kartlari', label: 'Sadakat kartları' },
+  { value: 'loyalty-activity', slug: 'sadakat-hareketleri', label: 'Sadakat hareketleri' },
+  { value: 'loyalty-tickets', slug: 'sadakat-adisyonlari', label: 'Sadakat adisyonları' },
   { value: 'staff-consumption', slug: 'personel', label: 'Personel tüketimi' },
   { value: 'loyalty-products', slug: 'sadakat-urunleri', label: 'Loyalty ürünleri' },
   { value: 'accounts', slug: 'cari', label: 'Cari bakiyeleri' },
 ];
 
 export interface ReportFilters {
+  q?: string;
+  verified?: string;
+  campaign?: string;
   tab: ReportTab;
   branchId: string;
   from: string;
@@ -547,6 +558,9 @@ export function parseReportFilters(p: URLSearchParams, now = new Date()): Report
     bank: pick('banka'),
     source: pick('kaynak'),
     removed: pick('silinen', ['only', 'include']),
+    q: p.get('ara') ?? '',
+    verified: pick('dogrulama', ['yes','no','unknown']),
+    campaign: pick('izin', ['yes','no','unknown']),
     groupBy: pick('kirilim', ['STAFF', 'ITEM', 'DAY']),
     categoryId: pick('kategori'),
     overdue: p.get('vade') === 'gecmis',
@@ -564,6 +578,9 @@ const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page' | 'overdue'>,
   bank: 'banka',
   source: 'kaynak',
   removed: 'silinen',
+  q: 'ara',
+  verified: 'dogrulama',
+  campaign: 'izin',
   groupBy: 'kirilim',
   categoryId: 'kategori',
   offline: 'cevrimdisi',
@@ -603,12 +620,15 @@ export function reportPath(f: ReportFilters, businessId: string | undefined, ext
             : f.tab === 'accounts'
               ? { overdue: f.overdue ? 'true' : undefined }
               : {};
-  const dated = f.tab !== 'pending' && f.tab !== 'accounts';
+  const dated = f.tab !== 'loyalty-cards' && f.tab !== 'pending' && f.tab !== 'accounts';
   return `/pos-admin/reports/${f.tab}${financeQs({
     businessId,
     branchId: f.tab === 'accounts' ? undefined : f.branchId,
     ...(dated ? { from: f.from, to: f.to } : {}),
     ...(paged && isPaged(f.tab) ? { limit: REPORT_PAGE_SIZE, offset: (f.page - 1) * REPORT_PAGE_SIZE } : {}),
+    ...(f.tab === 'loyalty-cards' ? { verified:f.verified, campaign:f.campaign } : {}),
+    ...(f.tab === 'loyalty-activity' ? { q: f.q, status: f.state } : {}),
+    ...(f.tab === 'loyalty-tickets' ? { q: f.q } : {}),
     ...tabFilters,
     ...extra,
   })}`;
@@ -652,7 +672,7 @@ export const reportRows = (d: ReportPage | undefined) => d?.rows ?? d?.items ?? 
 
 export function useReport(path: string, enabled: boolean) {
   const { api, accountId } = useSession();
-  return useQuery({ queryKey: ['pos-report', accountId, path], queryFn: () => api.get<ReportPage>(path), enabled: !!accountId && enabled, placeholderData: keepPreviousData });
+  return useQuery({ queryKey: ['pos-report', accountId, path], queryFn: () => api.get<ReportPage>(path), enabled: !!accountId && enabled });
 }
 
 // ---- Ortak ----
@@ -695,8 +715,8 @@ function useSimple<T>(name: string, path: string, enabled: boolean) {
   return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: !!accountId && enabled, placeholderData: keepPreviousData });
 }
 
-export const useStaffPointItems = (businessId: string | undefined, categoryId: string, q: string) =>
-  useSimple<StaffPointItems>('pos-staff-points', `/pos-admin/staff-points/items${financeQs({ businessId, categoryId, q: q.trim() })}`, !!businessId);
+export const useStaffPointItems = (businessId: string | undefined, categoryId: string, q: string, branchId?: string) =>
+  useSimple<StaffPointItems>('pos-staff-points', `/pos-admin/staff-points/items${financeQs({ businessId, categoryId, q: q.trim(), branchId })}`, !!businessId);
 export const useStaffPointLogs = (businessId: string | undefined, enabled: boolean) =>
   useSimple<{ items: StaffPointLog[] }>('pos-staff-points-log', `/pos-admin/staff-points/logs${financeQs({ businessId })}`, !!businessId && enabled);
 export const useStaffWallets = (businessId: string | undefined) =>

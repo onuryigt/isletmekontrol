@@ -76,6 +76,7 @@ model User {
 
 /// Hesap (abone): ürünü satın alan taraf. Plan ve şube sayısı burada sayılır.
 model Account {
+  posBalanceRequests PosBalanceRequest[]
   id                   String             @id @default(uuid()) @db.Uuid
   name                 String
   status               AccountStatus      @default(TRIAL)
@@ -477,6 +478,7 @@ model Branch {
   posExternalOrderRows PosExternalOrder[]
   posQrRequestRows PosQrRequest[]
   posQrVisitRows PosQrVisit[]
+  posQrFeedbackRows PosQrFeedback[]
   posServiceCallRows PosServiceCall[]
   posStockOuts         PosStockOut[]
   posDailyLimits PosDailyLimit[]
@@ -2125,6 +2127,7 @@ model SalePriceChange {
 /// Ürün rapor grubu (38. aşama): özel ürün kümesi ve muhasebe grup kodu. Ürün
 /// raporlarında süzgeç ve kırılım olarak kullanılır.
 model ProductReportGroup {
+  reportType     String     @default("PRODUCT") @map("report_type")
   id             String    @id @default(uuid()) @db.Uuid
   accountId      String    @map("account_id") @db.Uuid
   name           String
@@ -6839,6 +6842,8 @@ model LoyaltyProgram {
 
 /// Sadakat üyesi. Telefon kişisel veridir: açık rıza tarihi zorunlu; üye silinince kayıt anonimleşir.
 model LoyaltyMember {
+  posRejections PosLoyaltyRejection[]
+  posWallet PosMemberWallet?
   id             String    @id @default(uuid()) @db.Uuid
   accountId      String    @map("account_id") @db.Uuid
   businessId     String    @map("business_id") @db.Uuid
@@ -6872,6 +6877,7 @@ model LoyaltyMember {
   account      Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
   transactions LoyaltyTransaction[]
   redeemCodes  LoyaltyRedeemCode[]
+  emailConsent PosLoyaltyEmailConsent?
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -7154,6 +7160,10 @@ model PosTerminal {
   // ---- POS-10a ----
   /// Son eşitleme: çevrimdışı kuyruğun başarılı gönderimi ya da eşitleme raporu (sunucu saati).
   lastSyncAt       DateTime? @map("last_sync_at")
+  /// E07 · Şube kapsamında doğrulanan fiş yazıcısı ve bağımsız yazdırma köprüsü.
+  billPrinterId    String?   @map("bill_printer_id") @db.Uuid
+  printBridgeId    String?   @map("print_bridge_id") @db.Uuid
+  paymentDrawerEnabled Boolean @default(true) @map("payment_drawer_enabled")
   // ---- D1-13/D1-11: personel oturumunun sunucuda bitirilmesi, PIN'le doğrudan giriş ----
   /// Bu andan önce (dahil) bu terminalde verilmiş personel oturumları geçersiz ("Kilitle").
   staffSessionsValidAfter DateTime? @map("staff_sessions_valid_after")
@@ -7207,6 +7217,7 @@ model PosStaffPin {
 
 /// Satış ekranındaki kategori (sol sütun). Rapor kategorisi ayrı (`product_categories`).
 model PosMenuCategory {
+  printLabel Boolean? @map("print_label")
   id                String    @id @default(uuid()) @db.Uuid
   accountId         String    @map("account_id") @db.Uuid
   businessId        String    @map("business_id") @db.Uuid
@@ -7249,6 +7260,7 @@ model PosMenuCategory {
 /// (bkz. sales/normalized.ts productKeyOf): reçete ve raporlar buna bağlanır,
 /// ad değişse de anahtar değişmez.
 model PosMenuItem {
+  printLabel Boolean? @map("print_label")
   fiscalTaxGroupId String? @map("fiscal_tax_group_id") @db.Uuid
   id                  String    @id @default(uuid()) @db.Uuid
   accountId           String    @map("account_id") @db.Uuid
@@ -7466,6 +7478,7 @@ enum PosTicketStatus {
 
 /// Adisyon. Her komut sürümü bir artırır; istemci bildiği sürümü gönderir.
 model PosTicket {
+  loyaltySnapshot Json? @map("loyalty_snapshot")
   channel              String?
   deliveries           PosDelivery[]
   qrRequests           PosQrRequest[]
@@ -7865,6 +7878,8 @@ model PosAccountEntry {
 
 /// POS-5: personel puan cüzdanı (Kardo "Personel İndirimleri": kalan puan, günlük puan).
 model PosStaffPoints {
+  drinkItemId String? @map("drink_item_id") @db.Uuid
+  drinkDate DateTime? @map("drink_date") @db.Date
   id            String    @id @default(uuid()) @db.Uuid
   accountId     String    @map("account_id") @db.Uuid
   businessId    String    @map("business_id") @db.Uuid
@@ -7889,6 +7904,7 @@ model PosStaffPoints {
 
 /// POS-5: personel puan hareketi (yükleme, harcama, geri alma, düzeltme).
 model PosStaffPointTx {
+  drinkItemId String? @map("drink_item_id") @db.Uuid
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
   businessId   String    @map("business_id") @db.Uuid
@@ -7945,6 +7961,7 @@ model PosStaffPointLog {
 /// POS-5: personel alımı QR akışı. Satış ekranı QR gösterir; personel kendi
 /// telefonunda (/m/puanim) okutup puanıyla onaylar.
 model PosStaffPurchase {
+  approvedPoints Int? @map("approved_points")
   id              String    @id @default(uuid()) @db.Uuid
   accountId       String    @map("account_id") @db.Uuid
   businessId      String    @map("business_id") @db.Uuid
@@ -8427,6 +8444,8 @@ model PosDiscount {
 
 /// İşletmenin işlem kuralları: servis ücreti, izinli indirim oranları.
 model PosOpsPolicy {
+  loyaltyRules Json? @map("loyalty_rules")
+  qrTopUp Boolean @default(false) @map("qr_top_up")
   id                      String   @id @default(uuid()) @db.Uuid
   accountId               String   @map("account_id") @db.Uuid
   businessId              String   @unique @map("business_id") @db.Uuid
@@ -9054,6 +9073,7 @@ model PosBranchInfo {
 
 /// Numaratör (sipariş durum panosu) ekranı: gizli anahtarlı TV adresi.
 model PosOrderBoard {
+  keyCipher String? @map("key_cipher")
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
   businessId   String    @map("business_id") @db.Uuid
@@ -9253,6 +9273,8 @@ model PosCustomer {
 }
 
 model PosAddress {
+  label String @default("")
+  contactCipher String? @map("contact_cipher")
   id         String      @id @default(uuid()) @db.Uuid
   accountId  String      @map("account_id") @db.Uuid
   branchId   String      @map("branch_id") @db.Uuid
@@ -9342,7 +9364,26 @@ model PosExternalOrder {
   @@map("pos_external_orders")
 }
 
+model PosQrFeedback {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  branch Branch @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  sessionHash String @map("session_hash")
+  stars Int?
+  mood String?
+  recommend Boolean?
+  comment String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, branchId, sessionHash])
+  @@index([accountId, branchId, createdAt])
+  @@map("pos_qr_feedback")
+}
+
 model PosQrRequest {
+  kiosk Boolean @default(false)
+  lineIds String[] @default([]) @map("line_ids") @db.Uuid
   requestId   String    @map("request_id") @db.Uuid
   lineId      String?   @map("line_id") @db.Uuid
   id          String    @id @default(uuid()) @db.Uuid
@@ -9669,4 +9710,61 @@ model PosCashDiff {
   @@index([accountId])
   @@index([branchId, createdAt])
   @@map("pos_cash_diffs")
+}
+
+/// İzin kaynağından gelen son durum. E-posta yalnız bağlı cari kartta saklanır.
+model PosLoyaltyEmailConsent {
+  accountId       String    @map("account_id") @db.Uuid
+  memberId        String    @map("member_id") @db.Uuid
+  emailDigest     String    @map("email_digest") @db.Char(64)
+  verifiedAt      DateTime? @map("verified_at")
+  campaignAllowed Boolean?  @map("campaign_allowed")
+  recordedAt      DateTime  @map("recorded_at")
+  member          LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, memberId])
+  @@map("pos_loyalty_email_consents")
+}
+
+/// Kasada oluşturulan yükleme talebi. Ödeme kanıtı olmadan cari hareket üretmez.
+model PosBalanceRequest {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  partyId    String   @map("party_id") @db.Uuid
+  amount     Int
+  status     String   @default("PENDING")
+  expiresAt  DateTime @map("expires_at")
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
+  @@map("pos_balance_requests")
+}
+
+/// İletişim izni üye rızasından ayrıdır. Üye anonimleşince kayıt silinir.
+model PosMemberWallet {
+  accountId  String   @map("account_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  email      String?
+  verifiedAt DateTime? @map("verified_at")
+  consentAt  DateTime? @map("consent_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, memberId])
+  @@map("pos_member_wallets")
+}
+
+/// Reddedilen kullanım deftere yazılmaz. Aynı terminal komutunun tekrarı tek kayıttır.
+model PosLoyaltyRejection {
+  accountId  String   @map("account_id") @db.Uuid
+  clientOpId String   @map("client_op_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, clientOpId])
+  @@index([accountId, memberId, createdAt])
+  @@map("pos_loyalty_rejections")
 }

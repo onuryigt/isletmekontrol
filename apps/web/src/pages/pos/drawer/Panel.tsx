@@ -24,6 +24,7 @@ export function PulseCard({ item }: { item: Pulse }) {
     <Stack spacing={1}>
       <Box sx={wrap}>
         <Typography variant="h6">{item.name} · {item.day}</Typography>
+        {item.openTables != null && <Chip label={item.openTables + ' açık masa'}/>}
         <Button onClick={() => setShow(!show)}>{item.open.length} açık adisyon · {fmtMoney(item.total)} ›</Button>
         <Chip label={'Ödenmemiş ' + fmtMoney(item.unpaid)}/>
         {item.open.length > 0 && <span>En uzun açık · {item.open[0].name} · {localInput(item.open[0].openedAt,item.timezone).replace('T',' ')}</span>}
@@ -35,6 +36,7 @@ export function PulseCard({ item }: { item: Pulse }) {
       {item.alerts.includes('POS_NO_SALE') && <Alert severity="warning">Satışsız çekmece açılışı · {item.noSale}</Alert>}
       <Box sx={wrap}>
         {item.channels.map(c => <Chip variant="outlined" key={c.name} label={c.name + ' · %' + c.percent + ' · ' + fmtMoney(c.total)}/>)}
+        {item.untracked != null && <Chip label={'Takipsiz ürün · ' + item.untracked}/>}
         <Button href="/panel/stok/satis-dusumu">Reçetesiz satış · {item.missing} ürün</Button>
         <Chip label={'Tutar uyuşmazlığı · ' + item.issues.length}/>
       </Box>

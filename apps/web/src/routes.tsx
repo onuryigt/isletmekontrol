@@ -136,6 +136,7 @@ const InvoiceFormPage = lazy(() => import('./pages/panel/finance/InvoiceFormPage
 const EInvoicePage = lazy(() => import('./pages/panel/finance/EInvoicePage').then((m) => ({ default: m.EInvoicePage })));
 const LineMatchesPage = lazy(() => import('./pages/panel/finance/LineMatchesPage').then((m) => ({ default: m.LineMatchesPage })));
 const LoyaltyMembersPage = lazy(() => import('./pages/panel/loyalty/LoyaltyMembersPage').then((m) => ({ default: m.LoyaltyMembersPage })));
+const PosLoyaltyProgramPage = lazy(() => import('./pages/panel/pos/PosLoyaltyProgramPage').then((m) => ({ default: m.PosLoyaltyProgramPage })));
 const LoyaltyProgramPage = lazy(() => import('./pages/panel/loyalty/LoyaltyProgramPage').then((m) => ({ default: m.LoyaltyProgramPage })));
 const LoyaltyTransactionsPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyTransactionsPage })));
 const LoyaltyReportPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyReportPage })));
@@ -391,6 +392,7 @@ export function AppRoutes() {
           <Route path="finans/e-belge" element={<RequireAnyPermission anyOf={EBELGE_READERS}><EInvoicePage /></RequireAnyPermission>} />
           <Route path="finans/fatura-eslesmeleri" element={<RequireAnyPermission anyOf={LINE_MATCH_READERS}><LineMatchesPage /></RequireAnyPermission>} />
           <Route path="sadakat/uyeler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyMembersPage /></RequirePermission>} />
+          <Route path="sadakat/kasa" element={<RequirePermission permission="LOYALTY_MANAGE"><PosLoyaltyProgramPage /></RequirePermission>} />
           <Route path="sadakat/program" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyProgramPage /></RequirePermission>} />
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />

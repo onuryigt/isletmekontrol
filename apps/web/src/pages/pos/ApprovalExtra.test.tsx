@@ -1,0 +1,273 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import type { Ticket, TicketCommand } from '../../lib/pos';
+import { useApproval } from './payment/useApproval';
+import type { PosApi } from './posApi';
+import { notificationTarget } from '../../components/NotificationBell';
+import { ACCOUNT_ID, ownerAccess, signedInRoutes, type Route } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+import { ApprovalCard } from './ApprovalCard';
+import { ApprovalNotices } from './ApprovalNotices';
+import { recentMonths, type RequestRow } from './approvals';
+import { posRolePresets } from './rolePresets';
+
+const id = '22222222-2222-4222-8222-222222222222';
+const time = '2032-03-15T08:00:00.000Z';
+const daily = { count: 0, amount: 0 };
+const row: RequestRow = {
+  id, ticketId: 'a', requesterName: 'Satıcı Bir', requesterId: 'kimlik', branchId: 'b', canDecide: true,
+  decision: 'PENDING', action: 'REFUND', amount: 1234, summary: 'Ürün iadesi', createdAt: time, expiresAt: '2032-03-15T08:05:00Z',
+  snapshot: { branchName: 'Şube', tableName: 'İlk masa', terminalName: 'Kasa', version: 1, number: 5, total: 3200,
+    discountTotal: 300, suspicious: false, lines: [{ id: 'l', name: 'İçecek', quantity: 2, requestedQuantity: 1, unitPrice: 1750, selected: true }],
+    payments: [{ id: 'p', name: 'Nakit', amount: 3200, selected: true, status: 'SUCCESS', refunded: 200, requestedRefund: 1234 }],
+    paid: 3200, refundable: 3000, refunded: 200, restock: false, reason: 'Ürün hatalı', voids: daily, treats: daily },
+};
+
+const access = ownerAccess();
+access.permissions.POS_APPROVE = 'ACCOUNT';
+access.permissions.POS_MANAGE = 'ACCOUNT';
+access.modules = { ...access.modules, POS: true };
+const panel = (rows: RequestRow[], params = '', routes: Record<string, Route> = {}) =>
+  renderApp('/panel/satis-ekrani/onaylar' + params, { token: 'oturum', accountId: ACCOUNT_ID, routes: {
+    ...signedInRoutes(access), 'GET /pos/approvals': { branches: [{ id: 'b', name: 'Şube', manage: true }], rows }, ...routes,
+  } });
+const worker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(time));
+});
+afterEach(() => {
+  if (worker) Object.defineProperty(navigator, 'serviceWorker', worker);
+  else Reflect.deleteProperty(navigator, 'serviceWorker');
+  localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('Onay ekranı', () => {
+  it('yanıt gelene kadar beş satır gösterir', async () => {
+    panel([], '', { 'GET /pos/approvals': () => new Promise(() => {}) });
+    expect((await screen.findByLabelText('Talepler yükleniyor')).children).toHaveLength(5);
+  });
+
+  it('cihaz iptali bekleyenler süzgeci nakit ödemeyi dışarıda bırakır', async () => {
+    const pending: RequestRow = { ...row, action: 'PAYMENT_DELETE', decision: 'APPROVED', summary: 'Kartlı ödeme',
+      snapshot: { ...row.snapshot!, payments: [{ ...row.snapshot!.payments[0], device: true }] } };
+    panel([pending, { ...pending, id: 'diğer', summary: 'Nakit ödeme', snapshot: row.snapshot }], '?sekme=gecmis&durum=WAITING_POS');
+    expect(await screen.findByText('Kartlı ödeme')).toBeVisible();
+    expect(screen.queryByText('Nakit ödeme')).toBeNull();
+  });
+
+  it.each(['PAYMENT_VOID', 'PAYMENT_EDIT', 'REOPEN', 'REFUND'] as const)('%s talebini PIN taşımadan özgün sürümle gönderir', async type => {
+    const requestApproval = vi.fn().mockResolvedValue({ id });
+    const api = { requestApproval, approvers: vi.fn().mockResolvedValue([]) } as unknown as PosApi;
+    const ticket = { id, version: 4 } as Ticket;
+    const cmd: TicketCommand = { type, paymentId: 'ödeme', paymentMethodId: 'yöntem', reason: 'Hatalı ödeme' };
+    const sent = vi.fn();
+    const send = vi.fn().mockRejectedValue(new ApiError(403, 'Onay gerekli', 'POS_APPROVAL_REQUIRED', {
+      action: type === 'PAYMENT_VOID' ? 'PAYMENT_DELETE' : type, approvers: [], amount: 250,
+    }));
+    function Payment() {
+      const { run, layer } = useApproval(api);
+      return <><button onClick={() => void run(send, null, undefined, { ticket, cmd, sent })}>Dene</button>{layer}</>;
+    }
+    render(<Payment />);
+    await userEvent.click(screen.getByText('Dene'));
+    await userEvent.click(await screen.findByText('Uzaktan onay iste'));
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    expect(send).toHaveBeenCalledOnce();
+    expect(requestApproval).toHaveBeenCalledWith(id, { ...cmd, version: 4, clientOpId: expect.any(String) });
+  });
+
+  it('kişi listesinden seçim ve artan tarih sırası', async () => {
+    panel([row, { ...row, id: 'ikinci', summary: 'Eski kayıt', requesterName: 'Satıcı İki', requesterId: 'ikinci', createdAt: '2032-03-14T21:00:00Z' }]);
+    await screen.findByText('Eski kayıt');
+    const first = () => screen.getAllByRole('article')[0];
+    expect(first()).toHaveTextContent('Ürün iadesi');
+    await userEvent.click(screen.getByLabelText('Tarih sırası'));
+    await userEvent.click(screen.getByRole('option', { name: 'Önce en eski' }));
+    expect(first()).toHaveTextContent('Eski kayıt');
+    await userEvent.type(screen.getByLabelText('Talep eden'), 'bir');
+    await userEvent.click(await screen.findByRole('option', { name: 'Satıcı Bir' }));
+    expect(screen.getByText('Ürün iadesi')).toBeVisible();
+    expect(screen.queryByText('Eski kayıt')).toBeNull();
+  });
+
+  it.each(['Bugün', 'Dün', 'Son 7 gün', 'Son 30 gün', 'Bu ay', 'Geçen ay'])('çift takvimde %s', async label => {
+    panel([row, { ...row, id: 'dün', summary: 'Dünkü talep', createdAt: '2032-03-14T20:59:00Z' }]);
+    await screen.findByText('Ürün iadesi');
+    await userEvent.click(screen.getByRole('button', { name: /Tarih aralığı/ }));
+    const calendar = within(screen.getByRole('dialog', { name: 'Tarih aralığı' }));
+    expect(calendar.getAllByText('15').length).toBeGreaterThanOrEqual(2);
+    await userEvent.click(calendar.getByText(label));
+    expect(!!screen.queryByText('Ürün iadesi')).toBe(!['Dün', 'Geçen ay'].includes(label));
+    expect(!!screen.queryByText('Dünkü talep')).toBe(!['Bugün', 'Geçen ay'].includes(label));
+  });
+
+  it.each([[2, '2032-01-16'], [3, '2031-12-16'], [6, '2031-09-16']] as const)('son %i ay yıl sınırında doğru başlar', async (n, from) => {
+    expect(recentMonths('2032-03-15', n)).toEqual({ from, to: '2032-03-15' });
+    panel([{ ...row, decision: 'REJECTED', createdAt: from + 'T00:00:00Z' }], '?sekme=gecmis');
+    await screen.findByText('Son 30 günde gösterilecek talep yok.');
+    await userEvent.click(screen.getByRole('button', { name: 'Son ' + n + ' ay' }));
+    expect(await screen.findByText('Ürün iadesi')).toBeVisible();
+  });
+
+  it('merkezden iki kişi ile şube rolünü seçer ve birine kasa atar', async () => {
+    const path = '/pos/approvals/settings/b';
+    const settings = { roles: [], people: [], minutes: 5, timeout: 'WAIT', rules: [] };
+    const response = { people: ['A', 'B'].map(name => ({ name, id: name, scope: 'ACCOUNT', roleId: 'merkez' })),
+      roles: [{ id: 'şube', name: 'Müdür' }], settings, terminals: [{ id: 'kasa', name: 'Salon' }], limits: [], recent: [] };
+    const view = panel([], '?sube=b', { ['GET ' + path]: response, ['PUT ' + path]: response });
+    await userEvent.click(await screen.findByText('Onaycılar ve kanallar'));
+    await userEvent.click(await screen.findByText(/Genel merkezden tümünü seç/));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Müdür' }));
+    await userEvent.click(screen.getByLabelText('A'));
+    await userEvent.click(screen.getByRole('option', { name: 'Salon' }));
+    await userEvent.click(screen.getByText('Şube ayarlarını kaydet'));
+    await waitFor(() => expect(view.api.find('PUT', path)[0].body).toMatchObject({
+      roles: ['şube'], people: [{ membershipId: 'B' }, { membershipId: 'A', terminalId: 'kasa' }],
+    }));
+  });
+
+  it('iade bakiyesi, seçilen ödeme ve kalem, hedef ve başarısızlık aynı kartta görünür', () => {
+    const card = (r: RequestRow) => <ApprovalCard expanded onToggle={vi.fn()} decide={vi.fn()} row={r} />;
+    const view = render(card(row));
+    expect(screen.getByText(/İade edilebilir/)).toHaveTextContent('₺30,00');
+    expect(screen.getByText(/Seçilen ödeme/)).toHaveTextContent('Alındı');
+    expect(screen.getByText(/Seçilen ödeme/)).toHaveTextContent('İade talebi ₺12,34');
+    expect(screen.getByText(/İstenen 1/)).toBeVisible();
+    expect(screen.getByLabelText('Karar notu')).toHaveAttribute('maxlength', '500');
+    view.rerender(card({ ...row, decision: 'APPROVED', result: 'FAILED', failureCode: 'refund_device_failed' }));
+    expect(screen.queryByText('İade izni verildi')).toBeNull();
+    expect(screen.getByText(/Cihaz iadesi başarısız/)).toBeVisible();
+    view.rerender(card({ ...row, action: 'MOVE_LINES', snapshot: { ...row.snapshot!, targetNumber: 8, targetVersion: 3, targetTable: 'Masa B', targetTotal: 700 } }));
+    expect(screen.getByText(/Hedef ·/)).toHaveTextContent('Masa B #8 · sürüm 3');
+  });
+
+  it('ayrıntıda istenen fiyat, indirim ve sebep ile geçmişteki karar birlikte görünür', async () => {
+    panel([{ ...row, decision: 'APPROVED', result: 'APPLIED', decidedVia: 'APP', decidedName: 'Onaycı', decidedAt: time,
+      decisionNote: 'İncelendi', snapshot: { ...row.snapshot!, unitPrice: 900, discountType: 'PERCENT', discountValue: 1500 },
+    }], '?id=' + id);
+    const article = await screen.findByRole('article');
+    for (const text of ['İade · ₺12,34', 'Şube · İlk masa · #5', 'Satıcı Bir', '15.03.2032', 'İade izni verildi',
+      'Yeni birim fiyat ₺9,00', 'İstenen indirim %15', 'Ürün hatalı', 'Onaycı · Yönetici uygulaması', 'İncelendi']) {
+      expect(article).toHaveTextContent(text);
+    }
+    expect(screen.queryByLabelText('Karar notu')).toBeNull();
+  });
+
+  it.each([true, false])('karar kanalı pencere genişliğinden bağımsızdır, kurulu görünüm %s', async installed => {
+    vi.stubGlobal('matchMedia', vi.fn((q: string) => ({ matches: installed && q.includes('standalone'), addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    vi.stubGlobal('innerWidth', 360);
+    const path = '/pos/approvals/' + id + '/decision';
+    const view = panel([row], '?id=' + id, { ['POST ' + path]: {} });
+    await userEvent.click(await screen.findByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(view.api.find('POST', path)[0].body).toMatchObject({ decision: 'APPROVED', channel: installed ? 'APP' : 'PANEL' }));
+  });
+
+  it('bildirimden başka hesapta kart açılmaz, bağlantı yerine doğrulanmış kimlik kullanılır', async () => {
+    const n = { entityType: 'POS_APPROVAL', kind: 'POS_APPROVAL', entityId: id, link: 'https://ornek.invalid' };
+    expect(notificationTarget(n, 'panel')).toBe('/panel/satis-ekrani/onaylar?id=' + id);
+    expect(notificationTarget({ ...n, entityId: 'hatalı' }, 'staff')).toBeNull();
+    panel([row], '?hesap=farkli&id=' + id);
+    expect(await screen.findByText(/bu hesapta erişiminiz yok/)).toBeVisible();
+    expect(screen.queryByText('Ürün iadesi')).toBeNull();
+  });
+
+  it('odak, aşağı çekme ve öndeki bildirim listeyi yeniler, kart açılmaz', async () => {
+    const sw = new EventTarget();
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: sw });
+    const view = panel([row]);
+    const el = await screen.findByText('Ürün iadesi');
+    const count = () => view.api.find('GET', '/pos/approvals').length;
+    let before = count();
+    fireEvent.focus(window);
+    await waitFor(() => expect(count()).toBeGreaterThan(before));
+    before = count();
+    fireEvent.touchStart(el, { touches: [{ clientY: 10 }] });
+    fireEvent.touchEnd(el, { changedTouches: [{ clientY: 120 }] });
+    await waitFor(() => expect(count()).toBeGreaterThan(before));
+    before = count();
+    act(() => { sw.dispatchEvent(new MessageEvent('message', { data: { kind: 'POS_APPROVAL', id, accountId: ACCOUNT_ID, refreshOnly: true } })); });
+    await waitFor(() => expect(count()).toBeGreaterThan(before));
+    expect(screen.queryByLabelText('Karar notu')).toBeNull();
+  });
+
+  it('kapalı panel için bir bağlantı açar, açık panelde aynı bildirimi üç saniye tekilleştirir', async () => {
+    const clients = { matchAll: vi.fn().mockResolvedValue([]), openWindow: vi.fn() };
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const self = { clients, addEventListener: (key: string, fn: (e: unknown) => void) => { listeners[key] = fn; } };
+    runInNewContext(readFileSync(resolve(__dirname, '../../../public/sw.js'), 'utf8'), { self, Date, URL });
+    const click = () => {
+      let done: Promise<void> | undefined;
+      listeners.notificationclick({ notification: { close: vi.fn(), data: { kind: 'POS_APPROVAL', accountId: ACCOUNT_ID, id } },
+        waitUntil: (p: Promise<void>) => { done = p; } });
+      return done;
+    };
+    await click();
+    await click();
+    expect(clients.openWindow).toHaveBeenCalledTimes(1);
+    expect(clients.openWindow).toHaveBeenCalledWith('/panel/satis-ekrani/onaylar?id=' + id + '&hesap=' + ACCOUNT_ID);
+    const tab = { visibilityState: 'visible', url: 'https://app.test/panel/satis-ekrani/onaylar', postMessage: vi.fn(), focus: vi.fn() };
+    clients.matchAll.mockResolvedValue([tab]);
+    const push = (data: object) => {
+      let done: Promise<void> | undefined;
+      listeners.push({ data: { json: () => ({ data }) }, waitUntil: (p: Promise<void>) => { done = p; } });
+      return done;
+    };
+    await push({ kind: 'POS_APPROVAL', accountId: ACCOUNT_ID, id, link: 'https://ornek.invalid' });
+    await push({ kind: 'POS_DELIVERY', accountId: ACCOUNT_ID, userId: id });
+    await push({ kind: 'POS_DELIVERY', accountId: ACCOUNT_ID, userId: 'hatalı' });
+    expect(tab.postMessage.mock.calls).toEqual([
+      [{ kind: 'POS_APPROVAL', accountId: ACCOUNT_ID, id, refreshOnly: true }],
+      [{ kind: 'POS_DELIVERY', accountId: ACCOUNT_ID, userId: id }],
+    ]);
+    expect(tab.focus).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.parse(time) + 3000);
+    await click();
+    expect(tab.postMessage).toHaveBeenCalledWith({ kind: 'POS_APPROVAL', accountId: ACCOUNT_ID, id });
+    expect(tab.focus).toHaveBeenCalledOnce();
+  });
+
+  it.each([['Kasa açılışı', 'POS_DRAWER_OPEN'], ['Paket servis', 'POS_DELIVERY'], ['Şüpheli işlem', 'SALES_SUSPICIOUS']])('%s tercihi kişiye ve hesaba bağlı', async (label, kind) => {
+    const sw = new EventTarget();
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: sw });
+    const show = (accountId: string) => render(<ApprovalNotices accountId={accountId} userId="kişi" />);
+    const view = show(ACCOUNT_ID);
+    const send = () => act(() => { sw.dispatchEvent(new MessageEvent('message', { data: { accountId: ACCOUNT_ID, userId: 'kişi', kind } })); });
+    await userEvent.click(screen.getByText('Bildirim tercihleri'));
+    await userEvent.click(screen.getByLabelText(label));
+    send();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(screen.getByLabelText(label));
+    send();
+    expect(screen.getByRole('alert')).toHaveTextContent(label);
+    view.unmount();
+    show('başka');
+    await userEvent.click(screen.getByText('Bildirim tercihleri'));
+    expect(screen.getByLabelText(label)).toBeChecked();
+    send();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(posRolePresets)('hazır $name rolü düzenlemeye açılır, onay yetkisi eklenmez', async preset => {
+    const catalog = [...new Set(posRolePresets.flatMap(r => r.permissions.map(p => p.permission)))].map(key => ({
+      key, label: key, group: 'Satış', scopes: ['BRANCH', 'OWN'],
+    }));
+    const view = renderApp('/panel/roller', { token: 'oturum', accountId: ACCOUNT_ID, routes: {
+      ...signedInRoutes(access), 'GET /roles': [], 'GET /permissions': catalog, 'POST /roles': {},
+    } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeni rol' }));
+    await userEvent.click(await screen.findByLabelText('Şu rolden başla'));
+    await userEvent.click(screen.getByRole('option', { name: preset.name }));
+    expect(screen.getByLabelText('Rol adı')).toHaveValue(preset.name);
+    expect(preset.permissions.some(p => p.permission === 'POS_APPROVE')).toBe(false);
+    await userEvent.click(screen.getByText('Kaydet'));
+    await waitFor(() => expect(view.api.find('POST', '/roles')[0].body).toEqual({ name: preset.name, permissions: preset.permissions }));
+  });
+});

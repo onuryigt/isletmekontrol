@@ -117,7 +117,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   const narrow = smallScreen || settings.layout === 'PHONE';
   const [ticketsOpen, setTicketsOpen] = useState(false);
   useClock(30_000); // süreler yarım dakikada bir tazelensin
-  const { t: tr, en } = useLanguage();
+  const { t: tr } = useLanguage();
   const now = serverNow();
   const areas = useMemo(() => floor?.areas ?? [], [floor]);
   const [tab, setTab] = useState<string | null>(null);
@@ -252,6 +252,10 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
     );
   }
 
+  const normalize = (name: string) => name.trim().toLocaleLowerCase('tr').replace(/\s*\/\s*/g, '/');
+  const target = normalize(settings.selfServiceTable ?? 'Self Servis');
+  const matches = areas.flatMap(area => area.tables.filter(table => target &&
+    [normalize(table.name), normalize(area.name + '/' + table.name)].includes(target)).map(table => ({ table, area })));
   const showMine = settings.myTablesTab;
   const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
 
@@ -296,6 +300,11 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               <ViewListIcon fontSize="small" />
             </ToggleButton>
           </ToggleButtonGroup>
+          {matches.map(({ table, area }) => (
+            <Button key={table.id} variant="outlined" sx={{ minHeight: 48 }} onClick={() => onTable(table, area)}>
+              {tr('Self Servis', 'Self service')}{matches.length > 1 ? ' · ' + area.name : ''}
+            </Button>
+          ))}
           {onQuick && (
             <Button variant="outlined" color="inherit" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ borderColor: ds.line2, minHeight: 44, whiteSpace: 'nowrap' }} endIcon={<Kbd>F4</Kbd>}>
               {tr('Hızlı satış', 'Quick sale')}
@@ -324,14 +333,14 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             <TextField select size="small" label={tr('Sırala', 'Sort')} value={sort} onChange={(e) => setSort(e.target.value as TableSort)} sx={{ minWidth: 180 }}>
               {TABLE_SORTS.map((s) => (
                 <MenuItem key={s} value={s}>
-                  {en ? { DEFAULT: 'Default', STATE: 'Status', LAST_ORDER: 'Last order', OPEN_LONGEST: 'Oldest first', TOTAL: 'Total' }[s] : TABLE_SORT_LABEL[s]}
+                  {tr(TABLE_SORT_LABEL[s], { DEFAULT: 'Default', STATE: 'Status', LAST_ORDER: 'Last order', OPEN_LONGEST: 'Oldest first', TOTAL: 'Total' }[s])}
                 </MenuItem>
               ))}
             </TextField>
             <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="Masa süzgeci" sx={{ maxWidth: '100%', overflowX: 'auto', '& button': { flexShrink: 0 } }}>
               {TABLE_FILTERS.map((f) => (
                 <ToggleButton key={f} value={f} sx={{ px: 1.5, minHeight: 44 }}>
-                  {en ? { ALL: 'All', OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'Alerts' }[f] : TABLE_FILTER_LABEL[f]}
+                  {tr(TABLE_FILTER_LABEL[f], { ALL: 'All', OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'Alerts' }[f])}
                   {f === 'ALERT' && alertCount ? ` (${alertCount})` : ''}
                 </ToggleButton>
               ))}
@@ -620,7 +629,12 @@ export function TableCard({
   const state = tableState(t.tickets, t.dirtyAt);
   const c = stateColors(ds, state);
   const minutes = openMinutes(t.tickets, now);
+  const printed = t.tickets.some(ticket => {
+    const age = now - Date.parse(ticket.billPrintedAt ?? '');
+    return age >= 0 && age < 5 * 60_000;
+  });
   const timer = colorFor(timerMinutes(t.tickets, area.colorBase, now), rules);
+  const recentBill = state === 'BILL' && t.tickets.some(x => x.billPrintedAt && now - Date.parse(x.billPrintedAt) < 5 * 60_000);
   const total = t.tickets.reduce((s, x) => s + x.total, 0);
   const guests = t.tickets.reduce((s, x) => s + (x.guestCount ?? 0), 0);
   const last = t.tickets.map((x) => x.lastOrderAt).filter(Boolean).sort().pop() ?? null;
@@ -644,6 +658,7 @@ export function TableCard({
     ...warnings.map((w) => `uyarı: ${warningText(w, settings.staleMinutes)}`),
     sinceLast !== null ? `son sipariş ${durationText(sinceLast)} önce` : null,
     timer ? 'renk eşiği aşıldı' : null,
+    recentBill ? tr('Hesap yazdırıldı', 'Bill printed') : null,
     approval,
   ]
     .filter(Boolean)
@@ -688,10 +703,11 @@ export function TableCard({
           gap: 0.5,
           borderRadius: round ? '999px' : '12px',
           ...(round ? { alignItems: 'center', textAlign: 'center', justifyContent: 'center' } : {}),
-          bgcolor: c.bg,
+          bgcolor: printed ? ds.surface2 : c.bg,
           color: ds.ink,
           border: `2px ${state === 'DIRTY' ? 'dashed' : 'solid'} ${timer ?? (state === 'EMPTY' ? ds.line2 : c.border)}`,
           boxShadow: timer ? `inset 0 4px 0 ${timer}` : 'none',
+          ...(recentBill ? { bgcolor: ds.surface2, borderColor: 'grey.500' } : {}),
           transition: 'transform .08s',
           '&:active': { transform: 'scale(0.98)' },
           ...ring,
@@ -714,9 +730,10 @@ export function TableCard({
           )}
         </Stack>
         {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
+        {printed && badge(tr('Hesap basıldı', 'Bill printed'), 'info')}
         {state === 'EMPTY' ? (
           <Typography variant="caption" noWrap sx={{ color: ds.ink3, maxWidth: '100%' }}>
-            {t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : tr('Boş', 'Free')}
+            — {t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : tr('Boş', 'Free')}
           </Typography>
         ) : state === 'DIRTY' ? (
           <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 600 }}>

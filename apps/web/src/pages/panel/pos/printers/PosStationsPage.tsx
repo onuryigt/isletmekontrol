@@ -55,6 +55,10 @@ function Routing({ businessId, branchId, stations }: BranchProps & { stations: S
   const [item, setItem] = useState(true);
   const [id, select] = useState('');
   const [draft, setDraft] = useState<Route>();
+  const [query, search] = useState('');
+  const [expanded, expand] = useState(true);
+  const available = printers.data?.filter(p => p.deviceType !== 'LABEL' && !p.archivedAt) ?? [];
+  const visible = available.filter(p => p.name.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr')));
   const current = draft ?? (item ? routes.data?.items.find(i => i.menuItemId === id) : routes.data?.categories.find(c => c.menuCategoryId === id)) ?? { stationIds: [], printerIds: [] };
   const suggestion = !item && suggestions.data?.categories.find(c => c.menuCategoryId === id);
   const save = useSave();
@@ -67,7 +71,18 @@ function Routing({ businessId, branchId, stations }: BranchProps & { stations: S
     {suggestion && <Alert severity="info" action={suggestion.stationId && <Button onClick={() => setDraft({ ...current, stationIds: [suggestion.stationId] })}>Uygula</Button>}>Öneri · {suggestion.suggested}</Alert>}
     {id && <>
       <Multi label="İstasyonlar" options={names(stations)} value={current.stationIds} onChange={stationIds => setDraft({ ...current, stationIds })} />
-      <Multi label="Şube yazıcıları ve ekranlar" options={names(printers.data?.filter(p => p.deviceType !== 'LABEL'))} value={current.printerIds} onChange={printerIds => setDraft({ ...current, printerIds })} />
+      <Row>
+        <Button aria-expanded={expanded} onClick={() => expand(!expanded)}>{expanded ? 'Yazıcı seçimini kapat' : 'Yazıcıları seç'}</Button>
+        <strong>{available.filter(p => current.printerIds.includes(p.id)).map(p => p.name).join(' · ') || 'Doğrudan yazıcı seçilmedi'}</strong>
+      </Row>
+      {expanded && <>
+        <Row>
+          <TextField label="Yazıcı ara" size="small" value={query} onChange={e => search(e.target.value)} />
+          <Button disabled={!visible.length} onClick={() => setDraft({ ...current, printerIds: [...new Set([...current.printerIds, ...visible.map(p => p.id)])] })}>Tümünü seç ({visible.length})</Button>
+          <Button onClick={() => setDraft({ ...current, printerIds: current.printerIds.filter(id => !visible.some(p => p.id === id)) })}>Görünenleri kaldır</Button>
+        </Row>
+        <Multi label="Şube yazıcıları ve ekranlar" options={names(visible)} value={current.printerIds} onChange={printerIds => setDraft({ ...current, printerIds })} />
+      </>}
       <Button disabled={save.busy || !routes.data} onClick={() => save.run(a => a.put('/pos/routes', { businessId, [item ? 'items' : 'categories']: [{ ...current, [item ? 'menuItemId' : 'menuCategoryId']: id }] }))}>Yönlendirmeyi kaydet</Button>
     </>}
     {save.feedback}

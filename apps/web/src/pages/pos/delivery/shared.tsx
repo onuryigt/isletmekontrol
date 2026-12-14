@@ -40,6 +40,8 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
     <div className="stack list">
       {!data.orders.length && <p className="card">Bu grupta sipariş yok.</p>}
       {data.orders.map(o => <button key={o.id} className={'order ' + (o.late || o.urgent ? 'warn' : '')} aria-pressed={id === o.id} onClick={() => select(o.id)}>
+        {o.group === 'CANCELLED' ? <span className="band cancelled">İptal · {statuses[o.status]}</span>
+          : o.scheduled && <span className="band scheduled">İleri tarihli</span>}
         <span className="row spread"><strong>#{o.number} · {data.labels[o.channel]}</strong>{fmtMoney(o.total)}</span>
         <span>{o.name ?? o.externalId ?? carriers[o.courier]} · {statuses[o.status]}</span>
         <span>{o.urgent ? 'Acil · ' : ''}{o.late ? 'Gecikti · ' : ''}{o.age} dk {o.promisedAt && ' · ' + when(o.promisedAt, data.timezone)}</span>
@@ -54,7 +56,8 @@ export function Detail({ o, b }: { o: Order; b: Board }) {
   return <>
     <div className="row spread"><h2>#{o.number} · {b.labels[o.channel]} {o.externalId}</h2><span className="tag">{statuses[o.status]}</span></div>
     <p>{o.name} {o.phone && <a href={'tel:+' + o.phone}>{o.phone}</a>} · {carriers[o.courier]} {shift?.name}</p>
-    {o.address && <p>{o.address} {o.location} · {o.addressNote}</p>}
+    {o.contact && <a href={'tel:+' + o.contact}>Adres irtibatı · {o.contact}</a>}
+    {o.address && <p><b>{o.addressLabel}</b> {o.address} {o.location} · {o.addressNote}</p>}
     {o.note && <strong>{o.note}</strong>}
     <div>{o.lines.map((l, i) => <div key={i} className="row spread rule"><span>{l.quantity} × {l.name} {l.note}</span>{fmtMoney(l.total)}</div>)}</div>
     <div className="row spread"><span>{payments[o.paymentChannel]} · {o.collected ? 'Tahsil edildi' : 'Tahsilat bekliyor'}</span><span className="amount">{fmtMoney(o.total)}</span></div>

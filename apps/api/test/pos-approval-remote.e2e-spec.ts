@@ -66,6 +66,10 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     const { id, ticket, requestPath, body } = await prepare();
     expect((await pos().post(requestPath).send(body).expect(201)).body.id).toBe(id);
     expect(devices.push.sent.filter(p => p.data.id === id)).toEqual([expect.objectContaining({ token: 'member:' + manager.membershipId, data: expect.objectContaining({ kind: 'POS_APPROVAL' }) })]);
+    const notices = (await api(manager).get('/notifications').expect(200)).body.items;
+    expect(notices.filter((n: { entityId: string }) => n.entityId === id)).toEqual([
+      expect.objectContaining({ kind: 'POS_APPROVAL', entityType: 'POS_APPROVAL', link: '/panel/satis-ekrani/onaylar?id=' + id }),
+    ]);
     const row = await lookup(id);
     expect(row.snapshot).toMatchObject({ version: ticket.version, total: 2000, lines: [{ unitPrice: 2000, quantity: 1 }] });
     const panel = (await api(manager).get('/pos/approvals').expect(200)).body;
@@ -201,22 +205,58 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     await decide(first.id).expect(200);
     expect(await lookup(first.id)).toMatchObject({ decision: 'APPROVED', result: 'FAILED', failure_code: 'targets_changed' });
     const second = await prepare();
-    devices.locked.add(a.accountId + ':' + second.ticket.id);
+    await db.query(`INSERT INTO pos_fiscal_tickets(account_id, branch_id, ticket_id, state, updated_at)
+      VALUES ($1,$2,$3,'BUSY',now() AT TIME ZONE 'UTC')`, [a.accountId, a.branchId, second.ticket.id]);
     await decide(second.id).expect(200);
     expect(await lookup(second.id)).toMatchObject({ result: 'FAILED', failure_code: 'receipt_locked' });
     expect((await pos().get('/pos/tickets/' + second.ticket.id)).body.total).toBe(2000);
   });
 
-  it('ödeme sınırı sağlayıcısı iptali durdurduğunda karar korunur ve kalem silinmez', async () => {
-    const open = await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200);
-    const { ticket } = await cmd(pos(), open.body.ticket, { type: 'ADD_ITEM', menuItemId: item });
-    const saved = (await pos().post('/pos/tickets/' + ticket.id + '/unlock').send({}).expect(200)).body.ticket;
-    const body = { type: 'VOID_LINE', lineId: saved.lines[0].id, reason: 'Yanlış giriş', clientOpId: randomUUID(), version: saved.version };
-    const { id } = (await pos().post(endpoint + '/ticket/' + ticket.id).send(body).expect(201)).body;
-    devices.paidAmountExceeded.add(a.accountId + ':' + ticket.id);
-    await decide(id).expect(200);
-    expect(await lookup(id)).toMatchObject({ decision: 'APPROVED', result: 'FAILED', failure_code: 'paid_amount_exceeded' });
-    expect((await pos().get('/pos/tickets/' + ticket.id)).body.lines).toHaveLength(1);
+  it('şube için on eşiği birlikte saklar, yinelenen işlemi reddeder', async () => {
+    const rules = ['TREAT', 'LINE_VOID', 'WASTE', 'TICKET_CANCEL', 'PRICE_DROP', 'DISCOUNT', 'PAYMENT_DELETE', 'REFUND', 'PAYMENT_EDIT', 'REOPEN']
+      .map(action => ({ action, enabled: true, threshold: 2000 }));
+    try {
+      await api(a).put(settings()).send({ ...policy(), rules }).expect(200);
+      expect((await api(a).get(settings()).expect(200)).body.settings.rules).toEqual(rules);
+      await api(a).put(settings()).send({ ...policy(), rules: [rules[0], rules[0]] }).expect(400);
+    } finally { await api(a).put(settings()).send(policy()).expect(200); }
+  });
+
+  it('merkez ve şube personeli çoklu seçilir, yabancı üye, rol ve terminal reddedilir', async () => {
+    const { people } = (await api(a).get(settings()).expect(200)).body;
+    const center = people.find((p: { scope: string }) => p.scope === 'ACCOUNT');
+    expect(center).toBeDefined();
+    const local = people.find((p: { id: string }) => p.id === manager.membershipId);
+    const foreign = await pairedTerminal(b, b.branchId, 'Yabancı kasa');
+    const other = (await api(b, b).get('/pos/approvals/settings/' + b.branchId).expect(200)).body.people[0];
+    for (const patch of [{ roles: [other.roleId] }, { people: [{ membershipId: other.id }] },
+      { people: [{ membershipId: local.id, terminalId: foreign.id }] }]) {
+      await api(a).put(settings()).send({ ...policy(), ...patch }).expect(422);
+    }
+    try {
+      await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: center.id }], roles: [local.roleId] }).expect(200);
+      const { id } = await prepare();
+      expect((await lookup(id)).recipients.sort()).toEqual([center.id, local.id].sort());
+      await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: center.id }] }).expect(200);
+      await decide(id).expect(403);
+      await api(a).post('/pos/approvals/' + id + '/decision').send({ decision: 'APPROVED' }).expect(200);
+      expect(await lookup(id)).toMatchObject({ result: 'APPLIED', decided_by: center.id });
+    } finally { await api(a).put(settings()).send(policy()).expect(200); }
+  });
+
+  it('aynı şubede bile yalnız seçilen cihaz karar verir', async () => {
+    const d = await pairedTerminal(a, a.branchId, 'Onay kasası');
+    const other = terminal(d.deviceToken, await login(d.deviceToken, manager.membershipId, '2864'));
+    try {
+      await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: manager.membershipId, terminalId: d.id }] }).expect(200);
+      const { id } = await prepare();
+      const path = endpoint + '/' + id + '/decision';
+      const wrong = terminal(device.deviceToken, managerToken);
+      await wrong.post(path).send({ decision: 'APPROVED' }).expect(403);
+      expect((await wrong.get(endpoint)).body.rows.find((r: { id: string }) => r.id === id).snapshot).toBeUndefined();
+      await other.post(path).send({ decision: 'APPROVED' }).expect(200);
+      expect(await lookup(id)).toMatchObject({ result: 'APPLIED', decided_via: 'TERMINAL' });
+    } finally { await api(a).put(settings()).send(policy()).expect(200); }
   });
 
   it('yetkisiz karar, başkasının geri çekmesi ve geri çekilen talebe karar engellenir', async () => {

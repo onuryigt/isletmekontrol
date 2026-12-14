@@ -1,0 +1,70 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import type { Tx } from '../db/prisma.service';
+
+type Scope = { accountId: string; businessId: string };
+
+export async function catalogSettings(tx: Tx, scope: Scope, editable: boolean) {
+  const [printers, routes, taxGroups, portions] = await Promise.all([
+    editable ? tx.posPrinter.findMany({
+      where: { ...scope, archivedAt: null, deviceType: { not: 'LABEL' }, branch: { ...scope, archivedAt: null } },
+      select: { id: true, branchId: true, name: true, kind: true }, orderBy: { name: 'asc' },
+    }) : [],
+    editable ? tx.posStationRoute.findMany({
+      where: scope,
+      select: { menuItemId: true, menuCategoryId: true, printerId: true, station: { select: { name: true, accountId: true, businessId: true, archivedAt: true } } },
+    }) : [],
+    editable ? tx.posTaxGroup.findMany({ where: scope, select: { id: true, name: true, rateBp: true }, orderBy: { rateBp: 'asc' } }) : [],
+    tx.posOption.findMany({
+      where: { accountId: scope.accountId, group: { ...scope, archivedAt: null, kind: 'PORTION' }, archivedAt: null, barcode: { not: null } },
+      select: { id: true, name: true, groupId: true, barcode: true },
+    }),
+  ]);
+  const active = new Set(printers.map(p => p.id));
+  const bySource = new Map<string, string[]>();
+  const stations = new Map<string, string[]>();
+  for (const r of routes) {
+    const key = r.menuItemId ? 'item:' + r.menuItemId : 'category:' + r.menuCategoryId;
+    if (r.station && !r.station.archivedAt && r.station.accountId === scope.accountId && r.station.businessId === scope.businessId) {
+      stations.set(key, [...(stations.get(key) ?? []), r.station.name]);
+    }
+    if (r.printerId && active.has(r.printerId)) {
+      const ids = bySource.get(key) ?? [];
+      ids.push(r.printerId);
+      bySource.set(key, ids);
+    }
+  }
+  return { printers, taxGroups, portions, bySource, stations };
+}
+
+/** Kaynak kimliği aynı işlemde açılan ya da yetkisi denetlenen satırdan gelir. İstasyonlara dokunulmaz. */
+export async function savePrinters(tx: Tx, scope: Scope, source: { menuItemId: string } | { menuCategoryId: string }, ids?: string[]) {
+  if (ids === undefined) return;
+  const selected = [...new Set(ids)];
+  if (selected.length) {
+    const count = await tx.posPrinter.count({
+      where: { ...scope, id: { in: selected }, archivedAt: null, deviceType: { not: 'LABEL' }, branch: { ...scope, archivedAt: null } },
+    });
+    if (count !== selected.length) throw new NotFoundException('Yazıcı bulunamadı veya yönlendirmeye kapalı.');
+  }
+  await tx.posStationRoute.deleteMany({ where: { ...scope, ...source, printerId: { not: null }, stationId: null } });
+  if (selected.length) await tx.posStationRoute.createMany({ data: selected.map(printerId => ({ ...scope, ...source, printerId })) });
+}
+
+// Oranı mevcut pos_product_tax_rate tetikleyicisi kilitli okur.
+// Burada yabancı kimliği veritabanı hatasına düşmeden reddediyoruz.
+export async function checkTaxGroup(tx: Tx, scope: Scope, id?: string | null) {
+  if (!id) return;
+  if (!await tx.posTaxGroup.count({ where: { ...scope, id } })) throw new NotFoundException('KDV grubu bulunamadı.');
+}
+
+export function checkNights(saleUnit: string, quantity: number) {
+  if (saleUnit === 'LODGING' && !Number.isInteger(quantity)) {
+    throw new BadRequestException({ statusCode: 400, code: 'POS_QUANTITY_INVALID', message: 'Gece sayısı tam sayı olmalı.' });
+  }
+}
+
+export async function checkChangedQuantity(tx: Tx, scope: Scope, id: string | null, quantity: number) {
+  if (!id || Number.isInteger(quantity)) return;
+  const item = await tx.posMenuItem.findFirst({ where: { accountId: scope.accountId, businessId: scope.businessId, id }, select: { saleUnit: true } });
+  if (item) checkNights(item.saleUnit, quantity);
+}

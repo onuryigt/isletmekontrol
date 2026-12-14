@@ -470,6 +470,8 @@ describe('katalog: POS-2', () => {
       routes: routes({ [`PATCH /pos/menu/items/${MENU_ID}`]: item({ id: MENU_ID }), [`PUT /pos/menu/items/${MENU_ID}/set-slots`]: { itemId: MENU_ID, slots: [] } }),
     });
     await user.click(await screen.findByRole('button', { name: 'Burger menü ürününü düzenle' }));
+    await user.click(await screen.findByRole('combobox', { name: /^Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Kahveler' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
     expect(within(dialog).getByRole('switch', { name: 'Menü ürünü (set menü)' })).toBeChecked();
     expect(within(dialog).getByText('Maliyet ₺85,00–₺120,00')).toBeInTheDocument();
@@ -638,14 +640,16 @@ describe('POS-2b: koşullu grup, ürün bayrakları, diller, stok kartından se�
     expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)[0].body).toEqual({ groupIds: [G_EKSTRA, G_SUT], conditions: [] });
   });
 
-  it('menü ürününde "Fişte tek satır yazdır" (basım sonraki aşamada)', async () => {
+  it('B·A1/04 menü ürününde tek satır için istasyon uyarısı', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/katalog', { ...signedIn, routes: routes({ [`PATCH /pos/menu/items/${MENU_ID}`]: item({ id: MENU_ID }) }) });
     await user.click(await screen.findByRole('button', { name: 'Burger menü ürününü düzenle' }));
+    await user.click(await screen.findByRole('combobox', { name: /^Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Kahveler' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
     expect(within(dialog).queryByRole('switch', { name: 'Seçenekleri adet boyunca dağıt' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('switch', { name: 'Fişte tek satır yazdır' }));
-    expect(within(dialog).getByText(/Fiş basımı sonraki aşamada gelecek/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Bileşenleri kendi istasyonlarına göndermek için/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${MENU_ID}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/menu/items/${MENU_ID}`)[0].body).toMatchObject({ printAsSingleLine: true });
@@ -776,4 +780,16 @@ describe('POS-2b: koşullu grup, ürün bayrakları, diller, stok kartından se�
     expect(await within(dialog).findByText(/Henüz stok kartı yok/)).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Stok kartları' })).toHaveAttribute('href', '/panel/stok/urunler');
   });
+});
+
+it('B·P90/12 çok satırlı eklemede boş ve tekrarlı notları atlar, başarısız satırdan devam eder', async () => {
+  const user = userEvent.setup();
+  let n = 0;
+  const { api } = renderApp(PAGE + '?sekme=notlar', { ...signedIn, routes: routes({
+    'POST /pos/note-presets': () => ++n === 2 ? reply(400, { message: 'Not eklenemedi.' }) : reply(201, { id: 'not' }),
+  }) });
+  const input = await screen.findByLabelText('Yeni not');
+  await user.type(input, 'Sıcak{Shift>}{Enter}Sıcak{Enter}{Enter}Soğuk{/Shift}{Enter}');
+  await waitFor(() => expect(input).toHaveValue('Soğuk'));
+  expect(api.find('POST', '/pos/note-presets').map(r => r.body.text)).toEqual(['Sıcak', 'Soğuk']);
 });

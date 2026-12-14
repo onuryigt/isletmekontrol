@@ -27,6 +27,8 @@ export function effectivePoints(item: { staffAllowed: boolean; staffPoints: numb
 }
 
 export interface WalletLike {
+  drinkItemId?: string | null;
+  drinkDate?: Date | null;
   balance: number;
   dailyPoints: number;
   dailyUsed: number;
@@ -126,6 +128,14 @@ const todayOf = async (tx: Tx, branchId: string, now = new Date()) => {
   return dayIn(now, b?.timezone ?? b?.business.timezone ?? 'Europe/Istanbul');
 };
 
+// Günlük hak bir tam ürünü kapsar. Kalan adetler normal puanla alınır.
+export function drinkPlan(w: WalletLike | null, today: string, items: Pick<StaffItem, 'menuItemId' | 'pointsEach' | 'quantity' | 'points'>[]) {
+  const index = w?.drinkItemId && w.drinkDate?.toISOString().slice(0, 10) !== today
+    ? items.findIndex((i) => i.menuItemId === w.drinkItemId && i.quantity >= 1 && i.pointsEach > 0) : -1;
+  const saved = items[index]?.pointsEach ?? 0;
+  return { index, saved, required: items.reduce((n, item) => n + item.points, 0) - saved };
+}
+
 /** Personel puanıyla ödeme: puanı düşer, harcama hareketini yazar. */
 export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResult> {
   const { tx, ctx, ticket } = i;
@@ -136,7 +146,8 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
     if (!i.dto.staffPin) throw new BadRequestException({ statusCode: 400, code: 'STAFF_PIN_REQUIRED', message: 'Personelin PIN\'ini girin.' });
     staff = await staffByPin(tx, i.dto.staffMembershipId, i.dto.staffPin);
   } else {
-    purchase = await tx.posStaffPurchase.findFirst({ where: { ticketId: ticket.id, status: 'CONFIRMED', paymentId: null }, orderBy: { decidedAt: 'desc' } });
+    await tx.$queryRawUnsafe("SELECT id FROM pos_staff_purchases WHERE account_id=$1::uuid AND ticket_id=$2::uuid AND id=$3::uuid AND status='CONFIRMED' FOR UPDATE", ctx.accountId, ticket.id, i.dto.clientOpId);
+    purchase = await tx.posStaffPurchase.findFirst({ where: { id: i.dto.clientOpId, ticketId: ticket.id, status: 'CONFIRMED', paymentId: null, expiresAt: { gt: new Date() } }, orderBy: { decidedAt: 'desc' } });
     if (!purchase || !purchase.membershipId) {
       throw new BadRequestException({ statusCode: 400, code: 'STAFF_REQUIRED', message: 'Puanla alacak personel seçilmedi: personel PIN\'i girin ya da QR\'ı telefondan onaylatın.' });
     }
@@ -144,24 +155,29 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
   }
   const items = await staffItems(tx, ticket.businessId, ticket.branchId, i.allocation.map((a) => ({ lineId: a.lineId, quantity: a.quantity, amount: a.amount })));
   if (!items.length) throw new BadRequestException({ statusCode: 400, code: 'STAFF_NOT_ALLOWED', message: 'Puanla ödenecek ürün seçin.' });
-  const need = items.reduce((a, x) => a + x.points, 0);
+  const gross = items.reduce((a, x) => a + x.points, 0);
   if (purchase) {
     const asked = (purchase.items as unknown as { lineId: string; quantity: number }[]) ?? [];
     const same = asked.length === items.length && asked.every((a) => items.some((x) => x.lineId === a.lineId && Math.abs(x.quantity - a.quantity) < 0.0005));
-    if (!same || purchase.points !== need) {
+    if (!same || purchase.points !== gross || purchase.amount !== i.amount) {
       throw new BadRequestException({ statusCode: 400, code: 'STAFF_PURCHASE_MISMATCH', message: 'Ödenen kalemler personelin onayladığı istekle aynı değil. Yeni QR isteği oluşturun.' });
     }
   }
-  await tx.$queryRawUnsafe('SELECT id FROM pos_staff_points WHERE business_id = $1::uuid AND membership_id = $2::uuid FOR UPDATE', ticket.businessId, staff.membershipId);
+  await tx.$queryRawUnsafe('SELECT id FROM pos_staff_points WHERE account_id=$1::uuid AND business_id=$2::uuid AND membership_id=$3::uuid FOR UPDATE', ctx.accountId, ticket.businessId, staff.membershipId);
   const wallet = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: ticket.businessId, membershipId: staff.membershipId } } });
   const today = await todayOf(tx, ticket.branchId);
+  const { index, saved, required: need } = drinkPlan(wallet, today, items);
+  if (saved) items[index].points -= saved;
+  if (purchase && purchase.approvedPoints !== null && purchase.approvedPoints !== need) {
+    throw new UnprocessableEntityException('Günlük hak değişti. Yeni QR ile onay alın.');
+  }
   const split = splitSpend(wallet, today, need);
   if (split.short || (!wallet && need > 0)) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_POINTS_SHORT', message: `Yetersiz puan: gerekli ${need}, mevcut ${split.available}.`, required: need, available: split.available, staffName: staff.name });
   }
   if (wallet) {
     const s = walletToday(wallet, today);
-    await tx.posStaffPoints.update({ where: { id: wallet.id }, data: { balance: { decrement: split.balance }, dailyUsed: s.dailyUsed + split.daily, dailyDate: new Date(`${today}T00:00:00.000Z`) } });
+    await tx.posStaffPoints.update({ where: { id: wallet.id }, data: { ...(saved ? { drinkDate: new Date(today) } : {}), balance: { decrement: split.balance }, dailyUsed: s.dailyUsed + split.daily, dailyDate: new Date(`${today}T00:00:00.000Z`) } });
   }
   await tx.posStaffPointTx.create({
     data: {
@@ -171,6 +187,7 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
       membershipId: staff.membershipId,
       staffName: staff.name,
       kind: 'SPEND',
+      drinkItemId: saved ? items[index].menuItemId : null,
       points: -split.balance,
       dailyPoints: split.daily,
       ticketId: ticket.id,
@@ -194,6 +211,7 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
 export async function reverseStaffPointsPayment(tx: Tx, ctx: Pick<StaffCtx, 'accountId' | 'businessId' | 'staffName' | 'membershipId'>, p: PaymentRef, amount: number, why: string): Promise<void> {
   const spend = await tx.posStaffPointTx.findFirst({ where: { paymentId: p.id, kind: 'SPEND' } });
   if (!spend || spend.reversedAt || amount <= 0) return;
+  await tx.$queryRawUnsafe('SELECT id FROM pos_staff_points WHERE account_id=$1::uuid AND business_id=$2::uuid AND membership_id=$3::uuid FOR UPDATE', ctx.accountId, spend.businessId, spend.membershipId);
   const full = amount >= p.amount;
   const ratio = full ? 1 : amount / Math.max(1, p.amount);
   const fromBalance = Math.round(-spend.points * ratio);
@@ -205,7 +223,7 @@ export async function reverseStaffPointsPayment(tx: Tx, ctx: Pick<StaffCtx, 'acc
   if (wallet) {
     await tx.posStaffPoints.update({
       where: { id: wallet.id },
-      data: { balance: { increment: fromBalance }, ...(sameDay ? { dailyUsed: Math.max(0, wallet.dailyUsed - fromDaily) } : {}) },
+      data: { ...(sameDay && full && spend.drinkItemId ? { drinkDate: null } : {}), balance: { increment: fromBalance }, ...(sameDay ? { dailyUsed: Math.max(0, wallet.dailyUsed - fromDaily) } : {}) },
     });
   }
   if (full) await tx.posStaffPointTx.update({ where: { id: spend.id }, data: { reversedAt: new Date() } });

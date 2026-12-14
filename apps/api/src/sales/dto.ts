@@ -369,6 +369,23 @@ export type DepthReport = (typeof DEPTH_REPORTS)[number];
 
 /** Derin satış raporlarının ortak süzgeçleri. Her rapor kendi kullandığını okur, kalanını yok sayar. */
 export class DepthQueryDto extends SalesQueryDto {
+  @IsOptional() @IsIn(['yes']) weekly?: 'yes';
+  @IsOptional() @IsIn(['pos', 'delivery']) segment?: 'pos' | 'delivery';
+  @IsOptional() @IsString() @MaxLength(120) platform?: string;
+  @IsOptional() @IsString() @MaxLength(6000) categories?: string;
+  @IsOptional() @IsString() @MaxLength(6000) methods?: string;
+  @IsOptional() @IsString() @MaxLength(6000) integrations?: string;
+  @IsOptional() @IsIn(['name', 'reason', 'staff']) discountGroup?: string;
+  @IsOptional() @IsString() @MaxLength(200) discountLabel?: string;
+  @IsOptional() @IsIn(['yes', 'no']) treated?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) discounted?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) deleted?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) waste?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) unposted?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) approved?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) excludeStaff?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) includeBundle?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) archived?: 'yes' | 'no';
   /** Karşılaştırmanın ikinci aralığı (kategori karşılaştırma). */
   @IsOptional() @Matches(DAY_RE, { message: 'from2 YYYY-AA-GG olmalı.' }) from2?: string;
   @IsOptional() @Matches(DAY_RE, { message: 'to2 YYYY-AA-GG olmalı.' }) to2?: string;
@@ -398,7 +415,7 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   /** Masa anahtarı (masa raporundaki satırdan gelir). */
   @IsOptional() @IsString() @MaxLength(200) table?: string;
-  @IsOptional() @IsIn(['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER']) method?: 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
+  @IsOptional() @IsIn([...PAYMENT_FILTERS, 'MOBILE', 'ACCOUNT', 'LOYALTY', 'UNPAID', 'STAFF_POINTS']) method?: (typeof PAYMENT_FILTERS)[number] | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
   /** Ödeme durumu: geçerli, başarısız, bekleyen, silinen. */
   @IsOptional() @IsIn(['ok', 'failed', 'pending', 'removed']) payState?: 'ok' | 'failed' | 'pending' | 'removed';
   /** Fiş durumu: tamamlanan (varsayılan), hepsi, iptal, açık. */
@@ -431,6 +448,7 @@ export class ReportGroupItemDto {
 }
 
 export class SaveReportGroupDto {
+  @IsOptional() @IsIn(['PRODUCT', 'OPTION', 'BOTH']) reportType?: string;
   @IsString() @MinLength(1) @MaxLength(80) name!: string;
   /** Muhasebe grup kodu (ör. "600.01"). */
   @IsOptional() @IsString() @MaxLength(40) accountingCode?: string;

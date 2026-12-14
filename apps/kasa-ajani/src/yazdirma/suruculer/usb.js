@@ -47,11 +47,11 @@ export function createUsbDriver(p, o = {}) {
               exec('cmd', ['/c', 'copy', '/b', file, `\\\\localhost\\${target}`], { windowsHide: true }, (err, stdout, stderr) => {
                 if (!err) return resolve();
                 const text = `${stdout ?? ''} ${stderr ?? ''}`.trim();
-                reject(new PrintError(/bulunam|not found|cannot find|network name/i.test(text) ? 'NO_PRINTER' : 'DRIVER_ERROR', `Windows yazıcısına gönderilemedi (\\\\localhost\\${target}): ${text.slice(0, 200) || err.message}`));
+                reject(new PrintError(/bulunam|not found|cannot find|network name/i.test(text) ? 'NO_PRINTER' : 'DELIVERY_UNKNOWN', `Windows yazıcısına gönderilemedi (\\\\localhost\\${target}): ${text.slice(0, 200) || err.message}`));
               });
             }),
             writeTimeoutMs,
-            'TIMEOUT',
+            'DELIVERY_UNKNOWN',
             `Windows yazıcısı ${Math.round(writeTimeoutMs / 1000)} sn içinde yanıt vermedi.`,
           );
         } finally {
@@ -63,8 +63,10 @@ export function createUsbDriver(p, o = {}) {
         let fh;
         try {
           fh = await open(target, 'w');
-          await withTimeout(fh.write(bytes), writeTimeoutMs, 'TIMEOUT', `USB yazıcı veriyi ${Math.round(writeTimeoutMs / 1000)} sn içinde almadı (${target}).`);
+          const result = await withTimeout(fh.write(bytes), writeTimeoutMs, 'DELIVERY_UNKNOWN', `USB yazıcı veriyi ${Math.round(writeTimeoutMs / 1000)} sn içinde almadı (${target}).`);
+          if (result.bytesWritten !== bytes.length) throw new PrintError('DELIVERY_UNKNOWN', 'USB yazımı eksik.');
         } catch (e) {
+          if (fh) throw new PrintError('DELIVERY_UNKNOWN', 'USB yazımı kesildi. Çıktıyı kontrol edin.');
           throw fsError(e, target);
         } finally {
           await fh?.close().catch(() => {});

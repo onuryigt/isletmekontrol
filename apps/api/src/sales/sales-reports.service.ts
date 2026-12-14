@@ -715,6 +715,27 @@ export class SalesReportsService {
     return q.sort && q.sort !== 'soldAt' ? [first, { soldAt: 'desc' }, { id: 'asc' }] : [first, { id: 'asc' }];
   }
 
+  private async listPage(tx: Tx, where: Prisma.SaleWhereInput, q: SalesListQueryDto, take: number, skip = 0) {
+    if (q.sort !== 'receipt') {
+      return tx.sale.findMany({ where, orderBy: this.listOrder(q), take, skip, include: LIST_INCLUDE });
+    }
+    // Fiş no metin olabilir (8-İ1). Sayfayı seçmeden önce yalnız anahtarları sırala.
+    const keys = await tx.sale.findMany({
+      where, select: { id: true, receiptNo: true },
+      orderBy: [{ soldAt: 'desc' }, { id: 'asc' }],
+    });
+    const collator = new Intl.Collator('tr', { numeric: true });
+    const sign = listDir(q) === 'asc' ? 1 : -1;
+    keys.sort((x, y) => {
+      if (!x.receiptNo || !y.receiptNo) return Number(!x.receiptNo) - Number(!y.receiptNo);
+      return sign * collator.compare(x.receiptNo, y.receiptNo);
+    });
+    const ids = keys.slice(skip, skip + take).map(r => r.id);
+    const order = new Map(ids.map((id, i) => [id, i]));
+    const rows = await tx.sale.findMany({ where: { ...where, id: { in: ids } }, include: LIST_INCLUDE });
+    return rows.sort((x, y) => order.get(x.id)! - order.get(y.id)!);
+  }
+
   private listRow(
     s: Prisma.SaleGetPayload<{ include: typeof LIST_INCLUDE }>,
     names: Map<string, string>,
@@ -762,7 +783,7 @@ export class SalesReportsService {
       const [total, sums, rows, rules] = await Promise.all([
         tx.sale.count({ where }),
         tx.sale.aggregate({ where, _sum: { total: true, discountTotal: true, guestCount: true } }),
-        tx.sale.findMany({ where, orderBy: this.listOrder(q), take: q.limit ?? 50, skip: q.offset ?? 0, include: LIST_INCLUDE }),
+        this.listPage(tx, where, q, q.limit ?? 50, q.offset),
         tx.saleAlertSettings.findMany({ where: { branchId: { in: scope.branchIds } } }),
       ]);
       const names = new Map(scope.branches.map((b) => [b.id, b.name]));
@@ -787,7 +808,7 @@ export class SalesReportsService {
       const scope = await this.scope(tx, access, q, now);
       const where = this.listWhere(scope, q);
       const [rows, rules] = await Promise.all([
-        tx.sale.findMany({ where, orderBy: this.listOrder(q), take: LIST_EXPORT_ROWS, include: LIST_INCLUDE }),
+        this.listPage(tx, where, q, LIST_EXPORT_ROWS),
         tx.saleAlertSettings.findMany({ where: { branchId: { in: scope.branchIds } } }),
       ]);
       const names = new Map(scope.branches.map((b) => [b.id, b.name]));

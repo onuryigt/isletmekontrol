@@ -5,8 +5,8 @@
  *
  *   PENDING ──DISPATCH──▶ DISPATCHED ──ACK RECEIVED──▶ (receivedAt) ──ACK PRINTED──▶ PRINTED (son)
  *      ▲                     ├── ACK FAILED(kod) ─────────────────────────────────▶ FAILED
- *      │                     ├── alındı onayı 5 sn'de gelmezse ───────────────────▶ FAILED (TIMEOUT)
- *      │                     └── basıldı onayı 60 sn'de gelmezse ─────────────────▶ FAILED (TIMEOUT)
+ *      │                     ├── alındı onayı 5 sn'de gelmezse ───────────────────▶ FAILED (DELIVERY_UNKNOWN)
+ *      │                     └── basıldı onayı 60 sn'de gelmezse ─────────────────▶ FAILED (DELIVERY_UNKNOWN)
  *      └── REQUEUE (zamanı gelince; 5 sn, 15 sn, 45 sn, 2 dk, 5 dk) ◀── FAILED (deneme hakkı var)
  *   FAILED: art arda `failoverAfter` hata + yedek yazıcı → yedeğe aktarılır (PENDING, failStreak 0)
  *   FAILED: deneme hakkı bitti → kalıcı hata (nextAttemptAt boş); elle RETRY / REROUTE
@@ -112,12 +112,18 @@ export interface Transition {
 
 export const isTerminal = (s: Pick<JobState, 'status' | 'nextAttemptAt'>) => s.status === 'PRINTED' || s.status === 'CANCELLED' || (s.status === 'FAILED' && s.nextAttemptAt === null);
 
+// Bölünmüş mutfak fişlerinde anahtarın sonunda ayrıca parça numarası bulunur.
+export function isReprint(kind: string, key: string | null) {
+  return !!key && (kind === 'BILL' || kind === 'KITCHEN') && (key.startsWith('req:') || /:RESEND(?::\d+)?$/.test(key));
+}
+
 export function backoffMs(attempts: number): number {
   const i = Math.min(Math.max(attempts - 1, 0), PRINT_BACKOFF_MS.length - 1);
   return PRINT_BACKOFF_MS[i];
 }
 
 const ERROR_TEXT: Record<PrintErrorCode, string> = {
+  DELIVERY_UNKNOWN: 'Teslim belirsiz. Çıktıyı kontrol edin. Otomatik tekrar durduruldu.',
   PAPER_OUT: 'Yazıcıda kağıt bitti.',
   OFFLINE: 'Yazıcıya ulaşılamıyor.',
   TIMEOUT: 'Yazıcı zamanında yanıt vermedi.',
@@ -171,7 +177,8 @@ function failState(s: JobState, at: Date, rawCode: string | null | undefined, me
       note: error,
     }),
   );
-  const canRetry = s.attempts < s.maxAttempts;
+  // Yanıt kaybolsa bile iş köprüde diske yazılmış olabilir.
+  const canRetry = code !== 'DELIVERY_UNKNOWN' && s.attempts < s.maxAttempts;
   if (canRetry && ctx.backupPrinterId && ctx.backupPrinterId !== s.printerId && streak >= Math.max(1, ctx.failoverAfter)) {
     const next: JobState = {
       ...base,
@@ -213,6 +220,7 @@ export function transition(s: JobState, e: QueueEvent): Transition {
     changed: false,
     ignored,
   });
+  if (s.errorCode === 'DELIVERY_UNKNOWN' && (e.type === 'RETRY' || e.type === 'REQUEUE' || e.type === 'REROUTE')) return same('WRONG_STATE');
   switch (e.type) {
     case 'DISPATCH': {
       if (s.status !== 'PENDING') return same('WRONG_STATE');
@@ -293,10 +301,10 @@ export function transition(s: JobState, e: QueueEvent): Transition {
       if (s.status !== 'DISPATCHED' || !s.dispatchedAt) return same();
       const now = e.at.getTime();
       if (!s.receivedAt && now - s.dispatchedAt.getTime() >= (e.receiveTimeoutMs ?? RECEIVE_TIMEOUT_MS)) {
-        return failState(s, e.at, 'TIMEOUT', 'Köprü işi 5 sn içinde almadı.', e.fail);
+        return failState(s, e.at, 'DELIVERY_UNKNOWN', 'Köprüden alındı onayı gelmedi. Baskıyı kontrol edin.', e.fail);
       }
       if (s.receivedAt && now - s.receivedAt.getTime() >= (e.printTimeoutMs ?? PRINT_TIMEOUT_MS)) {
-        return failState(s, e.at, 'TIMEOUT', 'Yazıcı 60 sn içinde basıldı demedi.', e.fail);
+        return failState(s, e.at, 'DELIVERY_UNKNOWN', 'Köprüden baskı onayı gelmedi. Çıktıyı kontrol edin.', e.fail);
       }
       return same();
     }
@@ -331,7 +339,7 @@ export function transition(s: JobState, e: QueueEvent): Transition {
       return { state: next, changed: true };
     }
     case 'REROUTE': {
-      if (s.status === 'PRINTED' || s.status === 'CANCELLED') return same('WRONG_STATE');
+      if (s.status === 'PRINTED' || s.status === 'CANCELLED' || s.status === 'DISPATCHED') return same('WRONG_STATE');
       const next: JobState = {
         ...s,
         status: 'PENDING',

@@ -38,6 +38,7 @@ import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
+import { rewardRefundOrder, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
@@ -258,7 +259,7 @@ async function applyLineShares(tx: Tx, shares: Prisma.JsonValue | null, sign: 1 
   }
 }
 
-const refOf = (p: PaymentRow): PaymentRef => ({ id: p.id, kind: p.kind, amount: p.amount, partyId: p.partyId, loyaltyMemberId: p.loyaltyMemberId, loyaltyTxId: p.loyaltyTxId, staffMembershipId: p.staffMembershipId });
+const refOf = (p: PaymentRow): PaymentRef => ({ id: p.id, refundedAmount: p.refundedAmount, kind: p.kind, amount: p.amount, partyId: p.partyId, loyaltyMemberId: p.loyaltyMemberId, loyaltyTxId: p.loyaltyTxId, staffMembershipId: p.staffMembershipId });
 
 /** Tür hareketini (cari, sadakat, personel puanı) geri alır. */
 async function reverseKind(tx: Tx, ctx: StaffCtx, p: PaymentRow, amount: number, why: string) {
@@ -431,7 +432,7 @@ async function pay(env: PayEnv) {
       amount,
       allocation,
       paymentId,
-      dto: { partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote },
+      dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote },
       approver: env.approver,
     };
     kind = method.kind === 'ACCOUNT' ? await prepareAccountPayment(input) : method.kind === 'LOYALTY' ? await prepareLoyaltyPayment(input) : await prepareStaffPointsPayment(input);
@@ -637,7 +638,7 @@ async function reopen(env: PayEnv) {
     const open = await tx.posTicket.findFirst({ where: { tableId: t.tableId, status: 'OPEN', id: { not: t.id } }, select: { number: true } });
     if (open) throw conflict('TABLE_OCCUPIED', `Masada açık adisyon var (#${open.number}); yeniden açılamaz.`);
   }
-  Object.assign(env.ticketData, { status: 'OPEN', closedAt: null, closedByName: null, reopenCount: t.reopenCount + 1, reopenedAt: now });
+  Object.assign(env.ticketData, { loyaltySnapshot: Prisma.DbNull, status: 'OPEN', closedAt: null, closedByName: null, reopenCount: t.reopenCount + 1, reopenedAt: now });
   if (t.tableId) {
     await tx.posTable.update({ where: { id: t.tableId }, data: { dirtyAt: null } });
     env.effects.floor = true;
@@ -709,7 +710,7 @@ async function refund(env: PayEnv) {
   const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount)} · ${r.reason ?? ''}` });
 
   const refundId = randomUUID();
-  const dist = distributeRefund(amount, collectible.map((p) => ({ id: p.id, available: p.amount - p.refundedAmount })));
+  const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines));
   const parts: { paymentId: string; kind: string; name: string; amount: number; status: string }[] = [];
   for (const part of dist.parts) {
     const p = collectible.find((x) => x.id === part.id)!;
@@ -750,7 +751,7 @@ async function refund(env: PayEnv) {
   const jobs = env.after.refunds.filter((j) => j.refundId === refundId);
   if (jobs.length) for (const j of jobs) j.saleId = saleId;
   else await tx.posRefund.update({ where: { id: refundId }, data: { saleId } });
-  await reverseLoyaltyEarn(env, amount, saleId, seq);
+  await reverseLoyaltyEarn(env, amount, saleId, seq, lines);
   env.event.amount = amount;
   return { refundId, seq, kind: full ? 'FULL' : 'PARTIAL', amount, restock, reason: r.reason, ...(r.note ? { note: r.note } : {}), lines: lines.map(({ lineId, name, quantity, amount: a }) => ({ lineId, name, quantity, amount: a })), payments: parts };
 }
@@ -816,17 +817,21 @@ async function writeReturnSale(env: PayEnv, rf: { seq: number; amount: number; l
 }
 
 /** Sadakat kazanımı iade oranında geri alınır (asıl satışın kazanımı durur; iade fişine bağlı düzeltme hareketi). */
-async function reverseLoyaltyEarn(env: PayEnv, amount: number, returnSaleId: string | null, seq: number) {
+async function reverseLoyaltyEarn(env: PayEnv, amount: number, returnSaleId: string | null, seq: number, lines: RefundLine[]) {
   const { tx, t } = env;
   if (!t.saleId) return;
   const earn = await tx.loyaltyTransaction.findFirst({ where: { saleId: t.saleId, kind: 'EARN', reversedAt: null } });
   if (!earn || earn.points <= 0 || !earn.amount) return;
-  const points = Math.min(earn.points, Math.round((earn.points * amount) / earn.amount));
+  const snapshot = (t.loyaltySnapshot as LoyaltySnapshot | null) ?? { mode: 'POINTS', points: earn.points, total: t.total, rows: [], memberId: earn.memberId };
+  const quantities = new Map(t.lines.map((l) => [l.id, Number(l.refundedQuantity)]));
+  const before = snapshot.mode === 'PRODUCT' ? returnedPoints(snapshot, 0, t.refundedTotal, quantities) : 0;
+  for (const l of lines) quantities.set(l.lineId, (quantities.get(l.lineId) ?? 0) + l.quantity);
+  const points = returnedPoints(snapshot, t.refundedTotal, amount, quantities) - before;
   if (points <= 0) return;
   await tx.loyaltyTransaction.create({
     data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, kind: 'ADJUST', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
   });
-  await tx.loyaltyMember.update({ where: { id: earn.memberId }, data: { balance: { increment: -points }, lastActivityAt: new Date() } });
+  await tx.loyaltyMember.update({ where: { id: earn.memberId }, data: { balance: { increment: -points }, earnedTotal: { decrement: points }, lastActivityAt: new Date() } });
 }
 
 /** POS-5 komutunu uygular; olay günlüğü kaydının gövdesini döner. */

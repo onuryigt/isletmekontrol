@@ -3,7 +3,7 @@ import type { ApprovalAction } from '../../lib/posTicketOps';
 
 export const actions: Record<ApprovalAction, string> = {
   TREAT: 'İkram', DISCOUNT: 'İndirim', WASTE: 'Zayi', LINE_VOID: 'Kalem iptali', TICKET_CANCEL: 'Adisyon iptali',
-  PRICE_DROP: 'Fiyat düşürme', PRICE_INCREASE: 'Fiyat artırma', PAYMENT_DELETE: 'Ödeme silme', REFUND: 'İade', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', MOVE_TABLE: 'Masa taşıma',
+  PRICE_DROP: 'Fiyat düşürme', PRICE_INCREASE: 'Fiyat artırma', PAYMENT_DELETE: 'Ödeme silme', PAYMENT_EDIT: 'Ödeme düzeltme', REOPEN: 'Yeniden açma', REFUND: 'İade', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', MOVE_TABLE: 'Masa taşıma',
 };
 export const states: Record<string, string> = {
   PENDING: 'Bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', WITHDRAWN: 'Geri çekildi', CANCELED: 'İptal edildi',
@@ -12,9 +12,9 @@ export const states: Record<string, string> = {
 export const failures: Record<string, string> = {
   targets_changed: 'Adisyon değişti', receipt_closed: 'Adisyon kapandı', receipt_locked: 'Adisyon kilitli', apply_error: 'İşlem tamamlanamadı',
   not_approver: 'Yetki yok', already_decided: 'Karar verildi', paid_amount_exceeded: 'Ödenen tutar aşılıyor', note_required: 'Not gerekli',
-  price_change_failed: 'Fiyat değişmedi', payment_removal_failed: 'Ödeme silinemedi', expired: 'Süre doldu',
+  price_change_failed: 'Fiyat değişmedi', payment_removal_failed: 'Ödeme silinemedi', refund_device_failed: 'İade kaydedildi. Cihaz iadesi başarısız, ödemeyi kontrol edin.', expired: 'Süre doldu',
 };
-export const channels: Record<string, string> = { APP: 'Telefon', PANEL: 'İşletme paneli', VENUE_PANEL: 'Şube paneli', SMS_LINK: 'SMS', POS_PIN: 'Yerinde PIN', TERMINAL: 'Terminal' };
+export const channels: Record<string, string> = { APP: 'Yönetici uygulaması', PANEL: 'İşletme paneli', VENUE_PANEL: 'Şube paneli', SMS_LINK: 'SMS', POS_PIN: 'Yerinde PIN', TERMINAL: 'Terminal' };
 
 interface Daily { count: number; amount: number }
 export interface RequestRow {
@@ -26,8 +26,10 @@ export interface RequestRow {
   snapshot?: {
     number: number; branchName: string; tableName?: string; terminalName: string; version: number; total: number; discountTotal: number;
     reason?: string; note?: string; unitPrice?: number; discountType?: string; discountValue?: number; suspicious: boolean;
-    voids: Daily; treats: Daily; payments: { id: string; name: string; amount: number }[];
-    lines: { id: string; name: string; quantity: number; unitPrice: number; selected: boolean }[];
+    targetNumber?: number; targetVersion?: number; targetTable?: string; targetTotal?: number;
+    paid?: number; pending?: number; refunded?: number; refundable?: number; restock?: boolean;
+    voids: Daily; treats: Daily; payments: { id: string; name: string; amount: number; status?: string; refunded?: number; requestedRefund?: number; selected?: boolean; device?: boolean }[];
+    lines: { id: string; name: string; quantity: number; unitPrice: number; selected: boolean; requestedQuantity?: number; refundedQuantity?: number }[];
   };
 }
 export interface RequestList {
@@ -36,6 +38,12 @@ export interface RequestList {
 }
 export type Decide = (id: string, decision: string, note: string) => Promise<void>;
 export const dailyText = (value: Daily) => value.count + ' işlem · ' + fmtMoney(value.amount);
+
+export function waitingForVoid(r: RequestRow) {
+  const payments = r.snapshot?.payments;
+  return r.action === 'PAYMENT_DELETE' && r.decision === 'APPROVED' && !r.result &&
+    (!payments?.length || payments.some(p => p.selected && p.device));
+}
 
 export function metrics(rows: RequestRow[]) {
   const times = rows.flatMap(r => r.decidedAt && r.createdAt && ['APPROVED', 'REJECTED'].includes(r.decision) ?
@@ -55,4 +63,12 @@ export function pushHandler(accountId: string, show: (id: string) => void) {
     seen.set(data.id, now);
     show(data.id);
   };
+}
+
+/** Ay sonu taşmasını önler. Aralık bugünü içerir. */
+export function recentMonths(today: string, months: number) {
+  const [year, month, day] = today.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month - months, 0)).getUTCDate();
+  const first = new Date(Date.UTC(year, month - months - 1, Math.min(day, last) + 1));
+  return { from: first.toISOString().slice(0, 10), to: today };
 }

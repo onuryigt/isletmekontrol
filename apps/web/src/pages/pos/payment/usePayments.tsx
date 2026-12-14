@@ -13,6 +13,7 @@ import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 
 import { usePosShell } from '../PosShell';
+import { ApiError } from '../../../api/client';
 import { payDirectly } from '../../../lib/posD1a';
 import { fmtMoney } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
@@ -73,6 +74,7 @@ export interface PaymentDeps {
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
   onPaid(t: Ticket): void;
+  onRefunded?(t: Ticket): void;
   /** Adisyon yeniden açıldı: ekrana alınır. */
   onReopened(t: Ticket): void;
   /** Bekleyen ödemenin adisyonunu aç. */
@@ -117,7 +119,7 @@ export function usePayments(d: PaymentDeps) {
   const onDrawer = usePosShell()?.onDrawer;
   const ref = useRef(d);
   ref.current = d;
-  const approval = useApproval(d.api);
+  const approval = useApproval(d.api, d.online);
   const s = useMemo(() => paySettings(d.settings), [d.settings]);
   const can = useMemo(() => payCan(d.ops, d.can), [d.ops, d.can]);
   const fKeys = useMemo(() => fKeyMap(d.methods), [d.methods]);
@@ -188,7 +190,7 @@ export function usePayments(d: PaymentDeps) {
       }
       const left = amountsOf(res).remaining;
       if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
-      else dd.notify({ severity: 'success', text: paidNoticeText(amount, left) });
+      else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left) });
     },
     [closeAll],
   );
@@ -198,6 +200,11 @@ export function usePayments(d: PaymentDeps) {
     async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}): Promise<Ticket | null> => {
       const dd = ref.current;
       const viaQueue = !!dd.queue?.active && !!dd.runPay;
+      // Pencere açıldıktan sonra bağlantı kopabilir. Sadakat ödemesi kart gibi kuyruğa girmesin.
+      if (viaQueue && !offlineOk(method)) {
+        if (!dd.online) throw new ApiError(0, 'Bağlantı gelince yeniden deneyin.', 'OFFLINE');
+        throw new ApiError(409, 'Kuyruktaki işlemler gönderildikten sonra yeniden deneyin.', 'POS_QUEUE_PENDING');
+      }
       const cur = viaQueue && dd.view ? dd.view : dd.server;
       if (!cur) return null;
       const before = new Set(cur.payments.map((p) => p.id));
@@ -460,6 +467,10 @@ export function usePayments(d: PaymentDeps) {
         loadQuote={t ? () => d.api.loyaltyQuote(t.id) : undefined}
         onClose={() => setSpecial(null)}
         onPay={async (v) => {
+          if (v.lineId) {
+            await pay(sp.method, { mode: 'ITEMS', amount: v.amount, lines: [{ lineId: v.lineId, quantity: 1 }] }, v.loyaltyCode ? { loyaltyCode: v.loyaltyCode } : {});
+            return;
+          }
           const mode: PayMode = v.amount === amounts.remaining ? 'FULL' : sp.intent.mode === 'ITEMS' && v.amount === sp.intent.amount ? 'ITEMS' : 'AMOUNT';
           await pay(sp.method, { mode, amount: v.amount, lines: mode === 'ITEMS' ? sp.intent.lines : undefined }, v.loyaltyCode ? { loyaltyCode: v.loyaltyCode } : {});
         }}
@@ -500,7 +511,12 @@ export function usePayments(d: PaymentDeps) {
         onClose={() => setSpecial(null)}
         onSubmit={async (v) => {
           const dd = ref.current;
-          const res = await approval.run((a) => dd.run({ type: 'PAYMENT_VOID', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), ...(a ? { approval: a } : {}) }), `${p.name} · ${fmtMoney(p.amount)} silme`);
+          const cmd: TicketCommand = { type: 'PAYMENT_VOID', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
+          const res = await approval.run(a => dd.run({ ...cmd, ...(a ? { approval: a } : {}) }), `${p.name} · ${fmtMoney(p.amount)} silme`, undefined,
+            dd.server ? { ticket: dd.server, cmd, sent: () => {
+              setSpecial(null);
+              dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
+            } } : undefined);
           if (!res) return;
           setSpecial(null);
           const now = res.payments.find((x) => x.id === p.id);
@@ -512,14 +528,19 @@ export function usePayments(d: PaymentDeps) {
     const p = sp.payment;
     specialLayer = <EditPaymentDialog payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
       const dd = ref.current;
-      const res = await approval.run((a) => dd.run({ type: 'PAYMENT_EDIT', paymentId: p.id, paymentMethodId: methodId, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), ...(a ? { approval: a } : {}) }), `${p.name} → yöntem düzeltme`);
+      const cmd: TicketCommand = { type: 'PAYMENT_EDIT', paymentId: p.id, paymentMethodId: methodId, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
+      const res = await approval.run(a => dd.run({ ...cmd, ...(a ? { approval: a } : {}) }), `${p.name} → yöntem düzeltme`, undefined,
+        dd.server ? { ticket: dd.server, cmd, sent: () => {
+          setSpecial(null);
+          dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
+        } } : undefined);
       if (!res) return;
       setSpecial(null);
       dd.notify({ severity: 'success', text: 'Ödeme yöntemi düzeltildi.' });
     }} />;
   } else if (sp?.kind === 'refund' || sp?.kind === 'reopen') {
     specialLayer = <ClosedTicketAction action={sp} api={d.api} retryDelays={d.retryDelays} ops={d.ops} can={can}
-      onClose={() => setSpecial(null)} onReopened={d.onReopened} notify={d.notify} />;
+      onClose={() => setSpecial(null)} onRefunded={d.onRefunded} onReopened={d.onReopened} notify={d.notify} />;
   }
 
   const layer = (
@@ -608,8 +629,8 @@ export function usePayments(d: PaymentDeps) {
 export type ClosedAction = Extract<Special, { kind: 'refund' | 'reopen' }>;
 
 /** Son satışlar, ödeme sonucu ve önceki adisyonlar aynı gerekçe ve onay akışını kullanır. */
-export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onClose, onReopened, notify }:
-  Pick<PaymentDeps, 'api' | 'retryDelays' | 'ops' | 'onReopened' | 'notify'> & {
+export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onClose, onReopened, onRefunded, notify }:
+  Pick<PaymentDeps, 'api' | 'retryDelays' | 'ops' | 'onReopened' | 'onRefunded' | 'notify'> & {
     action: ClosedAction;
     can: Pick<ReturnType<typeof payCan>, 'refund' | 'reopen'>;
     onClose(): void;
@@ -622,13 +643,14 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
     async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
       // Listedeki sürüm eski olabilir: güncel hal okunur.
       ticket = await api.getTicket(ticket.id).catch(() => ticket);
-      return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`).catch((err) => {
+      return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`, undefined,
+        { ticket, cmd, sent: () => { onClose(); notify({ severity: 'info', text: `#${ticket.number} için onay istendi.` }); } }).catch((err) => {
         // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
         if ((err as { code?: string }).code === 'FORBIDDEN') return approval.run((a) => sendDirect(api, ticket, { ...cmd, approval: a } as TicketCommand, { retryDelays }), label, APPROVAL(action, label, amount));
         throw err;
       });
     },
-    [api, retryDelays, approval],
+    [api, retryDelays, approval, onClose, notify],
   );
 
   let specialLayer: ReactNode;
@@ -644,7 +666,9 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
           const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', tk.total);
           if (!res) return;
           onClose();
-          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${res.refundedTotal ? ` (${fmtMoney(res.refundedTotal)})` : ''}.` });
+          onRefunded?.(res);
+          const amount = (res.refundedTotal ?? 0) - (tk.refundedTotal ?? 0);
+          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)})` : ''}.` });
         }}
       />
     );

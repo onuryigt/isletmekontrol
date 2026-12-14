@@ -191,6 +191,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LoyaltyMember: 'accountId',
   LoyaltyTransaction: 'accountId',
   LoyaltyRedeemCode: 'accountId',
+  PosLoyaltyEmailConsent: 'accountId',
   // 51. aşama: rehber ilerlemesi ve sürüm notu okundu işareti (sürüm notunun kendisi platformundur).
   GuideProgress: 'accountId',
   ReleaseNoteRead: 'accountId',
@@ -251,6 +252,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosStaffPointTx: 'accountId',
   PosStaffPointLog: 'accountId',
   PosStaffPurchase: 'accountId',
+  PosBalanceRequest: 'accountId',
+  PosMemberWallet: 'accountId',
+  PosLoyaltyRejection: 'accountId',
   // POS-6: mutfak, istasyon, KDS, yazıcı, yazdırma kuyruğu, köprü, fiş şablonu (docs/pos-6.md).
   PosStation: 'accountId',
   PosPrinter: 'accountId',
@@ -287,6 +291,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosExternalOrder: 'accountId',
   PosQrRequest: 'accountId',
   PosQrVisit: 'accountId',
+  PosQrFeedback: 'accountId',
   PosServiceCall: 'accountId',
   // POS-10a: çevrimdışı kuyruğun eşitleme raporları (docs/pos-cevrimdisi.md).
   PosSyncReport: 'accountId',

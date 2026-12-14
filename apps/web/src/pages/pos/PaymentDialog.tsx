@@ -16,7 +16,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { cashSuggestions, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
-import { cashChange, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
+import { cashChange, lastChange, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
 import { ticketLabel } from './offline/labels';
@@ -276,7 +276,8 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
   const ds = useDs();
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
-  const change = ticket?.changeGiven ?? 0;
+  const change = lastChange(ticket);
+  const zero = ticket?.total === 0 && !ticket.paidTotal;
   const tipTotal = ticket?.tipTotal ?? 0;
   return (
     <Dialog open={!!ticket} fullScreen onClose={onNew} aria-labelledby="pos-paid-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
@@ -285,7 +286,7 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
           <Stack alignItems="center" spacing={1.5} sx={{ maxWidth: 640, width: '100%' }}>
             <CheckCircleRoundedIcon sx={{ fontSize: 72, color: ds.good }} />
             <Typography id="pos-paid-title" variant="h4" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-              Ödeme alındı
+              {zero ? (ticket.treatTotal ? 'İkramla kapatıldı' : 'Adisyon kapatıldı') : 'Ödeme alındı'}
             </Typography>
             {ticket.queuedClose && (
               <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={{ textAlign: 'left', fontSize: 16 }}>
@@ -298,12 +299,12 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
               {payments.length === 1 && payment?.tendered ? ` · Alınan ${fmtMoney(payment.tendered)}` : ''}
               {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal)}` : ''}
             </Typography>
-            <Box sx={{ mt: 2, px: { xs: 3, sm: 6 }, py: 3, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
+            {!zero && <Box sx={{ mt: 2, px: { xs: 3, sm: 6 }, py: 3, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
               <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>PARA ÜSTÜ</Typography>
               <Typography aria-label="Verilecek para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 64, sm: 96 }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
                 {fmtMoney(change)}
               </Typography>
-            </Box>
+            </Box>}
             {payments.length > 1 && (
               <Box component="ul" aria-label="Ödemeler" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1, width: '100%', maxWidth: 420, textAlign: 'left' }}>
                 {payments.map((p) => (
@@ -328,7 +329,7 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
                 Yeni satış
                 <Kbd sx={{ ml: 1.5, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
-              {onRefund && (
+              {onRefund && !zero && (
                 <Button variant="outlined" color="inherit" size="large" onClick={() => onRefund(ticket)} sx={{ minHeight: 60, borderColor: ds.line2 }}>
                   İade
                 </Button>

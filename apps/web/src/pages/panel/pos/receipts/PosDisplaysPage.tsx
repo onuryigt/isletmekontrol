@@ -35,6 +35,7 @@ function Displays({ branchId, businessId }: BranchProps) {
         Son bağlantı {date(d.lastSeenAt)}
       </Row>)}
     </Section>
+    <Button href="/panel/satis-ekrani/paket/menu#kiosk">Kiosk slaytlarını yönet</Button>
     <Section title="Yeni slayt">
       <Row>
         <TextField label="Başlık" size="small" value={title} onChange={e => name(e.target.value)} />
@@ -48,6 +49,7 @@ function Displays({ branchId, businessId }: BranchProps) {
       <Row>
         <Pick label="Ürün kartı" value={menuItemId} empty="Dosya yükle" options={names(menu.data?.items)} onChange={pick} />
         {!menuItemId && <label>Görsel (2 MB) veya video (25 MB) <input type="file" accept="image/*,video/mp4,video/webm" onChange={e => upload(e.target.files?.[0])} /></label>}
+        {!menuItemId && !file && <Alert severity="info">Slayt için dosya veya ürün kartı seçin.</Alert>}
         <Button variant="contained" disabled={save.busy || (!menuItemId && !file)} onClick={() => save.run(async a => {
           const fields = { businessId, title, ...(local ? { branchId } : {}), ...(from ? { startsAt: new Date(from).toISOString() } : {}), ...(to ? { endsAt: new Date(to).toISOString() } : {}) };
           if (menuItemId) await a.post('/pos/slides', { ...fields, durationSec, menuItemId });

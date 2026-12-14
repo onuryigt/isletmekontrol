@@ -127,6 +127,7 @@ export class PosCatalogD1bService {
           color: c.color,
           productCategoryId: c.productCategoryId,
           parentId: parentOk ? c.parentId : null,
+          printLabel: c.printLabel,
           showOnPos: c.showOnPos,
           nameI18n: jsonOrNull(c.nameI18n),
           kind: c.kind,
@@ -177,6 +178,8 @@ export class PosCatalogD1bService {
         color: src.color,
         active: src.active,
         kind: src.kind,
+        printLabel: src.printLabel,
+        fiscalTaxGroupId: src.fiscalTaxGroupId,
         saleUnit: src.saleUnit,
         nameI18n: jsonOrNull(src.nameI18n),
         splitOptionsPerUnit: src.splitOptionsPerUnit,
@@ -412,7 +415,7 @@ export class PosCatalogD1bService {
           } else skipped.push(item.name);
         }
         if (e.newTaxRateBp !== undefined && item.taxRateBp !== e.taxRateBp) {
-          if (item.taxRateBp === e.newTaxRateBp) {
+          if (!item.fiscalTaxGroupId && item.taxRateBp === e.newTaxRateBp) {
             await tx.posMenuItem.update({ where: { id: item.id }, data: { taxRateBp: e.taxRateBp, updatedByName: who } });
             taxes += 1;
           } else if (!skipped.includes(item.name)) skipped.push(item.name);

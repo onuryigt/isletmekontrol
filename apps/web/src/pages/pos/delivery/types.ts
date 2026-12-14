@@ -1,7 +1,7 @@
 import type { UnitSelection } from '../../../lib/pos';
 
 export interface Line extends UnitSelection { menuItemId: string; quantity: number }
-export type Address = { id: string; address: string; note: string; location: string; expiresAt: string };
+export type Address = { label?: string; contact?: string; id: string; address: string; note: string; location: string; expiresAt: string };
 export interface Customer {
   id: string; name: string; kind: string; phone: string; addresses: Address[];
   last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number } };
@@ -10,8 +10,8 @@ export type Staff = { membershipId: string; name: string };
 export type Branch = { phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[] };
 export type Platform = { platform: string; configured: boolean; last: string | null; unmatched: number; enabled: boolean; autoAccept: boolean; minutes: number; alertMinutes: number; remoteBranch: string; commissionBp: number; mappings: { code: string; itemId: string }[] };
 export type Product = { id: string; name: string; imageUrl?: string };
-export type QrProduct = { itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string };
-export type Style = { published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; social: string; reviews: string; logo: string; cover: string };
+export type QrProduct = { tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string };
+export type Style = { kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; social: string; reviews: string; logo: string; cover: string };
 export interface Panel {
   labels: Record<string, string>; branch: Branch; qr: Style & { products: QrProduct[] }; receivers: string[]; staff: Staff[];
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
@@ -21,8 +21,8 @@ export type Shift = Staff & { id: string; cash: number; closedAt: string | null;
 export type Order = {
   ticketId?: string;
   id: string; number: number; total: number; orderType: string; channel: string; paymentChannel: string; status: string; externalId?: string;
-  collected: boolean; name?: string; phone?: string; address?: string; location?: string; addressNote?: string; note?: string;
-  scheduled: boolean; age: number; late: boolean; urgent: boolean; promisedAt?: string; kitchenAt?: string; kitchenDue?: string;
+  collected: boolean; name?: string; phone?: string; address?: string; location?: string; addressLabel?: string; contact?: string; addressNote?: string; note?: string;
+  group?: string; scheduled: boolean; age: number; late: boolean; urgent: boolean; promisedAt?: string; kitchenAt?: string; kitchenDue?: string;
   courier: string; shiftId?: string; reason?: string; nextActions: string[]; reasons: string[];
   lines: { name: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
 };
@@ -36,9 +36,11 @@ export interface Inbox {
   orderBellIds?: string[];
   bell: boolean; tables: { id: string; name: string }[];
   calls: { id: string; kind: string; table?: string; tableId: string; phone?: string }[];
-  requests: { id: string; name: string; number: number; table: string; selection: Line }[];
+  requests: { id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string })[] }[];
 }
 export interface QrReport {
+  timezone: string;
+  feedback: { stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string }[];
   hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null }[]; answerSeconds: number | null;
   products: { name: string; views: number; bought: number; missedBp: number }[];
 }

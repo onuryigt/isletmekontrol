@@ -8,6 +8,7 @@
  * klavyeyle (tutamakta Boşluk, oklar, Boşluk) sıralanır; "+ Ürün" ve
  * "+ Alt kategori" kutucukları vardır. Kip tercihi hatırlanır.
  */
+import { useArchiveConfirm } from './CatalogSettings';
 import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -89,10 +90,12 @@ export function PosPreviewTab({
   onAddCategory?(): void;
   onEditCategory?(id: string): void;
   onCopyCategory?(c: MenuAdmin['categories'][number]): void;
-  onArchiveCategory?(c: MenuAdmin['categories'][number]): void;
+  onArchiveCategory?(c: MenuAdmin['categories'][number], afterArchive: () => void): void;
 }) {
   const ds = useDs();
   const copy = useAccountMutation((api, id: string) => api.post(`/pos/menu/items/${id}/copy`, {}), POS_MENU_INVALIDATE);
+  const confirm = useArchiveConfirm();
+  const move = useAccountMutation((api, v: { id: string; parentId: string | null }) => api.patch('/pos/menu/categories/' + v.id, { parentId: v.parentId }), POS_MENU_INVALIDATE);
   const archive = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: true }), POS_MENU_INVALIDATE);
   const undo = useArchiveUndo('item');
   const [branchId, setBranchId] = useState(menu.branches[0]?.id ?? '');
@@ -151,19 +154,27 @@ export function PosPreviewTab({
               {names.get(sub ?? category) ?? 'Kategori'}: düzenle ya da taşı
             </Button>
           )}
+          {selected && !menu.categories.some(c => c.parentId === selected.id && !c.archived) && (
+            <TextField select size="small" label="Kategoriyi taşı" value={selected.parentId ?? ''} disabled={move.isPending} sx={{ minWidth: 170 }}
+              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+              onChange={e => {
+                const parentId = e.target.value || null;
+                move.mutate({ id: selected.id, parentId }, { onSuccess: () => { setCategory(parentId ?? selected.id); setSub(parentId ? selected.id : null); } });
+              }}>
+              <MenuItem value="">Ana düzey</MenuItem>
+              {menu.categories.filter(c => !c.archived && !c.parentId && c.id !== selected.id).map(c => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
+            </TextField>
+          )}
           {selected && onCopyCategory && onArchiveCategory && (
             <RowMenu label={`${selected.name} kategorisi işlemleri`} actions={[
               { label: 'Kopyala', onClick: () => onCopyCategory(selected) },
-              { label: 'Arşivle', danger: true, onClick: () => {
-                onArchiveCategory(selected);
-                setSub(null);
-                setCategory(ALL);
-              } },
+              { label: 'Arşivle', danger: true, onClick: () => onArchiveCategory(selected, () => { setSub(null); setCategory(ALL); }) },
             ]} />
           )}
         </Stack>
       )}
-      <ErrorAlert error={copy.error ?? archive.error} />
+      {confirm.dialog}
+      <ErrorAlert error={move.error ?? copy.error ?? archive.error} />
       {pkg.items.length === 0 && !editing ? (
         <Alert severity="info">Bu şubede satışta ürün yok.{canEdit ? ' Düzenleme kipini açıp "+ Ürün" ile ekleyebilirsiniz.' : ''}</Alert>
       ) : (
@@ -206,7 +217,7 @@ export function PosPreviewTab({
               itemActions={(item) => [
                 { label: 'Düzenle', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEditItem?.(item.id) },
                 { label: 'Kopyala', icon: <ContentCopyIcon fontSize="small" />, disabled: copy.isPending, onClick: () => copy.mutate(item.id) },
-                { label: 'Arşivle', icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, onClick: () => archive.mutate(item.id, { onSuccess: () => undo.notify(item.id, item.name) }) },
+                { label: 'Arşivle', icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, onClick: () => confirm.ask(item.name, () => archive.mutate(item.id, { onSuccess: () => undo.notify(item.id, item.name) })) },
               ]}
             />
           ) : (

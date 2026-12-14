@@ -9,7 +9,7 @@ interface Slide { id: string; kind: string; durationSec: number; url: string; en
 export interface Display {
   business: { name: string }; mode: string; setup?: { steps: string[]; terminalName: string }; serverNow: string;
   slides: Slide[]; wifi: { ssid: string; password: string }[]; changeDue?: number;
-  cart?: { number: number; total: number; remaining: number; lines: { id: string; name: string; quantity: number; net: number; detail?: string[] }[] };
+  cart?: { number: number; total: number; treatTotal?: number; remaining: number; lines: { id: string; name: string; quantity: number; net: number; detail?: string[] }[] };
   qr?: { image: string; expiresAt: string };
 }
 export function CustomerDisplayPage() {
@@ -73,7 +73,11 @@ function Screen({ link }: { link?: string }) {
         {data.mode === 'PAYING' && <strong>Ödenecek {fmtMoney(data.cart.remaining)}</strong>}
       </>}
       {data.mode === 'PAYING' && data.qr && Date.parse(data.qr.expiresAt) > now && <Box component="img" alt="Ödeme karekodu" sx={{ width: 'min(40vh,90vw)' }} src={data.qr.image} />}
-      {data.mode === 'DONE' && <Typography variant="h3" color="success.main">Ödeme tamamlandı · Para üstü {fmtMoney(data.changeDue ?? 0)}</Typography>}
+      {data.mode === 'DONE' && <Typography variant="h3" color="success.main">
+        {data.cart?.total === 0
+          ? (data.cart.treatTotal ? 'İkramla kapatıldı' : 'Adisyon kapatıldı')
+          : `Ödeme tamamlandı · Para üstü ${fmtMoney(data.changeDue ?? 0)}`}
+      </Typography>}
       {(data.mode === 'IDLE' || data.mode === 'PAYING') && slide && <Box key={slide.id} sx={{ textAlign: 'center', '& img, & video': { maxWidth: '100%', maxHeight: data.mode === 'IDLE' ? '60vh' : '28vh' } }}>
         {slide.kind === 'VIDEO' ? <video autoPlay muted playsInline loop src={API_BASE + slide.url} /> : slide.kind === 'IMAGE' ? <img alt={slide.title ?? ''} src={API_BASE + slide.url} /> : slide.product && <>
           {slide.product.imageUrl && <img alt="" src={API_BASE + slide.product.imageUrl} />}

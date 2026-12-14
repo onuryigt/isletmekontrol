@@ -253,7 +253,15 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
             title="Nakit sayımı"
             padding={2}
             action={
-              <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v: 'grid' | 'total' | null) => v && setMode(v)} aria-label="Sayım biçimi" disabled={!editable}>
+              <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v: 'grid' | 'total' | null) => {
+                if (!v) return;
+                if (v === 'total') setCounted(tlInput(countedKurus));
+                if (v === 'grid' && countedKurus !== denominationTotal(counts)) {
+                  if (!window.confirm('Banknot dökümü ile yazdığınız toplam farklı. Banknot dökümündeki tutara dönülsün mü?')) return;
+                  setCountSessionId(null);
+                }
+                setMode(v);
+              }} aria-label="Sayım biçimi" disabled={!editable}>
                 <ToggleButton value="grid">Banknot dökümü</ToggleButton>
                 <ToggleButton value="total">Toplam tutar</ToggleButton>
               </ToggleButtonGroup>

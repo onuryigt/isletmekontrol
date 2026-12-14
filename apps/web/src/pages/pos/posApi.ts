@@ -14,8 +14,12 @@ import type { CashDiffBody, OpenBody, OpStatus, ReplayOp, ReplayResult } from '.
 import type { SyncReport } from './offline/syncLog';
 
 export const POS_VERSION = 2;
+export interface AttendanceQr { shift: string; pause: string; refreshMs: number }
 export interface TerminalWork {
-  tasks: { id: string; title: string; photoRequired: boolean; noteRequired: boolean; checklist: unknown[] }[];
+  timezone?: string;
+  completed?: { id: string; title: string; dueAt: string | null; by: string | null; at: string }[];
+  attendance?: { name: string; start: string; end: string | null; minutes: number; pause: number; resting: boolean }[];
+  tasks: { id: string; title: string; dueAt?: string | null; photoRequired: boolean; noteRequired: boolean; checklist: unknown[] }[];
   present: number; onBreak: number; start: boolean;
 }
 export interface LoginQr { token: string; svg: string; expiresAt: string }
@@ -62,6 +66,10 @@ export function createPosApi(deps: PosApiDeps) {
         if (!res.ok) throw new Error('Gider kaydedildi ancak fiş yüklenemedi. Düzenle ile yeniden deneyin.');
       },
     },
+    kiosk: {
+      get: <T>(path: string) => api.get<T>('/pos/qr/kiosk' + path, NO_ACCOUNT),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos/qr/kiosk' + path, body, NO_ACCOUNT),
+    },
     delivery: {
       get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),
@@ -70,6 +78,7 @@ export function createPosApi(deps: PosApiDeps) {
     logout: () => api.post('/pos/terminal/logout', {}, staff()),
     qr: () => api.post<LoginQr>('/pos/terminal/qr', {}, NO_ACCOUNT),
     consume: (token: string) => api.post<StaffSession | { pending: true }>('/pos/terminal/qr/session', { token }, NO_ACCOUNT),
+    attendanceQr: () => api.post<AttendanceQr>('/pos/terminal/attendance-qr', {}, NO_ACCOUNT),
     work: () => api.get<TerminalWork>('/pos/terminal/work', staff()),
     clockIn: () => api.post('/pos/terminal/clock-in', {}, staff()),
     complete: (id: string, note: string) => api.post('/pos/terminal/tasks/' + id + '/complete', { done: true, note }, staff()),
@@ -139,10 +148,12 @@ export function createPosApi(deps: PosApiDeps) {
     cancelPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/cancel`, {}, staff()),
     pendingPayments: () => api.get<unknown>('/pos/payments/pending', staff()),
     pickAccounts: (q: string) => api.get<unknown>(`/pos/accounts/pick?q=${encodeURIComponent(q)}`, staff()),
-    accounts: (q: string) => api.get<unknown>(`/pos/accounts?q=${encodeURIComponent(q)}`, staff()),
+    accounts: (q: string, initial = '') => api.get<unknown>(`/pos/accounts?q=${encodeURIComponent(q)}${initial ? '&initial=' + encodeURIComponent(initial) : ''}`, staff()),
     account: (id: string) => api.get<unknown>(`/pos/accounts/${encodeURIComponent(id)}`, staff()),
-    createAccount: (body: { name: string; phone?: string }) => api.post<unknown>('/pos/accounts', body, staff()),
-    collect: (id: string, body: { amount: number; method: string; note?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
+    createAccount: (body: { name: string; surname: string; phone: string }) => api.post<unknown>('/pos/accounts', body, staff()),
+    topUp: (id: string, amount: number) => api.post<{ id: string; qr: string; amount: number; status: string }>('/pos/accounts/' + encodeURIComponent(id) + '/top-up', { amount }, staff()),
+    topUpStatus: (id: string) => api.get<{ status: string }>('/pos/balance-requests/' + encodeURIComponent(id), staff()),
+    collect: (id: string, body: { amount: number; discount?: number; method: string; note?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
     loyaltyQuote: (ticketId: string) => api.get<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/loyalty`, staff()),
     staffEligible: (ticketId: string) => api.get<unknown>(`/pos/staff-points/eligible?ticketId=${encodeURIComponent(ticketId)}`, staff()),
     staffPurchase: (ticketId: string, lines: { lineId: string; quantity?: number }[]) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/staff-purchase`, { lines }, staff()),

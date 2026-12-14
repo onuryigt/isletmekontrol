@@ -24,7 +24,7 @@ export const ROLE_HINT: Record<TerminalRole, string> = {
   ORDER: 'Garson ya da el terminali: sipariş alır, hesabı ister; ödeme kasada alınır.',
   CUSTOMER_DISPLAY: 'Müşteriye dönük ekranda canlı adisyon, ödeme ve slaytlar gösterilir.',
   KDS: 'İstasyonun sipariş kartlarını ve hazırlık sürelerini gösterir.',
-  KIOSK: 'Müşterinin kendi siparişi. Kiosk akışı sonraki aşamada.',
+  KIOSK: 'Müşterinin kendi siparişi. Şubede QR ve mobil menü ayarlarından etkinleştirilir.',
   PRINT_BRIDGE: 'Yazıcı ve ÖKC köprüsü olarak çalışan cihaz (POS-6/POS-9).',
 };
 
@@ -36,7 +36,13 @@ export interface ColorRule {
   color: string;
 }
 
+export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+export type PosLanguage = typeof POS_LANGUAGES[number];
+
 export interface PosSettingsValues {
+  /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
+  languages: PosLanguage[];
+  selfServiceTable: string;
   tableSales: boolean;
   quickSales: boolean;
   startPage: 'TABLES' | 'QUICK';
@@ -96,6 +102,8 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Sunucuya ulaşılamadığında ya da eski sunucuda (POS-1 davranışı). */
 export const DEFAULT_SETTINGS: PosSettingsValues = {
+  languages: [...POS_LANGUAGES],
+  selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,
   startPage: 'TABLES',
@@ -143,6 +151,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
 export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' | 'Ödeme' }[] = [
+  { key: 'languages', label: 'Arayüz dilleri', hint: 'Etkin dilleri ve ilk açılış dilini seçin.', group: 'Akış' },
+  { key: 'selfServiceTable', label: 'Self Servis masası', hint: 'Masa adını veya bölüm / masa yazın. Boşsa kısayol gizlenir.', group: 'Masa' },
   { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
   { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
   { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },

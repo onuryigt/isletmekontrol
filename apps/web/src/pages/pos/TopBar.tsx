@@ -1,4 +1,5 @@
 /** Satış ekranının üst çubuğu. */
+import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import WifiIcon from '@mui/icons-material/Wifi';
 import { useLanguage } from './terminalLanguage';
 import HistoryIcon from '@mui/icons-material/History';
@@ -52,6 +53,7 @@ export function TopBar({
   modeLabel = 'Hızlı satış',
   liveStatus,
   onFloor,
+  onDelivery,
   onStockOut,
   hideTicketButtons,
   connection,
@@ -72,6 +74,7 @@ export function TopBar({
   liveStatus?: 'connecting' | 'live' | 'polling';
   /** Masa planına dön (Esc). */
   onFloor?(): void;
+  onDelivery?(): void;
   /** Tükenen ürünler (yetkiliyse). */
   onStockOut?(): void;
   /** Masa planında "Bekleyenler / Son satışlar" gizlenir. */
@@ -129,7 +132,7 @@ export function TopBar({
         </Stack>
       )}
       {online ? (
-        <TopButton href="/satis/paket" color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
+        <TopButton href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
       ) : (
         // POS-10a: paket servis ve platform siparişleri internet ister (kesikken açılmaz).
         <Box component="span" title={t('İnternet gerekli: paket servis bağlantı gelince açılır.', 'Internet required: delivery opens when back online.')} sx={{ display: 'inline-flex' }}>
@@ -155,7 +158,7 @@ export function TopBar({
           <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: { md: 1 } }}>
+      <Button color="inherit" onClick={onLock} aria-label={t('Kullanıcı değiştir', 'Switch user')} title={t('Kullanıcı değiştir', 'Switch user')} sx={{ minHeight: 48, gap: 1, px: 0.5 }}>
         <Initials text={staffInitials} size={34} />
         <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.1 }}>
@@ -165,12 +168,15 @@ export function TopBar({
             {staffName}
           </Typography>
         </Box>
-      </Stack>
+      </Button>
       <Typography sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label="Saat">
         {timeOf(now)}
       </Typography>
       <TopButton variant="contained" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
-      {(shell || !!menu?.length) && <MoreMenu extra={menu?.map((m) => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> }))} />}
+      {(shell || !!menu?.length) && <MoreMenu extra={[
+        ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
+        { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },
+      ]} />}
     </Box>
   );
 }

@@ -145,6 +145,7 @@ export class FiscalPanel {
   remove(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string) {
     return this.run(a,b,async (tx,c) => {
       business(c);
+      await tx.$queryRaw`SELECT id FROM pos_tax_groups WHERE id=${id}::uuid AND account_id=${c.accountId}::uuid AND business_id=${c.businessId}::uuid FOR UPDATE`;
       if (await tx.posMenuItem.count({where:{businessId:c.businessId,fiscalTaxGroupId:id}})) throw new ConflictException('Kullanımdaki grup silinemez.');
       if (!(await tx.posTaxGroup.deleteMany({where:{businessId:c.businessId,id}})).count) throw hidden();
       return {deleted:true};

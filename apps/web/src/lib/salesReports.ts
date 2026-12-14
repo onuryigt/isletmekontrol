@@ -85,6 +85,11 @@ export interface CatalogEntry {
 }
 
 export interface ReportOptions {
+  today?: string;
+  platforms?: string[];
+  paymentLabels?: string[];
+  integrations?: string[];
+  categoryParents?: { name: string; parent: string | null }[];
   staff: { value: string; label: string }[];
   categories: string[];
   devices: string[];
@@ -97,6 +102,7 @@ export interface ReportOptions {
 }
 
 export interface ReportGroup {
+  reportType?: 'PRODUCT' | 'OPTION' | 'BOTH';
   id: string;
   name: string;
   accountingCode: string | null;
@@ -176,6 +182,7 @@ export const FILTER_PARAMS = [
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
   // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
   'optionGroups', 'optionArchive',
+  'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
@@ -201,6 +208,12 @@ export function datePresets(now = new Date()): { key: string; label: string; fro
     { key: '30', label: 'Son 30 gün', from: iso(shift(now, -29)), to: today },
     { key: 'month', label: 'Bu ay', from: iso(monthStart), to: today },
     { key: 'prevMonth', label: 'Geçen ay', from: iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: iso(shift(monthStart, -1)) },
+    ...[2, 3, 6, 12, 24].map(months => {
+      const start = new Date(now.getFullYear(), now.getMonth() - months, 1);
+      const end = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+      start.setDate(Math.min(now.getDate(), end));
+      return { key: `m${months}`, label: months < 12 ? `Son ${months} ay` : `Son ${months / 12} yıl`, from: iso(shift(start, 1)), to: today };
+    }),
     { key: 'year', label: 'Bu yıl', from: iso(new Date(now.getFullYear(), 0, 1)), to: today },
   ];
 }

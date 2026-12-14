@@ -11,6 +11,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError } from '../../../api/client';
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { DEFAULT_SETTINGS, type TerminalSettings } from '../../../lib/posFloor';
 import type { TerminalOps } from '../../../lib/posTicketOps';
@@ -18,9 +19,11 @@ import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../../lib/posTerminal';
 import { freshEmotionCache } from '../../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../../test/fakeApi';
 import { makeTheme } from '../../../theme';
+import { PaidScreen } from '../PaymentDialog';
 import { createPosApi } from '../posApi';
 import { PosScreen } from '../PosScreenPage';
 import { splitShare } from './paymentModel';
+import { AccountsScreen } from './AccountsScreen';
 import { TerminalWait } from './TerminalWait';
 
 afterEach(() => {
@@ -266,6 +269,34 @@ function touches() {
 const payScreen = () => screen.findByRole('dialog', { name: /^Ödeme · #12/ });
 
 describe('ödeme ekranı (POS-5)', () => {
+  it('kapalı cari hesaplarda hata ile birlikte yükleme ve seçim gösterilmez', async () => {
+    const api = { accounts: async () => { throw new ApiError(409, 'Cari kapalı', 'ACCOUNTS_DISABLED'); } };
+    render(<ThemeProvider theme={makeTheme('light')}><AccountsScreen api={api as never} open onClose={vi.fn()} /></ThemeProvider>);
+    await screen.findByRole('alert');
+    expect(screen.queryByLabelText('Yükleniyor')).toBeNull();
+    expect(screen.queryByText('Bir cari seçin.')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByLabelText('Baş harf')).toBeNull();
+    expect(screen.queryByText('Yeni müşteri')).toBeNull();
+  });
+
+  it('D·P8 · baş harf sorgusu yetki hatası verince geç gelen eski liste cari ekranını yeniden açmaz', async () => {
+    let resolveList!: (value: unknown) => void;
+    const first = new Promise((resolve) => { resolveList = resolve; });
+    const accounts = vi.fn().mockReturnValueOnce(first)
+      .mockRejectedValue(new ApiError(403, 'Cari yetkisi yok.', 'POS_ACCOUNT_NOT_ALLOWED'));
+    render(<ThemeProvider theme={makeTheme('light')}><AccountsScreen api={{ accounts } as never} open onClose={vi.fn()} /></ThemeProvider>);
+    await waitFor(() => expect(accounts).toHaveBeenCalledWith('', ''));
+    await userEvent.click(screen.getByLabelText('Baş harf'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Ö' }));
+    await screen.findByRole('alert');
+    expect(accounts).toHaveBeenLastCalledWith('', 'Ö');
+    await act(async () => { resolveList({ items: [{ id: 'c', name: 'Örnek Cari', balance: 0 }] }); });
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.queryByText('Örnek Cari')).toBeNull();
+    expect(screen.queryByText('Yeni müşteri')).toBeNull();
+  });
+
   it('kısmi nakit: alınan kalan tutardan azsa "kalan X kalacak" uyarısı; ödeme sonrası panelde ödenen ve kalan', async () => {
     const srv = payServer();
     renderPos(srv.routes);
@@ -581,6 +612,25 @@ describe('ödeme ekranı (POS-5)', () => {
 });
 
 describe('kapanmış adisyon', () => {
+  it.each([[2500, 0], [1500, 500]])('iki nakitte ilk para üstü %i, son tahsilatta yalnız %i kuruş', (ilk, son) => {
+    const nakit = (id: string, change: number) => ({
+      id, name: 'Nakit', kind: 'CASH', amount: 2500, tendered: 2500 + change, change,
+      status: 'SUCCESS', createdAt: '2026-01-01T12:00:00Z',
+    });
+    const ticket = { number: 1, total: 5000, paidTotal: 5000, remaining: 0, changeGiven: ilk + son,
+      payments: [nakit('1', ilk), nakit('2', son), { ...nakit('3', 900), status: 'VOIDED' }] } as Ticket;
+    render(<ThemeProvider theme={makeTheme('light')}><PaidScreen ticket={ticket} onNew={vi.fn()} /></ThemeProvider>);
+    expect(screen.getByLabelText('Verilecek para üstü')).toHaveTextContent(son ? '₺5,00' : '₺0,00');
+  });
+
+  it('yalnız ikramla kapanınca tahsilat ve para üstü göstermez', () => {
+    const ticket = { number: 1, total: 0, paidTotal: 0, treatTotal: 5000, payments: [] } as unknown as Ticket;
+    render(<ThemeProvider theme={makeTheme('light')}><PaidScreen ticket={ticket} onNew={vi.fn()} onRefund={vi.fn()} /></ThemeProvider>);
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('İkramla kapatıldı');
+    expect(screen.queryByLabelText('Verilecek para üstü')).toBeNull();
+    expect(screen.queryByText('İade')).toBeNull();
+  });
+
   it('"Ödeme alındı" ekranından iade: sebep zorunlu, REFUND tam iade ve stoğa geri alma ile gider', async () => {
     const srv = payServer();
     renderPos(srv.routes);
@@ -594,7 +644,8 @@ describe('kapanmış adisyon', () => {
     await userEvent.click(within(dlg).getByRole('button', { name: 'İade et · ₺15,00' }));
     await waitFor(() => expect(srv.cmds.at(-1)!.body).toMatchObject({ type: 'REFUND', reason: 'Müşteri iade etti', restock: true }));
     expect(srv.cmds.at(-1)!.body.lines).toBeUndefined();
-    expect(await screen.findByText(/Adisyon #12: iade alındı/)).toBeInTheDocument();
+    expect(await screen.findByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).toBeNull());
   });
 });
 

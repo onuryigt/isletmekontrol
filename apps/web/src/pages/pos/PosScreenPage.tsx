@@ -24,9 +24,13 @@ import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPi
 import { OfflineRuntime } from './offline/runtime';
 import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
+import { LanguageScope } from './terminalLanguage';
+import type { Destination } from './TerminalTools';
+import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
+import { SalesKiosk } from './delivery/SalesKiosk';
 import { TerminalApp } from './TerminalApp';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
@@ -53,6 +57,7 @@ export interface PosScreenProps {
 
 export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFactory, pinIterations, connectivity }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
+  const [destination, setDestination] = useState<Destination>();
   const [session, setSession] = useState<StaffSession | null>(() => (readTerminalToken() ? readStaffSession() : null));
   const [home, setHome] = useState<TerminalHome | null>(null);
   const [homeError, setHomeError] = useState<unknown>(null);
@@ -217,6 +222,10 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     };
   }, [api, deviceToken, reload, onFatal, rt]);
 
+  useEffect(() => {
+    if (home?.settings?.role === 'KIOSK' && sessionRef.current) userLock();
+  }, [home, userLock]);
+
   // Çevrimdışı açıldıysa bağlantı gelince terminal bilgisi tazelenir.
   const prevState = useRef(conn.state);
   useEffect(() => {
@@ -245,7 +254,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   }, [rt, live.status, session, home]);
 
   const onSession = useCallback(
-    (s: StaffSession) => {
+    (s: StaffSession, target?: Destination) => {
       if (sessionRef.current) return;
       if (home) {
         const key = 'ik.pos.recent.' + home.terminal.id;
@@ -259,7 +268,11 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
       writeStaffSession(s);
       sessionRef.current = s.sessionToken;
       rt.registerSession(s);
+      setDestination(target);
       setSession(s);
+      if (target === 'kitchen') shellNav.go('/mutfak');
+      else if (target === 'delivery' && !rt.offline) shellNav.go('/satis/paket');
+      else if (target && window.location.pathname === '/satis/paket') window.history.replaceState(window.history.state, '', '/satis');
     },
     [rt, home],
   );
@@ -325,16 +338,21 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
           : null;
       screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={network || queued ? undefined : unpair} note={note} />;
     } else screen = <LoadingScreen />;
+  } else if (home.settings?.role === 'KIOSK') {
+    return <SalesKiosk api={api.kiosk} />;
   } else if (!session) {
     screen = <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
   } else {
-    screen = <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
+    const start = destination ?? (new URLSearchParams(window.location.search).get('ekran') === 'masalar' ? 'floor' : undefined);
+    screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
   }
 
   return (
     <OfflineProvider rt={rt}>
-      {screen}
-      {deviceToken && home && <OfflineLayer login={loginOnline} />}
+      <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings.languages }}>
+        {screen}
+        {deviceToken && home && <OfflineLayer login={loginOnline} />}
+      </LanguageScope.Provider>
     </OfflineProvider>
   );
 }

@@ -10,6 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import { normalizeConfig } from '../src/config.js';
 import { barcode, cmd, encodeCp857, encodeDocument, ean13Check, qr, renderText, wrap } from '../src/yazdirma/escpos.js';
 import { AckOutbox, PrintedSet, PrintQueue } from '../src/yazdirma/kuyruk.js';
+import { PrintError } from '../src/yazdirma/hata.js';
 import { Bridge } from '../src/yazdirma/kopru.js';
 import { SseParser } from '../src/yazdirma/sse.js';
 import { createAgDriver, readStatus } from '../src/yazdirma/suruculer/ag.js';
@@ -248,11 +249,11 @@ describe('ağ yazıcısı sürücüsü', () => {
     assert.ok(Date.now() - t < 2000);
   });
 
-  it('yazıcı veri almazsa TIMEOUT', async () => {
+  it('yazım sırasında yanıt kesilirse teslim belirsiz', async () => {
     const fp = fakePrinter({ pause: true });
     const port = await fp.start();
     const big = Buffer.alloc(64 * 1024 * 1024, 0x41);
-    await assert.rejects(() => createAgDriver({ host: '127.0.0.1', port }, { statusWaitMs: 30, writeTimeoutMs: 300 }).send(big), (e) => e.code === 'TIMEOUT');
+    await assert.rejects(() => createAgDriver({ host: '127.0.0.1', port }, { statusWaitMs: 30, writeTimeoutMs: 300 }).send(big), (e) => e.code === 'DELIVERY_UNKNOWN');
     await fp.stop();
   });
 
@@ -284,6 +285,98 @@ describe('ağ yazıcısı sürücüsü', () => {
 });
 
 describe('kalıcı yazdırma kuyruğu', () => {
+  function isolated(dir) {
+    const b = new Bridge(bridgeConfig('http://localhost', dir, { yazicilar: [{ id: 'p1', ad: 'Mutfak', baglanti: 'sahte' }] }), { log: () => {} });
+    b.api = async () => ({});
+    return b;
+  }
+
+  it('USB aktarımı başlamışken paylaşımın hata vermesi yeni baskı başlatmaz', async () => {
+    const exec = (_file, _args, _options, cb) => cb(new Error('Kesinti'), '', '');
+    const driver = createUsbDriver({ usbAd: 'MUTFAK' }, { platform: 'win32', exec });
+    await assert.rejects(() => driver.send(Buffer.from('fiş')), e => e.code === 'DELIVERY_UNKNOWN');
+  });
+
+  it('yazımda süreç kesilirse tekrar çekme ve ikinci açılış yeni baskı başlatmaz', async () => {
+    const dir = tmp();
+    const first = isolated(dir);
+    const data = job('kesinti', { id: 'p1' });
+    const { name } = first.queue.add(data);
+    first.queue.save(name, { job: data, writing: true });
+    for (const attempt of [1, 2]) {
+      const b = isolated(dir);
+      let sent = 0;
+      const replies = [];
+      b.driverFor = () => ({ send: async () => sent++ });
+      b.api = async (_m, _p, body) => replies.push(body);
+      b.receiveJob({ ...data, attempt });
+      await b.flushAcks();
+      assert.equal(sent, 0);
+      assert.equal(replies.at(-1).errorCode, 'DELIVERY_UNKNOWN');
+    }
+  });
+
+  it('kâğıt yokken bekler, sonraki denemeyi bir kez basar, onay kaybında yalnız onayı yineler', async () => {
+    const dir = tmp();
+    const b = isolated(dir);
+    const data = job('kagit', { id: 'p1' });
+    let count = 0;
+    b.driverFor = () => ({ send: async () => { count++; throw new PrintError('PAPER_OUT', 'Kâğıt yok'); } });
+    b.receiveJob(data);
+    await until(() => !b.inflight.size);
+    b.api = async () => { throw new Error('Kesildi'); };
+    b.driverFor = () => ({ send: async () => { count++; } });
+    b.receiveJob({ ...data, attempt: 2 });
+    await until(() => !b.inflight.size);
+    assert.ok(b.outbox.length);
+    b.stop();
+    const again = isolated(dir);
+    again.driverFor = b.driverFor;
+    again.receiveJob({ ...data, attempt: 2 });
+    await again.flushAcks();
+    assert.equal(count, 2);
+    assert.equal(again.outbox.length, 0);
+  });
+
+  it('hata onayı kopunca aynı denemeyi yeniden basmaz, yeni denemeyi kabul eder', async () => {
+    const dir = tmp();
+    const b = isolated(dir);
+    const data = { ...job('kopma', { id: 'p1' }), attempt: 1 };
+    b.api = async () => { throw new Error('Kesildi'); };
+    b.driverFor = () => ({ send: async () => { throw new PrintError('PAPER_OUT', 'Kâğıt yok'); } });
+    b.receiveJob(data);
+    await until(() => !b.inflight.size);
+    b.stop();
+    const again = isolated(dir);
+    let count = 0;
+    const replies = [];
+    again.api = async (_m, _p, body) => replies.push(body);
+    again.driverFor = () => ({ send: async () => count++ });
+    again.receiveJob(data);
+    await again.flushAcks();
+    assert.equal(replies.at(-1).errorCode, 'PAPER_OUT');
+    assert.equal(count, 0);
+    again.receiveJob({ ...data, attempt: 2 });
+    await until(() => !again.inflight.size);
+    assert.equal(count, 1);
+  });
+
+  it('geçici onay hatasında üç saniye sonra bir hızlı tekrar yapar', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const b = isolated(tmp());
+    let count = 0;
+    b.api = async () => { count++; throw new Error('Kesinti'); };
+    b.outbox.push({ jobId: 'a', body: { status: 'PRINTED', attempt: 1 } });
+    await b.flushAcks();
+    t.mock.timers.tick(2999);
+    assert.equal(count, 1);
+    t.mock.timers.tick(1);
+    await b.outbox.flushing;
+    t.mock.timers.tick(3000);
+    assert.equal(count, 2);
+    assert.equal(b.outbox.length, 1);
+  });
+
   it('iş kuyruğu, basılanlar ve onay kutusu yeniden başlatmada okunur', () => {
     const dir = tmp();
     const q = new PrintQueue(join(dir, 'yazdirma-kuyrugu'));

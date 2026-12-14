@@ -296,7 +296,7 @@ describe('satış derinliği', () => {
       expect(card(r, 'net')).toBe(59000);
       expect(card(r, 'waste')).toBe(9000);
       expect(r.rows.map((x: any) => x.status).sort()).toEqual(['Açık', 'Tamamlandı', 'Tamamlandı', 'Tamamlandı', 'Tamamlandı', 'İptal'].sort());
-      expect(r.sections[0].rows).toEqual([{ rate: '%10', base: 26360, tax: 2636 }, { rate: 'Oranı bilinmeyen', base: 29000, tax: null }]);
+      expect(r.sections[0].rows).toEqual([{ rate: '%10', base: 26364, tax: 2636 }, { rate: 'Kalemlere dağılmayan', base: 1000, tax: null }, { rate: 'Oranı bilinmeyen', base: 29000, tax: null }]);
       expect(r.sections[1].rows.map((x: any) => [x.method, x.amount])).toEqual([['Nakit', 24000], ['Kredi/banka kartı', 35000]]);
     });
 
@@ -405,6 +405,7 @@ describe('satış derinliği', () => {
       expect(card(h, 'net')).toBe(40000);
       const all = await report('table-history', merkez);
       expect(all.count).toBe(3);
+      expect(all.rows.find((r: { status: string }) => r.status === 'Açık')).toMatchObject({ products: 1, closed: null, minutes: null });
     });
 
     it('silinen ürünler: liste, atık, kişiye göre', async () => {
@@ -418,6 +419,29 @@ describe('satış derinliği', () => {
       expect(by.rows.map((x: any) => [x.label, x.total])).toEqual([['Silen bilgisi yok', 9000], ['Ali Garson', 3000]]);
       const net = (await report('sell-counts', merkez)).rows.find((x: any) => x.label === 'Tost');
       expect(net).toBeUndefined();
+    });
+
+    it('eski fişlerde yalnız kaleme veya fişe yazılmış indirimin adını iki raporda da gösterir', async () => {
+      const items = [{ ...s1.items[0], discount: 30 }, ...s1.items.slice(1)];
+      try {
+        await push(merkezKey).send({ sales: [{ ...s1, items }] }).expect(200);
+        const first = await report('items', { ...merkez, line: 'discounted' });
+        expect(first.rows).toMatchObject([{ discountName: s1.discountName, discount: 3000 }]);
+        const named = [{ ...items[0], discountName: 'Deneme indirimi', discountReason: 'Deneme' }, ...items.slice(1)];
+        await push(merkezKey).send({ sales: [{ ...s1, discountName: null, discountReason: null, items: named }] }).expect(200);
+        for (const [groupBy, label] of [['name', 'Deneme indirimi'], ['reason', 'Deneme']]) {
+          const { rows } = await report('discounts', { ...merkez, groupBy });
+          expect(rows).toMatchObject([{ label, discount: 3000 }]);
+          const link = rows[0]._link;
+          const detail = await report(link.slug, { ...merkez, ...link.params });
+          expect(detail.totals.discount).toBe(rows[0].discount);
+          expect(detail.rows.every((r: { receipt: string }) => r.receipt === s1.receiptNo)).toBe(true);
+          expect((await report(link.slug, link.params, B, B)).rows).toHaveLength(0);
+        }
+        expect((await report('discounts', range, B, B)).rows).toHaveLength(0);
+      } finally {
+        await push(merkezKey).send({ sales: [s1] }).expect(200);
+      }
     });
 
     it('indirimler ve ikramlar', async () => {

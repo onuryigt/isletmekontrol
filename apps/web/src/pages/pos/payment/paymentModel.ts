@@ -74,6 +74,11 @@ export function payCan(ops: TerminalOps | null | undefined, extra?: Record<strin
 /** Başarılı sayılan ödeme (eski sunucuda durum yok). */
 export const paymentStatus = (p: Pick<TicketPayment, 'status'>): PaymentStatus => p.status ?? 'SUCCESS';
 
+/** Sunucudaki son başarılı tahsilatın kendi para üstü. */
+export function lastChange(ticket: Pick<Ticket, 'payments'> | null | undefined) {
+  return ticket?.payments.filter(p => paymentStatus(p) === 'SUCCESS').at(-1)?.change ?? 0;
+}
+
 /** Adisyonun ödeme özeti: Toplam / Ödenen / Bekleyen / Kalan / Bahşiş. */
 export function amountsOf(t: Pick<Ticket, 'total' | 'paidTotal' | 'pendingTotal' | 'remaining' | 'tipTotal'> | null | undefined) {
   if (!t) return { total: 0, paid: 0, pending: 0, remaining: 0, tip: 0 };

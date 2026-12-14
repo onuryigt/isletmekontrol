@@ -1,9 +1,11 @@
+import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /**
  * POS-4 işlem menüleri: seçili kalemin işlemleri (ikram, iptal, zayi,
  * indirim, fiyat, taşıma) ve adisyonun işlemleri (adisyon indirimi, servis
  * ücreti, masa taşıma, birleştirme, ürün taşıma, kişi sayısı, garson, adisyon
  * iptali, geri al). Yetki yoksa ilgili kural açıkken onay istenebilir.
  */
+import { DrawerShortcut } from './kds/TerminalKitchen';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
@@ -32,7 +34,7 @@ import { qtyText, shownTotal, type ViewLine } from './ticketModel';
 import { Kbd, useFocusRing } from './ui';
 
 export type LineAction = 'TREAT' | 'UNTREAT' | 'VOID' | 'WASTE' | 'REMOVE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'PRICE' | 'MOVE';
-export type TicketAction = 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI';
+export type TicketAction = 'LOYALTY' | 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI';
 
 /** İpucu cümle başı büyük harf ("kişi başı …" → "Kişi başı …"). */
 const cap = (t: string) => (t ? t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1) : t);
@@ -209,6 +211,7 @@ export function TicketMenuDialog({
   const hasLines = ticket.lines.length > 0;
   const paid = ticket.payments.length > 0 || ticket.paidTotal > 0;
   const items: MenuItem<TicketAction>[] = [];
+  items.push({ action: 'LOYALTY', label: 'Sadakat kullan', hint: ticket.customerLabel ?? 'Kart barkodunu okutun', icon: <LoyaltyIcon />, disabled: off });
   if (undo) items.push({ action: 'UNDO', label: undo.label, hint: undo.hint, icon: <UndoOutlinedIcon />, disabled: off });
   if (ticket.discount) {
     items.push({ action: 'DISCOUNT', label: 'Adisyon indirimini değiştir', hint: `Şimdiki: ${discountLabel(ticket.discount)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
@@ -252,6 +255,7 @@ export function TicketMenuDialog({
           </Alert>
         )}
         <ActionGrid label="Adisyon işlemleri" items={visibleItems(items, ops)} onPick={onPick} />
+        <DrawerShortcut />
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
           <Button onClick={onClose} sx={{ minHeight: 48 }} aria-keyshortcuts="Escape">
             Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>

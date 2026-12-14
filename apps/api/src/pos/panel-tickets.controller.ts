@@ -2,7 +2,7 @@
  * POS-5: panelden adisyon düzeltme ve satış ekranı ödeme raporları
  * (`/pos-admin/...`, JWT). POS modülü kapalıyken 403 MODULE_DISABLED.
  */
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
 import type { Response } from 'express';
@@ -49,7 +49,7 @@ export class PaymentReportQueryDto {
   @IsOptional() @IsString() @Length(1, 40) provider?: string;
   @IsOptional() @IsIn(['include', 'exclude', 'only']) deleted?: 'include' | 'exclude' | 'only';
   @IsOptional() @IsString() @Length(1, 60) q?: string;
-  @IsOptional() @IsIn(['json', 'csv']) format?: 'json' | 'csv';
+  @IsOptional() @IsIn(['json', 'csv', 'xlsx']) format?: 'json' | 'csv' | 'xlsx';
   /** POS-10b: çevrimdışı alınan ödemeler. */
   @IsOptional() @IsIn(['include', 'exclude', 'only']) offline?: 'include' | 'exclude' | 'only';
   /** POS-10b: kart "sonra eşle" durumu. */
@@ -141,13 +141,13 @@ export class PosPanelTicketsController {
   @RequirePermission('SALES_VIEW')
   async report(@CurrentAccess() access: Access, @Param('report') report: string, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
     const { format, ...rest } = q;
-    if (format !== 'csv') return this.reports.run(access, report, rest);
+    if (format !== 'csv' && format !== 'xlsx') return this.reports.run(access, report, rest);
     if (!(PAYMENT_REPORTS as string[]).includes(report)) return this.reports.run(access, report, rest);
-    const file = await this.reports.exportCsv(access, report, rest);
+    const file = await this.reports.exportCsv(access, report, rest, format);
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `pos-${report}`, meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
-    return file.body;
+    return Buffer.isBuffer(file.body) ? new StreamableFile(file.body, { type: file.mime, length: file.body.length }) : file.body;
   }
 }

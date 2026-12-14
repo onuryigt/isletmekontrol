@@ -6,6 +6,7 @@
  * rota korumasızdı); ödeme ekranında cari seçmek POS_TAKE_PAYMENT yeter.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
@@ -105,11 +106,12 @@ export class PosAccountsService {
     });
   }
 
-  private async search(tx: Tx, ctx: StaffCtx, q: string | undefined) {
+  private async search(tx: Tx, ctx: StaffCtx, q: string | undefined, initial?: string) {
     const term = q?.trim();
     return tx.ledgerParty.findMany({
       where: {
         businessId: ctx.businessId,
+        ...(initial ? { AND: [{ OR: [initial.toLocaleUpperCase('tr'), initial.toLocaleLowerCase('tr')].map((startsWith) => ({ name: { startsWith } })) }] } : {}),
         posAccount: true,
         archivedAt: null,
         ...(term ? { OR: [{ name: { contains: term, mode: 'insensitive' } }, { phone: { contains: term.replace(/\s/g, '') } }, { phone: { contains: term } }] } : {}),
@@ -120,11 +122,11 @@ export class PosAccountsService {
   }
 
   /** Cari ekranı listesi. */
-  list(ctx: StaffCtx, q: string | undefined) {
+  list(ctx: StaffCtx, q: string | undefined, initial?: string) {
     this.requireManage(ctx);
     return this.run(ctx, async (tx) => {
       await this.requireEnabled(tx, ctx);
-      const items = await this.views(tx, await this.search(tx, ctx, q));
+      const items = await this.views(tx, await this.search(tx, ctx, q, initial));
       return { items, totals: { count: items.length, debt: items.reduce((a, i) => a + Math.min(0, i.balance), 0), overdue: items.filter((i) => i.overdue).length } };
     });
   }
@@ -162,7 +164,8 @@ export class PosAccountsService {
       const shownIds = entries.map((e) => e.id);
       const older = total > entries.length ? await tx.posAccountEntry.aggregate({ where: { partyId: id, reversedAt: null, id: { notIn: shownIds } }, _sum: { amount: true } }) : null;
       const saleOf = await saleIdsOf(tx, entries.map((e) => e.ticketId));
-      return { account: { ...view, archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0), truncated: total > entries.length };
+      const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: ctx.businessId }, select: { qrTopUp: true } });
+      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0), truncated: total > entries.length };
     });
   }
 
@@ -171,7 +174,11 @@ export class PosAccountsService {
     this.requireManage(ctx);
     return this.run(ctx, async (tx) => {
       await this.requireEnabled(tx, ctx);
-      const name = dto.name.trim().replace(/\s+/g, ' ');
+      // Eski terminaller tek ad gönderir. Yeni müşteri formunda telefon zorunlu.
+      if (dto.surname && !/^\+?[0-9 ()-]+$/.test(dto.phone ?? '')) throw new BadRequestException('Telefon gerekli.');
+      if (dto.surname && !/^\d{7,15}$/.test((dto.phone ?? '').replace(/\D/g, ''))) throw new BadRequestException('Telefon geçersiz.');
+      const name = [dto.name, dto.surname].filter(Boolean).join(' ').trim().replace(/\s+/g, ' ');
+      if (name.length > 120) throw new BadRequestException('Ad ve soyad en çok 120 karakter olabilir.');
       if (!name) throw new BadRequestException('Ad boş olamaz.');
       const others = await tx.ledgerParty.findMany({ where: { businessId: ctx.businessId }, select: { id: true, name: true, archivedAt: true, posAccount: true } });
       const same = others.find((o) => nameKey(o.name) === nameKey(name));
@@ -197,13 +204,52 @@ export class PosAccountsService {
     });
   }
 
+  private canDiscount(ctx: StaffCtx) {
+    return ctx.access.coversBranch('POS_DISCOUNT', this.branch(ctx)) && ctx.access.coversBranch('POS_APPROVE', this.branch(ctx));
+  }
+
+  topUp(ctx: StaffCtx, id: string, amount: number) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      const party = await this.party(tx, ctx, id);
+      const { businessId, branchId, accountId } = ctx;
+      const policy = await tx.posOpsPolicy.findUnique({ where: { businessId } });
+      if (!policy?.qrTopUp || party.archivedAt) throw new ConflictException('Bu cariye QR ile yükleme kapalı.');
+      const request = await tx.posBalanceRequest.create({ data: {
+        accountId, businessId, branchId, partyId: id, amount, expiresAt: new Date(Date.now() + 300_000),
+      } });
+      const qr = await QRCode.toDataURL('pos:balance:' + request.id + ':' + amount, { margin: 2 });
+      return { id: request.id, amount, expiresAt: request.expiresAt, status: request.status, qr };
+    });
+  }
+
+  topUpStatus(ctx: StaffCtx, id: string) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      const row = await tx.posBalanceRequest.findFirst({ where: { id, branchId: ctx.branchId, businessId: ctx.businessId } });
+      if (!row) throw new NotFoundException('Yükleme bulunamadı.');
+      return { status: row.status === 'PENDING' && row.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : row.status };
+    });
+  }
+
   /** Tahsilat: cari bakiyesine ödeme (nakit, kart, EFT, hesaba ödeme, diğer). */
   collect(ctx: StaffCtx, id: string, dto: CollectDto) {
     this.requireManage(ctx);
     return this.run(ctx, async (tx) => {
       await this.requireEnabled(tx, ctx);
+      const discount = dto.discount ?? 0;
+      if (discount && !this.canDiscount(ctx)) throw new ForbiddenException('Tahsilat indirimi için indirim ve onay yetkisi gerekli.');
+      if (discount >= dto.amount) throw new BadRequestException('İndirim tutardan küçük olmalı.');
+      const net = dto.amount - discount;
+      await tx.$queryRawUnsafe('SELECT id FROM ledger_parties WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', ctx.accountId, id);
       const p = await this.party(tx, ctx, id);
       if (p.archivedAt) throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_ARCHIVED', message: 'Cari arşivde.' });
+      if (discount) {
+        const [before] = await this.views(tx, [p]);
+        if (dto.amount > -before.balance) throw new BadRequestException('İndirimli tahsilat borcu aşamaz.');
+      }
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true } });
       const tz = branch?.timezone ?? ctx.timezone;
       const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -214,7 +260,7 @@ export class PosAccountsService {
           partyId: p.id,
           branchId: ctx.branchId,
           kind: 'COLLECTION',
-          amount: dto.amount,
+          amount: net,
           method: dto.method,
           note: dto.note?.trim() || null,
           byMembershipId: ctx.membershipId,
@@ -223,9 +269,16 @@ export class PosAccountsService {
           businessDate: new Date(`${day}T00:00:00.000Z`),
         },
       });
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollection: true, name: p.name, amount: dto.amount, method: dto.method, terminalId: ctx.terminalId } });
+      if (discount) {
+        await tx.posAccountEntry.create({ data: {
+          accountId: ctx.accountId, businessId: ctx.businessId, partyId: id, branchId: ctx.branchId, kind: 'ADJUST',
+          amount: discount, note: 'Tahsilat indirimi · ' + e.id, byMembershipId: ctx.membershipId,
+          byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: e.businessDate,
+        } });
+      }
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollection: true, name: p.name, amount: net, discount, method: dto.method, terminalId: ctx.terminalId } });
       const [view] = await this.views(tx, [p]);
-      return { account: view, entry: entryRows([e], new Map(), view.balance - dto.amount)[0] };
+      return { account: view, discount, net, entry: entryRows([e], new Map(), view.balance - dto.amount)[0] };
     });
   }
 

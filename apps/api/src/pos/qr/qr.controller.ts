@@ -1,20 +1,43 @@
 import { Body, Controller, Get, Headers, Post } from '@nestjs/common';
 import { RateLimit } from '../../common/rate-limit';
 import { Public } from '../../common/decorators';
-import { CallDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
+import { PosAuthService } from '../pos-auth.service';
+import { FeedbackDto, TrackDto, CallDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
 import { QrService } from './qr.service';
 
 @Controller('pos/qr')
 @Public()
 @RateLimit({ name: 'pos-qr', limit: 240, windowSec: 60, by: ['ip'] })
 export class QrController {
-  constructor(private qr: QrService) { }
+  constructor(private qr: QrService, private auth: PosAuthService) { }
+  @Get('kiosk')
+  async kiosk(@Headers('authorization') auth: string) {
+    return this.qr.menu('', await this.auth.terminal(auth, { write: true }));
+  }
+  @Post('kiosk/order')
+  async kioskOrder(@Headers('authorization') auth: string, @Body() dto: RequestDto) {
+    return this.qr.submit('', dto, false, await this.auth.terminal(auth, { write: true }));
+  }
+  @Post('kiosk/quote')
+  async kioskQuote(@Headers('authorization') auth: string, @Body() dto: RequestDto) {
+    return this.qr.submit('', dto, true, await this.auth.terminal(auth, { write: true }));
+  }
+  @Post('kiosk/track')
+  async kioskTrack(@Headers('authorization') auth: string, @Body() dto: TrackDto) {
+    return this.qr.track('', dto, await this.auth.terminal(auth));
+  }
+  @Post('track')
+  track(@Headers('x-menu-token') token: string, @Body() dto: TrackDto) { return this.qr.track(token, dto); }
+  @Post('feedback')
+  feedback(@Headers('x-menu-token') token: string, @Body() dto: FeedbackDto) { return this.qr.feedback(token, dto); }
+  @Post('quote')
+  quote(@Headers('x-menu-token') token: string, @Body() dto: RequestDto) { return this.qr.submit(token, dto, true); }
   @Get()
   menu(@Headers('x-menu-token') token: string) { return this.qr.menu(token); }
   @Post('visit')
   visit(@Headers('x-menu-token') token: string, @Body() dto: VisitDto) { return this.qr.guest(token, 'visit', dto); }
   @Post('order')
-  order(@Headers('x-menu-token') token: string, @Body() dto: RequestDto) { return this.qr.guest(token, 'order', dto); }
+  order(@Headers('x-menu-token') token: string, @Body() dto: RequestDto) { return this.qr.submit(token, dto, false); }
   @Post('call')
   call(@Headers('x-menu-token') token: string, @Body() dto: CallDto) { return this.qr.guest(token, 'call', dto); }
 }

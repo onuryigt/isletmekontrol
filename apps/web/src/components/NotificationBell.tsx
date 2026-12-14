@@ -35,6 +35,10 @@ export function notificationTarget(
   n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null },
   variant: BellVariant,
 ): string | null {
+  if (n.kind === 'POS_APPROVAL' && n.entityType === 'POS_APPROVAL') {
+    const id = n.entityId;
+    return id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? '/panel/satis-ekrani/onaylar?id=' + id : null;
+  }
   // Şüpheli işlem (37. aşama): Fişler sayfasının "Şüpheli işlemler" sekmesi,
   // şube seçili; tek fişse ayrıntısı açık. Sunucunun bağlantısı yalnızca bu
   // sayfayı gösteriyorsa kullanılır, değilse kayıttan kurulur.

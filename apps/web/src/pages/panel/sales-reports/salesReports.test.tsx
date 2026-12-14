@@ -190,9 +190,18 @@ describe('satış raporları: rapor sayfası', () => {
     await waitFor(() => expect(api.find('GET', `/sales/${SALE_ID}`)).toHaveLength(1));
   });
 
+  it('zaman kırılımında toplam satırı için geçersiz adet ölçüsü seçilemez', async () => {
+    const entry = { ...catalog[0], slug: 'matrix', title: 'Zaman kırılımı', filters: ['dim', 'measure'] };
+    renderApp('/panel/satis-raporlari/matrix', { ...signedIn, routes: routes({
+      'GET /sales-reports': [...catalog, entry], 'GET /sales-reports/matrix': { ...ledger(), ...entry },
+    }) });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Ölçü' }));
+    expect(screen.getByRole('option', { name: /Adet/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('en çok 10 gün seçilir; günler sorguya virgülle gider', async () => {
     const side = base('days-side', { columns: [{ key: 'label', label: 'Kalem', kind: 'text' }], rows: [{ label: 'Ciro' }] });
-    const { api } = renderApp('/panel/satis-raporlari/days-side?days=2026-12-05', { ...signedIn, routes: routes({ 'GET /sales-reports/days-side': side }) });
+    const { api } = renderApp('/panel/satis-raporlari/days-side?days=2026-12-05', { ...signedIn, routes: routes({ 'GET /sales-reports/days-side': side, 'GET /sales-reports/options': { ...options, today: '2026-12-13' } }) });
     await screen.findByRole('table', { name: 'Günleri yan yana koy' });
     const picker = screen.getByRole('group', { name: 'Karşılaştırılacak günler' });
     expect(within(picker).getByText('1 / 10 gün')).toBeInTheDocument();
@@ -200,6 +209,8 @@ describe('satış raporları: rapor sayfası', () => {
     await userEvent.click(within(picker).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(api.find('GET', '/sales-reports/days-side').at(-1)!.query.get('days')).toBe('2026-12-01,2026-12-05'));
     expect(within(picker).getByText('2 / 10 gün')).toBeInTheDocument();
+    await userEvent.type(within(picker).getByLabelText('Gün ekle'), '2026-12-14');
+    expect(within(picker).getByRole('button', { name: 'Ekle' })).toBeDisabled();
   });
 
   it('dışa aktarım aynı süzgeçlerle iner; boşken düğmeler kapalı; yazdırma düğmesi', async () => {
@@ -305,12 +316,15 @@ describe('ürün rapor grupları', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Yeni grup' })[0]);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await userEvent.click(within(dialog).getByLabelText('Rapor türü'));
+    for (const label of ['Ürün sayısı', 'Opsiyon sayısı', 'Her ikisi']) expect(screen.getByRole('option', { name: label })).toBeVisible();
+    await userEvent.click(screen.getByRole('option', { name: 'Her ikisi' }));
     await userEvent.type(within(dialog).getByLabelText(/Grup adı/), 'Sıcak içecekler');
     await userEvent.type(within(dialog).getByLabelText('Muhasebe grup kodu'), '600.01');
     await userEvent.click(await within(dialog).findByRole('checkbox', { name: /Çay/ }));
     expect(within(dialog).getByText('Gruptaki ürünler (1)')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
-    await waitFor(() => expect(body).toEqual({ name: 'Sıcak içecekler', accountingCode: '600.01', items: [{ name: 'Çay' }] }));
+    await waitFor(() => expect(body).toEqual({ reportType: 'BOTH', name: 'Sıcak içecekler', accountingCode: '600.01', items: [{ name: 'Çay' }] }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.find('GET', '/sales-report-groups').length).toBeGreaterThan(1);
   });

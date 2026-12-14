@@ -38,6 +38,7 @@ import { useAccountMutation, useMembers, usePermissionCatalog, useRoles } from '
 import { useAccess } from '../../lib/session';
 import { overrideCountByMember, useAccountOverrides } from '../../lib/phase54';
 import type { AccountOverride } from '../../api/phase54';
+import { posRolePresets } from '../pos/rolePresets';
 import { copyPermissions, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf } from './roleInsights';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
@@ -212,6 +213,9 @@ export function RoleDialog({
   const [base, setBase] = useState(startFrom?.id ?? '');
   const [copyNote, setCopyNote] = useState<string | null>(() => (startFrom ? copyNoteOf(copyOf(startFrom)) : null));
   const bases = roles.filter((r) => !r.isOwner);
+  if (!role && catalog.some(d => d.key === 'POS_SELL')) {
+    bases.push(...posRolePresets.filter(p => !roles.some(r => r.name === p.name)));
+  }
   function startWith(id: string) {
     setBase(id);
     const source = bases.find((r) => r.id === id);
@@ -220,6 +224,7 @@ export function RoleDialog({
       setCopyNote(null);
       return;
     }
+    if (posRolePresets.includes(source)) setName(source.name);
     const c = copyOf(source);
     setPerms(c.perms);
     setCopyNote(copyNoteOf(c));

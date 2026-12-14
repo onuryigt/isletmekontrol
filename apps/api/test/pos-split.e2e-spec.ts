@@ -18,6 +18,17 @@ describe('POS-5 hesap bölme', () => {
   });
   afterAll(async () => k?.close());
 
+  it.each([[7500, 5000, 0], [6500, 5500, 500]])('nakit bölmede alınan %i ve %i, son para üstü %i', async (ilk, son, fark) => {
+    let t = await k.ticketWith(k.W(), [[k.items.tatli, 1]]);
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 2 } })).ticket;
+    const pay = (tendered: number) => cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'SPLIT', tendered });
+    t = (await pay(ilk)).ticket;
+    expect(t).toMatchObject({ paidTotal: 5000, remaining: 5000, changeGiven: ilk - 5000 });
+    t = (await pay(son)).ticket;
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 10000, remaining: 0, changeGiven: ilk - 5000 + fark,
+      payments: [{ change: ilk - 5000 }, { change: fark }] });
+  });
+
   it('1/n: 1000 ₺ 3 kişiye 333,33 + 333,33 + 333,34; son kişi kuruşu öder ve adisyon kapanır', async () => {
     let t = await k.ticketWith(k.W(), [[k.items.buyuk, 1]]);
     t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 3 } })).ticket;

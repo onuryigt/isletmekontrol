@@ -61,7 +61,8 @@ export function ServiceNotices({ api, onFatal, onPhone, children, onOrderBell = 
         {c.phone && !onPhone ? <a href="/satis/paket">Müşteri kartını aç</a> : <button onClick={() => answer('/answer/' + c.id, {}, c.phone)}>{c.phone ? 'Müşteriyi ara' : 'Yanıtla'}</button>}
       </div>)}
       {data?.requests?.map(r => <div key={r.id} className="row card">
-        <strong>QR · {r.table} #{r.number}</strong> {r.selection.quantity} × {r.name} {r.selection.note} · Onay bekliyor
+        <strong>QR · {r.table} #{r.number}</strong>
+        {(r.lines ?? [{ ...r.selection, name: r.name }]).map((l, i) => <span key={i}>{l.quantity} × {l.name} {l.note}</span>)} · Onay bekliyor
         <button onClick={() => answer('/qr/' + r.id, { approve: true })}>Onayla ve gönder</button>
         <button onClick={() => answer('/qr/' + r.id, { approve: false })}>Reddet</button>
       </div>)}
@@ -100,12 +101,15 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     {o.nextActions.includes('approve') && <label>Hazırlama süresi
       <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">{b.branch.requireMinutes ? 'Süre seçin' : 'Varsayılan süre'}</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
-    {o.nextActions.includes('call') && o.courier === 'OWN' && <label>Kurye seçin<select value={shiftId} onChange={e => setShift(e.target.value)}>
-      <option value="">Açık vardiya seçin</option>{b.couriers.filter(c => !c.closedAt).map(c => <option key={c.id} value={c.id}>{c.name} · {c.active} aktif</option>)}</select></label>}
+    {o.nextActions.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
+      {b.couriers.filter(c => !c.closedAt).map(c => <button key={c.id} aria-pressed={shiftId === c.id} onClick={() => setShift(c.id)}>
+        {c.name} · {c.active} aktif · Bugün {c.daily}</button>)}
+      {!b.couriers.some(c => !c.closedAt) && 'Önce kurye vardiyası açın.'}
+    </fieldset>}
     {o.nextActions.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <label>Ret, iptal veya başarısız teslim sebebi
       <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">Sebep seçin</option>{o.reasons.map(r => <option key={r}>{r}</option>)}</select>
       {own && <input aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} />}</label>}
-    <div className="row">{o.nextActions.map(a => <button key={a} disabled={busy} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
+    <div className="row">{o.nextActions.map(a => <button key={a} disabled={busy || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
       {a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
     </button>)}</div>
     {error && <p role="alert">{error}</p>}

@@ -41,6 +41,7 @@ export const POS_NAV_GROUP = {
     { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al teslimat ayarları platform kurye adresler kanal fiyatı' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa kodları qr raporları garson çağırma' },
     { to: POS_PATHS.paymentReports, label: 'Ödeme raporları', icon: <AssessmentIcon />, permission: 'POS_MANAGE' as const, keywords: 'ödemeler bahşiş iade ödenmez bekleyen kart puan ile satış personel tüketimi loyalty sadakat ürünleri cari bakiye veresiye' },
+    { to: '/panel/sadakat/kasa', label: 'Kasada sadakat', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' as const, needsModule: 'POS' as const, keywords: 'ödül ürün üyelik kart cüzdan puan' },
     { to: POS_PATHS.staffPoints, label: 'Personel ürün puanları', icon: <StarsIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puanı ürün puanla ücretsiz kategoriye uygula' },
     { to: POS_PATHS.staffWallets, label: 'Personel indirimleri', icon: <CardGiftcardIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puan cüzdan günlük puan yükleme kalan puan' },
     { to: POS_PATHS.terminals, label: "Terminaller ve PIN'ler", icon: <TabletMacIcon />, permission: 'POS_MANAGE' as const, keywords: 'tablet cihaz eşleme kasiyer pin' },

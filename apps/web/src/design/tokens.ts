@@ -95,6 +95,10 @@ export type ColorMode = 'light' | 'dark';
 
 export const tokensFor = (mode: ColorMode): DesignTokens => (mode === 'dark' ? darkTokens : lightTokens);
 
+/** İkiden çok seride ek kategoriler için komşu tonları birbirinden uzak tut. */
+export const extraSeriesColor = (mode: ColorMode, index: number) =>
+  `hsl(${(30 + index * 137.5) % 360}, 60%, ${mode === 'dark' ? 66 : 38}%)`;
+
 /** Yazı aileleri: gövde Inter, başlık ve büyük rakamlar Inter Tight. */
 export const FONT_BODY = '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const FONT_DISPLAY = '"Inter Tight Variable", "Inter Tight", "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -113,11 +117,22 @@ export function contrastRatio(a: string, b: string): number {
 /** POS-3: masa renk zamanlayıcısının varsayılan renkleri (uzun açık: sarı, çok uzun: kırmızı). */
 export const POS_TIMER_COLORS = { warn: '#E6A700', crit: '#D14343' } as const;
 
+/** Sadakat kartının kayıtlı teması panelin açık veya koyu görünümünden bağımsızdır. */
+export const POS_LOYALTY_COLORS = {
+  Kahve: '#50342b', Latte: '#896142', Espresso: '#301e1a', Nane: '#0b655b',
+  'Gece Yarısı': '#172444', 'Viva Magenta': '#a61748', 'Cloud Dancer': '#e8ebed',
+} as const;
+
+/** İşletmenin seçtiği özel zeminde de en az 4,5:1 karşıtlık sağla. */
+export const loyaltyCardInk = (bg: string) => contrastRatio(bg, lightTokens.buttonText) >= 4.5 ? lightTokens.buttonText : '#000000';
+
 /** TV'de şubenin seçtiği tema ve mutfak ekranında yerel gece kipi panel temasından bağımsızdır. */
 export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: string }> = {
   DARK: { bg: '#101820', ink: '#F4F6F9', ready: '#69EDA1' },
   LIGHT: { bg: '#FAFAFA', ink: '#172536', ready: '#006741' },
   CONTRAST: { bg: '#000000', ink: '#FFFFFF', ready: '#FFFF00' },
+  BLUE_ORANGE: { bg: '#092d56', ink: '#f9fbff', ready: '#ffae54' },
+  WARM: { bg: '#fff2df', ink: '#47200e', ready: '#a63309' },
   BRAND: { bg: '#043745', ink: '#FFFFFF', ready: '#7CFFED' },
 };
 export const POS_KDS_NIGHT = { bg: '#10161D', surface: '#202A36', ink: '#FFFFFF', accent: '#B9DFFF' } as const;

@@ -32,6 +32,7 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
   const [error, setError] = useState<unknown>();
   const [offline, setOffline] = useState(false);
   const [received, setReceived] = useState(Date.now);
+  const [notice, notify] = useState('');
   const reload = useRef(() => { });
   const audible = useRef(sound);
   audible.current = sound;
@@ -41,6 +42,7 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
     let lastAt = Date.now(), disconnected = false;
     let poll: ReturnType<typeof setInterval> | undefined;
     setData(undefined);
+    notify('');
     // Aynı anda iki çekme yapma. Arada gelen sinyal son çekmeden sonra işlenir.
     async function refresh() {
       if (stopped) return;
@@ -57,9 +59,16 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
         const current = (previous?.orders ?? []).map(o => o.ageSec === null ? o : { ...o, ageSec: o.ageSec + elapsed });
         const removed = query.has('since') ? page.removed : current.filter(o => !page.orders.some(v => v.id === o.id)).map(o => o.id);
         const orders = mergeOrders(current, page.orders, removed);
-        if (previous && (audible.current ?? page.bell) && (
-          page.notifications.some(n => !previous?.notifications.some(p => p.itemId === n.itemId && p.at === n.at)) ||
-          (!done && orders.some(o => !previous?.orders.some(p => p.id === o.id))))) ring();
+        if (previous) {
+          const changes = page.notifications.filter(n => !previous?.notifications.some(p => p.itemId === n.itemId && p.at === n.at));
+          const incoming = done ? [] : orders.filter(o => !previous?.orders.some(p => p.id === o.id));
+          if (changes.length || incoming.length) {
+            const messages = changes.map(n => '#' + n.number + ' · ' + n.name + (n.kind === 'VOID' ? ' iptal edildi' : ' değişti'));
+            if (incoming.length) messages.push('Yeni sipariş · ' + [...new Set(incoming.map(o => '#' + o.number))].join(', '));
+            notify(messages.join(' · '));
+            if (audible.current ?? page.bell) ring();
+          }
+        }
         cursor = page.cursor;
         previous = { ...page, orders };
         setData(previous);
@@ -95,5 +104,5 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
     });
     return () => { stopped = true; close(); clearInterval(poll); };
   }, [station, done]);
-  return { data, error, offline, received, reload };
+  return { data, error, offline, received, reload, notice, dismiss: () => notify('') };
 }

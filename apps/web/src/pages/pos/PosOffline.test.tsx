@@ -195,7 +195,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await userEvent.click(await indicator(/^Bağlantı:/));
     const panel = await screen.findByRole('dialog', { name: 'Bağlantı' });
     expect(within(panel).getByRole('list', { name: 'Kesikken kapalı' })).toHaveTextContent(/Eşlemeyi kaldırma/);
-    await userEvent.click(within(panel).getByLabelText('Çevrimdışını dene'));
+    // Panel, işlem ayarlarından deneme yetkisi okunmadan önce açılabilir.
+    await userEvent.click(await within(panel).findByLabelText('Çevrimdışını dene'));
     expect(await screen.findByText('Çevrimdışı deneme kipi — istekler yapay olarak kesiliyor')).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole('button', { name: 'Kapat' }));
     expect(await indicator(/^Bağlantı: Çevrimdışı \(deneme\)/)).toBeInTheDocument();

@@ -448,6 +448,7 @@ export const AUDIT_ACTIONS = {
   'pos.price_scheduled': 'İleri tarihli fiyat girildi',
   'pos.price_schedule_cancelled': 'İleri tarihli fiyat iptal edildi',
   'pos.prices_bulk_updated': 'Toplu fiyat/KDV güncellendi',
+  'pos.menu_published': 'Satış kataloğu yenileme bildirimi gönderildi',
   'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
   'pos.prices_imported': 'Excel ile fiyat içe alındı',
   'pos.item_image_set': 'Ürün görseli yüklendi',

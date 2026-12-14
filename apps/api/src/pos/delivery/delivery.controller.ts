@@ -1,4 +1,8 @@
-import { Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { detectImage } from '../../workforce/task-photo-storage';
+import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
+import { PosItemImageInterceptor } from '../catalog-tools.controller';
+import type { ImageUpload } from '../catalog-tools.service';
+import { BadRequestException, UploadedFile, UseInterceptors, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
@@ -34,10 +38,22 @@ export class DeliveryAdminController {
   }
   @Get('report')
   report(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, qrReport); }
+  @Post('image')
+  @UseInterceptors(PosItemImageInterceptor)
+  async image(@CurrentAccess() a: Access, @Id('branchId') id: string, @UploadedFile() file?: ImageUpload) {
+    await this.run(a, id, async () => true);
+    const image = file?.buffer && detectImage(file.buffer);
+    if (!file || !image) throw new BadRequestException('JPEG, PNG veya WebP görseli seçin.');
+    const key = imageKeyFor(a.accountId, randomUUID(), image.ext);
+    await saveImage(key, file.buffer);
+    return { url: imageUrlOf(key) };
+  }
   @Get('codes')
-  async codes(@CurrentAccess() a: Access, @Id('branchId') id: string) {
+  async codes(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('card') card?: string) {
     const cards = await this.run(a, id, async (tx, s) => menuLinks(s, await tables(tx, s)));
-    return new StreamableFile(await menuPdf(cards), { type: 'application/pdf', disposition: 'attachment; filename="masa-kodlari.pdf"' });
+    const selected = card ? cards.filter(c => (c.id ?? 'branch') === card) : cards;
+    if (!selected.length) throw new NotFoundException('Masa bulunamadı.');
+    return new StreamableFile(await menuPdf(selected), { type: 'application/pdf', disposition: card ? 'attachment; filename="menu-kodu.pdf"' : 'attachment; filename="masa-kodlari.pdf"' });
   }
   @Post('settings')
   branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }

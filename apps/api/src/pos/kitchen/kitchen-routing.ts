@@ -10,10 +10,8 @@
  *  - "Ürünün kendi yazıcısı" (`useOwnPrinters`): ürün → yazıcı yönlendirmesi
  *    doğrudan o yazıcıya basar; kapalıysa yazıcı yönlendirmesi yazıcının
  *    istasyonuna sayılır (istasyonsuz yazıcı yok sayılır).
- *  - Menü ürünü: `splitSetComponents` açık ve tek satır değilse bileşenler kendi
- *    istasyonlarına ayrı kalem olarak gider; tek satırda (ürün bayrağı
- *    `printAsSingleLine` ya da `setMenuSingleLine` ayarı) menü tek kalemdir,
- *    bileşenler ayrıntıda yazılır.
+ *  - Tek satır seçimi müşteri fişine aittir. Mutfakta bölme açıksa
+ *    bileşenler her zaman kendi istasyonlarına gider.
  */
 import type { ReceiptDetail } from '../printing/print-types';
 
@@ -128,8 +126,7 @@ export function kitchenUnits(lines: RouteLine[], topIds: string[], ctx: Pick<Rou
     const top = lines.find((l) => l.id === id);
     if (!top || top.parentLineId) continue;
     const comps = children(lines, top.id).filter((c) => c.kind === 'COMPONENT');
-    const single = top.kind === 'SET' && (ctx.settings.setMenuSingleLine || !!(top.menuItemId && ctx.items.get(top.menuItemId)?.printAsSingleLine));
-    if (top.kind === 'SET' && comps.length && ctx.settings.splitSetComponents && !single) {
+    if (top.kind === 'SET' && comps.length && ctx.settings.splitSetComponents) {
       for (const c of comps) {
         out.push({
           lineId: c.id,
@@ -178,7 +175,9 @@ export function destinationsFor(menuItemId: string | null, ctx: RouteContext): D
     const key = `station:${sid}`;
     out.set(key, { key, stationId: sid, printerIds: stationPrinters(sid) });
   };
-  for (const r of rulesFor(menuItemId, ctx)) {
+  // Başka şubenin ürüne özel yazıcısı yerel kategori kalıtımını kesmesin.
+  const routes = ctx.routes.filter(r => r.printerId ? printers.has(r.printerId) : r.stationId && stationIds.has(r.stationId));
+  for (const r of rulesFor(menuItemId, { ...ctx, routes })) {
     if (r.stationId) addStation(r.stationId);
     else if (r.printerId) {
       const p = printers.get(r.printerId);
