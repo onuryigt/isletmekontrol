@@ -88,6 +88,19 @@ describe('stok durumu', () => {
 });
 
 describe('zayi', () => {
+  it('satış ekranından gelen zayide adisyon no görünür, iptal düğmesi çıkmaz (POS-4b)', async () => {
+    const user = userEvent.setup();
+    const list = wasteList();
+    list.items[0] = { ...list.items[0], canCancel: false, source: 'POS', posTicketId: 't1', posTicketNumber: 42 };
+    renderApp('/panel/stok/zayi', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/wastes': list } });
+    const table = await screen.findByRole('table', { name: 'Zayi kayıtları' });
+    expect(within(table).getByText(/Satış ekranı, adisyon #42/)).toBeInTheDocument();
+    await user.click(within(table).getByText('Süt'));
+    const dialog = await screen.findByRole('dialog', { name: 'Zayi ayrıntısı' });
+    expect(within(dialog).getByText(/Satış ekranından kaydedildi \(adisyon #42\)/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Zayi kaydını iptal et' })).not.toBeInTheDocument();
+  });
+
   it('liste, nedene göre grup ve toplam maliyet görünür; gruplama sorguyu değiştirir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/stok/zayi', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/wastes': wasteList() } });

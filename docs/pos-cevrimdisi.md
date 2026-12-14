@@ -207,6 +207,10 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Masa taşıma/birleştirme, kalem taşıma, garson atama | Kapalı | İki adisyonu birlikte değiştirir. |
 | Tükendi işaretleme, masa temizleme | Kapalı | Diğer cihazları etkiler. |
 | Eşlemeyi kaldırma | Kapalı | Kesikken cihaz kilitlenmesin. |
+| Mutfağa gönderme, marş (ata, gönder, atla), yeniden basma, servis edildi, hesap fişi, çağrı numarası (POS-6) | Kapalı | Yazıcı/KDS sunucu kuyruğundan gider; kesikken eklenen ürünler kuyruk gönderilince "Gönder" ile mutfağa gider. |
+| Kampanya / kupon uygulama ve kaldırma, silmeyi / taşımayı geri alma (POS-4b) | Kapalı | Sunucu kuralı ve süreli geri alma kaydı ister. |
+| Uzaktan onay talebi (POS-10c), paket servis ve platform siparişleri (POS-7) | Kapalı | Onaycıya / platforma ulaşmak internet ister; yerinde PIN onayı da POS-4 komutu olduğundan kapalı. |
+| Kilit (D1-13 oturum iptali) | Açık | Kesikken kilit yerelde olur; sunucudaki oturum iptali bağlantı gelince gönderilir. Kişinin kuyrukta gönderilmemiş işi varsa iptal, kuyruk o jetonla gönderilince yapılır. |
 
 Kapalı düğmeler görünür ama devre dışıdır ve "İnternet gerekli" etiketi taşır.
 

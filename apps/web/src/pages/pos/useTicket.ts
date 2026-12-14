@@ -46,7 +46,7 @@ const newer = (prev: LocalTicket | null, t: Ticket): LocalTicket => (!prev || pr
 export function useTicket(
   api: PosApi,
   items: ReadonlyMap<string, SaleItem>,
-  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep'>,
+  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'>,
   groups?: ReadonlyMap<string, SaleOptionGroup>,
   /** POS-3: masa planından açılan adisyonla başla. */
   initial: Ticket | null = null,
@@ -119,6 +119,10 @@ export function useTicket(
           setServer((prev) => newer(prev, t));
         },
         ...optsRef.current,
+        // POS-4b: yanıtın tamamı (yalnız ekrandaki adisyonun sırasından).
+        onResult: (cmd, res) => {
+          if (queueRef.current === made) optsRef.current?.onResult?.(cmd, res);
+        },
       });
       q = made;
       queueRef.current = q;
@@ -224,7 +228,10 @@ export function useTicket(
         offline,
       });
       const res = await outcome;
-      return res.status === 'ok' ? res.ticket : optimisticNow();
+      if (res.status !== 'ok') return optimisticNow();
+      // POS-4b: çevrimiçi yanıtın tamamı (ör. ADD_ITEM `campaignChoices`); kuyruktan sonradan gidende yok.
+      if (res.result) optsRef.current?.onResult?.(cmd, res.result);
+      return res.ticket;
     },
     [rt, runDirect, optimisticNow, setTicketId],
   );

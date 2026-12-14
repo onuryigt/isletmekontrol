@@ -1,0 +1,125 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
+import type { PosApi } from '../posApi';
+import { DeliveryScreen, ServiceNotices } from './DeliveryScreen';
+import { GuestMenu, type Menu } from './MobileMenu';
+import { CallBadge } from './CallBadge';
+import { AddressBook } from './AddressBook';
+import { OrdersPanel } from './DeliveryPanel';
+import { ChannelPrices, Connection } from './Settings';
+import type { Client, Panel } from './types';
+
+const at = '2027-01-10T16:30:00Z';
+const row = {
+  id: 'd', number: 42, channel: 'GETIR', total: 12000, status: 'PENDING', age: 11, urgent: true, lines: [{ name: 'Deneme ürünü', quantity: 1, total: 12000 }], paymentChannel: 'CARD',
+  timeline: [{ action: 'create', at, by: 'Görevli' }], promisedAt: at, courier: 'PLATFORM', nextActions: ['approve', 'reject'], reasons: ['Ürün tükendi']
+};
+const board = { orders: [row], counts: { ALL: 26, PENDING: 26, LATE: 0 }, labels: { GETIR: 'Getir' }, platforms: [{ platform: 'GETIR', state: 'OPEN' }], staff: [], couriers: [], urgent: [], branch: { phone: true, assign: true, requireMinutes: true }, timezone: 'Europe/Istanbul', canManage: true };
+function setup(inbox: object = { calls: [], requests: [], tables: [] }, data: object = board) {
+  const post = vi.fn().mockResolvedValue({});
+  const get = vi.fn().mockImplementation(async (path: string) => path === '/inbox' ? inbox : data);
+  const api = { delivery: { get, post, menu: vi.fn().mockResolvedValue({ items: [], optionGroups: [] }) } } as unknown as PosApi;
+  return { api, get, post };
+}
+const props = { onFatal: () => false, onLock: vi.fn(), membershipId: 'm', courier: false };
+
+describe('Paket panosu', () => {
+  it('sunucu sayacı, yenileme, acil rozeti, sonraki fiiller ve hazırlık süresi', async () => {
+    const { api, post, get } = setup();
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText('Bekleyen · 26'));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('?filter=PENDING&page=0'));
+    fireEvent.click(screen.getByText('Sonraki'));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('?filter=PENDING&page=1'));
+    fireEvent.click(screen.getByText('Yenile'));
+    fireEvent.click(screen.getByText(/Acil · 11 dk/));
+    expect(screen.getByText('Deneme ürünü', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/Kapıda kart/)).toBeInTheDocument();
+    expect(screen.getByText('Reddet')).toBeInTheDocument();
+    expect(screen.queryByText('İptal et')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Hazırlama süresi/), { target: { value: '20' } });
+    fireEvent.click(screen.getByText('Onayla'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({ action: 'approve', minutes: 20 })));
+  });
+  it('yalnız fiş hatasında istisna penceresi açar', async () => {
+    const { api, post } = setup(undefined, { ...board, orders: [{ ...row, status: 'ARRIVED', nextActions: ['deliver'] }] });
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş hatası', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Teslimat açık kaldı');
+    fireEvent.click(screen.getByText('Yeniden dene'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+  it('kurye kendi vardiyasını ve atanmış siparişi görür', async () => {
+    const { api } = setup(undefined, {
+      ...board, couriers: [{ id: 'v', membershipId: 'm', cash: 0, active: 1, daily: 1 }], staff: [{ membershipId: 'm', name: 'Kurye A' }],
+      orders: [{ ...row, shiftId: 'v', status: 'ARRIVED', nextActions: ['deliver'] }, { ...row, id: 'diğer' }]
+    });
+    render(<DeliveryScreen {...props} api={api} courier />);
+    expect(await screen.findByText('Teslim edildi')).toBeInTheDocument();
+    expect(screen.getByText('Nakdi devret ve kapat')).toBeDisabled();
+    expect(screen.getAllByText(/Deneme ürünü/)).toHaveLength(1);
+  });
+  it('gelen arama müşteri aramasına, QR isteği onaya ve çağrı yanıta gider', async () => {
+    const { api, post } = setup({
+      tables: [], calls: [{ id: '1', kind: 'PHONE', phone: '905000000000' }, { id: '2', kind: 'WATER', table: 'M7', tableId: 't7' }],
+      requests: [{ id: 'q', number: 7, table: 'M7', name: 'Su', selection: { quantity: 1 } }]
+    });
+    const onPhone = vi.fn();
+    render(<ServiceNotices {...props} api={api} onPhone={onPhone}><CallBadge tableId="t7" /><CallBadge tableId="t8" /></ServiceNotices>);
+    expect(await screen.findAllByText('Su')).toHaveLength(1);
+    fireEvent.click(await screen.findByText('Müşteriyi ara'));
+    await waitFor(() => expect(onPhone).toHaveBeenCalledWith('905000000000'));
+    fireEvent.click(screen.getByText('Yanıtla'));
+    fireEvent.click(screen.getByText('Onayla ve gönder'));
+    expect(post).toHaveBeenCalledWith('/answer/2', {});
+    expect(post).toHaveBeenCalledWith('/qr/q', { approve: true });
+  });
+  it('telefonla otomatik arama ve tek dokunuşla tekrar', async () => {
+    const c = { id: '1', phone: '905000000000', name: 'Örnek', kind: 'Bireysel', addresses: [], last: { ticket: { total: 12000 } } };
+    const post = vi.fn().mockResolvedValue([c]);
+    const repeat = vi.fn();
+    render(<AddressBook api={{ post, get: vi.fn() }} onRepeat={repeat} phone={c.phone} />);
+    fireEvent.click(await screen.findByText('Aynısını tekrarla'));
+    expect(post).toHaveBeenCalledWith('/customers', { query: c.phone });
+    expect(repeat).toHaveBeenCalledWith(c);
+  });
+  it('panelde nakit devri ve eksik maliyetli kanal', async () => {
+    const { api } = setup(undefined, {
+      ...board, closing: { cashFromCouriers: 11000, payments: [{ paymentChannel: 'CASH', total: 11000 }] },
+      channels: [{ channel: 'GETIR', count: 1, shareBp: 10000, gross: 12000, commission: 600, net: 11400, profit: null, reasons: { 'REJECTED · Deneme': 1 } }]
+    });
+    render(<OrdersPanel api={api.delivery} />);
+    expect(await screen.findByText('Maliyet eksik')).toBeInTheDocument();
+    expect(screen.getByText(/Kurye nakit devri/)).toBeInTheDocument();
+    expect(screen.getByText(/Reddedildi · Deneme/)).toBeInTheDocument();
+  });
+  it('kanal fiyatını temizler, bağlantıyı sınar', async () => {
+    const p = { targets: [{ target: 'item:1', name: 'Su', price: 20 }], prices: [], labels: { DELIVERY: 'Paket', GETIR: 'Getir' }, items: [] } as unknown as Panel;
+    const save = vi.fn();
+    render(<><ChannelPrices p={p} save={save} /><Connection p={p} save={save} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({ ok: true }) }} c={{ configured: true, platform: 'GETIR' } as Panel['platforms'][number]} /></>);
+    fireEvent.click(screen.getByText('Kaydet'));
+    expect(save).toHaveBeenCalledWith('/prices', { channel: 'DELIVERY', target: 'item:1', price: null });
+    fireEvent.click(screen.getByText('Bağlantıyı sına'));
+    expect(await screen.findByText('Bağlantı başarılı.')).toBeInTheDocument();
+  });
+});
+it('QR menü çevirisi, alerjen, sipariş, tükendi ve su çağrısı', async () => {
+  const post = vi.fn().mockResolvedValue({});
+  const item = { name: 'Su', names: { en: 'Water' }, id: 'su', groups: [], slots: [], price: 1000, allergens: 'Yok' };
+  const menu = { ticketToken: 'örnek', style: { calls: true, orders: true }, table: 'M1', open: true, name: 'Şube', items: [item, { ...item, id: 'yok', soldOut: true }] } as unknown as Menu;
+  render(<GuestMenu menu={menu} api={{ post, get: vi.fn() } as Client} />);
+  fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
+  expect(screen.getAllByText('Alerjenler · Yok')).toHaveLength(2);
+  fireEvent.click(screen.getByText('Tükendi'));
+  expect(screen.queryByText('Garson onayına gönder')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Water · Ayrıntılar'));
+  fireEvent.click(screen.getByText('Garson onayına gönder'));
+  expect(await screen.findByText(/garson onayı bekliyor/)).toBeInTheDocument();
+  expect(post).toHaveBeenCalledWith('/order', expect.objectContaining({ line: expect.objectContaining({ menuItemId: 'su', quantity: 1 }) }));
+  fireEvent.click(screen.getByText('Su iste'));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/call', expect.objectContaining({ kind: 'WATER' })));
+});

@@ -93,7 +93,7 @@ export function ErrorScreen({ error, onRetry, onUnpair, note }: { error: unknown
   );
 }
 
-/** POS-3: satış yapmayan rol (müşteri ekranı, mutfak ekranı, kiosk, köprü). Ekranları sonraki aşamalarda. */
+/** POS-3: satış yapmayan rol (müşteri ekranı, mutfak ekranı, kiosk, köprü). */
 export function RoleScreen({ cfg, terminalName, onLock }: { cfg: TerminalSettings; terminalName: string; onLock(): void }) {
   const ds = useDs();
   return (
@@ -108,6 +108,8 @@ export function RoleScreen({ cfg, terminalName, onLock }: { cfg: TerminalSetting
         <Typography color="text.secondary">
           {ROLE_HINT[cfg.role]} Bu terminalde satış yapılmaz. Rolü <b>Panel › Satış ekranı › Terminaller</b> sayfasından profil seçerek değiştirebilirsiniz.
         </Typography>
+        {cfg.role === 'KDS' && <Button href="/mutfak" variant="contained">Mutfak ekranını aç</Button>}
+        {cfg.role === 'CUSTOMER_DISPLAY' && <Button href="/satis/musteri-ekrani" variant="contained">Müşteri ekranını aç</Button>}
         <Button variant="contained" size="large" startIcon={<LockIcon />} onClick={onLock}>
           Kilitle
         </Button>

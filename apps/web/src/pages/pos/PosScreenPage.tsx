@@ -101,7 +101,9 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   }, []);
 
   const lock = useCallback(() => {
-    // Kesikken de oturum yalnız bu sekmeden silinir; kuyruk ve jeton kaydı kalır (PIN ile yeniden açılır).
+    // D1-13: oturum sunucuda da biter. POS-10a: kişinin kuyrukta gönderilmemiş işi varsa (ya da kesikse)
+    // iptal ertelenir: jeton kuyruk gönderilince / bağlantı gelince iptal edilir. Kuyruk ve jeton kaydı kalır.
+    if (sessionRef.current && rt.staff) rt.revokeOnLock(rt.staff.membershipId, sessionRef.current);
     writeStaffSession(null);
     sessionRef.current = null;
     rt.onLock(); // kuyrukta işi olmayan personelin jetonu da silinir
@@ -204,12 +206,22 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
 
   const onSession = useCallback(
     (s: StaffSession) => {
+      if (sessionRef.current) return;
+      if (home) {
+        const key = 'ik.pos.recent.' + home.terminal.id;
+        try {
+          const old: string[] = JSON.parse(localStorage.getItem(key) ?? '[]');
+          localStorage.setItem(key, JSON.stringify([s.staff.membershipId, ...old.filter((id) => id !== s.staff.membershipId)].slice(0, 3)));
+        } catch {
+          /* Tarayıcı saklamaya izin vermedi. */
+        }
+      }
       writeStaffSession(s);
       sessionRef.current = s.sessionToken;
       rt.registerSession(s);
       setSession(s);
     },
-    [rt],
+    [rt, home],
   );
 
   /** Çevrimiçi PIN girişi; başarılıysa cihazda çevrimdışı giriş kaydı yenilenir (düz PIN/jeton saklanmaz). */
@@ -274,7 +286,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
       screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={network || queued ? undefined : unpair} note={note} />;
     } else screen = <LoadingScreen />;
   } else if (!session) {
-    screen = <PinScreen key={reload} home={home} login={login} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
+    screen = <PinScreen api={api} key={reload} home={home} login={login} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
   } else {
     screen = <TerminalApp key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={lock} idleMs={idleMs} retryDelays={retryDelays} />;
   }

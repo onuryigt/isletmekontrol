@@ -144,5 +144,13 @@ export function useLease(
     await api.unlock(current).catch(() => undefined);
   }, [api]);
 
-  return { readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
+  /** Gönderme başarılı olunca çıkış temizliği aynı kirayı ikinci kez bırakmaz. */
+  const sendOrder = useCallback(async (ticketId: string) => {
+    const saved = await api.unlock(ticketId);
+    if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
+    if (held.current === ticketId) held.current = null;
+    return saved.ticket;
+  }, [api]);
+
+  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
 }

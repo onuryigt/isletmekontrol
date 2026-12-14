@@ -9,6 +9,7 @@ import { Route } from 'react-router-dom';
 
 import type { PermissionKey } from '../../lib/permissions';
 
+const ApprovalPage = lazy(() => import('./ApprovalPage').then(m => ({ default: m.ApprovalPage })));
 const PosCatalogPage = lazy(() => import('../panel/pos/PosCatalogPage').then((m) => ({ default: m.PosCatalogPage })));
 const PosPaymentMethodsPage = lazy(() => import('../panel/pos/PosPaymentMethodsPage').then((m) => ({ default: m.PosPaymentMethodsPage })));
 const PosTerminalsPage = lazy(() => import('../panel/pos/PosTerminalsPage').then((m) => ({ default: m.PosTerminalsPage })));
@@ -17,13 +18,24 @@ const PosFloorPage = lazy(() => import('../panel/pos/PosFloorPage').then((m) => 
 const PosSettingsPage = lazy(() => import('../panel/pos/PosSettingsPage').then((m) => ({ default: m.PosSettingsPage })));
 const PosOpsRulesPage = lazy(() => import('../panel/pos/PosOpsRulesPage').then((m) => ({ default: m.PosOpsRulesPage })));
 const PosPromotionsPage = lazy(() => import('../panel/pos/PosPromotionsPage').then((m) => ({ default: m.PosPromotionsPage })));
+const PosApprovalsPage = lazy(() => import('../panel/pos/PosApprovalsPage').then((m) => ({ default: m.PosApprovalsPage })));
 const PosOpsLogPage = lazy(() => import('../panel/pos/PosOpsLogPage').then((m) => ({ default: m.PosOpsLogPage })));
 const PosMyPinPage = lazy(() => import('../panel/pos/PosMyPinPage').then((m) => ({ default: m.PosMyPinPage })));
 const PosScreenPage = lazy(() => import('./PosScreenPage').then((m) => ({ default: m.PosScreenPage })));
 
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
+const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
+const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
+export const deliveryRoutes = [
+  <Route key="paket" path="/satis/paket" element={<PosScreenPage />} />,
+  <Route key="kurye" path="/m/kurye" element={<PosScreenPage />} />,
+  <Route key="menu" path="/menu" element={<MobileMenu />} />,
+];
+
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
+  { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
+  { path: 'satis-ekrani/onaylar', permission: 'POS_APPROVE', Page: ApprovalPage },
   { path: 'satis-ekrani/katalog', permission: 'POS_MANAGE', Page: PosCatalogPage },
   { path: 'satis-ekrani/secenekler', permission: 'POS_MANAGE', Page: PosOptionsPage },
   { path: 'satis-ekrani/odeme-yontemleri', permission: 'POS_MANAGE', Page: PosPaymentMethodsPage },
@@ -33,6 +45,7 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/islem-kurallari', permission: 'POS_MANAGE', Page: PosOpsRulesPage },
   { path: 'satis-ekrani/promosyonlar', permission: 'POS_MANAGE', Page: PosPromotionsPage },
   { path: 'satis-ekrani/islem-gunlugu', permission: 'POS_MANAGE', Page: PosOpsLogPage },
+  { path: 'satis-ekrani/onaylar/gecmis', permission: 'POS_MANAGE', Page: PosApprovalsPage },
   { path: 'satis-ekrani/pinim', permission: 'POS_SELL', Page: PosMyPinPage },
 ];
 

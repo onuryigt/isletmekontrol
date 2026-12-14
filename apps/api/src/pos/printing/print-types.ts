@@ -1,0 +1,214 @@
+/**
+ * POS-6: yazdırmanın ortak türleri (docs/pos-6.md). Mutfak (kitchen/),
+ * kuyruk ve köprü (printing/print-queue*, bridge*), fiş şablonu ve ayarlar
+ * (printing/receipt*, print-settings*) bu türler üzerinden konuşur.
+ */
+
+/** Fiş/iş türü. */
+export type ReceiptKind = 'BILL' | 'KITCHEN' | 'VOID' | 'MOVE' | 'REPORT' | 'LABEL';
+export type PrintJobKind = ReceiptKind | 'RECEIPT' | 'TEST' | 'MESSAGE';
+
+export type PrintJobStatus = 'PENDING' | 'DISPATCHED' | 'PRINTED' | 'FAILED' | 'CANCELLED';
+export const PRINT_ERROR_CODES = ['PAPER_OUT', 'OFFLINE', 'TIMEOUT', 'COVER_OPEN', 'NO_BRIDGE', 'NO_PRINTER', 'UNSUPPORTED', 'DRIVER_ERROR'] as const;
+export type PrintErrorCode = (typeof PRINT_ERROR_CODES)[number];
+
+/** Basılacak belgenin bir satırı. Köprü ESC/POS'u bundan üretir; metin çıktı da bundan. */
+export interface PrintLine {
+  /** text (varsayılan), divider (ayraç), feed (boş satır), qr, barcode, image (logo), cut. */
+  kind?: 'text' | 'divider' | 'feed' | 'qr' | 'barcode' | 'image' | 'cut';
+  text?: string;
+  /** qr/barcode/image içeriği (bağlantı, barkod numarası, görsel adresi). */
+  value?: string;
+  align?: 'left' | 'center' | 'right';
+  bold?: boolean;
+  /** 1 normal, 2 iki kat, 3 üç kat (ESC/POS karakter büyütme). */
+  size?: 1 | 2 | 3;
+  /** Ters renk (siyah zemin beyaz yazı) bant. */
+  invert?: boolean;
+  /** Ayraç karakteri (divider): '-', '=', '*'. */
+  char?: string;
+  /** ESC/POS yazı tipi: A (normal), B (sık/küçük). Metin çıktıda görünmez. */
+  font?: 'A' | 'B';
+}
+
+export interface PrintDocument {
+  /** Satır genişliği (karakter): 32, 42, 48. */
+  columns: number;
+  lines: PrintLine[];
+  /** Belge sonunda kağıt kes. */
+  cut?: boolean;
+  /** Baskıdan sonra çekmeceyi aç (ödeme yöntemi bayrağı). */
+  openDrawer?: boolean;
+  /** Mutfak fişinde uyarı sesi (yazıcının zili). */
+  beep?: boolean;
+}
+
+/** Fiş verisindeki seçim/bileşen ayrıntısı. */
+export interface ReceiptDetail {
+  kind: string; // OPTION, PORTION, COMPONENT
+  name: string;
+  quantity?: number;
+  group?: string | null;
+}
+
+/** Mutfak (ve iptal/taşıma) fişinin verisi. */
+export interface KitchenReceiptData {
+  /** ORDER (yeni), RESEND (tekrar), VOID (iptal), WASTE (zayi), CHANGE (adet değişti), MOVE (masa taşındı), MERGE (birleşti). */
+  kind: 'ORDER' | 'RESEND' | 'VOID' | 'WASTE' | 'CHANGE' | 'MOVE' | 'MERGE';
+  businessName: string;
+  branchName: string;
+  stationName?: string | null;
+  ticketNumber: number;
+  callNumber?: string | null;
+  tableName?: string | null;
+  areaName?: string | null;
+  /** Taşımada eski masa. */
+  fromTableName?: string | null;
+  orderType: string;
+  guestCount?: number | null;
+  waiterName?: string | null;
+  staffName: string;
+  terminalName?: string | null;
+  at: string; // ISO
+  timezone: string;
+  course?: number | null;
+  courseName?: string | null;
+  ticketNote?: string | null;
+  reason?: string | null;
+  items: { name: string; quantity: number; detail: ReceiptDetail[]; note?: string | null; delta?: number | null; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean }[];
+}
+
+/** Adisyon (hesap) fişinin verisi. */
+export interface BillReceiptData {
+  /** BILL: ön hesap; RECEIPT: kapanış fişi (ödemelerle). */
+  kind: 'BILL' | 'RECEIPT';
+  business: { name: string; legalName?: string | null; address?: string | null; phone?: string | null; taxOffice?: string | null; taxNumber?: string | null; logoUrl?: string | null };
+  branchName: string;
+  ticketNumber: number;
+  callNumber?: string | null;
+  tableName?: string | null;
+  areaName?: string | null;
+  orderType: string;
+  openedAt: string;
+  closedAt?: string | null;
+  printedAt: string;
+  timezone: string;
+  staffName?: string | null;
+  waiterName?: string | null;
+  customerName?: string | null;
+  customerLabel?: string | null;
+  guestCount?: number | null;
+  ticketNote?: string | null;
+  lines: { name: string; quantity: number; unitPrice: number; total: number; detail: ReceiptDetail[]; note?: string | null; treat?: boolean; discount?: number; /** Menü ürünü tek satır (bileşenler yazılmaz). */ printAsSingleLine?: boolean }[];
+  subtotal: number;
+  discountTotal: number;
+  serviceCharge: number;
+  treatTotal: number;
+  total: number;
+  taxes: { rateBp: number; base: number; tax: number }[];
+  payments: { name: string; amount: number; tendered?: number | null; change?: number }[];
+  paidTotal: number;
+  wifi: { ssid: string; password?: string | null; label?: string | null }[];
+  qr?: { url: string; caption?: string | null } | null;
+  footer?: string | null;
+  currency: string;
+}
+
+/** Rapor (X/Z) fişinin verisi (POS-8 de kullanır). */
+export interface ReportReceiptData {
+  title: string;
+  businessName: string;
+  branchName: string;
+  from: string;
+  to: string;
+  printedAt: string;
+  timezone: string;
+  categories: { name: string; quantity: number; total: number }[];
+  payments: { name: string; total: number }[];
+  summary: { label: string; value: string }[];
+  /** Dönemde köprünün başarıyla onayladığı satışsız açılış sayısı. */
+  noSaleOpened?: number;
+  footer?: string | null;
+  currency: string;
+}
+
+/** Ürün/raf etiketi verisi (etiket yazıcısı şablonu; A4/60×40 PDF ayrıca `labels.ts`). */
+export interface LabelReceiptData {
+  name: string;
+  /** Satış fiyatı (kuruş, KDV dahil); KG ürününde 1 kg fiyatı. */
+  price: number;
+  /** PIECE ya da KG. */
+  saleUnit: string;
+  /** Birim fiyat (kuruş / kg); Fiyat Etiketi Yönetmeliği. Boşsa basılmaz. */
+  unitPrice?: number | null;
+  barcode?: string | null;
+  code?: string | null;
+  printedAt: string;
+  timezone: string;
+  currency: string;
+}
+
+/** Şablon bloğunun ortak ayarları (tasarımcı; Kardo `KK yeni-panel/10:61-69`). */
+export type BlockAlign = 'left' | 'center' | 'right';
+/** Tasarımcıdaki 4 yazı tipi (Kardo: Roboto, Roboto Mono, Open Sans, Merriweather) → A–D. Yazıcıda B sık yazıdır. */
+export type BlockFont = 'A' | 'B' | 'C' | 'D';
+/** Alt boşluk: Yok / Az / Orta / Çok. */
+export type BlockSpace = 'NONE' | 'SMALL' | 'MEDIUM' | 'LARGE';
+
+export interface ReceiptBlock {
+  /** Blok türü (türün kataloğunda: `receipt-blocks.ts`). */
+  type: string;
+  enabled: boolean;
+  align: BlockAlign;
+  bold: boolean;
+  /** Ters renkli başlık/bant. */
+  invert: boolean;
+  font: BlockFont;
+  /** Tasarımcı punto (12–60 px); yazıcıda 1–3 kat (`escposSize`). */
+  size: number;
+  /** Altına ayraç. */
+  divider: boolean;
+  spaceAfter: BlockSpace;
+  /** Bloğa özgü seçenekler (alanlar, satırlar, QR bağlantısı …). */
+  options: Record<string, unknown>;
+}
+
+/** Yazdırma olayları (kural tablosunun satırları). */
+export const PRINT_EVENTS = ['ORDER', 'VOID', 'MOVE_TABLE', 'MERGE', 'CLOSE_TABLE', 'CLOSE_QUICK', 'BILL', 'DELIVERY_CONFIRM', 'TAKEAWAY', 'NEW_COVER'] as const;
+export type PrintEvent = (typeof PRINT_EVENTS)[number];
+/** Kanal: masalı satış, hızlı satış (masasız), gel-al, paket. */
+export const PRINT_CHANNELS = ['DINE_IN', 'QUICK', 'TAKEAWAY', 'DELIVERY'] as const;
+export type PrintChannel = (typeof PRINT_CHANNELS)[number];
+/** Hedef: kalemlerin istasyon yazıcıları, terminalin/şubenin adisyon yazıcısı ya da belirli yazıcı. */
+export type PrintTarget = 'STATIONS' | 'BILL_PRINTER' | 'PRINTER';
+
+export interface PrintRule {
+  id: string;
+  event: PrintEvent;
+  /** Boş: bütün kanallar. */
+  channels: PrintChannel[];
+  target: PrintTarget;
+  printerId?: string | null;
+  copies: number;
+  enabled: boolean;
+}
+
+/** Kuyruğa iş açma girdisi (işlemin içinde; dispatch işlem kaydedilince). */
+export interface EnqueueInput {
+  accountId: string;
+  branchId: string;
+  printerId: string;
+  kind: PrintJobKind;
+  document: PrintDocument;
+  /** Metin çıktı; verilmezse belgeden üretilir. */
+  content?: string;
+  copies?: number;
+  ticketId?: string | null;
+  kitchenOrderId?: string | null;
+  templateId?: string | null;
+  templateVersion?: number | null;
+  /** Aynı anahtarla ikinci iş açılmaz (idempotent). */
+  dedupeKey?: string | null;
+  createdByName?: string | null;
+  createdTerminalId?: string | null;
+}

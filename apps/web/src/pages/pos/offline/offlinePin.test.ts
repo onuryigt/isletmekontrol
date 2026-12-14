@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '../../../api/client';
+import { classifyPosError } from '../posApi';
 import { createPosDb } from './idb';
 import { NO_RECORD_TEXT, offlineAvailability, offlineLogin, PIN_LOCK_MS, PIN_RECORD_TTL_MS, type PinRecord, rememberPin } from './offlinePin';
 
@@ -68,6 +69,9 @@ describe('çevrimdışı PIN (§6)', () => {
     expect(await failWith(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + PIN_RECORD_TTL_MS + 1 }))).toMatchObject({ code: 'POS_OFFLINE_PIN_EXPIRED' });
     const none = await failWith(offlineLogin(db, 'term-1', { membershipId: 'm-ali', name: 'Ali', initials: 'A' }, '4826', { now: T0 }));
     expect(none).toMatchObject({ code: 'POS_OFFLINE_PIN_NONE', message: NO_RECORD_TEXT });
+    // PIN ekranı bunu oturum düşmesi sayıp kilit ekranını yenilemez (mesaj görünür kalır).
+    expect(classifyPosError(none)).not.toBe('session');
+    expect(classifyPosError(await failWith(offlineLogin(db, 'term-1', ayse, '4826', { now: T0 + PIN_RECORD_TTL_MS + 1 })))).not.toBe('session');
     expect(await offlineAvailability(db, 'term-1', T0)).toEqual({ 'm-ayse': { ok: true } });
     expect(await offlineAvailability(db, 'term-2', T0)).toEqual({});
   });

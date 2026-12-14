@@ -33,6 +33,9 @@ export const OFFLINE_CLOSED = [
   'İkram, iptal / zayi, indirim, fiyat değiştirme, servis ücreti, adisyon iptali',
   'Masa taşıma / birleştirme, ürün taşıma, garson atama, devralma',
   'Tükendi işaretleme, masa temizleme',
+  'Mutfağa gönderme, marş, yeniden basma, servis edildi, hesap fişi, çağrı numarası',
+  'Kampanya / kupon, silmeyi ya da taşımayı geri alma, uzaktan onay talebi',
+  'Paket servis ve platform siparişleri',
   'Eşlemeyi kaldırma',
 ];
 

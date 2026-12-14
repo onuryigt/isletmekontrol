@@ -163,6 +163,8 @@ export class OfflineRuntime {
   private tempChain: Promise<unknown> = Promise.resolve();
   private itemNames = new Map<string, string>();
   private pendingReports: SyncReport[] = [];
+  /** Kilitte iptali ertelenen oturumlar (jeton → personel). */
+  private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
   terminalId = '';
@@ -266,6 +268,31 @@ export class OfflineRuntime {
 
   setStaff(staff: { membershipId: string; name: string } | null) {
     this.staff = staff;
+  }
+
+  /**
+   * D1-13 ile POS-10a: kilitte personel oturumu sunucuda da biter (`POST
+   * /pos/terminal/logout`). Kişinin kuyrukta gönderilmemiş işi varsa ya da
+   * bağlantı yoksa iptal ertelenir; kuyruk o jetonla gönderilince / bağlantı
+   * gelince yapılır (yoksa kuyruk PIN beklerdi).
+   */
+  revokeOnLock(membershipId: string, token: string) {
+    this.revokes.set(token, membershipId);
+    void this.flushRevokes();
+  }
+
+  private async flushRevokes() {
+    if (this.conn.offline) return;
+    for (const [token, membershipId] of [...this.revokes]) {
+      if (this.outbox.entries().some((e) => e.membershipId === membershipId)) continue;
+      try {
+        await this.api(token).logout();
+      } catch (err) {
+        if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) continue; // sonra yeniden
+      }
+      this.revokes.delete(token);
+      if (this.tokens.get(membershipId) === token) this.tokens.forget(membershipId);
+    }
   }
 
   /**
@@ -555,6 +582,7 @@ export class OfflineRuntime {
         break;
       case 'drained':
         if (!this.conn.offline) void this.finishOutage();
+        void this.flushRevokes();
         this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), this.staff?.membershipId ?? null);
         break;
       case 'lines':

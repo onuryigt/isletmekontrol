@@ -75,7 +75,7 @@ export type SyncEvent =
   | { type: 'moved'; from: string; to: string; tempNumber: number; count: number }
   | { type: 'drained'; remaining: number };
 
-export type SendOutcome = { status: 'ok'; ticket: Ticket } | { status: 'queued'; entry: OutboxEntry | undefined };
+export type SendOutcome = { status: 'ok'; ticket: Ticket; /** Sunucu yanıtının tamamı (POS-4b `campaignChoices`, `undo` …). */ result?: TicketResult } | { status: 'queued'; entry: OutboxEntry | undefined };
 
 export interface SyncDeps {
   outbox: Outbox;
@@ -477,7 +477,7 @@ export class SyncEngine {
             const r = results.find((x) => x.opId === e.opId);
             const cur = this.d.outbox.find(e.seq);
             if (!r || !cur) continue;
-            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds);
+            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}) });
             else if (r.status === 'error' && r.error) await this.applyError(cur, r.error);
             else continue;
             changed = true;
@@ -544,7 +544,7 @@ export class SyncEngine {
           }
           res = await this.d.transport.command(e.ticketId, this.commandBody(e, k.version), token);
         }
-        await this.applyOk(e, res.ticket, !!res.duplicate, res.addedLineIds);
+        await this.applyOk(e, res.ticket, !!res.duplicate, res.addedLineIds, res);
       } catch (err) {
         const oe = toOpError(err);
         if (oe.status <= 0 || oe.status === 401) throw err;
@@ -554,7 +554,7 @@ export class SyncEngine {
     }
   }
 
-  private async applyOk(e: OutboxEntry, t: Ticket, duplicate: boolean, addedLineIds?: string[]) {
+  private async applyOk(e: OutboxEntry, t: Ticket, duplicate: boolean, addedLineIds?: string[], result?: TicketResult) {
     const prev = this.known.get(e.ticketId);
     if (e.kind === 'OPEN') {
       if (t.id !== e.ticketId) {
@@ -576,7 +576,7 @@ export class SyncEngine {
     this.d.onTicket(t);
     await this.d.outbox.remove(e.seq);
     this.d.onEvent({ type: 'sent', entry: e, ticket: t, duplicate });
-    this.settle(e.opId, { status: 'ok', ticket: t });
+    this.settle(e.opId, { status: 'ok', ticket: t, result });
   }
 
   private async retryLater(e: OutboxEntry, error: OpError) {

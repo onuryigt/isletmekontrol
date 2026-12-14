@@ -23,7 +23,9 @@ import { SignupPage } from './pages/auth/SignupPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 import { LegalPage } from './pages/legal/LegalPage';
 import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
+import { deliveryRoutes } from './pages/pos/routes';
 import { posAppRoute, posPanelRoutes } from './pages/pos/routes';
+import { pos6AppRoutes, pos6PanelRoutes } from './pages/pos/pos6Routes';
 import { LandingPage } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
 
@@ -34,6 +36,7 @@ const OvertimePage = lazy(() => import('./pages/panel/OvertimePage').then((m) =>
 const AttendancePanelPage = lazy(() => import('./pages/panel/AttendancePanelPage').then((m) => ({ default: m.AttendancePanelPage })));
 const KiosksPage = lazy(() => import('./pages/panel/KiosksPage').then((m) => ({ default: m.KiosksPage })));
 const KioskPage = lazy(() => import('./pages/kiosk/KioskPage').then((m) => ({ default: m.KioskPage })));
+const ConfirmTerminalPage = lazy(() => import('./pages/pos/TerminalQr').then(m => ({ default: m.ConfirmTerminalPage })));
 const QrScanPage = lazy(() => import('./pages/staff/QrScanPage').then((m) => ({ default: m.QrScanPage })));
 const BillingPage = lazy(() => import('./pages/panel/BillingPage').then((m) => ({ default: m.BillingPage })));
 const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) => ({ default: m.BranchesPage })));
@@ -386,6 +389,7 @@ export function AppRoutes() {
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
           {posPanelRoutes(RequirePermission)}
+          {pos6PanelRoutes(RequirePermission)}
           <Route path="finans/tedarikciler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="s" role="SUPPLIER" /></RequireAnyPermission>} />
           <Route path="finans/musteri-isletmeler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartiesPage key="c" role="CUSTOMER" /></RequireAnyPermission>} />
           <Route path="finans/cariler/:id" element={<RequireAnyPermission anyOf={LEDGER_READERS}><PartyDetailPage /></RequireAnyPermission>} />
@@ -458,8 +462,11 @@ export function AppRoutes() {
         <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
+        <Route path="/m/pos-giris" element={<Staff><ConfirmTerminalPage /></Staff>} />
         <Route path="/m/qr" element={<Staff><QrScanPage /></Staff>} />
         {posAppRoute}
+        {pos6AppRoutes}
+        {deliveryRoutes}
         <Route
           path="/kiosk"
           element={

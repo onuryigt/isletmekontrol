@@ -3,12 +3,21 @@
  * cihaz anahtarı `Authorization: Bearer ipt_...`, personel oturumu
  * `X-Pos-Session` başlığıyla gider.
  */
+import { API_BASE } from '../../config';
+import type { RequestList } from './approvals';
 import { ApiError, createApi } from '../../api/client';
-import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
+import type { ManualPromotion, SalePackage, StaffSession, TerminalHome, Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 import type { OpenBody, ReplayOp, ReplayResult } from './offline/sync';
 import type { SyncReport } from './offline/syncLog';
+
+export const POS_VERSION = 2;
+export interface TerminalWork {
+  tasks: { id: string; title: string; photoRequired: boolean; noteRequired: boolean; checklist: unknown[] }[];
+  present: number; onBreak: number; start: boolean;
+}
+export interface LoginQr { token: string; svg: string; expiresAt: string }
 
 const NO_ACCOUNT = { account: false } as const;
 
@@ -21,13 +30,45 @@ export interface PosApiDeps {
 export type CommandBody = TicketCommand & { clientOpId: string; version: number; offline?: true; clientAt?: string };
 
 export function createPosApi(deps: PosApiDeps) {
-  const api = createApi({ getToken: deps.getDeviceToken, getAccountId: () => null, fetchImpl: deps.fetchImpl });
+  const api = createApi({
+    getToken: deps.getDeviceToken, getAccountId: () => null,
+    fetchImpl: async (input, init) => {
+      const res = await (deps.fetchImpl ?? fetch)(input, init);
+      if (res.status === 426) window.dispatchEvent(new Event('pos-update-required'));
+      return res;
+    },
+  });
   const staff = () => {
     const s = deps.getSessionToken();
     const headers: Record<string, string> = s ? { 'X-Pos-Session': s } : {};
+    headers['X-Pos-Version'] = String(POS_VERSION);
     return { ...NO_ACCOUNT, headers };
   };
   return {
+    delivery: {
+      get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
+      post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),
+      menu: (channel: string) => api.get<SalePackage>('/pos/menu/terminal?channel=' + encodeURIComponent(channel), staff()),
+    },
+    logout: () => api.post('/pos/terminal/logout', {}, staff()),
+    qr: () => api.post<LoginQr>('/pos/terminal/qr', {}, NO_ACCOUNT),
+    consume: (token: string) => api.post<StaffSession | { pending: true }>('/pos/terminal/qr/session', { token }, NO_ACCOUNT),
+    work: () => api.get<TerminalWork>('/pos/terminal/work', staff()),
+    clockIn: () => api.post('/pos/terminal/clock-in', {}, staff()),
+    complete: (id: string, note: string) => api.post('/pos/terminal/tasks/' + id + '/complete', { done: true, note }, staff()),
+    photo: async (id: string, file: File) => {
+      const form = new FormData();
+      form.append('photo', file);
+      const response = await (deps.fetchImpl ?? fetch)(API_BASE + '/pos/terminal/tasks/' + id + '/photos', {
+        method: 'POST', headers: { ...staff().headers, Authorization: 'Bearer ' + deps.getDeviceToken() }, body: form,
+      });
+      if (!response.ok) throw new Error('Fotoğraf yüklenemedi.');
+    },
+    approvals: () => api.get<RequestList>('/pos/terminal/approvals', staff()),
+    requestApproval: (id: string, body: CommandBody) => api.post<{ id: string }>('/pos/terminal/approvals/ticket/' + id, body, staff()),
+    withdraw: (id: string) => api.post('/pos/terminal/approvals/' + id + '/withdraw', {}, staff()),
+    decide: (id: string, decision: string, note: string) => api.post('/pos/terminal/approvals/' + id + '/decision', { decision, note }, staff()),
+    pinDecision: (id: string, approval: { membershipId: string; pin: string }) => api.post('/pos/terminal/approvals/' + id + '/pin', approval, staff()),
     pair: (code: string) => api.post<{ deviceToken: string; terminal: { id: string; name: string; branchName: string; businessName: string } }>('/pos/terminal/pair', { code }, NO_ACCOUNT),
     home: () => api.get<TerminalHome>('/pos/terminal', NO_ACCOUNT),
     login: (membershipId: string, pin: string) => api.post<StaffSession>('/pos/session', { membershipId, pin }, NO_ACCOUNT),
@@ -59,7 +100,13 @@ export function createPosApi(deps: PosApiDeps) {
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
+    // ---- POS-4b ----
+    /** Elle seçilebilen kampanyalar; `ticketId` ile her biri için uygulanır mı ve neden. */
+    promotions: (ticketId?: string | null) => api.get<{ promotions: ManualPromotion[] }>(`/pos/terminal/promotions${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
+    kitchenGet: <T>(path: string) => api.get<T>('/pos/' + path, staff()),
+    kitchenPost: <T>(path: string, body?: unknown) => api.post<T>('/pos/' + path, body, staff()),
+    streamFetch: deps.fetchImpl,
     streamHeaders: (): Record<string, string> => {
       const h: Record<string, string> = {};
       const t = deps.getDeviceToken();
@@ -101,7 +148,8 @@ export function classifyPosError(err: unknown): PosErrorKind {
   if (!(err instanceof ApiError)) return err instanceof TypeError ? 'network' : 'other';
   if (err.status === 0) return 'network';
   if (err.code === 'POS_TERMINAL_NOT_PAIRED') return 'unpaired';
-  if (err.code === 'POS_SESSION_REQUIRED') return 'session';
+  // POS-10a: cihazdaki çevrimdışı PIN kaydının hataları (kayıt yok, süresi doldu) oturum düşmesi değildir.
+  if (err.code === 'POS_SESSION_REQUIRED' || (err.status === 401 && err.code !== 'POS_PIN_INVALID' && err.code !== 'POS_QR_EXPIRED' && !err.code?.startsWith('POS_OFFLINE_'))) return 'session';
   if (err.code === 'MODULE_DISABLED') return 'module';
   if (err.code === 'ACCOUNT_READ_ONLY' || err.code === 'ACCOUNT_SUSPENDED' || err.code === 'POS_BRANCH_CLOSED' || err.code === 'POS_NOT_ALLOWED') return 'blocked';
   return 'other';

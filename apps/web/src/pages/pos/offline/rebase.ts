@@ -60,7 +60,12 @@ export type RebaseDecision =
 export const ADDITIVE_COMMANDS = new Set<TicketCommand['type']>(['ADD_ITEM', 'SET_CUSTOMER', 'SET_TICKET_NOTE', 'SET_INFO', 'SET_STAGE', 'DISCARD']);
 /** Kalem komutları: hedef kalem duruyor ve hali değişmemişse yeniden gönderilir. */
 export const LINE_COMMANDS = new Set<TicketCommand['type']>(['SET_QUANTITY', 'UPDATE_LINE', 'SET_NOTE', 'REMOVE_LINE']);
-/** Kesikken kuyruğa alınabilen komutlar (§8). Diğerleri internet ister. */
+/**
+ * Kesikken kuyruğa alınabilen komutlar (§8). Liste bir İZİN listesidir: burada
+ * olmayan her komut (POS-4 işlemleri; POS-4b kampanya/kupon ve geri al; POS-6
+ * mutfağa gönder, marş, yeniden bas, servis edildi, hesap fişi, çağrı numarası;
+ * POS-10c uzaktan onay) yalnız çevrimiçi gider ve kesikken "İnternet gerekli" der.
+ */
 export const QUEUEABLE_COMMANDS = new Set<TicketCommand['type']>([...ADDITIVE_COMMANDS, ...LINE_COMMANDS]);
 
 /** Bir hata nesnesini (ApiError ya da replay sonucu) sade biçime çevirir. */
