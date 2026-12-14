@@ -16,6 +16,8 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN npm ci --workspace apps/api --include-workspace-root=false --no-audit --no-fund
 COPY apps/api apps/api
+# tsc derlemesi varsayılan ~2 GB yığını aşıyor; yalnız derleme aşamasında artırılır.
+ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN npm run prisma:generate -w apps/api && npm run build -w apps/api
 
 # --- migration (tek seferlik iş) ---
