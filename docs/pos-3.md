@@ -240,8 +240,8 @@ alınmadı: bizde cihaz eşleme kodu + personel PIN'i.
   eklenebilir.
 - Hareketsizlik kilidi Kardo'nun 10–180 sn aralığını kapsar; POS-1'in 5 dk
   varsayılanı korunsun diye üst sınır 3600 sn, 0 = kapalı.
-- Anomali eşiği 12 saat sabit (ayar değil); gerekirse POS-8 gün sonu
-  ayarlarıyla ayarlanabilir yapılır. Sayaç yalnız ürün için (seçenek ikili);
+- Anomali eşiği varsayılan 12 saat; geriye dönük düzeltmede ayar oldu
+  (`staleMinutes`). Sayaç yalnız ürün için (seçenek ikili);
   set menü bileşeni sayacı düşürmez, yalnız tükendi işaretine bakar.
 - Satış yapmayan roller (müşteri ekranı, mutfak ekranı, kiosk, köprü) bu
   aşamada yalnız rol ekranı gösterir; ekranları POS-6/POS-7/POS-10'da.
@@ -320,6 +320,10 @@ Kapananlar (eski "bilinen eksikler" dahil):
   tazeleme) verir ve öbür süreçlere `resync` iletisi gönderir.
   `POS_EVENTS_BRIDGE=off` köprüyü kapatır; bağlantı adresi
   `POS_EVENTS_DATABASE_URL` → `APP_DATABASE_URL` → `DATABASE_URL`.
+- **Uzun açık eşiği (C·P3-17, Y-7 ilk parça):** `staleMinutes` ayarı
+  (60–2880 dk, varsayılan 720 = 12 sa; işletme → profil → terminal). Masa
+  kartı, açık adisyonlar ve "Uyarılı" süzgeci eşiği buradan alır. Panel dikkat
+  listesi (`POS_LONG_OPEN`) POS-8'de.
 - **Renk tabanı (D3-13):** `colorBase` işletme ayarı (`LAST_ORDER` varsayılan,
   Kardo gibi son siparişten; `OPENED` açılıştan) ve bölüm ayarı
   (`PosArea.colorBase`, boş: işletme). "Hesap istendi" ve "ödeme alınıyor"

@@ -253,4 +253,15 @@ describe('POS-3 salon ekleri (geriye dönük)', () => {
     expect((await putSettings({ colorBase: 'FIRST' }).expect(400)).body.code).toBe('POS_SETTINGS_INVALID');
     await putSettings({ colorBase: null }).expect(200);
   });
+
+  it('C·P3-17: uzun açık adisyon eşiği işletme ayarı (varsayılan 720 dk, 60–2880), terminale iner', async () => {
+    const cfg = async () => (await W().get('/pos/terminal/settings').expect(200)).body.settings;
+    expect((await cfg()).staleMinutes).toBe(720);
+    expect((await putSettings({ staleMinutes: 30 }).expect(400)).body.code).toBe('POS_SETTINGS_INVALID');
+    expect((await putSettings({ staleMinutes: 3000 }).expect(400)).body.code).toBe('POS_SETTINGS_INVALID');
+    await putSettings({ staleMinutes: 120 }).expect(200);
+    expect((await cfg()).staleMinutes).toBe(120);
+    await putSettings({ staleMinutes: null }).expect(200);
+    expect((await cfg()).staleMinutes).toBe(720);
+  });
 });

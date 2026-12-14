@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { SalePackage, StaffSession, TerminalHome, Ticket } from '../../lib/pos';
-import { colorFor, DEFAULT_SETTINGS, type FloorTable, type FloorTicket, type FloorView, isMine, type TerminalSettings, timerMinutes } from '../../lib/posFloor';
+import { colorFor, DEFAULT_SETTINGS, type FloorTable, type FloorTicket, type FloorView, isMine, type TerminalSettings, ticketWarnings, timerMinutes, warningText } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, type Route } from '../../test/fakeApi';
@@ -179,6 +179,16 @@ describe('renk tabanı ve "Benim masalarım" (posFloor)', () => {
     expect(isMine(table({}), 'm-ayse')).toBe(false);
   });
 
+  it('uzun açık eşiği ayardan (C·P3-17): varsayılan 12 sa, 2 sa seçilince 3 saatlik adisyon uyarılı', () => {
+    const t = { openedAt: '2026-12-13T12:00:00Z', total: 100, itemCount: 1 };
+    expect(ticketWarnings(t, at(180))).toEqual([]);
+    expect(ticketWarnings(t, at(180), 120)).toEqual(['STALE']);
+    expect(ticketWarnings(t, at(12 * 60))).toEqual(['STALE']);
+    expect(warningText('STALE')).toBe('12 saatten uzun açık');
+    expect(warningText('STALE', 120)).toBe('2 saatten uzun açık');
+    expect(warningText('STALE', 90)).toBe('1 sa 30 dk üstü açık');
+  });
+
   it('tükendi işareti: kim ve ne zaman', () => {
     const n = Date.parse('2026-12-13T15:00:00');
     expect(markText({ setByName: 'Selin Sorumlu', createdAt: new Date('2026-12-13T14:32:00').toISOString() }, n)).toBe('Selin Sorumlu · bugün 14:32');
@@ -267,6 +277,19 @@ describe('tükendi masa planından (D3-8)', () => {
     renderPos(baseRoutes(cfgOf({}, { takeover: false, stockOut: false, assignWaiter: false }), () => floorOf([table({})])));
     await screen.findByRole('button', { name: /^Masa 1, Boş/ });
     expect(screen.queryByRole('button', { name: 'Tükendi' })).not.toBeInTheDocument();
+  });
+});
+
+describe('uzun açık eşiği satış ekranında (C·P3-17)', () => {
+  it('işletme eşiği 2 saatken 3 saattir açık masa uyarılı; açık adisyonlarda metin eşiği söyler', async () => {
+    renderPos(baseRoutes(cfgOf({ staleMinutes: 120 }), () => floorOf([table({ id: 'tb-2', name: 'Masa 2', tickets: [fticket({ tableId: 'tb-2', openedAt: ago(180) })] })])));
+    expect(await screen.findByRole('button', { name: /^Masa 2, .*uyarı: 2 saatten uzun açık/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('complementary', { name: 'Açık adisyonlar' })).getByText('2 saatten uzun açık')).toBeInTheDocument();
+  });
+  it('varsayılan 12 saatte aynı masa uyarısız', async () => {
+    renderPos(baseRoutes(cfgOf({}), () => floorOf([table({ id: 'tb-2', name: 'Masa 2', tickets: [fticket({ tableId: 'tb-2', openedAt: ago(180) })] })])));
+    const card = await screen.findByRole('button', { name: /^Masa 2, / });
+    expect(card.getAttribute('aria-label')).not.toMatch(/uyarı/);
   });
 });
 

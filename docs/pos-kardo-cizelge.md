@@ -1305,11 +1305,11 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - Müşteri Adı ve Sayısı Ekle / Müşteri Sayısı Tanımla — **VAR** — açılış penceresi ve adisyonda kişi çipine dokununca `SET_INFO` (`TableContext.tsx:74`, `SaleScreen.tsx:430,730-739`); e2e `pos-tables:177`
   - Adisyona İsim Ver — **VAR** (D3-7) — "Ad ver" çipi ayardan bağımsız (`apps/web/src/pages/pos/TableContext.tsx`), pencere adı her zaman sorar; test `apps/web/src/pages/pos/PosSalonExtras.test.tsx` "Ad ver çipi ad penceresini açar ve SET_INFO gönderir". POS-4 dalında karşılığı yok (grep).
   - Başka personele ata — **VAR** — garson çipi → WaiterDialog, `SET_WAITER` (`TableContext.tsx:80`, `SaleScreen.tsx:447`)
-  - Masa Taşı — **PLANLI (POS-4)** — plan:521-523 ("masa taşıma, masa birleştirme, kalem taşıma"); bugün yok
-  - Masa Birleştir — **PLANLI (POS-4)** — plan:521-523; bugün yok
+  - Masa Taşı — **VAR** (POS-4, #111 main'de) — `MOVE_TABLE` / `MOVE_LINES` (`apps/api/src/pos/ticket-ops.ts`), `apps/web/src/pages/pos/TableMoveDialogs.tsx`; e2e `apps/api/test/pos-merge-move.e2e-spec.ts`
+  - Masa Birleştir — **VAR** (POS-4) — `MERGE` (`ticket-ops.ts`), `TableMoveDialogs.tsx`; e2e `pos-merge-move`
   - Para Çekmecesini Aç — **PLANLI (POS-6, POS-8)** — plan:670, 949 (KP-76); bugün yok
 - Bizdeki fazlası: "Hesap iste" (durum `BILL`, masa kartında görünür), "Temizle", "Kaydet" (ayara göre yönlendirir) alt düğmeleri (`TableContext.tsx:112-119`); adisyon başlığında bölüm, durum, süre (`TableContext.tsx`).
-- Bugün kazanan: **Kardo** — taşı / birleştir (POS-4) ve çekmece (POS-6/8) PLANLI; adisyona sonradan ad VAR (D3-7). Çipler 36 px'e büyütüldü.
+- Bugün kazanan: **Kardo** — taşı / birleştir artık VAR (POS-4 main'de), adisyona sonradan ad VAR (D3-7); kalan tek madde para çekmecesi PLANLI (POS-6/8). Çipler 36 px'e büyütüldü.
 - Kazanmak için iş: (1) POS-4: taşı/birleştir/ürün taşı (`docs/pos-3.md:268-272` notları hazır); (2) POS-6/8: çekmece; (3) adisyon başlığında "Ad ver" çipini ayardan bağımsız göstermek (tek satır değişiklik: `askName` koşulunu kaldırmak).
 - Kullanılabilirlik: Kardo'da işlemler ⋮ menüsünde gizli; bizde kişi/ad/garson çip olarak başlıkta, tek dokunuşla açılır (Kardo: ⋮ + öğe = 2 dokunuş). Çipler `MUI Chip size="small"` (~24 px yükseklik) — dokunmatik hedef küçük.
 
@@ -1394,7 +1394,7 @@ Tarayıcıda bakılmadı; kullanılabilirlik yargıları kod ve bileşen testler
   - (Kardo'da madde yok: 19 saat açık, eksi toplamlı adisyon uyarısız duruyor)
 - Bizdeki fazlası: 12 saatten uzun açık, eksi toplam, kalemli ama sıfır toplam adisyon masa kartında ve açık adisyonlar listesinde uyarı rozeti; liste görünümünde "Uyarılı (n)" süzgeci (`W/lib/posFloor.ts:421-437`, `FloorScreen.tsx:107,228,485,547`); web `PosTables.test.tsx:75,81`.
 - Bugün kazanan: **biz** — Kardo'da karşılığı yok, bizde görünür.
-- Kazanmak için iş: eşik sabit 12 sa (`STALE_MINUTES`); ayar yapılması POS-8 adayı (`docs/pos-3.md:243-244`). Rozetin sunucu tarafı yok (yalnız istemci hesabı) — panel raporunda da gösterilmesi.
+- Kazanmak için iş: eşik sabit 12 sa (`STALE_MINUTES`); ayar yapılması POS-8 adayı (`docs/pos-3.md:243-244`). Rozetin sunucu tarafı yok (yalnız istemci hesabı) — panel raporunda da gösterilmesi. → **Eşik ayarı yapıldı** (Y-7 ilk parça): işletme/profil/terminal ayarı `staleMinutes` (60–2880 dk, varsayılan 720; `apps/api/src/pos/settings.ts`, panel "Uzun açık adisyon uyarısı"), rozet ve "Uyarılı" süzgeci eşiği ayardan alır (`apps/web/src/lib/posFloor.ts` `ticketWarnings`, `warningText`); testler `apps/web/src/pages/pos/PosSalonExtras.test.tsx` "uzun açık eşiği…", e2e `apps/api/test/pos-salon-extras.e2e-spec.ts` "C·P3-17". Panel dikkat listesi `POS_LONG_OPEN` ve ikram oranı uyarısı Y-7'nin kalanı: **POS-8**. §7.1'deki Kardo panel uyarısı F·P-01'de sayılı; C·P3-17'de "eşik sabit" gerekçesi kalktı, blok **biz**.
 - Kullanılabilirlik: rozet kartta simge (uyarı üçgeni), `aria-label`'da "uyarı: 12 saatten uzun açık" metni; uyarı simgesi `aria-hidden` olan bir kümede, metin etikette — ekran okuyucu için doğru.
 
 ##### C·P3-18 Terminal türleri ve köprü terminal ("Terminal Ayarları")
@@ -4703,6 +4703,8 @@ madde yok ya da yeni madde VAR.
 **Yoruma bağlı:** C·P3-17. Panel uyarısı F·P-01'de sayıldı. C·P3-17'ye
 yazılırsa blok "biz"den Kardo'ya geçer (eşik sabit, panelde yok). Y-7 bu
 riski kapatır.
+(d1d geriye dönük: eşik artık işletme ayarı `staleMinutes`; kalan panel dikkat
+listesi POS-8. Satış ekranı bloğu C·P3-17 **biz**.)
 
 #### 7.6.2 Yeni toplamlar
 

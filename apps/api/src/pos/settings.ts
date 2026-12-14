@@ -87,6 +87,11 @@ export interface PosSettingsValues {
    * aynı, K kod/A:145), OPENED masanın açılışından. Bölüm kendi tabanını seçebilir.
    */
   colorBase: ColorBase;
+  /**
+   * C·P3-17 / Y-7 ilk parça: "uzun süre açık" adisyon eşiği (dakika). Masa
+   * kartında ve açık adisyonlarda uyarı rozeti; panel dikkat listesi POS-8.
+   */
+  staleMinutes: number;
 }
 
 export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
@@ -124,6 +129,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnDiscount: false,
   noteOnPriceChange: false,
   colorBase: 'LAST_ORDER',
+  staleMinutes: 720,
 };
 
 export type SettingKey = keyof PosSettingsValues;
@@ -137,6 +143,9 @@ export class SettingsError extends Error {
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const MAX_LOCK_SEC = 3600;
+/** Uzun açık adisyon eşiği sınırları (dk): 1–48 saat. */
+export const STALE_MIN = 60;
+export const STALE_MAX = 2880;
 
 /** Renk kuralları: 1–10 kural, dakika 0–1440 tekil, renk #RRGGBB; dakikaya göre sıralı döner. */
 export function normalizeColorRules(raw: unknown): ColorRule[] {
@@ -179,6 +188,9 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.');
       }
+      out[key] = v;
+    } else if (key === 'staleMinutes') {
+      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError('Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.');
       out[key] = v;
     } else if (ENUMS[key]) {
       if (typeof v !== 'string' || !ENUMS[key]!.includes(v)) throw new SettingsError(`Geçersiz değer: ${k}`);

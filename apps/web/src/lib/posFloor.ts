@@ -66,6 +66,8 @@ export interface PosSettingsValues {
   noteOnPriceChange: boolean;
   /** D3-13: renk zamanlayıcısı tabanı (son sipariş ya da açılış). */
   colorBase: ColorBase;
+  /** C·P3-17: "uzun süre açık" adisyon eşiği (dk), 60–2880. */
+  staleMinutes: number;
 }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
@@ -102,6 +104,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   noteOnDiscount: false,
   noteOnPriceChange: false,
   colorBase: 'LAST_ORDER',
+  staleMinutes: 720,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
@@ -120,6 +123,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'myTablesTab', label: '"Benim masalarım" sekmesi', hint: 'Giriş yapan personelin garsonu olduğu masalar.', group: 'Masa' },
   { key: 'showWaiterOnCard', label: 'Masa kartında garson adı', group: 'Masa' },
   { key: 'colorRules', label: 'Renk zamanlayıcısı', hint: 'Masada geçen süreye göre kart rengi (son siparişten ya da açılıştan, aşağıdaki ayar). Bölüm kendi kuralını tanımlayabilir.', group: 'Masa' },
+  { key: 'staleMinutes', label: 'Uzun açık adisyon uyarısı', hint: 'Bu süreden uzun açık kalan adisyon masa kartında ve açık adisyonlarda uyarıyla işaretlenir ("Uyarılı" süzgeci).', group: 'Masa' },
   { key: 'colorBase', label: 'Renk zamanlayıcısı neye göre saysın', hint: 'Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.', group: 'Masa' },
   { key: 'layout', label: 'Ekran yerleşimi', group: 'Cihaz' },
   { key: 'showImages', label: 'Ürün görseli göster', hint: 'Ürün görseli kataloğa eklendiğinde.', group: 'Cihaz' },
@@ -503,10 +507,16 @@ export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
   ZERO: 'Kalemli ama toplam sıfır',
 };
 
-/** Adisyon anomalisi: çok uzun açık, eksi toplam, kalemli ama sıfır toplam. */
-export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number): TicketWarning[] {
+/** C·P3-17: eşik seçenekleri (dk) ve etiket. */
+export const STALE_CHOICES = [120, 240, 360, 480, 720, 960, 1440, 2880] as const;
+export const staleText = (min: number) => (min % 60 ? durationText(min) : `${min / 60} saat`);
+/** Uyarı metni; uzun açık eşiği ayardan. */
+export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w !== 'STALE' ? TICKET_WARNING_LABEL[w] : staleMin % 60 ? `${durationText(staleMin)} üstü açık` : `${staleMin / 60} saatten uzun açık`);
+
+/** Adisyon anomalisi: çok uzun açık (eşik ayardan), eksi toplam, kalemli ama sıfır toplam. */
+export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {
   const out: TicketWarning[] = [];
-  if ((minutesSince(t.openedAt, now) ?? 0) >= STALE_MINUTES) out.push('STALE');
+  if ((minutesSince(t.openedAt, now) ?? 0) >= staleMin) out.push('STALE');
   if (t.total < 0) out.push('NEGATIVE');
   else if (t.total === 0 && t.itemCount > 0) out.push('ZERO');
   return out;
@@ -528,14 +538,14 @@ export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: 'Tümü', 
 const STATE_ORDER: Record<TableState, number> = { PAYING: 0, BILL: 1, OPEN: 2, WAITING: 3, DIRTY: 4, EMPTY: 5 };
 
 /** Liste görünümü süzgeci ve sıralaması (kararlı: eşitlikte yerleşim sırası). */
-export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSort, filter: TableFilter, now: number): T[] {
+export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSort, filter: TableFilter, now: number, staleMin: number = STALE_MINUTES): T[] {
   const st = (r: T) => tableState(r.t.tickets, r.t.dirtyAt);
   const kept = rows.filter((r) => {
     const s = st(r);
     if (filter === 'OPEN') return r.t.tickets.length > 0;
     if (filter === 'EMPTY') return s === 'EMPTY' || s === 'DIRTY';
     if (filter === 'BILL') return s === 'BILL' || s === 'PAYING';
-    if (filter === 'ALERT') return r.t.tickets.some((x) => ticketWarnings(x, now).length > 0);
+    if (filter === 'ALERT') return r.t.tickets.some((x) => ticketWarnings(x, now, staleMin).length > 0);
     return true;
   });
   if (sort === 'DEFAULT') return kept;
