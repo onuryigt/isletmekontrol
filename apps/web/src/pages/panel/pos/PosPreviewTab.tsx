@@ -19,7 +19,7 @@ import { SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
 import type { MenuAdmin, SaleCategory, SaleItem } from '../../../lib/pos';
-import { readCatalogPref, writeCatalogPref } from '../../../lib/posD1b';
+import { readCatalogPref, useCatalogPrefKey, writeCatalogPref } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { ErrorAlert } from '../../../components/common';
@@ -72,6 +72,8 @@ export function PosPreviewTab({
   onReorder,
   onAddCategory,
   onEditCategory,
+  onCopyCategory,
+  onArchiveCategory,
 }: {
   menu: MenuAdmin;
   canEdit?: boolean;
@@ -86,6 +88,8 @@ export function PosPreviewTab({
   /** "+ Kategori" ve seçili kategoriyi düzenleme/taşıma (üst kategori). */
   onAddCategory?(): void;
   onEditCategory?(id: string): void;
+  onCopyCategory?(c: MenuAdmin['categories'][number]): void;
+  onArchiveCategory?(c: MenuAdmin['categories'][number]): void;
 }) {
   const ds = useDs();
   const copy = useAccountMutation((api, id: string) => api.post(`/pos/menu/items/${id}/copy`, {}), POS_MENU_INVALIDATE);
@@ -95,17 +99,20 @@ export function PosPreviewTab({
   const [category, setCategory] = useState(ALL);
   const [sub, setSub] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [editMode, setEditMode] = useState(() => canEdit && !!readCatalogPref().editPreview);
+  const prefKey = useCatalogPrefKey();
+  const [editMode, setEditMode] = useState(() => canEdit && !!readCatalogPref(prefKey).editPreview);
   const searchRef = useRef<HTMLInputElement>(null);
   const pkg = useMemo(() => previewPackage(menu, branchId || undefined), [menu, branchId]);
   const nav = useMemo(() => catalogNav(pkg.categories), [pkg]);
   const names = useMemo(() => new Map(pkg.categories.map((c) => [c.id, c.name])), [pkg]);
   const visible = useMemo(() => filterItems(pkg.items, category, query, { sub, hidden: nav.hidden }), [pkg, category, query, sub, nav]);
   const hiddenCount = nav.hidden.size;
+  const selected = menu.categories.find((c) => c.id === (sub ?? category) && !c.archived);
   const editing = canEdit && editMode;
   const toggleEdit = (v: boolean) => {
+    setQuery('');
     setEditMode(v);
-    writeCatalogPref({ editPreview: v });
+    writeCatalogPref(prefKey, { editPreview: v });
   };
 
   return (
@@ -139,10 +146,20 @@ export function PosPreviewTab({
               Kategori
             </Button>
           )}
-          {onEditCategory && category !== ALL && (
+          {onEditCategory && selected && (
             <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => onEditCategory(sub ?? category)} sx={{ minHeight: 40 }}>
               {names.get(sub ?? category) ?? 'Kategori'}: düzenle ya da taşı
             </Button>
+          )}
+          {selected && onCopyCategory && onArchiveCategory && (
+            <RowMenu label={`${selected.name} kategorisi işlemleri`} actions={[
+              { label: 'Kopyala', onClick: () => onCopyCategory(selected) },
+              { label: 'Arşivle', danger: true, onClick: () => {
+                onArchiveCategory(selected);
+                setSub(null);
+                setCategory(ALL);
+              } },
+            ]} />
           )}
         </Stack>
       )}

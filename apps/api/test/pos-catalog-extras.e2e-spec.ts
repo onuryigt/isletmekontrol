@@ -35,7 +35,7 @@ describe('POS-1b katalog ekleri', () => {
   const item = async (body: Record<string, unknown>) => (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, ...body }).expect(201)).body;
   const openTicket = async () => (await T().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
   const priceChanges = async (name: string) =>
-    (await db.query(`SELECT branch_id, old_price, new_price, reason, (changed_at AT TIME ZONE 'UTC') AS changed_at FROM sale_price_changes WHERE account_id = $1 AND product_name = $2 ORDER BY changed_at, branch_id`, [A.accountId, name])).rows;
+    (await db.query(`SELECT branch_id, old_price, new_price, reason, changed_at AT TIME ZONE 'UTC' AS changed_at FROM sale_price_changes WHERE account_id = $1 AND product_name = $2 ORDER BY changed_at, branch_id`, [A.accountId, name])).rows;
 
   beforeAll(async () => {
     uploadDir = mkdtempSync(join(tmpdir(), 'pos-gorsel-'));
@@ -228,7 +228,7 @@ describe('POS-1b katalog ekleri', () => {
 
     // Zaman ilerlesin: kayıtların zamanı geçmişe çekilir (sütun saat dilimsiz UTC: ISO metin gönderilir, yerel saat değil).
     const past = new Date(Date.now() - 60_000);
-    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = $2 WHERE item_id = $1 AND cancelled_at IS NULL`, [tost.id, past.toISOString()]);
+    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = $2::timestamptz AT TIME ZONE 'UTC' WHERE item_id = $1 AND cancelled_at IS NULL`, [tost.id, past.toISOString()]);
     const t = await openTicket();
     const r = await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: tost.id });
     expect(r.ticket.lines[0]).toMatchObject({ unitPrice: 12_000 });
@@ -269,7 +269,7 @@ describe('POS-1b katalog ekleri', () => {
         .send({ businessId: A.businessId, priceReason: 'Yıllık zam', items: [{ id: a.id, price: 1_750 }, { id: b.id, taxRateBp: 2000 }, { id: c.id, price: 5_000, taxRateBp: 1000 }] })
         .expect(200)
     ).body;
-    expect(r).toMatchObject({ updated: 2, scheduled: 0, unchanged: 1, batchId: expect.any(String) });
+    expect(r).toEqual({ updated: 2, scheduled: 0, unchanged: 1, batchId: expect.any(String) });
     const m = await menu();
     expect(m.items.find((i: any) => i.id === a.id)).toMatchObject({ price: 1_750 });
     expect(m.items.find((i: any) => i.id === b.id)).toMatchObject({ price: 2_000, taxRateBp: 2000 });
@@ -279,7 +279,7 @@ describe('POS-1b katalog ekleri', () => {
     ]);
     const later = new Date(Date.now() + 86_400_000).toISOString();
     const s = (await api(A).put('/pos/menu/items/bulk').send({ businessId: A.businessId, effectiveFrom: later, items: [{ id: c.id, price: 5_500 }] }).expect(200)).body;
-    expect(s).toMatchObject({ updated: 0, scheduled: 1, unchanged: 0, batchId: expect.any(String) });
+    expect(s).toEqual({ updated: 0, scheduled: 1, unchanged: 0, batchId: expect.any(String) });
     expect((await menu()).items.find((i: any) => i.id === c.id)).toMatchObject({ price: 5_000, scheduledPrices: [expect.objectContaining({ price: 5_500, branchId: null })] });
     const bItem = (await api(B, B).post('/pos/menu/items').send({ businessId: B.businessId, name: 'Yabancı', price: 100 }).expect(201)).body;
     await api(A).put('/pos/menu/items/bulk').send({ businessId: A.businessId, items: [{ id: bItem.id, price: 1 }] }).expect(400);

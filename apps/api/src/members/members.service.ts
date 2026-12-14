@@ -247,7 +247,7 @@ export class MembersService {
         const problem = pinProblem(dto.posPin);
         if (problem) throw new BadRequestException({ statusCode: 400, code: 'POS_PIN_WEAK', message: problem });
         if (!role.permissions.some((p) => p.permission === 'POS_SELL')) throw new BadRequestException('Bu rolde satış ekranı yetkisi yok; PIN yalnız "Satış ekranında satış yap" izni olan rolle verilir.');
-        if (!(units.length ? this.unitsCovered(access, 'POS_MANAGE', units) : access.has('POS_MANAGE'))) throw new ForbiddenException('Bu birimlerde satış ekranı PIN\'i belirleme yetkiniz yok.');
+        if (!this.unitsCovered(access, 'POS_MANAGE', units)) throw new ForbiddenException('Bu birimlerde satış ekranı PIN\'i belirleme yetkiniz yok.');
         posPinHash = await hashPassword(dto.posPin);
       }
       const { secret, secretHash } = newInvitationSecret();
@@ -315,7 +315,7 @@ export class MembersService {
       if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
         throw new ForbiddenException('Bu daveti iptal etme yetkiniz yok.');
       }
-      await tx.invitation.update({ where: { id }, data: { revokedAt: new Date() } });
+      await tx.invitation.update({ where: { id }, data: { revokedAt: new Date(), posPinHash: null } });
       await audit(tx, access, { action: 'invitation.revoked', entityType: 'Invitation', entityId: id, meta: { email: inv.email } });
       return { revoked: true };
     });

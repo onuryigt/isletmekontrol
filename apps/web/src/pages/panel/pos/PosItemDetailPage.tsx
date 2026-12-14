@@ -87,7 +87,7 @@ export function PosItemDetailPage() {
     );
   }
   const item = found.items.find((i) => i.id === id)!;
-  return <ItemDetail menu={found} item={item} />;
+  return <ItemDetail key={item.id} menu={found} item={item} />;
 }
 
 function BackLink({ to, label }: { to: string; label: string }) {
@@ -116,7 +116,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
 
   return (
     <>
-      <BackLink to={category ? categoryPath(category.id) : POS_PATHS.catalog} label={category ? `${category.name} kategorisi` : 'Satış kataloğu'} />
+      <BackLink to={category ? categoryPath(category.id, businessId) : `${POS_PATHS.catalog}?isletme=${businessId}&gorunum=urunler`} label={category ? `${category.name} kategorisi` : 'Satış kataloğu'} />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 3 }} justifyContent="space-between" alignItems={{ md: 'flex-start' }}>
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -212,7 +212,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
 export function SalesCard({ itemId, unit }: { itemId: string; unit: string }) {
   const ds = useDs();
   const q = useItemSales(itemId);
-  const days = useMemo(() => (q.data ? fillDays(q.data.daily, q.data.days) : []), [q.data]);
+  const days = useMemo(() => (q.data ? fillDays(q.data.daily, q.data.days, q.data.today ? new Date(`${q.data.today}T00:00:00Z`) : undefined) : []), [q.data]);
   const max = Math.max(1, ...days.map((d) => d.quantity));
   return (
     <SectionCard title="Son 30 gün satış" subtitle="Tamamlanan fişlerden, iadeler düşülmüş; gün gün adet.">
@@ -318,6 +318,8 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
       {row('KDV', taxLabel(item.taxRateBp))}
       {row('Rapor kategorisi', report?.name ?? 'Seçilmedi')}
       {row('Satış birimi', SALE_UNIT_LABEL[item.saleUnit])}
+      {item.openPrice && row('Açık fiyat', 'Satış sırasında sorulur')}
+      {row('Paket servis fiyatı', item.deliveryPrices?.map((p) => `${branchName(p.branchId)} · ${fmtMoney(p.price)}`).join(', ') || 'Şube fiyatı geçerli')}
       {row('Diğer diller', Object.entries(item.nameI18n ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ') || 'Yok')}
       {row('Son değişiklik', `${fmtDateTime(item.updatedAt)}${item.updatedByName ? `, ${item.updatedByName}` : ''}`)}
       <Typography variant="body2" fontWeight={600} sx={{ mt: 2, mb: 0.5 }}>
@@ -598,4 +600,3 @@ export function BarcodesCard({ businessId, item, canEdit }: { businessId: string
     </SectionCard>
   );
 }
-

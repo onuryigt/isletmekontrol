@@ -374,7 +374,7 @@ export class AuthService {
             })),
           });
         }
-        await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date() } });
+        await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date(), posPinHash: null } });
         // D1b: davette belirlenen satış ekranı PIN'i kişiye geçer.
         if (inv.posPinHash) await tx.posStaffPin.create({ data: { accountId, membershipId: membership.id, pinHash: inv.posPinHash, setByName: 'Davette belirlendi' } });
         const joined = await tx.user.findUnique({ where: { id: userId }, select: { fullName: true } });

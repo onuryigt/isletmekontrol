@@ -214,6 +214,7 @@ export interface MenuItem {
   /** Net fiyata göre kâr marjı, on binde (2500 = %25). */
   marginBp: number | null;
   branchPrices: MenuItemBranchPrice[];
+  deliveryPrices?: { branchId: string; price: number }[];
   // ---- POS-2 ----
   /** ITEM: ürün; SET: menü ürünü (fiyatı bileşenlere paylaştırılır, KDV ve stok bileşenlerden). */
   kind: ItemKind;
@@ -404,6 +405,7 @@ export interface TerminalInfo {
 
 /** GET /pos/terminal (cihaz anahtarıyla). */
 export interface TerminalHome {
+  minimumVersion?: number;
   terminal: TerminalInfo;
   staff: { membershipId: string; name: string; initials: string; locked: boolean }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
@@ -418,6 +420,7 @@ export interface StaffSession {
 }
 
 export interface SaleCategory {
+  nameI18n?: Record<string, string>;
   id: string;
   name: string;
   color: string | null;
@@ -429,6 +432,7 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  nameI18n?: Record<string, string>;
   id: string;
   categoryId: string | null;
   name: string;
@@ -557,6 +561,32 @@ export interface TicketPromotion {
   amount: number;
   /** Neden uygulandı / uygulanmadı. */
   text: string;
+  // ---- POS-4b ----
+  /** AUTO, MANUAL (elle seçilen kampanya) ya da COUPON. */
+  mode?: 'AUTO' | 'MANUAL' | 'COUPON';
+  /** Adisyonda elle/kuponla seçili. */
+  selected?: boolean;
+  /** Uygulandıysa indirim alan adet. */
+  quantity?: number;
+}
+
+/** POS-4b: GET /pos/terminal/promotions öğesi ve ADD_ITEM yanıtındaki kampanya seçeneği. */
+export interface ManualPromotion {
+  timezone?: string;
+  id: string;
+  name: string;
+  description: string | null;
+  /** Adisyonda seçili mi. */
+  selected: boolean;
+  /** Seçilirse uygulanır mı (adisyon yoksa null). */
+  eligible: boolean | null;
+  /** Uygulanırsa indirim (kuruş). */
+  amount: number;
+  /** Uygulanmazsa neden. */
+  reason: string | null;
+  itemIds: string[];
+  categoryIds: string[];
+  endsAt: string | null;
 }
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
@@ -686,12 +716,35 @@ export interface Ticket {
   /** Otomatik promosyonların toplamı. */
   promoTotal?: number;
   promotions?: TicketPromotion[];
+  /** POS-4b: elle/kuponla seçilen promosyonlar. */
+  selectedPromotionIds?: string[];
+  /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */
+  needsGuestCount?: boolean;
 }
 
 /** POST /pos/tickets ve POST /pos/tickets/:id/commands yanıtı. */
 export interface TicketResult {
   ticket: Ticket;
   duplicate: boolean;
+  /** POS-4b: ADD_ITEM sonrası eklenen ürünü kapsayan elle kampanyalar ("Kampanya seçiniz"). */
+  campaignChoices?: ManualPromotion[];
+  /** POS-4b: komutun olay kimliği ve sonucu (ör. PRICE_OVERRIDE `changed/skipped/skippedLines`). */
+  eventId?: string;
+  result?: Record<string, unknown>;
+  /** POS-4b: "Geri al" önerisi (kalem çıkarma/iptal/zayi, ürün/masa taşıma). */
+  undo?: UndoOffer;
+}
+
+/** POS-4b: komut yanıtındaki geri alma önerisi. */
+export interface UndoOffer {
+  type: 'UNDO_REMOVE' | 'UNDO_MOVE';
+  eventId: string;
+  /** Geri alma komutunun gönderileceği adisyon. */
+  ticketId: string;
+  /** ISO. */
+  expiresAt: string;
+  /** Kalem çıkarmada düğmenin gösterileceği süre (sn). */
+  buttonSeconds?: number;
 }
 
 /**
@@ -718,14 +771,19 @@ export type TicketCommand =
   | ({ type: 'VOID_LINE' | 'WASTE_LINE'; lineId: string; quantity?: number } & ReasonFields & Approval)
   | ({ type: 'DISCOUNT'; lineId?: string; discountId?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
   | { type: 'REMOVE_DISCOUNT'; lineId?: string }
-  | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE' } & ReasonFields & Approval)
-  | ({ type: 'PRICE_OVERRIDE'; lineId: string; unitPrice: number } & ReasonFields & Approval)
+  | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
+  | ({ type: 'PRICE_OVERRIDE'; lineId?: string; /** POS-4b: birden çok kalem. */ lineIds?: string[]; unitPrice: number } & ReasonFields & Approval)
   | ({ type: 'CANCEL_TICKET' } & ReasonFields & Approval)
   | ({ type: 'MOVE_TABLE'; tableId: string } & Approval)
   | ({ type: 'MERGE'; targetTicketId: string } & Approval)
   | ({ type: 'UNDO_MERGE'; targetTicketId: string } & Approval)
   | { type: 'SET_TICKET_NOTE'; ticketNote: string | null }
-  | ({ type: 'MOVE_LINES'; lines: { lineId: string; quantity?: number }[]; targetTicketId?: string; tableId?: string } & Approval);
+  | ({ type: 'MOVE_LINES'; lines: { lineId: string; quantity?: number }[]; targetTicketId?: string; tableId?: string } & Approval)
+  // ---- POS-4b ----
+  | { type: 'APPLY_PROMOTION'; promotionId?: string; couponCode?: string }
+  | { type: 'REMOVE_PROMOTION'; promotionId: string }
+  | { type: 'UNDO_REMOVE'; eventId: string }
+  | ({ type: 'UNDO_MOVE'; eventId: string } & Approval);
 
 /** POS-4: sebep (listeden) ve açıklama. */
 export interface ReasonFields {
@@ -734,7 +792,7 @@ export interface ReasonFields {
 }
 /** POS-4: yerinde onay — yöneticinin kimliği ve PIN'i. */
 export interface Approval {
-  approval?: { membershipId: string; pin: string };
+  approval?: { membershipId: string; pin: string; /** POS-4b: 403'teki `requestedAt` (karar süresi). */ requestedAt?: string };
 }
 
 // ---- Ortak hesaplar (sunucudaki pos/money.ts ile aynı kurallar) ----

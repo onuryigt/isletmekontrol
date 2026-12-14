@@ -1,0 +1,106 @@
+import { HttpException, Injectable } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import type { PosApprovalRequest } from '@prisma/client';
+
+import { MemoryPushSender } from '../notifications/push';
+import { MemorySmsSender } from '../phone/sms';
+import { PreviewRuleDto } from './ops.dto';
+import { ACTION_PERMISSION } from './ops-policy';
+import type { MemberAccess } from './members';
+
+class DestinationDto {
+  @IsUUID() membershipId!: string;
+  @IsOptional() @IsUUID() terminalId?: string;
+}
+
+export class RemotePolicyDto {
+  @IsInt() @Min(1) @Max(120) minutes!: number;
+  @IsIn(['WAIT', 'REJECT']) timeout!: 'WAIT' | 'REJECT';
+  @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsUUID('all', { each: true }) roles!: string[];
+  @IsArray() @ArrayMaxSize(200) @ArrayUnique((p) => p?.membershipId) @Type(() => DestinationDto) @ValidateNested({ each: true }) people!: DestinationDto[];
+  @IsArray() @ArrayMaxSize(8) @ArrayUnique((p) => p?.action) @Type(() => PreviewRuleDto) @ValidateNested({ each: true }) rules!: PreviewRuleDto[];
+}
+
+export class DecisionDto {
+  @IsIn(['APPROVED', 'REJECTED', 'CANCELED']) decision!: 'APPROVED' | 'REJECTED' | 'CANCELED';
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+  @IsOptional() @IsIn(['APP', 'PANEL', 'VENUE_PANEL']) channel?: string;
+  @IsOptional() @IsString() @MaxLength(100) signature?: string;
+}
+
+export const defaults: RemotePolicyDto = { minutes: 5, timeout: 'WAIT', roles: [], people: [], rules: [] };
+
+export function deadlines(now: Date, policy: RemotePolicyDto) {
+  const smsAt = new Date(now.getTime() + policy.minutes * 60_000);
+  // Bekletme de sınırlı: SMS için bir karar aralığı daha.
+  const expiresAt = new Date(smsAt.getTime() + (policy.timeout === 'WAIT' ? policy.minutes * 60_000 : 0));
+  return { smsAt, expiresAt };
+}
+
+export function eligible(m: MemberAccess, branch: { id: string; businessId: string }, action: string, policy: RemotePolicyDto) {
+  const permission = ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
+  const selected = !policy.roles.length && !policy.people.length || policy.roles.includes(m.access.roleId) || policy.people.some(p => p.membershipId === m.membershipId);
+  return selected && !!permission && m.access.coversBranch('POS_APPROVE', branch) && m.access.coversBranch(permission, branch);
+}
+
+export function signature(row: PosApprovalRequest, member: string) {
+  const key = process.env.POS_SESSION_SECRET || process.env.JWT_SECRET;
+  if (!key) throw new Error('Oturum anahtarı tanımsız.');
+  return createHmac('sha256', key).update(['pos-sms', row.accountId, row.id, member, row.expiresAt.getTime()].join(':')).digest('base64url');
+}
+
+export function validSignature(row: PosApprovalRequest, member: string, value: string) {
+  const a = Buffer.from(signature(row, member));
+  const b = Buffer.from(value);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export const approvalError = (statusCode: number, code: string, message: string) => new HttpException({ statusCode, code, message }, statusCode);
+
+export function assertPending(row: PosApprovalRequest, now: Date) {
+  if (row.decision === 'EXPIRED' || (row.decision === 'PENDING' && row.expiresAt <= now)) {
+    throw approvalError(409, 'APPROVAL_EXPIRED', 'Onay süresi doldu.');
+  }
+  if (row.decision !== 'PENDING') throw approvalError(409, 'already_decided', 'Talep daha önce sonuçlandı.');
+}
+
+export function failureCode(error: unknown, action: string) {
+  const code = error instanceof HttpException ? (error.getResponse() as { code?: string }).code : null;
+  switch (code) {
+    case 'POS_TICKET_CLOSED': case 'TICKET_CLOSED': return 'receipt_closed';
+    case 'POS_TICKET_PAID': case 'paid_amount_exceeded': return 'paid_amount_exceeded';
+    case 'TICKET_LOCKED': case 'receipt_locked': return 'receipt_locked';
+    case 'POS_APPROVER_INVALID': case 'not_approver': return 'not_approver';
+    case 'NOTE_REQUIRED': return 'note_required';
+    case 'TICKET_VERSION': case 'targets_changed': return 'targets_changed';
+    default: return action === 'PRICE_DROP' || action === 'PRICE_INCREASE' ? 'price_change_failed' : action === 'PAYMENT_DELETE' ? 'payment_removal_failed' : 'apply_error';
+  }
+}
+
+/** POS-9 gerçek ÖKC kilidini, POS-5 ödeme silme ön iznini burada sağlayacak. */
+@Injectable()
+export class ApprovalDevices {
+  readonly push = new MemoryPushSender();
+  readonly sms = new MemorySmsSender();
+  readonly locked = new Set<string>();
+  /** POS-5 bağlanana kadar ödenen tutar kısıtını yalnız deneme adisyonları için bildirir. */
+  readonly paidAmountExceeded = new Set<string>();
+
+  check(accountId: string, ticketId: string) {
+    const key = accountId + ':' + ticketId;
+    if (this.paidAmountExceeded.has(key)) throw approvalError(409, 'paid_amount_exceeded', 'Ödenen tutar aşılıyor.');
+    if (this.locked.has(key)) throw approvalError(409, 'receipt_locked', 'Adisyon ÖKC işleminde.');
+  }
+}
+
+export function requireVersion(value?: string) {
+  const minimum = Number(process.env.POS_MIN_CLIENT_VERSION || 1);
+  // Başlıksız POS-1 sürümü.
+  const version = value === undefined ? 1 : Number(value);
+  if (!Number.isSafeInteger(version) || version < minimum) {
+    throw new HttpException({ statusCode: 426, code: 'POS_UPDATE_REQUIRED', minimum, message: 'Satış ekranını güncelleyin.' }, 426);
+  }
+  return minimum;
+}

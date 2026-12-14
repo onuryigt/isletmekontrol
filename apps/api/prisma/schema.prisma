@@ -283,6 +283,9 @@ model Account {
   posRoleLimits           PosRoleLimit[]
   posApprovalRules        PosApprovalRule[]
   posApprovals            PosApproval[]
+  posApprovalRequests     PosApprovalRequest[]
+  posRemotePolicies       PosRemotePolicy[]
+  posAccessGrants         PosAccessGrant[]
   posPromotions           PosPromotion[]
 
   @@map("accounts")
@@ -431,6 +434,16 @@ model Branch {
   posMenuItemPrices    PosMenuItemPrice[]
   posTickets           PosTicket[]
   posAreas             PosArea[]
+  posDeliverySettingsRows PosDeliverySettings[]
+  posChannelPriceRows PosChannelPrice[]
+  posCustomerRows PosCustomer[]
+  posAddressRows PosAddress[]
+  posCourierShiftRows PosCourierShift[]
+  posDeliveryRows PosDelivery[]
+  posExternalOrderRows PosExternalOrder[]
+  posQrRequestRows PosQrRequest[]
+  posQrVisitRows PosQrVisit[]
+  posServiceCallRows PosServiceCall[]
   posStockOuts         PosStockOut[]
 
   @@unique([accountId, id])
@@ -4937,6 +4950,11 @@ model StockWaste {
   cancelledById   String?           @map("cancelled_by_id") @db.Uuid
   cancelledByName String?           @map("cancelled_by_name")
   cancelReason    String?           @map("cancel_reason")
+  /// POS-4b: satış ekranı zayisi — adisyon, adisyon no ve satış kaydı. Stok hareketi satış kaydının
+  /// zayi uzlaştırmasıyla (`SALE_WASTE`) yazılır; bu satır o hareketin belgesidir ve stoktan iptal edilmez.
+  posTicketId     String?           @map("pos_ticket_id") @db.Uuid
+  posTicketNumber Int?              @map("pos_ticket_number")
+  saleId          String?           @map("sale_id") @db.Uuid
   createdById     String?           @map("created_by_id") @db.Uuid
   createdByName   String            @map("created_by_name")
   createdAt       DateTime          @default(now()) @map("created_at")
@@ -4951,6 +4969,7 @@ model StockWaste {
   @@index([accountId])
   @@index([branchId, wasteDate])
   @@index([productId])
+  @@index([saleId])
   @@map("stock_wastes")
 }
 
@@ -7348,6 +7367,9 @@ enum PosTicketStatus {
 
 /// Adisyon. Her komut sürümü bir artırır; istemci bildiği sürümü gönderir.
 model PosTicket {
+  channel              String?
+  deliveries           PosDelivery[]
+  qrRequests           PosQrRequest[]
   id                   String          @id @default(uuid()) @db.Uuid
   accountId            String          @map("account_id") @db.Uuid
   businessId           String          @map("business_id") @db.Uuid
@@ -7409,6 +7431,7 @@ model PosTicket {
   /// Adisyon indirimi: PERCENT (değer on binde: 1000 = %10) ya da AMOUNT (kuruş).
   discountType         String?         @map("discount_type")
   discountValue        Int?            @map("discount_value")
+  discountMaxAmount    Int?            @map("discount_max_amount")
   discountName         String?         @map("discount_name")
   discountReason       String?         @map("discount_reason")
   discountId           String?         @map("discount_id") @db.Uuid
@@ -7428,6 +7451,8 @@ model PosTicket {
   /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
   promoDiscount        Int             @default(0) @map("promo_discount")
   promoNotes           Json?           @map("promo_notes")
+  /// POS-4b: adisyonda elle ya da kupon koduyla seçilen promosyonlar (koşulu tutmasa da seçili kalır).
+  selectedPromoIds     String[]        @default([]) @map("selected_promo_ids") @db.Uuid
   createdAt            DateTime        @default(now()) @map("created_at")
   updatedAt            DateTime        @updatedAt @map("updated_at")
 
@@ -7502,9 +7527,12 @@ model PosTicketLine {
   treatReason           String?   @map("treat_reason")
   treatNote             String?   @map("treat_note")
   treatedByName         String?   @map("treated_by_name")
+  /// POS-4b: ikram edilen adedin reçete maliyeti (kuruş; opsiyon ve menü bileşenleri dahil). Boş: reçete yok.
+  treatCost             Int?      @map("treat_cost")
   /// Kalem indirimi: PERCENT (on binde) ya da AMOUNT (kuruş, kalemin tamamına).
   discountType          String?   @map("discount_type")
   discountValue         Int?      @map("discount_value")
+  discountMaxAmount     Int?      @map("discount_max_amount")
   discountName          String?   @map("discount_name")
   discountReason        String?   @map("discount_reason")
   discountId            String?   @map("discount_id") @db.Uuid
@@ -7944,6 +7972,15 @@ model PosDiscount {
   /// ANY, LINE, TICKET
   scope      String    @default("ANY")
   sortOrder  Int       @default(0) @map("sort_order")
+  // ---- POS-4b ----
+  /// Yüzde türünde tek işlemde en çok indirim tutarı (kuruş); boş: sınırsız.
+  maxAmount    Int?     @map("max_amount")
+  /// Bu tür seçilince açıklama zorunlu.
+  noteRequired Boolean  @default(false) @map("note_required")
+  /// Bu türü kullanabilecek roller; boş: herkes.
+  roleIds      String[] @default([]) @map("role_ids") @db.Uuid
+  /// Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı).
+  active       Boolean  @default(true)
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
@@ -8018,6 +8055,10 @@ model PosApprovalRule {
   id            String   @id @default(uuid()) @db.Uuid
   accountId     String   @map("account_id") @db.Uuid
   businessId    String   @map("business_id") @db.Uuid
+  /// POS-4b: boş = işletme geneli; dolu = o şubenin kuralı (o işlem için işletme kuralını ezer).
+  /// Tekillik kısmi indekslerle (göç 20270301000900): (business_id, action) WHERE branch_id IS NULL ve
+  /// (business_id, branch_id, action) WHERE branch_id IS NOT NULL; şube FK'si (account_id, branch_id) göçte.
+  branchId      String?  @map("branch_id") @db.Uuid
   /// LINE_VOID, TICKET_CANCEL, TREAT, PRICE_DROP, PAYMENT_DELETE, WASTE, DISCOUNT, REFUND
   action        String
   enabled       Boolean  @default(true)
@@ -8030,7 +8071,7 @@ model PosApprovalRule {
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
 
-  @@unique([businessId, action])
+  @@index([businessId, action])
   @@index([accountId])
   @@map("pos_approval_rules")
 }
@@ -8059,12 +8100,22 @@ model PosApproval {
   terminalId              String?  @map("terminal_id") @db.Uuid
   terminalName            String?  @map("terminal_name")
   summary                 String
+  /// POS-4b: onayın istendiği an (403 gövdesindeki `requestedAt`, [kayıt-2 sa, kayıt] aralığına kırpılır) ve karar süresi.
+  requestedAt             DateTime? @map("requested_at")
+  decisionMs              Int?      @map("decision_ms")
+  /// POS-4b (7.4/Y-3 hazırlığı): kararın kanalı (POS_PIN; uzaktan onay POS-10).
+  decidedVia              String?   @map("decided_via")
+  /// Onay anındaki ilgili kalemler (adet, birim fiyat), adisyon toplamı ve sürüm.
+  snapshot                Json?
+  /// APPLIED (yerinde onay işlemle aynı anda uygulanır; uzaktan onayda bekleyen/başarısız POS-10).
+  applyStatus             String?   @map("apply_status")
   createdAt               DateTime @default(now()) @map("created_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId])
   @@index([branchId, createdAt])
+  @@index([businessId, createdAt])
   @@map("pos_approvals")
 }
 
@@ -8112,6 +8163,17 @@ model PosPromotion {
   payQty             Int?      @map("pay_qty")
   /// LINE (kalemlere) ya da TICKET (kapsamdaki kalemlerin toplamına tek indirim).
   scope              String    @default("LINE")
+  // ---- POS-4b ----
+  /// AUTO (otomatik), MANUAL (personel adisyonda seçer), COUPON (kupon koduyla).
+  applyMode          String    @default("AUTO") @map("apply_mode")
+  /// Kupon kodu: işletmede büyük/küçük harf duyarsız tekil (arşivde olmayanlar arasında; göçte ifade indeksi).
+  couponCode         String?   @map("coupon_code")
+  /// Toplam kullanım (ödenmiş adisyon) sınırı; boş: sınırsız.
+  usageLimit         Int?      @map("usage_limit")
+  /// effectType CONDITIONS iken kampanya koşulları: [{title, primary:{qty,itemIds,categoryIds}, secondary:{…}, effectType, effectValue}].
+  conditions         Json?
+  /// Haftalık program [{weekday, start, end}]; doluysa weekdays/dailyStart/dailyEnd yerine geçer.
+  schedule           Json?
   archivedAt         DateTime? @map("archived_at")
   updatedByName      String?   @map("updated_by_name")
   createdAt          DateTime  @default(now()) @map("created_at")
@@ -8123,4 +8185,256 @@ model PosPromotion {
   @@index([accountId])
   @@index([businessId])
   @@map("pos_promotions")
+}
+
+// ---- POS-7 · Paket ve QR ----
+
+model PosDeliverySettings {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  branch    Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  settings  Json
+
+  @@unique([accountId, branchId])
+  @@index([accountId, branchId])
+  @@map("pos_delivery_settings")
+}
+
+model PosChannelPrice {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  branch    Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  channel   String
+  target    String
+  price     Int
+
+  @@unique([branchId, channel, target])
+  @@index([accountId, branchId])
+  @@map("pos_channel_prices")
+}
+
+model PosCustomer {
+  id          String       @id @default(uuid()) @db.Uuid
+  accountId   String       @map("account_id") @db.Uuid
+  branchId    String       @map("branch_id") @db.Uuid
+  branch      Branch       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  name        String
+  kind        String
+  phoneHash   String       @map("phone_hash")
+  phoneCipher String       @map("phone_cipher")
+  addresses   PosAddress[]
+
+  @@unique([accountId, branchId, id])
+  @@unique([branchId, phoneHash])
+  @@index([accountId, branchId])
+  @@map("pos_customers")
+}
+
+model PosAddress {
+  id         String      @id @default(uuid()) @db.Uuid
+  accountId  String      @map("account_id") @db.Uuid
+  branchId   String      @map("branch_id") @db.Uuid
+  branch     Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt  DateTime    @default(now()) @map("created_at")
+  customerId String      @map("customer_id") @db.Uuid
+  customer   PosCustomer @relation(fields: [accountId, branchId, customerId], references: [accountId, branchId, id], onDelete: Cascade)
+  address    String
+  note       String
+  location   String
+  expiresAt  DateTime    @map("expires_at")
+
+  @@index([accountId, branchId])
+  @@map("pos_addresses")
+}
+
+model PosCourierShift {
+  id           String        @id @default(uuid()) @db.Uuid
+  accountId    String        @map("account_id") @db.Uuid
+  branchId     String        @map("branch_id") @db.Uuid
+  branch       Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  membershipId String        @map("membership_id") @db.Uuid
+  name         String
+  closedAt     DateTime?     @map("closed_at")
+  cash         Int           @default(0)
+  deliveries   PosDelivery[]
+
+  @@unique([accountId, branchId, id])
+  @@index([accountId, branchId])
+  @@map("pos_courier_shifts")
+}
+
+model PosDelivery {
+  id             String             @id @default(uuid()) @db.Uuid
+  accountId      String             @map("account_id") @db.Uuid
+  branchId       String             @map("branch_id") @db.Uuid
+  branch         Branch             @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt      DateTime           @default(now()) @map("created_at")
+  ticketId       String             @map("ticket_id") @db.Uuid
+  ticket         PosTicket          @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
+  customerId     String?            @map("customer_id") @db.Uuid
+  addressId      String?            @map("address_id") @db.Uuid
+  shiftId        String?            @map("shift_id") @db.Uuid
+  shift          PosCourierShift?   @relation(fields: [accountId, branchId, shiftId], references: [accountId, branchId, id], onDelete: NoAction)
+  clientOpId     String             @map("client_op_id") @db.Uuid
+  channel        String
+  courier        String
+  status         String             @default("PENDING")
+  paymentChannel String             @map("payment_channel")
+  collected      Boolean            @default(false)
+  items          Json
+  note           String
+  reason         String?
+  timeline       Json
+  commissionBp   Int                @map("commission_bp")
+  cost           Int?
+  promisedAt     DateTime?          @map("promised_at")
+  acceptedAt     DateTime?          @map("accepted_at")
+  kitchenDue     DateTime?          @map("kitchen_due")
+  kitchenAt      DateTime?          @map("kitchen_at")
+  completedAt    DateTime?          @map("completed_at")
+  externalOrders PosExternalOrder[]
+
+  @@unique([accountId, branchId, id])
+  @@unique([accountId, ticketId])
+  @@unique([branchId, clientOpId])
+  @@index([branchId, status, createdAt])
+  @@index([accountId, branchId])
+  @@map("pos_deliveries")
+}
+
+model PosExternalOrder {
+  id         String      @id @default(uuid()) @db.Uuid
+  accountId  String      @map("account_id") @db.Uuid
+  branchId   String      @map("branch_id") @db.Uuid
+  branch     Branch      @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt  DateTime    @default(now()) @map("created_at")
+  platform   String
+  externalId String      @map("external_id")
+  raw        Json
+  deliveryId String      @map("delivery_id") @db.Uuid
+  delivery   PosDelivery @relation(fields: [accountId, branchId, deliveryId], references: [accountId, branchId, id], onDelete: Cascade)
+
+  @@unique([branchId, platform, externalId])
+  @@index([accountId, branchId])
+  @@map("pos_external_orders")
+}
+
+model PosQrRequest {
+  requestId   String    @map("request_id") @db.Uuid
+  lineId      String?   @map("line_id") @db.Uuid
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  branch      Branch    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  ticketId    String    @map("ticket_id") @db.Uuid
+  ticket      PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
+  itemId      String    @map("item_id") @db.Uuid
+  selection   Json
+  sessionHash String    @map("session_hash")
+  status      String    @default("PENDING")
+  decidedAt   DateTime? @map("decided_at")
+
+  @@unique([ticketId, sessionHash, requestId])
+  @@index([ticketId, status])
+  @@index([accountId, branchId])
+  @@map("pos_qr_requests")
+}
+
+model PosQrVisit {
+  occupancyBp Int?     @map("occupancy_bp")
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  branch      Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt   DateTime @default(now()) @map("created_at")
+  itemId      String?  @map("item_id") @db.Uuid
+  sessionHash String   @map("session_hash")
+
+  @@index([accountId, branchId])
+  @@map("pos_qr_visits")
+}
+
+model PosServiceCall {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  branch      Branch    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  kind        String
+  tableId     String?   @map("table_id") @db.Uuid
+  phoneCipher String?   @map("phone_cipher")
+  answeredAt  DateTime? @map("answered_at")
+
+  @@index([accountId, branchId])
+  @@map("pos_service_calls")
+}
+
+/// Karar ve uygulama ayrı izlenir. Uygulanınca aynı kimlik değiştirilemez PosApproval günlüğüne girer.
+model PosApprovalRequest {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  terminalId    String    @map("terminal_id") @db.Uuid
+  ticketId      String    @map("ticket_id") @db.Uuid
+  clientOpId    String    @map("client_op_id") @db.Uuid
+  requesterId   String    @map("requester_id") @db.Uuid
+  requesterName String    @map("requester_name")
+  action        String
+  amount        Int
+  summary       String
+  command       Json
+  snapshot      Json
+  recipients    String[]
+  decision      String    @default("PENDING")
+  decidedBy     String?   @map("decided_by") @db.Uuid
+  decidedName   String?   @map("decided_name")
+  decidedVia    String?   @map("decided_via")
+  decisionNote  String?   @map("decision_note")
+  decidedAt     DateTime? @map("decided_at")
+  result        String?
+  failureCode   String?   @map("failure_code")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  smsAt         DateTime  @map("sms_at")
+  smsSentAt     DateTime? @map("sms_sent_at")
+  expiresAt     DateTime  @map("expires_at")
+
+  account       Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, clientOpId])
+  @@index([accountId, branchId, createdAt])
+  @@index([decision, expiresAt])
+  @@map("pos_approval_requests")
+}
+
+model PosRemotePolicy {
+  branchId  String  @id @map("branch_id") @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  settings  Json
+
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("pos_remote_policies")
+}
+
+/// Kısa ömürlü terminal girişleri. Ham oturum ve QR saklanmaz.
+model PosAccessGrant {
+  digest       String   @id
+  accountId    String   @map("account_id") @db.Uuid
+  terminalId   String   @map("terminal_id") @db.Uuid
+  membershipId String?  @map("membership_id") @db.Uuid
+  kind         String
+  expiresAt    DateTime @map("expires_at")
+
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, terminalId, expiresAt])
+  @@map("pos_access_grants")
 }

@@ -33,6 +33,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_hub_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION pos_delivery_due_accounts() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION notification_outbox_due_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_job_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION shift_request_open_account_ids() TO ${r}`,
@@ -73,6 +74,7 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "platform_audit_logs" FROM ${r}`,
       `REVOKE DELETE, TRUNCATE ON TABLE "platform_view_sessions" FROM ${r}`,
       // POS-1: satış terminali çözümü; adisyon olay günlüğü yalnızca eklenir ve okunur.
+      `GRANT EXECUTE ON FUNCTION pos_approval_due_accounts(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_terminal_pairing_resolve(text), pos_terminal_resolve(text) TO ${r}`,
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "pos_ticket_events" FROM ${r}`,
     ];

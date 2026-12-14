@@ -19,6 +19,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { addDays, localClock } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
@@ -43,6 +44,8 @@ export interface PriceBatchEntry {
   newTaxRateBp?: number;
   /** Fiyat ileri tarihe yazıldıysa kaydı. */
   scheduleId?: string;
+  /** Aynı ana yazılmış, bu işlemle iptal edilen fiyatlar. */
+  replacedIds?: string[];
 }
 
 /** Kopyanın adı: "Ad (kopya)", doluysa "Ad (kopya 2)"…; en çok `max` karakter. */
@@ -53,6 +56,16 @@ export function copyName(name: string, n: number, max: number): string {
 
 const jsonOrNull = (v: unknown) => (v === null || v === undefined ? Prisma.DbNull : (v as Prisma.InputJsonValue));
 
+/** Toplu yazma ve geri alma, işletme içinde aynı sırayı görmeli. */
+export async function lockPriceBatches(tx: Tx, businessId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-price-batches:' + businessId}, 0))`;
+}
+
+export function salesPeriod(now: Date, days: number, timezone: string) {
+  const today = localClock(now, timezone).day;
+  return { today, from: addDays(today, 1 - days) };
+}
+
 @Injectable()
 export class PosCatalogD1bService {
   constructor(private readonly db: PrismaService) {}
@@ -61,12 +74,24 @@ export class PosCatalogD1bService {
     if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
   }
 
+  private async business(tx: Tx, businessId: string) {
+    const business = await tx.business.findFirst({ where: { id: businessId, archivedAt: null }, select: { timezone: true } });
+    if (!business) throw new NotFoundException('İşletme bulunamadı.');
+    return business;
+  }
+
   /** Okuma: işletmeyi ya da şubelerinden birini kapsayan POS_MANAGE. Görülen şubeler döner. */
-  private async readable(tx: Tx, access: Access, businessId: string) {
-    const branches = await tx.branch.findMany({ where: { businessId }, select: { id: true, businessId: true } });
+  private async readable(tx: Tx, access: Access, businessId: string, now: Date, days: number) {
+    const { timezone } = await this.business(tx, businessId);
+    const branches = await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true, businessId: true } });
     const visible = branches.filter((b) => access.coversBranch(PERM, b)).map((b) => b.id);
     if (!access.coversBusiness(PERM, businessId) && !visible.length) throw new ForbiddenException('Bu işletmenin satış kataloğunu görme yetkiniz yok.');
-    return visible;
+    const { today, from } = salesPeriod(now, days, timezone);
+    const day = Prisma.sql`COALESCE(s.business_date, ((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${timezone})::date)`;
+    const scope = Prisma.sql`s.account_id = ${access.accountId}::uuid AND i.account_id = s.account_id
+      AND s.business_id = ${businessId}::uuid AND s.branch_id = ANY(${visible}::uuid[])
+      AND s.status = 'COMPLETED' AND ${day} BETWEEN ${from}::date AND ${today}::date`;
+    return { today, day, scope, visible };
   }
 
   // ---- Kopyalama ----
@@ -161,6 +186,14 @@ export class PosCatalogD1bService {
         updatedByName: who,
       },
     });
+    // Kanal fiyatı ürün kimliğine bağlıdır. Kopyanın kendi hedefi olur.
+    const channels = await tx.posChannelPrice.findMany({
+      where: { target: `item:${src.id}`, branch: { businessId: src.businessId, archivedAt: null } },
+      select: { branchId: true, channel: true, price: true },
+    });
+    if (channels.length) {
+      await tx.posChannelPrice.createMany({ data: channels.map((c) => ({ ...c, accountId: access.accountId, target: `item:${item.id}` })) });
+    }
     if (src.prices.length) {
       await tx.posMenuItemPrice.createMany({ data: src.prices.map((p) => ({ accountId: access.accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, updatedByName: who })) });
     }
@@ -180,26 +213,24 @@ export class PosCatalogD1bService {
 
   // ---- Satış özeti ----
 
-  /** Ürünün son `days` gündeki satışı: toplam, gün gün ve şube başına (görülen şubeler). */
+  /** Ürünün son `days` gündeki satışı: toplam, gün gün (görülen şubeler). */
   itemSales(access: Access, id: string, days = 30, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const item = await tx.posMenuItem.findUnique({ where: { id }, select: { id: true, businessId: true, productKey: true } });
       if (!item) throw new NotFoundException('Ürün bulunamadı.');
-      const visible = await this.readable(tx, access, item.businessId);
-      const from = new Date(now.getTime() - days * 86_400_000);
-      if (!visible.length) return { days, quantity: 0, revenue: 0, receipts: 0, daily: [] };
+      const { today, day, scope, visible } = await this.readable(tx, access, item.businessId, now, days);
+      if (!visible.length) return { days, today, quantity: 0, revenue: 0, receipts: 0, daily: [] };
       const rows = await tx.$queryRaw<{ day: Date; quantity: number; revenue: number; receipts: number }[]>(Prisma.sql`
-        SELECT COALESCE(s.business_date, s.sold_at::date) AS day,
+        SELECT ${day} AS day,
           COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END), 0)::float8 AS quantity,
           COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.total ELSE i.total END), 0)::float8 AS revenue,
           COUNT(DISTINCT s.id)::int AS receipts
         FROM sale_items i JOIN sales s ON s.id = i.sale_id
-        WHERE s.business_id = ${item.businessId}::uuid AND s.branch_id IN (${Prisma.join(visible.map((v) => Prisma.sql`${v}::uuid`))})
-          AND s.status = 'COMPLETED' AND s.sold_at >= ${from} AND i.product_key = ${item.productKey}
+        WHERE ${scope} AND i.product_key = ${item.productKey}
         GROUP BY 1 ORDER BY 1`);
       const daily = rows.map((r) => ({ day: r.day.toISOString().slice(0, 10), quantity: Number(r.quantity), revenue: Number(r.revenue), receipts: Number(r.receipts) }));
       return {
-        days,
+        days, today,
         quantity: Math.round(daily.reduce((a, r) => a + r.quantity, 0) * 1000) / 1000,
         revenue: daily.reduce((a, r) => a + r.revenue, 0),
         receipts: daily.reduce((a, r) => a + r.receipts, 0),
@@ -211,17 +242,15 @@ export class PosCatalogD1bService {
   /** Kataloğun ürün başına son `days` gün satışı (kategori görünümünde adet ve pay sütunları). */
   menuSales(access: Access, businessId: string, days = 30, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const visible = await this.readable(tx, access, businessId);
+      const { scope, visible } = await this.readable(tx, access, businessId, now, days);
       const items = await tx.posMenuItem.findMany({ where: { businessId }, select: { id: true, productKey: true } });
-      const from = new Date(now.getTime() - days * 86_400_000);
       if (!visible.length || !items.length) return { days, items: [] };
       const rows = await tx.$queryRaw<{ key: string; quantity: number; revenue: number }[]>(Prisma.sql`
         SELECT i.product_key AS key,
           COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END), 0)::float8 AS quantity,
           COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.total ELSE i.total END), 0)::float8 AS revenue
         FROM sale_items i JOIN sales s ON s.id = i.sale_id
-        WHERE s.business_id = ${businessId}::uuid AND s.branch_id IN (${Prisma.join(visible.map((v) => Prisma.sql`${v}::uuid`))})
-          AND s.status = 'COMPLETED' AND s.sold_at >= ${from} AND i.product_key IN (${Prisma.join(items.map((i) => i.productKey))})
+        WHERE ${scope} AND i.product_key = ANY(${items.map((i) => i.productKey)}::text[])
         GROUP BY 1`);
       const byKey = new Map(rows.map((r) => [r.key, r]));
       return {
@@ -293,8 +322,8 @@ export class PosCatalogD1bService {
       const sells = branches.filter((b) => m.access.coversBranch('POS_SELL', b));
       const canManage = sells.some((b) => access.coversBranch(PERM, b));
       // Yönetemediği kişinin PIN durumu gösterilmez (yalnız satış yetkisi olduğu).
-      if (!canManage && sells.length) {
-        return { eligible: true, canManage: false, hasPin: null, locked: null, lockedUntil: null, pinSetAt: null, setByName: null, lastUsedAt: null };
+      if (!canManage) {
+        return { eligible: sells.length > 0, canManage: false, hasPin: null, locked: null, lockedUntil: null, pinSetAt: null, setByName: null, lastUsedAt: null };
       }
       const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
       const now = Date.now();
@@ -334,6 +363,7 @@ export class PosCatalogD1bService {
   lastBatch(access: Access, businessId: string) {
     this.assertBusiness(access, businessId);
     return this.db.run(access, async (tx) => {
+      await this.business(tx, businessId);
       const b = await tx.posPriceBatch.findFirst({ where: { businessId }, orderBy: { createdAt: 'desc' } });
       return { batch: b && !b.undoneAt ? this.batchView(b) : null };
     });
@@ -344,7 +374,9 @@ export class PosCatalogD1bService {
       const b = await tx.posPriceBatch.findUnique({ where: { id } });
       if (!b) throw new NotFoundException('Toplu değişiklik bulunamadı.');
       this.assertBusiness(access, b.businessId);
-      if (b.undoneAt) throw bad('POS_BATCH_UNDONE', 'Bu toplu değişiklik zaten geri alındı.');
+      await lockPriceBatches(tx, b.businessId);
+      const claimed = await tx.posPriceBatch.updateMany({ where: { id, undoneAt: null }, data: { undoneAt: now } });
+      if (!claimed.count) throw bad('POS_BATCH_UNDONE', 'Bu toplu değişiklik zaten geri alındı.');
       const latest = await tx.posPriceBatch.findFirst({ where: { businessId: b.businessId }, orderBy: { createdAt: 'desc' }, select: { id: true } });
       if (latest?.id !== b.id) throw bad('POS_BATCH_NOT_LATEST', 'Yalnız en son toplu değişiklik geri alınır.');
       // Zamanı gelmiş ileri tarihli fiyatlar önce uygulanır; geri alma onları da kapsar.
@@ -357,13 +389,23 @@ export class PosCatalogD1bService {
       let cancelled = 0;
       const skipped: string[] = [];
       for (const e of (Array.isArray(b.entries) ? b.entries : []) as unknown as PriceBatchEntry[]) {
-        const item = await tx.posMenuItem.findUnique({ where: { id: e.itemId }, include: { prices: true } });
+        const item = await tx.posMenuItem.findFirst({ where: { id: e.itemId, businessId: b.businessId }, include: { prices: true } });
         if (!item) continue;
+        let applied = !e.scheduleId;
         if (e.scheduleId) {
-          const c = await tx.posMenuPriceSchedule.updateMany({ where: { id: e.scheduleId, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
+          const where = { id: e.scheduleId, itemId: item.id, businessId: b.businessId };
+          const c = await tx.posMenuPriceSchedule.updateMany({ where: { ...where, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
           cancelled += c.count;
+          applied = !!(await tx.posMenuPriceSchedule.findFirst({ where, select: { appliedAt: true } }))?.appliedAt;
+          // Sonradan başka bir fiyat yazılmışsa öncekini yeniden etkinleştirme.
+          if ((c.count || (applied && item.price === e.newPrice)) && e.replacedIds?.length && b.effectiveFrom) {
+            await tx.posMenuPriceSchedule.updateMany({
+              where: { id: { in: e.replacedIds }, itemId: item.id, businessId: b.businessId, effectiveFrom: b.effectiveFrom, appliedAt: null },
+              data: { cancelledAt: null },
+            });
+          }
         }
-        if (e.newPrice !== undefined && item.price !== e.price) {
+        if (applied && e.newPrice !== undefined && item.price !== e.price) {
           if (item.price === e.newPrice) {
             await applyDefaultPrice(tx, a, item, e.price, reason, now, `undo-${b.id}`);
             prices += 1;
@@ -376,7 +418,8 @@ export class PosCatalogD1bService {
           } else if (!skipped.includes(item.name)) skipped.push(item.name);
         }
       }
-      await tx.posPriceBatch.update({ where: { id: b.id }, data: { undoneAt: now, undoneByName: who } });
+      if (b.effectiveFrom && b.effectiveFrom <= now) await applyDuePrices(tx, access.accountId, b.businessId, now);
+      await tx.posPriceBatch.update({ where: { id: b.id }, data: { undoneByName: who } });
       await audit(tx, access, { action: 'pos.prices_bulk_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: b.id, prices, taxes, cancelled, skipped: skipped.length } });
       return { prices, taxes, cancelled, skipped };
     });

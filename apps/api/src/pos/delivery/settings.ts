@@ -1,0 +1,91 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { Access } from '../../access/access';
+import type { Tx } from '../../db/prisma.service';
+import { sealConnectionSecret } from '../../pos-hub/secret';
+import { membersWithAccess } from '../members';
+import { loadMenuDefs } from '../option-defs';
+import { channelPrices } from './channels';
+import { BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
+import { Connection, connectionId, DeliveryDrivers, Scope } from './drivers';
+
+export type BranchScope = Scope & { businessId: string; timezone: string };
+export interface Settings {
+  branch: BranchDto;
+  platforms: Record<string, Connection>;
+  qr: MenuDto;
+}
+export const defaults: Settings = {
+  branch: { phone: true, assign: true, printOnAccept: true, requireMinutes: true, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },
+  platforms: {},
+  qr: {
+    published: false, orders: false, calls: false, gps: false, showRequestPrice: true, validateProductRequest: true,
+    start: '00:00', end: '00:00', color: '#167461', theme: 'LIGHT', wifi: '', social: '', reviews: '', logo: '', cover: '', products: []
+  },
+};
+export const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value));
+export async function settings(tx: Tx, s: Scope, lock = false): Promise<Settings> {
+  if (lock) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-delivery:' + s.branchId},0))`;
+  const row = await tx.posDeliverySettings.findFirst({ where: { branchId: s.branchId } });
+  return row ? row.settings as unknown as Settings : structuredClone(defaults);
+}
+export async function saveSettings(tx: Tx, s: Scope, value: Settings) {
+  const { accountId, branchId } = s;
+  const settings = json(value);
+  await tx.posDeliverySettings.upsert({ where: { accountId_branchId: { accountId, branchId } }, create: { accountId, branchId, settings }, update: { settings } });
+  return { ok: true };
+}
+export async function adminScope(tx: Tx, access: Access, branchId: string) {
+  const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true } } } });
+  if (!branch) throw new NotFoundException('Şube bulunamadı.');
+  if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Şubeyi yönetme yetkiniz yok.');
+  return { branchId, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul' };
+}
+export async function staffList(tx: Tx, s: BranchScope) {
+  return (await membersWithAccess(tx, s.accountId)).filter(m => m.access.coversBranch('POS_SELL', { id: s.branchId, businessId: s.businessId }))
+    .map(m => ({ membershipId: m.membershipId, name: m.fullName }));
+}
+export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers) {
+  const cfg = await settings(tx, s, true);
+  if ('couriers' in dto) {
+    const staff = await staffList(tx, s);
+    if (dto.couriers.some(id => !staff.some(m => m.membershipId === id))) throw new BadRequestException('Kurye bu şubede çalışmıyor.');
+    cfg.branch = dto;
+  } else {
+    const defs = await loadMenuDefs(tx, s.businessId, s.branchId, null);
+    if ('target' in dto) {
+      if (!channelPrices(defs.items.values(), new Map()).some(t => t.target === dto.target)) throw new NotFoundException('Fiyat hedefi bulunamadı.');
+      const key = { branchId: s.branchId, target: dto.target, channel: dto.channel };
+      if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
+      else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
+      return { ok: true };
+    }
+    if ('platform' in dto) {
+      const { key, ...rest } = dto;
+      if (dto.mappings.some(m => !defs.items.has(m.itemId))) throw new BadRequestException('Eşlenen ürün bulunamadı.');
+      if (new Set(dto.mappings.map(m => m.code.trim())).size !== dto.mappings.length || dto.mappings.some(m => !m.code.trim())) {
+        throw new BadRequestException('Her dış ürün kodunu bir kez girin.');
+      }
+      rest.mappings = dto.mappings.map(m => ({ ...m, code: m.code.trim() }));
+      const secret = key ? sealConnectionSecret(connectionId(s, dto.platform), key) : cfg.platforms[dto.platform]?.secret;
+      if (!secret || !dto.remoteBranch.trim()) throw new BadRequestException('Bağlantı anahtarı ve şube kodu gerekli.');
+      if (dto.platform !== 'MAXIJETT' && ![10, 15, 20, 30].includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
+      const connection = { ...rest, secret };
+      if (dto.enabled && !await drivers.provider(s, connection).test()) throw new BadRequestException('Anahtarı ve şube kodunu kontrol edin.');
+      cfg.platforms[dto.platform] = connection;
+    } else {
+      if (dto.products.some(item => !defs.items.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
+      for (const url of [dto.logo, dto.cover]) if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || url.includes('..'))) throw new BadRequestException('Katalog görseli seçin.');
+      cfg.qr = dto;
+    }
+  }
+  return saveSettings(tx, s, cfg);
+}
+export async function toggle(tx: Tx, s: BranchScope, platform: string, enabled: boolean, drivers: DeliveryDrivers) {
+  const cfg = await settings(tx, s, true);
+  const c = cfg.platforms[platform];
+  if (!PROVIDERS.includes(platform) || !c) throw new BadRequestException('Önce bağlantı ayarlarını tamamlayın.');
+  if (enabled && !await drivers.provider(s, c).test()) throw new BadRequestException('Bağlantı sınaması başarısız.');
+  c.enabled = enabled;
+  return saveSettings(tx, s, cfg);
+}

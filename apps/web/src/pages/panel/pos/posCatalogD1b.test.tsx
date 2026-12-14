@@ -7,7 +7,7 @@ import type { MyAccess } from '../../../api/types';
 import type { MenuAdmin, MenuCategory, MenuItem as PosMenuItem } from '../../../lib/pos';
 import { i18nPayload, LANG_LABEL, LANGS } from '../../../lib/posCatalog';
 import { fillDays, matchesCatalogSearch } from '../../../lib/posD1b';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, user as testUser } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -122,7 +122,7 @@ describe('ürün detay sayfası (D1-6)', () => {
   it('doğrudan adresle açılır; her kartın boş durumu söylenir', async () => {
     renderApp(`${PATH}/urun/${LATTE}`, { ...signedIn, routes: routes() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Latte' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Kahveler kategorisi/ })).toHaveAttribute('href', `${PATH}?kategori=${CAT}`);
+    expect(screen.getByRole('link', { name: /Kahveler kategorisi/ })).toHaveAttribute('href', `${PATH}?kategori=${CAT}&isletme=${BUSINESS_ID}`);
     expect(await within(screen.getByRole('region', { name: 'Son 30 gün satış' })).findByText('Son 30 günde bu ürün satılmadı.')).toBeInTheDocument();
     expect(await within(screen.getByRole('region', { name: 'Fiyat geçmişi' })).findByText(/fiyatı henüz değişmedi/)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Seçenekler' })).getByText(/bağlı seçim grubu yok/)).toBeInTheDocument();
@@ -134,13 +134,13 @@ describe('ürün detay sayfası (D1-6)', () => {
 
   it('dolu kartlar: satış grafiği, fiyat geçmişi (ilk fiyat), reçete satırları; reçete üründen düzenlenir', async () => {
     const user = userEvent.setup();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = '2026-12-12';
     const withRecipe = menu({ items: [item({ recipe: { id: RECIPE, name: 'Latte', cost: 2_000, incomplete: false }, marginBp: 7400, barcode: '8690000000017', barcodes: ['LT-2'] })] });
     renderApp(`${PATH}/urun/${LATTE}?isletme=${BUSINESS_ID}`, {
       ...signedIn,
       routes: routes({
         'GET /pos/menu': withRecipe,
-        [`GET /pos/menu/items/${LATTE}/sales`]: { days: 30, quantity: 12, revenue: 102_000, receipts: 9, daily: [{ day: today, quantity: 12, revenue: 102_000, receipts: 9 }] },
+        [`GET /pos/menu/items/${LATTE}/sales`]: { days: 30, today, quantity: 12, revenue: 102_000, receipts: 9, daily: [{ day: today, quantity: 12, revenue: 102_000, receipts: 9 }] },
         [`GET /pos/menu/items/${LATTE}/price-history`]: {
           changes: [{ id: 'c1', branchId: BRANCH_ID, branchName: 'Kadıköy', oldPrice: 8000, newPrice: 8500, reason: 'Süt zammı', changedByName: 'Ayşe', changedAt: '2026-12-01T09:00:00Z' }],
         },
@@ -153,7 +153,7 @@ describe('ürün detay sayfası (D1-6)', () => {
           cost: { cost: 2_000, min: 2_000, max: 2_000, unitCost: 2_000, incomplete: false, missing: [], grossProfit: null, margin: null, markup: null },
           canManage: true,
         },
-        'GET /stock/lookup': { items: [], units: [] },
+        'GET /stock/products/lookup': { items: [], units: [] },
       }),
     });
     const sales = await screen.findByRole('region', { name: 'Son 30 gün satış' });
@@ -190,6 +190,43 @@ describe('ürün detay sayfası (D1-6)', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`${PATH}/urun/${copyId}`));
   });
 
+  it('hazır ürünü stok kartına tek satırlı reçeteyle bağlar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}/urun/${LATTE}`, {
+      ...signedIn,
+      routes: routes({
+        'GET /stock/products/lookup': { items: [{ id: 'kutu', name: 'Paketli kahve', code: 'PK', unitId: 'adet', categoryName: 'Hazır' }] },
+        'POST /stock/recipes': reply(201, { id: RECIPE }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: /Stoğa ekle/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stoğa ekle' });
+    await user.click(await within(dialog).findByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: /Paketli kahve/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Stoğa ekle' }));
+    await waitFor(() => expect(api.find('POST', '/stock/recipes')[0].body).toMatchObject({
+      businessId: BUSINESS_ID, productKey: 'latte', lines: [{ productId: 'kutu', quantity: 1, unitId: 'adet' }],
+    }));
+  });
+
+  it('paket fiyatını şubeye göre gösterir, boş kayıtta şube fiyatına döner', async () => {
+    const user = userEvent.setup();
+    const product = item({ openPrice: true, deliveryPrices: [{ branchId: BRANCH_ID, price: 9250 }] });
+    const { api } = renderApp(`${PATH}/urun/${LATTE}`, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/menu': menu({ items: [product] }), [`PATCH /pos/menu/items/${LATTE}`]: product }),
+    });
+    expect(await screen.findByText(/Kadıköy · ₺92,50/)).toBeInTheDocument();
+    expect(screen.getByText('Satış sırasında sorulur')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    const input = within(dialog).getByLabelText('Paket servis fiyatı (TL)');
+    expect(input).toHaveValue('92,50');
+    await user.clear(input);
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)[0].body.deliveryPrices).toEqual([{ branchId: BRANCH_ID, price: null }]));
+  });
+
   it('bulunamayan ürün açıklanır', async () => {
     renderApp(`${PATH}/urun/00000000-0000-4000-8000-000000000000`, { ...signedIn, routes: routes() });
     expect(await screen.findByText('Ürün bulunamadı')).toBeInTheDocument();
@@ -198,13 +235,37 @@ describe('ürün detay sayfası (D1-6)', () => {
 
 describe('katalog listesi ekleri (D1-7, D1-5)', () => {
   it('kategori süzgeci ve arşiv görünümü adreste; kategori başlığı, 30 gün adet ve pay', async () => {
-    renderApp(`${PATH}?kategori=${CAT}`, { ...signedIn, routes: routes() });
+    const user = userEvent.setup();
+    localStorage.setItem(`ik.pos.catalog.pref.${ACCOUNT_ID}.${testUser.id}`, JSON.stringify({ view: 'onizleme' }));
+    const { api } = renderApp(`${PATH}?kategori=${CAT}&isletme=${BUSINESS_ID}`, {
+      ...signedIn,
+      routes: routes({ 'GET /me/branches': [
+        { id: 'ikinci', name: 'İkinci', businessId: 'b2', businessName: 'Örnek işletme' },
+        { id: BRANCH_ID, name: 'Merkez', businessId: BUSINESS_ID, businessName: 'Örnek kafe' },
+      ] }),
+    });
     const header = await screen.findByRole('region', { name: 'Kahveler kategorisi' });
     expect(within(header).getByText('Kahveler · 2 ürün')).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'Ürünler' });
     expect(await within(table).findByText('30 · %85')).toBeInTheDocument();
     expect(within(table).getByText('10 · %15')).toBeInTheDocument();
+    expect(api.find('GET', '/pos/menu')[0].query.get('businessId')).toBe(BUSINESS_ID);
+    await user.type(screen.getByLabelText('Ara'), 'Latte');
+    expect(within(table).getByText('30 · %85')).toBeInTheDocument();
     expect(within(table).getByRole('link', { name: 'Latte' })).toHaveAttribute('href', `${PATH}/urun/${LATTE}?isletme=${BUSINESS_ID}`);
+  });
+
+  it('rehberden kategori açılır ve kayıt sonucu bildirilir', async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, { ...signedIn, routes: routes({ 'POST /pos/menu/categories': (r: FakeRequest) => reply(201, cat({ id: 'yeni', name: r.body.name })) }) });
+    await user.click(await screen.findByRole('button', { name: /Rehber/ }));
+    const guide = within(await screen.findByRole('dialog', { name: 'Satış kataloğu rehberi' }));
+    expect(guide.getByRole('status')).toHaveTextContent('Adım 1 / 6');
+    await user.click(guide.getByRole('button', { name: 'Kategori ekle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Kategori ekle' }));
+    await user.type(dialog.getByLabelText(/Kategori adı/), 'Çorbalar');
+    await user.click(dialog.getByRole('button', { name: 'Kategoriyi ekle' }));
+    expect(await screen.findByText('Kategori oluşturuldu.')).toBeInTheDocument();
   });
 
   it('boş kategori "Yeni ürün" sunar; ürün o kategoriye eklenir', async () => {
@@ -220,6 +281,7 @@ describe('katalog listesi ekleri (D1-7, D1-5)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1));
     expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Sufle', menuCategoryId: EMPTY });
+    expect(await screen.findByText('Ürün oluşturuldu.')).toBeInTheDocument();
   });
 
   it('arşiv görünümü adreste: arşivdekiler listelenir ve geri alınır', async () => {
@@ -254,12 +316,12 @@ describe('katalog listesi ekleri (D1-7, D1-5)', () => {
     await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)[0].body).toEqual({ active: false });
 
-    await user.click(screen.getByRole('button', { name: 'Latte ürünü işlemleri' }));
+    await user.click(screen.getByRole('button', { name: 'Latte: diğer işlemler' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Kopyala' }));
     await waitFor(() => expect(api.find('POST', `/pos/menu/items/${LATTE}/copy`)).toHaveLength(1));
     expect(await screen.findByText(/"Latte \(kopya\)" açıldı/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Latte ürünü işlemleri' }));
+    await user.click(screen.getByRole('button', { name: 'Latte: diğer işlemler' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Arşivle' }));
     expect(await screen.findByText('"Latte" ürünü arşivlendi.')).toBeInTheDocument();
     expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)[1].body).toEqual({ archived: true });
@@ -308,6 +370,25 @@ describe('katalog listesi ekleri (D1-7, D1-5)', () => {
 });
 
 describe('satış ekranı ön izlemesi (D1b-2)', () => {
+  it('ön izlemede kategori taşınır, kopyalama ve arşivleme menüden açılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}?gorunum=onizleme`, {
+      ...signedIn, routes: routes({ [`PATCH /pos/menu/categories/${CAT}`]: cat({ parentId: EMPTY }) }),
+    });
+    await user.click(await screen.findByRole('switch', { name: 'Düzenleme kipi' }));
+    await user.click(screen.getByRole('button', { name: 'Kahveler' }));
+    await user.click(screen.getByRole('button', { name: 'Kahveler kategorisi işlemleri' }));
+    expect(await screen.findByRole('menuitem', { name: 'Kopyala' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Arşivle' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Kahveler: düzenle ya da taşı' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kategoriyi düzenle' });
+    await user.click(within(dialog).getByLabelText('Üst kategori'));
+    await user.click(await screen.findByRole('option', { name: 'Tatlılar' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/categories/${CAT}`)[0].body.parentId).toBe(EMPTY));
+  });
+
   it('düzenleme kipi hatırlanır; "+ Ürün" ile eklenen ürün listede görünür; kutucuklar klavyeyle sıralanır', async () => {
     const user = userEvent.setup();
     let added: PosMenuItem | null = null;
@@ -328,10 +409,11 @@ describe('satış ekranı ön izlemesi (D1b-2)', () => {
     await user.click(within(region).getByRole('button', { name: 'Yeni ürün ekle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ürün ekle' });
     await user.type(within(dialog).getByLabelText(/Ürün adı/), 'Mocha');
+    await user.type(within(dialog).getByLabelText('Paket servis fiyatı (TL)'), '101,50');
     await user.type(within(dialog).getByLabelText(/Fiyat \(KDV dahil\)/), '95');
     await user.click(within(dialog).getByRole('button', { name: 'Ürünü ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1));
-    expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Mocha', menuCategoryId: CAT });
+    expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Mocha', menuCategoryId: CAT, deliveryPrices: [{ branchId: BRANCH_ID, price: 10150 }] });
     expect(await within(region).findByRole('button', { name: /^Mocha, ₺85,00: ürünü düzenle/ })).toBeInTheDocument();
 
     // Klavyeyle sıralama: Filtre kahve başa.
@@ -347,7 +429,7 @@ describe('satış ekranı ön izlemesi (D1b-2)', () => {
     await user.click(screen.getByRole('tab', { name: 'Ürünler' }));
     await user.click(screen.getByRole('tab', { name: 'Satış ekranı görünümü' }));
     expect(screen.getByRole('switch', { name: 'Düzenleme kipi' })).toBeChecked();
-    expect(JSON.parse(localStorage.getItem('ik.pos.catalog.pref') ?? '{}')).toMatchObject({ view: 'onizleme', editPreview: true });
+    expect(JSON.parse(localStorage.getItem(`ik.pos.catalog.pref.${ACCOUNT_ID}.${testUser.id}`) ?? '{}')).toMatchObject({ view: 'onizleme', editPreview: true });
   });
 });
 

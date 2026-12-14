@@ -4,7 +4,7 @@
  * yaptığı, kimin onayladığı, sebebi ve şüpheli işaretleri. Üstte personel
  * özeti. Süzgeçler adres çubuğunda kalır (tarih, şube, yalnız şüpheli, tür).
  */
-import { Alert, Box, Button, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, type Theme, Typography, useMediaQuery } from '@mui/material';
 import { useMemo } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -21,11 +21,15 @@ import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 const MAX_DAYS = 93;
 const VOID_TYPES = ['VOID_LINE', 'WASTE_LINE', 'CANCEL_TICKET'];
 const PIN_FAILED_LABEL = "Onay PIN'i hatalı";
+/** POS-4b: geri alma olayları (sunucu typeLabels göndermezse). */
+const EXTRA_TYPE_LABEL: Record<string, string> = { UNDO_REMOVE: 'Silme geri alındı', UNDO_MOVE: 'Taşıma geri alındı' };
 
 const sum = (staff: OpsStaffSummary[], pick: (s: OpsStaffSummary) => number) => staff.reduce((a, s) => a + pick(s), 0);
 
 export function PosOpsLogPage() {
   const narrow = useNarrow();
+  // Tablette (lg altı) yedi sütunlu tablo sığmıyor ("Tutar", "Sebep" kesiliyordu): kart görünümü.
+  const compact = useMediaQuery((t: Theme) => t.breakpoints.down('lg'));
   const { units, businessId, setBusinessId } = usePosBusiness();
   const week = useMemo(() => presetRange('last7'), []);
   const { values, set, reset, active } = useUrlFilters({
@@ -44,7 +48,7 @@ export function PosOpsLogPage() {
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
   const data = log.data;
-  const typeLabel = (t: string) => (t === 'PIN_FAILED' ? PIN_FAILED_LABEL : (data?.typeLabels[t] ?? t));
+  const typeLabel = (t: string) => (t === 'PIN_FAILED' ? PIN_FAILED_LABEL : (data?.typeLabels[t] ?? EXTRA_TYPE_LABEL[t] ?? t));
   const types = data ? [...new Set(data.events.map((e) => e.type))].sort((a, b) => typeLabel(a).localeCompare(typeLabel(b), 'tr')) : [];
   const rows = data ? (values.tur ? data.events.filter((e) => e.type === values.tur) : data.events) : [];
 
@@ -116,12 +120,16 @@ export function PosOpsLogPage() {
                       title={suspicious ? 'Bu aralıkta şüpheli işlem yok' : 'Bu aralıkta işlem yok'}
                       text={suspicious ? 'İşaretli işlem bulunmadı. Bütün işlemleri görmek için "Yalnız şüpheli" seçimini kapatın.' : 'Seçilen tarih ve şubede ikram, iptal, indirim gibi bir işlem yapılmamış.'}
                     />
-                  ) : narrow ? (
-                    <Stack component="ul" spacing={1} aria-label="İşlem kayıtları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                  ) : compact ? (
+                    <Box
+                      component="ul"
+                      aria-label="İşlem kayıtları"
+                      sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}
+                    >
                       {rows.map((e) => (
                         <EventCard key={`${e.type}-${e.id}`} e={e} typeLabel={typeLabel} />
                       ))}
-                    </Stack>
+                    </Box>
                   ) : (
                     <EventTable rows={rows} typeLabel={typeLabel} />
                   )}
@@ -212,7 +220,8 @@ function approverText(e: OpsLogEvent): string | null {
   if (!e.approverName) return null;
   if (e.type === 'PIN_FAILED') return `${e.approverName} (PIN hatalı)`;
   const why = e.approvalReasons.map((r) => APPROVAL_REASON_TEXT[r] ?? r).join(', ');
-  return why ? `${e.approverName} (${why})` : e.approverName;
+  const who = e.approverName + (e.approvalMethod ? e.approvalMethod === 'PIN' ? ' · PIN' : ' · Uzaktan' : '');
+  return why ? `${who} (${why})` : who;
 }
 
 function Flags({ e }: { e: OpsLogEvent }) {
@@ -222,6 +231,19 @@ function Flags({ e }: { e: OpsLogEvent }) {
       {e.flags.map((f) => (
         <StatusBadge key={f.key} status="critical" label={f.label} />
       ))}
+    </Stack>
+  );
+}
+
+/** POS-4b: ikram maliyeti ve "geri alındı" rozeti. */
+function EventExtras({ e }: { e: OpsLogEvent }) {
+  const ds = useDs();
+  const cost = e.cost != null ? `Reçete maliyeti ${fmtMoney(e.cost)}` : e.costNote ? `Maliyet: ${e.costNote.toLocaleLowerCase('tr')}` : null;
+  if (!cost && !e.undoneAt) return null;
+  return (
+    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+      {cost && <Typography sx={{ fontSize: 12.5, color: ds.ink2 }}>{cost}</Typography>}
+      {e.undoneAt && <StatusBadge status="locked" label={`Geri alındı · ${fmtDateTime(e.undoneAt)}`} />}
     </Stack>
   );
 }
@@ -260,7 +282,7 @@ function EventTable({ rows, typeLabel }: { rows: OpsLogEvent[]; typeLabel(t: str
           {rows.map((e) => {
             const detail = eventDetailText(e);
             return (
-              <TableRow key={`${e.type}-${e.id}`} sx={e.flags.length ? { bgcolor: ds.critSoft } : undefined}>
+              <TableRow key={`${e.type}-${e.id}`} sx={{ ...(e.flags.length ? { bgcolor: ds.critSoft } : {}), ...(e.undoneAt ? { opacity: 0.7 } : {}) }}>
                 <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtDateTime(e.at)}</TableCell>
                 <TableCell>
                   <Typography variant="body2" fontWeight={600}>
@@ -271,6 +293,7 @@ function EventTable({ rows, typeLabel }: { rows: OpsLogEvent[]; typeLabel(t: str
                       {detail}
                     </Typography>
                   )}
+                  <EventExtras e={e} />
                   <Flags e={e} />
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{ticketText(e)}</TableCell>
@@ -320,6 +343,7 @@ function EventCard({ e, typeLabel }: { e: OpsLogEvent; typeLabel(t: string): str
           <ReasonText e={e} />
         </Typography>
       )}
+      <EventExtras e={e} />
       <Flags e={e} />
     </Card>
   );

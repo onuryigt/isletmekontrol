@@ -151,6 +151,7 @@ describe('kategoriler (POS-1b)', () => {
     expect(within(dialog).getByText(/Alt kategorisi olan kategori/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
     // Alt kategorinin tek kardeşi yok: tutamağı yok. Kök "Şarküteri" yukarı taşınınca alt kategori yerinde kalır.
+    expect(screen.getByRole('button', { name: 'Soğuk kahveler yukarı taşı' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Soğuk kahveler: sırasını değiştir' })).not.toBeInTheDocument();
     screen.getByRole('button', { name: 'Şarküteri: sırasını değiştir' }).focus();
     await user.keyboard(' ');
@@ -307,6 +308,31 @@ describe('ürün kartı (POS-1b)', () => {
 });
 
 describe('toplu fiyat (POS-1b)', () => {
+  it('kategori ürün sayısını ve menü rozetini gösterir, menünün KDV oranını bileşenlerine bırakır', async () => {
+    const data = menu({ items: [item({ kind: 'SET', name: 'Örnek menü' }), item({ id: FILTRE, name: 'Filtre kahve' })] });
+    renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({ 'GET /pos/menu': data }) });
+    const table = await screen.findByRole('table', { name: 'Kahveler ürünleri' });
+    expect(screen.getByText('2 ürün')).toBeInTheDocument();
+    expect(within(table).getByText('Menü')).toBeInTheDocument();
+    expect(within(table).getByText('Bileşenlerden')).toBeInTheDocument();
+    expect(within(table).queryByLabelText('Örnek menü: KDV')).not.toBeInTheDocument();
+  });
+
+  it('tek satırı kaydederken başka bir ürünün fiyat taslağını korur', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}?gorunum=toplu`, {
+      ...signedIn,
+      routes: routes({ 'PUT /pos/menu/items/bulk': { updated: 1, scheduled: 0, unchanged: 0 } }),
+    });
+    const table = await screen.findByRole('table', { name: 'Kahveler ürünleri' });
+    fireEvent.change(within(table).getByLabelText('Latte: fiyat'), { target: { value: '89,50' } });
+    fireEvent.change(within(table).getByLabelText('Filtre kahve: fiyat'), { target: { value: '55' } });
+    await user.click(within(table).getByRole('button', { name: 'Latte satırını kaydet' }));
+    expect(await screen.findByText('Latte kaydedildi.')).toBeInTheDocument();
+    expect(api.find('PUT', '/pos/menu/items/bulk')[0].body).toEqual({ businessId: BUSINESS_ID, items: [{ id: LATTE, price: 8950 }] });
+    expect(within(table).getByLabelText('Filtre kahve: fiyat')).toHaveValue('55');
+  });
+
   it('satır düzenlenir, seçililere %10 + 0,50 yuvarlama, kategoriye KDV; tek Kaydet nedenle gönderir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${PATH}?gorunum=toplu`, {
@@ -438,6 +464,19 @@ describe('Excel ile fiyat (POS-1b)', () => {
     await waitFor(() => expect(api.find('POST', '/pos/menu/price-import')).toHaveLength(2));
     expect(api.find('POST', '/pos/menu/price-import')[1].body).toMatchObject({ dryRun: false, priceReason: 'Yeni liste', effectiveFrom: null });
     expect(await within(dialog).findByText('1 satır uygulandı.')).toBeInTheDocument();
+  });
+
+  it('sürükleyip bırakılan dosyayı yalnız ön izlemeye gönderir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'POST /pos/menu/price-import': preview }) });
+    await user.click(await screen.findByRole('button', { name: 'Excel ile fiyat' }));
+    const zone = await screen.findByRole('group', { name: 'Fiyat dosyası bırakma alanı' });
+    const file = new File(['Ürün;Fiyat (TL)\nLatte;95,50'], 'ornek.csv', { type: 'text/csv' });
+    fireEvent.drop(zone, { dataTransfer: { files: [file, file] } });
+    expect(await screen.findByText('Her seferinde bir fiyat dosyası bırakın.')).toBeInTheDocument();
+    fireEvent.drop(zone, { dataTransfer: { files: [file] } });
+    await waitFor(() => expect(api.find('POST', '/pos/menu/price-import')).toHaveLength(1));
+    expect(api.find('POST', '/pos/menu/price-import')[0].body).toMatchObject({ dryRun: true, rows: [{ name: 'Latte', price: '95,50' }] });
   });
 
   it('başlıkları tanınmayan dosya gönderilmeden açıklanır', async () => {

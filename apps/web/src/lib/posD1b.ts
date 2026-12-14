@@ -27,7 +27,7 @@ export const kindOf = (c: Pick<MenuCategory, 'kind'> | undefined): CategoryKind 
 /** Ürün detay sayfası: `/panel/satis-ekrani/katalog/urun/:id` (birden çok işletmede `?isletme=`). */
 export const itemPath = (id: string, businessId?: string) => `${POS_PATHS.catalog}/urun/${id}${businessId ? `?isletme=${businessId}` : ''}`;
 /** Kategori görünümü: katalog listesi `?kategori=` süzgeciyle. */
-export const categoryPath = (id: string) => `${POS_PATHS.catalog}?kategori=${id}`;
+export const categoryPath = (id: string, businessId: string) => `${POS_PATHS.catalog}?kategori=${id}&isletme=${businessId}`;
 
 // ---- Arama ----
 
@@ -50,7 +50,10 @@ export function matchesCatalogSearch(item: Pick<MenuItem, 'name' | 'code' | 'bar
 
 // ---- Satış ekranı görünümü tercihleri ----
 
-const PREF_KEY = 'ik.pos.catalog.pref';
+export function useCatalogPrefKey() {
+  const { accountId, user } = useSession();
+  return accountId && user ? `ik.pos.catalog.pref.${accountId}.${user.id}` : null;
+}
 export interface CatalogPref {
   /** Son açılan katalog sekmesi (adres boşsa bu açılır). */
   view?: 'urunler' | 'toplu' | 'onizleme';
@@ -58,9 +61,10 @@ export interface CatalogPref {
   editPreview?: boolean;
 }
 
-export function readCatalogPref(): CatalogPref {
+export function readCatalogPref(key: string | null): CatalogPref {
+  if (!key) return {};
   try {
-    const raw = localStorage.getItem(PREF_KEY);
+    const raw = localStorage.getItem(key);
     const v = raw ? (JSON.parse(raw) as CatalogPref) : {};
     return v && typeof v === 'object' ? v : {};
   } catch {
@@ -68,9 +72,10 @@ export function readCatalogPref(): CatalogPref {
   }
 }
 
-export function writeCatalogPref(patch: CatalogPref) {
+export function writeCatalogPref(key: string | null, patch: CatalogPref) {
+  if (!key) return;
   try {
-    localStorage.setItem(PREF_KEY, JSON.stringify({ ...readCatalogPref(), ...patch }));
+    localStorage.setItem(key, JSON.stringify({ ...readCatalogPref(key), ...patch }));
   } catch {
     // Tarayıcı izin vermezse tercih yalnız bu oturumda kalır.
   }
@@ -79,6 +84,7 @@ export function writeCatalogPref(patch: CatalogPref) {
 // ---- Yanıtlar ----
 
 export interface ItemSales {
+  today?: string;
   days: number;
   quantity: number;
   revenue: number;

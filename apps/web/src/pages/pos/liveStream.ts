@@ -17,6 +17,8 @@ import { API_BASE } from '../../config';
 export type LiveStatus = 'connecting' | 'live' | 'polling';
 
 export interface LiveEvent {
+  requestId?: string;
+  state?: string;
   type: string;
   seq?: number;
   ticketId?: string;
@@ -51,6 +53,7 @@ export function parseSse(buffer: string): { events: { event: string; data: strin
 }
 
 export interface LiveOptions {
+  path?: string;
   fetchImpl?: typeof fetch;
   headers(): Record<string, string>;
   onEvent(e: LiveEvent): void;
@@ -96,7 +99,7 @@ export function connectLive(opts: LiveOptions): () => void {
     controller = new AbortController();
     let res: Response;
     try {
-      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}/pos/stream`, { headers: { Accept: 'text/event-stream', ...opts.headers() }, signal: controller.signal });
+      res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${opts.path ?? '/pos/stream'}`, { headers: { Accept: 'text/event-stream', ...opts.headers() }, signal: controller.signal });
     } catch {
       return scheduleRetry();
     }

@@ -35,8 +35,10 @@ import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { type BulkPriceResult, type MenuAdmin, type MenuItem as PosMenuItem, taxLabel } from '../../../lib/pos';
 import { applyPercent, bulkChanges, categoryTree, localToIso, parsePercent, ROUNDING_CHOICES } from '../../../lib/posCatalog';
+import { matchesCatalogSearch } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE, TAX_CHOICES } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
 
 interface RowDraft {
@@ -63,21 +65,18 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const [result, setResult] = useState<string | null>(null);
 
   const t = q.trim().toLocaleLowerCase('tr');
-  const shown = menu.items.filter(
-    (i) => i.archived === showArchived && i.kind !== 'SET' && (!t || i.name.toLocaleLowerCase('tr').includes(t) || (i.barcode ?? '').includes(t) || i.barcodes.some((b) => b.includes(t)) || (i.code ?? '').toLocaleLowerCase('tr').includes(t)),
-  );
-  const sets = menu.items.filter((i) => i.archived === showArchived && i.kind === 'SET' && (!t || i.name.toLocaleLowerCase('tr').includes(t)));
+  const shown = menu.items.filter((i) => i.archived === showArchived && matchesCatalogSearch(i, t, menu.categories));
   const groups = useMemo(() => {
     const out: { id: string; title: string; items: PosMenuItem[] }[] = [];
     for (const { category: c, depth } of categoryTree(menu.categories)) {
-      const items = [...shown, ...sets].filter((i) => i.menuCategoryId === c.id);
+      const items = shown.filter((i) => i.menuCategoryId === c.id);
       if (items.length) out.push({ id: c.id, title: depth ? `↳ ${c.name}` : c.name, items });
     }
     const known = new Set(menu.categories.map((c) => c.id));
-    const loose = [...shown, ...sets].filter((i) => !i.menuCategoryId || !known.has(i.menuCategoryId));
+    const loose = shown.filter((i) => !i.menuCategoryId || !known.has(i.menuCategoryId));
     if (loose.length) out.push({ id: NONE, title: 'Kategorisiz', items: loose });
     return out;
-  }, [menu.categories, shown, sets]);
+  }, [menu.categories, shown]);
 
   const draftOf = (i: PosMenuItem) => drafts.get(i.id) ?? initialDraft(i);
   const setDraft = (i: PosMenuItem, patch: Partial<RowDraft>) =>
@@ -91,7 +90,8 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   // Değişiklikler (geçersiz fiyat gönderilmez, satırda hata gösterilir).
   const byId = new Map(menu.items.map((i) => [i.id, i]));
   const changed = [...drafts].filter(([id, d]) => {
-    const i = byId.get(id)!;
+    const i = byId.get(id);
+    if (!i) return false;
     return d.name.trim() !== i.name || d.barcode.trim() !== (i.barcode ?? '') || priceOf(d) !== i.price || d.taxRateBp !== i.taxRateBp;
   });
   const invalid = changed.filter(([, d]) => priceOf(d) === null || !d.name.trim());
@@ -105,6 +105,25 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     .map(({ item, d }) => ({ id: item.id, name: d.name.trim(), barcode: d.barcode.trim() || null, before: item }));
   const priceCount = bulk.filter((b) => b.price !== undefined).length;
   const taxCount = bulk.filter((b) => b.taxRateBp !== undefined).length;
+
+  const saveRow = useAccountMutation(async (api, id: string) => {
+    const change = bulk.find((r) => r.id === id);
+    const rename = renames.find((r) => r.id === id);
+    if (rename) await api.patch(`/pos/menu/items/${id}`, { name: rename.name, barcode: rename.barcode });
+    if (change) await api.put('/pos/menu/items/bulk', { businessId: menu.business.id, items: [change] });
+  }, [...POS_MENU_INVALIDATE, 'pos-price-batch']);
+  const saveOne = (i: PosMenuItem) => {
+    const before = drafts.get(i.id);
+    saveRow.mutate(i.id, { onSuccess: () => {
+      setDrafts((prev) => {
+        if (prev.get(i.id) !== before) return prev;
+        const next = new Map(prev);
+        next.delete(i.id);
+        return next;
+      });
+      setResult(`${i.name} kaydedildi.`);
+    } });
+  };
 
   const togglePick = (id: string) =>
     setPicked((prev) => {
@@ -148,7 +167,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     <>
       <SectionCard
         title="Toplu fiyat ve KDV"
-        subtitle="Satırlarda ad, barkod, fiyat ve KDV'yi değiştirin; değişen satırlar işaretlenir. Hepsi tek seferde kaydedilir ve fiyat değişikliği raporuna nedenle yazılır."
+        subtitle="Satırlarda ad, barkod, fiyat ve KDV'yi değiştirin; değişen satırlar işaretlenir. Satırı hemen kaydedebilir veya tüm değişiklikleri neden ve tarih belirterek birlikte kaydedebilirsiniz."
       >
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <TextField size="small" label="Ara" placeholder="Ad, kod ya da barkod" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
@@ -199,6 +218,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
             </Alert>
           )}
         </Box>
+        <ErrorAlert error={saveRow.error} />
         {groups.length === 0 ? (
           <EmptyState title={showArchived ? 'Arşivde ürün yok' : 'Ürün bulunamadı'} text={t ? 'Aramayı değiştirin.' : undefined} />
         ) : (
@@ -207,6 +227,8 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
               <CategoryBlock
                 key={g.id}
                 title={g.title}
+                onSave={saveOne}
+                saving={saveRow.isPending}
                 items={g.items}
                 draftOf={draftOf}
                 onDraft={setDraft}
@@ -238,7 +260,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           <Button onClick={reset} disabled={!drafts.size}>
             Değişiklikleri geri al
           </Button>
-          <Button variant="contained" onClick={() => setConfirm(true)} disabled={!changed.length || invalid.length > 0}>
+          <Button variant="contained" onClick={() => setConfirm(true)} disabled={saveRow.isPending || !changed.length || invalid.length > 0}>
             Kaydet
           </Button>
         </Stack>
@@ -271,7 +293,11 @@ function CategoryBlock({
   onPick,
   onPickAll,
   onCategoryTax,
+  onSave,
+  saving,
 }: {
+  onSave(item: PosMenuItem): void;
+  saving: boolean;
   title: string;
   items: PosMenuItem[];
   draftOf(i: PosMenuItem): RowDraft;
@@ -288,6 +314,7 @@ function CategoryBlock({
   return (
     <SectionCard
       title={title}
+      subtitle={`${items.length} ürün`}
       padding={0}
       action={
         pickable.length > 0 && (
@@ -324,7 +351,7 @@ function CategoryBlock({
               <TableCell>Fiyat (KDV dahil)</TableCell>
               <TableCell>KDV</TableCell>
               <TableCell>
-                <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
+                <Box component="span" sx={srOnly}>
                   Durum
                 </Box>
               </TableCell>
@@ -351,6 +378,7 @@ function CategoryBlock({
                       fullWidth
                       slotProps={{ htmlInput: { 'aria-label': `${i.name}: ad`, maxLength: 120 } }}
                     />
+                    {isSet && <StatusBadge status="info" label="Menü" />}
                     {i.saleUnit === 'KG' && (
                       <Typography variant="caption" color="text.secondary">
                         Kilogramla satılır
@@ -385,7 +413,16 @@ function CategoryBlock({
                       </TextField>
                     )}
                   </TableCell>
-                  <TableCell>{dirty && <StatusBadge status="info" label="Değişti" />}</TableCell>
+                  <TableCell>
+                    {dirty && (
+                      <Stack alignItems="flex-start">
+                        <StatusBadge status="info" label="Değişti" />
+                        <Button size="small" disabled={saving || priceK === null || !d.name.trim()} aria-label={`${i.name} satırını kaydet`} onClick={() => onSave(i)}>
+                          Şimdi kaydet
+                        </Button>
+                      </Stack>
+                    )}
+                  </TableCell>
                 </TableRow>
               );
             })}

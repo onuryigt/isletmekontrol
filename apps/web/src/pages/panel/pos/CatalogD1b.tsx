@@ -65,6 +65,7 @@ export function CategoryKindBadge({ category }: { category: Pick<MenuCategory, '
 // ---- Satır menüsü ----
 
 export interface RowAction {
+  aria?: string;
   label: string;
   onClick(): void;
   icon?: ReactNode;
@@ -87,6 +88,7 @@ export function RowMenu({ label, actions }: { label: string; actions: RowAction[
         {shown.map((a) => (
           <MenuItem
             key={a.label}
+            aria-label={a.aria}
             disabled={a.disabled}
             onClick={() => {
               setAnchor(null);

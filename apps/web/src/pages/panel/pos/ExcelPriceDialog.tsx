@@ -185,11 +185,23 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           Ürünler sırasıyla Kimlik, Kod, Barkod (ek barkodlar dahil) ya da ürün adıyla bulunur. Önce ne değişeceği gösterilir; "Uygula"ya basmadan hiçbir şey değişmez.
         </Typography>
-        <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+        <Stack
+          role="group"
+          aria-label="Fiyat dosyası bırakma alanı"
+          direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap
+          sx={{ border: '1px dashed', borderColor: 'divider', p: 2, borderRadius: 2 }}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (reading || run.isPending) return;
+            if (e.dataTransfer.files.length !== 1) return setReadProblem('Her seferinde bir fiyat dosyası bırakın.');
+            void pick(e.dataTransfer.files[0]);
+          }}
+        >
           <Button variant="contained" startIcon={<UploadFileIcon />} onClick={() => fileRef.current?.click()} disabled={reading || run.isPending} sx={{ minHeight: 44 }}>
             Dosya seç
           </Button>
-          {fileName && <Typography variant="body2">{fileName}</Typography>}
+          <Typography variant="body2">{fileName || 'Excel ya da CSV dosyasını buraya bırakın.'}</Typography>
         </Stack>
         <input
           ref={fileRef}

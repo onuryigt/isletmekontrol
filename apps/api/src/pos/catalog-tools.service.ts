@@ -23,7 +23,7 @@ import { detectImage } from '../workforce/task-photo-storage';
 import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, MAX_ITEM_IMAGE_BYTES, priceCellToKurus, readImage, removeImage, saveImage, taxCellToBp } from './catalog-extras';
 import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
-import { PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
+import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -128,6 +128,8 @@ export class PosCatalogToolsService {
     return this.db.run(access, async (tx) => {
       await this.ownBusiness(tx, dto.businessId);
       const at = this.future(dto.effectiveFrom, now);
+      await lockPriceBatches(tx, dto.businessId);
+      await applyDuePrices(tx, access.accountId, dto.businessId, now);
       const ids = [...new Set(dto.items.map((i) => i.id))];
       if (ids.length !== dto.items.length) throw bad('POS_BULK_INVALID', 'Bir ürün listede iki kez geçiyor.');
       const items = await tx.posMenuItem.findMany({ where: { id: { in: ids }, businessId: dto.businessId }, include: { prices: true } });
@@ -169,7 +171,11 @@ export class PosCatalogToolsService {
         entry.newPrice = price;
         if (at) {
           // Aynı an için bekleyen varsayılan fiyat varsa yenisi onun yerine geçer.
-          await tx.posMenuPriceSchedule.updateMany({ where: { itemId: item.id, branchId: null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
+          const replaced = await tx.posMenuPriceSchedule.updateManyAndReturn({
+            where: { itemId: item.id, branchId: null, effectiveFrom: at, appliedAt: null, cancelledAt: null },
+            data: { cancelledAt: now }, select: { id: true },
+          });
+          if (replaced.length) entry.replacedIds = replaced.map((r) => r.id);
           const s = await tx.posMenuPriceSchedule.create({ data: { accountId: access.accountId, businessId: a.businessId, itemId: item.id, branchId: null, price, effectiveFrom: at, reason, createdById: a.changedById, createdByName: a.changedByName } });
           entry.scheduleId = s.id;
           scheduled += 1;
@@ -243,7 +249,8 @@ export class PosCatalogToolsService {
     return this.db.run(access, async (tx) => {
       await this.ownBusiness(tx, dto.businessId);
       const at = this.future(dto.effectiveFrom, now);
-      await applyDuePrices(tx, access.accountId, dto.businessId);
+      if (!dto.dryRun) await lockPriceBatches(tx, dto.businessId);
+      await applyDuePrices(tx, access.accountId, dto.businessId, now);
       const items = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, archivedAt: null }, include: { prices: true, barcodes: { select: { barcode: true } } } });
       const byId = new Map(items.map((i) => [i.id, i]));
       const byCode = new Map<string, (typeof items)[number]>();

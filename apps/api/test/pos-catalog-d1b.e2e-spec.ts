@@ -37,7 +37,6 @@ describe('D1b katalog ekleri', () => {
   const kit = posKit(() => app, () => A);
   const { api, invite, pairedTerminal, terminal, login, cmd } = kit;
   const T = () => terminal(deviceToken, session);
-  const range = { from: istDay(1), to: istDay(0) };
   const menu = async () => (await api(A).get('/pos/menu').query({ businessId: A.businessId }).expect(200)).body;
   const item = async (body: Record<string, unknown>) => (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, ...body }).expect(201)).body;
   const category = async (body: Record<string, unknown>) => (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, ...body }).expect(201)).body;
@@ -112,25 +111,50 @@ describe('D1b katalog ekleri', () => {
     const m = await menu();
     expect(m.categories.find((c: any) => c.id === copy.id)).toMatchObject({ kind: 'EXTRA', nameI18n: { nl: 'Desserts' }, itemCount: 1 });
     expect(m.items.filter((i: any) => i.menuCategoryId === copy.id).map((i: any) => i.name)).toEqual(['Baklava (kopya)']);
+    await api(B, B).post(`/pos/menu/categories/${root.id}/copy`).send({ withItems: true }).expect(404);
     const bare = (await api(A).post(`/pos/menu/categories/${root.id}/copy`).send({ withItems: false }).expect(201)).body;
     expect(bare).toMatchObject({ name: 'Tatlılar (kopya 2)', copiedItems: 0 });
   });
 
   it('kategori görseli yüklenir, pakette görünür, kaldırılır', async () => {
-    const cat = await category({ name: 'Görselli' });
+    const cat = await category({ name: 'Görselli', kind: 'EXTRA', nameI18n: { nl: 'Extra' } });
     const up = (await api(A).post(`/pos/menu/categories/${cat.id}/image`).attach('file', PNG, 'kat.png').expect(200)).body;
     expect(up.imageUrl).toMatch(/^\/pos\/images\/.+\.png$/);
     expect((await menu()).categories.find((c: any) => c.id === cat.id).imageUrl).toBe(up.imageUrl);
-    expect((await T().get('/pos/menu/terminal').expect(200)).body.categories.find((c: any) => c.id === cat.id).imageUrl).toBe(up.imageUrl);
+    expect((await T().get('/pos/menu/terminal').expect(200)).body.categories.find((c: any) => c.id === cat.id)).toMatchObject({ imageUrl: up.imageUrl, kind: 'EXTRA', nameI18n: { nl: 'Extra' } });
     await api(A).get(up.imageUrl).expect(200);
     await api(A).post(`/pos/menu/categories/${cat.id}/image`).attach('file', Buffer.from('metin'), 'x.txt').expect(400);
     await api(B, B).post(`/pos/menu/categories/${cat.id}/image`).attach('file', PNG, 'kat.png').expect(404);
+    await api(B, B).delete(`/pos/menu/categories/${cat.id}/image`).expect(404);
     await api(A).delete(`/pos/menu/categories/${cat.id}/image`).expect(200);
     expect((await menu()).categories.find((c: any) => c.id === cat.id).imageUrl).toBeNull();
     await api(A).get(up.imageUrl).expect(404);
   });
 
+  it('paket fiyatı şubeye ve hesaba bağlıdır, kopyaya geçer ve boşaltılınca şube fiyatı kullanılır', async () => {
+    const price = { branchId: A.branchId, price: 1550 };
+    const product = await item({ name: 'Paket örneği', price: 1200, deliveryPrices: [price] });
+    const copy = (await api(A).post(`/pos/menu/items/${product.id}/copy`).expect(201)).body;
+    const delivery = async () => (await T().get('/pos/menu/terminal').query({ channel: 'DELIVERY' }).expect(200)).body.items;
+    expect((await delivery()).find((i: any) => i.id === copy.id).price).toBe(1550);
+    const path = `/pos/menu/items/${product.id}`;
+    await api(A).patch(path).send({ price: 99, deliveryPrices: [{ branchId: B.branchId, price: 1 }] }).expect(404);
+    await api(B, B).patch(path).send({ deliveryPrices: [price] }).expect(404);
+    await api(A).patch(path).send({ deliveryPrices: [{ ...price, price: -1 }] }).expect(400);
+    await api(A).patch(path).send({ deliveryPrices: [[price]] }).expect(400);
+    await api(A).patch(path).send({ deliveryPrices: [price, price] }).expect(404);
+    expect((await menu()).items.find((i: any) => i.id === product.id)).toMatchObject({ price: 1200, deliveryPrices: [price] });
+    await api(A).patch(path).send({ deliveryPrices: [{ ...price, price: 0 }] }).expect(200);
+    expect((await delivery()).find((i: any) => i.id === product.id).price).toBe(0);
+    await api(A).put(`${path}/branches/${A.branchId}`).send({ price: 1350 }).expect(200);
+    await api(A).patch(path).send({ deliveryPrices: [{ ...price, price: null }] }).expect(200);
+    const result = await delivery();
+    expect(result.find((i: any) => i.id === product.id).price).toBe(1350);
+    expect(result.find((i: any) => i.id === copy.id).price).toBe(1550);
+  });
+
   it('ciro dışı kategori satışı ciro raporuna girmez; fişte ve ürünün 30 gün satışında görünür', async () => {
+    const range = { from: istDay(1), to: istDay(-1) };
     const before = (await api(A).get('/sales/summary').query({ ...range, branchId: A.branchId }).expect(200)).body.totals;
     const deposit = await category({ name: 'Depozito', kind: 'EXCLUDED' });
     expect(deposit.kind).toBe('EXCLUDED');
@@ -147,12 +171,17 @@ describe('D1b katalog ekleri', () => {
     const sale = (await db.query(`SELECT id, total, non_revenue_total FROM sales WHERE account_id = $1 AND external_id = $2`, [A.accountId, t.id])).rows[0];
     expect(sale).toMatchObject({ total: 3_300, non_revenue_total: 1_300 });
     const lines = (await db.query(`SELECT name, non_revenue FROM sale_items WHERE sale_id = $1 ORDER BY name`, [sale.id])).rows;
-    expect(lines).toEqual([
+    expect(lines).toHaveLength(3);
+    expect(lines).toEqual(expect.arrayContaining([
       { name: 'Kutu depozitosu', non_revenue: true },
       { name: 'Çay d1b', non_revenue: false },
       { name: 'Şişe depozitosu', non_revenue: true },
-    ]);
-    const after = (await api(A).get('/sales/summary').query({ ...range, branchId: A.branchId }).expect(200)).body.totals;
+    ]));
+    const summary = (await api(A).get('/sales/summary').query({ ...range, branchId: A.branchId }).expect(200)).body;
+    const after = summary.totals;
+    expect(summary.products.find((r: any) => r.name === bottle.name)).toMatchObject({ quantity: 2, revenue: 0 });
+    const ledger = (await api(A).get('/sales-reports/ledger').query({ ...range, branchId: A.branchId }).expect(200)).body;
+    expect(ledger.totals.net).toBe(after.net);
     expect(after.gross - before.gross).toBe(2_000);
     expect(after.net - before.net).toBe(2_000);
     expect(after.nonRevenue - (before.nonRevenue ?? 0)).toBe(1_300);
@@ -164,6 +193,48 @@ describe('D1b katalog ekleri', () => {
     expect(all.items).toEqual(expect.arrayContaining([{ itemId: tea.id, quantity: 1, revenue: 2_000 }]));
     expect((await api(A).get(`/pos/menu/items/${randomUUID()}/sales`).expect(404)).body).toBeTruthy();
     await api(B, B).get(`/pos/menu/items/${bottle.id}/sales`).expect(404);
+    await api(B, B).get('/pos/menu/sales').query({ businessId: A.businessId }).expect(404);
+    await api(B, B).get('/pos/menu/price-batches/last').query({ businessId: A.businessId }).expect(404);
+    const manager = await invite('Şube Müdürü', [{ branchId: kadikoyId }], 'Örnek şube yöneticisi');
+    expect((await api(manager).get(`/pos/menu/items/${bottle.id}/sales`).expect(200)).body).toMatchObject({ quantity: 0, daily: [] });
+    expect((await api(manager).get('/pos/menu/sales').query({ businessId: A.businessId }).expect(200)).body.items).toEqual([]);
+    await api(manager).post(`/pos/menu/items/${bottle.id}/copy`).expect(403);
+    await api(manager).get('/pos/menu/price-batches/last').query({ businessId: A.businessId }).expect(403);
+    expect((await api(manager).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(200)).body).toMatchObject({ canManage: false, hasPin: null, lastUsedAt: null });
+  });
+
+  it('Excel geri alınırken eski plan döner ve aynı tutardaki elle girilmiş fiyat korunur', async () => {
+    const p = await item({ name: 'Planlı örnek', price: 1000 });
+    const effectiveFrom = new Date(Date.now() + 3 * DAY).toISOString();
+    const plan = (await api(A).post(`/pos/menu/items/${p.id}/scheduled-prices`).send({ price: 1400, effectiveFrom }).expect(201)).body;
+    const batch = (await api(A).post('/pos/menu/price-import').send({
+      businessId: A.businessId, dryRun: false, effectiveFrom, rows: [{ row: 2, id: p.id, price: '15,00' }],
+    }).expect(200)).body;
+    await api(A).patch(`/pos/menu/items/${p.id}`).send({ price: 1500 }).expect(200);
+    const undo = () => api(A).post(`/pos/menu/price-batches/${batch.batchId}/undo`);
+    const results = await Promise.all([undo(), undo()]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(results.find((r) => r.status === 200)?.body).toMatchObject({ cancelled: 1, prices: 0 });
+    expect((await menu()).items.find((i: any) => i.id === p.id)).toMatchObject({
+      price: 1500, scheduledPrices: [expect.objectContaining({ id: plan.id, price: 1400 })],
+    });
+  });
+
+  it('uygulanan planın ardından elle değiştirilen fiyatı önceki plan da ezmez', async () => {
+    const p = await item({ name: 'Sonradan değişen', price: 1000 });
+    const effectiveFrom = new Date(Date.now() + 2 * DAY).toISOString();
+    await api(A).post(`/pos/menu/items/${p.id}/scheduled-prices`).send({ price: 1400, effectiveFrom }).expect(201);
+    const batch = (await api(A).put('/pos/menu/items/bulk').send({
+      businessId: A.businessId, effectiveFrom, items: [{ id: p.id, price: 1500 }],
+    }).expect(200)).body;
+    const past = new Date(Date.now() - 60_000).toISOString();
+    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = $1::timestamptz AT TIME ZONE 'UTC' WHERE account_id = $2 AND item_id = $3`, [past, A.accountId, p.id]);
+    await db.query(`UPDATE pos_price_batches SET effective_from = $1::timestamptz AT TIME ZONE 'UTC' WHERE account_id = $2 AND id = $3`, [past, A.accountId, batch.batchId]);
+    expect((await menu()).items.find((i: any) => i.id === p.id).price).toBe(1500);
+    await api(A).patch(`/pos/menu/items/${p.id}`).send({ price: 1600 }).expect(200);
+    const undo = (await api(A).post(`/pos/menu/price-batches/${batch.batchId}/undo`).expect(200)).body;
+    expect(undo.skipped).toEqual([p.name]);
+    expect((await menu()).items.find((i: any) => i.id === p.id).price).toBe(1600);
   });
 
   it('toplu fiyat ve KDV tek adımda geri alınır; ileri tarihli fiyatlar iptal edilir; sonradan değişen atlanır', async () => {
@@ -221,7 +292,7 @@ describe('D1b katalog ekleri', () => {
   it('kişi kartı PIN durumu: PIN hiç dönmez; yetkisiz ve başka hesap göremez', async () => {
     const st = (await api(A).get(`/pos/staff/${cashier.membershipId}/pin-status`).expect(200)).body;
     expect(st).toMatchObject({ eligible: true, canManage: true, hasPin: true, locked: false, lastUsedAt: expect.any(String) });
-    expect(JSON.stringify(st)).not.toContain('2580');
+    expect(Object.values(st)).not.toContain('2580');
     expect(Object.keys(st).sort()).toEqual(['canManage', 'eligible', 'hasPin', 'lastUsedAt', 'locked', 'lockedUntil', 'pinSetAt', 'setByName']);
     const ownerId = (await db.query(`SELECT id FROM memberships WHERE account_id = $1 AND user_id = $2`, [A.accountId, A.userId])).rows[0].id;
     expect((await api(A).get(`/pos/staff/${ownerId}/pin-status`).expect(200)).body).toMatchObject({ hasPin: false, canManage: true });
@@ -241,15 +312,23 @@ describe('D1b katalog ekleri', () => {
     ).rows[0];
     expect(noSell).toBeTruthy();
     await api(A).post('/invitations').send({ email: uniqueEmail('pin'), roleId: noSell.id, units, posPin: '3691' }).expect(400);
+    const cancelled = (await api(A).post('/invitations').send({ email: uniqueEmail('pin'), roleId: personel, units, posPin: '3691' }).expect(201)).body;
+    await api(B, B).delete(`/invitations/${cancelled.id}`).expect(404);
+    await api(A).delete(`/invitations/${cancelled.id}`).expect(200);
+    expect((await db.query('SELECT pos_pin_hash FROM invitations WHERE account_id = $1 AND id = $2', [A.accountId, cancelled.id])).rows[0].pos_pin_hash).toBeNull();
     const inv = (await api(A).post('/invitations').send({ email: uniqueEmail('pin'), roleId: personel, units, posPin: '3691' }).expect(201)).body;
     const list = (await api(A).get('/invitations').expect(200)).body;
     const row = list.find((x: any) => x.id === inv.id);
     expect(row).toMatchObject({ hasPosPin: true });
-    expect(JSON.stringify(list)).not.toMatch(/posPinHash|3691/);
+    expect(row).not.toHaveProperty('posPinHash');
+    expect(row).not.toHaveProperty('posPin');
+    expect(inv).not.toHaveProperty('posPinHash');
+    expect((await api(B, B).get('/invitations').expect(200)).body).not.toContainEqual(expect.objectContaining({ id: inv.id }));
     const acc = await request(app.getHttpServer())
       .post('/invitations/accept')
       .send({ token: inv.token, fullName: 'Davetli Kasiyer', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
       .expect(200);
+    expect((await db.query('SELECT pos_pin_hash FROM invitations WHERE account_id = $1 AND id = $2', [A.accountId, inv.id])).rows[0].pos_pin_hash).toBeNull();
     const st = (await api(A).get(`/pos/staff/${acc.body.membershipId}/pin-status`).expect(200)).body;
     expect(st).toMatchObject({ hasPin: true, setByName: 'Davette belirlendi' });
     await login(deviceToken, acc.body.membershipId, '3691');

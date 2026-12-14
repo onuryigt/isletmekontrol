@@ -1,8 +1,33 @@
 import { I18N_LANGS, i18nOf, normalizeI18n } from './catalog-extras';
-import { copyName } from './catalog-d1b.service';
+import { applyTenantFilter, TenantContextError } from '../db/tenant-filter';
+import { copyName, salesPeriod } from './catalog-d1b.service';
 import { saleItems, ticketToSale } from './mirror';
 
 describe('D1b katalog yardımcıları', () => {
+  it('toplu fiyat sorgusu ve yazımı hesabın dışına çıkamaz', () => {
+    const ctx = { accountId: 'ilk' };
+    expect(applyTenantFilter('PosPriceBatch', 'findFirst', {}, ctx)).toEqual({ where: ctx });
+    expect(applyTenantFilter('PosPriceBatch', 'updateMany', { where: { id: 'toplu' } }, ctx)?.where).toEqual({ id: 'toplu', ...ctx });
+    expect(() => applyTenantFilter('PosPriceBatch', 'create', { data: { accountId: 'ikinci' } }, ctx)).toThrow(TenantContextError);
+    expect(() => applyTenantFilter('PosPriceBatch', 'findMany', {}, undefined)).toThrow(TenantContextError);
+  });
+
+  it('son gün işletmenin takvimine göre seçilir ve iki sınır da dahildir', () => {
+    const now = new Date('2024-02-29T21:30:00Z');
+    expect(salesPeriod(now, 30, 'Europe/Istanbul')).toEqual({ from: '2024-02-01', today: '2024-03-01' });
+    expect(salesPeriod(now, 1, 'UTC')).toEqual({ from: '2024-02-29', today: '2024-02-29' });
+  });
+
+  it('ciro dışı menünün bileşeni ve seçeneği de ciro dışıdır', () => {
+    const base = { name: 'Örnek', categoryName: null, code: null, productKey: 'n:ornek', quantity: 1, taxRateBp: 0, unitPrice: 200, addedByMembershipId: null, addedByName: 'Kasa', removedAt: null };
+    const rows = saleItems([
+      { ...base, id: 'm', kind: 'SET', nonRevenue: true },
+      { ...base, id: 'u', parentLineId: 'm', kind: 'COMPONENT', nonRevenue: false },
+      { ...base, id: 's', parentLineId: 'u', kind: 'OPTION', asSaleLine: true },
+    ]);
+    expect(rows.map((i) => i.nonRevenue)).toEqual([true, true]);
+  });
+
   it('Hollandaca (nl) içerik dili kabul edilir ve okunur', () => {
     expect(I18N_LANGS).toContain('nl');
     expect(normalizeI18n({ nl: ' Koffie ', en: 'Coffee' })).toEqual({ nl: 'Koffie', en: 'Coffee' });
@@ -32,7 +57,7 @@ describe('D1b katalog yardımcıları', () => {
       ['Çay', false],
     ]);
     const sale = ticketToSale(
-      { id: 't', number: 1, branchId: 'b', status: 'PAID', orderType: 'TAKEAWAY', openedAt: new Date(), closedAt: new Date(), openedByMembershipId: null, openedByName: 'K', closedByName: null, customerRef: null },
+      { id: 't', number: 1, branchId: 'b', status: 'PAID', orderType: 'TAKEAWAY', openedAt: new Date('2026-11-01T22:00:00Z'), closedAt: new Date('2026-11-01T22:03:00Z'), openedByMembershipId: null, openedByName: 'K', closedByName: null, customerRef: null },
       lines,
       [],
       null,
