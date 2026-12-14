@@ -64,6 +64,13 @@ describe('applyTenantFilter', () => {
     ).toThrow(TenantContextError);
   });
 
+  it('mutfak, paket ve QR kayıtlarında okuma ve yazmayı aynı hesapla sınırlar', () => {
+    for (const model of ['PosKitchenItem', 'PosPrintJob', 'PosWaiterCall', 'PosChannelPrice', 'PosDelivery', 'PosQrRequest', 'PosServiceCall']) {
+      expect(applyTenantFilter(model, 'findMany', {}, { accountId: A })).toEqual({ where: { accountId: A } });
+      expect(() => applyTenantFilter(model, 'create', { data: { accountId: B } }, { accountId: A })).toThrow(TenantContextError);
+    }
+  });
+
   it('hesap seçilmeden hesaba ait modele erişilemez', () => {
     expect(() => applyTenantFilter('Business', 'findMany', {}, undefined)).toThrow(TenantContextError);
     expect(() => applyTenantFilter('Business', 'findMany', {}, { userId: U })).toThrow(TenantContextError);

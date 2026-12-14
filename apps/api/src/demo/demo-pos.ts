@@ -17,6 +17,9 @@
  * zayi 250 ₺ üstü, adisyon iptali her zaman), Vardiya Sorumlusu rolüne limit.
  */
 
+import { randomInt } from 'node:crypto';
+import { pinProblem } from '../pos/pin';
+
 interface DemoSession {
   token: string;
   accountId: string;
@@ -150,6 +153,10 @@ async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
     await call(owner, 'POST', '/pos/ops/discounts', { businessId, ...d });
   }
   await call(owner, 'PUT', '/pos/ops/policy', { businessId, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: true, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [5, 10, 15, 20], onlyDefinedDiscounts: false });
+  // Etkin kurallardan önce demo sahibine PIN tanımla. Sahibi panelden kendi PIN'ini seçebilir.
+  let pin: string;
+  do { pin = String(randomInt(100_000, 1_000_000)); } while (pinProblem(pin));
+  await call(owner, 'PUT', '/pos/me/pin', { pin });
   await call(owner, 'PUT', '/pos/ops/rules', {
     businessId,
     rules: [

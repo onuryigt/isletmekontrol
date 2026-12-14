@@ -317,6 +317,11 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
             {seesCost ? ` · Maliyet: ${waste.costAmount === null ? 'alış fiyatı yok' : fmtMoney(waste.costAmount)}` : ''}
           </Typography>
           {waste.note && <Typography variant="body2">Not: {waste.note}</Typography>}
+          {waste.source === 'POS' && (
+            <Alert severity="info">
+              Satış ekranından kaydedildi{waste.posTicketNumber != null ? ` (adisyon #${waste.posTicketNumber})` : ''}. Bu kayıt buradan iptal edilemez; yanlışsa satış ekranında zayi işlemini geri alın.
+            </Alert>
+          )}
           {!active && (
             <Alert severity="warning">
               {waste.cancelledByName} tarafından {waste.cancelledAt ? fmtDateTime(waste.cancelledAt) : ''} iptal edildi. Gerekçe: {waste.cancelReason}
@@ -563,6 +568,7 @@ export function StockWastesPage() {
                           <Typography variant="caption" color="text.secondary" display="block">
                             {w.productCode}
                             {w.hasPhoto ? ' · Fotoğraflı' : ''}
+                            {w.source === 'POS' ? ` · Satış ekranı${w.posTicketNumber != null ? `, adisyon #${w.posTicketNumber}` : ''}` : ''}
                           </Typography>
                         </TableCell>
                         <TableCell align="right" sx={numCell}>

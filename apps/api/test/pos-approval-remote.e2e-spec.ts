@@ -52,7 +52,7 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
   async function prepare(waste = false) {
     const open = await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200);
     const { ticket } = await cmd(pos(), open.body.ticket, { type: 'ADD_ITEM', menuItemId: item, quantity: 1 });
-    const operation = { type: waste ? 'WASTE_LINE' : 'TREAT', lineId: ticket.lines[0].id, reason: waste ? 'Yanlış hazırlandı' : 'İşletme ikramı' };
+    const operation = { type: waste ? 'WASTE_LINE' : 'TREAT', lineId: ticket.lines[0].id, reason: waste ? 'Hatalı üretim' : 'İşletme ikramı' };
     const gate = await cmd(pos(), ticket, operation, 403);
     expect(gate.code).toBe('POS_APPROVAL_REQUIRED');
     if (!waste) expect(gate.reasons).toContain('RULE');
@@ -87,6 +87,65 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     expect(await lookup(id)).toMatchObject({ decision: 'APPROVED', result: 'APPLIED', decided_via: 'SMS_LINK' });
     const log = await db.query('SELECT a.method, a.approver_membership_id FROM pos_approvals a JOIN pos_ticket_events e ON e.approval_id=a.id WHERE a.id=$1', [id]);
     expect(log.rows).toEqual([{ method: 'REMOTE', approver_membership_id: manager.membershipId }]);
+    const history = (await api(a).get('/pos/ops/approvals').query({ businessId: a.businessId, branchId: a.branchId }).expect(200)).body;
+    expect(history.items.find((i: { id: string }) => i.id === id)).toMatchObject({
+      method: 'REMOTE', decidedVia: 'SMS_LINK', applyStatus: 'APPLIED', requestedAt: current.createdAt, decisionMs: expect.any(Number),
+    });
+    await api(b, b).get('/pos/ops/approvals').query({ businessId: a.businessId, branchId: a.branchId }).expect(404);
+  });
+
+  it('şube kuralını uzaktan eşik ezer, devralınca terminal ve komut yine şube kuralını kullanır', async () => {
+    const scope = { businessId: a.businessId, branchId: a.branchId };
+    const rules = async () => (await pos().get('/pos/terminal/ops').expect(200)).body.rules;
+    await api(a).put('/pos/ops/rules').send({ ...scope, rules: [{ action: 'TREAT', enabled: true, threshold: 3000 }] }).expect(200);
+    try {
+      expect(await rules()).toEqual([{ action: 'TREAT', threshold: 2000, scope: 'BRANCH' }]);
+      const { id, ticket } = await prepare();
+      await pos().post(endpoint + '/' + id + '/withdraw').expect(200);
+      await api(a).put(settings()).send({ ...policy(), rules: [] }).expect(200);
+      expect(await rules()).toEqual([{ action: 'TREAT', threshold: 3000, scope: 'BRANCH' }]);
+      const accepted = await cmd(pos(), ticket, { type: 'TREAT', lineId: ticket.lines[0].id, reason: 'İşletme ikramı' });
+      expect(accepted.ticket.treatTotal).toBe(2000);
+    } finally {
+      await api(a).put('/pos/ops/rules').send({ ...scope, rules: [{ action: 'TREAT', inherit: true }] }).expect(200);
+      await api(a).put(settings()).send(policy()).expect(200);
+    }
+  });
+
+  it('şubede seçili yönetici indirim türünün rolüne sahip değilse talep ona gönderilmez', async () => {
+    const discount = await api(a).post('/pos/ops/discounts').send({
+      businessId: a.businessId, name: 'Sınırlı deneme', type: 'AMOUNT', value: 100, roleIds: [sellerRole],
+    }).expect(201);
+    const open = await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200);
+    const { ticket } = await cmd(pos(), open.body.ticket, { type: 'ADD_ITEM', menuItemId: item });
+    const op = { type: 'DISCOUNT', discountId: discount.body.id };
+    expect(await cmd(pos(), ticket, op, 403)).toMatchObject({ code: 'POS_NO_APPROVER', approvers: [] });
+    const result = await pos().post(endpoint + '/ticket/' + ticket.id)
+      .send({ ...op, clientOpId: randomUUID(), version: ticket.version }).expect(422);
+    expect(result.body.code).toBe('APPROVER_REQUIRED');
+    const requests = (await api(manager).get('/pos/approvals').expect(200)).body.rows;
+    expect(requests.some((r: { ticketId: string }) => r.ticketId === ticket.id)).toBe(false);
+  });
+
+  it('iki yönde fiyat değişikliği tek uzaktan kararla uygulanır, yalnız seçili kalemler işaretlenir', async () => {
+    const other = (await api(a).post('/pos/menu/items').send({ businessId: a.businessId, name: 'Deneme Büyük', price: 4000, taxRateBp: 1000 }).expect(201)).body;
+    const extra = (await api(a).post('/pos/menu/items').send({ businessId: a.businessId, name: 'Deneme Ek', price: 500, taxRateBp: 1000 }).expect(201)).body;
+    const open = await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200);
+    const first = await cmd(pos(), open.body.ticket, { type: 'ADD_ITEM', menuItemId: item });
+    const second = await cmd(pos(), first.ticket, { type: 'ADD_ITEM', menuItemId: other.id });
+    const lineIds = second.ticket.lines.map((l: { id: string }) => l.id);
+    const { ticket } = await cmd(pos(), second.ticket, { type: 'ADD_ITEM', menuItemId: extra.id });
+    const body = { type: 'PRICE_OVERRIDE', lineIds, unitPrice: 3000, reason: 'Fiyat hatalı', clientOpId: randomUUID(), version: ticket.version };
+    const { id } = (await pos().post(endpoint + '/ticket/' + ticket.id).send(body).expect(201)).body;
+    const snapshot = (await lookup(id)).snapshot.lines;
+    expect(snapshot).toHaveLength(3);
+    for (const line of snapshot) expect(line.selected).toBe(lineIds.includes(line.id));
+    expect((await decide(id).expect(200)).body.result).toBe('APPLIED');
+    const updated = (await pos().get('/pos/tickets/' + ticket.id).expect(200)).body;
+    expect(updated.lines).toHaveLength(3);
+    for (const line of updated.lines) expect(line.unitPrice).toBe(lineIds.includes(line.id) ? 3000 : 500);
+    const approvals = await db.query('SELECT id FROM pos_approvals WHERE account_id=$1 AND ticket_id=$2', [a.accountId, ticket.id]);
+    expect(approvals.rows).toEqual([{ id }]);
   });
 
   it('şube eşiği altında da rol limiti hem yerinde hem uzaktan onayı zorunlu tutar', async () => {

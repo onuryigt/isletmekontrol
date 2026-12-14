@@ -46,12 +46,18 @@ import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
 import { priceTicket, type Pricing } from './pricing';
 import { applyPromotions, type PromoNote } from './promotions';
-import { isDraft, lockOf, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, runOp, TWO_TICKET_COMMANDS, type EventInfo } from './ticket-ops';
+import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
+import { ApprovalNeeded, isDraft, lockOf, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
+import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
+import { recordPriceChanges } from './sales-bridge';
+// POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
+import { captureKitchenDrafts } from './kitchen/kitchen-hook';
+import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
+import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
 import { randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
-import { reasonOptions } from './ticket-ops';
 import { verifyPin } from './pin-check';
 
 const TICKET_INCLUDE = {
@@ -99,12 +105,12 @@ interface ChildView {
 const subtreeTotal = (c: { total: number; children: { total: number; children: unknown[] }[] }): number => c.total + c.children.reduce((a, x) => a + subtreeTotal(x as typeof c), 0);
 
 /** Adisyonun fiyatlaması (kalan kalemler + adisyonun indirim/servis alanları). */
-export function pricingOf(t: Pick<TicketRow, 'lines' | 'discountType' | 'discountValue' | 'serviceChargeType' | 'serviceChargeValue' | 'guestCount' | 'promoDiscount'>): Pricing {
+export function pricingOf(t: Pick<TicketRow, 'lines' | 'discountType' | 'discountValue' | 'discountMaxAmount' | 'serviceChargeType' | 'serviceChargeValue' | 'guestCount' | 'promoDiscount'>): Pricing {
   return priceTicket(
     t.lines
       .filter((l) => !l.removedAt)
-      .map((l) => ({ id: l.id, parentLineId: l.parentLineId, unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp, treat: l.treat, discountType: l.discountType, discountValue: l.discountValue, promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
-    { discountType: t.discountType, discountValue: t.discountValue, serviceChargeType: t.serviceChargeType, serviceChargeValue: t.serviceChargeValue, guestCount: t.guestCount, promoAmount: t.promoDiscount },
+      .map((l) => ({ id: l.id, parentLineId: l.parentLineId, unitPrice: l.unitPrice, quantity: Number(l.quantity), taxRateBp: l.taxRateBp, treat: l.treat, discountType: l.discountType, discountValue: l.discountValue, discountMaxAmount: l.discountMaxAmount, promoAmount: l.parentLineId ? 0 : l.promoDiscount })),
+    { discountType: t.discountType, discountValue: t.discountValue, discountMaxAmount: t.discountMaxAmount, serviceChargeType: t.serviceChargeType, serviceChargeValue: t.serviceChargeValue, guestCount: t.guestCount, promoAmount: t.promoDiscount },
   );
 }
 
@@ -151,10 +157,14 @@ export function ticketView(t: TicketRow) {
     /** Otomatik promosyon indirimi ve açıklamaları ("neden bu indirim / neden uygulanmadı"). */
     promoTotal: pricing.promoTotal,
     promotions: (t.promoNotes ?? []) as unknown as PromoNote[],
+    /** POS-4b: adisyonda elle/kupon koduyla seçili promosyonlar (notlarda `selected: true`). */
+    selectedPromotionIds: t.selectedPromoIds,
     treatTotal: pricing.treatTotal,
     serviceChargeTotal: pricing.serviceCharge,
     discount: t.discountType ? { type: t.discountType, value: t.discountValue, name: t.discountName, reason: t.discountReason, byName: t.discountByName, amount: pricing.ticketDiscount } : null,
     serviceCharge: t.serviceChargeType ? { type: t.serviceChargeType, value: t.serviceChargeValue, amount: pricing.serviceCharge, guestCountMissing: pricing.guestCountMissing } : null,
+    /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret 0; kişi sayısı girilince uygulanır). */
+    needsGuestCount: pricing.guestCountMissing,
     serviceChargeRemoved: t.serviceChargeRemoved,
     cancel: t.status === 'CANCELLED' && (t.cancelReason || t.cancelledByName) ? { reason: t.cancelReason, note: t.cancelNote, byName: t.cancelledByName } : null,
     mergedIntoId: t.mergedIntoId,
@@ -313,7 +323,7 @@ export class PosTicketsService {
       const oldIds = t.lines.map(l => l.id);
       await tx.posTicketLine.updateMany({ where: { ticketId: id, id: { notIn: oldIds } }, data: { sentAt: now } });
     }
-    const version = await this.commit(tx, ctx, t, {
+    const { version } = await this.commit(tx, ctx, t, {
       lastOrderAt: now, billRequestedAt: null, payingAt: null, ...(!t.lines.length ? { channel } : {}),
     }, { type: tableTicketId ? 'QR_ORDER' : 'DELIVERY_ORDER', clientOpId: null, payload: { lines, channel } });
     onCommit(() => {
@@ -346,7 +356,7 @@ export class PosTicketsService {
         live, top: live.filter(l => !l.parentLineId), ticketData: data, effects: { menu: false, floor: false, others: [] }, approver, event, host: this.host });
       Object.assign(ev, event, { type: 'CANCEL_TICKET' });
     }
-    const version = await this.commit(tx, ctx, t, data, ev);
+    const { version } = await this.commit(tx, ctx, t, data, ev);
     onCommit(() => {
       this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, version });
       if (action !== 'deliver') this.events.publish(ctx.branchId, { type: 'menu' });
@@ -497,8 +507,11 @@ export class PosTicketsService {
       const mine = t.lockMembershipId === ctx.membershipId && t.lockTerminalId === ctx.terminalId;
       if (mine) {
         await tx.posTicket.update({ where: { id }, data: NO_LOCK });
+        captureKitchenDrafts(tx, t);
         // POS-4: düzenleme oturumu kapandı: taslak kalemler kayda geçer.
         await tx.posTicketLine.updateMany({ where: { ticketId: id, sentAt: null, removedAt: null }, data: { sentAt: new Date() } });
+        // POS-6: kayda geçen kalemler mutfağa gider (ayara ve marşa göre).
+        await runKitchenHook({ tx, ctx, ticketId: id, type: 'UNLOCK', before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number } });
       }
       return { ticket: mine ? ticketView(await this.load(tx, ctx, id)) : ticketView(t), released: mine };
     });
@@ -529,12 +542,22 @@ export class PosTicketsService {
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
       }
       const { others: _o, floor: _f, ...rest } = res;
+      // POS-4b: ürün eklenince onu kapsayan elle kampanyalar (Kardo "Kampanya seçiniz"); terminal seçtirir.
+      if (dto.type === 'ADD_ITEM' && !res.duplicate) return { ...this.announce(ctx, rest), campaignChoices: await this.campaignChoices(ctx, res.ticket, dto.menuItemId) };
       return this.announce(ctx, rest);
     } catch (e) {
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
       throw e;
     }
+  }
+
+  /** POS-4b: son eklenen ürünü kapsayan/tetikleyen, seçili olmayan elle kampanyalar. */
+  private async campaignChoices(ctx: StaffCtx, ticket: TicketView, menuItemId: string | undefined) {
+    // Barkodla eklenende ürün kimliği yok: son eklenen kalem.
+    const id = menuItemId ?? [...ticket.lines].filter((l) => l.menuItemId).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.menuItemId;
+    if (!id) return [];
+    return this.db.run({ accountId: ctx.accountId }, (tx) => manualChoices(tx, ctx, ticket.id, { menuItemId: id }));
   }
 
   /** Ürünün şubedeki tanımıyla seçimi çözer; seçim hatası 400 ve açıklamalı kod. */
@@ -614,6 +637,7 @@ export class PosTicketsService {
     };
     walk(parentId);
     if (ids.length) await tx.posTicketLine.updateMany({ where: { id: { in: ids } }, data: { removedAt: at, removedByName: by } });
+    return ids;
   }
 
   /** Komutun hedeflediği üst satır; seçenek ya da bileşen satırı doğrudan hedeflenemez. */
@@ -626,6 +650,11 @@ export class PosTicketsService {
 
   /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }, channel = t.orderType): Promise<Record<string, unknown>> {
+    // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
+    if (dto.barcode && !dto.menuItemId) {
+      const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode);
+      if (w) dto = { ...dto, barcode: undefined, menuItemId: w.menuItemId, quantity: w.quantity };
+    }
     const live = t.lines.filter((l) => !l.removedAt);
     const top = live.filter((l) => !l.parentLineId);
     const qty = dto.quantity ?? 1;
@@ -702,6 +731,12 @@ export class PosTicketsService {
         },
       });
       await this.createChildren(tx, ctx, t.id, line.id, item.menuCategory?.name ?? null, r.children, qty, t.lines.length + 1);
+      // POS-4b: açık fiyatlı ürün önerilen fiyattan farklı fiyatla satıldıysa fiyat değişikliği kaydı ("Açık fiyat").
+      if (listUnitPrice !== null && listUnitPrice !== r.unitPrice) {
+        await recordPriceChanges(tx, { accountId: ctx.accountId, businessId: ctx.businessId }, [
+          { externalId: `pos-line:${line.id}:${dto.clientOpId}`, productName: line.name, productCode: line.code, category: line.categoryName, oldPrice: listUnitPrice, newPrice: r.unitPrice, reason: 'Açık fiyat', changedById: ctx.membershipId, changedByName: ctx.staffName, changedAt: new Date(), branchId: ctx.branchId },
+        ]);
+      }
       return { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}) };
     }
   }
@@ -712,9 +747,9 @@ export class PosTicketsService {
     try {
       await this.apply(tx, ctx, id, dto);
     } catch (err) {
-      if (err instanceof ForbiddenException) {
+      if (err instanceof ApprovalNeeded) {
         const body = err.getResponse() as { code: string; action: string; amount: number; summary: string; reasons: string[]; percent?: number };
-        if (body.code === 'POS_APPROVAL_REQUIRED') return body;
+        if (body.code === 'POS_APPROVAL_REQUIRED' || body.code === 'POS_NO_APPROVER') return { ...body, allows: err.allows };
       }
       throw err;
     }
@@ -737,13 +772,15 @@ export class PosTicketsService {
     id: string,
     dto: TicketCommandDto,
     approver: OpsEnv['approver'] = null,
-  ): Promise<{ ticket: TicketView; duplicate: boolean; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean }> {
+  ): Promise<{ ticket: TicketView; duplicate: boolean; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
     if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
-    if (TWO_TICKET_COMMANDS.has(dto.type) && dto.targetTicketId && dto.targetTicketId !== id) {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id IN (${id}::uuid, ${dto.targetTicketId}::uuid) ORDER BY id FOR UPDATE`);
+    // POS-4b: taşıma geri almada öbür adisyon olay kaydından bulunur.
+    const peer = TWO_TICKET_COMMANDS.has(dto.type) ? (dto.targetTicketId ?? (dto.type === 'UNDO_MOVE' ? await undoPeer(tx, id, dto.eventId) : null)) : null;
+    if (peer && peer !== id) {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id IN (${id}::uuid, ${peer}::uuid) ORDER BY id FOR UPDATE`);
     }
     await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
     const t = await this.load(tx, ctx, id);
@@ -773,6 +810,10 @@ export class PosTicketsService {
     if (POS4_COMMANDS.has(dto.type)) {
       const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host };
       payload = await runOp(env);
+    }
+    // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
+    if (KITCHEN_COMMANDS.has(dto.type)) {
+      payload = await runKitchenCommand({ tx, ctx, ticket: t, dto: dto as unknown as Record<string, unknown> & { type: string; clientOpId: string }, now, ticketData: ticketData as Record<string, unknown> });
     }
 
     switch (dto.type) {
@@ -837,9 +878,10 @@ export class PosTicketsService {
         const line = this.topLine(top, live, dto.lineId);
         if (!isDraft(line, t, ctx.membershipId)) throw sentError(line);
         if (line.menuItemId) await this.consume(tx, ctx, line.menuItemId, line.name, -Number(line.quantity), effects);
-        await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
+        const childIds = await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName, removedByMembershipId: ctx.membershipId, removeKind: 'DRAFT' } });
-        payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total };
+        // POS-4b: geri alma (UNDO_REMOVE) için çıkarılan satırlar.
+        payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total, rowIds: [line.id, ...childIds] };
         break;
       }
       case 'SET_CUSTOMER': {
@@ -942,8 +984,11 @@ export class PosTicketsService {
     }
 
     if (approver?.request && event.approvalId !== approver.request.id) throw new ConflictException({ code: 'targets_changed' });
-    await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId });
-    return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false, menuChanged: effects.menu, others: effects.others, floor: effects.floor };
+    const done = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId });
+    // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
+    await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
+    const ticket = ticketView(await this.load(tx, ctx, t.id));
+    return { ticket, duplicate: false, menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now) };
   }
 
   /** `ticket-ops` için yardımcılar. */
@@ -953,8 +998,8 @@ export class PosTicketsService {
     consume: async (tx, ctx, menuItemId, name, delta, effects) => { await this.consume(tx, ctx, menuItemId, name, delta, effects); },
     commitOther: async (tx, ctx, ticketId, data, ev) => {
       const o = await this.load(tx, ctx, ticketId);
-      const version = await this.commit(tx, ctx, o, data, ev);
-      return { id: o.id, tableId: (data.tableId as string | null | undefined) ?? o.tableId, version };
+      const { version } = await this.commit(tx, ctx, o, data, ev);
+      return { id: o.id, tableId: data.tableId !== undefined ? (data.tableId as string | null) : o.tableId, version };
     },
     createTableTicket: (tx, ctx, tableId) => this.createTableTicket(tx, ctx, tableId),
     lockedError: (t, held) => lockedError(t as TicketRow, held),
@@ -964,13 +1009,13 @@ export class PosTicketsService {
    * Adisyonu kaydeder: toplamlar (fiyatlama), sürüm, olay günlüğü ve satış
    * kaydı. Komutun adisyonu da, birleştirme/taşıma hedefi de buradan geçer.
    */
-  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo): Promise<number> {
+  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo): Promise<{ version: number; eventId: string }> {
     const pick = <K extends keyof TicketRow>(k: K): TicketRow[K] => ((ticketData as Record<string, unknown>)[k as string] !== undefined ? (ticketData as Record<string, unknown>)[k as string] : t[k]) as TicketRow[K];
     // POS-4: açık adisyonda otomatik promosyonlar yeniden değerlendirilir (ödeme/iptal anında donar).
-    if (pick('status') === 'OPEN') await this.evaluatePromotions(tx, ctx, t.id, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef') });
+    if (pick('status') === 'OPEN') await this.evaluatePromotions(tx, ctx, t.id, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef'), selectedPromoIds: pick('selectedPromoIds') });
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: t.id }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
     const after = lines.filter((l) => !l.removedAt);
-    const pricing = pricingOf({ lines, discountType: pick('discountType'), discountValue: pick('discountValue'), serviceChargeType: pick('serviceChargeType'), serviceChargeValue: pick('serviceChargeValue'), guestCount: pick('guestCount'), promoDiscount: pick('promoDiscount') });
+    const pricing = pricingOf({ lines, discountType: pick('discountType'), discountValue: pick('discountValue'), discountMaxAmount: pick('discountMaxAmount'), serviceChargeType: pick('serviceChargeType'), serviceChargeValue: pick('serviceChargeValue'), guestCount: pick('guestCount'), promoDiscount: pick('promoDiscount') });
     const version = t.version + 1;
     const merged = pick('status') === 'MERGED';
     const updated = await tx.posTicket.update({
@@ -986,7 +1031,7 @@ export class PosTicketsService {
         serviceChargeTotal: merged ? 0 : pricing.serviceCharge,
       },
     });
-    await tx.posTicketEvent.create({
+    const event = await tx.posTicketEvent.create({
       data: {
         accountId: ctx.accountId,
         ticketId: t.id,
@@ -1051,39 +1096,32 @@ export class PosTicketsService {
         await tx.posTicket.update({ where: { id: t.id }, data: { saleId: res.saleId, businessDate: res.businessDate } });
       }
     }
-    return version;
+    return { version, eventId: event.id };
   }
 
   /**
    * POS-4: promosyon motoru. Kalemlerin promosyon indirimi ve adisyonun
    * promosyon indirimi/açıklamaları güncellenir (`ticketData`'ya yazılır).
    */
-  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, ticketId: string, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null }) {
-    const promos = await tx.posPromotion.findMany({ where: { businessId: ctx.businessId, active: true, archivedAt: null } });
-    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null } });
-    const tops = lines.filter((l) => !l.parentLineId);
+  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, ticketId: string, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; selectedPromoIds: string[] }) {
+    // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar; kullanım sınırı ödenmiş adisyonlardan.
+    const { promos, usage } = await ticketPromotions(tx, ctx.businessId, info.selectedPromoIds);
+    const { tops, promoLines } = await ticketPromoLines(tx, ticketId);
     const dirty = tops.filter((l) => l.promoDiscount || l.promoId);
     if (!promos.length) {
       for (const l of dirty) await tx.posTicketLine.update({ where: { id: l.id }, data: { promoDiscount: 0, promoId: null, promoName: null } });
       Object.assign(ticketData, { promoDiscount: 0, promoNotes: Prisma.DbNull });
       return;
     }
-    const itemIds = [...new Set(tops.map((l) => l.menuItemId).filter((x): x is string => !!x))];
-    const cats = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, menuCategoryId: true } }) : [];
-    const catOf = new Map(cats.map((c) => [c.id, c.menuCategoryId]));
-    const kids = new Map<string, typeof lines>();
-    for (const l of lines) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
-    const subtreeGross = (l: (typeof lines)[number]): number => lineTotal(l.unitPrice, Number(l.quantity)) + (kids.get(l.id) ?? []).reduce((a, c) => a + subtreeGross(c), 0);
-    const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
-    const res = applyPromotions(
-      promos,
-      tops.map((l) => {
-        const gross = subtreeGross(l);
-        const q = Number(l.quantity);
-        return { id: l.id, menuItemId: l.menuItemId, categoryId: l.menuItemId ? (catOf.get(l.menuItemId) ?? null) : null, quantity: q, unitGross: q > 0 ? Math.round(gross / q) : gross, gross, at: l.createdAt, excluded: l.treat || !!l.discountType };
-      }),
-      { now: new Date(), timezone: branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', orderType: info.orderType, branchId: ctx.branchId, hasCustomer: !!info.customerRef },
-    );
+    const res = applyPromotions(promos, promoLines, {
+      now: new Date(),
+      timezone: await branchTimezone(tx, ctx.branchId),
+      orderType: info.orderType,
+      branchId: ctx.branchId,
+      hasCustomer: !!info.customerRef,
+      selectedIds: info.selectedPromoIds,
+      usage,
+    });
     for (const l of tops) {
       const p = res.lines.get(l.id);
       const amount = p?.amount ?? 0;
@@ -1171,4 +1209,27 @@ export function autoServiceCharge(policy: { serviceChargeType: string; serviceCh
   return policy.serviceChargeAuto && policy.serviceChargeType !== 'NONE' && policy.serviceChargeValue > 0 && policy.serviceChargeOrderTypes.includes(orderType)
     ? { serviceChargeType: policy.serviceChargeType, serviceChargeValue: policy.serviceChargeValue }
     : {};
+}
+
+/** POS-4b: komut yanıtında "Geri al" önerisi (hangi komut, hangi olay, hangi adisyona, ne zamana kadar). */
+export interface UndoOffer {
+  type: 'UNDO_REMOVE' | 'UNDO_MOVE';
+  eventId: string;
+  /** Geri alma komutunun gönderileceği adisyon (ürün taşımada kaynak boşaldıysa hedef). */
+  ticketId: string;
+  expiresAt: Date;
+  /** Terminalin düğmeyi gösterdiği süre (kalem çıkarmada; sunucu payı ağ gecikmesi için daha uzun). */
+  buttonSeconds?: number;
+}
+
+function undoOffer(type: string, payload: Record<string, unknown>, eventId: string, ticketId: string, now: Date): { undo?: UndoOffer } {
+  const kind = UNDO_OF[type];
+  if (!kind) return {};
+  if (kind === 'UNDO_REMOVE') {
+    if (!Array.isArray(payload.rowIds)) return {};
+    return { undo: { type: kind, eventId, ticketId, expiresAt: new Date(now.getTime() + UNDO_REMOVE_MS), buttonSeconds: UNDO_REMOVE_BUTTON_SECONDS } };
+  }
+  const to = (payload.to ?? {}) as { ticketId?: string };
+  const target = type === 'MOVE_LINES' && payload.emptied && to.ticketId ? to.ticketId : ticketId;
+  return { undo: { type: kind, eventId, ticketId: target, expiresAt: new Date(now.getTime() + MOVE_UNDO_MS) } };
 }

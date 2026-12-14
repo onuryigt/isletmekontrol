@@ -93,6 +93,8 @@ describe('POS hesap sınırı: başka hesabın kimlikleriyle istekler', () => {
     // yoluna (RLS 42501 → eskiden 500) düşer.
     await apiA().put('/pos/settings').send({ businessId: A.businessId, settings: { autoLockSec: 120 } }).expect(200);
     await apiA().put('/pos/ops/policy').send({ businessId: A.businessId, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [5], onlyDefinedDiscounts: false }).expect(200);
+    // Personelin işlem onayı yetkisi yok. Kuralı açmadan önce hesap sahibini onaycı yap.
+    await apiA().put('/pos/me/pin').send({ pin: '8351' }).expect(200);
     await apiA().put('/pos/ops/rules').send({ businessId: A.businessId, rules: [{ action: 'TREAT', enabled: true, threshold: 5_000 }] }).expect(200);
     await apiA().put('/pos/ops/limits').send({ businessId: A.businessId, limits: [{ roleId: a.roleId, maxDiscountPercent: 10 }] }).expect(200);
     await apiA().put(`/pos/menu/items/${a.cay}/branches/${A.branchId}`).send({ price: 2_200 }).expect(200);

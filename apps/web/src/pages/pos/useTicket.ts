@@ -29,7 +29,7 @@ export interface UseTicket {
 export function useTicket(
   api: PosApi,
   items: ReadonlyMap<string, SaleItem>,
-  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep'>,
+  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'>,
   groups?: ReadonlyMap<string, SaleOptionGroup>,
   /** POS-3: masa planından açılan adisyonla başla. */
   initial: Ticket | null = null,
@@ -45,10 +45,14 @@ export function useTicket(
     const q: CommandQueue = new CommandQueue(ticket, {
       open: (id) => apiRef.current.openTicket(id),
       send: (id, body) => apiRef.current.command(id, body),
+      ...optsRef.current,
       onTicket: (t) => {
         if (queueRef.current === q) setServer(t);
       },
-      ...optsRef.current,
+      // POS-4b: yanıtın tamamı (yalnız ekrandaki adisyonun kuyruğundan); son verilen işleyici çağrılır.
+      onResult: (cmd, res) => {
+        if (queueRef.current === q) optsRef.current?.onResult?.(cmd, res);
+      },
     });
     return q;
   }, []);

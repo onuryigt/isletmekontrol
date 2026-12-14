@@ -1,0 +1,47 @@
+import { Button, Box } from '@mui/material';
+import { useState } from 'react';
+import { ErrorAlert } from '../../../../components/common';
+import { KitchenPanel, Pick, Row, Section, date, names, useRead, useSave, type BranchProps, type Printer } from '../KitchenPanel';
+
+const statuses: Record<string, string> = { PENDING: 'Bekliyor', DISPATCHED: 'Gönderildi', PRINTED: 'Basıldı', FAILED: 'Hata', CANCELLED: 'İptal' };
+interface Job { id: string; kind: string; status: string; printerId: string; printerName: string; attempts: number; maxAttempts: number; errorCode: string; error: string; nextAttemptAt: string; createdAt: string; originalPrinterName: string }
+export function PosPrintQueuePage() {
+  return <KitchenPanel title="Yazdırma kuyruğu">{p => <Queue {...p} />}</KitchenPanel>;
+}
+function Queue({ branchId }: BranchProps) {
+  const [status, filter] = useState('');
+  const [printerId, pick] = useState('');
+  const [id, select] = useState('');
+  const [target, move] = useState('');
+  const save = useSave();
+  const printers = useRead<Printer[]>('printers?branchId=' + branchId);
+  const options = names(printers.data?.filter(p => p.kind === 'PRINTER'));
+  const q = useRead<{ items: Job[] }>('print-jobs?branchId=' + branchId + (status ? '&status=' + status : '') + (printerId ? '&printerId=' + printerId : ''), 4000);
+  const detail = useRead<{ content: string; history?: { status: string; at: string; code?: string; note?: string; attempt: number }[] }>(id ? 'print-jobs/' + id : '', 4000);
+  return <Section title="Son işler">
+    <Row><Pick label="Durum" value={status} empty="Tümü" onChange={filter} options={statuses} />
+      <Pick label="Yazıcı" value={printerId} empty="Tümü" onChange={pick} options={options} /></Row>
+    <ErrorAlert error={q.error || detail.error || printers.error} />{save.feedback}
+    {!q.data?.items.length && 'Bu seçimde iş yok.'}
+    {q.data?.items.map(j => <Box key={j.id} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+      <Row><strong>{statuses[j.status]}</strong> {date(j.createdAt)} · {j.kind} · {j.printerName} · Deneme {j.attempts}/{j.maxAttempts}
+        {j.originalPrinterName && 'İlk yazıcı ' + j.originalPrinterName}
+        {j.errorCode} {j.error} {j.nextAttemptAt && 'Sonraki deneme ' + date(j.nextAttemptAt)}
+        <Button onClick={() => { select(j.id === id ? '' : j.id); move(''); }}>Fişi göster</Button>
+      </Row>
+      {id === j.id && <>
+        <Box component="pre" sx={{ overflow: 'auto' }}>{detail.data?.content}</Box>
+        {!!detail.data?.history?.length && <details>
+          <summary>Deneme geçmişi</summary>
+          {detail.data.history.map((h, i) => <div key={i}>{date(h.at)} · {h.attempt}. deneme · {statuses[h.status] ?? h.status} {h.code} {h.note}</div>)}
+        </details>}
+        {!['PRINTED', 'CANCELLED'].includes(j.status) && <Row>
+          <Button disabled={save.busy} onClick={() => save.run(a => a.post('/pos/print-jobs/' + id + '/retry'))}>Yeniden dene</Button>
+          <Pick label="Başka yazıcı" value={target} onChange={move} options={options} />
+          <Button disabled={!target || target === j.printerId || save.busy} onClick={() => save.run(a => a.post('/pos/print-jobs/' + id + '/reroute', { printerId: target }))}>Aktar</Button>
+          <Button color="error" onClick={() => { if (window.confirm('Bu iş iptal edilsin mi?')) void save.run(a => a.post('/pos/print-jobs/' + id + '/cancel')); }}>İptal et</Button>
+        </Row>}
+      </>}
+    </Box>)}
+  </Section>;
+}

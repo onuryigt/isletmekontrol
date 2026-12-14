@@ -8,6 +8,14 @@
 4. A·P-87, A·S-12…14 (D1-4/10) — Yöntem sırasını, hızlı tam ödemeyi, ayrılmış tuşları, nakit tuş takımını ve ödeme sonrası yönlendirmeyi koru.
 5. A·S-06…09, B·S3 (D1-8/12) — Başlık, uzun basma, açıklama, adet, açık fiyat ve ekran klavyesini tamamla. §6.2 günlük ürün sınırını elle kalan adetle birlikte denetle.
 6. D·R1/3/4 (D1-1) — POS-4 satış kaydını kontrol et. Diğer dalların sınırlarını ve kalan işleri yaz. Birim, bileşen ve tür denetimlerini çalıştır, e2e senaryolarını yöneticiye bırak.
+7. A·S-06…08, A·S-11/12/14 — Ana dalı birleştirirken kampanya, masa işlemleri ve mutfak olaylarını koru. Geçmişte cihaz barkodunu ve bekleyen marşta hızlı ödemeyi sına.
+
+## Ana dal ile son birleşim
+
+`origin/main` (`bc3303c`) ile POS-4b ve POS-6 da geldi. Şubede günlük sınır, yazıcı, şube bilgisi ve numaratör ilişkileri birlikte kayıtlı. Yeni göç yok. Plan, çizelge ve panel menü testinde iki tarafın eklediği satırlar korundu.
+
+- A·S-11 — Geçmiş ya da menü açıkken cihazdan gelen barkod, klavye barkodu gibi arka plandaki adisyona eklenmez.
+- A·S-12/14 — Bekleyen marş varsa hızlı ödeme düğmesi ve F3 önce marş kararını sorar. Marş başka terminalden gönderilince kilit sayacı yeniden işler. İki ödeme yolu ve geçmişte barkod engeli `PosD1a.test.tsx` içinde sınanır.
 
 ## Devralma ve sonuç
 
@@ -45,13 +53,22 @@ A·S-06 ve KP-123’ü satış ekranında tamamladım. D1d’deki elle tükenme 
 ## Yapılmayanlar
 
 - D1-1’de taslak `REMOVE_LINE` rapora yazılmadı. POS-4 kuralı (`docs/pos-4.md`, satış kaydı) taslağı rapor dışında tutar. Geçmişte çıkarılan kalem görünür. Bahşiş ve sadakat kısıtı ödeme kaydını bekliyor.
-- POS-5 için bölme, kısmi ödeme, ödenmez, cari, iade ve yeniden açma, POS-6 için mutfak gönderimi, çıkış onayı, Sepet ve Geçmiş ayrımı, KDS, tartı, yazıcı mesajı, fiş basma ve tekrar yazdırma bekliyor. Fişte yeniden açma ve yazdırma düğmeleri pasif. Bu işlere ait gerçek işlem üretilmez.
+- POS-5 için bölme, kısmi ödeme, ödenmez, cari, iade ve yeniden açma bekliyor. Önceki adisyonlar ekranında yeniden açma ve yazdırma düğmeleri pasif. Terminaldeki mutfak, KDS ve yazıcı işlemlerinin kapsamı için bkz. `docs/pos-6.md`.
 - POS-8 kasa kapanışı, çıkış, giderler ve raporlar ile POS-9 ödeme cihazı ve ÖKC bağlantısı eksik. Durum bileşeninde sahte köprü ve cihaz durumları sınandı. Gerçek sürücüler, yetenek bildirimi, cihaz kalp atışı ve süreli uyarı için POS-6/9 gerekir.
-- POS-4b promosyon motoru, POS-10a kalıcı satış kuyruğu, D1b–d katalog, seçenek ve masa değişiklikleri ayrı dallarda. D1-5/6/7/9 katalog ve kişi kartı kapsamındadır.
+- POS-10a kalıcı satış kuyruğu, D1b–d katalog, seçenek ve masa değişiklikleri ayrı işlerde. D1-5/6/7/9 katalog ve kişi kartı kapsamındadır.
 - POS-10c’deki Türkçe ve İngilizce geçişi ile oturum QR’ı korundu. A·S-01/15 için sekiz tam arayüz dili ve PIN ekranında 15 saniyede dönen mesai QR’ı yok. Yerel kiosk davranışı ve satış yapmayan rollerin tam ekranları ayrı aşamalara bağlı. Yardım telefonu `VITE_SUPPORT_PHONE` verilince görünür.
 - Bu çalışma ağ, veritabanı, port, gerçek terminal veya dış servis kullanmaz. Göçler uygulanmadı. E2e, gerçek cihazda ses ve masaüstü, tablet, telefon görsel denetimleri yönetici ortamına kaldı. Birleştirme Git dizinine alınmadı.
 
 ## Doğrulama
+
+Son birleşimde Prisma istemcisi çevrimdışı yeniden üretildi. API tür denetimi ve 34 dosyada 294 birim testi geçti. Web tür denetiminde yalnız macOS kroki dosyası ad çakışması kaldı. İlk web koşusunda aynı nedenle `posFloor.test.tsx` içinde 9 test başarısız oldu. Cihaz barkodu düzeltmesi ve yeni marş testiyle bu dosya dışında 23 dosyada 363 test geçti.
+
+```sh
+(cd apps/api && npx jest --watchman=false --runInBand --selectProjects unit --testPathPattern='src/(pos/|demo/demo-pos|db/tenant-filter)')
+(cd apps/web && npx vitest run src/pages/pos src/lib/pos src/pages/panel/pos/ --exclude '**/posFloor.test.tsx' --maxWorkers=3)
+```
+
+### Önceki koşular
 
 Yerel bağımlılıklar kullanıldı. Prisma istemcisi ilk tür denetiminde eksik olan POS-7 alanları için birleştirilmiş şemadan tekrar üretildi.
 

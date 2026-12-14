@@ -358,6 +358,26 @@ describe('kilit ve oturum (D1-13, D1-14)', () => {
 });
 
 describe('hızlı ödeme ve kısayollar (D1-10)', () => {
+  it('bekleyen marş varken hızlı ödeme düğmesi ve F3 ödeme komutu göndermez', async () => {
+    const s = server();
+    s.routes['GET /pos/kitchen/tickets/t1'] = {
+      ticketId: 't1', coursesEnabled: true, courseNames: ['Başlangıç', 'Ana yemek'], callNumberMode: 'AUTO',
+      courses: [{ number: 2, name: 'Ana yemek', status: 'HELD', pending: 1, ready: false }],
+      lines: [{ lineId: 'l1', name: 'Çay', quantity: 1, course: 2, status: 'HELD', sent: false }],
+      print: { pending: 0, printed: 0, failed: 0, noBridge: false, failures: [] },
+    };
+    renderPos(s.routes);
+    await addTea();
+    await screen.findByText(/Bekliyor 0 · Basıldı 0/);
+    await userEvent.click(screen.getByRole('button', { name: /Örnek kart ile öde/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bekleyen marş var' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await userEvent.keyboard('{F3}');
+    expect(await screen.findByRole('dialog', { name: 'Bekleyen marş var' })).toHaveTextContent('Ana yemek');
+    expect(s.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+  });
+
   it('hızlı yöntem tek dokunuşla tam tutarı kapatır; paket sırası korunur; kısayol tuşu yönteme gider', async () => {
     const s = server();
     renderPos(s.routes);
@@ -627,6 +647,7 @@ describe('D1a ve ana dal birlikte', () => {
     await userEvent.click(await screen.findByText('Önceki adisyonlar'));
     await screen.findByRole('dialog', { name: 'Önceki adisyonlar' });
     for (const key of ['1', '2', '3', '4', 'Enter']) fireEvent.keyDown(window, { key });
+    fireEvent(window, new CustomEvent('pos-barkod', { detail: '1234' }));
     await userEvent.keyboard('{F3}');
     expect(s.commands).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
