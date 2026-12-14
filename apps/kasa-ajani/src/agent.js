@@ -27,6 +27,8 @@ export class Agent {
     this.logFile = dataPath(cfg, 'gunluk.log');
     this.paused = false;
     this.retryAt = 0;
+    /** Kalp atışına eklenecek ek özet (ör. yazdırma köprüsü). */
+    this.extraDetails = deps.extraDetails ?? null;
   }
 
   log(message) {
@@ -72,7 +74,7 @@ export class Agent {
       ...(d.lastSentAt ? { lastSentAt: d.lastSentAt } : {}),
       ...(d.lastErrorCode ? { lastErrorCode: String(d.lastErrorCode).slice(0, 40) } : {}),
       ...(d.lastError ? { lastError: d.lastError } : {}),
-      details: { ...this.adapter.describe(), hatali: this.queue.rejectedCount(), gecmis: d.gecmis ?? null },
+      details: { ...this.adapter.describe(), hatali: this.queue.rejectedCount(), gecmis: d.gecmis ?? null, ...(this.extraDetails ? { kopru: this.extraDetails() } : {}) },
     });
     this.paused = !!res?.paused;
     d.lastHeartbeatAt = new Date(this.now()).toISOString();

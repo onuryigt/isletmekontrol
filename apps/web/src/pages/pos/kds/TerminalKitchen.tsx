@@ -1,0 +1,247 @@
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ErrorAlert } from '../../../components/common';
+import type { Ticket, TicketCommand } from '../../../lib/pos';
+import type { PosSettingsValues } from '../../../lib/posFloor';
+import { Check, Pick, Row, callKinds, names } from '../../panel/pos/KitchenPanel';
+import { ring, useClock } from '../deviceScreen';
+import type { Display } from '../display/CustomerDisplayPage';
+import { connectLive } from '../liveStream';
+import { newOpId, type PosApi } from '../posApi';
+
+interface Status {
+  printers: { id: string; name: string; deviceType: string; kind: string; lastErrorCode: string }[];
+  warnings: string[]; indicator: Record<string, { label: string }>; printerMessages: boolean; scaleEnabled: boolean; canOpenDrawer: boolean;
+}
+interface Call { id: string; status: string; tableId: string; tableName: string; kindLabel: string }
+interface Failure { id: string; printerName: string; errorCode: string; error: string }
+interface Course { number: number; name: string; status: string; pending: number; ready: boolean; unskipUntil?: string }
+export interface Summary {
+  ticketId: string; courseNames: string[]; coursesEnabled: boolean; callNumberMode: string; callNumber?: string;
+  courses: Course[];
+  lines: { lineId: string; parentLineId?: string; name: string; quantity: number; course: number; status: string; sent: boolean }[];
+  print: { pending: number; printed: number; failed: number; noBridge: boolean; failures: Failure[] };
+}
+interface Events { status?: Status; calls: Call[]; revision: number; refresh(): void; second?(): void; project?(data: Display | null): void }
+const Ctx = createContext<Events>({ calls: [], revision: 0, refresh: () => { } });
+export const useStationEvents = () => useContext(Ctx);
+
+export function KitchenEvents({ api, settings, children }: { api: PosApi; settings: PosSettingsValues; children: ReactNode }) {
+  const [status, set] = useState<Status>();
+  const [calls, list] = useState<Call[]>([]);
+  const [notice, tell] = useState('');
+  const [revision, bump] = useState(0);
+  const [error, fail] = useState<unknown>();
+  const channel = useRef<BroadcastChannel | null>(null);
+  const refresh = () => bump(n => n + 1);
+  type Background = Pick<Display, 'business' | 'slides' | 'wifi'> & { showTicket: boolean };
+  const background = useRef<Background | undefined>(undefined);
+  const [windowKey, opened] = useState('');
+  const project = (data: Display | null) => {
+    const options = background.current;
+    if (!options || !data) return channel.current?.postMessage(null);
+    const state = options.showTicket ? data : { mode: 'IDLE', serverNow: data.serverNow };
+    channel.current?.postMessage({ ...state, ...options });
+  };
+  useEffect(() => {
+    if (!windowKey) return;
+    let active = true;
+    const load = () => api.kitchenGet<Background>('customer-display/local').then(result => {
+      if (active) background.current = result;
+    }, () => {
+      if (active) { background.current = undefined; project(null); }
+    });
+    void load();
+    const timer = setInterval(load, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [windowKey, api]);
+  const second = () => {
+    channel.current?.postMessage(null);
+    channel.current?.close();
+    const key = newOpId();
+    background.current = undefined;
+    opened(key);
+    channel.current = new BroadcastChannel('pos-display-' + key);
+    window.open('/satis/musteri-ekrani#' + key, '_blank', 'noopener,noreferrer');
+  };
+  useEffect(() => () => { project(null); channel.current?.close(); }, []);
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      api.kitchenGet<Status>('print/status').then(s => { if (live && s?.printers) set(s); }, () => { if (live) set(undefined); });
+      if (settings.waiterCalls) api.kitchenGet<{ calls: Call[] }>('waiter-calls').then(s => { if (live) list(s.calls ?? []); }, () => { });
+      else list([]);
+    };
+    load();
+    const timer = setInterval(load, 10000);
+    return () => { live = false; clearInterval(timer); };
+  }, [api, settings.waiterCalls, revision]);
+  useEffect(() => connectLive({
+    path: '/pos/terminal-events/stream', headers: api.streamHeaders, fetchImpl: api.streamFetch,
+    onStatus: () => { }, onReconnected: refresh,
+    onEvent: e => {
+      const { data } = e as { data?: { action: string; tableName: string; courseName: string; errorCode: string } };
+      if (e.type === 'barcode') {
+        const code = (e as { data?: { code: string } }).data?.code;
+        if (code) window.dispatchEvent(new CustomEvent('pos-barkod', { detail: code }));
+        return;
+      }
+      if (e.type === 'waiter_call' && settings.waiterCalls && data?.action === 'CREATED' && settings.waiterCallBell) ring();
+      if (e.type === 'course_ready' && data) {
+        tell([data.tableName, data.courseName, 'hazır'].filter(Boolean).join(' · '));
+        if (settings.orderBell) ring();
+      }
+      if (e.type === 'print_failed') tell('Fiş basılamadı · ' + data?.errorCode);
+      if (!['hello', 'ping'].includes(e.type)) refresh();
+    },
+  }), [api, settings.waiterCalls, settings.waiterCallBell, settings.orderBell]);
+  return <Ctx.Provider value={{ status, calls, revision, refresh, second, project }}>
+    {children}
+    <Stack spacing={1} sx={{ position: 'fixed', bottom: 8, left: 8, zIndex: 1250, maxHeight: '33vh', maxWidth: '95vw', overflow: 'auto' }}>
+      <ErrorAlert error={error} />
+      {notice && <Alert onClose={() => tell('')}>{notice}</Alert>}
+      {calls.map(c => <Alert severity="info" key={c.id} action={<Button onClick={() => api.kitchenPost('waiter-calls/' + c.id + (c.status === 'OPEN' ? '/ack' : '/done')).then(refresh, fail)}>{c.status === 'OPEN' ? 'Üstlen' : 'Tamamla'}</Button>}>{c.tableName} · {c.kindLabel}</Alert>)}
+    </Stack>
+  </Ctx.Provider>;
+}
+
+export function CallBadge({ id }: { id: string }) {
+  const call = useStationEvents().calls.find(c => c.tableId === id);
+  return call ? <Box component="span" sx={{ bgcolor: 'warning.main', color: 'black', px: 1, '@keyframes zil': { '50%': { opacity: 0.5 } }, '@media (prefers-reduced-motion: no-preference)': { animation: 'zil 1.5s infinite' } }}>{call.kindLabel}</Box> : null;
+}
+
+export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null) {
+  const events = useStationEvents();
+  const [summary, set] = useState<Summary>();
+  const id = ticket?.id;
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    const load = () => api.kitchenGet<Summary>('kitchen/tickets/' + id).then(s => { if (active) set(s); }, () => { });
+    void load();
+    const timer = setInterval(load, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [api, id, ticket?.version, events.revision]);
+  const mode = paid ? 'DONE' : !ticket ? 'IDLE' : paying ? 'PAYING' : 'CART';
+  const t = paid ?? ticket;
+  const project = useRef(events.project);
+  project.current = events.project;
+  useEffect(() => {
+    const update = () => project.current?.(navigator.onLine ? {
+      mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue: t?.changeGiven,
+      cart: t ? { number: t.number, total: t.total, remaining: Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netTotal ?? l.displayTotal })) } : undefined,
+    } : null);
+    update();
+    const timer = setInterval(update, 2000);
+    return () => clearInterval(timer);
+  }, [t, mode]);
+  useEffect(() => {
+    const timer = setTimeout(() => void api.kitchenPost('customer-display/push', { mode, ticketId: t?.id, changeDue: paid?.changeGiven }).catch(() => { }), 80);
+    return () => clearTimeout(timer);
+  }, [api, mode, t?.id, t?.version, paid?.changeGiven]);
+  useEffect(() => () => { project.current?.(null); void api.kitchenPost('customer-display/push', { mode: 'IDLE' }).catch(() => { }); }, [api]);
+  return summary?.ticketId === id ? summary : undefined;
+}
+
+export function KitchenTools({ api, ticket, summary, send, disabled, open, toggle }: { api: PosApi; ticket?: Ticket | null; summary?: Summary; send: (cmd: TicketCommand) => Promise<Ticket>; disabled: boolean; open: boolean; toggle: (v: boolean) => void }) {
+  const { status, refresh, second } = useStationEvents();
+  const [selected, select] = useState<string[]>([]);
+  const [hold, wait] = useState(true);
+  const [course, choose] = useState('1');
+  const [printerId, pick] = useState('');
+  const [message, write] = useState('');
+  const [reason, why] = useState('NO_SALE');
+  const [note, explain] = useState('');
+  const [number, numbered] = useState('');
+  const [busy, block] = useState(false);
+  const [error, fail] = useState<unknown>();
+  const [notice, tell] = useState('');
+  const now = useClock();
+  const print = summary?.print;
+  const printers = status?.printers.filter(p => p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
+  async function act(run: () => Promise<unknown>, text = 'Kaydedildi.') {
+    if (busy) return;
+    block(true); fail(undefined); tell('');
+    try { await run(); tell(text); refresh(); } catch (err) { fail(err); } finally { block(false); }
+  }
+  const command = (cmd: TicketCommand) => act(async () => { await send(cmd); select([]); });
+  const lineIds = selected.filter(id => summary?.lines.some(l => l.lineId === id && !l.parentLineId));
+  const hasChild = selected.length !== lineIds.length;
+  const request = (kind: string) => act(async () => {
+    const res = await api.kitchenPost<{ noBridge: boolean; error: string }>('print/requests', { kind, clientRequestId: newOpId(), printerId: printerId || undefined, message: kind === 'MESSAGE' ? message : undefined, tableId: ticket?.tableId ?? undefined, ticketId: ticket?.id });
+    if (res.noBridge) throw new Error('Köprü yok. Fiş bekliyor.');
+    if (res.error) throw new Error(res.error);
+    if (kind === 'MESSAGE') write('');
+  }, 'İş kuyruğa alındı.');
+  return <>
+    <Row>
+      <Button variant="outlined" onClick={() => toggle(true)}>Mutfak ve fiş</Button>
+      {print && <small>Bekliyor {print.pending} · Basıldı {print.printed} · Hata {print.failed}</small>}
+      {(print?.noBridge || !!status?.warnings.length) && <strong role="alert">{print?.noBridge ? 'Köprü yok · Mutfağa gitmedi' : status?.warnings[0]}</strong>}
+      {print?.failures.map(f => <strong key={f.id}>{f.errorCode}</strong>)}
+      {summary?.courses.filter(c => c.ready).map(c => <strong key={c.number}>{c.name} hazır</strong>)}
+    </Row>
+    <Dialog open={open} onClose={() => toggle(false)} fullWidth maxWidth="md">
+      <DialogTitle>Mutfak ve fiş {ticket && '#' + ticket.number}</DialogTitle>
+      <DialogContent dividers><Stack spacing={2}>
+        <ErrorAlert error={error} />{notice && <Alert severity="success">{notice}</Alert>}
+        {status && <Row>{Object.values(status.indicator).map(x => <strong key={x.label}>{x.label}</strong>)}</Row>}
+        {status?.warnings.map(w => <Alert key={w} severity="warning">{w}</Alert>)}
+        {ticket && summary && <>
+          {summary.lines.map(l => <Row key={l.lineId}>
+            <Check label={(l.parentLineId ? '↳ ' : '') + l.quantity + ' × ' + l.name} value={selected.includes(l.lineId)} onChange={on => select(on ? [...selected, l.lineId] : selected.filter(x => x !== l.lineId))} />
+            {l.course && l.course + '. marş'} {({ HELD: 'Bekliyor', SENT: 'Gönderildi', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Servis edildi' } as Record<string, string>)[l.status] ?? (l.sent ? 'Kayıtlı' : 'Taslak')}
+          </Row>)}
+          <Row>
+            <Button variant="contained" disabled={busy || disabled || hasChild} onClick={() => command({ type: 'SEND', lineIds, holdCourses: hold })}>{lineIds.length ? 'Seçilenleri gönder' : 'Tümünü gönder'}</Button>
+            <Button disabled={busy || disabled || hasChild} onClick={() => command({ type: 'RESEND', lineIds })}>Yeniden bas</Button>
+            <Button disabled={busy || disabled || hasChild} onClick={() => command({ type: 'MARK_SERVED', lineIds })}>Servis edildi</Button>
+          </Row>
+          {summary.coursesEnabled && ticket.tableId && <>
+            <Row>
+              <Check label="Sonraki marşları beklet" value={hold} onChange={wait} />
+              <Pick label="Marş" value={course} options={Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i + 1, (i + 1) + '. ' + (summary.courseNames[i] || 'Marş')]))} onChange={choose} />
+              <Button disabled={!selected.length || busy || disabled} onClick={() => command({ type: 'ASSIGN_COURSE', course: +course, lineIds: selected })}>Marşa ata</Button>
+            </Row>
+            {summary.courses.filter(c => c.pending).map(c => <Row key={c.number}><strong>{c.number}. {c.name} · {c.pending} bekliyor</strong>
+              <Button disabled={disabled || busy} onClick={() => command({ type: 'FIRE_COURSE', course: c.number })}>Marşı gönder</Button>
+              {c.status === 'HELD' ? <Button disabled={busy || disabled} onClick={() => command({ type: 'SKIP_COURSE', course: c.number })}>Atla</Button> :
+                c.unskipUntil && now < Date.parse(c.unskipUntil) ? <Button disabled={disabled || busy} onClick={() => command({ type: 'UNSKIP_COURSE', course: c.number })}>Atlamayı geri al</Button> : 'Atlandı'}
+            </Row>)}
+          </>}
+          {summary.callNumberMode === 'MANUAL' && <Row><TextField size="small" label="Zil numarası" placeholder={summary.callNumber} value={number} onChange={e => numbered(e.target.value)} />
+            <Button disabled={busy || disabled} onClick={() => command({ type: 'SET_CALL_NUMBER', callNumber: number })}>Numarayı kaydet</Button></Row>}
+          {ticket.tableId && <Row>{Object.entries(callKinds).map(([kind, label]) => <Button key={kind} disabled={busy} onClick={() => act(() => api.kitchenPost('waiter-calls', { tableId: ticket.tableId, kind }), 'Çağrı gönderildi.')}>{label} iste</Button>)}</Row>}
+        </>}
+        <Row>
+          <Pick label="Yazıcı" empty="Varsayılan" value={printerId} options={names(printers)} onChange={pick} />
+          {ticket && <Button disabled={busy || disabled} onClick={() => command({ type: 'PRINT_BILL', printerId: printerId || undefined })}>Hesap fişi</Button>}
+          <Button disabled={busy} onClick={() => act(async () => {
+            const last = (await api.listTickets('RECENT'))[0];
+            if (!last) throw new Error('Son adisyon bulunamadı.');
+            await api.kitchenPost('print/requests', { kind: 'REPRINT_BILL', ticketId: last.id, printerId: printerId || undefined, clientRequestId: newOpId() });
+          }, 'Son fiş kuyruğa alındı.')}>Son fişi bas</Button>
+          <Button disabled={busy || !printerId} onClick={() => request('TEST')}>Yazıcıyı dene</Button>
+        </Row>
+        {print?.failures.map(f => <Row key={f.id}>{f.printerName} · {f.errorCode} {f.error}
+          <Button disabled={busy} onClick={() => act(() => api.kitchenPost('print/jobs/' + f.id + '/retry'))}>Yeniden dene</Button>
+          <Button disabled={busy || !printerId} onClick={() => act(() => api.kitchenPost('print/jobs/' + f.id + '/reroute', { printerId }))}>Seçilen yazıcıya gönder</Button>
+        </Row>)}
+        {status?.printerMessages && <Row>
+          <TextField label="Yazıcıya mesaj" size="small" value={message} helperText={[...message].length + '/200'} onChange={e => write(e.target.value)} />
+          <Button disabled={busy || !printerId || !message.trim() || [...message].length > 200} onClick={() => request('MESSAGE')}>Mesaj gönder</Button>
+        </Row>}
+        {status?.canOpenDrawer && <Row>
+          <Pick label="Açma nedeni" value={reason} onChange={why} options={{ NO_SALE: 'Satışsız', REFUND: 'İade', CASH_IN: 'Para girişi', CASH_OUT: 'Para çıkışı' }} />
+          <TextField size="small" label="Açıklama" value={note} onChange={e => explain(e.target.value)} />
+          <Button disabled={busy} onClick={() => act(async () => {
+            const r = await api.kitchenPost<{ ok: boolean; error: string }>('drawer/open', { reason, note, clientRequestId: newOpId() });
+            if (!r.ok) throw new Error(r.error || 'Çekmece açılamadı.');
+          }, 'Çekmece açıldı.')}>Çekmece aç</Button>
+        </Row>}
+        <Button onClick={second}>Müşteri ekranını ikinci pencerede aç</Button>
+      </Stack></DialogContent>
+      <DialogActions><Button onClick={() => toggle(false)}>Kapat</Button></DialogActions>
+    </Dialog>
+  </>;
+}

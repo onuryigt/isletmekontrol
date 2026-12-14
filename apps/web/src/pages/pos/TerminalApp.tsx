@@ -15,6 +15,7 @@ import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
 import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
+import { KitchenEvents } from './kds/TerminalKitchen';
 import { useFloorMoves } from './FloorMoves';
 import { FloorScreen } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
@@ -200,7 +201,7 @@ export function TerminalApp({
   }
 
   return (
-    <>
+    <KitchenEvents api={api} settings={settings}>
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
         action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
@@ -300,7 +301,7 @@ export function TerminalApp({
           </Alert>
         ) : undefined}
       </Snackbar>
-    </>
+    </KitchenEvents>
   );
 }
 

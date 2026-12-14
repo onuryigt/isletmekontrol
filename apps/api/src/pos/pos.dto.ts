@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -410,6 +410,8 @@ export const COMMAND_TYPES = [
   // POS-4b
   'APPLY_PROMOTION', 'REMOVE_PROMOTION',
   'UNDO_REMOVE', 'UNDO_MOVE',
+  // POS-6 (kitchen/kitchen-hook.ts)
+  'SEND', 'ASSIGN_COURSE', 'FIRE_COURSE', 'SKIP_COURSE', 'UNSKIP_COURSE', 'RESEND', 'PRINT_BILL', 'SET_CALL_NUMBER', 'MARK_SERVED',
 ] as const;
 
 /** POS-4: yerinde onay — onaylayan kişi ve PIN'i. */
@@ -490,6 +492,26 @@ export class TicketCommandDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 32) couponCode?: string;
   /** UNDO_REMOVE / UNDO_MOVE: geri alınacak işlemin olay kimliği (komut yanıtındaki `eventId` / `undo.eventId`). */
   @IsOptional() @IsUUID() eventId?: string;
-  /** PRICE_OVERRIDE: birden çok kalem (tek `lineId` de geçerli). */
-  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) lineIds?: string[];
+  /** PRICE_OVERRIDE için tek lineId de geçerli. Mutfak komutlarında boş seçim tüm kalemleri kapsar. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true })
+  @ValidateBy({
+    name: 'ticketLineLimit',
+    validator: {
+      validate(ids, args) {
+        const command = args?.object as TicketCommandDto | undefined;
+        return ['SEND', 'ASSIGN_COURSE', 'RESEND', 'MARK_SERVED'].includes(command?.type ?? '') || (Array.isArray(ids) && ids.length <= 100);
+      },
+      defaultMessage: () => 'Bu işlemde en çok 100 kalem seçilebilir.',
+    },
+  })
+  lineIds?: string[];
+  // ---- POS-6 ----
+  /** ASSIGN_COURSE / FIRE_COURSE / SKIP_COURSE / UNSKIP_COURSE: marş numarası (1–9). */
+  @IsOptional() @IsInt() @Min(1) @Max(9) course?: number;
+  /** SEND: bu marşlar (ve sonrakiler) bekletilir; ilk marş hemen gider. */
+  @IsOptional() @IsBoolean() holdCourses?: boolean;
+  /** SET_CALL_NUMBER: sipariş zil numarası (boş: kaldır). */
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 12) callNumber?: string | null;
+  /** PRINT_BILL: yazıcı (boş: terminalin/şubenin varsayılanı). */
+  @IsOptional() @IsUUID() printerId?: string;
 }

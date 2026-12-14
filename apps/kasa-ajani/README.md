@@ -32,6 +32,9 @@ node bin/kasa-ajani.js --sina                   bağlantıyı ve anahtarı dener
 node bin/kasa-ajani.js --kesif                  klasördeki dosyaları, başlıkları gösterir (panele göndermez)
 node bin/kasa-ajani.js --gecmis 2026-11-01 2026-11-30   tarih aralığındaki veriyi gönderir
 node bin/kasa-ajani.js --tek-tur                bir kez okuyup gönderir
+node bin/kasa-ajani.js --kopru-esle AB12CD34    yazdırma köprüsünü panele eşler
+node bin/kasa-ajani.js --kopru                  yalnız yazdırma köprüsü çalışır
+node bin/kasa-ajani.js --yazici-dene Mutfak     yazıcıya deneme sayfası basar
 ```
 
 `--yapilandirma <dosya>` ile başka bir yapılandırma dosyası verilebilir.
@@ -57,8 +60,152 @@ Ajan, yapılandırma dosyasının yanında `kasa-ajani-veri` klasörünü kullan
 - `hatali`: panelin reddettiği gönderimler ve nedenleri (`.neden.txt`)
 - `durum.json`: ajanın kimliği, son okuma ve gönderim
 - `gunluk.log`: çalışma günlüğü
+- Yazdırma köprüsünün klasörleri aşağıda ("Yazdırma köprüsü > Klasörler").
 
 ## Panelden duraklatma
 
 Kaynak panelden duraklatılırsa ajan çalışmayı ve kalp atışını sürdürür, veri
 kuyrukta bekler. Panelde "Yeniden aç" denince sırayla gönderilir.
+
+## Yazdırma köprüsü
+
+Ajan, panelin (POS) mutfak fişlerini, adisyonlarını ve cihaz komutlarını kasa
+bilgisayarına bağlı yazıcılara ve cihazlara iletebilir. Köprü şubede bir **POS
+terminali** olarak eşlenir; satış anahtarından ayrı, terminal anahtarıyla (`ipt_…`)
+çalışır. Sözleşme: `docs/pos-6.md` §3-§4.
+
+### Eşleme
+
+1. Panelde POS terminalleri altında köprü için bir terminal açın (rol "Yazdırma
+   köprüsü") ve **Eşleme kodu** alın (8 karakter).
+2. Kasa bilgisayarında:
+
+   ```
+   node bin/kasa-ajani.js --kopru-esle AB12CD34
+   ```
+
+   Anahtar `kasa-ajani-veri/durum.json` dosyasına yazılır. Kod tek kullanımlıktır;
+   anahtar iptal edilirse yeni kodla yeniden eşleyin.
+
+### Çalıştırma
+
+- `"kopru": { "etkin": true }`: köprü satış okumayla **birlikte** çalışır (aynı süreç,
+  aynı zamanlanmış görev). Kalp atışında köprünün özeti de panele gider.
+- `node bin/kasa-ajani.js --kopru`: **yalnız** köprü çalışır, satış okunmaz.
+- Yalnız köprü kurulan bilgisayarda yapılandırmada `anahtar` ve `adaptor` gerekmez
+  (`"adaptor": "yok"` ya da hiç yazılmaz, `"kopru": { "etkin": true }`). Bu kurulumda
+  `--sina` köprü bağlantısını dener.
+- `node bin/kasa-ajani.js --yazici-dene Mutfak`: yapılandırmadaki yazıcıya deneme
+  sayfası (Türkçe harfler, hizalama, büyük yazı, QR, barkod, kesim) basar.
+
+### Yapılandırma
+
+```json
+{
+  "sunucu": "https://panel.ornek.com/api",
+  "kopru": {
+    "etkin": true,
+    "cekmece": { "yazici": "Kasa" },
+    "zil": { "yontem": "sistem" },
+    "tarti": { "baglanti": "dosya", "yol": "C:\\Terazi\\son.txt", "olayGonder": false },
+    "musteriEkrani": { "baglanti": "ag", "host": "192.168.1.60", "port": 9100, "sutun": 20 }
+  },
+  "yazdirma": {
+    "yazicilar": [
+      { "id": "<paneldeki yazıcı kimliği>", "ad": "Mutfak", "baglanti": "ag", "host": "192.168.1.50", "port": 9100 },
+      { "ad": "Kasa", "baglanti": "usb", "usbAd": "KASA" },
+      { "ad": "Deneme", "baglanti": "sahte", "kip": "success" }
+    ]
+  }
+}
+```
+
+- `yazdirma.yazicilar`: köprünün panele bildirdiği yazıcılar (`hello` yetenekleri).
+  `id` paneldeki yazıcının kimliğidir; verilmezse `ad` kimlik olarak bildirilir.
+  Panelden gelen işin yazıcısı önce `id`, sonra IP:kapı ya da USB adıyla eşleşir;
+  yerelde yazılmayan IP ve kapı panelden alınır. Eşleşmeyen işe `NO_PRINTER` döner.
+  Ek alanlar: `sutun` (satır genişliği, panelin değerini ezer), `durumSor: false`
+  (durum sorgusunu kapatır).
+- `kopru.cekmece.yazici`: çekmeceyi açan yazıcının adı (varsayılan: ilk yazıcı).
+  Çekmece yazıcının RJ11 çekmece kapısına bağlı olmalı (ESC p 0, pin 2).
+  `"etkin": false` ile kapatılır.
+- `kopru.zil.yontem`: `sistem` (bilgisayarın bip sesi; zamanlanmış görevde ve ekransız
+  çalışmada duyulmayabilir), `yazici` (`zil.yazici` adlı yazıcının zili, ESC B),
+  `gunluk` (yalnız günlüğe yazar), `yok` (yetenek bildirilmez).
+- `kopru.tarti` (terazi): Node.js ek paket olmadan seri kapıyı okuyamaz; bu yüzden
+  `sahte` (`agirlikKg`, `kararli`), `dosya` (başka bir programın yazdığı dosyanın son
+  satırı) ve `stdin` (ör. Linux'ta `cat /dev/ttyUSB0 | node bin/kasa-ajani.js --kopru`)
+  okuyucuları var. Satır biçimi esnektir (`ST,GS,+  1.250kg`, `1250 g`); `US` içeren
+  satır kararsızdır. `"olayGonder": true` ile kararlı ve değişen okuma panele `SCALE`
+  olayı olarak gider.
+- `kopru.musteriEkrani`: ESC/POS kipindeki VFD direk ekran (ağ üzerinden, iki satır).
+  Tanımlı değilse `DISPLAY` komutu `UNSUPPORTED` alır.
+- `kopru.akisZamanAsimiSaniye` (90): akışta bu süre veri gelmezse yeniden bağlanır.
+
+### Sürücüler
+
+- **ag**: TCP 9100 (RAW). Bağlantı 3 sn'de kurulamazsa `OFFLINE`; yazıcı veriyi
+  15 sn'de almazsa `TIMEOUT`. Basmadan önce durum sorulur (DLE EOT 2/4): kapak açıksa
+  `COVER_OPEN`, kağıt bitmişse `PAPER_OUT`. Yanıt vermeyen yazıcıda sorgu atlanır.
+  Sorgu baytlarını kağıda basan (ESC/POS olmayan) yazıcıda `"durumSor": false` yazın.
+- **usb**:
+  - Windows: yazıcıyı Windows'a kurun, **Yazıcı özellikleri > Paylaşım** ile paylaşın
+    (paylaşım adı ör. `KASA`) ve `usbAd` olarak paylaşım adını yazın. Baytlar
+    `copy /b <dosya> \\localhost\KASA` ile ham gönderilir. Paylaşım adı yalnız harf,
+    rakam, boşluk, nokta ve tire içerebilir.
+  - Linux: `usbAd` (ya da `yol`) aygıt yolu olmalı (ör. `/dev/usb/lp0`); kullanıcı
+    `lp` grubunda olmalı.
+  - Diğer sistemlerde `UNSUPPORTED`; ağ yazıcısı kullanın.
+- **sahte**: donanımsız deneme. Basılan belgenin metni
+  `kasa-ajani-veri/sahte-yazici/<işKimliği>.txt` dosyasına yazılır. `kip`: `success`,
+  `paper_out`, `offline`, `timeout`, `flaky` (bir başarılı bir `OFFLINE`);
+  `gecikmeMs` ile yavaş yazıcı denenir.
+
+Türkçe harfler CP857 kod sayfasıyla basılır (ESC t 13; Epson ve uyumluları). Kesim
+kısmi kesimdir (GS V 66). Logo (görsel) bu sürümde basılmaz.
+
+### Yazdırma nasıl işler
+
+1. İş panelden canlı akışla (SSE) ya da bağlanınca/yeniden bağlanınca bekleyen işler
+   çekilerek gelir.
+2. İş önce `yazdirma-kuyrugu` klasörüne yazılır, **sonra** panele "alındı"
+   (`RECEIVED`) onayı gider.
+3. İş yazıcıya gönderilir; yazıcı başına geliş sırasıyla, farklı yazıcılar aynı anda.
+4. Fiziksel gönderimden **sonra** `PRINTED` ya da `FAILED` + hata kodu (`PAPER_OUT`,
+   `OFFLINE`, `TIMEOUT`, `COVER_OPEN`, `NO_PRINTER`, `UNSUPPORTED`, `DRIVER_ERROR`)
+   gider. Yeniden denemeyi ve yedek yazıcıya aktarmayı panel yönetir; köprü hata
+   veren işi kendisi yeniden denemez.
+5. Basılan iş kimliği `basilanlar.json` dosyasına yazılır (son 5000). Aynı iş yeniden
+   gelirse (bağlantı koptu, ajan yeniden başladı) basılmaz, yalnız `PRINTED` onayı
+   gider.
+6. Panele ulaşılamazsa onaylar `yazdirma-onay` klasöründe bekler ve bağlantı gelince
+   sırayla gönderilir.
+
+Cihaz komutlarının (`DRAWER_OPEN`, `BELL`, `BEEP`, `SCALE_READ`, `DISPLAY`) her birine
+yanıt verilir; bilinmeyen türe hemen `UNSUPPORTED` döner.
+
+### Klasörler (köprü)
+
+- `yazdirma-kuyrugu`: alınmış, henüz basılmamış işler
+- `yazdirma-onay`: panele gönderilmeyi bekleyen onaylar
+- `basilanlar.json`: basılmış iş kimlikleri
+- `sahte-yazici`: sahte yazıcının çıktıları, çekmece/zil kayıtları
+- `durum.json` içinde `kopru`: terminal anahtarı, son bağlantı
+
+### Sorun giderme
+
+- **"Köprü eşlenmemiş"**: `--kopru-esle <KOD>` çalıştırın. Kodun süresi dolduysa
+  panelden yeni kod alın.
+- **Akış açılamadı (401)**: terminal panelden silinmiş ya da anahtar iptal edilmiş;
+  yeniden eşleyin. Bu sırada onaylar kaybolmaz, `yazdirma-onay` klasöründe bekler.
+- **`OFFLINE`**: yazıcının IP'sini (yazıcının kendi ayar fişi), kablo ve gücü kontrol
+  edin; kasa bilgisayarından `ping` ile deneyin. Kapı genelde 9100'dür.
+- **`PAPER_OUT` / `COVER_OPEN`**: kağıdı takın, kapağı kapatın; panelde
+  "yeniden dene" ya da otomatik yeniden deneme işi yeniden gönderir.
+- **Türkçe harfler bozuk**: yazıcı CP857'yi desteklemiyor olabilir; yazıcının kod
+  sayfası listesine bakın (ESC t 13).
+- **Kağıtta anlamsız karakterler en başta**: yazıcı durum sorgusunu desteklemiyor;
+  `"durumSor": false`.
+- **Windows USB `NO_PRINTER`**: paylaşım adını ve paylaşımın açık olduğunu kontrol
+  edin (`\\localhost` altında görünmeli).
+- Ayrıntılar `gunluk.log` dosyasında.
