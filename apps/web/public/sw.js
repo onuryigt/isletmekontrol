@@ -118,3 +118,49 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// Açma adresi yalnız hesap ve talep kimliğinden kurulur. Bildirimdeki
+// serbest bağlantıyı izleme, arka planda karar verme.
+const approvalOpens = new Map();
+const approvalPath = '/panel/satis-ekrani/onaylar';
+const approvalUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+// Açık ekrana yalnız tür ve kimlikler gider. Ön plandaki uyarı, kullanıcının
+// incelediği talebi değiştirmez. Cihaz kaydı ve iletim sağlayıcıya aittir.
+self.addEventListener('push', event => {
+  let payload;
+  try { payload = event.data?.json(); } catch { return; }
+  const data = payload?.data ?? payload;
+  if (!approvalUuid.test(data?.accountId)) return;
+  const approval = data.kind === 'POS_APPROVAL';
+  if (approval ? !approvalUuid.test(data.id) :
+      !['POS_DRAWER_OPEN', 'POS_DELIVERY', 'SALES_SUSPICIOUS'].includes(data.kind) || !approvalUuid.test(data.userId)) return;
+  event.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: 'window' });
+    for (const tab of tabs) {
+      if (new URL(tab.url).pathname !== approvalPath || tab.visibilityState !== 'visible') continue;
+      tab.postMessage({ kind: data.kind, accountId: data.accountId, ...(approval ? { id: data.id, refreshOnly: true } : { userId: data.userId }) });
+    }
+  })());
+});
+
+self.addEventListener('notificationclick', event => {
+  const data = event.notification.data;
+  if (data?.kind !== 'POS_APPROVAL' || !approvalUuid.test(data.id) || !approvalUuid.test(data.accountId)) return;
+  event.notification.close();
+  const key = data.accountId + '/' + data.id;
+  const now = Date.now();
+  for (const [id, at] of approvalOpens) if (now - at >= 3000) approvalOpens.delete(id);
+  if (approvalOpens.has(key)) return;
+  approvalOpens.set(key, now);
+  event.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: 'window' });
+    const tab = tabs.find(client => new URL(client.url).pathname === approvalPath);
+    if (tab) {
+      tab.postMessage({ kind: data.kind, id: data.id, accountId: data.accountId });
+      await tab.focus();
+    } else {
+      await self.clients.openWindow(approvalPath + '?id=' + data.id + '&hesap=' + data.accountId);
+    }
+  })());
+});

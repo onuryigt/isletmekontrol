@@ -7,12 +7,14 @@ import { useCallback, useRef, useState } from 'react';
 
 import { type ApprovalAction, approvalRequest, type ApprovalRequest, errorCode } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
-import type { PosApi } from '../posApi';
+import type { Ticket, TicketCommand } from '../../../lib/pos';
+import { newOpId, type PosApi } from '../posApi';
 
 type ApprovalInput = { membershipId: string; pin: string };
 
 interface Pending {
   req: ApprovalRequest;
+  remote?: () => Promise<void>;
   summary: string | null;
   send(a: ApprovalInput): Promise<unknown>;
   resolve(v: unknown): void;
@@ -21,7 +23,7 @@ interface Pending {
 
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
 
-export function useApproval(api: PosApi) {
+export function useApproval(api: PosApi, online = true) {
   const [pending, setPending] = useState<Pending | null>(null);
   const ref = useRef(pending);
   ref.current = pending;
@@ -30,23 +32,33 @@ export function useApproval(api: PosApi) {
    * İşlemi gönderir; onay gerekirse pencerenin sonucunu bekler (vazgeçilirse null).
    * `manual`: sunucu 403 yerine başka kodla onay isterse (ör. cari limiti) pencere doğrudan açılır.
    */
-  const run = useCallback(<T,>(send: (a?: ApprovalInput) => Promise<T>, summary: string | null = null, manual?: ApprovalRequest): Promise<T | null> => {
+  const run = useCallback(<T,>(send: (a?: ApprovalInput) => Promise<T>, summary: string | null = null, manual?: ApprovalRequest,
+    target?: { ticket: Ticket; cmd: TicketCommand; sent(): void }): Promise<T | null> => {
     const open = (req: ApprovalRequest) =>
-      new Promise<T | null>((resolve, reject) =>
-        setPending({ req, summary, send: (a) => send(a), resolve: resolve as (v: unknown) => void, reject }),
-      );
+      new Promise<T | null>((resolve, reject) => {
+        const clientOpId = newOpId();
+        const remote = target ? async () => {
+          await api.requestApproval(target.ticket.id, { ...target.cmd, version: target.ticket.version, clientOpId });
+          setPending(null);
+          target.sent();
+          resolve(null);
+        } : undefined;
+        setPending({ req, summary, remote, send: (a) => send(a), resolve: resolve as (v: unknown) => void, reject });
+      });
     if (manual) return open(manual);
     return send().catch((err) => {
       const req = approvalRequest(err);
       if (!req) throw err;
       return open(req);
     });
-  }, []);
+  }, [api]);
 
   const layer = pending ? (
     <ApprovalDialog
       key={pending.req.action}
       request={pending.req}
+      offline={!online || navigator.onLine === false}
+      remote={pending.remote}
       summary={pending.summary}
       loadApprovers={() => api.approvers(pending.req.action as ApprovalAction)}
       onClose={() => {

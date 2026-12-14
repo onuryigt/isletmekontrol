@@ -66,7 +66,7 @@ export interface OpsPolicy {
   onlyDefinedDiscounts: boolean;
 }
 
-export type ApprovalAction = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PRICE_INCREASE' | 'PAYMENT_DELETE' | 'WASTE' | 'DISCOUNT' | 'REFUND' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES';
+export type ApprovalAction = 'LINE_VOID' | 'TICKET_CANCEL' | 'TREAT' | 'PRICE_DROP' | 'PRICE_INCREASE' | 'PAYMENT_DELETE' | 'PAYMENT_EDIT' | 'REOPEN' | 'WASTE' | 'DISCOUNT' | 'REFUND' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES';
 
 export interface OpsRoleLimit {
   maxDiscountPercent: number | null;
@@ -250,7 +250,7 @@ export function definedDiscountsFor(ops: Pick<TerminalOps, 'discounts'> | null |
 // ---- Onay ipucu (önceden) ----
 
 /** Komutun yetki bayrağı. */
-export const ACTION_CAN: Record<Exclude<ApprovalAction, 'PAYMENT_DELETE' | 'REFUND'>, keyof OpsCan> = {
+export const ACTION_CAN: Record<Exclude<ApprovalAction, 'PAYMENT_DELETE' | 'PAYMENT_EDIT' | 'REOPEN' | 'REFUND'>, keyof OpsCan> = {
   LINE_VOID: 'void',
   TICKET_CANCEL: 'void',
   TREAT: 'treat',

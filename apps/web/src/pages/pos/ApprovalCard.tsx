@@ -3,9 +3,13 @@ import { useState } from 'react';
 import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
 import { countdownText } from '../../lib/posPanel';
-import { actions, channels, dailyText, type Decide, failures, type RequestRow, states } from './approvals';
+import { actions, channels, dailyText, type Decide, failures, type RequestRow, states, waitingForVoid } from './approvals';
 import { useLanguage } from './terminalLanguage';
 import { useClock } from './hooks';
+
+const paymentStates: Record<string, string> = {
+  SUCCESS: 'Alındı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING: 'Bekliyor', PENDING_DEVICE_VOID: states.WAITING_POS,
+};
 
 export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withdraw, pin }: {
   row: RequestRow; decide: Decide; expanded: boolean; onToggle(): void; cancel?: boolean; withdraw?(): Promise<void>; pin?(): void;
@@ -34,9 +38,9 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
       <Typography fontWeight={700}>{actions[r.action]} · {fmtMoney(r.amount)}</Typography>
       <Chip color={expired || r.failureCode ? 'error' : pending ? 'warning' : 'default'} label={expired ? states.EXPIRED : states[r.decision]} />
     </Stack>
-    {r.action === 'PAYMENT_DELETE' && r.decision === 'APPROVED' && !r.result && <Chip label={states.WAITING_POS} />}
+    {waitingForVoid(r) && <Chip label={states.WAITING_POS} />}
     {r.result && <Alert severity={r.failureCode ? 'error' : 'success'}>{states[r.result]} {r.failureCode && failures[r.failureCode]}</Alert>}
-    {r.action === 'REFUND' && r.decision === 'APPROVED' && <Chip label="İade izni verildi" />}
+    {r.action === 'REFUND' && r.decision === 'APPROVED' && !r.failureCode && <Chip label={r.result ? 'İade izni verildi' : 'İade sonucu bekleniyor'} />}
     {s && <Typography>{s.branchName} · {s.tableName || s.terminalName} · #{s.number}</Typography>}
     <Typography variant="body2">{r.summary}</Typography>
     <Typography variant="body2" color="text.secondary">{r.requesterName} · {time(r.createdAt)}</Typography>
@@ -48,11 +52,22 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
     {expanded && s && <>
       {s.suspicious && <Alert severity="warning">{t('Şüpheli işlem', 'Suspicious transaction')}</Alert>}
       <Typography>Talep anı · sürüm {s.version} · {fmtMoney(s.total)}</Typography>
+      {(s.targetTable || s.targetNumber) && <Typography fontWeight={600}>
+        Hedef · {s.targetTable} {s.targetNumber && `#${s.targetNumber} · sürüm ${s.targetVersion} · ${fmtMoney(s.targetTotal ?? 0)}`}
+      </Typography>}
       {s.lines.map(l => <Box key={l.id} sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: l.selected ? 700 : 400 }}>
-        <span>{l.quantity} × {l.name}</span><span>{fmtMoney(l.unitPrice)}</span>
+        <span>{l.quantity} × {l.name}{!!l.requestedQuantity && ` · İstenen ${l.requestedQuantity}`}{!!l.refundedQuantity && ` · İade edilen ${l.refundedQuantity}`}</span><span>{fmtMoney(l.unitPrice)}</span>
       </Box>)}
       <Typography>Adisyon indirimi {fmtMoney(s.discountTotal)}</Typography>
-      {s.payments.map(p => <Typography key={p.id}>{p.name} · {fmtMoney(p.amount)}</Typography>)}
+      {s.paid != null && <Typography>Ödenen {fmtMoney(s.paid)} · Bekleyen {fmtMoney(s.pending ?? 0)}</Typography>}
+      {s.payments.map(p => <Typography key={p.id} fontWeight={p.selected ? 700 : 400}>
+        {p.selected && 'Seçilen ödeme · '}{p.name} · {fmtMoney(p.amount)}
+        {p.status && ' · ' + (paymentStates[p.status] ?? p.status)}{!!p.refunded && ' · İade ' + fmtMoney(p.refunded)}
+        {!!p.requestedRefund && ' · İade talebi ' + fmtMoney(p.requestedRefund)}
+      </Typography>)}
+      {r.action === 'REFUND' && s.refundable != null && <Alert severity="info">
+        İade edilebilir {fmtMoney(s.refundable)} · Önceki iade {fmtMoney(s.refunded ?? 0)} · {s.restock ? 'Stoğa dönecek' : 'Stoğa dönmeyecek'}
+      </Alert>}
       {s.unitPrice != null && <Typography>Yeni birim fiyat {fmtMoney(s.unitPrice)}</Typography>}
       {s.discountValue != null && <Typography>İstenen indirim {s.discountType === 'PERCENT' ? '%' + s.discountValue / 100 : fmtMoney(s.discountValue)}</Typography>}
       <Typography>{[s.reason, s.note].filter(Boolean).join(' · ')}</Typography>
