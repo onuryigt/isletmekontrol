@@ -6,11 +6,23 @@
  * okur. Olay yalnız "neyin değiştiğini" söyler, veriyi taşımaz: bağlantı
  * kopup yeniden kurulduğunda kaçırılan olay olmaz, terminal tam özeti tazeler.
  *
- * Süreç içi yayın tek API sürecine yeter (docker-compose tek süreç). Birden
- * çok süreçte PostgreSQL LISTEN/NOTIFY köprüsü bu sınıfın `publish`'ine
- * bağlanır (docs/pos-3.md "bilinen eksikler").
+ * Çok süreç (D3-11): her süreç kendi dinleyicilerine hemen dağıtır, ayrıca
+ * PostgreSQL `NOTIFY pos_events` ile öbür süreçlere iletir; her süreç ayrı
+ * bir bağlantıyla `LISTEN` eder.
+ *  - Kendi yayını iki kez teslim edilmez: iletide süreç kimliği (`o`) var,
+ *    kendinden gelen ileti atlanır.
+ *  - NOTIFY yükü 8000 baytla sınırlı: olay zaten yalnız kimlik/sürüm taşır;
+ *    çok şubeli (işletme düzeyi) olay şube listesi parçalanarak birden çok
+ *    iletiyle gider, tek şubede bile sığmazsa metin alanları düşer.
+ *  - Bağlantı koparsa artan beklemeyle yeniden bağlanır; yeniden bağlanınca
+ *    kopukluk süresinde kaçmış olabilecek olaylar için yerel dinleyicilere
+ *    "her şeyi tazele" olayları (`floor`, `menu`, `settings`) verilir ve öbür
+ *    süreçlere `resync` iletisi gönderilir.
+ *  - `POS_EVENTS_BRIDGE=off` ya da veritabanı adresi yoksa yalnız süreç içi.
  */
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
 
 export type PosEventType =
   /** Talep veya karar değişti. */
@@ -46,11 +58,183 @@ export interface PosEvent {
 
 type Listener = (e: PosEvent) => void;
 
+/** NOTIFY kanalı ve yük sınırı (PostgreSQL 8000 bayt; pay bırakılır). */
+export const POS_EVENTS_CHANNEL = 'pos_events';
+export const NOTIFY_MAX_BYTES = 7900;
+const RECONNECT_MS = [500, 1000, 2000, 5000, 10_000, 30_000];
+
+type Body = Omit<PosEvent, 'seq' | 'at'>;
+/** Süreçler arası ileti: kaynak süreç, şubeler, olay; ya da yeniden eşitleme. */
+interface Wire {
+  o: string;
+  b?: string[];
+  e?: Body;
+  resync?: true;
+}
+
+/**
+ * Olayı NOTIFY yüklerine böler: her yük `max` baytı aşmaz. Şube listesi
+ * parçalanır; tek şubelik yük bile sığmazsa isteğe bağlı metinler düşer.
+ */
+export function encodeForNotify(origin: string, branchIds: string[], e: Body, max = NOTIFY_MAX_BYTES): string[] {
+  const size = (w: Wire) => Buffer.byteLength(JSON.stringify(w), 'utf8');
+  let body: Body = e;
+  if (size({ o: origin, b: branchIds.slice(0, 1), e: body }) > max) {
+    const { byName: _a, byTerminalName: _b, ...rest } = body;
+    body = rest;
+    if (size({ o: origin, b: branchIds.slice(0, 1), e: body }) > max) body = { type: e.type };
+  }
+  const out: string[] = [];
+  let chunk: string[] = [];
+  for (const id of branchIds) {
+    if (chunk.length && size({ o: origin, b: [...chunk, id], e: body }) > max) {
+      out.push(JSON.stringify({ o: origin, b: chunk, e: body } satisfies Wire));
+      chunk = [];
+    }
+    chunk.push(id);
+  }
+  if (chunk.length) out.push(JSON.stringify({ o: origin, b: chunk, e: body } satisfies Wire));
+  return out;
+}
+
+export type BridgeState = 'off' | 'connecting' | 'live';
+
 @Injectable()
-export class PosEventsService {
+export class PosEventsService implements OnModuleInit, OnModuleDestroy {
   private seq = 0;
   /** Şube → dinleyiciler. İşletme düzeyi olaylar (ayar, paket) şubelere dağıtılır. */
   private readonly branches = new Map<string, Set<Listener>>();
+  private readonly log = new Logger('PosEvents');
+  /** Bu sürecin kimliği: kendi NOTIFY'ını ayırmak için. */
+  readonly instanceId = randomUUID();
+  private client: Client | null = null;
+  private pid: number | null = null;
+  private stopped = false;
+  private attempt = 0;
+  private dropped = false;
+  private retry: ReturnType<typeof setTimeout> | null = null;
+  private readyWaiters: (() => void)[] = [];
+  private bridgeUrl: string | null = null;
+
+  /**
+   * @param url Köprü bağlantısı; verilmezse ortamdan (`POS_EVENTS_DATABASE_URL`,
+   *   `APP_DATABASE_URL`, `DATABASE_URL`). Testte iki örnek ayrı bağlantıyla kurulur.
+   */
+  configureBridge(url: string | null) {
+    this.bridgeUrl = url;
+  }
+
+  onModuleInit() {
+    if (process.env.POS_EVENTS_BRIDGE === 'off') return;
+    const url = this.bridgeUrl ?? process.env.POS_EVENTS_DATABASE_URL ?? process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL ?? null;
+    if (!url) return;
+    this.bridgeUrl = url;
+    void this.connect();
+  }
+
+  async onModuleDestroy() {
+    this.stopped = true;
+    if (this.retry) clearTimeout(this.retry);
+    const c = this.client;
+    this.client = null;
+    if (c) await c.end().catch(() => undefined);
+  }
+
+  /** Köprünün durumu (sağlık ve test için). */
+  get bridge(): BridgeState {
+    if (!this.bridgeUrl || this.stopped) return 'off';
+    return this.client ? 'live' : 'connecting';
+  }
+
+  /** Köprü bağlantısının sunucu süreci (test: bağlantıyı koparmak için). */
+  get bridgePid(): number | null {
+    return this.client ? this.pid : null;
+  }
+
+  /** Köprü dinlemeye başlayınca çözülür (test için). */
+  whenLive(): Promise<void> {
+    if (this.bridge === 'live') return Promise.resolve();
+    return new Promise((res) => this.readyWaiters.push(res));
+  }
+
+  private async connect() {
+    if (this.stopped || !this.bridgeUrl) return;
+    const c = new Client({ connectionString: this.bridgeUrl, application_name: 'pos-events' });
+    let gone = false;
+    const lost = (err?: unknown) => {
+      if (gone) return;
+      gone = true;
+      if (this.client === c) this.client = null;
+      c.end().catch(() => undefined);
+      if (this.stopped) return;
+      this.dropped = true;
+      const wait = RECONNECT_MS[Math.min(this.attempt++, RECONNECT_MS.length - 1)];
+      this.log.warn(`Canlı olay köprüsü koptu; ${wait} ms sonra yeniden bağlanılacak.${err instanceof Error ? ` (${err.message})` : ''}`);
+      this.retry = setTimeout(() => void this.connect(), wait);
+    };
+    c.on('error', lost);
+    c.on('end', () => lost());
+    c.on('notification', (m) => {
+      if (m.channel === POS_EVENTS_CHANNEL && m.payload) this.receive(m.payload);
+    });
+    try {
+      await c.connect();
+      await c.query(`LISTEN ${POS_EVENTS_CHANNEL}`);
+      this.pid = (await c.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      if (gone || this.stopped) {
+        await c.end().catch(() => undefined);
+        return;
+      }
+      this.client = c;
+      this.attempt = 0;
+      if (this.dropped) {
+        // Kopukken kaçan olaylar: yerelde tazele, öbür süreçlere de söyle.
+        this.dropped = false;
+        this.resyncLocal();
+        void this.send([JSON.stringify({ o: this.instanceId, resync: true } satisfies Wire)]);
+      }
+      for (const fn of this.readyWaiters.splice(0)) fn();
+    } catch (err) {
+      lost(err);
+    }
+  }
+
+  /** Öbür süreçten gelen ileti. */
+  private receive(payload: string) {
+    let w: Wire;
+    try {
+      w = JSON.parse(payload) as Wire;
+    } catch {
+      return;
+    }
+    if (!w || w.o === this.instanceId) return; // kendi yayınımız: zaten yerelde teslim edildi
+    if (w.resync) return this.resyncLocal();
+    if (w.e && Array.isArray(w.b)) this.deliver(w.b, w.e);
+  }
+
+  /** Bütün yerel şubelere "tazele" olayları. */
+  private resyncLocal() {
+    const ids = [...this.branches.keys()];
+    if (!ids.length) return;
+    for (const type of ['floor', 'menu', 'settings'] as const) this.deliver(ids, { type });
+  }
+
+  private async send(payloads: string[]) {
+    const c = this.client;
+    if (!c) {
+      this.dropped = true;
+      return;
+    }
+    for (const p of payloads) {
+      try {
+        await c.query('SELECT pg_notify($1, $2)', [POS_EVENTS_CHANNEL, p]);
+      } catch (err) {
+        this.dropped = true;
+        this.log.warn(`Canlı olay iletilemedi: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+    }
+  }
 
   subscribe(branchId: string, fn: Listener): () => void {
     let set = this.branches.get(branchId);
@@ -70,9 +254,10 @@ export class PosEventsService {
     return n;
   }
 
-  publish(branchIds: string | string[], e: Omit<PosEvent, 'seq' | 'at'>) {
+  /** Yerel dinleyicilere dağıtır (süreç içi sıra numarasıyla). */
+  private deliver(ids: string[], e: Body) {
     const event: PosEvent = { ...e, seq: ++this.seq, at: new Date().toISOString() };
-    for (const id of Array.isArray(branchIds) ? branchIds : [branchIds]) {
+    for (const id of ids) {
       for (const fn of this.branches.get(id) ?? []) {
         try {
           fn(event);
@@ -81,6 +266,13 @@ export class PosEventsService {
         }
       }
     }
+    return event;
+  }
+
+  publish(branchIds: string | string[], e: Body) {
+    const ids = Array.isArray(branchIds) ? branchIds : [branchIds];
+    const event = this.deliver(ids, e);
+    if (this.bridgeUrl && !this.stopped && ids.length) void this.send(encodeForNotify(this.instanceId, ids, e));
     return event;
   }
 }

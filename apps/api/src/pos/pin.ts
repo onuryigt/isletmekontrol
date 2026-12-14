@@ -14,6 +14,9 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 export const PIN_MAX_FAILS = 5;
 export const PIN_LOCK_MS = 15 * 60_000;
 export const SESSION_TTL_MS = 12 * 60 * 60_000;
+/** D1-11: ad seçmeden PIN girişinde terminal başına art arda hatalı deneme sınırı ve kilit süresi. */
+export const DIRECT_PIN_MAX_FAILS = 10;
+export const DIRECT_PIN_LOCK_MS = 15 * 60_000;
 
 /** PIN'in kurala uymadığı durumda Türkçe neden; uygunsa `null`. */
 export function pinProblem(pin: string): string | null {
@@ -42,8 +45,19 @@ export interface StaffSessionClaims {
   v: string;
   /** Bitiş (ms). */
   exp: number;
+  /** D1-13: veriliş anı (ms). Eski jetonlarda yok: `exp - SESSION_TTL_MS` sayılır. */
+  i?: number;
   nonce?: string;
 }
+
+/** Jetonun veriliş anı (eski jetonlarda bitişten geriye). */
+export const issuedAt = (c: StaffSessionClaims) => (typeof c.i === 'number' ? c.i : c.exp - SESSION_TTL_MS);
+
+/**
+ * D1-13: oturum terminalde "Kilitle" ile bitirilmiş mi. Terminal, bitirilen
+ * jetonun veriliş anını saklar; o an ve öncesinde verilmiş jetonlar geçersizdir.
+ */
+export const sessionRevoked = (c: StaffSessionClaims, validAfter: Date | null | undefined) => !!validAfter && issuedAt(c) <= validAfter.getTime();
 
 export const SESSION_PREFIX = 'pss_';
 
@@ -60,7 +74,7 @@ export function signStaffSession(c: StaffSessionClaims): string {
 }
 
 /** İmza ve süre doğruysa içerik; değilse `null`. */
-export function verifyStaffSession(token: unknown, now = Date.now()): StaffSessionClaims | null {
+export function verifyStaffSession(token: unknown, now = Date.now(), opts: { allowExpired?: boolean } = {}): StaffSessionClaims | null {
   if (typeof token !== 'string' || !token.startsWith(SESSION_PREFIX) || token.length > 600) return null;
   const [body, sig] = token.slice(SESSION_PREFIX.length).split('.');
   if (!body || !sig) return null;
@@ -69,7 +83,7 @@ export function verifyStaffSession(token: unknown, now = Date.now()): StaffSessi
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
     const c = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as StaffSessionClaims;
-    if (typeof c.exp !== 'number' || c.exp <= now || !c.a || !c.t || !c.m || !c.v) return null;
+    if (typeof c.exp !== 'number' || (c.exp <= now && !opts.allowExpired) || !c.a || !c.t || !c.m || !c.v) return null;
     return c;
   } catch {
     return null;

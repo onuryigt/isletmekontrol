@@ -35,6 +35,8 @@ export interface NormalizedItem {
   note?: string | null;
   /** POS-1: satış ekranının sabit ürün anahtarı (ad değişse de aynı kalır). Verilmezse ad ve koddan türetilir. */
   productKey?: string | null;
+  /** D1b: ciro dışı satır (satış ekranında ciro dışı kategoriden). Fiş toplamına dahildir, ciroya girmez. */
+  nonRevenue?: boolean;
 }
 
 /** Fişten silinen kalem (38. aşama): satış sayılmaz, ayrı saklanır. */

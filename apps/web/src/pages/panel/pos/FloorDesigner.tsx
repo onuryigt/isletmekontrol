@@ -75,7 +75,7 @@ import {
   type Sel,
   TABLE_NAME_MAX,
   updateItem,
-} from './floorDesigner';
+} from './floorLayout';
 import { SrOnly } from './Sortable';
 
 // ---- Geçmiş (geri al / yinele) ----
@@ -125,6 +125,8 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 
 type DragState = { sel: Sel; pointerId: number; startX: number; startY: number; from: Draft; ix: number; iy: number; moved: boolean };
 type PaletteDrag = { kind: FixtureKind; pointerId: number; startX: number; startY: number; moved: boolean };
+/** D3-2: seçili öğenin sağ alt köşe tutamağıyla boyutlandırma. */
+type ResizeDrag = { sel: Sel; pointerId: number; startX: number; startY: number; from: Draft; moved: boolean };
 
 export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirtyChange(dirty: boolean): void }) {
   const ds = useDs();
@@ -144,6 +146,7 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
   const itemRefs = useRef(new Map<string, HTMLElement>());
   const drag = useRef<DragState | null>(null);
   const paletteDrag = useRef<PaletteDrag | null>(null);
+  const resizing = useRef<ResizeDrag | null>(null);
   const suppressClick = useRef(false);
   const helpId = useId();
   const problemId = useId();
@@ -296,6 +299,61 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
     }
   };
 
+  // ---- Boyut tutamağı (D3-2): sürükledikçe hücreye yapışarak büyür/küçülür; klavyede Shift+ok aynı işi yapar ----
+  const onResizeDown = (s: Sel) => (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    resizing.current = { sel: s, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, from: draft, moved: false };
+  };
+  const onResizeMove = (e: PointerEvent<HTMLElement>) => {
+    const r = resizing.current;
+    if (!r || r.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    const { dx, dy } = cellDelta(e.clientX - r.startX, e.clientY - r.startY, rect(), grid);
+    if (!dx && !dy && !r.moved) return;
+    r.moved = true;
+    dispatch({ type: 'preview', draft: resizeBy(r.from, r.sel, dx, dy, grid) });
+  };
+  const endResize = (cancel: boolean) => (e: PointerEvent<HTMLElement>) => {
+    const r = resizing.current;
+    if (!r || r.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    resizing.current = null;
+    if (cancel) return dispatch({ type: 'preview', draft: r.from });
+    if (!r.moved) return;
+    dispatch({ type: 'commit', from: r.from });
+    const it = getItem(draft, r.sel);
+    if (it) setMsg(`Boyut: ${itemLabel(it, r.sel.kind, r.sel.kind === 'table' ? openOf(it as DraftTable) : 0)}`);
+  };
+  const handle = (s: Sel, name: string) => (
+    <Box
+      component="span"
+      data-resize-handle={s.key}
+      aria-hidden
+      title={`${name}: boyutlandır (klavyede Shift+ok)`}
+      onPointerDown={onResizeDown(s)}
+      onPointerMove={onResizeMove}
+      onPointerUp={endResize(false)}
+      onPointerCancel={endResize(true)}
+      sx={{
+        position: 'absolute',
+        right: -2,
+        bottom: -2,
+        width: 16,
+        height: 16,
+        borderRadius: '4px',
+        bgcolor: ds.accent,
+        border: `2px solid ${ds.surface}`,
+        cursor: 'nwse-resize',
+        touchAction: 'none',
+        zIndex: 6,
+        // Dokunmatikte parmakla tutulabilsin: görünenden geniş vuruş alanı.
+        '&::after': { content: '""', position: 'absolute', inset: -12 },
+      }}
+    />
+  );
+
   const placeFixture = (kind: FixtureKind, at?: { x: number; y: number }) => {
     const r = addFixture(draft, grid, kind, at);
     if (!r) {
@@ -376,16 +434,22 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
 
       {/* Araç çubuğu */}
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center" sx={{ mb: 1.5 }}>
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={addOne}>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={addOne} data-tour="salon-add-table">
           Masa ekle
         </Button>
         <Tooltip title={dirty ? 'Önce yerleşimi kaydedin ya da vazgeçin.' : ''}>
           <span>
-            <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty} onClick={() => setBulkOpen(true)}>
+            <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty} onClick={() => setBulkOpen(true)} aria-describedby={dirty ? `${helpId}-bulk` : undefined}>
               Toplu masa ekle
             </Button>
           </span>
         </Tooltip>
+        {dirty && (
+          // Dokunmatikte ipucu görünmez: nedeni düğmenin yanında da yazılı.
+          <Typography id={`${helpId}-bulk`} sx={{ fontSize: 12, color: ds.ink3 }}>
+            Toplu ekleme için önce kaydedin.
+          </Typography>
+        )}
         <Tooltip title="Geri al (Ctrl+Z)">
           <span>
             <IconButton aria-label="Geri al" disabled={!hist.past.length} onClick={() => dispatch({ type: 'undo' })}>
@@ -405,7 +469,7 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
         <Button disabled={!dirty || save.isPending} onClick={() => { dispatch({ type: 'reset', draft: base.draft }); setSel(null); setMsg('Değişikliklerden vazgeçildi.'); }}>
           Vazgeç
         </Button>
-        <Button variant="contained" disabled={!dirty || !!problem || save.isPending} onClick={doSave} aria-describedby={problem ? problemId : undefined}>
+        <Button variant="contained" disabled={!dirty || !!problem || save.isPending} onClick={doSave} aria-describedby={problem ? problemId : undefined} data-tour="salon-save">
           {save.isPending ? 'Kaydediliyor' : 'Kaydet'}
         </Button>
       </Stack>
@@ -473,6 +537,25 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
                   }}
                 />
               )}
+              {!tables.length && !draft.fixtures.length && (
+                // C·P3-03: açıklamalı boş durum (ızgaranın üstünde, dokunuşu engellemez).
+                <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', p: 2, pointerEvents: 'none', zIndex: 1 }}>
+                  <Box sx={{ textAlign: 'center', maxWidth: 420, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: 2, px: 2.5, py: 2, pointerEvents: 'auto' }}>
+                    <Typography sx={{ fontWeight: 600, fontSize: 15 }}>Henüz masa yok</Typography>
+                    <Typography sx={{ fontSize: 13, color: ds.ink2, mt: 0.5 }}>
+                      "Masa ekle" ile tek masa, "Toplu masa ekle" ile birden çok masa ekleyin; sonra sürükleyip yerleştirip kaydedin.
+                    </Typography>
+                    <Stack direction="row" spacing={1} justifyContent="center" sx={{ mt: 1.5 }}>
+                      <Button variant="contained" startIcon={<AddIcon />} onClick={addOne}>
+                        Masa ekle
+                      </Button>
+                      <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty} onClick={() => setBulkOpen(true)}>
+                        Toplu ekle
+                      </Button>
+                    </Stack>
+                  </Box>
+                </Box>
+              )}
               <Box role="row" sx={{ display: 'contents' }}>
                 {draft.fixtures.map((f) => {
                   const s: Sel = { kind: 'fixture', key: f.id };
@@ -513,11 +596,13 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
                         '&:focus-visible > div': { outline: `3px solid ${ds.accent}`, outlineOffset: 1 },
                       }}
                     >
+                      {isSel && handle(s, fixtureName(f))}
                       <Box
+                        data-shape={f.shape ?? 'RECT'}
                         sx={{
                           width: '100%',
                           height: '100%',
-                          borderRadius: 1,
+                          borderRadius: f.shape === 'ROUND' ? '50%' : 1,
                           border: `${isSel ? 2 : 1}px dashed ${wrong ? ds.crit : isSel ? ds.accent : ds.ink3}`,
                           bgcolor: wrong ? ds.critSoft : ds.line,
                           color: wrong ? ds.crit : ds.ink2,
@@ -577,6 +662,7 @@ export function FloorDesigner({ area, onDirtyChange }: { area: AreaAdmin; onDirt
                         '&:focus-visible > div': { outline: `3px solid ${ds.accent}`, outlineOffset: 1 },
                       }}
                     >
+                      {isSel && handle(s, t.name)}
                       <Box
                         sx={{
                           position: 'relative',
@@ -714,7 +800,7 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
     <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
       <Typography sx={{ fontSize: 13, color: ds.ink2 }}>{label}</Typography>
       <Stack direction="row" alignItems="center" spacing={0.5}>
-        <IconButton size="small" aria-label={`${label}: azalt`} disabled={value <= min} onClick={() => onChange(value - 1)} sx={{ minWidth: 36, minHeight: 36 }}>
+        <IconButton size="small" aria-label={`${label}: azalt`} disabled={value <= min} onClick={() => onChange(value - 1)} sx={{ minWidth: 44, minHeight: 44 }}>
           <RemoveIcon fontSize="small" />
         </IconButton>
         <TextField
@@ -726,7 +812,7 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
           }}
           slotProps={{ htmlInput: { 'aria-label': label, inputMode: 'numeric', style: { textAlign: 'center', width: 36 } } }}
         />
-        <IconButton size="small" aria-label={`${label}: artır`} disabled={value >= max} onClick={() => onChange(value + 1)} sx={{ minWidth: 36, minHeight: 36 }}>
+        <IconButton size="small" aria-label={`${label}: artır`} disabled={value >= max} onClick={() => onChange(value + 1)} sx={{ minWidth: 44, minHeight: 44 }}>
           <AddIcon fontSize="small" />
         </IconButton>
       </Stack>
@@ -806,6 +892,16 @@ function Inspector({
           onChange={(e) => onChange(updateItem(draft, sel, { label: e.target.value.slice(0, FIXTURE_LABEL_MAX) }), `label:${sel.key}`)}
           slotProps={{ htmlInput: { maxLength: FIXTURE_LABEL_MAX } }}
         />
+      )}
+      {!isTable && (
+        // D3-2: aksesuar görünümü (Kardo "Görünüm: Dikdörtgen / Daire").
+        <Box>
+          <Typography sx={{ fontSize: 12, fontWeight: 500, color: ds.ink3, mb: 0.5 }}>Görünüm</Typography>
+          <ToggleButtonGroup exclusive size="small" value={f.shape ?? 'RECT'} onChange={(_, v) => v && onChange(updateItem(draft, sel, { shape: v }))} aria-label="Aksesuar görünümü">
+            <ToggleButton value="RECT">Dikdörtgen</ToggleButton>
+            <ToggleButton value="ROUND">Daire</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
       )}
       <Stepper label="Genişlik (hücre)" value={fp.w} min={1} max={Math.min(max, grid.cols)} onChange={(v) => onChange(resizeBy(draft, sel, v - fp.w, 0, grid))} />
       <Stepper label="Yükseklik (hücre)" value={fp.h} min={1} max={Math.min(max, grid.rows)} onChange={(v) => onChange(resizeBy(draft, sel, 0, v - fp.h, grid))} />

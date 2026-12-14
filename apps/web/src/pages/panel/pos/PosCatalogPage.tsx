@@ -7,11 +7,17 @@
  * ek barkod, diğer diller, ileri tarihli fiyat, fiyat geçmişi; toplu fiyat,
  * Excel ile fiyat ve satış ekranı görünümü (`?gorunum=toplu|onizleme`).
  */
-import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import AddIcon from '@mui/icons-material/Add';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DownloadIcon from '@mui/icons-material/Download';
-import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import SearchIcon from '@mui/icons-material/Search';
+import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
+import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import TableViewIcon from '@mui/icons-material/TableView';
 import {
   Alert,
@@ -28,12 +34,13 @@ import {
   Grid,
   IconButton,
   InputAdornment,
+  Link,
   List,
   ListItem,
   ListItemButton,
   ListItemText,
-  Menu,
   MenuItem,
+  Snackbar,
   Stack,
   Switch,
   Tab,
@@ -47,17 +54,20 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useMemo, useRef, useState } from 'react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ArchiveToggle } from '../../../components/table/ArchiveToggle';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
-import { type GroupCondition, type ItemKind, type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, type SaleUnit, taxLabel } from '../../../lib/pos';
+import { type CategoryKind, type GroupCondition, type ItemKind, type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, type SaleUnit, taxLabel } from '../../../lib/pos';
+import { CATEGORY_KIND_LABEL, itemPath, kindOf, matchesCatalogSearch, readCatalogPref, useCatalogPrefKey, useMenuSales, writeCatalogPref } from '../../../lib/posD1b';
 import { categoryTree, i18nPayload, type Lang, SALE_UNIT_LABEL } from '../../../lib/posCatalog';
 import {
   conditionList,
@@ -68,22 +78,26 @@ import {
   netPrice,
   POS_LINKS_INVALIDATE,
   POS_MENU_INVALIDATE,
+  POS_PATHS,
   sameConditions,
   TAX_CHOICES,
   taxBpOf,
   usePosLinkOptions,
   usePosMenu,
+  usePosUnits,
 } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
 import { srOnly } from '../srOnly';
 import { BulkPriceTab } from './BulkPriceTab';
 import { BarcodesField, barcodeTaken, I18nFields, ItemImageField, PriceHistory, ScheduledPrices } from './CatalogExtras';
-import { BusinessPicker, ColorDot, ColorField, NoUnits, useNarrow, usePosBusiness } from './common';
+import { BusinessPicker, ColorDot, ColorField, NoUnits, useNarrow } from './common';
 import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { PosPreviewTab } from './PosPreviewTab';
 import { draggingSx, useSortable } from './Sortable';
+import { CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo } from './CatalogD1b';
+import { imageSrc } from '../../pos/CatalogPane';
 
 const NO_CATEGORY = '__none__';
 
@@ -94,50 +108,88 @@ const VIEWS: { value: View; label: string; edit?: boolean }[] = [
   { value: 'onizleme', label: 'Satış ekranı görünümü' },
 ];
 
+const KATEGORISIZ = 'kategorisiz';
+
 export function PosCatalogPage() {
-  const { units, businessId, setBusinessId } = usePosBusiness();
+  const units = usePosUnits();
+  const prefKey = useCatalogPrefKey();
+  const [params, setParams] = useSearchParams();
+  const businessId = (units.businesses.find((b) => b.id === params.get('isletme')) ?? units.businesses[0])?.id;
+  const setBusinessId = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set('isletme', id);
+    next.delete('kategori');
+    setParams(next);
+  };
   const menu = usePosMenu(businessId);
   const data = menu.data;
-  const [categoryFilter, setCategoryFilter] = useState('');
   const [q, setQ] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<PosMenuItem | 'new' | null>(null);
+  const [newIn, setNewIn] = useState<string | null>(null);
   const [prices, setPrices] = useState<PosMenuItem | null>(null);
   const [importing, setImporting] = useState(false);
   const [excel, setExcel] = useState(false);
+  const [editCategory, setEditCategory] = useState<MenuCategory | { parentId: string | null } | null>(null);
+  const [copyCategory, setCopyCategory] = useState<MenuCategory | null>(null);
+  const [guide, setGuide] = useState(false);
+  const [notice, setNotice] = useState('');
   const canEdit = !!data?.canEditCatalog;
-  const [params, setParams] = useSearchParams();
-  const rawView = params.get('gorunum') as View | null;
-  const views = VIEWS.filter((v) => !v.edit || canEdit);
-  const view: View = views.some((v) => v.value === rawView) ? rawView! : 'urunler';
-  const setView = (v: View) =>
+  const navigate = useNavigate();
+  // D1b: kategori süzgeci (`?kategori=`) ve arşiv görünümü (`?arsiv=1`) adreste; yenilemede korunur.
+  const rawCategory = params.get('kategori') ?? '';
+  const categoryFilter = rawCategory === KATEGORISIZ ? NO_CATEGORY : rawCategory;
+  const showArchived = params.get('arsiv') === '1';
+  const setParam = (key: string, value: string | null) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (v === 'urunler') next.delete('gorunum');
-        else next.set('gorunum', v);
+        if (value) next.set(key, value);
+        else next.delete(key);
         return next;
       },
       { replace: true },
     );
+  const setCategoryFilter = (id: string) => setParam('kategori', id === NO_CATEGORY ? KATEGORISIZ : id || null);
+  const setShowArchived = (v: boolean) => setParam('arsiv', v ? '1' : null);
+  const rawView = (params.get('gorunum') as View | null) ?? (rawCategory || showArchived ? 'urunler' : readCatalogPref(prefKey).view) ?? null;
+  const views = VIEWS.filter((v) => !v.edit || canEdit);
+  const view: View = views.some((v) => v.value === rawView) ? rawView! : 'urunler';
+  const setView = (v: View) => {
+    // D1b: son seçilen görünüm hatırlanır (menüden yeniden girişte de açılır).
+    writeCatalogPref(prefKey, { view: v });
+    setParam('gorunum', v === 'urunler' ? null : v);
+  };
   const reorderItems = useAccountMutation((api, ids: string[]) => api.put('/pos/menu/items/order', { businessId, ids }), POS_MENU_INVALIDATE);
-  const sortable = canEdit && !showArchived && !!categoryFilter;
+  const archiveCategory = useAccountMutation((api, id: string) => api.patch(`/pos/menu/categories/${id}`, { archived: true }), POS_MENU_INVALIDATE);
+  const undoCategory = useArchiveUndo('category');
+  const undoItem = useArchiveUndo('item');
+  const sortable = canEdit && !showArchived && !!categoryFilter && !q.trim();
+  const sales = useMenuSales(businessId, view === 'urunler' && !!categoryFilter && categoryFilter !== NO_CATEGORY);
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
+  const selectedCategory = data?.categories.find((c) => c.id === categoryFilter);
   const items = (data?.items ?? []).filter((i) => {
     if (i.archived !== showArchived) return false;
     if (categoryFilter === NO_CATEGORY && i.menuCategoryId) return false;
     if (categoryFilter && categoryFilter !== NO_CATEGORY && i.menuCategoryId !== categoryFilter) return false;
-    const t = q.trim().toLocaleLowerCase('tr');
-    if (t && ![i.name, i.code ?? '', i.barcode ?? ''].some((s) => s.toLocaleLowerCase('tr').includes(t))) return false;
-    return true;
+    return matchesCatalogSearch(i, q, data?.categories ?? []);
   });
   const live = (data?.items ?? []).filter((i) => !i.archived);
   const margins = live.map((i) => i.marginBp).filter((m): m is number => m !== null);
   const avgMargin = margins.length ? Math.round(margins.reduce((a, b) => a + b, 0) / margins.length) : null;
   const noRecipe = live.filter((i) => i.kind !== 'SET' && !i.recipe).length;
+  const archivedCount = (data?.items ?? []).length - live.length;
+  const salesOf = selectedCategory && sales.data ? new Map(sales.data.items.map((s) => [s.itemId, s])) : null;
+  // Arama sonucu daralsa da pay bütün kategorideki satış üzerinden hesaplanır.
+  const categoryRevenue = salesOf ? (data?.items ?? [])
+    .filter((i) => i.menuCategoryId === categoryFilter && i.archived === showArchived)
+    .reduce((a, i) => a + Math.max(0, salesOf.get(i.id)?.revenue ?? 0), 0) : 0;
+  const addItem = (categoryId: string | null) => {
+    setNewIn(categoryId);
+    setEditing('new');
+  };
 
   return (
     <>
@@ -147,13 +199,16 @@ export function PosCatalogPage() {
         action={
           canEdit && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <Button startIcon={<SchoolOutlinedIcon />} onClick={() => setGuide(true)}>
+                Rehber · 2 dk
+              </Button>
               <Button startIcon={<TableViewIcon />} variant="outlined" onClick={() => setExcel(true)}>
                 Excel ile fiyat
               </Button>
               <Button startIcon={<DownloadIcon />} variant="outlined" onClick={() => setImporting(true)}>
                 Kasadan gelen ürünleri içe al
               </Button>
-              <Button startIcon={<AddIcon />} variant="contained" onClick={() => setEditing('new')}>
+              <Button startIcon={<AddIcon />} variant="contained" onClick={() => addItem(categoryFilter && categoryFilter !== NO_CATEGORY ? categoryFilter : null)}>
                 Ürün ekle
               </Button>
             </Stack>
@@ -184,12 +239,29 @@ export function PosCatalogPage() {
               </Tabs>
               {view === 'toplu' && (
                 <Box role="tabpanel" id="pos-cat-panel-toplu" aria-labelledby="pos-cat-tab-toplu">
-                  <BulkPriceTab menu={data} />
+                  {businessId && <UndoBatchBar businessId={businessId} />}
+                  <BulkPriceTab key={businessId} menu={data} />
                 </Box>
               )}
               {view === 'onizleme' && (
                 <Box role="tabpanel" id="pos-cat-panel-onizleme" aria-labelledby="pos-cat-tab-onizleme">
-                  <PosPreviewTab menu={data} />
+                  <ErrorAlert error={archiveCategory.error ?? reorderItems.error} />
+                  <PosPreviewTab
+                    key={businessId}
+                    menu={data}
+                    canEdit={canEdit}
+                    onEditItem={(id) => setEditing(data.items.find((i) => i.id === id) ?? null)}
+                    onAddItem={addItem}
+                    onAddSubcategory={(parentId) => setEditCategory({ parentId })}
+                    onReorder={(ids) => reorderItems.mutateAsync(mergeOrder(data.items.map((i) => i.id), ids))}
+                    onAddCategory={() => setEditCategory({ parentId: null })}
+                    onCopyCategory={setCopyCategory}
+                    onArchiveCategory={(c) => archiveCategory.mutate(c.id, { onSuccess: () => undoCategory.notify(c.id, c.name) })}
+                    onEditCategory={(id) => {
+                      const c = data.categories.find((x) => x.id === id);
+                      if (c) setEditCategory(c);
+                    }}
+                  />
                 </Box>
               )}
               {view === 'urunler' && (
@@ -206,14 +278,57 @@ export function PosCatalogPage() {
                     </Grid>
                   </Grid>
                   <Grid container spacing={2}>
-                    <Grid size={{ xs: 12, md: 4 }}>
-                      <CategoriesCard menu={data} canEdit={canEdit} selected={categoryFilter} onSelect={setCategoryFilter} />
+                    <Grid size={{ xs: 12, lg: 4 }}>
+                      <CategoriesCard
+                        menu={data}
+                        canEdit={canEdit}
+                        selected={categoryFilter}
+                        onSelect={setCategoryFilter}
+                        onEdit={setEditCategory}
+                        onCopy={setCopyCategory}
+                        onArchive={(c) => archiveCategory.mutate(c.id, { onSuccess: () => { undoCategory.notify(c.id, c.name); if (categoryFilter === c.id) setCategoryFilter(''); } })}
+                        archiveError={archiveCategory.error}
+                      />
                     </Grid>
-                    <Grid size={{ xs: 12, md: 8 }}>
-                      <SectionCard title="Ürünler" subtitle={`${live.length} ürün${data.items.length > live.length ? `, ${data.items.length - live.length} arşivde` : ''}`}>
-                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
-                          <TextField size="small" label="Ara" placeholder="Ad, kod ya da barkod" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 200 }} />
-                          <TextField select size="small" label="Kategori" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} sx={{ minWidth: 180 }}>
+                    <Grid size={{ xs: 12, lg: 8 }}>
+                      <SectionCard title="Ürünler" subtitle={`${live.length} ürün${archivedCount ? `, ${archivedCount} arşivde` : ''}`}>
+                        {selectedCategory && (
+                          <CategoryHeader
+                            category={selectedCategory}
+                            parent={data.categories.find((c) => c.id === selectedCategory.parentId)}
+                            count={data.items.filter((i) => i.menuCategoryId === selectedCategory.id && !i.archived).length}
+                            canEdit={canEdit}
+                            onClose={() => setCategoryFilter('')}
+                            actions={
+                              <>
+                                {!selectedCategory.archived && (
+                                  <Button variant="contained" startIcon={<AddIcon />} onClick={() => addItem(selectedCategory.id)} sx={{ minHeight: 40 }}>
+                                    Yeni ürün
+                                  </Button>
+                                )}
+                                {!selectedCategory.parentId && !selectedCategory.archived && (
+                                  <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditCategory({ parentId: selectedCategory.id })} sx={{ minHeight: 40 }}>
+                                    Alt kategori
+                                  </Button>
+                                )}
+                                <Button variant="outlined" onClick={() => setEditCategory(selectedCategory)} sx={{ minHeight: 40 }}>
+                                  Düzenle
+                                </Button>
+                              </>
+                            }
+                          />
+                        )}
+                        <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap" useFlexGap>
+                          <TextField
+                            size="small"
+                            label="Ara"
+                            placeholder="Ürün, kod, barkod ya da kategori"
+                            value={q}
+                            onChange={(e) => setQ(e.target.value)}
+                            sx={{ flex: '1 1 100%' }}
+                            slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+                          />
+                          <TextField select size="small" label="Kategori" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} sx={{ flex: '1 1 200px' }}>
                             <MenuItem value="">Bütün kategoriler</MenuItem>
                             <MenuItem value={NO_CATEGORY}>Kategorisiz</MenuItem>
                             {categoryTree(data.categories).map(({ category: c, depth }) => (
@@ -224,7 +339,7 @@ export function PosCatalogPage() {
                               </MenuItem>
                             ))}
                           </TextField>
-                          <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label="Arşivdekileri göster" />
+                          <ArchiveToggle value={showArchived ? 'archived' : 'active'} onChange={(v) => setShowArchived(v === 'archived')} counts={{ active: live.length, archived: archivedCount }} activeLabel="Satıştakiler" />
                         </Stack>
                         {data.items.length === 0 ? (
                           <EmptyState
@@ -239,17 +354,36 @@ export function PosCatalogPage() {
                             }
                           />
                         ) : items.length === 0 ? (
-                          <Typography color="text.secondary" sx={{ py: 2 }}>
-                            {showArchived ? 'Arşivde bu süzgece uyan ürün yok.' : 'Bu süzgece uyan ürün yok.'}
-                          </Typography>
+                          selectedCategory && !showArchived && !q.trim() ? (
+                            <EmptyState
+                              title="Bu kategoride henüz ürün yok"
+                              text={canEdit ? 'İlk ürünü ekleyin; satış ekranında bu kategorinin altında görünür.' : 'Bu kategoriye henüz ürün eklenmedi.'}
+                              action={
+                                canEdit &&
+                                !selectedCategory.archived && (
+                                  <Button variant="contained" startIcon={<AddIcon />} onClick={() => addItem(selectedCategory.id)}>
+                                    Yeni ürün
+                                  </Button>
+                                )
+                              }
+                            />
+                          ) : (
+                            <Typography color="text.secondary" sx={{ py: 2 }}>
+                              {showArchived ? 'Arşivde bu süzgece uyan ürün yok.' : 'Bu süzgece uyan ürün yok.'}
+                            </Typography>
+                          )
                         ) : (
                           <>
                             {canEdit && !showArchived && (
                               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                                {sortable ? 'Satış ekranındaki sırayı değiştirmek için tutamaktan sürükleyin ya da tutamağa gelip Boşluk, oklar ve Boşluk ile taşıyın.' : 'Ürünleri sıralamak için bir kategori seçin.'}
+                                {sortable
+                                  ? 'Satış ekranındaki sırayı değiştirmek için tutamaktan sürükleyin ya da tutamağa gelip Boşluk, oklar ve Boşluk ile taşıyın.'
+                                  : q.trim()
+                                    ? 'Aramadayken sıralama kapalı.'
+                                    : 'Ürünleri sıralamak için bir kategori seçin.'}
                               </Typography>
                             )}
-                            <ErrorAlert error={reorderItems.error} />
+                            <ErrorAlert error={sales.error ?? reorderItems.error} />
                             <ItemList
                               menu={data}
                               items={items}
@@ -258,6 +392,8 @@ export function PosCatalogPage() {
                               onPrices={setPrices}
                               sortable={sortable}
                               onReorder={(ids) => reorderItems.mutateAsync(mergeOrder(data.items.map((i) => i.id), ids))}
+                              onArchived={(i) => undoItem.notify(i.id, i.name)}
+                              sales={salesOf ? { of: (id) => salesOf.get(id) ?? null, total: categoryRevenue, days: sales.data?.days ?? 30 } : undefined}
                             />
                           </>
                         )}
@@ -270,7 +406,52 @@ export function PosCatalogPage() {
           ) : null}
         </>
       )}
-      {editing && data && businessId && <ItemDialog menu={data} businessId={businessId} item={editing === 'new' ? null : (data.items.find((i) => i.id === editing.id) ?? editing)} defaultCategory={categoryFilter && categoryFilter !== NO_CATEGORY ? categoryFilter : null} onClose={() => setEditing(null)} />}
+      {undoCategory.element}
+      {undoItem.element}
+      <Snackbar open={!!notice} message={notice} autoHideDuration={4000} onClose={() => setNotice('')} />
+      {editing && data && businessId && (
+        <ItemDialog
+          menu={data}
+          businessId={businessId}
+          item={editing === 'new' ? null : (data.items.find((i) => i.id === editing.id) ?? editing)}
+          defaultCategory={editing === 'new' ? newIn : null}
+          onCreated={() => setNotice('Ürün oluşturuldu.')}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editCategory && data && (
+        <CategoryDialog
+          menu={data}
+          category={'id' in editCategory ? editCategory : null}
+          defaultParent={'id' in editCategory ? null : editCategory.parentId}
+          onCreated={() => setNotice('Kategori oluşturuldu.')}
+          onClose={() => setEditCategory(null)}
+          onArchive={(c) =>
+            archiveCategory.mutate(c.id, {
+              onSuccess: () => {
+                setEditCategory(null);
+                undoCategory.notify(c.id, c.name);
+                if (categoryFilter === c.id) setCategoryFilter('');
+              },
+            })
+          }
+          archiveError={archiveCategory.error}
+        />
+      )}
+      {guide && (
+        <CatalogGuide
+          onClose={() => setGuide(false)}
+          steps={[
+            { title: 'Kategorileri açın', text: 'Satış ekranının solundaki sırayla görünür. Ana kategorinin altına alt kategori açılabilir; depozito gibi ciroya girmeyecek kalemler için kategori tipini "Ciro dışı" seçin.', action: { label: 'Kategori ekle', onClick: () => setEditCategory({ parentId: null }) } },
+            { title: 'Ürünleri ekleyin', text: 'Ad, fiyat (KDV dahil) ve KDV yeter. Kasanızdan satış geliyorsa "Kasadan gelen ürünleri içe al" ile hepsini tek seferde alabilirsiniz.', action: { label: 'Ürün ekle', onClick: () => addItem(null) } },
+            { title: 'Seçenekleri bağlayın', text: 'Boy, süt, ekstra gibi seçim grupları Seçenekler sayfasında tanımlanır; ürünün ayrıntı sayfasından ya da penceresinden bağlanır.', action: { label: 'Seçenekler sayfası', onClick: () => navigate(POS_PATHS.options) } },
+            { title: 'Reçete ve maliyet', text: 'Ürünün ayrıntı sayfasında reçete yazın ya da hazır ürünü stok kartına bağlayın; maliyet ve kâr marjı listede görünür, satışta stok düşülür.' },
+            { title: 'Satış ekranında nasıl görünecek', text: 'Satış ekranı görünümünde kasiyerin göreceği düzene bakın; düzenleme kipinde kutucukları sürükleyerek sıralayın.', action: { label: 'Satış ekranı görünümü', onClick: () => setView('onizleme') } },
+            { title: 'Fiyatları toplu güncelleyin', text: 'Toplu fiyat sekmesinde yüzde ve yuvarlamayla, ya da Excel ile fiyat değiştirin; ileri tarihe planlayabilir, son değişikliği tek adımda geri alabilirsiniz.', action: { label: 'Toplu fiyat', onClick: () => setView('toplu') } },
+          ]}
+        />
+      )}
+      {copyCategory && <CopyCategoryDialog category={copyCategory} onClose={() => setCopyCategory(null)} onCopied={(id) => setCategoryFilter(id)} />}
       {prices && data && <BranchPricesDialog menu={data} item={data.items.find((i) => i.id === prices.id) ?? prices} onClose={() => setPrices(null)} />}
       {importing && data && businessId && <ImportDialog menu={data} businessId={businessId} onClose={() => setImporting(false)} />}
       {excel && data && <ExcelPriceDialog menu={data} onClose={() => setExcel(false)} />}
@@ -280,26 +461,81 @@ export function PosCatalogPage() {
 
 // ---- Kategoriler ----
 
-function CategoriesCard({ menu, canEdit, selected, onSelect }: { menu: MenuAdmin; canEdit: boolean; selected: string; onSelect(id: string): void }) {
-  const [editing, setEditing] = useState<MenuCategory | { parentId: string | null } | null>(null);
+type TreeNode = { category: MenuCategory; depth: number };
+
+/**
+ * Kategoriler (D1-7): kökler kendi aralarında, alt kategoriler üstlerinin
+ * içinde sürüklenerek ya da klavyeyle (tutamakta Boşluk, oklar, Boşluk)
+ * sıralanır. Satırda "satış ekranında göster" anahtarı ve ⋯ menüsü
+ * (Düzenle, Kopyala, Arşivle). Arşivleme onay sormaz; 5 sn "Geri al".
+ */
+function CategoriesCard({
+  menu,
+  canEdit,
+  selected,
+  onSelect,
+  onEdit,
+  onCopy,
+  onArchive,
+  archiveError,
+}: {
+  menu: MenuAdmin;
+  canEdit: boolean;
+  selected: string;
+  onSelect(id: string): void;
+  onEdit(c: MenuCategory | { parentId: string | null }): void;
+  onCopy(c: MenuCategory): void;
+  onArchive(c: MenuCategory): void;
+  archiveError?: unknown;
+}) {
   const active = menu.categories.filter((c) => !c.archived);
   const archived = menu.categories.filter((c) => c.archived);
   const tree = categoryTree(active);
   const roots = tree.filter((n) => n.depth === 0).map((n) => n.category);
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/menu/categories/order', { businessId: menu.business.id, ids }), POS_MENU_INVALIDATE);
-  const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/menu/categories/${v.id}`, { archived: v.archived }), POS_MENU_INVALIDATE);
-  /** Kardeşler arasında (kökler ya da aynı üstün alt kategorileri) yer değiştirir. */
-  const siblingsOf = (node: (typeof tree)[number]) => tree.filter((n) => n.depth === node.depth && (node.depth === 0 || n.category.parentId === node.category.parentId)).map((n) => n.category.id);
-  const move = (node: (typeof tree)[number], dir: -1 | 1) => {
-    const ids = siblingsOf(node);
-    const index = ids.indexOf(node.category.id);
-    const j = index + dir;
-    if (j < 0 || j >= ids.length) return;
-    [ids[index], ids[j]] = [ids[j], ids[index]];
-    const full = [...active].sort((a, b) => a.sortOrder - b.sortOrder).map((c) => c.id);
-    reorder.mutate(mergeOrder(full, ids));
-  };
+  const restore = useAccountMutation((api, id: string) => api.patch(`/pos/menu/categories/${id}`, { archived: false }), POS_MENU_INVALIDATE);
+  const toggle = useAccountMutation((api, v: { id: string; showOnPos: boolean }) => api.patch(`/pos/menu/categories/${v.id}`, { showOnPos: v.showOnPos }), POS_MENU_INVALIDATE);
+  const full = [...active].sort((a, b) => a.sortOrder - b.sortOrder).map((c) => c.id);
+  const save = (ids: string[]) => reorder.mutateAsync(mergeOrder(full, ids));
+  const rootSort = useSortable<MenuCategory>({ items: roots, getId: (c) => c.id, getLabel: (c) => c.name, onReorder: save, disabled: !canEdit || reorder.isPending });
   const selectedRoot = roots.find((c) => c.id === selected) ?? roots.find((c) => c.id === active.find((x) => x.id === selected)?.parentId);
+  const arrows = ({ depth, category }: TreeNode) => {
+    const ids = tree.filter((n) => n.depth === depth && (!depth || n.category.parentId === category.parentId)).map((n) => n.category.id);
+    const index = ids.indexOf(category.id);
+    const move = (step: number) => {
+      const next = [...ids];
+      [next[index], next[index + step]] = [next[index + step], next[index]];
+      reorder.mutate(mergeOrder(full, next));
+    };
+    return (
+      <Stack>
+        <IconButton size="small" aria-label={`${category.name} yukarı taşı`} disabled={index <= 0 || reorder.isPending} onClick={() => move(-1)}>
+          <ArrowUpwardIcon fontSize="small" />
+        </IconButton>
+        <IconButton size="small" aria-label={`${category.name} aşağı taşı`} disabled={index === ids.length - 1 || reorder.isPending} onClick={() => move(1)}>
+          <ArrowDownwardIcon fontSize="small" />
+        </IconButton>
+      </Stack>
+    );
+  };
+  const row = (node: TreeNode, handle: ReactNode) => (
+    <CategoryRow
+      node={node}
+      menu={menu}
+      canEdit={canEdit}
+      selected={selected === node.category.id}
+      handle={canEdit ? <>{handle}{arrows(node)}</> : null}
+      onSelect={() => onSelect(selected === node.category.id ? '' : node.category.id)}
+      onToggle={(v) => toggle.mutate({ id: node.category.id, showOnPos: v })}
+      toggling={toggle.isPending}
+      actions={[
+        { label: 'Düzenle', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEdit(node.category) },
+        { label: 'Kopyala', icon: <ContentCopyIcon fontSize="small" />, onClick: () => onCopy(node.category) },
+        ...(node.depth === 0 ? [{ label: 'Alt kategori ekle', icon: <AddIcon fontSize="small" />, onClick: () => onEdit({ parentId: node.category.id }) }] : []),
+        { label: 'Arşivle', icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, onClick: () => onArchive(node.category) },
+      ]}
+    />
+  );
   return (
     <SectionCard
       title="Kategoriler"
@@ -307,11 +543,11 @@ function CategoriesCard({ menu, canEdit, selected, onSelect }: { menu: MenuAdmin
       action={
         canEdit && (
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent="flex-end" sx={{ flexShrink: 0 }}>
-            <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing({ parentId: null })} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+            <Button size="small" startIcon={<AddIcon />} onClick={() => onEdit({ parentId: null })} sx={{ whiteSpace: 'nowrap', minHeight: 36, flexShrink: 0 }}>
               Kategori ekle
             </Button>
             {roots.length > 0 && (
-              <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing({ parentId: selectedRoot?.id ?? roots[0].id })} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              <Button size="small" startIcon={<AddIcon />} onClick={() => onEdit({ parentId: selectedRoot?.id ?? roots[0].id })} sx={{ whiteSpace: 'nowrap', minHeight: 36, flexShrink: 0 }}>
                 Alt kategori ekle
               </Button>
             )}
@@ -319,62 +555,23 @@ function CategoriesCard({ menu, canEdit, selected, onSelect }: { menu: MenuAdmin
         )
       }
     >
-      <ErrorAlert error={reorder.error ?? archive.error} />
+      <ErrorAlert error={reorder.error ?? restore.error ?? toggle.error ?? archiveError} />
       {active.length === 0 ? (
         <Typography color="text.secondary" variant="body2">
           Henüz kategori yok. Kategorisiz ürünler satış ekranında "Diğer" altında görünür.
         </Typography>
       ) : (
-        <List dense disablePadding aria-label="Kategoriler">
-          {tree.map((node) => {
-            const c = node.category;
-            const sib = siblingsOf(node);
-            const i = sib.indexOf(c.id);
-            const hiddenParent = node.depth === 1 && active.find((x) => x.id === c.parentId)?.showOnPos === false;
-            return (
-              <ListItem
-                key={c.id}
-                disablePadding
-                secondaryAction={
-                  canEdit && (
-                    <Stack direction="row" spacing={0}>
-                      <IconButton size="small" aria-label={`${c.name} yukarı taşı`} disabled={i === 0 || reorder.isPending} onClick={() => move(node, -1)}>
-                        <ArrowUpwardIcon fontSize="small" />
-                      </IconButton>
-                      <IconButton size="small" aria-label={`${c.name} aşağı taşı`} disabled={i === sib.length - 1 || reorder.isPending} onClick={() => move(node, 1)}>
-                        <ArrowDownwardIcon fontSize="small" />
-                      </IconButton>
-                    </Stack>
-                  )
-                }
-                sx={{ pr: canEdit ? 10 : 0, pl: node.depth ? 3 : 0 }}
-              >
-                <ListItemButton selected={selected === c.id} onClick={() => onSelect(selected === c.id ? '' : c.id)} sx={{ borderRadius: 1.5, gap: 1 }} aria-label={`${node.depth ? `Alt kategori ${c.name}` : c.name}, ${c.itemCount} ürün${c.showOnPos === false || hiddenParent ? ', satış ekranında gizli' : ''}`}>
-                  {node.depth === 1 && (
-                    <Box component="span" aria-hidden sx={{ color: 'text.secondary' }}>
-                      ↳
-                    </Box>
-                  )}
-                  <ColorDot color={c.color} />
-                  <ListItemText
-                    primary={c.name}
-                    secondary={
-                      <>
-                        {c.itemCount} ürün
-                        {(c.showOnPos === false || hiddenParent) && ' · satış ekranında gizli'}
-                      </>
-                    }
-                  />
-                </ListItemButton>
-                {canEdit && (
-                  <Button size="small" onClick={() => setEditing(c)} aria-label={`${c.name} kategorisini düzenle`} sx={{ minWidth: 0, ml: 0.5 }}>
-                    Düzenle
-                  </Button>
-                )}
-              </ListItem>
-            );
-          })}
-        </List>
+        <>
+          {canEdit && rootSort.live}
+          <Box component="ul" aria-label="Kategoriler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            {rootSort.ordered.map((c) => (
+              <Box component="li" key={c.id} {...rootSort.rowProps(c)} sx={{ borderRadius: 1.5, ...draggingSx }}>
+                {row({ category: c, depth: 0 }, canEdit ? rootSort.handle(c) : null)}
+                <ChildCategories parent={c} items={tree.filter((n) => n.depth === 1 && n.category.parentId === c.id).map((n) => n.category)} canEdit={canEdit} busy={reorder.isPending} onReorder={save} row={row} />
+              </Box>
+            ))}
+          </Box>
+        </>
       )}
       {archived.length > 0 && (
         <Box sx={{ mt: 2 }}>
@@ -386,7 +583,7 @@ function CategoriesCard({ menu, canEdit, selected, onSelect }: { menu: MenuAdmin
                 <Typography variant="body2">{c.name}</Typography>
               </Stack>
               {canEdit && (
-                <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: c.id, archived: false })} aria-label={`${c.name} kategorisini arşivden geri al`}>
+                <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(c.id)} aria-label={`${c.name} kategorisini arşivden geri al`} sx={{ minHeight: 40 }}>
                   Geri al
                 </Button>
               )}
@@ -394,17 +591,110 @@ function CategoriesCard({ menu, canEdit, selected, onSelect }: { menu: MenuAdmin
           ))}
         </Box>
       )}
-      {editing && (
-        <CategoryDialog
-          menu={menu}
-          category={'id' in editing ? editing : null}
-          defaultParent={'id' in editing ? null : editing.parentId}
-          onClose={() => setEditing(null)}
-          onArchive={(id) => archive.mutate({ id, archived: true }, { onSuccess: () => setEditing(null) })}
-          archiveError={archive.error}
-        />
-      )}
     </SectionCard>
+  );
+}
+
+/** Bir kök kategorinin alt kategorileri: kendi içinde sıralanır. */
+function ChildCategories({
+  parent,
+  items,
+  canEdit,
+  busy,
+  onReorder,
+  row,
+}: {
+  parent: MenuCategory;
+  items: MenuCategory[];
+  canEdit: boolean;
+  busy: boolean;
+  onReorder(ids: string[]): Promise<unknown>;
+  row(node: TreeNode, handle: ReactNode): ReactNode;
+}) {
+  const sort = useSortable<MenuCategory>({ items, getId: (c) => c.id, getLabel: (c) => c.name, onReorder, disabled: !canEdit || busy || items.length < 2 });
+  if (!items.length) return null;
+  return (
+    <>
+      {canEdit && items.length > 1 && sort.live}
+      <Box component="ul" aria-label={`${parent.name} alt kategorileri`} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        {sort.ordered.map((c) => (
+          <Box component="li" key={c.id} {...sort.rowProps(c)} sx={{ borderRadius: 1.5, ...draggingSx }}>
+            {row({ category: c, depth: 1 }, canEdit && items.length > 1 ? sort.handle(c) : canEdit ? <Box sx={{ width: 36, flex: 'none' }} /> : null)}
+          </Box>
+        ))}
+      </Box>
+    </>
+  );
+}
+
+function CategoryRow({
+  node,
+  menu,
+  canEdit,
+  selected,
+  handle,
+  onSelect,
+  onToggle,
+  toggling,
+  actions,
+}: {
+  node: TreeNode;
+  menu: MenuAdmin;
+  canEdit: boolean;
+  selected: boolean;
+  handle: ReactNode;
+  onSelect(): void;
+  onToggle(v: boolean): void;
+  toggling: boolean;
+  actions: RowAction[];
+}) {
+  const c = node.category;
+  const hiddenParent = node.depth === 1 && menu.categories.find((x) => x.id === c.parentId)?.showOnPos === false;
+  const hidden = c.showOnPos === false || hiddenParent;
+  const kind = kindOf(c);
+  return (
+    <Stack direction="row" alignItems="center" spacing={0.25} sx={{ pl: node.depth ? 3 : 0, minHeight: 52 }}>
+      {handle}
+      <ListItemButton
+        selected={selected}
+        onClick={onSelect}
+        sx={{ borderRadius: 1.5, gap: 1, minHeight: 48, flex: 1, minWidth: 0, px: 1 }}
+        aria-label={`${node.depth ? `Alt kategori ${c.name}` : c.name}, ${c.itemCount} ürün${hidden ? ', satış ekranında gizli' : ''}`}
+        aria-current={selected ? 'true' : undefined}
+      >
+        {node.depth === 1 && (
+          <Box component="span" aria-hidden sx={{ color: 'text.secondary' }}>
+            ↳
+          </Box>
+        )}
+        {c.imageUrl ? <Box component="img" src={imageSrc(c.imageUrl)} alt="" sx={{ width: 24, height: 24, borderRadius: 1, objectFit: 'cover', flex: 'none' }} /> : <ColorDot color={c.color} />}
+        <ListItemText
+          primary={c.name}
+          secondary={
+            <>
+              {c.itemCount} ürün
+              {kind !== 'MAIN' && ` · ${CATEGORY_KIND_LABEL[kind]}`}
+              {hidden && ' · satış ekranında gizli'}
+            </>
+          }
+          slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+        />
+      </ListItemButton>
+      {canEdit && (
+        <>
+          <Tooltip title={c.showOnPos === false ? 'Satış ekranında gizli' : 'Satış ekranında görünür'}>
+            <Switch
+              size="small"
+              checked={c.showOnPos !== false}
+              disabled={toggling}
+              onChange={(e) => onToggle(e.target.checked)}
+              slotProps={{ input: { 'aria-label': `${c.name}: satış ekranında göster` } }}
+            />
+          </Tooltip>
+          <RowMenu label={`${c.name} kategorisi işlemleri`} actions={actions} />
+        </>
+      )}
+    </Stack>
   );
 }
 
@@ -412,6 +702,7 @@ function CategoryDialog({
   menu,
   category,
   defaultParent,
+  onCreated,
   onClose,
   onArchive,
   archiveError,
@@ -419,8 +710,9 @@ function CategoryDialog({
   menu: MenuAdmin;
   category: MenuCategory | null;
   defaultParent: string | null;
+  onCreated(): void;
   onClose(): void;
-  onArchive(id: string): void;
+  onArchive(c: MenuCategory): void;
   archiveError?: unknown;
 }) {
   const [name, setName] = useState(category?.name ?? '');
@@ -429,18 +721,39 @@ function CategoryDialog({
   const [parentId, setParentId] = useState(category ? (category.parentId ?? '') : (defaultParent ?? ''));
   const [showOnPos, setShowOnPos] = useState(category?.showOnPos ?? true);
   const [i18n, setI18n] = useState<Partial<Record<Lang, string>>>(category?.nameI18n ?? {});
+  // ---- D1b ----
+  const [kind, setKind] = useState<CategoryKind>(kindOf(category ?? undefined));
+  const pendingImage = useRef<Blob | null>(null);
+  const createdId = useRef<string | null>(null);
   const hasChildren = !!category && menu.categories.some((c) => c.parentId === category.id && !c.archived);
   const parents = menu.categories.filter((c) => !c.archived && !c.parentId && c.id !== category?.id);
-  const save = useAccountMutation(
-    (api, body: object) => (category ? api.patch(`/pos/menu/categories/${category.id}`, body) : api.post('/pos/menu/categories', { businessId: menu.business.id, ...body })),
-    POS_MENU_INVALIDATE,
-  );
+  const save = useAccountMutation(async (api, body: object) => {
+    const id = category?.id ?? createdId.current;
+    const created = id
+      ? await api.patch<MenuCategory>(`/pos/menu/categories/${id}`, body)
+      : await api.post<MenuCategory>('/pos/menu/categories', { businessId: menu.business.id, ...body });
+    createdId.current = created.id;
+    // Yeni kategoride seçilen görsel kategori açıldıktan sonra yüklenir.
+    if (pendingImage.current) {
+      const form = new FormData();
+      form.append('file', pendingImage.current, pendingImage.current.type === 'image/webp' ? 'kategori.webp' : 'kategori.jpg');
+      await api.upload(`/pos/menu/categories/${created.id}/image`, form);
+      pendingImage.current = null;
+    }
+    return created;
+  }, POS_MENU_INVALIDATE);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const body: Record<string, unknown> = { name: name.trim(), color, productCategoryId: productCategoryId || null, parentId: parentId || null, showOnPos };
     const names = i18nPayload(i18n, category?.nameI18n ?? {});
     if (names) body.nameI18n = names;
-    save.mutate(body, { onSuccess: onClose });
+    if (kind !== kindOf(category ?? undefined)) body.kind = kind;
+    save.mutate(body, {
+      onSuccess: () => {
+        if (!category) onCreated();
+        onClose();
+      },
+    });
   };
   const title = category ? 'Kategoriyi düzenle' : defaultParent ? 'Alt kategori ekle' : 'Kategori ekle';
   return (
@@ -465,6 +778,7 @@ function CategoryDialog({
                 </MenuItem>
               ))}
             </TextField>
+            <CategoryKindField value={kind} onChange={setKind} />
             <Box>
               <FormControlLabel control={<Switch checked={showOnPos} onChange={(e) => setShowOnPos(e.target.checked)} slotProps={{ input: { 'aria-describedby': 'pos-cat-show-hint' } }} />} label="Satış ekranında göster" />
               <Typography id="pos-cat-show-hint" variant="body2" color="text.secondary" sx={{ pl: 6.5, mt: -0.5 }}>
@@ -472,6 +786,14 @@ function CategoryDialog({
               </Typography>
             </Box>
             <ColorField value={color} onChange={setColor} />
+            <ItemImageField
+              itemId={category?.id ?? null}
+              imageUrl={category?.imageUrl ?? null}
+              endpoint={category ? `/pos/menu/categories/${category.id}/image` : undefined}
+              onPending={(b) => (pendingImage.current = b)}
+              label="Kategori görseli"
+              noun="Kategori"
+            />
             <TextField
               select
               label="Rapor kategorisi"
@@ -492,7 +814,7 @@ function CategoryDialog({
         </DialogContent>
         <DialogActions>
           {category && (
-            <Button color="error" onClick={() => onArchive(category.id)} sx={{ mr: 'auto' }}>
+            <Button color="error" onClick={() => onArchive(category)} sx={{ mr: 'auto' }}>
               Arşivle
             </Button>
           )}
@@ -548,6 +870,8 @@ function ItemList({
   onPrices,
   sortable = false,
   onReorder,
+  sales,
+  onArchived,
 }: {
   menu: MenuAdmin;
   items: PosMenuItem[];
@@ -556,79 +880,110 @@ function ItemList({
   onPrices(i: PosMenuItem): void;
   sortable?: boolean;
   onReorder?(ids: string[]): Promise<unknown>;
+  /** D1b: kategori görünümünde son N gün satış adedi ve kategori içindeki payı. */
+  sales?: { of(id: string): { quantity: number; revenue: number } | null; total: number; days: number };
+  /** Arşivlenince sayfa 5 sn "Geri al" bildirimi gösterir. */
+  onArchived?(i: PosMenuItem): void;
 }) {
   const narrow = useNarrow();
+  const navigate = useNavigate();
   const sort = useSortable<PosMenuItem>({ items, getId: (i) => i.id, getLabel: (i) => i.name, onReorder: (ids) => onReorder?.(ids), disabled: !sortable });
   const restore = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: false }), POS_MENU_INVALIDATE);
   const archive = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: true }), POS_MENU_INVALIDATE);
+  const setActive = useAccountMutation((api, v: { id: string; active: boolean }) => api.patch(`/pos/menu/items/${v.id}`, { active: v.active }), POS_MENU_INVALIDATE);
+  const copy = useAccountMutation((api, id: string) => api.post<PosMenuItem>(`/pos/menu/items/${id}/copy`, {}), POS_MENU_INVALIDATE);
+  const [copied, setCopied] = useState<PosMenuItem | null>(null);
   const catName = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? 'Kategorisiz';
   const own = (i: PosMenuItem) => i.branchPrices.filter((p) => p.price !== null || !p.available).length;
+  const detail = (i: PosMenuItem) => itemPath(i.id, menu.business.id);
+  const share = (id: string) => {
+    const s = sales?.of(id);
+    if (!sales || !s || !sales.total) return null;
+    return Math.round((Math.max(0, s.revenue) / sales.total) * 1000) / 10;
+  };
+  const salesText = (i: PosMenuItem) => {
+    const s = sales?.of(i.id);
+    const p = share(i.id);
+    return s ? `${s.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 3 })}${p !== null ? ` · %${p.toLocaleString('tr-TR')}` : ''}` : '—';
+  };
   const actions = (i: PosMenuItem) => (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
-      {canEdit && !i.archived && (
-        <Button size="small" onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`}>
-          Düzenle
-        </Button>
-      )}
-      {!i.archived && menu.branches.length > 0 && (
-        <Button size="small" onClick={() => onPrices(i)} aria-label={`${i.name} şube fiyatları`}>
+    <Stack direction="row" spacing={0.5} flexWrap={narrow ? 'wrap' : 'nowrap'} useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'} alignItems="center">
+      {canEdit && !i.archived &&
+        !(sales && !narrow) &&
+        (narrow ? (
+          <Button size="small" onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`} sx={{ minHeight: 40 }}>
+            Düzenle
+          </Button>
+        ) : (
+          <Tooltip title="Düzenle">
+            <IconButton onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`} sx={{ width: 44, height: 44 }}>
+              <EditOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        ))}
+      {!i.archived && menu.branches.length > 0 && (narrow || !canEdit) && (
+        <Button size="small" onClick={() => onPrices(i)} aria-label={`${i.name} şube fiyatları`} sx={{ minHeight: 40 }}>
           Şube fiyatları{own(i) ? ` (${own(i)})` : ''}
         </Button>
       )}
-      {canEdit &&
-        (i.archived ? (
-          <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={`${i.name} ürününü arşivden geri al`}>
-            Geri al
-          </Button>
-        ) : (
-          <Button size="small" color="error" disabled={archive.isPending} onClick={() => archive.mutate(i.id)} aria-label={`${i.name} ürününü arşivle`}>
-            Arşivle
-          </Button>
-        ))}
+      {canEdit && i.archived && (
+        <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={`${i.name} ürününü arşivden geri al`} sx={{ minHeight: 40 }}>
+          Geri al
+        </Button>
+      )}
+      <RowMenu
+        label={`${i.name}: diğer işlemler`}
+        actions={[
+          ...(canEdit && !i.archived && sales && !narrow ? [{ label: 'Düzenle', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEdit(i) }] : []),
+          { label: 'Ayrıntılar', icon: <OpenInNewIcon fontSize="small" />, onClick: () => navigate(detail(i)) },
+          ...(!i.archived && menu.branches.length > 0 && !narrow && canEdit ? [{ label: `Şube fiyatları${own(i) ? ` (${own(i)})` : ''}`, aria: `${i.name} şube fiyatları`, icon: <StorefrontOutlinedIcon fontSize="small" />, onClick: () => onPrices(i) }] : []),
+          ...(canEdit && !i.archived
+            ? [
+                { label: 'Kopyala', icon: <ContentCopyIcon fontSize="small" />, disabled: copy.isPending, onClick: () => copy.mutate(i.id, { onSuccess: (c) => setCopied(c) }) },
+                { label: 'Arşivle', icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, disabled: archive.isPending, onClick: () => archive.mutate(i.id, { onSuccess: () => onArchived?.(i) }) },
+              ]
+            : []),
+        ]}
+      />
     </Stack>
   );
-  /**
-   * Tabloda: "Düzenle" görünür, diğer işlemler "⋯" menüsünde (sütun dar
-   * kalsın, satır uzamasın). Tek işlem varsa doğrudan düğme.
-   */
-  const tableActions = (i: PosMenuItem) => {
-    const extra = [
-      !i.archived && menu.branches.length > 0 ? { key: 'prices', label: `Şube fiyatları${own(i) ? ` (${own(i)})` : ''}`, aria: `${i.name} şube fiyatları`, run: () => onPrices(i) } : null,
-      canEdit && !i.archived ? { key: 'archive', label: 'Arşivle', aria: `${i.name} ürününü arşivle`, run: () => archive.mutate(i.id), danger: true, disabled: archive.isPending } : null,
-    ].filter((x): x is NonNullable<typeof x> => !!x);
-    const primary = canEdit && !i.archived;
-    return (
-      <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center" sx={{ whiteSpace: 'nowrap' }}>
-        {primary && (
-          <Button size="small" onClick={() => onEdit(i)} aria-label={`${i.name} ürününü düzenle`} sx={{ minHeight: 36 }}>
-            Düzenle
-          </Button>
-        )}
-        {canEdit && i.archived && (
-          <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={`${i.name} ürününü arşivden geri al`}>
-            Geri al
-          </Button>
-        )}
-        {!primary && extra.length === 1 ? (
-          <Button size="small" onClick={extra[0].run} aria-label={extra[0].aria}>
-            {extra[0].label}
-          </Button>
-        ) : (
-          extra.length > 0 && <RowMenu label={`${i.name}: diğer işlemler`} items={extra} />
-        )}
-      </Stack>
-    );
-  };
   const recipeHint = (i: PosMenuItem) =>
     i.kind !== 'SET' && !i.recipe && canEdit && !i.archived ? (
       <Button size="small" onClick={() => onEdit(i)} sx={{ p: 0, minWidth: 0 }}>
         Reçete bağla
       </Button>
     ) : null;
+  const stateCell = (i: PosMenuItem) =>
+    i.archived || !canEdit ? (
+      stateLabel(i)
+    ) : (
+      <Tooltip title={i.active ? 'Satışta: kapatınca satış ekranında görünmez' : 'Satışa kapalı: açınca satış ekranında görünür'}>
+        <Switch checked={i.active} disabled={setActive.isPending} onChange={(e) => setActive.mutate({ id: i.id, active: e.target.checked })} slotProps={{ input: { 'aria-label': `${i.name}: satışta` } }} />
+      </Tooltip>
+    );
+  const nameLink = (i: PosMenuItem, variant: 'body2' | 'body1') => (
+    <Link component={RouterLink} to={detail(i)} underline="hover" color="inherit" sx={{ fontWeight: 600 }} variant={variant}>
+      {i.name}
+    </Link>
+  );
 
   return (
     <>
-      <ErrorAlert error={restore.error ?? archive.error} />
+      <ErrorAlert error={restore.error ?? archive.error ?? setActive.error ?? copy.error} />
+      {copied && (
+        <Alert
+          severity="success"
+          sx={{ mb: 1.5 }}
+          onClose={() => setCopied(null)}
+          action={
+            <Button color="inherit" size="small" component={RouterLink} to={detail(copied)}>
+              Kopyayı aç
+            </Button>
+          }
+        >
+          "{copied.name}" açıldı: fiyatlar ve seçenek bağları kopyalandı; barkod ve kısa kod boş.
+        </Alert>
+      )}
       {sortable && sort.live}
       {narrow ? (
         <Stack spacing={1} component="ul" aria-label="Ürünler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
@@ -638,8 +993,8 @@ function ItemList({
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
                   {sortable && sort.handle(i)}
                   <ColorDot color={i.color} />
-                  <Typography fontWeight={600} noWrap>
-                    {i.name}
+                  <Typography noWrap component="span">
+                    {nameLink(i, 'body1')}
                   </Typography>
                 </Stack>
                 <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -649,9 +1004,10 @@ function ItemList({
               <Typography variant="body2" color="text.secondary">
                 {catName(i.menuCategoryId)} · KDV {taxLabel(i.taxRateBp)}
                 {i.code ? ` · Kod ${i.code}` : ''}
+                {sales ? ` · ${sales.days} gün: ${salesText(i)}` : ''}
               </Typography>
               <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap alignItems="center">
-                {stateLabel(i)}
+                {stateCell(i)}
                 <KindBadges item={i} />
                 <MarginBadge item={i} />
                 {recipeHint(i)}
@@ -662,23 +1018,22 @@ function ItemList({
         </Stack>
       ) : (
         <TableContainer sx={{ overflowX: 'auto' }}>
-          <Table size="small" aria-label="Ürünler">
+          <Table size="small" aria-label="Ürünler" sx={{ '& td, & th': { px: 1 }, '& th': { whiteSpace: 'nowrap' } }}>
             <TableHead>
               <TableRow>
                 {sortable && (
-                  <TableCell padding="checkbox">
+                  <TableCell padding="checkbox" sx={{ position: 'relative' }}>
                     <Box component="span" sx={srOnly}>
                       Sıra
                     </Box>
                   </TableCell>
                 )}
                 <TableCell>Ürün</TableCell>
-                <TableCell>Kategori</TableCell>
-                <TableCell align="right">Fiyat</TableCell>
-                <TableCell align="right">KDV</TableCell>
-                <TableCell align="right">Maliyet</TableCell>
-                <TableCell>Marj</TableCell>
-                <TableCell>Durum</TableCell>
+                {!sales && <TableCell>Kategori</TableCell>}
+                <TableCell align="right">Fiyat · KDV</TableCell>
+                <TableCell>Maliyet ve marj</TableCell>
+                {sales && <TableCell align="right">{`${sales.days} gün (adet · pay)`}</TableCell>}
+                <TableCell>Satışta</TableCell>
                 <TableCell align="right" sx={{ position: 'sticky', right: 0, bgcolor: 'background.paper', zIndex: 1 }}>
                   <Box component="span" sx={srOnly}>
                     İşlemler
@@ -692,41 +1047,49 @@ function ItemList({
                   {sortable && <TableCell padding="checkbox">{sort.handle(i)}</TableCell>}
                   <TableCell>
                     <Stack direction="row" spacing={1} alignItems="center">
-                      <ColorDot color={i.color} />
+                      {i.imageUrl ? <Box component="img" src={imageSrc(i.imageUrl)} alt="" sx={{ width: 32, height: 32, borderRadius: 1, objectFit: 'cover', flex: 'none' }} /> : <ColorDot color={i.color} />}
                       <Box>
-                        <Typography variant="body2" fontWeight={600}>
-                          {i.name}
-                        </Typography>
+                        {nameLink(i, 'body2')}
                         {(i.code || i.barcode) && (
                           <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
                             {[i.code && `Kod ${i.code}`, i.barcode && `Barkod ${i.barcode}`].filter(Boolean).join(' · ')}
                           </Typography>
                         )}
-                        {(i.kind === 'SET' || i.optionGroupIds.length > 0) && (
-                          <Box sx={{ mt: 0.5 }}>
+                        {(i.kind === 'SET' || i.optionGroupIds.length > 0 || own(i) > 0) && (
+                          <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
                             <KindBadges item={i} />
-                          </Box>
+                            {own(i) > 0 && <StatusBadge status="info" label={`${own(i)} şube fiyatı`} />}
+                          </Stack>
                         )}
                       </Box>
                     </Stack>
                   </TableCell>
-                  <TableCell>{catName(i.menuCategoryId)}</TableCell>
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {!sales && <TableCell>{catName(i.menuCategoryId)}</TableCell>}
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                     {fmtMoney(i.price)}
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      KDV {taxLabel(i.taxRateBp)}
+                    </Typography>
                   </TableCell>
-                  <TableCell align="right">{taxLabel(i.taxRateBp)}</TableCell>
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {i.kind === 'SET' ? (i.setCost ? costRange(i.setCost) : '—') : i.recipe?.cost != null ? fmtMoney(i.recipe.cost) : '—'}
-                  </TableCell>
-                  <TableCell>
+                  <TableCell sx={{ maxWidth: 170 }}>
                     <Stack spacing={0.5} alignItems="flex-start">
+                      {(i.kind === 'SET' ? i.setCost : i.recipe?.cost != null) && (
+                        <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          Maliyet {i.kind === 'SET' ? costRange(i.setCost!) : fmtMoney(i.recipe!.cost!)}
+                        </Typography>
+                      )}
                       <MarginBadge item={i} />
                       {recipeHint(i)}
                     </Stack>
                   </TableCell>
-                  <TableCell>{stateLabel(i)}</TableCell>
+                  {sales && (
+                    <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                      {salesText(i)}
+                    </TableCell>
+                  )}
+                  <TableCell>{stateCell(i)}</TableCell>
                   <TableCell align="right" sx={{ position: 'sticky', right: 0, bgcolor: 'background.paper', zIndex: 1 }}>
-                    {tableActions(i)}
+                    {actions(i)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -742,7 +1105,24 @@ function ItemList({
 
 type LinkChoice = { key: string; label: string; group: 'Reçeteler' | 'Kasadan gelen ürünler'; cost?: number | null; price?: number | null };
 
-function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu: MenuAdmin; businessId: string; item: PosMenuItem | null; defaultCategory: string | null; onClose(): void }) {
+export function ItemDialog({
+  menu,
+  businessId,
+  item,
+  defaultCategory,
+  onCreated,
+  onClose,
+  detailLink = true,
+}: {
+  menu: MenuAdmin;
+  businessId: string;
+  item: PosMenuItem | null;
+  defaultCategory: string | null;
+  onCreated?(): void;
+  onClose(): void;
+  /** D1b: kayıtlı üründe "Ayrıntılar" bağlantısı (detay sayfasının kendisinde gizlenir). */
+  detailLink?: boolean;
+}) {
   const [name, setName] = useState(item?.name ?? '');
   const [categoryId, setCategoryId] = useState(item ? (item.menuCategoryId ?? '') : (defaultCategory ?? ''));
   const [code, setCode] = useState(item?.code ?? '');
@@ -770,6 +1150,10 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
   const [slots, setSlots] = useState<SlotLink[]>(item?.setSlots ?? []);
   const [tried, setTried] = useState(false);
   // ---- POS-1b ----
+  const deliveryBranches = menu.branches.filter((b) => b.editable);
+  const [deliveryBranch, setDeliveryBranch] = useState(deliveryBranches[0]?.id ?? '');
+  const [deliveryDraft, setDeliveryDraft] = useState<Record<string, string>>({});
+  const deliveryOf = (id: string) => item?.deliveryPrices?.find((p) => p.branchId === id)?.price ?? null;
   const [saleUnit, setSaleUnit] = useState<SaleUnit>(item?.saleUnit ?? 'PIECE');
   const [extras, setExtras] = useState<string[]>(item?.barcodes ?? []);
   const [i18n, setI18n] = useState<Partial<Record<Lang, string>>>(item?.nameI18n ?? {});
@@ -801,7 +1185,7 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
     if (v.groups) await api.put(`/pos/menu/items/${savedId}/option-groups`, v.groups);
     if (v.slots) await api.put(`/pos/menu/items/${savedId}/set-slots`, { slots: v.slots });
     // Yeni üründe seçilen görsel ürün açıldıktan sonra yüklenir.
-    if (!id && pendingImage.current) {
+    if (pendingImage.current) {
       const form = new FormData();
       form.append('file', pendingImage.current, pendingImage.current.type === 'image/webp' ? 'urun.webp' : 'urun.jpg');
       await api.upload(`/pos/menu/items/${savedId}/image`, form);
@@ -846,6 +1230,16 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
       color,
       active,
     };
+    const deliveryPrices = [];
+    for (const [branchId, raw] of Object.entries(deliveryDraft)) {
+      const price = raw.trim() ? kurusOf(raw) : null;
+      if (raw.trim() && (price === null || price > 100_000_000)) {
+        setDeliveryBranch(branchId);
+        return setProblem('Paket servis fiyatını TL olarak yazın ya da boş bırakın.');
+      }
+      if (price !== deliveryOf(branchId)) deliveryPrices.push({ branchId, price });
+    }
+    if (deliveryPrices.length) body.deliveryPrices = deliveryPrices;
     if (productKey && !isSet) body.productKey = productKey;
     if (kind !== (item?.kind ?? 'ITEM')) body.kind = kind;
     if (saleUnit !== (item?.saleUnit ?? 'PIECE')) body.saleUnit = saleUnit;
@@ -875,7 +1269,12 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
           : null,
         slots: slotsChanged ? slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) : null,
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: () => {
+          if (!item) onCreated?.();
+          onClose();
+        },
+      },
     );
   };
   const droppedLinks =
@@ -977,6 +1376,24 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
                 )}
               </Box>
             </Stack>
+            {deliveryBranch && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                {deliveryBranches.length > 1 && (
+                  <TextField select label="Paket şubesi" value={deliveryBranch} onChange={(e) => setDeliveryBranch(e.target.value)} fullWidth>
+                    {deliveryBranches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
+                  </TextField>
+                )}
+                <TextField
+                  label="Paket servis fiyatı (TL)"
+                  value={deliveryDraft[deliveryBranch] ?? tlInput(deliveryOf(deliveryBranch))}
+                  onChange={(e) => setDeliveryDraft({ ...deliveryDraft, [deliveryBranch]: e.target.value })}
+                  placeholder={tlInput(item?.branchPrices.find((p) => p.branchId === deliveryBranch)?.price ?? priceK)}
+                  helperText="Boş bırakırsanız şubenin satış fiyatı geçerli olur."
+                  slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
+                  fullWidth
+                />
+              </Stack>
+            )}
             {priceChanged && (
               <TextField
                 label="Fiyat değişikliğinin nedeni"
@@ -1079,7 +1496,7 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
             )}
             {!isSet && !item?.recipe && (
               <Typography variant="body2" color="text.secondary">
-                Reçete yoksa <RouterLink to={STOCK2_PATHS.recipes}>Reçeteler</RouterLink> sayfasından ekleyip burada bağlayabilirsiniz.
+                Reçete yoksa {item ? <RouterLink to={itemPath(item.id, businessId)}>ürünün ayrıntı sayfasından</RouterLink> : 'ürünü kaydettikten sonra ayrıntı sayfasından'} yazabilir ya da <RouterLink to={STOCK2_PATHS.recipes}>Reçeteler</RouterLink> sayfasından ekleyip burada bağlayabilirsiniz.
               </Typography>
             )}
             <TextField select label="Rapor kategorisi" value={productCategoryId} onChange={(e) => setProductCategoryId(e.target.value)} helperText="Boş bırakılırsa satış kategorisinin rapor kategorisi kullanılır.">
@@ -1121,6 +1538,11 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
           </Stack>
         </DialogContent>
         <DialogActions>
+          {item && detailLink && (
+            <Button component={RouterLink} to={itemPath(item.id, businessId)} startIcon={<OpenInNewIcon />} sx={{ mr: 'auto' }}>
+              Ayrıntılar
+            </Button>
+          )}
           <Button onClick={onClose}>Vazgeç</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {item ? 'Kaydet' : 'Ürünü ekle'}
@@ -1133,7 +1555,7 @@ function ItemDialog({ menu, businessId, item, defaultCategory, onClose }: { menu
 
 // ---- Şube fiyatları ----
 
-function BranchPricesDialog({ menu, item, onClose }: { menu: MenuAdmin; item: PosMenuItem; onClose(): void }) {
+export function BranchPricesDialog({ menu, item, onClose }: { menu: MenuAdmin; item: PosMenuItem; onClose(): void }) {
   const narrow = useNarrow();
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-branch-title">
@@ -1327,34 +1749,5 @@ function ImportDialog({ menu, businessId, onClose }: { menu: MenuAdmin; business
         </Button>
       </DialogActions>
     </Dialog>
-  );
-}
-
-
-/** Satır işlemleri menüsü ("⋯"): dokunmatikte 44 px hedef, klavyeyle açılır. */
-function RowMenu({ label, items }: { label: string; items: { key: string; label: string; aria: string; run(): void; danger?: boolean; disabled?: boolean }[] }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  return (
-    <>
-      <IconButton aria-label={label} aria-haspopup="menu" aria-expanded={!!anchor} onClick={(e) => setAnchor(e.currentTarget)} sx={{ width: 44, height: 44 }}>
-        <MoreHorizIcon />
-      </IconButton>
-      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {items.map((it) => (
-          <MenuItem
-            key={it.key}
-            aria-label={it.aria}
-            disabled={it.disabled}
-            onClick={() => {
-              setAnchor(null);
-              it.run();
-            }}
-            sx={{ minHeight: 44, color: it.danger ? 'error.main' : undefined }}
-          >
-            {it.label}
-          </MenuItem>
-        ))}
-      </Menu>
-    </>
   );
 }

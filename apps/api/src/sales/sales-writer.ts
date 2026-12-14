@@ -69,6 +69,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         total: it.treat ? 0 : it.total,
         treat: !!it.treat,
         inBundle: !!it.inBundle,
+        nonRevenue: !!it.nonRevenue,
         grossTotal: it.treat ? treatValue(it) : (it.grossTotal ?? null),
         discountTotal: it.discountTotal ?? 0,
         discountName: text(it.discountName, 120),
@@ -158,6 +159,8 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
     tipTotal: s.tipTotal ?? 0,
     serviceCharge: s.serviceCharge ?? 0,
     treatTotal: treatTotalOf(s),
+    // D1b: ciro dışı satırların toplamı (ikram satırı zaten 0 yazılır).
+    nonRevenueTotal: s.items.reduce((a, it) => a + (it.nonRevenue && !it.treat ? it.total : 0), 0),
     discountName: text(s.discountName, 120),
     discountReason: text(s.discountReason, 200),
     cancelNote: text(s.cancelNote, 300),

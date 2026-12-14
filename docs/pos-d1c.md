@@ -1,6 +1,39 @@
 # POS-D1c · Ürün seçenekleri
 
-## Uygulama planı
+## D1b ile birleşim planı
+
+1. B·P59, P59b, P65–P70 ve C·P3-01 için katalog, seçenek, bölüm ve tükenenler yollarını, yetkileri, işlem kayıtlarını ve göç bantlarını birleştir.
+2. B·A1, S1–S7 ve D·E2 için profil ayarlarını, ürün ayrıntısını, günlük sınırı ve barkod seçimini birlikte koru. Açık pencerede kısayolları ve otomatik kilidi denetle.
+3. B·S2, S3, S5, S7, S8 ve C·P3-01, P3-16 kanıtlarını karşılaştır. Planı, menü beklentilerini, tip denetimlerini ve ilgili testleri doğrula.
+
+## D1b ile birleşim sonucu
+
+- `audit.ts`, `pos.parts.ts`, `settings.ts`, `posFloor.ts` ve `routes.tsx` iki tarafın kayıtlarını, ayarlarını ve izinlerini birlikte tutuyor. `SaleScreen.tsx` içinde barkod listesi, ürün ayrıntısı ve günlük sınır pencereleri açıkken kısayollar ve hareketsizlik kilidi bekliyor.
+- A·P-54, A·P-58 ve B·S1 için kopyanın kaynak ürünle aynı seçenekleri gizlemesi esas alındı. `catalog-d1b.service.ts` ürün ve kategori kopyasında bu bağları taşıyor. `pos-catalog-d1b.e2e-spec.ts` panel ve terminali denetliyor.
+- A·S-06 ve B·S5 için satış paketindeki günlük sınır barkod adaylarına da uygulandı. `tickets.service.ts` hesap ve şube kapsamındaki mevcut sayacı okuyor. `pos-options-d1c.e2e-spec.ts` sınır dolunca tek adayın eklenmesini ve sınır kalkınca listenin geri gelmesini denetliyor.
+- `pos-devir.md` içinde D1a–D1d göçleri birlikte kayıtlı. Yeni göç yok. `pos-kardo-cizelge.md` içinde B·S7 ve C·P3-01 güncel kanıtlarla bizde kaldı. B·S3, B·S8 ve C·P3-16 için Kardo sonucu korundu. `pos-plan.md` ve `posPanel.test.tsx` iki tarafın eklerini otomatik aldı.
+
+### Birleşim kontrolleri
+
+API ve web tip denetimleri geçti. Jest 41 dosyada 380 testi ve 11 anlık görüntüyü doğruladı. Vitest iki koşuda 38 dosyada 519 testi geçti. `settings.spec.ts` aynı profilde ödeme ve seçenek ayarlarını, `PosScreenD1c.test.tsx` barkod seçimi sırasında kilidin beklemesini sınar. Çakışma işareti ve iki dala karşı boşluk denetimleri temiz. Aşağıdaki önceki devirde bildirilen kroki hataları bu koşuda görülmedi.
+
+```sh
+PRISMA_HIDE_UPDATE_MESSAGE=1 CHECKPOINT_DISABLE=1 PRISMA_GENERATE_SKIP_AUTOINSTALL=true npm_config_offline=true npm run prisma:generate -w apps/api
+NODE_OPTIONS=--max-old-space-size=4096 npm_config_offline=true npm run typecheck
+(cd apps/api && npm_config_offline=true npx jest --watchman=false --runInBand --selectProjects unit --testPathPattern='src/(pos|sales|audit)/')
+(cd apps/web && npm_config_offline=true npx vitest run src/pages/pos src/pages/panel/pos src/pages/panel/sales-reports src/lib/pos --maxWorkers=3 --minWorkers=1)
+(cd apps/web && npm_config_offline=true npx vitest run src/fileCaseCollisions.test.ts src/pages/panel/person/personPosPin.test.tsx --maxWorkers=1 --minWorkers=1)
+```
+
+### Yapılmayanlar
+
+Veritabanı ve port gerektiren e2e koşusu yöneticiye kaldı. Ayrılmış test ortamında `TEST_ADMIN_URL` tanımlıyken aşağıdaki komut kullanılabilir. Git indeksine dokunulmadığından sekiz dosya `UU` görünür.
+
+```sh
+(cd apps/api && npx jest --watchman=false --runInBand --selectProjects db --testPathPattern='test/pos-')
+```
+
+## Önceki devrin uygulama planı
 
 1. Ana dalın denetimlerini, terminal araçlarını, mutfak akışını ve UTC testlerini koruyarak altı çakışmayı çöz. Çizelge ve planın birleşimini denetle.
 2. D2-1 (B·S4, D·E2) adisyon notu, hazır notlar, yinelenmeyen komut ve açıklama kurallarını doğrula.

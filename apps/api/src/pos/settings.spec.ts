@@ -22,6 +22,13 @@ describe('POS-3 ayar kalıtımı', () => {
     expect(effectiveSettings({}).values.autoLockSec).toBe(300);
   });
 
+  it('aynı profilde ödeme, ekran klavyesi ve ürün seçenekleri birlikte uygulanır', () => {
+    const profile = { confirmPayment: false, afterPayment: 'PIN', onScreenKeyboard: true, keepChoiceOpen: true, splitOptionsPerUnit: true };
+    const { values, source } = effectiveSettings({ profile });
+    expect(values).toMatchObject(profile);
+    expect(source).toMatchObject(Object.fromEntries(Object.keys(profile).map((key) => [key, 'profile'])));
+  });
+
   it('tutarlılık: iki satış biçimi birden kapanamaz, açılış sayfası açık olana düşer, zorunlu kişi sayısı sorulur', () => {
     expect(effectiveSettings({ business: { tableSales: false, quickSales: false } }).values).toMatchObject({ quickSales: true, startPage: 'QUICK' });
     expect(effectiveSettings({ business: { quickSales: false, startPage: 'QUICK' } }).values.startPage).toBe('TABLES');

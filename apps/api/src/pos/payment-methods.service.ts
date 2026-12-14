@@ -5,14 +5,14 @@
  * gün sonu kapanış kalemine bağlanır; kalem yalnız belirli adları sayıyorsa
  * yöntemin adı o kaleme eklenir (kapanış formu POS ödemesini doğru kaleme yazar).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { SalePaymentMethod } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { PAYMENT_LABEL } from '../sales/normalized';
-import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMethodDto } from './pos.dto';
+import { CreatePaymentMethodDto, type ReorderDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMethodDto } from './pos.dto';
 
 const PERM = 'POS_MANAGE';
 
@@ -29,10 +29,16 @@ export interface MethodFlags {
   openDrawer: boolean;
   showChangeCalculator: boolean;
   allowCloseWithoutIntegration: boolean;
+  /** D1-10: tek dokunuşla tam ödeme. */
+  fastPayment: boolean;
+  /** D1-10: kısayol tuşu (F1–F12) ya da boş. */
+  shortcut: string | null;
 }
 
-export function methodFlags(m: { terminalType: string; printReceipt: boolean; openDrawer: boolean; showChangeCalculator: boolean; allowCloseWithoutIntegration: boolean }): MethodFlags {
+export function methodFlags(m: { terminalType: string; printReceipt: boolean; openDrawer: boolean; showChangeCalculator: boolean; allowCloseWithoutIntegration: boolean; fastPayment?: boolean; shortcut?: string | null }): MethodFlags {
   return {
+    fastPayment: !!m.fastPayment,
+    shortcut: m.shortcut ?? null,
     terminalType: (TERMINAL_TYPES as readonly string[]).includes(m.terminalType) ? (m.terminalType as TerminalType) : 'NONE',
     printReceipt: m.printReceipt,
     openDrawer: m.openDrawer,
@@ -47,6 +53,8 @@ const flagData = (dto: Partial<MethodFlags>) => ({
   ...(dto.openDrawer !== undefined ? { openDrawer: dto.openDrawer } : {}),
   ...(dto.showChangeCalculator !== undefined ? { showChangeCalculator: dto.showChangeCalculator } : {}),
   ...(dto.allowCloseWithoutIntegration !== undefined ? { allowCloseWithoutIntegration: dto.allowCloseWithoutIntegration } : {}),
+  ...(dto.fastPayment !== undefined ? { fastPayment: dto.fastPayment } : {}),
+  ...(dto.shortcut !== undefined ? { shortcut: dto.shortcut } : {}),
 });
 
 /**
@@ -127,12 +135,38 @@ export class PosPaymentMethodsService {
     if (hit) throw new BadRequestException('Bu adla bir ödeme yöntemi zaten var.');
   }
 
+  /** D1-10: kısayol tuşu işletmenin açık yöntemlerinde tekil (aynı tuş iki yönteme verilemez → 409). */
+  private async assertUniqueShortcut(tx: Tx, businessId: string, shortcut: string | null | undefined, exceptId?: string) {
+    if (!shortcut) return;
+    const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, shortcut, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+    if (hit) throw new ConflictException({ statusCode: 409, code: 'POS_SHORTCUT_TAKEN', message: `${shortcut} tuşu "${hit.name}" yöntemine verilmiş. Başka bir tuş seçin ya da önce oradan kaldırın.` });
+  }
+
+  /** D1-4: yöntemlerin sırası (panelde sürükle-bırak / klavye). Satış ekranı bu sırayı izler. */
+  reorder(access: Access, dto: ReorderDto) {
+    this.assertBusiness(access, dto.businessId);
+    return this.db.run(access, async (tx) => {
+      await ensureBusiness(tx, dto.businessId);
+      const rows = await tx.posPaymentMethod.findMany({ where: { accountId: access.accountId, businessId: dto.businessId }, select: { id: true, sortOrder: true }, orderBy: [{ archivedAt: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      const known = new Set(rows.map((r) => r.id));
+      if (new Set(dto.ids).size !== dto.ids.length || dto.ids.some((id) => !known.has(id))) throw new BadRequestException('Sıra listesi bu işletmenin ödeme yöntemleriyle uyuşmuyor.');
+      // Listede olmayanlar (ör. arşivdekiler) sona, kendi sıralarıyla.
+      const order = [...dto.ids, ...rows.map((r) => r.id).filter((id) => !dto.ids.includes(id))];
+      for (const [i, id] of order.entries()) {
+        if (rows.find((r) => r.id === id)?.sortOrder !== i) await tx.posPaymentMethod.update({ where: { id }, data: { sortOrder: i } });
+      }
+      await audit(tx, access, { action: 'pos.payment_methods_reordered', entityType: 'Business', entityId: dto.businessId, meta: { count: dto.ids.length } });
+      return { ok: true, ids: order };
+    });
+  }
+
   create(access: Access, dto: CreatePaymentMethodDto) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
       await ensureBusiness(tx, dto.businessId);
       await activePaymentMethods(tx, access.accountId, dto.businessId);
       await this.assertUniqueName(tx, dto.businessId, dto.name);
+      await this.assertUniqueShortcut(tx, dto.businessId, dto.shortcut);
       await this.linkClosingLine(tx, dto.businessId, dto.kind, dto.name, dto.closingLineId);
       const max = await tx.posPaymentMethod.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const m = await tx.posPaymentMethod.create({
@@ -151,6 +185,7 @@ export class PosPaymentMethodsService {
       const name = dto.name ?? m.name;
       const kind = dto.kind ?? m.kind;
       if (dto.name !== undefined || dto.archived === false) await this.assertUniqueName(tx, m.businessId, name, id);
+      if ((dto.shortcut !== undefined || dto.archived === false) && dto.archived !== true) await this.assertUniqueShortcut(tx, m.businessId, dto.shortcut !== undefined ? dto.shortcut : m.shortcut, id);
       if (dto.archived === true) {
         const left = await tx.posPaymentMethod.count({ where: { businessId: m.businessId, archivedAt: null, id: { not: id } } });
         if (!left) throw new BadRequestException('En az bir ödeme yöntemi açık kalmalı.');

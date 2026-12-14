@@ -100,7 +100,7 @@ kendi bandını kullanır. Bant içindeki sıra birleşme sırasıyla uyumlu olm
 | `…0500`, `…0510` | POS-1b, POS-2b | main'de |
 | `…0600`, `…0610` | POS-4 | main'de |
 | `…0700` | POS-5 | dalda |
-| `…0800`–`0860` | D1 geriye dönük düzeltmeler: d1a `0800`, d1b `0820`, d1c `0840` (kullanıldı, `20270301000840_pos_2_geriye_donuk_secenekler`), d1d `0860` | dalda |
+| `…0800`–`0860` | D1 geriye dönük düzeltmeler: d1a `0800`–`0802` (satış ekranı, ayrılmış tuşlar ve günlük sınır), d1b `0820` (katalog) ve `0821` (davet PIN’i), d1c `0840` (`20270301000840_pos_2_geriye_donuk_secenekler`), d1d `0860` | dalda, d1d `20270301000860_pos_3_renk_tabani` |
 | `…0900`–`0999` | POS-4b | dalda, kullanılanlar `0900`, `0910`, `0920`, `0930` |
 | `…1000`–`1099` | POS-6 | dalda, `1000` ve `1020` |
 | `…1100` | POS-10a | dalda |

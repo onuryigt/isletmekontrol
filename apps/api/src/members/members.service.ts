@@ -14,6 +14,8 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { appUrl, MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
+import { hashPassword } from '../auth/password';
+import { pinProblem } from '../pos/pin';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
@@ -239,6 +241,15 @@ export class MembersService {
       const existingMember = await tx.membership.findFirst({ where: { user: { email: dto.email } } });
       if (existingMember) throw new ConflictException('Bu kişi zaten hesapta.');
 
+      // D1b: davette satış ekranı PIN'i (yalnız özeti saklanır).
+      let posPinHash: string | null = null;
+      if (dto.posPin) {
+        const problem = pinProblem(dto.posPin);
+        if (problem) throw new BadRequestException({ statusCode: 400, code: 'POS_PIN_WEAK', message: problem });
+        if (!role.permissions.some((p) => p.permission === 'POS_SELL')) throw new BadRequestException('Bu rolde satış ekranı yetkisi yok; PIN yalnız "Satış ekranında satış yap" izni olan rolle verilir.');
+        if (!this.unitsCovered(access, 'POS_MANAGE', units)) throw new ForbiddenException('Bu birimlerde satış ekranı PIN\'i belirleme yetkiniz yok.');
+        posPinHash = await hashPassword(dto.posPin);
+      }
       const { secret, secretHash } = newInvitationSecret();
       const inv = await tx.invitation.create({
         data: {
@@ -249,13 +260,14 @@ export class MembersService {
           secretHash,
           invitedById: access.userId,
           expiresAt: new Date(Date.now() + INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000),
+          posPinHash,
         },
       });
       await audit(tx, access, {
         action: 'invitation.created',
         entityType: 'Invitation',
         entityId: inv.id,
-        meta: { email: inv.email, role: role.name },
+        meta: { email: inv.email, role: role.name, ...(posPinHash ? { posPin: true } : {}) },
       });
       // Jeton yalnızca burada bir kez döner: davet eden bağlantıyı kendisi de paylaşabilir.
       const token = buildInvitationToken(access.accountId, inv.id, secret);
@@ -289,9 +301,9 @@ export class MembersService {
     return this.db.run(access, (tx) =>
       tx.invitation.findMany({
         where: { acceptedAt: null, revokedAt: null },
-        select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true },
+        select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true, posPinHash: true },
         orderBy: { createdAt: 'desc' },
-      }),
+      }).then((rows) => rows.map(({ posPinHash, ...r }) => ({ ...r, hasPosPin: !!posPinHash }))),
     );
   }
 
@@ -303,7 +315,7 @@ export class MembersService {
       if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
         throw new ForbiddenException('Bu daveti iptal etme yetkiniz yok.');
       }
-      await tx.invitation.update({ where: { id }, data: { revokedAt: new Date() } });
+      await tx.invitation.update({ where: { id }, data: { revokedAt: new Date(), posPinHash: null } });
       await audit(tx, access, { action: 'invitation.revoked', entityType: 'Invitation', entityId: id, meta: { email: inv.email } });
       return { revoked: true };
     });

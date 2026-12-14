@@ -19,7 +19,7 @@ import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { loadModuleState } from '../modules/module-state';
-import { pinVersion, verifyStaffSession } from './pin';
+import { issuedAt, pinVersion, sessionRevoked, verifyStaffSession } from './pin';
 
 export const TERMINAL_TOKEN_PREFIX = 'ipt_';
 const LAST_SEEN_EVERY_MS = 2 * 60_000;
@@ -36,6 +36,8 @@ export interface TerminalCtx {
   businessName: string;
   timezone: string;
   currency: string;
+  /** D1-13: bu andan önce verilmiş personel oturumları geçersiz. */
+  sessionsValidAfter?: Date | null;
 }
 
 export interface StaffCtx extends TerminalCtx {
@@ -108,8 +110,32 @@ export class PosAuthService {
         businessName: t.branch.business.name,
         timezone: t.branch.timezone ?? t.branch.business.timezone,
         currency: t.branch.business.currency,
+        sessionsValidAfter: t.staffSessionsValidAfter,
       };
     });
+  }
+
+  /**
+   * D1-13: personel oturumunu sunucuda bitirir ("Kilitle", hareketsizlik
+   * kilidi, çevrimdışı kilitten sonra ilk bağlantı). Jetonun veriliş anı
+   * terminale yazılır; o an ve öncesinde bu terminalde verilmiş jetonlar
+   * geçersiz olur, sonra giriş yapanınki etkilenmez. Süresi dolmuş ya da
+   * zaten geçersiz jeton sessizce kabul edilir (istek tekrar edilebilir).
+   */
+  async endSession(authorization: unknown, session: unknown, now = Date.now()): Promise<{ ok: true; ended: boolean }> {
+    const term = await this.terminal(authorization, { now });
+    const claims = verifyStaffSession(session, now, { allowExpired: true });
+    if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) return { ok: true, ended: false };
+    const at = issuedAt(claims);
+    if (term.sessionsValidAfter && term.sessionsValidAfter.getTime() >= at) return { ok: true, ended: false };
+    const result = await this.db.run({ accountId: term.accountId }, async (tx) => {
+      await tx.posAccessGrant.deleteMany({ where: { accountId: term.accountId, terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', digest: sha256(String(session)) } });
+      return tx.posTerminal.updateMany({
+        where: { id: term.terminalId, OR: [{ staffSessionsValidAfter: null }, { staffSessionsValidAfter: { lt: new Date(at) } }] },
+        data: { staffSessionsValidAfter: new Date(at) },
+      });
+    });
+    return { ok: true, ended: result.count === 1 };
   }
 
   /** Terminal + personel oturumu. */
@@ -118,6 +144,7 @@ export class PosAuthService {
     const term = await this.terminal(authorization, opts);
     const claims = verifyStaffSession(session, now);
     if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) throw noSession();
+    if (sessionRevoked(claims, term.sessionsValidAfter)) throw noSession('Oturum kapatıldı. PIN ile yeniden giriş yapın.');
     const member = await this.db.run({ accountId: term.accountId }, async (tx) => {
       const grant = await tx.posAccessGrant.findFirst({ where: { digest: sha256(String(session)), terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', expiresAt: { gt: new Date(now) } } });
       if (!grant) throw noSession();

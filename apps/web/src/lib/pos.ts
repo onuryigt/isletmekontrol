@@ -28,6 +28,10 @@ export interface PaymentMethodFlags {
   showChangeCalculator: boolean;
   /** Entegrasyon (POS cihazı) yanıtı olmadan da adisyon kapatılabilsin. */
   allowCloseWithoutIntegration: boolean;
+  /** D1-10: adisyon panelinde tek dokunuşla tam ödeme (eski pakette yok). */
+  fastPayment?: boolean;
+  /** D1-10: satış ekranında kısayol tuşu (F1–F12) ya da boş. */
+  shortcut?: string | null;
 }
 
 export const TERMINAL_TYPES: readonly TerminalType[] = ['NONE', 'CASH', 'CARD', 'MOBILE', 'MEAL_CARD_APP'];
@@ -127,7 +131,15 @@ export interface MenuCategory {
   showOnPos: boolean;
   /** Dil → ad (yalnız dolu diller; Türkçe asıl `name`). */
   nameI18n: Record<string, string>;
+  // ---- D1b ----
+  /** MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı: satışı ciroya girmez). */
+  kind?: CategoryKind;
+  /** Kategori görseli (API göreli yol). */
+  imageUrl?: string | null;
 }
+
+/** D1b: kategori tipi. */
+export type CategoryKind = 'MAIN' | 'EXTRA' | 'EXCLUDED';
 
 /** Bekleyen ileri tarihli fiyat (uygulanmamış, iptal edilmemiş). */
 export interface ScheduledPrice {
@@ -206,6 +218,7 @@ export interface MenuItem {
   /** Net fiyata göre kâr marjı, on binde (2500 = %25). */
   marginBp: number | null;
   branchPrices: MenuItemBranchPrice[];
+  deliveryPrices?: { branchId: string; price: number }[];
   // ---- POS-2 ----
   /** ITEM: ürün; SET: menü ürünü (fiyatı bileşenlere paylaştırılır, KDV ve stok bileşenlerden). */
   kind: ItemKind;
@@ -403,7 +416,7 @@ export interface TerminalInfo {
 export interface TerminalHome {
   minimumVersion?: number;
   terminal: TerminalInfo;
-  staff: { membershipId: string; name: string; initials: string; locked: boolean }[];
+  staff: { membershipId: string; name: string; initials: string; locked: boolean; /** D1-11: PIN hane sayısı (bilinmiyorsa yok/null). */ pinLength?: number | null }[];
   /** POS-3: terminalin rolü ve geçerli ayarı. Eski sunucuda yoktur. */
   settings?: import('./posFloor').TerminalSettings;
 }
@@ -448,6 +461,10 @@ export interface SaleItem {
   soldOut?: boolean;
   /** POS-3: kalan adet sayacı (sıfıra inince tükendi olur). */
   remaining?: number;
+  /** A·S-06. Pazartesiden pazara sınırlar ve şubede bugün kalan miktar. */
+  dailyLimits?: number[];
+  dailyRemaining?: number | null;
+  manualSoldOut?: boolean;
   // ---- POS-1b (eski önbellekteki pakette yok) ----
   saleUnit?: SaleUnit;
   imageUrl?: string | null;

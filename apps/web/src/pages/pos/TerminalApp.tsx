@@ -17,17 +17,23 @@ import { canSell, type FloorArea, type FloorTable, type FloorTicket, tableState 
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
 import { useFloorMoves } from './FloorMoves';
-import { FloorScreen } from './FloorScreen';
+import { FloorScreen, PendingTickets } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
-import { useIdleLock, useOnline } from './hooks';
+import { useIdleHold, useIdleLock, useOnline } from './hooks';
 import { newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
+import { FloorStockOut } from './FloorStockOut';
 import { useLanguage } from './terminalLanguage';
 import { TerminalTools } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
+import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
+import { readCachedPackage } from '../../lib/posTerminal';
+import { HistoryScreen } from './HistoryScreen';
+import { OskProvider } from './OnScreenKeyboard';
+import { type PosShell, PosShellContext } from './PosShell';
 
 type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
 
@@ -92,6 +98,9 @@ export function TerminalApp({
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [chooser, setChooser] = useState<{ table: FloorTable } | null>(null);
+  // D3-8: masa planından da tükendi penceresi.
+  const [pendingTickets, setPendingTickets] = useState<ReadonlySet<string>>(() => new Set());
+  const [stockOpen, setStockOpen] = useState(false);
 
   const goFloor = useCallback(() => {
     setView({ kind: 'floor' });
@@ -134,12 +143,13 @@ export function TerminalApp({
           void floor.refresh();
           return;
         }
-        setOpenError(errorText(err));
+        if (settings.askGuestCount || settings.askCustomerName) setOpenError(errorText(err));
+        else setNotice({ severity: 'error', text: errorText(err) });
       } finally {
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal],
+    [api, floor, onFatal, settings.askGuestCount, settings.askCustomerName],
   );
 
   const startTable = useCallback(
@@ -173,6 +183,63 @@ export function TerminalApp({
     [api, floor, onFatal],
   );
 
+  // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
+  const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get('ekran') === HISTORY_SCREEN);
+  useIdleHold(historyOpen || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
+  const tz = home.terminal.timezone;
+  const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
+  const [hDetail, setHDetail] = useState<string | null>(() => new URLSearchParams(window.location.search).get('adisyon'));
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: null, adisyon: null }, new Date(), tz);
+    if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
+  }, [historyOpen, hFilter, hDetail, tz]);
+  // Masa planından ya da doğrudan adresle açıldığında paket henüz önbellekte olmayabilir.
+  const [methods, setMethods] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!historyOpen) return;
+    let active = true;
+    setMethods(readCachedPackage(home.terminal.id)?.paymentMethods ?? []);
+    void api.menu().then(pkg => {
+      if (active) setMethods(pkg.paymentMethods);
+    }, err => { if (active) onFatal(err); });
+    return () => { active = false; };
+  }, [historyOpen, home.terminal.id, api, onFatal]);
+  const historyOptions = useMemo(
+    () => ({
+      staff: home.staff.map((x) => ({ membershipId: x.membershipId, name: x.name })),
+      tables: (floor.floor?.areas ?? []).flatMap((a) => a.tables.map((t) => ({ id: t.id, name: `${a.name} · ${t.name}` }))),
+      methods,
+    }),
+    [home, floor.floor, methods],
+  );
+  const loadReceipts = useCallback(
+    (q: string) =>
+      api.receipts(q).catch((err) => {
+        onFatal(err);
+        throw err;
+      }),
+    [api, onFatal],
+  );
+  const loadReceipt = useCallback(
+    (id: string) =>
+      api.receipt(id).catch((err) => {
+        onFatal(err);
+        throw err;
+      }),
+    [api, onFatal],
+  );
+
+  // ---- D1-3 / D1-15: kabuk (⋮ menü, durum göstergesi) ----
+  const status = useMemo<StatusParts>(
+    () => ({ internet: !online ? 'offline' : live.status === 'polling' ? 'degraded' : 'ok', bridge: cfg.bridge ? 'unknown' : 'none', device: 'none' }),
+    [online, live.status, cfg.bridge],
+  );
+  const shell = useMemo<PosShell>(
+    () => ({ onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
+    [cfg.can?.manage, status, cfg.bridge],
+  );
+
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
   const opsState = useTerminalOps(api, live, opsFatal, tableSales && view.kind === 'floor');
@@ -201,6 +268,8 @@ export function TerminalApp({
   }
 
   return (
+    <PosShellContext.Provider value={shell}>
+    <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
@@ -223,24 +292,27 @@ export function TerminalApp({
             onRecent={settings.quickSales ? goQuick : () => undefined}
             onLock={onLock}
             hideTicketButtons
+            onStockOut={cfg.can?.stockOut ? () => setStockOpen(true) : undefined}
           />
-          <FloorScreen
-            floor={floor.floor}
-            loading={floor.loading}
-            error={floor.error}
-            now={floor.now}
-            settings={settings}
-            membershipId={membershipId}
-            onRetry={() => void floor.refresh()}
-            onTable={onTable}
-            onTicket={(t: FloorTicket) => void openTicket(t)}
-            onClean={(t) => void clean(t)}
-            onQuick={settings.quickSales ? goQuick : undefined}
-            onTableMenu={floorMoves.openMenu}
-            moves={floorMoves.moves}
-          />
+          <PendingTickets.Provider value={pendingTickets}>
+            <FloorScreen
+              floor={floor.floor}
+              loading={floor.loading}
+              error={floor.error}
+              now={floor.now}
+              settings={settings}
+              membershipId={membershipId}
+              onRetry={() => void floor.refresh()}
+              onTable={onTable}
+              onTicket={(t: FloorTicket) => void openTicket(t)}
+              onClean={(t) => void clean(t)}
+              onQuick={settings.quickSales ? goQuick : undefined}
+              onTableMenu={floorMoves.openMenu}
+              moves={floorMoves.moves}
+            />
+          </PendingTickets.Provider>
           {floorMoves.layer}
-          <TerminalTools api={api} live={live} onFatal={onFatal} />
+          <TerminalTools onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
         <SaleScreen
@@ -267,12 +339,14 @@ export function TerminalApp({
           askGuests={settings.askGuestCount}
           guestsRequired={settings.guestCountRequired}
           askName={settings.askCustomerName}
+          hideSoftKeyboard={settings.hideSoftKeyboard}
           busy={openBusy}
           error={openError}
           onClose={() => setOpening(null)}
           onSubmit={(v) => void createTicket(opening.table, v)}
         />
       )}
+      {stockOpen && view.kind === 'floor' && cfg.can?.stockOut && <FloorStockOut api={api} live={live} terminalId={home.terminal.id} onFatal={onFatal} onClose={() => setStockOpen(false)} />}
       {chooser && (
         <TicketChooser
           open
@@ -301,7 +375,25 @@ export function TerminalApp({
           </Alert>
         ) : undefined}
       </Snackbar>
+      <HistoryScreen
+        open={historyOpen}
+        filter={hFilter}
+        detailId={hDetail}
+        options={historyOptions}
+        timeZone={tz}
+        load={loadReceipts}
+        loadDetail={loadReceipt}
+        onFilter={setHFilter}
+        onDetail={setHDetail}
+        onClose={() => {
+          setHistoryOpen(false);
+          setHDetail(null);
+          setHFilter(defaultFilter(new Date(), tz));
+        }}
+      />
     </KitchenEvents>
+    </OskProvider>
+    </PosShellContext.Provider>
   );
 }
 

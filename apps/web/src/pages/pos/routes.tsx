@@ -16,12 +16,14 @@ const PosTerminalsPage = lazy(() => import('../panel/pos/PosTerminalsPage').then
 const PosOptionsPage = lazy(() => import('../panel/pos/PosOptionsPage').then((m) => ({ default: m.PosOptionsPage })));
 const PosFloorPage = lazy(() => import('../panel/pos/PosFloorPage').then((m) => ({ default: m.PosFloorPage })));
 const PosSettingsPage = lazy(() => import('../panel/pos/PosSettingsPage').then((m) => ({ default: m.PosSettingsPage })));
+const PosItemDetailPage = lazy(() => import('../panel/pos/PosItemDetailPage').then((m) => ({ default: m.PosItemDetailPage })));
 const PosOpsRulesPage = lazy(() => import('../panel/pos/PosOpsRulesPage').then((m) => ({ default: m.PosOpsRulesPage })));
 const PosPromotionsPage = lazy(() => import('../panel/pos/PosPromotionsPage').then((m) => ({ default: m.PosPromotionsPage })));
 const PosApprovalsPage = lazy(() => import('../panel/pos/PosApprovalsPage').then((m) => ({ default: m.PosApprovalsPage })));
 const PosOpsLogPage = lazy(() => import('../panel/pos/PosOpsLogPage').then((m) => ({ default: m.PosOpsLogPage })));
 const PosMyPinPage = lazy(() => import('../panel/pos/PosMyPinPage').then((m) => ({ default: m.PosMyPinPage })));
 const PosScreenPage = lazy(() => import('./PosScreenPage').then((m) => ({ default: m.PosScreenPage })));
+const PosStockOutsPage = lazy(() => import('../panel/pos/PosStockOutsPage').then((m) => ({ default: m.PosStockOutsPage })));
 // d1c: seçim grubu ve menü bölümü detay sayfaları.
 const PosOptionGroupPage = lazy(() => import('../panel/pos/OptionDetailPages').then((m) => ({ default: m.PosOptionGroupPage })));
 const PosSetSlotPage = lazy(() => import('../panel/pos/OptionDetailPages').then((m) => ({ default: m.PosSetSlotPage })));
@@ -50,6 +52,9 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/islem-gunlugu', permission: 'POS_MANAGE', Page: PosOpsLogPage },
   { path: 'satis-ekrani/onaylar/gecmis', permission: 'POS_MANAGE', Page: PosApprovalsPage },
   { path: 'satis-ekrani/pinim', permission: 'POS_SELL', Page: PosMyPinPage },
+  // D1b: ürün detay sayfası (doğrudan adresle açılır).
+  { path: 'satis-ekrani/katalog/urun/:id', permission: 'POS_MANAGE', Page: PosItemDetailPage },
+  { path: 'satis-ekrani/tukenenler', permission: 'POS_MANAGE', Page: PosStockOutsPage },
   { path: 'satis-ekrani/secenekler/bolum/:id', permission: 'POS_MANAGE', Page: PosSetSlotPage },
   { path: 'satis-ekrani/secenekler/:id', permission: 'POS_MANAGE', Page: PosOptionGroupPage },
 ];

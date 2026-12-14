@@ -18,6 +18,7 @@ import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
 import { makeTheme } from '../../theme';
 import { barcodeCandidatesOf } from './BarcodeChoiceDialog';
+import { idleHeld } from './hooks';
 import { PosScreen } from './PosScreenPage';
 
 afterEach(() => {
@@ -128,11 +129,13 @@ describe('çoklu barkod eşleşmesi (D2-11)', () => {
     const options = within(list).getAllByRole('button');
     expect(options.map((b) => b.getAttribute('aria-label'))).toEqual(['Americano (Büyük), ₺95,00', 'Mocha (Büyük), ₺125,00']);
     await waitFor(() => expect(options[0]).toHaveFocus());
+    expect(idleHeld()).toBe(true);
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(s.commands).toHaveLength(2));
     expect(s.commands[1].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: AMERICANO, barcode: 'BOY-BUYUK-1' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hangi ürün?' })).not.toBeInTheDocument());
     expect(await screen.findByText('Americano (Büyük)')).toBeInTheDocument();
+    await waitFor(() => expect(idleHeld()).toBe(false));
   });
 
   it('rakamla ya da dokunarak seçilir; Vazgeç komut göndermez', async () => {

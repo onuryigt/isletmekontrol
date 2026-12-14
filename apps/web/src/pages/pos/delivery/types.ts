@@ -32,6 +32,7 @@ export interface Board {
   channels?: { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
 }
 export interface Inbox {
+  orderBellIds?: string[];
   bell: boolean; tables: { id: string; name: string }[];
   calls: { id: string; kind: string; table?: string; tableId: string; phone?: string }[];
   requests: { id: string; name: string; number: number; table: string; selection: Line }[];

@@ -308,6 +308,13 @@ describe('POS-2 geriye dönük (d1c)', () => {
       const single = (await cmd(T(), await open(), { type: 'ADD_ITEM', barcode: 'BOY-BUYUK-1' })).ticket;
       expect(single.lines[0]).toMatchObject({ name: 'Americano (Büyük)', unitPrice: 10_500 });
       await Lead().put('/pos/stock-outs').send({ menuItemId: ids.mocha, out: false }).expect(200);
+      // Elle tükendi işareti kalksa da günlük sınırı dolan ürün aday olamaz.
+      const limit = '/pos/daily-limits/' + ids.mocha;
+      await Lead().put(limit).send({ limits: Array(7).fill(1) }).expect(200);
+      const limited = (await cmd(T(), await open(), { type: 'ADD_ITEM', barcode: 'BOY-BUYUK-1' })).ticket;
+      expect(limited.lines[0]).toMatchObject({ name: 'Americano (Büyük)', unitPrice: 10_500 });
+      await Lead().put(limit).send({ limits: Array(7).fill(0) }).expect(200);
+      expect((await send(t, { type: 'ADD_ITEM', barcode: 'BOY-BUYUK-1' }).expect(400)).body.code).toBe('POS_BARCODE_AMBIGUOUS');
       await price(null);
       // Ürünün kendi barkodu değilse ve boyu yoksa barkod yok sayılır (ürün varsayılanla eklenir).
       t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: ids.kola, barcode: 'BOY-BUYUK-1' })).ticket;

@@ -31,6 +31,7 @@ import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { InvitePinField, invitePinInvalid, useInvitePinAllowed } from './pos/PosPinExtras';
 
 export function inviteLink(token: string, origin = window.location.origin) {
   return `${origin}/davet#${token}`;
@@ -57,7 +58,7 @@ export function PendingInvitations({ invitations, loading, roles, label }: { inv
           >
             <ListItemText
               primary={inv.email}
-              secondary={`${roles.find((r) => r.id === inv.roleId)?.name ?? 'Rol'} · ${inv.units.map(label).join(', ')} · Son gün ${new Date(inv.expiresAt).toLocaleDateString('tr-TR')}`}
+              secondary={`${roles.find((r) => r.id === inv.roleId)?.name ?? 'Rol'} · ${inv.units.map(label).join(', ')} · Son gün ${new Date(inv.expiresAt).toLocaleDateString('tr-TR')}${inv.hasPosPin ? " · satış ekranı PIN'i hazır" : ''}`}
             />
           </ListItem>
         ))}
@@ -79,7 +80,10 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
   );
   const [created, setCreated] = useState<CreatedInvitation | null>(null);
   const [copied, setCopied] = useState(false);
-  const invite = useAccountMutation<void, CreatedInvitation>((api) => api.post('/invitations', { email: email.trim(), roleId, units }), ['invitations']);
+  // D1b: isteğe bağlı satış ekranı PIN'i.
+  const [posPin, setPosPin] = useState('');
+  const pinAllowed = useInvitePinAllowed(choosable.find((r) => r.id === roleId));
+  const invite = useAccountMutation<void, CreatedInvitation>((api) => api.post('/invitations', { email: email.trim(), roleId, units, ...(pinAllowed && posPin ? { posPin } : {}) }), ['invitations']);
   const accountScope = access?.permissions.MEMBER_MANAGE === 'ACCOUNT';
   const unitsMissing = !accountScope && units.length === 0;
 
@@ -157,11 +161,12 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
               helperText={unitsMissing ? 'En az bir işletme veya şube seçin.' : 'Kişi yalnızca seçtiğiniz yerlerin bilgilerini görür.'}
               error={unitsMissing && invite.isError}
             />
+            {pinAllowed && <InvitePinField value={posPin} onChange={setPosPin} />}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={invite.isPending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !roleId || unitsMissing}>
+          <Button type="submit" variant="contained" disabled={invite.isPending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !roleId || unitsMissing || (pinAllowed && invitePinInvalid(posPin))}>
             Davet oluştur
           </Button>
         </DialogActions>
