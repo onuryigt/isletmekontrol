@@ -237,7 +237,7 @@ export function StaffPurchase({
             ) : purchase ? (
               <Stack alignItems="center" spacing={1}>
                 {purchase.svg ? (
-                  <Box component="img" alt="Personel onay QR kodu" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(purchase.svg)}`} sx={{ width: 240, height: 240, bgcolor: '#fff', p: 1, borderRadius: '12px' }} />
+                  <Box component="img" alt="Personel onay QR kodu" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(purchase.svg)}`} sx={{ width: 240, height: 240, bgcolor: 'common.white', p: 1, borderRadius: '12px' }} />
                 ) : (
                   // Web paketinde QR üreticisi yok; sunucu `svg` verirse QR, yoksa bağlantı.
                   <Typography aria-label="Onay bağlantısı" sx={{ fontFamily: 'monospace', fontSize: 15, wordBreak: 'break-all', textAlign: 'center' }}>

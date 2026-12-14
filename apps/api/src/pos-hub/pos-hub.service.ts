@@ -913,6 +913,7 @@ export class PosHubService {
           source_name: string;
           total: number;
           discount_total: number;
+          service_charge: number;
           paid: number;
           np: number;
           lines: number;
@@ -922,7 +923,7 @@ export class PosHubService {
         }[]
       >(Prisma.sql`
         SELECT s.id, s.receipt_no, s.external_id, s.sold_at, s.branch_id, b.name AS branch_name, src.name AS source_name,
-               s.total, s.discount_total, p.paid::int AS paid, p.np::int AS np, i.lines::int AS lines, i.ni::int AS ni,
+               s.total, s.discount_total, s.service_charge, p.paid::int AS paid, p.np::int AS np, i.lines::int AS lines, i.ni::int AS ni,
                src.reconcile_tolerance AS tol, s.staff_name
         FROM sales s
         JOIN sales_sources src ON src.id = s.source_id
@@ -933,7 +934,7 @@ export class PosHubService {
           AND s.sold_at >= (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC')
           AND s.sold_at < (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC')
           AND ((p.np > 0 AND abs(p.paid - s.total) > src.reconcile_tolerance)
-            OR (i.ni > 0 AND abs(i.lines - s.total) > src.reconcile_tolerance AND abs(i.lines - s.discount_total - s.total) > src.reconcile_tolerance))
+            OR (i.ni > 0 AND abs(i.lines + s.service_charge - s.total) > src.reconcile_tolerance AND abs(i.lines + s.service_charge - s.discount_total - s.total) > src.reconcile_tolerance))
         ORDER BY s.sold_at DESC
         LIMIT ${MAX_FLAGGED + 1}`);
       const items = rows.slice(0, MAX_FLAGGED).map((x) => {
@@ -942,6 +943,7 @@ export class PosHubService {
             status: 'COMPLETED',
             total: x.total,
             discountTotal: x.discount_total,
+            serviceCharge: x.service_charge,
             items: Number(x.ni) > 0 ? [{ total: Number(x.lines) }] : [],
             payments: Number(x.np) > 0 ? [{ amount: Number(x.paid) }] : [],
           },

@@ -290,7 +290,7 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.keyboard('{Enter}');
     const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     expect(srv.pays()[1]).toMatchObject({ amount: 2500, tendered: 2500 });
-    expect(srv.pays()[1].mode).toBeUndefined();
+    expect(srv.pays()[1].mode).toBe('FULL');
     expect(within(paid).getByRole('list', { name: 'Ödemeler' })).toBeInTheDocument();
     expect(within(paid).getByRole('button', { name: 'İade' })).toBeInTheDocument();
   });
@@ -494,7 +494,7 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.keyboard('{F5}');
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     expect(srv.pays()).toEqual([expect.objectContaining({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 6000 })]);
-    expect(srv.pays()[0].mode).toBeUndefined();
+    expect(srv.pays()[0].mode).toBe('FULL');
   });
 
   it('confirmPayment açıksa hızlı ödeme "Emin misiniz?" sorar', async () => {
