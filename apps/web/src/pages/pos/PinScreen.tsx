@@ -115,7 +115,7 @@ export function PinScreen({
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
       <VersionBanner occupied={false} minimum={home.minimumVersion} />
-      <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 2, px: { xs: 2, sm: 4 }, py: 2, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+      <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 1.5, sm: 4 }, py: { xs: 1, sm: 2 }, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
         <Box component="img" src="/icons/icon.svg" alt={t("Satış terminali", "Sales terminal")} width={40} height={40} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
@@ -126,7 +126,7 @@ export function PinScreen({
           </Typography>
         </Box>
         <LanguagePicker />
-        <Box sx={{ textAlign: 'right' }}>
+        <Box sx={{ textAlign: 'right', display: { xs: 'none', sm: 'block' } }}>
           <Typography sx={{ ...displayNumberSx, fontSize: 26, lineHeight: 1 }} aria-label={t('Saat', 'Clock')}>
             {timeOf(now)}
           </Typography>
@@ -227,7 +227,7 @@ function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Sta
       <Typography variant="h4" component="h2" textAlign="center" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', mb: 3 }}>
         {t('Kim satış yapıyor?', 'Who is selling?')}
       </Typography>
-      <Box component="ul" aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 200px))', justifyContent: 'center' }}>
+      <Box component="ul" aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(140px, 100%), 200px))', justifyContent: 'center' }}>
         {staff.map((s) => {
           const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
           return (

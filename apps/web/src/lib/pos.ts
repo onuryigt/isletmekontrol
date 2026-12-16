@@ -915,7 +915,7 @@ export type TicketCommand =
   | { type: 'DISCARD' }
   // ---- POS-3 ----
   | { type: 'SET_INFO'; guestCount?: number | null; customerName?: string | null }
-  | { type: 'SET_WAITER'; membershipId: string }
+  | { type: 'SET_WAITER' | 'SET_WAITER_HANDOVER'; membershipId: string }
   | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
   // ---- POS-4 (bkz. lib/posTicketOps.ts) ----
   | ({ type: 'TREAT'; lineId: string; quantity?: number } & ReasonFields & Approval)

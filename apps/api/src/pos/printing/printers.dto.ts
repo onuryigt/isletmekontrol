@@ -1,6 +1,7 @@
 /** POS-6 yazıcı yönetimi istek gövdeleri (`/panel/satis-ekrani/yazicilar`). */
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { PRINT_ERROR_CODES, type PrintErrorCode } from './print-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -75,6 +76,7 @@ export class PrintJobQueryDto {
   @IsOptional()
   @IsIn(['PENDING', 'DISPATCHED', 'PRINTED', 'FAILED', 'CANCELLED'])
   status?: string;
+  @IsOptional() @IsIn(PRINT_ERROR_CODES) errorCode?: PrintErrorCode;
   @IsOptional() @IsUUID() printerId?: string;
   @IsOptional() @IsDateString() from?: string;
   @IsOptional() @IsDateString() to?: string;

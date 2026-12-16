@@ -1,4 +1,6 @@
 import { localClock, zonedInstant } from '../../common/clock';
+import { BadRequestException } from '@nestjs/common';
+import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Tx } from '../../db/prisma.service';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
@@ -22,11 +24,26 @@ export async function tables(tx: Tx, s: BranchScope) {
   return tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, orderBy: { name: 'asc' }, select: { id: true, name: true } });
 }
 
-export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, filter = 'ALL', page = 0, ctx?: StaffCtx, mine = false) {
+export function deliveryReportRange(from: string | undefined, to: string | undefined, timezone: string, now = new Date()) {
+  const today = localClock(now, timezone).day;
+  const start = from ?? today;
+  const end = to ?? today;
+  const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day + 'T00:00:00Z')) && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day;
+  if (!validDay(start) || !validDay(end) || start > end) throw new BadRequestException('Geçerli başlangıç ve bitiş tarihi seçin.');
+  const fromAt = zonedInstant(start, 0, timezone);
+  const [year, month, day] = end.split('-').map(Number);
+  const nextDay = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const until = zonedInstant(nextDay, 0, timezone);
+  if ((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000 >= 366) throw new BadRequestException('Rapor aralığı en fazla 366 gün olabilir.');
+  return { from: start, to: end, fromAt, until };
+}
+
+export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, filter = 'ALL', page = 0, ctx?: StaffCtx, mine = false, from?: string, to?: string) {
   const cfg = await settings(tx, s);
   const now = new Date();
   const today = zonedInstant(localClock(now, s.timezone).day, 0, s.timezone);
   const branchId = s.branchId;
+  const reportRange = deliveryReportRange(from, to, s.timezone, now);
   const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
   const rows = await tx.posDelivery.findMany({
     where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
@@ -74,9 +91,14 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   };
   if (ctx) return base;
 
-  const done = all.filter(d => d.group === 'DONE');
-  const channels = [...new Set(all.map(d => d.channel))].map(channel => {
-    const list = all.filter(d => d.channel === channel);
+  const reportRows = await tx.posDelivery.findMany({
+    where: { branchId, createdAt: { gte: reportRange.fromAt, lt: reportRange.until } },
+    include: { ticket: { select: { total: true, taxTotal: true } } },
+  });
+  const reportAll = reportRows.map(d => ({ ...d, ...timing(d, now, cfg.platforms[d.channel]?.alertMinutes ?? cfg.branch.alertMinutes) }));
+  const done = reportAll.filter(d => d.group === 'DONE');
+  const channels = [...new Set(reportAll.map(d => d.channel))].map(channel => {
+    const list = reportAll.filter(d => d.channel === channel);
     const delivered = list.filter(d => d.group === 'DONE');
     const gross = sum(delivered.map(d => d.ticket.total));
     const commission = sum(delivered.map(d => Math.round(d.ticket.total * d.commissionBp / 10000)));
@@ -94,7 +116,19 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     cashFromCouriers: sum(shifts.filter(d => d.closedAt).map(d => d.cash)),
     payments: PAYMENTS.map(paymentChannel => ({ paymentChannel, total: sum(done.filter(d => d.paymentChannel === paymentChannel).map(d => d.ticket.total)) }))
   };
-  return { ...base, channels, closing };
+  return { ...base, channels, closing, reportRange: { from: reportRange.from, to: reportRange.to } };
+}
+
+type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number };
+export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
+  { header: 'Kanal', value: r => LABELS[r.channel] ?? r.channel }, { header: 'Sipariş', value: r => r.count },
+  { header: 'Pay (%)', value: r => r.shareBp / 100 }, { header: 'Brüt ciro (kuruş)', value: r => r.gross },
+  { header: 'Komisyon (kuruş)', value: r => r.commission }, { header: 'Net ciro (kuruş)', value: r => r.net },
+  { header: 'Kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
+  { header: 'Ret', value: r => r.rejected }, { header: 'İptal', value: r => r.cancelled }, { header: 'İptal oranı (%)', value: r => r.cancelBp / 100 },
+];
+export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string) {
+  return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumns, channels) };
 }
 
 export async function inbox(tx: Tx, ctx: StaffCtx) {

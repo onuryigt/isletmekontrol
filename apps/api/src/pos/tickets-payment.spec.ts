@@ -185,6 +185,29 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
     });
   });
 
+  it('belirsiz cihaz iptali tahsilatı korur ve ödeme ile kapama komutlarını durdurur', async () => {
+    const card = payment('SUCCESS', 500);
+    const { send, ticket, terminal, tx } = setup([card]);
+    terminal.queue('TIMEOUT');
+    await expect(send({ type: 'PAYMENT_VOID', paymentId: card.id, reason: 'Yanlış tutar' })).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'PAYMENT_VOID_PENDING', ticket: { paidTotal: 500, remaining: 299, canClose: false } },
+    });
+    expect(card.status).toBe('PENDING_DEVICE_VOID');
+    for (const type of ['PAY', 'CLOSE', 'PAYMENT_VOID'] as const) {
+      await expect(send({ type, version: ticket.version, clientOpId: type })).rejects.toMatchObject({
+        status: 409, response: { code: 'PAYMENT_VOID_PENDING' },
+      });
+    }
+    tx.posTicketEvent.findUnique.mockResolvedValueOnce({
+      type: 'PAYMENT_VOID', ticketId: ticket.id, payload: { device: true, paymentId: card.id },
+    });
+    await expect(send({ type: 'PAYMENT_VOID', paymentId: card.id, reason: 'Yanlış tutar' })).rejects.toMatchObject({
+      status: 409, response: { code: 'PAYMENT_VOID_PENDING' },
+    });
+    expect(terminal.calls).toEqual([expect.objectContaining({ op: 'void', outcome: 'TIMEOUT' })]);
+  });
+
   it('kısmi ödeme sonrası eklenen ürüne yeni kampanya önerilmez', async () => {
     const { service, send } = setup([payment('SUCCESS', 200)]);
     service['addItem'] = async () => ({ lineId: line.id });

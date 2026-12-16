@@ -8,6 +8,7 @@ async function run() {
   if (process.env.POS_DEMO !== 'local' || process.env.NODE_ENV === 'production') throw Error('POS_DEMO=local gerekli');
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
+    const origin = process.env.POS_MAC_DEMO === '1' ? 'http://127.0.0.1:34190' : 'http://127.0.0.1:3000';
     const account = JSON.parse(execFileSync(process.execPath, [join(__dirname, 'pos-demo.mjs')], { encoding: 'utf8' }));
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 }, locale: 'tr-TR', timezoneId: 'Europe/Istanbul' });
     page.setDefaultTimeout(15000);
@@ -20,10 +21,10 @@ async function run() {
         await page.screenshot({ path: join(process.env.POS_SCREENSHOTS, name + '.png') });
       }
     }
-    await page.addInitScript(token => {
-      if (location.origin === 'http://127.0.0.1:3000') localStorage.setItem('ik.pos.terminal', token);
-    }, account.deviceToken);
-    await page.goto('http://127.0.0.1:3000/satis');
+    await page.addInitScript(({ origin, token }) => {
+      if (location.origin === origin) localStorage.setItem('ik.pos.terminal', token);
+    }, {origin, token: account.deviceToken});
+    await page.goto(origin + '/satis');
     try {
       await label(account.fullName).click();
       for (const digit of account.pin) await click(digit);

@@ -125,8 +125,8 @@ export function TopBar({
           '& > .pos-user': { minWidth: 48, maxWidth: 48, '& > div:last-child': { display: 'none' } },
         },
         '@media (max-width: 759.95px)': {
-          '& > .pos-status': { flexBasis: '100%', order: -1 },
-          '& > .pos-user': { marginLeft: 'auto' },
+          '& > .pos-status': { order: -1 },
+          '& > .pos-user': { display: 'none' },
         },
       }}
     >

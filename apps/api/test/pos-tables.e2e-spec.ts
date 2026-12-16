@@ -276,6 +276,29 @@ describe('POS-3 salon ve masalar', () => {
     expect(body.cards.find((c: any) => c.key === 'tables').value).toBe(1);
   });
 
+  it('toplu devir komutu kilit, ödeme ve yetkiyi korur; kira almadan atar', async () => {
+    const m3 = await tableId('Masa 3');
+    let t = (await openAt(W(), m3, { guestCount: 2 }).expect(200)).body.ticket;
+    t = (await cmd(W(), t, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
+    const request = (who: ReturnType<typeof W>, version = t.version) => who.post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version, type: 'SET_WAITER_HANDOVER', membershipId: waiter2.membershipId });
+    await request(L()).expect(409);
+    await W().post(`/pos/tickets/${t.id}/unlock`).expect(200);
+    await request(W()).expect(403);
+    await db.query('UPDATE pos_tickets SET paying_at = NOW() WHERE id = $1', [t.id]);
+    expect((await request(L()).expect(409)).body.code).toBe('PAYMENT_PENDING');
+    await db.query('UPDATE pos_tickets SET paying_at = NULL WHERE id = $1', [t.id]);
+    const result = (await request(L()).expect(200)).body.ticket;
+    expect(result.waiterMembershipId).toBe(waiter2.membershipId);
+    expect(result.lock).toBeNull();
+    expect((await request(L(), t.version).expect(409)).body.code).toBe('TICKET_VERSION');
+    t = (await L().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200)).body.ticket;
+    expect(t.total).toBeGreaterThan(0);
+    expect(t.total).toBe(result.total);
+    const paid = (await cmd(L(), t, { type: 'PAY', paymentMethodId: cash.id })).ticket;
+    expect(paid.status).toBe('PAID');
+    expect(paid.total).toBe(result.total);
+  });
+
   it('hesap ayrımı: başka hesap bu şubenin salonunu göremez ve değiştiremez', async () => {
     const r = await api(B, B).get('/pos/floor-plan').query({ branchId: A.branchId });
     expect([403, 404]).toContain(r.status);

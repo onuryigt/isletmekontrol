@@ -4,6 +4,7 @@ import { ErrorAlert } from '../../../../components/common';
 import { KitchenPanel, Pick, Row, Section, date, names, useRead, useSave, type BranchProps, type Printer } from '../KitchenPanel';
 
 const statuses: Record<string, string> = { PENDING: 'Bekliyor', DISPATCHED: 'Gönderildi', PRINTED: 'Basıldı', FAILED: 'Hata', CANCELLED: 'İptal' };
+const filters = { ...statuses, DELIVERY_UNKNOWN: 'Teslim belirsiz' };
 interface Job { copies: number; reprint?: boolean; id: string; kind: string; status: string; printerId: string; printerName: string; attempts: number; maxAttempts: number; errorCode: string; error: string; nextAttemptAt: string; createdAt: string; originalPrinterName: string }
 export function PosPrintQueuePage() {
   return <KitchenPanel title="Yazdırma kuyruğu">{p => <Queue {...p} />}</KitchenPanel>;
@@ -16,10 +17,16 @@ function Queue({ branchId }: BranchProps) {
   const save = useSave();
   const printers = useRead<Printer[]>('printers?branchId=' + branchId);
   const options = names(printers.data?.filter(p => p.kind === 'PRINTER'));
-  const q = useRead<{ items: Job[] }>('print-jobs?branchId=' + branchId + (status ? '&status=' + status : '') + (printerId ? '&printerId=' + printerId : ''), 4000);
+  const params = new URLSearchParams({ branchId });
+  if (status === 'DELIVERY_UNKNOWN') {
+    params.set('status', 'FAILED');
+    params.set('errorCode', status);
+  } else if (status) params.set('status', status);
+  if (printerId) params.set('printerId', printerId);
+  const q = useRead<{ items: Job[] }>('print-jobs?' + params, 4000);
   const detail = useRead<{ content: string; history?: { status: string; at: string; code?: string; note?: string; attempt: number }[] }>(id ? 'print-jobs/' + id : '', 4000);
   return <Section title="Son işler">
-    <Row><Pick label="Durum" value={status} empty="Tümü" onChange={filter} options={statuses} />
+    <Row><Pick label="Durum" value={status} empty="Tümü" onChange={filter} options={filters} />
       <Pick label="Yazıcı" value={printerId} empty="Tümü" onChange={pick} options={options} /></Row>
     <ErrorAlert error={q.error || detail.error || printers.error} />{save.feedback}
     {!q.data?.items.length && 'Bu seçimde iş yok.'}
@@ -37,7 +44,7 @@ function Queue({ branchId }: BranchProps) {
         </details>}
         {!['PRINTED', 'CANCELLED'].includes(j.status) && <Row>
           {j.errorCode === 'DELIVERY_UNKNOWN' ? <strong role="alert">Otomatik tekrar durdu. Yazıcıyı ve köprü kuyruğunu kontrol edin.</strong> : j.status !== 'DISPATCHED' && <>
-          <Button disabled={save.busy} onClick={() => save.run(a => a.post('/pos/print-jobs/' + id + '/retry'))}>Yeniden dene</Button>
+          {j.status === 'FAILED' && <Button disabled={save.busy} onClick={() => save.run(a => a.post('/pos/print-jobs/' + id + '/retry'), 'İş yeniden kuyruğa alındı.')}>Yeniden dene</Button>}
           <Pick label="Başka yazıcı" value={target} onChange={move} options={options} />
           <Button disabled={!target || target === j.printerId || save.busy} onClick={() => save.run(a => a.post('/pos/print-jobs/' + id + '/reroute', { printerId: target }))}>Aktar</Button></>}
           <Button color="error" onClick={() => { if (window.confirm('Bu iş iptal edilsin mi?')) void save.run(a => a.post('/pos/print-jobs/' + id + '/cancel')); }}>İptal et</Button>

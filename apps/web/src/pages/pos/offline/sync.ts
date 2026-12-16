@@ -103,7 +103,7 @@ export type SyncEvent =
   | { type: 'moved'; from: string; to: string; tempNumber: number; count: number }
   /** POS-10b: kuyruktaki ödeme kasa farkına yazıldı (adisyona işlenmedi). */
   | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
-  /** POS-10b: yanıtı kaybolan ödeme sunucuya sorulda uygulanmış çıktı (yeniden gönderilmedi). */
+  /** Yanıtı kaybolmuş olabilecek işlem sunucuya soruldu. */
   | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
 
@@ -201,7 +201,7 @@ export class SyncEngine {
   private replaySupported = true;
   private stopped = false;
   private markChain: Promise<unknown> = Promise.resolve();
-  /** POS-10b: bu oturumda sunucuya sorulmuş (uygulanmamış çıkan) ödeme anahtarları. */
+  /** Bir sonraki denemeden önce sunucuya sorulmuş işlem anahtarları. */
   private probed = new Set<string>();
 
   constructor(private readonly d: SyncDeps) {}
@@ -445,20 +445,23 @@ export class SyncEngine {
         blocked.add(e.ticketId);
         continue;
       }
-      // §3: kalem komutu, adisyonun güncel sürümü bilinse bile kalemin komut anındaki hali (`base`)
-      // değişmişse gönderilmez (güncel sürümle gitse sunucu başkasının değişikliğinin üzerine yazardı).
-      if (e.kind === 'COMMAND' && e.cmd && LINE_COMMANDS.has(e.cmd.type) && e.base && !e.base.fromTmp && this.known.has(e.ticketId)) {
-        const k = this.known.get(e.ticketId)!;
-        if (!lineUnchanged(e.base, k.lines.find((l) => l.id === lid))) {
-          await this.applyError(e, { status: 409, code: 'TICKET_VERSION', message: 'Kalem başka cihazda değişti.', details: { ticket: k } });
-          progressed = true;
-          blocked.add(e.ticketId);
-          continue;
-        }
+      const known = this.known.get(e.ticketId);
+      const changedLine = known && e.cmd && LINE_COMMANDS.has(e.cmd.type) && e.base && !e.base.fromTmp
+        && !lineUnchanged(e.base, known.lines.find((l) => l.id === lid));
+      // Kalemdeki fark, yanıtı kaybolan kendi komutumuzdan kaynaklanmış olabilir.
+      const needsProbe = (e.cmd?.type === 'PAY' || changedLine) && e.maybeSent && !this.probed.has(e.opId) && this.d.transport.opStatus;
+      if ((needsProbe || changedLine) && versioned.has(e.ticketId)) {
+        blocked.add(e.ticketId);
+        continue;
       }
-      // POS-10b: daha önce gönderilmiş olabilecek ödeme, yeniden gönderilmeden önce anahtarıyla sunucuya sorulur.
-      if (e.cmd?.type === 'PAY' && e.maybeSent && !this.probed.has(e.opId) && this.d.transport.opStatus) {
+      if (needsProbe) {
         probes.push({ entry: e, token: tok });
+        blocked.add(e.ticketId);
+        continue;
+      }
+      if (changedLine) {
+        await this.applyError(e, { status: 409, code: 'TICKET_VERSION', message: 'Kalem başka cihazda değişti.', details: { ticket: known } });
+        progressed = true;
         blocked.add(e.ticketId);
         continue;
       }
@@ -494,9 +497,10 @@ export class SyncEngine {
 
     for (const { entry, token: tok } of probes) {
       const cur = this.d.outbox.find(entry.seq);
-      if (!cur) continue;
+      if (!cur || cur.state !== 'queued') continue;
       try {
         const st = await this.d.transport.opStatus!(cur.opId, tok);
+        if (this.d.outbox.find(cur.seq) !== cur) continue;
         if (st.applied && st.ticket) {
           this.d.onEvent({ type: 'probed', entry: cur, applied: true });
           await this.applyOk(cur, st.ticket, true);
@@ -506,8 +510,9 @@ export class SyncEngine {
         }
         progressed = true;
       } catch (err) {
+        if (this.d.outbox.find(cur.seq) !== cur) continue;
         const oe = toOpError(err);
-        // Eski sunucu (uç yok): yeniden gönderim zaten tekil (aynı anahtar); sorgusuz devam.
+        // Eski sunucuda kalem çakışması denetimine ve aynı anahtarla gönderime dön.
         if (isApiNotFoundRoute(err) || (oe.status >= 400 && oe.status < 500 && oe.status !== 401)) {
           this.probed.add(cur.opId);
           progressed = true;
@@ -531,6 +536,7 @@ export class SyncEngine {
       // Gönderimden ÖNCE kalıcı işaret: yanıt kaybolsa / sayfa kapansa da "gönderilmiş olabilir" bilinir.
       const unmarked = fresh.filter((e) => !e.maybeSent).map((e) => e.seq);
       if (unmarked.length) await this.d.outbox.updateMany(unmarked, () => ({ maybeSent: true }));
+      for (const e of fresh) this.probed.delete(e.opId);
       if (batch.length > 1 && this.replaySupported) {
         let results: ReplayResult[] | null = null;
         try {
@@ -682,6 +688,7 @@ export class SyncEngine {
   }
 
   private async toConflict(e: OutboxEntry, err: OpError, c: Pick<ConflictInfo, 'kind' | 'options'> & Partial<ConflictInfo>) {
+    this.probed.delete(e.opId);
     const conflict: ConflictInfo = { status: err.status, code: err.code, message: err.message, at: new Date(this.now()).toISOString(), ...c };
     const next = await this.d.outbox.update(e.seq, { state: 'conflict', conflict, lastError: { status: err.status, code: err.code, message: err.message } });
     this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });

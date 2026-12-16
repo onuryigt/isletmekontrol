@@ -281,6 +281,11 @@ describe('ağ yazıcısı sürücüsü', () => {
     assert.equal(resolvePrinter(locals, { id: 'p2', connection: 'NETWORK', host: '10.0.0.9', port: 9100 }).ad, 'Bar');
     assert.deepEqual(resolvePrinter([], { id: 'p3', connection: 'NETWORK', host: '10.0.0.7', port: 9101, columns: 32 }), { baglanti: 'ag', host: '10.0.0.7', port: 9101, ad: 'p3', sutun: 32 });
     assert.equal(resolvePrinter([], { id: 'p4', connection: 'CLOUD' }), null);
+    const usb = { ad: 'İstasyon', baglanti: 'usb', yol: '/dev/usb/lp0' };
+    const named = { id: 'p5', name: ' istasyon ', connection: 'USB' };
+    assert.equal(resolvePrinter([usb], named).yol, usb.yol);
+    assert.equal(resolvePrinter([{ ...usb, id: 'farkli-kayit' }], named), null);
+    assert.equal(resolvePrinter([usb, { ...usb, yol: '/dev/usb/lp1' }], named), null);
   });
 });
 
@@ -290,6 +295,31 @@ describe('kalıcı yazdırma kuyruğu', () => {
     b.api = async () => ({});
     return b;
   }
+
+  it('aynı ağ yazıcısına bağlı iki panel kaydını sırayla, diğer yazıcıyı paralel işler', async () => {
+    const b = isolated(tmp());
+    const host = '10.0.0.3';
+    const active = new Map();
+    const started = [];
+    b.driverFor = () => ({
+      send: (_bytes, { jobId }) => new Promise(resolve => {
+        started.push(jobId);
+        active.set(jobId, resolve);
+      }),
+    });
+    b.receiveJob(job('bar', { id: 'bar-yazici', connection: 'NETWORK', host }));
+    b.receiveJob(job('mutfak', { id: 'mutfak-yazici', connection: 'NETWORK', host, port: 9100 }));
+    b.receiveJob(job('kasa', { id: 'kasa-yazici', connection: 'NETWORK', host: '10.0.0.4' }));
+    try {
+      assert.deepEqual(started, ['bar', 'kasa']);
+      active.get('bar')();
+      await until(() => active.has('mutfak'));
+      assert.deepEqual(started, ['bar', 'kasa', 'mutfak']);
+    } finally {
+      for (const resolve of active.values()) resolve();
+      await until(() => !b.queue.length && !b.inflight.size);
+    }
+  });
 
   it('USB aktarımı başlamışken paylaşımın hata vermesi yeni baskı başlatmaz', async () => {
     const exec = (_file, _args, _options, cb) => cb(new Error('Kesinti'), '', '');

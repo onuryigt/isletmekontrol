@@ -6,6 +6,7 @@ import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/financ
 import { receiptIssues } from '../../pos-hub/reconcile';
 import { PLATFORMS } from '../delivery/delivery.dto';
 import { LABELS } from '../delivery/workflow';
+import { PAID_STATUSES } from '../payments';
 import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
@@ -115,7 +116,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const { memberId, terminalId } = filter;
   const tickets = await tx.posTicket.findMany({ where: { branchId, terminalId, closedAt: range },
     select: { id: true, openedByMembershipId: true, serviceChargeType: true, serviceChargeValue: true, promoNotes: true,
-      payments: { where: { status: 'SUCCESS' }, select: { takenByMembershipId: true } }, deliveries: { select: { channel: true, shiftId: true } } } });
+      payments: { where: { status: { in: PAID_STATUSES } }, select: { takenByMembershipId: true } }, deliveries: { select: { channel: true, shiftId: true } } } });
   const byId = new Map(tickets.map(t => [t.id, t]));
   const rows = (await sales(tx, p)).filter(r => {
     const t = byId.get(r.externalId.split(':')[0]);
@@ -123,7 +124,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
       t.payments.some(v => v.takenByMembershipId === memberId) : (t?.openedByMembershipId ?? r.staffMembershipId) === memberId));
   });
   const completed = rows.filter(s => s.type === 'SALE');
-  const payments = await tx.posTicketPayment.findMany({ where: { ticket: { branchId, terminalId }, status: 'SUCCESS', takenByMembershipId: memberId,
+  const payments = await tx.posTicketPayment.findMany({ where: { ticket: { branchId, terminalId }, status: { in: PAID_STATUSES }, takenByMembershipId: memberId,
     OR: [{ settledAt: range }, { settledAt: null, createdAt: range }] },
     select: { kind: true, name: true, amount: true, tip: true, bankName: true, tendered: true, change: true, source: true,
       takenByName: true, createdAt: true, ticket: { select: { number: true, deliveries: { select: { shiftId: true } } } } }, orderBy: { createdAt: 'asc' } });

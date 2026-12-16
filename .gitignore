@@ -12,3 +12,6 @@ deploy/backups/
 deploy/backup-keys/
 deploy/.yayin/
 apps/api/data/
+
+# Yerel deneme kasasının özel verileri
+/.kasa/

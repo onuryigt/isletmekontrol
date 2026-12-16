@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
-import { actions, carriers, payments, statuses, when, type Board, type Client, type Order } from './types';
+import { carriers, payments, statuses, timelineActions, when, type Board, type Client, type Order } from './types';
 import './delivery.css';
 
 export function useRead<T>(api: Client, path: string, interval = 0, onFatal?: (err: unknown) => boolean) {
@@ -24,10 +24,10 @@ export function useRead<T>(api: Client, path: string, interval = 0, onFatal?: (e
   }, [refresh, interval]);
   return { data, refresh, error, setError };
 }
-export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown) => boolean, mine = false) {
+export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown) => boolean, mine = false, period?: { from: string; to: string }) {
   const [filter, setFilter] = useState('ALL');
   const [page, setPage] = useState(0);
-  const read = useRead<Board>(api, (terminal ? '' : '/orders') + '?filter=' + filter + '&page=' + page + (mine ? '&mine=1' : ''), 10000, onFatal);
+  const read = useRead<Board>(api, (terminal ? '' : '/orders') + '?filter=' + filter + '&page=' + page + (mine ? '&mine=1' : '') + (period ? '&from=' + encodeURIComponent(period.from) + '&to=' + encodeURIComponent(period.to) : ''), 10000, onFatal);
   const [id, select] = useState('');
   const data = read.data;
   const order = data?.orders.find(o => o.id === id);
@@ -63,6 +63,6 @@ export function Detail({ o, b }: { o: Order; b: Board }) {
     <div className="row spread"><span>{payments[o.paymentChannel]} · {o.collected ? 'Tahsil edildi' : 'Tahsilat bekliyor'}</span><span className="amount">{fmtMoney(o.total)}</span></div>
     {o.promisedAt && <p>Teslim {when(o.promisedAt, b.timezone)} · {o.kitchenAt ? 'Mutfağa iletildi' : o.kitchenDue ? 'Mutfağa gönderim ' + when(o.kitchenDue, b.timezone) : 'Onay bekliyor'}</p>}
     {o.reason && <p>{statuses[o.status]} · {o.reason}</p>}
-    <details><summary>İşlem geçmişi</summary>{o.timeline.map(t => <p key={t.action}>{when(t.at, b.timezone)} · {actions[t.action]} · {t.by}</p>)}</details>
+    <details><summary>İşlem geçmişi</summary>{o.timeline.map(t => <p key={t.action}>{when(t.at, b.timezone)} · {timelineActions[t.action] ?? t.action} · {t.by}</p>)}</details>
   </>;
 }

@@ -34,7 +34,7 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
       saveBlob(file.blob, file.filename);
     } catch (e) { setError(errorText(e)); }
   }
-  if (section === 'siparisler') return <OrdersPanel api={client} />;
+  if (section === 'siparisler') return <OrdersPanel api={client} download={(from, to) => api.download(base + '/orders/export?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), `teslimat_kanal_${from}_${to}.csv`)} />;
   if (section === 'rapor') return <Reports api={client} />;
   return <>
     {error && <p role="alert">{error}</p>}
@@ -63,18 +63,33 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
     </>}
   </>;
 }
-export function OrdersPanel({ api }: { api: Client }) {
-  const { data: b, error, tabs, list, order } = useBoard(api, false);
+export function OrdersPanel({ api, download }: { api: Client; download?: (from: string, to: string) => Promise<{ blob: Blob; filename: string }> }) {
+  const today = new Date().toLocaleDateString('sv-SE');
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [exportError, setExportError] = useState('');
+  const { data: b, error, tabs, list, order } = useBoard(api, false, undefined, false, { from, to });
+  async function exportReport() {
+    if (!download || from > to) return;
+    try { const file = await download(from, to); saveBlob(file.blob, file.filename); setExportError(''); }
+    catch (e) { setExportError(errorText(e)); }
+  }
   if (!b) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     <div className="row spread"><h2>Bugün ve açık siparişler</h2><a href="/satis/paket">Paket servise git</a></div>
+    <section className="row" aria-label="Kanal raporu tarih aralığı">
+      <label>Başlangıç <input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
+      <label>Bitiş <input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
+      <button disabled={!download || from > to} onClick={() => void exportReport()}>Kanal raporunu CSV indir</button>
+      {exportError && <p role="alert">{exportError}</p>}
+    </section>
     {error && <p role="alert">{error}</p>}{tabs}
     <div className="layout">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>Ayrıntılar için sipariş seçin.</p>}</div></div>
     <h2>Kapanış · deneme</h2>
     <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{payments[r.paymentChannel]}<p className="amount">{fmtMoney(r.total)}</p></div>)}
       <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Kapıda nakit toplamının parçasıdır.</small></div>
     </div>
-    <section className="card stack scroll"><h2>Kanal performansı</h2>
+    <section className="card stack scroll"><h2>Kanal performansı · {from} – {to}</h2>
       <table><thead><tr>{['Kanal', 'Adet', 'Pay', 'Ciro', 'Komisyon', 'Net ciro', 'Kâr', 'Kabul (sn)', 'Ret', 'İptal', 'İptal oranı'].map(t => <th key={t}>{t}</th>)}</tr></thead>
         <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{b.labels[c.channel]}</td><td>{c.count}</td><td>%{c.shareBp / 100}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? 'Maliyet eksik' : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>%{c.cancelBp / 100}</td></tr>)}</tbody>
       </table>

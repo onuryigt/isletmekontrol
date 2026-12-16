@@ -224,7 +224,8 @@ export async function finishTotals(env: TotalsEnv, total: number, closeAt?: Date
   Object.assign(env.ticketData, { paidTotal: s.paid, pendingTotal: s.pending, tipTotal: s.tip, changeGiven: s.change });
   const status = (env.ticketData.status as string | undefined) ?? env.t.status;
   let closed = false;
-  if (status === 'OPEN' && env.settings.autoCloseOnPaid && s.pending === 0 && s.paid === total && rows.some((p) => p.status === 'SUCCESS')) {
+  if (status === 'OPEN' && env.settings.autoCloseOnPaid && s.pending === 0 && s.paid === total &&
+      rows.some((p) => p.status === 'SUCCESS') && !rows.some((p) => p.status === 'PENDING_DEVICE_VOID')) {
     await close(env, closeAt);
     closed = true;
   }
@@ -590,7 +591,11 @@ async function paymentVoid(env: PayEnv) {
   if (p.status !== 'SUCCESS') throw bad('POS_PAYMENT_STATE', p.status === 'PENDING' ? 'Bekleyen ödeme silinmez; iptal edin.' : 'Bu ödeme zaten geçersiz.');
   const r = await takeReason(env, 'PAYMENT_VOID');
   const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
-  if (TERMINAL_SOURCES.includes(p.source) && env.terminal.available) {
+  const device = TERMINAL_SOURCES.includes(p.source);
+  if (device && !env.terminal.available) {
+    throw conflict('POS_VOID_TERMINAL_UNAVAILABLE', 'Cihazdan alınan ödeme iptal edilmeden önce ödeme cihazı bağlanmalı.');
+  }
+  if (device) {
     // Cihazda iptal: önce PENDING_DEVICE_VOID; terminal onaylarsa VOIDED (bkz. tickets.service).
     await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'PENDING_DEVICE_VOID', voidReason: r.reason, voidNote: r.note, voidedByName: ctx.staffName, ...(approvalId ? { approvalId } : {}) } });
     env.after.voids.push({ paymentId: p.id, txId: p.terminalTxId });
@@ -599,7 +604,7 @@ async function paymentVoid(env: PayEnv) {
   }
   env.event.amount = p.amount;
   await finishTotals(env, priceOf(env.t).total);
-  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device: TERMINAL_SOURCES.includes(p.source) && env.terminal.available };
+  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device };
 }
 
 async function paymentEdit(env: PayEnv) {
@@ -873,6 +878,9 @@ async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: 
 
 /** POS-5 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> {
+  if (env.t.payments.some(p => p.status === 'PENDING_DEVICE_VOID')) {
+    throw conflict('PAYMENT_VOID_PENDING', 'Bekleyen cihaz iptali çözülmeden ödeme işlemi yapılamaz.');
+  }
   switch (env.dto.type) {
     case 'PAY':
       return pay(env);

@@ -440,6 +440,12 @@ export function TerminalApp({
               onQuick={settings.quickSales ? goQuick : undefined}
               onTableMenu={floorMoves.openMenu}
               moves={floorMoves.moves}
+              handover={cfg.can?.assignWaiter ? {
+                staff: home.staff,
+                online,
+                transfer: async (ticket, target) => { await api.command(ticket.id, { type: 'SET_WAITER_HANDOVER', membershipId: target, version: ticket.version, clientOpId: newOpId() }); },
+                refresh: () => void floor.refresh(),
+              } : undefined}
             />
           </PendingTickets.Provider>
           {floorMoves.layer}

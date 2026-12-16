@@ -1,4 +1,5 @@
 import { FiscalBadge } from './FiscalTools';
+import { FloorHandover, type FloorHandoverProps } from './FloorHandover';
 /**
  * POS-3: masa planı (satış ekranı). Bölüm sekmeleri, kroki ya da liste,
  * "Benim masalarım", masa no ile arama (yaz + Enter), açık adisyonlar
@@ -98,6 +99,7 @@ export interface FloorScreenProps {
   onTableMenu?(table: FloorTable, area: FloorArea): void;
   /** Sürükle-bırak taşıma/birleştirme (yetki yoksa verilmez ya da kapalı). */
   moves?: FloorMoves;
+  handover?: Omit<FloorHandoverProps, 'tickets'>;
 }
 
 function readView(): 'plan' | 'list' | null {
@@ -109,7 +111,7 @@ function readView(): 'plan' | 'list' | null {
   }
 }
 
-export function FloorScreen({ floor, loading, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves }: FloorScreenProps) {
+export function FloorScreen({ floor, loading, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
   const ds = useDs();
   const theme = useTheme();
   // D3-9: dar ekranda (telefon, el terminali) yan panel yerine "Açık adisyonlar" düğmesi ve çekmece.
@@ -310,6 +312,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               {tr('Self Servis', 'Self service')}{matches.length > 1 ? ' · ' + area.name : ''}
             </Button>
           ))}
+          {handover && <FloorHandover {...handover} tickets={openTickets.map(row => row.ticket)} />}
           {onQuick && (
             <Button variant="outlined" color="inherit" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ borderColor: ds.line2, minHeight: 44, whiteSpace: 'nowrap' }} endIcon={<Kbd>F4</Kbd>}>
               {tr('Hızlı satış', 'Quick sale')}

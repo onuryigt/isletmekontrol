@@ -425,7 +425,7 @@ export function TicketPanel({
       </Box>
 
       </Box>
-      <Box sx={{ flexShrink: 0, maxHeight: { md: '54%' }, overflowY: 'auto', borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, pb: 2, bgcolor: ds.surface2 }}>
+      <Box sx={{ flexShrink: 0, maxHeight: { md: '54%' }, overflowY: 'auto', borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, bgcolor: ds.surface2, pb: { xs: 'max(16px, env(safe-area-inset-bottom))', md: 2 } }}>
         {/* Kısa ekranda döküm katlanır: "Döküm ▾" ile açılır. */}
         <ButtonBase
           onClick={() => setBreakdownOpen((o) => !o)}

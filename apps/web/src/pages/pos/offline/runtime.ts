@@ -685,7 +685,7 @@ export class OfflineRuntime {
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} adisyona işlenmedi — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'probed':
-        void this.log.add('sent', e.applied ? `${this.describe(e.entry)}: yanıtı kaybolmuştu; sunucuya soruldu, zaten işlenmiş (yeniden gönderilmedi).` : `${this.describe(e.entry)}: sunucuya soruldu, işlenmemiş; aynı anahtarla gönderiliyor.`);
+        void this.log.add('report', e.applied ? `${this.describe(e.entry)}: sunucu bu işlem kimliğinin uygulandığını doğruladı.` : `${this.describe(e.entry)}: sunucuda bu işlem kimliğiyle uygulanmış kayıt yok.`);
         break;
       case 'conflict':
         void this.log.add('conflict', `Çakışma: ${this.describe(e.entry)} (${e.entry.staffName}) — ${e.conflict.message}`);

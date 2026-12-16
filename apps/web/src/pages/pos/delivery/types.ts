@@ -30,6 +30,7 @@ export interface Board {
   labels: Record<string, string>; counts: Record<string, number>; orders: Order[]; couriers: Shift[]; staff: Staff[];
   platforms: { platform: string; state: string }[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;
   closing?: { cashFromCouriers: number; payments: { paymentChannel: string; total: number }[] };
+  reportRange?: { from: string; to: string };
   channels?: { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
 }
 export interface Inbox {
@@ -51,6 +52,7 @@ export interface Client {
 export const statuses: Record<string, string> = { ALL: 'Tümü', PENDING: 'Bekleyen', PREPARING: 'Hazırlanıyor', ROAD: 'Yolda', DONE: 'Tamamlanan', CANCELLED: 'İptal', SCHEDULED: 'İleri tarihli', LATE: 'Geciken', ACCEPTED: 'Onaylandı', READY: 'Hazır', CALLED: 'Kurye çağrıldı', HANDOVER: 'Yolda', ARRIVED: 'Ulaştı', DELIVERED: 'Teslim edildi', FAILED: 'Teslim başarısız', REJECTED: 'Reddedildi' };
 export const payments: Record<string, string> = { ONLINE: 'Çevrimiçi ödendi', CASH: 'Kapıda nakit', CARD: 'Kapıda kart' };
 export const actions: Record<string, string> = { create: 'Alındı', approve: 'Onayla', prepared: 'Hazır', call: 'Kurye çağır', handover: 'Kuryeye teslim et', arrive: 'Ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal et', reject: 'Reddet' };
+export const timelineActions: Record<string, string> = { create: 'Sipariş alındı', approve: 'Onaylandı', prepared: 'Hazırlandı', call: 'Kurye çağrıldı', handover: 'Kuryeye teslim edildi', arrive: 'Müşteriye ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal edildi', reject: 'Reddedildi' };
 export const carriers: Record<string, string> = { OWN: 'İşletme kuryesi', PLATFORM: 'Platform kuryesi', PICKUP: 'Gel-al', HESAP_KURYE: 'Hesap Kurye', MAXIJETT: 'MaxiJett' };
 export const panelPath = '/panel/satis-ekrani/paket/';
 export const when = (value: string, timezone: string) => new Date(value).toLocaleString('tr-TR', { timeZone: timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

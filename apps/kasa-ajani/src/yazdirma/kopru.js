@@ -26,7 +26,11 @@ const COMMAND_TIMEOUT_MS = 4500;
 const PRINT_TIMEOUT_MS = 50_000;
 const MAX_BACKOFF_MS = 30_000;
 
-const printerKey = (p) => (p?.id ? `id:${p.id}` : `${p?.connection ?? ''}:${p?.host ?? ''}:${p?.port ?? ''}:${p?.usbName ?? ''}`);
+function printerKey(spec, id) {
+  if (spec?.baglanti === 'ag' && spec.host) return `ag:${spec.host.trim().toLowerCase()}:${Number(spec.port) || 9100}`;
+  if (spec?.baglanti === 'usb' && (spec.yol || spec.usbAd)) return `usb:${spec.yol || spec.usbAd}`;
+  return `id:${id ?? ''}`;
+}
 
 export class Bridge {
   /**
@@ -275,13 +279,14 @@ export class Bridge {
         this.queue.reject(name, 'Kuyruk dosyası okunamadı.');
         continue;
       }
-      const key = printerKey(item.job?.printer);
+      const spec = resolvePrinter(this.locals, item.job?.printer ?? {});
+      const key = printerKey(spec, item.job?.printer?.id);
       if (seen.has(key)) continue;
       seen.add(key);
       if (this.busy.has(key)) continue;
       this.busy.add(key);
       this.inflight.add(name);
-      this.printOne(name, item).finally(() => {
+      this.printOne(name, item, spec).finally(() => {
         this.busy.delete(key);
         this.inflight.delete(name);
         setImmediate(() => this.pump());
@@ -296,7 +301,7 @@ export class Bridge {
   }
 
   /** İşi basar; sonucu (PRINTED / FAILED + kod) onay kutusuna yazar. */
-  async printOne(name, item) {
+  async printOne(name, item, spec) {
     const job = item.job;
     let error = null;
     if (!this.printed.has(job.id) && (item.writing || this.uncertain.has(job.id))) {
@@ -304,7 +309,6 @@ export class Bridge {
     } else if (!this.printed.has(job.id)) {
       let writing = false;
       try {
-        const spec = resolvePrinter(this.locals, job.printer ?? {});
         const driver = this.driverFor(spec);
         const columns = spec?.sutun ?? job.printer?.columns;
         const doc = job.document?.lines ? job.document : documentFromText(job.content ?? '', columns ?? 42);

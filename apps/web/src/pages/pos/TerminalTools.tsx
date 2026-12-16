@@ -97,7 +97,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
   const waiting = current.length ? t('Onay bekliyor', 'Pending') : t('Onaylar', 'Approvals');
   return <>
     {!delivery && !ticketId && <SubscriptionNotice api={api} online={online} onFatal={onFatal} />}
-    <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))', sm: 'repeat(5,minmax(0,1fr)) auto' }, '& button': { minHeight: 48, minWidth: 44, fontSize: 13, px: 0.5, lineHeight: 1.15, overflowWrap: 'anywhere' } }}>
+    <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', display: { xs: 'flex', sm: 'grid' }, overflowX: { xs: 'auto', sm: 'visible' }, gridTemplateColumns: { sm: 'repeat(5,minmax(0,1fr)) auto' }, bgcolor: 'background.paper', '& button': { minHeight: 48, minWidth: 44, flex: '0 0 auto', fontSize: 13, px: { xs: 1.5, sm: 0.5 }, lineHeight: 1.15, whiteSpace: 'nowrap' } }}>
       <Button color="inherit" disabled={!onFloor} aria-label={t('Masalar sekmesi', 'Tables tab')} onClick={onFloor}>{t('Masalar', 'Tables')}</Button>
       <Button color="inherit" onClick={() => { loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>
       <Button color="inherit" onClick={() => { loadWork(); setOpen('shift'); }}> <span aria-hidden>QR&nbsp;</span>{t('Mesai', 'Shift')} {work && work.present + '/' + work.onBreak}</Button>
@@ -106,8 +106,8 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
         {waiting} {pending.length}
       </Button>
       <LanguagePicker compact />
-      <ConnectionNotice />
     </Stack>
+    <ConnectionNotice />
     {notice && <Alert sx={{ position: 'fixed', top: 4, right: 4, zIndex: 1200 }} onClose={() => setNotice('')}>{notice}</Alert>}
     <Dialog open={!!open} onClose={close} fullWidth>
       <DialogTitle>{open === 'approvals' ? t('Onay talepleri', 'Approval requests') : open === 'tasks' ? t('Görevler', 'Tasks') : t('QR mesai', 'QR attendance')}</DialogTitle>

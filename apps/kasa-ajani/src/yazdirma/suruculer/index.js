@@ -17,18 +17,22 @@ export const BAGLANTI = ['ag', 'usb', 'sahte'];
 export const toConnection = (baglanti) => (baglanti === 'usb' ? 'USB' : 'NETWORK');
 
 const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+const printerName = (name) => String(name ?? '').trim().toLocaleLowerCase('tr-TR');
 
 /**
  * İşin yazıcısı için yerel ayarı bulur. Bulamazsa null (NO_PRINTER).
  * @param {object[]} locals yerel yazıcılar
- * @param {{ id?: string, connection?: string, host?: string, port?: number, usbName?: string, columns?: number }} jp
+ * @param {{ id?: string, name?: string, connection?: string, host?: string, port?: number, usbName?: string, columns?: number }} jp
  */
 export function resolvePrinter(locals, jp = {}) {
+  const name = printerName(jp.name);
+  const byName = name ? locals.filter((l) => !l.id && printerName(l.ad) === name) : [];
   const local =
     locals.find((l) => l.id && l.id === jp.id) ??
     locals.find((l) => !l.id && l.ad === jp.id) ??
     locals.find((l) => l.baglanti === 'ag' && jp.host && l.host === jp.host && (Number(l.port) || 9100) === (Number(jp.port) || 9100)) ??
-    locals.find((l) => l.baglanti === 'usb' && jp.usbName && (l.usbAd === jp.usbName || l.yol === jp.usbName));
+    locals.find((l) => l.baglanti === 'usb' && jp.usbName && (l.usbAd === jp.usbName || l.yol === jp.usbName)) ??
+    (byName.length === 1 ? byName[0] : null);
   let derived = null;
   if (jp.connection === 'NETWORK' && jp.host) derived = { baglanti: 'ag', host: jp.host, port: jp.port };
   else if (jp.connection === 'USB' && jp.usbName) derived = { baglanti: 'usb', usbAd: jp.usbName };

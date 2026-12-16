@@ -187,4 +187,26 @@ describe('POS-5 eşzamanlılık, terminal ve ödeme işlemleri', () => {
     const ev = (await k.db.query(`SELECT terminal_id FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'PAY'`, [t.id])).rows;
     expect(ev.every((e) => e.terminal_id === null)).toBe(true);
   });
+
+  it('belirsiz iptal ve iade şubenin bekleyen işlemlerinde görünür, cihaz isteği tekrarlanmaz', async () => {
+    const open = await k.ticketWith(k.M(), [[k.items.cay, 2]]);
+    const partial = (await cmd(k.M(), open, { type: 'PAY', paymentMethodId: k.methods.card.id, mode: 'AMOUNT', amount: 2_000 })).ticket;
+    const paid = (await cmd(k.M(), await k.ticketWith(k.M(), [[k.items.cay, 1]]), { type: 'PAY', paymentMethodId: k.methods.card.id })).ticket;
+
+    k.fake.queue('TIMEOUT', 'TIMEOUT');
+    const failedVoid = await cmd(k.M(), partial, { type: 'PAYMENT_VOID', paymentId: partial.payments[0].id, reason: 'Yanlış tutar' }, 409);
+    expect(failedVoid).toMatchObject({ code: 'PAYMENT_VOID_PENDING', ticket: { paidTotal: 2_000, remaining: 2_000, canClose: false } });
+    const failedRefund = await cmd(k.M(), paid, { type: 'REFUND', reason: 'Müşteri iade etti' }, 409);
+    expect(failedRefund).toMatchObject({ code: 'POS_REFUND_PENDING', ticket: { refundedTotal: 0, refunds: [] } });
+    const pending = (await W2().get('/pos/payments/pending').expect(200)).body;
+    expect(pending.payments).toContainEqual(expect.objectContaining({
+      id: partial.payments[0].id, status: 'PENDING_DEVICE_VOID', canCheck: false, canClose: false,
+    }));
+    expect(pending.refunds).toContainEqual(expect.objectContaining({
+      ticketId: paid.id, amount: 2_000, payments: [expect.objectContaining({ deviceState: 'SENT', failureCode: 'TIMEOUT' })],
+    }));
+    await cmd(k.M(), failedVoid.ticket, { type: 'PAYMENT_VOID', paymentId: partial.payments[0].id, reason: 'Yanlış tutar' }, 409);
+    await cmd(k.M(), failedRefund.ticket, { type: 'REFUND', reason: 'Müşteri iade etti' }, 409);
+    expect(k.fake.calls.filter(c => c.op === 'void' || c.op === 'refund').map(c => c.op)).toEqual(['void', 'refund']);
+  });
 });

@@ -660,6 +660,7 @@ export class PosPrintersService {
       const b = await this.branch(tx, access, q.branchId);
       const where: Prisma.PosPrintJobWhereInput = { branchId: b.id };
       if (q.status) where.status = q.status;
+      if (q.errorCode) where.errorCode = q.errorCode;
       if (q.printerId) where.OR = [{ printerId: q.printerId }, { originalPrinterId: q.printerId }];
       if (q.from || q.to)
         where.createdAt = {

@@ -83,11 +83,41 @@ describe('bağlantı durumu (connectivity, §4)', () => {
     // API dışı istekler etkilenmez.
     await f('/assets/x.js');
     expect(raw).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(probe).not.toHaveBeenCalled();
     c.setTestMode(false);
     await vi.advanceTimersByTimeAsync(0);
+    expect(probe).toHaveBeenCalledTimes(1);
     expect(c.state).toBe('online');
     await f('/api/pos/terminal');
     expect(raw).toHaveBeenCalledTimes(2);
+  });
+
+  it('ağ gidip gelirken eski sağlık ve internet sonuçları yeni bağlantıyı etkilemez', async () => {
+    let finishHealth!: (ok: boolean) => void;
+    let finishInternet!: (ok: boolean) => void;
+    const health = vi.fn<() => Promise<boolean>>()
+      .mockImplementationOnce(() => new Promise((resolve) => { finishHealth = resolve; }))
+      .mockResolvedValue(true);
+    const internet = vi.fn<() => Promise<boolean>>()
+      .mockImplementationOnce(() => new Promise((resolve) => { finishInternet = resolve; }))
+      .mockResolvedValue(true);
+    const c = new Connectivity({ probe: health, internetProbe: internet });
+    c.start();
+    void c.probeNow();
+    await vi.advanceTimersByTimeAsync(0);
+    c.setBrowserOnline(false);
+    c.setBrowserOnline(true);
+    c.setBrowserOnline(false);
+    c.setBrowserOnline(true);
+    finishHealth(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(health).toHaveBeenCalledTimes(2);
+    expect(c.snapshot()).toMatchObject({ state: 'online', cloud: true, internet: true });
+    finishInternet(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.snapshot().internet).toBe(true);
+    c.stop();
   });
 
   it('sarılı fetch her yanıtı başarı, ağ hatasını başarısızlık sayar; asılı istek zaman aşımına uğrar', async () => {

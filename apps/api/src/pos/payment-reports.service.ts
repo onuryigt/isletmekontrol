@@ -24,6 +24,7 @@ import { moduleDisabled } from '../modules/errors';
 import { tableFile } from '../finance/ledger-common';
 import { CsvColumn } from '../reports/csv';
 import { PAYMENT_LABEL } from '../sales/normalized';
+import { PAID_STATUSES } from './payments';
 
 const PERM = 'SALES_VIEW';
 const DAY_MS = 86_400_000;
@@ -38,7 +39,7 @@ export function paymentSources(keys: string[]) {
   return [...new Set(['TERMINAL', 'QR', 'TSM', 'MANUAL', ...keys])].map(key => ({ key, label: SOURCE_LABEL[key] ?? key }));
 }
 export const TIP_RULE_LABEL: Record<string, string> = { TAKER: 'Ödemeyi alan personel', WAITER: 'Masanın garsonu', POOL: 'Havuz (o gün ödeme alanlara eşit)' };
-const DELETED = ['VOIDED', 'PENDING_DEVICE_VOID'];
+const DELETED = ['VOIDED'];
 
 export type PaymentReport = 'tips' | 'refunds' | 'payments' | 'unpaid' | 'pending' | 'mismatch-count' | 'cash-diffs';
 export const PAYMENT_REPORTS: PaymentReport[] = ['tips', 'refunds', 'payments', 'unpaid', 'pending', 'mismatch-count', 'cash-diffs'];
@@ -288,7 +289,7 @@ export class PosPaymentReportsService {
     const s = await this.scope(tx, access, q);
     const [paid, policies] = await Promise.all([
       tx.posTicketPayment.findMany({
-        where: { status: 'SUCCESS', ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
+        where: { status: { in: PAID_STATUSES }, ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
         select: { id: true, tip: true, kind: true, name: true, takenByMembershipId: true, takenByName: true, ticket: { select: { branchId: true, businessDate: true, waiterName: true, waiterMembershipId: true } } },
       }),
       tx.posOpsPolicy.findMany({ where: { businessId: { in: [...new Set(s.branches.map((b) => b.businessId))] } }, select: { businessId: true, tipDistribution: true } }),
@@ -557,7 +558,7 @@ export class PosPaymentReportsService {
     const s = await this.scope(tx, access, q);
     const base = Prisma.sql`
       FROM pos_tickets t
-      LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::int AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status = 'SUCCESS') x ON true
+      LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::int AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status IN (${Prisma.join(PAID_STATUSES)})) x ON true
       WHERE t.status = 'PAID' AND t.branch_id = ANY(${s.branchIds}::uuid[])
         AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const { skip, take } = this.page(q, exporting);

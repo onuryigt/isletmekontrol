@@ -6,7 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 
 import { createPosDb, memoryDb, type PosDb } from './idb';
 import { type NewOutboxEntry, Outbox } from './outbox';
-import { lineMapFor, mapAddedLines, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent } from './sync';
+import { lineMapFor, mapAddedLines, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent, type SyncTransport } from './sync';
 
 const uuid = () => crypto.randomUUID();
 
@@ -133,8 +133,8 @@ function fakeServer() {
   };
 }
 
-function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive'] } = {}) {
-  const srv = fakeServer();
+function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: PosDb; exclusive?: SyncDeps['exclusive']; server?: ReturnType<typeof fakeServer> } = {}) {
+  const srv = opts.server ?? fakeServer();
   const outbox = new Outbox(opts.db ?? memoryDb());
   const events: SyncEvent[] = [];
   const seen: Ticket[] = [];
@@ -143,7 +143,7 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
   let temp = 0;
   const engine = new SyncEngine({
     outbox,
-    transport: srv.transport,
+    transport: srv.transport as SyncTransport,
     tokenFor: (m) => tokens[m] ?? null,
     isOffline: () => flags.offline,
     canTakeover: () => true,
@@ -170,6 +170,51 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
 }
 
 describe('eşitleyici (sync)', () => {
+  it.each([true, false])('yanıt kesilip istemci yeniden açılınca kalem farkı aynı işlem kimliğiyle sorgulanır (uygulandı: %s)', async (applied) => {
+    const factory = new IDBFactory();
+    const first = setup({ db: createPosDb(factory) });
+    const { id } = await first.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    first.flags.offline = false;
+    await first.engine.drain();
+
+    const command = first.srv.transport.command;
+    const operation = await first.engine.enqueue(first.base({
+      ticketId: id, cmd: { type: 'SET_QUANTITY', lineId: 'L1', quantity: 3 },
+      base: { lineId: 'L1', quantity: 1 },
+    }));
+    first.srv.transport.command = async (ticketId, body) => {
+      if (applied) await command(ticketId, body);
+      first.flags.offline = true;
+      throw new TypeError('Failed to fetch');
+    };
+    await first.engine.drain();
+    first.engine.stop();
+    first.srv.transport.command = command;
+    if (!applied) {
+      first.srv.edit(id, (ticket) => ({ ...ticket, lines: ticket.lines.map((line) => ({ ...line, quantity: 5 })) }));
+    }
+
+    const reopened = setup({ db: createPosDb(factory), server: first.srv });
+    const status = vi.fn<NonNullable<SyncTransport['opStatus']>>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({ clientOpId: operation.opId, applied, ...(applied ? { ticket: first.srv.tickets.get(id)! } : {}) });
+    (reopened.srv.transport as SyncTransport).opStatus = status;
+    await reopened.outbox.ready;
+    expect(reopened.outbox.byOp(operation.opId)?.maybeSent).toBe(true);
+
+    reopened.flags.offline = false;
+    await reopened.engine.wake();
+    await reopened.engine.drain();
+    expect(reopened.outbox.byOp(operation.opId)?.state).toBe('queued');
+    await reopened.engine.wake();
+    await reopened.engine.drain();
+    reopened.engine.stop();
+    expect(status.mock.calls.map(([opId]) => opId)).toEqual([operation.opId, operation.opId]);
+    expect(first.srv.tickets.get(id)?.lines[0].quantity).toBe(applied ? 3 : 5);
+    if (applied) expect(reopened.outbox.byOp(operation.opId)).toBeUndefined();
+    else expect(reopened.outbox.byOp(operation.opId)?.conflict?.kind).toBe('line_changed');
+  });
+
   it('çakışmanın arkasında bekleyen kayıt zamanlayıcıyı sürekli tetiklemez, diğer adisyon yeniden denenir', async () => {
     vi.useFakeTimers();
     const s = setup();

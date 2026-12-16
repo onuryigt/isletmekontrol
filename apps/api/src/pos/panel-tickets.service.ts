@@ -52,6 +52,7 @@ export const EVENT_LABEL: Record<string, string> = {
   SET_NOTE: 'Kalem notu',
   SET_INFO: 'Kişi / müşteri adı',
   SET_WAITER: 'Garson atandı',
+  SET_WAITER_HANDOVER: 'Garson devredildi',
   SET_STAGE: 'Masa durumu',
   SET_TICKET_NOTE: 'Adisyon notu',
   TAKEOVER: 'Adisyon devralındı',

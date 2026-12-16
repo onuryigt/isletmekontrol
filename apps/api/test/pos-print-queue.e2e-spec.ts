@@ -188,6 +188,11 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
     const codes = [];
     for (const id of ids) codes.push((await settled(id, (x) => x.status === 'FAILED')).errorCode);
     expect(codes).toEqual(['PAPER_OUT', 'OFFLINE', 'TIMEOUT']);
+    const filtered = (await S.admin().get('/pos/print-jobs')
+      .query({ branchId: S.A.branchId, status: 'FAILED', errorCode: 'PAPER_OUT' })
+      .expect(200)).body.items;
+    expect(filtered.map((x: { id: string }) => x.id)).toContain(ids[0]);
+    expect(filtered.every((x: { errorCode: string }) => x.errorCode === 'PAPER_OUT')).toBe(true);
     const first = await job(ids[0]);
     expect(first).toMatchObject({
       retrying: true,

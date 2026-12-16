@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { device, deviceHeaders, ring } from '../deviceScreen';
 import { connectLive } from '../liveStream';
 
+const FULL_REFRESH_MS = 30_000;
+
 export interface Item {
   id: string; name: string; quantity: number; version: number; status: string; note?: string;
   detail: { name: string }[]; changeNote?: string; voidReason?: string;
@@ -37,7 +39,7 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
   const audible = useRef(sound);
   audible.current = sound;
   useEffect(() => {
-    let stopped = false, busy = false, repeat = false, cursor = 0;
+    let stopped = false, busy = false, repeat = false, full = true, cursor = 0;
     let previous: State | undefined;
     let reconcile = false;
     let recovered = 0;
@@ -52,7 +54,8 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
       busy = true;
       const query = new URLSearchParams({ view: done ? 'done' : 'active' });
       if (station) query.set('stationId', station);
-      if (cursor && !disconnected) query.set('since', String(cursor));
+      if (cursor && !disconnected && !full) query.set('since', String(cursor));
+      full = false;
       try {
         const comparing = reconcile;
         const page = await device.get<State>('/pos/kds/state?' + query);
@@ -83,14 +86,23 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
         setReceived(lastAt);
         setError(null);
       } catch (err) {
-        if (!stopped) setError(err);
+        if (!stopped) {
+          full = true;
+          setError(err);
+        }
       } finally {
         busy = false;
         if (repeat) { repeat = false; void refresh(); }
       }
     }
+    function refreshFull() {
+      full = true;
+      void refresh();
+    }
     reload.current = refresh;
     void refresh();
+    // Silinen veya zaman penceresinden çıkan kartlar delta yanıtında bulunmayabilir.
+    const snapshots = setInterval(refreshFull, FULL_REFRESH_MS);
     const close = connectLive({
       path: '/pos/kds/stream', headers: deviceHeaders, idleMs: 8000,
       onStatus(status) {
@@ -103,6 +115,7 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
           poll = setInterval(refresh, 6000);
         }
         if (status === 'live') {
+          if (disconnected) full = true;
           clearInterval(poll);
           poll = undefined;
           disconnected = false;
@@ -110,9 +123,9 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
         }
       },
       onEvent(e) { if (e.type === 'hello' || e.type === 'kitchen') void refresh(); },
-      onFatal(err) { stopped = true; clearInterval(poll); setData(undefined); setError(err); },
+      onFatal(err) { stopped = true; clearInterval(poll); clearInterval(snapshots); setData(undefined); setError(err); },
     });
-    return () => { stopped = true; close(); clearInterval(poll); };
+    return () => { stopped = true; close(); clearInterval(poll); clearInterval(snapshots); };
   }, [station, done]);
   return { data, error, offline, received, reload, notice, dismiss: () => notify('') };
 }

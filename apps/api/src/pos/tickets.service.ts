@@ -213,7 +213,8 @@ export function ticketView(t: TicketRow) {
     partyId: t.partyId,
     partyName: t.partyId ? (names[t.partyId] ?? null) : null,
     /** Adisyon kapatılabilir: açık, ürünü var, kalan 0 ve bekleyen ödeme yok. */
-    canClose: t.status === 'OPEN' && active.length > 0 && sums.pending === 0 && sums.paid === pricing.total,
+    canClose: t.status === 'OPEN' && active.length > 0 && sums.pending === 0 && sums.paid === pricing.total &&
+      !t.payments.some(p => p.status === 'PENDING_DEVICE_VOID'),
     refundAttempts: t.refunds.filter(r => !r.saleId && refundParts(r).some(p => p.status !== 'SUCCESS')).map(r => ({
       id: r.id, seq: r.seq, amount: r.amount, status: refundInProgress(r) ? 'PENDING' : 'FAILED', payments: r.payments,
     })),
@@ -784,8 +785,8 @@ export class PosTicketsService {
     if (after.refunds.length) ticket = await this.get(ctx, id);
     if (ticket.version !== base.ticket.version) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: ticket.tableId, version: ticket.version });
     if (ticket.status !== base.ticket.status && ticket.tableId) this.events.publish(ctx.branchId, { type: 'floor' });
-    if (refundIssues.length) {
-      const isPending = ticket.refundAttempts.some(r => r.id === after.refunds[0].refundId && r.status === 'PENDING');
+    const isPending = after.refunds.length > 0 && ticket.refundAttempts.some(r => r.id === after.refunds[0].refundId && r.status === 'PENDING');
+    if (isPending || refundIssues.length) {
       throw new ConflictException({
         statusCode: 409, code: isPending ? 'POS_REFUND_PENDING' : 'POS_REFUND_FAILED',
         message: isPending ? 'Cihaz iadesi sonuçlandırılamadı. Yeniden göndermeden önce cihaz işlemlerini kontrol edin.' : 'Cihaz iadeyi reddetti.',
@@ -889,13 +890,14 @@ export class PosTicketsService {
     });
   }
 
-  /** Cihazda iptal sonucu: onaylanırsa ödeme silinir; değilse başarılıya döner ve 409 PAYMENT_VOID_FAILED. */
+  /** Belirsiz cihaz iptali koruma altında kalır. Kesin ret başarılı ödemeye döner. */
   private async settleVoid(ctx: StaffCtx, id: string, paymentId: string, r: TerminalResult): Promise<TicketView> {
     const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
       const t = await this.load(tx, ctx, id);
       const p = t.payments.find((x) => x.id === paymentId);
-      if (!p || p.status !== 'PENDING_DEVICE_VOID') return { ticket: ticketView(t), ok: true };
+      if (!p || p.status !== 'PENDING_DEVICE_VOID') return { ticket: ticketView(t), decision: 'done' } as const;
+      if (r.outcome === 'TIMEOUT' || r.outcome === 'PENDING') return { ticket: ticketView(t), decision: 'pending' } as const;
       const now = new Date();
       const ok = r.outcome === 'APPROVED';
       if (ok) await voidPaymentRow(tx, ctx, p, { at: now, reason: p.voidReason, note: p.voidNote, approvalId: null });
@@ -904,9 +906,16 @@ export class PosTicketsService {
       const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
       await finishTotals({ tx, ctx, t, ticketData, settings: cfg.settings, now, effects: { menu: false, floor: false, others: [] } }, pricingOf(t).total);
       await this.commit(tx, ctx, t, ticketData, { clientOpId: null, type: 'PAYMENT_VOID_RESULT', payload: { paymentId, name: p.name, amount: p.amount, outcome: r.outcome, ...(r.failureCode ? { failureCode: r.failureCode } : {}) }, amount: ok ? null : -p.amount });
-      return { ticket: ticketView(await this.load(tx, ctx, id)), ok };
+      return { ticket: ticketView(await this.load(tx, ctx, id)), decision: ok ? 'done' : 'failed' } as const;
     });
-    if (!res.ok) {
+    if (res.decision === 'pending') {
+      throw new ConflictException({
+        statusCode: 409, code: 'PAYMENT_VOID_PENDING',
+        message: 'Cihaz ödeme iptalini doğrulamadı. Yeni işlem yapmadan önce cihaz kayıtlarını kontrol edin.',
+        ticket: res.ticket,
+      });
+    }
+    if (res.decision === 'failed') {
       this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
       throw new ConflictException({ statusCode: 409, code: 'PAYMENT_VOID_FAILED', message: `Ödeme cihazda iptal edilemedi${r.message ? `: ${r.message}` : ''}; ödeme geçerli kaldı.`, ticket: res.ticket });
     }
@@ -974,12 +983,17 @@ export class PosTicketsService {
   /** Şubenin bekleyen terminal ödemeleri (10 sn'de "Kontrol et", 90 sn'de "Kapat"; QR 60 sn). */
   pendingPayments(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const rows = await tx.posTicketPayment.findMany({
-        where: { status: 'PENDING', ticket: { branchId: ctx.branchId } },
+      const [rows, refunds] = await Promise.all([tx.posTicketPayment.findMany({
+        where: { status: { in: ['PENDING', 'PENDING_DEVICE_VOID'] }, ticket: { branchId: ctx.branchId } },
         include: { ticket: { select: { id: true, number: true, tableId: true, table: { select: { name: true } }, total: true } } },
         orderBy: { createdAt: 'asc' },
         take: 200,
-      });
+      }), tx.posRefund.findMany({
+        where: { branchId: ctx.branchId, saleId: null, payments: { array_contains: [{ status: 'PENDING' }] } },
+        include: { ticket: { select: { number: true, table: { select: { name: true } } } } },
+        orderBy: { createdAt: 'asc' },
+        take: 200,
+      })]);
       const now = Date.now();
       return {
         payments: rows.map((p) => {
@@ -990,6 +1004,7 @@ export class PosTicketsService {
             ticketNumber: p.ticket.number,
             tableName: p.ticket.table?.name ?? null,
             kind: p.kind,
+            status: p.status,
             name: p.name,
             amount: p.amount,
             tip: p.tip,
@@ -998,11 +1013,15 @@ export class PosTicketsService {
             requestedAt: p.requestedAt,
             checkAfter: new Date(at + PENDING_CHECK_AFTER_MS),
             closeAfter: new Date(at + PENDING_CLOSE_AFTER_MS),
-            canCheck: now - at >= PENDING_CHECK_AFTER_MS,
-            canClose: now - at >= PENDING_CLOSE_AFTER_MS,
+            canCheck: p.status === 'PENDING' && now - at >= PENDING_CHECK_AFTER_MS,
+            canClose: p.status === 'PENDING' && now - at >= PENDING_CLOSE_AFTER_MS,
             ...(p.source === 'QR' ? { expiresAt: new Date(at + QR_TIMEOUT_MS) } : {}),
           };
         }),
+        refunds: refunds.map(r => ({
+          id: r.id, ticketId: r.ticketId, ticketNumber: r.ticket.number, tableName: r.ticket.table?.name ?? null,
+          amount: r.amount, createdAt: r.createdAt, byName: r.byName, payments: refundParts(r),
+        })),
       };
     });
   }
@@ -1282,13 +1301,23 @@ export class PosTicketsService {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true, payload: true } });
     if (seen) {
       const ticket = ticketView(await this.load(tx, ctx, seen.ticketId));
-      const payload = seen.payload as { refundId?: string } | null;
+      const payload = seen.payload as { refundId?: string; paymentId?: string; device?: boolean } | null;
       const attempt = seen.type === 'REFUND' && ticket.refundAttempts.find(row => row.id === payload?.refundId);
       if (attempt) {
         throw new ConflictException({
           statusCode: 409, code: attempt.status === 'PENDING' ? 'POS_REFUND_PENDING' : 'POS_REFUND_FAILED',
           message: attempt.status === 'PENDING' ? 'Cihaz iadesi henüz tamamlanmadı.' : 'Cihaz iadeyi reddetti.', ticket,
         });
+      }
+      if (seen.type === 'PAYMENT_VOID' && payload?.device) {
+        const payment = ticket.payments.find(p => p.id === payload.paymentId);
+        if (payment?.status === 'PENDING_DEVICE_VOID' || payment?.status === 'SUCCESS') {
+          const pending = payment.status === 'PENDING_DEVICE_VOID';
+          throw new ConflictException({
+            statusCode: 409, code: pending ? 'PAYMENT_VOID_PENDING' : 'PAYMENT_VOID_FAILED',
+            message: pending ? 'Cihaz ödeme iptalini henüz doğrulamadı.' : 'Ödeme cihazda iptal edilemedi.', ticket,
+          });
+        }
       }
       return { ticket, duplicate: true, ...addedLines(seen) };
     }
@@ -1325,7 +1354,7 @@ export class PosTicketsService {
     const live = active;
     const top = active.filter((l) => !l.parentLineId);
     const effects = { menu: false, floor: false, others: [] as { id: string; tableId: string | null; version: number }[] };
-    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && editable ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
+    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
     if (POS4_COMMANDS.has(dto.type)) {
@@ -1471,7 +1500,15 @@ export class PosTicketsService {
         payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName } };
         break;
       }
+      case 'SET_WAITER_HANDOVER':
       case 'SET_WAITER': {
+        if (dto.type === 'SET_WAITER_HANDOVER') {
+          if (!ctx.access.coversBranch('POS_ASSIGN_WAITER', { id: ctx.branchId, businessId: ctx.businessId })) throw new ForbiddenException({ code: 'POS_ASSIGN_NOT_ALLOWED', message: 'Toplu devir yetkiniz yok.' });
+          if (held) throw lockedError(t, held);
+          if (t.payingAt || t.payments.some(p => p.status === 'PENDING' || p.status === 'PENDING_DEVICE_VOID') || t.refunds.some(refundInProgress)) {
+            throw new ConflictException({ code: 'PAYMENT_PENDING', message: 'Ödeme veya iade işlemi süren adisyon devredilemez.' });
+          }
+        }
         if (!dto.membershipId) throw bad('POS_COMMAND_INVALID', 'Personeli seçin.');
         if (dto.membershipId !== ctx.membershipId && !ctx.access.coversBranch('POS_ASSIGN_WAITER', { id: ctx.branchId, businessId: ctx.businessId })) {
           throw new ForbiddenException({ statusCode: 403, code: 'POS_ASSIGN_NOT_ALLOWED', message: 'Masayı başka personele atama yetkiniz yok.' });

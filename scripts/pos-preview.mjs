@@ -8,13 +8,14 @@ if (process.env.NODE_ENV === 'production' || !process.argv[2]) {
 }
 const { deviceToken } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 if (!/^ipt_[\w.-]+$/.test(deviceToken)) throw new Error('Deneme terminali anahtarı geçersiz.');
-const host = process.env.CODEX_PREVIEW_HOST;
-process.env.API_URL = 'http://127.0.0.1:3101';
+const mac = process.env.POS_MAC_DEMO === '1';
+const host = mac ? undefined : process.env.CODEX_PREVIEW_HOST;
+process.env.API_URL = mac ? 'http://127.0.0.1:34191' : 'http://127.0.0.1:3101';
 process.chdir(fileURLToPath(new URL('../apps/web/', import.meta.url)));
 await preview({
   preview: {
     host: host ? '0.0.0.0' : '127.0.0.1',
-    port: 3000,
+    port: mac ? 34190 : 3000,
     strictPort: true,
     allowedHosts: host ? [host] : [],
   },
@@ -22,7 +23,7 @@ await preview({
     name: 'pos-deneme',
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (req.method !== 'GET' || !['/', '/deneme'].includes(req.url)) return next();
+        if (req.method !== 'GET' || !['/', '/deneme'].includes(req.url?.split('?')[0])) return next();
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Referrer-Policy', 'no-referrer');

@@ -700,40 +700,50 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   async tickAccount(accountId: string, now = new Date()): Promise<{ dispatched: number; timedOut: number }> {
-    const { jobs, printers } = await this.db.run({ accountId }, async (tx) => {
-      const jobs = await tx.posPrintJob.findMany({
-        where: {
-          OR: [
-            { status: 'DISPATCHED' },
-            { status: 'FAILED', nextAttemptAt: { lte: now } },
-            {
-              status: 'PENDING',
-              OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
-            },
-          ],
-        },
-        select: { id: true, status: true, errorCode: true, printerId: true },
-        orderBy: { createdAt: 'asc' },
-        take: 500,
-      });
-      const printers = await tx.posPrinter.findMany({
-        where: { id: { in: [...new Set(jobs.map((j) => j.printerId))] } },
-      });
-      return { jobs, printers };
-    });
-    const byId = new Map(printers.map((p) => [p.id, p]));
+    const batchSize = 500;
+    let cursor: { id: string; createdAt: Date } | undefined;
     let dispatched = 0;
     let timedOut = 0;
-    for (const j of jobs) {
-      if (j.status === 'DISPATCHED') {
-        if (await this.timeoutCheck(accountId, j.id, now)) timedOut += 1;
-        continue;
+    let checked = 0;
+    while (checked < batchSize) {
+      const after = cursor;
+      const { jobs, printers } = await this.db.run({ accountId }, async (tx) => {
+        const jobs = await tx.posPrintJob.findMany({
+          where: {
+            OR: [
+              { status: 'DISPATCHED' },
+              { status: 'FAILED', nextAttemptAt: { lte: now } },
+              { status: 'PENDING', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+            ],
+            ...(after ? { AND: [{ OR: [
+              { createdAt: { gt: after.createdAt } },
+              { createdAt: after.createdAt, id: { gt: after.id } },
+            ] }] } : {}),
+          },
+          select: { id: true, createdAt: true, status: true, errorCode: true, printerId: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: batchSize,
+        });
+        const ids = [...new Set(jobs.filter(j => j.status === 'PENDING' && j.errorCode === 'NO_BRIDGE').map(j => j.printerId))];
+        const printers = ids.length ? await tx.posPrinter.findMany({ where: { id: { in: ids } } }) : [];
+        return { jobs, printers };
+      });
+      const byId = new Map(printers.map(p => [p.id, p]));
+      for (const j of jobs) {
+        if (checked >= batchSize) break;
+        const p = byId.get(j.printerId);
+        // Köprüsü hâlâ bulunmayan işler yeni işleri veya zaman aşımı kontrollerini engellemesin.
+        if (j.status === 'PENDING' && j.errorCode === 'NO_BRIDGE' && p && BRIDGE_CONNECTIONS.includes(p.connection) && !p.archivedAt && !this.registry.findForPrinter(p, now.getTime())) continue;
+        checked += 1;
+        if (j.status === 'DISPATCHED') {
+          if (await this.timeoutCheck(accountId, j.id, now)) timedOut += 1;
+        } else {
+          await this.dispatch(accountId, j.id, now);
+          dispatched += 1;
+        }
       }
-      // Köprü hâlâ yoksa satırı yeniden yazmaya gerek yok (her 2 sn'de işlem açmasın).
-      const p = byId.get(j.printerId);
-      if (j.status === 'PENDING' && j.errorCode === 'NO_BRIDGE' && p && BRIDGE_CONNECTIONS.includes(p.connection) && !p.archivedAt && !this.registry.findForPrinter(p, now.getTime())) continue;
-      await this.dispatch(accountId, j.id, now);
-      dispatched += 1;
+      if (jobs.length < batchSize) break;
+      cursor = jobs[jobs.length - 1];
     }
     return { dispatched, timedOut };
   }

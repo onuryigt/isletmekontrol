@@ -42,6 +42,17 @@ describe('Paket panosu', () => {
     fireEvent.click(screen.getByText('Onayla'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({ action: 'approve', minutes: 20 })));
   });
+  it('panel geçmişinde kurye devir ve başarısız teslim adımlarını anlaşılır gösterir', async () => {
+    const { api } = setup(undefined, { ...board, orders: [{ ...row, status: 'HANDOVER', nextActions: ['arrive', 'deliver', 'fail'], timeline: [
+      { action: 'create', at, by: 'Görevli' }, { action: 'handover', at, by: 'Kurye A' }, { action: 'arrive', at, by: 'Kurye A' }, { action: 'fail', at, by: 'Kurye A' }
+    ] }] });
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    fireEvent.click(screen.getByText('İşlem geçmişi'));
+    expect(screen.getByText(/Sipariş alındı/)).toBeInTheDocument();
+    expect(screen.getByText(/Kuryeye teslim edildi/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Teslim başarısız/).length).toBeGreaterThan(0);
+  });
   it('yalnız fiş hatasında istisna penceresi açar', async () => {
     const { api, post } = setup(undefined, { ...board, orders: [{ ...row, status: 'ARRIVED', nextActions: ['deliver'] }] });
     render(<DeliveryScreen {...props} api={api} />);
@@ -86,6 +97,17 @@ describe('Paket panosu', () => {
     fireEvent.click(await screen.findByText('Aynısını tekrarla'));
     expect(post).toHaveBeenCalledWith('/customers', { query: c.phone });
     expect(repeat).toHaveBeenCalledWith(c);
+  });
+  it('panel kanal raporunu tarih aralığıyla indirir', async () => {
+    const { api } = setup(undefined, { ...board, channels: [] });
+    const download = vi.fn().mockResolvedValue({ blob: new Blob(['csv']), filename: 'teslimat.csv' });
+    render(<OrdersPanel api={api.delivery} download={download} />);
+    const dates = await screen.findAllByLabelText(/Başlangıç|Bitiş/);
+    fireEvent.change(dates[0], { target: { value: '2027-01-01' } });
+    fireEvent.change(dates[1], { target: { value: '2027-01-03' } });
+    fireEvent.click(screen.getByText('Kanal raporunu CSV indir'));
+    await waitFor(() => expect(download).toHaveBeenCalledWith('2027-01-01', '2027-01-03'));
+    expect(await screen.findByText(/Kanal performansı · 2027-01-01 – 2027-01-03/)).toBeInTheDocument();
   });
   it('panelde nakit devri ve eksik maliyetli kanal', async () => {
     const { api } = setup(undefined, {

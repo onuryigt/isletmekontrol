@@ -17,7 +17,7 @@ import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } fro
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftDto, SwitchDto } from './delivery.dto';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService } from './orders.service';
-import { board, inbox, panel, qrReport, tables } from './reports';
+import { board, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
 import { adminScope, BranchScope, change, settings, toggle } from './settings';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -33,8 +33,17 @@ export class DeliveryAdminController {
   @Get()
   get(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, panel); }
   @Get('orders')
-  list(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('filter') filter: string, @Query('page') page: string) {
-    return this.run(a, id, (tx, s) => board(tx, s, this.drivers, filter, pageOf(page)));
+  list(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('filter') filter: string, @Query('page') page: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.run(a, id, (tx, s) => board(tx, s, this.drivers, filter, pageOf(page), undefined, false, from, to));
+  }
+  @Get('orders/export')
+  async exportOrders(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string) {
+    const result = await this.run(a, id, async (tx, s) => {
+      const data = await board(tx, s, this.drivers, 'ALL', 0, undefined, false, from, to);
+      const range = 'reportRange' in data && data.reportRange ? data.reportRange : { from: from ?? '', to: to ?? '' };
+      return deliveryChannelCsv('channels' in data ? data.channels ?? [] : [], range.from, range.to);
+    });
+    return new StreamableFile(Buffer.from(result.body, 'utf8'), { type: 'text/csv; charset=utf-8', disposition: `attachment; filename="${result.filename}"` });
   }
   @Get('report')
   report(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, qrReport); }

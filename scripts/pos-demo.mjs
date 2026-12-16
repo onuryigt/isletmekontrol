@@ -4,7 +4,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 if (process.env.POS_DEMO !== 'local' || process.env.NODE_ENV === 'production') {
   throw new Error('Yalnız izole yerel API ile POS_DEMO=local kullanın.');
 }
-const origin = 'http://localhost:3101';
+const origin = process.env.POS_MAC_DEMO === '1' ? 'http://127.0.0.1:34191' : 'http://localhost:3101';
 const email = `pos-demo-${randomBytes(5).toString('hex')}@example.invalid`;
 const password = `Demo-${randomBytes(9).toString('hex')}`;
 const fullName = 'Deneme Kasa Sorumlusu';
@@ -13,7 +13,7 @@ const pin = String(randomInt(1000, 10000));
 
 async function request(method, path, { body, token, accountId, session } = {}) {
   const url = new URL(path, origin);
-  if (url.origin !== origin) throw new Error('Kurulum yalnızca localhost:3101 üzerinde çalışır.');
+  if (url.origin !== origin) throw new Error('Kurulum yalnızca yerel sunucuda çalışır.');
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -85,6 +85,30 @@ async function seed() {
     await admin('PUT', `/pos/areas/${area.id}/layout`, { layoutVersion: area.layoutVersion, fixtures: [], tables });
   }
 
+  let waiterPin;
+  if (process.env.POS_MAC_DEMO === '1') {
+    // Sadece dış posta gönderimi kapalı bağımsız deneme sunucusundaki örnek personel.
+    // Örnek işletmenin yalnızca yerel günlük sürücüsüne yazılan davet öncesi onayı.
+    const { readFileSync } = await import('node:fs');
+    let code;
+    for (let attempt = 0; attempt < 20 && !code; attempt++) {
+      const fakeMailbox = readFileSync('.kasa/kasa.log', 'utf8').split('→ ' + email).at(-1);
+      if (fakeMailbox?.startsWith('\nKonu: E-posta doğrulama')) code = fakeMailbox.match(/kodunuz: (\d+)/)?.[1];
+      if (!code) await new Promise(done => setTimeout(done, 200));
+    }
+    if (!code) throw Error('Deneme hesabının yerel doğrulama postası bulunamadı.');
+    await request('POST','/auth/email/verify',{body:{code},token:signedUp.accessToken});
+    const role = (await admin('GET', '/roles')).find(r => r.name === 'Personel');
+    const invitation = await admin('POST', '/invitations', {
+      email: 'servis-' + randomBytes(6).toString('hex') + '@example.invalid', roleId: role.id, units: [{ branchId }],
+    });
+    const staff = await request('POST', '/invitations/accept', {body: {
+      token: invitation.token, fullName: 'Deneme Garsonu', password: 'Test-' + randomBytes(12).toString('hex'),
+      acceptTerms: true, acceptPrivacyNotice: true,
+    }});
+    do { waiterPin = String(randomInt(1000, 10000)); } while (waiterPin === pin);
+    await admin('PUT', '/pos/staff/' + staff.membershipId + '/pin', {pin: waiterPin});
+  }
   const { membershipId } = await admin('GET', '/me/access');
   await admin('PUT', '/pos/me/pin', { pin });
   const { terminal, pairingCode } = await admin('POST', '/pos/terminals', { branchId, name: 'Deneme Kasa' });
@@ -113,7 +137,7 @@ async function seed() {
   }
 
   console.log(JSON.stringify({
-    email, password, accountId, businessId, branchId, terminalId: terminal.id, fullName, pin,
+    email, password, accountId, businessId, branchId, terminalId: terminal.id, fullName, pin, waiterPin,
     modules: moduleKeys, itemCount, tableCount,
     panelPath: '/giris', terminalPath: '/satis',
     deviceToken,

@@ -54,7 +54,7 @@ it('numaratör temalarında ve mutfak gece kipinde metinler zeminde okunur', () 
   }
 });
 
-it('8 saniye sessizlikte kopar, 6 saniyede tam sorgular ve dönüşte yalnız değişen kartı birleştirir', async () => {
+it('8 saniye sessizlikte kopar, 6 saniyede tam sorgular ve yeniden bağlanınca kartları eşitler', async () => {
   const get = vi.spyOn(device, 'get').mockResolvedValue(state);
   render(<KdsPage />);
   await tick();
@@ -68,9 +68,10 @@ it('8 saniye sessizlikte kopar, 6 saniyede tam sorgular ve dönüşte yalnız de
   await tick(6000);
   expect(get).toHaveBeenCalledTimes(count + 1);
   expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active');
-  get.mockResolvedValue({ ...state, orders: [{ ...order, id: 'ikinci', number: '16' }] });
+  get.mockResolvedValue({ ...state, orders: [order, { ...order, id: 'ikinci', number: '16' }] });
   event('hello');
   await tick();
+  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active');
   expect(screen.queryByText(/Bağlantı yok/)).toBeNull();
   expect(screen.getByText('#15')).toBeVisible();
   expect(screen.getByText('#16')).toBeVisible();
@@ -79,6 +80,20 @@ it('8 saniye sessizlikte kopar, 6 saniyede tam sorgular ve dönüşte yalnız de
   await tick();
   expect(screen.queryByText('#15')).toBeNull();
   expect(screen.getByText('#16')).toBeVisible();
+});
+
+it('canlı akış değişiklik bildirmese bile tam sorgu eski mutfak kartını kaldırır', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  render(<KdsPage />);
+  await tick();
+  expect(screen.getByText('#15')).toBeVisible();
+  get.mockResolvedValue({ ...state, orders: [] });
+  for (let i = 0; i < 5; i++) {
+    event('ping');
+    await tick(6000);
+  }
+  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active');
+  expect(screen.queryByText('#15')).toBeNull();
 });
 
 it('kalem ve seçenekleri gösterir, hazır ve beş saniyelik geri alma doğru sürümle gider', async () => {

@@ -62,6 +62,7 @@ export class Connectivity {
   private lastSuccessAt: number | null = null;
   private slow = false;
   private probing: Promise<void> | null = null;
+  private probeEpoch = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private recomputeTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<(s: ConnSnapshot) => void>();
@@ -143,6 +144,8 @@ export class Connectivity {
   }
 
   setBrowserOnline(on: boolean) {
+    if (this.snap.browserOnline === on) return;
+    this.probeEpoch++;
     this.pending.browserOnline = on;
     this.pending.internet = on ? null : false;
     this.pending.cloud = on ? null : false;
@@ -159,6 +162,7 @@ export class Connectivity {
 
   setTestMode(on: boolean) {
     if (this.snap.testMode === on) return;
+    this.probeEpoch++;
     this.pending.testMode = on;
     if (!on) this.fails = 0;
     this.recompute();
@@ -167,36 +171,44 @@ export class Connectivity {
 
   /** Sağlık yoklaması (aynı anda tek). */
   probeNow(): Promise<void> {
+    if (this.snap.testMode || !this.snap.browserOnline) return Promise.resolve();
     if (this.probing) return this.probing;
-    const run = (async () => {
+    const epoch = this.probeEpoch;
+    // Promise ataması, probe eşzamanlı hata verse de finally'den önce tamamlanır.
+    const run = Promise.resolve().then(async () => {
+      if (epoch !== this.probeEpoch) return;
       const t0 = this.now();
       // Statik siteyi API'den bağımsız dene. Sonucu satış kuyruğunu durdurmaz.
-      if (!this.snap.testMode && this.snap.browserOnline && this.o.internetProbe) {
-        void this.o.internetProbe().catch(() => false).then(ok => {
-          if (this.snap.browserOnline && !this.snap.testMode) {
+      if (this.o.internetProbe) {
+        const probeInternet = this.o.internetProbe;
+        void Promise.resolve().then(probeInternet).catch(() => false).then(ok => {
+          if (epoch === this.probeEpoch) {
             this.pending.internet = ok;
             this.recompute();
           }
         });
       }
       try {
-        if (this.snap.testMode) throw new TypeError('Çevrimdışı deneme kipi');
         // 5xx yalnız hizmet uyarısını etkiler. Sunucuya ulaşılmışsa eşitlemeyi kesme.
-        this.pending.cloud = (await this.o.probe()) !== false;
+        const reachable = (await this.o.probe()) !== false;
+        if (epoch !== this.probeEpoch) return;
+        this.pending.cloud = reachable;
         this.fails = 0;
         this.lastSuccessAt = this.now();
         this.slow = this.now() - t0 > this.o.slowMs;
       } catch {
+        if (epoch !== this.probeEpoch) return;
         this.pending.cloud = false;
         this.fails++;
         this.lastFailureAt = this.now();
-      } finally {
-        this.probing = null;
       }
       this.recompute();
       if (this.fails === 1) this.schedule(this.o.failRetryMs);
       else this.schedule(this.snap.state === 'offline' ? this.o.offlineProbeMs : this.o.onlineProbeMs);
-    })();
+    }).finally(() => {
+      this.probing = null;
+      if (epoch !== this.probeEpoch) void this.probeNow();
+    });
     this.probing = run;
     return run;
   }

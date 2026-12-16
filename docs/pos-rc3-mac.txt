@@ -1,0 +1,34 @@
+İŞLETMEKONTROL   /   MAC DENEME KASASI   /   RC3
+
+1. ZIP'i tamamen açın. Kasa.command ve Uygulama aynı klasörde kalsın.
+2. Kasa.command dosyasına çift tıklayın. İlk kurulumda internet gerekir.
+   macOS dosyayı çalıştırmaya izin vermezse güvenlik ayarlarını kapatmayın.
+   Terminal'de "bash " yazın, dosyayı pencereye sürükleyin, komutu inceleyip Enter'a basın.
+3. Kurulum bitince tarayıcıda http://127.0.0.1:34190/ açılır. Gerekirse bu adresi elle açın.
+4. Deneme Kasa Sorumlusu'nu seçin. Terminal penceresinde o adın yanında yazan
+   dört rakamı girin. Deneme Garsonu farklı bir PIN kullanır.
+5. Kasa açıkken Terminal'i açık tutun. Bitirince Control + C ile kapatın.
+   Tekrar açmak için aynı Kasa.command dosyasını kullanın.
+
+KISA TEST
+Salon'da bir masa açın. Latte ve San Sebastian ekleyin. Nakit ödeme 275 TL,
+300 TL alındığında para üstü 25 TL olmalı. İkinci masaya iki çay ekleyin.
+Böl / diğer ile 1/2 seçip 35 TL nakit, 35 TL deneme kartıyla ödeyin.
+İade ekranında tek çay seçin. İade sonrası X raporunda net ciro 310 TL olmalı.
+Z raporu iş gününü kapatır. Diğer testlerinizi bitirene kadar Z almayın.
+
+Devir için iki farklı masaya ürün ekleyip her birinde Adisyona ekle'ye basın.
+Masa ekranında Adisyonları devret ile kaynak ve hedef personeli seçin.
+İki adisyonun da devredildiğini ve toplamın değişmediğini kontrol edin.
+
+KURULUM VE SINIRLAR
+Bu bir yerel deneme paketidir. Gerçek satış, müşteri verisi, banka kartı veya
+mali belge kullanmayın. ÖKC ile kart terminali simüle edilir, e-posta gönderilmez.
+Node.js 22.22.0 (nodejs.org, SHA-256 kontrolüyle), npm bağımlılıkları, Prisma
+ve yerel PostgreSQL 16 ilk açılışta indirilir. Yönetici yetkisi gerekmez.
+Apple Silicon ve Intel için başlatıcı hazırlanmıştır. Yerel açılış, tarayıcı ve
+ödeme akışı Linux'ta denendi. Gerçek bir Mac'te çalıştırılmadı.
+Veriler, özel anahtarlar ve günlükler Uygulama/.kasa içinde kalır. Açtıktan
+sonra bu klasörü paylaşmayın. Başka bir deneme için orijinal ZIP'i farklı
+klasöre açın ve farklı bir tarayıcı profili kullanın. Aynı anda tek kasa açın.
+Yerel bağlantı noktaları 34190, 34191 ve 34192'dir. Portal hesabı gerekmez.
