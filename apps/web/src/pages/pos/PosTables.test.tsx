@@ -1,3 +1,4 @@
+import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-3 satış ekranı: masa planı, masa açma, kira (kilit) ve devralma,
  * sipariş terminali, canlı akış (olay, yeniden bağlanma, kopma), tükendi.
@@ -280,7 +281,7 @@ describe('masa planı (POS-3)', () => {
     // Kroki: bölüm sekmeleri, masa kartları, aksesuar; dolu masada tutar, garson, kilit.
     expect(await screen.findByRole('tab', { name: /Salon/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Benim masalarım/ })).toBeInTheDocument();
-    expect(screen.getByText('Kasa')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Salon 1' })).toHaveAttribute('title', 'Kadıköy · Salon 1');
     const busy = screen.getByRole('button', { name: /^Masa 2, Açık, ₺45,00, 2 kişi, 45 dk açık, garson Ali Demir, Ali Demir düzenliyor/ });
     expect(busy).toHaveAttribute('data-state', 'OPEN');
     // Açık adisyonlar paneli ve açık toplam.
@@ -332,6 +333,7 @@ describe('masa planı (POS-3)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Devral' }));
     await waitFor(() => expect(api.find('POST', '/pos/tickets/tk-1/lock').some((c) => c.body.takeover)).toBe(true));
     await waitFor(() => expect(screen.queryByText(/salt okunur/i)).not.toBeInTheDocument());
+    await openBasketTools();
     expect(screen.getByRole('button', { name: /^Müşteri/ })).toBeEnabled();
   });
 
@@ -352,6 +354,7 @@ describe('masa planı (POS-3)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
     expect(await screen.findByText(/Bu terminal ödeme almaz/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nakit ile öde' })).not.toBeInTheDocument();
+    await openBasketTools();
     await userEvent.click(screen.getByRole('button', { name: 'Hesap iste' }));
     await waitFor(() => expect(cmds).toHaveLength(1));
     expect(cmds[0].body).toMatchObject({ type: 'SET_STAGE', stage: 'BILL', version: 1 });
@@ -394,11 +397,12 @@ describe('masa planı (POS-3)', () => {
     }
   });
 
-  it('bar profili hızlı satışla açılır; KDS rolündeki terminalde satış yerine rol ekranı', async () => {
+  it('bar profili hızlı satışla açılır ve masa planına dönüş sunar', async () => {
     renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([])));
     expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Masalar' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Paket servis' })).toHaveAttribute('href', '/satis/paket');
+    const cart = within(screen.getByRole('complementary', { name: 'Adisyon' }));
+    expect(cart.getByRole('button', { name: 'Ödeme ekranı' })).toBeDisabled();
   });
 
   it('mutfak ekranı rolündeki terminal satış yapmaz', async () => {
@@ -409,7 +413,8 @@ describe('masa planı (POS-3)', () => {
 
   it('tükendi penceresi ürün ve seçeneği işaretler; paket yeniden okunur', async () => {
     const api = renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([]), { 'PUT /pos/stock-outs': { ok: true, out: true, name: 'Çay' } }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Tükendi' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /tükendi/i }));
     const dlg = await screen.findByRole('dialog', { name: 'Tükenen ürünler' });
     const before = api.find('GET', '/pos/menu/terminal').length;
     await userEvent.click(within(dlg).getByRole('switch', { name: 'Çay tükendi' }));

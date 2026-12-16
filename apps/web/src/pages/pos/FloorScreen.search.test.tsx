@@ -14,7 +14,10 @@ describe('masa araması', () => {
     const floor = { areas: [area], quickTickets: [] } as unknown as FloorView;
     const onTable = vi.fn();
     render(<FloorScreen floor={floor} loading={false} error={null} now={Date.now} settings={DEFAULT_SETTINGS} membershipId="m" onRetry={() => {}} onTable={onTable} onTicket={() => {}} onClean={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'Masalar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kroki' })).toBeEnabled();
     const search = screen.getByRole('textbox', { name: /Masa ara/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Görünüm ve filtreler' }));
     expect(screen.getByText(/1\/2 dolu/)).toHaveTextContent('Açık hesap');
     fireEvent.change(search, { target: { value: 'Masa' } });
     fireEvent.click(screen.getByRole('button', { name: /^Boş · 1$/ }));

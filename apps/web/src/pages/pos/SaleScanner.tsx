@@ -1,3 +1,4 @@
+import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import CameraAltOutlinedIcon from '@mui/icons-material/CameraAltOutlined';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -80,8 +81,8 @@ export function SaleScanner({ market, setMarket, read }: ReturnType<typeof useMa
   }, [open, read]);
 
   return <>
-    <Button size="small" aria-pressed={market} variant={market ? 'contained' : 'text'} onClick={() => setMarket(!market)}>
-      {t('Market QR', 'Retail QR')}
+    <Button size="small" aria-label={t('Market QR', 'Retail QR')} title={t('Market QR', 'Retail QR')} aria-pressed={market} variant={market ? 'contained' : 'text'} onClick={() => setMarket(!market)}>
+      <QrCodeScannerIcon fontSize="small" />
     </Button>
     {reader() && !!navigator.mediaDevices?.getUserMedia && <IconButton aria-label={t('Kamerayla tara', 'Scan with camera')}
       onClick={() => { setError(false); setTorch(undefined); setOpen(true); }}><CameraAltOutlinedIcon /></IconButton>}

@@ -91,7 +91,7 @@ describe('çevrimdışı satış (POS-10a)', () => {
 
     // Yeniden açılış: terminal bilgisi, paket ve kuyruk cihazdan; hata ekranı yok.
     renderPos(srv, { signedIn: true, factory });
-    expect(await screen.findByText('Kadıköy · Kasa 1')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Kasa 1' })).toHaveAttribute('title', 'Kadıköy · Kasa 1');
     expect(screen.queryByText('Satış ekranı açılamadı')).not.toBeInTheDocument();
     expect(await within(await screen.findByRole('list', { name: 'Kalemler' })).findByRole('button', { name: /^Çay, 1 adet, ₺15,00, kuyrukta/ })).toBeInTheDocument();
     expect(await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/)).toBeInTheDocument();
@@ -223,7 +223,9 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
     expect(await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 1 işlem/)).toBeInTheDocument();
     expect([...srv.tickets.values()][0].lines).toHaveLength(1); // sunucuda uygulandı
-    await userEvent.click(within(await screen.findByRole('list', { name: 'Kalemler' })).getByRole('button', { name: 'Çay kalemini sil' }));
+    const lines = within(await screen.findByRole('list', { name: 'Kalemler' }));
+    await userEvent.click(lines.getByRole('button', { name: 'Çay araçları' }));
+    await userEvent.click(lines.getByRole('button', { name: 'Çay kalemini sil' }));
     expect(await indicator(/kuyrukta 2 işlem/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Kalemler' })).not.toBeInTheDocument();
     lose = false;

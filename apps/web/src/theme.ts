@@ -19,8 +19,7 @@ declare module '@mui/material/styles' {
   }
 }
 
-export function makeTheme(mode: ColorMode): Theme {
-  const t = tokensFor(mode);
+export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): Theme {
   const dark = mode === 'dark';
   const status = (main: string, soft: string) => ({ main, light: soft, dark: main, contrastText: dark ? t.bg : '#FFFFFF' });
 
@@ -28,7 +27,7 @@ export function makeTheme(mode: ColorMode): Theme {
     palette: {
       mode,
       ds: t,
-      primary: { main: t.button, dark: dark ? '#D6D4CE' : '#33312E', light: t.ink2, contrastText: t.buttonText },
+      primary: { main: t.button, dark: t === tokensFor(mode) ? (dark ? '#D6D4CE' : '#33312E') : (dark ? '#64E7BF' : '#005A43'), light: t.ink2, contrastText: t.buttonText },
       secondary: { main: t.ink2, contrastText: t.surface },
       info: status(t.accent, t.accentSoft),
       success: status(t.good, t.goodSoft),

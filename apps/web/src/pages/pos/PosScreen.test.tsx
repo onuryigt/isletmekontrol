@@ -1,3 +1,4 @@
+import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -386,7 +387,7 @@ describe('satış ekranı (/satis)', () => {
 
     // Satış
     const cay = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
-    expect(screen.getByText('Kadıköy · Kasa 1')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Kasa 1' })).toHaveAttribute('title', 'Kadıköy · Kasa 1');
     expect(screen.getByLabelText('Personel: Ayşe Yılmaz')).toBeInTheDocument();
     await userEvent.click(cay);
     await waitFor(() => expect(server.commands).toHaveLength(1));
@@ -583,6 +584,7 @@ describe('satış ekranı (/satis)', () => {
     server.routes['GET /pos/tickets/t1'] = () => server.ticket;
     renderPos(server.routes, { signedIn: true });
     await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await openBasketTools();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Beklet' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Beklet' }));
     expect(await screen.findByText(/Adisyon #12 bekletildi/)).toBeInTheDocument();
@@ -597,6 +599,7 @@ describe('satış ekranı (/satis)', () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });
     await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await openBasketTools();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Temizle' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Temizle' }));
     const confirm = await screen.findByRole('dialog', { name: 'Adisyon temizlensin mi?' });
@@ -697,6 +700,7 @@ describe('satış ekranı (/satis)', () => {
       expect(await within(lines).findByText('+ Yulaf sütü')).toBeInTheDocument();
 
       // Not penceresi.
+      await openLineTools('Latte (Orta)');
       await userEvent.click(screen.getByRole('button', { name: 'Latte (Orta) notu' }));
       const note = await screen.findByRole('dialog', { name: 'Latte (Orta) · not' });
       await userEvent.click(within(note).getByRole('button', { name: 'Acılı' })); // çıkar
@@ -768,6 +772,7 @@ describe('satış ekranı (/satis)', () => {
       expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺380,00');
 
       // Düzenle: özetten açılır, bileşenler dolu; içeceğe geçilir.
+      await openLineTools('Öğle menüsü');
       await userEvent.click(screen.getByRole('button', { name: 'Öğle menüsü seçimlerini düzenle' }));
       const edit = await screen.findByRole('dialog', { name: 'Öğle menüsü' });
       expect(within(edit).getByRole('region', { name: 'Menü özeti' })).toBeInTheDocument();

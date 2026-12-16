@@ -1,3 +1,4 @@
+import { useRegister } from './RegisterWorkspace';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
@@ -94,19 +95,34 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
   const current = pending.filter(r => r.ticketId === ticketId);
   const list = tab === 0 ? current : tab === 1 ? rows.filter(r => r.own) : pending;
   const close = () => { setOpen(undefined); setError(''); };
+  const register = useRegister();
+  const setPendingCount = register?.setPending;
+  useEffect(() => {
+    setPendingCount?.(pending.length);
+    return () => setPendingCount?.(0);
+  }, [pending.length, setPendingCount]);
   const waiting = current.length ? t('Onay bekliyor', 'Pending') : t('Onaylar', 'Approvals');
-  return <>
-    {!delivery && !ticketId && <SubscriptionNotice api={api} online={online} onFatal={onFatal} />}
-    <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', display: { xs: 'flex', sm: 'grid' }, overflowX: { xs: 'auto', sm: 'visible' }, gridTemplateColumns: { sm: 'repeat(5,minmax(0,1fr)) auto' }, bgcolor: 'background.paper', '& button': { minHeight: 48, minWidth: 44, flex: '0 0 auto', fontSize: 13, px: { xs: 1.5, sm: 0.5 }, lineHeight: 1.15, whiteSpace: 'nowrap' } }}>
-      <Button color="inherit" disabled={!onFloor} aria-label={t('Masalar sekmesi', 'Tables tab')} onClick={onFloor}>{t('Masalar', 'Tables')}</Button>
-      <Button color="inherit" onClick={() => { loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>
-      <Button color="inherit" onClick={() => { loadWork(); setOpen('shift'); }}> <span aria-hidden>QR&nbsp;</span>{t('Mesai', 'Shift')} {work && work.present + '/' + work.onBreak}</Button>
-      <Button color="inherit" disabled={!online} aria-current={delivery ? 'page' : undefined} onClick={onDelivery ?? (() => shellNav.go('/satis/paket'))}>{t('Paket servis', 'Delivery')}</Button>
-      <Button color={pending.length ? 'warning' : 'inherit'} onClick={() => { setTab(current.length ? 0 : pending.some(r => r.canDecide) ? 2 : 1); setOpen('approvals'); if (online) void refresh(); }}>
+  const navigation = <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', display: { xs: 'flex', sm: 'grid' }, overflowX: { xs: 'auto', sm: 'visible' }, gridTemplateColumns: { sm: 'repeat(5,minmax(0,1fr)) auto' }, bgcolor: 'background.paper', '& button': { minHeight: 48, minWidth: 44, flex: '0 0 auto', fontSize: 13, px: { xs: 1.5, sm: 0.5 }, lineHeight: 1.15, whiteSpace: 'nowrap' } }}>
+      <Button color="inherit" disabled={!onFloor} aria-label={t('Masalar sekmesi', 'Tables tab')} onClick={() => { register?.openTools(false); onFloor?.(); }}>{t('Masalar', 'Tables')}</Button>
+      <Button color="inherit" onClick={() => { register?.openTools(false); loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>
+      <Button color="inherit" onClick={() => { register?.openTools(false); loadWork(); setOpen('shift'); }}> <span aria-hidden>QR&nbsp;</span>{t('Mesai', 'Shift')} {work && work.present + '/' + work.onBreak}</Button>
+      <Button color="inherit" disabled={!online} aria-current={delivery ? 'page' : undefined} onClick={() => { register?.openTools(false); if (onDelivery) onDelivery(); else shellNav.go('/satis/paket'); }}>{t('Paket servis', 'Delivery')}</Button>
+      <Button color={pending.length ? 'warning' : 'inherit'} onClick={() => { register?.openTools(false); setTab(current.length ? 0 : pending.some(r => r.canDecide) ? 2 : 1); setOpen('approvals'); if (online) void refresh(); }}>
         {waiting} {pending.length}
       </Button>
       <LanguagePicker compact />
-    </Stack>
+    </Stack>;
+  return <>
+    {!delivery && !ticketId && <SubscriptionNotice api={api} online={online} onFatal={onFatal} />}
+    {register && !delivery ? (
+      <Dialog open={register.tools} onClose={() => register.openTools(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{t('Personel ve onaylar', 'Staff and approvals')}</DialogTitle>
+        <DialogContent sx={{ '& nav': { display: 'flex', flexDirection: 'column', alignItems: 'stretch' }, '& nav > button': { justifyContent: 'flex-start', px: 1.5, fontSize: 15 } }}>
+          {navigation}
+        </DialogContent>
+        <DialogActions><Button onClick={() => register.openTools(false)}>{t('Kapat', 'Close')}</Button></DialogActions>
+      </Dialog>
+    ) : navigation}
     <ConnectionNotice />
     {notice && <Alert sx={{ position: 'fixed', top: 4, right: 4, zIndex: 1200 }} onClose={() => setNotice('')}>{notice}</Alert>}
     <Dialog open={!!open} onClose={close} fullWidth>

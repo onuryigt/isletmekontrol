@@ -1,3 +1,4 @@
+import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-10b: çevrimdışı nakit ödeme (docs/pos-cevrimdisi.md §8, §14, §15):
  * kuyruğa yazılan nakit ödeme ve para üstü, "Kapandı (kuyrukta)", diğer
@@ -24,6 +25,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     renderPos(srv, { signedIn: true });
     await userEvent.click(await screen.findByRole('button', { name: /^Tost, ₺/ }));
     await waitFor(() => expect(srv.applied).toHaveLength(1));
+    await openBasketTools();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Beklet' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Beklet' }));
     const [ticket] = srv.tickets.values();
@@ -61,6 +63,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(screen.getByRole('tab', { name: 'Sepet · 1' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Paket servis (İnternet gerekli)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Paket servis' })).toBeDisabled();
+    await openBasketTools();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Beklet' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Beklet' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));

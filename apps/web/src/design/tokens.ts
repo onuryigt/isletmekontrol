@@ -143,3 +143,17 @@ export const POS_KDS_NIGHT = { bg: '#10161D', surface: '#202A36', ink: '#FFFFFF'
  * Seçilen renk sunucuda #RRGGBB olarak saklanır.
  */
 export const POS_TILE_COLORS = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D28D9', '#0E7490', '#BE185D', '#5C5A55'] as const;
+
+/** Kasa, panelden bağımsız olarak aydınlık ve loş servis alanlarına uyarlanır. */
+export const registerTokens = (mode: ColorMode): DesignTokens => mode === 'dark' ? {
+  ...darkTokens, bg: '#111314', surface: '#1B2022', surface2: '#252C30', line: '#303436', line2: '#43494B',
+  ink: '#F8FAFA', ink2: '#C2C9C9', ink3: '#A2ABAB', button: '#36DBAB', buttonText: '#062A20',
+  accent: '#52E2B7', accentSoft: '#173A32', good: '#52E2B7', goodSoft: '#173A32', series1: '#36DBAB',
+} : {
+  ...lightTokens, bg: '#F3F6F5', surface2: '#F6F9F8', button: '#007759', accent: '#006E51',
+  accentSoft: '#DBF6ED', good: '#007759', goodSoft: '#E0F6ED', series1: '#007759',
+};
+
+export const registerActions = {
+  panel: '#202D34', ink: '#13242D', cash: '#BCEACA', card: '#B9D9FF', payment: '#FFC483',
+} as const;

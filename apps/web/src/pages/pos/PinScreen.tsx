@@ -4,6 +4,7 @@ import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import LockIcon from '@mui/icons-material/Lock';
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { Alert, Box, Button, ButtonBase, Link, Stack, Typography, useMediaQuery } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -25,7 +26,7 @@ import { useClock } from './hooks';
 import { NO_RECORD_TEXT, type OfflineAvailability } from './offline/offlinePin';
 import { MoreMenu, PANEL_HELP, shellNav } from './PosShell';
 import { SUPPORT_PHONE } from '../../config';
-import { displayNumberSx, Initials, useFocusRing } from './ui';
+import { displayNumberSx, Initials, srOnly, useFocusRing } from './ui';
 
 export const PIN_MIN = 4;
 export const PIN_MAX = 6;
@@ -108,20 +109,25 @@ export function PinScreen({
     setTarget(next.current);
   }
   let recent: string[] = [];
-  try { recent = JSON.parse(localStorage.getItem('ik.pos.recent.' + home.terminal.id) ?? '[]'); } catch { /* İlk kullanım. */ }
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem('ik.pos.recent.' + home.terminal.id) ?? '[]');
+    if (Array.isArray(saved)) recent = [...new Set(saved.filter((id): id is string => typeof id === 'string'))];
+  } catch { /* İlk kullanım. */ }
   const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
   const direct = !!directLogin && home.staff.length > 1;
+  const padCard = { width: '100%', maxWidth: 440, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: 4, p: { xs: 2, sm: 3 }, display: 'grid', justifyItems: 'center' };
+  const staffPicker = <StaffPicker staff={home.staff} recent={recent} onPick={setSelected} offline={offline} />;
 
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
       <VersionBanner occupied={false} minimum={home.minimumVersion} />
-      <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 1.5, sm: 4 }, py: { xs: 1, sm: 2 }, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
-        <Box component="img" src="/icons/icon.svg" alt={t("Satış terminali", "Sales terminal")} width={40} height={40} />
+      <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 1.5, sm: 4 }, py: { xs: 1, sm: 1.75 }, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+        <Box component="img" src="/icons/icon.svg" alt={t('Satış terminali', 'Sales terminal')} width={44} height={44} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
             {home.terminal.businessName}
           </Typography>
-          <Typography variant="body2" color="text.secondary" noWrap>
+          <Typography variant="body2" color={ds.ink2} noWrap>
             {home.terminal.branchName} · {home.terminal.name}
           </Typography>
         </Box>
@@ -140,44 +146,35 @@ export function PinScreen({
       </Box>
       {offline?.active && (
         <Alert severity="warning" icon={<CloudOffOutlinedIcon />} role="status" sx={{ borderRadius: 0, alignItems: 'center' }}>
-          <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. Satış sürer, işlemler kuyruğa yazılır.', 'Only previous users of this device can sign in. Sales will be queued.')}
+          <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. İşlemler bağlantı gelene kadar bekler.', 'Only previous users of this device can sign in. Sales will be queued until the connection returns.')}
         </Alert>
       )}
       {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
       {api && target === 'shift' && <AttendanceCode api={api} />}
-      <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: { xs: 2, sm: 2, lg: 4 } }}>
+      <Stack sx={{ flex: 1, alignItems: 'center', justifyContent: 'safe center', gap: { xs: 2, md: 3 }, px: { xs: 1.5, sm: 3 }, py: { xs: 2, md: 4 } }}>
         {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
-        {!selected && recent.length > 0 && <Stack alignItems="center">
-          <Typography>{t('Son kullanıcılar', 'Recent users')}</Typography>
-          <Stack direction="row" flexWrap="wrap">{recent.map(id => {
-            const person = home.staff.find(m => m.membershipId === id);
-            return person && <Button key={id} sx={{ minHeight: 48 }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => setSelected(person)}>{person.name}</Button>;
-          })}</Stack>
-        </Stack>}
         {selected ? (
-          <PinPad
-            staff={selected}
-            onBack={home.staff.length > 1 ? () => setSelected(null) : undefined}
-            submitPin={(pin) => login(selected.membershipId, pin)}
-            autoLength={selected.pinLength ?? null}
-            onSession={enter}
-            onFatal={onFatal}
-            offline={offline}
-          />
+          <Box component="section" aria-label={t('Personel PIN girişi', 'Staff PIN sign-in')} sx={padCard}>
+            <PinPad
+              staff={selected}
+              onBack={home.staff.length > 1 ? () => setSelected(null) : undefined}
+              submitPin={(pin) => login(selected.membershipId, pin)}
+              autoLength={selected.pinLength ?? null}
+              onSession={enter}
+              onFatal={onFatal}
+              offline={offline}
+            />
+          </Box>
         ) : direct && !offline?.active ? (
-          <Box sx={{ width: '100%', maxWidth: 1180, display: 'grid', gap: { xs: 4, md: 5 }, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 360px' }, alignItems: 'start' }}>
-            <Box sx={{ order: { xs: 2, md: 1 } }}>
-              <StaffPicker staff={home.staff} onPick={setSelected} offline={offline} />
-            </Box>
-            <Box component="section" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')} sx={{ order: { xs: 1, md: 2 }, justifySelf: 'center', width: '100%', maxWidth: 380, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '18px', p: { xs: 2, sm: 2.5 } }}>
-              <PinPad title={t("PIN'inizi girin", 'Enter your PIN')} subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={enter} onFatal={onFatal} />
+          <Box sx={{ width: '100%', maxWidth: 960, display: 'grid', gap: { xs: 2, md: 3 }, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) minmax(340px, 420px)' }, alignItems: 'start', justifyItems: 'center' }}>
+            {staffPicker}
+            <Box component="section" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')} sx={padCard}>
+              <PinPad subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={enter} onFatal={onFatal} />
             </Box>
           </Box>
-        ) : (
-          <StaffPicker staff={home.staff} onPick={setSelected} offline={offline} />
-        )}
+        ) : staffPicker}
         {api && target !== 'shift' && <TerminalQr api={api} onSession={enter} />}
-      </Box>
+      </Stack>
       <HelpFooter />
       <Box component="nav" aria-label="Terminal" sx={{ position: 'sticky', bottom: 0, bgcolor: ds.surface, display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', borderTop: '1px solid ' + ds.line }}>
         {(['floor', 'tasks', 'shift', 'delivery'] as const).map(key =>
@@ -211,7 +208,7 @@ function HelpFooter() {
   );
 }
 
-function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Staff): void; offline?: PinOfflineInfo }) {
+function StaffPicker({ staff, recent, onPick, offline }: { staff: Staff[]; recent: string[]; onPick(s: Staff): void; offline?: PinOfflineInfo }) {
   const ds = useDs();
   const ring = useFocusRing();
   const { t, language } = useLanguage();
@@ -222,57 +219,68 @@ function StaffPicker({ staff, onPick, offline }: { staff: Staff[]; onPick(s: Sta
       </Alert>
     );
   }
+  const recentStaff = recent.flatMap(id => staff.find(({ membershipId }) => membershipId === id) ?? []);
   return (
-    <Box sx={{ width: '100%', maxWidth: 880 }}>
-      <Typography variant="h4" component="h2" textAlign="center" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, letterSpacing: '-0.02em', mb: 3 }}>
+    <Box component="section" aria-label={t('Personel seçimi', 'Staff selection')} sx={{ width: '100%', maxWidth: 540, borderRadius: 4, bgcolor: ds.surface, border: `1px solid ${ds.line}`, p: { xs: 2, sm: 3 } }}>
+      <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontSize: { xs: 27, sm: 32 }, fontWeight: 720, lineHeight: 1.15 }}>
         {t('Kim satış yapıyor?', 'Who is selling?')}
       </Typography>
-      <Box component="ul" aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(140px, 100%), 200px))', justifyContent: 'center' }}>
+      <Typography sx={{ color: ds.ink2, mt: 0.75, mb: 2.5 }}>{t("Adınızı seçin ve PIN'inizi girin.", 'Select your name, then enter your PIN.')}</Typography>
+      {recentStaff.length > 0 && (
+        <Stack spacing={0.5} sx={{ mb: 2 }}>
+          <Typography variant="body2" sx={{ color: ds.ink2 }}>{t('Son kullanıcılar', 'Recent users')}</Typography>
+          <Stack direction="row" gap={1} flexWrap="wrap">
+            {recentStaff.map(person => (
+              <Button key={person.membershipId} variant="outlined" sx={{ minHeight: 44, color: ds.ink, borderColor: ds.line2, ...ring }} aria-label={t('Hızlı geçiş ', 'Switch to ') + person.name} onClick={() => onPick(person)}>{person.name}</Button>
+            ))}
+          </Stack>
+        </Stack>
+      )}
+      <Box component="ul" aria-label={t('Personel', 'Staff')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
         {staff.map((s) => {
           const avail = offline?.active ? (offline.available[s.membershipId] ?? { ok: false, reason: t('Bu cihazda çevrimdışı kaydı yok', 'No offline profile on this device') }) : null;
           return (
-          <li key={s.membershipId}>
-            <ButtonBase
-              onClick={() => onPick(s)}
-              aria-label={`${s.locked ? `${s.name} (${t('PIN kilitli', 'PIN locked')})` : s.name}${avail ? (avail.ok ? ', ' + t('çevrimdışı girebilir', 'Offline access') : `, ${t('çevrimdışı giremez', 'No offline access')}: ${avail.reason}`) : ''}`}
-              sx={{
-                width: '100%',
-                height: '100%', // aynı satırdaki kartlar eşit boyda (çevrimdışı notu satır sayısı farklı olabilir)
-                minHeight: 132,
-                flexDirection: 'column',
-                justifyContent: 'flex-start',
-                gap: 1.25,
-                p: 2,
-                borderRadius: '14px',
-                bgcolor: ds.surface,
-                border: `1px solid ${ds.line}`,
-                transition: 'border-color .15s, transform .1s',
-                '&:hover': { borderColor: ds.line2 },
-                '&:active': { transform: 'scale(0.98)' },
-                ...ring,
-              }}
-            >
-              <Initials text={s.initials} size={52} muted={s.locked} />
-              <Typography fontWeight={600} sx={{ textAlign: 'center', lineHeight: 1.25 }}>
-                {s.name}
-              </Typography>
-              {s.locked && (
-                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: ds.warn }}>
-                  <LockIcon sx={{ fontSize: 14 }} />
-                  <Typography variant="caption" fontWeight={600}>
-                    {t('PIN kilitli', 'PIN locked')}
+            <li key={s.membershipId}>
+              <ButtonBase
+                onClick={() => onPick(s)}
+                aria-label={`${s.locked ? `${s.name} (${t('PIN kilitli', 'PIN locked')})` : s.name}${avail ? (avail.ok ? ', ' + t('çevrimdışı girebilir', 'Offline access') : `, ${t('çevrimdışı giremez', 'No offline access')}: ${avail.reason}`) : ''}`}
+                sx={{
+                  width: '100%',
+                  minHeight: 64,
+                  justifyContent: 'flex-start',
+                  gap: 1.5,
+                  px: 1.5,
+                  py: 1,
+                  borderRadius: 2.5,
+                  bgcolor: ds.surface2,
+                  border: `1px solid ${ds.line}`,
+                  '&:hover': { borderColor: ds.button },
+                  ...ring,
+                }}
+              >
+                <Initials text={s.initials} size={40} muted={s.locked} />
+                <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                  <Typography fontWeight={650} sx={{ overflowWrap: 'anywhere', lineHeight: 1.25 }}>
+                    {s.name}
                   </Typography>
+                  {s.locked && (
+                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: ds.warn }}>
+                      <LockIcon sx={{ fontSize: 14 }} />
+                      <Typography variant="caption" fontWeight={600}>
+                        {t('PIN kilitli', 'PIN locked')}
+                      </Typography>
+                    </Stack>
+                  )}
+                  {avail && (
+                    <Typography variant="caption" fontWeight={600} sx={{ lineHeight: 1.35, color: avail.ok ? ds.good : ds.ink2 }}>
+                      {avail.ok ? <CheckCircleOutlineIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} /> : <CloudOffOutlinedIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} />}
+                      {avail.ok ? t('Çevrimdışı girebilir', 'Offline access') : avail.reason}
+                    </Typography>
+                  )}
                 </Stack>
-              )}
-              {avail && (
-                // Simge metnin içinde: uzun neden birkaç satıra bölününce simge ilk satırda kalır, metin ortalanır.
-                <Typography variant="caption" fontWeight={600} sx={{ textAlign: 'center', lineHeight: 1.35, color: avail.ok ? ds.good : ds.ink3 }}>
-                  {avail.ok ? <CheckCircleOutlineIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} /> : <CloudOffOutlinedIcon sx={{ fontSize: 14, verticalAlign: '-2px', mr: 0.5 }} />}
-                  {avail.ok ? t('Çevrimdışı girebilir', 'Offline access') : avail.reason}
-                </Typography>
-              )}
-            </ButtonBase>
-          </li>
+                <ChevronRightIcon sx={{ color: ds.ink2, flexShrink: 0 }} />
+              </ButtonBase>
+            </li>
           );
         })}
       </Box>
@@ -284,7 +292,6 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as
 
 function PinPad({
   staff,
-  title,
   subtitle,
   onBack,
   submitPin,
@@ -295,7 +302,6 @@ function PinPad({
 }: {
   /** Adla giriş: kişi; doğrudan girişte yok. */
   staff?: Staff;
-  title?: string;
   subtitle?: string;
   onBack?(): void;
   submitPin(pin: string): Promise<StaffSession>;
@@ -364,49 +370,42 @@ function PinPad({
 
   return (
     // Kısa ekranda (768 px tablet + çevrimdışı şeridi) tuş takımı katlanmanın altına düşmesin: aralık ve tuş boyu küçülür.
-    <Stack alignItems="center" spacing={short ? 1.25 : 2.5} sx={{ width: '100%', maxWidth: 380 }}>
+    <Stack alignItems="center" spacing={short ? 1 : 1.75} sx={{ width: '100%', maxWidth: 380 }}>
       {onBack && (
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
-          <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label={t('Personel seçimine dön', 'Select your name')} sx={{ minHeight: 44 }}>
-            {t('Geri', 'Back')}
+          <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label={t('Personel seçimine dön', 'Select your name')} sx={{ minHeight: 44, px: 1, color: ds.ink2, ...ring }}>
+            {t('Personel seçimine dön', 'Select your name')}
           </Button>
         </Stack>
       )}
-      {staff ? (
-        <>
-          <Initials text={staff.initials} size={64} />
-          <Typography variant="h5" component="h2" fontWeight={700} textAlign="center">
-            {staff.name}
-          </Typography>
-        </>
-      ) : (
-        <Box sx={{ textAlign: 'center' }}>
-          <Typography variant="h5" component="h2" fontWeight={700}>
-            {title}
-          </Typography>
-          {subtitle && (
-            <Typography variant="body2" color="text.secondary">
-              {subtitle}
-            </Typography>
-          )}
-        </Box>
-      )}
-      <Box role="status" aria-live="polite" aria-label={`PIN: ${pin.length} hane girildi`} sx={{ display: 'flex', gap: 1.5, height: 20, alignItems: 'center' }}>
+      <Stack sx={{ width: '100%', gap: 0.5 }}>
+        {staff && <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.75 }}>
+          <Initials text={staff.initials} size={34} />
+          <Typography fontWeight={650} sx={{ overflowWrap: 'anywhere' }}>{staff.name}</Typography>
+        </Stack>}
+        <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontSize: { xs: 26, sm: 30 }, fontWeight: 720, lineHeight: 1.15 }}>
+          {t("PIN'inizi girin", 'Enter your PIN')}
+        </Typography>
+        {subtitle && <Typography variant="body2" color={ds.ink2}>{subtitle}</Typography>}
+      </Stack>
+      <Box role="status" aria-live="polite" aria-atomic="true" aria-label={t(`PIN: ${pin.length} hane girildi`, `PIN: ${pin.length} digits entered`)} sx={{ display: 'flex', gap: 1.5, height: 20, alignItems: 'center' }}>
+        <Box component="span" sx={srOnly}>{t(`${pin.length} hane girildi`, `${pin.length} digits entered`)}</Box>
         {Array.from({ length: autoLength ?? PIN_MAX }, (_, i) => (
           <Box
             key={i}
+            aria-hidden="true"
             sx={{
               width: 14,
               height: 14,
               borderRadius: '50%',
-              border: `2px solid ${i < pin.length ? ds.ink : i < PIN_MIN ? ds.line2 : ds.line}`,
-              bgcolor: i < pin.length ? ds.ink : 'transparent',
+              border: `2px solid ${i < pin.length ? ds.button : i < PIN_MIN ? ds.line2 : ds.line}`,
+              bgcolor: i < pin.length ? ds.button : 'transparent',
               transition: 'background-color .1s',
             }}
           />
         ))}
       </Box>
-      <Box sx={{ minHeight: 48, width: '100%' }}>
+      {(error || (offline?.active && staff && !offline.available[staff.membershipId])) && <Box sx={{ width: '100%' }}>
         {!error && offline?.active && staff && !offline.available[staff.membershipId] && (
           <Alert severity="info" role="note">
             {NO_RECORD_TEXT}
@@ -417,7 +416,7 @@ function PinPad({
             {error}
           </Alert>
         )}
-      </Box>
+      </Box>}
       <Box role="group" aria-label={t('PIN tuş takımı', 'PIN keypad')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25, width: '100%' }}>
         {KEYS.map((k) => {
           const isOk = k === 'ok';
@@ -430,15 +429,16 @@ function PinPad({
               disabled={disabled}
               aria-label={isOk ? t('Giriş', 'Sign in') : isBack ? t('Son haneyi sil', 'Delete last digit') : k}
               sx={{
-                height: 72,
-                '@media (max-height: 860px)': { height: 60 },
-                borderRadius: '14px',
+                height: 66,
+                '@media (max-height: 860px)': { height: 54 },
+                borderRadius: 2.5,
                 fontFamily: FONT_DISPLAY,
                 fontSize: isOk ? 18 : 28,
                 fontWeight: isOk ? 700 : 600,
-                bgcolor: isOk ? ds.button : ds.surface,
+                bgcolor: isOk ? ds.button : ds.surface2,
                 color: isOk ? ds.buttonText : ds.ink,
                 border: `1px solid ${isOk ? ds.button : ds.line}`,
+                '&:hover': { borderColor: ds.button },
                 transition: 'background-color .1s, transform .08s',
                 '&:active': { transform: 'scale(0.97)' },
                 '&.Mui-disabled': { opacity: isOk || isBack ? 0.45 : 1 },
@@ -450,10 +450,10 @@ function PinPad({
           );
         })}
       </Box>
-      <Typography variant="caption" color="text.secondary" textAlign="center">
+      <Typography variant="caption" color={ds.ink2} textAlign="center">
         {autoLength
-          ? t(`PIN ${autoLength} hanedir. Son hanede kendiliğinden girilir. Klavyeden de yazabilirsiniz.`, 'Enter your {n}-digit PIN to sign in automatically.').replace('{n}', String(autoLength))
-          : t('PIN 4–6 hanedir. Klavyeden de yazabilirsiniz. Enter ile girin.', 'Enter a 4–6 digit PIN and press Enter.')}
+          ? t(`${autoLength} haneli PIN tamamlanınca giriş yapılır.`, 'Enter your {n}-digit PIN to sign in automatically.').replace('{n}', String(autoLength))
+          : t('4–6 hane yazın ve Giriş’e dokunun veya Enter’a basın.', 'Enter 4–6 digits, then tap Sign in or press Enter.')}
       </Typography>
     </Stack>
   );

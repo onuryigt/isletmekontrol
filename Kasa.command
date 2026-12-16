@@ -27,7 +27,7 @@ if [ ! -f "$base/ready-$machine" ] || [ ! -d node_modules/.prisma/client ]; then
   npm ci --no-audit --no-fund --include=dev
   npm install --no-audit --no-fund --prefix "$base" "@embedded-postgres/darwin-$machine@16.16.0-beta.19"
   npm run prisma:generate -w apps/api
-  if [ ! -f apps/api/dist/main.js ] || [ ! -f apps/web/dist/index.html ]; then npm run build; fi
+  if [ ! -f apps/api/dist/main.js ] || [ ! -f apps/web/dist/index.html ]; then VITE_POS_DEMO=1 npm run build; fi
   touch "$base/ready-$machine"
 fi
 node scripts/pos-mac.mjs

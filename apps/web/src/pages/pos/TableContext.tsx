@@ -107,6 +107,8 @@ export function TableFooter({
   onSave,
   basket,
   onClear,
+  layout = 'primary',
+  emphasize = false,
 }: {
   busy: boolean;
   readOnly: boolean;
@@ -118,11 +120,13 @@ export function TableFooter({
   onSave(): void;
   basket?: boolean;
   onClear(): void;
+  layout?: 'primary' | 'tools';
+  emphasize?: boolean;
 }) {
   const { t } = useLanguage();
   const ds = useDs();
-  return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr)', gap: 1, mt: 1 }}>
+  if (layout === 'tools') return (
+    <Stack direction="row" gap={0.5} flexWrap="wrap">
       <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, minHeight: 44 }}>
         {t('Temizle', 'Clear')}
       </Button>
@@ -137,9 +141,17 @@ export function TableFooter({
       >
         {billRequested ? t('Hesap istendi', 'Bill requested') : t('Hesap iste', 'Request bill')}
       </Button>
-      <Button variant="contained" color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy} title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`} aria-label={basket ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`} sx={{ minHeight: 48, whiteSpace: 'normal', px: 0.5 }}>
-        {basket ? t('Adisyona ekle', 'Add to ticket') : t('Kaydet', 'Save')}
-      </Button>
-    </Box>
+    </Stack>
+  );
+  return (
+    <Button variant={emphasize ? 'contained' : 'outlined'} color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy}
+      title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`}
+      aria-label={basket && !readOnly ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}
+      sx={{
+        minHeight: 48, borderColor: ds.line2, fontWeight: 700, px: 0.75,
+        ...(emphasize ? { bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' } } : {}),
+      }}>
+      {basket && !readOnly ? t('Siparişi gönder', 'Send order') : t('Kaydet', 'Save')}
+    </Button>
   );
 }

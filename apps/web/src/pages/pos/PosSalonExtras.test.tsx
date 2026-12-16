@@ -1,3 +1,4 @@
+import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-3 geriye dönük düzeltmeler, satış ekranı (Kardo çizelgesi §2.5):
  * masa aç + 1 ürün + kaydet dokunuş sayısı (D3-4), kişi sayısı zorunluyken
@@ -268,6 +269,7 @@ describe('adisyona sonradan ad (D3-7)', () => {
     const t = ticketRoutes({ guestCount: 2 });
     renderPos(baseRoutes(cfgOf({ askGuestCount: false, askCustomerName: false }), () => floorOf([table({})]), t.routes));
     await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    await openBasketTools();
     await userEvent.click(await screen.findByRole('button', { name: 'Adisyona ad ver' }));
     const dlg = await screen.findByRole('dialog', { name: 'Kişi sayısı ve müşteri' });
     await userEvent.type(within(dlg).getByLabelText(/Müşteri adı/), 'Mehmet Bey');
@@ -460,6 +462,7 @@ describe('masa açılışı ve cihaz ayarları (D3-4, D3-7, C·P3-18)', () => {
     const t = ticketRoutes();
     renderPos(baseRoutes(cfgOf({ hideSoftKeyboard: true, askGuestCount: false }), () => floorOf([table({})]), t.routes));
     await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+    await openBasketTools();
     await userEvent.click(await screen.findByRole('button', { name: 'Adisyona ad ver' }));
     const field = screen.getByRole('textbox', { name: /Müşteri adı/ }) as HTMLInputElement;
     expect(field).toHaveAttribute('inputmode', 'none');

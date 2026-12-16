@@ -1,3 +1,4 @@
+import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 /**
  * POS-4 satış ekranı: kayda geçmiş kalemin iptali ve yerinde yönetici onayı,
  * sebep/açıklama zorunluluğu, indirim penceresi, ikram ve toplam dökümü,
@@ -400,13 +401,14 @@ async function openTable1(api: ReturnType<typeof fakeApi>) {
   await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
   expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
   await waitFor(() => expect(api.find('GET', '/pos/terminal/ops').length).toBeGreaterThan(0));
-  await screen.findByRole('button', { name: 'Adisyon işlemleri' });
+  await screen.findByRole('button', { name: 'Sepet araçları' });
 }
 
 describe('adisyon işlemleri (POS-4)', () => {
   it('ödenmiş adedi iptal ve zayi seçimine katmaz', async () => {
     const srv = opsServer({ lines: [line({ quantity: 2, paidQuantity: 1, paidAmount: 1500 })] });
     await openTable1(renderPos(srv.routes));
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     expect(within(dlg).getByLabelText('İptal edilecek tutar')).toHaveTextContent('₺15,00');
@@ -420,6 +422,7 @@ describe('adisyon işlemleri (POS-4)', () => {
 
     // Kayda geçmiş kalemde "sil" iptal penceresini açar.
     expect(screen.getByLabelText('Kayda geçti')).toBeInTheDocument();
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     expect(within(dlg).getByRole('button', { name: 'İptal' })).toHaveAttribute('aria-pressed', 'true');
@@ -458,6 +461,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer({ noteRequiredFor: 'Yere düştü / döküldü' });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     await userEvent.click(within(dlg).getByRole('button', { name: /^İptal et/ }));
@@ -487,6 +491,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer({ cfg: cfgOf({ noteOnVoid: true }) });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
@@ -497,6 +502,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer({ ops: baseOps({ policy: { ...baseOps().policy, allowedDiscountRates: [10, 20] } }) });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
     const menu = await screen.findByRole('dialog', { name: 'Çay' });
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'İndirim' }));
@@ -532,6 +538,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer({ lines: [line({ quantity: 2 }), line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })] });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Tost');
     await userEvent.click(screen.getByRole('button', { name: 'Tost işlemleri' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Tost' })).getByRole('menuitem', { name: /^İkram/ }));
     const dlg = await screen.findByRole('dialog', { name: 'Tost: ikram' });
@@ -544,12 +551,14 @@ describe('adisyon işlemleri (POS-4)', () => {
     const row = (await screen.findByText('İkram', { selector: '.MuiChip-label' })).closest('li')!;
     expect(within(row).getByLabelText('Liste tutarı ₺60,00')).toBeInTheDocument();
     expect(within(row).getByText('₺0,00')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Toplam dökümü' }));
     const totals = screen.getByRole('definition', { name: 'İkram' });
     expect(totals).toHaveTextContent('−₺60,00');
     expect(screen.getByRole('definition', { name: 'Ara toplam' })).toHaveTextContent('₺90,00');
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺30,00');
 
     // Adisyon menüsü: servis ücreti uygula → dökümde görünür.
+    await openBasketTools();
     await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Servis ücreti uygula/ }));
     expect(await screen.findByRole('definition', { name: 'Servis ücreti' })).toHaveTextContent('+₺3,00');
@@ -577,6 +586,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer();
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openBasketTools();
     await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa birleştir/ }));
     const pick = await screen.findByRole('dialog', { name: 'Hangi adisyonla birleştirilsin?' });
@@ -619,6 +629,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     window.dispatchEvent(new Event('offline'));
     try {
+      await openLineTools('Çay');
       await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
       const menu = await screen.findByRole('dialog', { name: 'Çay' });
       expect(within(menu).getByText(/^İnternet gerekli: bu işlem sunucu kararı ister/)).toBeInTheDocument();
@@ -647,6 +658,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
 
     // Dolu masa: sunucu 409 TABLE_OCCUPIED → "#40 ile birleştir".
+    await openBasketTools();
     await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa taşı/ }));
     pick = await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' });
@@ -665,6 +677,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer();
     const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, notePresets: [{ id: 'n1', text: 'Acele' }] } });
     await openTable1(api);
+    await openBasketTools();
     await userEvent.click(await screen.findByRole('button', { name: 'Adisyon notu ekle' }));
     const dlg = await screen.findByRole('dialog', { name: 'Adisyon #41: not' });
     await userEvent.click(within(dlg).getByRole('button', { name: 'Acele' }));
@@ -698,6 +711,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     const srv = opsServer();
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openBasketTools();
     await userEvent.click(screen.getByRole('button', { name: 'Temizle' }));
     const dlg = await screen.findByRole('dialog', { name: 'Adisyon #41: iptal' });
     expect(within(dlg).getByLabelText('İptal edilecek tutar')).toHaveTextContent('₺30,00');
@@ -722,6 +736,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     await openTable1(api);
     expect(screen.getByLabelText('Promosyon Happy hour, −₺6,00')).toBeInTheDocument();
     expect(screen.getByLabelText('Liste tutarı ₺30,00')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Toplam dökümü' }));
     expect(screen.getByRole('definition', { name: 'Promosyon' })).toHaveTextContent('−₺6,00');
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺24,00');
     // Elle indirim düğmesi yok: promosyon kaldırılamaz; neden açıklaması katlanır.
@@ -731,6 +746,7 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(within(notes).getByText(/Saat dışında/)).toBeInTheDocument();
     expect(within(notes).getByText(/uygulanmadı/)).toBeInTheDocument();
 
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
@@ -761,6 +777,7 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     const srv = opsServer({ approval: ['VOID_LINE'] });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
@@ -778,6 +795,7 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     const srv = opsServer({ approval: ['VOID_LINE'], noApprover: true });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
@@ -792,6 +810,7 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     const srv = opsServer({ ops, lines: [line({ discount: { type: 'AMOUNT', value: 500, amount: 500, name: null, reason: 'Deneme', byName: null } })] });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
     const menu = within(await screen.findByRole('menu', { name: 'Çay işlemleri' }));
     expect(menu.queryByRole('menuitem', { name: /^İkram/ })).toBeNull();
@@ -925,6 +944,7 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Masa 3, Açık/ }));
     expect(await screen.findByRole('heading', { name: 'Masa 3 · #41' })).toBeInTheDocument();
     await waitFor(() => expect(api.find('GET', '/pos/terminal/ops').length).toBeGreaterThan(0));
+    await openBasketTools();
     await userEvent.click(await screen.findByRole('button', { name: 'Adisyon işlemleri' }));
     const menu = await screen.findByRole('dialog', { name: 'Adisyon işlemleri' });
     const undo = within(menu).getByRole('menuitem', { name: 'Masa taşımayı geri al (Masa 1)' });
@@ -946,6 +966,7 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     };
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Toplam dökümü' }));
     expect(screen.getByRole('definition', { name: 'Kalem indirimleri' })).toHaveTextContent('−₺5,00');
     expect(screen.getByRole('definition', { name: 'Adisyon indirimi' })).toHaveTextContent('−₺2,50');
     expect(screen.getByText('Adisyon indirimi (%10)')).toBeInTheDocument();
@@ -1053,6 +1074,7 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     const srv = opsServer({ kalem: true, lines: [line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000, sent: false, createdAt: new Date().toISOString() })] });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Tost');
     await userEvent.click(screen.getByRole('button', { name: 'Tost kalemini sil' }));
     expect(await screen.findByText(/1 × Tost çıkarıldı\./)).toBeInTheDocument();
     expect(screen.getByText(/· \d sn/)).toBeInTheDocument();
@@ -1066,6 +1088,7 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     const srv = opsServer({ kalem: true, undoError: 'POS_UNDO_EXPIRED' });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay kalemini iptal et' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
@@ -1151,6 +1174,7 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     const srv = opsServer({ ops });
     const api = renderPos(srv.routes);
     await openTable1(api);
+    await openLineTools('Çay');
     await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
     const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });

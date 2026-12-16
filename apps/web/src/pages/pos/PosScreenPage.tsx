@@ -1,3 +1,4 @@
+import { RegisterWorkspace } from './RegisterWorkspace';
 /**
  * /satis: tam ekran satış terminali (POS-1). Panel kabuğunun dışında çalışır;
  * kişi oturumu yoktur. Akış: eşleme (cihaz anahtarı) → PIN (personel oturumu)
@@ -42,7 +43,7 @@ export function PosScreenPage() {
   const { fetchImpl, token } = useSession();
   const { data: access } = useAccess();
   return <PanelMember.Provider value={token ? access?.membershipId : null}>
-    <PosScreen fetchImpl={fetchImpl} />
+    <RegisterWorkspace><PosScreen fetchImpl={fetchImpl} /></RegisterWorkspace>
   </PanelMember.Provider>;
 }
 

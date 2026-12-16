@@ -13,7 +13,7 @@ async function run() {
     const page = await browser.newPage({ viewport: { width: 1366, height: 860 }, locale: 'tr-TR', timezoneId: 'Europe/Istanbul' });
     page.setDefaultTimeout(15000);
     const button = name => page.getByRole('button', { name, exact: typeof name === 'string' }).first();
-    const label = text => page.getByText(text, { exact: true }).first();
+    const label = text => page.getByText(text, { exact: true }).filter({ visible: true }).first();
     const click = name => button(name).click();
     async function snapshot(name) {
       if (process.env.POS_SCREENSHOTS) {
@@ -26,14 +26,19 @@ async function run() {
     }, {origin, token: account.deviceToken});
     await page.goto(origin + '/satis');
     try {
+      await label(account.fullName).waitFor();
+      await snapshot('personel');
       await label(account.fullName).click();
+      await snapshot('pin');
       for (const digit of account.pin) await click(digit);
       await label('Salon').click();
       await label('Salon 6').waitFor();
       await snapshot('salon');
+      await click('Görünüm ve filtreler');
       await click(/^Dolu · 0$/);
       await label('Salon 6').waitFor({ state: 'hidden' });
       await click(/^Dolu · 0$/);
+      await click('Görünüm ve filtreler');
       await label('Salon 2').click();
       await click('Masayı aç');
       await label('Latte').waitFor();
@@ -48,6 +53,7 @@ async function run() {
       await label('₺275,00').waitFor();
       console.log('İki ürün bağlantı kesikken kaydedildi ve kuyruk boşaldı');
       await snapshot('sepet');
+      if (process.env.POS_SCREENSHOTS) await page.waitForTimeout(7500);
       for (const width of [390, 1024, 1366]) {
         const height = width === 1024 ? 768 : 860;
         await page.setViewportSize({ width, height });
@@ -71,7 +77,8 @@ async function run() {
       await label('Çay').click();
       await label('Çay').click();
       await label('₺70,00').waitFor();
-      await click('Ödeme ekranı');
+      await click(/Ödeme (al|ekranı)/);
+      await snapshot('odeme');
       await label('1/2').click();
       await click('Nakit ile öde');
       await click(/Ödemeyi al/);

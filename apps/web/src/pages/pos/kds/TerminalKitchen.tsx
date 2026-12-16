@@ -213,10 +213,12 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
     if (kind === 'MESSAGE') write('');
   }, 'İş kuyruğa alındı.');
   return <>
-    <Row>
+    <Box data-ticket-secondary><Row>
       <Button variant="outlined" onClick={() => toggle(true)}>Mutfak ve fiş</Button>
       {ticket && <Button startIcon={<PrintOutlinedIcon />} disabled={busy || disabled} onClick={() => command({ type: 'PRINT_BILL' })}>Hesap yazdır</Button>}
       <DrawerShortcut />
+    </Row></Box>
+    <Row>
       {print && <small>Bekliyor {print.pending} · Basıldı {print.printed} · Hata {print.failed}</small>}
       {(print?.noBridge || !!status?.warnings.length) && <strong role="alert">{print?.noBridge ? 'Köprü yok · Mutfağa gitmedi' : status?.warnings[0]}</strong>}
       {print?.failures.map(f => <strong key={f.id}>{f.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · ' + f.printerName : f.errorCode}</strong>)}

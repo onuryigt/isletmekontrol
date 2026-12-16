@@ -63,7 +63,7 @@ describe('A01 · satış terminali', () => {
   });
   it('A·S-02/05,09 · doğrudan hızlı satış adresi ve sayfa yolu', async () => {
     mount('/satis?ekran=hizli');
-    expect(await screen.findByLabelText('Sayfa yolu')).toHaveTextContent('Satış › Hızlı satış');
+    expect(await screen.findByLabelText('Sayfa yolu')).toHaveTextContent('Şube › Hızlı satış');
     expect(location.search).toContain('ekran=hizli');
   });
   it.each([['tasks','Görevler'], ['shift','QR mesai'], ['approvals','Onay talepleri']])('A·S-02/09 · %s penceresini adresten açar', async (tool, title) => {

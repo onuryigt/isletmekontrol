@@ -136,12 +136,20 @@ function TileImage({ src, alt, color }: { src: string; alt: string; color: strin
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
-      <Box aria-hidden data-testid="tile-image-fallback" sx={{ height: 72, borderRadius: '8px', bgcolor: color, color: 'common.white', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 24 }}>
+      <Box aria-hidden data-testid="tile-image-fallback" sx={{ height: 116, bgcolor: color, color: 'common.white', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 24 }}>
         {alt.slice(0, 1).toLocaleUpperCase('tr')}
       </Box>
     );
   }
-  return <Box component="img" src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} sx={{ display: 'block', width: '100%', height: 72, objectFit: 'cover', borderRadius: '8px' }} />;
+  return <Box component="img" src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} sx={{ display: 'block', width: '100%', height: 116, objectFit: 'cover' }} />;
+}
+
+/** Demo görselleri yalnız yerel demo modunda kullanılır. */
+export function demoImagePosition(name: string): string | undefined {
+  if (import.meta.env.VITE_POS_DEMO !== '1') return undefined;
+  const names = ['Çay', 'Latte', 'Limonata', 'Izgara köfte', 'Tavuk dürüm', 'Mercimek çorbası', 'San Sebastian', 'Sütlaç'];
+  const index = names.findIndex((n) => n.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'));
+  return index < 0 ? undefined : `${(index % 4) * 100 / 3}% ${index < 4 ? 0 : 100}%`;
 }
 
 /** Görselin tam adresi (API göreli yol döner). */
@@ -168,12 +176,11 @@ export function CategoryRail({
       aria-label="Kategoriler"
       sx={{
         bgcolor: ds.surface,
-        borderRight: { md: `1px solid ${ds.line}` },
-        borderBottom: { xs: `1px solid ${ds.line}`, md: 0 },
+        borderBottom: `1px solid ${ds.line}`,
         overflow: 'auto',
         minHeight: 0,
         display: 'flex',
-        flexDirection: { xs: 'row', md: 'column' },
+        flexDirection: 'row',
         gap: 0.75,
         p: 1,
       }}
@@ -189,16 +196,15 @@ export function CategoryRail({
               flex: 'none',
               justifyContent: 'flex-start',
               gap: 1.25,
-              minHeight: 52,
+              minHeight: 44,
               px: 1.5,
-              borderRadius: '10px',
+              borderRadius: '8px',
               textAlign: 'left',
               fontWeight: active ? 700 : 500,
               fontSize: 15,
               color: active ? ds.ink : ds.ink2,
               bgcolor: active ? ds.surface2 : 'transparent',
-              border: `1px solid ${active ? ds.line2 : 'transparent'}`,
-              boxShadow: active ? `inset 4px 0 0 ${c.color}` : 'none',
+              boxShadow: active ? `inset 0 -3px 0 ${ds.button}` : 'none',
               '&:hover': { bgcolor: ds.surface2 },
               ...ring,
             }}
@@ -343,7 +349,7 @@ export function CatalogPane({
           const soldOut = !!item.soldOut;
           const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
             : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
-          const hasImage = !!(showImages && item.imageUrl);
+          const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
           const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
           return (
             <Box component="li" key={item.id} sx={{ position: 'relative' }}>
@@ -398,20 +404,16 @@ export function CatalogPane({
                   alignItems: 'stretch',
                   justifyContent: 'space-between',
                   textAlign: 'left',
-                  gap: 1,
-                  p: 1.5,
-                  pl: 2,
+                  gap: 0,
+                  p: 0,
+                  overflow: 'hidden',
                   borderRadius: '12px',
                   bgcolor: ds.surface,
-                  ...(!hasImage && { '@supports (background: color-mix(in srgb, red, blue))': {
-                    backgroundColor: `color-mix(in srgb, ${color} ${count ? 10 : 4}%, ${ds.surface})`,
-                  } }),
-                  border: `1px solid ${count ? ds.line2 : ds.line}`,
-                  boxShadow: `inset 5px 0 0 ${color}`,
+                  border: 0,
                   transition: 'transform .08s, border-color .15s',
-                  '&:hover': { borderColor: ds.line2 },
+                  '&:hover': { bgcolor: ds.surface2 },
                   '&:active': { transform: 'scale(0.97)' },
-                  '&.Mui-disabled': { opacity: 0.5, boxShadow: `inset 5px 0 0 ${ds.line2}` },
+                  '&.Mui-disabled': { opacity: 0.6 },
                   ...ring,
                 }}
               >
@@ -425,30 +427,33 @@ export function CatalogPane({
                     Tükendi{count > 0 ? ` · ${qtyText(count)}` : ''}
                   </Box>
                 )}
-                <Box>
-                  {hasImage && item.imageUrl && (
-                    <Box sx={{ mb: 0.75 }}>
-                      <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
+                <Box sx={{ width: '100%' }}>
+                  {item.imageUrl && showImages ? (
+                    <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
+                  ) : demoPosition ? (
+                    <Box aria-hidden sx={{ width: '100%', aspectRatio: '1.45', overflow: 'hidden', display: 'grid', alignItems: 'center',
+                      '&::before': { content: '""', width: '100%', aspectRatio: '1', gridArea: '1/1', backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demoPosition },
+                      gridTemplateRows: 'minmax(0, 1fr)' }} />
+                  ) : (
+                    <Box aria-hidden sx={{ height: 116, bgcolor: ds.surface2, display: 'grid', placeItems: 'center', color: ds.ink2, fontSize: 32, fontWeight: 700 }}>
+                      {item.name.slice(0, 1).toLocaleUpperCase('tr')}
                     </Box>
                   )}
-                  {!hasImage && (cat || item.code) && (
-                    <Typography variant="caption" sx={{ color: ds.ink2, display: 'block', fontWeight: 700, letterSpacing: '0.025em', lineHeight: 1.2, mb: 0.5, pr: count || soldOut ? 4 : 0 }} noWrap>
-                      {[cat, item.code].filter(Boolean).join(' · ')}
-                    </Typography>
-                  )}
+                  <Box sx={{ px: 1.25, pt: 1 }}>
                   <Typography
                     sx={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25, pr: count || soldOut ? 3.5 : 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
                   >
                     {item.name}
                   </Typography>
                   {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
-                  {hasImage && (cat || item.code) && (
+                  {(cat || item.code) && (
                     <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
                       {[cat, item.code].filter(Boolean).join(' · ')}
                     </Typography>
                   )}
+                  </Box>
                 </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, pr: detail ? 4 : 0 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, px: 1.25, pb: 1, pt: 0.5, pr: detail ? 5.5 : 1.25 }}>
                   <Typography sx={{ ...displayNumberSx, fontSize: 18, whiteSpace: 'nowrap' }}>
                     {fmtMoney(item.price)}
                     {kg && (
@@ -497,15 +502,15 @@ export function CatalogPane({
         })}
       </Box>
     );
-  }, [loading, allItems.length, items, error, query, colors, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText, onDetail]);
+  }, [loading, allItems.length, items, error, query, colors, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText, onDetail, showImages]);
   const showMult = !readOnly && (multiplier != null || !!multiplierDraft);
 
   return (
     <Box component="section" aria-label="Ürün seçimi" sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <Box sx={{ p: 1.5, pb: 1 }}>
+      <Box sx={{ p: 1.5, pb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
         <TextField
           inputRef={searchRef}
-          fullWidth
+          sx={{ flex: '1 1 180px', minWidth: 0 }}
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={onKey}
@@ -529,11 +534,10 @@ export function CatalogPane({
             },
           }}
         />
-      </Box>
       {(showMult || (!readOnly && onOpenMultiplier)) && (
-        <Box sx={{ px: 1.5, pb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           {onOpenMultiplier && (
-            <Button variant="outlined" color="inherit" onClick={onOpenMultiplier} aria-keyshortcuts="*" sx={{ minHeight: 44, borderColor: ds.line2, fontWeight: 700 }}>
+            <Button variant="text" color="inherit" onClick={onOpenMultiplier} aria-keyshortcuts="*" sx={{ minHeight: 44, whiteSpace: 'nowrap', fontWeight: 600 }}>
               × Toplu adet
             </Button>
           )}
@@ -553,6 +557,7 @@ export function CatalogPane({
           </Box>
         </Box>
       )}
+      </Box>
       {parent && subs.length > 0 && onSub && (
         <Box sx={{ px: 1.5 }}>
           <SubcategoryChips parent={parent} subcategories={subs} value={sub ?? null} colors={nav!.colors} onChange={onSub} />
@@ -563,4 +568,4 @@ export function CatalogPane({
   );
 }
 
-const gridSx = { display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gridAutoRows: 'minmax(104px, auto)' } as const;
+const gridSx = { display: 'grid', gap: 1.25, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gridAutoRows: 'minmax(200px, auto)' } as const;

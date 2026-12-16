@@ -1,3 +1,4 @@
+import { openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -81,6 +82,7 @@ async function order() {
 }
 async function treat() {
   await userEvent.click(screen.getByRole('button', { name: /Adisyon 1/ }));
+  await openLineTools('Çay');
   await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
   const item = await screen.findByRole('menuitem', { name: /^İkram/ });
   expect(item).toHaveTextContent('Onay iste');

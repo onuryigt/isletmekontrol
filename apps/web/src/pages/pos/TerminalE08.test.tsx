@@ -1,3 +1,4 @@
+import { openBasketTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -270,6 +271,7 @@ describe('E08 · satış ekranı', () => {
         rewards: [{ lineId: old.id, name: old.name, amount: 1500, cost: 10 }] },
     });
     await open();
+    await openBasketTools();
     await userEvent.click(await screen.findByRole('button', { name: 'Sadakat kullan' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sadakat puanıyla öde' });
     expect(await within(dialog).findByRole('button', { name: /10 puan/ })).toHaveAttribute('aria-pressed', 'true');
@@ -295,7 +297,8 @@ describe('E08 · satış ekranı', () => {
     const api = mount({ 'GET /pos/menu/terminal': { version: 'v', terminal, items: [], categories: [],
       paymentMethods: [{ id: 'sadakat', kind: 'LOYALTY', name: 'Puan' }] } });
     await open();
-    await userEvent.click(screen.getByLabelText('Yazdır'));
+    await openBasketTools();
+    await userEvent.click(screen.getByRole('button', { name: 'Yazdır' }));
     expect(await screen.findByRole('dialog', { name: /Mutfak ve fiş/ })).toBeVisible();
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -346,6 +349,7 @@ describe('E08 · satış ekranı', () => {
     const dialog = await screen.findByRole('dialog', { name: /Ürün iki: iptal/ });
     await userEvent.click(within(dialog).getByRole('button', { name: /^Vazgeç/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(within(row.closest('li')!).getByRole('button', { name: /araçları$/ }));
     await userEvent.click(within(row.closest('li')!).getByText('Tek tek'));
     await userEvent.click(screen.getByText('2 · Ürün iki · Kalemi iptal et'));
     expect(await screen.findByLabelText('Adet: 1')).toBeVisible();

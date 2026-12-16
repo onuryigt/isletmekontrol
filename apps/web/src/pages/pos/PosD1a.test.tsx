@@ -1,3 +1,4 @@
+import { openBasketTools } from './ticketPanelTestTools';
 /**
  * D1a: satış ekranı geriye dönük düzeltmeleri — PIN'le doğrudan giriş ve
  * yardım (D1-11), ⋮ menü ve sürüm (D1-3), önceki adisyonlar (D1-2),
@@ -424,6 +425,7 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     renderPos(s.routes);
     await addTea();
     await screen.findByText(/Bekliyor 0 · Basıldı 0/);
+    await openBasketTools();
     await userEvent.click(screen.getByRole('button', { name: /Örnek kart ile öde/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Bekleyen marş var' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
@@ -433,11 +435,14 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     expect(s.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
   });
 
-  it('hızlı yöntem tek dokunuşla tam tutarı kapatır; paket sırası korunur; kısayol tuşu yönteme gider', async () => {
+  it('hızlı yöntem tek dokunuşla tam tutarı kapatır; diğer hızlı yöntem araçlarda; kısayol tuşu yönteme gider', async () => {
     const s = server();
     renderPos(s.routes);
     await addTea();
-    const buttons = within(screen.getByRole('complementary', { name: 'Adisyon' })).getAllByRole('button', { name: / ile öde/ });
+    const panel = within(screen.getByRole('complementary', { name: 'Adisyon' }));
+    expect(panel.getAllByRole('button', { name: / ile öde/ }).map(b => b.getAttribute('aria-label'))).toEqual(['Nakit ile öde', 'Kredi kartı ile öde']);
+    await openBasketTools();
+    const buttons = panel.getAllByRole('button', { name: / ile öde/ });
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Örnek kart ile öde (tek dokunuşla tam tutar)', 'Nakit ile öde', 'Kredi kartı ile öde']);
     expect(buttons[0]).toHaveAttribute('aria-keyshortcuts', 'F3');
     expect(buttons[1]).toHaveAttribute('aria-keyshortcuts', 'F8');
@@ -520,6 +525,7 @@ describe('ekran klavyesi (D1-12)', () => {
 
   it('müşteri penceresinde de çalışır; ayar kapalıyken sistem klavyesi değişmez', async () => {
     renderPos(server({ cfg: cfgOf({ onScreenKeyboard: true }) }).routes);
+    await openBasketTools();
     await userEvent.click(await screen.findByRole('button', { name: 'Müşteri ekle' }));
     const field = await screen.findByLabelText('Telefon ya da sadakat kart kodu');
     fireEvent.pointerDown(field);

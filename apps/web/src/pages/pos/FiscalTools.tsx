@@ -203,7 +203,7 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
   </Stack>;
 }
 
-export function FiscalTools({id,open}:{id:string;open:boolean}) {
+export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;showBadge?:boolean}) {
   const ctx = useContext(Context);
   const {t} = useLanguage();
   const [show,setShow] = useState(false);
@@ -238,7 +238,7 @@ export function FiscalTools({id,open}:{id:string;open:boolean}) {
     <Button variant="outlined" disabled={busy} onClick={()=>void act({action,...extra})}>{label}</Button>;
   return <Box sx={{px:1,display:'flex',alignItems:'center',flexWrap:'wrap',gap:1}}>
     <Button onClick={()=>setShow(true)}>{t('ÖKC ve belge','Fiscal documents')}</Button>
-    <FiscalBadge id={id}/>
+    {showBadge && <FiscalBadge id={id}/>}
     {open && beat?.mode==='ask' && !show && <Button onClick={()=>setShow(true)}>{t('Gönderim seç','Choose dispatch')}</Button>}
     <Dialog open={show} onClose={()=>setShow(false)} fullWidth maxWidth="xs" sx={{zIndex:theme=>theme.zIndex.modal+3}}>
       <DialogTitle>{t('ÖKC ve satış belgesi','Fiscal documents')}</DialogTitle>

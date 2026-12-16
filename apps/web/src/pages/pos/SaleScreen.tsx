@@ -1,6 +1,6 @@
 import { fmtMoney } from '../../lib/format';
 import { lineNet } from './TicketOpsView';
-import { FiscalTools } from './FiscalTools';
+import { FiscalBadge, FiscalTools } from './FiscalTools';
 /**
  * Satış ekranı: üst çubuk, kategoriler, ürün ızgarası, adisyon. Hızlı
  * (masasız) satışta ve POS-3 ile masadaki adisyonda aynı ekran kullanılır.
@@ -26,7 +26,7 @@ import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
 import { errorCode } from '../../lib/posTicketOps';
 import { type LiveHub } from './floorHooks';
-import { LockBanner, TableContext, TableFooter } from './TableContext';
+import { LockBanner, TableContext } from './TableContext';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import { useLease } from './useLease';
@@ -1317,14 +1317,14 @@ export function SaleScreen({
   return (
     // Kök kapsayıcı: mutlak konumlu (ekran okuyucu) öğeler sayfayı yana genişletmesin.
     <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto auto', gridTemplateColumns: 'minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
-      ...(settings.layout === 'TABLET' && {
-        '& > main': { gridTemplateColumns: 'minmax(0,1fr) min(40vw, 340px)', gridTemplateRows: 'auto minmax(0,1fr)' },
-        '& > main > nav': { gridColumn: '1 / -1', flexDirection: 'row', overflowX: 'auto', maxHeight: 76, '& button': { flexShrink: 0 } },
-        '& > main > aside': { overflowY: 'auto' },
-      }),
-      ...(settings.layout === 'DESKTOP' && {
-        '& > main': { gridTemplateColumns: 'min(17vw, 208px) minmax(0,1fr) min(36vw, 420px)', gridTemplateRows: 'minmax(0,1fr)' },
-        '& > main > nav': { flexDirection: 'column', overflowY: 'auto' },
+      ...(!phone && {
+        '& > main': {
+          gridTemplateColumns: settings.layout === 'TABLET' ? 'minmax(0,1fr) min(42vw, 360px)' : 'minmax(0,1fr) clamp(310px, 31vw, 418px)',
+          gridTemplateRows: 'auto minmax(0,1fr)',
+        },
+        '& > main > nav': { gridColumn: 1, gridRow: 1, minWidth: 0 },
+        '& > main > section': { gridColumn: 1, gridRow: 2, minWidth: 0 },
+        '& > main > aside': { gridColumn: 2, gridRow: '1 / 3', minWidth: 0 },
       }),
       ...(phone && {
         '& button': { minHeight: 48, minWidth: 48 },
@@ -1366,8 +1366,7 @@ export function SaleScreen({
         sx={{
           minHeight: 0,
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', md: '176px minmax(0,1fr) 360px', lg: '208px minmax(0,1fr) 420px' },
-          gridTemplateRows: { xs: 'auto minmax(0,1fr) auto', md: 'minmax(0,1fr)' },
+          minWidth: 0,
         }}
       >
         <CategoryRail
@@ -1468,7 +1467,9 @@ export function SaleScreen({
           </>}
           context={
             <>
-              {ticket.server && !ticket.server.localOnly && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN' && online} />}
+              {ticket.server && !ticket.server.localOnly && (
+                <Box sx={{ px: 2 }}><FiscalBadge id={ticket.server.id} /></Box>
+              )}
               <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen}/>
               {closed && ticket.server && (
                 <ClosedBanner
@@ -1513,6 +1514,10 @@ export function SaleScreen({
                   {tr('Kişi sayısı girilmedi, servis ücreti uygulanmadı.', 'Guest count missing. No service charge applied.')}
                 </Alert>
               )}
+            </>
+          }
+          tools={<>
+            {ticket.server && !ticket.server.localOnly && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN' && online} showBadge={false} />}
               {tableMode && ticket.server && (
                 <TableContext
                   ticket={ticket.server}
@@ -1530,24 +1535,19 @@ export function SaleScreen({
                   }}
                 />
               )}
-            </>
-          }
-          footer={
-            tableMode ? (
-              <TableFooter
-                busy={orderBlocked}
-                readOnly={readOnly}
-                billRequested={!!ticket.server?.billRequestedAt}
-                hasLines={lines.length > 0}
-                canClear={!!ticket.server}
-                afterOrder={settings.afterOrder}
-                onBill={requestBill}
-                basket={!!basket.length}
-                onSave={() => void saveAndLeave()}
-                onClear={askClear}
-              />
-            ) : undefined
-          }
+          </>}
+          tableFooter={tableMode ? {
+            busy: orderBlocked,
+            readOnly,
+            billRequested: !!ticket.server?.billRequestedAt,
+            hasLines: lines.length > 0,
+            canClear: !!ticket.server,
+            afterOrder: settings.afterOrder,
+            onBill: requestBill,
+            basket: !!basket.length,
+            onSave: () => void saveAndLeave(),
+            onClear: askClear,
+          } : undefined}
         />
       </Box>
 

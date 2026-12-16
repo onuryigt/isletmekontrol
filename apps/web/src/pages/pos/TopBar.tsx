@@ -1,3 +1,6 @@
+import { registerActions, registerTokens } from '../../design/tokens';
+import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
+import { useRegister } from './RegisterWorkspace';
 /** Satış ekranının üst çubuğu. */
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import WifiIcon from '@mui/icons-material/Wifi';
@@ -89,6 +92,7 @@ export function TopBar({
   menu?: { label: string; onClick(): void }[];
 }) {
   const ds = useDs();
+  const register = useRegister();
   const now = useClock();
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
   const shell = usePosShell();
@@ -110,37 +114,35 @@ export function TopBar({
       sx={{
         display: 'flex',
         alignItems: 'center',
-        gap: { xs: 1, sm: 1.5 },
-        px: { xs: 1.5, sm: 2 },
-        minHeight: 60,
-        bgcolor: ds.surface,
+        gap: { xs: 0.5, md: 1.25 },
+        px: { xs: 1, md: 2.5 },
+        minHeight: { xs: 56, md: 68 },
+        bgcolor: ds.bg === registerTokens('dark').bg ? registerActions.panel : ds.surface,
         borderBottom: `1px solid ${ds.line}`,
-        flexWrap: 'wrap',
-        py: 0.75,
-        '@media (max-width: 1099.95px)': {
-          columnGap: 0.5, rowGap: 0.25, px: 1, py: 0.5,
-          '& > .pos-title': { flex: '1 1 100px', order: -3 },
-          '& > [aria-keyshortcuts="Alt+L"], & > [aria-haspopup="menu"]': { order: -2, flexShrink: 0 },
-          '& > .pos-clock': { display: 'none' },
-          '& > .pos-user': { minWidth: 48, maxWidth: 48, '& > div:last-child': { display: 'none' } },
-        },
-        '@media (max-width: 759.95px)': {
-          '& > .pos-status': { order: -1 },
-          '& > .pos-user': { display: 'none' },
-        },
+        flexWrap: 'wrap', py: 0.5,
+        '& > .pos-clock': { display: { xs: 'none', lg: 'block' } },
+        '& > .pos-user': { display: { xs: 'none', md: 'flex' } },
+        '& > .pos-title': { flex: '1 1 112px' },
+        '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
+        '& .pos-lock': { minWidth: 44, width: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& span:last-child': { display: 'none' } },
+        '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', lg: 'flex' } },
+        '& .pos-status button': { border: 0, px: 0.75, '& > .MuiTypography-root:first-of-type': { display: { xs: 'none', md: 'inline' } } },
       }}
     >
+      {onFloor ? (
+        <TopButton onClick={onFloor} color="inherit" icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} sx={{ border: '1px solid '+ds.line2, borderRadius: '12px', mr: 0.5 }} />
+      ) : <Box aria-hidden sx={{ display: { xs: 'none', sm: 'grid' }, placeItems: 'center', width: 40, height: 40, borderRadius: '12px', bgcolor: ds.accentSoft, color: ds.accent }}><StorefrontRoundedIcon /></Box>}
       <Box className="pos-title" sx={{ minWidth: 0, mr: 'auto', flex: '1 1 auto' }}>
         <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, lineHeight: 1.2 }}>
-          {branchName} · {terminalName}
+          {trail?.[1] || terminalName}
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
           title={[branchName, terminalName, modeLabel, ...(trail ?? [])].join(' › ')}>
-          {[t('Satış', 'Sales'), modeLabel, ...(trail ?? [])].map((part, i, path) =>
+          {[branchName, modeLabel, ...(trail ?? [])].map((part, i, path) =>
             <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && (trail ? ' › ' : ' / ')}{part}</span>)}
         </Typography>
       </Box>
-      {scanner}
+      {scanner && <Box sx={{ display: 'flex', '& button': { px: 1, minWidth: 44 } }}>{scanner}</Box>}
       {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
       <Box className="pos-status" sx={{ minWidth: 0, maxWidth: '100%', display: 'flex' }}>
       {shell?.status ? <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} internet={connection} /> : connection}
@@ -162,17 +164,16 @@ export function TopBar({
         </Stack>
       )}
       </Box>
-      {online ? (
+      {!register && (online ? (
         <TopButton href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
       ) : (
         // POS-10a: paket servis ve platform siparişleri internet ister (kesikken açılmaz).
         <Box component="span" title={t('İnternet gerekli: paket servis bağlantı gelince açılır.', 'Internet required: delivery opens when back online.')} sx={{ display: 'inline-flex' }}>
           <TopButton disabled color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} aria-label={t('Paket servis (İnternet gerekli)', 'Delivery (internet required)')} />
         </Box>
-      )}
-      {onFloor && <TopButton variant="contained" color="inherit" onClick={onFloor} icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} />}
-      {onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label={t('Tükendi', 'Sold out')} />}
-      {!hideTicketButtons && (
+      ))}
+      {!register && onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label={t('Tükendi', 'Sold out')} />}
+      {!register && !hideTicketButtons && (
         <>
           <TopButton
             variant="outlined"
@@ -190,7 +191,11 @@ export function TopBar({
           <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
-      <Button className="pos-user" color="inherit" onClick={onLock} aria-label={t('Kullanıcı değiştir', 'Switch user')} title={t('Kullanıcı değiştir', 'Switch user')} sx={{ minHeight: 48, gap: 1, px: 0.5 }}>
+      {register && !hideTicketButtons && openCount > 0 && (
+        <TopButton color="inherit" icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
+      )}
+      {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
+      <Button className="pos-user"  color="inherit" onClick={onLock} aria-label={t('Kullanıcı değiştir', 'Switch user')} title={t('Kullanıcı değiştir', 'Switch user')} sx={{ minHeight: 48, gap: 1, px: 0.5 }}>
         <Initials text={staffInitials} size={34} />
         <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.1 }}>
@@ -201,11 +206,14 @@ export function TopBar({
           </Typography>
         </Box>
       </Button>
-      <Typography className="pos-clock" sx={{ ...displayNumberSx, fontSize: 22, px: 1 }} aria-label={t('Saat', 'Clock')}>
+      <Typography className="pos-clock" sx={{ ...displayNumberSx, fontSize: 15, color: ds.ink2, px: 0.5 }} aria-label={t('Saat', 'Clock')}>
         {timeOf(now)}
       </Typography>
-      <TopButton aria-keyshortcuts="Alt+L" variant="contained" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
+      <TopButton className="pos-lock" aria-keyshortcuts="Alt+L" color="inherit" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
       {(shell || !!menu?.length) && <MoreMenu extra={[
+        ...(register && !hideTicketButtons && !openCount ? [{ key: 'open', label: t('Bekleyenler', 'Open tickets'), icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
+        ...(register && onStockOut && !shell?.onStockOut ? [{ key: 'availability', label: t('Tükendi', 'Sold out'), icon: <RemoveShoppingCartOutlinedIcon />, run: onStockOut }] : []),
+        ...(register && online ? [{ key: 'delivery', label: t('Paket servis', 'Delivery'), icon: <LocalShippingOutlinedIcon />, run: onDelivery ?? (() => window.location.assign('/satis/paket')) }] : []),
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
         { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },
       ]} />}

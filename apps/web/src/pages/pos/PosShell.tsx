@@ -1,3 +1,6 @@
+import { useRegister } from './RegisterWorkspace';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
+import ContrastOutlinedIcon from '@mui/icons-material/ContrastOutlined';
 /**
  * D1-3 ve D1-15: satış ekranı kabuğunun ⋮ menüsü (yetkiyle süzülen öğeler,
  * "Panele dön", sürüm) ve üç parçalı durum göstergesi (internet + canlı
@@ -73,7 +76,10 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
   const [handheld, setHandheld] = useState(false);
   const close = () => setAnchor(null);
   const { t: tr } = useLanguage();
+  const register = useRegister();
   const items: Item[] = [];
+  if (register && !locked) items.push({ key: 'team', label: tr('Personel ve onaylar', 'Staff and approvals') + (register.pending ? ' (' + register.pending + ')' : ''), icon: <GroupOutlinedIcon />, run: () => register.openTools(true) });
+  if (register) items.push({ key: 'appearance', label: register.mode === 'dark' ? tr('Açık görünüm', 'Light mode') : tr('Koyu görünüm', 'Dark mode'), icon: <ContrastOutlinedIcon />, run: register.toggle });
   if (!locked) items.push({ key: 'keys', label: tr('Klavye kısayolları', 'Keyboard shortcuts'), icon: <HelpOutlineIcon />, run: () => show(true) });
   if (!locked && shell?.onHistory) items.push({ key: 'history', label: tr('Önceki adisyonlar', 'Previous tickets'), icon: <HistoryIcon />, run: shell.onHistory });
   if (!locked && shell?.onTicketOps) items.push({ key: 'ops', label: tr('Adisyon işlemleri', 'Ticket actions'), hint: tr('F6 · taşı, birleştir, indirim, ikram, iptal', 'F6 · move, merge, discount, comp, void'), icon: <ReceiptLongOutlinedIcon />, run: shell.onTicketOps });
@@ -103,6 +109,7 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
         sx={{ width: 44, height: 44, border: `1px solid ${ds.line2}`, borderRadius: '10px' }}
       >
         <MoreVertIcon />
+        {!locked && !!register?.pending && <Box component="span" sx={{ position: 'absolute', right: 2, top: 2, bgcolor: ds.warnSoft, color: ds.warn, fontSize: 12, fontWeight: 700, px: 0.5, borderRadius: 2 }}>{register.pending}</Box>}
       </IconButton>
       <Menu
         id={id}
