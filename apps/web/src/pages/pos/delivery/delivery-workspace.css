@@ -15,7 +15,7 @@
 .delivery-workspace .delivery-call-test summary { min-height:44px; display:flex; align-items:center; padding:9px 12px; border:1px solid var(--line); border-radius:9px; }
 .delivery-workspace .delivery-call-test[open] { display:grid; gap:8px; }
 .delivery-workspace .delivery-filters { min-width:0; overflow:auto; border-bottom:1px solid var(--line); }
-.delivery-workspace .delivery-filters nav { flex-wrap:nowrap; width:max-content; gap:4px; }
+.delivery-workspace .delivery-filters nav { flex-wrap:wrap; width:100%; gap:4px; }
 .delivery-workspace .delivery-filters button { background:transparent; border-color:transparent; white-space:nowrap; color:var(--sub); border-radius:8px 8px 0 0; }
 .delivery-workspace .delivery-filters button[aria-pressed=true] { color:var(--ink); background:var(--workspace-surface2); box-shadow:inset 0 -3px var(--accent); }
 .delivery-workspace .delivery-layout { grid-template-columns:minmax(270px, 390px) minmax(0, 1fr); gap:16px; }
@@ -41,7 +41,7 @@
 .delivery-workspace .delivery-empty-state strong {display:block;color:var(--ink);font-size:21px;margin-bottom:8px}
 .delivery-workspace .delivery-empty-state p {max-width:440px;margin:auto}
 .delivery-workspace .delivery-header nav {gap:4px}
-@media(max-width:760px){.p7.delivery-workspace{padding-inline:12px}.delivery-workspace .delivery-header {margin-inline:-12px;padding:10px 12px;gap:6px}.delivery-workspace .delivery-header nav {flex-wrap:nowrap;overflow:auto}.delivery-workspace .delivery-header nav>* {white-space:nowrap}.delivery-workspace .delivery-header nav a,.delivery-workspace .delivery-header nav button {padding:6px;font-size:13px}}
+@media(max-width:760px){.p7.delivery-workspace{padding-inline:12px}.delivery-workspace .delivery-header {margin-inline:-12px;padding:10px 12px;gap:6px}.delivery-workspace .delivery-header nav {flex-wrap:wrap}.delivery-workspace .delivery-header nav>* {white-space:nowrap}.delivery-workspace .delivery-header nav a,.delivery-workspace .delivery-header nav button {padding:6px;font-size:13px}}
 
 /* İç içe çağrı kartları da kasanın etkin temasını kullanır. */
 .delivery-workspace .delivery-notices {
@@ -61,7 +61,7 @@
 .delivery-workspace .delivery-actions > * { min-width: 0; }
 .delivery-workspace .delivery-content { grid-template-columns: minmax(0, 1fr); }
 .p7.delivery-workspace .delivery-actions > * { max-width: 100%; }
-.p7.delivery-workspace .delivery-filters nav { flex-wrap: nowrap; }
+.p7.delivery-workspace .delivery-filters button:last-child { margin-inline-start:auto; color:var(--ink); }
 .p7.delivery-workspace .delivery-header nav a {
   display: inline-flex;
   align-items: center;
@@ -90,7 +90,7 @@
 }
 @media (any-pointer: coarse) {
   .p7.delivery-workspace :is(button, input:not([type=checkbox]), select) { min-height: 46px; }
-  .p7.delivery-workspace .delivery-filters button { padding-inline: 14px; }
+  .p7.delivery-workspace .delivery-filters button { padding-inline: clamp(7px, 1vw, 14px); }
   .delivery-workspace button { touch-action: manipulation; }
 }
 
