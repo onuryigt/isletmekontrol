@@ -34,7 +34,7 @@ export function gateway(owner,account,dist='apps/web/dist',port=34191) {
   }
   app.use((req,res,next)=>{
     res.set({'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow',
-      'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+      'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
       'Content-Security-Policy':"frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
     if(req.headers.host !== host || req.headers['x-forwarded-proto'] !== 'https') return res.sendStatus(403);
     if(!['GET','HEAD'].includes(req.method) && req.headers.origin !== origin) return res.sendStatus(403);
@@ -95,7 +95,7 @@ export function gateway(owner,account,dist='apps/web/dist',port=34191) {
     req.pipe(upstream);
   });
   app.get('/sw.js',(_req,res)=>res.sendStatus(404));
-  app.get('/satis',(_req,res)=>res.type('html').send(page));
+  app.get(['/satis','/satis/paket','/m/kurye'],(_req,res)=>res.type('html').send(page));
   app.use(express.static(dist,{index:false,redirect:false,cacheControl:false,etag:false,lastModified:false}));
   app.get('/',(_req,res)=>res.redirect('/satis'));
   app.use((_err,_req,res,_next)=>res.sendStatus(400));

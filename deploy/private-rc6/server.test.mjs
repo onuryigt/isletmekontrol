@@ -31,7 +31,8 @@ test('RC6 erişimi, oturum ve POS bağlantısı', async t=>{
   });
   const form={'content-type':'application/x-www-form-urlencoded'};
   const login='username=owner&password='+password;
-  for(const path of ['/satis','/api/pos/stream','/api/health','/assets/main.js','/sw.js','/deneme'])
+  assert.equal((await send('/giris')).headers['referrer-policy'],'same-origin');
+  for(const path of ['/satis','/satis/paket','/m/kurye','/api/pos/stream','/api/health','/assets/main.js','/sw.js','/deneme'])
     assert.equal((await send(path)).code,401);
   assert.equal((await send('/')).headers.location,'/giris');
   assert.equal((await send('/giris',{host:'bad'})).code,403);
@@ -44,6 +45,11 @@ test('RC6 erişimi, oturum ve POS bağlantısı', async t=>{
   const cookie=data.split(';')[0];
   const page=await send('/satis',{cookie});
   assert.ok(page.text.includes(account.deviceToken));
+  for (const path of ['/satis/paket','/m/kurye','/satis?ekran=masalar']) {
+    const view=await send(path,{cookie});
+    assert.equal(view.code,200);
+    assert.equal(view.text===page.text,true);
+  }
   assert.ok(page.headers['cache-control'].includes('no-store'));
   assert.equal((await send('/api/auth/signup',{cookie})).code,404);
   const authorization='Bearer '+account.deviceToken;
