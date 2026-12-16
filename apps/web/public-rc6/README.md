@@ -1,4 +1,4 @@
-# RC6 · Tarayıcı demosu
+# RC7 · Tarayıcı demosu
 
 Depo kökünde npm ci çalıştırdıktan sonra apps/web/public-rc6 içinde node build.mjs kullanın.
 Çıktı dist dizinine yazılır. RC6_OUTPUT ile ayrı bir mutlak hedef dizin seçilebilir.

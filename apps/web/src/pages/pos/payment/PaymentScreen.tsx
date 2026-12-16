@@ -9,10 +9,11 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
+import { RegisterTextField } from '../RegisterTextField';
 import { PaidOpenWarning } from '../PaidOpenWarning';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, Typography } from '@mui/material';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -427,13 +428,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
                             aria-label={`Yüzde ${pct} bahşiş`}
                           />
                         ))}
-                        <TextField
+                        <RegisterTextField
                           size="small"
                           label="Serbest bahşiş"
                           value={tipText}
-                          onChange={(e) => { setTipText(e.target.value); setTipPct(null); }}
+                          onValue={v => { setTipText(v); setTipPct(null); }}
                           sx={{ width: 150 }}
-                          slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+                          mode="decimal"
                           error={!!tipText.trim() && customTip === null}
                         />
                       </Stack>
@@ -525,18 +526,18 @@ export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSub
       </DialogTitle>
       <DialogContent>
         <Box component="form" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
-          <TextField
+          <RegisterTextField
             label="Kişi sayısı"
             value={text}
-            onChange={(e) => {
-              setText(e.target.value.replace(/\D/g, '').slice(0, 4));
+            onValue={v => {
+              setText(v.replace(/\D/g, '').slice(0, 4));
               setErr(null);
             }}
             autoFocus
             fullWidth
             error={!!err}
             helperText={err ?? '2 ile 999 arası.'}
-            slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+            mode="numeric"
             sx={{ mt: 1 }}
           />
           <Stack direction="row" spacing={1} sx={{ mt: 2 }}>

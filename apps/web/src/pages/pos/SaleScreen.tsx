@@ -1,3 +1,4 @@
+import { touchKeyboardDevice } from './keyboardPolicy';
 import { fmtMoney } from '../../lib/format';
 import { lineNet } from './TicketOpsView';
 import { FiscalBadge, FiscalTools } from './FiscalTools';
@@ -864,7 +865,7 @@ export function SaleScreen({
     // A·S-14: ödeme sonrası yönlendirme (işletme/terminal ayarı).
     if (settings.afterPayment === 'PIN') return onLock();
     if ((settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
-    setTimeout(() => searchRef.current?.focus(), 0);
+    if (!touchKeyboardDevice()) setTimeout(() => searchRef.current?.focus(), 0);
   }, [paid, onFloor, onLock, settings.afterPayment]);
 
   // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).

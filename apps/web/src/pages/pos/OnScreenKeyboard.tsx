@@ -1,10 +1,11 @@
+import { isTablet, nativeKeyboardOnly } from './keyboardPolicy';
 /**
  * D1-12: isteğe bağlı ekran klavyesi (dokunmatik kasa). Terminal ayarı
- * `onScreenKeyboard` açıkken bağlanan alanlar sistem klavyesini açmaz
+ * Tabletlerde veya `onScreenKeyboard` açıkken bağlanan alanlar sistem klavyesini açmaz
  * (`inputMode="none"`); alana DOKUNULUNCA ekranın altında uygulamanın
  * klavyesi açılır. Klavyeyle ya da barkodla odaklanınca (F2, okutma)
  * açılmaz — barkod alanı klavye açmadan odaklanır (Kardo K kod/D:116).
- * `hideSoftKeyboard` açık ve ekran klavyesi kapalıysa yalnız sistem
+ * Telefon cihaz klavyesini kullanır. Masaüstünde `hideSoftKeyboard` açık ve ekran klavyesi kapalıysa yalnız sistem
  * klavyesi bastırılır (barkod okuyuculu kasa).
  *
  * Kullanım: alan `useOskField({ value, onChange, layout })` döndürdüğünü
@@ -14,7 +15,7 @@ import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import KeyboardHideOutlinedIcon from '@mui/icons-material/KeyboardHideOutlined';
 import KeyboardReturnIcon from '@mui/icons-material/KeyboardReturn';
 import { Box, ButtonBase, GlobalStyles, Paper, Portal } from '@mui/material';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 
@@ -65,7 +66,10 @@ export function applyOskKey(text: string, key: string, opts: { upper?: boolean; 
   return text + ch;
 }
 
-export function OskProvider({ enabled, hideSystem = false, children }: { enabled: boolean; hideSystem?: boolean; children: ReactNode }) {
+export function OskProvider({ enabled: requested, hideSystem: suppress = false, children }: { enabled: boolean; hideSystem?: boolean; children: ReactNode }) {
+  const native = nativeKeyboardOnly();
+  const enabled = isTablet() || (requested && !native);
+  const hideSystem = suppress && !native;
   const [active, setActive] = useState<{ id: string; get: () => Binding } | null>(null);
   const open = useCallback((id: string, get: () => Binding) => setActive({ id, get }), []);
   const close = useCallback((id?: string) => setActive((a) => (!id || a?.id === id ? null : a)), []);
@@ -84,7 +88,7 @@ export function OskProvider({ enabled, hideSystem = false, children }: { enabled
 let oskSeq = 0;
 
 /** Bir alanı ekran klavyesine bağlar; dönen özellikler `slotProps.htmlInput`'a yayılır. */
-export function useOskField(b: Omit<Binding, 'layout'> & { layout?: OskLayout }): { inputMode?: 'none'; onPointerDown?(): void; onBlur?(): void; 'aria-haspopup'?: 'true'; 'data-osk'?: string } {
+export function useOskField(b: Omit<Binding, 'layout'> & { layout?: OskLayout }): { inputMode?: 'none'; onPointerDown?(): void; onClick?(): void; onBlur?(): void; 'aria-haspopup'?: 'true'; 'data-osk'?: string } {
   const ctx = useContext(Ctx);
   const idRef = useRef<string>('');
   if (!idRef.current) idRef.current = `osk-${++oskSeq}`;
@@ -100,7 +104,8 @@ export function useOskField(b: Omit<Binding, 'layout'> & { layout?: OskLayout })
     inputMode: 'none',
     'aria-haspopup': 'true',
     'data-osk': ctx.activeId === id ? 'open' : 'closed',
-    onPointerDown: () => ctx.open(id, () => ref.current),
+    ...(isTablet() ? { onClick: () => ctx.open(id, () => ref.current) } :
+      { onPointerDown: () => ctx.open(id, () => ref.current) }),
     onBlur: () => {
       // Klavye tuşları odağı almaz; odak başka yere gittiyse kapanır.
       setTimeout(() => {
@@ -123,6 +128,35 @@ export function useOskOpen(): boolean {
 
 function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
   const ds = useDs();
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!node) return;
+    const root = document.documentElement.style;
+    const update = () => {
+      const { height, top } = node.getBoundingClientRect();
+      if (!height) return;
+      root.setProperty('--pos-osk-height', Math.ceil(height) + 'px');
+      const field = document.querySelector<HTMLElement>('[data-osk="open"]');
+      if (!field || field.getBoundingClientRect().bottom <= top - 12) return;
+      // Scroll the nearest usable containers, stopping once the field clears the keys.
+      for (let el = field.parentElement; el; el = el.parentElement) {
+        if (el.scrollHeight <= el.clientHeight || !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+        const offset = field.getBoundingClientRect().bottom - top + 12;
+        if (offset <= 0) break;
+        el.scrollTop += offset;
+      }
+    };
+    update();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(node);
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
+      root.removeProperty('--pos-osk-height');
+    };
+  }, []);
   const [upper, setUpper] = useState(false);
   const b = get();
   const rows = b.layout === 'numeric' ? NUM_ROWS : TEXT_ROWS;
@@ -147,8 +181,10 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
   return (
     <Portal>
       {/* Pencereler klavyenin üstünde kalsın: açıkken pencere kabı yukarı hizalanır. */}
-      <GlobalStyles styles={{ '.MuiDialog-container': { alignItems: 'flex-start !important', paddingTop: 8 } }} />
+      <GlobalStyles styles={{ '.MuiDialog-container': { alignItems: 'flex-start !important', paddingTop: 8 },
+        '.MuiDialog-container > .MuiDialog-paper': { maxHeight: 'calc(100dvh - var(--pos-osk-height, 0px) - 52px) !important' } }} />
       <Paper
+        ref={panel}
         data-osk-panel
         role="group"
         aria-label={`Ekran klavyesi${b.label ? `: ${b.label}` : ''}`}
@@ -157,6 +193,8 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
         onMouseDown={(e) => e.preventDefault()}
         sx={{
           position: 'fixed',
+          maxHeight: '65dvh',
+          overflowY: 'auto',
           left: 0,
           right: 0,
           bottom: 0,
@@ -185,7 +223,8 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
                     sx={{
                       flex: wide,
                       minWidth: 0,
-                      height: { xs: 48, sm: 54 },
+                      height: 'clamp(42px, 7dvh, 54px)',
+                      touchAction: 'manipulation',
                       borderRadius: '10px',
                       fontSize: 20,
                       fontWeight: 600,
@@ -210,5 +249,6 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
 /** Not alanında cihaz tercihi ile otomatik dokunma algısını ayrı tut. */
 export function useNoteKeyboardPolicy() {
   const ctx = useContext(Ctx);
-  return ctx?.enabled ? 'app' : ctx?.hideSystem ? 'manual' : 'auto';
+  const policy = isTablet() || ctx?.enabled ? 'app' : ctx?.hideSystem ? 'manual' : 'auto';
+  return { policy, closeFieldKeyboard: ctx?.close };
 }

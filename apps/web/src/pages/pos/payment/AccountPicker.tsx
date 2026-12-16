@@ -3,8 +3,9 @@
  * "Yeni cari". Seçilen cariye PAY (ACCOUNT, partyId) gider; 422
  * ACCOUNT_LIMIT mesajı pencerede kalır ve yetkili PIN'iyle aşılabilir.
  */
+import { RegisterTextField } from '../RegisterTextField';
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useEffect, useId, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -107,7 +108,7 @@ export function AccountPicker({
       </DialogTitle>
       <DialogContent>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5, mt: 0.5 }}>
-          <TextField label="Cari ara (ad ya da telefon)" value={q} onChange={(e) => setQ(e.target.value)} autoFocus fullWidth autoComplete="off" />
+          <RegisterTextField label="Cari ara (ad ya da telefon)" value={q} onValue={v => setQ(v)} autoFocus fullWidth autoComplete="off" />
           <Button variant="outlined" color="inherit" startIcon={<PersonAddAlt1OutlinedIcon />} onClick={() => setCreating((v) => !v)} sx={{ minHeight: 56, flex: 'none', borderColor: ds.line2 }}>
             Yeni cari
           </Button>
@@ -210,10 +211,10 @@ export function NewAccount({ api, onCreated }: { api: PosApi; onCreated(account:
   }
   return <Stack spacing={1} sx={{ my: 1 }}>
     <Stack direction="row" spacing={1}>
-      <TextField label="Ad" required value={name} onChange={(e) => setName(e.target.value)} size="small" />
-      <TextField label="Soyad" required value={surname} onChange={(e) => setSurname(e.target.value)} size="small" />
+      <RegisterTextField label="Ad" required value={name} onValue={v => setName(v)} size="small" />
+      <RegisterTextField label="Soyad" required value={surname} onValue={v => setSurname(v)} size="small" />
     </Stack>
-    <TextField label="Telefon" required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} size="small" />
+    <RegisterTextField label="Telefon" required type="tel" mode="tel" value={phone} onValue={v => setPhone(v)} size="small" />
     {error && <Alert severity="error">{error}</Alert>}
     <Button variant="contained" onClick={() => void create()} disabled={!valid || busy}>Ekle</Button>
   </Stack>;

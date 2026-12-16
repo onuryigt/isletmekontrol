@@ -1,3 +1,4 @@
+import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { lineTotal } from '../../../lib/pos';
 import { itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
@@ -58,7 +59,13 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     <div className="row spread"><h2>Yeni sipariş</h2><button onClick={() => done()}>Vazgeç</button></div>
     <div className="dispatch-grid">
     <section className="dispatch-menu stack">
-      <input type="search" aria-label="Ürün ara" placeholder="Ürün ara" value={query} onChange={e => setQuery(e.target.value)} />
+      <RegisterInput label="Ürün ara" type="search" aria-label="Ürün ara" placeholder="Ürün ara" value={query}
+        autoComplete="off" enterKeyHint="search" onValue={setQuery}
+        onKeyDown={e => {
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.currentTarget.blur();
+        }} />
       <div className="dispatch-products">
         {pkg?.items.filter(i => !i.openPrice && i.name.toLocaleLowerCase('tr-TR').includes(query.trim().toLocaleLowerCase('tr-TR'))).map(i => {
           const pos = !i.imageUrl && demoImagePosition(i.name);
@@ -90,7 +97,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || 'Adres seçilmedi' : 'Gel-al'}</p></div><button onClick={() => setCustomer(undefined)}>Müşteri değiştir</button></div> :
       <AddressBook api={api} phone={phone} onPick={(c, a) => { setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
         onRepeat={c => { const last = c.last!; setCustomer({ id: c.id, name: c.name, addressId: last.addressId, address: c.addresses.find(a => a.id === last.addressId)?.address }); setType(last.ticket.orderType); setCart(last.items); setPay(last.paymentChannel); setNote(last.note); }} />}</div>
-    <form className="stack" onSubmit={async e => {
+    <form className="stack" autoComplete="off" onSubmit={async e => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
       setBusy(true);
@@ -103,16 +110,21 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
         done(result.id);
       } catch (e) { setError(errorText(e)); setBusy(false); }
     }}>
-      {platform && <div className="grid"><label>Dış sipariş no<input name="external" required /></label><label>İlk ürünün platform kodu<input name="code" /></label></div>}
+      {platform && <div className="grid"><label>Dış sipariş no<RegisterInput label="Dış sipariş no" name="external" required /></label><label>İlk ürünün platform kodu<RegisterInput label="İlk ürünün platform kodu" name="code" /></label></div>}
       <div className="order-entry__section stack order-entry__basket"><h3>Sepet</h3>
       {cart.length === 0 && <p className="order-entry__empty">Henüz ürün eklenmedi.</p>}
       {cart.map((l, i) => <div key={i} className="order-entry__line row spread">{l.quantity} × {pkg?.items.find(it => it.id === l.menuItemId)?.name ?? 'Ürün bulunamadı'} {l.note}<strong>{prices[i] === null ? (pkg ? 'Mevcut değil' : '…') : fmtMoney(prices[i]!)}</strong><button type="button" onClick={() => setCart(cart.filter((_, n) => n !== i))}>Çıkar</button></div>)}
       </div>
-      <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid"><label>Ödeme<select value={pay} onChange={e => setPay(e.target.value)}>{Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+      <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid dispatch-payment"><label>Ödeme<select value={pay} onChange={e => setPay(e.target.value)}>{Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
         <label>Teslim saati<input name="time" type="datetime-local" /></label>
       </div>
       <div className="row">{['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'].map(t => <button type="button" key={t} onClick={() => setNote(current => [current, t].filter(Boolean).join(' · ').slice(0, 300))}>{t}</button>)}</div>
-      <NoteKeyboard value={note} onChange={setNote} label="Teslim notu" maxLength={300}><label>Teslim notu<input maxLength={300} value={note} onChange={e => setNote(e.target.value)} /></label></NoteKeyboard>
+      <NoteKeyboard value={note} onChange={setNote} label="Teslim notu" maxLength={300}><label>Teslim notu<input maxLength={300} value={note} enterKeyHint="done" onChange={e => setNote(e.target.value)}
+        onKeyDown={e => {
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.currentTarget.blur();
+        }} /></label></NoteKeyboard>
       </div>
       {pkg && unavailable && <p role="alert">Bu kanalda bulunmayan ürünleri sepetten çıkarın.</p>}
       {error && <p role="alert">{error}</p>}

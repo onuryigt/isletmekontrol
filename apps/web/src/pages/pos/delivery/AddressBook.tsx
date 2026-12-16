@@ -1,3 +1,4 @@
+import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import './order-entry.css';
 import { useEffect, useRef, useState } from 'react';
@@ -7,6 +8,10 @@ import { readSheetFile } from '../../../lib/sheet';
 import type { Client, Customer, Address } from './types';
 
 const empty = { name: '', kind: 'Bireysel', phone: '', address: '', location: '', note: '', label: '', contact: '' };
+const labels: Record<keyof typeof empty, string> = {
+  name: 'Ad', kind: 'Müşteri tipi', phone: 'Telefon', address: 'Adres',
+  location: 'Konum', note: 'Teslim notu', label: 'Adres adı', contact: 'İrtibat telefonu',
+};
 export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { api: Client; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
   const [query, setQuery] = useState(phone);
   const [list, setList] = useState<Customer[]>([]);
@@ -37,7 +42,14 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
   }
   return <section className="stack address-book">
     <div className="row address-book__search">
-      <input type="search" value={query} aria-label="Müşteri ara" placeholder="Telefon, ad veya tip" onChange={e => setQuery(e.target.value)} />
+      <RegisterInput label="Müşteri ara" type="search" value={query} aria-label="Müşteri ara" placeholder="Telefon, ad veya tip"
+        autoComplete="off" enterKeyHint="search" onValue={setQuery}
+        onKeyDown={e => {
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.currentTarget.blur();
+          void search(query);
+        }} />
       <button onClick={() => search(query)}>Ara</button><button onClick={() => edit()}>Yeni müşteri</button>
       {download && <><button onClick={download}>XLSX indir</button><label>XLSX yükle
         <input type="file" accept=".xlsx" onChange={e => {
@@ -56,12 +68,26 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
     </div>
     {message && <small role="status">{message}</small>}
     {error && <p role="alert">{error}</p>}
-    {editing && <form className="card stack" onSubmit={e => {
+    {editing && <form className="card stack" autoComplete="off" onSubmit={e => {
       e.preventDefault();
       const row = { ...draft, address: draft.address || undefined };
       void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
     }}>
-      <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map((k, i) => k === 'note' ? <NoteKeyboard key={k} value={draft.note} onChange={note => setDraft(d => ({ ...d, note }))} label="Teslim notu"><label>Teslim notu<input value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })} /></label></NoteKeyboard> : <label key={k}>{['Ad', 'Müşteri tipi', 'Telefon', 'Adres', 'Konum', 'Teslim notu', 'Adres adı', 'İrtibat telefonu'][i]}<input required={i < 3 || !!draft.addressId && k === 'address'} value={draft[k]} onChange={e => setDraft({ ...draft, [k]: e.target.value })} /></label>)}</div>
+      <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map(k => {
+        const phoneField = k === 'phone' || k === 'contact';
+        const update = (value: string) => setDraft(d => ({ ...d, [k]: value }));
+        return k === 'note' ? (
+          <NoteKeyboard key={k} value={draft.note} onChange={update} label={labels.note}>
+            <label>{labels.note}<input value={draft.note} onChange={e => update(e.target.value)} /></label>
+          </NoteKeyboard>
+        ) : (
+          <label key={k}>{labels[k]}
+            <RegisterInput label={labels[k]} type={phoneField ? 'tel' : 'text'} numeric={phoneField}
+              required={k === 'name' || k === 'kind' || k === 'phone' || (!!draft.addressId && k === 'address')}
+              value={draft[k]} onValue={update} />
+          </label>
+        );
+      })}</div>
       <small>Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.</small>
       <div className="row"><button className="go">Kaydet</button><button type="button" onClick={() => setEditing(false)}>Vazgeç</button></div>
     </form>}

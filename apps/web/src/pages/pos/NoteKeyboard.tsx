@@ -1,3 +1,4 @@
+import { isTablet, nativeKeyboardOnly } from './keyboardPolicy';
 import KeyboardOutlinedIcon from '@mui/icons-material/KeyboardOutlined';
 import { Box, Button, Dialog, DialogTitle, IconButton, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -18,11 +19,6 @@ type Props = {
   disabled?: boolean;
 };
 
-export function nativeFirst(ua: string, platform: string, touches: number) {
-  return /Android|iPhone|iPad|iPod|Mobile|CrOS/i.test(ua) ||
-    (platform === 'MacIntel' && touches > 1);
-}
-
 function height() {
   return window.visualViewport?.height ?? window.innerHeight;
 }
@@ -31,12 +27,16 @@ function keyboardHeight() {
     .virtualKeyboard?.boundingRect?.height ?? 0;
 }
 
-// Do not infer keyboard visibility from screen size alone. Floating mobile
-// keyboards can leave the viewport unchanged, so mobile fallback is manual.
-export function NoteKeyboard({ children, value, onChange, label, maxLength, multiline = false, disabled }: Props) {
+export function NoteKeyboard(props: Props) {
+  if (nativeKeyboardOnly()) return <>{props.children}</>;
+  return <RegisterNoteKeyboard {...props} />;
+}
+
+function RegisterNoteKeyboard({ children, value, onChange, label, maxLength, multiline = false, disabled }: Props) {
   const ds = useDs();
   const { t } = useLanguage();
-  const policy = useNoteKeyboardPolicy();
+  const tablet = isTablet();
+  const { policy, closeFieldKeyboard } = useNoteKeyboardPolicy();
   const title = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -51,22 +51,22 @@ export function NoteKeyboard({ children, value, onChange, label, maxLength, mult
   const field = () => root.current?.querySelector<Field>('input:not([type=hidden]),textarea:not([aria-hidden=true])');
   const [draft, setDraft] = useState<string | null>(null);
   const cancelTimer = () => window.clearTimeout(timer.current);
-  const mobile = nativeFirst(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
   useEffect(() => cancelTimer, []);
   useLayoutEffect(() => {
     const node = field();
-    if (!node || policy === 'auto' || mobile) return;
+    if (!node || policy === 'auto') return;
     const before = node.getAttribute('inputmode');
     node.inputMode = 'none';
     return () => {
       if (before == null) node.removeAttribute('inputmode');
       else node.inputMode = before;
     };
-  }, [policy, mobile]);
+  }, [policy]);
 
   function open(node = field()) {
     cancelTimer();
     if (!node || disabled || node.disabled || node.readOnly) return;
+    closeFieldKeyboard?.();
     const focused = document.activeElement === node;
     selection.current = focused ? [node.selectionStart ?? value.length, node.selectionEnd ?? value.length] : [value.length, value.length];
     // Moving focus off the native input closes the device keyboard first.
@@ -93,10 +93,15 @@ export function NoteKeyboard({ children, value, onChange, label, maxLength, mult
 
   return <>
     <Box ref={root} sx={{ position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', alignItems: 'center', gap: .5, minWidth: 0, width: '100%' }}
+      onClick={e => {
+        // Click follows a completed tap, unlike pointerdown during a scroll.
+        if (tablet && e.target === field()) open();
+      }}
       onPointerDownCapture={event => {
+        if (tablet) return;
         cancelTimer();
         const node = field();
-        if (!node || event.target !== node || disabled || mobile || policy === 'manual') return;
+        if (!node || event.target !== node || disabled || policy === 'manual') return;
         if (policy === 'auto' && event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
         const start = height();
         timer.current = window.setTimeout(() => {
@@ -132,7 +137,7 @@ export function NoteKeyboard({ children, value, onChange, label, maxLength, mult
       </Box>
       <TextField inputRef={attachEditor} autoFocus fullWidth size="small" multiline={multiline} maxRows={multiline ? 3 : undefined}
         value={draft} onChange={e => { selection.current = [e.target.selectionStart ?? 0, e.target.selectionEnd ?? 0]; setDraft(e.target.value); }}
-        slotProps={{ htmlInput: { inputMode: 'none', readOnly: mobile, autoComplete: 'off', maxLength, 'aria-label': t('Not metni', 'Note text') },
+        slotProps={{ htmlInput: { inputMode: 'none', autoComplete: 'off', maxLength, 'aria-label': t('Not metni', 'Note text') },
           input: { sx: { fontSize: 18, bgcolor: ds.bg, minHeight: 44 } } }} />
       <NoteKeys press={press} multiline={multiline} />
     </Dialog>}

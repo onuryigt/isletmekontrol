@@ -1,4 +1,5 @@
 /** Panelin sekiz karakterli koduyla veya cihazın altı haneli koduyla eşleme. */
+import { touchKeyboardDevice } from './keyboardPolicy';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
@@ -153,7 +154,7 @@ export function PairScreen(props: PairProps) {
             label="Eşleme kodu"
             value={code}
             onChange={(e) => setCode(formatPairingInput(e.target.value))}
-            autoFocus
+            autoFocus={!touchKeyboardDevice()}
             autoComplete="off"
             placeholder="ABCD-EFGH"
             helperText="Panel › Satış ekranı › Terminaller'den kod alın. Kod 15 dakika geçerlidir."

@@ -3,7 +3,8 @@
  * tutar ve gerekiyorsa SMS kodu. Puan yetmezse ya da kod gerekirse sunucunun
  * mesajı pencerede kalır (LOYALTY_NOT_ENOUGH, LOYALTY_NO_MEMBER…).
  */
-import { Alert, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { RegisterTextField } from '../RegisterTextField';
+import { Alert, Button, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { FONT_DISPLAY } from '../../../design/tokens';
@@ -131,20 +132,20 @@ export function LoyaltyPay({
               disabled={busy || r.cost > (points ?? 0) || r.amount > amount} onClick={() => setLineId(r.lineId)} sx={{ minHeight: 48 }}>
               {r.name} · {r.cost} puan · {fmtMoney(r.amount)}
             </Button>
-          )) : <TextField
+          )) : <RegisterTextField
             label="Puanla ödenecek tutar"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onValue={v => setText(v)}
             autoFocus
             error={over || (text !== '' && value === null)}
             helperText={over ? `Kalan tutardan (${fmtMoney(amount)}) fazla olamaz.` : 'Puan sunucuda doğrulanır; programa göre tutar düzeltilebilir.'}
-            slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+            mode="decimal"
           />}
-          <TextField
+          <RegisterTextField
             label={needCode ? 'SMS doğrulama kodu (zorunlu)' : 'SMS doğrulama kodu (gerekirse)'}
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
-            slotProps={{ htmlInput: { inputMode: 'numeric', autoComplete: 'one-time-code' } }}
+            onValue={v => setCode(v.replace(/\D/g, '').slice(0, 8))}
+            mode="numeric" autoComplete="one-time-code"
           />
           {error && <Alert severity="error">{error}</Alert>}
           <Stack direction="row" spacing={1}>

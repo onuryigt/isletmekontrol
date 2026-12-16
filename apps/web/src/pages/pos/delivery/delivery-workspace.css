@@ -42,3 +42,62 @@
 .delivery-workspace .delivery-empty-state p {max-width:440px;margin:auto}
 .delivery-workspace .delivery-header nav {gap:4px}
 @media(max-width:760px){.p7.delivery-workspace{padding-inline:12px}.delivery-workspace .delivery-header {margin-inline:-12px;padding:10px 12px;gap:6px}.delivery-workspace .delivery-header nav {flex-wrap:nowrap;overflow:auto}.delivery-workspace .delivery-header nav>* {white-space:nowrap}.delivery-workspace .delivery-header nav a,.delivery-workspace .delivery-header nav button {padding:6px;font-size:13px}}
+
+/* İç içe çağrı kartları da kasanın etkin temasını kullanır. */
+.delivery-workspace .delivery-notices {
+  --paper: inherit;
+  --ink: inherit;
+  --line: inherit;
+  --sub: inherit;
+  --soft: inherit;
+  --accent: inherit;
+  --crit: inherit;
+  --critSoft: inherit;
+  background: transparent;
+}
+.p7.delivery-workspace .delivery-content,
+.delivery-workspace .delivery-detail,
+.delivery-workspace .delivery-header nav,
+.delivery-workspace .delivery-actions > * { min-width: 0; }
+.delivery-workspace .delivery-content { grid-template-columns: minmax(0, 1fr); }
+.p7.delivery-workspace .delivery-actions > * { max-width: 100%; }
+.p7.delivery-workspace .delivery-filters nav { flex-wrap: nowrap; }
+.p7.delivery-workspace .delivery-header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.p7.delivery-workspace summary { min-height: 44px; padding-block: 10px; }
+.p7.delivery-workspace .delivery-detail fieldset { min-inline-size: 0; }
+.p7.delivery-workspace :is(input, select, textarea) {
+  font-size: 16px;
+  scroll-margin-block: 14px;
+}
+.p7.delivery-workspace .delivery-detail .warn:not(:disabled) {
+  background: var(--workspace-crit-soft);
+  color: var(--workspace-crit);
+  border-color: var(--workspace-crit);
+}
+.p7.delivery-workspace .delivery-filters button[aria-pressed=true] {
+  color: var(--ink);
+  border-color: transparent;
+  background: var(--workspace-surface2);
+}
+@media (min-width: 761px) and (max-width: 1050px) {
+  .p7.delivery-workspace .delivery-layout { grid-template-columns: minmax(258px, 38%) minmax(0, 1fr); }
+  .p7.delivery-workspace .delivery-header { gap: 8px; }
+  .p7.delivery-workspace .delivery-header nav { gap: 3px; }
+}
+@media (any-pointer: coarse) {
+  .p7.delivery-workspace :is(button, input:not([type=checkbox]), select) { min-height: 46px; }
+  .p7.delivery-workspace .delivery-filters button { padding-inline: 14px; }
+  .delivery-workspace button { touch-action: manipulation; }
+}
+
+/* En alttaki giriş alanı da kasanın sabit klavyesinin üstüne kayabilsin. */
+.p7.delivery-workspace:has([data-osk="open"]) {
+  padding-bottom: calc(var(--pos-osk-height, 312px) + 20px);
+}
+.p7.delivery-workspace:has([data-osk="open"]) .dispatch-products {
+  max-height: max(145px, calc(100dvh - var(--pos-osk-height, 312px) - 205px));
+}

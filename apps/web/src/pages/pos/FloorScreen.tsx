@@ -1,3 +1,4 @@
+import { useOskField } from './OnScreenKeyboard';
 import { FiscalBadge } from './FiscalTools';
 import { FloorHandover, type FloorHandoverProps } from './FloorHandover';
 /**
@@ -200,7 +201,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   // Geçerli sekme: seçili bölüm yoksa ilki.
   const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
   const area = areas.find((a) => a.id === current) ?? null;
-  const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list' : (view ?? 'list');
+  const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list' : (view ?? (area?.showPlan ? 'plan' : 'list'));
 
   const listTables = useMemo(() => {
     const all = areas.flatMap((a) => a.tables.map((t) => ({ t, a })));
@@ -250,6 +251,8 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
       setQuery('');
     }
   };
+
+  const searchKeyboard = useOskField({ value: query, onChange: setQuery, label: 'Masa ara', onEnter: submitSearch });
 
   if (!floor) {
     if (loading) {
@@ -310,7 +313,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               if (e.key === 'Escape') setQuery('');
             }}
             placeholder={tr('Masa ara', 'Search tables')}
-            inputProps={{ 'aria-label': 'Masa ara (masa numarası yazıp Enter)', inputMode: settings.hideSoftKeyboard ? 'none' : 'search' }}
+            inputProps={{ 'aria-label': 'Masa ara (masa numarası yazıp Enter)', inputMode: 'search', ...searchKeyboard }}
             InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
             sx={{ width: { xs: '100%', sm: 200 }, '& .MuiInputBase-root': { minHeight: 44 } }}
           />

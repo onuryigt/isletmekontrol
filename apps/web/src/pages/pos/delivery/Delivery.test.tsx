@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import type { PosApi } from '../posApi';
+import { OskProvider } from '../OnScreenKeyboard';
 import { DeliveryScreen, ServiceNotices } from './DeliveryScreen';
 import { GuestMenu, type Menu } from './MobileMenu';
 import { CallBadge } from './CallBadge';
@@ -158,4 +159,71 @@ it('kurulu kanal yoksa bağlantı kalabalığı olmadan yeni telefon siparişi a
   expect(screen.getByText('Siparişi aç')).toBeDisabled();
   fireEvent.click(screen.getByText('Vazgeç'));
   expect(screen.getByText('Şu anda sipariş yok')).toBeVisible();
+});
+
+it('kısa müşteri aramasını Enter ile bitirir, telefon alanları sayısal girişe uygundur', async () => {
+  const post = vi.fn().mockResolvedValue([]);
+  render(<AddressBook api={{ get: vi.fn(), post }} />);
+  const field = screen.getByRole('searchbox', { name: 'Müşteri ara' });
+  field.focus();
+  fireEvent.change(field, { target: { value: 'Ece' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(field).not.toHaveFocus();
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/customers', { query: 'Ece' }));
+  fireEvent.click(screen.getByText('Yeni müşteri'));
+  for (const label of ['Telefon', 'İrtibat telefonu']) expect(screen.getByLabelText(label)).toHaveAttribute('type', 'tel');
+});
+
+it('ret nedeni eksikse seçim menüsünü zorla açmadan açıklamayı gösterir', async () => {
+  const { api, post } = setup();
+  render(<DeliveryScreen {...props} api={api} />);
+  fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+  fireEvent.click(screen.getByText('Reddet'));
+  expect(screen.getByText('İptal ve ret nedeni')).toHaveFocus();
+  expect(screen.getByLabelText(/Ret, iptal veya başarısız/)).toBeVisible();
+  expect(post).not.toHaveBeenCalledWith('/orders/d', expect.anything());
+});
+
+it('teslim notunda Enter ödeme ve siparişi tetiklemez', async () => {
+  const { api, post } = setup();
+  post.mockResolvedValue([]);
+  render(<DeliveryScreen {...props} api={api} />);
+  fireEvent.click(await screen.findByText('Telefon siparişi'));
+  const note = await screen.findByLabelText('Teslim notu');
+  note.focus();
+  fireEvent.change(note, { target: { value: 'Kapıya as' } });
+  expect(fireEvent.keyDown(note, { key: 'Enter' })).toBe(false);
+  expect(note).not.toHaveFocus();
+  expect(note).toHaveValue('Kapıya as');
+  expect(post).not.toHaveBeenCalledWith('/orders', expect.anything());
+});
+
+it('yatay iPad’de ürün araması ve müşteri telefonu yalnız bir kasa klavyesiyle yazılır', async () => {
+  vi.stubGlobal('navigator', { platform: 'MacIntel', maxTouchPoints: 5, userAgent: 'Mozilla/5.0 (Macintosh) Safari', language: 'tr-TR' });
+  vi.stubGlobal('innerWidth', 1024);
+  vi.stubGlobal('innerHeight', 768);
+  try {
+    const { api, post } = setup();
+    post.mockResolvedValue([]);
+    render(<OskProvider enabled={false}><DeliveryScreen {...props} api={api} /></OskProvider>);
+    fireEvent.click(await screen.findByText('Telefon siparişi'));
+    expect(screen.queryByRole('group', { name: /Ekran klavyesi/ })).toBeNull();
+    const search = screen.getByRole('searchbox', { name: 'Ürün ara' });
+    expect(search).toHaveAttribute('inputmode', 'none');
+    fireEvent.click(search);
+    const letters = await screen.findByRole('group', { name: /Ürün ara/ });
+    fireEvent.click(within(letters).getByRole('button', { name: 'ç' }));
+    expect(search).toHaveValue('ç');
+    fireEvent.click(within(letters).getByRole('button', { name: 'Tamam' }));
+    fireEvent.click(screen.getByText('Yeni müşteri'));
+    const phone = screen.getByLabelText('Telefon');
+    expect(phone).toHaveAttribute('inputmode', 'none');
+    fireEvent.click(phone);
+    const numbers = await screen.findByRole('group', { name: /Telefon/ });
+    expect(within(numbers).queryByRole('button', { name: 'ç' })).toBeNull();
+    fireEvent.click(within(numbers).getByRole('button', { name: '5' }));
+    fireEvent.click(within(numbers).getByRole('button', { name: 'Tamam' }));
+    expect(phone).toHaveValue('5');
+    expect(post).not.toHaveBeenCalledWith('/customer', expect.anything());
+  } finally { vi.unstubAllGlobals(); }
 });

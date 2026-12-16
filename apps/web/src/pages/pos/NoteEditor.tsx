@@ -1,3 +1,4 @@
+import { touchKeyboardDevice } from './keyboardPolicy';
 /** Kalem notu: hazır not çipleri + serbest metin (en çok 140 karakter) ve yalnız not penceresi. */
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import { NoteKeyboard } from './NoteKeyboard';
@@ -61,7 +62,7 @@ export function NoteField({
         <TextField
           fullWidth
           value={value}
-          autoFocus={autoFocus}
+          autoFocus={autoFocus && !touchKeyboardDevice()}
           onChange={(e) => onChange(e.target.value.slice(0, NOTE_MAX))}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && onSubmit) {

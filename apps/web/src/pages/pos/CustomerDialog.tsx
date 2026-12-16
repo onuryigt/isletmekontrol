@@ -1,4 +1,5 @@
 /** Adisyona müşteri: cep telefonu ya da sadakat kart kodu (SET_CUSTOMER). */
+import { touchKeyboardDevice } from './keyboardPolicy';
 import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useState } from 'react';
 
@@ -63,7 +64,7 @@ export function CustomerDialog({
             label="Telefon ya da sadakat kart kodu"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            autoFocus
+            autoFocus={!touchKeyboardDevice()}
             fullWidth
             autoComplete="off"
             placeholder="05xx xxx xx xx"

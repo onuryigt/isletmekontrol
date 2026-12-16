@@ -5,6 +5,7 @@
  * onay düğmesi işlemin parasal etkisini gösterir. İptal ve zayi aynı pencerede
  * iki sekmedir (iptal: hazırlanmadı, stok geri döner; zayi: tüketildi).
  */
+import { touchKeyboardDevice } from './keyboardPolicy';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
@@ -108,7 +109,7 @@ export function ReasonDialog({
   const submit = async () => {
     setTried(true);
     if (busy || blocked || missingReason || missingNote) {
-      if (missingNote && !missingReason) noteRef.current?.focus();
+      if (missingNote && !missingReason && !touchKeyboardDevice()) noteRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -123,7 +124,7 @@ export function ReasonDialog({
       }
       if (errorCode(err) === 'NOTE_REQUIRED') {
         setForceNote((s) => new Set(s).add(kind));
-        setTimeout(() => noteRef.current?.focus(), 0);
+        if (!touchKeyboardDevice()) setTimeout(() => noteRef.current?.focus(), 0);
       }
       setError(opsErrorText(err));
     } finally {

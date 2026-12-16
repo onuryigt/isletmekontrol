@@ -40,3 +40,28 @@
 .p7 .dispatch-side select {padding-inline:7px;font-size:14px}
 .p7 .order-entry__line strong {margin-left:auto}
 @media(max-width:480px){.p7 .dispatch-side .order-entry__section:first-child .grid {grid-template-columns:repeat(2,minmax(0,1fr))}.p7 .dispatch-side .order-entry__section:first-child label:nth-child(3){grid-column:1/-1}}
+
+/* 768 px dikey tabletlerde ürün ve sepet tek ekranda kalır. */
+.p7 .dispatch-menu, .p7 .dispatch-side, .p7 .dispatch-side .grid,
+.p7 .dispatch-side .grid > * { min-width: 0; }
+.p7 .dispatch-side .grid.dispatch-payment { grid-template-columns: minmax(0, 1fr); }
+.p7 .dispatch-side input[type=datetime-local] {
+  width: 100%;
+  min-width: 0;
+  -webkit-appearance: none;
+}
+.p7 .dispatch-side input[type=datetime-local]::-webkit-date-and-time-value { text-align: left; }
+@media (min-width: 761px) and (max-width: 1050px) {
+  .p7 .dispatch-grid { grid-template-columns: minmax(0, 1fr) minmax(324px, 42%); gap: 14px; }
+  .p7 .dispatch-menu { position: sticky; top: 10px; }
+  .p7 .dispatch-products {
+    grid-template-columns: repeat(auto-fill, minmax(min(144px, 100%), 1fr));
+    max-height: max(160px, calc(100dvh - 240px));
+    gap: 8px;
+  }
+  .p7 .dispatch-products button { font-size: 15px; }
+  .p7 .dispatch-products strong { font-size: 16px; }
+  .p7 .dispatch-side { padding-left: 14px; border-left: 1px solid var(--line); }
+  .p7 .dispatch-side .order-entry__section:first-child .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .p7 .dispatch-side .order-entry__section:first-child label:nth-child(3) { grid-column: 1/-1; }
+}

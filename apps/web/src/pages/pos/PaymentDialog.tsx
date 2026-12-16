@@ -7,6 +7,7 @@
  * "kalan X kalacak" söylenir. Diğer yöntemlerde onay ("Onaylandı, kapat" ya
  * da "Terminale gönder"); bahşiş varsa çekilecek tutar ayrıca yazılır.
  */
+import { touchKeyboardDevice } from './keyboardPolicy';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
 import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
@@ -78,7 +79,7 @@ export function PaymentDialog({
   const cash = !!method && usesCashStep(method);
   const key = s ? `${s.method.id}|${s.amount}|${s.mode}|${s.tip}` : '';
   // A·S-13: nakitte ekran tuş takımı; dokunmatik kasada sistem klavyesi açılmaz.
-  const noSystemKeyboard = useSystemKeyboardHidden();
+  const noSystemKeyboard = useSystemKeyboardHidden() || touchKeyboardDevice();
 
   useEffect(() => {
     setText('');
@@ -123,7 +124,7 @@ export function PaymentDialog({
       aria-labelledby="pos-pay-title"
       // Ödeme ekranının (tam ekran pencere) üstünde açılınca autoFocus kaybolabiliyor: odak geçişten sonra
       // nakitte alınan tutar alanına, diğerlerinde onay düğmesine verilir (Enter ile ödeme).
-      slotProps={{ transition: { onEntered: () => (cashRef.current ?? confirmRef.current)?.focus() } }}
+      slotProps={{ transition: { onEntered: () => { if (!cash || !touchKeyboardDevice()) (cashRef.current ?? confirmRef.current)?.focus(); } } }}
     >
       {s && method && (
         <Box component="form" onSubmit={submit} noValidate>
@@ -170,7 +171,7 @@ export function PaymentDialog({
                     label="Alınan nakit"
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                    autoFocus
+                    autoFocus={!touchKeyboardDevice()}
                     inputRef={cashRef}
                     fullWidth
                     autoComplete="off"

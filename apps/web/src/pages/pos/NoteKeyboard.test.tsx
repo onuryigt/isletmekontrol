@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
-import { NoteKeyboard, nativeFirst } from './NoteKeyboard';
+import { isTablet, nativeKeyboardOnly } from './keyboardPolicy';
+import { GuestNameField } from './GuestNameField';
+import { NoteKeyboard } from './NoteKeyboard';
 import { OskProvider } from './OnScreenKeyboard';
 
 function Note({ save, enabled = false, hide = false }: {save: () => void; enabled?: boolean; hide?: boolean}) {
@@ -16,10 +18,80 @@ function Note({ save, enabled = false, hide = false }: {save: () => void; enable
 }
 const show = () => fireEvent.click(screen.getByRole('button', {name:'Mutfak · Ekran klavyesi'}));
 
-it('iOS, masaüstü modlu iPad, Android ve Chromebook cihaz klavyesiyle başlar', () => {
-  for (const ua of ['Android 14', 'iPhone', 'iPad', 'CrOS']) expect(nativeFirst(ua, '', 1)).toBe(true);
-  expect(nativeFirst('Safari', 'MacIntel', 5)).toBe(true);
-  expect(nativeFirst('Windows NT 10.0', 'Win32', 10)).toBe(false);
+const ipad = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X) Safari', platform: 'MacIntel', maxTouchPoints: 5 };
+const android = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Tablet)', platform: 'Linux arm', maxTouchPoints: 10 };
+it('tablet ve telefonları dokunmatik Windows kasasından ayırır', () => {
+  for (const userAgent of ['Android 14 Mobile', 'iPhone', 'CrOS']) {
+    expect(nativeKeyboardOnly({ userAgent, platform: '', maxTouchPoints: 1 })).toBe(true);
+  }
+  expect(isTablet(ipad)).toBe(true);
+  expect(nativeKeyboardOnly({...ipad, maxTouchPoints: 0})).toBe(false);
+  expect(isTablet({...android, userAgent:'Linux', userAgentData: {platform:'Android'}})).toBe(true);
+  expect(nativeKeyboardOnly({userAgent:'Windows NT 10.0', platform:'Win32', maxTouchPoints:10})).toBe(false);
+});
+
+it.each([{...android,userAgent:'Android 14 Mobile'}, {...ipad, userAgent:'iPhone', platform:'iPhone'}])('$platform cihazında not ve ad girişinde yalnızca cihaz klavyesi kullanılabilir', device => {
+  vi.useFakeTimers();
+  vi.stubGlobal('navigator', device);
+  try {
+    render(<>
+      <Note save={vi.fn()} enabled hide/>
+      <OskProvider enabled hideSystem>
+        <GuestNameField autoFocus value="" hideSoftKeyboard onChange={vi.fn()} onEnter={vi.fn()}/>
+      </OskProvider>
+    </>);
+    const note = screen.getByLabelText('Mutfak');
+    const guest = screen.getByRole('textbox', {name:/Müşteri adı/});
+    expect(guest).not.toHaveFocus();
+    for (const field of [note, guest]) {
+      expect(field).not.toHaveAttribute('inputmode','none');
+      expect(field).not.toHaveAttribute('data-osk');
+      fireEvent(field, Object.assign(new Event('pointerdown', {bubbles:true}), {pointerType:'touch'}));
+      field.focus();
+      act(() => vi.advanceTimersByTime(900));
+      expect(field).toHaveFocus();
+      expect(screen.queryByRole('button',{name:/Ekran klavyesi/i})).toBeNull();
+      expect(screen.queryByLabelText('Not metni')).toBeNull();
+      expect(document.querySelector('[data-osk-panel]')).toBeNull();
+    }
+    fireEvent.change(note, {target:{value:'Şekersiz'}});
+    expect(note).toHaveValue('Şekersiz');
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
+it.each([ipad,android])('$platform tablette yalnız bilinçli dokunma tek bir kasa klavyesi açar', device => {
+  vi.stubGlobal('navigator', device);
+  try {
+    render(<>
+      <Note save={vi.fn()} hide/>
+      <OskProvider enabled={false}>
+        <GuestNameField autoFocus value="" onChange={vi.fn()} onEnter={vi.fn()}/>
+      </OskProvider>
+    </>);
+    const note = screen.getByLabelText('Mutfak');
+    const guest = screen.getByRole('textbox', {name:/Müşteri adı/});
+    expect(guest).not.toHaveFocus();
+    expect(guest).toHaveAttribute('inputmode','none');
+    expect(note).toHaveAttribute('inputmode','none');
+    guest.focus();
+    fireEvent.pointerDown(guest);
+    fireEvent.pointerCancel(guest);
+    expect(document.querySelector('[data-osk-panel]')).toBeNull();
+    fireEvent.click(guest);
+    expect(document.querySelectorAll('[data-osk-panel]')).toHaveLength(1);
+    expect(screen.queryByLabelText('Ad klavyesi')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Klavyeyi kapat'));
+    note.focus();
+    expect(screen.queryByLabelText('Not metni')).toBeNull();
+    fireEvent.click(note);
+    expect(screen.getByLabelText('Not metni')).toHaveAttribute('inputmode','none');
+    expect(document.querySelector('[data-osk-panel]')).toBeNull();
+    fireEvent.click(screen.getByText('Tamam'));
+    expect(screen.queryByLabelText('Not metni')).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('Türkçe harf, seçim ve yeni satır not taslağına yazılır, Tamam satış formunu göndermez', () => {

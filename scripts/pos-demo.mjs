@@ -83,6 +83,7 @@ async function seed() {
       w: 1, h: 1, rotation: 0, seats: 4,
     }));
     await admin('PUT', `/pos/areas/${area.id}/layout`, { layoutVersion: area.layoutVersion, fixtures: [], tables });
+    await admin('PATCH', `/pos/areas/${area.id}`, { showPlan: false });
   }
 
   let waiterPin;

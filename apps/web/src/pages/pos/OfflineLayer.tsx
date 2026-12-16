@@ -3,6 +3,7 @@
  * (koptu / geldi / Ç-2 → #57 / kuyruk doluyor / çakışma), deneme kipi şeridi,
  * kuyruk için PIN isteme penceresi, Bağlantı paneli ve çakışma ekranı.
  */
+import { touchKeyboardDevice } from './keyboardPolicy';
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useId, useState } from 'react';
@@ -171,7 +172,7 @@ function QueueAuthDialog({ staff, login, onClose }: { staff: { membershipId: str
             Kuyrukta {staff.staffName} adına {staff.count ? `${staff.count} ` : ''}işlem var; oturumu düştüğü için gönderilemiyor. {staff.staffName} PIN'ini girince işlemler sırayla gönderilir. İşlemler bu arada silinmez.
           </Typography>
           <TextField
-            autoFocus
+            autoFocus={!touchKeyboardDevice()}
             fullWidth
             label={`${staff.staffName} PIN`}
             type="password"

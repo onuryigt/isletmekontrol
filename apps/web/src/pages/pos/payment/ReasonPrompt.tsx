@@ -4,6 +4,7 @@
  * ya da varsayılanlar), "Diğer" açıklama ister; onay düğmesi işlemin parasal
  * etkisini gösterir. Hata fırlatan gönderimde pencere açık kalır.
  */
+import { touchKeyboardDevice } from '../keyboardPolicy';
 import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { type ReactNode, useId, useRef, useState } from 'react';
@@ -80,7 +81,7 @@ export function ReasonPrompt({
   const submit = async () => {
     setTried(true);
     if (busy || blocked || missingReason || missingNote || !canSubmit) {
-      if (missingNote && !missingReason) noteRef.current?.focus();
+      if (missingNote && !missingReason && !touchKeyboardDevice()) noteRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -131,7 +132,7 @@ export function ReasonPrompt({
                 aria-checked={on}
                 onClick={() => {
                   setReason(r);
-                  if (needsNote(r)) setTimeout(() => noteRef.current?.focus(), 0);
+                  if (needsNote(r) && !touchKeyboardDevice()) setTimeout(() => noteRef.current?.focus(), 0);
                 }}
                 sx={{
                   minHeight: 52,

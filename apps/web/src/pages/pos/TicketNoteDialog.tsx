@@ -4,6 +4,7 @@
  * `aria-pressed`), Enter kaydeder (Shift+Enter yeni satır), var olan not tek
  * düğmeyle kaldırılır; notun ikram/iptal/zayi açıklaması yerine de geçtiği söylenir.
  */
+import { touchKeyboardDevice } from './keyboardPolicy';
 import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from './NoteKeyboard';
 import { useId, useRef, useState } from 'react';
@@ -82,10 +83,10 @@ export function TicketNoteDialog({
                   aria-pressed={on}
                   onClick={() => {
                     setValue((v) => togglePreset(v, p.text));
-                    // Odak metne döner: Enter kaydeder, yazmaya devam edilir.
+                    // Masaüstünde hazır not seçildikten sonra yazmaya devam edilebilir.
                     requestAnimationFrame(() => {
                       const el = inputRef.current;
-                      if (el) {
+                      if (el && !touchKeyboardDevice()) {
                         el.focus();
                         el.setSelectionRange(el.value.length, el.value.length);
                       }
@@ -99,7 +100,7 @@ export function TicketNoteDialog({
         )}
         <NoteKeyboard value={value} onChange={setValue} label="Adisyon notu" maxLength={TICKET_NOTE_MAX} multiline disabled={busy}>
           <TextField
-            autoFocus
+            autoFocus={!touchKeyboardDevice()}
             inputRef={inputRef}
             fullWidth
             multiline

@@ -3,7 +3,8 @@
  * iki yol: personel PIN'i (yerinde) ya da QR (personel kendi telefonunda
  * `/m/puanim` ile onaylar; ekran 2 sn'de bir durumu yoklar).
  */
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { RegisterTextField } from '../RegisterTextField';
+import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -221,15 +222,15 @@ export function StaffPurchase({
                     <Chip key={s.membershipId} role="radio" aria-checked={who === s.membershipId} label={s.name} onClick={() => setWho(s.membershipId)} color={who === s.membershipId ? 'primary' : 'default'} variant={who === s.membershipId ? 'filled' : 'outlined'} sx={{ minHeight: 44 }} />
                   ))}
                 </Stack>
-                <TextField
+                <RegisterTextField
                   label="Personel PIN'i"
                   type="password"
                   value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  onValue={v => setPin(v.replace(/\D/g, '').slice(0, 8))}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void payPin();
                   }}
-                  slotProps={{ htmlInput: { inputMode: 'numeric', autoComplete: 'off' } }}
+                  mode="numeric" autoComplete="off"
                 />
                 <Button variant="contained" onClick={() => void payPin()} disabled={busy || !who || pin.length < 4 || !lines.length} sx={{ minHeight: 52, fontWeight: 700 }}>
                   {busy ? 'Gönderiliyor…' : 'Puanla öde'}

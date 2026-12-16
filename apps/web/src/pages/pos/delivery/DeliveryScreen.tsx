@@ -1,3 +1,4 @@
+import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -91,7 +92,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   async function send(action: string, pin?: { membershipId: string; pin: string }) {
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
       rejection.current.open = true;
-      rejection.current.querySelector('select')?.focus();
+      rejection.current.querySelector('summary')?.focus();
       setError('Önce işlem nedenini seçin.');
       return;
     }
@@ -157,7 +158,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
   const detail = (o: Order) => <article className="card stack" key={o.id + o.status}>
     <Detail o={o} b={b!} /><Decision api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
   </article>;
-  const colors = { '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
+  const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">
     <header className="delivery-header"><div><h1>{courier ? 'Teslimatlarım' : 'Paket servis'}</h1></div>
       <nav aria-label="Paket servis navigasyonu"><a href="/satis">Masalar</a><a href={courier ? '/satis/paket' : '/m/kurye'}>{courier ? 'Paket servis' : 'Kurye'}</a>{!courier && register && <button onClick={() => register.openTools(true)}>Personel</button>}{register && <button onClick={register.toggle} aria-label={register.mode === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}>{register.mode === 'dark' ? 'Açık tema' : 'Koyu tema'}</button>}<button onClick={onLock}>Kilitle</button></nav>
@@ -170,7 +171,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
         <ServiceNotices api={api} onFatal={onFatal} onPhone={n => { setRemote(false); setForm(n); }} />
         {form === undefined && <div className="delivery-actions row">
           {b.branch.phone && <><button className="go" onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>
-            <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><input value={phone} onChange={e => setPhone(e.target.value)} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details></>}
+            <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details></>}
           {b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
         {b.platforms.some(p => p.state !== 'NONE') && <details className="delivery-connections"><summary>Sipariş kanalları <span>{b.platforms.filter(p => p.state === 'OPEN').length}/{b.platforms.filter(p => p.state !== 'NONE').length} açık</span></summary>
         <nav aria-label="Platform bağlantıları">{b.platforms.filter(p => p.state !== 'NONE').map(p => <button key={p.platform} className={'dot ' + p.state} disabled={!b.canManage || p.state === 'NONE'} onClick={() => send('/switch', { platform: p.platform, enabled: p.state !== 'OPEN' })}>
@@ -180,7 +181,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
           <button aria-pressed={shifts} onClick={() => showShifts(!shifts)}>Kurye hesabı</button>
         </div>}
       </>}
-      {shifts && <section className="card stack"><h2>Kurye vardiyaları</h2>
+      {shifts && form === undefined && <section className="card stack"><h2>Kurye vardiyaları</h2>
         {b.staff.filter(m => !courier || m.membershipId === membershipId).map(m => {
           const c = b.couriers.find(c => c.membershipId === m.membershipId && !c.closedAt);
           return <div key={m.membershipId} className="row spread"><strong>{m.name}</strong>

@@ -1,3 +1,4 @@
+import { isTablet, nativeKeyboardOnly } from './keyboardPolicy';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import KeyboardOutlinedIcon from '@mui/icons-material/KeyboardOutlined';
 import { Box, Button, ButtonBase, TextField, useMediaQuery } from '@mui/material';
@@ -24,7 +25,9 @@ export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFo
   const ring = useFocusRing();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const touch = useMediaQuery('(pointer: coarse)');
+  const native = nativeKeyboardOnly();
+  const tablet = isTablet();
+  const touch = useMediaQuery('(pointer: coarse)') && !native && !tablet;
   const [shown, setShown] = useState(false);
   const [upper, setUpper] = useState(!value);
   const [numbers, setNumbers] = useState(false);
@@ -62,19 +65,19 @@ export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFo
         disabled={busy}
         onChange={e => onChange(e.target.value.slice(0, limit))}
         onFocus={() => { if (touch && !hideSoftKeyboard && !osk.onPointerDown) setShown(true); }}
-        autoFocus={autoFocus && !touch}
+        autoFocus={autoFocus && !touch && !native && !tablet}
         fullWidth
         helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
         slotProps={{ htmlInput: {
-          maxLength: limit, inputMode: hideSoftKeyboard || shown || touch ? 'none' : 'text', autoComplete: 'off',
+          maxLength: limit, inputMode: !native && ((!tablet && hideSoftKeyboard) || shown || touch) ? 'none' : 'text', autoComplete: 'off',
           ...(!shown && osk),
         } }}
       />
-      <Button startIcon={<KeyboardOutlinedIcon />} aria-expanded={shown} aria-controls={shown ? id : undefined}
+      {!native && !tablet && <Button startIcon={<KeyboardOutlinedIcon />} aria-expanded={shown} aria-controls={shown ? id : undefined}
         disabled={busy} sx={{ minHeight: 44 }} onClick={() => setShown(!shown)}>
         {shown ? 'Klavyeyi kapat' : 'Ekran klavyesi'}
-      </Button>
-      {shown && (
+      </Button>}
+      {!native && shown && (
         <Box role="group" id={id} aria-label="Ad klavyesi"
           sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.5,
             '& button': { minHeight: 44, fontSize: 16, fontWeight: 600, borderRadius: 1, bgcolor: ds.surface2, ...ring } }}>

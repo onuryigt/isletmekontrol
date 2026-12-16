@@ -3,6 +3,7 @@
  * ister): liste (ad, telefon, bakiye, limit), arama, detay (hareketler) ve
  * tahsilat (nakit, kart, EFT, hesaba ödeme, diğer). ⋮ menüsünden açılır.
  */
+import { RegisterTextField } from '../RegisterTextField';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { NoteKeyboard } from '../NoteKeyboard';
 import CloseIcon from '@mui/icons-material/Close';
@@ -98,7 +99,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '400px minmax(0,1fr)' }, minHeight: 0, flex: 1 }}>
         <Box sx={{ display: { xs: sel ? 'none' : 'flex', md: 'flex' }, flexDirection: 'column', minHeight: 0, borderRight: { md: `1px solid ${ds.line}` } }}>
           {!error?.blocked && <Box sx={{ p: 1.5 }}>
-            <TextField label="Ara (ad ya da telefon)" value={q} onChange={(e) => setQ(e.target.value)} fullWidth autoComplete="off" />
+            <RegisterTextField label="Ara (ad ya da telefon)" value={q} onValue={v => setQ(v)} fullWidth autoComplete="off" />
             <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
               <TextField select fullWidth size="small" label="Baş harf" value={initial} onChange={(e) => setInitial(e.target.value)}>
                 <MenuItem value="">Tümü</MenuItem>
@@ -232,8 +233,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <TextField label="Tutar" value={amount} onChange={(e) => setAmount(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} error={!!amount && value === null} />
-          {acc.canDiscount && <TextField label="İndirim (TL)" value={discount} onChange={(e) => setDiscount(e.target.value)} error={!!discount && invalid} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />}
+          <RegisterTextField label="Tutar" value={amount} onValue={v => setAmount(v)} mode="decimal" error={!!amount && value === null} />
+          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" value={discount} onValue={v => setDiscount(v)} error={!!discount && invalid} mode="decimal" />}
           <TextField select label="Yöntem" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
@@ -242,7 +243,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
             ))}
           </TextField>
           <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={busy}>
-            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth />
+            <RegisterTextField label="Not" value={note} onValue={v => setNote(v)} fullWidth />
           </NoteKeyboard>
           <Button type="submit" variant="contained" disabled={!value || invalid || busy} sx={{ minHeight: 56, flex: 'none' }}>
             {busy ? 'Kaydediliyor…' : 'Tahsil et'}
@@ -338,7 +339,7 @@ function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
       <Stack direction="row" spacing={1}>
         {[100, 250, 500].map((n) => <Button key={n} variant="outlined" onClick={() => setText(String(n))}>{n} TL</Button>)}
       </Stack>
-      <TextField label="Yükleme tutarı" value={text} onChange={(e) => setText(e.target.value)} />
+      <RegisterTextField label="Yükleme tutarı" mode="decimal" value={text} onValue={v => setText(v)} />
       <Button variant="contained" disabled={!amount || busy} onClick={() => void start()}>QR oluştur</Button>
     </>}
     {error && <Alert severity="error">{error}</Alert>}
