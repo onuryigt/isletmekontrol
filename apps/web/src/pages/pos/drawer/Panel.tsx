@@ -1,4 +1,5 @@
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { NoteKeyboard } from '../NoteKeyboard';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ErrorAlert, Loading, PageHeader, errorText } from '../../../components/common';
@@ -70,7 +71,9 @@ function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): vo
     {rows.filter(r => !filter || [!r.note,r.diff>0,r.diff<0,!!r.note,r.types.includes('ITEMS'),r.types.includes('PAYMENTS')][types.indexOf(filter)]).map(r => <Box key={r.id} sx={wrap}>
       <b>{r.receipt}</b> · {r.types.map(t => t === 'ITEMS' ? 'Kalem' : 'Ödeme').join(' / ')} · {fmtMoney(r.diff)}
       {r.note ? 'Uzlaştırıldı · ' + r.note : manage && <>
-        <TextField size="small" label="Uzlaştırma notu" value={notes[r.id] ?? ''} onChange={e => setNotes({ ...notes, [r.id]: e.target.value })}/>
+        <NoteKeyboard value={notes[r.id] ?? ''} onChange={value => setNotes(previous => ({ ...previous, [r.id]: value }))} label="Uzlaştırma notu" maxLength={300}>
+          <TextField size="small" label="Uzlaştırma notu" value={notes[r.id] ?? ''} onChange={e => setNotes({ ...notes, [r.id]: e.target.value })}/>
+        </NoteKeyboard>
         <Button disabled={!notes[r.id]?.trim()} onClick={() => save({ saleId: r.id, note: notes[r.id] })}>Uzlaştır</Button>
       </>}
     </Box>)}

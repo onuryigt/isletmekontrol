@@ -5,6 +5,7 @@
  * düğmeyle kaldırılır; notun ikram/iptal/zayi açıklaması yerine de geçtiği söylenir.
  */
 import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material';
+import { NoteKeyboard } from './NoteKeyboard';
 import { useId, useRef, useState } from 'react';
 
 export const TICKET_NOTE_MAX = 300;
@@ -96,25 +97,27 @@ export function TicketNoteDialog({
             })}
           </Box>
         )}
-        <TextField
-          autoFocus
-          inputRef={inputRef}
-          fullWidth
-          multiline
-          minRows={3}
-          label="Adisyon notu"
-          helperText={`${value.length}/${TICKET_NOTE_MAX} · Enter kaydeder, Shift+Enter yeni satır. Boş bırakılırsa not kaldırılır.`}
-          value={value}
-          inputProps={{ maxLength: TICKET_NOTE_MAX, 'aria-keyshortcuts': 'Enter' }}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            if (unchanged) onClose();
-            else void save();
-          }}
-          sx={{ mt: presets.length ? 0 : 1 }}
-        />
+        <NoteKeyboard value={value} onChange={setValue} label="Adisyon notu" maxLength={TICKET_NOTE_MAX} multiline disabled={busy}>
+          <TextField
+            autoFocus
+            inputRef={inputRef}
+            fullWidth
+            multiline
+            minRows={3}
+            label="Adisyon notu"
+            helperText={`${value.length}/${TICKET_NOTE_MAX} · Enter kaydeder, Shift+Enter yeni satır. Boş bırakılırsa not kaldırılır.`}
+            value={value}
+            inputProps={{ maxLength: TICKET_NOTE_MAX, 'aria-keyshortcuts': 'Enter' }}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              if (unchanged) onClose();
+              else void save();
+            }}
+            sx={{ mt: presets.length ? 0 : 1 }}
+          />
+        </NoteKeyboard>
         <Typography id={hintId} variant="caption" color="text.secondary" component="p" sx={{ mt: 1, mb: 0 }}>
           İkram, iptal ve zayide adisyon notu açıklama yerine geçer. Seçtiğiniz sebep ayrıca açıklama istiyorsa onu da yazın.
         </Typography>

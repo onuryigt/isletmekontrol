@@ -1,5 +1,6 @@
 /** Kalem notu: hazır not çipleri + serbest metin (en çok 140 karakter) ve yalnız not penceresi. */
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
+import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material';
 import { useId, useState } from 'react';
 
@@ -56,23 +57,25 @@ export function NoteField({
           })}
         </Box>
       )}
-      <TextField
-        fullWidth
-        value={value}
-        autoFocus={autoFocus}
-        onChange={(e) => onChange(e.target.value.slice(0, NOTE_MAX))}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && onSubmit) {
-            e.preventDefault();
-            e.stopPropagation();
-            onSubmit();
-          }
-        }}
-        placeholder="Mutfağa not (ör. az tuzlu)"
-        autoComplete="off"
-        helperText={`${value.length}/${NOTE_MAX}`}
-        slotProps={{ htmlInput: { 'aria-label': 'Kalem notu', maxLength: NOTE_MAX, enterKeyHint: 'done' }, input: { sx: { minHeight: 48 } }, formHelperText: { sx: { textAlign: 'right', mr: 0 } } }}
-      />
+      <NoteKeyboard value={value} onChange={onChange} label="Kalem notu" maxLength={NOTE_MAX}>
+        <TextField
+          fullWidth
+          value={value}
+          autoFocus={autoFocus}
+          onChange={(e) => onChange(e.target.value.slice(0, NOTE_MAX))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && onSubmit) {
+              e.preventDefault();
+              e.stopPropagation();
+              onSubmit();
+            }
+          }}
+          placeholder="Mutfağa not (ör. az tuzlu)"
+          autoComplete="off"
+          helperText={`${value.length}/${NOTE_MAX}`}
+          slotProps={{ htmlInput: { 'aria-label': 'Kalem notu', maxLength: NOTE_MAX, enterKeyHint: 'done' }, input: { sx: { minHeight: 48 } }, formHelperText: { sx: { textAlign: 'right', mr: 0 } } }}
+        />
+      </NoteKeyboard>
     </Box>
   );
 }

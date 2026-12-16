@@ -6,6 +6,7 @@
  * iki sekmedir (iptal: hazırlanmadı, stok geri döner; zayi: tüketildi).
  */
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
@@ -230,18 +231,20 @@ export function ReasonDialog({
             )}
           </Box>
 
-          <TextField
-            inputRef={noteRef}
-            label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
-            value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, 200))}
-            multiline
-            minRows={2}
-            fullWidth
-            required={needsNote}
-            error={tried && missingNote}
-            helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : `${note.length}/200`}
-          />
+          <NoteKeyboard value={note} onChange={setNote} label="Açıklama" maxLength={200} multiline>
+            <TextField
+              inputRef={noteRef}
+              label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+              value={note}
+              onChange={(e) => setNote(e.target.value.slice(0, 200))}
+              multiline
+              minRows={2}
+              fullWidth
+              required={needsNote}
+              error={tried && missingNote}
+              helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : `${note.length}/200`}
+            />
+          </NoteKeyboard>
           {viaTicketNote && (
             <Typography role="note" aria-label="Açıklama yerine adisyon notu" variant="body2" sx={{ color: 'text.secondary', mt: -1 }}>
               Açıklama zorunlu; boş bırakırsanız adisyon notu açıklama olarak yazılır: “{ticketNote!.trim()}”

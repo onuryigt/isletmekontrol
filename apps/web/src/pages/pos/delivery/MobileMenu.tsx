@@ -1,3 +1,4 @@
+import { NoteKeyboard } from '../NoteKeyboard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
@@ -43,6 +44,7 @@ function choicesOf(item: Item | undefined, line: Line) {
   })].join(' · ');
 }
 function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; send: (line: Line, quick: boolean) => void; busy: boolean }) {
+  const [note, setNote] = useState('');
   const [selected, set] = useState(() => item.slots.flatMap(s => s.components.filter(c => c.isDefault).map(c => s.id + c.menuItemId)));
   return <form className="stack" onSubmit={e => {
     e.preventDefault();
@@ -63,7 +65,7 @@ function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; se
       })}
     </fieldset>)}
     <div className="grid"><label>Adet<input name="qty" type="number" min={1} max={100} defaultValue={1} required /></label>
-      <label>Not<input name="note" maxLength={140} /></label></div>
+      <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={140}><label>Not<input name="note" maxLength={140} value={note} onChange={e => setNote(e.target.value)} /></label></NoteKeyboard></div>
     <div className="row"><button className="go" disabled={busy}>Sepete ekle</button>
       {quick && <button id="quick-order" disabled={busy}>Garson onayına gönder</button>}</div>
   </form>;

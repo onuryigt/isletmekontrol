@@ -112,6 +112,16 @@ describe('işlem geçmişi', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', ''));
   });
 
+  it('POS menüsünde klavye ayarları ve teslimat yönetimi aranabilir ve doğrudan açılır', () => {
+    const items = NAV_GROUPS.flatMap((g) => g.items);
+    const payment = items.find((i) => i.to === '/panel/satis-ekrani/odeme-yontemleri');
+    const settings = items.find((i) => i.to === '/panel/satis-ekrani/ayarlar');
+    expect(payment?.keywords).toMatch(/klavye.*kısayol/);
+    expect(settings?.keywords).toMatch(/ekran klavyesi/);
+    expect(items.find((i) => i.to === '/panel/satis-ekrani/paket/ayarlar')?.label).toBe('Teslimat ayarları');
+    expect(items.find((i) => i.to === '/panel/satis-ekrani/paket/fiyatlar')?.label).toBe('Kanal fiyatları');
+  });
+
   it('izni olmayan sayfaya giremez ve menüde görmez', async () => {
     renderApp('/panel/islem-gecmisi', { ...signedIn, routes: signedInRoutes(ownerAccess()) });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/));

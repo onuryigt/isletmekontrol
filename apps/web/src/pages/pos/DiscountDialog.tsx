@@ -6,6 +6,7 @@
  * oranlar tanımlıysa yüzde yalnız o oranlardan seçilir.
  */
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Box, Button, ButtonBase, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 
@@ -361,16 +362,18 @@ export function DiscountDialog({
               Bir sebep seçin.
             </Typography>
           )}
-          <TextField
-            inputRef={noteRef}
-            label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
-            value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, 200))}
-            fullWidth
-            required={needsNote}
-            error={tried && missingNote}
-            helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : ' '}
-          />
+          <NoteKeyboard value={note} onChange={setNote} label="Açıklama" maxLength={200}>
+            <TextField
+              inputRef={noteRef}
+              label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+              value={note}
+              onChange={(e) => setNote(e.target.value.slice(0, 200))}
+              fullWidth
+              required={needsNote}
+              error={tried && missingNote}
+              helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : ' '}
+            />
+          </NoteKeyboard>
 
           {hint && (
             <Alert severity="info" icon={<LockOutlinedIcon fontSize="small" />} sx={{ py: 0 }}>
@@ -613,16 +616,18 @@ export function PriceDialog({
             </Typography>
           )}
           {override && (
-            <TextField
-              inputRef={noteRef}
-              label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
-              value={note}
-              onChange={(e) => setNote(e.target.value.slice(0, 200))}
-              fullWidth
-              required={needsNote}
-              error={tried && missingNote}
-              helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : ' '}
-            />
+            <NoteKeyboard value={note} onChange={setNote} label="Açıklama" maxLength={200}>
+              <TextField
+                inputRef={noteRef}
+                label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+                value={note}
+                onChange={(e) => setNote(e.target.value.slice(0, 200))}
+                fullWidth
+                required={needsNote}
+                error={tried && missingNote}
+                helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : ' '}
+              />
+            </NoteKeyboard>
           )}
           {override && !multi && price !== null && !same && (
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>

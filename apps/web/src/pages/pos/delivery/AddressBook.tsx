@@ -1,3 +1,4 @@
+import { NoteKeyboard } from '../NoteKeyboard';
 import './order-entry.css';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
@@ -60,7 +61,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
       const row = { ...draft, address: draft.address || undefined };
       void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
     }}>
-      <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map((k, i) => <label key={k}>{['Ad', 'Müşteri tipi', 'Telefon', 'Adres', 'Konum', 'Teslim notu', 'Adres adı', 'İrtibat telefonu'][i]}<input required={i < 3 || !!draft.addressId && k === 'address'} value={draft[k]} onChange={e => setDraft({ ...draft, [k]: e.target.value })} /></label>)}</div>
+      <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map((k, i) => k === 'note' ? <NoteKeyboard key={k} value={draft.note} onChange={note => setDraft(d => ({ ...d, note }))} label="Teslim notu"><label>Teslim notu<input value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })} /></label></NoteKeyboard> : <label key={k}>{['Ad', 'Müşteri tipi', 'Telefon', 'Adres', 'Konum', 'Teslim notu', 'Adres adı', 'İrtibat telefonu'][i]}<input required={i < 3 || !!draft.addressId && k === 'address'} value={draft[k]} onChange={e => setDraft({ ...draft, [k]: e.target.value })} /></label>)}</div>
       <small>Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.</small>
       <div className="row"><button className="go">Kaydet</button><button type="button" onClick={() => setEditing(false)}>Vazgeç</button></div>
     </form>}

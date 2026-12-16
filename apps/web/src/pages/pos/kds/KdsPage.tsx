@@ -10,6 +10,14 @@ export function KdsPage() {
 }
 
 const labels: Record<string, string> = { SENT: 'Sırada', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Servis edildi', VOIDED: 'İptal' };
+const pickerSlots = { select: { MenuProps: { sx: { '& .MuiMenuItem-root': { minHeight: 48 } } } } };
+
+function KitchenNote({ label, text }: { label: string; text: string }) {
+  return <Box sx={{ my: 1, py: 0.75, px: 1.25, borderInlineStart: '4px solid', borderColor: 'warning.main', borderRadius: 1, bgcolor: 'action.hover' }}>
+    <Typography component="div" variant="body2" fontWeight={700}>{label}</Typography>
+    <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</Typography>
+  </Box>;
+}
 
 function Kitchen() {
   const [station, setStation] = useState('');
@@ -58,7 +66,9 @@ function Kitchen() {
   const toolbar = { direction: 'row', flexWrap: 'wrap', spacing: 1, useFlexGap: true } as const;
   return <Box component="main" sx={{
     minHeight: '100dvh', p: { xs: 1, md: 3 }, bgcolor: night ? POS_KDS_NIGHT.bg : 'background.default', color: night ? POS_KDS_NIGHT.ink : 'text.primary',
-    '& button, & .MuiSelect-select': { minHeight: 48, fontSize: 16 }, '& .MuiSelect-select': { boxSizing: 'border-box' },
+    '& button, & .MuiSelect-select': { minHeight: 48, fontSize: 16 },
+    '& button': { minWidth: 48 },
+    '& .MuiSelect-select': { boxSizing: 'border-box' },
     ...(night && {
       '& .MuiPaper-root': { bgcolor: POS_KDS_NIGHT.surface, color: POS_KDS_NIGHT.ink },
       '& .MuiButton-text, & .MuiInputBase-root, & .MuiInputLabel-root, & .MuiSvgIcon-root': { color: POS_KDS_NIGHT.accent },
@@ -66,22 +76,22 @@ function Kitchen() {
   }}>
     <Stack {...toolbar} alignItems="center" mb={2}>
       <Typography variant="h5" component="h1">Mutfak</Typography>
-      <TextField size="small" select label="KDS ekranı" sx={{ minWidth: 160 }} value={screen} onChange={e => {
+      <TextField size="small" select label="KDS ekranı" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={screen} onChange={e => {
         setScreen(e.target.value);
         setStation(data?.screens.find(s => s.id === e.target.value)?.stationId ?? '');
       }}>
         <MenuItem value="">Tüm ekranlar</MenuItem>
         {data?.screens.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
       </TextField>
-      <TextField size="small" select label="İstasyon" sx={{ minWidth: 160 }} value={station} onChange={e => { setScreen(''); setStation(e.target.value); }}>
+      <TextField size="small" select label="İstasyon" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={station} onChange={e => { setScreen(''); setStation(e.target.value); }}>
         <MenuItem value="">Expo · Tümü</MenuItem>
         {data?.stations.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
       </TextField>
-      <Button variant={!done ? 'contained' : 'text'} onClick={() => setDone(false)}>Aktif ({data?.counters.active ?? 0})</Button>
-      <Button variant={done ? 'contained' : 'text'} onClick={() => setDone(true)}>Tamamlananlar ({data?.counters.done ?? 0})</Button>
+      <Button aria-pressed={!done} variant={!done ? 'contained' : 'text'} onClick={() => setDone(false)}>Aktif ({data?.counters.active ?? 0})</Button>
+      <Button aria-pressed={done} variant={done ? 'contained' : 'text'} onClick={() => setDone(true)}>Tamamlananlar ({data?.counters.done ?? 0})</Button>
       <Button aria-pressed={individual} onClick={() => setIndividual(!individual)}>Kalem kalem {individual ? 'açık' : 'kapalı'}</Button>
-      <Button onClick={() => setPanel(!panel)}>Bildirimler ({data?.notifications.length ?? 0})</Button>
-      <Button onClick={() => { const enabled = !(sound ?? data?.bell); if (enabled) ring(); setSound(enabled); }}>Zil {(sound ?? data?.bell) ? 'açık' : 'kapalı'}</Button>
+      <Button aria-expanded={panel} aria-controls={panel ? 'kds-notifications' : undefined} onClick={() => setPanel(!panel)}>Bildirimler ({data?.notifications.length ?? 0})</Button>
+      <Button aria-pressed={!!(sound ?? data?.bell)} onClick={() => { const enabled = !(sound ?? data?.bell); if (enabled) ring(); setSound(enabled); }}>Zil {(sound ?? data?.bell) ? 'açık' : 'kapalı'}</Button>
       <Button aria-pressed={night} onClick={() => { localStorage.setItem('ik.kds.gece', night ? '0' : '1'); setNight(!night); }}>Gece kipi</Button>
       <Button onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>Tam ekran</Button>
     </Stack>
@@ -90,7 +100,7 @@ function Kitchen() {
     <ErrorAlert error={error || readError} />
     {!!readError && <Button onClick={() => reload.current()}>Yeniden dene</Button>}
     {undo && undo.until > now && <Alert severity="success" action={<Button onClick={revert}>Geri al</Button>}>Hazır işaretlendi</Alert>}
-    {panel && <Paper sx={{ p: 2, mb: 2, maxHeight: 280, overflow: 'auto' }}>
+    {panel && <Paper id="kds-notifications" sx={{ p: 2, mb: 2, maxHeight: 280, overflow: 'auto' }}>
       <Button onClick={() => setPanel(false)}>Kapat</Button>
       {data?.notifications.map(n => <Button color="error" key={n.itemId} onClick={() => {
         if (n.kind === 'VOID' && !data.orders.some(o => o.id === n.orderId)) setDone(true);
@@ -108,16 +118,18 @@ function Kitchen() {
         const ready = o.items.filter(i => i.status === 'READY');
         return <Paper key={o.id} id={o.id} aria-current={focus?.id === o.id || undefined} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus?.id === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
           <Stack {...toolbar} justifyContent="space-between">
-            <Typography variant="h5">#{o.number} {o.tableName}</Typography>
-            {age !== null && <Typography variant="h6">{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}
+            <Typography component="h2" variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>#{o.number} {o.tableName}</Typography>
+            {age !== null && <Typography variant="h6" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}
           </Stack>
           {[s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
-          {o.ticketNote && <Alert severity="warning">{o.ticketNote}</Alert>}
+          {o.ticketNote && <KitchenNote label="Sipariş notu" text={o.ticketNote} />}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
             {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'error.contrastText', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
             <Typography variant="h6" sx={{ textDecoration: i.status === 'VOIDED' ? 'line-through' : 'none' }}>{i.quantity} × {i.name}</Typography>
-            {i.detail.map((d, k) => <div key={k}>{d.name}</div>)}
-            {i.note && <strong>{i.note}</strong>}
+            {!!i.detail.length && <Box component="ul" sx={{ mt: 0, mb: 0.5, ps: 3 }}>
+              {i.detail.map((d, k) => <li key={k}>{d.name}</li>)}
+            </Box>}
+            {i.note && <KitchenNote label="Kalem notu" text={i.note} />}
             <Stack {...toolbar} alignItems="center">
               {labels[pending?.ids.includes(i.id) ? pending.status : i.status]}
               {individual && i.status === 'SENT' && <Button disabled={!!pending} onClick={() => mark([i], 'PREPARING')}>Başla</Button>}

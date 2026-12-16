@@ -1,4 +1,5 @@
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import { NoteKeyboard } from '../NoteKeyboard';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ErrorAlert } from '../../../components/common';
@@ -284,7 +285,9 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
           <Button disabled={busy || !printerId} onClick={() => act(() => api.kitchenPost('print/jobs/' + f.id + '/reroute', { printerId }))}>Seçilen yazıcıya gönder</Button></>}
         </Row>)}
         {status?.printerMessages && <Row>
-          <TextField label="Yazıcıya mesaj" size="small" value={message} helperText={[...message].length + '/200'} onChange={e => write([...e.target.value].slice(0, 200).join(''))} />
+          <NoteKeyboard value={message} onChange={value => write([...value].slice(0, 200).join(''))} label="Yazıcıya mesaj" maxLength={200} disabled={busy}>
+            <TextField label="Yazıcıya mesaj" size="small" value={message} helperText={[...message].length + '/200'} onChange={e => write([...e.target.value].slice(0, 200).join(''))} />
+          </NoteKeyboard>
           <Button disabled={busy || !printerId || !message.trim() || [...message].length > 200} onClick={() => request('MESSAGE')}>Mesaj gönder</Button>
         </Row>}
         {status?.canOpenDrawer && <Row>
@@ -329,7 +332,9 @@ export function DrawerShortcut() {
       <DialogContent dividers><Stack spacing={2}>
         <ErrorAlert error={error} />
         <Pick label="Açma nedeni" value={reason} onChange={why} options={{ NO_SALE: 'Satışsız', REFUND: 'İade', CASH_IN: 'Para girişi', CASH_OUT: 'Para çıkışı' }} />
-        <TextField size="small" label="Açıklama" value={note} onChange={e => explain(e.target.value)} />
+        <NoteKeyboard value={note} onChange={explain} label="Açıklama" maxLength={200} disabled={busy}>
+          <TextField size="small" label="Açıklama" value={note} onChange={e => explain(e.target.value)} />
+        </NoteKeyboard>
       </Stack></DialogContent>
       <DialogActions><Button onClick={() => drawer(false)}>Vazgeç</Button><Button disabled={busy} onClick={openDrawer}>Aç</Button></DialogActions>
     </Dialog>

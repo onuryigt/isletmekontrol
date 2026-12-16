@@ -182,7 +182,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
   // D1a
   { key: 'afterPayment', label: 'Ödeme bitince', hint: '"Ödeme alındı" ekranından sonra açılacak ekran.', group: 'Akış' },
-  { key: 'onScreenKeyboard', label: 'Uygulamanın ekran klavyesi', hint: 'Dokunmatik kasada arama, müşteri ve tutar alanlarına dokununca ekran klavyesi açılır; sistem klavyesi açılmaz. Barkod okutmak klavyeyi açmaz.', group: 'Cihaz' },
+  { key: 'onScreenKeyboard', label: 'Uygulamanın ekran klavyesi', hint: 'Kasada arama, müşteri, tutar ve not alanlarında uygulama klavyesini kullanır. Kapalıyken dokunmatik PC’de not klavyesi gerektiğinde açılır. Telefon ve tablette notlar cihaz klavyesiyle başlar.', group: 'Cihaz' },
   { key: 'keepChoiceOpen', label: 'Seçenek penceresi eklemeden sonra açık kalsın', hint: 'Bar gibi aynı üründen art arda çeşit girilen terminallerde açın. Kasiyer pencerede değiştirirse o terminalde onun tercihi geçer.', group: 'Akış' },
   { key: 'splitOptionsPerUnit', label: 'Seçenekleri adet boyunca dağıt (bütün ürünlerde)', hint: 'Birden çok adet eklenirken her adedin seçimi ayrı sorulur. Kapalıyken ürünün kendi ayarı geçer.', group: 'Akış' },
   { key: 'noteOnTreat', label: 'İkramda açıklama zorunlu', hint: 'Sebep seçimi her zaman sorulur; bu ayar ek olarak açıklama ister.', group: 'İşlemler' },

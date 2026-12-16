@@ -4,6 +4,7 @@
  * tahsilat (nakit, kart, EFT, hesaba ödeme, diğer). ⋮ menüsünden açılır.
  */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { NoteKeyboard } from '../NoteKeyboard';
 import CloseIcon from '@mui/icons-material/Close';
 import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
@@ -240,7 +241,9 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
               </MenuItem>
             ))}
           </TextField>
-          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth />
+          <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={busy}>
+            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth />
+          </NoteKeyboard>
           <Button type="submit" variant="contained" disabled={!value || invalid || busy} sx={{ minHeight: 56, flex: 'none' }}>
             {busy ? 'Kaydediliyor…' : 'Tahsil et'}
           </Button>

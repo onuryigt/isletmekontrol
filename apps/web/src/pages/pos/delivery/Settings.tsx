@@ -1,3 +1,4 @@
+import { NoteKeyboard } from '../NoteKeyboard';
 import { useState, type FormEvent } from 'react';
 import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
@@ -200,7 +201,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
             <label><input type="checkbox" checked={r.hidden} onChange={e => update({ ...r, hidden: e.target.checked })} />Gizle</label>
             <label>Sıra<input type="number" min={0} value={r.rank} onChange={e => update({ ...r, rank: Number(e.target.value) })} /></label>
             <label>Ürün etiketi<input maxLength={48} value={r.tag ?? ''} onChange={e => update({ ...r, tag: e.target.value })} /></label>
-            <label>Açıklama<input value={r.description} onChange={e => update({ ...r, description: e.target.value })} /></label>
+            <NoteKeyboard value={r.description} onChange={description => update({ ...r, description })} label="Açıklama"><label>Açıklama<input value={r.description} onChange={e => update({ ...r, description: e.target.value })} /></label></NoteKeyboard>
             <label>Alerjenler<input value={r.allergens} onChange={e => update({ ...r, allergens: e.target.value })} /></label>
             <label>Kalori<input type="number" min={0} value={r.calories ?? ''} onChange={e => update({ ...r, calories: e.target.value ? Number(e.target.value) : undefined })} /></label>
           </div></div>;

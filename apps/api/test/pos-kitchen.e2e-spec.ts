@@ -11,6 +11,7 @@ import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
+import { PosPrintQueueService } from '../src/pos/printing/print-queue.service';
 import { kitchenApp, kitchenItems, kitchenSetup, printJobs, slipWords } from './pos6-kit';
 
 jest.setTimeout(120_000);
@@ -24,6 +25,7 @@ const ean = (d12: string) => {
 
 describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
   let app: INestApplication;
+  let dispatch: jest.SpiedFunction<PosPrintQueueService['dispatch']>;
   let db: Client;
   let S: Awaited<ReturnType<typeof kitchenSetup>>;
   const id: Record<string, string> = {};
@@ -33,6 +35,7 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
   beforeAll(async () => {
     const k = await kitchenApp();
     app = k.app;
+    dispatch = jest.spyOn(app.get(PosPrintQueueService), 'dispatch');
     db = k.db;
     S = await kitchenSetup(app);
     const { admin, A } = S;
@@ -64,8 +67,15 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
       .expect(200);
   });
   afterAll(async () => {
-    await db?.end();
-    await app?.close();
+    // Son marşın arka plandaki yazdırma işlemleri Prisma kapanmadan tamamlanmalı.
+    try {
+      const jobs = dispatch?.mock.results.filter(r => r.type === 'return').map(r => r.value) ?? [];
+      await Promise.all(jobs);
+    } finally {
+      dispatch?.mockRestore();
+      await db?.end();
+      await app?.close();
+    }
   });
 
   it('istasyon hazır seti tekrar çağrılınca çoğalmaz; kategori önerisi; yönlendirme okunur', async () => {

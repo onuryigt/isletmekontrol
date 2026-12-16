@@ -1,3 +1,4 @@
+import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useDs } from '../../../design/ds';
@@ -120,7 +121,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     </fieldset>}
     {o.nextActions.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>İptal ve ret nedeni</summary><label>Ret, iptal veya başarısız teslim sebebi
       <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">Sebep seçin</option>{o.reasons.map(r => <option key={r}>{r}</option>)}</select>
-      {own && <input placeholder="Diğer neden" aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} />}</label></details>}
+      </label>{own && <NoteKeyboard value={reason} onChange={setReason} label="Serbest açıklama" maxLength={200}><input placeholder="Diğer neden" aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
     <div className="row">{o.nextActions.map(a => <button key={a} disabled={busy || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
       {a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
     </button>)}</div>

@@ -5,6 +5,7 @@
  * etkisini gösterir. Hata fırlatan gönderimde pencere açık kalır.
  */
 import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { NoteKeyboard } from '../NoteKeyboard';
 import { type ReactNode, useId, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -155,19 +156,21 @@ export function ReasonPrompt({
             Sebep seçin.
           </Typography>
         )}
-        <TextField
-          inputRef={noteRef}
-          label={needsNote(reason) ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          fullWidth
-          multiline
-          minRows={1}
-          sx={{ mt: 2 }}
-          error={tried && missingNote}
-          helperText={tried && missingNote ? 'Bu sebepte açıklama zorunlu.' : undefined}
-          slotProps={{ htmlInput: { maxLength: 300 } }}
-        />
+        <NoteKeyboard value={note} onChange={setNote} label="Açıklama" maxLength={300} multiline>
+          <TextField
+            inputRef={noteRef}
+            label={needsNote(reason) ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            fullWidth
+            multiline
+            minRows={1}
+            sx={{ mt: 2 }}
+            error={tried && missingNote}
+            helperText={tried && missingNote ? 'Bu sebepte açıklama zorunlu.' : undefined}
+            slotProps={{ htmlInput: { maxLength: 300 } }}
+          />
+        </NoteKeyboard>
         {effect && (
           <Stack direction="row" justifyContent="space-between" sx={{ mt: 2, p: 1.5, borderRadius: '10px', bgcolor: ds.surface2 }}>
             <Typography color="text.secondary">{effect.label}</Typography>

@@ -9,6 +9,8 @@ import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import StarsIcon from '@mui/icons-material/Stars';
 import GavelIcon from '@mui/icons-material/Gavel';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
+import LocalShippingIcon from '@mui/icons-material/LocalShipping';
+import PriceChangeIcon from '@mui/icons-material/PriceChange';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PasswordIcon from '@mui/icons-material/Password';
 import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
@@ -28,17 +30,19 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.screen, label: 'Satış ekranını aç', icon: <OpenInNewIcon />, anyOf: POS_ANY, keywords: 'pos adisyon kasa satış yap terminal' },
     { to: POS_PATHS.catalog, label: 'Satış kataloğu', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'menü ürün fiyat kategori barkod kdv' },
     { to: POS_PATHS.options, label: 'Seçenekler', icon: <TuneIcon />, permission: 'POS_MANAGE' as const, keywords: 'seçim grubu opsiyon porsiyon boy ekstra set menü bölüm hazır not' },
-    { to: POS_PATHS.paymentMethods, label: 'Ödeme yöntemleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'nakit kart yemek kartı multinet sodexo' },
+    { to: POS_PATHS.paymentMethods, label: 'Ödeme yöntemleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'nakit kart yemek kartı multinet sodexo klavye kısayol ödeme tuşu hızlı ödeme F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12' },
     { to: POS_PATHS.floor, label: 'Salon ve masalar', icon: <TableRestaurantIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa bölüm kroki salon bahçe teras yerleşim plan' },
     { to: POS_PATHS.stockOuts, label: 'Tükenen ürünler', icon: <RemoveShoppingCartOutlinedIcon />, permission: 'POS_MANAGE' as const, keywords: 'tükendi stok bitti satış durumu kalan adet satışa aç' },
-    { to: POS_PATHS.settings, label: 'Ayarlar ve profiller', icon: <SettingsSuggestIcon />, permission: 'POS_MANAGE' as const, keywords: 'terminal profili rol garson el terminali mutfak ekranı kilit renk zamanlayıcı' },
+    { to: POS_PATHS.settings, label: 'Ayarlar ve profiller', icon: <SettingsSuggestIcon />, permission: 'POS_MANAGE' as const, keywords: 'terminal profili rol garson el terminali mutfak ekranı kilit renk zamanlayıcı klavye ekran klavyesi dokunmatik ekran yazılım klavyesi' },
     { to: POS_PATHS.promotions, label: 'Promosyonlar', icon: <LocalOfferIcon />, permission: 'POS_MANAGE' as const, keywords: 'kampanya happy hour indirim x al y öde 3 al 2 öde süreli indirim birincil ürün' },
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
     { to: '/panel/satis-ekrani/onaylar', label: 'Onay talepleri', icon: <GavelIcon />, permission: 'POS_APPROVE' as const, keywords: 'uzaktan onay ret süre SMS bildirim' },
     { to: '/panel/satis-ekrani/kasa', label: 'Kasa ve gün sonu', icon: <AssessmentIcon />, permission: 'POS_REPORTS_VIEW' as const, keywords: 'vardiya banka gider kör sayım hareketler X Z' },
     { to: POS_PATHS.opsLog, label: 'İşlem günlüğü', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'şüpheli işlem ikram iptal zayi indirim fiyat değişikliği onay kayıt denetim' },
     { to: POS_PATHS.approvals, label: 'Onay geçmişi', icon: <VerifiedUserIcon />, permission: 'POS_MANAGE' as const, keywords: 'onaylar yönetici onayı pin karar süresi hatalı pin onaylayan isteyen' },
-    { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al teslimat ayarları platform kurye adresler kanal fiyatı' },
+    { to: '/panel/satis-ekrani/paket/siparisler', label: 'Paket siparişler', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'gel al sipariş listesi paket servis teslimat' },
+    { to: '/panel/satis-ekrani/paket/ayarlar', label: 'Teslimat ayarları', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'platform bağlantı kurye teslimat sağlayıcı entegrasyon paket' },
+    { to: '/panel/satis-ekrani/paket/fiyatlar', label: 'Kanal fiyatları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'teslimat platform ürün fiyatı gel al paket fiyat' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa kodları qr raporları garson çağırma' },
     { to: POS_PATHS.paymentReports, label: 'Ödeme raporları', icon: <AssessmentIcon />, permission: 'POS_MANAGE' as const, keywords: 'ödemeler bahşiş iade ödenmez bekleyen kart puan ile satış personel tüketimi loyalty sadakat ürünleri cari bakiye veresiye' },
     { to: '/panel/sadakat/kasa', label: 'Kasada sadakat', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' as const, needsModule: 'POS' as const, keywords: 'ödül ürün üyelik kart cüzdan puan' },

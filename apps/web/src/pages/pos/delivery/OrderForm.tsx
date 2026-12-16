@@ -1,3 +1,4 @@
+import { NoteKeyboard } from '../NoteKeyboard';
 import { lineTotal } from '../../../lib/pos';
 import { itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
 import { demoImagePosition, imageSrc } from '../CatalogPane';
@@ -110,8 +111,8 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid"><label>Ödeme<select value={pay} onChange={e => setPay(e.target.value)}>{Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
         <label>Teslim saati<input name="time" type="datetime-local" /></label>
       </div>
-      <div className="row">{['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'].map(t => <button type="button" key={t} onClick={() => setNote([note, t].filter(Boolean).join(' · '))}>{t}</button>)}</div>
-      <label>Teslim notu<input maxLength={300} value={note} onChange={e => setNote(e.target.value)} /></label>
+      <div className="row">{['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'].map(t => <button type="button" key={t} onClick={() => setNote(current => [current, t].filter(Boolean).join(' · ').slice(0, 300))}>{t}</button>)}</div>
+      <NoteKeyboard value={note} onChange={setNote} label="Teslim notu" maxLength={300}><label>Teslim notu<input maxLength={300} value={note} onChange={e => setNote(e.target.value)} /></label></NoteKeyboard>
       </div>
       {pkg && unavailable && <p role="alert">Bu kanalda bulunmayan ürünleri sepetten çıkarın.</p>}
       {error && <p role="alert">{error}</p>}

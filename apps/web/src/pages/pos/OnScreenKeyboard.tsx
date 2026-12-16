@@ -206,3 +206,9 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
     </Portal>
   );
 }
+
+/** Not alanında cihaz tercihi ile otomatik dokunma algısını ayrı tut. */
+export function useNoteKeyboardPolicy() {
+  const ctx = useContext(Ctx);
+  return ctx?.enabled ? 'app' : ctx?.hideSystem ? 'manual' : 'auto';
+}

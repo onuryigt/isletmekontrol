@@ -1,4 +1,5 @@
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { NoteKeyboard } from './NoteKeyboard';
 import { createContext, ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
@@ -274,7 +275,9 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
             {button('CHECK',beat.brand === 'Beko' ? t('Beko fiş kontrolü','Check Beko receipt'):t('Fiş durumunu sorgula','Check receipt'))}
             {beat.manage && state && ['ISSUED','PARTIAL'].includes(state.state) && button('VOID',t('Mali fişi iptal et','Void receipt'))}
             {beat.manage && open && !beat.online && <>
-              <TextField label={t('Kesinti nedeni','Reason for outage')} value={reason} onChange={e=>setReason(e.target.value)}/>
+              <NoteKeyboard value={reason} onChange={setReason} label={t('Kesinti nedeni','Reason for outage')} maxLength={200} disabled={busy}>
+                <TextField label={t('Kesinti nedeni','Reason for outage')} value={reason} onChange={e=>setReason(e.target.value)}/>
+              </NoteKeyboard>
               {button('EXCEPTION',t('Gerekçeyi kaydet ve ödemeye dön','Save reason and return'),{reason})}
             </>}
           </>}

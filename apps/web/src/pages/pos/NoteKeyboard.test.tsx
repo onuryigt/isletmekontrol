@@ -1,0 +1,88 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { expect, it, vi } from 'vitest';
+import { NoteKeyboard, nativeFirst } from './NoteKeyboard';
+import { OskProvider } from './OnScreenKeyboard';
+
+function Note({ save, enabled = false, hide = false }: {save: () => void; enabled?: boolean; hide?: boolean}) {
+  const [note, setNote] = useState('Az tuz');
+  return <OskProvider enabled={enabled} hideSystem={hide}>
+    <form onSubmit={save}>
+      <NoteKeyboard label="Mutfak" value={note} onChange={setNote} maxLength={16} multiline>
+        <textarea aria-label="Mutfak" value={note} onChange={e => setNote(e.target.value)}/>
+      </NoteKeyboard>
+    </form>
+  </OskProvider>;
+}
+const show = () => fireEvent.click(screen.getByRole('button', {name:'Mutfak · Ekran klavyesi'}));
+
+it('iOS, masaüstü modlu iPad, Android ve Chromebook cihaz klavyesiyle başlar', () => {
+  for (const ua of ['Android 14', 'iPhone', 'iPad', 'CrOS']) expect(nativeFirst(ua, '', 1)).toBe(true);
+  expect(nativeFirst('Safari', 'MacIntel', 5)).toBe(true);
+  expect(nativeFirst('Windows NT 10.0', 'Win32', 10)).toBe(false);
+});
+
+it('Türkçe harf, seçim ve yeni satır not taslağına yazılır, Tamam satış formunu göndermez', () => {
+  const save = vi.fn();
+  render(<Note save={save}/>);
+  const input = screen.getByLabelText('Mutfak') as HTMLTextAreaElement;
+  input.focus(); input.setSelectionRange(0,2);
+  show();
+  const press = (name:string) => fireEvent.click(within(screen.getByRole('group',{name:'Not klavyesi'})).getByRole('button',{name}));
+  for (const key of ['Büyük harf','Ç','o','k','Yeni satır']) press(key);
+  expect(screen.getByLabelText('Not metni')).toHaveValue('Çok\n tuz');
+  expect(input).toHaveValue('Az tuz');
+  fireEvent.click(screen.getByText('Tamam'));
+  expect(input).toHaveValue('Çok\n tuz');
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('vazgeç taslağı atar ve sistem klavyesini gizleyen terminalde elle giriş vardır', () => {
+  render(<Note save={vi.fn()} hide/>);
+  const input = screen.getByLabelText('Mutfak');
+  expect(input).toHaveAttribute('inputmode','none');
+  show();
+  fireEvent.click(screen.getByLabelText('Geri sil'));
+  fireEvent.click(screen.getByText('Vazgeç'));
+  expect(input).toHaveValue('Az tuz');
+  expect(screen.queryByLabelText('Not metni')).toBeNull();
+});
+
+it('sistem klavyesi ekranı küçültürse ikinci klavyeyi açmaz', () => {
+  render(<Note save={vi.fn()}/>);
+  const field = screen.getByLabelText('Mutfak');
+  const start = window.innerHeight;
+  vi.useFakeTimers();
+  try {
+    field.focus();
+    fireEvent(field, Object.assign(new Event('pointerdown', {bubbles:true}), {pointerType:'touch'}));
+    window.innerHeight = start - 300;
+    act(() => vi.advanceTimersByTime(700));
+    expect(screen.queryByLabelText('Not metni')).toBeNull();
+  } finally { window.innerHeight = start; vi.useRealTimers(); }
+});
+
+it('dokunma sonrasında donanım girişi gelirse bekleyen açılışı iptal eder', () => {
+  render(<Note save={vi.fn()}/>);
+  const field = screen.getByLabelText('Mutfak');
+  vi.useFakeTimers();
+  try {
+    field.focus();
+    const tap = () => fireEvent(field, Object.assign(new Event('pointerdown', {bubbles:true}), {pointerType:'touch'}));
+    tap();
+    fireEvent.keyDown(field, {key:'a'});
+    act(() => vi.advanceTimersByTime(700));
+    expect(screen.queryByLabelText('Not metni')).toBeNull();
+    tap();
+    act(() => vi.advanceTimersByTime(700));
+    expect(screen.getByLabelText('Not metni')).toBeVisible();
+  } finally { vi.useRealTimers(); }
+});
+
+it('uygulama tercihi açıkken sistem girişini bastırır, yalnız odaklanma ile açılmaz', () => {
+  render(<Note save={vi.fn()} enabled/>);
+  const field = screen.getByLabelText('Mutfak');
+  expect(field).toHaveAttribute('inputmode','none');
+  field.focus();
+  expect(screen.queryByLabelText('Not metni')).toBeNull();
+});

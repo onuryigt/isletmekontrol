@@ -1,4 +1,5 @@
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { NoteKeyboard } from '../NoteKeyboard';
 import { useCallback, useEffect, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
@@ -164,7 +165,9 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
               {move === 'HANDOVER' ? <TextField select label={t('Yeni kasiyer','New cashier')} value={next} onChange={e => setNext(e.target.value)}>
                 {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
               </TextField> : move !== 'NO_SALE' && input('movement',t('Tutar (₺)','Amount (₺)'))}
-              <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
+              <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
+                <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
+              </NoteKeyboard>
               <Button variant="contained" disabled={!why.trim()} onClick={() => run(async () => {
                 if (move === 'NO_SALE') {
                   const command = await api.drawer.post<{ status: string }>('/drawer/open', { reason: move, note: why, clientRequestId: newOpId() });
@@ -180,11 +183,15 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
             {view === 'expense' && <>
               <Box sx={wrap}>{state.categories.map(c => <Chip key={c.id} label={c.name} onClick={() => { setCategory(c.id); if (!description) setDescription(c.name); }}
                 color={(category || state.categories[0]?.id) === c.id ? 'primary' : 'default'}/>)}</Box>
-              <TextField label={t('Açıklama','Description')} required value={description} onChange={e => setDescription(e.target.value)}/>
+              <NoteKeyboard value={description} onChange={setDescription} label={t('Açıklama','Description')} maxLength={300}>
+                <TextField label={t('Açıklama','Description')} required value={description} onChange={e => setDescription(e.target.value)}/>
+              </NoteKeyboard>
               {input('expense',t('Gider tutarı (₺)','Expense amount (₺)'))}
               <Button component="label">{photo?.name ?? t('Fiş fotoğrafı ekle','Add receipt photo')}<input hidden type="file" accept="image/*" capture="environment" onChange={e => setPhoto(e.target.files?.[0])}/></Button>
               {expense && <>
-                <TextField label={t('Değişiklik / silme gerekçesi','Reason for editing or deleting')} value={why} onChange={e => setWhy(e.target.value)}/>
+                <NoteKeyboard value={why} onChange={setWhy} label={t('Değişiklik / silme gerekçesi','Reason for editing or deleting')} maxLength={300}>
+                  <TextField label={t('Değişiklik / silme gerekçesi','Reason for editing or deleting')} value={why} onChange={e => setWhy(e.target.value)}/>
+                </NoteKeyboard>
                 {!state.canApprove && <Box sx={wrap}>
                   <TextField select label={t('Onaylayan','Approver')} value={manager} sx={{ minWidth: 150 }} onChange={e => setManager(e.target.value)}>
                     {state.people.filter(p => p.approve && p.id !== memberId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
@@ -224,7 +231,9 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
               <Box sx={wrap}><Button onClick={() => setBanks([...banks,''])}>{t('Banka ekle','Add bank')}</Button>{banks.length > 1 && <Button onClick={() => setBanks(banks.slice(0,-1))}>{t('Son bankayı kaldır','Remove last bank')}</Button>}</Box>
               {input('mobile',t('Mobil ödeme (₺)','Mobile payment (₺)'))}{input('carry',t('Kasada bırakılan (₺)','Float left (₺)'))}
               <Typography variant="h6">{t('3 · Gün sonu','3 · Day end')}</Typography>
-              <TextField label={t('Fark varsa gerekçesi','Reason for any difference')} value={diffReason} onChange={e => setDiffReason(e.target.value)}/>
+              <NoteKeyboard value={diffReason} onChange={setDiffReason} label={t('Fark varsa gerekçesi','Reason for any difference')} maxLength={300}>
+                <TextField label={t('Fark varsa gerekçesi','Reason for any difference')} value={diffReason} onChange={e => setDiffReason(e.target.value)}/>
+              </NoteKeyboard>
               <FormControlLabel control={<Checkbox checked={print} onChange={e => setPrint(e.target.checked)}/>} label={t('Kapanış fişini yazdır','Print closing receipt')}/>
               <Button color="primary" variant="contained" disabled={!!blocked} onClick={end}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
             </>}

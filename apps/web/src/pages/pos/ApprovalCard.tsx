@@ -1,4 +1,5 @@
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { NoteKeyboard } from './NoteKeyboard';
 import { useState } from 'react';
 import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
@@ -74,7 +75,9 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
       <Typography variant="body2">Bugünkü iptal ve zayi · {dailyText(s.voids)}<br />Bugünkü ikram · {dailyText(s.treats)}</Typography>
       {r.decidedAt && <Typography>{r.decidedName} · {channels[r.decidedVia ?? '']} · {time(r.decidedAt)}<br />{r.decisionNote}</Typography>}
       {pending && !expired && r.canDecide && <>
-        <TextField label={t('Karar notu', 'Decision note')} value={note} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 500 }} helperText={r.action === 'WASTE' ? 'Zayi onayında zorunlu' : note.length + ' / 500'} />
+        <NoteKeyboard value={note} onChange={setNote} label={t('Karar notu', 'Decision note')} maxLength={500} disabled={busy}>
+          <TextField label={t('Karar notu', 'Decision note')} value={note} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 500 }} helperText={r.action === 'WASTE' ? 'Zayi onayında zorunlu' : note.length + ' / 500'} />
+        </NoteKeyboard>
         <Stack direction="row" spacing={1}>
           <Button disabled={busy || (r.action === 'WASTE' && !note.trim())} fullWidth variant="contained" sx={{ minHeight: 48 }} onClick={() => void send('APPROVED')}>{t('Onayla', 'Approve')}</Button>
           <Button disabled={busy} fullWidth color="error" variant="outlined" onClick={() => setReject(true)}>{t('Reddet', 'Reject')}</Button>

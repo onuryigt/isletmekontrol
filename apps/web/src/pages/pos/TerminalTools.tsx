@@ -1,4 +1,5 @@
 import { useRegister } from './RegisterWorkspace';
+import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
@@ -182,7 +183,9 @@ function Task({ task, api, reload, timezone }: { timezone?: string; task: Termin
   return <Stack spacing={1}>
     <Typography fontWeight={700}>{task.title}{task.dueAt && ' · ' + branchTime(task.dueAt, timezone)}</Typography>
     {!!task.checklist.length && <Button href="/m/gorevler" target="_blank">{t('Kontrol listesini aç', 'Open checklist')}</Button>}
-    <TextField label={t('Yanıt', 'Response')} required={task.noteRequired} value={note} onChange={e => setNote(e.target.value)} />
+    <NoteKeyboard value={note} onChange={setNote} label={t('Yanıt', 'Response')} maxLength={1000} disabled={busy}>
+      <TextField label={t('Yanıt', 'Response')} required={task.noteRequired} value={note} onChange={e => setNote(e.target.value)} />
+    </NoteKeyboard>
     <Button component="label">{photo?.name || (task.photoRequired ? t('Fotoğraf gerekli', 'Photo required') : t('Fotoğraf ekle', 'Add photo'))}
       <input hidden type="file" accept="image/*" capture="environment" onChange={e => setPhoto(e.target.files?.[0])} />
     </Button>
