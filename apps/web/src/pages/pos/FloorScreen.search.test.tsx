@@ -15,8 +15,11 @@ describe('masa araması', () => {
     const onTable = vi.fn();
     render(<FloorScreen floor={floor} loading={false} error={null} now={Date.now} settings={DEFAULT_SETTINGS} membershipId="m" onRetry={() => {}} onTable={onTable} onTicket={() => {}} onClean={() => {}} />);
     const search = screen.getByRole('textbox', { name: /Masa ara/ });
+    expect(screen.getByText(/1\/2 dolu/)).toHaveTextContent('Açık hesap');
     fireEvent.change(search, { target: { value: 'Masa' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Boş' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Boş · 1$/ }));
+    expect(screen.queryByRole('button', { name: /^Salon, Masa 1,/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Salon, Masa 2,/ })).toBeInTheDocument();
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(onTable).toHaveBeenCalledOnce();
     expect(onTable).toHaveBeenCalledWith(tables[1], area);

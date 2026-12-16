@@ -343,6 +343,7 @@ export function CatalogPane({
           const soldOut = !!item.soldOut;
           const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
             : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
+          const hasImage = !!(showImages && item.imageUrl);
           const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
           return (
             <Box component="li" key={item.id} sx={{ position: 'relative' }}>
@@ -402,6 +403,9 @@ export function CatalogPane({
                   pl: 2,
                   borderRadius: '12px',
                   bgcolor: ds.surface,
+                  ...(!hasImage && { '@supports (background: color-mix(in srgb, red, blue))': {
+                    backgroundColor: `color-mix(in srgb, ${color} ${count ? 10 : 4}%, ${ds.surface})`,
+                  } }),
                   border: `1px solid ${count ? ds.line2 : ds.line}`,
                   boxShadow: `inset 5px 0 0 ${color}`,
                   transition: 'transform .08s, border-color .15s',
@@ -418,22 +422,27 @@ export function CatalogPane({
                 )}
                 {soldOut && (
                   <Box aria-hidden sx={{ position: 'absolute', top: 8, right: 8, px: 0.75, height: 22, borderRadius: '6px', bgcolor: ds.critSoft, color: ds.crit, fontSize: 11.5, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
-                    Tükendi
+                    Tükendi{count > 0 ? ` · ${qtyText(count)}` : ''}
                   </Box>
                 )}
                 <Box>
-                  {showImages && item.imageUrl && (
+                  {hasImage && item.imageUrl && (
                     <Box sx={{ mb: 0.75 }}>
                       <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
                     </Box>
                   )}
+                  {!hasImage && (cat || item.code) && (
+                    <Typography variant="caption" sx={{ color: ds.ink2, display: 'block', fontWeight: 700, letterSpacing: '0.025em', lineHeight: 1.2, mb: 0.5, pr: count || soldOut ? 4 : 0 }} noWrap>
+                      {[cat, item.code].filter(Boolean).join(' · ')}
+                    </Typography>
+                  )}
                   <Typography
-                    sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, pr: count ? 3.5 : 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                    sx={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25, pr: count || soldOut ? 3.5 : 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
                   >
                     {item.name}
                   </Typography>
                   {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
-                  {(cat || item.code) && (
+                  {hasImage && (cat || item.code) && (
                     <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
                       {[cat, item.code].filter(Boolean).join(' · ')}
                     </Typography>
@@ -464,7 +473,7 @@ export function CatalogPane({
                     </Box>
                   )}
                 </Box>
-                {count > 0 && (
+                {count > 0 && !soldOut && (
                   <Box
                     aria-hidden
                     sx={{ position: 'absolute', top: 8, right: 8, minWidth: 26, height: 26, px: 0.75, borderRadius: '13px', bgcolor: ds.button, color: ds.buttonText, fontSize: 13, fontWeight: 700, display: 'grid', placeItems: 'center' }}

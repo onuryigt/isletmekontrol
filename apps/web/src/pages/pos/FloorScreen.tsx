@@ -185,7 +185,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   // Geçerli sekme: seçili bölüm yoksa ilki.
   const current = tab === MINE ? MINE : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? null);
   const area = areas.find((a) => a.id === current) ?? null;
-  const shownView: 'plan' | 'list' = query || current === MINE ? 'list' : (view ?? (area?.showPlan === false ? 'list' : 'plan'));
+  const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list' : (view ?? (area?.showPlan === false ? 'list' : 'plan'));
 
   const listTables = useMemo(() => {
     const all = areas.flatMap((a) => a.tables.map((t) => ({ t, a })));
@@ -194,7 +194,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
     return area ? area.tables.map((t) => ({ t, a: area })) : [];
   }, [areas, area, current, query, membershipId]);
   const sortedTables = useMemo(() => sortTables(listTables, sort, filter, now, settings.staleMinutes), [listTables, sort, filter, now, settings.staleMinutes]);
-  const alertCount = useMemo(() => areas.reduce((n, a) => n + a.tables.filter((t) => t.tickets.some((x) => ticketWarnings(x, now, settings.staleMinutes).length)).length, 0), [areas, now, settings.staleMinutes]);
+  const alertCount = useMemo(() => listTables.filter(({ t }) => t.tickets.some((x) => ticketWarnings(x, now, settings.staleMinutes).length)).length, [listTables, now, settings.staleMinutes]);
 
   const openTickets = useMemo(() => {
     if (!floor) return [];
@@ -203,6 +203,10 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
     for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? 'Masasız' });
     return rows.sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
   }, [floor]);
+  const summaryTables = listTables.map(({ t }) => t);
+  const occupiedCount = summaryTables.filter(t => t.tickets.length > 0).length;
+  const emptyCount = summaryTables.length - occupiedCount;
+  const areaTotal = summaryTables.reduce((sum, t) => sum + t.tickets.reduce((n, ticket) => n + ticket.total, 0), 0);
   const openTotal = openTickets.reduce((s, r) => s + r.ticket.total, 0);
 
   // Klavye: rakam/harf yazınca arama kutusuna; F4 hızlı satış.
@@ -286,6 +290,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           />
           <ToggleButtonGroup size="small" exclusive value={shownView} onChange={(_, v) => {
             if (!v) return;
+            setFilter('ALL');
             setView(v);
             try {
               localStorage.setItem(VIEW_KEY, v);
@@ -327,6 +332,17 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             </Button>
           )}
         </Stack>
+        {areas.length > 0 && (
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, color: ds.ink2, mr: 0.5 }}>
+              {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {fmtMoney(areaTotal)}
+            </Typography>
+            <ToggleButtonGroup size="small" exclusive value={filter === 'OPEN' || filter === 'EMPTY' ? filter : null} onChange={(_, value) => setFilter(value ?? 'ALL')} aria-label={tr('Hızlı masa süzgeci', 'Quick table filter')}>
+              <ToggleButton value="EMPTY" sx={{ minHeight: 44 }}>{tr('Boş', 'Free')} · {emptyCount}</ToggleButton>
+              <ToggleButton value="OPEN" sx={{ minHeight: 44 }}>{tr('Dolu', 'Occupied')} · {occupiedCount}</ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
+        )}
         <Legend />
         {shownView === 'list' && (
           <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
@@ -337,8 +353,8 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
                 </MenuItem>
               ))}
             </TextField>
-            <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="Masa süzgeci" sx={{ maxWidth: '100%', overflowX: 'auto', '& button': { flexShrink: 0 } }}>
-              {TABLE_FILTERS.map((f) => (
+            <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => setFilter(v ?? 'ALL')} aria-label={tr('Diğer masa süzgeçleri', 'More table filters')} sx={{ maxWidth: '100%', overflowX: 'auto', '& button': { flexShrink: 0 } }}>
+              {TABLE_FILTERS.filter((f) => f === 'ALL' || f === 'BILL' || f === 'ALERT').map((f) => (
                 <ToggleButton key={f} value={f} sx={{ px: 1.5, minHeight: 44 }}>
                   {tr(TABLE_FILTER_LABEL[f], { ALL: 'All', OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'Alerts' }[f])}
                   {f === 'ALERT' && alertCount ? ` (${alertCount})` : ''}
@@ -732,9 +748,10 @@ export function TableCard({
         {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
         {printed && badge(tr('Hesap basıldı', 'Bill printed'), 'info')}
         {state === 'EMPTY' ? (
-          <Typography variant="caption" noWrap sx={{ color: ds.ink3, maxWidth: '100%' }}>
-            — {t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : tr('Boş', 'Free')}
-          </Typography>
+          <Stack spacing={0.25} sx={{ maxWidth: '100%' }}>
+            <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 700 }}>{tr('Boş', 'Free')}</Typography>
+            {t.seats ? <Typography variant="caption" noWrap sx={{ color: ds.ink3 }}>{t.seats} {tr('kişilik', 'seats')}</Typography> : null}
+          </Stack>
         ) : state === 'DIRTY' ? (
           <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 600 }}>
             Temizlenecek

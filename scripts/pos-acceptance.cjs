@@ -1,0 +1,118 @@
+// İzole yerel deneme sunucusu ve Playwright gerektirir. Her tur için ayrı restoran oluşturur.
+const { chromium } = require('playwright');
+const { execFileSync } = require('node:child_process');
+const { join } = require('node:path');
+const assert = require('node:assert/strict');
+
+async function run() {
+  if (process.env.POS_DEMO !== 'local' || process.env.NODE_ENV === 'production') throw Error('POS_DEMO=local gerekli');
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  try {
+    const account = JSON.parse(execFileSync(process.execPath, [join(__dirname, 'pos-demo.mjs')], { encoding: 'utf8' }));
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 }, locale: 'tr-TR', timezoneId: 'Europe/Istanbul' });
+    page.setDefaultTimeout(15000);
+    const button = name => page.getByRole('button', { name, exact: typeof name === 'string' }).first();
+    const label = text => page.getByText(text, { exact: true }).first();
+    const click = name => button(name).click();
+    async function snapshot(name) {
+      if (process.env.POS_SCREENSHOTS) {
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(process.env.POS_SCREENSHOTS, name + '.png') });
+      }
+    }
+    await page.addInitScript(token => {
+      if (location.origin === 'http://127.0.0.1:3000') localStorage.setItem('ik.pos.terminal', token);
+    }, account.deviceToken);
+    await page.goto('http://127.0.0.1:3000/satis');
+    try {
+      await label(account.fullName).click();
+      for (const digit of account.pin) await click(digit);
+      await label('Salon').click();
+      await label('Salon 6').waitFor();
+      await snapshot('salon');
+      await click(/^Dolu · 0$/);
+      await label('Salon 6').waitFor({ state: 'hidden' });
+      await click(/^Dolu · 0$/);
+      await label('Salon 2').click();
+      await click('Masayı aç');
+      await label('Latte').waitFor();
+      await page.context().setOffline(true);
+      await label('Latte').click();
+      await label('San Sebastian').click();
+      await label('₺275,00').waitFor();
+      await page.getByLabel(/^Bağlantı: Çevrimdışı, kuyrukta [1-9]/).first().waitFor();
+      await snapshot('kesinti');
+      await page.context().setOffline(false);
+      await page.getByLabel(/^Bağlantı: (Çevrimiçi|Bağlantı zayıf)[.]/).first().waitFor({ timeout: 30000 });
+      await label('₺275,00').waitFor();
+      console.log('İki ürün bağlantı kesikken kaydedildi ve kuyruk boşaldı');
+      await snapshot('sepet');
+      for (const width of [390, 1024, 1366]) {
+        const height = width === 1024 ? 768 : 860;
+        await page.setViewportSize({ width, height });
+        await snapshot('kasa-' + width);
+        if (width >= 1024) {
+          const bounds = await button('Nakit ile öde').boundingBox();
+          assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height);
+        }
+      }
+      await click('Nakit ile öde');
+      await label('₺300').click();
+      await label('₺25,00').waitFor();
+      await click(/Ödemeyi al/);
+      await label('Ödeme alındı').waitFor();
+      await label('₺25,00').waitFor();
+      await click(/Yeni satış/);
+      console.log('Nakit satış 275 TL, para üstü 25 TL');
+      await label('Bahçe').click();
+      await label('Bahçe 1').click();
+      await click('Masayı aç');
+      await label('Çay').click();
+      await label('Çay').click();
+      await label('₺70,00').waitFor();
+      await click('Ödeme ekranı');
+      await label('1/2').click();
+      await click('Nakit ile öde');
+      await click(/Ödemeyi al/);
+      await label('₺35,00').waitFor();
+      await click('Kredi kartı ile öde');
+      await click(/Terminale gönder/);
+      await label('Ödeme alındı').waitFor();
+      await page.getByText(/₺70,00 · 2 ödeme/).first().waitFor();
+      await snapshot('karma');
+      await click('İade');
+      await label('Kalem seç').click();
+      await label('Ürün hatalı').click();
+      await click('Çay iade adedi artır');
+      await click(/İade et · ₺35/);
+      await label('Bahçe 1').waitFor();
+      console.log('Karma ödeme 70 TL, tek kalem iade 35 TL');
+      await click('Diğer işlemler');
+      await label('Gün sonu ve raporlar').click();
+      await label('X raporu').click();
+      await label('₺310,00').waitFor();
+      await label('₺345,00').waitFor();
+      await label('₺35,00').waitFor();
+      await snapshot('x');
+      console.log('X raporu 345 TL tahsilat, 35 TL iade, 310 TL net');
+      await label('Gün sonu').click();
+      await label('Küpür adediyle say').click();
+      await page.getByLabel('Nakit (₺)', { exact: true }).fill('310');
+      await click('Sayımı kaydet ve Z al');
+      await button('PIN ekranına dön').waitFor();
+      await snapshot('z');
+      const text = await page.getByRole('dialog').last().innerText();
+      console.log(text.slice(0, 580));
+      assert(text.includes('Z alındı · Tutarlar eşleşti'));
+      assert(text.includes('Toplam fark ₺0,00'));
+      assert(text.includes('Net fiş toplamı ₺310,00'));
+    } catch (error) {
+      await snapshot('hata');
+      console.error((await page.locator('body').innerText()).slice(-520));
+      throw error;
+    }
+  } finally {
+    await browser.close();
+  }
+}
+run().catch(error => { console.error(error.message.slice(0, 380)); process.exitCode = 1; });

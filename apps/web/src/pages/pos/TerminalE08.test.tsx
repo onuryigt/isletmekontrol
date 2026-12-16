@@ -115,7 +115,9 @@ describe('E08 · terminal', () => {
 
   it('C·P3-08/03,08 ve A·S-06/07–10 · masaya doğrudan geçer, yalnız taslağı çıkarır', async () => {
     const api = mount();
-    expect(await screen.findByText('— 2 kişilik')).toBeVisible();
+    const capacity = await screen.findByText('2 kişilik');
+    expect(capacity).toBeVisible();
+    expect(capacity.closest('button')).toHaveTextContent('Boş');
     const basket = await open();
     await waitFor(() => {
       const reload = new Event('beforeunload', { cancelable: true });

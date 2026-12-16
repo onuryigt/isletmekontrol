@@ -44,6 +44,12 @@ async function seed() {
   const branchId = signedUp.branch.id;
   const admin = (method, path, body) => request(method, path, { body, token: signedUp.accessToken, accountId });
 
+  // Yerel örnek profil. Abonelik açmaz, ödeme veya belge oluşturmaz.
+  await admin('PUT', '/billing/profile', {
+    partyType: 'CORPORATE', name: 'Deneme Lokantası (Test)', taxOffice: 'Deneme',
+    taxId: String(randomInt(1000000000, 10000000000)), address: 'Test adresi', city: 'İstanbul', email,
+  });
+
   const moduleKeys = ['SALES', 'POS', 'STOCK', 'FINANCE', 'LOYALTY', 'POS_HUB', 'BONUS'];
   for (const key of moduleKeys) await admin('PUT', `/modules/${key}`, { enabled: true });
   const modules = await admin('GET', '/modules');
@@ -88,6 +94,18 @@ async function seed() {
   const drawer = await pos('GET', '/pos/drawers');
   if (!drawer.session && !drawer.closed) await pos('POST', `/pos/drawers/${drawer.id}/open`, { opening: 0 });
   const [menu, floor] = await Promise.all([pos('GET', '/pos/menu/terminal'), pos('GET', '/pos/floor')]);
+  // Sanal ÖKC, Z raporunda da kart ve nakit iadelerini hesaba katar.
+  const fiscal = '/pos/fiscal/' + branchId;
+  await admin('PUT', fiscal + '/device', {
+    name: 'Deneme ÖKC', brand: 'Beko', deviceModel: 'Deneme', serial: 'TEST-S', registration: 'TEST-R',
+    connection: 'CLOUD', protocol: 'GMP-3', mode: 'OK',
+  });
+  const group = await admin('PUT', fiscal + '/group', { name: 'Deneme', rateBp: 1000, fiscalDepartment: 1 });
+  for (const item of menu.items) await admin('PUT', fiscal + '/item/' + item.id, { groupId: group.id });
+  await admin('PUT', fiscal + '/config', {
+    integration: 'AUTO', fiscalOnSend: 'skip', profiles: [], threshold: 0, accounting: 'NONE', mappings: [],
+  });
+
   const itemCount = catalog.reduce((total, category) => total + category.items.length, 0);
   const tableCount = rooms.reduce((total, area) => total + area.count, 0);
   if (menu.items.length !== itemCount || floor.areas.flatMap((area) => area.tables).length !== tableCount) {
