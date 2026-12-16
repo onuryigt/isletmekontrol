@@ -1,1 +1,56 @@
-<!doctype html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"><title>Deneme Kasası · RC6</title><style>body{margin:0;background:#151719}#test-info{font:500 13px system-ui;display:flex;align-items:center;justify-content:center;gap:10px;background:#142c26;color:#b6ffeb;height:32px}#test-info button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;padding:7px}#root{height:calc(100dvh - 32px);overflow:auto;position:relative;transform:translateZ(0)}@media(max-width:480px){#test-info{font-size:11px;gap:4px}}</style></head><body><aside id="test-info">RC6 · Örnek kasa · Gerçek bilgi girmeyin <button id="reset">Sıfırla</button></aside><div id="root"></div><script type=module src="./main.tsx"></script></body></html>
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'self'; worker-src 'self'; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="theme-color" content="#142c26">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Deneme Kasa">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/kasa.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/icon.svg">
+  <title>Deneme Kasası · RC6</title>
+  <style>
+    :root{--bar:40px;--app-h:calc(100dvh - var(--bar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+    body{margin:0;background:#142c26;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+    #test-info{font:500 14px system-ui;display:flex;align-items:center;justify-content:center;gap:12px;background:#142c26;color:#d9fff4;height:var(--bar)}
+    #test-info button,#install-help button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0 10px;min-height:40px}
+    #test-info #install{color:#63ffd1;font-weight:650;display:flex;align-items:center;gap:5px}
+    #test-info #install[hidden]{display:none}
+    #test-info #reset{border-left:1px solid #ffffff26}
+    #root{height:var(--app-h);overflow:auto;position:relative}
+    #install-help{width:min(400px,90vw);border:none;border-radius:18px;padding:24px;font:16px/1.5 system-ui;background:#fcfdfd;color:#152922}
+    #install-help::backdrop{background:#10191899}
+    #install-help h2{margin:0;font-size:22px}
+    #install-help ol{padding-left:22px}
+    #install-help li{margin:8px 0}
+    #install-help p{font-size:14px;color:#435750}
+    #install-help button{width:100%;background:#142c26;color:#8cffdc;border-radius:10px;min-height:48px}
+    @media(prefers-color-scheme:dark){#install-help{background:#202927;color:#f5fffb}#install-help p{color:#c1d2ce}#install-help button{background:#56faca;color:#142c26}}
+    @media(max-width:570px){#test-info{font-size:12px;gap:3px}#test-info button{padding:0 6px}.long{display:none}}
+    @media(max-width:350px){#install svg{display:none}}
+    @media(display-mode:standalone){#test-info #install{display:none}}
+  </style>
+</head>
+<body>
+  <aside id="test-info">
+    <span>RC6 · <span class="long">Örnek kasa · </span>Gerçek bilgi girmeyin</span>
+    <button id="install" aria-label="Uygulamayı yükle"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Yükle</button>
+    <button id="reset">Sıfırla</button>
+  </aside>
+  <dialog id="install-help" aria-labelledby="install-title">
+    <h2 id="install-title">Kasayı uygulama olarak aç</h2>
+    <ol id="steps"></ol>
+    <p id="cache-state" role="status"></p>
+    <p>Örnek kayıtlar yalnızca bu oturumda kalır. Uygulamayı tamamen kapattığınızda silinebilir.</p>
+    <button type="button" id="close-help">Tamam</button>
+  </dialog>
+  <div id="root"></div>
+  <script type="module" src="./main.tsx"></script>
+</body>
+</html>

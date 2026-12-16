@@ -10,3 +10,14 @@ alanındadır. Aynı sekme yenilendiğinde korunur. Sıfırla ile silinir. Gerç
 girmeyin. Cihazlar arası eşitleme, fiziksel cihazlar, platformlar, rapor ve yönetim
 işlemleri için tam sunucu sürümü gerekir. Kurulum bilgilerini ve yerel .kasa dizinini
 yayın paketine eklemeyin.
+
+## Ana ekran kurulumu
+
+HTTPS üzerinde ilk açılışta Yükle seçeneğini kullanın. iPhone ve iPad'de Safari
+Paylaş menüsünden Ana Ekrana Ekle'yi seçin. İlk kez ana ekran simgesinden
+açarken çevrimiçi olun. Uygulama dosyaları tarayıcının izin verdiği süre boyunca
+cihazda tutulur. Çevrimdışı başlatma kalıcı kayıt veya sunucuya eşitleme sağlamaz.
+
+Derlemeden sonra aynı RC6_OUTPUT değeriyle node verify-offline.mjs çalıştırın.
+Bu kontrol derlenmiş dosyaları ve çevrimdışı istek kurallarını benzetimde sınar.
+Fiziksel cihazda ilk açılış, bağlantısız yeniden açılış ve yön değişimini ayrıca deneyin.

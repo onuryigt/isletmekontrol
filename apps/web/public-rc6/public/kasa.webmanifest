@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Deneme Kasası · RC6",
+  "short_name": "Deneme Kasa",
+  "description": "Masa, paket servis ve ödeme akışları için örnek kasa.",
+  "lang": "tr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#142c26",
+  "theme_color": "#142c26",
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
