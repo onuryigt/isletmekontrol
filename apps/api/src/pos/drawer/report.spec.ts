@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { DEFAULT_PAYMENT_LINES } from '../../finance/finance';
 import { saveClosing } from './finance';
 import { mismatches, receiptTotal, report } from './report';
@@ -19,7 +20,7 @@ describe('X ve Z dökümü', () => {
         [{ id: 'a', serviceChargeType: 'PER_GUEST', serviceChargeValue: 200, deliveries: [{ channel: 'MOBILE' }],
           promoNotes: [{ applied: true, name: 'Deneme', mode: 'COUPON', amount: 300 }] }] : [] },
       sale: many([sale]), posTicketPayment: { ...many(), groupBy: async () => [], ...none },
-      posRefund: { ...many(), ...none }, posAccountEntry: many(), posMenuItem: many([{ productKey: 'p' }]),
+      posRefund: none, $queryRaw: async () => [], posAccountEntry: many(), posMenuItem: many([{ productKey: 'p' }]),
       posTicketEvent: many([waste,waste,{ type: 'TREAT', amount: 100, payload: { cost: 65 } }]),
       posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
     };
@@ -35,6 +36,26 @@ describe('X ve Z dökümü', () => {
     expect(stats.waste[0]).toMatchObject({ name: 'Ürün · Döküldü', quantity: 4, total: 700 });
     expect(stats.operations.find(o => o.type === 'TREAT')?.cost).toBe(65);
     expect(stats.operations.find(o => o.reason === 'Kupon')?.total).toBe(300);
+  });
+
+  it('iade ödemesini satışın kasa aralığında sayar, eski kayıtları ve kullanıcı filtrelerini korur', async () => {
+    const from = new Date('2026-04-05T03:00:00Z');
+    const to = new Date('2026-04-06T03:00:00Z');
+    const refunds = [{ kind: 'CARD', amount: 500, status: 'SUCCESS' }, { kind: 'CASH', amount: 100, status: 'SUCCESS' }];
+    const query = jest.fn(async (_sql: Prisma.Sql) => refunds.map(payment => ({ payments: [payment] })));
+    const tx = {
+      posTicket: many(), sale: many(), posTicketPayment: { ...many(), ...none, groupBy: async () => [] },
+      $queryRaw: query, posRefund: none, posAccountEntry: many(), posMenuItem: many(), posTicketEvent: many(),
+      posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
+    };
+    const { stats } = await report(tx as never, { from, to, day, site: { id: 'şube', tz: 'Europe/Istanbul' } } as never, now,
+      { terminalId: 'kasa', memberId: 'personel' });
+    const sql = query.mock.calls[0][0];
+    expect(sql.text).toMatch(/LEFT JOIN sales s ON s.id = r.sale_id/);
+    expect(sql.text).toMatch(/COALESCE\(s.sold_at, r.created_at\) >= \$2\s+AND COALESCE\(s.sold_at, r.created_at\) < \$3/);
+    expect(sql.text).toMatch(/r.terminal_id = \$4::uuid\s+AND r.by_membership_id = \$5::uuid/);
+    expect(sql.values).toEqual(['şube', from, to, 'kasa', 'personel']);
+    expect(stats.refunds).toEqual(refunds);
   });
 
   it('kalem ve ödeme hatalarını farklı hesaplar, servis ücretini hata saymaz', async () => {

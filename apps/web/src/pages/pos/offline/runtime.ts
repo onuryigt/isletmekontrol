@@ -263,10 +263,18 @@ export class OfflineRuntime {
         const st = await this.api(this.o.getSessionToken()).opStatus(job.opId);
         const jobs = st.print?.jobs ?? [];
         const failed = jobs.find((j) => j.status === 'FAILED');
-        return { status: statusFromServer(st.applied, jobs), serverJobIds: jobs.map((j) => j.id), error: failed ? (failed.error ?? 'Yazıcı hatası.') : null };
+        return { status: statusFromServer(st.applied, jobs), error: failed ? (failed.error ?? 'Yazıcı hatası.') : null };
       },
       retry: async (job: PrintJob) => {
-        for (const id of job.serverJobIds ?? []) await this.api(this.o.getSessionToken()).retryPrintJob(id).catch(() => undefined);
+        const api = this.api(this.o.getSessionToken());
+        const st = await api.opStatus(job.opId);
+        const jobs = st.print?.jobs ?? [];
+        const failed = jobs.filter((j) => j.status === 'FAILED');
+        if (!st.applied || !failed.length) return statusFromServer(st.applied, jobs);
+        const results = await Promise.allSettled(failed.map((j) => api.retryPrintJob(j.id)));
+        const rejected = results.find((r) => r.status === 'rejected');
+        if (rejected) throw rejected.reason;
+        return 'sent';
       },
     };
   }

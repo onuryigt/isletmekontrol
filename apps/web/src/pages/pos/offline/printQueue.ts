@@ -44,9 +44,8 @@ export interface PrintJob {
   status: PrintStatus;
   createdAt: string;
   updatedAt: string;
-  /** Sunucudaki iş kimlikleri (yeniden deneme için) ve hata metni. */
-  serverJobIds?: string[];
   error?: string | null;
+  retryError?: string | null;
 }
 
 export const printJobId = (opId: string, kind: PrintKind) => `${opId}:${kind}`;
@@ -63,8 +62,8 @@ export function statusFromServer(applied: boolean, jobs: { status: string }[] | 
 
 /** İşin sunucudaki hali. */
 export interface PrintDriver {
-  check(job: PrintJob): Promise<{ status: PrintStatus; serverJobIds?: string[]; error?: string | null }>;
-  retry?(job: PrintJob): Promise<void>;
+  check(job: PrintJob): Promise<{ status: PrintStatus; error?: string | null }>;
+  retry?(job: PrintJob): Promise<PrintStatus | void>;
 }
 
 /** Testler için sahte yazıcı: işler sırayla `sent` → `printed` olur; `fail(id)` hata verdirir. */
@@ -101,6 +100,7 @@ const FINAL: PrintStatus[] = ['printed', 'none'];
 export class PrintQueue {
   private jobs: PrintJob[] = [];
   private listeners = new Set<(jobs: PrintJob[]) => void>();
+  private retrying = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
   readonly ready: Promise<void>;
 
@@ -168,11 +168,14 @@ export class PrintQueue {
     const now = this.now();
     let changed = false;
     for (const j of this.jobs) {
-      if (FINAL.includes(j.status)) continue;
+      if (FINAL.includes(j.status) || this.retrying.has(j.id)) continue;
       try {
         const r = await driver.check(j);
-        if (r.status !== j.status || (r.error ?? null) !== (j.error ?? null)) {
-          Object.assign(j, { status: r.status, error: r.error ?? null, updatedAt: new Date(now).toISOString(), ...(r.serverJobIds ? { serverJobIds: r.serverJobIds } : {}) });
+        if (this.retrying.has(j.id) || !this.jobs.includes(j)) continue;
+        const retryError = r.status === 'failed' ? j.retryError : null;
+        const error = retryError ?? r.error ?? null;
+        if (r.status !== j.status || error !== (j.error ?? null)) {
+          Object.assign(j, { status: r.status, error, retryError, updatedAt: new Date(now).toISOString() });
           changed = true;
         }
       } catch {
@@ -189,12 +192,21 @@ export class PrintQueue {
 
   /** Hatalı işi yeniden dene (sunucudaki işi kuyruğa geri koyar). */
   async retry(id: string, driver: PrintDriver): Promise<void> {
-    const j = this.jobs.find((x) => x.id === id);
-    if (!j || !driver.retry) return;
-    await driver.retry(j);
-    j.status = 'sent';
-    j.error = null;
-    j.updatedAt = new Date(this.now()).toISOString();
+    await this.ready;
+    const job = this.jobs.find((x) => x.id === id);
+    if (!job || job.status !== 'failed' || !driver.retry || this.retrying.has(id)) return;
+    this.retrying.add(id);
+    let status: PrintStatus = 'sent';
+    let error: string | null = null;
+    try {
+      status = (await driver.retry(job)) ?? 'sent';
+    } catch (e) {
+      status = 'failed';
+      error = e instanceof Error && e.message ? e.message : 'Yazdırma yeniden denenemedi.';
+    } finally {
+      this.retrying.delete(id);
+    }
+    this.jobs = this.jobs.map((j) => j.id === id ? { ...j, status, error, retryError: error, updatedAt: new Date(this.now()).toISOString() } : j);
     this.emit();
     await this.persist();
   }

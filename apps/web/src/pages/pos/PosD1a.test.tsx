@@ -532,7 +532,7 @@ describe('ekran klavyesi (D1-12)', () => {
 
 describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
   it('çevrimdışıyken göstergede kuyruktaki işlem sayısı (POS-10a göstergesi); köprü yeteneği yoksa "köprü yok"; kesikte kilit düşer, oturum iptali kuyruk gidince', async () => {
-    const api = renderPos(server().routes, { signedIn: true, idleMs: 1500 });
+    const api = renderPos(server().routes, { signedIn: true, idleMs: 30_000 });
     const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
     await userEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
     expect(within(await screen.findByRole('list', { name: 'Bağlantı durumu' })).getByText(/köprü yok/)).toBeInTheDocument();
@@ -546,7 +546,9 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(await screen.findByRole('button', { name: /^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/ })).toBeInTheDocument();
     // D1-14 ile §6: kesikte kuyruk boşalamaz, hareketsizlik kilidi yine düşer; oturum iptali ertelenir (kuyruk o jetonla gidecek).
     vi.useFakeTimers();
-    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    // Gerçek zamanlayıcıyı son etkileşimle sahte saate taşı.
+    fireEvent.pointerDown(window);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_001); });
     vi.useRealTimers();
     expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
     expect(api.find('DELETE', '/pos/session')).toHaveLength(0);

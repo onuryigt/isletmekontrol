@@ -362,6 +362,7 @@ export class PosPaymentReportsService {
       LEFT JOIN sales s ON s.id = r.sale_id
       LEFT JOIN pos_approvals a ON a.id = r.approval_id
       WHERE r.branch_id = ANY(${s.branchIds}::uuid[])
+        AND r.sale_id IS NOT NULL
         AND COALESCE(s.business_date, ((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))::date) BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const { skip, take } = this.page(q, exporting);
     const [rows, totals] = await Promise.all([

@@ -536,7 +536,7 @@ export function CatalogPane({
                 sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 0.5, minHeight: 44, borderRadius: '22px', bgcolor: multiplier != null ? ds.accentSoft : ds.surface2, color: multiplier != null ? ds.accent : ds.ink2, fontWeight: 700 }}
               >
                 <span>{multiplier != null ? `${multiplierText(multiplier)} sonraki ürün` : `${multiplierDraft}… (× ya da *)`}</span>
-                <Button size="small" onClick={onClearMultiplier} startIcon={<CloseIcon />} aria-label="Çarpanı temizle" aria-keyshortcuts="Escape" sx={{ minHeight: 36, color: 'inherit' }}>
+                <Button size="small" onClick={onClearMultiplier} startIcon={<CloseIcon />} aria-label="Çarpanı temizle" aria-keyshortcuts="Escape" sx={{ minHeight: 44, color: 'inherit' }}>
                   Temizle
                 </Button>
               </Box>

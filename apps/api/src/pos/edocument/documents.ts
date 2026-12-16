@@ -176,7 +176,7 @@ export class SalesDocuments implements OnModuleInit, OnModuleDestroy {
     const prior = await tx.posFiscalDocument.findUnique({ where });
     if (prior?.status === 'OK') return prior;
     const payments = paymentMap(t,cfg.mappings as unknown as Mapping[]);
-    const input = { key, kind:'TRANSFER', provider:cfg.accounting, amount:t.total, detail:{ lines:linesOf(t), payments, refunds:t.refunds.map(r => r.amount) } };
+    const input = { key, kind:'TRANSFER', provider:cfg.accounting, amount:t.total, detail:{ lines:linesOf(t), payments, refunds:t.refunds.filter(r => r.saleId).map(r => r.amount) } };
     const missing = payments.filter(p => !p.type || !p.account);
     const error = missing.length ? 'Kasa/banka eşlemesi eksik · ' + missing.map(p => p.method).join(', ') :
       this.driver.transfer(input) ? null : 'Muhasebe bağlantısını denetleyin ve yeniden deneyin.';

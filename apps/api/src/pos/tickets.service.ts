@@ -58,7 +58,7 @@ import { PosEventsService } from './events.service';
 import { terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
-import { AfterOps, applyChargeResult, emptyAfter, finishTotals, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, recordDeliveryPayment, refundablePayments, runPayment, splitView, voidPaymentRow } from './payments';
+import { AfterOps, applyChargeResult, emptyAfter, finishTotals, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, runPayment, splitView, voidPaymentRow } from './payments';
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
@@ -206,7 +206,7 @@ export function ticketView(t: TicketRow) {
     remaining,
     tipTotal: t.tipTotal,
     refundedTotal: t.refundedTotal,
-    refundableTotal: refundablePayments(t).left,
+    refundableTotal: t.refunds.some(refundInProgress) ? 0 : refundablePayments(t).left,
     split: splitView(t, pricing, remaining),
     reopenCount: t.reopenCount,
     reopenedAt: t.reopenedAt,
@@ -214,7 +214,10 @@ export function ticketView(t: TicketRow) {
     partyName: t.partyId ? (names[t.partyId] ?? null) : null,
     /** Adisyon kapatılabilir: açık, ürünü var, kalan 0 ve bekleyen ödeme yok. */
     canClose: t.status === 'OPEN' && active.length > 0 && sums.pending === 0 && sums.paid === pricing.total,
-    refunds: t.refunds.map((r) => ({
+    refundAttempts: t.refunds.filter(r => !r.saleId && refundParts(r).some(p => p.status !== 'SUCCESS')).map(r => ({
+      id: r.id, seq: r.seq, amount: r.amount, status: refundInProgress(r) ? 'PENDING' : 'FAILED', payments: r.payments,
+    })),
+    refunds: t.refunds.filter(r => r.saleId || refundParts(r).every(p => p.status === 'SUCCESS')).map((r) => ({
       id: r.id,
       seq: r.seq,
       kind: r.kind,
@@ -765,27 +768,88 @@ export class PosTicketsService {
     }
     const refundIssues: { paymentId: string; amount: number; failureCode: string | null; message: string | null }[] = [];
     for (const rf of after.refunds) {
+      if (!(await this.claimRefundPart(ctx, id, rf))) break;
       let r: TerminalResult;
       try {
         r = await this.terminal.refund(rf.paymentId, rf.txId, rf.amount);
       } catch (e) {
         r = { outcome: 'TIMEOUT', failureCode: 'TERMINAL_ERROR', message: e instanceof Error ? e.message : 'Terminal yanıt vermedi.' };
       }
-      // İade belgesinde ödemenin cihaz iadesi sonucu (geçmezse kasiyer elle iade eder; belge durur).
-      const ok = r.outcome === 'APPROVED';
-      if (!ok) refundIssues.push({ paymentId: rf.paymentId, amount: rf.amount, failureCode: r.failureCode ?? r.outcome, message: r.message ?? null });
-      // Belgenin son cihaz iadesiyle satış kaydı bağı da yazılır (bağlanan belge değiştirilemez).
-      const last = !after.refunds.slice(after.refunds.indexOf(rf) + 1).some((x) => x.refundId === rf.refundId);
-      await this.db.run({ accountId: ctx.accountId }, async (tx) => {
-        const row = await tx.posRefund.findUnique({ where: { id: rf.refundId }, select: { payments: true } });
-        const list = ((row?.payments ?? []) as { paymentId: string; status: string }[]).map((x) => (x.paymentId === rf.paymentId && x.status === 'PENDING' ? { ...x, status: ok ? 'SUCCESS' : 'FAILED', ...(ok ? {} : { failureCode: r.failureCode ?? r.outcome }) } : x));
-        await tx.posRefund.update({ where: { id: rf.refundId }, data: { payments: list as unknown as Prisma.InputJsonValue, ...(last && rf.saleId ? { saleId: rf.saleId } : {}) } });
-      });
+      await this.settleRefundPart(ctx, id, rf, r);
+      if (r.outcome !== 'APPROVED') {
+        refundIssues.push({ paymentId: rf.paymentId, amount: rf.amount, failureCode: r.failureCode ?? r.outcome, message: r.message ?? 'Cihaz iadesi sonuçlandırılamadı.' });
+        break;
+      }
     }
     if (after.refunds.length) ticket = await this.get(ctx, id);
     if (ticket.version !== base.ticket.version) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: ticket.tableId, version: ticket.version });
     if (ticket.status !== base.ticket.status && ticket.tableId) this.events.publish(ctx.branchId, { type: 'floor' });
-    return { ticket, duplicate: false, ...(terminal.length ? { terminal } : {}), ...(refundIssues.length ? { refundIssues } : {}) };
+    if (refundIssues.length) {
+      const isPending = ticket.refundAttempts.some(r => r.id === after.refunds[0].refundId && r.status === 'PENDING');
+      throw new ConflictException({
+        statusCode: 409, code: isPending ? 'POS_REFUND_PENDING' : 'POS_REFUND_FAILED',
+        message: isPending ? 'Cihaz iadesi sonuçlandırılamadı. Yeniden göndermeden önce cihaz işlemlerini kontrol edin.' : 'Cihaz iadeyi reddetti.',
+        ticket, refundIssues,
+      });
+    }
+    return { ticket, duplicate: false, ...(terminal.length ? { terminal } : {}) };
+  }
+
+  /** Cihaz çağrısından önce gönderim hakkını kalıcı olarak ayır. */
+  private claimRefundPart(ctx: StaffCtx, id: string, job: AfterOps['refunds'][number]) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      const t = await this.load(tx, ctx, id);
+      const row = t.refunds.find(r => r.id === job.refundId);
+      if (!row || !refundInProgress(row)) return false;
+      const parts = refundParts(row);
+      const next = parts.find(p => p.deviceState && p.deviceState !== 'APPROVED');
+      if (!next || next.paymentId !== job.paymentId || next.deviceState !== 'READY') return false;
+      next.deviceState = 'SENT';
+      await tx.posRefund.update({ where: { id: row.id }, data: { payments: parts as unknown as Prisma.InputJsonValue } });
+      return true;
+    });
+  }
+
+  private settleRefundPart(ctx: StaffCtx, id: string, job: AfterOps['refunds'][number], result: TerminalResult) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      const t = await this.load(tx, ctx, id);
+      const row = t.refunds.find(r => r.id === job.refundId);
+      if (!row || !refundInProgress(row)) return;
+      const parts = refundParts(row);
+      const part = parts.find(p => p.paymentId === job.paymentId);
+      if (part?.deviceState !== 'SENT' || part.failureCode) return;
+
+      if (result.outcome === 'APPROVED') part.deviceState = 'APPROVED';
+      else {
+        part.failureCode = result.failureCode ?? result.outcome;
+        const rejected = result.outcome === 'DECLINED' || result.outcome === 'CANCELLED';
+        // Başka bir parça cihazda iade edildiyse yeni bir istek çift iadeye yol açabilir.
+        if (rejected && !parts.some(p => p.deviceState === 'APPROVED')) {
+          for (const p of parts) p.status = 'FAILED';
+        }
+      }
+
+      const completed = parts.every(p => !p.deviceState || p.deviceState === 'APPROVED');
+      const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
+      if (completed) {
+        await postRefund({ tx, ctx, t, now: new Date(), notifications: this.notifications }, row, parts);
+        ticketData.refundedTotal = t.refundedTotal + row.amount;
+      } else {
+        await tx.posRefund.update({ where: { id: row.id }, data: { payments: parts as unknown as Prisma.InputJsonValue } });
+      }
+      const event: EventInfo = {
+        clientOpId: null, type: 'REFUND_RESULT', amount: completed ? row.amount : null, approvalId: row.approvalId,
+        payload: { refundId: row.id, paymentId: part.paymentId, outcome: result.outcome, completed },
+      };
+      if (completed) {
+        await this.commit(tx, ctx, t, ticketData, event);
+        await runKitchenHook({ tx, ctx, ticketId: id, type: 'REFUND', payload: { refundId: row.id } });
+      } else {
+        await this.commitRefundProgress(tx, ctx, t, event);
+      }
+    });
   }
 
   /**
@@ -864,10 +928,7 @@ export class PosTicketsService {
     return p ? { id: p.id, status: p.status, failureCode: p.failureCode, failureMessage: p.failureMessage } : null;
   }
 
-  /**
-   * Bekleyen ödemeyi yokla ("Kontrol et"; QR'da yoklama). Banka QR'da 60 sn
-   * içinde sonuç gelmediyse ödeme başarısız sayılır (QR_TIMEOUT).
-   */
+  /** QR geçerlilik süresi dolsa da ödeme sonucu cihazdan alınır. */
   async checkPayment(ctx: StaffCtx, id: string, paymentId: string) {
     const p = await this.pendingPayment(ctx, id, paymentId);
     if (p.status !== 'PENDING') {
@@ -875,35 +936,39 @@ export class PosTicketsService {
       return { ticket, payment: this.paymentOut(ticket, paymentId) };
     }
     let r: TerminalResult;
-    if (p.source === 'QR' && p.requestedAt && Date.now() - p.requestedAt.getTime() > QR_TIMEOUT_MS) {
-      r = { outcome: 'DECLINED', failureCode: 'QR_TIMEOUT', message: `QR ödemesi ${QR_TIMEOUT_MS / 1000} sn içinde onaylanmadı.` };
-    } else {
-      try {
-        r = await this.terminal.status(p.id);
-      } catch (e) {
-        r = { outcome: 'TIMEOUT', failureCode: 'TERMINAL_ERROR', message: e instanceof Error ? e.message : 'Terminal yanıt vermedi.' };
-      }
+    try {
+      const qrExpiresAt = p.source === 'QR' && p.requestedAt ? new Date(+p.requestedAt + QR_TIMEOUT_MS) : undefined;
+      r = await this.terminal.status(p.id, qrExpiresAt);
+    } catch (e) {
+      r = { outcome: 'TIMEOUT', failureCode: 'TERMINAL_ERROR', message: e instanceof Error ? e.message : 'Terminal yanıt vermedi.' };
     }
     const res = await this.settle(ctx, id, p.id, r);
     if (res.changed) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
     return { ticket: res.ticket, payment: this.paymentOut(res.ticket, paymentId), outcome: r.outcome };
   }
 
-  /** Bekleyen ödemeyi iptal et: cihazda iptal istenir, ödeme FAILED olur (cihaz "çekildi" derse SUCCESS). */
+  /** Bekleyen ödemeyi cihazda iptal et. Belirsiz sonuç tutarı beklemede bırakır. */
   async cancelPayment(ctx: StaffCtx, id: string, paymentId: string) {
     if (!ctx.access.coversBranch('POS_TAKE_PAYMENT', { id: ctx.branchId, businessId: ctx.businessId })) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
     const p = await this.pendingPayment(ctx, id, paymentId);
     if (p.status !== 'PENDING') throw bad('POS_PAYMENT_STATE', 'Bu ödeme beklemede değil.');
     let r: TerminalResult;
     try {
-      r = this.terminal.available ? await this.terminal.cancel(p.id) : { outcome: 'CANCELLED' };
+      r = this.terminal.available ? await this.terminal.cancel(p.id) : { outcome: 'TIMEOUT' };
     } catch {
-      r = { outcome: 'CANCELLED' };
+      r = { outcome: 'TIMEOUT' };
     }
-    if (r.outcome !== 'APPROVED') r = { ...r, outcome: 'CANCELLED', failureCode: 'CANCELLED', message: `Ödeme ${ctx.staffName} tarafından iptal edildi.` };
+    if (r.outcome === 'CANCELLED') r = { ...r, failureCode: 'CANCELLED', message: `Ödeme ${ctx.staffName} tarafından iptal edildi.` };
     const res = await this.settle(ctx, id, p.id, r);
     if (res.changed) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
-    return { ticket: res.ticket, payment: this.paymentOut(res.ticket, paymentId) };
+    const payment = this.paymentOut(res.ticket, paymentId);
+    if (payment?.status === 'PENDING') {
+      throw new ConflictException({
+        statusCode: 409, code: 'PAYMENT_PENDING',
+        message: 'Cihaz iptali doğrulamadı. Ödeme durumunu kontrol edin.', ticket: res.ticket,
+      });
+    }
+    return { ticket: res.ticket, payment };
   }
 
   /** Şubenin bekleyen terminal ödemeleri (10 sn'de "Kontrol et", 90 sn'de "Kapat"; QR 60 sn). */
@@ -1215,7 +1280,18 @@ export class PosTicketsService {
     after: AfterOps = emptyAfter(),
   ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true, payload: true } });
-    if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen) };
+    if (seen) {
+      const ticket = ticketView(await this.load(tx, ctx, seen.ticketId));
+      const payload = seen.payload as { refundId?: string } | null;
+      const attempt = seen.type === 'REFUND' && ticket.refundAttempts.find(row => row.id === payload?.refundId);
+      if (attempt) {
+        throw new ConflictException({
+          statusCode: 409, code: attempt.status === 'PENDING' ? 'POS_REFUND_PENDING' : 'POS_REFUND_FAILED',
+          message: attempt.status === 'PENDING' ? 'Cihaz iadesi henüz tamamlanmadı.' : 'Cihaz iadeyi reddetti.', ticket,
+        });
+      }
+      return { ticket, duplicate: true, ...addedLines(seen) };
+    }
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
     // POS-4b: taşıma geri almada öbür adisyon olay kaydından bulunur.
@@ -1259,6 +1335,12 @@ export class PosTicketsService {
     // POS-5: ödeme komutları ayrı dosyada (payments.ts).
     if (dto.type === 'PAY' || dto.type === 'CLOSE') captureKitchenDrafts(tx, t);
     if (POS5_COMMANDS.has(dto.type)) {
+      if (PAID_TICKET_COMMANDS.has(dto.type) && t.refunds.some(refundInProgress)) {
+        throw new ConflictException({
+          statusCode: 409, code: 'POS_REFUND_PENDING',
+          message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
+        });
+      }
       const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, terminal: this.terminal, notifications: this.notifications, after };
       payload = await runPayment(env);
     }
@@ -1419,7 +1501,10 @@ export class PosTicketsService {
     }
 
     if (approver?.request && event.approvalId !== approver.request.id) throw new ConflictException({ code: 'targets_changed' });
-    const done = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId, offline: !!dto.offline, clientAt: clientTime(dto.clientAt, now.getTime()) });
+    const eventInfo: EventInfo = { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId, offline: !!dto.offline, clientAt: clientTime(dto.clientAt, now.getTime()) };
+    const done = dto.type === 'REFUND' && after.refunds.length
+      ? await this.commitRefundProgress(tx, ctx, t, eventInfo)
+      : await this.commit(tx, ctx, t, ticketData, eventInfo);
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     const ticket = ticketView(await this.load(tx, ctx, t.id));
@@ -1439,6 +1524,34 @@ export class PosTicketsService {
     createTableTicket: (tx, ctx, tableId) => this.createTableTicket(tx, ctx, tableId),
     lockedError: (t, held) => lockedError(t as TicketRow, held),
   };
+
+  private async writeTicketEvent(tx: Tx, ctx: StaffCtx, ticketId: string, version: number, ev: EventInfo) {
+    return tx.posTicketEvent.create({
+      data: {
+        accountId: ctx.accountId,
+        ticketId,
+        clientOpId: ev.clientOpId,
+        type: ev.type,
+        payload: ev.payload as Prisma.InputJsonValue,
+        versionAfter: version,
+        terminalId: ctx.terminalId,
+        membershipId: ctx.membershipId,
+        actorName: ctx.staffName,
+        amount: ev.amount ?? null,
+        approvalId: ev.approvalId ?? null,
+        offline: ev.offline ?? false,
+        clientAt: ev.clientAt ?? null,
+      },
+    });
+  }
+
+  /** Cihaz iadesinin ara durumunda satış toplamı ve mali iş günü değişmez. */
+  private async commitRefundProgress(tx: Tx, ctx: StaffCtx, t: TicketRow, ev: EventInfo) {
+    const version = t.version + 1;
+    await tx.posTicket.update({ where: { id: t.id }, data: { version } });
+    const event = await this.writeTicketEvent(tx, ctx, t.id, version, ev);
+    return { version, eventId: event.id };
+  }
 
   /**
    * Adisyonu kaydeder: toplamlar (fiyatlama), sürüm, olay günlüğü ve satış
@@ -1476,23 +1589,7 @@ export class PosTicketsService {
         serviceChargeTotal: merged ? 0 : pricing.serviceCharge,
       },
     });
-    const event = await tx.posTicketEvent.create({
-      data: {
-        accountId: ctx.accountId,
-        ticketId: t.id,
-        clientOpId: ev.clientOpId,
-        type: ev.type,
-        payload: ev.payload as Prisma.InputJsonValue,
-        versionAfter: version,
-        terminalId: ctx.terminalId,
-        membershipId: ctx.membershipId,
-        actorName: ctx.staffName,
-        amount: ev.amount ?? null,
-        approvalId: ev.approvalId ?? null,
-        offline: ev.offline ?? false,
-        clientAt: ev.clientAt ?? null,
-      },
-    });
+    const event = await this.writeTicketEvent(tx, ctx, t.id, version, ev);
 
     // Satış kaydı: kalemi (ya da iptal/zayi izi) olan adisyon yazılır; kalmayan açık adisyonun kaydı silinir.
     if (after.length || updated.saleId || lines.some((l) => l.removeKind === 'VOID' || l.removeKind === 'WASTE')) {

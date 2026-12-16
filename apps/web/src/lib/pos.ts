@@ -853,6 +853,7 @@ export interface Ticket {
   partyId?: string | null;
   partyName?: string | null;
   refunds?: TicketRefund[];
+  refundAttempts?: { id: string; seq: number; amount: number; status: 'PENDING' | 'FAILED' }[];
   /** OPEN, kalan 0, bekleyen yok: CLOSE ile kapanabilir. */
   canClose?: boolean;
   /** POS-4b: elle/kuponla seçilen promosyonlar. */

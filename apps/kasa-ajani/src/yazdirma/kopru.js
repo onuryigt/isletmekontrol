@@ -323,8 +323,16 @@ export class Bridge {
       }
     }
     let attempt = Number(job.attempt) || 0;
+    let retry = null;
     try {
-      attempt = Number(this.queue.read(name).job.attempt) || attempt;
+      const queued = this.queue.read(name);
+      const latest = Number(queued.job.attempt);
+      if (latest > attempt && error && error.code !== 'DELIVERY_UNKNOWN') {
+        // Önceki deneme baskı başlamadan hata verdi. Yeni denemeyi sırada bırak.
+        retry = queued;
+      } else if (latest > attempt) {
+        attempt = latest;
+      }
     } catch {
       // Dosya yoksa ilk okunan deneme numarası.
     }
@@ -336,8 +344,9 @@ export class Bridge {
     } else {
       this.ack(job.id, { attempt, status: 'PRINTED' });
     }
-    // Diskte sonuç onayı olmadan kuyruk kaydını silme.
-    this.queue.remove(name);
+    // Diskte sonuç onayı olmadan kuyruk kaydını değiştirme.
+    if (retry) this.queue.save(name, { ...retry, writing: false });
+    else this.queue.remove(name);
   }
 
   // --- Onaylar --------------------------------------------------------------------

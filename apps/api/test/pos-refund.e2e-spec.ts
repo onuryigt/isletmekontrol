@@ -123,4 +123,38 @@ describe('POS-5 iade', () => {
     expect(t.refunds[1].payments).toEqual([expect.objectContaining({ kind: 'CASH', amount: 30_000, status: 'SUCCESS' })]);
     await k.kit.api(k.A).put('/pos/ops/rules').send({ businessId: k.A.businessId, rules: [{ action: 'REFUND', enabled: false, threshold: 0 }] }).expect(200);
   });
+
+  it('eski kasa günü kapalıyken iki kart iadesini açık işlem gününe yazar', async () => {
+    let ticket = await k.ticketWith(k.M(), [[k.items.cay, 2]]);
+    ticket = (await cmd(k.M(), ticket, { type: 'PAY', mode: 'AMOUNT', amount: 2_000, paymentMethodId: k.methods.card.id })).ticket;
+    ticket = (await cmd(k.M(), ticket, { type: 'PAY', paymentMethodId: k.methods.card.id })).ticket;
+    expect(ticket).toMatchObject({ status: 'PAID', paidTotal: 4_000 });
+
+    const oldDay = istDay(2);
+    await k.db.query(`UPDATE pos_tickets
+      SET business_date = $2::date, opened_at = $2::date + INTERVAL '12 hours', closed_at = $2::date + INTERVAL '13 hours'
+      WHERE id = $1`, [ticket.id, oldDay]);
+    const history = await k.db.query(`INSERT INTO pos_drawer_sessions
+      (id, account_id, branch_id, drawer_id, terminal_id, business_date, cashier_id, cashier, opened_at, opened_by, opening, closed_at, closed_by)
+      SELECT gen_random_uuid(), account_id, branch_id, drawer_id, terminal_id, $2::date, cashier_id, cashier,
+        $2::date + INTERVAL '10 hours', opened_by, 0, $2::date + INTERVAL '23 hours', cashier
+      FROM pos_drawer_sessions WHERE branch_id = $1 AND closed_at IS NULL
+      RETURNING id`, [k.A.branchId, oldDay]);
+    expect(history.rowCount).toBe(1);
+
+    k.fake.reset();
+    const { ticket: refunded } = await cmd(k.M(), ticket, { type: 'REFUND', reason: 'Hatalı tahsilat', restock: false });
+    expect(refunded).toMatchObject({ refundedTotal: 4_000, refundableTotal: 0, refundAttempts: [] });
+    expect(refunded.refunds[0].payments).toEqual([
+      expect.objectContaining({ amount: 2_000, status: 'SUCCESS' }),
+      expect.objectContaining({ amount: 2_000, status: 'SUCCESS' }),
+    ]);
+    expect(k.fake.calls.filter(c => c.op === 'refund')).toHaveLength(2);
+    const sale = await k.saleOf(`${ticket.id}:refund:1`);
+    const dates = await k.db.query(`SELECT s.business_date::text AS sale_day, d.business_date::text AS drawer_day
+      FROM sales s JOIN pos_drawer_sessions d ON d.branch_id = s.branch_id AND d.closed_at IS NULL
+      WHERE s.id = $1`, [sale.id]);
+    expect(dates.rows[0].sale_day).toBe(dates.rows[0].drawer_day);
+    expect(dates.rows[0].sale_day).not.toBe(oldDay);
+  });
 });

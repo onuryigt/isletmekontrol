@@ -96,7 +96,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
   const close = () => { setOpen(undefined); setError(''); };
   const waiting = current.length ? t('Onay bekliyor', 'Pending') : t('Onaylar', 'Approvals');
   return <>
-    {!delivery && <SubscriptionNotice api={api} online={online} onFatal={onFatal} />}
+    {!delivery && !ticketId && <SubscriptionNotice api={api} online={online} onFatal={onFatal} />}
     <Stack component="nav" aria-label="Terminal" direction="row" sx={{ borderTop: 1, borderColor: 'divider', display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))', sm: 'repeat(5,minmax(0,1fr)) auto' }, '& button': { minHeight: 48, minWidth: 44, fontSize: 13, px: 0.5, lineHeight: 1.15, overflowWrap: 'anywhere' } }}>
       <Button color="inherit" disabled={!onFloor} aria-label={t('Masalar sekmesi', 'Tables tab')} onClick={onFloor}>{t('Masalar', 'Tables')}</Button>
       <Button color="inherit" onClick={() => { loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>

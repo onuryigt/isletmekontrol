@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../api/client';
 import type { Ticket, TicketLine } from '../../../lib/pos';
@@ -170,6 +170,32 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
 }
 
 describe('eşitleyici (sync)', () => {
+  it('çakışmanın arkasında bekleyen kayıt zamanlayıcıyı sürekli tetiklemez, diğer adisyon yeniden denenir', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    try {
+      const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+      const [open, waiting] = s.outbox.entries();
+      await s.outbox.update(open.seq, { state: 'conflict' });
+      await s.outbox.update(waiting.seq, { nextAt: Date.now() + 10 });
+      const other = await s.openOffline([]);
+      const otherOpen = s.outbox.forTicket(other.id)[0];
+      await s.outbox.update(otherOpen.seq, { nextAt: Date.now() + 50 });
+
+      s.flags.offline = false;
+      await s.engine.drain();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(s.events.filter((e) => e.type === 'drained')).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(s.srv.tickets.has(other.id)).toBe(true);
+      expect(s.outbox.forTicket(id)).toHaveLength(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      s.engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it('kesikken açılan adisyon ve eklemeler tek toplu istekle (replay) sırayla ve sürümlü gider; geçici kalem sunucunun kalemine eşlenir', async () => {
     const s = setup();
     const ADD = uuid();

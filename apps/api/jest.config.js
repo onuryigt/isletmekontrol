@@ -1,7 +1,8 @@
 /** Birim testleri veritabanı istemez; db testleri gerçek PostgreSQL ister. */
+// CI tüm projeyi önce tsc ile denetler. Jest dosyaları tek tek dönüştürür, Prisma tip grafiğini bellekte tutmaz.
 const base = {
   moduleFileExtensions: ['js', 'json', 'ts'],
-  transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }] },
+  transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.jest.json' }] },
   testEnvironment: 'node',
 };
 module.exports = {

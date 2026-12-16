@@ -16,7 +16,7 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import type { CardTerminal, ChargeRequest, TerminalOutcome, TerminalResult } from './card-terminal';
+import { QR_TIMEOUT_MS, type CardTerminal, type ChargeRequest, type TerminalOutcome, type TerminalResult } from './card-terminal';
 
 export class FakeCardTerminal implements CardTerminal {
   readonly driver = 'fake' as const;
@@ -63,11 +63,18 @@ export class FakeCardTerminal implements CardTerminal {
     return r;
   }
 
-  async status(paymentId: string): Promise<TerminalResult> {
-    const outcome = this.next('APPROVED');
-    const r = this.result(outcome, paymentId);
-    if (outcome !== 'PENDING' && outcome !== 'TIMEOUT') this.seen.set(paymentId, r);
-    this.calls.push({ op: 'status', paymentId, outcome });
+  async status(paymentId: string, qrExpiresAt?: Date): Promise<TerminalResult> {
+    const prior = this.seen.get(paymentId);
+    const expired = qrExpiresAt != null && Date.now() > +qrExpiresAt;
+    const expiredResult: TerminalResult = {
+      outcome: 'DECLINED', failureCode: 'QR_TIMEOUT',
+      message: `QR ödemesi ${QR_TIMEOUT_MS / 1000} sn içinde onaylanmadı.`,
+    };
+    const r = qrExpiresAt && prior && prior.outcome !== 'PENDING' && prior.outcome !== 'TIMEOUT'
+      ? prior
+      : expired && !this.outcomes.length ? expiredResult : this.result(this.next('APPROVED'), paymentId);
+    if (r.outcome !== 'PENDING' && r.outcome !== 'TIMEOUT') this.seen.set(paymentId, r);
+    this.calls.push({ op: 'status', paymentId, outcome: r.outcome });
     return r;
   }
 

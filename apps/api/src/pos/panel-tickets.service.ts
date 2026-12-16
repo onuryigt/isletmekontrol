@@ -74,6 +74,7 @@ export const EVENT_LABEL: Record<string, string> = {
   PAYMENT_EDIT: 'Ödeme düzeltildi',
   REOPEN: 'Adisyon yeniden açıldı',
   REFUND: 'İade',
+  REFUND_RESULT: 'Cihaz iade sonucu',
   RESTORE_LINE: 'Kaldırılan kalem geri alındı',
   PANEL_CORRECTION: 'Panel düzeltmesi',
   PAYMENT_RESULT: 'Terminal yanıtı',
@@ -270,7 +271,7 @@ export class PosPanelTicketsService {
     const [ticket, events, refunds, locked, methods] = await Promise.all([
       this.tickets.get(ctx, id),
       tx.posTicketEvent.findMany({ where: { ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] }),
-      tx.posRefund.findMany({ where: { ticketId: id }, orderBy: { seq: 'asc' } }),
+      tx.posRefund.findMany({ where: { ticketId: id, saleId: { not: null } }, orderBy: { seq: 'asc' } }),
       this.closingLocked(tx, head),
       tx.posPaymentMethod.findMany({
         where: { businessId: head.businessId, archivedAt: null },
@@ -303,7 +304,7 @@ export class PosPanelTicketsService {
           id: e.id,
           at: e.createdAt,
           type: e.type,
-          label: EVENT_LABEL[e.type] ?? e.type,
+          label: e.type === 'REFUND' && payload?.pendingDeviceRefund === true ? 'Cihaz iade isteği' : (EVENT_LABEL[e.type] ?? e.type),
           actorName: e.actorName,
           membershipId: e.membershipId,
           terminalName: e.terminalId ? (termName.get(e.terminalId) ?? null) : PANEL_TERMINAL_NAME,

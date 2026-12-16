@@ -170,6 +170,7 @@ describe('prim ve hedef', () => {
           branchId: A.branchId,
           name: 'Fiş sayısı ekip primi',
           kind: 'TARGET',
+          period: 'WEEKLY',
           metric: 'RECEIPTS',
           attribution: 'BRANCH',
           roleIds: [staffRoleId],
@@ -199,6 +200,7 @@ describe('prim ve hedef', () => {
 
     it('şube bazlı yazımda herkes şubenin toplamını alır', async () => {
       const res = await api(A).get(`/bonus/plans/${teamPlanId}/results?day=${day(0)}`).expect(200);
+      expect(res.body.period).toMatchObject({ start: day(0), end: day(6), ended: true });
       expect(member(res.body, s1)).toMatchObject({ value: 3, tierIndex: 0, amount: 30 });
       expect(member(res.body, s2)).toMatchObject({ value: 3, tierIndex: 0, amount: 30 });
     });

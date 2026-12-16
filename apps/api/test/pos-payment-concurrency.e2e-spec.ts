@@ -92,7 +92,9 @@ describe('POS-5 eşzamanlılık, terminal ve ödeme işlemleri', () => {
     const chk = (await k.W().post(`/pos/tickets/${t.id}/payments/${t.payments[0].id}/check`).expect(200)).body;
     expect(chk.payment).toMatchObject({ status: 'FAILED', failureCode: 'QR_TIMEOUT' });
     expect(chk.ticket).toMatchObject({ status: 'OPEN', remaining: 4_000 });
-    expect(k.fake.calls.filter((c) => c.op === 'status')).toHaveLength(0);
+    expect(k.fake.calls.filter((c) => c.op === 'status')).toEqual([
+      expect.objectContaining({ paymentId: t.payments[0].id, outcome: 'DECLINED' }),
+    ]);
   });
 
   it('ödeme silme: yetkisiz kasiyer onay ister (PAYMENT_DELETE); kartlı ödeme cihazda iptal edilir (PENDING_DEVICE_VOID → VOIDED); cihaz reddederse ödeme kalır', async () => {

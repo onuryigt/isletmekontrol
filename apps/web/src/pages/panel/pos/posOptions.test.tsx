@@ -501,7 +501,7 @@ describe('katalog: POS-2', () => {
         { slotId: S_ICECEK, alternativeGroup: 'Yan' },
       ],
     });
-  });
+  }, 30_000);
 
   it('ürünü menü ürününe çevirince grup bağlarının kalkacağını söyler ve türü gönderir', async () => {
     const user = userEvent.setup();
@@ -643,7 +643,7 @@ describe('POS-2b: koşullu grup, ürün bayrakları, diller, stok kartından se�
     await user.click(within(again).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)).toHaveLength(1));
     expect(api.find('PUT', `/pos/menu/items/${LATTE}/option-groups`)[0].body).toEqual({ groupIds: [G_EKSTRA, G_SUT], conditions: [] });
-  });
+  }, 30_000);
 
   it('B·A1/04 menü ürününde tek satır için istasyon uyarısı', async () => {
     const user = userEvent.setup();

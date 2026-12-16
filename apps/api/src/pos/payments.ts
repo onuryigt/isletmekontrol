@@ -73,7 +73,7 @@ export interface ChargeJob {
 export interface AfterOps {
   charges: ChargeJob[];
   voids: { paymentId: string; txId: string | null }[];
-  refunds: { refundId: string; paymentId: string; txId: string | null; amount: number; saleId?: string | null }[];
+  refunds: { refundId: string; paymentId: string; txId: string | null; amount: number }[];
 }
 export const emptyAfter = (): AfterOps => ({ charges: [], voids: [], refunds: [] });
 
@@ -658,6 +658,27 @@ interface RefundLine {
   taxRateBp: number;
 }
 
+export interface RefundPart {
+  paymentId: string;
+  kind: string;
+  name: string;
+  amount: number;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED';
+  deviceState?: 'READY' | 'SENT' | 'APPROVED';
+  failureCode?: string;
+}
+
+type RefundEnv = Pick<PayEnv, 'ctx' | 'tx' | 't' | 'now' | 'notifications'>;
+type RefundDocument = Prisma.PosRefundGetPayload<object>;
+
+export function refundParts(refund: Pick<RefundDocument, 'payments'>): RefundPart[] {
+  return refund.payments as unknown as RefundPart[];
+}
+
+export function refundInProgress(refund: Pick<RefundDocument, 'payments' | 'saleId'>) {
+  return !refund.saleId && refundParts(refund).some(part => part.status === 'PENDING');
+}
+
 export function refundablePayments(t: Pick<TicketRowLike, 'payments'>) {
   const collectible = t.payments.filter(p => p.status === 'SUCCESS' && !NOT_COLLECTED.includes(p.kind)).sort((a, b) => +a.createdAt - +b.createdAt);
   return { collectible, left: collectible.reduce((a, p) => a + p.amount - p.refundedAmount, 0) };
@@ -672,6 +693,7 @@ async function refund(env: PayEnv) {
   const prior = await tx.posRefund.findMany({ where: { ticketId: t.id }, orderBy: { seq: 'asc' } });
   const doneByLine = new Map<string, { quantity: number; amount: number }>();
   for (const rf of prior) {
+    if (!rf.saleId && refundParts(rf).some(part => part.status !== 'SUCCESS')) continue;
     for (const l of rf.lines as unknown as RefundLine[]) {
       const cur = doneByLine.get(l.lineId) ?? { quantity: 0, amount: 0 };
       doneByLine.set(l.lineId, { quantity: round3(cur.quantity + l.quantity), amount: cur.amount + l.amount });
@@ -711,18 +733,19 @@ async function refund(env: PayEnv) {
 
   const refundId = randomUUID();
   const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines));
-  const parts: { paymentId: string; kind: string; name: string; amount: number; status: string }[] = [];
-  for (const part of dist.parts) {
+  const parts: RefundPart[] = dist.parts.map((part) => {
     const p = collectible.find((x) => x.id === part.id)!;
-    const device = TERMINAL_SOURCES.includes(p.source) && env.terminal.available;
+    const device = TERMINAL_SOURCES.includes(p.source);
+    if (device && !env.terminal.available) {
+      throw conflict('POS_REFUND_TERMINAL_UNAVAILABLE', 'Cihazdan alınan ödeme iade edilmeden önce ödeme cihazı bağlanmalı.');
+    }
     if (device) env.after.refunds.push({ refundId, paymentId: p.id, txId: p.terminalTxId, amount: part.amount });
-    else await reverseKind(tx, ctx, p, part.amount, 'İade');
-    await tx.posTicketPayment.update({ where: { id: p.id }, data: { refundedAmount: { increment: part.amount } } });
-    parts.push({ paymentId: p.id, kind: p.kind, name: p.name, amount: part.amount, status: device ? 'PENDING' : 'SUCCESS' });
-  }
-  for (const l of lines) await tx.posTicketLine.update({ where: { id: l.lineId }, data: { refundedQuantity: { increment: new Prisma.Decimal(l.quantity) } } });
+    return { paymentId: p.id, kind: p.kind, name: p.name, amount: part.amount, status: 'SUCCESS', ...(device ? { deviceState: 'READY' } : {}) };
+  });
+  const pending = parts.some(part => part.deviceState === 'READY');
+  if (pending) for (const part of parts) part.status = 'PENDING';
   const seq = (prior.at(-1)?.seq ?? 0) + 1;
-  await tx.posRefund.create({
+  const document = await tx.posRefund.create({
     data: {
       id: refundId,
       accountId: ctx.accountId,
@@ -743,20 +766,34 @@ async function refund(env: PayEnv) {
       approvalId,
     },
   });
-  env.ticketData.refundedTotal = t.refundedTotal + amount;
-
-  // Satış kaydı: ayrı RETURN fişi. Stoğa alınmayan iadede adet 0 yazılır (stok dönmez; para iadesi raporda kalır).
-  const saleId = await writeReturnSale(env, { seq, amount, lines, parts, restock, reason: [r.reason, r.note].filter(Boolean).join(' · ') });
-  // İade belgesi satış kaydı bağlanınca değiştirilemez: cihaz iadesi bekleyen belgede bağ, cihaz sonuçlarıyla birlikte yazılır (tickets.service).
-  const jobs = env.after.refunds.filter((j) => j.refundId === refundId);
-  if (jobs.length) for (const j of jobs) j.saleId = saleId;
-  else await tx.posRefund.update({ where: { id: refundId }, data: { saleId } });
-  await reverseLoyaltyEarn(env, amount, saleId, seq, lines);
+  if (!pending) {
+    await postRefund(env, document, parts);
+    env.ticketData.refundedTotal = t.refundedTotal + amount;
+  }
   env.event.amount = amount;
-  return { refundId, seq, kind: full ? 'FULL' : 'PARTIAL', amount, restock, reason: r.reason, ...(r.note ? { note: r.note } : {}), lines: lines.map(({ lineId, name, quantity, amount: a }) => ({ lineId, name, quantity, amount: a })), payments: parts };
+  return { refundId, seq, kind: full ? 'FULL' : 'PARTIAL', amount, restock, reason: r.reason, ...(r.note ? { note: r.note } : {}), lines: lines.map(({ lineId, name, quantity, amount: a }) => ({ lineId, name, quantity, amount: a })), payments: parts, ...(pending ? { pendingDeviceRefund: true } : {}) };
 }
 
-async function writeReturnSale(env: PayEnv, rf: { seq: number; amount: number; lines: RefundLine[]; parts: { kind: string; name: string; amount: number }[]; restock: boolean; reason: string }): Promise<string | null> {
+/** Banka onayları tamamlandıktan sonra mali hareketleri aynı işlemde yaz. */
+export async function postRefund(env: RefundEnv, document: RefundDocument, parts: RefundPart[]) {
+  const { tx, ctx, t } = env;
+  const { id, seq, amount, restock, reason, note } = document;
+  const lines = document.lines as unknown as RefundLine[];
+  for (const part of parts) {
+    const p = t.payments.find(x => x.id === part.paymentId)!;
+    if (!part.deviceState) await reverseKind(tx, ctx, p, part.amount, 'İade');
+    await tx.posTicketPayment.update({ where: { id: p.id }, data: { refundedAmount: { increment: part.amount } } });
+  }
+  for (const l of lines) await tx.posTicketLine.update({ where: { id: l.lineId }, data: { refundedQuantity: { increment: new Prisma.Decimal(l.quantity) } } });
+  const saleId = await writeReturnSale(env, { seq, amount, lines, parts, restock, reason: [reason, note].filter(Boolean).join(' · ') });
+  await reverseLoyaltyEarn(env, amount, saleId, seq, lines);
+  await tx.posRefund.update({
+    where: { id },
+    data: { saleId, payments: parts.map(({ paymentId, name, kind, amount }) => ({ paymentId, name, kind, amount, status: 'SUCCESS' })) },
+  });
+}
+
+async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number; lines: RefundLine[]; parts: { kind: string; name: string; amount: number }[]; restock: boolean; reason: string }): Promise<string | null> {
   const { tx, ctx, t, now } = env;
   const byId = new Map(t.lines.map((l) => [l.id, l]));
   const table = t.tableId ? t.table : null;
@@ -817,7 +854,7 @@ async function writeReturnSale(env: PayEnv, rf: { seq: number; amount: number; l
 }
 
 /** Sadakat kazanımı iade oranında geri alınır (asıl satışın kazanımı durur; iade fişine bağlı düzeltme hareketi). */
-async function reverseLoyaltyEarn(env: PayEnv, amount: number, returnSaleId: string | null, seq: number, lines: RefundLine[]) {
+async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: string | null, seq: number, lines: RefundLine[]) {
   const { tx, t } = env;
   if (!t.saleId) return;
   const earn = await tx.loyaltyTransaction.findFirst({ where: { saleId: t.saleId, kind: 'EARN', reversedAt: null } });

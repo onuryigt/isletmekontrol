@@ -12,8 +12,7 @@
  * Varsayılan: geliştirme/test `fake`, üretim `none` (PAYMENT_DRIVER kuralı gibi).
  *
  * Banka QR (Kardo "Halkbank QR") aynı arayüzün `qr` kanalıdır: istek QR
- * içeriği döner, sonuç `status` yoklamasıyla gelir; 60 sn'de yanıt yoksa
- * ödeme başarısız sayılır (`QR_TIMEOUT_MS`, Kardo kod/B-odeme.md §1.9).
+ * içeriği döner, sonuç `status` yoklamasıyla gelir. QR görüntüsü 60 sn geçerlidir.
  */
 
 export type TerminalOutcome = 'APPROVED' | 'DECLINED' | 'TIMEOUT' | 'CANCELLED' | 'PENDING';
@@ -52,7 +51,7 @@ export interface CardTerminal {
   readonly available: boolean;
   charge(req: ChargeRequest): Promise<TerminalResult>;
   /** Bekleyen işlemin durumu (Kontrol et / QR yoklaması). */
-  status(paymentId: string): Promise<TerminalResult>;
+  status(paymentId: string, qrExpiresAt?: Date): Promise<TerminalResult>;
   /** Bekleyen işlemi iptal et (cihazda). */
   cancel(paymentId: string): Promise<TerminalResult>;
   /** Başarılı işlemi cihazda iptal et (ödeme silme: aynı gün). */
@@ -64,7 +63,7 @@ export interface CardTerminal {
 /** Bekleyen kart ödemesinde "Kontrol et" ve "Kapat" düğmelerinin açıldığı süreler (Kardo kod/B §1.9: 10 sn, 90 sn). */
 export const PENDING_CHECK_AFTER_MS = 10_000;
 export const PENDING_CLOSE_AFTER_MS = 90_000;
-/** Banka QR: yanıt gelmezse 60 sn'de başarısız (Kardo kod/B §1.9). */
+/** Banka QR görüntüleme süresi (Kardo kod/B §1.9). */
 export const QR_TIMEOUT_MS = 60_000;
 
 /** Nest sağlayıcı anahtarı. */

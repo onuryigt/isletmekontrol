@@ -83,7 +83,10 @@ describe('Uzaktan onayın ödeme ve adisyon hedefleri', () => {
     k.fake.queue('DECLINED');
     await decide(id).expect(200);
     expect(await result(id)).toMatchObject({ result: 'FAILED', failure_code: 'refund_device_failed' });
-    expect((await read(t.id)).refunds).toHaveLength(1);
+    expect(await read(t.id)).toMatchObject({
+      refundedTotal: 0, refundableTotal: 4000, refunds: [],
+      refundAttempts: [expect.objectContaining({ status: 'FAILED', amount: 4000 })],
+    });
     expect(k.fake.calls.filter(c => c.op === 'refund')).toHaveLength(1);
   });
 

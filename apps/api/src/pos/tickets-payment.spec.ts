@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { FakeCardTerminal } from './card-terminal-drivers';
 import * as kitchen from './kitchen/kitchen-hook';
 import type { AfterOps } from './payments';
@@ -15,20 +16,23 @@ const now = new Date('2026-01-01T12:00:00Z');
 const command = { clientOpId: 'işlem', version: 1 };
 const line = {
   id: 'ürün', name: 'Ürün', kind: 'ITEM', unitPrice: 1000, quantity: 1, total: 1000, taxRateBp: 1000,
-  paidAmount: 0, paidQuantity: 0, promoDiscount: 0, sentAt: now, removedAt: null, parentLineId: null,
+  paidAmount: 0, paidQuantity: 0, refundedQuantity: 0, promoDiscount: 0, sentAt: now, removedAt: null, parentLineId: null,
 };
-const payment = (status: string, amount: number) => ({ status, amount, kind: 'CARD', tip: 0, change: 0, refundedAmount: 0 });
+const payment = (status: string, amount: number) => ({
+  id: 'kart ödemesi', ticketId: 'adisyon', name: 'Kart', source: 'TERMINAL', createdAt: now,
+  status, amount, kind: 'CARD', tip: 0, change: 0, refundedAmount: 0,
+});
 
 /** Komutun gördüğü eski adisyonla işlem içinde yazılan ödeme satırlarını ayrı tut. */
 function setup(rows: ReturnType<typeof payment>[] = []) {
   const ticket = {
-    id: 'adisyon', branchId: ctx.branchId, status: 'OPEN', version: 1, lines: [line], refunds: [],
+    id: 'adisyon', branchId: ctx.branchId, status: 'OPEN', version: 1, lines: [{ ...line }], refunds: [] as Prisma.PosRefundGetPayload<object>[], refundedTotal: 0,
     selectedPromoIds: ['kupon'], promoDiscount: 100, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 101,
   };
   const trace: string[] = [];
   const tx = {
     $queryRaw: jest.fn(),
-    posTerminal: { findUniqueOrThrow: async () => ({ branch: { businessId: ctx.businessId } }) },
+    posTerminal: { findUniqueOrThrow: async () => ({ branch: { businessId: ctx.businessId } }), findUnique: async () => ({ name: 'Kasa' }) },
     posSettings: { findUnique: async () => null },
     posPaymentMethod: { findUnique: async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType: 'CARD', loyaltyAllowed: true }) },
     posTicket: {
@@ -37,11 +41,38 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
     },
     posTicketPayment: {
       findMany: async () => rows,
-      create: jest.fn(({ data }) => { rows.push(data); trace.push(data.status); }),
-      update: jest.fn(({ data }) => { Object.assign(rows[0], data); trace.push(data.status); }),
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        rows.find((row) => (row as { id?: string }).id === where.id),
+      create: jest.fn(({ data }) => {
+        rows.push({ ...data, lineShares: data.lineShares === Prisma.DbNull ? null : data.lineShares });
+        trace.push(data.status);
+      }),
+      update: jest.fn(({ where, data }) => {
+        const row = rows.find(p => p.id === where.id)!;
+        if (data.refundedAmount) row.refundedAmount += data.refundedAmount.increment;
+        else Object.assign(row, data);
+        trace.push(data.status);
+      }),
     },
-    posTicketLine: { findMany: async () => ticket.lines },
-    posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn(() => ({ id: 'olay' })) },
+    posTicketLine: {
+      findMany: async () => ticket.lines,
+      update: jest.fn(({ data }) => { ticket.lines[0].refundedQuantity += Number(data.refundedQuantity.increment); }),
+    },
+    posRefund: {
+      findMany: async () => ticket.refunds.slice(),
+      create: jest.fn(({ data }) => {
+        const row = { ...data, saleId: null, createdAt: now };
+        ticket.refunds.push(row);
+        return row;
+      }),
+      update: jest.fn(({ where, data }) => {
+        Object.assign(ticket.refunds.find(r => r.id === where.id)!, JSON.parse(JSON.stringify(data)));
+      }),
+    },
+    posReason: { findMany: async () => [] },
+    posOpsPolicy: { findUnique: async () => null },
+    posRemotePolicy: { findUnique: async () => null },
+    posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn((_event: { data: { type: string; payload: unknown } }) => ({ id: 'olay' })) },
   };
   const db = {
     run: jest.fn(async (scope, fn) => {
@@ -119,6 +150,41 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
     expect(tx.posTicketPayment.create).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['TIMEOUT', 'PENDING', 'exception'] as const)('iptal sonucu %s ise kart tutarı ayrılmış kalır', async outcome => {
+    const { service, send, terminal, tx } = setup();
+    terminal.queue('TIMEOUT');
+    const { ticket } = await send({ type: 'PAY', mode: 'FULL', paymentMethodId: 'kart' });
+    const paymentId = ticket.payments[0].id;
+    if (outcome === 'exception') jest.spyOn(terminal, 'cancel').mockRejectedValueOnce(new Error('Cihaz bağlantısı koptu.'));
+    else terminal.queue(outcome);
+
+    await expect(service.cancelPayment(ctx, ticket.id, paymentId)).rejects.toMatchObject({
+      status: 409, response: { code: 'PAYMENT_PENDING', ticket: { paidTotal: 0, pendingTotal: 799, remaining: 0 } },
+    });
+    expect(tx.posTicketPayment.update).not.toHaveBeenCalled();
+    await expect(send({ type: 'PAY', mode: 'AMOUNT', amount: 799, paymentMethodId: 'kart', clientOpId: 'ikinci işlem', version: ticket.version }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'PAYMENT_PENDING' } });
+    expect(terminal.calls.filter(({ op }) => op === 'charge')).toHaveLength(1);
+
+    await expect(service.cancelPayment(ctx, ticket.id, paymentId)).resolves.toMatchObject({
+      payment: { id: paymentId, status: 'FAILED', failureCode: 'CANCELLED' },
+      ticket: { pendingTotal: 0, remaining: 799 },
+    });
+  });
+
+  it('QR süresi dolduktan sonra belirsiz sonucu bekletir ve geç cihaz onayını işler', async () => {
+    const qr = { ...payment('PENDING', 500), source: 'QR', requestedAt: new Date(Date.now() - 61_000) };
+    const { service, ticket, terminal, tx } = setup([qr]);
+    terminal.queue('TIMEOUT', 'APPROVED');
+    await expect(service.checkPayment(ctx, ticket.id, qr.id)).resolves.toMatchObject({
+      payment: { status: 'PENDING' }, ticket: { paidTotal: 0, pendingTotal: 500, remaining: 299 },
+    });
+    expect(tx.posTicketPayment.update).not.toHaveBeenCalled();
+    await expect(service.checkPayment(ctx, ticket.id, qr.id)).resolves.toMatchObject({
+      payment: { status: 'SUCCESS' }, ticket: { paidTotal: 500, pendingTotal: 0, remaining: 299 },
+    });
+  });
+
   it('kısmi ödeme sonrası eklenen ürüne yeni kampanya önerilmez', async () => {
     const { service, send } = setup([payment('SUCCESS', 200)]);
     service['addItem'] = async () => ({ lineId: line.id });
@@ -149,6 +215,84 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
     expect(finish).toHaveBeenCalledTimes(kind === 'yok' ? 0 : 1);
     expect(choices).toHaveBeenCalledTimes(kind === 'yok' ? 1 : 0);
     expect('campaignChoices' in result).toBe(kind === 'yok');
+  });
+});
+
+describe('cihaz iadesi', () => {
+  const refund = { type: 'REFUND', reason: 'Müşteri iade etti' } as const;
+
+  it.each(['APPROVED', 'DECLINED', 'TIMEOUT'] as const)('terminal %s sonucu defter ve stok etkisini belirler', async outcome => {
+    const card = payment('SUCCESS', 500);
+    const cash = { ...payment('SUCCESS', 299), id: 'nakit ödemesi', kind: 'CASH', name: 'Nakit', source: 'LOCAL' };
+    const { service, send, ticket, tx, terminal } = setup([card, cash]);
+    ticket.status = 'PAID';
+    terminal.queue(outcome);
+    const writeReturn = jest.mocked(bridge.writeMirror);
+    writeReturn.mockImplementation(async (_tx, _notifications, _target, sale) =>
+      ({ saleId: sale.type === 'RETURN' ? 'iade fişi' : null, businessDate: null }));
+    const deviceRefund = terminal.refund.bind(terminal);
+    jest.spyOn(terminal, 'refund').mockImplementation(async (...args) => {
+      expect(ticket.refundedTotal).toBe(0);
+      expect(tx.posTicketPayment.update).not.toHaveBeenCalled();
+      expect(tx.posTicketLine.update).not.toHaveBeenCalled();
+      expect(ticket.refunds[0].saleId).toBeNull();
+      await expect(service['claimRefundPart'](ctx, ticket.id, {
+        refundId: ticket.refunds[0].id, paymentId: card.id, txId: null, amount: 500,
+      })).resolves.toBe(false);
+      const event = tx.posTicketEvent.create.mock.calls.find(([e]) => e.data.type === 'REFUND')?.[0];
+      tx.posTicketEvent.findUnique.mockResolvedValueOnce({ ticketId: ticket.id, type: 'REFUND', payload: event?.data.payload });
+      await expect(send(refund)).rejects.toMatchObject({ status: 409, response: { code: 'POS_REFUND_PENDING' } });
+      await expect(send({ ...refund, version: ticket.version, clientOpId: 'paralel iade' })).rejects.toMatchObject({
+        status: 409, response: { code: 'POS_REFUND_PENDING' },
+      });
+      return deviceRefund(...args);
+    });
+
+    const attempt = send(refund);
+    if (outcome === 'APPROVED') {
+      await expect(attempt).resolves.toMatchObject({ ticket: { refundedTotal: 799, refundAttempts: [] } });
+      expect([card.refundedAmount, cash.refundedAmount]).toEqual([500, 299]);
+      expect(ticket.lines[0].refundedQuantity).toBe(1);
+      expect(ticket.refunds[0].saleId).toBe('iade fişi');
+      expect(writeReturn.mock.calls.filter(([, , , sale]) => sale.type === 'RETURN')).toHaveLength(1);
+    } else {
+      await expect(attempt).rejects.toMatchObject({
+        status: 409,
+        response: { code: outcome === 'DECLINED' ? 'POS_REFUND_FAILED' : 'POS_REFUND_PENDING', ticket: { refundedTotal: 0, refunds: [] } },
+      });
+      expect([card.refundedAmount, cash.refundedAmount]).toEqual([0, 0]);
+      expect(tx.posTicketLine.update).not.toHaveBeenCalled();
+      expect(writeReturn.mock.calls.filter(([, , , sale]) => sale.type === 'RETURN')).toHaveLength(0);
+      if (outcome === 'TIMEOUT') {
+        await expect(send({ ...refund, version: ticket.version, clientOpId: 'yeni iade' })).rejects.toMatchObject({
+          status: 409, response: { code: 'POS_REFUND_PENDING' },
+        });
+      }
+    }
+    expect(terminal.calls.filter(c => c.op === 'refund')).toHaveLength(1);
+  });
+
+  it('bir kart iade edilip ikinci kart reddedilirse yeni cihaz iadesine izin vermez', async () => {
+    const first = payment('SUCCESS', 500);
+    const second = { ...payment('SUCCESS', 299), id: 'ikinci kart', createdAt: new Date(now.getTime() + 1) };
+    const { send, ticket, tx, terminal } = setup([first, second]);
+    ticket.status = 'PAID';
+    terminal.queue('APPROVED', 'DECLINED');
+
+    await expect(send(refund)).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'POS_REFUND_PENDING', ticket: { refundedTotal: 0, refunds: [], refundAttempts: [
+        { status: 'PENDING', payments: [
+          { paymentId: second.id, deviceState: 'APPROVED' },
+          { paymentId: first.id, failureCode: 'DECLINED' },
+        ] },
+      ] } },
+    });
+    await expect(send({ ...refund, version: ticket.version, clientOpId: 'yeni iade' })).rejects.toMatchObject({
+      status: 409, response: { code: 'POS_REFUND_PENDING' },
+    });
+    expect(tx.posTicketPayment.update).not.toHaveBeenCalled();
+    expect(terminal.calls.map(c => c.paymentId)).toEqual([second.id, first.id]);
   });
 });
 

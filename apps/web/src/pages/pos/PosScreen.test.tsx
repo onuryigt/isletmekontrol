@@ -1088,6 +1088,18 @@ describe('satış ekranı (/satis)', () => {
       expect(server.commands.filter((c) => c.body.type === 'ADD_ITEM')).toHaveLength(1);
     });
 
+    it('çarpanı dokunmatik temizleme düğmesiyle iptal eder', async () => {
+      const server = posServer(pkg1b);
+      renderPos(server.routes, { signedIn: true });
+      await screen.findByRole('button', { name: /^Çay,/ });
+      await userEvent.keyboard('12*');
+      await userEvent.click(screen.getByRole('button', { name: 'Çarpanı temizle' }));
+      expect(screen.queryByRole('status', { name: /Çarpan/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /^Çay,/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY }));
+      expect(lastCmd(server).quantity ?? 1).toBe(1);
+    });
+
     it('toplu kalem: sayı ve * sonraki ürünü o adetle ekler; kg ürününde ondalık çarpan doğrudan kg olur; Esc iptal', async () => {
       const server = posServer(pkg1b);
       renderPos(server.routes, { signedIn: true });

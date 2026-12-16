@@ -134,7 +134,9 @@ export class FiscalService implements OnApplicationBootstrap {
         if (!d) return unavailable('OFFLINE');
         const error = this.problem(d,cfg,route.terminalId);
         if (error) return unavailable(error);
-        const refund = t.refunds.sort((a,b) => b.seq-a.seq)[0];
+        if (payload?.pendingDeviceRefund) return;
+        const refund = t.refunds.find(r => r.id === payload?.refundId && r.saleId);
+        if (!refund) return;
         await tx.posFiscalDocument.create({data:{accountId:c.accountId,branchId,ticketId:id,deviceId:d.id,key:'refund:'+refund.id,
           number:'I-'+refund.id.slice(0,13),kind:'REFUND',amount:refund.amount,status:'OK',payload:json({lines:refund.lines,payments:refund.payments})}});
         await this.record(tx,c,d,'REFUND',id,{amount:refund.amount});

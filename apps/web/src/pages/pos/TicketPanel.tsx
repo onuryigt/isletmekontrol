@@ -205,6 +205,8 @@ export function TicketPanel({
         borderTop: { xs: `1px solid ${ds.line}`, md: 0 },
       }}
     >
+      {/* Adisyon uzadığında ödeme bölümü masaüstünde görünür kalsın. */}
+      <Box sx={{ display: { xs: 'contents', md: 'flex' }, flexDirection: 'column', minHeight: 0, flex: 1, overflowY: 'auto' }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap' }}>
         <Box sx={{ flex: 1, minWidth: 104 }}>
           <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18 }} noWrap>
@@ -251,7 +253,7 @@ export function TicketPanel({
       </Box>}
       {!!ticket?.promotions?.some((n) => n.selected) && <SelectedPromotions notes={ticket.promotions} onOpen={locked ? undefined : onPromotions} />}
 
-      <Box sx={{ flex: 1, minHeight: { xs: 120, md: 240 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', borderTop: `1px solid ${ds.line}` }}>
+      <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', borderTop: `1px solid ${ds.line}` }}>
         {shown.length ? (
           <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {shown.map((l) => {
@@ -422,7 +424,8 @@ export function TicketPanel({
         )}
       </Box>
 
-      <Box sx={{ borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, pb: 2, bgcolor: ds.surface2 }}>
+      </Box>
+      <Box sx={{ flexShrink: 0, maxHeight: { md: '54%' }, overflowY: 'auto', borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, pb: 2, bgcolor: ds.surface2 }}>
         {/* Kısa ekranda döküm katlanır: "Döküm ▾" ile açılır. */}
         <ButtonBase
           onClick={() => setBreakdownOpen((o) => !o)}

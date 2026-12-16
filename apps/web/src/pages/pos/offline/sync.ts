@@ -374,10 +374,14 @@ export class SyncEngine {
       }, 2000);
       return;
     }
-    const next = this.d.outbox
-      .entries()
-      .filter((e) => e.state === 'queued' && e.nextAt)
-      .reduce((m, e) => Math.min(m, e.nextAt!), Infinity);
+    // Bir adisyonun sonraki kaydı, ilk kayıt ilerlemeden gönderilemez.
+    const seen = new Set<string>();
+    let next = Infinity;
+    for (const e of this.d.outbox.entries()) {
+      if (seen.has(e.ticketId)) continue;
+      seen.add(e.ticketId);
+      if (e.state === 'queued' && e.nextAt) next = Math.min(next, e.nextAt);
+    }
     if (next === Infinity) return;
     const delay = Math.max(0, next - this.now());
     this.timer = setTimeout(() => {

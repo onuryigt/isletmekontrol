@@ -226,8 +226,8 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   }, [onQuick]);
 
   const submitSearch = () => {
-    if (listTables.length === 1) {
-      onTable(listTables[0].t, listTables[0].a);
+    if (sortedTables.length === 1) {
+      onTable(sortedTables[0].t, sortedTables[0].a);
       setQuery('');
     }
   };

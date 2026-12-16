@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { addDays, localClock, zonedInstant } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/finance-common';
@@ -126,7 +127,17 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     OR: [{ settledAt: range }, { settledAt: null, createdAt: range }] },
     select: { kind: true, name: true, amount: true, tip: true, bankName: true, tendered: true, change: true, source: true,
       takenByName: true, createdAt: true, ticket: { select: { number: true, deliveries: { select: { shiftId: true } } } } }, orderBy: { createdAt: 'asc' } });
-  const refundRows = await tx.posRefund.findMany({ where: { branchId, terminalId, byMembershipId: memberId, createdAt: range }, select: { payments: true } });
+  // Onaylanan iadeyi satışla aynı zaman aralığında say. Eski iade satış kaydı yoksa istek zamanını kullan.
+  const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue }[]>(Prisma.sql`
+    SELECT r.payments
+    FROM pos_refunds r
+    LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
+    WHERE r.branch_id = ${branchId}::uuid
+      AND COALESCE(s.sold_at, r.created_at) >= ${from}
+      AND COALESCE(s.sold_at, r.created_at) < ${to}
+      ${terminalId ? Prisma.sql`AND r.terminal_id = ${terminalId}::uuid` : Prisma.empty}
+      ${memberId ? Prisma.sql`AND r.by_membership_id = ${memberId}::uuid` : Prisma.empty}
+  `);
   const refunds = refundRows.flatMap(r => r.payments as unknown as { kind: string; amount: number; status: string }[]);
   const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, createdAt: range, terminalId, byMembershipId: memberId },
     select: { amount: true, method: true } });

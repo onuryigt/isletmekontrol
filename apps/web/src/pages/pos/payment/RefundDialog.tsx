@@ -3,7 +3,7 @@
  * sebep zorunlu, "stoğa geri al" varsayılan açık. Tutar önizlemesi kalemin
  * net payıdır (sunucu kuralıyla); iade ödemelere sondan başa dağıtılır.
  */
-import { Box, Checkbox, FormControlLabel, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Checkbox, FormControlLabel, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -37,6 +37,8 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
   const share = (l: TicketLine) => refundShare(l, qty.get(l.id) ?? 0, returned.get(l.id));
   const partialAmount = Math.min(fullAmount, lines.reduce((a, l) => a + share(l), 0));
   const picked = [...qty.entries()].filter(([, q]) => q > 0).map(([lineId, quantity]) => ({ lineId, quantity }));
+  const pending = (ticket.refundAttempts ?? []).filter((a) => a.status === 'PENDING');
+  const failed = (ticket.refundAttempts ?? []).filter((a) => a.status === 'FAILED');
   const amount = mode === 'FULL' ? fullAmount : partialAmount;
 
   return (
@@ -44,14 +46,16 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
       title={`Adisyon #${ticket.number}: iade`}
       subtitle={`Toplam ${fmtMoney(ticket.total)}${ticket.refundedTotal ? ` · daha önce iade ${fmtMoney(ticket.refundedTotal)}` : ''}`}
       reasons={reasons}
-      effect={{ label: 'İade edilecek tutar', amount }}
-      confirmLabel={`İade et · ${fmtMoney(amount)}`}
+      effect={pending.length ? null : { label: 'İade edilecek tutar', amount }}
+      confirmLabel={pending.length ? 'İade bekliyor' : `İade et · ${fmtMoney(amount)}`}
       danger
       hint={hint}
-      canSubmit={amount > 0}
+      canSubmit={!pending.length && amount > 0}
       onSubmit={(r) => onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) })}
       onClose={onClose}
     >
+      {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}> {fmtMoney(a.amount)} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.</Alert>)}
+      {failed.map((a) => <Alert key={a.id} severity="error" sx={{ mb: 1 }}>{fmtMoney(a.amount)} tutarındaki iade cihaz tarafından reddedildi. Cihazı kontrol edin.</Alert>)}
       <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} size="small" aria-label="İade türü" sx={{ mb: 1.5 }}>
         <ToggleButton value="FULL" sx={{ minHeight: 44, px: 2 }}>
           Tam iade

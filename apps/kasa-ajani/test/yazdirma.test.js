@@ -361,6 +361,42 @@ describe('kalıcı yazdırma kuyruğu', () => {
     assert.equal(count, 1);
   });
 
+  it('bar basıldıktan sonra mutfağın bekleyen yeni denemesini eski hata silmez', async () => {
+    const b = new Bridge(bridgeConfig('http://localhost', tmp(), {
+      yazicilar: [
+        { id: 'bar-yazici', ad: 'Bar', baglanti: 'sahte' },
+        { id: 'mutfak-yazici', ad: 'Mutfak', baglanti: 'sahte' },
+      ],
+    }), { log: () => {} });
+    const bar = job('bar', { id: 'bar-yazici' }, 1);
+    const kitchen = job('mutfak', { id: 'mutfak-yazici' }, 1);
+    const printed = [];
+    const replies = [];
+    let failFirstKitchen;
+    b.driverFor = () => ({
+      send: async (_bytes, { jobId }) => {
+        if (jobId === kitchen.id && !failFirstKitchen) {
+          await new Promise((_resolve, reject) => { failFirstKitchen = reject; });
+        }
+        printed.push(jobId);
+      },
+    });
+    b.api = async (_method, path, body) => replies.push({ path, ...body });
+    b.receiveJob(bar);
+    b.receiveJob(kitchen);
+    await until(() => failFirstKitchen && b.printed.has(bar.id));
+
+    b.receiveJob({ ...bar, attempt: 2 });
+    b.receiveJob({ ...kitchen, attempt: 2 });
+    failFirstKitchen(new PrintError('PAPER_OUT', 'Kâğıt yok'));
+    await until(() => !b.queue.length && !b.inflight.size);
+    await b.flushAcks();
+
+    assert.deepEqual(printed, ['bar', 'mutfak']);
+    const kitchenResults = replies.filter(r => r.path.endsWith('/mutfak/ack') && r.status !== 'RECEIVED');
+    assert.deepEqual(kitchenResults.map(r => [r.attempt, r.status]), [[1, 'FAILED'], [2, 'PRINTED']]);
+  });
+
   it('geçici onay hatasında üç saniye sonra bir hızlı tekrar yapar', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const b = isolated(tmp());

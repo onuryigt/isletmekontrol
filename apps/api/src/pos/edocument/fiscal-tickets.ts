@@ -12,7 +12,7 @@ export function retryDeclined(card:CardTerminal):CardTerminal {
   return {
     driver:card.driver, available:card.available,
     charge:r => card.charge(r), void:(id,tx) => card.void(id,tx),
-    status:id => card.status(id), cancel:id => card.cancel(id),
+    status:(id, expiresAt) => card.status(id, expiresAt), cancel:id => card.cancel(id),
     async refund(...args) {
       const result = await card.refund(...args);
       return result.outcome === 'DECLINED' && card.driver === 'fake' ? card.refund(...args) : result;
