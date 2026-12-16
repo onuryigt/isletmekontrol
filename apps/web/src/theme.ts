@@ -69,7 +69,10 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
     components: {
       MuiCssBaseline: {
         styleOverrides: {
-          html: { colorScheme: mode, WebkitFontSmoothing: 'antialiased', MozOsxFontSmoothing: 'grayscale' },
+          html: { '--pos-bg': t.bg, '--pos-paper': t.surface, '--pos-ink': t.ink,
+            '--pos-sub': t.ink2, '--pos-line': t.line, '--pos-accent': dark ? '#00F5B8' : '#006E51',
+            '--pos-soft': dark ? '#173A32' : '#DBF6ED', '--pos-surface2': t.surface2,
+            '--pos-crit': t.crit, '--pos-crit-soft': t.critSoft, colorScheme: mode, WebkitFontSmoothing: 'antialiased', MozOsxFontSmoothing: 'grayscale' },
           body: { fontFeatureSettings: '"cv11", "ss01"', textRendering: 'optimizeLegibility' },
           '::selection': { background: alpha(t.series1, 0.25) },
           // Tablolarda ve hizalanan rakamlarda eşit genişlikli rakam.

@@ -1,6 +1,9 @@
 .p7 {
-  --ink:#182c30; --paper:#fff; --sub:#516568; --line:#d7e1df; --accent:#006658; --soft:#e1f4ee;
-  background:#f3f6f5; color:var(--ink); font: 450 15px/1.5 'Inter Variable',sans-serif;
+  --ink:var(--pos-ink,#182c30); --paper:var(--pos-paper,#fff); --sub:var(--pos-sub,#516568);
+  --line:var(--pos-line,#d7e1df); --accent:var(--pos-accent,#006658); --soft:var(--pos-soft,#e1f4ee);
+  --bg:var(--pos-bg,#f3f6f5); --surface2:var(--pos-surface2,#f6f9f8);
+  --crit:var(--pos-crit,#9d2115); --critSoft:var(--pos-crit-soft,#fff0ee);
+  background:var(--bg); color:var(--ink); font: 400 15px/1.5 'Inter Variable',system-ui,sans-serif; font-variant-numeric:tabular-nums;
   padding:clamp(12px,2vw,32px); min-width:0; overflow-wrap:anywhere;
 }
 .p7.dark {--paper:#172426;--ink:#f0f8f7;--sub:#bed1d2;--line:#436469;--soft:#24433f;--accent:#85ead6;background:#101b1e}
@@ -20,7 +23,7 @@
 .p7 button:hover,.p7 .link:hover {border-color:var(--accent);background:var(--soft);color:var(--ink)}
 .p7 button[aria-pressed=true],.p7 a[aria-current=page],.p7 .go {background:var(--accent);color:var(--paper);border-color:var(--accent)}
 .p7 button:disabled {opacity:.55;cursor:default}
-.p7 :focus-visible {outline:3px solid #2785e8;outline-offset:2px}
+.p7 :focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .p7 label {display:grid;gap:4px;min-width:0;font-size:14px;font-weight:580}
 .p7 label input,.p7 label select {width:100%;font-size:16px;font-weight:450}
 .p7 label:has([type=checkbox]) {display:flex;align-items:center;min-height:40px;gap:9px}
@@ -29,12 +32,12 @@
 .p7 .spread {justify-content:space-between}
 .p7 .stack {display:grid;gap:12px;min-width:0;align-content:start}
 .p7 .grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
-.p7 .card {padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:14px;min-width:0}
+.p7 .card {padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:10px;min-width:0}
 .p7 .layout {display:grid;grid-template-columns:minmax(280px,2fr) minmax(0,3fr);gap:16px;align-items:start}
 .p7 .list {max-height:68dvh;overflow:auto;padding:3px}
 .p7 .order {display:grid;gap:6px;text-align:left;padding:14px}
 .p7 .order[aria-pressed=true] {background:var(--soft);box-shadow:inset 4px 0 var(--accent);color:var(--ink)}
-.p7 .warn,.p7 .order.warn,.p7 .order.warn[aria-pressed=true] {background:#fff0ee;border-color:#ce4c42;color:#9d2115}
+.p7 .warn,.p7 .order.warn,.p7 .order.warn[aria-pressed=true] {background:var(--critSoft);border-color:var(--crit);color:var(--crit)}
 .p7 .tag {display:inline-flex;align-items:center;background:var(--soft);color:var(--accent);padding:4px 9px;border-radius:8px;font-size:13px;font-weight:650}
 .p7 .dot::before {content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#909897}
 .p7 .dot.OPEN::before {background:#078454}
@@ -47,7 +50,7 @@
 .p7 .center {width:min(100%,1250px);margin-inline:auto}
 .p7 .guest {width:min(100%,780px);margin-inline:auto}
 .p7 .photo {width:92px;height:92px;border-radius:12px;object-fit:cover}
-.p7 .cover {width:100%;height:190px;object-fit:cover;border-radius:14px}
+.p7 .cover {width:100%;height:190px;object-fit:cover;border-radius:10px}
 .p7 .flash {animation:p7pulse 1.5s ease-in-out infinite alternate}
 @keyframes p7pulse {to{box-shadow:0 0 0 3px #ef9e37}}
 @media (prefers-reduced-motion: reduce) {.p7 .flash {animation:none}}
@@ -61,8 +64,8 @@
 .p7 .basket {position:sticky;top:4px;z-index:2;gap:6px;border-color:var(--accent);box-shadow:0 4px 16px #10242014;max-height:48dvh;overflow:auto}
 .p7 .basket .scroll {max-height:17dvh}
 .p7 .band {padding:4px 8px;font-weight:700;border-radius:6px}
-.p7 .scheduled {background:#e3efff;color:#124074}
-.p7 .cancelled {background:#ffe5df;color:#8f2415}
+.p7 .scheduled {background:var(--soft);color:var(--accent)}
+.p7 .cancelled {background:var(--critSoft);color:var(--crit)}
 .p7.kiosk {display:grid;align-content:center;gap:20px;text-align:center;justify-items:center}
 .p7.kiosk img {width:min(92vw,920px);height:56dvh;object-fit:contain}
 .p7.kiosk .card {width:min(100%,560px);padding:32px}

@@ -10,7 +10,6 @@ import { FloorHandover, type FloorHandoverProps } from './FloorHandover';
 import { CallBadge } from './delivery/CallBadge';
 import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
 import GridViewIcon from '@mui/icons-material/GridView';
-import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
 import TuneIcon from '@mui/icons-material/Tune';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -285,14 +284,13 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
         <Stack direction="row" alignItems="center" spacing={2} sx={{ px: { xs: 2, md: 3 }, pt: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           <Box sx={{ flex: 1, minWidth: 180 }}>
             <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 25, color: ds.ink }}>{tr('Masalar', 'Tables')}</Typography>
-            <Typography variant="body2" sx={{ color: ds.ink3 }}>{tr('Bir masa seçerek devam edin', 'Select a table to continue')}</Typography>
           </Box>
           {matches.map(({ table, area }) => (
             <Button key={table.id} variant="outlined" sx={{ minHeight: 48 }} onClick={() => onTable(table, area)}>
               {tr('Self Servis', 'Self service')}{matches.length > 1 ? ' · ' + area.name : ''}
             </Button>
           ))}
-          {onQuick && <Button variant="contained" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ minHeight: 48, px: 2.5, bgcolor: ds.button, color: ds.buttonText, fontWeight: 700, '&:hover': { bgcolor: ds.button, opacity: .9 } }}>{tr('Hızlı satış', 'Quick sale')} <Box component="span" sx={{ ml: 1 }}><Kbd>F4</Kbd></Box></Button>}
+          {onQuick && <Button variant="contained" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ minHeight: 48, px: 2.5, bgcolor: ds.button, color: ds.buttonText, fontWeight: 700, '&:hover': { bgcolor: ds.button, opacity: .9 } }}>{tr('Hızlı satış', 'Quick sale')} <Box component="span" aria-hidden sx={{ display: { xs: 'none', md: 'inline-flex' }, ml: 1 }}><Kbd>F4</Kbd></Box></Button>}
         </Stack>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           {/* Sekmeler sığmazsa alt satıra iner (kesik görünmesin). */}
@@ -396,7 +394,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
                 Henüz salon tanımlı değil
               </Typography>
               <Typography color="text.secondary">
-                Bölüm ve masaları <b>Panel › Satış ekranı › Salon ve masalar</b> sayfasından ekleyin.{onQuick ? ' Bu arada hızlı satış yapabilirsiniz.' : ''}
+                Bölüm ve masaları <b>Panel › Satış ekranı › Salon ve masalar</b> sayfasından ekleyin.
               </Typography>
             </EmptyState>
           ) : shownView === 'plan' && area ? (
@@ -486,7 +484,6 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
           <Box component="li" sx={{ display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, py: 7, color: ds.ink3 }}>
             <ReceiptLongOutlinedIcon sx={{ fontSize: 32, mb: 1.5 }} />
             <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 700 }}>{tr('Açık adisyon yok.', 'No open tickets.')}</Typography>
-            <Typography variant="caption">{tr('Açılan hesaplar burada görünür.', 'Open accounts appear here.')}</Typography>
           </Box>
         )}
       </Box>
@@ -737,7 +734,7 @@ export function TableCard({
           ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${dropMark === 'BAD' ? ds.crit : dropMark === 'MERGE' ? ds.warn : ds.good}`, outlineOffset: 2 } : {}),
           width: '100%',
           height: '100%',
-          minHeight: compact ? 64 : 172,
+          minHeight: compact ? 64 : 120,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'stretch',
@@ -757,7 +754,6 @@ export function TableCard({
           ...ring,
         }}
       >
-        {!compact && <Box aria-hidden sx={{ width: 42, height: 42, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: ds.surface2, color: ds.ink2 }}><TableRestaurantOutlinedIcon /></Box>}
         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: '100%', justifyContent: round ? 'center' : 'space-between' }}>
           <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 15 : 17, lineHeight: 1.15 }} noWrap>
             {showArea ? `${area.name} · ` : ''}

@@ -1,6 +1,7 @@
+import { useContext } from 'react';
 import { registerActions, registerTokens } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
-import { useRegister } from './RegisterWorkspace';
+import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
 /** Satış ekranının üst çubuğu. */
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import WifiIcon from '@mui/icons-material/Wifi';
@@ -93,6 +94,7 @@ export function TopBar({
 }) {
   const ds = useDs();
   const register = useRegister();
+  const deliveries = useContext(OpenDeliveryCount);
   const now = useClock();
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
   const shell = usePosShell();
@@ -164,14 +166,14 @@ export function TopBar({
         </Stack>
       )}
       </Box>
-      {!register && (online ? (
-        <TopButton href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} />
+      {online ? (
+        <TopButton sx={{ bgcolor: ds.accentSoft, color: ds.accent, borderRadius: '8px', '&:hover': { bgcolor: ds.surface2 } }} href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<Badge color="warning" badgeContent={deliveries} max={99}><LocalShippingOutlinedIcon /></Badge>} label={t('Paket servis', 'Delivery')} />
       ) : (
         // POS-10a: paket servis ve platform siparişleri internet ister (kesikken açılmaz).
         <Box component="span" title={t('İnternet gerekli: paket servis bağlantı gelince açılır.', 'Internet required: delivery opens when back online.')} sx={{ display: 'inline-flex' }}>
-          <TopButton disabled color="inherit" icon={<LocalShippingOutlinedIcon />} label={t('Paket servis', 'Delivery')} aria-label={t('Paket servis (İnternet gerekli)', 'Delivery (internet required)')} />
+          <TopButton disabled color="inherit" icon={<Badge color="warning" badgeContent={deliveries} max={99}><LocalShippingOutlinedIcon /></Badge>} label={t('Paket servis', 'Delivery')} aria-label={t('Paket servis (İnternet gerekli)', 'Delivery (internet required)')} />
         </Box>
-      ))}
+      )}
       {!register && onStockOut && <TopButton variant="outlined" color="inherit" onClick={onStockOut} icon={<RemoveShoppingCartOutlinedIcon />} sx={{ borderColor: ds.line2 }} label={t('Tükendi', 'Sold out')} />}
       {!register && !hideTicketButtons && (
         <>
@@ -213,7 +215,6 @@ export function TopBar({
       {(shell || !!menu?.length) && <MoreMenu extra={[
         ...(register && !hideTicketButtons && !openCount ? [{ key: 'open', label: t('Bekleyenler', 'Open tickets'), icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
         ...(register && onStockOut && !shell?.onStockOut ? [{ key: 'availability', label: t('Tükendi', 'Sold out'), icon: <RemoveShoppingCartOutlinedIcon />, run: onStockOut }] : []),
-        ...(register && online ? [{ key: 'delivery', label: t('Paket servis', 'Delivery'), icon: <LocalShippingOutlinedIcon />, run: onDelivery ?? (() => window.location.assign('/satis/paket')) }] : []),
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
         { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },
       ]} />}

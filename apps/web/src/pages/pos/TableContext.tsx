@@ -66,11 +66,10 @@ export function TableContext({
   const ds = useDs();
   const state = ticketState({ itemCount: ticket.lines.length, billRequestedAt: ticket.billRequestedAt ?? null, payingAt: ticket.payingAt ?? null });
   const tone = state === 'BILL' ? ds.warn : state === 'PAYING' ? ds.good : ds.ink2;
-  // Dokunulan çipler 36 px görünür, 44 px dokunma alanı (görünmez kenar).
-  const tap = { height: 36, position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-4px 0' } } as const;
   return (
-    // Çipler dokunmatikte en az 36 px (C·P3-09: küçük hedef).
-    <Stack direction="row" spacing={0.75} sx={{ px: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 0.75, '& .MuiChip-root': { height: 36, borderRadius: '18px', fontSize: 14 } }} aria-label="Masa bilgisi">
+    <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5}
+      sx={{ py: 0.75, '& .MuiChip-root': { height: 32, borderRadius: '4px', fontSize: 13, borderColor: ds.line2 }, '& .MuiChip-clickable': { height: 44 } }}
+      aria-label="Masa bilgisi">
       {ticket.areaName && <Chip size="small" label={ticket.areaName} variant="outlined" />}
       <Chip
         size="small"
@@ -78,20 +77,20 @@ export function TableContext({
         label={ticket.guestCount ? `${ticket.guestCount} ${t('kişi', 'guests')}` : t('Kişi sayısı', 'Guests')}
         onClick={readOnly ? undefined : onGuests}
         aria-label={ticket.guestCount ? `Kişi sayısı ${ticket.guestCount}, değiştir` : 'Kişi sayısı gir'}
-        variant={ticket.guestCount ? 'filled' : 'outlined'}
-        sx={tap}
+        variant="outlined"
       />
       {ticket.customerName ? (
-        <Chip size="small" sx={tap} icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`Adisyon adı ${ticket.customerName}, değiştir`} />
+        <Chip size="small" variant="outlined" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`Adisyon adı ${ticket.customerName}, değiştir`} />
       ) : (
         // D3-7: ad, açılışta sorulmasa da sonradan verilebilir (Kardo "Adisyona İsim Ver").
-        !readOnly && <Chip size="small" sx={tap} icon={<PersonOutlineIcon />} label="Ad ver" onClick={onGuests} aria-label="Adisyona ad ver" variant="outlined" />
+        !readOnly && <Chip size="small" icon={<PersonOutlineIcon />} label="Ad ver" onClick={onGuests} aria-label="Adisyona ad ver" variant="outlined" />
       )}
       {showWaiter && (
-        <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" sx={tap} />
+        <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" />
       )}
-      <Chip size="small" label={`${stateLabel(state, TABLE_STATE_LABEL[state])}${sinceText ? ` · ${sinceText}` : ''}`} sx={{ color: tone, borderColor: tone, fontWeight: 700 }} variant="outlined" />
-      <Box sx={{ flex: 1 }} />
+      <Box component="span" sx={{ color: tone, fontWeight: 700, fontSize: 13, alignSelf: 'center', px: 0.75 }}>
+        {stateLabel(state, TABLE_STATE_LABEL[state])}{sinceText ? ` · ${sinceText}` : ''}
+      </Box>
     </Stack>
   );
 }
@@ -127,7 +126,7 @@ export function TableFooter({
   const ds = useDs();
   if (layout === 'tools') return (
     <Stack direction="row" gap={0.5} flexWrap="wrap">
-      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, minHeight: 44 }}>
+      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, borderRadius: '4px', minHeight: 44 }}>
         {t('Temizle', 'Clear')}
       </Button>
       <Button
@@ -137,7 +136,7 @@ export function TableFooter({
         onClick={onBill}
         disabled={!hasLines || busy || readOnly}
         aria-pressed={billRequested}
-        sx={{ borderColor: ds.line2, minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, '& .MuiButton-startIcon': { mr: 0.5 } }}
+        sx={{ borderColor: ds.line2, borderRadius: '4px', minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, '& .MuiButton-startIcon': { mr: 0.5 } }}
       >
         {billRequested ? t('Hesap istendi', 'Bill requested') : t('Hesap iste', 'Request bill')}
       </Button>
@@ -148,7 +147,7 @@ export function TableFooter({
       title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`}
       aria-label={basket && !readOnly ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}
       sx={{
-        minHeight: 48, borderColor: ds.line2, fontWeight: 700, px: 0.75,
+        minHeight: 48, borderRadius: '4px', borderColor: ds.line2, fontWeight: 700, px: 0.75,
         ...(emphasize ? { bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' } } : {}),
       }}>
       {basket && !readOnly ? t('Siparişi gönder', 'Send order') : t('Kaydet', 'Save')}

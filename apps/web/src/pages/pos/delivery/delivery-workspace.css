@@ -1,0 +1,44 @@
+/* POS teslimat ekranı; renkler etkin RegisterWorkspace temasından gelir. */
+.p7.delivery-workspace { background:var(--workspace-bg); color:var(--ink); padding:clamp(16px,2vw,28px); }
+.delivery-workspace .delivery-content { width:100%; max-width:1600px; margin:auto; gap:18px; }
+.delivery-workspace .delivery-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; }
+.delivery-workspace .delivery-header h1 { font-size:clamp(25px,3vw,32px); }
+.delivery-workspace .delivery-header p { color:var(--sub); margin-top:3px; }
+.delivery-workspace .delivery-header nav { gap:8px; }
+.delivery-workspace .delivery-header nav a { padding:10px 12px; border:1px solid var(--line); border-radius:9px; color:var(--ink); text-decoration:none; }
+.delivery-workspace .delivery-actions { gap:10px; }
+.delivery-workspace .delivery-actions .go,.delivery-workspace .go { background:var(--workspace-button); color:var(--workspace-button-text); border-color:var(--workspace-button); }
+.delivery-workspace .delivery-connections { border:1px solid var(--line); background:var(--paper); border-radius:12px; }
+.delivery-workspace .delivery-connections summary { padding:12px 15px; font-weight:700; }
+.delivery-workspace .delivery-connections summary span { color:var(--sub); font-size:13px; font-weight:500; margin-left:8px; }
+.delivery-workspace .delivery-connections nav { padding:0 15px 15px; }
+.delivery-workspace .delivery-call-test summary { min-height:44px; display:flex; align-items:center; padding:9px 12px; border:1px solid var(--line); border-radius:9px; }
+.delivery-workspace .delivery-call-test[open] { display:grid; gap:8px; }
+.delivery-workspace .delivery-filters { min-width:0; overflow:auto; border-bottom:1px solid var(--line); }
+.delivery-workspace .delivery-filters nav { flex-wrap:nowrap; width:max-content; gap:4px; }
+.delivery-workspace .delivery-filters button { background:transparent; border-color:transparent; white-space:nowrap; color:var(--sub); border-radius:8px 8px 0 0; }
+.delivery-workspace .delivery-filters button[aria-pressed=true] { color:var(--ink); background:var(--workspace-surface2); box-shadow:inset 0 -3px var(--accent); }
+.delivery-workspace .delivery-layout { grid-template-columns:minmax(270px, 390px) minmax(0, 1fr); gap:16px; }
+.delivery-workspace .delivery-queue,.delivery-workspace .delivery-detail > .card { background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:16px; min-width:0; }
+.delivery-workspace .delivery-section-title { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.delivery-workspace .delivery-section-title span { color:var(--sub); font-size:13px; }
+.delivery-workspace .list { max-height:calc(100dvh - 340px); min-height:160px; }
+.delivery-workspace .order { border-radius:10px; background:var(--workspace-surface2); padding:14px; line-height:1.4; }
+.delivery-workspace .order[aria-pressed=true] { background:var(--soft); color:var(--ink); border-color:var(--accent); }
+.delivery-workspace .order.warn,.delivery-workspace .order.warn[aria-pressed=true] { background:var(--workspace-warn-soft); border-color:var(--workspace-warn); color:var(--ink); }
+.delivery-workspace .warn { background:var(--workspace-crit-soft); color:var(--workspace-crit); border-color:var(--workspace-crit); }
+.delivery-workspace .delivery-empty { min-height:220px; display:grid; align-content:center; justify-items:center; text-align:center; gap:8px; color:var(--sub); }
+.delivery-workspace .delivery-empty strong { color:var(--ink); font-size:17px; }
+@media (max-width:760px) { .delivery-workspace .delivery-layout { grid-template-columns:minmax(0,1fr); } .delivery-workspace .list { max-height:38dvh; } .delivery-workspace .delivery-header nav { width:100%; } }
+
+.p7.delivery-workspace {padding:0 20px 20px}
+.delivery-workspace .delivery-header {background:var(--paper);margin:0 -20px;padding:10px 20px;min-height:68px;border-bottom:1px solid var(--line)}
+.delivery-workspace .delivery-header h1 {font-size:21px}
+.delivery-workspace .delivery-header nav a,.delivery-workspace .delivery-header nav button {font-size:14px;font-weight:600;border:0;padding:10px}
+.delivery-workspace .delivery-header nav a:first-child {color:var(--accent);background:var(--soft)}
+.delivery-workspace .delivery-notices:has(>details:only-child:not([open])) {order:5;color:var(--sub);font-size:13px;background:transparent}
+.delivery-workspace .delivery-empty-state {padding:clamp(36px,12vh,140px) 12px; text-align:center; color:var(--sub)}
+.delivery-workspace .delivery-empty-state strong {display:block;color:var(--ink);font-size:21px;margin-bottom:8px}
+.delivery-workspace .delivery-empty-state p {max-width:440px;margin:auto}
+.delivery-workspace .delivery-header nav {gap:4px}
+@media(max-width:760px){.p7.delivery-workspace{padding-inline:12px}.delivery-workspace .delivery-header {margin-inline:-12px;padding:10px 12px;gap:6px}.delivery-workspace .delivery-header nav {flex-wrap:nowrap;overflow:auto}.delivery-workspace .delivery-header nav>* {white-space:nowrap}.delivery-workspace .delivery-header nav a,.delivery-workspace .delivery-header nav button {padding:6px;font-size:13px}}

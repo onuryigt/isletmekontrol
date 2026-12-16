@@ -18,7 +18,9 @@ const data = resolve(base,'data');
 const path = name => resolve(base,name);
 const host = '127.0.0.1';
 const dbPort = 34192;
-const site = 'http://127.0.0.1:34190';
+const hosted = process.argv.includes('--private-preview') && !!process.env.CODEX_PREVIEW_HOST && process.platform === 'linux';
+const webPort = hosted ? 3000 : 34190;
+const site = 'http://127.0.0.1:' + webPort;
 const key = name => {
   const file = path(name);
   if (!existsSync(file)) writeFileSync(file,randomBytes(32).toString('hex'),{flag:'wx'});
@@ -73,7 +75,7 @@ async function start(args,url,cwd=process.cwd()) {
   throw Error('Servis başlamadı. .kasa/kasa.log dosyasını kontrol edin.');
 }
 async function main() {
-  for(const port of [34190,34191,dbPort]) await free(port);
+  for(const port of [webPort,34191,dbPort]) await free(port);
   console.log('Özel deneme veritabanı açılıyor…');
   if (!existsSync(resolve(data,'PG_VERSION'))) {
     execFileSync(resolve(bin,'initdb'),['-D',data,'-U','postgres','--pwfile='+path('owner'),'--auth=scram-sha-256','--encoding=UTF8','--locale=C'],{stdio});
@@ -98,7 +100,8 @@ async function main() {
     writeFileSync(file,result);
   }
   const account = JSON.parse(readFileSync(file,'utf8'));
-  await start(['scripts/pos-preview.mjs',file],site+'/api/health');
+  await start(['scripts/pos-preview.mjs',file,...(hosted ? ['--private-preview'] : [])],site+'/api/health');
+  if (hosted) return;
   console.log('\nDeneme Kasa Sorumlusu    PIN  '+account.pin+'\n'+site+'/\n\nKasa açıkken bu pencereyi açık tutun. Bitince Control + C ile kapatın.');
   if(account.waiterPin) console.log('Deneme Garsonu    PIN  '+account.waiterPin);
   if(process.platform==='darwin') execFileSync('/usr/bin/open',[site+'/']);

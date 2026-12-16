@@ -1,7 +1,6 @@
 /** Kategoriler, alt kategori çipleri, arama kutusu ve ürün ızgarası. */
 import CloseIcon from '@mui/icons-material/Close';
 import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
-import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import TuneIcon from '@mui/icons-material/Tune';
 import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
@@ -341,12 +340,14 @@ export function CatalogPane({
         {items.map((item) => {
           const color = item.categoryId ? (colors.get(item.categoryId) ?? fallback) : fallback;
           const count = inTicket.get(item.id) ?? 0;
-          const cat = item.categoryId ? categoryNames.get(item.categoryId) : undefined;
+          const cat = item.categoryId && (query || !category || category === ALL) ? categoryNames.get(item.categoryId) : undefined;
           const isSet = item.kind === 'SET';
           const hasOptions = !isSet && (item.groupIds?.length ?? 0) > 0;
           const kg = item.saleUnit === 'KG';
           const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : '';
           const soldOut = !!item.soldOut;
+          const remaining = item.remaining;
+          const lowStock = remaining !== undefined && remaining <= 3;
           const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
             : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
           const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
@@ -409,24 +410,14 @@ export function CatalogPane({
                   overflow: 'hidden',
                   borderRadius: '12px',
                   bgcolor: ds.surface,
-                  border: 0,
+                  border: `1px solid ${ds.line}`,
                   transition: 'transform .08s, border-color .15s',
-                  '&:hover': { bgcolor: ds.surface2 },
+                  '&:hover': { bgcolor: ds.surface2, borderColor: ds.line2 },
                   '&:active': { transform: 'scale(0.97)' },
                   '&.Mui-disabled': { opacity: 0.6 },
                   ...ring,
                 }}
               >
-                {!soldOut && item.remaining !== undefined && (
-                  <Box aria-hidden sx={{ position: 'absolute', bottom: 8, right: detail ? 48 : 8, px: 0.75, height: 20, borderRadius: '6px', bgcolor: item.remaining <= 3 ? ds.warnSoft : ds.surface2, color: item.remaining <= 3 ? ds.warn : ds.ink2, fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
-                    {item.remaining} kaldı
-                  </Box>
-                )}
-                {soldOut && (
-                  <Box aria-hidden sx={{ position: 'absolute', top: 8, right: 8, px: 0.75, height: 22, borderRadius: '6px', bgcolor: ds.critSoft, color: ds.crit, fontSize: 11.5, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
-                    Tükendi{count > 0 ? ` · ${qtyText(count)}` : ''}
-                  </Box>
-                )}
                 <Box sx={{ width: '100%' }}>
                   {item.imageUrl && showImages ? (
                     <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
@@ -435,22 +426,27 @@ export function CatalogPane({
                       '&::before': { content: '""', width: '100%', aspectRatio: '1', gridArea: '1/1', backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demoPosition },
                       gridTemplateRows: 'minmax(0, 1fr)' }} />
                   ) : (
-                    <Box aria-hidden sx={{ height: 116, bgcolor: ds.surface2, display: 'grid', placeItems: 'center', color: ds.ink2, fontSize: 32, fontWeight: 700 }}>
-                      {item.name.slice(0, 1).toLocaleUpperCase('tr')}
-                    </Box>
+                    <Box aria-hidden sx={{ height: 3, bgcolor: color }} />
                   )}
                   <Box sx={{ px: 1.25, pt: 1 }}>
-                  <Typography
-                    sx={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25, pr: count || soldOut ? 3.5 : 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
-                  >
-                    {item.name}
-                  </Typography>
-                  {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
-                  {(cat || item.code) && (
-                    <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
-                      {[cat, item.code].filter(Boolean).join(' · ')}
-                    </Typography>
-                  )}
+                    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
+                      <Typography
+                        sx={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 15, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
+                      >
+                        {item.name}
+                      </Typography>
+                      {count > 0 && (
+                        <Box aria-hidden sx={{ minWidth: 22, minHeight: 22, px: 0.5, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                          {qtyText(count)}
+                        </Box>
+                      )}
+                    </Box>
+                    {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
+                    {(cat || item.code) && (
+                      <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
+                        {[cat, item.code].filter(Boolean).join(' · ')}
+                      </Typography>
+                    )}
                   </Box>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, px: 1.25, pb: 1, pt: 0.5, pr: detail ? 5.5 : 1.25 }}>
@@ -462,11 +458,10 @@ export function CatalogPane({
                       </Box>
                     )}
                   </Typography>
-                  {kg && !isSet && !hasOptions && (
-                    <Box aria-hidden sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, px: 0.75, height: 22, borderRadius: '6px', fontSize: 11.5, fontWeight: 700, flex: 'none', bgcolor: ds.surface2, color: ds.ink2 }}>
-                      <ScaleOutlinedIcon sx={{ fontSize: 14 }} />
-                      Kg
-                    </Box>
+                  {(soldOut || remaining !== undefined) && (
+                    <Typography aria-hidden variant="caption" fontWeight={700} sx={{ color: soldOut ? ds.crit : lowStock ? ds.warn : ds.ink2 }}>
+                      {soldOut ? 'Tükendi' : `${remaining} kaldı`}
+                    </Typography>
                   )}
                   {(isSet || hasOptions) && (
                     <Box
@@ -478,14 +473,6 @@ export function CatalogPane({
                     </Box>
                   )}
                 </Box>
-                {count > 0 && !soldOut && (
-                  <Box
-                    aria-hidden
-                    sx={{ position: 'absolute', top: 8, right: 8, minWidth: 26, height: 26, px: 0.75, borderRadius: '13px', bgcolor: ds.button, color: ds.buttonText, fontSize: 13, fontWeight: 700, display: 'grid', placeItems: 'center' }}
-                  >
-                    {qtyText(count)}
-                  </Box>
-                )}
               </ButtonBase>
               {detail && (
                 <IconButton
@@ -502,7 +489,7 @@ export function CatalogPane({
         })}
       </Box>
     );
-  }, [loading, allItems.length, items, error, query, colors, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText, onDetail, showImages]);
+  }, [loading, allItems.length, items, error, query, colors, category, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText, onDetail, showImages]);
   const showMult = !readOnly && (multiplier != null || !!multiplierDraft);
 
   return (
@@ -568,4 +555,4 @@ export function CatalogPane({
   );
 }
 
-const gridSx = { display: 'grid', gap: 1.25, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gridAutoRows: 'minmax(200px, auto)' } as const;
+const gridSx = { display: 'grid', gap: 1.25, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gridAutoRows: 'minmax(104px, auto)' } as const;

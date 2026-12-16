@@ -8,7 +8,8 @@ import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { AddressBook } from './AddressBook';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
-import { panelPath, payments, statuses, when, type Panel, type Client, type QrReport } from './types';
+import { panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
+import './delivery-admin.css';
 
 const sections = { siparisler: 'Paket siparişler', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
 export default function DeliveryPanel() {
@@ -17,9 +18,12 @@ export default function DeliveryPanel() {
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
   if (!branch) return <NoUnits />;
-  return <main className="p7 stack">
-    <div className="row spread"><h1>Paket ve QR</h1><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
-    <nav>{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
+  return <main className="p7 stack p7-admin">
+    <header className="p7-admin__header">
+      <div><p className="p7-admin__eyebrow">SATIŞ KANALLARI</p><h1>Paket ve QR</h1><p className="hint">Sipariş kanallarını, kurye operasyonlarını ve QR menüyü yönetin.</p></div>
+      <div className="p7-admin__branch"><span>ÇALIŞILAN ŞUBE</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
+    </header>
+    <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
     <Section key={branch.id + section} branchId={branch.id} section={section} />
   </main>;
 }
@@ -56,11 +60,20 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {section === 'menu' ? <MenuSettings p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <>
+    {section === 'menu' ? <MenuSettings p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
       <BranchSettings p={p} save={save} />
-      <h2>Platformlar ve kurye servisleri</h2><small>Bağlantılar deneme sürücüsünü kullanır. Gerçek anahtar girmeyin.</small>
-      {p.platforms.map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}
-    </>}
+      <section className="card stack p7-admin__connections" aria-labelledby="channel-heading">
+        <div className="p7-admin__section-head"><div><p className="p7-admin__eyebrow">ENTEGRASYONLAR</p><h2 id="channel-heading">Kanal ve kurye bağlantıları</h2><p className="hint">Bağlantı durumunu görüntüleyin, ürün eşleştirmelerini yönetin ve kurulumu sınayın.</p></div></div>
+        <div className="p7-admin__connection-group"><h3>Sipariş platformları</h3><p className="hint">Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.</p>
+          <div className="p7-admin__connection-grid">{p.platforms.filter(c => !carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
+        </div>
+        <div className="p7-admin__connection-group"><h3>Kurye servisleri</h3><p className="hint">Kurye atama akışında kullanacağınız teslimat servisleri.</p>
+          <div className="p7-admin__connection-grid">{p.platforms.filter(c => carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
+        </div>
+        <small className="p7-admin__notice">Deneme sürücüsü kullanılır. Gerçek erişim anahtarlarını bu ortamda kaydetmeyin.</small>
+      </section>
+    </div>}
+
   </>;
 }
 export function OrdersPanel({ api, download }: { api: Client; download?: (from: string, to: string) => Promise<{ blob: Blob; filename: string }> }) {

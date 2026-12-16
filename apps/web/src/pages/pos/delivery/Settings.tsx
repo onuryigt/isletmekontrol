@@ -42,43 +42,48 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
   const [test, setTest] = useState('');
   const carrier = !!carriers[c.platform];
   const [mappings, setMappings] = useState(c.mappings ?? []);
-  return <details className="card">
-    <summary className={'dot ' + (!c.configured ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED')}>
-      {p.labels[c.platform]} · {c.enabled ? 'Açık' : c.configured ? 'Kapalı' : 'Kurulmadı'}
-      {!carrier && ' · ' + c.unmatched + ' ürün eşlenmedi'}
+  const stateLabel = c.enabled ? 'Sipariş alımı açık' : c.configured ? 'Bağlı, kapalı' : 'Kurulum gerekli';
+  const stateClass = !c.configured ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED';
+  return <details className="card p7-admin__connection">
+    <summary className="p7-admin__connection-summary">
+      <span className={'p7-admin__state dot ' + stateClass}>{stateLabel}</span>
+      <span className="p7-admin__connection-title">{p.labels[c.platform]}</span>
+      <span className="p7-admin__connection-meta">{carrier ? 'Kurye servisi' : `${c.unmatched} ürün eşlemesi eksik`}</span>
+      <span className="p7-admin__disclosure" aria-hidden="true">Ayarları düzenle <span>⌄</span></span>
     </summary>
     <form className="stack" onSubmit={submit(f => save('/platform', {
       platform: c.platform, remoteBranch: field(f, 'branch'), key: field(f, 'key') || undefined, enabled: checked(f, 'enabled'),
       autoAccept: checked(f, 'auto'), minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp'), mappings,
     }))}>
-      <div className="row">
-        <Check name="enabled" label="Bağlantı açık" value={!!c.enabled} />
+      <p className="hint">{c.configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
+      <div className="grid p7-admin__toggles">
+        <Check name="enabled" label="Bu kanaldan sipariş al" value={!!c.enabled} />
         {!carrier && <Check name="auto" label="Otomatik kabul" value={!!c.autoAccept} />}
-        <small>Son sipariş · {c.last ? new Date(c.last).toLocaleString('tr-TR') : 'Henüz yok'}</small>
       </div>
       <div className="grid">
-        <label>Dış şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
-        <label>Deneme anahtarı<input type="password" autoComplete="new-password" name="key" required={!c.configured} placeholder={c.configured ? 'Kayıtlı anahtar korunur' : 'Örnek anahtar'} /></label>
+        <label>Platform şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
+        <label>Erişim anahtarı<input type="password" autoComplete="new-password" name="key" required={!c.configured} placeholder={c.configured ? 'Kayıtlı anahtar korunur' : 'Bağlantı anahtarını girin'} /></label>
         <label>Hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{(c.platform === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(m => <option key={m}>{m}</option>)}</select></label>
         <label>Yanıt uyarısı (dk)<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
         <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
       </div>
-      {!carrier && <details><summary>Platform ürünlerini eşle</summary>
+      {!carrier && <details className="p7-admin__mapping"><summary>Ürün eşleştirmeleri · {mappings.length} tanımlı · {c.unmatched} eksik</summary>
+        <p className="hint">Dış platformdaki ürün kodunu şube kataloğundaki ürüne bağlayın. Eşleşmeyen sipariş kalemlerini kontrol edin.</p>
         {mappings.map((m, i) => <div className="row rule" key={i}>
           <input required aria-label="Platform ürün kodu" placeholder="Platform ürün kodu" value={m.code} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, code: e.target.value } : x))} />
           <select required aria-label="Katalog ürünü" value={m.itemId} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, itemId: e.target.value } : x))}>
             <option value="">Katalogdan seçin</option>{p.items.map(it => <option key={it.id} value={it.id}>{it.name}</option>)}</select>
           <button type="button" onClick={() => setMappings(mappings.filter((_, n) => i !== n))}>Kaldır</button>
         </div>)}
-        <button type="button" onClick={() => setMappings([...mappings, { code: '', itemId: '' }])}>Eşleme ekle</button>
+        <button type="button" onClick={() => setMappings([...mappings, { code: '', itemId: '' }])}>+ Ürün eşlemesi ekle</button>
       </details>}
-      <div className="row"><button className="go">Bağlantıyı kaydet</button>
+      <div className="row p7-admin__actions"><button className="go">Ayarları kaydet</button>
         <button type="button" disabled={!c.configured} onClick={async () => {
           try { setTest((await api.post<{ ok: boolean }>('/test/' + c.platform, {})).ok ? 'Bağlantı başarılı.' : 'Bağlantı kurulamadı.'); }
           catch (e) { setTest(errorText(e)); }
-        }}>Bağlantıyı sına</button><span role="status">{test}</span>
+        }}>Bağlantıyı sına</button><span role="status" aria-live="polite">{test}</span>
       </div>
-      <small>Bağlantı kurulamazsa şube kodunu ve anahtarı kontrol edin. Denemede hata üretmek için kapalı bağlantıya “hata” anahtarını kaydedin.</small>
+      <small>Test başarısızsa platform şube kodunu ve erişim bilgisini gözden geçirin. Anahtar alanını boş bırakarak kayıtlı anahtarı koruyabilirsiniz.</small>
     </form>
   </details>;
 }

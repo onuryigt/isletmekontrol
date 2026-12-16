@@ -203,15 +203,15 @@ export function TicketPanel({
         disabled={!hasLines || busy || locked || !!payBlocked || (!!offlineHint && !offlineOk?.(m)) || (partlyPaid && remaining === 0)}
         onClick={() => onPay(m)} aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
         startIcon={fast ? <BoltIcon aria-hidden /> : undefined} aria-keyshortcuts={key}
-        sx={{ minHeight: 44, borderColor: ds.line2, minWidth: 0, flex: 1, ...ring,
+        sx={{ minHeight: 44, borderColor: ds.line2, borderRadius: '4px', minWidth: 0, flex: 1, ...ring,
           ...(tint && { '&:enabled': { bgcolor: tint, color: registerActions.ink, borderColor: tint, '&:hover': { filter: 'brightness(0.94)' } } }) }}
         endIcon={key ? <Kbd>{key}</Kbd> : undefined}>
         <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</Box>
       </Button>
     );
   };
-  const primary = { minHeight: 48, fontSize: 16, fontWeight: 700, bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' }, ...ring } as const;
-  const secondary = { minHeight: 48, borderColor: ds.line2, fontSize: 16, fontWeight: 700, ...ring } as const;
+  const primary = { minHeight: 48, borderRadius: '4px', fontSize: 16, fontWeight: 700, bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' }, ...ring } as const;
+  const secondary = { minHeight: 48, borderColor: ds.line2, borderRadius: '4px', fontSize: 16, fontWeight: 700, ...ring } as const;
   const sendFirst = !!payBlocked && (!!tableFooter?.basket || !!onSend);
 
   // Yeni eklenen kalem görünür kalsın.
@@ -245,7 +245,6 @@ export function TicketPanel({
           <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18 }} noWrap>
             {title ?? (ticket?.number ? `${t('Adisyon', 'Ticket')} #${ticket.number}` : t('Yeni satış', 'New sale'))}
           </Typography>
-          {/* D1-8 (A·S-07): açılış saati ve ürün adedi */}
           {ticket?.number ? (
             <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
               {t('Açılış', 'Opened')} {branchTime(ticket.openedAt, timeZone)} · {qtyText(ticket.itemCount)} {t('ürün', 'items')}
@@ -288,11 +287,14 @@ export function TicketPanel({
         )}
       </Box>
       {context}
-      {separate && hasLines && <Box role="tablist" aria-label={t('Adisyon', 'Ticket')} sx={{ display: 'flex', px: 1, gap: 1 }}>
-        {!!basket.length && !!history && <Button role="tab" aria-selected={selectedTab === 'all'} onClick={() => { setTab('all'); onSelectLine(null); }}>{t('Tümü', 'All')}</Button>}
+      {separate && hasLines && <Box role="tablist" aria-label={t('Adisyon', 'Ticket')} sx={{
+        display: 'flex', px: 1, gap: 1,
+        '& > button': { flex: 1, minHeight: 44, fontSize: 13, color: ds.ink2, borderRadius: 0, borderBottom: '2px solid transparent' },
+        '& > button[aria-selected="true"]': { color: ds.ink, borderBottomColor: ds.accent },
+      }}>
+        {!!basket.length && !!history && <Button role="tab" color="inherit" aria-selected={selectedTab === 'all'} onClick={() => { setTab('all'); onSelectLine(null); }}>{t('Tümü', 'All')}</Button>}
         {(['basket', 'history'] as const).map(key => <Button key={key} role="tab" aria-selected={selectedTab === key}
-          color={key === 'basket' ? 'warning' : 'inherit'} variant={selectedTab === key ? 'outlined' : 'text'}
-          sx={{ flex: 1, minHeight: 44, fontSize: 13 }}
+          color="inherit"
           onClick={() => { setTab(key); onSelectLine(null); }}>
           {key === 'basket' ? t('Sepet', 'Basket') + ' · ' + basket.length : t('Geçmiş', 'History') + ' · ' + history}
         </Button>)}
@@ -452,7 +454,7 @@ export function TicketPanel({
               <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
                 {hasLines ? (selectedTab === 'basket' ? t('Sepet boş', 'Empty basket') : t('Gönderilmiş ürün yok', 'No sent items')) : t('Adisyon boş', 'Empty ticket')}
               </Typography>
-              <Typography variant="body2">{t('Ürüne dokunun ya da barkod okutun.', 'Tap a product or scan a barcode.')}</Typography>
+              {!hasLines && <Typography variant="body2">{t('Ürün ekleyin veya barkod okutun.', 'Add an item or scan a barcode.')}</Typography>}
             </Box>
           </Box>
         )}
@@ -491,12 +493,12 @@ export function TicketPanel({
           )}
         </Box>
         {partlyPaid && canPay && (
-          <Box role="status" aria-live="polite" sx={{ display: 'flex', justifyContent: 'space-between', mb: 1, px: 1, py: 0.75, borderRadius: '8px', bgcolor: ds.surface, border: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
+          <Box role="status" aria-live="polite" sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1, py: 0.75, borderTop: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
             <Typography variant="body2" aria-label="Ödenen">
               Ödenen <b>{fmtMoney(paid)}</b>
               {pending ? ` · bekleyen ${fmtMoney(pending)}` : ''}
             </Typography>
-            <Typography variant="body2" aria-label="Kalan" sx={{ color: remaining ? ds.crit : ds.good, fontWeight: 700 }}>
+            <Typography variant="body2" aria-label="Kalan" sx={{ color: remaining ? ds.ink : ds.good, fontWeight: 700 }}>
               Kalan {fmtMoney(remaining)}
             </Typography>
           </Box>
@@ -518,14 +520,14 @@ export function TicketPanel({
           ) : onPayScreen ? (
             <Button variant={sendFirst ? 'outlined' : 'contained'} color={sendFirst ? 'inherit' : 'primary'}
               disabled={!ticket?.id || !hasLines || busy || locked || !!offlineHint} onClick={onPayScreen}
-              aria-label={t('Ödeme ekranı', 'Payment screen')} aria-keyshortcuts="F7" sx={sendFirst ? secondary : { ...primary, bgcolor: registerActions.payment, color: registerActions.ink, '&:hover': { bgcolor: registerActions.payment, filter: 'brightness(0.94)' } }} endIcon={<Kbd>F7</Kbd>}>
+              aria-label={t('Ödeme ekranı', 'Payment screen')} aria-keyshortcuts="F7" sx={sendFirst ? secondary : primary} endIcon={<Kbd>F7</Kbd>}>
               {t('Ödeme al', 'Take payment')}
             </Button>
           ) : null)}
         </Stack>
         {canPay && !settled && !!fastMethods.length && <Stack direction="row" gap={0.75} sx={{ mt: 0.75 }}>{fastMethods.map(payButton)}</Stack>}
         {!canPay && (!hasLines || !payBlocked) && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t('Bu terminal ödeme almaz. Ödeme kasada alınır.', 'Take payment at the register.')}
+          {t('Bu terminal ödeme almaz.', 'Take payment at the register.')}
         </Typography>}
         {canPay && !onPayScreen && !methods.length && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           {t('Ödeme yöntemi tanımlı değil.', 'No payment method configured.')}
@@ -591,7 +593,7 @@ const sinceText = (min: number | null) => (min === null ? '' : min < 1 ? 'az ön
 /** POS-4: ikram, indirim ya da servis ücreti var (toplam dökümü gösterilir). */
 const hasAdjustments = (t: TicketView) => t.subtotal !== undefined && !!((t.treatTotal ?? 0) || (t.discountTotal ?? 0) || (t.serviceChargeTotal ?? 0) || (t.promoTotal ?? 0) || t.promotions?.length);
 
-const qtyBtn = (border: string) => ({ border: `1px solid ${border}`, borderRadius: '10px', width: 44, height: 44 });
+const qtyBtn = (border: string) => ({ border: `1px solid ${border}`, borderRadius: '4px', width: 44, height: 44 });
 
 /** Büyük toplu girişte binlerce düğme oluşturma. Her seçim aynı kalemin tek adetlik iptal akışını açar. */
 function UnitList({ line, disabled, onVoid }: { line: ViewLine; disabled: boolean; onVoid(): void }) {

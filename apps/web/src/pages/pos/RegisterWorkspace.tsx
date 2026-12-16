@@ -1,7 +1,10 @@
+import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import { registerTokens, type ColorMode } from '../../design/tokens';
 import { makeTheme } from '../../theme';
+
+export const OpenDeliveryCount = createContext(0);
 
 interface Workspace {
   mode: ColorMode;
@@ -31,5 +34,5 @@ export function RegisterWorkspace({ children }: { children: ReactNode }) {
       try { localStorage.setItem(key, next); } catch { /* Bu oturumda geçerli. */ }
     },
   }), [mode, tools, pending]);
-  return <RegisterContext.Provider value={value}><ThemeProvider theme={theme}>{children}</ThemeProvider></RegisterContext.Provider>;
+  return <RegisterContext.Provider value={value}><ThemeProvider theme={theme}><CssBaseline />{children}</ThemeProvider></RegisterContext.Provider>;
 }

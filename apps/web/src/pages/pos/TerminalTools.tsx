@@ -114,7 +114,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
     </Stack>;
   return <>
     {!delivery && !ticketId && <SubscriptionNotice api={api} online={online} onFatal={onFatal} />}
-    {register && !delivery ? (
+    {register ? (
       <Dialog open={register.tools} onClose={() => register.openTools(false)} maxWidth="xs" fullWidth>
         <DialogTitle>{t('Personel ve onaylar', 'Staff and approvals')}</DialogTitle>
         <DialogContent sx={{ '& nav': { display: 'flex', flexDirection: 'column', alignItems: 'stretch' }, '& nav > button': { justifyContent: 'flex-start', px: 1.5, fontSize: 15 } }}>

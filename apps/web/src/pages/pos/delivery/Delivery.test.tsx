@@ -145,3 +145,17 @@ it('QR menü çevirisi, alerjen, sipariş, tükendi ve su çağrısı', async ()
   fireEvent.click(screen.getByText('Su iste'));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/call', expect.objectContaining({ kind: 'WATER' })));
 });
+
+it('kurulu kanal yoksa bağlantı kalabalığı olmadan yeni telefon siparişi açar', async () => {
+  const { api, post } = setup(undefined, { ...board, orders: [], counts: { ALL: 0 }, platforms: [{ platform: 'GETIR', state: 'NONE' }] });
+  post.mockResolvedValue([]);
+  render(<DeliveryScreen {...props} api={api} />);
+  expect(await screen.findByText('Şu anda sipariş yok')).toBeVisible();
+  expect(screen.queryByText('Sipariş kanalları')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Yeni telefon siparişi'));
+  expect(await screen.findByText('Uygun ürün bulunamadı.')).toBeVisible();
+  expect(screen.getByRole('searchbox', { name: 'Ürün ara' })).toBeVisible();
+  expect(screen.getByText('Siparişi aç')).toBeDisabled();
+  fireEvent.click(screen.getByText('Vazgeç'));
+  expect(screen.getByText('Şu anda sipariş yok')).toBeVisible();
+});

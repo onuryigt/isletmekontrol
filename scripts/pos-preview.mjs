@@ -6,16 +6,17 @@ import { preview } from 'vite';
 if (process.env.NODE_ENV === 'production' || !process.argv[2]) {
   throw new Error('Yerel test hesabının JSON dosyasını belirtin.');
 }
-const { deviceToken } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const { deviceToken, pin } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 if (!/^ipt_[\w.-]+$/.test(deviceToken)) throw new Error('Deneme terminali anahtarı geçersiz.');
 const mac = process.env.POS_MAC_DEMO === '1';
-const host = mac ? undefined : process.env.CODEX_PREVIEW_HOST;
+const hosted = mac && process.argv.includes('--private-preview') && !!process.env.CODEX_PREVIEW_HOST;
+const host = mac && !hosted ? undefined : process.env.CODEX_PREVIEW_HOST;
 process.env.API_URL = mac ? 'http://127.0.0.1:34191' : 'http://127.0.0.1:3101';
 process.chdir(fileURLToPath(new URL('../apps/web/', import.meta.url)));
 await preview({
   preview: {
     host: host ? '0.0.0.0' : '127.0.0.1',
-    port: mac ? 34190 : 3000,
+    port: mac && !hosted ? 34190 : 3000,
     strictPort: true,
     allowedHosts: host ? [host] : [],
   },
@@ -32,7 +33,11 @@ await preview({
           <script>
             try {
               const key = "ik.pos.terminal";
-              if (!localStorage.getItem(key)) localStorage.setItem(key, ${JSON.stringify(deviceToken)});
+              if (localStorage.getItem(key) !== ${JSON.stringify(deviceToken)}) {
+                localStorage.removeItem("ik.pos.session");
+                localStorage.setItem(key, ${JSON.stringify(deviceToken)});
+              }
+              ${hosted && /^\d{4}$/.test(pin) ? 'sessionStorage.setItem("ik.demo.pin", "' + pin + '");' : ''}
               location.replace("/satis");
             } catch {
               document.body.textContent = "Kasayı açmak için bu sitede yerel depolamaya izin verin.";

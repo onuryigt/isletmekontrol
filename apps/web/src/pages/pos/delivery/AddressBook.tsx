@@ -1,3 +1,4 @@
+import './order-entry.css';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
@@ -33,8 +34,8 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
     try { await fn(); setEditing(false); setMessage('Adres defteri güncellendi.'); setQuery(q); await search(q); }
     catch (e) { setError(errorText(e)); }
   }
-  return <section className="stack">
-    <div className="row">
+  return <section className="stack address-book">
+    <div className="row address-book__search">
       <input type="search" value={query} aria-label="Müşteri ara" placeholder="Telefon, ad veya tip" onChange={e => setQuery(e.target.value)} />
       <button onClick={() => search(query)}>Ara</button><button onClick={() => edit()}>Yeni müşteri</button>
       {download && <><button onClick={download}>XLSX indir</button><label>XLSX yükle
@@ -63,15 +64,15 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
       <small>Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.</small>
       <div className="row"><button className="go">Kaydet</button><button type="button" onClick={() => setEditing(false)}>Vazgeç</button></div>
     </form>}
-    <div className="list stack">
-      {list.map(c => <article key={c.id} className="card stack">
+    <div className="list stack address-book__results">
+      {list.map(c => <article key={c.id} className="card stack address-book__customer">
         <div className="row spread"><h3>{c.name} · {c.kind}</h3><span>{c.phone}</span></div>
         <div className="row">
           {onPick && <button onClick={() => onPick(c)}>Gel-al seç</button>}
           <button onClick={() => edit(c)}>Adres ekle</button>
           {c.last && <><small>Son sipariş · {fmtMoney(c.last.ticket.total)}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
         </div>
-        {c.addresses.map(a => <div key={a.id} className="rule stack">
+        {c.addresses.map(a => <div key={a.id} className="rule stack address-book__address">
           <p><strong>{a.label}</strong> {a.contact} {a.address} · {a.location} {a.note}</p>
           <div className="row">{onPick && <button onClick={() => onPick(c, a)}>Bu adrese gönder</button>}
             <button onClick={() => edit(c, a)}>Düzenle</button>

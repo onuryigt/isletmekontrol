@@ -115,14 +115,15 @@ export function PinScreen({
   } catch { /* İlk kullanım. */ }
   const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
   const direct = !!directLogin && home.staff.length > 1;
-  const padCard = { width: '100%', maxWidth: 440, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: 4, p: { xs: 2, sm: 3 }, display: 'grid', justifyItems: 'center' };
+  const padCard = { width: '100%', maxWidth: 440, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '14px', p: { xs: 2, sm: 3 }, display: 'grid', justifyItems: 'center' };
   const staffPicker = <StaffPicker staff={home.staff} recent={recent} onPick={setSelected} offline={offline} />;
 
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
+      {import.meta.env.VITE_POS_DEMO === '1' && <PreviewPin />}
       <VersionBanner occupied={false} minimum={home.minimumVersion} />
       <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 1.5, sm: 4 }, py: { xs: 1, sm: 1.75 }, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
-        <Box component="img" src="/icons/icon.svg" alt={t('Satış terminali', 'Sales terminal')} width={44} height={44} />
+        <Box component="img" src="/icons/icon.svg" alt="" width={40} height={40} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
             {home.terminal.businessName}
@@ -221,11 +222,10 @@ function StaffPicker({ staff, recent, onPick, offline }: { staff: Staff[]; recen
   }
   const recentStaff = recent.flatMap(id => staff.find(({ membershipId }) => membershipId === id) ?? []);
   return (
-    <Box component="section" aria-label={t('Personel seçimi', 'Staff selection')} sx={{ width: '100%', maxWidth: 540, borderRadius: 4, bgcolor: ds.surface, border: `1px solid ${ds.line}`, p: { xs: 2, sm: 3 } }}>
-      <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontSize: { xs: 27, sm: 32 }, fontWeight: 720, lineHeight: 1.15 }}>
+    <Box component="section" aria-label={t('Personel seçimi', 'Staff selection')} sx={{ width: '100%', maxWidth: 540, borderRadius: '14px', bgcolor: ds.surface, border: `1px solid ${ds.line}`, p: { xs: 2, sm: 3 } }}>
+      <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontSize: { xs: 24, sm: 28 }, fontWeight: 700, lineHeight: 1.15, mb: 2 }}>
         {t('Kim satış yapıyor?', 'Who is selling?')}
       </Typography>
-      <Typography sx={{ color: ds.ink2, mt: 0.75, mb: 2.5 }}>{t("Adınızı seçin ve PIN'inizi girin.", 'Select your name, then enter your PIN.')}</Typography>
       {recentStaff.length > 0 && (
         <Stack spacing={0.5} sx={{ mb: 2 }}>
           <Typography variant="body2" sx={{ color: ds.ink2 }}>{t('Son kullanıcılar', 'Recent users')}</Typography>
@@ -251,7 +251,7 @@ function StaffPicker({ staff, recent, onPick, offline }: { staff: Staff[]; recen
                   gap: 1.5,
                   px: 1.5,
                   py: 1,
-                  borderRadius: 2.5,
+                  borderRadius: '9px',
                   bgcolor: ds.surface2,
                   border: `1px solid ${ds.line}`,
                   '&:hover': { borderColor: ds.button },
@@ -431,7 +431,7 @@ function PinPad({
               sx={{
                 height: 66,
                 '@media (max-height: 860px)': { height: 54 },
-                borderRadius: 2.5,
+                borderRadius: '9px',
                 fontFamily: FONT_DISPLAY,
                 fontSize: isOk ? 18 : 28,
                 fontWeight: isOk ? 700 : 600,
@@ -457,4 +457,13 @@ function PinPad({
       </Typography>
     </Stack>
   );
+}
+
+function PreviewPin() {
+  let pin: string | null;
+  try { pin = sessionStorage.getItem('ik.demo.pin'); } catch { return null; }
+  if (!pin || !/^\d{4}$/.test(pin)) return null;
+  return <Alert severity="info" icon={false} sx={{ borderRadius: 0, justifyContent: 'center' }}>
+    Deneme Kasa Sorumlusu · PIN <strong>{pin}</strong> · Yalnızca örnek veri kullanın
+  </Alert>;
 }

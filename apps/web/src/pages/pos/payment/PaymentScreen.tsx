@@ -16,7 +16,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, Dial
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
-import { FONT_DISPLAY } from '../../../design/tokens';
+import { FONT_DISPLAY, registerActions } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isEditableTarget } from '../useBarcode';
@@ -236,6 +236,8 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const methodButton = (s: MethodState, i: number) => {
     const key = keyOf(p.fKeys, s.method);
     const primary = i === 0;
+    const tint = s.method.kind === 'CASH' ? registerActions.cash : s.method.kind === 'CARD' ? registerActions.card : undefined;
+    const fill = tint ?? (primary ? ds.button : undefined);
     return (
       <Button
         key={s.method.id}
@@ -246,8 +248,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
         aria-label={`${s.method.name} ile öde`}
         aria-keyshortcuts={[primary ? 'Enter' : null, key].filter(Boolean).join(' ') || undefined}
         title={s.disabled ?? undefined}
-        sx={{ minHeight: 60, fontSize: 16, fontWeight: 700, justifyContent: 'space-between', borderColor: primary ? undefined : ds.line2 }}
-        endIcon={key || primary ? <Kbd sx={primary ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key ?? 'Enter'}</Kbd> : undefined}
+        sx={{
+          minHeight: 52, borderRadius: '4px', fontSize: 15, fontWeight: 700, justifyContent: 'space-between', borderColor: ds.line2,
+          ...(fill && { '&:enabled': { bgcolor: fill, color: tint ? registerActions.ink : ds.buttonText, borderColor: fill, '&:hover': { filter: 'brightness(0.94)' } } }),
+        }}
+        endIcon={key || primary ? <Kbd sx={fill ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key ?? 'Enter'}</Kbd> : undefined}
       >
         {s.method.name}
       </Button>
@@ -258,14 +263,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const shown = selection.size ? sel : typed ?? (split ? split.share : null);
   return (
     <Dialog open={p.open} fullScreen onClose={p.onClose} aria-labelledby={titleId} slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id={titleId} component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1, minWidth: 0 }} noWrap>
           Ödeme{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}
         </Typography>
         {a.pending > 0 && p.onPending && (
-          <Chip color="warning" label={`Bekleyen ${fmtMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 40, fontWeight: 700 }} />
+          <Chip color="warning" variant="outlined" label={`Bekleyen ${fmtMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 44, borderRadius: '4px', fontWeight: 700 }} />
         )}
-        {!p.online && <Chip color="warning" label="Bağlantı yok: işlem yeniden denenecek" sx={{ fontWeight: 600 }} />}
+        {!p.online && <Typography role="status" variant="body2" sx={{ color: ds.warn, flexBasis: { xs: '100%', sm: 'auto' }, order: { xs: 1, sm: 0 } }}>Bağlantı yok: işlem yeniden denenecek</Typography>}
         <Button onClick={p.onClose} startIcon={<CloseIcon />} aria-keyshortcuts="Escape" sx={{ minHeight: 44 }}>
           Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
@@ -321,7 +326,17 @@ export function PaymentScreen(p: PaymentScreenProps) {
           <Box sx={{ minHeight: 0, overflow: 'auto', p: 2, order: { xs: 1, md: 2 } }}>
             <Stack spacing={1.5} sx={{ maxWidth: 560, mx: 'auto' }}>
               {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
-              <Box component="dl" aria-label="Ödeme özeti" sx={{ m: 0, position: 'sticky', top: -16, zIndex: 2, pt: 0.5, pb: 0.5, bgcolor: ds.bg, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 1, '& > div': { p: 1, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }, '& dt': { fontSize: 12, color: ds.ink2, fontWeight: 600 }, '& dd': { m: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }}>
+              <Box component="dl" aria-label="Ödeme özeti" sx={{
+                m: 0, position: 'sticky', top: -16, zIndex: 2, bgcolor: ds.surface, display: 'grid',
+                gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', sm: 'repeat(4, minmax(0,1fr))' },
+                borderBlock: `1px solid ${ds.line}`,
+                '& > div': { py: 0.75, px: 1, minWidth: 0 },
+                '& > div + div': { borderInlineStart: `1px solid ${ds.line}` },
+                '& > div:nth-of-type(3)': { borderInlineStartWidth: { xs: 0, sm: 1 } },
+                '& > div:nth-of-type(n+3)': { borderTop: { xs: `1px solid ${ds.line}`, sm: 0 } },
+                '& dt': { fontSize: 12, color: ds.ink2 },
+                '& dd': { m: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
+              }}>
                 <div>
                   <dt>Seçilen</dt>
                   <dd aria-label="Seçilen">{fmtMoney(sel)}</dd>
@@ -332,7 +347,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 </div>
                 <div>
                   <dt>Kalan</dt>
-                  <dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.crit : ds.good }}>
+                  <dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.ink : ds.good }}>
                     {fmtMoney(a.remaining)}
                   </dd>
                 </div>
@@ -341,10 +356,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   <dd aria-label="Toplam tutar">{fmtMoney(a.total)}</dd>
                 </div>
               </Box>
-              {(a.pending > 0 || a.tip > 0) && (
+              {((a.pending > 0 && !p.onPending) || a.tip > 0) && (
                 <Typography variant="body2" color="text.secondary">
-                  {a.pending > 0 ? `Terminalde bekleyen ${fmtMoney(a.pending)}` : ''}
-                  {a.pending > 0 && a.tip > 0 ? ' · ' : ''}
+                  {a.pending > 0 && !p.onPending ? `Terminalde bekleyen ${fmtMoney(a.pending)}` : ''}
+                  {a.pending > 0 && !p.onPending && a.tip > 0 ? ' · ' : ''}
                   {a.tip > 0 ? `Bahşiş ${fmtMoney(a.tip)}` : ''}
                 </Typography>
               )}
@@ -365,7 +380,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
               {p.blocked && <Alert severity="warning">{p.blocked}</Alert>}
 
               {a.remaining === 0 ? (
-                <Box sx={{ p: 2, textAlign: 'center', borderRadius: '12px', bgcolor: ds.goodSoft, border: `1px solid ${ds.line}` }}>
+                <Box sx={{ p: 2, textAlign: 'center', bgcolor: a.pending ? ds.warnSoft : ds.goodSoft, borderInlineStart: `3px solid ${a.pending ? ds.warn : ds.good}` }}>
                   <Typography sx={{ fontWeight: 700, fontSize: 18 }}>{a.pending > 0 ? 'Terminalde bekleyen ödeme var.' : 'Ödenecek tutar kalmadı.'}</Typography>
                   {closable && (
                     <Button variant="contained" size="large" onClick={() => void p.onCloseTicket().catch((err) => setError(err instanceof Error ? err.message : 'Kapatılamadı.'))} disabled={p.busy} sx={{ mt: 1.5, minHeight: 56, minWidth: 240, fontWeight: 700 }}>
@@ -375,14 +390,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 </Box>
               ) : (
                 <>
-                  <Box sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `2px solid ${over || invalid ? ds.crit : ds.accent}` }}>
+                  <Box sx={{ p: 1.5, bgcolor: ds.surface, borderBottom: `2px solid ${over || invalid ? ds.crit : ds.accent}` }}>
                     <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
                       {selection.size ? 'Seçilen kalemler' : split ? `Kişi ${split.person} payı` : 'Ödenecek tutar'}
                     </Typography>
                     <Typography
                       aria-label="Ödenecek tutar"
                       aria-live="polite"
-                      sx={{ ...displayNumberSx, fontSize: { xs: 40, md: 48 }, '@media (max-height: 820px)': { fontSize: 36 }, lineHeight: 1.1, color: shown === null ? ds.ink3 : ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', borderRadius: '6px', display: 'inline-block', px: 0.5 }}
+                      sx={{ ...displayNumberSx, fontSize: { xs: 36, md: 44 }, '@media (max-height: 820px)': { fontSize: 36 }, lineHeight: 1.1, color: ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', display: 'inline-block', px: 0.5 }}
                     >
                       {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
                     </Typography>
@@ -400,7 +415,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                         Bahşiş {tip > 0 ? `· ${fmtMoney(tip)}` : ''}
                       </Typography>
                       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
-                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={tip === 0 ? 'primary' : 'default'} variant={tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64 }} />
+                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={tip === 0 ? 'primary' : 'default'} variant={tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '4px' }} />
                         {p.settings.tipPresets.map((pct) => (
                           <Chip
                             key={pct}
@@ -408,7 +423,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                             onClick={() => { setTipPct(pct); setTipText(''); }}
                             color={tipPct === pct ? 'primary' : 'default'}
                             variant={tipPct === pct ? 'filled' : 'outlined'}
-                            sx={{ minHeight: 44 }}
+                            sx={{ minHeight: 44, borderRadius: '4px' }}
                             aria-label={`Yüzde ${pct} bahşiş`}
                           />
                         ))}
@@ -437,7 +452,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       {direct.map((s, i) => methodButton(s, i))}
                       {more.length > 0 && (
                         <>
-                          <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 60, fontWeight: 700, borderColor: ds.line2 }}>
+                          <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 52, borderRadius: '4px', fontWeight: 700, borderColor: ds.line2 }}>
                             Diğer ödemeler
                           </Button>
                           <Menu anchorEl={moreEl} open={!!moreEl} onClose={() => setMoreEl(null)}>
