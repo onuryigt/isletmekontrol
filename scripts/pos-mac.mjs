@@ -13,7 +13,7 @@ if (process.env.POS_DEMO !== 'local' || process.env.POS_MAC_DEMO !== '1' || proc
 process.umask(0o077);
 const base = resolve('.kasa');
 mkdirSync(base, {recursive:true});
-const bin = resolve(base, 'node_modules/@embedded-postgres', process.platform + '-' + process.arch, 'native/bin');
+const bin = resolve(process.env.PRIVATE_RC6 === '1' ? 'deploy/private-rc6' : base, 'node_modules/@embedded-postgres', process.platform + '-' + process.arch, 'native/bin');
 const data = resolve(base,'data');
 const path = name => resolve(base,name);
 const host = '127.0.0.1';
@@ -100,6 +100,11 @@ async function main() {
     writeFileSync(file,result);
   }
   const account = JSON.parse(readFileSync(file,'utf8'));
+  if (process.env.PRIVATE_RC6 === '1') {
+    const { serve } = await import('../deploy/private-rc6/server.mjs');
+    serve(account);
+    return;
+  }
   await start(['scripts/pos-preview.mjs',file,...(hosted ? ['--private-preview'] : [])],site+'/api/health');
   if (hosted) return;
   console.log('\nDeneme Kasa Sorumlusu    PIN  '+account.pin+'\n'+site+'/\n\nKasa açıkken bu pencereyi açık tutun. Bitince Control + C ile kapatın.');

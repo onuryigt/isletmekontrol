@@ -12,3 +12,8 @@ deploy/backups
 deploy/.env
 backups
 *.log
+
+**/.kasa
+**/backup-keys
+**/api.env
+apps/api/data

@@ -1,0 +1,22 @@
+name: ik-private-rc6
+services:
+  kasa:
+    build:
+      context: ../..
+      dockerfile: deploy/private-rc6/Dockerfile
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8106:8106"
+    volumes:
+      - kasa:/app/.kasa
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD","node","-e","require('http').get({host:'127.0.0.1',port:8106,path:'/satis',headers:{Host:'test.theroofoffice.com','X-Forwarded-Proto':'https'}},r=>process.exit(r.statusCode===401?0:1))"]
+      start_period: 90s
+      interval: 10s
+volumes:
+  kasa: {}

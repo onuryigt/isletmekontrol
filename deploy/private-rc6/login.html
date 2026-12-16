@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme kasası · RC6</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111416;color:#f4f7f6;font:16px system-ui;display:grid;min-height:100svh;place-items:center}
+main{width:min(390px,90vw);padding:32px 10px}
+header{color:#47ffca;font-weight:650;display:flex;align-items:center;gap:10px}
+h1{font-size:32px;letter-spacing:-1px;margin:22px 0 6px}
+p{margin:0;color:#b6bfbe;line-height:1.5}
+label{display:block;margin-top:24px}
+input,button{font:inherit;width:100%;padding:15px;border-radius:10px;border:1px solid #495353;color:white;background:#202628;margin-top:8px}
+:focus-visible{outline:2px solid #47ffca;outline-offset:3px}
+button{margin-top:28px;color:#09261e;background:#47ffca;font-weight:700;border:none;cursor:pointer}
+[role=alert]{color:#ffb59c;margin-top:16px}
+</style>
+<main>
+<header><svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4"/></svg>Özel erişim · RC6</header>
+<h1>Deneme kasası</h1>
+<p>Bu kasada yalnızca örnek veriler kullanılır.</p>
+<form action="/giris" method="post">
+<label>Kullanıcı adı<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="80"></label>
+<label>Şifre<input type="password" name="password" autocomplete="current-password" required maxlength="150"></label>
+<!--error-->
+<button>Kasaya giriş yap</button></form></main>
+<script>
+  // Önceki sürümün çevrimdışı kabuğu özel kasa sayfasını saklamamalı.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(list =>
+      Promise.all(list.map(worker => worker.unregister()))
+    ).catch(() => {});
+  }
+  if ('caches' in window) {
+    caches.keys().then(keys => Promise.all(keys.filter(key =>
+      /^(shell-|assets-|pos-reserve-)/.test(key)).map(key => caches.delete(key))
+    )).catch(() => {});
+  }
+  try {
+    sessionStorage.removeItem('ik.demo.pin');
+    localStorage.removeItem('ik.pos.session');
+  } catch {}
+</script>
+</html>

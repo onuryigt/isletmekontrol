@@ -465,5 +465,6 @@ function PreviewPin() {
   if (!pin || !/^\d{4}$/.test(pin)) return null;
   return <Alert severity="info" icon={false} sx={{ borderRadius: 0, justifyContent: 'center' }}>
     Deneme Kasa Sorumlusu · PIN <strong>{pin}</strong> · Yalnızca örnek veri kullanın
+    {import.meta.env.VITE_PRIVATE_RC6 === "1" && <form method="post" action="/cikis" style={{ display: "inline", marginLeft: 12 }}><button style={{ font: "inherit", color: "inherit", textDecoration: "underline", background: "none", border: 0, padding: 8, cursor: "pointer" }}>Güvenli çıkış</button></form>}
   </Alert>;
 }
