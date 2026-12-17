@@ -1,0 +1,84 @@
+import { ThemeProvider } from '@mui/material/styles';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { makeTheme } from '../../theme';
+import { NoteDialog } from './NoteEditor';
+
+function note(initial: string | null, busy = false) {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+  render(<ThemeProvider theme={makeTheme('dark')}>
+    <NoteDialog initial={initial} busy={busy} lineName="Kıymalı pide" onClose={onClose} onSave={onSave}
+      presets={[{id:'mild',text:'Acısız'},{id:'onion',text:'Soğansız'}]}/>
+  </ThemeProvider>);
+  return {onSave, onClose, input:screen.getByRole('textbox',{name:'Kalem notu'})};
+}
+
+const button = (name:string) => screen.getByRole('button',{name});
+
+it('hazır not tekrar tekrar eklenip kaldırıldığında serbest metin ve diğer talimatlar korunur', () => {
+  const original='Fındık alerjisi · Soğansız';
+  const {onSave,input}=note(original);
+  for (let i=0;i<12;i++) {
+    fireEvent.click(button('Acısız'));
+    expect(input).toHaveValue(original+' · Acısız');
+    fireEvent.click(button('Acısız'));
+    expect(input).toHaveValue(original);
+    expect(button('Kaydet')).toBeDisabled();
+  }
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.click(button('Acısız'));
+  fireEvent.click(button('Kaydet'));
+  expect(onSave.mock.calls).toEqual([[original+' · Acısız']]);
+});
+
+it('tek dokunuşla silme açıkça null iletilir', () => {
+  const {onSave}=note('Soğansız');
+  fireEvent.click(button('Notu sil'));
+  expect(onSave.mock.calls).toEqual([[null]]);
+});
+
+it('kaydetmeden çıkış hazır not seçimini ve elle yazılan değişikliği göndermez', () => {
+  const {onSave,onClose,input}=note(null);
+  fireEvent.change(input,{target:{value:'İki parça'}});
+  fireEvent.click(button('Acısız'));
+  fireEvent.click(button('Vazgeç'));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it('kayıt sürerken enter, sil ve kaydet ile yinelenen kayıt gönderilmez', () => {
+  const {onSave,input}=note('Acısız',true);
+  fireEvent.keyDown(input,{key:'Enter'});
+  fireEvent.click(button('Notu sil'));
+  fireEvent.click(button('Kaydet'));
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+// Sorun giderildiğinde it.fails beklenmeyen başarıyla durur. O zaman ilgili
+// testi normal it yapıp gerçek kullanıcı davranışını tekrar doğrulayın.
+it.fails('AÇIK HATA · Kaydet pasifken Enter değişmemiş kalem notunu yeniden göndermemeli', () => {
+  const {input,onSave}=note('Acısız');
+  expect(button('Kaydet')).toBeDisabled();
+  fireEvent.keyDown(input,{key:'Enter'});
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it.fails('AÇIK HATA · yazım yöntemi sözcüğü tamamlamadan Enter kısmi talimatı kaydetmemeli', () => {
+  const {input,onSave}=note(null);
+  fireEvent.change(input,{target:{value:'Acı'}});
+  fireEvent.keyDown(input,{key:'Enter',isComposing:true});
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it.fails('AÇIK HATA · sunucu yanıtı beklenirken Escape kayıt penceresini kapatmamalı', () => {
+  const {input,onClose}=note('Acısız',true);
+  fireEvent.keyDown(input,{key:'Escape'});
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it.fails('AÇIK HATA · sunucu yanıtı beklenirken hazır not kayda girmeyecek bir talimatı ekranda göstermemeli', () => {
+  const {input}=note('Acısız',true);
+  fireEvent.click(button('Soğansız'));
+  expect(input).toHaveValue('Acısız');
+});

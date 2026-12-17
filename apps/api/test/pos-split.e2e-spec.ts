@@ -106,4 +106,18 @@ describe('POS-5 hesap bölme', () => {
     expect(t.payments[1]).toMatchObject({ amount: 32_000, splitLabel: 'Ayşe' });
     expect(t).toMatchObject({ status: 'PAID', paidTotal: 46_000 });
   });
+
+  it.failing('AÇIK HATA · yeniden gruplamada önceki Kişi 1 yeni payı ödenmiş göstermez', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.cay, 1], [k.items.kebap, 1], [k.items.tatli, 1]]);
+    const group = (label: string, ...items: string[]) => ({
+      label, lines: items.map(item => ({lineId:t.lines.find((l:any)=>l.menuItemId===item).id,quantity:1})),
+    });
+    const divide = async (...groups: ReturnType<typeof group>[]) =>
+      (await cmd(k.W(),t,{type:'SET_SPLIT',split:{mode:'ITEMS',groups}})).ticket;
+    t = await divide(group('Kişi 1',k.items.cay),group('Kişi 2',k.items.tatli,k.items.kebap));
+    t = (await cmd(k.W(),t,{type:'PAY',paymentMethodId:k.methods.cash.id,mode:'SPLIT'})).ticket;
+    expect(t).toMatchObject({paidTotal:2000,remaining:40000});
+    t = await divide(group('Kişi 1',k.items.kebap),group('Kişi 2',k.items.tatli));
+    expect(t.split.groups[0]).toMatchObject({label:'Kişi 1',amount:30000,paid:false});
+  });
 });
