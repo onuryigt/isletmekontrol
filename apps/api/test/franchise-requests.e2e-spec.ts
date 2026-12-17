@@ -8,6 +8,24 @@ describe('Şube modül talepleri', () => {
   beforeAll(async () => { app = await createTestApp(); });
   afterAll(async () => { await app?.close(); });
 
+  it('liste açıldıktan sonra ödeyen değişirse yeni tarafa sessizce talep açmaz', async () => {
+    const owner = await signup(app);
+    const api = as(app, owner.token, owner.accountId);
+    const branchId = owner.branchId;
+    const path = '/modules/franchise-requests';
+    const dto = { branchId, module: 'AI', reason: 'Menü hazırlığı', expectedPayer: 'MASTER' };
+    expect((await api.get(path).query({ branchId }).expect(200)).body.modules)
+      .toContainEqual(expect.objectContaining({ key: 'AI', payer: 'MASTER' }));
+    await api.put('/modules/franchise/AI').send({ branchId, revision: 0,
+      rule: { allowed: true, payer: 'BRANCH', approvalRequired: true } }).expect(200);
+    await api.post(path).send({ ...dto, expectedPayer: null }).expect(400);
+    await api.post(path).send({ ...dto, expectedPayer: 'UNKNOWN' }).expect(400);
+    await api.post(path).send(dto).expect(409);
+    expect((await api.get(path).query({ branchId }).expect(200)).body.items).toEqual([]);
+    const result = await api.post(path).send({ ...dto, expectedPayer: 'BRANCH' }).expect(201);
+    expect(result.body.item).toMatchObject({ status: 'PENDING', payer: 'BRANCH' });
+  });
+
   it('şubeyi sınırlar, tek talep ve tek karar kaydeder, abonelik veya tahsilat oluşturmaz', async () => {
     const owner = await signup(app);
     const outsider = await signup(app);

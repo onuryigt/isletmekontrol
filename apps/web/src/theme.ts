@@ -1,15 +1,9 @@
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
 
-import { type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY, tokensFor } from './design/tokens';
+import { TOUCH_TARGET } from './design/touch';
+import { brandColors, type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY, tokensFor } from './design/tokens';
 
-/*
- * Tasarım dili "Sakin operasyon" (docs/tasarim-dili.md) MUI teması.
- * - Birincil düğme siyah (koyu temada açık), mavi yalnızca veri ve bağlantı,
- *   yeşil/amber/kırmızı yalnızca durum.
- * - Gölge yok, ince kenar var. Rakamlar tabloda eşit genişlikte.
- * Bileşenler tokenlara `theme.palette.ds` üzerinden ulaşır.
- */
-
+/** Panel ve kasada aynı eylem hiyerarşisi. Durum renkleri işlem sonucunu belirtir. */
 declare module '@mui/material/styles' {
   interface Palette {
     ds: DesignTokens;
@@ -21,13 +15,17 @@ declare module '@mui/material/styles' {
 
 export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): Theme {
   const dark = mode === 'dark';
+  const action = dark ? brandColors.mint : brandColors.deepMint;
+  const pressed = dark ? '#64E7BF' : '#005A43';
+  const focusRing = { outline: `2px solid ${action}`, outlineOffset: 2 };
+  const touch = '@media (any-pointer: coarse)';
   const status = (main: string, soft: string) => ({ main, light: soft, dark: main, contrastText: dark ? t.bg : '#FFFFFF' });
 
   const base = createTheme({
     palette: {
       mode,
       ds: t,
-      primary: { main: t.button, dark: t === tokensFor(mode) ? (dark ? '#D6D4CE' : '#33312E') : (dark ? '#64E7BF' : '#005A43'), light: t.ink2, contrastText: t.buttonText },
+      primary: { main: t.button, dark: pressed, light: dark ? '#91FADA' : '#008260', contrastText: t.buttonText },
       secondary: { main: t.ink2, contrastText: t.surface },
       info: status(t.accent, t.accentSoft),
       success: status(t.good, t.goodSoft),
@@ -38,8 +36,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       divider: t.line,
       action: {
         hover: alpha(t.ink, dark ? 0.06 : 0.04),
-        selected: alpha(t.series1, dark ? 0.16 : 0.1),
-        focus: alpha(t.accent, 0.16),
+        selected: alpha(action, dark ? 0.12 : 0.08),
+        focus: alpha(action, 0.16),
       },
     },
     shape: { borderRadius: 8 },
@@ -63,18 +61,17 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
     },
   });
 
-  const focusRing = { outline: `2px solid ${t.accent}`, outlineOffset: 2 };
-
   return createTheme(base, {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
           html: { '--pos-bg': t.bg, '--pos-paper': t.surface, '--pos-ink': t.ink,
-            '--pos-sub': t.ink2, '--pos-line': t.line, '--pos-accent': dark ? '#00F5B8' : '#006E51',
-            '--pos-soft': dark ? '#173A32' : '#DBF6ED', '--pos-surface2': t.surface2,
+            '--pos-sub': t.ink2, '--pos-line': t.line, '--pos-accent': action,
+            '--pos-soft': t.accentSoft, '--pos-surface2': t.surface2,
             '--pos-crit': t.crit, '--pos-crit-soft': t.critSoft, colorScheme: mode, WebkitFontSmoothing: 'antialiased', MozOsxFontSmoothing: 'grayscale' },
           body: { fontFeatureSettings: '"cv11", "ss01"', textRendering: 'optimizeLegibility' },
-          '::selection': { background: alpha(t.series1, 0.25) },
+          '::selection': { background: t.accentSoft, color: t.ink },
+          'a:focus-visible, button:focus-visible': focusRing,
           // Tablolarda ve hizalanan rakamlarda eşit genişlikli rakam.
           '.tnum': { fontVariantNumeric: 'tabular-nums' },
         },
@@ -86,24 +83,35 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       MuiButton: {
         defaultProps: { disableElevation: true },
         styleOverrides: {
-          root: { borderRadius: 8, minHeight: 36, paddingInline: 14, transition: 'background-color 120ms, border-color 120ms, color 120ms' },
-          sizeSmall: { minHeight: 30, paddingInline: 10, fontSize: 13 },
-          sizeLarge: { minHeight: 44, paddingInline: 18, fontSize: 15 },
+          root: {
+            borderRadius: 8, minHeight: 36, paddingInline: 14, fontVariantNumeric: 'tabular-nums',
+            transition: 'background-color 120ms, border-color 120ms, color 120ms',
+            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+            [touch]: { minHeight: TOUCH_TARGET },
+          },
+          sizeSmall: { minHeight: 30, paddingInline: 10, fontSize: 13, [touch]: { minHeight: TOUCH_TARGET } },
+          sizeLarge: { minHeight: 46, paddingInline: 18, fontSize: 15 },
+          contained: {
+            '&.Mui-disabled': { backgroundColor: t.surface2, color: t.ink2, boxShadow: `inset 0 0 0 1px ${t.line2}` },
+          },
+          containedPrimary: { '&:active': { backgroundColor: pressed } },
           outlined: {
             backgroundColor: t.surface,
-            borderColor: t.line2,
+            borderColor: t.controlLine,
             color: t.ink,
-            '&:hover': { backgroundColor: t.surface2, borderColor: t.line2 },
+            '&:hover': { backgroundColor: t.surface2, borderColor: t.controlLine },
           },
-          outlinedError: { color: t.crit, '&:hover': { backgroundColor: t.critSoft, borderColor: t.line2 } },
+          outlinedPrimary: { '&:hover': { backgroundColor: t.accentSoft, borderColor: action, color: action } },
+          outlinedError: { color: t.crit, '&:hover': { backgroundColor: t.critSoft, borderColor: t.crit } },
           text: { color: t.ink, '&:hover': { backgroundColor: alpha(t.ink, dark ? 0.08 : 0.05) } },
-          textError: { color: t.crit },
+          textPrimary: { color: action, '&:hover': { backgroundColor: t.accentSoft } },
+          textError: { color: t.crit, '&:hover': { backgroundColor: t.critSoft } },
           textInherit: { color: 'inherit' },
           containedError: { backgroundColor: t.crit, color: dark ? t.bg : '#FFFFFF' },
         },
       },
       MuiIconButton: {
-        styleOverrides: { root: { borderRadius: 8, '&:hover': { backgroundColor: alpha(t.ink, dark ? 0.08 : 0.05) } } },
+        styleOverrides: { root: { borderRadius: 8, [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET }, '&:hover': { backgroundColor: alpha(t.ink, dark ? 0.08 : 0.05) } } },
       },
       MuiPaper: {
         styleOverrides: {
@@ -130,16 +138,16 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
           root: {
             borderRadius: 8,
             '&.Mui-selected, &.active': {
-              backgroundColor: t.surface,
-              boxShadow: `inset 0 0 0 1px ${t.line}`,
-              '&:hover': { backgroundColor: t.surface },
+              color: action, backgroundColor: t.accentSoft,
+              '& .MuiListItemIcon-root': { color: 'inherit' },
+              '&:hover': { backgroundColor: t.accentSoft },
             },
           },
         },
       },
       MuiListItemIcon: { styleOverrides: { root: { minWidth: 34, color: t.ink2 } } },
       MuiMenu: {
-        styleOverrides: { paper: { border: `1px solid ${t.line}`, boxShadow: dark ? '0 8px 24px rgba(0,0,0,0.5)' : '0 8px 24px rgba(26,25,23,0.08)' } },
+        styleOverrides: { paper: { border: `1px solid ${t.line}`, boxShadow: 'none' } },
       },
       MuiPopover: { styleOverrides: { paper: { backgroundImage: 'none' } } },
       MuiDialog: {
@@ -159,14 +167,14 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
           root: {
             borderRadius: 8,
             backgroundColor: t.surface,
-            '& .MuiOutlinedInput-notchedOutline': { borderColor: t.line2 },
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: t.controlLine },
             '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: t.ink3 },
-            '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: t.accent, borderWidth: 1.5 },
+            '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: action, borderWidth: 2 },
             '&.Mui-error .MuiOutlinedInput-notchedOutline': { borderColor: t.crit },
           },
         },
       },
-      MuiInputLabel: { styleOverrides: { root: { color: t.ink3, '&.Mui-focused': { color: t.accent } } } },
+      MuiInputLabel: { styleOverrides: { root: { color: t.ink3, '&.Mui-focused': { color: action }, '&.Mui-error': { color: t.crit } } } },
       MuiFormHelperText: { styleOverrides: { root: { marginInline: 2 } } },
       MuiChip: {
         styleOverrides: {
@@ -177,8 +185,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
           filledWarning: { backgroundColor: t.warnSoft, color: t.warn, borderColor: 'transparent' },
           filledError: { backgroundColor: t.critSoft, color: t.crit, borderColor: 'transparent' },
           filledInfo: { backgroundColor: t.accentSoft, color: t.accent, borderColor: 'transparent' },
-          filledPrimary: { backgroundColor: t.ink, color: t.surface, borderColor: 'transparent' },
-          outlined: { borderColor: t.line2, color: t.ink2 },
+          filledPrimary: { backgroundColor: t.accentSoft, color: action, borderColor: 'transparent' },
+          outlined: { borderColor: t.controlLine, color: t.ink2 },
           sizeSmall: { height: 22, fontSize: 11.5 },
         },
       },
@@ -194,12 +202,12 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       MuiTabs: {
         styleOverrides: {
           root: { minHeight: 44, borderBottom: `1px solid ${t.line}` },
-          indicator: { height: 2, backgroundColor: t.ink },
+          indicator: { height: 3, borderRadius: 2, backgroundColor: action },
         },
       },
       MuiTab: {
         styleOverrides: {
-          root: { minHeight: 44, textTransform: 'none', fontWeight: 500, fontSize: 14, color: t.ink3, paddingInline: 4, marginRight: 20, minWidth: 0, '&.Mui-selected': { color: t.ink } },
+          root: { minHeight: 44, textTransform: 'none', fontWeight: 500, fontSize: 14, color: t.ink3, paddingInline: 4, marginRight: 20, minWidth: 0, '&.Mui-selected': { color: action, fontWeight: 600 } },
         },
       },
       MuiToggleButtonGroup: {
@@ -217,7 +225,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
             color: t.ink2,
             paddingBlock: 4,
             paddingInline: 12,
-            '&.Mui-selected': { backgroundColor: t.surface, color: t.ink, boxShadow: `0 0 0 1px ${t.line}`, '&:hover': { backgroundColor: t.surface } },
+            [touch]: { minHeight: TOUCH_TARGET },
+            '&.Mui-selected': { backgroundColor: t.accentSoft, color: action, '&:hover': { backgroundColor: t.accentSoft } },
           },
         },
       },
@@ -248,7 +257,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       MuiCircularProgress: { defaultProps: { color: 'inherit' }, styleOverrides: { root: { color: t.ink3 } } },
       MuiLink: {
         defaultProps: { underline: 'hover' },
-        styleOverrides: { root: { color: t.accent, fontWeight: 500 } },
+        styleOverrides: { root: { color: action, fontWeight: 500, textUnderlineOffset: '0.16em', '&:focus-visible': focusRing } },
       },
       MuiTooltip: {
         styleOverrides: { tooltip: { backgroundColor: t.ink, color: t.surface, fontSize: 12, fontWeight: 500, borderRadius: 6 }, arrow: { color: t.ink } },
@@ -258,12 +267,15 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       MuiSnackbarContent: { styleOverrides: { root: { backgroundColor: t.ink, color: t.surface, borderRadius: 10 } } },
       MuiSwitch: {
         styleOverrides: {
-          switchBase: { '&.Mui-checked': { color: '#FFFFFF' }, '&.Mui-checked + .MuiSwitch-track': { opacity: 1, backgroundColor: t.good } },
-          track: { backgroundColor: t.line2, opacity: 1 },
+          switchBase: {
+            '&.Mui-checked:not(.Mui-disabled)': { color: t.buttonText },
+            '&.Mui-checked:not(.Mui-disabled) + .MuiSwitch-track': { opacity: 1, backgroundColor: t.button },
+          },
+          track: { backgroundColor: t.controlLine, opacity: 1 },
         },
       },
-      MuiCheckbox: { styleOverrides: { root: { color: t.ink3 } } },
-      MuiRadio: { styleOverrides: { root: { color: t.ink3 } } },
+      MuiCheckbox: { styleOverrides: { root: { color: t.ink3, [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET } } } },
+      MuiRadio: { styleOverrides: { root: { color: t.ink3, [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET } } } },
     },
   });
 }

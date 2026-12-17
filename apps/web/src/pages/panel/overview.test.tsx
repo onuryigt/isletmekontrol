@@ -215,6 +215,7 @@ describe('genel bakış ekranı', () => {
     expect(cards[1]).toHaveTextContent('Geride');
     expect(api.find('GET', '/overview/daily')[0].query.get('day')).toBeNull();
 
+    expect(within(section).getByLabelText('Şube')).toHaveTextContent('Bütün şubeler');
     await userEvent.click(within(section).getByLabelText('Şube'));
     await userEvent.click(await screen.findByRole('option', { name: 'Moda' }));
     await waitFor(() => expect(api.find('GET', '/overview/daily').some((c) => c.query.get('branchId') === BRANCH2)).toBe(true));

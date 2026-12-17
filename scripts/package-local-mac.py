@@ -18,6 +18,8 @@ with z.ZipFile(outname,'w',z.ZIP_DEFLATED,compresslevel=6) as out:
  out.writestr(root+'SURUM.txt',check_output(['git','rev-parse','HEAD']))
  files={'package.json','package-lock.json','apps/api/package.json','apps/api/scripts/apply-app-role.js',
         'apps/web/package.json','apps/web/vite.config.ts','scripts/pos-preview.mjs','scripts/pos-mac.mjs','scripts/pos-demo.mjs'}
+ agent=set(src.read('scripts/local-agent-files.txt').decode().splitlines())
+ files.update(agent)
  assert files.issubset(src.namelist())
  for p in src.namelist():
   if p.endswith('/') or (p not in files and not p.startswith(('apps/api/prisma/','apps/api/assets/'))):continue
@@ -42,7 +44,7 @@ with z.ZipFile(outname) as out:
  for launcher in launchers:assert out.getinfo(root+launcher).external_attr >> 16 & 0o100
  for f in ['apps/api/dist/main.js','apps/api/dist/platform/ai-settings.controller.js','apps/api/dist/platform/pos-rollout.controller.js','apps/web/dist/index.html','package-lock.json','apps/api/prisma/schema.prisma','scripts/pos-mac.mjs']:
   assert out.getinfo(root+'Uygulama/'+f).file_size
- assert not any('/src/' in f or '/test/' in f or '/docs/' in f for f in out.namelist())
+ assert not any(('/src/' in f and f.removeprefix(root+'Uygulama/') not in agent) or '/test/' in f or '/docs/' in f for f in out.namelist())
  for f in out.namelist():
   assert not any(t in f for t in ['/.kasa/','/node_modules/','/pilot.json','/deneme.json']) and not f.endswith(('.env','.log','.jks','.apk','.pem'))
  print(len(out.namelist()),'entries, archive checks passed',outname.resolve())

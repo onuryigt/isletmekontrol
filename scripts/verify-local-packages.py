@@ -91,6 +91,11 @@ with ZipFile(args.mac) as mac, ZipFile(args.windows) as win:
         prefix='POS-Firma/Uygulama/'
         shared={n[len(prefix):] for n in mac.namelist() if n.startswith(prefix)}
         assert shared=={n for n in payload.namelist() if not n.startswith('apps/windows-local/')}
+        agent={n for n in shared if n.startswith('apps/kasa-ajani/')}
+        assert {'apps/kasa-ajani/bin/kasa-ajani.js','apps/kasa-ajani/windows/kur.cmd','apps/kasa-ajani/package.json'} <= agent
+        assert all('/test/' not in n and (n.endswith(('.js','.cmd','.md')) or n in
+                   ('apps/kasa-ajani/package.json','apps/kasa-ajani/ornek-yapilandirma.json')) for n in agent)
+        assert agent==set((repo/'scripts/local-agent-files.txt').read_text().splitlines())
         for name in shared:
             assert mac.read(prefix+name)==payload.read(name), name
         for archive, firma in [(payload,False),(mac,True)]:

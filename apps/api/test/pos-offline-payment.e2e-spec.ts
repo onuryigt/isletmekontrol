@@ -169,6 +169,11 @@ describe('POS-10b çevrimdışı ödeme', () => {
     await C().post(`/pos/tickets/${t3.id}/commands`).send({ clientOpId: key, version: t3.version, type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 2_000 }).expect(200);
     const taken = await C().post('/pos/offline/cash-diffs').send({ ...body, clientOpId: key, ticketId: t3.id, reason: 'AMOUNT_CHANGED' }).expect(409);
     expect(taken.body.code).toBe('POS_OP_APPLIED');
+    const excess = await C().post('/pos/offline/cash-diffs').send({ ...body, clientOpId: key, ticketId: t3.id, reason: 'OVERPAID' }).expect(409);
+    expect(excess.body.code).toBe('POS_OP_APPLIED');
+    const mismatch = await C().post('/pos/offline/cash-diffs').send({ ...body, amount: 1500 }).expect(409);
+    expect(mismatch.body.code).toBe('POS_CASH_DIFF_CONFLICT');
+    expect((await db.query('SELECT count(*)::int AS n FROM pos_cash_diffs WHERE client_op_id = $1', [key])).rows[0].n).toBe(0);
 
     // Hesap yalıtımı: başka hesabın terminali bu anahtarı göremez.
     const pairedB = await pairedTerminal(B, B.branchId, 'B Kasa');

@@ -190,6 +190,14 @@ export function backoffMs(attempts: number, base = 1000, max = BACKOFF_MAX_MS): 
 const isApiNotFoundRoute = (err: unknown) => err instanceof ApiError && err.status === 404 && !err.code;
 const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
+/** v4 işlem kimliğinden kalan ödeme zinciri. v8 alanında son 48 bit
+ * her kısmi iadede bir artar. Kesintiden sonra da aynı kimlik türetilir. */
+export function remainingPaymentId(opId: string): string {
+  if (!isUuid(opId)) throw new ApiError(400, 'Ödeme işlem kimliği geçersiz.', 'POS_PAYMENT_ID_INVALID');
+  const seq = (parseInt(opId.slice(-12), 16) + 1) % 2 ** 48;
+  return opId.slice(0, 14) + '8' + opId.slice(15, -12) + seq.toString(16).padStart(12, '0');
+}
+
 /** Eksik toplu yanıtta kuyruk zamanlayıcısız kalmasın. Aynı anahtarlarla yeniden denenecek. */
 function completeReplay(batch: OutboxEntry[], results: ReplayResult[]): boolean {
   if (!Array.isArray(results) || !results.some(r => r.status !== 'skipped')) return false;
@@ -349,14 +357,19 @@ export class SyncEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    let reachedLimit = false;
     const work = async () => {
       // Başka sekme göndermiş/silmiş olabilir: kilit altında depodaki hal esastır.
       if (this.d.exclusive) await this.d.outbox.reload();
       do {
         this.again = false;
-        for (let guard = 0; guard < 200 && !this.stopped && !this.d.isOffline(); guard++) {
+        let rounds = 0;
+        while (rounds < 200 && !this.stopped && !this.d.isOffline()) {
           if (!(await this.round())) break;
+          rounds++;
         }
+        // Uzun kuyrukta kilidi bırak, kalanları yeni satış beklemeden sürdür.
+        reachedLimit = rounds === 200 && this.d.outbox.size > 0;
       } while (this.again && !this.stopped && !this.d.isOffline());
       return true;
     };
@@ -373,7 +386,7 @@ export class SyncEngine {
           this.settle(opId, { status: 'queued', entry: e });
         }
         if (!busyElsewhere) this.d.onEvent({ type: 'drained', remaining: this.d.outbox.size });
-        this.schedule(busyElsewhere);
+        this.schedule(busyElsewhere || reachedLimit);
       }
     })();
     return this.running;
@@ -382,7 +395,7 @@ export class SyncEngine {
   private schedule(retrySoon = false) {
     if (this.stopped || this.d.isOffline()) return;
     if (retrySoon) {
-      // Kuyruğu başka sekme gönderiyor: biraz sonra bakılır (o sekme kapanırsa bu devralır).
+      // Kilit başka sekmede veya tur sınırına ulaşıldı.
       this.timer = setTimeout(() => {
         this.timer = null;
         void this.drain();
@@ -588,8 +601,12 @@ export class SyncEngine {
       // Bütün çağrı başarısız (ağ, 5xx, oturum).
       const oe = toOpError(err);
       const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => !!e);
-      if (oe.status === 401 && left[0]) await this.markAuth(left[0].membershipId, left[0].staffName, err);
-      else for (const e of left) await this.retryLater(e, oe);
+      if (oe.status === 401 && left[0]) {
+        await this.markAuth(left[0].membershipId, left[0].staffName, err);
+        // Diğer personelin bağımsız adisyonları bu PIN'i beklemez.
+        return true;
+      }
+      for (const e of left) await this.retryLater(e, oe);
       return false;
     } finally {
       this.d.outbox.markSending(seqs, false);
@@ -730,6 +747,12 @@ export class SyncEngine {
         } else this.known.delete(e.ticketId);
         const rebases = (e.rebases ?? 0) + 1;
         if (rebases > MAX_REBASES) {
+          if (e.cmd?.type === 'PAY') {
+            return this.toConflict(e, { ...err, message: 'Adisyon başka cihazlarda art arda değişti. Alınan ödemeyi yeniden tahsil etmeyin.' }, {
+              kind: 'payment', options: ['retry', 'pay_diff_refunded', 'pay_diff_kept'],
+              pay: { amount: e.cmd.amount ?? 0, remaining: d.ticket?.remaining ?? null, expectedRemaining: e.cmd.expectedRemaining ?? null, closed: false },
+            });
+          }
           if (this.waiters.has(e.opId)) return this.dropInteractive(e, asError());
           return this.toConflict(e, { ...err, message: 'Adisyon başka cihazlarda art arda değişiyor; işlem uygulanamadı.' }, { kind: 'rejected', options: ['discard'] });
         }
@@ -775,23 +798,31 @@ export class SyncEngine {
   /**
    * POS-10b: kasa farkı kaydı (tekil anahtar: kuyruktaki ödemenin clientOpId'si).
    * Ödeme aslında işlenmiş çıkarsa (yanıtı kaybolmuştu: 409 POS_OP_APPLIED)
-   * fark yazılmaz; kayıt "gönderildi" sayılıp kuyruktan çıkar ve true döner.
+   * fark yazılmaz; kayıt "gönderildi" sayılıp kuyruktan çıkar ve null döner.
    */
-  private async writeCashDiff(e: OutboxEntry, d: { amount: number; resolution: 'REFUNDED' | 'KEPT'; reason: CashDiffBody['reason'] }): Promise<boolean> {
+  private async writeCashDiff(e: OutboxEntry, option: ConflictOption, d: { amount: number; resolution: 'REFUNDED' | 'KEPT'; reason: CashDiffBody['reason'] }): Promise<OutboxEntry | null> {
     const tok = this.d.tokenFor(e.membershipId);
     if (!tok) throw new ApiError(401, `${e.staffName} için PIN gerekli.`, 'POS_SESSION_REQUIRED');
     if (!this.d.transport.cashDiff) throw new ApiError(400, 'Sunucu kasa farkı kaydını desteklemiyor; sunucu güncellenince yeniden deneyin.', 'POS_CASH_DIFF_UNSUPPORTED');
     if (this.d.isOffline()) throw new ApiError(0, 'İnternet gerekli: kasa farkı bağlantı gelince kaydedilir.', 'OFFLINE');
     const pay = e.cmd as Extract<TicketCommand, { type: 'PAY' }>;
+    // İstekten önce kaydet. Yeniden açıldığında bilinen adisyonlar boş
+    // olabilir, ama aynı işlem kimliğiyle giden gövde değişmemeli.
+    let pending = e;
+    if (!e.cashDiffRequest) {
+      const body: CashDiffBody = { clientOpId: e.opId, ...(isUuid(e.ticketId) && this.known.has(e.ticketId) ? { ticketId: e.ticketId } : {}), paymentMethodId: pay.paymentMethodId, ...d, clientAt: e.createdAt };
+      pending = { ...e, cashDiffRequest: body, conflict: { ...e.conflict!, options: [option], message: 'Kasa farkı onaylandı. Kaydı tekrar gönderirken müşteriye ikinci kez para vermeyin.' } };
+      if (!await this.d.outbox.transitionPayment(e, pending)) throw new ApiError(409, 'Ödeme başka bir ekranda değişti. Güncel kaydı kontrol edin.', 'POS_PAYMENT_CHANGED');
+    }
     try {
-      await this.d.transport.cashDiff({ clientOpId: e.opId, ...(isUuid(e.ticketId) && this.known.has(e.ticketId) ? { ticketId: e.ticketId } : {}), paymentMethodId: pay.paymentMethodId, amount: d.amount, resolution: d.resolution, reason: d.reason, clientAt: e.createdAt }, tok);
-      return false;
+      await this.d.transport.cashDiff(pending.cashDiffRequest!, tok);
+      return pending;
     } catch (err) {
       if (err instanceof ApiError && err.code === 'POS_OP_APPLIED') {
         const st = this.d.transport.opStatus ? await this.d.transport.opStatus(e.opId, tok).catch(() => null) : null;
         if (st?.applied && st.ticket) await this.applyOk(e, st.ticket, true);
         else await this.d.outbox.remove(e.seq);
-        return true;
+        return null;
       }
       throw err;
     }
@@ -804,6 +835,7 @@ export class SyncEngine {
     const e = this.d.outbox.find(seq);
     if (!e || e.state !== 'conflict' || !e.conflict) return;
     const c = e.conflict;
+    if (e.cashDiffRequest && !c.options.includes(option)) throw new ApiError(409, 'Önce onaylanan kasa farkı kaydını tamamlayın.', 'POS_CASH_DIFF_PENDING');
     const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || e.kind === 'OPEN' || (c.kind === 'rejected' && c.status === 404);
     switch (option) {
       case 'keep_server':
@@ -817,7 +849,7 @@ export class SyncEngine {
       }
       case 'retry': {
         // Geçici ret (hesap salt okunur, şube kapalı, terminal rolü): durum düzelince aynı işlem yeniden.
-        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, attempts: 0, nextAt: undefined });
+        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, attempts: 0, rebases: 0, nextAt: undefined });
         this.d.onEvent({ type: 'resolved', entry: e, option });
         break;
       }
@@ -897,9 +929,16 @@ export class SyncEngine {
         const p = c.pay;
         if (!p || p.remaining === null || p.remaining <= 0 || p.amount <= p.remaining) throw new ApiError(400, 'Bu ödemede iade edilecek fazla yok.', 'POS_PAY_APPLY_INVALID');
         const pay = e.cmd as Extract<TicketCommand, { type: 'PAY' }>;
-        await this.writeCashDiff(e, { amount: p.amount - p.remaining, resolution: 'REFUNDED', reason: 'OVERPAID' });
+        const opId = remainingPaymentId(e.opId);
+        const pending = await this.writeCashDiff(e, option, { amount: p.amount - p.remaining, resolution: 'REFUNDED', reason: 'OVERPAID' });
+        if (!pending) break;
         // Kalan kadarı işlenir; fazlası iade edildiğinden para üstü yazılmaz (alınan = işlenen).
-        await this.d.outbox.update(seq, { state: 'queued', conflict: undefined, rebases: 0, attempts: 0, nextAt: undefined, cmd: { ...pay, amount: p.remaining, tendered: p.remaining, expectedRemaining: p.remaining }, closes: true });
+        if (!await this.d.outbox.transitionPayment(pending, {
+          opId, state: 'queued', conflict: undefined, cashDiffRequest: undefined, lastError: undefined,
+          rebases: 0, attempts: 0, nextAt: undefined, maybeSent: false,
+          cmd: { ...pay, amount: p.remaining, tendered: p.remaining, expectedRemaining: p.remaining }, closes: true,
+        })) break;
+        this.probed.delete(e.opId);
         this.d.onEvent({ type: 'cashdiff', entry: e, amount: p.amount - p.remaining, resolution: 'REFUNDED' });
         this.d.onEvent({ type: 'resolved', entry: e, option });
         break;
@@ -909,8 +948,8 @@ export class SyncEngine {
         const p = c.pay;
         const amount = p?.amount ?? (e.cmd as Extract<TicketCommand, { type: 'PAY' }>).amount ?? 0;
         const resolution = option === 'pay_diff_refunded' ? 'REFUNDED' : 'KEPT';
-        const applied = await this.writeCashDiff(e, { amount, resolution, reason: p?.closed ? 'TICKET_CLOSED' : 'AMOUNT_CHANGED' });
-        if (applied) break;
+        const pending = await this.writeCashDiff(e, option, { amount, resolution, reason: p?.closed ? 'TICKET_CLOSED' : 'AMOUNT_CHANGED' });
+        if (!pending) break;
         await this.d.outbox.remove(seq);
         this.d.onEvent({ type: 'cashdiff', entry: e, amount, resolution });
         break;

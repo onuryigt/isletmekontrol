@@ -1,15 +1,18 @@
 /** Kategoriler, alt kategori çipleri, arama kutusu ve ürün ızgarası. */
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloseIcon from '@mui/icons-material/Close';
 import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
 import SearchIcon from '@mui/icons-material/Search';
 import TuneIcon from '@mui/icons-material/Tune';
 import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
 import { Alert, Box, Button, ButtonBase, IconButton, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
-import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
 import { API_BASE } from '../../config';
+import { FONT_DISPLAY } from '../../design/tokens';
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
 import type { SaleCategory, SaleItem } from '../../lib/pos';
@@ -112,12 +115,12 @@ export function SubcategoryChips({
               gap: 1,
               minHeight: 44,
               px: 1.75,
-              borderRadius: '22px',
+              borderRadius: '8px',
               fontSize: 14.5,
               fontWeight: active ? 700 : 500,
-              color: active ? ds.ink : ds.ink2,
-              bgcolor: active ? ds.surface2 : ds.surface,
-              border: `1px solid ${active ? c.color : ds.line}`,
+              color: active ? ds.accent : ds.ink2,
+              bgcolor: active ? ds.accentSoft : ds.surface,
+              border: `1px solid ${active ? ds.accent : ds.line}`,
               ...ring,
             }}
           >
@@ -132,15 +135,15 @@ export function SubcategoryChips({
 
 /** Ürün görseli; yüklenemezse renkli kutu (adın baş harfi). */
 function TileImage({ src, alt, color }: { src: string; alt: string; color: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
+  const [failedSrc, setFailedSrc] = useState('');
+  if (src === failedSrc) {
     return (
-      <Box aria-hidden data-testid="tile-image-fallback" sx={{ height: 116, bgcolor: color, color: 'common.white', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 24 }}>
+      <Box aria-hidden data-testid="tile-image-fallback" sx={{ aspectRatio: '1.45', bgcolor: color, color: 'common.white', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 24 }}>
         {alt.slice(0, 1).toLocaleUpperCase('tr')}
       </Box>
     );
   }
-  return <Box component="img" src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} sx={{ display: 'block', width: '100%', height: 116, objectFit: 'cover' }} />;
+  return <Box component="img" src={src} alt={alt} loading="lazy" onError={() => setFailedSrc(src)} sx={{ display: 'block', width: '100%', aspectRatio: '1.45', objectFit: 'cover' }} />;
 }
 
 /** Demo görselleri yalnız yerel demo modunda kullanılır. */
@@ -168,53 +171,64 @@ export function CategoryRail({
   const ds = useDs();
   const ring = useFocusRing();
   const { t } = useLanguage();
-  const all = [{ id: ALL, name: t('Tümü', 'All'), color: ds.ink3 }, ...categories.map((c) => ({ id: c.id, name: c.name, color: colors.get(c.id)! }))];
+  const rail = useRef<HTMLDivElement>(null);
+  const [arrows, setArrows] = useState({ show: false, prev: false, next: false });
+  const measure = () => {
+    const node = rail.current;
+    if (!node) return;
+    // Measure against the entire row to avoid trapping a pair of arrows after a resize.
+    const show = node.scrollWidth > (node.parentElement?.clientWidth ?? node.clientWidth) + 1;
+    const prev = node.scrollLeft > 1;
+    const next = node.scrollLeft + node.clientWidth < node.scrollWidth - 1;
+    setArrows(old => old.show === show && old.prev === prev && old.next === next ? old : { show, prev, next });
+  };
+  useLayoutEffect(() => {
+    const node = rail.current;
+    if (!node) return;
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    for (const child of node.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [categories, t]);
+  useLayoutEffect(() => {
+    rail.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [value, arrows.show]);
+  const scroll = (direction: number) => {
+    const node = rail.current;
+    if (node) node.scrollBy({ left: direction * Math.max(80, node.clientWidth - 68) });
+  };
+  const all = [{ id: ALL, name: t('Tümü', 'All'), color: null }, ...categories];
   return (
-    <Box
-      component="nav"
-      aria-label="Kategoriler"
-      sx={{
-        bgcolor: ds.surface,
-        borderBottom: `1px solid ${ds.line}`,
-        overflow: 'auto',
-        minHeight: 0,
-        display: 'flex',
-        flexDirection: 'row',
-        gap: 0.75,
-        p: 1,
-      }}
-    >
-      {all.map((c) => {
-        const active = c.id === value;
-        return (
-          <ButtonBase
-            key={c.id}
-            onClick={() => onChange(c.id)}
-            aria-pressed={active}
-            sx={{
-              flex: 'none',
-              justifyContent: 'flex-start',
-              gap: 1.25,
-              minHeight: 44,
-              px: 1.5,
-              borderRadius: '8px',
-              textAlign: 'left',
-              fontWeight: active ? 700 : 500,
-              fontSize: 15,
-              color: active ? ds.ink : ds.ink2,
-              bgcolor: active ? ds.surface2 : 'transparent',
-              boxShadow: active ? `inset 0 -3px 0 ${ds.button}` : 'none',
-              '&:hover': { bgcolor: ds.surface2 },
-              ...ring,
-            }}
-          >
-            <Box aria-hidden sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: c.color, flex: 'none' }} />
-            <Box component="span" sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}`, minHeight: 0, display: 'flex', alignItems: 'center' }}>
+      <Box ref={rail} onScroll={measure} sx={{ minWidth: 0, flex: 1, display: 'flex', px: 1, overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+        {all.map((c) => {
+          const active = c.id === value;
+          return (
+            <ButtonBase
+              key={c.id}
+              onClick={() => onChange(c.id)}
+              aria-pressed={active}
+              sx={{
+                flex: 'none', minHeight: 52, px: 1.5, gap: 0.75, fontWeight: active ? 700 : 500,
+                fontSize: 15, color: active ? ds.ink : ds.ink2, whiteSpace: 'nowrap',
+                '&::after': { content: '""', position: 'absolute', bottom: 0, insetInline: 10,
+                  height: 3, bgcolor: active ? ds.button : 'transparent', borderRadius: '2px 2px 0 0' },
+                '&:hover': { bgcolor: ds.surface2 },
+                '&:focus-visible': { ...ring['&:focus-visible'], outlineOffset: -3 },
+              }}
+            >
+              {c.color && <Box aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: colors.get(c.id) }} />}
               {c.name}
-            </Box>
-          </ButtonBase>
-        );
-      })}
+            </ButtonBase>
+          );
+        })}
+      </Box>
+      {arrows.show && <Box sx={{ display: 'flex', borderLeft: `1px solid ${ds.line}`, '& button': { minWidth: 44, minHeight: 44, ...ring } }}>
+        <IconButton aria-label={t('Önceki kategoriler', 'Previous categories')} disabled={!arrows.prev} onClick={() => scroll(-1)}><ChevronLeftIcon /></IconButton>
+        <IconButton aria-label={t('Sonraki kategoriler', 'Next categories')} disabled={!arrows.next} onClick={() => scroll(1)}><ChevronRightIcon /></IconButton>
+      </Box>}
     </Box>
   );
 }
@@ -283,6 +297,10 @@ export function CatalogPane({
   const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: 'Ürün ara' });
   const { t } = useLanguage();
   const fallback = ds.line2;
+  const products = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (products.current) products.current.scrollTop = 0;
+  }, [category, sub, query]);
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (!(e.target instanceof HTMLInputElement)) return;
@@ -408,9 +426,9 @@ export function CatalogPane({
                   gap: 0,
                   p: 0,
                   overflow: 'hidden',
-                  borderRadius: '12px',
+                  borderRadius: '10px',
                   bgcolor: ds.surface,
-                  border: `1px solid ${ds.line}`,
+                  border: `1px solid ${count > 0 ? ds.button : ds.line}`,
                   transition: 'transform .08s, border-color .15s',
                   '&:hover': { bgcolor: ds.surface2, borderColor: ds.line2 },
                   '&:active': { transform: 'scale(0.97)' },
@@ -431,12 +449,12 @@ export function CatalogPane({
                   <Box sx={{ px: 1.25, pt: 1 }}>
                     <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
                       <Typography
-                        sx={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 15, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
+                        sx={{ flex: 1, minWidth: 0, fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 16, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
                       >
                         {item.name}
                       </Typography>
                       {count > 0 && (
-                        <Box aria-hidden sx={{ minWidth: 22, minHeight: 22, px: 0.5, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                        <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
                           {qtyText(count)}
                         </Box>
                       )}
@@ -450,7 +468,7 @@ export function CatalogPane({
                   </Box>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, px: 1.25, pb: 1, pt: 0.5, pr: detail ? 5.5 : 1.25 }}>
-                  <Typography sx={{ ...displayNumberSx, fontSize: 18, whiteSpace: 'nowrap' }}>
+                  <Typography sx={{ ...displayNumberSx, fontSize: 18, lineHeight: 1.25, overflowWrap: 'anywhere', minWidth: 0 }}>
                     {fmtMoney(item.price)}
                     {kg && (
                       <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
@@ -514,7 +532,7 @@ export function CatalogPane({
               endAdornment: (
                 <InputAdornment position="end">
                   {camera}
-                  <Kbd>F2</Kbd>
+                  <Kbd sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>F2</Kbd>
                 </InputAdornment>
               ),
               sx: { height: 48, borderRadius: '10px', bgcolor: ds.surface, fontSize: 16 },
@@ -550,9 +568,11 @@ export function CatalogPane({
           <SubcategoryChips parent={parent} subcategories={subs} value={sub ?? null} colors={nav!.colors} onChange={onSub} />
         </Box>
       )}
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5, pb: 1.5 }}>{body}</Box>
+      <Box ref={products} sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5, pb: 1.5 }}>{body}</Box>
     </Box>
   );
 }
 
-const gridSx = { display: 'grid', gap: 1.25, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gridAutoRows: 'minmax(104px, auto)' } as const;
+// The checkout panel can take 42% of the viewport. Size columns against
+// the actual catalog width, preserving two products across on a phone.
+const gridSx = { display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fill, minmax(min(160px, calc(50% - 5px)), 1fr))', gridAutoRows: 'minmax(104px, auto)' } as const;

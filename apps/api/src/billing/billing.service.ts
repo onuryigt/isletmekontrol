@@ -33,7 +33,7 @@ import {
   PaymentsDisabledError,
 } from './payment-provider';
 import { getModule, isModuleKey, MODULES, ModuleKey, normalizeModuleSelection } from '../modules/modules';
-import { addPeriod, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
+import { addPeriod, BillingAmountError, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
 
 const DAY = 86_400_000;
 /** Başarısız yenileme en erken bu kadar sonra tekrar denenir. */
@@ -175,15 +175,23 @@ export class BillingService {
       const activeBranches = await countActiveBranches(tx);
       const branchLimit = await branchLimitOf(tx, access.accountId, this.pricing);
       const state = effectiveAccountState(account, now);
-      const renewal =
-        subscription && !subscription.cancelAtPeriodEnd
-          ? quote(
-              this.pricing,
-              Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, activeBranches, 1),
-              subscription.nextPeriod ?? subscription.period,
-              renewalModules(subscription),
-            )
-          : null;
+      let renewal: ReturnType<typeof quote> | null = null;
+      let renewalError: string | undefined;
+      if (subscription && !subscription.cancelAtPeriodEnd) {
+        try {
+          renewal = quote(
+            this.pricing,
+            Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, activeBranches, 1),
+            subscription.nextPeriod ?? subscription.period,
+            renewalModules(subscription),
+          );
+        } catch (error) {
+          // Eski bir plan yeni fiyatlarla sınırı aşsa da kullanıcı hesabını
+          // görebilmeli ve daha küçük bir plana geçebilmeli.
+          if (!(error instanceof BillingAmountError)) throw error;
+          renewalError = error.message;
+        }
+      }
       return {
         account: { ...account, status: state.status, reason: state.reason ?? null, storedStatus: account.status },
         trialDaysLeft:
@@ -205,6 +213,7 @@ export class BillingService {
           paymentMethodExpiresAt: subscription.paymentMethodExpiresAt,
         },
         renewal,
+        renewalError,
         branches: { active: activeBranches, limit: branchLimit },
         profile,
         payments: payments.map((p) => ({
@@ -789,6 +798,9 @@ export class BillingService {
         return { done: true as const, scheduled: next !== null };
       }
       const current = storedModules(subscription.modules);
+      if (subscription.nextPeriod || subscription.nextModulesSet) {
+        quote(this.pricing, branches, subscription.nextPeriod ?? subscription.period, renewalModules(subscription));
+      }
       const net = upgradeNetKurus(this.pricing, {
         fromBranches: subscription.branchLimit,
         toBranches: branches,
@@ -889,6 +901,10 @@ export class BillingService {
         await tx.subscription.update({ where: { accountId: access.accountId }, data: schedule });
         return { done: true as const, scheduled: removed.length > 0, removed, added };
       }
+      if (subscription.nextPeriod) {
+        const nextBranches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
+        quote(this.pricing, nextBranches, subscription.nextPeriod, target);
+      }
       const net = upgradeNetKurus(this.pricing, {
         fromBranches: subscription.branchLimit,
         toBranches: subscription.branchLimit,
@@ -975,8 +991,13 @@ export class BillingService {
   /** Dönem (aylık/yıllık) değişikliği bir sonraki yenilemede geçerli olur. */
   async changePeriod(access: Access, period: BillingPeriodKey, now = new Date()) {
     return this.db.run(access, async (tx) => {
+      await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
       const nextPeriod = period === subscription.period ? null : period;
+      if (nextPeriod) {
+        const nextBranches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
+        quote(this.pricing, nextBranches, nextPeriod, renewalModules(subscription));
+      }
       await tx.subscription.update({ where: { accountId: access.accountId }, data: { nextPeriod } });
       return { status: nextPeriod ? ('SCHEDULED' as const) : ('UPDATED' as const) };
     });

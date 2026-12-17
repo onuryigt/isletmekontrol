@@ -1,3 +1,4 @@
+import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import AvTimerIcon from '@mui/icons-material/AvTimer';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
@@ -113,7 +114,7 @@ import { ReactNode, Suspense, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
-import { BRAND } from '../../config';
+import { PanelIdentity, navigationSelection } from '../../components/shell/PanelIdentity';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
@@ -136,7 +137,6 @@ import { AssistantButton } from '../../components/assistant/AssistantButton';
 import { usePanelLanguage } from './panelLanguage';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
-import { Logo } from '../auth/AuthShell';
 import { supportLink } from '../../lib/phase54';
 import { CommandPalette } from '../../components/shell/CommandPalette';
 import { PulseStrip } from '../../components/shell/PulseStrip';
@@ -389,6 +389,9 @@ function PanelShell({ pos }: { pos: boolean }) {
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up(pos ? 'lg' : 'md'));
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
+  const tablet = useMediaQuery(theme.breakpoints.down('lg'));
+  const narrow = useMediaQuery('(max-width: 419px)');
+  const compactTools = (phone && pos) || narrow;
   const drawerWidth = pos ? 268 : DRAWER;
   const [open, setOpen] = useState(false);
   const { data: access } = useAccess();
@@ -413,7 +416,7 @@ function PanelShell({ pos }: { pos: boolean }) {
 
   const posGroup = pos && groups.find(g => g.label === label(POS_NAV_GROUP.label));
   const mainMenu = (
-      <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto' }} aria-label={en ? 'Main menu' : 'Ana menü'}>
+      <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'thin' }} aria-label={en ? 'Main menu' : 'Ana menü'}>
         {groups.map((g) => (
           <List
             key={g.label}
@@ -422,7 +425,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             aria-labelledby={`menu-${g.label}`}
             sx={{ mb: 1.5 }}
             subheader={
-              <Typography id={`menu-${g.label}`} component="div" sx={{ px: 1.5, pt: 1, pb: 0.5, fontSize: 11.5, fontWeight: 500, color: 'text.secondary' }}>
+              <Typography id={`menu-${g.label}`} component="div" sx={{ px: 1.5, pt: 1, pb: 0.75, fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>
                 {g.label}
               </Typography>
             }
@@ -436,10 +439,11 @@ function PanelShell({ pos }: { pos: boolean }) {
                 onClick={() => setOpen(false)}
                 sx={{
                   mb: 0.25,
-                  py: 0.6,
+                  py: 0.5, px: 1.5, minHeight: 38,
+                  '@media (pointer: coarse)': { minHeight: 44 },
                   color: 'text.secondary',
                   '& .MuiListItemIcon-root svg': { fontSize: 19 },
-                  '&.active': { color: 'text.primary', fontWeight: 600, '& .MuiListItemIcon-root': { color: 'text.primary' } },
+                  ...navigationSelection,
                 }}
               >
                 <ListItemIcon>{n.icon}</ListItemIcon>
@@ -462,7 +466,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             aria-labelledby="menu-paket-disi"
             sx={{ mb: 1.5 }}
             subheader={
-              <Typography id="menu-paket-disi" component="div" sx={{ px: 1.5, pt: 1, pb: 0.5, fontSize: 11.5, fontWeight: 500, color: 'text.secondary' }}>
+              <Typography id="menu-paket-disi" component="div" sx={{ px: 1.5, pt: 1, pb: 0.75, fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>
                 {en ? 'Not in your plan' : 'Paketinizde yok'}
               </Typography>
             }
@@ -491,8 +495,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   const drawer = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', '@media (max-height: 530px)': { height: 'auto' } }}>
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 2.5, py: 2 }}>
-        <Logo size={32} />
-        <Typography fontWeight={700} noWrap sx={{ flex: 1 }}>{BRAND}</Typography>
+        <PanelIdentity />
         {!desktop && <IconButton aria-label={en ? 'Close menu' : 'Menüyü kapat'} onClick={() => setOpen(false)}><CloseIcon /></IconButton>}
       </Stack>
       <Box sx={{ px: 1.5, pb: 1 }}>
@@ -502,11 +505,14 @@ function PanelShell({ pos }: { pos: boolean }) {
           color="inherit"
           endIcon={<UnfoldMoreIcon />}
           onClick={(e) => setAccountMenu(e.currentTarget)}
-          sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left' }}
+          aria-haspopup="menu" aria-expanded={Boolean(accountMenu)}
+          aria-controls={accountMenu ? 'panel-accounts' : undefined}
+          sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left', px: 1.5, py: 1,
+            bgcolor: theme.palette.ds.surface2, '&:hover, &[aria-expanded="true"]': { borderColor: 'info.main' } }}
           aria-label={en ? 'Switch account' : 'Hesap değiştir'}
         >
           <Box sx={{ minWidth: 0 }}>
-            <Typography variant="body2" fontWeight={600} noWrap>
+            <Typography variant="body2" component="div" fontWeight={600} noWrap title={access?.account.name}>
               {access?.account.name}
             </Typography>
             <Typography variant="caption" color="text.secondary" noWrap component="div">
@@ -538,27 +544,27 @@ function PanelShell({ pos }: { pos: boolean }) {
         variant={desktop ? 'permanent' : 'temporary'}
         open={desktop || open}
         onClose={() => setOpen(false)}
-        sx={{ width: desktop ? drawerWidth : undefined, flexShrink: 0, '& .MuiDrawer-paper': { width: drawerWidth, maxWidth: '92vw', bgcolor: pos ? 'background.paper' : 'background.default', boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider' } }}
+        sx={{ width: desktop ? drawerWidth : undefined, flexShrink: 0, '& .MuiDrawer-paper': { width: drawerWidth, maxWidth: '92vw', bgcolor: 'background.paper', boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider' } }}
       >
         {drawer}
       </Drawer>}
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <AppBar position="sticky" sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
-          <Toolbar>
+          <Toolbar sx={{ px: { xs: 1, sm: 2 }, '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}>
             <IconButton edge="start" onClick={() => desktop ? collapse(!collapsed) : setOpen(true)}
               aria-expanded={desktop ? !collapsed : open}
-              aria-label={desktop && !collapsed ? (en ? 'Close menu' : 'Menüyü kapat') : (en ? 'Open menu' : 'Menüyü aç')} sx={{ mr: 1 }}>
+              aria-label={desktop && !collapsed ? (en ? 'Close menu' : 'Menüyü kapat') : (en ? 'Open menu' : 'Menüyü aç')} sx={{ ml: 0, mr: { xs: 0, sm: 1 } }}>
               <MenuIcon />
             </IconButton>
             {desktop && <ShellCrumbs groups={groups} access={access} />}
-            <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} noWrap>
-              {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
+            <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }} noWrap>
+              {!phone && access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
-            <SearchButton compact={!desktop} en={en} />
-            {!(phone && pos) && <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
+            <SearchButton compact={!desktop || (tablet && !collapsed)} en={en} />
+            {!compactTools && <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
               aria-label={en ? 'Menu language · Türkçe' : 'Menü dili · English'}>{en ? 'TR' : 'EN'}</Button>}
             <HelpMenuButton access={access} en={en} />
-            {!(phone && pos) && <ColorModeButton />}
+            {!compactTools && <ColorModeButton />}
             <AssistantButton />
             <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
               <NotificationBell variant="panel" />
@@ -627,20 +633,26 @@ function PanelShell({ pos }: { pos: boolean }) {
 
       <CommandPalette groups={groups} access={access} />
       <TourHost access={access} />
-      <Menu anchorEl={accountMenu} open={!!accountMenu} onClose={() => setAccountMenu(null)}>
+      <Menu id="panel-accounts" anchorEl={accountMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        slotProps={{ paper: { sx: { mt: 0.5, width: 288, maxWidth: 'calc(100vw - 32px)' } } }} open={!!accountMenu} onClose={() => setAccountMenu(null)}>
         {accounts.map((a) => (
           <MenuItem
             key={a.id}
             selected={a.id === access?.account.id}
+            aria-current={a.id === access?.account.id ? 'true' : undefined}
+            sx={{ minHeight: 48, gap: 1, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
             onClick={() => {
               setAccountMenu(null);
               if (a.id !== access?.account.id) {
+                setOpen(false);
                 selectAccount(a.id);
                 navigate('/', { replace: true });
               }
             }}
           >
             <ListItemText primary={a.name} secondary={a.role.name} />
+            {a.id === access?.account.id && <CheckIcon color="info" fontSize="small" />}
           </MenuItem>
         ))}
         <Divider />
@@ -660,6 +672,9 @@ function PanelShell({ pos }: { pos: boolean }) {
       <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <Box sx={{ px: 2, py: 1 }}>
           <Typography fontWeight={600}>{user?.fullName}</Typography>
+          {phone && access && <Typography variant="body2" color="text.secondary">
+            {accountStatusText(access.account.status, access.account.trialEndsAt)}
+          </Typography>}
           <Typography variant="body2" color="text.secondary">
             {user?.email}
           </Typography>
@@ -667,7 +682,7 @@ function PanelShell({ pos }: { pos: boolean }) {
         <Divider />
         <Box sx={{ px: 2, py: 1.25, minWidth: 260 }}>
           <ColorModeSwitch />
-          {pos && phone && <Button onClick={toggle}>{en ? 'Menu language · Türkçe' : 'Menü dili · English'}</Button>}
+          {compactTools && <Button onClick={toggle}>{en ? 'Menu language · Türkçe' : 'Menü dili · English'}</Button>}
           {userMenu && location.pathname !== AI_PATH && can(access, 'AI_USE') && (
             <Box sx={{ mt: 1, maxWidth: 310 }}><ConversationEstimate /></Box>
           )}

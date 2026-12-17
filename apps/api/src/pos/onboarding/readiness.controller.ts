@@ -30,7 +30,7 @@ export function marketplaceCheck(key: string, cfg: Settings, items: Set<string>)
   if (!bridgeMode() || !URL.canParse(origin) || !origin.startsWith('https://') || new URL(origin).origin !== origin) {
     return check(key, label, 'blocked', 'Platform köprüsü yapılandırılmamış. Bağlantı hizmeti gerekiyor.');
   }
-  if (!entry.secret || !entry.remoteBranch) return check(key, label, 'blocked', 'Şube kodunu ve bağlantı anahtarını kontrol edin.');
+  if (!entry.secret || !/^[a-zA-Z0-9_-]{1,80}$/.test(entry.remoteBranch ?? '')) return check(key, label, 'blocked', 'Şube kodunu ve bağlantı anahtarını kontrol edin.');
   if (!entry.mappings.length || entry.mappings.some(m => !items.has(m.itemId))) {
     return check(key, label, 'missing', 'Ürün kodlarını şubede satışa açık ürünlerle eşleyin.');
   }
@@ -105,7 +105,7 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
   const customers = await tx.posCustomer.count({ where: atBranch });
   const couriers = members.filter(m => cfg.branch.couriers.includes(m.membershipId)).length;
   const ai = !aiAccessReason(access, branch, writable) && (isPracticeAi() || !!(await platformAiKey(tx, branchId)));
-  const ids = new Set(products.map(p => p.id));
+  const ids = new Set(available.map(p => p.id));
   const checks: Check[] = [
     check('business', 'İşletme ve şube', writable && sales ? 'configured' : 'blocked',
       !writable ? 'Hesap satış işlemlerine kapalı.' : !sales ? 'Satış ve POS modüllerini açın.' : 'Şube ve satış modülleri açık. Çalışma saatlerini kontrol edin.'),

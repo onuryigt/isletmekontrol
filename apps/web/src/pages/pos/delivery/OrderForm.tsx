@@ -1,4 +1,5 @@
 import { RegisterInput } from '../RegisterInput';
+import { noteChoice, NoteLimitHint } from '../NoteEditor';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { lineTotal } from '../../../lib/pos';
 import { needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
@@ -14,6 +15,9 @@ import { newOpId, type PosApi } from '../posApi';
 import { AddressBook } from './AddressBook';
 import { carriers, payments, type Board, type Line } from './types';
 
+const DELIVERY_NOTE_MAX = 300;
+const deliveryPresets = ['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'];
+
 export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; api: PosApi['delivery']; b: Board; phone: string; done: (id?: string) => void }) {
   const [query, setQuery] = useState('');
   const [op] = useState(newOpId);
@@ -26,6 +30,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const [pkg, setPkg] = useState<SalePackage>();
   const [editor, setEditor] = useState<{ item: SaleItem; index?: number }>();
   const [note, setNote] = useState('');
+  const noteChoices = deliveryPresets.map(text => ({ text, ...noteChoice(note, text, DELIVERY_NOTE_MAX) }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const channel = platform || type;
@@ -121,7 +126,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     <div className="order-entry__section stack"><h3>Müşteri ve teslimat</h3>
     {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || 'Adres seçilmedi' : 'Gel-al'}</p></div><button onClick={() => setCustomer(undefined)}>Müşteri değiştir</button></div> :
       <AddressBook api={api} phone={phone} onPick={(c, a) => { setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
-        onRepeat={c => { const last = c.last!; setCustomer({ id: c.id, name: c.name, addressId: last.addressId, address: c.addresses.find(a => a.id === last.addressId)?.address }); setType(last.ticket.orderType); setCart(last.items); setPay(last.paymentChannel); setNote(last.note); }} />}</div>
+        onRepeat={c => { const last = c.last!; setCustomer({ id: c.id, name: c.name, addressId: last.addressId, address: c.addresses.find(a => a.id === last.addressId)?.address }); setType(last.ticket.orderType); setCart(last.items); setPay(last.paymentChannel); setNote(last.note ?? ""); }} />}</div>
     <form className="stack" autoComplete="off" onSubmit={async e => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
@@ -154,8 +159,11 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid dispatch-payment"><label>Ödeme<select value={pay} onChange={e => setPay(e.target.value)}>{Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
         {(platform || b.branch.scheduledOrders !== false) && <label>Teslim saati<input name="time" type="datetime-local" /></label>}
       </div>
-      <div className="row">{['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'].map(t => <button type="button" key={t} onClick={() => setNote(current => [current, t].filter(Boolean).join(' · ').slice(0, 300))}>{t}</button>)}</div>
-      <NoteKeyboard value={note} onChange={setNote} label="Teslim notu" maxLength={300}><label>Teslim notu<input maxLength={300} value={note} enterKeyHint="done" onChange={e => setNote(e.target.value)}
+      <div className="row">{noteChoices.map(({ text, on, blocked, next }) =>
+        <button type="button" key={text} aria-pressed={on} disabled={blocked || busy} onClick={() => setNote(next)}>{text}</button>
+      )}</div>
+      {noteChoices.some(p => p.blocked) && <NoteLimitHint />}
+      <NoteKeyboard value={note} onChange={setNote} label="Teslim notu" maxLength={DELIVERY_NOTE_MAX}><label>Teslim notu<input maxLength={DELIVERY_NOTE_MAX} value={note} enterKeyHint="done" onChange={e => setNote(e.target.value)}
         onKeyDown={e => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
           e.preventDefault();

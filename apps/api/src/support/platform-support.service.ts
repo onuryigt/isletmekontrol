@@ -51,7 +51,25 @@ export class PlatformSupportService {
           Prisma.sql`SELECT * FROM platform_support_tickets(${q.q ?? null}::text, ${status}::text, ${lim}::int, ${off}::int)`,
         );
         const [counts] = await tx.$queryRaw<{ open: bigint; urgent: bigint }[]>(
-          Prisma.sql`SELECT count(*) FILTER (WHERE status = 'OPEN') AS open, count(*) FILTER (WHERE status = 'OPEN' AND category = 'URGENT') AS urgent FROM platform_support_tickets(NULL, 'open', 200, 0)`,
+          // Yetkili fonksiyon en fazla 200 satır verir, açık acilleri daima öne sıralar.
+          // İlk sayfa tamamen acilse aynı sorgu anında ilk normal kaydı ikili aramayla bul.
+          // Talep içerikleri uygulamaya taşınmaz, kullanıcı ve hesap sınırları korunur.
+          Prisma.sql`
+            WITH RECURSIVE first_page AS (
+              SELECT coalesce(max(total_count), 0) AS total, count(*) FILTER (WHERE category = 'URGENT') AS urgent
+              FROM platform_support_tickets(NULL, 'open', 200, 0)
+            ), bounds(total, lo, hi) AS (
+              SELECT total, urgent, CASE WHEN urgent = 200 THEN total ELSE urgent END FROM first_page
+              UNION ALL
+              SELECT b.total,
+                     CASE WHEN t.category = 'URGENT' THEN mid.pos + 1 ELSE b.lo END,
+                     CASE WHEN t.category = 'URGENT' THEN b.hi ELSE mid.pos END
+              FROM bounds b
+              CROSS JOIN LATERAL (SELECT (b.lo + b.hi) / 2 AS pos) mid
+              CROSS JOIN LATERAL platform_support_tickets(NULL, 'open', 1, mid.pos::int) t
+              WHERE b.lo < b.hi
+            )
+            SELECT total AS open, lo AS urgent FROM bounds WHERE lo = hi`,
         );
         await platformAudit(tx, actor.userId, { action: 'support.listed', meta: { status, q: q.q ?? null, offset: off } });
         const total = rows.length ? Number(rows[0].total_count) : 0;

@@ -69,9 +69,11 @@ export function Loading({ label = 'Yükleniyor', rows = 3 }: { label?: string; r
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }} justifyContent="space-between" alignItems={{ sm: 'center' }}>
-      <Box>
-        <Typography variant="h5" component="h1">
+    <Stack direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 1.5, sm: 2 }} flexWrap="wrap"
+      sx={{ mb: { xs: 2, sm: 3 }, minWidth: 0, '& > *': { maxWidth: '100%' } }}
+      justifyContent="space-between" alignItems={{ sm: 'center' }}>
+      <Box sx={{ minWidth: 0, flex: { sm: '1 1 280px' }, overflowWrap: 'anywhere' }}>
+        <Typography variant="h5" component="h1" sx={{ fontSize: { xs: 22, sm: 26 }, fontWeight: 650 }}>
           {title}
         </Typography>
         {subtitle && (
@@ -80,7 +82,10 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
           </Typography>
         )}
       </Box>
-      {action}
+      {action && <Box sx={{ display: 'flex', flexWrap: 'wrap', minWidth: 0, gap: 1,
+        '& > *': { maxWidth: '100%' }, '& > .MuiStack-root': { flexWrap: 'wrap', rowGap: 1 },
+        '@media (pointer: coarse)': { '& .MuiButton-root': { minHeight: 44 } },
+      }}>{action}</Box>}
     </Stack>
   );
 }

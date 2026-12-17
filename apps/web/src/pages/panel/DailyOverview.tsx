@@ -369,8 +369,8 @@ export function DailyOverview() {
 
   return (
     <Box sx={{ mb: 4 }} component="section" aria-label="Günlük özet">
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
-        <Box sx={{ flex: 1 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} flexWrap="wrap" gap={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
+        <Box sx={{ flex: { sm: '1 1 230px' } }}>
           <Typography variant="h6" component="h2">
             {o ? (o.isToday ? 'Bugün' : fmtLongDay(o.day + 'T12:00:00')) : 'Günlük özet'}
           </Typography>
@@ -381,11 +381,14 @@ export function DailyOverview() {
           )}
         </Box>
         {(branches.data?.length ?? 0) > 1 && (
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
+          <Box sx={{ width: { xs: '100%', sm: 220 }, minWidth: 0 }}>
+            <BranchSelect fullWidth branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
+          </Box>
         )}
         <TextField
           type="date"
           label="Gün"
+          sx={{ width: { xs: '100%', sm: 180 } }}
           size="small"
           value={day || o?.day || ''}
           onChange={(e) => setDay(e.target.value)}

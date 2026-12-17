@@ -122,9 +122,12 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
       setFlow({ kind: 'loading' });
       try {
         const t = await depsRef.current.api.getTicket(one.id);
-        if (t.status !== 'OPEN') {
+        if (t.status !== 'OPEN' || t.tableId !== spot.table.id) {
           setFlow(null);
-          depsRef.current.notify({ severity: 'warning', text: `Adisyon #${t.number} artık açık değil.` });
+          const text = t.status !== 'OPEN'
+            ? `Adisyon #${t.number} artık açık değil.`
+            : `Adisyon #${t.number} artık ${spot.table.name} masasında değil. Güncel plandan tekrar seçin.`;
+          depsRef.current.notify({ severity: 'warning', text });
           depsRef.current.refresh();
           return null;
         }

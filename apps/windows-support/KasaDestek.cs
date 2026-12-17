@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 // No listener, unattended access, credentials or remote input. Windows owns the session.
 sealed class Support : Form {
-    static readonly Color mint = Color.FromArgb(90,244,189);
+    static readonly Color mint = Color.FromArgb(0,245,184);
     const string store = "https://apps.microsoft.com/store/detail/quick-assist/9P7BP5VNWKX5";
     static Label Line(string text, float size, Color color) {
         return new Label {Text=text, AutoSize=true, MaximumSize=new Size(516,0), ForeColor=color,
@@ -14,15 +14,18 @@ sealed class Support : Form {
     }
     static Button ActionButton(string text, bool primary) {
         var b=new Button {Text=text, Width=508, Height=51, FlatStyle=FlatStyle.Flat,
-            BackColor=primary?mint:Color.FromArgb(41,58,56), ForeColor=primary?Color.Black:Color.White,
+            BackColor=primary?mint:Color.FromArgb(37,44,48), ForeColor=primary?Color.FromArgb(6,42,32):Color.White,
             Margin=new Padding(0,6,0,2), Cursor=Cursors.Hand};
-        b.FlatAppearance.BorderSize=0;
+        b.FlatAppearance.BorderSize=primary?0:1;
+        b.FlatAppearance.BorderColor=Color.FromArgb(120,136,134);
+        b.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(100,231,191):Color.FromArgb(51,59,61);
+        b.FlatAppearance.MouseDownBackColor=primary?Color.FromArgb(82,226,183):Color.FromArgb(23,58,50);
         return b;
     }
     Support() {
         Text="Kasa Destek";
         Font=new Font("Segoe UI",11);
-        BackColor=Color.FromArgb(17,30,29);
+        BackColor=Color.FromArgb(17,19,20);
         ForeColor=Color.White;
         AutoScaleMode=AutoScaleMode.Dpi;
         StartPosition=FormStartPosition.CenterScreen;

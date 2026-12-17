@@ -49,6 +49,8 @@ describe('Kasa yayın kontrolü', () => {
     const race = await Promise.all([1,2].map(()=>admin.api.put().send(next)));
     expect(race.map(r=>r.status).sort()).toEqual([200,409]);
     await post(a.terminal.deviceToken).send({...report,accountId:b.accountId}).expect(400);
+    // Diğer testlerin raporları da platform genelindeki sayaçlara dahildir.
+    const baseline = (await admin.api.get().expect(200)).body.summary;
     const active = (await post(a.terminal.deviceToken).send(report).expect(200)).body;
     expect(active).toEqual({revision:next.revision+1,enabled:true,targetVersion:'pilot-2',flags});
     const other = (await post(b.terminal.deviceToken).send({...report,health:'error'}).expect(200)).body;
@@ -60,7 +62,11 @@ describe('Kasa yayın kontrolü', () => {
     expect(page.text).not.toContain(a.owner.email);
     expect(page.text).not.toContain(a.terminal.deviceToken);
     const overview = (await admin.api.get().expect(200)).body;
-    expect(overview.summary).toEqual({total:2,recent:2,errors:1});
+    expect(overview.summary).toEqual({
+      total: baseline.total + 2,
+      recent: baseline.recent + 2,
+      errors: baseline.errors + 1,
+    });
     for (const [i,stage] of ['10','100','paused'].entries()) {
       await admin.api.put().send({...next,revision:next.revision+i+1,stage}).expect(200);
       expect((await post(a.terminal.deviceToken).send(report).expect(200)).body.enabled).toBe(stage !== 'paused');

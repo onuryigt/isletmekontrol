@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe,
 import { Transform } from 'class-transformer';
 import { IsString, Length } from 'class-validator';
 import { PrismaService } from '../db/prisma.service';
-import { Edit, changeRule } from '../modules/franchise.controller';
+import { Edit, changeRule, lockFranchise } from '../modules/franchise.controller';
 import { MODULES, isModuleKey } from '../modules/modules';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
 import { platformAudit } from './platform-audit';
@@ -44,9 +44,10 @@ export class FranchiseAdminController {
         throw new NotFoundException('Hesap bulunamadı.');
       if (branchId && !await tx.branch.findFirst({ where:{ id: branchId, accountId, archivedAt:null, business:{archivedAt:null} }, select:{id:true} }))
         throw new NotFoundException('Şube bulunamadı.');
+      await lockFranchise(tx, accountId, key);
       const [previous] = await tx.$queryRaw<object[]>`SELECT payer, approval_required, allowed FROM franchise_module_rules
         WHERE account_id=${accountId}::uuid AND module=${key} AND branch_id IS NOT DISTINCT FROM ${branchId}::uuid`;
-      await changeRule(tx, accountId, key, branchId, body.revision, body.rule);
+      await changeRule(tx, accountId, key, branchId, body.revision, body.rule, body.expectedDefaultRevision);
       await platformAudit(tx,actor.userId,{action:'franchise.updated',accountId,reason:body.reason,
         targetType:branchId?'branch':'account',targetId:branchId??accountId,
         meta:{key,previous:previous??null,rule:body.rule,revision:body.revision+1}});

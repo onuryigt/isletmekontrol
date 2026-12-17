@@ -21,6 +21,9 @@ describe('Paket kanalı kurulum durumu', () => {
     const result = marketplaceCheck(key, cfg, items);
     expect(result).toMatchObject({ key, status:'configured', required:false });
     expect(JSON.stringify(result)).not.toContain('do-not-leak');
+    cfg.platforms[key].remoteBranch = 'hatalı kod';
+    expect(marketplaceCheck(key, cfg, items).status).toBe('blocked');
+    cfg.platforms[key].remoteBranch = 'a123';
     process.env.DELIVERY_BRIDGE_ORIGIN = 'http://insecure.example';
     expect(marketplaceCheck(key, cfg, items).status).toBe('blocked');
     expect(remote).not.toHaveBeenCalled();

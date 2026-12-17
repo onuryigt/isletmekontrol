@@ -6,6 +6,7 @@ import { ErrorAlert } from '../../../components/common';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import type { MenuAdmin } from '../../../lib/pos';
 import { POS_MENU_INVALIDATE, POS_PATHS, TAX_CHOICES } from '../../../lib/posPanel';
+import { useSession } from '../../../lib/session';
 import { useAccountMutation } from '../../../lib/queries';
 
 import { SetupSource } from './SetupSource';
@@ -18,10 +19,23 @@ const blank: Row = { name: '', category: '', amount: '', tax: '', description: '
 const keyOf = (s: string) => s.trim().toLocaleLowerCase('tr-TR');
 const stages = ['Menüyü getir', 'Ürünleri kontrol et', 'Fotoğrafları düzenle', 'Kasayı hazırla'];
 
-export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; close(): void; initialBranch?: string | null }) {
+type WizardProps = { menu: MenuAdmin; close(): void; initialBranch?: string | null };
+
+export function SetupWizard(props: WizardProps) {
+  const { accountId, user } = useSession();
+  // A route or session change must not carry a draft, consent or pending response into another branch.
+  const scope = [accountId, user?.id, props.menu.business.id, props.initialBranch];
+  return <ScopedWizard key={JSON.stringify(scope)} {...props}/>;
+}
+
+function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
   const [charging, setCharging] = useState(false);
   const branches = menu.branches.filter(b => b.editable);
-  const [branchId, branch] = useState(branches.find(b => b.id === initialBranch)?.id ?? (branches.length === 1 ? branches[0].id : ''));
+  const [branchId, branch] = useState(initialBranch
+    ? branches.find(b => b.id === initialBranch)?.id ?? ''
+    : branches.length === 1 ? branches[0].id : '');
+  const selected = branches.find(b => b.id === branchId);
+  const scope = new URLSearchParams({ isletme: menu.business.id, sube: branchId });
   const [step, go] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
   const [warnings, warn] = useState<string[]>([]);
@@ -31,7 +45,7 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
   const [page, paginate] = useState(0);
   const size = 10;
   const root = '/pos/onboarding/' + branchId;
-  const config = useSetupWallet(branchId);
+  const config = useSetupWallet(selected?.id ?? '');
   const wallet = config.isError ? undefined : config.data;
   const enabled = wallet?.enabled === true;
   const existing = menu.items.filter(i => !i.archived).map(i => ({
@@ -65,6 +79,11 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
   const saved = apply.isSuccess;
   const firstError = errors.findIndex(Boolean);
   const busy = apply.isPending || charging;
+  if (branchId && !selected) return <Dialog open onClose={close}>
+    <DialogTitle>Şube erişimi değişti</DialogTitle>
+    <DialogContent>Bu şubede kuruluma devam edilemiyor. Kaydedilen ürünleri kontrol edin ve asistanı yeniden açın.</DialogContent>
+    <DialogActions><Button onClick={close}>Kapat</Button></DialogActions>
+  </Dialog>;
   return <Dialog open fullWidth maxWidth="md" onClose={() => { if (!busy) step === 1 ? ask(true) : close(); }}>
     <DialogTitle>
       <Typography component="span" variant="overline" color="text.secondary">{menu.business.name} · Kurulum asistanı · {step + 1} / 4</Typography>
@@ -77,6 +96,7 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
           <TextField select disabled={busy} label="Kurulum yapılacak şube" value={branchId} onChange={e => branch(e.target.value)}>
             {branches.map(b => <MenuItem value={b.id} key={b.id}>{b.name}</MenuItem>)}
           </TextField>
+          {initialBranch && !branchId && branches.length > 0 && <Alert severity="warning">Bağlantıdaki şube bu işletmede düzenlenemiyor. Devam etmek için şubeyi seçin.</Alert>}
           {!branches.length && <Alert severity="warning">Düzenleme yetkiniz olan bir şube gerekiyor.</Alert>}
           {branchId && <>
             {import.meta.env.VITE_POS_DEMO === '1' && !config.isPending && !enabled && (
@@ -91,7 +111,7 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
           </>}
         </>}
         {step === 1 && <>
-          <Alert severity="info">Ürünler {menu.business.name} işletmesinin ortak kataloğuna eklenir. QR açıklamaları yalnızca {branches.find(b => b.id === branchId)?.name} şubesine kaydedilir. İçerik ve alerjenleri kendiniz doğrulayın.</Alert>
+          <Alert severity="info">Ürünler {menu.business.name} işletmesinin ortak kataloğuna eklenir. QR açıklamaları yalnızca {selected?.name} şubesine kaydedilir. İçerik ve alerjenleri kendiniz doğrulayın.</Alert>
           {warnings.map((w,i) => <Alert key={i} severity="warning">{w}</Alert>)}
           <ErrorAlert error={apply.error} />
           <TextField disabled={busy} select label="Tüm satırlara KDV uygula" value="" onChange={e => change(rows.map(r => ({...r, tax: e.target.value})))}>
@@ -132,8 +152,8 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
         </>}
         {step === 3 && <>
           <Alert severity="info">Kasada fiyat ve ürünleri kontrol edin. Menü için yayın ayarlarını ve şube görünürlüğünü gözden geçirin.</Alert>
-          {[[POS_PATHS.floor,'Salon ve masalar'],[POS_PATHS.paymentMethods,'Ödeme yöntemleri'],[POS_PATHS.settings,'Yazıcılar, paket servis ve müşteri aktarımı'],[POS_PATHS.terminals,'Terminaller'],['/panel/satis-ekrani/paket/menu','QR ve mobil menü'],[POS_PATHS.catalog+'?gorunum=onizleme&isletme='+menu.business.id,'Satış ekranını önizle']].map(([url,label]) =>
-            <Button component={Link} key={url} to={url} onClick={close} variant="outlined">{label}</Button>)}
+          {[[POS_PATHS.floor,'Salon ve masalar'],[POS_PATHS.paymentMethods,'Ödeme yöntemleri'],[POS_PATHS.settings,'Yazıcılar, paket servis ve müşteri aktarımı'],[POS_PATHS.terminals,'Terminaller'],['/panel/satis-ekrani/paket/menu','QR ve mobil menü'],[POS_PATHS.catalog,'Satış ekranını önizle']].map(([url,label]) =>
+            <Button component={Link} key={url} to={{pathname:url, search:'?'+scope.toString()+(url===POS_PATHS.catalog?'&gorunum=onizleme':'')}} onClick={close} variant="outlined">{label}</Button>)}
         </>}
       </Stack>
     </DialogContent>

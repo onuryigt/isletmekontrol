@@ -5,6 +5,46 @@ import { deviceLock, OfflineRuntime } from './runtime';
 const session = (id: string, token: string) => ({ sessionToken: token, expiresAt: new Date(Date.now() + 3600_000).toISOString(), staff: { membershipId: id, name: id, initials: 'X' } });
 
 describe('çalışma ortamı (runtime)', () => {
+  it('fiş ilk iadenin kimliğinden kalan ödemenin baskısına ulaşır', async () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    const rest = '00000000-0000-8000-8000-000000000002';
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith(root)) return Response.json({ applied: false, cashDiff: { reason: 'OVERPAID' } });
+      if (String(input).endsWith(rest)) return Response.json({ applied: true, print: { jobs: [{ status: 'PRINTED' }] } });
+      return Response.json({ applied: false });
+    });
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+    try {
+      await rt.trackPayPrint({ opId: root, ticketId: 'tk' }, 'Nakit');
+      await rt.prints.refresh(rt.printDriver);
+      expect(rt.prints.list()[0].status).toBe('printed');
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      rt.stop();
+    }
+  });
+
+  it('ödeme kararı gönderim onayından önce masaya eklenmiş gibi gösterilmez', async () => {
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+    try {
+      await rt.log.ready;
+      rt.engine.stop();
+      const entry = await rt.outbox.add({
+        opId: crypto.randomUUID(), terminalId: 't', ticketId: 'tk', kind: 'COMMAND', membershipId: 'm-ali', staffName: 'Ali', createdAt: '', offline: true,
+        cmd: { type: 'PAY', amount: 2000, paymentMethodId: 'cash', mode: 'AMOUNT' },
+        state: 'conflict', conflict: {
+          kind: 'payment', message: 'Kalan değişti', status: 409, at: '', options: ['pay_apply'],
+          pay: { amount: 2000, remaining: 2500, expectedRemaining: 2000, closed: false },
+        },
+      });
+      await rt.engine.resolve(entry.seq, 'pay_apply');
+      expect(rt.outbox.find(entry.seq)?.state).toBe('queued');
+      expect(rt.log.entries().at(-1)?.text).toContain('ödeme güncel kalan üzerinden yeniden gönderilecek');
+    } finally {
+      rt.stop();
+    }
+  });
+
   it('bar baskısını yinelemez, yalnız hatalı yazıcıları dener ve API hatasını kuyrukta gösterir', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

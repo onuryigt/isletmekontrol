@@ -3,7 +3,10 @@ package tr.isletmekontrol.caller;
 import android.app.Activity;
 import android.app.job.JobScheduler;
 import android.app.role.RoleManager;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -17,13 +20,15 @@ public final class Setup extends Activity {
     private LinearLayout panel;
     private TextView status;
     private boolean busy;
-    private static final int MINT = 0xff64ffd0, PALE = 0xffb7cbc6, INK = 0xff101c1b;
+    private static final int GRAPHITE = 0xff111314, MINT = 0xff00f5b8, INK = 0xff062a20;
+    private static final int SURFACE = 0xff1b2022, BORDER = 0xff788886, PALE = 0xffc2c9c9, TEXT = 0xfff8fafa;
+    private static final int[] FOCUSED = {android.R.attr.state_focused};
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(INK);
+        scroll.setBackgroundColor(GRAPHITE);
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(24), dp(40), dp(24), dp(40));
@@ -51,37 +56,52 @@ public final class Setup extends Activity {
         t.setText(value); t.setTextSize(size); t.setTextColor(color);
         return t;
     }
+    private GradientDrawable surface(int fill, int border, int thickness) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        bg.setColor(fill);
+        bg.setStroke(dp(thickness), border);
+        return bg;
+    }
+    private StateListDrawable control(int fill, int border) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(FOCUSED, surface(fill, fill == MINT ? INK : MINT, 2));
+        states.addState(new int[0], surface(fill, border, 1));
+        return states;
+    }
     private EditText input(String hint, int type, int max) {
         EditText e = add(new EditText(this));
         e.setHint(hint); e.setSingleLine(true); e.setInputType(type);
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
-        e.setMinHeight(dp(54)); e.setTextColor(0xffffffff); e.setHintTextColor(PALE);
+        e.setBackground(control(SURFACE, BORDER));
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        e.setMinHeight(dp(54)); e.setTextSize(16); e.setTextColor(TEXT); e.setHintTextColor(PALE);
         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         return e;
     }
     private Button button(String title, boolean main, Runnable action) {
         Button b = add(new Button(this));
         b.setText(title); b.setAllCaps(false); b.setTextSize(16); b.setMinHeight(dp(54));
-        b.setTextColor(main ? INK : 0xffe1f4ef);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14)); bg.setColor(main ? MINT : 0xff243a36);
-        b.setBackground(bg);
+        b.setTextColor(main ? INK : TEXT);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(main ? 0x33062a20 : 0x3300f5b8),
+            control(main ? MINT : SURFACE, main ? MINT : BORDER), null));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12));
         b.setOnClickListener(v -> { if (!busy) action.run(); });
         return b;
     }
     private void draw() {
         panel.removeAllViews();
-        text("KASA TELEFONU   /   PİLOT", 13, MINT);
+        text("Kasa Telefonu · Pilot", 15, MINT);
         JSONObject session;
         try { session = Store.session(this); }
         catch (Exception e) {
-            text("Cihaz anahtarı okunamadı", 24, 0xffffffff);
+            text("Cihaz anahtarı okunamadı", 24, TEXT);
             text("Panelden eski bağlantıyı kaldırın, ardından bu telefondaki eşlemeyi silin.", 16, PALE);
             button("Yerel eşlemeyi sil", true, () -> { clear(); draw(); });
             return;
         }
         if (session == null) {
-            text("Telefonu eşle", 28, 0xffffffff);
+            text("Telefonu eşle", 28, TEXT);
             text("İşletmeye ait telefonda, paneldeki sunucu adresini ve tek kullanımlık kodu girin. Eşleme çağrı aktarımını açmaz.", 16, PALE);
             EditText url = input("https://sunucu.adresi", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 240);
             EditText name = input("Cihaz adı", InputType.TYPE_CLASS_TEXT, 64);
@@ -107,9 +127,9 @@ public final class Setup extends Activity {
             boolean role = Store.role(this);
             if (!role) pause();
             boolean enabled = Store.active(this);
-            text(session.optString("branchName"), 28, 0xffffffff);
+            text(session.optString("branchName"), 28, TEXT);
             text(session.optString("origin"), 15, PALE);
-            text(enabled ? "Aktarım açık" : "Aktarım kapalı", 20, MINT);
+            text(enabled ? "Aktarım açık" : "Aktarım kapalı", 20, enabled ? 0xff86db8c : PALE);
             text("Yalnız işletme hattı içindir. Gelen Türkiye cep numarası, çağrı zamanı ve olay kimliği bu şubeye iletilir. Görüşme dinlenmez. Rehber ve arama geçmişi okunmaz.", 16, PALE);
             text("Android, rehberdeki kişilerin çağrılarını iletmeyebilir. Gizli ve sabit numaralar için kasada elle sipariş alın.", 15, PALE);
             if (enabled) {
@@ -125,6 +145,10 @@ public final class Setup extends Activity {
                 CheckBox consent = add(new CheckBox(this));
                 consent.setText("Bu işletme hattındaki çağrı bilgilerinin yukarıdaki şubeye iletilmesini onaylıyorum.");
                 consent.setTextSize(16);
+                consent.setMinHeight(dp(48));
+                consent.setTextColor(TEXT);
+                consent.setButtonTintList(new ColorStateList(
+                    new int[][] {{android.R.attr.state_checked}, new int[0]}, new int[] {MINT, PALE}));
                 button("Aktarımı başlat", true, () -> {
                     if (!consent.isChecked() || !Store.role(this)) {
                         status.setText("Aktarımı açmak için rol ve onay gerekiyor."); return;

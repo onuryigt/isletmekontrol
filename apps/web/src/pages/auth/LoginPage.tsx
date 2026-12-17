@@ -35,7 +35,7 @@ export function LoginPage() {
         <Stack spacing={2}>
           <TextField label="E-posta" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           <TextField label="Parola" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end' }}>
+          <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', minHeight: 36 }}>
             Parolamı unuttum
           </Link>
           <Button type="submit" variant="contained" size="large" disabled={busy || !email || !password}>
@@ -43,7 +43,7 @@ export function LoginPage() {
           </Button>
         </Stack>
       </form>
-      <Typography sx={{ mt: 3 }} color="text.secondary" textAlign="center">
+      <Typography sx={{ mt: 3, pt: 2.5, borderTop: 1, borderColor: 'divider' }} color="text.secondary" textAlign="center">
         Hesabınız yok mu?{' '}
         <Link component={RouterLink} to="/kayit">
           Ücretsiz deneyin

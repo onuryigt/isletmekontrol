@@ -30,6 +30,8 @@ import { BRAND } from '../../config';
 import { usePageMeta } from '../../lib/pageMeta';
 import { AUDIENCES, faq, FEATURES, type FaqItem, type FeatureIcon, STEPS } from './content';
 import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
+import { RegisterSample } from './RegisterSample';
+import {brandColors} from '../../design/tokens';
 import { Section, SiteLayout } from './SiteLayout';
 
 const ICONS: Record<FeatureIcon, ReactElement> = {
@@ -60,13 +62,13 @@ export function LandingPage() {
     <SiteLayout>
       <Hero p={p} />
 
-      <Section id="ozellikler" title="İşletmenizi yönetmek için gerekenler tek yerde" subtitle="Personel, satış ve şube takibi ayrı ayrı programlarda değil, aynı ekranda.">
+      <Section id="ozellikler" title="Şubelerinizde bugün neler oluyor?" subtitle="Satışları karşılaştırın, vardiyaları planlayın ve günün maliyetini izleyin.">
         <Grid container spacing={2.5}>
           {FEATURES.map((f) => (
             <Grid key={f.title} size={{ xs: 12, sm: 6, md: 3 }}>
               <Card sx={{ height: '100%', borderRadius: 3 }}>
                 <CardContent>
-                  <Avatar sx={{ bgcolor: 'primary.main', mb: 2, width: 44, height: 44 }} aria-hidden>
+                  <Avatar sx={{ bgcolor: t=>t.palette.ds.accentSoft, color:'primary.main', mb: 2, width: 44, height: 44, borderRadius:'12px' }} aria-hidden>
                     {ICONS[f.icon]}
                   </Avatar>
                   <Typography variant="h6" component="h3" sx={{ fontSize: '1.05rem', mb: 1 }}>
@@ -104,7 +106,7 @@ export function LandingPage() {
           {STEPS.map((s, i) => (
             <Grid key={s.title} size={{ xs: 12, md: 4 }}>
               <Stack direction="row" spacing={2}>
-                <Avatar sx={{ bgcolor: 'secondary.main', fontWeight: 700 }} aria-hidden>
+                <Avatar sx={{ bgcolor: 'primary.main',color:'primary.contrastText',fontWeight: 700 }} aria-hidden>
                   {i + 1}
                 </Avatar>
                 <Box>
@@ -145,30 +147,31 @@ export function LandingPage() {
 }
 
 function Hero({ p }: { p: Plans | undefined }) {
-  return (
-    <Box component="section" sx={{ py: { xs: 7, md: 12 }, bgcolor: 'background.default', borderBottom: 1, borderColor: 'divider' }}>
-      <Container maxWidth="md" sx={{ textAlign: 'center' }}>
-        <Typography variant="h3" component="h1" sx={{ fontWeight: 800, fontSize: { xs: '2rem', sm: '2.6rem', md: '3.2rem' }, lineHeight: 1.15 }}>
-          İşletmeleriniz, şubeleriniz ve ekibiniz tek ekranda
+  return <Box component="section" sx={{pt:{xs:5,md:10},pb:{xs:6,md:11},bgcolor:'background.default',borderBottom:1,borderColor:'divider'}}>
+    <Container maxWidth="lg" sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'minmax(0, 0.82fr) minmax(0,1.18fr)'},gap:{xs:4,md:5},alignItems:'center'}}>
+      <Box>
+        <Typography variant="h1" component="h1" sx={{fontWeight:650,fontSize:{xs:'clamp(40px,10vw,60px)',md:'clamp(48px,4.6vw,68px)'},lineHeight:1.02,letterSpacing:'-.045em'}}>
+          Siparişten<br/>gün sonuna,<br/><Box component="span" sx={{color:'primary.main'}}>tek ekranda.</Box>
         </Typography>
-        <Typography color="text.secondary" sx={{ mt: 2.5, fontSize: { xs: '1.05rem', md: '1.25rem' }, maxWidth: 640, mx: 'auto' }}>
-          Vardiyayı planlayın, giriş-çıkışı ve görevleri takip edin, her kasadan satışı toplayın. Günlük ciroyu ve personel maliyetini şube şube görün.
+        <Typography color="text.secondary" sx={{mt:2.5,fontSize:{xs:16,md:18},maxWidth:425}}>
+          Masadan sipariş alın, adisyonu bölün, kasayı kapatın. Tüm şubelerinizin satışlarını ve vardiyalarını aynı panelden takip edin.
         </Typography>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="center" sx={{ mt: 4 }}>
-          <Button component={RouterLink} to="/kayit" variant="contained" size="large">
-            Ücretsiz deneyin
-          </Button>
-          <Button component={RouterLink} to="/fiyatlar" variant="outlined" size="large">
-            Fiyatları görün
-          </Button>
+        <Stack direction="row" useFlexGap flexWrap="wrap" gap={1} sx={{mt:3}}>
+          <Button component={RouterLink} to="/kayit" variant="contained" size="large"
+            sx={{bgcolor:brandColors.mint,color:brandColors.ink,'&:hover':{bgcolor:brandColors.ink,color:brandColors.mint}}}>Ücretsiz deneyin</Button>
+          <Button component={RouterLink} to="/fiyatlar" variant="outlined" size="large">Fiyatları görün</Button>
         </Stack>
-        <Stack direction="row" spacing={1} justifyContent="center" alignItems="center" sx={{ mt: 2.5, color: 'text.secondary' }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{mt:2,color:'text.secondary'}}>
           <CheckCircleIcon fontSize="small" color="success" aria-hidden />
           <Typography variant="body2">{trialLine(p)}</Typography>
         </Stack>
-      </Container>
-    </Box>
-  );
+      </Box>
+      <Box>
+        <RegisterSample/>
+        <Typography align="center" variant="body2" color="text.secondary" sx={{mt:2}}>Ürüne dokunarak ekleyin, adisyondan azaltın. Gerçek sipariş oluşmaz.</Typography>
+      </Box>
+    </Container>
+  </Box>;
 }
 
 function cheapestTier(p: Plans): string {

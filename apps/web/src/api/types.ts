@@ -1365,6 +1365,7 @@ export interface BillingOverview {
     paymentMethodExpiresAt?: string | null;
   };
   renewal: Quote | null;
+  renewalError?: string;
   branches: { active: number; limit: number | null };
   profile: BillingProfile | null;
   payments: Payment[];

@@ -22,6 +22,7 @@ class Filter {
 class CreateRequest {
   @IsUUID() branchId!: string;
   @IsIn(MODULE_KEYS) module!: ModuleKey;
+  @ValidateIf((_, value) => value !== undefined) @IsIn(['MASTER', 'BRANCH']) expectedPayer?: FranchisePayer;
   @Transform(trim) @IsString() @Length(4, 400) reason!: string;
 }
 class Decision {
@@ -127,6 +128,9 @@ export class FranchiseRequestsController {
       await lockFranchise(tx, accountId, dto.module);
       const verdict = (await requestPolicy(tx, access, [branchId]))(branchId, dto.module);
       if (!verdict.allowed) throw new ForbiddenException('Bu modül için merkez onayı talep edilemiyor.');
+      if (dto.expectedPayer !== undefined && dto.expectedPayer !== verdict.audit.payer) {
+        throw new ConflictException('Ödemeyi yapacak taraf değişti. Listeyi yenileyip talebi tekrar kontrol edin.');
+      }
       const id = randomUUID();
       const created = await tx.$executeRaw`
         INSERT INTO franchise_module_requests(id,account_id,branch_id,module,payer,requested_by,reason)

@@ -6,9 +6,9 @@
  */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { Alert, Box, Button, Card, Chip, Grid, Link, MenuItem, Stack, TableCell, TableRow, TextField, Typography } from '@mui/material';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
 
 import type { PlatformSupportList, SupportTicketDetail } from '../../api/phase54';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -20,6 +20,7 @@ import { ContextFacts, MessageList, ReplyBox, saveDownload } from '../panel/supp
 import { QuickAssistGuide } from './QuickAssistGuide';
 import { usePlatform, usePlatformQuery } from './platformApi';
 
+const PAGE_SIZE = 100;
 const STATUS_FILTERS = [
   { key: 'active', label: 'Süren' },
   { key: 'open', label: 'Yanıt bekleyen' },
@@ -32,9 +33,15 @@ export function PlatformSupportPage() {
   const [params, setParams] = useSearchParams();
   const status = STATUS_FILTERS.find((f) => f.key === params.get('durum'))?.key ?? 'active';
   const q = params.get('ara') ?? '';
-  const list = usePlatformQuery<PlatformSupportList>(['support', status, q], `/platform/support/tickets${qs({ status, q: q.trim() || undefined, limit: '100' })}`);
+  const pageParam = Number(params.get('sayfa'));
+  const page = Number.isInteger(pageParam) && pageParam > 0 && pageParam <= 1 + Math.floor(2147483647 / PAGE_SIZE) ? pageParam : 1;
+  const offset = (page - 1) * PAGE_SIZE;
+  const list = usePlatformQuery<PlatformSupportList>(['support', status, q, offset], `/platform/support/tickets${qs({
+    status, q: q.trim() || undefined, limit: String(PAGE_SIZE), offset: String(offset),
+  })}`);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
+    if (k !== 'sayfa') next.delete('sayfa');
     if (v) next.set(k, v);
     else next.delete(k);
     setParams(next, { replace: true });
@@ -43,7 +50,8 @@ export function PlatformSupportPage() {
     <>
       <PageHeader title="Destek talepleri" subtitle="Hesapların açtığı talepler. Acil ve yanıt bekleyenler üstte." />
       {list.data && (
-        <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+        <Stack role="group" aria-label="Tüm hesaplardaki açık talepler" direction="row" flexWrap="wrap" alignItems="center" spacing={1} useFlexGap sx={{ mb: 2 }}>
+          <Typography variant="body2" color="text.secondary">Tüm hesaplar</Typography>
           <Chip color={list.data.openCount ? 'warning' : 'default'} label={`${list.data.openCount} yanıt bekliyor`} />
           {list.data.urgentOpenCount > 0 && <Chip color="error" label={`${list.data.urgentOpenCount} acil`} />}
         </Stack>
@@ -58,7 +66,7 @@ export function PlatformSupportPage() {
         </TextField>
         <TextField size="small" label="Ara (konu, hesap, kişi)" value={q} onChange={(e) => set('ara', e.target.value)} sx={{ minWidth: 260 }} />
       </Stack>
-      <ErrorAlert error={list.error} />
+      <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
       {list.isPending ? (
         <Loading />
       ) : (
@@ -79,7 +87,7 @@ export function PlatformSupportPage() {
                 <TableRow key={t.id} hover>
                   <TableCell>#{t.number}</TableCell>
                   <TableCell>
-                    <Link component={RouterLink} to={`/yonetim/destek/${t.id}`}>
+                    <Link component={RouterLink} to={`/yonetim/destek/${t.id}`} state={{ inbox: params.toString() }}>
                       {t.subject}
                     </Link>
                     {t.category === 'URGENT' && <Chip size="small" color="error" variant="outlined" label="Acil" sx={{ ml: 1 }} />}
@@ -101,11 +109,21 @@ export function PlatformSupportPage() {
               ))}
               {list.data?.items.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6}>Bu süzgece uyan talep yok.</TableCell>
+                  <TableCell colSpan={6}>{offset ? 'Bu sayfada talep kalmadı.' : 'Bu süzgece uyan talep yok.'}</TableCell>
                 </TableRow>
               )}
             </tbody>
           </Box>
+          {(offset > 0 || (list.data?.total ?? 0) > PAGE_SIZE) && (
+            <Stack component="nav" aria-label="Talep sayfaları" direction="row" alignItems="center" flexWrap="wrap" sx={{ p: 1 }}>
+              <Button disabled={page === 1} onClick={() => set('sayfa', '')}>İlk sayfa</Button>
+              <Button disabled={page === 1} onClick={() => set('sayfa', String(page - 1))}>Önceki</Button>
+              <Typography variant="body2" sx={{ mx: 1 }}>
+                {list.data?.items.length ? `${offset + 1}–${offset + list.data.items.length} / ${list.data.total}` : `Sayfa ${page}`}
+              </Typography>
+              <Button disabled={offset + PAGE_SIZE >= (list.data?.total ?? 0)} onClick={() => set('sayfa', String(page + 1))}>Sonraki</Button>
+            </Stack>
+          )}
         </Card>
       )}
     </>
@@ -114,29 +132,50 @@ export function PlatformSupportPage() {
 
 export function PlatformSupportTicketPage() {
   const { id } = useParams();
+  return id ? <Ticket key={id} id={id} /> : null;
+}
+
+function Ticket({ id }: { id: string }) {
+  const { state } = useLocation();
+  const inbox = typeof state?.inbox === 'string' ? state.inbox : '';
   const p = usePlatform();
   const { api } = useSession();
   const qc = useQueryClient();
   const ticket = usePlatformQuery<SupportTicketDetail>(['support-ticket', id], `/platform/support/tickets/${id}`, !!id);
   const refresh = () => qc.invalidateQueries({ queryKey: ['platform', 'support'] }).then(() => qc.invalidateQueries({ queryKey: ['platform', 'support-ticket', id] }));
+  // Talep yeniden açıldığında da devam eden yazma bitmeden ikinci işlem başlatma.
+  const mutationKey = ['platform', 'support-ticket-write', id];
+  const busy = useIsMutating({ mutationKey }) > 0;
   const setStatus = useMutation({
+    mutationKey,
     mutationFn: (status: 'OPEN' | 'CLOSED') => p.post(`/platform/support/tickets/${id}/status`, { status }),
     onSuccess: refresh,
   });
   const [sent, setSent] = useState(false);
+  const reply = useMutation({
+    mutationKey,
+    mutationFn: (body: string) => p.post(`/platform/support/tickets/${id}/reply`, { body }),
+    onMutate: () => setSent(false),
+    onSuccess: async () => {
+      await refresh();
+      setSent(true);
+    },
+  });
   const t = ticket.data;
+  const locked = busy || ticket.isError || t?.id !== id;
   const headers = (): Record<string, string> => (p.session ? { 'X-Platform-Session': p.session.token } : {});
 
   return (
     <>
-      <Button component={RouterLink} to="/yonetim/destek" size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1, ml: -0.5 }}>
+      <Button component={RouterLink} to={{ pathname: '/yonetim/destek', search: inbox }} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1, ml: -0.5 }}>
         Destek talepleri
       </Button>
-      <ErrorAlert error={ticket.error} />
+      <ErrorAlert error={ticket.error} onRetry={() => void ticket.refetch()} />
+      {t && t.id !== id && <Alert severity="error">Talep numarası doğrulanamadı. Talebi listeden yeniden açın.</Alert>}
       {ticket.isPending ? (
         <Loading />
       ) : (
-        t && (
+        t?.id === id && (
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 8 }}>
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
@@ -153,19 +192,16 @@ export function PlatformSupportTicketPage() {
               <Box sx={{ mt: 2 }}>
                 {sent && (
                   <Alert severity="success" sx={{ mb: 1 }} onClose={() => setSent(false)}>
-                    Yanıt gönderildi; talebi açan kişiye bildirim ve e-posta gider.
+                    Yanıt gönderildi.
                   </Alert>
                 )}
                 <ReplyBox
                   label="Yanıt"
                   submitLabel="Yanıtla"
                   allowFile={false}
-                  note="Yanıt bildirim ve e-postayla iletilir. Parola veya Hızlı Yardım kodu yazmayın."
-                  send={async (body) => {
-                    await p.post(`/platform/support/tickets/${t.id}/reply`, { body });
-                    setSent(true);
-                    await refresh();
-                  }}
+                  disabled={locked || t.status === 'CLOSED'}
+                  note={t.status === 'CLOSED' ? 'Yanıtlamak için önce talebi yeniden açın.' : `${t.account?.name ?? t.createdByName} · #${t.number} için yanıt yazıyorsunuz. Parola veya Hızlı Yardım kodu yazmayın.`}
+                  send={(body) => reply.mutateAsync(body)}
                 />
               </Box>
             </Grid>
@@ -193,17 +229,17 @@ export function PlatformSupportTicketPage() {
                 <ErrorAlert error={setStatus.error} />
                 <Box sx={{ mt: 2 }}>
                   {t.status === 'CLOSED' ? (
-                    <Button variant="outlined" onClick={() => setStatus.mutate('OPEN')} disabled={setStatus.isPending}>
+                    <Button variant="outlined" onClick={() => setStatus.mutate('OPEN')} disabled={locked}>
                       Yeniden aç
                     </Button>
                   ) : (
-                    <Button variant="outlined" onClick={() => setStatus.mutate('CLOSED')} disabled={setStatus.isPending}>
+                    <Button variant="outlined" onClick={() => setStatus.mutate('CLOSED')} disabled={locked}>
                       Talebi kapat
                     </Button>
                   )}
                 </Box>
               </Card>
-              {!ticket.isError && !setStatus.isPending && <QuickAssistGuide key={t.id} ticket={t} />}
+              {!locked && <QuickAssistGuide key={t.id} ticket={t} />}
             </Grid>
           </Grid>
         )

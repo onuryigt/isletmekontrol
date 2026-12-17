@@ -3,8 +3,9 @@ import {
   Stack, TextField, Typography,
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ApiError } from '../../api/client';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { SectionCard } from '../../components/ui';
 import { fmtDateTime } from '../../lib/format';
@@ -42,11 +43,16 @@ export function FranchiseRequestsPage() {
 }
 
 function Requests({ master, owner, writable }: { master: boolean; owner: boolean; writable: boolean }) {
-  const [chosen, choose] = useState('');
+  const [chosen, choose] = useState<string | null>(null);
   const permission = master ? 'ACCOUNT_MANAGE' : 'POS_MANAGE';
   const list = useAccountQuery<Branch[]>('request-branches', '/me/branches?permission=' + permission, true, [permission]);
   const branches = list.data ?? [];
-  const branch = branches.find(b => b.id === chosen) ?? (!master && branches.length === 1 ? branches[0] : undefined);
+  // Tek şubeyi yalnızca ilk yüklemede seç. Sonraki yetki değişimi kapsamı değiştirmesin.
+  useEffect(() => {
+    if (list.isSuccess && chosen === null) choose(!master && list.data.length === 1 ? list.data[0].id : '');
+  }, [chosen, list.data, list.isSuccess, master]);
+  const branch = branches.find(b => b.id === chosen);
+  const missing = !!chosen && !branch;
   return <>
     <PageHeader title="Şube talepleri"
       subtitle={master ? 'Şubelerin modül ihtiyaçlarını inceleyin. Yeni talep için bir şube seçin.' : 'İhtiyacınız olan modülü merkeze iletin ve yanıtı buradan takip edin.'}
@@ -56,13 +62,15 @@ function Requests({ master, owner, writable }: { master: boolean; owner: boolean
       {!writable && <Alert severity="warning">Bu hesapta şimdilik yalnızca talepleri görüntüleyebilirsiniz.</Alert>}
       <ErrorAlert error={list.error} />
       {list.isLoading && <Loading />}
+      {list.isSuccess && missing && <Alert severity="warning">Seçili şube artık listede yok. Devam etmek için kapsamı yeniden seçin.</Alert>}
       {list.isSuccess && (master || branches.length > 0 ? (
-        <TextField label="Talep şubesi" select slotProps={select} value={branch?.id ?? ''} onChange={e => choose(e.target.value)}>
+        <TextField label="Talep şubesi" select slotProps={select} value={chosen ?? ''} onChange={e => choose(e.target.value)}>
+          {missing && <option value={chosen!} disabled>Şube kullanılamıyor</option>}
           <option value="" disabled={!master}>{master ? 'Tüm şubeler' : 'Şube seçin'}</option>
           {branches.map(b => <option key={b.id} value={b.id}>{b.businessName} · {b.name}</option>)}
         </TextField>
       ) : <Alert severity="info">Talep oluşturabileceğiniz etkin şube yok.</Alert>)}
-      {list.isSuccess && (branch || (master && !chosen)) &&
+      {list.isSuccess && (branch || (master && chosen === '')) &&
         <Inbox key={branch?.id ?? 'all'} branch={branch} master={master} owner={owner} writable={writable} />}
     </Stack>
   </>;
@@ -75,7 +83,7 @@ function Inbox({ branch, master, owner, writable }: {
   const cache = useQueryClient();
   const url = path + (branch ? '?branchId=' + encodeURIComponent(branch.id) : '');
   const query = useAccountQuery<Catalog>('franchise-requests', url, true, [branch?.id ?? 'all', master]);
-  const [chosen, choose] = useState('');
+  const [chosen, choose] = useState<ModuleChoice>();
   const [reason, setReason] = useState('');
   const [filter, filterBy] = useState<Status | ''>('');
   const [action, setAction] = useState<Action>();
@@ -87,10 +95,17 @@ function Inbox({ branch, master, owner, writable }: {
   const items = query.data?.items ?? [];
   const pending = items.filter(item => item.status === 'PENDING');
   const options = query.data?.modules.filter(m => !pending.some(item => item.module === m.key)) ?? [];
-  const selected = options.find(m => m.key === chosen);
+  const current = options.find(m => m.key === chosen?.key);
+  const payerChanged = current && current.payer !== chosen?.payer;
+  const selected = payerChanged ? undefined : current;
   const visible = filter ? items.filter(i => i.status === filter) : [...pending, ...items.filter(i => i.status !== 'PENDING')];
   const canDecide = (item: Item) => master && item.canDecide && !item.mine && item.status === 'PENDING';
-  const submitting = writable && !query.isError && !busy;
+  if (branch && items.some(item => item.branchId !== branch.id)) {
+    return <Alert severity="warning" action={<Button disabled={query.isFetching} onClick={() => void query.refetch()}>Yenile</Button>}>
+      Talepler seçili şubeyle eşleşmiyor. Listeyi yenileyin.
+    </Alert>;
+  }
+  const submitting = writable && !query.isError && !query.isFetching && !busy;
   const valid = submitting && (action
     ? validNote(note) && pending.some(i => i.id === action.item.id && canDecide(i) && (action.decision === "REJECTED" || i.canApprove))
     : branch && selected && validNote(reason));
@@ -110,14 +125,25 @@ function Inbox({ branch, master, owner, writable }: {
     setMessage('');
     try {
       if (action) {
-        await api.post(path + '/' + encodeURIComponent(action.item.id) + '/decision', { decision: action.decision, note: note.trim() });
+        const response = await api.post<{ item: Item }>(path + '/' + encodeURIComponent(action.item.id) + '/decision', { decision: action.decision, note: note.trim() });
+        const saved = response?.item;
+        if (!saved || saved.id !== action.item.id || saved.branchId !== action.item.branchId ||
+            saved.module !== action.item.module || saved.payer !== action.item.payer ||
+            saved.status !== action.decision || saved.decisionNote !== note.trim()) {
+          throw new ApiError(502, 'Karar doğrulanamadı. Tekrar işlem yapmadan önce talep geçmişini kontrol edin.');
+        }
         setMessage(action.decision === 'APPROVED' ? 'Talep onaylandı. Ücret alınmadı ve modül açılmadı.' : 'Talep reddedildi.');
         setAction(undefined);
       } else if (branch && selected) {
-        await api.post(path, { branchId: branch.id, module: selected.key, reason: reason.trim() });
+        const response = await api.post<{ item: Item }>(path, { branchId: branch.id, module: selected.key, expectedPayer: selected.payer, reason: reason.trim() });
+        const saved = response?.item;
+        if (!saved?.id || saved.branchId !== branch.id || saved.module !== selected.key || saved.payer !== selected.payer ||
+            saved.status !== 'PENDING' || !saved.mine || saved.reason !== reason.trim()) {
+          throw new ApiError(502, 'Talep doğrulanamadı. Tekrar göndermeden önce talep geçmişini kontrol edin.');
+        }
         setMessage(selected.label + ' talebi merkeze gönderildi.');
         setReason('');
-        choose('');
+        choose(undefined);
       }
       filterBy('');
     } catch (e) {
@@ -137,8 +163,9 @@ function Inbox({ branch, master, owner, writable }: {
     {query.data && <>
       {branch && writable && <SectionCard title="Yeni modül talebi" subtitle={branch.businessName + ' · ' + branch.name}>
         {options.length ? <Stack spacing={2}>
+          {payerChanged && <Alert severity="warning">Ödemeyi üstlenen taraf değişti. Güncel kuralı kontrol etmek için modülü yeniden seçin.</Alert>}
           <TextField select label="Talep edilen modül" slotProps={select} value={selected?.key ?? ''} disabled={busy}
-            onChange={e => choose(e.target.value)} helperText={selected && 'Ödemeyi üstlenen taraf · ' + payers[selected.payer]}>
+            onChange={e => choose(options.find(m => m.key === e.target.value))} helperText={selected && 'Ödemeyi üstlenen taraf · ' + payers[selected.payer]}>
             <option value="" disabled>Modül seçin</option>
             {options.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
           </TextField>
@@ -190,6 +217,7 @@ function Inbox({ branch, master, owner, writable }: {
       <DialogContent>
         <Stack spacing={2}>
           <Typography fontWeight={700}>{action.item.businessName} · {action.item.branchName} · {action.item.moduleLabel}</Typography>
+          <Typography>Ödemeyi üstlenen taraf · {payers[action.item.payer]}</Typography>
           <Typography sx={{ overflowWrap: 'anywhere' }}>{action.item.reason}</Typography>
           {action.decision === 'APPROVED' && <Alert severity="info">Onay yalnızca kararı kaydeder. Ödeme alınmaz ve modül açılmaz.</Alert>}
           <ErrorAlert error={error} />

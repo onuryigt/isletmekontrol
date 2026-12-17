@@ -998,6 +998,22 @@ describe('satış ekranı ekleri (POS-4b)', () => {
 describe('masa planı: menü ve sürükle-bırak (POS-4b)', () => {
   const card = (name: RegExp) => screen.getByRole('button', { name });
 
+  it.each([
+    { action: /^Masa taşı/, tableId: 'tb-3', tableName: 'Masa 3' },
+    { action: /^Masa birleştir/, tableId: null, tableName: null },
+  ])('adisyon kaynak masadan ayrıldığında $action durur ve plan yenilenir', async ({ action, tableId, tableName }) => {
+    const srv = opsServer();
+    renderPos(srv.routes);
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+    srv.tickets['tk-1'] = { ...srv.tickets['tk-1'], tableId, tableName, version: 2 };
+    await userEvent.click(within(menu).getByRole('menuitem', { name: action }));
+    expect(await screen.findByText(/Adisyon #41 artık Masa 1 masasında değil/)).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ })).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(srv.cmds).toHaveLength(0);
+  });
+
   it('sağ tıkla masa menüsü: "Masa taşı" hedef seçimi ve özetle taşır; "Geri al" bildirimi', async () => {
     const srv = opsServer();
     renderPos(srv.routes);

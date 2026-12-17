@@ -2,6 +2,8 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { BRAND } from '../../config';
+import { COLOR_PREF_KEY } from '../../lib/colorMode';
 import { accountSummary, ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { readInviteToken } from './AcceptInvitePage';
@@ -14,6 +16,19 @@ async function login(email = 'ayse@ornek.com', password = 'gizli-parola') {
 }
 
 describe('giriş', () => {
+  it('marka bağlantısı ve görünüm seçimi giriş bilgilerini kaybetmeden kullanılabilir', async () => {
+    renderApp('/giris', { routes: {} });
+    const email = await screen.findByLabelText(/E-posta/);
+    expect(screen.getByRole('main')).toContainElement(email);
+    expect(screen.getByRole('link', { name: `${BRAND} ana sayfa` })).toHaveAttribute('href', '/');
+    await userEvent.type(email, 'ayse@ornek.com');
+    await userEvent.click(screen.getByRole('button', { name: /Görünüm/ }));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Koyu' }));
+    expect(localStorage.getItem(COLOR_PREF_KEY)).toBe('dark');
+    expect(email).toHaveValue('ayse@ornek.com');
+    expect(screen.getByRole('button', { name: 'Giriş yap' })).toBeDisabled();
+  });
+
   it('oturum yoksa panel giriş ekranına yönlenir', async () => {
     renderApp('/panel', { routes: {} });
     expect(await screen.findByRole('button', { name: 'Giriş yap' })).toBeInTheDocument();

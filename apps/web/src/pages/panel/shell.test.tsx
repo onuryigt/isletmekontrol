@@ -19,10 +19,11 @@ function salesOff(): MyAccess {
 }
 
 describe('panel menüsü', () => {
-  it('öğeler Kardo tanıdıklığında gruplanır', () => {
+  it('satış raporunu yetki kapsamına göre satış ekranı grubunda gösterir', () => {
     const { groups, locked } = navFor(ownerAccess());
-    expect(groups.map((g) => g.label)).toEqual(['Genel', 'Personel', 'Satış ve kasa', 'Yönetim']);
+    expect(groups.map((g) => g.label)).toEqual(['Genel', 'Personel', 'Satış ve kasa', 'Satış ekranı', 'Yönetim']);
     expect(groups.find((g) => g.label === 'Personel')!.items.map((i) => i.label)).toContain('Vardiya planı');
+    expect(groups.find(g => g.label === 'Satış ekranı')?.items.map(item => item.label)).toContain('Ödeme raporları');
     expect(locked).toEqual([]);
   });
 
@@ -39,6 +40,22 @@ describe('panel menüsü', () => {
     expect(navFor(a).locked).toEqual([]);
     expect(navFor(staffAccess()).locked).toEqual([]);
     expect(navFor(staffAccess()).groups.flatMap((g) => g.items).map((i) => i.label)).not.toContain('Modüller');
+  });
+
+  it('menüde etkin sayfa ve seçilen hesap ayırt edilir', async () => {
+    renderApp('/panel', { ...signedIn, routes: signedInRoutes(ownerAccess()) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Menüyü aç' }));
+    const nav = await screen.findByRole('navigation', { name: 'Ana menü' });
+    expect(within(nav).getByRole('link', { current: 'page' })).toHaveAttribute('href', '/panel');
+    const button = screen.getByRole('button', { name: 'Hesap değiştir' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await user.click(button);
+    const menu = await screen.findByRole('menu');
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(within(menu).getByRole('menuitem', { current: true })).toHaveTextContent(ownerAccess().account.name);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'));
   });
 
   it('boş grup başlığı çizilmez ve "Ekle" modül sayfasına götürür', async () => {

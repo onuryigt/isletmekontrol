@@ -278,7 +278,8 @@ function StatusCard({ o }: { o: BillingOverview }) {
               Kayıtlı kartın süresi {monthYear(s.paymentMethodExpiresAt)} sonunda doluyor. Yenilemenin aksamaması için kartı değiştirebilirsiniz.
             </Alert>
           )}
-          {o.renewal && s && (
+          {o.renewalError && <Alert severity="warning">{o.renewalError}</Alert>}
+          {!o.renewalError && o.renewal && s && (
             <Row label={`${day(s.currentPeriodEnd)} ödemesi`} value={`${tl(o.renewal.totalKurus)} (${o.renewal.branches} şube, ${PERIOD_LABEL[o.renewal.period].toLocaleLowerCase('tr')})`} />
           )}
         </Stack>

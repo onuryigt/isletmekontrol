@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { Button, ThemeProvider } from '@mui/material';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +12,10 @@ import { Meter, StatTile, StatusBadge } from '../components/ui';
 import { COLOR_PREF_KEY, ColorModeProvider, useColorMode } from '../lib/colorMode';
 import { fmtMoneyWhole, fmtPct, fmtSignedPct } from '../lib/format';
 import { makeTheme } from '../theme';
-import { contrastRatio, darkTokens, type DesignTokens, lightTokens } from './tokens';
+import {
+  brandColors, contrastRatio, darkTokens, type DesignTokens, FONT_BODY, FONT_DISPLAY, lightTokens,
+  POS_BOARD_COLORS, POS_KDS_NIGHT, registerActions, registerTokens,
+} from './tokens';
 
 const MODES: [string, DesignTokens][] = [
   ['açık', lightTokens],
@@ -20,8 +24,9 @@ const MODES: [string, DesignTokens][] = [
 
 describe('tasarım tokenları', () => {
   it.each(MODES)('%s temada metin renkleri zeminde okunur (WCAG AA 4.5:1)', (_, t) => {
-    for (const bg of [t.bg, t.surface, t.surface2]) {
-      for (const fg of [t.ink, t.ink2, t.ink3, t.accent]) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    for (const bg of [t.bg, t.surface, t.surface2, t.accentSoft]) {
+      for (const fg of [t.ink, t.ink2, t.ink3, t.accent, t.good, t.crit, t.warn]) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+      for (const fg of [t.controlLine, t.series0, t.series1]) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(3);
     }
     expect(contrastRatio(t.buttonText, t.button)).toBeGreaterThanOrEqual(4.5);
   });
@@ -31,6 +36,38 @@ describe('tasarım tokenları', () => {
     expect(contrastRatio(t.warn, t.warnSoft)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.crit, t.critSoft)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.accent, t.accentSoft)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['light', 'dark'] as const)('%s panel ve kasada marka, etkileşim ve durumlar aynı standardı izler', (mode) => {
+    const theme = makeTheme(mode);
+    const {palette, typography} = theme;
+    expect(registerTokens(mode).button).toBe(palette.primary.main);
+    expect(palette.primary.main).toBe(mode === 'dark' ? brandColors.mint : brandColors.deepMint);
+    expect(palette.primary.main).not.toBe(palette.success.main);
+    expect(typography.fontFamily).toBe(FONT_BODY);
+    expect(typography.h1.fontFamily).toBe(FONT_DISPLAY);
+    for (const color of [palette.primary, palette.secondary, palette.error, palette.warning, palette.success, palette.info]) {
+      expect(contrastRatio(color.main, color.contrastText)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(palette.primary.dark, palette.primary.contrastText)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['light', 'dark'] as const)('%s temada pasif eylemin yazısı okunur ve dolgu etkin eylemden ayrıdır', (mode) => {
+    const theme = makeTheme(mode);
+    render(<ThemeProvider theme={theme}><Button disabled variant="contained">Kaydet</Button></ThemeProvider>);
+    const button = screen.getByRole('button', {name: 'Kaydet'});
+    expect(button).toBeDisabled();
+    expect(button).toHaveStyle({ color: theme.palette.ds.ink2, backgroundColor: theme.palette.ds.surface2 });
+  });
+
+  it('ödeme, mutfak ve sipariş ekranında tutar ve durumlar kolayca okunur', () => {
+    for (const tint of [registerActions.cash, registerActions.card, registerActions.payment]) {
+      expect(contrastRatio(tint, registerActions.ink)).toBeGreaterThanOrEqual(4.5);
+    }
+    const board = POS_BOARD_COLORS.BRAND;
+    expect(board.ready).toBe(brandColors.mint);
+    expect(contrastRatio(board.ready, board.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(POS_KDS_NIGHT.accent, POS_KDS_NIGHT.surface)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('temalar tokenları palete taşır', () => {

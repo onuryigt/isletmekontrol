@@ -45,7 +45,10 @@ describe('Franchise modül önerileri', () => {
     expect(rules.size).toBe(2);
     expect(rules.get(branchId)?.POS).toEqual(allowed);
     expect(rules.get(sibling)?.POS).toEqual(denied);
-    const reset = await api.put(edit).send({ branchId, revision: 1, rule: null }).expect(200);
+    const revert = { branchId, revision: 1, rule: null };
+    await api.put(edit).send({ ...revert, expectedDefaultRevision: null }).expect(400);
+    await api.put(edit).send({ ...revert, expectedDefaultRevision: 0 }).expect(409);
+    const reset = await api.put(edit).send({ ...revert, expectedDefaultRevision: 1 }).expect(200);
     expect(pos(reset)).toMatchObject({ revision: 2, override: null, preview: { decision: 'DENY' } });
     await api.put(edit).send(dto).expect(409);
     const clear = await api.put(edit).send({ revision: 1, rule: null }).expect(200);

@@ -145,7 +145,7 @@ function PhotoCamera({ onClose, onTaken }: { onClose(): void; onTaken(uri: strin
               {error ? <Text style={{ color: '#fff', marginBottom: space(1) }}>{error}</Text> : null}
               <Button title="Çek" large onPress={() => void take()} loading={busy} />
               <View style={{ marginTop: space(1) }}>
-                <Button tone="plain" title="Vazgeç" onPress={onClose} />
+                <Button tone="inverse" title="Vazgeç" onPress={onClose} />
               </View>
             </View>
           </>

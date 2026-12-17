@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ACCOUNT_ID, accountSummary, ownerAccess, reply, type Route, user } from '../../test/fakeApi';
+import { ACCOUNT_ID, accountSummary, ownerAccess, reply, type FakeRequest, type Route, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { PLATFORM_SESSION_KEY } from './platformApi';
 
@@ -30,7 +30,7 @@ function setup(role: 'ADMIN' | 'OPERATIONS' | 'SUPPORT', extra: Record<string, R
       businesses: [], branches: [], members: [], subscription: null, payments: [], invoices: [], notices: [], audits: [], views: [],
     },
     ['GET ' + path]: catalog,
-    ['PUT ' + path + '/POS']: { revision: 5 },
+    ['PUT ' + path + '/POS']: ({ body }: FakeRequest) => ({revision: body.revision + 1}),
     ...extra,
   } });
   return { api, u: userEvent.setup() };
@@ -69,7 +69,7 @@ describe('Firma yöneticisi franchise kuralları', () => {
     const writes = api.find('PUT', path + '/POS');
     expect(writes).toHaveLength(1);
     expect(writes[0].headers['X-Platform-Session']).toBe('psess');
-    expect(writes[0].body).toEqual({ branchId: 'b2', revision: 4, rule, reason });
+    expect(writes[0].body).toEqual({ branchId: 'b2', expectedDefaultRevision: 2, revision: 4, rule, reason });
   });
 
   it('şube istisnasını kaldırırken hesap kuralını gösterir ve çakışmada tekrar yazmadan yeniler', async () => {
@@ -83,7 +83,20 @@ describe('Firma yöneticisi franchise kuralları', () => {
     await u.click(dialog.getByText('Onayla ve kaydet'));
     expect(await screen.findByText('Kural değişti.')).toBeVisible();
     await waitFor(() => expect(api.find('GET', path).length).toBeGreaterThan(1));
-    expect(api.find('PUT', path + '/POS').map(call => call.body)).toEqual([{ branchId: 'b1', revision: 3, rule: null, reason }]);
+    expect(api.find('PUT', path + '/POS').map(call => call.body)).toEqual([{ branchId: 'b1', expectedDefaultRevision: 2, revision: 3, rule: null, reason }]);
+    expect(screen.queryByText(/kuralı güncellendi/)).toBeNull();
+  });
+
+  it('eski şube sürümü döndüğünde kaydı doğrulanmış göstermez', async () => {
+    const { api, u } = setup('ADMIN', { ['PUT ' + path + '/POS']: { revision: 3 } });
+    await u.click(await screen.findByText('Franchise kurallarını göster'));
+    await u.selectOptions(await screen.findByLabelText('Kural kapsamı'), 'b1');
+    await u.click(screen.getByLabelText('Satış ekranı · Hesap kuralına dön'));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText(/Değişiklik gerekçesi/), { target: { value: reason } });
+    await u.click(dialog.getByText('Onayla ve kaydet'));
+    expect(await screen.findByText(/Kural sürümü doğrulanamadı/)).toBeVisible();
+    expect(api.find('PUT', path + '/POS')).toHaveLength(1);
     expect(screen.queryByText(/kuralı güncellendi/)).toBeNull();
   });
 

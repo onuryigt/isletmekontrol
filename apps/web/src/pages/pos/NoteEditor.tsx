@@ -6,8 +6,29 @@ import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, D
 import { useId, useState } from 'react';
 
 import { useDs } from '../../design/ds';
-import { NOTE_MAX, noteHasPreset, toggleNotePreset } from '../../lib/posOptions';
+import { NOTE_MAX } from '../../lib/posOptions';
 import { useFocusRing } from './ui';
+
+// Never shorten a kitchen instruction to fit. Even a single missing suffix
+// can reverse its meaning, e.g. "Acısız" becoming "Acı".
+export function noteChoice(value: string, text: string, limit: number) {
+  const fold = (s: string) => s.trim().toLocaleLowerCase('tr-TR');
+  const parts = value.split('·');
+  const count = text.split('·').length;
+  const index = parts.findIndex((_, i) => fold(parts.slice(i, i + count).join('·')) === fold(text));
+  if (index >= 0) {
+    parts.splice(index, count);
+    return { on: true, blocked: false, next: parts.join('·').trim() };
+  }
+  const next = value.trim() ? value.trimEnd() + ' · ' + text : text;
+  return { on: false, blocked: next.length > limit, next: next.length > limit ? value : next };
+}
+
+export function NoteLimitHint() {
+  return <Typography component="p" role="status" variant="caption">
+    Sığmayan hazır notlar kapalı. Eklemek için notu kısaltın.
+  </Typography>;
+}
 
 export function NoteField({
   value,
@@ -26,6 +47,7 @@ export function NoteField({
   const ds = useDs();
   const ring = useFocusRing();
   const labelId = useId();
+  const choices = presets.map(p => ({ ...p, ...noteChoice(value, p.text, NOTE_MAX) }));
   return (
     <Box component="section" aria-labelledby={labelId}>
       <Typography id={labelId} component="h3" sx={{ fontWeight: 700, fontSize: 15, mb: 1, display: 'flex', alignItems: 'center', gap: 0.75 }}>
@@ -34,13 +56,14 @@ export function NoteField({
       </Typography>
       {presets.length > 0 && (
         <Box role="group" aria-label="Hazır notlar" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1 }}>
-          {presets.map((p) => {
-            const on = noteHasPreset(value, p.text);
+          {choices.map((p) => {
+            const { on, blocked, next } = p;
             return (
               <ButtonBase
                 key={p.id}
                 aria-pressed={on}
-                onClick={() => onChange(toggleNotePreset(value, p.text))}
+                disabled={blocked}
+                onClick={() => onChange(next)}
                 sx={{
                   minHeight: 44,
                   px: 1.75,
@@ -49,6 +72,7 @@ export function NoteField({
                   bgcolor: on ? ds.accentSoft : ds.surface,
                   fontWeight: on ? 700 : 500,
                   fontSize: 14,
+                  '&.Mui-disabled': { opacity: .55 },
                   ...ring,
                 }}
               >
@@ -58,6 +82,7 @@ export function NoteField({
           })}
         </Box>
       )}
+      {choices.some(p => p.blocked) && <NoteLimitHint />}
       <NoteKeyboard value={value} onChange={onChange} label="Kalem notu" maxLength={NOTE_MAX}>
         <TextField
           fullWidth

@@ -39,6 +39,8 @@ with TemporaryDirectory() as td:
  with z.ZipFile(payload,'w') as p:
   for f in ['package.json','package-lock.json','apps/api/package.json','apps/api/scripts/apply-app-role.js','apps/web/package.json','apps/web/vite.config.ts','scripts/pos-preview.mjs','scripts/pos-mac.mjs','scripts/pos-demo.mjs','apps/windows-local/bootstrap.mjs','apps/windows-local/runtime-layout.mjs']:
    write(p,f,source(f))
+  for n in source('scripts/local-agent-files.txt').decode().splitlines():
+   write(p,n,source(n))
   for n in src.namelist():
    if not n.endswith('/') and n.startswith(('apps/api/prisma/','apps/api/assets/')):write(p,n,src.read(n))
   for prefix,d in [('apps/web/dist/',web),('apps/api/dist/',api)]:

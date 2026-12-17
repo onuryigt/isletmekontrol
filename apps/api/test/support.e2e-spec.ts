@@ -235,4 +235,28 @@ describe('Destek talebi', () => {
       await db.end();
     }
   });
+
+  it('200 sınırından sonraki acil talepleri de sayar, filtre ve sayfa genel sayaçları değiştirmez', async () => {
+    const list = async (query: string) => (await pf(helperSession).get('/platform/support/tickets?' + query).expect(200)).body;
+    const before = await list('status=open&limit=1');
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      await db.query(`
+        INSERT INTO support_tickets (id, account_id, number, category, subject, status, created_by_name, reply_secret_hash, updated_at)
+        SELECT gen_random_uuid(), $1, 5000 + n, CASE WHEN n <= 207 THEN 'URGENT' ELSE 'TECHNICAL' END,
+               'QueueBoundary', CASE WHEN n = 207 THEN 'CLOSED' ELSE 'OPEN' END, 'Test', 'test', now()
+        FROM generate_series(1, 317) AS n`, [B.accountId]);
+      const middle = await list('q=QueueBoundary&status=open&limit=2&offset=205');
+      expect(middle.items.map((t: { category: string }) => t.category)).toEqual(['URGENT', 'TECHNICAL']);
+      expect(middle).toMatchObject({ total: 316, openCount: before.openCount + 316, urgentOpenCount: before.urgentOpenCount + 206 });
+      const closed = await list('q=QueueBoundary&status=closed');
+      expect(closed).toMatchObject({ total: 1, openCount: middle.openCount, urgentOpenCount: middle.urgentOpenCount });
+      await db.query("UPDATE support_tickets SET category = 'TECHNICAL' WHERE account_id = $1 AND number > 5200", [B.accountId]);
+      expect(await list('status=open&limit=1')).toMatchObject({ openCount: middle.openCount, urgentOpenCount: before.urgentOpenCount + 200 });
+    } finally {
+      await db.query("DELETE FROM support_tickets WHERE account_id = $1 AND subject = 'QueueBoundary'", [B.accountId]);
+      await db.end();
+    }
+  });
 });

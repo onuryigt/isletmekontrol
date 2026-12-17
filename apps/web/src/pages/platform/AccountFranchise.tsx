@@ -2,6 +2,7 @@ import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography,
 } from '@mui/material';
 import { useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
 import { ErrorAlert, Loading } from '../../components/common';
 import { usePlatform, usePlatformQuery } from './platformApi';
 
@@ -65,9 +66,12 @@ export function AccountFranchise({ accountId, accountName }: { accountId: string
     lock.current = true;
     setBusy(true);
     try {
-      await p.put(path + '/' + draft.key, {
-        ...(branchId ? { branchId } : {}), revision: draft.revision, rule: draft.next, reason: draft.reason.trim(),
+      const saved = await p.put<{revision: number}>(path + '/' + draft.key, {
+        ...(branchId ? { branchId, expectedDefaultRevision: draft.baseRevision } : {}), revision: draft.revision, rule: draft.next, reason: draft.reason.trim(),
       });
+      if (saved?.revision !== draft.revision + 1) {
+        throw new ApiError(502, 'Kural sürümü doğrulanamadı. Yenilenen kuralı kontrol edin.');
+      }
       setSuccess(scope + ' · ' + draft.label + ' kuralı güncellendi.');
     } catch (e) {
       setError(e);

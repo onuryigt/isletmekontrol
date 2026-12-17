@@ -328,6 +328,7 @@ describe('yönetim çalışma alanları', () => {
     await screen.findByText(heading);
     await screen.findByText('Askıda');
     const menu = within(screen.getByRole('navigation', { name: 'Yönetici menüsü' }));
+    expect(menu.getByRole('link', { current: 'page' })).toHaveAttribute('href', '/yonetim');
     for (const name of ['Yapay zekâ', 'Ekip', 'İşlem kaydı', 'Yenilikler']) {
       expect(!!menu.queryByRole('link', { name })).toBe(role === 'ADMIN');
     }

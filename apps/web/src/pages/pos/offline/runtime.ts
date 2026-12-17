@@ -14,7 +14,7 @@ import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
 import { Snapshots } from './snapshots';
-import { type SendOutcome, SyncEngine, type SyncEvent } from './sync';
+import { remainingPaymentId, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
@@ -262,19 +262,31 @@ export class OfflineRuntime {
       },
     });
     this.prints = new PrintQueue(this.db);
+    // Kısmi iadeden sonra fiş eski fark kaydına değil, kalan
+    // ödemenin işlem kimliğine bağlanır. Yeniden açılışta da izlenir.
+    const printStatus = async (api: PosApi, job: PrintJob) => {
+      let id = job.opId;
+      let st = await api.opStatus(id);
+      for (let depth = 0; job.kind === 'RECEIPT' && !st.applied && st.cashDiff?.reason === 'OVERPAID'; depth++) {
+        if (depth === 16) throw new Error('Ödeme zincirini kontrol edin.');
+        id = remainingPaymentId(id);
+        st = await api.opStatus(id);
+      }
+      return st;
+    };
     this.printDriver = {
       check: async (job: PrintJob) => {
-        const st = await this.api(this.o.getSessionToken()).opStatus(job.opId);
+        const st = await printStatus(this.api(this.o.getSessionToken()), job);
         const jobs = st.print?.jobs ?? [];
         const failed = jobs.find((j) => j.status === 'FAILED');
-        return { status: statusFromServer(st.applied, jobs), error: failed ? (failed.error ?? 'Yazıcı hatası.') : null };
+        return { status: statusFromServer(st.applied || !!st.cashDiff, jobs), error: failed ? (failed.error ?? 'Yazıcı hatası.') : null };
       },
       retry: async (job: PrintJob) => {
         const api = this.api(this.o.getSessionToken());
-        const st = await api.opStatus(job.opId);
+        const st = await printStatus(api, job);
         const jobs = st.print?.jobs ?? [];
         const failed = jobs.filter((j) => j.status === 'FAILED');
-        if (!st.applied || !failed.length) return statusFromServer(st.applied, jobs);
+        if (!st.applied || !failed.length) return statusFromServer(st.applied || !!st.cashDiff, jobs);
         const results = await Promise.allSettled(failed.map((j) => api.retryPrintJob(j.id)));
         const rejected = results.find((r) => r.status === 'rejected');
         if (rejected) throw rejected.reason;
@@ -694,7 +706,7 @@ export class OfflineRuntime {
         this.ui({ type: 'remap', from: e.from, to: e.to });
         break;
       case 'cashdiff':
-        void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} adisyona işlenmedi — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
+        void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'probed':
         void this.log.add('report', e.applied ? `${this.describe(e.entry)}: sunucu bu işlem kimliğinin uygulandığını doğruladı.` : `${this.describe(e.entry)}: sunucuda bu işlem kimliğiyle uygulanmış kayıt yok.`);
@@ -707,9 +719,19 @@ export class OfflineRuntime {
         void this.log.add('auth', `${e.staffName}: ${e.count} işlem için PIN gerekli (oturum düştü).`);
         this.ui({ type: 'auth', membershipId: e.membershipId, staffName: e.staffName });
         break;
-      case 'resolved':
-        void this.log.add('resolved', `Çakışma çözüldü (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} — ${e.option === 'apply_mine' ? 'değişiklik yeniden uygulandı' : e.option === 'takeover' ? 'adisyon devralındı' : e.option === 'retry' ? 'yeniden denenecek' : 'masadaki adisyona eklendi'}.`);
+      case 'resolved': {
+        // 'sent' bildiriminden önce yalnızca yeniden gönderim kararı kesinleşti.
+        const actions: Partial<Record<typeof e.option, string>> = {
+          apply_mine: 'değişiklik yeniden gönderilecek',
+          takeover: 'adisyon devralındı, işlem yeniden gönderilecek',
+          add_to_table_ticket: 'işlemler masadaki adisyonun kuyruğuna taşındı',
+          pay_apply: 'ödeme güncel kalan üzerinden yeniden gönderilecek',
+          pay_part_refunded: 'iade sonrası kalan ödeme yeniden gönderilecek',
+        };
+        const action = actions[e.option] ?? 'işlem yeniden denenecek';
+        void this.log.add('resolved', `Çakışma kararı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} — ${action}.`);
         break;
+      }
       case 'discarded':
         for (const x of e.entries) {
           void this.log.add('discarded', `Vazgeçildi (${this.staff?.name ?? 'personel'}): ${x.staffName} · ${this.describe(x)} · ${new Date(x.createdAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}${e.reason === 'keep_server' ? ' — sunucudaki hal korundu' : ''}.`);

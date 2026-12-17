@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 
-import { colors, space } from './theme';
+import { banners, buttonColors, colors, radius, space, touchTarget } from './theme';
 
 export function Card({ children, style, accessibilityLabel }: { children: ReactNode; style?: ViewStyle; accessibilityLabel?: string }) {
   return (
@@ -11,7 +11,7 @@ export function Card({ children, style, accessibilityLabel }: { children: ReactN
   );
 }
 
-type ButtonTone = 'primary' | 'success' | 'danger' | 'plain';
+type ButtonTone = Exclude<keyof typeof buttonColors, 'disabled'>;
 
 export function Button({
   title,
@@ -28,18 +28,18 @@ export function Button({
   loading?: boolean;
   large?: boolean;
 }) {
-  const bg = tone === 'success' ? colors.success : tone === 'danger' ? colors.danger : tone === 'plain' ? 'transparent' : colors.primary;
-  const fg = tone === 'plain' ? colors.primary : '#fff';
+  const { bg, fg, pressed: active } = buttonColors[disabled && !loading ? 'disabled' : tone];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled || !!loading }}
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
       disabled={disabled || loading}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         large && styles.buttonLarge,
-        { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.85 : 1 },
+        { backgroundColor: pressed ? active : bg },
       ]}
     >
       {loading ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, large && styles.buttonTextLarge, { color: fg }]}>{title}</Text>}
@@ -47,28 +47,32 @@ export function Button({
   );
 }
 
-export function Field({ label, error, ...props }: TextInputProps & { label: string; error?: string | null }) {
+export function Field({ label, error, style, onFocus, onBlur, ...props }: TextInputProps & { label: string; error?: string | null }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ marginBottom: space(2) }}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} placeholderTextColor={colors.muted} style={[styles.input, error ? { borderColor: colors.danger } : null]} {...props} />
-      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+      <TextInput
+        accessibilityLabel={label}
+        accessibilityHint={error || undefined}
+        placeholderTextColor={colors.muted}
+        selectionColor={colors.primary}
+        {...props}
+        onFocus={event => { setFocused(true); onFocus?.(event); }}
+        onBlur={event => { setFocused(false); onBlur?.(event); }}
+        style={[styles.input, style, focused && { borderColor: colors.primary }, error ? { borderColor: colors.danger } : null]}
+      />
+      {error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.fieldError}>{error}</Text> : null}
     </View>
   );
 }
 
-type BannerTone = 'error' | 'success' | 'info' | 'warning';
-const BANNER: Record<BannerTone, { bg: string; fg: string }> = {
-  error: { bg: '#fdecec', fg: '#8a1f1f' },
-  success: { bg: '#e8f6ef', fg: '#1d6b47' },
-  info: { bg: '#e8f1fb', fg: '#1d4f7a' },
-  warning: { bg: '#fdf3e6', fg: '#7a4a12' },
-};
+type BannerTone = keyof typeof banners;
 
 export function Banner({ tone, children }: { tone: BannerTone; children: ReactNode }) {
   return (
-    <View accessibilityRole={tone === 'error' ? 'alert' : undefined} style={[styles.banner, { backgroundColor: BANNER[tone].bg }]}>
-      <Text style={{ color: BANNER[tone].fg }}>{children}</Text>
+    <View accessibilityRole={tone === 'error' ? 'alert' : undefined} style={[styles.banner, { backgroundColor: banners[tone].bg }]}>
+      <Text style={{ color: banners[tone].fg }}>{children}</Text>
     </View>
   );
 }
@@ -105,42 +109,44 @@ export function Chip({ label, color }: { label: string; color: string }) {
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {
-  return <Text style={styles.sectionTitle}>{children}</Text>;
+  return <Text accessibilityRole="header" style={styles.sectionTitle}>{children}</Text>;
 }
 
 export const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.card,
-    borderRadius: 14,
+    borderRadius: radius.card,
     padding: space(2),
     borderWidth: 1,
     borderColor: colors.border,
   },
   button: {
-    borderRadius: 10,
+    minHeight: touchTarget,
+    borderRadius: radius.control,
     paddingVertical: 12,
     paddingHorizontal: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buttonLarge: { paddingVertical: 16, paddingHorizontal: 40 },
-  buttonText: { fontWeight: '600', fontSize: 15 },
+  buttonLarge: { minHeight: 56, paddingVertical: 16, paddingHorizontal: 24 },
+  buttonText: { fontWeight: '600', fontSize: 16, textAlign: 'center' },
   buttonTextLarge: { fontSize: 17 },
   label: { color: colors.muted, marginBottom: 4, fontSize: 13 },
   input: {
+    minHeight: touchTarget,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
+    borderColor: colors.inputBorder,
+    borderRadius: radius.control,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
     color: colors.text,
-    backgroundColor: '#fff',
+    backgroundColor: colors.card,
   },
   fieldError: { color: colors.danger, marginTop: 4, fontSize: 13 },
-  banner: { borderRadius: 10, padding: space(1.5), marginBottom: space(1.5) },
+  banner: { borderRadius: radius.control, padding: space(1.5), marginBottom: space(1.5) },
   chip: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' },
-  chipText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  chipText: { color: colors.card, fontSize: 12, fontWeight: '600' },
   sectionTitle: { fontWeight: '700', fontSize: 16, color: colors.text, marginTop: space(3), marginBottom: space(1) },
   title: { fontSize: 16, fontWeight: '700', color: colors.text },
   muted: { color: colors.muted },

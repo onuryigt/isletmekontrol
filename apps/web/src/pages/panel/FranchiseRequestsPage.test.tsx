@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_ID, BRANCH_ID, branch, ownerAccess, reply, signedInRoutes, staffAccess, type Route } from '../../test/fakeApi';
@@ -34,7 +35,7 @@ describe('Franchise talepleri', () => {
     let sent = false;
     const api = setup(access, {
       ['GET ' + path]: () => ({ items: sent ? [{ ...item, mine: true }] : [], modules }),
-      ['POST ' + path]: () => { sent = true; return { item }; },
+      ['POST ' + path]: () => { sent = true; return { item: { ...item, mine: true } }; },
     });
     await user.selectOptions(await screen.findByLabelText('Talep edilen modül'), 'POS');
     const button = screen.getByText('Merkeze gönder');
@@ -43,11 +44,90 @@ describe('Franchise talepleri', () => {
     await user.click(button);
     await screen.findByText('Benim talebim');
     expect(api.find('GET', path).every(r => r.query.get('branchId') === BRANCH_ID)).toBe(true);
-    expect(api.find('POST', path)[0].body).toEqual({ branchId: BRANCH_ID, module: 'POS', reason: item.reason });
+    expect(api.find('POST', path)[0].body).toEqual({ branchId: BRANCH_ID, module: 'POS', expectedPayer: 'MASTER', reason: item.reason });
     expect(screen.queryByText('Onayla')).toBeNull();
     expect(screen.queryByText('Reddet')).toBeNull();
     expect(screen.queryByLabelText('Talep edilen modül')).toBeNull();
     expect(screen.queryByText('Aboneliği incele')).toBeNull();
+  });
+
+  it('ödeyen taraf yenilemede değişince gerekçeyi korur ve modülün yeniden seçilmesini ister', async () => {
+    const access = staffAccess();
+    access.permissions.POS_MANAGE = 'BRANCH';
+    const user = userEvent.setup();
+    let payer = 'MASTER';
+    const api = setup(access, {
+      ['GET ' + path]: () => ({ items: [], modules: [{ ...modules[0], payer }] }),
+    });
+    const select = await screen.findByLabelText('Talep edilen modül');
+    await user.selectOptions(select, 'POS');
+    await user.type(screen.getByLabelText('İhtiyaç gerekçesi'), item.reason);
+    const send = screen.getByText('Merkeze gönder');
+    expect(send).toBeEnabled();
+    payer = 'BRANCH';
+    await user.click(screen.getByText('Yenile'));
+    await screen.findByText(/Ödemeyi üstlenen taraf değişti/);
+    expect(send).toBeDisabled();
+    expect(select).toHaveValue('');
+    expect(screen.getByLabelText('İhtiyaç gerekçesi')).toHaveValue(item.reason);
+    await user.selectOptions(select, 'POS');
+    expect(screen.getByText('Ödemeyi üstlenen taraf · Şube')).toBeVisible();
+    expect(send).toBeEnabled();
+    expect(api.find('POST', path)).toHaveLength(0);
+  });
+
+  it('şubeye ait olmayan talepleri göstermez ve karar vermez', async () => {
+    const user = userEvent.setup();
+    const api = setup(ownerAccess(), {
+      ['GET ' + path]: { items: [{ ...item, branchId: 'other' }], modules: [] },
+    });
+    await user.selectOptions(await screen.findByLabelText('Talep şubesi'), BRANCH_ID);
+    await screen.findByText(/Talepler seçili şubeyle eşleşmiyor/);
+    expect(screen.queryByText(item.reason)).toBeNull();
+    expect(screen.queryByText('Onayla')).toBeNull();
+    expect(api.find('POST', decision)).toHaveLength(0);
+  });
+
+  it.each([true, false])('seçili şube kaybolursa kalan şubeyi kendiliğinden açmaz, ilk seçim otomatik %s', async auto => {
+    const access = staffAccess();
+    access.permissions.POS_MANAGE = 'BRANCH';
+    const user = userEvent.setup();
+    const first = { ...branch, businessName: 'Karaali' };
+    const other = { ...first, id: 'other', name: 'Sahil' };
+    let branches = auto ? [first] : [first, other];
+    const api = setup(access, {
+      'GET /me/branches': () => branches,
+      ['GET ' + path]: { items: [], modules },
+    });
+    const select = await screen.findByLabelText('Talep şubesi');
+    if (!auto) await user.selectOptions(select, BRANCH_ID);
+    await user.type(await screen.findByLabelText('İhtiyaç gerekçesi'), 'Eski şube');
+    branches = [other];
+    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    expect(await screen.findByText(/Seçili şube artık listede yok/)).toBeVisible();
+    expect(screen.queryByLabelText('İhtiyaç gerekçesi')).toBeNull();
+    expect(api.find('GET', path).every(r => r.query.get('branchId') === BRANCH_ID)).toBe(true);
+    await user.selectOptions(screen.getByLabelText('Talep şubesi'), 'other');
+    expect(await screen.findByLabelText('İhtiyaç gerekçesi')).toHaveValue('');
+    expect(api.find('GET', path).at(-1)?.query.get('branchId')).toBe('other');
+  });
+
+  it('başka şubenin kaydı dönerse başarı göstermez ve listeyi yeniler', async () => {
+    const user = userEvent.setup();
+    const api = setup(ownerAccess(), {
+      ['POST ' + decision]: { item: { ...item, status: 'APPROVED', branchId: 'other', decisionNote: 'Talep uygun' } },
+    });
+    await user.click(await screen.findByText('Onayla'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Şubeye yanıt'), 'Talep uygun');
+    await user.click(dialog.getByText('Onayı kaydet'));
+    expect(await dialog.findByText(/Karar doğrulanamadı/)).toBeVisible();
+    expect(screen.queryByText(/Talep onaylandı/)).toBeNull();
+    await waitFor(() => expect(api.find('GET', path).length).toBeGreaterThan(1));
+    expect(api.find('POST', decision)).toHaveLength(1);
   });
 
   it.each(['APPROVED', 'REJECTED'])('merkez gerekçesiyle %s kararı verir, başka yazma isteği göndermez', async result => {
@@ -56,7 +136,7 @@ describe('Franchise talepleri', () => {
     let done = false;
     const api = setup(ownerAccess(), {
       ['GET ' + path]: () => ({ items: done ? [{ ...item, status: result, decisionNote: 'Karar metni' }] : [item], modules: [] }),
-      ['POST ' + decision]: () => { done = true; return { item }; },
+      ['POST ' + decision]: () => { done = true; return { item: { ...item, status: result, decisionNote: 'Karar metni' } }; },
     });
     await user.click(await screen.findByText(approved ? 'Onayla' : 'Reddet'));
     const dialog = within(await screen.findByRole('dialog'));

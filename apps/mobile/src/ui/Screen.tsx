@@ -11,7 +11,7 @@ export function Screen({ children, refreshing, onRefresh }: { children: ReactNod
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={{ padding: space(2), paddingBottom: space(5) }}
       keyboardShouldPersistTaps="handled"
-      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined}
+      refreshControl={onRefresh ? <RefreshControl colors={[colors.primary]} tintColor={colors.primary} refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined}
     >
       <View style={{ width: '100%', maxWidth: 560, alignSelf: 'center' }}>{children}</View>
     </ScrollView>

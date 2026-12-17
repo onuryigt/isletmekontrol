@@ -34,7 +34,7 @@ export interface PosDb {
    * Kendiliğinden artan depoda kaydı yalnız hâlâ duruyorsa yazar (aynı işlemde
    * denetlenir): başka sekme silmişse silinmiş kayıt geri gelmez. Yazıldıysa true.
    */
-  putIfExists<T>(store: StoreName, value: T): Promise<boolean>;
+  putIfExists<T>(store: StoreName, value: T, matches?: (current: T) => boolean): Promise<boolean>;
   /** Tek işlemde siler ve ekler (ya hepsi ya hiçbiri); eklenenlerin anahtarları döner. */
   swap<T>(store: StoreName, remove: IDBValidKey[], add: T[]): Promise<IDBValidKey[]>;
   clear(store: StoreName): Promise<void>;
@@ -86,9 +86,9 @@ export function memoryDb(): PosDb {
     async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
       for (const k of Array.isArray(key) ? key : [key]) m(s).delete(k);
     },
-    async putIfExists<T>(s: StoreName, value: T) {
+    async putIfExists<T>(s: StoreName, value: T, matches?: (current: T) => boolean) {
       const k = (value as Record<string, unknown>)[AUTO_KEY[s]!] as IDBValidKey;
-      if (!m(s).has(k)) return false;
+      if (!m(s).has(k) || (matches && !matches(m(s).get(k) as T))) return false;
       m(s).set(k, clone(value));
       return true;
     },
@@ -214,16 +214,16 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       for (const k of keys) tx.objectStore(s).delete(k);
       await txDone(tx);
     },
-    async putIfExists<T>(s: StoreName, value: T) {
+    async putIfExists<T>(s: StoreName, value: T, matches?: (current: T) => boolean) {
       await ready;
-      if (fallback) return fallback.putIfExists(s, value);
+      if (fallback) return fallback.putIfExists(s, value, matches);
       const tx = transaction(s, 'readwrite');
       const st = tx.objectStore(s);
       const key = (value as Record<string, unknown>)[AUTO_KEY[s]!] as IDBValidKey;
       let wrote = false;
-      const r = st.getKey(key);
+      const r = matches ? st.get(key) : st.getKey(key);
       r.onsuccess = () => {
-        if (r.result === undefined) return;
+        if (r.result === undefined || (matches && !matches(r.result as T))) return;
         wrote = true;
         st.put(value);
       };

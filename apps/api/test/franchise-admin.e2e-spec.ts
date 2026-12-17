@@ -92,6 +92,7 @@ describe('Firma yönetimi • franchise kuralları', () => {
       preview: expect.objectContaining({ payer: 'BRANCH', decision: 'AWAIT_PAYMENT', entitled: false }),
     }));
 
+    await admin.write(accountId, { ...scope, rule: null, revision: 1, expectedDefaultRevision: 0 }).expect(409);
     await admin.write(accountId, { ...scope, rule: null, revision: 1 }).expect(200, { revision: 2 });
     await admin.write(accountId, scope).expect(409);
     await admin.write(accountId, { ...scope, revision: 1 }).expect(409);

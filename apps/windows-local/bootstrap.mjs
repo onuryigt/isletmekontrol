@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { missingRuntime } from './runtime-layout.mjs';
+import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
+import { ensureEngine, missingRuntime } from './runtime-layout.mjs';
 import { gunzipSync } from 'node:zlib';
 
 const mode = process.argv[2];
@@ -13,18 +12,12 @@ if (process.platform !== 'win32' || process.arch !== 'x64' || !['Firma','Kasa'].
 const pg = '@embedded-postgres/windows-x64';
 const version = '16.16.0-beta.19';
 const origin = 'https://binaries.prisma.sh/all_commits/c2990dca591cba766e3b7ef5d9e8a84796e47ab7/windows/';
-const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-async function engine(name, expected) {
-  const target = resolve('.kasa', name);
-  if (!existsSync(target)) {
+function engine(name, expected) {
+  return ensureEngine(resolve('.kasa', name), expected, async () => {
     const res = await fetch(origin + name + '.gz', { signal: AbortSignal.timeout(120000), redirect:'error' });
     if (res.status !== 200) throw Error('Veritabanı motoru indirilemedi.');
-    const bytes = gunzipSync(new Uint8Array(await res.arrayBuffer()), { maxOutputLength: 40 * 1024 * 1024 });
-    if (hash(bytes) !== expected) throw Error('Veritabanı motoru doğrulanamadı.');
-    writeFileSync(target, bytes, { flag: 'wx' });
-  }
-  if (hash(readFileSync(target)) !== expected) throw Error('Veritabanı motoru doğrulanamadı.');
-  return target;
+    return gunzipSync(new Uint8Array(await res.arrayBuffer()), { maxOutputLength: 40 * 1024 * 1024 });
+  });
 }
 const run = (args, cwd) => execFileSync(process.execPath, args, { cwd, stdio:'inherit' });
 function install(cwd) {

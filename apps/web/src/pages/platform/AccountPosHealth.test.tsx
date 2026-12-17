@@ -39,6 +39,17 @@ const options = () => within(branchSelect()).getAllByRole('option').slice(1).map
 
 describe('Destek · şube tarama', () => {
   beforeEach(() => { query.mockReset(); });
+  it('yeniden açılan zorunlu testi ilk kurulumdan ve arızadan ayırır', async () => {
+    const task = { key: 'GETIR', title: 'Yeni mağaza kontrolü', status: 'pending', required: true, revision: 2 };
+    const actor = mount([{ ...base, field: [task] }, { ...branches[5], field: [{...task,revision:0}] }]);
+    await actor.click(screen.getByText('Kasa raporunu getir'));
+    const button = filter(/Yeniden doğrulanacak saha testi/);
+    expect(button).toHaveTextContent('1 şube · 1 kayıt');
+    await actor.click(button);
+    expect(options()).toEqual(['a']);
+    expect(screen.getByText('Yeni mağaza kontrolü')).toBeVisible();
+    expect(screen.queryByText(/Şube ekibiyle başarısız/)).toBeNull();
+  });
   it('aynı şubeyi genel sayıda bir kez sayar ve tek başına bekleyen iptal veya iadeyi de bulur', async () => {
     const actor = mount();
     await actor.click(screen.getByText('Kasa raporunu getir'));

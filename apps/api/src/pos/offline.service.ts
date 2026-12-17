@@ -17,7 +17,7 @@ import { ConflictException, HttpException, Injectable, Logger, NotFoundException
 import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { CashDiffDto, QueueStatusDto, ReplayDto, SyncReportDto } from './offline.dto';
 import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
@@ -191,15 +191,52 @@ export class PosOfflineService {
   /**
    * Kasa farkı: kuyruktaki nakit ödeme adisyona işlenemedi (adisyon kapandı,
    * tutar değişti) ya da fazlası işlenemedi. Aynı `clientOpId` ile ikinci istek
-   * ilk kaydı döner. Ödeme o anahtarla zaten işlendiyse (OVERPAID dışında) 409:
+   * ilk kaydı döner. Ödeme o anahtarla zaten işlendiyse yeni fark oluşturulmaz:
    * aynı para hem adisyona hem farka yazılmaz.
    */
   async cashDiff(ctx: StaffCtx, dto: CashDiffDto) {
+    try {
+      return await this.saveCashDiff(ctx, dto);
+    } catch (e) {
+      // İki eşzamanlı deneme aynı anahtarı boş görebilir. Hatalı işlem kapandıktan
+      // sonra kazanan kaydı yeni işlemde aynı şube ve içerik denetiminden geçir.
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+      const seen = await this.db.run({ accountId: ctx.accountId }, (tx) => this.existingDiff(tx, ctx, dto));
+      if (!seen) throw e;
+      return { diff: seen, duplicate: true };
+    }
+  }
+
+  private diffConflict() {
+    // POS_OP_APPLIED istemcide kuyruktan silme anlamına gelir. Başka bir
+    // işleme ait sonuçla ödeme uzlaştırılmasın, şube dışı veri de dönmesin.
+    return new ConflictException({ statusCode: 409, code: 'POS_CASH_DIFF_CONFLICT', message: 'İşlem kimliği farklı bir kayıtla eşleşiyor. Ödemeyi ve kasa farkını kontrol edin.' });
+  }
+
+  private async existingDiff(tx: Tx, ctx: StaffCtx, dto: CashDiffDto) {
+    const seen = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } } });
+    if (seen && (
+      seen.branchId !== ctx.branchId || seen.ticketId !== (dto.ticketId?.toLowerCase() ?? null) ||
+      seen.paymentMethodId !== (dto.paymentMethodId?.toLowerCase() ?? null) ||
+      seen.amount !== dto.amount || seen.resolution !== dto.resolution || seen.reason !== dto.reason
+    )) throw this.diffConflict();
+    return seen;
+  }
+
+  private saveCashDiff(ctx: StaffCtx, dto: CashDiffDto) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const seen = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } } });
+      const seen = await this.existingDiff(tx, ctx, dto);
       if (seen) return { diff: seen, duplicate: true };
-      const paid = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { id: true, amount: true } });
-      if (paid && dto.reason !== 'OVERPAID') {
+      const paid = await tx.posTicketPayment.findUnique({
+        where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } },
+        select: { id: true, amount: true, paymentMethodId: true, status: true, ticketId: true, ticket: { select: { branchId: true } } },
+      });
+      if (paid && (paid.ticket.branchId !== ctx.branchId || (dto.ticketId && paid.ticketId !== dto.ticketId.toLowerCase()))) throw this.diffConflict();
+      // Fazla tahsilatta fark önce kaydedilir. Tekrarı existingDiff karşılar.
+      // Daha önce sonuçlanmış tam bir ödemenin üstüne yeni bir iade yazmayın.
+      if (paid && (paid.status !== 'SUCCESS' || (dto.paymentMethodId && paid.paymentMethodId !== dto.paymentMethodId.toLowerCase())))
+        throw this.diffConflict();
+      if (paid) {
         throw new ConflictException({ statusCode: 409, code: 'POS_OP_APPLIED', message: 'Bu ödeme adisyona zaten işlenmiş; kasa farkı yazılmadı.', paymentId: paid.id, amount: paid.amount });
       }
       let ticketNumber: number | null = null;

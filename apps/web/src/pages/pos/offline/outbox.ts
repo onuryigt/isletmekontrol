@@ -11,6 +11,7 @@
  */
 import type { TicketCommand } from '../../../lib/pos';
 import type { PosDb } from './idb';
+import type { CashDiffBody } from './sync';
 import type { ConflictInfo } from './rebase';
 
 export const OUTBOX_LIMIT = 500;
@@ -67,6 +68,8 @@ export interface OutboxEntry {
   nextAt?: number;
   lastError?: { status: number; code?: string; message: string };
   conflict?: ConflictInfo;
+  /** Onaylanmış fark isteği, aynı içerikle yeniden gönderilmek üzere saklanır. */
+  cashDiffRequest?: CashDiffBody;
   /**
    * En az bir kez gönderilmeye başlandı (gönderimden ÖNCE kalıcı yazılır). Yanıt
    * kaybolmuş olabilir: sunucuda uygulanmış sayılır, kuyruktan sessizce silinemez.
@@ -206,13 +209,32 @@ export class Outbox {
     return this.serial(async () => {
       const gone: number[] = [];
       // Başka sekme silmişse silinmiş kayıt geri yazılmaz (aynı işlemde denetlenir).
-      for (const e of changed) if (!(await this.db.putIfExists('outbox', e))) gone.push(e.seq);
+      for (const e of changed) if (!(await this.db.putIfExists('outbox', e, cur => cur.opId === e.opId && !!cur.cashDiffRequest === !!e.cashDiffRequest))) gone.push(e.seq);
       if (gone.length) {
         const g = new Set(gone);
         this.list = this.list.filter((e) => !g.has(e.seq));
         this.emit();
       }
       return changed.filter((e) => !gone.includes(e.seq));
+    });
+  }
+
+  /** Fark kararı ve kalan ödeme aynı sıra numarasında tek işlemde
+   * değişir. Eski sekme ilerlemiş bir ödemeyi geri alamaz. */
+  transitionPayment(entry: OutboxEntry, patch: Partial<OutboxEntry>): Promise<boolean> {
+    return this.serial(async () => {
+      const next = { ...entry, ...patch };
+      const wrote = await this.db.putIfExists('outbox', next, current =>
+        current.opId === entry.opId && current.state === 'conflict' &&
+        current.conflict?.at === entry.conflict?.at &&
+        !!current.cashDiffRequest === !!entry.cashDiffRequest);
+      if (wrote) {
+        this.list = this.list.map(row => row.seq === entry.seq ? next : row);
+      } else {
+        this.list = (await this.db.getAll<OutboxEntry>('outbox')).sort((a, b) => a.seq - b.seq);
+      }
+      this.emit();
+      return wrote;
     });
   }
 

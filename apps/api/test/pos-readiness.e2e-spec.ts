@@ -70,4 +70,23 @@ describe('Şube kurulum kontrolü', () => {
     const other=await b.api.get('/pos/onboarding/'+b.branchId+'/field').expect(200);
     expect(other.body.items.every((r:any)=>r.revision===0)).toBe(true);
   });
+
+  it('mağaza değişince eski onayı geçersiz kılar ve açık arızayı korur', async () => {
+    const url='/pos/onboarding/'+b.branchId+'/field';
+    const key='GETIR';
+    const row=async()=> (await b.api.get(url).expect(200)).body.items.find((x:any)=>x.key===key);
+    await b.platform();
+    expect(await row()).toMatchObject({required:true,status:'pending',revision:1,checkedAt:null});
+    await b.api.put(url).send({key,status:'passed',revision:0}).expect(409);
+    await b.api.put(url).send({key,status:'unused',revision:1}).expect(400);
+    await b.api.put(url).send({key,status:'passed',revision:1}).expect(200);
+    await b.platform({remoteBranch:'yeni'});
+    expect(await row()).toMatchObject({status:'pending',revision:3,checkedAt:null});
+    await b.api.put(url).send({key,status:'failed',revision:3}).expect(200);
+    await b.platform({remoteBranch:'son'});
+    expect(await row()).toMatchObject({status:'failed',revision:5});
+    await b.platform({remoteBranch:'son',enabled:false});
+    expect(await row()).toMatchObject({required:false,status:'failed',revision:6});
+    await b.api.put(url).send({key,status:'unused',revision:6}).expect(200);
+  });
 });

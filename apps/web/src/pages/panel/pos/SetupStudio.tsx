@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { fitWithin, IMAGE_TYPES, MAX_IMAGE_BYTES } from '../../../lib/posCatalog';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { JPEG_MATTE } from '../../../design/tokens';
 import { useSession } from '../../../lib/session';
 
 type SetupProps = { wallet?: SetupWallet; onBusy?(busy: boolean): void; branchId: string; enabled: boolean; items: { id: string; name: string; category: string }[] };
@@ -29,7 +30,7 @@ async function compress(file: File) {
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error();
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = JPEG_MATTE;
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(image, 0, 0, width, height);
     for (const quality of [.88, .75, .6]) {

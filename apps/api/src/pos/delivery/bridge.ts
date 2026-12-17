@@ -50,8 +50,20 @@ async function parseReply(response: Response) {
     }
     bytes.push(value);
   }
-  return JSON.parse(Buffer.concat(bytes).toString('utf8')) as unknown;
+  // Never repair a damaged order ID with a replacement character. Escaped
+  // NUL and unpaired surrogates also cannot be persisted as PostgreSQL text.
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(bytes));
+  return JSON.parse(text, (_key, value: unknown) => {
+    if (typeof value === 'string' && /[\u0000\uD800-\uDFFF]/u.test(value)) throw malformed();
+    return value;
+  }) as unknown;
 }
+
+// ValidateNested alone accepts nested arrays, including empty ones, in
+// place of an option. Reject ambiguous shapes before DTO transformation.
+const optionList = (items: unknown) => items == null || (Array.isArray(items) && items.every(object));
+const componentList = (items: unknown) => items == null || (Array.isArray(items) &&
+  items.every(item => object(item) && optionList(item.options)));
 
 // Only the operator configures the origin. No terminal parameter can supply a URL.
 export class MarketplaceBridge implements DeliveryPlatform {
@@ -103,10 +115,13 @@ export class MarketplaceBridge implements DeliveryPlatform {
           typeof externalId !== 'string' || !externalId || externalId.trim() !== externalId || ids.has(externalId) ||
           !Array.isArray(items) || !items.length || items.length > 40 ||
           (fields.courier !== 'OWN' && fields.courier !== 'PLATFORM') ||
+          (fields.addressId != null && !fields.customerId) ||
+          (fields.orderType === 'DELIVERY' && fields.courier === 'OWN' && !fields.addressId) ||
           Object.keys(fields).some(k => !['orderType', 'paymentChannel', 'courier', 'customerId', 'addressId', 'note', 'promisedLocal'].includes(k))) throw malformed();
       ids.add(externalId);
       const lines = items.map(item => {
         if (!object(item) || typeof item.code !== 'string' ||
+            !optionList(item.options) || !componentList(item.components) ||
             Object.keys(item).some(k => !['code', 'quantity', 'note', 'options', 'components'].includes(k))) throw malformed();
         const { code, ...rest } = item;
         const match = this.cfg.mappings.find(m => m.code === code);

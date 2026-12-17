@@ -775,7 +775,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   // ---------------------------------------------------------------- köprü bağlanınca / çekince
 
   /** Köprünün basabileceği bekleyen işler (şube, oluşturulma sırasıyla). */
-  private async pendingForBridge(accountId: string, branchId: string, terminalId: string) {
+  private async pendingForBridge(accountId: string, branchId: string, terminalId: string, limit = 200) {
     const conn = this.registry.get(terminalId);
     if (!conn) return [];
     return this.db.run({ accountId }, async (tx) => {
@@ -797,8 +797,8 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
         },
         select: { id: true },
-        orderBy: { createdAt: 'asc' },
-        take: 200,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: limit,
       });
       return jobs.map((j) => j.id);
     });
@@ -828,12 +828,27 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   /** `GET /pos/bridge/jobs`: bekleyenleri bu köprüye verir, gönderilmiş ve onaylanmamışları döner. */
   async pullForBridge(accountId: string, branchId: string, terminalId: string) {
-    for (const id of await this.pendingForBridge(accountId, branchId, terminalId)) await this.dispatch(accountId, id, new Date(), { viaPull: terminalId });
+    // Onay bekleyenler de yanıt kotasını kullanır. Yanıta sığmayan bir işe
+    // DISPATCHED demek, hiç gönderilmemiş fişi teslimi belirsiz hale getirir.
+    const limit = 200;
+    const assigned = { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED' };
+    const inFlight = await this.db.run({ accountId }, (tx) => tx.posPrintJob.findMany({
+      where: assigned,
+      select: { id: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: limit,
+    }));
+    const available = limit - inFlight.length;
+    const pending = available > 0 ? await this.pendingForBridge(accountId, branchId, terminalId, available) : [];
+    for (const id of pending) await this.dispatch(accountId, id, new Date(), { viaPull: terminalId });
+    const ids = [...inFlight.map(j => j.id), ...pending];
+    if (!ids.length) return [];
     return this.db.run({ accountId }, async (tx) => {
+      // Arada onaylananı çıkar. Eşzamanlı başka bir çekme bu yanıta ayrılmış
+      // fişlerin yerini alamaz.
       const jobs = await tx.posPrintJob.findMany({
-        where: { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED' },
-        orderBy: { createdAt: 'asc' },
-        take: 200,
+        where: { ...assigned, id: { in: ids } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
       const printers = await tx.posPrinter.findMany({
         where: { id: { in: jobs.map((j) => j.printerId) } },

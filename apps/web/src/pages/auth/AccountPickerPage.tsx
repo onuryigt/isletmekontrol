@@ -38,10 +38,10 @@ export function AccountPickerPage() {
         <Stack spacing={1.5}>
           {accounts.map((a) => (
             <Card key={a.id}>
-              <CardActionArea onClick={() => choose(a.id)} disabled={a.status === 'SUSPENDED'} sx={{ p: 2 }}>
-                <Stack direction="row" alignItems="center" spacing={2}>
+              <CardActionArea onClick={() => choose(a.id)} disabled={a.status === 'SUSPENDED'} sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'left', '&:hover': { bgcolor: (theme) => theme.palette.ds.accentSoft } }}>
+                <Stack direction="row" alignItems="center" spacing={{ xs: 1, sm: 2 }}>
                   <Stack sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography fontWeight={600} noWrap>
+                    <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
                       {a.name}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
@@ -49,14 +49,14 @@ export function AccountPickerPage() {
                     </Typography>
                   </Stack>
                   <Chip size="small" label={STATUS[a.status].label} color={STATUS[a.status].color} variant="outlined" />
-                  <ChevronRightIcon color="action" />
+                  {a.status !== 'SUSPENDED' && <ChevronRightIcon color="action" />}
                 </Stack>
               </CardActionArea>
             </Card>
           ))}
         </Stack>
       )}
-      <Stack direction="row" spacing={1} sx={{ mt: 3 }} justifyContent="space-between">
+      <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 3 }} justifyContent="space-between">
         <Button startIcon={<AddIcon />} onClick={() => setCreating(true)}>
           Yeni hesap aç
         </Button>

@@ -63,9 +63,22 @@ describe('Franchise kuralları', () => {
     await user.click(within(await screen.findByRole('dialog')).getByText('Kuralı kaydet'));
     expect(await screen.findByText('Hesaptan')).toBeVisible();
     expect(api.find('PUT', put).map(r => r.body)).toEqual([
-      { branchId: BRANCH_ID, revision: 1, rule: local },
-      { branchId: BRANCH_ID, revision: 2, rule: null },
+      { branchId: BRANCH_ID, expectedDefaultRevision: 8, revision: 1, rule: local },
+      { branchId: BRANCH_ID, expectedDefaultRevision: 8, revision: 2, rule: null },
     ]);
+  });
+  it('şube sürümü artsa bile farklı ödeme kuralı dönerse başarı göstermez', async () => {
+    const user = userEvent.setup();
+    const api = mount({ ['PUT ' + put]: policy(BRANCH_ID, 2, base) });
+    await screen.findByRole('option', { name: /Karaali/ });
+    await user.selectOptions(screen.getByLabelText('Kural kapsamı'), BRANCH_ID);
+    await user.click(await screen.findByText('Şubeye özel kural'));
+    await user.selectOptions(screen.getByLabelText('Ödemeyi üstlenen'), 'BRANCH');
+    await user.click(screen.getByText('Kuralı kaydet'));
+    await user.click(await screen.findByText('Kuralları yenile'));
+    await waitFor(() => expect(api.find('GET', path)).toHaveLength(3));
+    expect(api.find('PUT', put)).toHaveLength(1);
+    expect(screen.queryByText(/için kural güncellendi/)).toBeNull();
   });
   it('sürüm çakışmasında eski kuralı tekrar göndermez', async () => {
     const user = userEvent.setup();

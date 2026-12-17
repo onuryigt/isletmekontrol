@@ -24,6 +24,12 @@ const defaults: Rule = { payer: 'MASTER', allowed: true, approvalRequired: true 
 const describe = (rule: Rule) => !rule.allowed ? 'Talep kapalı' :
   payers[rule.payer] + ' öder · ' + (rule.approvalRequired ? 'Onay gerekir' : 'Ek onay yok');
 
+function matchesRule(saved: Rule | null, expected: Rule | null) {
+  if (expected === null) return saved === null;
+  return saved?.allowed === expected.allowed && saved.payer === expected.payer &&
+    saved.approvalRequired === expected.approvalRequired;
+}
+
 export default function FranchisePage() {
   const { accountId } = useSession();
   return <Franchise key={accountId} />;
@@ -48,10 +54,13 @@ function Franchise() {
     retry: false,
     mutationFn: async ({ item, rule }: Draft) => {
       const next = await api.put<Policy>(path + '/' + encodeURIComponent(item.key), {
-        ...(branchId ? { branchId } : {}), revision: item.revision, rule,
+        ...(branchId ? { branchId, expectedDefaultRevision: item.defaultRevision } : {}), revision: item.revision, rule,
       });
-      if (!next.simulation || next.branchId !== (branchId || null) || !next.items.some(row => row.key === item.key && row.revision > item.revision)) {
-        throw new Error('Kaydedilen kural doğrulanamadı.');
+      const saved = next.items.find(row => row.key === item.key);
+      if (!next.simulation || next.branchId !== (branchId || null) || !saved || saved.revision !== item.revision + 1 ||
+          (branchId && saved.defaultRevision !== item.defaultRevision) ||
+          !matchesRule(branchId ? saved.override : saved.defaultConfigured ? saved.default : null, rule)) {
+        throw new ApiError(502, 'Kaydedilen kural doğrulanamadı. Kuralları yenileyip ödeyen tarafı ve onay koşulunu kontrol edin.');
       }
       return next;
     },
@@ -69,7 +78,9 @@ function Franchise() {
   const close = () => { if (!save.isPending) edit(undefined); };
   const rule = draft?.rule;
   const inherited = draft && (branchId ? draft.item.default : defaults);
-  const conflict = save.error instanceof ApiError && save.error.status === 409;
+  const liveItem = data?.items.find(row => row.key === draft?.item.key);
+  const conflict = (save.error instanceof ApiError && save.error.status === 409) || (!!draft && !save.isPending &&
+    (!liveItem || liveItem.revision !== draft.item.revision || liveItem.defaultRevision !== draft.item.defaultRevision));
   return <Stack spacing={2.5}>
     <Box>
       <Button component={Link} to="/panel/market" startIcon={<ArrowBack />} sx={{ mb: 1 }}>Markete dön</Button>
@@ -164,7 +175,7 @@ function Franchise() {
       </DialogContent>
       <DialogActions>
         <Button onClick={close} disabled={save.isPending}>Vazgeç</Button>
-        {save.isError ? <Button onClick={() => { close(); void result.refetch(); }}>Kuralları yenile</Button> :
+        {save.isError || conflict ? <Button onClick={() => { close(); void result.refetch(); }}>Kuralları yenile</Button> :
           <Button variant="contained" disabled={!writable || save.isPending || result.isFetching}
             onClick={() => save.mutate(draft)}>Kuralı kaydet</Button>}
       </DialogActions>

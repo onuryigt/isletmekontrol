@@ -2,6 +2,7 @@ import { ModelQuote, type SetupWallet, useQuote } from './SetupWallet';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
+import { JPEG_MATTE } from '../../../design/tokens';
 import { useSession } from '../../../lib/session';
 
 type MenuItem = { category: string; name: string; description: string; price: number | null };
@@ -27,7 +28,7 @@ async function canvasFrom(file: File, max: number) {
     canvas.height = Math.round(bitmap.height * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx || !canvas.width || !canvas.height) throw new Error();
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = JPEG_MATTE;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     return { canvas, ctx };

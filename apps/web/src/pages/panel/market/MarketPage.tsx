@@ -17,6 +17,8 @@ import { Alert, Box, Button, Card, CardActionArea, Chip, InputAdornment, Stack, 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { useDs } from '../../../design/ds';
+import { brandColors, darkTokens } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import { MODULES_PATH } from '../../../lib/modules';
 import { can } from '../../../lib/permissions';
@@ -42,6 +44,7 @@ export default function MarketPage() {
 }
 
 function Market() {
+  const ds = useDs();
   const { data: access } = useAccess();
   const { view } = useSession();
   const catalog = useAccountQuery<Catalog>('module-market', '/modules/market');
@@ -111,10 +114,10 @@ function Market() {
         <Button component={Link} to={MODULES_PATH} variant="outlined">Modülleri yönet</Button>
       </Stack>
     </Stack>
-    <Box sx={{ borderRadius: 2, bgcolor: '#112c29', color: '#f5fffb', p: { xs: 2, sm: 2.5 } }}>
+    <Box sx={{ borderRadius: 2, bgcolor: brandColors.ink, color: darkTokens.ink, p: { xs: 2, sm: 2.5 } }}>
       <Stack direction={{ xs: 'column', md: 'row' }} gap={2} alignItems={{ md: 'center' }} justifyContent="space-between">
         <Box>
-          <Typography fontWeight={700} sx={{ color: '#88f7cd' }}>Şube kurulumları</Typography>
+          <Typography fontWeight={700} sx={{ color: brandColors.mint }}>Şube kurulumları</Typography>
           <Typography variant="body2" sx={{ mt: 0.5 }}>
             {!id ? 'Kurulumları görmek için bir şube seçin.' : snapshot
               ? installed.size + ' kurulum · ' + updates.length + ' güncelleme'
@@ -146,7 +149,7 @@ function Market() {
           sx={{ flex: 1 }} onChange={e => setTerm(e.target.value)}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />
         <TextField select label="Kategori" value={category} onChange={e => setCategory(e.target.value)}
-          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} size="small" sx={{ minWidth: 220 }}>
+          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} size="small" sx={{ width: { xs: '100%', sm: 220 } }}>
           <option value="">Tüm kategoriler</option>
           {categories.map(value => <option key={value} value={value}>{value}</option>)}
         </TextField>
@@ -159,13 +162,13 @@ function Market() {
       {matches.map(item => {
         const Icon = icons[item.key] ?? ExtensionOutlined;
         const integration = item.kind === 'integration';
-        return <Card key={item.key} variant="outlined" sx={{ display: 'flex', borderRadius: 2 }}>
+        return <Card key={item.key} variant="outlined" sx={{ display: 'flex', '&:focus-within': { borderColor: ds.accent }, '&:hover': { borderColor: ds.controlLine } }}>
           <CardActionArea aria-label={item.label + ' ayrıntıları'} onClick={() => open(item.key)} sx={{
             display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', p: 2,
-            minHeight: 226, gap: 1.5, overflowWrap: 'anywhere' }}>
+            minHeight: 226, gap: 1.5, overflowWrap: 'anywhere', '&.Mui-focusVisible': { outlineOffset: -3 } }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-              <Box sx={{ bgcolor: integration ? '#cef9eb' : '#e8eafc', color: integration ? '#0c5141' : '#353d83',
-                width: 44, height: 44, borderRadius: 2, display: 'grid', placeItems: 'center', flexShrink: 0 }}><Icon /></Box>
+              <Box sx={{ bgcolor: integration ? ds.accentSoft : ds.surface2, color: integration ? ds.accent : ds.ink,
+                width: 44, height: 44, borderRadius: '10px', display: 'grid', placeItems: 'center', flexShrink: 0 }}><Icon /></Box>
               <Chip size="small" label={status(item)} variant="outlined"
                 color={item.status === 'unverified' || updates.includes(item) ? 'warning' : 'default'} />
             </Stack>

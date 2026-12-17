@@ -11,8 +11,9 @@ import { waitingOpenShifts } from '../lib/availability';
 import { useApprovalSummary, useLeavesToDecide, useMyAckDocuments, useMyAnnouncements, useOpenShiftsToManage, useShiftRequestsToDecide, useUnreadCount } from '../lib/queries';
 import { useAccess, useSession } from '../lib/session';
 import { Banner, ErrorBanner, Loading } from '../ui/components';
+import { BrandMark } from '../ui/BrandMark';
 import { Screen } from '../ui/Screen';
-import { colors, space } from '../ui/theme';
+import { brandColors, colors, radius, space } from '../ui/theme';
 
 export type StaffRoute = '/giris-cikis' | '/vardiya' | '/acik-vardiyalar' | '/musaitlik' | '/gorevler' | '/izin' | '/sayim' | '/prim';
 
@@ -99,26 +100,29 @@ export function HomeScreen() {
         if (manager) void approvals.refetch();
       }}
     >
-      <View style={{ backgroundColor: colors.primary, borderRadius: 16, padding: space(2.5), marginBottom: space(2) }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Text style={{ color: '#fff', fontWeight: '700', flex: 1 }}>{BRAND}</Text>
+      <View style={{ backgroundColor: brandColors.graphite, borderRadius: radius.card, padding: space(2.5), marginBottom: space(2) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', rowGap: space(1) }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexGrow: 1, flexShrink: 1, minWidth: 135 }}>
+            <BrandMark size={28} />
+            <Text style={{ color: colors.card, fontWeight: '700', flexShrink: 1, marginHorizontal: space(1) }}>{BRAND}</Text>
+          </View>
           <Pressable accessibilityRole="button" accessibilityLabel={`Bildirimler, ${unreadCount} okunmamış`} onPress={() => router.push('/bildirimler')} hitSlop={8}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={{ color: '#fff', fontSize: 15 }}>Bildirimler</Text>
+              <Text style={{ color: brandColors.mint, fontSize: 15 }}>Bildirimler</Text>
               {unreadCount > 0 ? (
                 <View style={{ marginLeft: 6, backgroundColor: colors.danger, borderRadius: 999, minWidth: 20, paddingHorizontal: 5, alignItems: 'center' }}>
-                  <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+                  <Text style={{ color: colors.card, fontWeight: '700', fontSize: 12 }}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
                 </View>
               ) : null}
             </View>
           </Pressable>
         </View>
-        <Text accessibilityRole="header" style={{ color: '#fff', fontSize: 22, fontWeight: '700', marginTop: space(2) }}>
+        <Text accessibilityRole="header" style={{ color: colors.card, fontSize: 22, fontWeight: '700', marginTop: space(2) }}>
           {greeting()}
           {firstName ? `, ${firstName}` : ''}
         </Text>
         {access.data ? (
-          <Text style={{ color: '#fff', opacity: 0.9, marginTop: 4 }}>
+          <Text style={{ color: colors.card, opacity: 0.9, marginTop: 4 }}>
             {access.data.account.name} · {access.data.role.name}
           </Text>
         ) : null}
@@ -147,7 +151,7 @@ export function HomeScreen() {
               width: '48.5%',
               minHeight: 140,
               backgroundColor: colors.card,
-              borderRadius: 14,
+              borderRadius: radius.card,
               borderWidth: 1,
               borderColor: colors.border,
               padding: space(2),
@@ -171,7 +175,7 @@ export function HomeScreen() {
             flexDirection: 'row',
             alignItems: 'center',
             backgroundColor: colors.card,
-            borderRadius: 14,
+            borderRadius: radius.card,
             borderWidth: 1,
             borderColor: colors.primary,
             padding: space(2),
@@ -187,7 +191,7 @@ export function HomeScreen() {
           </View>
           {approvalsWaiting ? (
             <View style={{ backgroundColor: colors.danger, borderRadius: 999, minWidth: 24, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' }}>
-              <Text style={{ color: '#fff', fontWeight: '700' }}>{approvalsWaiting > 99 ? '99+' : approvalsWaiting}</Text>
+              <Text style={{ color: colors.card, fontWeight: '700' }}>{approvalsWaiting > 99 ? '99+' : approvalsWaiting}</Text>
             </View>
           ) : null}
         </Pressable>
@@ -201,7 +205,7 @@ export function HomeScreen() {
             flexDirection: 'row',
             alignItems: 'center',
             backgroundColor: colors.card,
-            borderRadius: 14,
+            borderRadius: radius.card,
             borderWidth: 1,
             borderColor: colors.border,
             padding: space(2),
@@ -224,7 +228,7 @@ export function HomeScreen() {
             flexDirection: 'row',
             alignItems: 'center',
             backgroundColor: colors.card,
-            borderRadius: 14,
+            borderRadius: radius.card,
             borderWidth: 1,
             borderColor: colors.border,
             padding: space(2),
@@ -240,7 +244,7 @@ export function HomeScreen() {
           </View>
           {announcementsUnread ? (
             <View style={{ backgroundColor: colors.info, borderRadius: 999, minWidth: 24, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' }}>
-              <Text style={{ color: '#fff', fontWeight: '700' }}>{announcementsUnread > 99 ? '99+' : announcementsUnread}</Text>
+              <Text style={{ color: colors.card, fontWeight: '700' }}>{announcementsUnread > 99 ? '99+' : announcementsUnread}</Text>
             </View>
           ) : null}
         </Pressable>
@@ -254,7 +258,7 @@ export function HomeScreen() {
             flexDirection: 'row',
             alignItems: 'center',
             backgroundColor: colors.card,
-            borderRadius: 14,
+            borderRadius: radius.card,
             borderWidth: 1,
             borderColor: docOverdue ? colors.danger : colors.border,
             padding: space(2),
@@ -272,7 +276,7 @@ export function HomeScreen() {
           </View>
           {docPending ? (
             <View style={{ backgroundColor: docOverdue ? colors.danger : colors.warning, borderRadius: 999, minWidth: 24, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' }}>
-              <Text style={{ color: '#fff', fontWeight: '700' }}>{docPending > 99 ? '99+' : docPending}</Text>
+              <Text style={{ color: colors.card, fontWeight: '700' }}>{docPending > 99 ? '99+' : docPending}</Text>
             </View>
           ) : null}
         </Pressable>
@@ -298,7 +302,7 @@ export function HomeScreen() {
                   flexDirection: 'row',
                   alignItems: 'center',
                   backgroundColor: colors.card,
-                  borderRadius: 14,
+                  borderRadius: radius.card,
                   borderWidth: 1,
                   borderColor: colors.border,
                   padding: space(2),
@@ -312,7 +316,7 @@ export function HomeScreen() {
                 </View>
                 {badge ? (
                   <View style={{ backgroundColor: colors.danger, borderRadius: 999, minWidth: 24, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' }}>
-                    <Text style={{ color: '#fff', fontWeight: '700' }}>{badge > 99 ? '99+' : badge}</Text>
+                    <Text style={{ color: colors.card, fontWeight: '700' }}>{badge > 99 ? '99+' : badge}</Text>
                   </View>
                 ) : null}
               </Pressable>

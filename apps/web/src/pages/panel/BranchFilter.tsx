@@ -22,6 +22,10 @@ export function BranchSelect(props: {
       value={props.value}
       onChange={(e) => props.onChange(e.target.value)}
       required={props.required}
+      slotProps={props.allLabel === undefined ? undefined : {
+        select: { displayEmpty: true },
+        inputLabel: { shrink: true },
+      }}
       fullWidth={props.fullWidth}
       sx={props.fullWidth ? undefined : { minWidth: 220 }}
     >

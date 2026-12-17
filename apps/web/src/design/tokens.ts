@@ -1,13 +1,17 @@
-/**
- * Tasarım dili "Sakin operasyon" renk tokenları (docs/tasarim-dili.md).
- *
- * Bu dosya renk tanımlarının TEK kaynağıdır: bileşenler sabit renk yazmaz,
- * `theme.palette.ds.*` ya da MUI palet adlarını (text.primary, divider…)
- * kullanır. Koyu tema açık temanın ters çevrilmişi değildir; değerler ayrı
- * seçildi ve hepsi metin için 4.5:1 karşıtlığı geçer (design.test.ts).
- */
+/** Marka ve kasa aynı renk ailesini kullanır. Açık yüzeylerde koyu mint
+ * seçilir. Neon mint üzerinde yalnızca koyu yazı kullanılır. */
+export const brandColors = {
+  mint: '#00F5B8',
+  ink: '#062A20',
+  graphite: '#111314',
+  deepMint: '#006E51',
+} as const;
+
+// Saydam görseller JPEG'e çevrilirken zemin, seçili temadan bağımsız kalır.
+export const JPEG_MATTE = '#FFFFFF';
+
 export interface DesignTokens {
-  /** Sayfa zemini (sıcak taş gri). */
+  /** Sayfa zemini. */
   bg: string;
   /** Kart, tablo, menüde seçili öğe. */
   surface: string;
@@ -15,9 +19,11 @@ export interface DesignTokens {
   surface2: string;
   /** Kart kenarı, tablo çizgisi. */
   line: string;
-  /** Input ve ikincil düğme kenarı, toplam satırı çizgisi. */
+  /** Toplam satırı ve grup ayırıcıları. */
   line2: string;
-  /** Ana metin ve birincil düğme zemini. */
+  /** Etkileşimli alan sınırı, zeminde en az 3:1. */
+  controlLine: string;
+  /** Ana metin. */
   ink: string;
   /** İkincil metin. */
   ink2: string;
@@ -46,49 +52,51 @@ export interface DesignTokens {
 }
 
 export const lightTokens: DesignTokens = {
-  bg: '#F6F5F2',
+  bg: '#F3F6F5',
   surface: '#FFFFFF',
-  surface2: '#FAF9F7',
-  line: '#E7E5E0',
-  line2: '#D3D0C9',
-  ink: '#1A1917',
-  ink2: '#5C5A55',
-  ink3: '#6E6B65',
-  accent: '#1F5FBF',
-  accentSoft: '#EAF1FC',
-  series1: '#257DE0',
-  series0: '#9A968E',
-  good: '#0F7A2E',
+  surface2: '#F6F9F8',
+  line: '#DFE6E3',
+  line2: '#C4D0CC',
+  controlLine: '#778782',
+  ink: '#12231F',
+  ink2: '#425A54',
+  ink3: '#536B65',
+  accent: brandColors.deepMint,
+  accentSoft: '#DBF6ED',
+  series1: brandColors.deepMint,
+  series0: '#748580',
+  good: '#196B35',
   goodSoft: '#E6F3E9',
   warn: '#8A5300',
   warnSoft: '#FBF1DA',
   crit: '#B42318',
   critSoft: '#FCEBE9',
-  button: '#1A1917',
+  button: brandColors.deepMint,
   buttonText: '#FFFFFF',
 };
 
 export const darkTokens: DesignTokens = {
-  bg: '#0E0E0D',
-  surface: '#171716',
-  surface2: '#1D1D1B',
-  line: '#2A2927',
-  line2: '#3A3936',
-  ink: '#EDECE8',
-  ink2: '#A6A39C',
-  ink3: '#8D8A84',
-  accent: '#6AA5F5',
-  accentSoft: '#16253D',
-  series1: '#338CED',
-  series0: '#6B6964',
-  good: '#5BC77A',
+  bg: brandColors.graphite,
+  surface: '#1B2022',
+  surface2: '#252C30',
+  line: '#333B3D',
+  line2: '#465152',
+  controlLine: '#788886',
+  ink: '#F8FAFA',
+  ink2: '#C2C9C9',
+  ink3: '#A2ABAB',
+  accent: '#52E2B7',
+  accentSoft: '#173A32',
+  series1: brandColors.mint,
+  series0: '#849592',
+  good: '#86DB8C',
   goodSoft: '#14281A',
   warn: '#E9B04A',
   warnSoft: '#2E240F',
-  crit: '#F27A72',
+  crit: '#FF928B',
   critSoft: '#331816',
-  button: '#EDECE8',
-  buttonText: '#141413',
+  button: brandColors.mint,
+  buttonText: brandColors.ink,
 };
 
 export type ColorMode = 'light' | 'dark';
@@ -133,9 +141,11 @@ export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: 
   CONTRAST: { bg: '#000000', ink: '#FFFFFF', ready: '#FFFF00' },
   BLUE_ORANGE: { bg: '#092d56', ink: '#f9fbff', ready: '#ffae54' },
   WARM: { bg: '#fff2df', ink: '#47200e', ready: '#a63309' },
-  BRAND: { bg: '#043745', ink: '#FFFFFF', ready: '#7CFFED' },
+  BRAND: { bg: brandColors.graphite, ink: darkTokens.ink, ready: brandColors.mint },
 };
-export const POS_KDS_NIGHT = { bg: '#10161D', surface: '#202A36', ink: '#FFFFFF', accent: '#B9DFFF' } as const;
+export const POS_KDS_NIGHT = {
+  bg: darkTokens.bg, surface: darkTokens.surface2, ink: darkTokens.ink, accent: brandColors.mint,
+} as const;
 
 /**
  * Satış ekranı (POS-1) kategori ve ürün düğmesi renkleri: koyu yazıyla değil,
@@ -145,14 +155,7 @@ export const POS_KDS_NIGHT = { bg: '#10161D', surface: '#202A36', ink: '#FFFFFF'
 export const POS_TILE_COLORS = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D28D9', '#0E7490', '#BE185D', '#5C5A55'] as const;
 
 /** Kasa, panelden bağımsız olarak aydınlık ve loş servis alanlarına uyarlanır. */
-export const registerTokens = (mode: ColorMode): DesignTokens => mode === 'dark' ? {
-  ...darkTokens, bg: '#111314', surface: '#1B2022', surface2: '#252C30', line: '#303436', line2: '#43494B',
-  ink: '#F8FAFA', ink2: '#C2C9C9', ink3: '#A2ABAB', button: '#00F5B8', buttonText: '#062A20',
-  accent: '#52E2B7', accentSoft: '#173A32', good: '#52E2B7', goodSoft: '#173A32', series1: '#00F5B8',
-} : {
-  ...lightTokens, bg: '#F3F6F5', surface2: '#F6F9F8', button: '#007759', accent: '#006E51',
-  accentSoft: '#DBF6ED', good: '#007759', goodSoft: '#E0F6ED', series1: '#007759',
-};
+export const registerTokens = (mode: ColorMode): DesignTokens => tokensFor(mode);
 
 export const registerActions = {
   panel: '#1C2529', ink: '#13242D', cash: '#BCEACA', card: '#B9D9FF', payment: '#FFC483',

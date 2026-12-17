@@ -51,7 +51,7 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
   }
   return <Card sx={{p:2}}>
     <Typography variant="h6" component="h3">Şube saha testleri</Typography>
-    <Typography variant="body2" color="text.secondary">Yalnızca deneme ortamında gözlemlediğiniz sonucu seçin. Seçimler şubeye kaydedilir ve destek ekibine görünür. Ayar değişince ilgili testi tekrarlayın.</Typography>
+    <Typography variant="body2" color="text.secondary">Yalnızca deneme ortamında gözlemlediğiniz sonucu seçin. Seçimler şubeye kaydedilir ve destek ekibine görünür. Açık paket kanalları ve kurye ataması için test zorunludur. Ayar değişince ilgili testi tekrarlayın.</Typography>
     <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{my:1.5}} aria-live="polite">
       <Chip label={count('pending')+' bekliyor'}/>
       <Chip label={count('failed')+' sorun'} color={count('failed')?'error':'default'}/>
@@ -69,7 +69,7 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
       <Stack key={row.key} direction={{xs:'column',sm:'row'}} gap={1.5} sx={{py:2,borderTop:1,borderColor:'divider',alignItems:{sm:'center'}}}>
         <Stack sx={{flex:1}}>
           <Typography>{row.title}</Typography>
-          <Typography variant="caption" color="text.secondary">{row.required?'Temel test':'Kullanılıyorsa'}{row.checkedAt?' · '+fmtDateTime(row.checkedAt):''}</Typography>
+          <Typography variant="caption" color="text.secondary">{row.required?'Zorunlu test':'Kullanılıyorsa'}{row.checkedAt?' · '+fmtDateTime(row.checkedAt):''}</Typography>
         </Stack>
         <TextField select label={busy===row.key?'Kaydediliyor':'Sonuç'} value={row.status} disabled={!!busy||!!view}
           error={row.status==='failed'} sx={{minWidth:174}} slotProps={{select:{SelectDisplayProps:{'aria-label':row.title,'aria-labelledby':undefined}}}}

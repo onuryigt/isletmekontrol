@@ -12,6 +12,8 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import TuneIcon from '@mui/icons-material/Tune';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
 import BoltIcon from '@mui/icons-material/Bolt';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -197,21 +199,25 @@ export function TicketPanel({
   const payButton = (m: Method) => {
     const key = keys.get(m.id);
     const tint = m.kind === 'CASH' ? registerActions.cash : m.kind === 'CARD' ? registerActions.card : undefined;
+    const icon = m.kind === 'CASH' ? <PaymentsOutlinedIcon /> : m.kind === 'CARD' ? <CreditCardOutlinedIcon /> : undefined;
     const fast = !!m.fastPayment && !confirmPayment && !(m.kind === 'CASH' && m.showChangeCalculator !== false);
     return (
       <Button key={m.id} variant="outlined" color="inherit"
         disabled={!hasLines || busy || locked || !!payBlocked || (!!offlineHint && !offlineOk?.(m)) || (partlyPaid && remaining === 0)}
         onClick={() => onPay(m)} aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
-        startIcon={fast ? <BoltIcon aria-hidden /> : undefined} aria-keyshortcuts={key}
-        sx={{ minHeight: 44, borderColor: ds.line2, borderRadius: '4px', minWidth: 0, flex: 1, ...ring,
+        startIcon={fast ? <BoltIcon aria-hidden /> : icon} aria-keyshortcuts={key}
+        sx={{ minHeight: 48, px: 1, borderColor: ds.line2, borderRadius: '8px', minWidth: 0, flex: 1, fontWeight: 700, fontSize: 15, ...ring,
+          '& .MuiButton-startIcon': { ml: 0, mr: 0.75 },
+          '& .MuiButton-endIcon': { mr: 0, ml: 0.75 },
+          '@container checkout (max-width: 352px)': { '& .MuiButton-endIcon': { display: 'none' } },
           ...(tint && { '&:enabled': { bgcolor: tint, color: registerActions.ink, borderColor: tint, '&:hover': { filter: 'brightness(0.94)' } } }) }}
         endIcon={key ? <Kbd>{key}</Kbd> : undefined}>
-        <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</Box>
+        <Box component="span" sx={{ lineHeight: 1.18, overflowWrap: 'anywhere' }}>{m.name}</Box>
       </Button>
     );
   };
-  const primary = { minHeight: 48, borderRadius: '4px', fontSize: 16, fontWeight: 700, bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' }, ...ring } as const;
-  const secondary = { minHeight: 48, borderColor: ds.line2, borderRadius: '4px', fontSize: 16, fontWeight: 700, ...ring } as const;
+  const primary = { minHeight: 48, borderRadius: '8px', fontSize: 16, px: 1, fontWeight: 700, bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' }, ...ring } as const;
+  const secondary = { minHeight: 48, borderColor: ds.line2, borderRadius: '8px', fontSize: 16, px: 1, fontWeight: 700, ...ring } as const;
   const sendFirst = !!payBlocked && (!!tableFooter?.basket || !!onSend);
 
   // Yeni eklenen kalem görünür kalsın.
@@ -242,7 +248,7 @@ export function TicketPanel({
       <Box sx={{ display: { xs: 'contents', md: 'flex' }, flexDirection: 'column', minHeight: 0, flex: 1, overflowY: 'auto' }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap' }}>
         <Box sx={{ flex: 1, minWidth: 104 }}>
-          <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 18 }} noWrap>
+          <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
             {title ?? (ticket?.number ? `${t('Adisyon', 'Ticket')} #${ticket.number}` : t('Yeni satış', 'New sale'))}
           </Typography>
           {ticket?.number ? (
@@ -354,7 +360,7 @@ export function TicketPanel({
                     aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
                     sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
                   >
-                    <Typography fontWeight={600} sx={{ lineHeight: 1.25 }}>
+                    <Typography fontWeight={600} sx={{ fontSize: 15, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
                       {l.name}
                       {l.sent && <SentMark />}
                       {l.queued && <QueuedBadge />}
@@ -470,7 +476,10 @@ export function TicketPanel({
       </Box>
 
       </Box>
-      <Box sx={{ flexShrink: 0, maxHeight: { md: '54%' }, overflowY: 'auto', borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, bgcolor: ds.surface2, pb: { xs: 'max(16px, env(safe-area-inset-bottom))', md: 2 } }}>
+      <Box sx={{ flexShrink: 0, containerName: 'checkout', containerType: 'inline-size',
+        '& .MuiButton-root': { borderRadius: '8px' },
+        '@container checkout (max-width: 352px)': { '& .MuiButton-endIcon': { display: 'none' } },
+        maxHeight: { md: '54%' }, overflowY: 'auto', borderTop: `1px solid ${ds.line2}`, px: 2, pt: 1.5, bgcolor: ds.surface2, pb: { xs: 'max(16px, env(safe-area-inset-bottom))', md: 2 } }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ gap: 1, mb: 1 }}>
           <ButtonBase onClick={() => setBreakdownOpen(o => !o)} aria-label={t('Toplam dökümü', 'Total breakdown')}
             aria-expanded={breakdownOpen} aria-controls={breakdownId}
@@ -478,7 +487,9 @@ export function TicketPanel({
             {t('Toplam', 'Total')}
             {breakdownOpen ? <ExpandLessIcon fontSize="small" aria-hidden /> : <ExpandMoreIcon fontSize="small" aria-hidden />}
           </ButtonBase>
-          <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 29, md: 34 }, lineHeight: 1.1 }}>
+          <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 29, md: 34 }, lineHeight: 1.1,
+            textAlign: 'right', overflowWrap: 'anywhere', minWidth: 0,
+            ...(fmtMoney(total).length > 10 && { fontSize: 'clamp(19px, 7.5cqw, 28px)' }) }}>
             {fmtMoney(total)}
           </Typography>
         </Stack>

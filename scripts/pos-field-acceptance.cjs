@@ -61,6 +61,16 @@ async function run() {
     await page.reload();
     await page.getByText('1 sorun',{exact:true}).waitFor();
     console.log('Mobil ve masaüstü yerleşimi, şube kaydı ve yenileme geçti');
+    await visit('/panel/kasa-merkezi?sekme=ajan&sube='+a.branchId);
+    const [agent] = await Promise.all([page.waitForEvent('download'), button('Programı indir').click()]);
+    assert.equal(agent.suggestedFilename(),'kasa-ajani.zip');
+    const archive=readFileSync(await agent.path());
+    assert.equal(archive.readUInt32LE(0),0x04034b50);
+    for (const path of ['bin/kasa-ajani.js','windows/kur.cmd','src/yazdirma/kopru.js']) {
+      assert(archive.includes(Buffer.from('kasa-ajani/'+path)), 'Ajan dosyası eksik '+path);
+    }
+    assert(!archive.includes(Buffer.from('kasa-ajani/test/')));
+    console.log('Panelden kasa ajanı indirme ve arşiv içeriği geçti');
     await visit('/panel/market');
     await page.getByText('0 kurulum · 0 güncelleme',{exact:true}).waitFor();
     await button('Android Caller ID ayrıntıları').click();

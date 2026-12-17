@@ -266,6 +266,13 @@ describe('abonelik ekranı', () => {
     await waitFor(() => expect(api.find('POST', '/billing/cancel')).toHaveLength(1));
   });
 
+  it('yenileme sınırı aşılınca geçmiş ödemeler erişilebilir kalır', async () => {
+    const o = { ...activeOverview(), renewal:null, renewalError:'Yenileme tutarı işlem sınırını aşıyor.' };
+    renderApp('/panel/abonelik', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /billing': o, 'GET /billing/quote': quoteRoute } });
+    expect(await screen.findByText(o.renewalError)).toBeVisible();
+    expect(screen.getByRole('table', { name: 'Ödemeler' })).toBeVisible();
+  });
+
   it('kartın son kullanma tarihini gösterir, yaklaşınca uyarır; fatura kesilmemişse hazırlanıyor der', async () => {
     const o = activeOverview();
     const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();

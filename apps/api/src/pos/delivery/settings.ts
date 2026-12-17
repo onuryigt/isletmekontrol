@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
@@ -50,6 +51,15 @@ export async function staffList(tx: Tx, s: BranchScope) {
   return (await membersWithAccess(tx, s.accountId)).filter(m => m.access.coversBranch('POS_SELL', { id: s.branchId, businessId: s.businessId }))
     .map(m => ({ membershipId: m.membershipId, name: m.fullName }));
 }
+// Same transaction and branch lock as the configuration change. Create a
+// revision even before the first observation so a stale form cannot approve it.
+async function requireRetest(tx: Tx, s: BranchScope, task: string) {
+  await tx.$executeRaw`INSERT INTO pos_field_checks(account_id,branch_id,task,status,revision)
+    VALUES(${s.accountId}::uuid,${s.branchId}::uuid,${task},'pending',1)
+    ON CONFLICT (account_id,branch_id,task) DO UPDATE SET
+      revision=pos_field_checks.revision+1,
+      status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
+}
 export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers) {
   const cfg = await settings(tx, s, true);
   if ('couriers' in dto) {
@@ -59,6 +69,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       where: { branchId: s.branchId, closedAt: null, ...(dto.assign ? { membershipId: { notIn: dto.couriers } } : {}) },
       select: { id: true },
     })) throw new ConflictException('Önce ilgili kuryelerin açık vardiyalarını kapatın.');
+    if (cfg.branch.assign !== dto.assign || !isDeepStrictEqual([...cfg.branch.couriers].sort(), [...dto.couriers].sort()))
+      await requireRetest(tx, s, 'courier');
     cfg.branch = { ...dto, scheduledOrders: dto.scheduledOrders ?? cfg.branch.scheduledOrders };
   } else {
     const defs = await loadMenuDefs(tx, s.businessId, s.branchId, null);
@@ -93,6 +105,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       if (dto.platform !== 'MAXIJETT' && ![10, 15, 20, 30].includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
       const connection = { ...rest, driver, secret };
       if (dto.enabled && !await drivers.provider(s, connection).test()) throw new BadRequestException('Anahtarı ve şube kodunu kontrol edin.');
+      if (marketplaces.includes(dto.platform) && !isDeepStrictEqual(old, json(connection)))
+        await requireRetest(tx, s, dto.platform);
       cfg.platforms[dto.platform] = connection;
     } else {
       if (dto.products.some(item => !defs.items.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
@@ -111,6 +125,7 @@ export async function toggle(tx: Tx, s: BranchScope, platform: string, enabled: 
   const c = cfg.platforms[platform];
   if (!PROVIDERS.includes(platform) || !c) throw new BadRequestException('Önce bağlantı ayarlarını tamamlayın.');
   if (enabled && !await drivers.provider(s, c).test()) throw new BadRequestException('Bağlantı sınaması başarısız.');
+  if (c.enabled !== enabled && marketplaces.includes(platform)) await requireRetest(tx, s, platform);
   c.enabled = enabled;
   return saveSettings(tx, s, cfg);
 }

@@ -125,7 +125,7 @@ export function AttendanceScreen() {
                     borderRadius: 10,
                     borderWidth: 1,
                     borderColor: active ? colors.primary : colors.border,
-                    backgroundColor: active ? '#eef0fc' : '#fff',
+                    backgroundColor: active ? colors.selected : colors.card,
                     marginBottom: space(1),
                   }}
                 >
@@ -176,10 +176,12 @@ export function AttendanceScreen() {
                         style={{
                           paddingVertical: space(1),
                           paddingHorizontal: space(1.5),
+                          minHeight: 48,
+                          justifyContent: 'center',
                           borderRadius: 999,
                           borderWidth: 1,
                           borderColor: active ? colors.primary : colors.border,
-                          backgroundColor: active ? '#eef0fc' : '#fff',
+                          backgroundColor: active ? colors.selected : colors.card,
                           margin: space(0.5),
                         }}
                       >

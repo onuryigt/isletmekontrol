@@ -13,6 +13,7 @@
  * ücretle satılır: `modulePricesKurus`, ör.
  *   BILLING_PRICING_JSON='{"modulePricesKurus":{"SALES":34900}}'
  */
+import { BadRequestException } from '@nestjs/common';
 import { MODULE_KEYS, ModuleKey } from '../modules/modules';
 
 export type BillingPeriodKey = 'MONTHLY' | 'YEARLY';
@@ -81,7 +82,7 @@ const INT_FIELDS: (keyof PricingConfig)[] = [
 export function validatePricing(c: PricingConfig): PricingConfig {
   for (const k of INT_FIELDS) {
     const v = c[k];
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) {
       throw new Error(`Fiyat ayarı hatalı: ${k} sıfır ya da pozitif bir tam sayı olmalı.`);
     }
   }
@@ -97,7 +98,7 @@ export function validatePricing(c: PricingConfig): PricingConfig {
   if (unknownModules.length) throw new Error(`Fiyat ayarı hatalı: bilinmeyen modül ${unknownModules.join(', ')}.`);
   for (const k of MODULE_KEYS) {
     const v = mp[k];
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) {
       throw new Error(`Fiyat ayarı hatalı: modulePricesKurus.${k} sıfır ya da pozitif bir tam sayı olmalı.`);
     }
   }
@@ -119,6 +120,12 @@ export function pricingFromEnv(env: NodeJS.ProcessEnv = process.env): PricingCon
   const unknownKeys = Object.keys(parsed).filter((k) => !(k in DEFAULT_PRICING));
   if (unknownKeys.length) throw new Error(`BILLING_PRICING_JSON bilinmeyen alan: ${unknownKeys.join(', ')}`);
   const p = parsed as Partial<PricingConfig>;
+  // Geçersiz listeyi yaymadan önce reddet. Aksi halde null, [] veya 0
+  // sessizce varsayılan fiyatlarla satışa yol açar.
+  const prices = p.modulePricesKurus;
+  if (prices !== undefined && (!prices || typeof prices !== 'object' || Array.isArray(prices))) {
+    throw new Error('Fiyat ayarı hatalı: modulePricesKurus bir nesne olmalı.');
+  }
   return validatePricing({
     ...DEFAULT_PRICING,
     ...p,
@@ -143,6 +150,23 @@ export function vatOf(c: PricingConfig, netKurus: number): number {
   return Math.round((netKurus * c.vatPercent) / 100);
 }
 
+export class BillingAmountError extends BadRequestException {
+  constructor() {
+    super('KDV dahil abonelik tutarı fatura sınırını aşıyor. Şube sayısını, modülleri veya ödeme dönemini kontrol edin.');
+  }
+}
+
+// Ödeme ve faturanın net, vergi ve toplam sütunları PostgreSQL integer.
+// Tutarlar negatif olamadığından KDV dahil toplam tüm sütunları sınırlar.
+function checkedTaxKurus(c: PricingConfig, net: number): number {
+  const tax = vatOf(c, net);
+  const total = net + tax;
+  if (!Number.isSafeInteger(total) || total > 2_147_483_647) {
+    throw new BillingAmountError();
+  }
+  return tax;
+}
+
 /** Bir modülün aylık ücreti (şube başı × şube sayısı). */
 export function moduleMonthlyNetKurus(c: PricingConfig, module: ModuleKey, branches: number): number {
   return c.modulePricesKurus[module] * branches;
@@ -150,7 +174,7 @@ export function moduleMonthlyNetKurus(c: PricingConfig, module: ModuleKey, branc
 
 /** KDV hariç aylık toplam: temel ücret + seçili modüller. */
 export function totalMonthlyNetKurus(c: PricingConfig, branches: number, modules: readonly ModuleKey[] = []): number {
-  return monthlyNetKurus(c, branches) + modules.reduce((sum, m) => sum + moduleMonthlyNetKurus(c, m, branches), 0);
+  return monthlyNetKurus(c, branches) + [...new Set(modules)].reduce((sum, m) => sum + moduleMonthlyNetKurus(c, m, branches), 0);
 }
 
 export interface QuoteModuleLine {
@@ -184,7 +208,7 @@ export function quote(c: PricingConfig, branches: number, period: BillingPeriodK
   const base = monthlyNetKurus(c, branches);
   const monthly = totalMonthlyNetKurus(c, branches, ordered);
   const net = monthly * periodMonths(c, period);
-  const tax = vatOf(c, net);
+  const tax = checkedTaxKurus(c, net);
   return {
     branches,
     period,
@@ -237,12 +261,16 @@ export function upgradeNetKurus(
   },
 ): number {
   const months = periodMonths(c, args.period);
-  const diff =
-    (totalMonthlyNetKurus(c, args.toBranches, args.toModules ?? []) - totalMonthlyNetKurus(c, args.fromBranches, args.fromModules ?? [])) *
-    months;
+  const target = totalMonthlyNetKurus(c, args.toBranches, args.toModules ?? []) * months;
+  const diff = target - totalMonthlyNetKurus(c, args.fromBranches, args.fromModules ?? []) * months;
   if (diff <= 0) return 0;
+  // Kalan dönem farkı tam dönemden küçüktür. İlk yenileme de faturalanabilmeli.
+  checkedTaxKurus(c, target);
   const total = args.periodEnd.getTime() - args.periodStart.getTime();
   const left = Math.max(0, args.periodEnd.getTime() - Math.max(args.now.getTime(), args.periodStart.getTime()));
   if (total <= 0) return 0;
-  return Math.max(0, Math.round((diff * left) / total));
+  // Yıllık tutar ile milisaniye çarpımı Number'ın tam sayı sınırını aşabilir.
+  // Bölümden önce yarım dönem ekleyerek pozitif yarım kuruşu yukarı yuvarla.
+  const duration = BigInt(total);
+  return Number((BigInt(diff) * BigInt(left) + duration / 2n) / duration);
 }

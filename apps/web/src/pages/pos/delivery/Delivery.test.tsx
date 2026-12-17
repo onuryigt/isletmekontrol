@@ -267,3 +267,24 @@ it('deneme anahtarını yeni platform bağlantısında geçerli göstermez', () 
   expect(screen.getByLabelText('Otomatik kabul')).not.toBeChecked();
   expect(screen.getByLabelText('Bu kanaldan sipariş al')).not.toBeChecked();
 });
+
+it('hazır teslim notu ikinci dokunuşta kalkar, sınıra sığmayan talimat yarım eklenmez', async () => {
+  const { api, post } = setup();
+  post.mockResolvedValue([]);
+  render(<DeliveryScreen {...props} api={api} />);
+  fireEvent.click(await screen.findByText('Telefon siparişi'));
+  const field = await screen.findByLabelText('Teslim notu');
+  const button = screen.getByRole('button',{name:'Zili çalma'});
+  const text = 'x'.repeat(288);
+  fireEvent.change(field, {target:{value:text}});
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(field).toHaveValue(text);
+  fireEvent.change(field, {target:{value:'Arka kapı'}});
+  fireEvent.click(button);
+  expect(field).toHaveValue('Arka kapı · Zili çalma');
+  expect(button).toHaveAttribute('aria-pressed','true');
+  fireEvent.click(button);
+  expect(field).toHaveValue('Arka kapı');
+  expect(post).not.toHaveBeenCalledWith('/orders', expect.anything());
+});

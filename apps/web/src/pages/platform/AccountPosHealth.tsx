@@ -88,7 +88,10 @@ function TerminalReport({ terminal: t, index, checkedAt }: { terminal: Terminal;
   );
 }
 
+const needsCheck = (item: Observation) => item.required && item.status === 'pending' && item.revision > 0;
+
 function FieldReport({ items }: { items?: Observation[] }) {
+  const pending = items?.filter(needsCheck) ?? [];
   const failures = items?.filter(item => item.status === 'failed') ?? [];
   return (
     <Box>
@@ -103,6 +106,12 @@ function FieldReport({ items }: { items?: Observation[] }) {
           })}
         </Stack>
       )}
+      {pending.length > 0 && <Alert severity="info" sx={{ mt: 1 }}>
+        Şubeden güncel sonuç bekleniyor. Bu kontrolleri yeniden doğrulayın.
+        <Box component="ul" sx={{ my: 0.5, pl: 2 }}>
+          {pending.map(item => <li key={item.key}>{item.title}</li>)}
+        </Box>
+      </Alert>}
       {failures.length > 0 && <Alert severity="warning" sx={{ mt: 1 }}>
         Şube ekibiyle başarısız testleri tekrar kontrol edin.
         <Box component="ul" sx={{ my: 0.5, pl: 2 }}>
@@ -204,6 +213,7 @@ const filters = {
   payment: 'Bekleyen ödeme, iptal veya iade',
   print: 'Başarısız baskı',
   field: 'Başarısız saha testi',
+  retest: 'Yeniden doğrulanacak saha testi',
   backlog: 'Baskı kuyruğu',
   release: 'Sürüm raporunda hata',
 };
@@ -217,6 +227,7 @@ function summarize(branches: Branch[]) {
       payment: (branch.paymentPending ?? 0) + (branch.voidPending ?? 0) + (branch.refundPending ?? 0),
       print: branch.printFailed,
       field: branch.field?.filter(item => item.status === 'failed').length ?? 0,
+      retest: branch.field?.filter(needsCheck).length ?? 0,
       backlog: branch.printBacklog,
       release: branch.terminals.filter(t => t.releaseHealth === 'error').length,
     };

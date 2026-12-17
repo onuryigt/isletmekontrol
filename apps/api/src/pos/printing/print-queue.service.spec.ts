@@ -31,3 +31,30 @@ describe('yazdırma kuyruğu zamanlayıcısı', () => {
     ] }]);
   });
 });
+
+describe('köprünün çektiği yazdırma işleri', () => {
+  it.each([199, 200])('%i onay beklerken yanıta girmeyecek fişe zaman aşımı başlatmaz', async (count) => {
+    const old = Array.from({ length: count }, (_, i) => ({ id: String(i), printerId: 'p' }));
+    const pending = [{ id: 'ilk', printerId: 'p' }, { id: 'ikinci', printerId: 'p' }];
+    const assigned = { accountId: 'hesap', branchId: 'şube', bridgeTerminalId: 'köprü', status: 'DISPATCHED' };
+    const findMany = jest.fn().mockResolvedValueOnce(old).mockImplementation(({ where, take }) => {
+      if (where.status === 'PENDING') return pending.slice(0, take);
+      // Başka bir istek de eşzamanlı olarak yeni iş dağıttı.
+      return [...old, ...pending].filter(j => where.id.in.includes(j.id));
+    });
+    const tx = {
+      posPrintJob: { findMany },
+      posPrinter: { findMany: async () => [{ id: 'p' }] },
+    };
+    const db = { run: (_: unknown, run: (tx: unknown) => unknown) => run(tx) };
+    const registry = { get: () => ({}), canPrint: () => true };
+    const service = new PosPrintQueueService(db as never, registry as never, null as never, null as never);
+    const dispatch = jest.spyOn(service, 'dispatch').mockResolvedValue(undefined);
+    const jobs = await service.pullForBridge('hesap', 'şube', 'köprü');
+    expect(findMany.mock.calls[0][0]).toMatchObject({ where: assigned, take: 200 });
+    expect(dispatch.mock.calls.map(c => c[1])).toEqual(count === 199 ? ['ilk'] : []);
+    const ids = [...old, ...pending.slice(0, 200 - count)].map(j => j.id);
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { ...assigned, id: { in: ids } } }));
+    expect(jobs.map(j => j.id)).toEqual(ids);
+  });
+});

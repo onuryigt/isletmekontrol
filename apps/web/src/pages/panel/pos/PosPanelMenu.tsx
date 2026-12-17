@@ -4,6 +4,7 @@ import { Box, Button, ListItemButton, ListItemIcon, ListItemText } from '@mui/ma
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
+import { navigationSelection } from '../../../components/shell/PanelIdentity';
 import { POS_PATHS } from '../../../lib/posPanel';
 import type { NavView } from '../PanelLayout';
 import { POS6_PATHS } from '../../pos/pos6Routes';
@@ -89,7 +90,7 @@ export function PosPanelMenu({ items, en, onNavigate, children }: {
                   <ListItemButton key={item.to} component={NavLink} to={item.to} end={item.end} onClick={onNavigate}
                     sx={{ minHeight: 44, py: 0.5, pl: 2, color: 'text.secondary',
                       '& .MuiListItemIcon-root': { minWidth: 29, color: 'inherit', '& svg': { fontSize: 19 } },
-                      '&.active, &.active:hover': { bgcolor: 'info.light', color: 'info.main', boxShadow: 'none', fontWeight: 650 } }}>
+                      ...navigationSelection }}>
                     <ListItemIcon>{item.icon}</ListItemIcon>
                     <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontSize: 13, fontWeight: 'inherit' } } }} />
                   </ListItemButton>

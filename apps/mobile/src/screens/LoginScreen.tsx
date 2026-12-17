@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { BRAND } from '../config';
 import { useSession } from '../lib/session';
 import { Banner, Button, Card, Field } from '../ui/components';
+import { BrandMark } from '../ui/BrandMark';
 import { Screen } from '../ui/Screen';
 import { colors, space } from '../ui/theme';
 
@@ -34,10 +35,8 @@ export function LoginScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen>
         <View style={{ alignItems: 'center', marginTop: space(6), marginBottom: space(3) }}>
-          <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>İK</Text>
-          </View>
-          <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: '700', marginTop: space(1.5), color: colors.text }}>
+          <BrandMark size={56} />
+          <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: '700', letterSpacing: -0.5, textAlign: 'center', marginTop: space(1.5), color: colors.text }}>
             {BRAND}
           </Text>
           <Text style={{ color: colors.muted, marginTop: 4 }}>Personel girişi</Text>

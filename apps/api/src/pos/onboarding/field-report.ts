@@ -3,7 +3,8 @@ import { IsIn, IsInt, Max, Min } from 'class-validator';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
-import { adminScope } from '../delivery/settings';
+import { marketplaces } from '../delivery/bridge';
+import { adminScope, settings, type Settings } from '../delivery/settings';
 
 const tasks = [
   ['login','Kasayı yeniden açınca doğru şube geldi ve personel kendi PIN’iyle girdi.',true],
@@ -36,7 +37,7 @@ export async function fieldReport(tx:Tx,accountId:string,branchId:string) {
   const rows=await tx.$queryRaw<Result[]>`
     SELECT task AS key,status,revision,checked_at AS "checkedAt" FROM pos_field_checks
     WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid`;
-  return renderReport(rows);
+  return applyFieldScope(renderReport(rows), await settings(tx, {accountId,branchId}));
 }
 
 export async function fieldReports(tx:Tx,accountId:string,branchIds:string[]) {
@@ -55,7 +56,18 @@ export async function fieldReports(tx:Tx,accountId:string,branchIds:string[]) {
 function renderReport(rows:Result[]) {
   return tasks.map(([key,title,required])=>{
     const r=rows.find(row=>row.key===key);
-    return {key,title,required,status:r?.status??'pending',revision:r?.revision??0,checkedAt:r?.checkedAt??null};
+    return {key,title,required,status:r?.status??'pending',revision:r?.revision??0,checkedAt:r?.status==='pending'?null:r?.checkedAt??null};
+  });
+}
+
+function activeTask(key:string, cfg:Settings) {
+  return key==='courier' ? cfg.branch?.assign===true : marketplaces.includes(key) && cfg.platforms?.[key]?.enabled===true;
+}
+
+export function applyFieldScope(rows:ReturnType<typeof renderReport>,cfg:Settings) {
+  return rows.map(row=>{
+    if (!activeTask(row.key,cfg)) return row;
+    return {...row,required:true,...(row.status==='unused'?{status:'pending' as const,checkedAt:null}:{})};
   });
 }
 
@@ -64,6 +76,8 @@ export async function recordField(tx:Tx,access:Access,id:string,dto:FieldDecisio
   const {key,status,revision}=dto;
   if(status==='unused'&&tasks.some(([k,,required])=>k===key&&required))
     throw new BadRequestException('Temel kontroller kapsam dışında bırakılamaz.');
+  if (status==='unused' && activeTask(key,await settings(tx,{accountId,branchId},true)))
+    throw new BadRequestException('Etkin kanal veya kurye ataması kapsam dışında bırakılamaz.');
   // A delayed first write must never overwrite a newer observation from another station.
   const changed=revision===0
     ? await tx.$executeRaw`INSERT INTO pos_field_checks(account_id,branch_id,task,status,revision)

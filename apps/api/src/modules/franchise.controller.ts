@@ -22,6 +22,7 @@ export class Rule {
 }
 
 export class Edit extends Scope {
+  @ValidateIf((_, value) => value !== undefined) @IsInt() @Min(0) @Max(2147483647) expectedDefaultRevision?: number;
   @IsInt() @Min(0) @Max(2147483646) revision!: number;
   @ValidateIf((_, value) => value !== null) @IsObject() @ValidateNested() @Type(() => Rule)
   rule!: Rule | null;
@@ -118,12 +119,16 @@ export async function lockFranchise(tx: Tx, accountId: string, key: ModuleKey) {
 
 /** Caller must authorize, establish tenant context and record an audit event in the same transaction. */
 export async function changeRule(tx: Tx, accountId: string, key: ModuleKey,
-  branchId: string | null, revision: number, rule: Rule | null): Promise<number> {
+  branchId: string | null, revision: number, rule: Rule | null, expectedDefaultRevision?: number): Promise<number> {
   if (!isModuleKey(key)) throw new NotFoundException('Modül bulunamadı.');
   await lockFranchise(tx, accountId, key);
   if (branchId !== null && !(await tx.branch.findFirst({
     where: { id: branchId, accountId, archivedAt: null, business: { archivedAt: null } }, select: { id: true },
   }))) throw new NotFoundException('Şube bulunamadı.');
+  if (branchId && expectedDefaultRevision !== undefined) {
+    const base = (await readRows(tx, accountId, null)).find(row => row.key === key);
+    if ((base?.revision ?? 0) !== expectedDefaultRevision) stale();
+  }
   const payer = rule?.payer ?? null;
   const approval = rule?.approvalRequired ?? null;
   const allowed = rule?.allowed ?? null;
@@ -163,7 +168,7 @@ export class FranchiseController {
     return this.db.run(access, async tx => {
       await lockFranchise(tx, accountId, key);
       const before = (await readRows(tx, accountId, branchId)).find(row => row.key === key && row.branchId === branchId);
-      await changeRule(tx, accountId, key, branchId, revision, rule);
+      await changeRule(tx, accountId, key, branchId, revision, rule, dto.expectedDefaultRevision);
       await audit(tx, access, {
         action: 'module.franchise_policy', entityType: branchId ? 'branch' : 'account', entityId: branchId ?? accountId,
         meta: { key, branchId, revision: revision + 1, previous: readRule(before),

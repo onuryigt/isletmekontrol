@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { isTablet, nativeKeyboardOnly } from './keyboardPolicy';
 import { GuestNameField } from './GuestNameField';
 import { NoteKeyboard } from './NoteKeyboard';
+import { NoteField } from './NoteEditor';
 import { OskProvider } from './OnScreenKeyboard';
 
 function Note({ save, enabled = false, hide = false }: {save: () => void; enabled?: boolean; hide?: boolean}) {
@@ -157,4 +158,25 @@ it('uygulama tercihi açıkken sistem girişini bastırır, yalnız odaklanma il
   expect(field).toHaveAttribute('inputmode','none');
   field.focus();
   expect(screen.queryByLabelText('Not metni')).toBeNull();
+});
+
+it('mutfak notu sınırında hazır talimatı bölmez, tam sığanı kaldırırken serbest metni korur', () => {
+  const preset = 'Acısız';
+  const text = 'a'.repeat(140 - preset.length - 3);
+  const onChange = vi.fn();
+  const view = (value:string) => <NoteField value={value} onChange={onChange} presets={[{id:'1',text:preset}]} />;
+  const {rerender} = render(view(text+'a'));
+  const button = screen.getByRole('button', {name:preset});
+  expect(button).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Sığmayan hazır notlar');
+  fireEvent.click(button);
+  expect(onChange).not.toHaveBeenCalled();
+  rerender(view(text));
+  fireEvent.click(button);
+  const full = text+' · '+preset;
+  expect(onChange).toHaveBeenLastCalledWith(full);
+  rerender(view(full));
+  expect(button).toHaveAttribute('aria-pressed','true');
+  fireEvent.click(button);
+  expect(onChange).toHaveBeenLastCalledWith(text);
 });

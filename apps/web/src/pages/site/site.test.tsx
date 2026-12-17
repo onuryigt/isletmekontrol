@@ -49,9 +49,19 @@ const publicRoutes = {
 };
 
 describe('tanıtım sayfası', () => {
+  it('örnek adisyon yalnızca tarayıcıda değişir',async()=>{
+    const actor=userEvent.setup();
+    renderApp('/',{routes:publicRoutes});
+    const register=within(await screen.findByRole('group',{name:'Örnek kasa'}));
+    expect(register.getByRole('status')).toHaveTextContent('₺275');
+    await actor.click(register.getByRole('button',{name:'Çay ekle'}));
+    expect(register.getByRole('status')).toHaveTextContent('₺310');
+    await actor.click(register.getByRole('button',{name:'Çay azalt'}));
+    expect(register.getByRole('status')).toHaveTextContent('₺275');
+  });
   it('oturumu olmayan ziyaretçi ana sayfada ürünü, özellikleri ve API fiyatını görür', async () => {
     renderApp('/', { routes: publicRoutes });
-    expect(await screen.findByRole('heading', { level: 1, name: /İşletmeleriniz, şubeleriniz ve ekibiniz tek ekranda/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Siparişten\s*gün sonuna,\s*tek ekranda/ })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
     expect(screen.getByRole('heading', { name: 'Birden çok işletme ve şube' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Her kasadan satış' })).toBeInTheDocument();
@@ -78,7 +88,7 @@ describe('tanıtım sayfası', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect((await screen.findAllByText('Ücretsiz deneyin, kart bilgisi istemiyoruz.')).length).toBeGreaterThan(0);
     expect(screen.getByText('Güncel fiyatlar fiyat sayfasında.')).toBeInTheDocument();
-    expect(screen.queryByText(/₺/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tek şube aylık/)).not.toBeInTheDocument();
   });
 
   it('oturum açmış sahip ana adreste paneline gider', async () => {

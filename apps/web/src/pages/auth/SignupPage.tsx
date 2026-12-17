@@ -75,7 +75,7 @@ export function SignupPage() {
       <form onSubmit={submit} noValidate>
         <ErrorAlert error={error} />
         <Stack spacing={2}>
-          <Typography variant="subtitle2" color="text.secondary">
+          <Typography variant="h6" component="h2">
             Siz
           </Typography>
           <TextField label="Ad soyad" autoComplete="name" value={v.fullName} onChange={set('fullName')} error={!!show('fullName')} helperText={show('fullName')} />
@@ -109,7 +109,7 @@ export function SignupPage() {
             error={!!show('password')}
             helperText={show('password') ?? 'En az 8 karakter.'}
           />
-          <Typography variant="subtitle2" color="text.secondary" sx={{ pt: 1 }}>
+          <Typography variant="h6" component="h2" sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
             İşletmeniz
           </Typography>
           <TextField label="İşletme adı" value={v.businessName} onChange={set('businessName')} error={!!show('businessName')} helperText={show('businessName')} />

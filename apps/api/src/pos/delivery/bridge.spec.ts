@@ -62,6 +62,42 @@ describe('Pazaryeri bağlantısı', () => {
     await expect(driver.pullOrders()).rejects.toThrow();
   });
 
+  it.each([
+    { externalId:'S\u00001' },
+    { externalId:'S\ud800' },
+    { note:'Köfte\u0000' },
+    { courier:'OWN' },
+    { courier:'OWN', customerId:itemId },
+    { addressId:itemId },
+    { items:[{ code:'pide', quantity:1, options:[[]] }] },
+    { items:[{ code:'pide', quantity:1, components:[[]] }] },
+    { items:[{ code:'pide', quantity:1, components:[{ slotId:itemId, menuItemId:itemId, options:[[]] }] }] },
+  ])('bozuk kimlik, teslimat veya iç içe seçim varsa tüm paketi reddeder %#', async bad => {
+    const client = new MarketplaceBridge(config(), 'key', async () => response({orders:[order,{...order,externalId:'S2',...bad}]}));
+    await expect(client.pullOrders()).rejects.toMatchObject({status:502});
+  });
+
+  it('bozuk UTF-8 kimlikleri aynı karaktere dönüştürüp içe almaz', async () => {
+    const bytes = Buffer.from(JSON.stringify({ok:true,platform:'GETIR',remoteBranch:'A1',orders:[order]}));
+    bytes[bytes.indexOf('S1')] = 0xff;
+    const client = new MarketplaceBridge(config(), 'key', async () =>
+      new Response(new Uint8Array(bytes), {headers:{'Content-Type':'application/json'}}));
+    await expect(client.pullOrders()).rejects.toMatchObject({status:502});
+  });
+
+  it('gel-al, adresli teslimat, Türkçe not ve bileşen seçeneklerini korur', async () => {
+    const options = [{optionId:itemId, quantity:1}];
+    const components = [{slotId:itemId,menuItemId:itemId,options}];
+    const signed = {...order,courier:'OWN',customerId:itemId,addressId:itemId,
+      items:[{code:'pide',quantity:1,note:'Soğansız 🫓',components,options}]};
+    const client = new MarketplaceBridge(config(), 'key', async () => response({
+      orders:[signed,{...order,orderType:'TAKEAWAY',courier:'OWN',externalId:'S2'}],
+    }));
+    const [delivery,pickup] = await client.pullOrders();
+    expect(delivery.order.items).toMatchObject([{menuItemId:itemId,note:'Soğansız 🫓',components,options}]);
+    expect(pickup.order.orderType).toBe('TAKEAWAY');
+  });
+
   it('JSON alan sırası değişirse tekrardır, mağaza veya sepet değişirse çakışmadır', async () => {
     const reversed = Object.fromEntries(Object.entries(order).reverse());
     const replies = [order, reversed, { ...order, paymentChannel: 'CASH' }];

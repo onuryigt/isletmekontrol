@@ -10,6 +10,7 @@
     "dev:api": "npm run start:dev -w apps/api",
     "dev:web": "npm run dev -w apps/web",
     "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "test:units": "node scripts/unit-acceptance.mjs",
     "test": "npm test -w apps/api && npm test -w apps/web",
     "build": "npm run build -w apps/api && npm run build -w apps/web"
   },

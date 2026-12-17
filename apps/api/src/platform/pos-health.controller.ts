@@ -9,7 +9,7 @@ import { bridgeMode, marketplaces } from '../pos/delivery/bridge';
 import { PROVIDERS } from '../pos/delivery/delivery.dto';
 import { deliveryDemoEnabled } from '../pos/delivery/drivers';
 import { defaults, type Settings } from '../pos/delivery/settings';
-import { fieldReports } from '../pos/onboarding/field-report';
+import { applyFieldScope, fieldReports } from '../pos/onboarding/field-report';
 import { CurrentPlatformAdmin, type PlatformActor, PlatformOnly } from './decorators';
 import { platformAudit } from './platform-audit';
 
@@ -115,7 +115,7 @@ async function diagnostics(tx: Tx, accountId: string) {
     };
     const total = counts();
     return {
-      branchId, name, businessName: business.name, field: fields.get(branchId),
+      branchId, name, businessName: business.name, field: applyFieldScope(fields.get(branchId) ?? [], cfg),
       terminals: terminals.filter(here).map(t => {
         const bridge = bridges.find(b => here(b) && b.terminalId === t.id);
         const releaseSeenAt = contact(t.pairedAt, now, t.releaseSeenAt);
