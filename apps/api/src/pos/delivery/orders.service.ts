@@ -1,3 +1,4 @@
+import { clearReceipts, verifyReceipts } from './marketplace-receipts';
 import { cancellationReason, cancelledIds, rememberCancellations, wasCancelled, afterCancellation } from './marketplace-cancellations';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, PosDelivery } from '@prisma/client';
@@ -78,7 +79,7 @@ export class OrdersService {
     const stopped = await cancelledIds(tx, ctx, platform, current.remoteBranch, incoming.orders.map(r=>r.externalId));
     const orders = incoming.orders.filter(o=>!stopped.has(o.externalId));
     const known = await tx.posExternalOrder.findMany({
-      where: { branchId: ctx.branchId, platform, externalId: { in: orders.map(r => r.externalId) } },
+      where: { accountId: ctx.accountId, branchId: ctx.branchId, platform, externalId: { in: orders.map(r => r.externalId) } },
       select: { externalId: true, raw: true },
     });
     const fresh = orders.filter(o => {
@@ -87,6 +88,8 @@ export class OrdersService {
       assertSameOrder(duplicate.raw, o.raw);
       return false;
     });
+    // A terminal must still honor earlier server observations after watch is disabled.
+    await verifyReceipts(tx, ctx, platform, current.remoteBranch, fresh);
     // Commit the ticket before any remote action. Only its first importer may
     // attempt automatic approval. A repeated poll must never retry approval.
     const batch = current.autoAccept ? fresh.slice(0, 1) : fresh;
@@ -98,6 +101,10 @@ export class OrdersService {
       imported++;
       if (current.autoAccept) approvalId = result.id;
     }
+    // Automatic approval imports only the first new order. Preserve the rest.
+    await clearReceipts(tx, ctx, platform, current.remoteBranch, [
+      ...known.map(row => row.externalId), ...batch.map(order => order.externalId),
+    ]);
     return { imported, duplicates: stopped.size + known.length + batch.length - imported, approvalId };
   }
 
@@ -123,7 +130,10 @@ export class OrdersService {
       const remote = received ?? (await this.drivers.platform(ctx, connection).pullOrders(input))[0];
       if (!remote?.externalId) throw new BadRequestException('Dış sipariş numarası gerekli.');
       const prev = await tx.posExternalOrder.findFirst({ where: { branchId, platform: input.platform, externalId: remote.externalId } });
-      if (prev) return { id: prev.deliveryId, duplicate: true };
+      if (prev) {
+        if (received) assertSameOrder(prev.raw, received.raw);
+        return { id: prev.deliveryId, duplicate: true };
+      }
       dto = { ...remote.order, courier: remote.courier, paymentChannel: remote.paymentChannel };
       external = { platform: input.platform, externalId: remote.externalId, raw: json(remote.raw) };
     } else {
@@ -131,6 +141,7 @@ export class OrdersService {
       if (input.courier === 'PLATFORM') throw new BadRequestException('Platform kuryesi seçilemez.');
     }
     const prev = await tx.posDelivery.findFirst({ where: { branchId, clientOpId: dto.clientOpId } });
+    if (prev && received) throw new ConflictException('Platform siparişi işlem kimliği başka bir siparişte kullanılmış.');
     if (prev) return { id: prev.id, duplicate: true };
     const customer = dto.customerId ? await tx.posCustomer.findFirst({ where: { id: dto.customerId, branchId } }) : null;
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');

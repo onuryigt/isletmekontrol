@@ -1,0 +1,119 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Connection } from './Settings';
+import type { Panel, Platform } from './types';
+
+function mount(overrides: Partial<Platform> = {}, bridgeMode = true) {
+  const c: Platform = {
+    platform: 'GETIR', driver: 'bridge', configured: true, enabled: true, last: null, unmatched: 0,
+    autoAccept: false, minutes: 15, alertMinutes: 10, commissionBp: 0, remoteBranch: 'lab', mappings: [], ...overrides,
+  };
+  const p = { bridgeMode, labels: { [c.platform]: 'Kanal' }, items: [] } as unknown as Panel;
+  const save = vi.fn();
+  const api = { get: vi.fn(), post: vi.fn() };
+  render(<Connection p={p} c={c} save={save} api={api} />);
+  fireEvent.click(screen.getByText('Kanal'));
+  return { save, api };
+}
+const watch = 'Kasa kapalıyken sunucuda takip et';
+const submit = () => fireEvent.click(screen.getByText('Ayarları kaydet'));
+const current = { lastOk: new Date().toISOString(), waiting: 0, conflicts: 0, failed: false };
+
+describe('Şubede kanal bazlı sunucu takibi', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each(['GETIR', 'MIGROS', 'TRENDYOL', 'YEMEKSEPETI'])('%s için varsayılan kapalıdır ve ayrı onayla açılır', platform => {
+    const { save, api } = mount({ platform });
+    expect(screen.getByLabelText(watch)).not.toBeChecked();
+    expect(screen.getByText(/Adisyon açmak için kasada paket servisi açın/)).toBeVisible();
+    submit();
+    expect(save).toHaveBeenCalledWith('/platform', expect.objectContaining({ platform, serverWatch: false }));
+    fireEvent.click(screen.getByLabelText(watch));
+    expect(save).toHaveBeenCalledTimes(1);
+    submit();
+    expect(save).toHaveBeenLastCalledWith('/platform', expect.objectContaining({ platform, serverWatch: true, autoAccept: false }));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it.each([['GETIR', false], ['MAXIJETT', true], ['FUUDY', true]] as const)(
+    'desteklenmeyen kanalda veya deneme sürücüsünde görünmez (%s)', (platform, bridge) => {
+      const { save } = mount({ platform, driver: undefined, serverWatch: true, serverStatus: current }, bridge);
+      expect(screen.queryByLabelText(watch)).toBeNull();
+      expect(screen.queryByText(/Son başarılı kontrol/)).toBeNull();
+      submit();
+      expect(save.mock.calls[0][1]).not.toHaveProperty('serverWatch');
+    });
+
+  it('kanal kapatıldığında sunucu takibini de kapatır ve kaydeder', () => {
+    const { save } = mount({ serverWatch: true });
+    fireEvent.click(screen.getByLabelText('Bu kanaldan sipariş al'));
+    expect(screen.getByLabelText(watch)).toBeDisabled();
+    expect(screen.getByLabelText(watch)).not.toBeChecked();
+    submit();
+    expect(save).toHaveBeenCalledWith('/platform', expect.objectContaining({ enabled: false, serverWatch: false }));
+  });
+
+  it('kapalı bir kanal açıldığında takip için ayrıca seçim ister', () => {
+    const { save } = mount({ enabled: false });
+    expect(screen.getByLabelText(watch)).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Bu kanaldan sipariş al'));
+    expect(screen.getByLabelText(watch)).toBeEnabled();
+    expect(screen.getByLabelText(watch)).not.toBeChecked();
+    submit();
+    expect(save).toHaveBeenCalledWith('/platform', expect.objectContaining({ enabled: true, serverWatch: false }));
+  });
+
+  it('kayıtlı takibi kapatırken durumu ve anahtarları geri göndermez', () => {
+    const { save } = mount({ serverWatch: true, serverStatus: { ...current, failed: true, lastOk: null } });
+    expect(screen.getByLabelText(watch)).toBeChecked();
+    expect(screen.getByText(/Son sunucu kontrolü başarısız/)).toBeVisible();
+    expect(screen.getByText(/henüz doğrulanmadı/)).toBeVisible();
+    fireEvent.click(screen.getByLabelText(watch));
+    submit();
+    expect(save.mock.calls[0][1]).toMatchObject({ serverWatch: false, key: undefined });
+    expect(save.mock.calls[0][1]).not.toHaveProperty('serverStatus');
+  });
+
+  it('iki dakikadan sonra panel açıkken eski sonucu işaretler', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T10:02:00Z'));
+    mount({ serverWatch: true, serverStatus: { ...current, lastOk: '2026-01-01T10:00:00Z' } });
+    expect(screen.queryByText(/2 dakikadan fazla/)).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText(/2 dakikadan fazla/)).toBeVisible();
+  });
+
+  it.each([[1, 0], [0, 2]])('bekleyen veya çakışan kayıt varsa karşılaştırma ister (%i, %i)', (waiting, conflicts) => {
+    mount({ serverWatch: true, serverStatus: { ...current, waiting, conflicts } });
+    expect(screen.getByText(waiting + ' bekleyen sipariş · ' + conflicts + ' çakışma')).toBeVisible();
+    expect(screen.getByText(/platformla karşılaştırın/)).toBeVisible();
+  });
+
+  it('bozuk tarih veya servis hatasındaki hassas değerleri göstermez', async () => {
+    const { api } = mount({ serverWatch: true, serverStatus: { ...current, lastOk: 'secret-value' } });
+    api.post.mockRejectedValueOnce(new Error('secret-value'));
+    fireEvent.click(screen.getByText('Bağlantıyı sına'));
+    expect(await screen.findByText(/Bağlantı doğrulanamadı/)).toBeVisible();
+    expect(screen.queryByText(/secret-value/)).toBeNull();
+  });
+
+  it('yönetim ekranında ilk on kaydın numarası, durumu ve yerel zamanı salt okunur gösterilir', () => {
+    const receivedAt = '2026-01-01T12:13:00Z';
+    const samples = Array.from({ length: 11 }, (_, i) => ({
+      externalId: i === 0 ? 'a'.repeat(64) : 'örnek-' + i, conflict: !i, receivedAt,
+    }));
+    const { save, api } = mount({ serverWatch: true, serverStatus: { ...current, waiting: 10, conflicts: 1, samples } });
+    fireEvent.click(screen.getByText(/Platform sipariş numaraları/));
+    const list = within(screen.getByRole('list', { name: 'Karşılaştırılacak siparişler' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(10);
+    expect(list.getByText(samples[0].externalId)).toHaveStyle({ overflowWrap: 'anywhere' });
+    expect(list.queryByText('örnek-10')).toBeNull();
+    expect(list.getAllByText('Bekliyor')).toHaveLength(9);
+    expect(list.getByText('Çakışma')).toBeVisible();
+    expect(list.getAllByText(new Date(receivedAt).toLocaleString('tr-TR'))).toHaveLength(10);
+    expect(list.queryByRole('button')).toBeNull();
+    expect(list.queryByRole('link')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+});

@@ -1,5 +1,5 @@
 import { NoteKeyboard } from '../NoteKeyboard';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
@@ -49,6 +49,55 @@ export function BranchSettings({ p, save }: SettingsProps) {
   </form>;
 }
 
+function ServerWatch({ channel, saved, active }: { channel: Platform; saved: boolean; active: boolean }) {
+  const status = channel.serverStatus;
+  const last = status?.lastOk ? Date.parse(status.lastOk) : NaN;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const remaining = last + 120_001 - Date.now();
+    setNow(Date.now());
+    if (!Number.isFinite(remaining) || remaining <= 0 || remaining > 120_001) return;
+    const timer = setTimeout(() => setNow(Date.now()), remaining);
+    return () => clearTimeout(timer);
+  }, [last]);
+  const stale = Number.isFinite(last) && now - last > 120_000;
+  const countsValid = !!status && [status.waiting, status.conflicts].every(n => Number.isSafeInteger(n) && n >= 0);
+  const samples = Array.isArray(status?.samples) ? status.samples.slice(0, 10).filter(row =>
+    row && typeof row.externalId === 'string' && row.externalId.trim() && typeof row.conflict === 'boolean') : [];
+  const reconcile = samples.length > 0 || (countsValid && (status.waiting > 0 || status.conflicts > 0));
+  return <div className="stack rule">
+    <label><input key={channel.platform + String(saved) + String(active)} type="checkbox" name="serverWatch"
+      defaultChecked={active && saved} disabled={!active} />Kasa kapalıyken sunucuda takip et</label>
+    {!active && <p className="hint">Sunucu takibi için önce bu kanaldan sipariş alımını açın.</p>}
+    <p className="hint">Kanal açıksa sunucu, kasalar kapalıyken de sipariş numaralarını ve iptalleri kaydeder.
+      Adisyon açmak için kasada paket servisi açın ve siparişi platformdan yeniden alın.</p>
+    {(status || saved) && <div className={status?.failed || stale || reconcile ? 'card warn' : 'hint'} aria-live="polite">
+      <strong>{saved ? 'Kayıtlı ayar · Sunucu takibi açık' : 'Kayıtlı ayar · Sunucu takibi kapalı'}</strong>
+      {status?.failed && <p>Son sunucu kontrolü başarısız. Platform bağlantısını kontrol edin.</p>}
+      {Number.isFinite(last) ? <p>Son başarılı kontrol · {new Date(last).toLocaleString('tr-TR')}</p>
+        : <p>Başarılı bir kontrol henüz doğrulanmadı.</p>}
+      {stale && <p>Son başarılı kontrolün üzerinden 2 dakikadan fazla geçti. Durumu yenileyin.</p>}
+      {countsValid && <p>{status.waiting} bekleyen sipariş · {status.conflicts} çakışma</p>}
+      {reconcile && <p>Kasadaki siparişleri platformla karşılaştırın. Aynı sipariş için ikinci adisyon açmayın.</p>}
+      {samples.length > 0 && <details>
+        <summary>Platform sipariş numaraları · {samples.length} kayıt</summary>
+        <ul aria-label="Karşılaştırılacak siparişler" style={{ padding: 0, margin: 0, listStyle: 'none' }}>
+          {samples.map((sample, index) => {
+            const at = Date.parse(sample.receivedAt);
+            return <li className="rule" key={index} style={{ paddingBlock: 6, minWidth: 0 }}>
+              <div className="row spread">
+                <strong>{sample.conflict ? 'Çakışma' : 'Bekliyor'}</strong>
+                {Number.isFinite(at) && <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString('tr-TR')}</time>}
+              </div>
+              <bdi style={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'normal' }}>{sample.externalId}</bdi>
+            </li>;
+          })}
+        </ul>
+      </details>}
+    </div>}
+  </div>;
+}
+
 export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; api: Client }) {
   const [test, setTest] = useState('');
   const carrier = !!carriers[c.platform];
@@ -56,6 +105,7 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
   const configured = c.configured && (c.driver === 'bridge') === !!usesBridge;
   const enabled = configured && !!c.enabled;
   const [mappings, setMappings] = useState(c.mappings ?? []);
+  const [active, setActive] = useState(enabled);
   const stateLabel = enabled ? (carrier ? 'Servis açık' : 'Sipariş alımı açık') : configured ? 'Bağlı, kapalı' : 'Kurulum gerekli';
   const stateClass = !configured ? 'NONE' : enabled ? 'OPEN' : 'CLOSED';
   return <details className="card p7-admin__connection">
@@ -67,14 +117,17 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
     </summary>
     <form className="stack" onSubmit={submit(f => save('/platform', {
       platform: c.platform, remoteBranch: field(f, 'branch'), key: field(f, 'key') || undefined, enabled: checked(f, 'enabled'),
+      ...(usesBridge ? { serverWatch: checked(f, 'enabled') && checked(f, 'serverWatch') } : {}),
       autoAccept: checked(f, 'auto'), minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp'), mappings,
     }))}>
       {usesBridge && <p className="hint">Her ürünü platform koduyla eşleştirin. Otomatik kabul açıksa siparişler siz onaylamadan aracı servise bildirilir.</p>}
       <p className="hint">{carrier ? (configured ? 'Şubenizin kurye bağlantısını yönetin.' : 'Kurye çağırabilmek için bağlantı bilgilerini kaydedin.') : configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
       <div className="grid p7-admin__toggles">
-        <Check name="enabled" label={carrier ? 'Kurye servisini kullan' : 'Bu kanaldan sipariş al'} value={enabled} />
+        <label><input type="checkbox" name="enabled" checked={active} onChange={e => setActive(e.target.checked)} />
+          {carrier ? 'Kurye servisini kullan' : 'Bu kanaldan sipariş al'}</label>
         {!carrier && <Check name="auto" label="Otomatik kabul" value={configured && !!c.autoAccept} />}
       </div>
+      {usesBridge && <ServerWatch channel={c} active={active} saved={enabled && c.serverWatch === true} />}
       <div className="grid">
         <label>Platform şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
         <label>{usesBridge ? 'Aracı servis test anahtarı' : 'Erişim anahtarı'}<input type="password" autoComplete="new-password" name="key" required={!configured} placeholder={configured ? 'Kayıtlı anahtar korunur' : 'Bağlantı anahtarını girin'} /></label>
@@ -95,7 +148,7 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
       <div className="row p7-admin__actions"><button className="go">Ayarları kaydet</button>
         <button type="button" disabled={!configured} onClick={async () => {
           try { setTest((await api.post<{ ok: boolean }>('/test/' + c.platform, {})).ok ? 'Bağlantı başarılı.' : 'Bağlantı kurulamadı.'); }
-          catch (e) { setTest(errorText(e)); }
+          catch (e) { setTest(usesBridge ? 'Bağlantı doğrulanamadı. Şube kodunu ve anahtarı kontrol edin.' : errorText(e)); }
         }}>Bağlantıyı sına</button><span role="status" aria-live="polite">{test}</span>
       </div>
       <small>Test başarısızsa platform şube kodunu ve erişim bilgisini gözden geçirin. Anahtar alanını boş bırakarak kayıtlı anahtarı koruyabilirsiniz.</small>

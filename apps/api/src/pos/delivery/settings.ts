@@ -9,7 +9,7 @@ import { loadMenuDefs } from '../option-defs';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
-import { Connection, connectionId, DeliveryDrivers, Scope } from './drivers';
+import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
 export type BranchScope = Scope & { businessId: string; timezone: string };
 export interface Settings {
@@ -33,6 +33,9 @@ export async function settings(tx: Tx, s: Scope, lock = false): Promise<Settings
   const cfg = row.settings as unknown as Settings;
   // Existing branches already supported scheduled orders before this switch.
   cfg.branch.scheduledOrders ??= true;
+  for (const channel of Object.values(cfg.platforms ?? {})) {
+    if (channel && typeof channel === 'object') channel.serverWatch ??= false;
+  }
   return cfg;
 }
 export async function saveSettings(tx: Tx, s: Scope, value: Settings) {
@@ -103,16 +106,26 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       rest.mappings = dto.mappings.map(m => ({ ...m, code: m.code.trim() }));
       const driver = bridgeMode() && marketplaces.includes(dto.platform) ? 'bridge' as const : undefined;
       const old = cfg.platforms[dto.platform];
-      if (old && !CARRIERS.includes(dto.platform) &&
-          (old.remoteBranch !== dto.remoteBranch || old.driver !== driver) &&
-          await tx.posDelivery.findFirst({ where: { branchId: s.branchId, channel: dto.platform, completedAt: null }, select: { id: true } })) {
-        throw new ConflictException('Bağlantıyı değiştirmeden önce açık platform siparişlerini tamamlayın.');
+      if (old && !CARRIERS.includes(dto.platform) && (old.remoteBranch !== dto.remoteBranch || old.driver !== driver)) {
+        if (await tx.posDelivery.findFirst({ where: { branchId: s.branchId, channel: dto.platform, completedAt: null }, select: { id: true } })) {
+          throw new ConflictException('Bağlantıyı değiştirmeden önce açık platform siparişlerini tamamlayın.');
+        }
+        if (marketplaces.includes(dto.platform)) {
+          const unresolved = await tx.$queryRaw<{ pending: number }[]>`
+            SELECT 1 AS pending FROM pos_marketplace_receipts
+            WHERE account_id=${s.accountId}::uuid AND branch_id=${s.branchId}::uuid
+              AND platform=${dto.platform} AND remote_branch=${old.remoteBranch} LIMIT 1`;
+          if (unresolved.length) throw new ConflictException('Bağlantıyı değiştirmeden önce bu mağazanın bekleyen sipariş kayıtlarını çözün.');
+        }
       }
       const secret = key ? sealConnectionSecret(connectionId(s, dto.platform) + (driver ? ':bridge' : ''), key)
         : old?.driver === driver ? old?.secret : undefined;
       if (!secret || !dto.remoteBranch.trim()) throw new BadRequestException('Bağlantı anahtarı ve şube kodu gerekli.');
       if (dto.platform !== 'MAXIJETT' && ![10, 15, 20, 30].includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
-      const connection = { ...rest, driver, secret };
+      const connection = { ...rest, driver, secret, serverWatch: dto.serverWatch ?? false };
+      if (connection.serverWatch !== false && !serverWatchEnabled(connection, dto.platform)) {
+        throw new BadRequestException('Sunucudan takip yalnız açık bir yemek platformu test köprüsünde kullanılabilir.');
+      }
       if (dto.enabled && !await drivers.provider(s, connection).test()) throw new BadRequestException('Anahtarı ve şube kodunu kontrol edin.');
       if (marketplaces.includes(dto.platform) && !isDeepStrictEqual(old, json(connection)))
         await requireRetest(tx, s, dto.platform);
@@ -135,6 +148,8 @@ export async function toggle(tx: Tx, s: BranchScope, platform: string, enabled: 
   if (!PROVIDERS.includes(platform) || !c) throw new BadRequestException('Önce bağlantı ayarlarını tamamlayın.');
   if (enabled && !await drivers.provider(s, c).test()) throw new BadRequestException('Bağlantı sınaması başarısız.');
   if (c.enabled !== enabled && marketplaces.includes(platform)) await requireRetest(tx, s, platform);
+  // Reopening a channel must not silently restart background polling.
+  if (!enabled || !c.enabled) c.serverWatch = false;
   c.enabled = enabled;
   return saveSettings(tx, s, cfg);
 }

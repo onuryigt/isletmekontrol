@@ -6,14 +6,25 @@
 
 1. API sunucusunda `DELIVERY_PLATFORM_DRIVER=bridge` ve `DELIVERY_BRIDGE_ORIGIN=https://partner.example` tanımlayın. Örnek adresi kendi güvenilir servisinizle değiştirin. Adres yol, sorgu, kimlik veya son eğik çizgi içermez. Geçerli bir TLS sertifikası gerekir. Çıkış bağlantılarını sunucu tarafında bu servise sınırlayın.
 2. Panelden her kanal için benzersiz, yalnız o mağazaya yetkili köprü anahtarı, mağaza kodu ve ürün kodu eşlemeleri girin. Kodu 1–80 karakterlik ASCII harf, rakam, alt çizgi ve tire ile sınırlandırın. Doğrudan platform parolası kullanmayın. Deneme anahtarları bu sürücüde çalışmaz. Anahtarları sohbete, kaynak koduna veya günlük dosyasına eklemeyin.
-3. Kanal fiyatlarını doğrulayın. İlk kontrolde otomatik kabulü kapalı tutun. Etkinleştirme sırasında sağlık yanıtı doğrulanır. Terminalde oturum açan satış personeli `POST /pos/terminal/delivery/sync/:platform` çağrısıyla siparişleri alır. Sonuç `{imported,duplicates}` ve yeni iptal bildirimi varsa `cancellations` sayısını içerir. Sunucu arka planda bağımsız dinleme yapmaz.
+3. Kanal fiyatlarını doğrulayın. İlk kontrolde otomatik kabulü kapalı tutun. Etkinleştirme sırasında sağlık yanıtı doğrulanır. Terminalde oturum açan satış personeli `POST /pos/terminal/delivery/sync/:platform` çağrısıyla siparişleri alır. Sonuç `{imported,duplicates}` ve yeni iptal bildirimi varsa `cancellations` sayısını içerir. Sunucuda ayrı takip için kanal ayarını açın.
 
 ## Satış sırasında takip
 
 - Panelden **Terminaller → ilgili terminal → Cihaz → Yemek platformu siparişlerini otomatik eşitle** seçeneğini yalnız prova için belirlediğiniz kasa veya sipariş terminalinde açın. Ayar başlangıçta kapalıdır. İşletme ve profil ayarlarından diğer cihazlara yayılmaz. Paket ekranının kendi sorgusu bu ayardan bağımsızdır.
 - Satış veya masa ekranı görünürken açık test kanalları 30 saniyede bir kontrol edilir. Üst şeritte bekleyen ve henüz yerelde kapatılmamış iptal sayıları görünür. Bildirim ödeme işlemini değiştirmez. İptalde hazırlığı durdurun ve paket ekranında kontrol edin. Zil ayrı ayardır. Kanalda otomatik kabul açıksa satış ekranından alınan sipariş de otomatik kabul sürecine girer.
 - Oturum ve yazma yetkisi her istekte denetlenir. `POST /pos/terminal/delivery/watch/:platform` için aynı şube ve kanalda eşzamanlı bir izleme veya son 15 saniye içinde başlayan başarılı bir izleme varsa yanıt `skipped: true` içerir. Bu yanıt platforma ulaşıldığı anlamına gelmez. Başarısız okuma ve yeni iptalden sonra bir sonraki kontrol bekletilmez. Paket ekranındaki `/sync` ayrı sorgu yapabilir. Aynı sipariş anahtarıyla iki adisyon açılmaz.
-- Masaüstü deneme paketlerinde yalnız örnek sipariş sürücüsü var. İzleme provası için ayrı test köprüsü gerekir. Uygulama kapandığında, ekran kilitlendiğinde veya görünür sekme kalmadığında kesintisiz izleme garantisi yoktur. Satışa geçmeden önce oturumdan bağımsız sipariş alımı ve sağlayıcıyla kesinti sonrası karşılaştırma doğrulanmalıdır.
+- Masaüstü deneme paketlerinde yalnız örnek sipariş sürücüsü var. İzleme provası için ayrı test köprüsü gerekir. Bu terminal ayarı yalnızca görünür kasa oturumunu yönetir.
+
+## Kasa kapalıyken sunucuda takip
+
+1. Ayrı test sunucusunda `20270301005000_marketplace_server` göçünü ve uygulama rolü izinlerini uygulayın. API sürekli çalışmalı. Kasa uygulamasını kapatmak yerel sunucuyu da durduruyorsa arka plan takibi çalışmaz.
+2. Paket ayarlarında ilgili test kanalını açıp **Kasa kapalıyken sunucuda takip et** seçeneğini kaydedin. Her kanal ayrı ve varsayılan kapalıdır. Kanalı kapatıp açmak takibi yeniden başlatmaz. Yönetici yetkisi gerekir.
+3. Kasaları kapatın. Test köprüsünde bir örnek sipariş sunun. Paneli yenileyin. Son başarılı kontrol, bekleyen sayısı ve örnek numarayı karşılaştırın. İlk 10 kayıtta çakışmalar önce gösterilir. Ekranda iki dakikadan eski sonuç varsa yenileyin. Hata devam ediyorsa platforma bakın.
+4. Sunucu yalnız sağlık ve sipariş okuması yapar. Takip sırasında şube, mağaza, kanal ve sipariş kimliğini, ilk gözlem zamanını, toplam kuruşu ve içerik özetini saklar. Kabul, kurye çağrısı, ödeme veya mali belge oluşturmaz. Geçerli tam iptal açık kayda yansır ve bekleyen eşleşmeyi kaldırır.
+5. Kasa açıldığında aynı sipariş yeniden sunulmalıdır. İçerik ilk okumayla uyuşursa normal kasa akışı devreye girer. Kanalda otomatik kabul açıksa kasa bu noktada kabul gönderebilir. Farklı içerik 409 ile durur. Boş yanıtta kayıt bekler. Eksik siparişi kendiniz tekrar girmeden önce köprünün aynı siparişi veya iptalini yeniden sunmasını sağlayın. Açık kayıt varken mağaza değiştirilemez.
+6. Sunucu beş saniyede bir sırası gelen en fazla 100 kanalı bulur. Bir süreç en fazla dört kanalı eşzamanlı okur. Normal aralık yaklaşık 30 saniye, yeni iptalden sonraki bekleme en az iki saniyedir. Aynı iş için geçici kilit 30 saniyede sona erer. Ağ isteği sırasında veritabanı bağlantısı tutulmaz. Başarısız sorgu son başarılı zamanı silmez.
+
+**Sınırlar** · Bu prova ortak test köprüsünün tekrar sunma sözleşmesine dayanır. Köprüde hiç görünmeyen veya bir kez gösterilip kaldırılan siparişlerin tam geçmişini çıkaramaz. Sağlayıcı bazında kesinti sonrası geçmiş sorgusu ve performans testleri ayrıca gerekir.
 
 ## HTTPS sözleşmesi
 
@@ -61,7 +72,7 @@ Köprü bir siparişin tümüyle iptal edildiğini doğruladıysa `GET /orders` 
 - En çok 20 benzersiz sipariş kimliği gönderin. Uzunluk 1–100 karakter. Başta veya sonda boşluk ve kontrol karakteri kabul edilmez. Eksik dizi eski sürümle uyumludur.
 - Yeni iptaller diğer siparişlerden önce ayrı olarak kaydedilir. Bozuk bir ürün eşlemesi doğrulanmış iptali engellemez. Geçersiz zarf veya bozuk iptal listesinde değişiklik yapılmaz. Köprü, okunmamış siparişleri ve iptalleri sonraki sorgularda yeniden sunmalıdır. GET isteğini teslim alındı saymayın.
 - Aynı şube, mağaza, kanal ve sipariş kimliğine ait iptal tekrar işlenmez. Bildirim siparişten önce gelirse o siparişin aktarımı durur. Mağaza kodunu ve sipariş kimliğini başka siparişler için yeniden kullanmayın.
-- Bağlantı geri geldiğinde ve paket ekranı veya takibi açık satış ekranı görünür olduğunda yeniden sorgu yapılır. Yeni iptal alındıktan ve pano yenilendikten sonra diğer siparişler için iki saniye içinde bir erken sorgu yapılır. Ardından olağan 30 saniyelik aralığa dönülür. Kapalı uygulamada sunucu kendiliğinden sorgu başlatmaz.
+- Bağlantı geri geldiğinde ve paket ekranı veya takibi açık satış ekranı görünür olduğunda yeniden sorgu yapılır. Yeni iptal alındıktan ve pano yenilendikten sonra diğer siparişler için iki saniye içinde bir erken sorgu yapılır. Ardından olağan 30 saniyelik aralığa dönülür. Sunucunun ayrı takip döngüsü aşağıdaki kanal iznine bağlıdır.
 
 ## Kasada ve mutfakta
 

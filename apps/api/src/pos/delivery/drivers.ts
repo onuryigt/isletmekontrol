@@ -6,11 +6,18 @@ import { terminalSettings } from '../profiles.service';
 import { CARRIERS, PAYMENTS, PlatformDto, PROVIDERS, PullDto } from './delivery.dto';
 import type { CourierRequest, CourierReceipt, CourierService } from './courier';
 export type { CourierService } from './courier';
-import { MarketplaceBridge, bridgeMode } from './bridge';
+import { MarketplaceBridge, bridgeMode, marketplaces } from './bridge';
 import { LABELS } from './workflow';
 
 export type Scope = { accountId: string; branchId: string };
 export type Connection = Omit<PlatformDto, 'key'> & { secret: string; driver?: 'bridge' };
+
+/** Recheck after loading the channel under the branch lock, even for queued polls. */
+export function serverWatchEnabled(c: Connection | undefined | null, platform: string): c is Connection & { driver: 'bridge'; enabled: true; serverWatch: true } {
+  return bridgeMode() && marketplaces.includes(platform) && c?.platform === platform &&
+    c.driver === 'bridge' && c.enabled === true && c.serverWatch === true;
+}
+
 export type RemoteOrder = { total?: number; externalId: string; courier: string; paymentChannel: string; raw: object; order: PullDto };
 export interface DeliveryPlatform {
   test(): Promise<boolean>;

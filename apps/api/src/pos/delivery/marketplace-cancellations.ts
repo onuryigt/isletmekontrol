@@ -19,6 +19,11 @@ export async function rememberCancellations(tx:Tx, scope:Scope, platform:string,
   if (!ids.length) return 0;
   const {accountId,branchId}=scope;
   const inserted=await tx.$queryRaw<{id:string}[]>`
+    WITH cleared AS (
+      DELETE FROM pos_marketplace_receipts
+      WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid
+        AND platform=${platform} AND remote_branch=${store} AND external_id=ANY(${ids}::text[])
+    )
     INSERT INTO pos_marketplace_cancellations(account_id,branch_id,platform,remote_branch,external_id)
     SELECT ${accountId}::uuid,${branchId}::uuid,${platform},${store},unnest(${ids}::text[])
     ON CONFLICT DO NOTHING RETURNING external_id AS id`;

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
@@ -63,6 +63,7 @@ export class PlatformDto {
   @IsOptional() @IsString() @Length(1, 300) key?: string;
   @IsString() @Length(1, 80) remoteBranch!: string;
   @IsBoolean() autoAccept!: boolean;
+  @ValidateIf((_dto, value) => value !== undefined) @IsBoolean() serverWatch?: boolean;
   @IsInt() @Min(5) @Max(60) minutes!: number;
   @IsInt() @Min(1) @Max(180) alertMinutes!: number;
   @IsInt() @Min(0) @Max(10000) commissionBp!: number;

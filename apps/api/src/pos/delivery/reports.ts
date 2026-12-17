@@ -207,11 +207,27 @@ export async function panel(tx: Tx, s: BranchScope) {
   const cfg = await settings(tx, s);
   const defs = await loadMenuDefs(tx, businessId, branchId, null);
   const items = await tx.posMenuItem.findMany({ where: { businessId, active: true, archivedAt: null }, select: { id: true, name: true, imageKey: true } });
+  const runs = bridgeMode() ? await tx.$queryRaw<{
+    platform: string; store: string; samples: { externalId: string; receivedAt: string; conflict: boolean }[]; lastOk: Date | null; failed: boolean; waiting: number; conflicts: number;
+  }[]>`
+    SELECT r.platform,r.remote_branch AS store,r.last_ok AS "lastOk",r.failed,
+      count(q.external_id) FILTER (WHERE NOT q.conflict)::int AS waiting,
+      count(q.external_id) FILTER (WHERE q.conflict)::int AS conflicts,
+      ARRAY(SELECT jsonb_build_object('externalId',x.external_id,'receivedAt',x.received_at,'conflict',x.conflict)
+        FROM pos_marketplace_receipts x
+        WHERE (x.account_id,x.branch_id,x.platform,x.remote_branch)=(r.account_id,r.branch_id,r.platform,r.remote_branch)
+        ORDER BY x.conflict DESC,x.received_at,x.external_id LIMIT 10) AS samples
+    FROM pos_marketplace_runs r LEFT JOIN pos_marketplace_receipts q
+      USING (account_id,branch_id,platform,remote_branch)
+    WHERE r.account_id=${s.accountId}::uuid AND r.branch_id=${branchId}::uuid
+    GROUP BY r.account_id,r.branch_id,r.platform` : [];
   const last = await tx.posExternalOrder.groupBy({ by: ['platform'], where: { branchId }, _max: { createdAt: true } });
   const platforms = PROVIDERS.map(platform => {
     const c = cfg.platforms[platform];
     const { secret, ...safe } = c ?? {};
+    const run = runs.find(r => r.platform === platform && r.store === c?.remoteBranch);
     return {
+      ...(run ? { serverStatus: { lastOk: run.lastOk, failed: run.failed, waiting: run.waiting, conflicts: run.conflicts, samples: run.samples } } : {}),
       ...safe, platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
       unmatched: items.filter(i => !c?.mappings.some(m => m.itemId === i.id)).length
     };
