@@ -449,3 +449,10 @@ Ara kayıt üzerine 65 dosya güncellendi, 10 dosya eklendi. Kalın yazılanlar 
 | `apps/web/src/pages/pos/display` | `CustomerDisplayPage.tsx` |
 | `apps/web/src/pages/pos/kds` | `KdsPage.tsx`, **`TerminalKitchen.tsx`**, **`pos6.test.tsx`**, **`useKitchen.ts`** |
 | `docs` | `pos-6.md`, `pos-devir.md` |
+
+### İşletme logosu ve müşteri ekranı tasarımı
+
+- PIN sayfasında **⋮ → İşletme logosu** ilgili işletmenin panelini açar. Panelde **İşletmeler → Logo** üzerinden de ulaşılır. Değişiklik için panel oturumu ve işletme düzenleme yetkisi gerekir. PNG, JPEG ve WebP için üst sınır 1 MB. Logo PIN ve mutfak ekranında açılışta yüklenir. Dosya okunamazsa giriş çalışmaya devam eder.
+- **Satış ekranı → Müşteri ekranı ve slaytlar → Karşılama ekranı** bölümünde düzen, renk, mesaj, logo görünürlüğü ve medya boyutlandırmasını ayarlayın. Yatay ve dikey ön izlemeden sonra **Tasarımı kaydet** ile tüm işletmeye uygulayın. Şubeye özel medya için slayt eklerken şube kapsamını seçin.
+- Görseller 2 MB, MP4 ve WebM videoları 25 MB ile sınırlıdır. Slayt dosyaları bağlantıyı bilenlere açıktır. Yalnızca tanıtım amaçlı, herkese gösterilebilecek içerik yükleyin. Video sessiz başlar. Oynatılamayan medya atlanır ve bir dakika sonra tekrar denenebilir. Ödemede geçerli karekod önceliklidir.
+- Yayında önce Prisma migration ile nullable customer_display sütununu ekleyin. API ve web istemcisini birlikte güncelleyin. Sunucuda dosya depolama kalıcılığını, yükleme sınırını ve video için HTTP Range desteğini kontrol edin. Saha testinde ikinci monitörde uzun adisyon, karekod süresinin dolması, şube değişimi ve logo kaldırmayı doğrulayın.

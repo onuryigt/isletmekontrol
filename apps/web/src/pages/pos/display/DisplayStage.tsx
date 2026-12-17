@@ -65,7 +65,7 @@ export function DisplayStage({ design, name, logo, slide, onFailure }: {
         {badge && <Box sx={{
           '&:empty': { display: 'none' }, '& > *, & img': { width: '100%', height: '100%', objectFit: 'contain' },
           width: overlay ? '10cqmin' : 'min(85%, 45cqmin)', height: overlay ? '10cqmin' : split ? '16cqmin' : '32cqmin',
-          flexShrink: 0, display: 'grid', placeItems: 'center',
+          flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
         }}>{badge}</Box>}
         <Box>
           <Box sx={{ fontSize: overlay ? '4.2cqmin' : split ? '5cqmin' : '7cqmin', fontWeight: 750, letterSpacing: '-.025em',
