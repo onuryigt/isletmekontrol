@@ -10,7 +10,7 @@ export interface Item {
 }
 export interface Order {
   id: string; number: string; stationId: string; courseName?: string; tableName?: string;
-  ticketNote?: string; waiterName?: string; ageSec: number | null; items: Item[];
+  channel?: string; ticketNote?: string; waiterName?: string; ageSec: number | null; items: Item[];
 }
 interface State {
   screens: { id: string; name: string; stationId: string | null }[];

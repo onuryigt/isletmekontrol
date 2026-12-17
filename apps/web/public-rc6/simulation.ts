@@ -31,16 +31,136 @@ function ticket(b){
 function reject(message,code='DEMO_INVALID',status=422,ticket?){
   return Response.json({message,code,ticket},{status})
 }
+// Demo işlemi önce kopyada doğrulanır. İki adisyon birlikte değişir;
+// geri alma yalnız her iki sürüm de hâlâ aynıysa yapılır.
+function move(t,b){
+  const moves=state.moves??=[]
+  const undoing=b.type==='UNDO_MOVE'||b.type==='UNDO_MERGE'
+  const occupied=tableId=>tickets.filter(x=>x.tableId===tableId&&x.status==='OPEN')
+  if(undoing){
+    const m=moves.find(m=>m.ticketId===t.id && (b.type==='UNDO_MOVE'
+      ? m.type!=='MERGE' && m.eventId===b.eventId
+      : m.type==='MERGE' && m.source.id===b.targetTicketId))
+    if(!m)return reject('Geri alınacak işlem bulunamadı.','POS_UNDO_INVALID',409)
+    if(Date.now()>Date.parse(m.expiresAt))return reject('Geri alma süresi doldu.','POS_UNDO_EXPIRED',409)
+    const src=tickets.find(x=>x.id===m.source.id)
+    const dst=m.target && tickets.find(x=>x.id===m.target.id)
+    if(src?.version!==m.source.version+1 || (m.target&&dst?.version!==m.target.version+1)
+      || (m.source.tableId&&occupied(m.source.tableId).some(x=>x.id!==src.id)))
+      return reject('Adisyon veya masa değişti. İşlem geri alınamıyor.','POS_UNDO_STALE',409)
+    for(const [current,before] of [[src,m.source],[dst,m.target]]){
+      if(!current)continue
+      const restored={...before,version:current.version+1,operations:current.operations}
+      if(m.created&&current===dst)Object.assign(restored,{status:'CANCELLED',closedAt:now(),closedByName:session.staff.name})
+      tickets[tickets.indexOf(current)]=restored
+    }
+    moves.splice(moves.indexOf(m),1)
+    const restored=tickets.find(x=>x.id===t.id)
+    if(b.clientOpId)(restored.operations??=[]).push(b.clientOpId)
+    return {ticket:restored,duplicate:false}
+  }
+  const source=structuredClone(t)
+  const table=tables.find(x=>x.id===b.tableId)
+  if(!b.targetTicketId){
+    if(!table || table.id===t.tableId || b.type==='MERGE')return reject('Başka bir masa seçin.')
+    const others=occupied(table.id)
+    if(others.length)return Response.json({code:'TABLE_OCCUPIED',message:table.name+' masasında açık adisyon var.',tickets:others},{status:409})
+  }
+  let target,created=false
+  if(b.type==='MOVE_TABLE'){
+    Object.assign(t,{tableId:table.id,tableName:table.name,orderType:'DINE_IN'})
+  }else{
+    target=tickets.find(x=>x.id===b.targetTicketId)
+    if(b.targetTicketId&&(!target||target.id===t.id||target.status!=='OPEN'))return reject('Hedef adisyon geçersiz.')
+    if(t.paidTotal||target?.paidTotal||t.split||target?.split)return reject('Ödemeli veya bölünmüş adisyonlarda ürün taşıma ve birleştirme yapılamaz.')
+    const picks=b.type==='MERGE'?t.lines.map(l=>({lineId:l.id})):b.lines
+    if(!picks?.length)return reject('Taşınacak ürün seçin.')
+    const moved=[]
+    const seen=new Set()
+    for(const pick of picks){
+      const row=t.lines.find(x=>x.id===pick.lineId)
+      if(!row||seen.has(row.id))return reject('Ürün seçimini kontrol edin.')
+      seen.add(row.id)
+      const qty=pick.quantity??row.quantity
+      if(!(qty>0&&qty<=row.quantity))return reject('Taşınacak adedi kontrol edin.')
+      if(qty===row.quantity){
+        moved.push(row)
+        t.lines=t.lines.filter(x=>x!==row)
+      }else{
+        if(!Number.isInteger(qty)||!Number.isInteger(row.quantity))return reject('Bu ürünün tamamını taşıyın.')
+        const amount=Math.round(row.total*qty/row.quantity)
+        moved.push({...row,id:id(),quantity:qty,total:amount,displayTotal:amount,...(row.sent?{sentQuantity:qty}:{})})
+        row.quantity-=qty
+        if(row.sent)row.sentQuantity=row.quantity
+        row.total-=amount
+        row.displayTotal=row.total
+      }
+    }
+    if(!target){
+      target=ticket({tableId:table.id}).ticket
+      created=true
+    }
+    if(!t.lines.length)Object.assign(t,{status:'MERGED',mergedIntoId:target.id})
+    const dst=structuredClone(target)
+    dst.lines.push(...moved)
+    if(b.type==='MERGE')dst.guestCount+=t.guestCount
+    dst.lastOrderAt=now()
+    recalculate(dst)
+    tickets[tickets.indexOf(target)]=dst
+  }
+  recalculate(t)
+  if(b.clientOpId)(t.operations??=[]).push(b.clientOpId)
+  tickets[tickets.findIndex(x=>x.id===t.id)]=t
+  const eventId=id(),ticketId=t.mergedIntoId??t.id
+  const minutes=b.type==='MERGE'?data['terminal/ops'].mergeUndoMinutes??30:30
+  const expiresAt=new Date(Date.now()+minutes*60000).toISOString()
+  state.moves=moves.filter(m=>Date.parse(m.expiresAt)>Date.now()&&m.ticketId!==ticketId)
+  state.moves.push({type:b.type,eventId,ticketId,expiresAt,source,target,created})
+  return {ticket:t,duplicate:false,eventId,result:target?{to:{ticketId:target.id,created}}:{},
+    undo:b.type==='MERGE'?undefined:{type:'UNDO_MOVE',eventId,ticketId,expiresAt}}
+}
+
+function itemGroups(t,groups){
+  if(!Array.isArray(groups)||!groups.length)return null
+  const used=new Map(),labels=new Set(),result=[]
+  for(const g of groups){
+    if(!g.label||labels.has(g.label)||!g.lines?.length)return null
+    labels.add(g.label)
+    let amount=0
+    const seen=new Set()
+    for(const part of g.lines){
+      const row=t.lines.find(l=>l.id===part.lineId)
+      if(!row||seen.has(row.id))return null
+      seen.add(row.id)
+      const left=row.quantity-(row.paidQuantity??0)
+      const qty=(used.get(row.id)??0)+part.quantity
+      if(!Number.isFinite(part.quantity)||part.quantity<=0||qty>left)return null
+      used.set(row.id,qty)
+      amount+=Math.round(row.unpaidNet*part.quantity/left)
+    }
+    result.push({label:g.label,lines:g.lines,amount,paid:false})
+  }
+  return {mode:'ITEMS',groups:result}
+}
+
 function pay(t,b){
   const pm=menu.paymentMethods.find(p=>p.id===b.paymentMethodId)
   const mode=b.mode??'FULL',tip=b.tip??0
   let amount=b.amount??t.remaining
   const parts=[]
-  if(mode==='SPLIT'){
+  let splitLabel
+  if(mode==='SPLIT'&&t.split?.mode==='ITEMS'){
+    const group=t.split.groups.find(g=>!g.paid&&g.lines.length===b.lines?.length&&
+      g.lines.every(l=>b.lines.some(x=>x.lineId===l.lineId&&x.quantity===l.quantity)))
+    if(!group)return false
+    splitLabel=group.label
+    group.paid=true
+  }else if(mode==='SPLIT'){
     if(!t.split?.nextShare || t.split.nextShare!==amount)return false
     t.split.paidParts++
+    splitLabel=`Kişi ${t.split.paidParts}/${t.split.parts}`
   }
-  if(mode==='ITEMS'){
+  if(mode==='ITEMS'||(mode==='SPLIT'&&t.split.mode==='ITEMS')){
     let selected=0
     for(const part of b.lines??[]){
       const row=t.lines.find(l=>l.id===part.lineId)
@@ -61,7 +181,7 @@ function pay(t,b){
     !Number.isSafeInteger(tip) || tip<0)return false
   const tendered=pm.kind==='CASH'?(b.tendered??amount+tip):null
   if(tendered!==null && (!Number.isSafeInteger(tendered)||tendered<amount+tip))return false
-  t.payments.push({id:id(),kind:pm.kind,name:pm.name,amount,tip,tendered,parts,mode,
+  t.payments.push({id:id(),kind:pm.kind,name:pm.name,amount,tip,tendered,parts,mode,splitLabel,
     change:tendered===null?0:tendered-amount-tip,status:'SUCCESS',
     createdAt:now(),takenByName:session.staff.name})
   return true
@@ -106,23 +226,28 @@ function command(original,b){
       t.waiterName=data.terminal.staff.find(s=>s.membershipId===b.membershipId)?.name
       break
     case 'SET_NOTE':case 'SET_LINE_NOTE':(l||t).note=b.note;break
+    case 'KITCHEN_READY':
+      for(const row of t.lines.filter(x=>x.sent&&!x.served&&b.lineIds?.includes(x.id)))row.ready=true
+      break
     case 'SEND':case 'RESEND':case 'MARK_SERVED':
       for(const row of t.lines.filter(x=>!b.lineIds||b.lineIds.includes(x.id))){
+        row.sentAt??=now()
         row.sent=true
         row.sentQuantity=row.quantity
         if(b.type==='MARK_SERVED')row.served=true
       }
       break
-    case 'MOVE_TABLE': {
-      const table=tables.find(x=>x.id===b.tableId)
-      if(!table||tickets.some(x=>x.tableId===b.tableId&&x.status==='OPEN'))return reject('Masa kullanılamıyor.')
-      t.tableId=table.id;t.tableName=table.name
-      break
-    }
+    case 'MOVE_TABLE':case 'MOVE_LINES':case 'UNDO_MOVE':case 'MERGE':case 'UNDO_MERGE':
+      return move(t,b)
     case 'DISCARD':case 'CANCEL_TICKET':case 'CANCEL':case 'VOID':
       if(t.paidTotal)return reject('Ödemesi olan adisyon iptal edilemez.')
       t.status='CANCELLED';break
     case 'SET_SPLIT':
+      if(b.split?.mode==='ITEMS'){
+        t.split=itemGroups(t,b.split.groups)
+        if(!t.split)return reject('Kişilerin ürünlerini ve adetleri kontrol edin.')
+        break
+      }
       if(b.split && (b.split.mode!=='EQUAL'||!Number.isInteger(b.split.parts)||b.split.parts<2||b.split.parts>999))return reject('Kişi sayısını kontrol edin.')
       t.split=b.split?{...b.split,paidParts:0}:null;break
     case 'PAY':
@@ -141,6 +266,14 @@ function command(original,b){
     }
     default:return null
   }
+  if(t.split?.mode==='ITEMS'&&(['ADD_ITEM','UPDATE_LINE','SET_QUANTITY','REMOVE_LINE'].includes(b.type)||(b.type==='PAY'&&b.mode!=='SPLIT')))t.split=null
+  const invalid=recalculate(t)
+  if(invalid)return invalid
+  if(b.clientOpId)(t.operations??=[]).push(b.clientOpId)
+  Object.assign(original,t)
+  return {ticket:t,duplicate:false,addedLineIds:b.type==='ADD_ITEM'?[t.lines.at(-1).id]:[]}
+}
+function recalculate(t){
   for(const row of t.lines){
     row.netTotal=row.total
     row.unpaidNet=row.total-(row.paidAmount??0)
@@ -155,13 +288,10 @@ function command(original,b){
   if(t.remaining<0)return reject('Toplam alınan ödemeden düşük olamaz.')
   t.taxTotal=t.lines.reduce((s,l)=>s+Math.round(l.total*l.taxRateBp/(10000+l.taxRateBp)),0)
   t.itemCount=t.lines.reduce((s,l)=>s+l.quantity,0)
-  if(t.split)t.split.nextShare=splitShare(t.remaining,t.split.parts-t.split.paidParts)
+  if(t.split?.mode==='EQUAL')t.split.nextShare=splitShare(t.remaining,t.split.parts-t.split.paidParts)
   if(t.paidTotal>0 && !t.remaining)t.status='PAID'
   if(t.status!=='OPEN'){t.closedAt=now();t.closedByName=session.staff.name}
   t.version++
-  if(b.clientOpId)(t.operations??=[]).push(b.clientOpId)
-  Object.assign(original,t)
-  return {ticket:t,duplicate:false,addedLineIds:b.type==='ADD_ITEM'?[t.lines.at(-1).id]:[]}
 }
 function delivery(k,b,q){
   const invalid = (message:string) => Response.json({code:'DELIVERY',message},{status:400})
@@ -337,7 +467,26 @@ function receipts(q){
     summary:{paidCount:paid.length,total:sum(paid),paidTotal:paid.reduce((s,t)=>s+t.paidTotal,0)},
     rows:rows.slice((page-1)*pageSize,page*pageSize)}
 }
+const streams = new EventTarget()
+export function refreshDemo(){ streams.dispatchEvent(new Event('reconnected')) }
+export function currentOptions(){
+  return { deliveryShortcut:true, ...data['terminal/settings'].settings, ...JSON.parse(sessionStorage.getItem('rc8-options') || '{}') }
+}
+export function saveOptions(options){
+  if(!options.tableSales && !options.quickSales) throw Error('Bir satış yöntemi açık kalmalı.')
+  if(tickets.some(t=>t.status==='OPEN' && !(t.tableId?options.tableSales:options.quickSales))){
+    throw Error('Bu satış türünde açık adisyon var. Önce adisyonu tamamlayın.')
+  }
+  const startPage=!options.tableSales?'QUICK':!options.quickSales?'TABLES':options.startPage
+  sessionStorage.setItem('rc8-options',JSON.stringify({...options,startPage}))
+  streams.dispatchEvent(new Event('settings'))
+}
 function route(k,b,q,method){
+  if(k==='terminal'||k==='terminal/settings'){
+    const config=k==='terminal'?data.terminal.settings:data[k]
+    const next={...config,settings:currentOptions(),version:config.version+(sessionStorage.getItem('rc8-options')||'')}
+    return k==='terminal'?{...data.terminal,settings:next}:next
+  }
   if(k==='receipts')return receipts(q)
   if(k.startsWith('receipts/')){
     const ticket=tickets.find(t=>t.id===k.split('/')[1])
@@ -369,12 +518,20 @@ function route(k,b,q,method){
 export async function fetchDemo(input,init={}){
   const url=new URL(input,location.origin),k=url.pathname.replace(/^\/api\/(pos\/)?/,'')
   const method=init.method||'GET'
+  // Örnek kasada harici yoklama yapmadan cihazın ağ durumunu yansıt.
+  if(method==='HEAD' && k==='/icons/icon.svg')return new Response(null,{status:navigator.onLine===false?503:200,headers:{'content-type':'image/svg+xml'}})
   const b=init.body?JSON.parse(init.body):{}
   if(k==='stream')return new Response(new ReadableStream({start(c){
     const send=()=>c.enqueue(new TextEncoder().encode('event: hello\ndata: {}\n\n'))
     send()
     const timer=setInterval(()=>c.enqueue(new TextEncoder().encode(': demo\n\n')),12000)
-    init.signal?.addEventListener('abort',()=>{clearInterval(timer);c.close()},{once:true})
+    const emit=e=>c.enqueue(new TextEncoder().encode('event: '+e.type+'\ndata: {}\n\n'))
+    for(const type of ['settings','reconnected'])streams.addEventListener(type,emit)
+    init.signal?.addEventListener('abort',()=>{
+      clearInterval(timer)
+      for(const type of ['settings','reconnected'])streams.removeEventListener(type,emit)
+      c.close()
+    },{once:true})
   }}),{headers:{'content-type':'text/event-stream'}})
   const result=route(k,b,url.searchParams,method)
   if(result instanceof Response)return result

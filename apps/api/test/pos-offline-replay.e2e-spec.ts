@@ -76,6 +76,20 @@ describe('POS-10a çevrimdışı kuyruk: yeniden oynatma ve eşitleme', () => {
     await app?.close();
   });
 
+  it('aynı masanın açılışı ve ürün ekleme dört kez eşzamanlı gelirse birer kez işlenir', async () => {
+    const id = randomUUID();
+    const open = openOp({ id, tableId: tableIds[1], offline: true });
+    const add = cmdOp(id, 1, { type: 'ADD_ITEM', menuItemId: cayId, offline: true });
+    const responses = await Promise.all(Array.from({ length: 4 }, () => replay(W(), [open, add])));
+    for (const i of [0, 1]) {
+      expect(responses.map(r => r.results[i].status).sort()).toEqual(['duplicate', 'duplicate', 'duplicate', 'ok']);
+    }
+    const t = await get(id);
+    expect(t.lines).toEqual([expect.objectContaining({ quantity: 1 })]);
+    for (const response of responses) expect(response.results[1].addedLineIds).toEqual([t.lines[0].id]);
+    expect((await eventsOf(id)).map(row => row.type)).toEqual(['OPEN', 'ADD_ITEM']);
+  });
+
   it('aynı komut önce doğrudan, sonra kuyruktan gelirse tek uygulanır (duplicate); çevrimdışı işareti ve cihaz saati olaya yazılır', async () => {
     const t = (await W().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
     const clientAt = new Date(Date.now() - 5 * 60_000).toISOString();

@@ -4,7 +4,7 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
 import { FixedColorMode } from './lib/colorMode';
-import { MODULE_LABEL, moduleBlocking, MODULES_PATH } from './lib/modules';
+import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from './lib/modules';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
 import { EBELGE_READERS, LINE_MATCH_READERS } from './lib/ebelge';
@@ -260,10 +260,10 @@ function OwnerOnly({ children }: { children: ReactNode }) {
  * Yetkisi olmayan menüde görmez; bağlantıyla gelirse panele döner. İzin
  * kapalı bir modüle bağlıysa (ör. satış ve kasa) "modül kapalı" anlatılır.
  */
-function RequirePermission({ permission, children }: { permission: PermissionKey; children: ReactNode }) {
+function RequirePermission({ permission, needsModule, children }: { permission: PermissionKey; needsModule?: ModuleKey; children: ReactNode }) {
   const access = useAccess();
   if (access.isPending) return <Loading />;
-  const module = moduleBlocking(access.data, permission);
+  const module = needsModule && !moduleOn(access.data, needsModule) ? needsModule : moduleBlocking(access.data, permission);
   if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} />;
   if (!can(access.data, permission)) return <Navigate to="/panel" replace />;
   return <>{children}</>;
@@ -397,7 +397,7 @@ export function AppRoutes() {
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
           {posPanelRoutes(RequirePermission)}
-          <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW"><PosPaymentReportsPage /></RequirePermission>} />
+          <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW" needsModule="POS"><PosPaymentReportsPage /></RequirePermission>} />
           <Route path="satis-ekrani/personel-puanlari" element={<RequirePermission permission="POS_MANAGE"><PosStaffPointsPage /></RequirePermission>} />
           <Route path="satis-ekrani/personel-indirimleri" element={<RequirePermission permission="POS_MANAGE"><PosStaffWalletsPage /></RequirePermission>} />
           {pos6PanelRoutes(RequirePermission)}

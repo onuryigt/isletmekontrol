@@ -122,19 +122,22 @@ export function TerminalApp({
   const [route] = useState(() => new URLSearchParams(window.location.search).get('ekran'));
   const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || route === 'masalar' || (settings.startPage === 'TABLES' && !(route === 'hizli' && settings.quickSales))) ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
   // Ayar sonradan gelirse (ilk açılış) açılış sayfası bir kez uygulanır.
+  const [occupied, setOccupied] = useState(false);
+  const appliedStart = useRef(settings.startPage);
   const appliedVersion = useRef(cfg.version);
   useEffect(() => {
     if (appliedVersion.current === cfg.version) return;
     appliedVersion.current = cfg.version;
+    const changed = appliedStart.current !== settings.startPage;
+    appliedStart.current = settings.startPage;
     setView((v) => {
-      if (v.kind === 'sale' && v.ticket) return v; // açık adisyondan atma
-      if (v.kind === 'floor' && !tableSales) return { kind: 'sale', ticket: null, key: ++viewSeq };
-      if (v.kind === 'sale' && !settings.quickSales && tableSales) return { kind: 'floor' };
+      if (v.kind === 'sale' && (v.ticket || occupied)) return v; // açık adisyondan atma
+      if (v.kind === 'floor' && (!tableSales || (changed && settings.startPage === 'QUICK' && settings.quickSales))) return { kind: 'sale', ticket: null, key: ++viewSeq };
+      if (v.kind === 'sale' && (!settings.quickSales || (changed && settings.startPage === 'TABLES')) && tableSales) return { kind: 'floor' };
       return v;
     });
-  }, [cfg.version, tableSales, settings.quickSales]);
+  }, [cfg.version, tableSales, settings.quickSales, settings.startPage, occupied]);
 
-  const [occupied, setOccupied] = useState(false);
   const [startShift, setStartShift] = useState(false);
   useEffect(() => {
     let active = true;
@@ -355,8 +358,8 @@ export function TerminalApp({
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
   const shell = useMemo<PosShell>(
-    () => ({ onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
-    [cfg.role, cfg.can?.manage, status, cfg.bridge],
+    () => ({ deliveryShortcut: settings.deliveryShortcut, onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
+    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.

@@ -550,6 +550,10 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
       if (x && typeof x === 'object') items.push([lbl[k] ?? k, `${x.count ?? 0} kayıt · ${fmtMoney(x.amount ?? 0)}`]);
     }
   } else if (tab === 'payments') {
+    const success = t.SUCCESS as { count?: number; amount?: number } | undefined;
+    if (success?.count && success.count > 0 && typeof success.amount === 'number') {
+      items.push(['Ortalama başarılı ödeme (bahşiş hariç)', fmtMoney(Math.round(success.amount / success.count))]);
+    }
     for (const [k, v] of Object.entries(t)) {
       const x = v as { count?: number; amount?: number; tip?: number };
       if (x && typeof x === 'object') items.push([PAYMENT_STATUS_TEXT[k as keyof typeof PAYMENT_STATUS_TEXT]?.label ?? k, `${x.count ?? 0} ödeme · ${fmtMoney(x.amount ?? 0)}${x.tip ? ` + ${fmtMoney(x.tip)} bahşiş` : ''}`]);

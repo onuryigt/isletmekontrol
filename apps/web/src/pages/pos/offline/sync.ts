@@ -190,6 +190,21 @@ export function backoffMs(attempts: number, base = 1000, max = BACKOFF_MAX_MS): 
 const isApiNotFoundRoute = (err: unknown) => err instanceof ApiError && err.status === 404 && !err.code;
 const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
+/** Eksik toplu yanıtta kuyruk zamanlayıcısız kalmasın. Aynı anahtarlarla yeniden denenecek. */
+function completeReplay(batch: OutboxEntry[], results: ReplayResult[]): boolean {
+  if (!Array.isArray(results) || !results.some(r => r.status !== 'skipped')) return false;
+  return batch.every(e => {
+    const result = results.find(r => r.opId === e.opId);
+    switch (result?.status) {
+      case 'skipped': return true;
+      case 'error': return !!result.error;
+      case 'ok':
+      case 'duplicate': return !!result.ticket;
+      default: return false;
+    }
+  });
+}
+
 export class SyncEngine {
   private known = new Map<string, Ticket>();
   private aliases = new Map<string, string>();
@@ -513,7 +528,7 @@ export class SyncEngine {
         if (this.d.outbox.find(cur.seq) !== cur) continue;
         const oe = toOpError(err);
         // Eski sunucuda kalem çakışması denetimine ve aynı anahtarla gönderime dön.
-        if (isApiNotFoundRoute(err) || (oe.status >= 400 && oe.status < 500 && oe.status !== 401)) {
+        if (isApiNotFoundRoute(err) || (oe.status >= 400 && oe.status < 500 && oe.status !== 401 && oe.status !== 408 && oe.status !== 429)) {
           this.probed.add(cur.opId);
           progressed = true;
         } else if (oe.status === 401) await this.markAuth(cur.membershipId, cur.staffName, err);
@@ -535,15 +550,21 @@ export class SyncEngine {
     try {
       // Gönderimden ÖNCE kalıcı işaret: yanıt kaybolsa / sayfa kapansa da "gönderilmiş olabilir" bilinir.
       const unmarked = fresh.filter((e) => !e.maybeSent).map((e) => e.seq);
-      if (unmarked.length) await this.d.outbox.updateMany(unmarked, () => ({ maybeSent: true }));
+      if (unmarked.length) {
+        const marked = await this.d.outbox.updateMany(unmarked, () => ({ maybeSent: true }));
+        // Başka sekme ürünü sildiyse eski paketi gönderme. Kalan komutların
+        // sürüm sırasını ve geçici kalem bağımlılıklarını yeniden hesapla.
+        if (marked.length !== unmarked.length) return true;
+      }
       for (const e of fresh) this.probed.delete(e.opId);
       if (batch.length > 1 && this.replaySupported) {
         let results: ReplayResult[] | null = null;
         try {
           results = (await this.d.transport.replay(this.replayOps(batch), token!)).results;
+          if (!completeReplay(batch, results)) throw new ApiError(502, 'Sunucu eksik eşitleme yanıtı döndürdü.');
         } catch (err) {
           const oe = toOpError(err);
-          if (oe.status <= 0 || oe.status >= 500 || oe.status === 401) throw err;
+          if (oe.status <= 0 || oe.status >= 500 || oe.status === 401 || oe.status === 408 || oe.status === 429) throw err;
           // Uç yok (eski sunucu) ya da toplu gövde reddedildi: tek tek.
           if (isApiNotFoundRoute(err)) this.replaySupported = false;
         }

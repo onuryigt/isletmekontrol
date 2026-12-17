@@ -507,6 +507,9 @@ export class PosTicketsService {
   async open(ctx: StaffCtx, dto: OpenTicketDto) {
     try {
       return this.announce(ctx, await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+        // Henüz kilitlenecek adisyon yok. Aynı açılışın paralel tekrarını olay
+        // sorgusundan önce sırala, yoksa tekrar yanlışlıkla TABLE_OCCUPIED döner.
+        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-open:${ctx.accountId}:${dto.clientOpId.toLowerCase()}`}, 0))`);
         const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
         if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
         // POS-10a: istemci kimliği başka bir işlemle kullanılmışsa açılmaz (başka hesaptaki kimlik
@@ -1298,6 +1301,16 @@ export class PosTicketsService {
     approver: OpsEnv['approver'] = null,
     after: AfterOps = emptyAfter(),
   ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
+    // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
+    // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
+    // POS-4b: taşıma geri almada öbür adisyon olay kaydından bulunur.
+    const peer = TWO_TICKET_COMMANDS.has(dto.type) ? (dto.targetTicketId ?? (dto.type === 'UNDO_MOVE' ? await undoPeer(tx, id, dto.eventId) : null)) : null;
+    if (peer && peer !== id) {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id IN (${id}::uuid, ${peer}::uuid) ORDER BY id FOR UPDATE`);
+    }
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+    // Beklediğimiz komut aynı işlem olabilir. Kilidi aldıktan sonra kontrol et
+    // ki tekrar, sürüm çakışmasına düşmeden kayıtlı kalem kimliklerini alsın.
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true, payload: true } });
     if (seen) {
       const ticket = ticketView(await this.load(tx, ctx, seen.ticketId));
@@ -1321,14 +1334,6 @@ export class PosTicketsService {
       }
       return { ticket, duplicate: true, ...addedLines(seen) };
     }
-    // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
-    // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
-    // POS-4b: taşıma geri almada öbür adisyon olay kaydından bulunur.
-    const peer = TWO_TICKET_COMMANDS.has(dto.type) ? (dto.targetTicketId ?? (dto.type === 'UNDO_MOVE' ? await undoPeer(tx, id, dto.eventId) : null)) : null;
-    if (peer && peer !== id) {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id IN (${id}::uuid, ${peer}::uuid) ORDER BY id FOR UPDATE`);
-    }
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
     const t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
     if (t.channel && t.channel !== 'QR_ORDER' || (TWO_TICKET_COMMANDS.has(dto.type) && dto.targetTicketId &&

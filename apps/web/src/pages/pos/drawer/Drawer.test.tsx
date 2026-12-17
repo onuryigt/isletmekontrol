@@ -165,3 +165,14 @@ it('D·S6/02 · satışsız istekler süzülür, başarısız istek açılmış 
   expect(screen.getByText('Köprü yok')).toBeVisible();
   expect(screen.queryByText('İlk görevli')).toBeNull();
 });
+
+it('Açık hesabın kalanını ve kasiyerin parçalı ödemelerini bahşişten ayrı gösterir', () => {
+  const payment = { ticket: { number: 1 }, takenByName: 'Ece', createdAt: from, name: 'Kart', amount: 500, tip: 50 };
+  const stats = { from, to, timezone, average: 0, categories: [], staff: [], staffDetail: [], cards: [],
+    open: [{ name: 'Salon', total: 2000, unpaid: 800 }], operations: [],
+    payments: [payment, { ...payment, name: 'Nakit', amount: 700, tip: 0 }] } as unknown as Stats;
+  render(<Report data={stats}/>);
+  expect(screen.getByText(/1 açık adisyon/)).toHaveTextContent('Kalan ₺8,00');
+  fireEvent.click(screen.getByRole('button', { name: 'Personel' }));
+  expect(screen.getByRole('table', { name: 'Kasiyer tahsilatları' })).toHaveTextContent('Ece2₺12,00₺0,50');
+});

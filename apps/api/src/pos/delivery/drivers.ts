@@ -51,9 +51,14 @@ export function normalizeOrder(sample: PullDto, config: Connection): RemoteOrder
   };
 }
 
+// Demo bağlantısı, üretimde mağaza ya da kurye onayı olarak kullanılamaz.
+export function deliveryDemoEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return env.NODE_ENV !== 'production' && (env.DELIVERY_PLATFORM_DRIVER ?? 'fake') === 'fake';
+}
+
 export class FakeProvider implements DeliveryPlatform, CourierService {
   constructor(private config: Connection, private key: string, private log: (id: string, action: string) => void) { }
-  async test() { return !!this.key && !!this.config.remoteBranch.trim() && this.key !== 'hata'; }
+  async test() { return !!this.key.trim() && !!this.config.remoteBranch.trim() && this.key.trim() !== 'hata'; }
   async pullOrders(sample?: PullDto) { return sample ? [normalizeOrder(sample, this.config)] : []; }
   async accept(id: string, minutes: number) { this.log(id, 'approve:' + minutes); }
   async reject(id: string, reason: string) { this.log(id, 'reject:' + reason); }
@@ -93,7 +98,7 @@ export class DeliveryDrivers {
   kitchen: Kitchen = { send: async job => { onCommit(() => this.kitchenJobs.set(job.id, job)); } };
   fiscal: FiscalReceipt = {
     issue: async (id, lines) => {
-      if (!lines.length || lines.some(l => !Number.isInteger(l.taxRateBp))) return false;
+      if (!deliveryDemoEnabled() || !lines.length || lines.some(l => !Number.isInteger(l.taxRateBp))) return false;
       onCommit(() => this.receipts.set(id, lines));
       return true;
     },
@@ -113,7 +118,7 @@ export class DeliveryDrivers {
     return CARRIERS.includes(c.platform) ? this.courier(s, c) : this.platform(s, c);
   }
   private fake(s: Scope, c: Connection) {
-    if (!PROVIDERS.includes(c.platform) || (process.env.DELIVERY_PLATFORM_DRIVER ?? 'fake') !== 'fake') throw new BadRequestException('Sağlayıcı sürücüsü kurulmamış.');
+    if (!PROVIDERS.includes(c.platform) || !deliveryDemoEnabled()) throw new BadRequestException('Sağlayıcı sürücüsü kurulmamış.');
     const scope = connectionId(s, c.platform);
     return new FakeProvider(c, openConnectionSecret<string>(scope, c.secret), (id, action) => onCommit(() => this.actions.push([scope, id, action].join(':'))));
   }

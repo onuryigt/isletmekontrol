@@ -45,6 +45,7 @@ export interface PosSettingsValues {
   selfServiceTable: string;
   tableSales: boolean;
   quickSales: boolean;
+  deliveryShortcut: boolean;
   startPage: 'TABLES' | 'QUICK';
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
   autoLockSec: number;
@@ -109,6 +110,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,
+  deliveryShortcut: true,
   startPage: 'TABLES',
   afterOrder: 'TABLES',
   autoLockSec: 300,
@@ -160,6 +162,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'selfServiceTable', label: 'Self Servis masası', hint: 'Masa adını veya bölüm / masa yazın. Boşsa kısayol gizlenir.', group: 'Masa' },
   { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
   { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
+  { key: 'deliveryShortcut', label: 'Paket servisi kasada göster', hint: 'Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.', group: 'Akış' },
   { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
   { key: 'afterOrder', label: 'Masada "Kaydet" sonrası', group: 'Akış' },
   { key: 'autoLockSec', label: 'Hareketsizlikte PIN ekranına dön', group: 'Akış' },

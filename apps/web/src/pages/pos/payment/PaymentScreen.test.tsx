@@ -386,6 +386,8 @@ describe('ödeme ekranı (POS-5)', () => {
     const list = within(ps).getByRole('list', { name: 'Ödenecek kalemler' });
     await userEvent.click(within(list).getByRole('checkbox', { name: /^Çay,/ }));
     expect(within(ps).getByLabelText('Seçilen')).toHaveTextContent('₺15,00');
+    expect(within(ps).getByText('Bu ödemeden sonra kalan ₺60,00')).toBeInTheDocument();
+    await userEvent.click(within(ps).getByRole('button', { name: 'Yüzde 10 bahşiş' }));
     await userEvent.click(within(ps).getByRole('button', { name: 'Kredi kartı ile öde' }));
     // Kart: onay (terminale gönder) penceresi.
     const dlg = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
@@ -395,6 +397,8 @@ describe('ödeme ekranı (POS-5)', () => {
 
     const cay = await within(list).findByRole('checkbox', { name: 'Çay, ödendi' });
     expect(cay).toBeDisabled();
+    expect(srv.pays()[0]).toMatchObject({ tip: 150 });
+    expect(within(ps).queryByText(/Kartta çekilecek/)).not.toBeInTheDocument();
     expect(within(list).getByText('Ödendi')).toBeInTheDocument();
     expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺60,00');
     // "Tümünü seç" yalnız ödenmemişleri seçer.

@@ -167,8 +167,14 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       fallback = memoryDb();
     },
   );
+  // Satış kuyruğu yazımı mümkünse diske aktarılmadan tamamlanmış sayılmaz.
+  // Yeniden üretilebilen anlık görüntü ve günlükler tarayıcı varsayılanında kalır.
+  const transaction = (s: StoreName, mode: IDBTransactionMode) =>
+    s === 'outbox' && mode === 'readwrite'
+      ? db!.transaction(s, mode, { durability: 'strict' })
+      : db!.transaction(s, mode);
   const withStore = async <T>(s: StoreName, mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> => {
-    const tx = db!.transaction(s, mode);
+    const tx = transaction(s, mode);
     const r = fn(tx.objectStore(s));
     const [value] = await Promise.all([r ? req(r) : Promise.resolve(undefined), txDone(tx)]);
     return value as T | undefined;
@@ -204,14 +210,14 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       if (fallback) return fallback.delete(s, key);
       const keys = Array.isArray(key) ? key : [key];
       if (!keys.length) return;
-      const tx = db!.transaction(s, 'readwrite');
+      const tx = transaction(s, 'readwrite');
       for (const k of keys) tx.objectStore(s).delete(k);
       await txDone(tx);
     },
     async putIfExists<T>(s: StoreName, value: T) {
       await ready;
       if (fallback) return fallback.putIfExists(s, value);
-      const tx = db!.transaction(s, 'readwrite');
+      const tx = transaction(s, 'readwrite');
       const st = tx.objectStore(s);
       const key = (value as Record<string, unknown>)[AUTO_KEY[s]!] as IDBValidKey;
       let wrote = false;
@@ -227,7 +233,7 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
     async swap<T>(s: StoreName, remove: IDBValidKey[], add: T[]) {
       await ready;
       if (fallback) return fallback.swap(s, remove, add);
-      const tx = db!.transaction(s, 'readwrite');
+      const tx = transaction(s, 'readwrite');
       const st = tx.objectStore(s);
       const field = AUTO_KEY[s]!;
       let reqs: IDBRequest<IDBValidKey>[];

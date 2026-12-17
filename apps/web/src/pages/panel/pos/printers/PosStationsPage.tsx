@@ -1,3 +1,4 @@
+import { routeProblem, stationProblem } from './printValidation';
 import { Alert, Button, TextField } from '@mui/material';
 import { useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
@@ -15,6 +16,7 @@ function Stations({ businessId, branchId }: BranchProps) {
   const [id, setId] = useState('');
   const [draft, set] = useState(blank);
   const save = useSave();
+  const problem = stationProblem(draft);
   const reset = () => { setId(''); set(blank); };
   return <>
     <Section title="Hazır istasyonlar">
@@ -33,15 +35,15 @@ function Stations({ businessId, branchId }: BranchProps) {
         <Count label="Hedef (dk)" value={draft.targetMinutes} onChange={targetMinutes => set({ ...draft, targetMinutes })} />
         <Count label="Uyarı (dk)" value={draft.warnMinutes} onChange={warnMinutes => set({ ...draft, warnMinutes })} />
         <Check label="Varsayılan" value={draft.isDefault} onChange={isDefault => set({ ...draft, isDefault })} />
-        <Button variant="contained" disabled={save.busy || !draft.name.trim()} onClick={() => save.run(async a => {
+        <Button variant="contained" disabled={save.busy || !!problem || !draft.name.trim()} onClick={() => save.run(async a => {
           if (id) await a.patch('/pos/stations/' + id, draft);
           else await a.post('/pos/stations', { businessId, ...draft });
           reset();
         })}>Kaydet</Button>
         {id && <Button onClick={reset}>Vazgeç</Button>}
-      </Row>{save.feedback}
+      </Row>{problem && <Alert severity="warning">{problem}</Alert>}{save.feedback}
     </Section>
-    <Routing businessId={businessId} branchId={branchId} stations={stations.data?.stations.filter(s => !s.archived) ?? []} />
+    {stations.data && <Routing businessId={businessId} branchId={branchId} stations={stations.data.stations.filter(s => !s.archived)} />}
   </>;
 }
 
@@ -60,6 +62,9 @@ function Routing({ businessId, branchId, stations }: BranchProps & { stations: S
   const available = printers.data?.filter(p => p.deviceType !== 'LABEL' && !p.archivedAt) ?? [];
   const visible = available.filter(p => p.name.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr')));
   const current = draft ?? (item ? routes.data?.items.find(i => i.menuItemId === id) : routes.data?.categories.find(c => c.menuCategoryId === id)) ?? { stationIds: [], printerIds: [] };
+  const problem = routeProblem(current);
+  const hidden = current.printerIds.filter(id => !available.some(p => p.id === id));
+  const missingStations = current.stationIds.filter(id => !stations.some(s => s.id === id));
   const suggestion = !item && suggestions.data?.categories.find(c => c.menuCategoryId === id);
   const save = useSave();
   return <Section title="Ürün ve kategori yönlendirmesi">
@@ -68,8 +73,8 @@ function Routing({ businessId, branchId, stations }: BranchProps & { stations: S
       <Pick label="Kaynak" options={{ item: 'Ürün', category: 'Kategori' }} value={item ? 'item' : 'category'} onChange={v => { setItem(v === 'item'); select(''); setDraft(undefined); }} />
       <Pick label={item ? 'Ürün' : 'Kategori'} empty="Seçin" options={names(item ? menu.data?.items : menu.data?.categories)} value={id} onChange={v => { select(v); setDraft(undefined); }} />
     </Row>
-    {suggestion && <Alert severity="info" action={suggestion.stationId && <Button onClick={() => setDraft({ ...current, stationIds: [suggestion.stationId] })}>Uygula</Button>}>Öneri · {suggestion.suggested}</Alert>}
-    {id && <>
+    {routes.data && printers.data && suggestion && <Alert severity="info" action={suggestion.stationId && <Button onClick={() => setDraft({ ...current, stationIds: [suggestion.stationId] })}>Uygula</Button>}>Öneri · {suggestion.suggested}</Alert>}
+    {id && routes.data && printers.data && <>
       <Multi label="İstasyonlar" options={names(stations)} value={current.stationIds} onChange={stationIds => setDraft({ ...current, stationIds })} />
       <Row>
         <Button aria-expanded={expanded} onClick={() => expand(!expanded)}>{expanded ? 'Yazıcı seçimini kapat' : 'Yazıcıları seç'}</Button>
@@ -83,7 +88,13 @@ function Routing({ businessId, branchId, stations }: BranchProps & { stations: S
         </Row>
         <Multi label="Şube yazıcıları ve ekranlar" options={names(visible)} value={current.printerIds} onChange={printerIds => setDraft({ ...current, printerIds })} />
       </>}
-      <Button disabled={save.busy || !routes.data} onClick={() => save.run(a => a.put('/pos/routes', { businessId, [item ? 'items' : 'categories']: [{ ...current, [item ? 'menuItemId' : 'menuCategoryId']: id }] }))}>Yönlendirmeyi kaydet</Button>
+      {!!missingStations.length && <Alert severity="warning" action={<Button onClick={() => setDraft({ ...current, stationIds: current.stationIds.filter(id => !missingStations.includes(id)) })}>Bağlantıları kaldır</Button>}>
+        {missingStations.length} istasyon artık etkin değil. Kaydetmeden önce bu bağlantıları kaldırın.
+      </Alert>}
+      {!!hidden.length && <Alert severity="info">Bu şubede listelenmeyen {hidden.length} cihaz bağlantısı korunacak.</Alert>}
+      {problem && <Alert severity="warning">{problem}</Alert>}
+      {draft && !current.stationIds.length && !current.printerIds.length && <Alert severity="warning">Kaydettiğinizde bu seçim için doğrudan yönlendirme kaldırılacak.</Alert>}
+      <Button disabled={save.busy || !!missingStations.length || !draft || !!problem} onClick={() => save.run(a => a.put('/pos/routes', { businessId, [item ? 'items' : 'categories']: [{ ...current, [item ? 'menuItemId' : 'menuCategoryId']: id }] }))}>Yönlendirmeyi kaydet</Button>
     </>}
     {save.feedback}
   </Section>;

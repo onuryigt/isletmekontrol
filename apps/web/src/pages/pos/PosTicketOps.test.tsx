@@ -647,6 +647,8 @@ describe('adisyon işlemleri (POS-4)', () => {
     await userEvent.keyboard('{F6}');
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Masa taşı/ }));
     let pick = await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' });
+    await userEvent.click(await within(pick).findByRole('button', { name: 'Sadece boşlar' }));
+    expect(within(pick).queryByRole('button', { name: /^Masa 2, Açık/ })).not.toBeInTheDocument();
     await userEvent.click(await within(pick).findByRole('button', { name: /^Masa 3, Boş/ }));
     let confirm = await screen.findByRole('dialog', { name: 'Masa taşıma' });
     await userEvent.click(within(confirm).getByRole('button', { name: 'Taşı' }));

@@ -47,6 +47,7 @@ export interface PosSettingsValues {
   tableSales: boolean;
   /** Hızlı (masasız) satış açık mı. */
   quickSales: boolean;
+  deliveryShortcut: boolean;
   /** PIN sonrası açılan sayfa. */
   startPage: 'TABLES' | 'QUICK';
   /** Masada "Kaydet" sonrası: PIN ekranı, masa planı ya da adisyonda kal. */
@@ -137,6 +138,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,
+  deliveryShortcut: true,
   startPage: 'TABLES',
   afterOrder: 'TABLES',
   // POS-1'deki sabit 5 dakikalık hareketsizlik kilidi varsayılan olarak kalır.

@@ -4,6 +4,7 @@
  * anahtarları tutar; değiştirilmeyen ayarın yanında üstteki değer yazar
  * ("İşletmeden: Açık") ve tek düğmeyle üste bırakılır.
  */
+import { applyProfile, profiles } from '../../../lib/registerProfiles';
 import { Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { POS6_PATHS } from '../../pos/pos6Routes';
 import { Fragment, useEffect, useState } from 'react';
@@ -61,6 +62,8 @@ export function SettingsEditor({
   const ds = useDs();
   const known = keys ? new Set(keys) : null;
   const text = PARENT_TEXT[parent];
+  const [selected, setSelected] = useState('');
+  const preset = profiles.find(p => p.id === selected);
   const [query, search] = useState('');
   const [onlyOwn, toggleOwn] = useState(false);
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
@@ -141,6 +144,17 @@ export function SettingsEditor({
 
   return (
     <Stack spacing={3} sx={{ overflowWrap: 'anywhere', '& .MuiTextField-root': { maxWidth: '100%' }, '& button': { minHeight: 44 } }}>
+      <Stack spacing={1} sx={{ p: 2, borderRadius: '12px', border: 1, borderColor: 'divider' }}>
+        <Typography fontWeight={700}>İşletme tipi</Typography>
+        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+          {profiles.map(p => <Button key={p.id} disabled={disabled} aria-pressed={selected === p.id}
+            variant={selected === p.id ? 'contained' : 'outlined'} onClick={() => setSelected(p.id)}>{p.name}</Button>)}
+        </Stack>
+        <Typography variant="body2" color="text.secondary">{preset?.description ?? 'Bir başlangıç seçin veya aşağıdaki ayarları tek tek düzenleyin.'}</Typography>
+        {preset && <Button disabled={disabled} sx={{ alignSelf: 'flex-start' }} onClick={() => {
+          onChange(applyProfile(preset, layer, keys)); setSelected(''); search(''); toggleOwn(true);
+        }}>Taslağa uygula</Button>}
+      </Stack>
       <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" spacing={1}>
         <TextField size="small" type="search" label="Ayar ara" value={query} onChange={e => search(e.target.value)} />
         <FormControlLabel control={<Switch checked={onlyOwn} onChange={(_, v) => toggleOwn(v)} />} label="Yalnız bu düzeyde değişenler" />

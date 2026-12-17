@@ -505,6 +505,9 @@ describe('gider ekranları', () => {
     await user.click(screen.getByRole('tab', { name: 'Tahmini kâr' }));
     expect(await screen.findByText('Bu tablo işletme içi bir tahmindir. Muhasebe kaydı değildir.')).toBeInTheDocument();
     expect(screen.getByText(/Personel maliyetini görme yetkiniz olmadığı için/)).toBeInTheDocument();
+    await user.click(screen.getByText('Hesaplama ayrıntıları'));
+    expect(screen.getByText('Dahil edilmedi')).toBeVisible();
+    expect(screen.getByText('Hesaplanan sonuç').parentElement).toHaveTextContent('₺2.050,00');
     expect(within(screen.getByRole('table', { name: 'Tahmini kâr' })).getByText(/2\.050,00/)).toBeInTheDocument();
     expect(api.find('GET', '/finance/reports/profit')[0].query.get('groupBy')).toBe('day');
     expect(api.find('GET', '/finance/reports/profit')[0].query.get('spread')).toBeNull();

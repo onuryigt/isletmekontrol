@@ -33,6 +33,7 @@ import { useLanguage } from './terminalLanguage';
 import { HandheldSettings } from './Handheld';
 
 export interface PosShell {
+  deliveryShortcut?: boolean;
   /** Önceki adisyonlar ekranı. */
   onDrawer?(view: 'cash' | 'expense' | 'close'): void;
   onHistory?(): void;

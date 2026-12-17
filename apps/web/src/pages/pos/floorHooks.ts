@@ -117,7 +117,7 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     const run = (async () => {
       try {
         // POS-10a: kesikken sunucu yoklanmaz; son bilinen masa planı.
-        if (rt?.offline) throw new TypeError('Çevrimdışı');
+        if (rt?.offline && import.meta.env.VITE_IN_MEMORY_FLOOR !== '1') throw new TypeError('Çevrimdışı');
         const f = await api.floor();
         clockRef.current = serverClock(f.serverNow, Date.now());
         setFloor(f);

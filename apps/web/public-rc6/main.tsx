@@ -1,4 +1,5 @@
 import './install.js'
+import {DemoModules} from './DemoModules'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {BrowserRouter} from 'react-router-dom'
@@ -28,6 +29,7 @@ document.getElementById('reset')!.onclick=()=>{
   if (confirm('Bu sekmedeki örnek siparişler sıfırlansın mı?')) {
     sessionStorage.removeItem('rc6-state')
     sessionStorage.removeItem('rc6-started')
+    sessionStorage.removeItem('rc8-options')
     location.replace('/')
   }
 }
@@ -39,4 +41,4 @@ document.addEventListener('click',e=>{
   else alert('Bu bölüm yalnızca tam test sunucusunda kullanılabilir.')
 })
 window.addEventListener('hashchange',()=> { if (location.hash.startsWith('#/')) location.reload() })
-createRoot(document.getElementById('root')!).render(<BrowserRouter><RegisterWorkspace><PosScreen fetchImpl={fetchDemo} idbFactory={null}/></RegisterWorkspace></BrowserRouter>)
+createRoot(document.getElementById('root')!).render(<BrowserRouter><RegisterWorkspace><DemoModules/><PosScreen fetchImpl={fetchDemo} idbFactory={null}/></RegisterWorkspace></BrowserRouter>)

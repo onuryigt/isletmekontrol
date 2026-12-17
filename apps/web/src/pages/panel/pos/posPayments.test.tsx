@@ -370,6 +370,7 @@ describe('ödeme raporları', () => {
     const table = await screen.findByRole('table', { name: 'Ödemeler' });
     expect(within(table).getByText('Çevrimdışı')).toBeInTheDocument();
     expect(within(table).getByText('Kart: Eşlenecek')).toBeInTheDocument();
+    expect(screen.getByText(/Ortalama başarılı ödeme/).parentElement).toHaveTextContent('₺90,00');
 
     await user.click(screen.getByLabelText('Çevrimdışı'));
     await user.click(await screen.findByRole('option', { name: 'Yalnız çevrimdışı alınanlar' }));

@@ -166,7 +166,7 @@ export function TopBar({
         </Stack>
       )}
       </Box>
-      {online ? (
+      {shell?.deliveryShortcut === false && !deliveries ? null : online ? (
         <TopButton sx={{ bgcolor: ds.accentSoft, color: ds.accent, borderRadius: '8px', '&:hover': { bgcolor: ds.surface2 } }} href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<Badge color="warning" badgeContent={deliveries} max={99}><LocalShippingOutlinedIcon /></Badge>} label={t('Paket servis', 'Delivery')} />
       ) : (
         // POS-10a: paket servis ve platform siparişleri internet ister (kesikken açılmaz).

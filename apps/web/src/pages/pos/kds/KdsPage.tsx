@@ -10,6 +10,7 @@ export function KdsPage() {
 }
 
 const labels: Record<string, string> = { SENT: 'Sırada', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Servis edildi', VOIDED: 'İptal' };
+const channels: Record<string, string> = { DINE_IN: 'Masa', QUICK: 'Hızlı satış', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket' };
 const pickerSlots = { select: { MenuProps: { sx: { '& .MuiMenuItem-root': { minHeight: 48 } } } } };
 
 function KitchenNote({ label, text }: { label: string; text: string }) {
@@ -23,6 +24,8 @@ function Kitchen() {
   const [station, setStation] = useState('');
   const [screen, setScreen] = useState('');
   const [done, setDone] = useState(false);
+  const [channel, setChannel] = useState('');
+  const [lateOnly, setLateOnly] = useState(false);
   const [night, setNight] = useState(() => localStorage.getItem('ik.kds.gece') === '1');
   const [sound, setSound] = useState<boolean>();
   const [individual, setIndividual] = useState(true);
@@ -33,7 +36,16 @@ function Kitchen() {
   const [undo, setUndo] = useState<{ until: number; items: Item[]; before: Item[] }>();
   const now = useClock();
   const { data, error: readError, offline, received, reload, notice, dismiss } = useKitchen(station, done, sound);
-  const visible = !!focus && data?.orders.some(o => o.id === focus.id);
+  const cards = (data?.orders ?? []).filter(o => !channel || o.channel === channel).map(o => {
+    const s = data?.stations.find(s => s.id === o.stationId);
+    const age = o.ageSec === null ? null : o.ageSec + Math.max(0, Math.floor((now - received) / 1000));
+    const late = age !== null && age >= (s?.targetMinutes ?? 10) * 60;
+    const warn = age !== null && age >= (s?.warnMinutes ?? 5) * 60;
+    return { o, s, age, late, warn };
+  });
+  const lateCards = cards.filter(card => card.late);
+  const displayed = !done && lateOnly ? lateCards : cards;
+  const visible = !!focus && displayed.some(({ o }) => o.id === focus.id);
   useEffect(() => {
     if (!focus || !visible) return;
     document.getElementById(focus.id)?.scrollIntoView?.({ block: 'center' });
@@ -103,17 +115,26 @@ function Kitchen() {
     {panel && <Paper id="kds-notifications" sx={{ p: 2, mb: 2, maxHeight: 280, overflow: 'auto' }}>
       <Button onClick={() => setPanel(false)}>Kapat</Button>
       {data?.notifications.map(n => <Button color="error" key={n.itemId} onClick={() => {
+        setChannel(''); setLateOnly(false);
         if (n.kind === 'VOID' && !data.orders.some(o => o.id === n.orderId)) setDone(true);
         setFocus({ id: n.orderId });
       }}>#{n.number} · {n.name} · {n.kind === 'VOID' ? 'İptal' : 'Değişti'} {n.note}</Button>)}
     </Paper>}
     {data?.heldCourses.map(c => <Chip sx={{ mb: 2, mr: 1 }} color="warning" key={c.ticketId + c.courseName} label={'#' + c.ticketNumber + ' · ' + c.courseName + ' bekliyor'} />)}
+    <Stack {...toolbar} alignItems="center" mb={2}>
+      <TextField size="small" select label="Sipariş kanalı" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={channel} onChange={e => setChannel(e.target.value)}>
+        <MenuItem value="">Tüm kanallar</MenuItem>
+        {Object.entries(channels).map(([id, title]) => <MenuItem key={id} value={id}>{title}</MenuItem>)}
+      </TextField>
+      {!done && <Button color="error" aria-pressed={lateOnly} variant={lateOnly ? 'contained' : 'outlined'} onClick={() => setLateOnly(!lateOnly)}>Gecikenler ({lateCards.length})</Button>}
+      {(channel || (!done && lateOnly)) && <Button onClick={() => { setChannel(''); setLateOnly(false); }}>Filtreleri temizle</Button>}
+    </Stack>
+    {data && !!data.orders.length && !displayed.length && <Alert severity="info">Seçili filtrelere uygun sipariş yok.</Alert>}
     {data && !data.orders.length && <Alert severity="info">{done ? 'Tamamlanan sipariş yok.' : 'Bekleyen sipariş yok.'}</Alert>}
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 2, alignItems: 'start' }}>
-      {data?.orders.map(o => {
-        const s = data.stations.find(s => s.id === o.stationId);
-        const age = o.ageSec === null ? null : Math.max(0, o.ageSec + Math.floor((now - received) / 1000));
-        const color = age === null ? 'success.main' : age >= (s?.targetMinutes ?? 10) * 60 ? 'error.main' : age >= (s?.warnMinutes ?? 5) * 60 ? 'warning.main' : 'primary.main';
+      {displayed.map(({ o, s, age, late, warn }) => {
+        const color = age === null ? 'success.main' : late ? 'error.main' : warn ? 'warning.main' : 'primary.main';
+        const queued = o.items.filter(i => i.status === 'SENT');
         const active = o.items.filter(i => ['SENT', 'PREPARING'].includes(i.status));
         const ready = o.items.filter(i => i.status === 'READY');
         return <Paper key={o.id} id={o.id} aria-current={focus?.id === o.id || undefined} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus?.id === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
@@ -121,7 +142,8 @@ function Kitchen() {
             <Typography component="h2" variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>#{o.number} {o.tableName}</Typography>
             {age !== null && <Typography variant="h6" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}
           </Stack>
-          {[s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
+          {warn && <Chip size="small" sx={{ mr: 1 }} color={late ? 'error' : 'warning'} label={late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
+          {[o.channel && channels[o.channel], s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
           {o.ticketNote && <KitchenNote label="Sipariş notu" text={o.ticketNote} />}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
             {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'error.contrastText', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
@@ -139,7 +161,7 @@ function Kitchen() {
           </Box>)}
           <Stack {...toolbar} mt={1}>
             {!!active.length && <>
-              <Button disabled={!!pending} onClick={() => mark(active, 'PREPARING')}>Hazırlamaya başla</Button>
+              {!!queued.length && <Button disabled={!!pending} onClick={() => mark(queued, 'PREPARING')}>Hazırlamaya başla</Button>}
               <Button disabled={!!pending} variant="contained" onClick={() => mark(active, 'READY')}>Tümü hazır</Button>
             </>}
             {!!ready.length && <Button disabled={!!pending} onClick={() => mark(ready, 'SERVED')}>Hazırları servis et</Button>}

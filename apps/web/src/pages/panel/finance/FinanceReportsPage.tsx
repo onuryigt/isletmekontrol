@@ -655,6 +655,26 @@ const STAFF_NOTE: Record<ProfitReport['staffCostStatus'], string | null> = {
   UNAVAILABLE: 'Personel maliyeti hesaplanamadı; hesaba katılmadı.',
 };
 
+function ProfitBreakdown({ report }: { report: ProfitReport }) {
+  const t = report.total;
+  const entries = [
+    ['Ciro', t.revenue], ['Giderler', -t.expenses], ['Sabit maliyetler', -t.fixedCosts],
+    ['Personel maliyeti', t.staffCost == null ? null : -t.staffCost],
+    ['Diğer tahsilatlar', t.otherCollections], ['Diğer ödemeler', -t.otherPayments],
+  ] as const;
+  return <Box component="details" sx={{ mb: 2, '& summary': { cursor: 'pointer', py: 1 } }}>
+    <summary>Hesaplama ayrıntıları</summary>
+    <Stack sx={{ maxWidth: 480, fontVariantNumeric: 'tabular-nums' }} spacing={0.75}>
+      {entries.map(([label, amount]) => <Stack key={label} direction="row" justifyContent="space-between">
+        <span>{label}</span><span>{amount === null ? 'Dahil edilmedi' : fmtMoney(amount || 0)}</span>
+      </Stack>)}
+      <Stack direction="row" justifyContent="space-between" sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+        <b>Hesaplanan sonuç</b><b>{fmtMoney(t.profit)}</b>
+      </Stack>
+    </Stack>
+  </Box>;
+}
+
 function Profit({ params }: { params: Record<string, string> }) {
   const [groupBy, setGroupBy] = useState<FinanceBucket>('day');
   const [spread, setSpread] = useState(false);
@@ -690,9 +710,12 @@ function Profit({ params }: { params: Record<string, string> }) {
               <StatTile label="Personel maliyeti" value={d.total.staffCost === null ? '–' : fmtMoney(d.total.staffCost)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Tahmini kâr" value={fmtMoney(d.total.profit)} note={d.total.marginPct !== null ? `Marj ${fmtPct(d.total.marginPct)}` : undefined} trend={d.total.profit < 0 ? 'bad' : 'good'} />
+              <StatTile label="Tahmini kâr" value={fmtMoney(d.total.profit)}
+                note={d.staffCostStatus !== 'OK' ? 'Personel maliyeti eksik' : d.total.marginPct !== null ? `Marj ${fmtPct(d.total.marginPct)}` : undefined}
+                trend={d.total.profit < 0 ? 'bad' : d.staffCostStatus === 'OK' ? 'good' : undefined} />
             </Grid>
           </Grid>
+          <ProfitBreakdown report={d} />
           <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/finance/reports/profit/export${financeQs(full)}`} name="tahmini-kar" disabled={d.rows.length === 0} />
           </Stack>

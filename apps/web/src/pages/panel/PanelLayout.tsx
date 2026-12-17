@@ -1,3 +1,4 @@
+import CloseIcon from '@mui/icons-material/Close';
 import AvTimerIcon from '@mui/icons-material/AvTimer';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
@@ -89,6 +90,7 @@ import {
   Badge,
   Box,
   Button,
+  CssBaseline,
   Divider,
   Drawer,
   IconButton,
@@ -99,13 +101,14 @@ import {
   Menu,
   MenuItem,
   Stack,
+  ThemeProvider,
   Toolbar,
   Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { ReactNode, Suspense, useState } from 'react';
+import { ReactNode, Suspense, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
@@ -140,6 +143,9 @@ import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
 import { ShellCrumbs } from '../../components/shell/ShellCrumbs';
 import { HelpMenuButton, SearchButton } from '../../components/shell/TopBarTools';
 import { TourHost } from '../../components/shell/TourHost';
+import { makeTheme } from '../../theme';
+import { registerTokens } from '../../design/tokens';
+import { PosPanelMenu } from './pos/PosPanelMenu';
 import { POS_NAV_GROUP } from './pos/posNav';
 
 const DRAWER = 248;
@@ -363,8 +369,24 @@ function ApprovalsBadge() {
 }
 
 export function PanelLayout() {
+  const { pathname } = useLocation();
+  const pos = pathname.startsWith('/panel/satis-ekrani/') || pathname === '/panel/sadakat/kasa';
+  const base = useTheme();
+  const mode = base.palette.mode;
+  const theme = useMemo(() => pos ? makeTheme(mode, registerTokens(mode)) : base, [pos, mode, base]);
+  return (
+    <ThemeProvider theme={theme}>
+      {pos && <CssBaseline />}
+      <PanelShell pos={pos} />
+    </ThemeProvider>
+  );
+}
+
+function PanelShell({ pos }: { pos: boolean }) {
   const theme = useTheme();
-  const desktop = useMediaQuery(theme.breakpoints.up('md'));
+  const desktop = useMediaQuery(theme.breakpoints.up(pos ? 'lg' : 'md'));
+  const phone = useMediaQuery(theme.breakpoints.down('sm'));
+  const drawerWidth = pos ? 268 : DRAWER;
   const [open, setOpen] = useState(false);
   const { data: access } = useAccess();
   const { user, accounts, selectAccount, logout } = useSession();
@@ -386,32 +408,8 @@ export function PanelLayout() {
   const daysLeft = status === 'TRIAL' ? trialDaysLeft(access?.account.trialEndsAt) : null;
   const onBillingPage = location.pathname === '/panel/abonelik';
 
-  const drawer = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 2.5, py: 2 }}>
-        <Logo size={32} />
-        <Typography fontWeight={700}>{BRAND}</Typography>
-      </Stack>
-      <Box sx={{ px: 1.5, pb: 1 }}>
-        <Button
-          fullWidth
-          variant="outlined"
-          color="inherit"
-          endIcon={<UnfoldMoreIcon />}
-          onClick={(e) => setAccountMenu(e.currentTarget)}
-          sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left' }}
-          aria-label={en ? 'Switch account' : 'Hesap değiştir'}
-        >
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="body2" fontWeight={600} noWrap>
-              {access?.account.name}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" noWrap component="div">
-              {access?.role.name}
-            </Typography>
-          </Box>
-        </Button>
-      </Box>
+  const posGroup = pos && groups.find(g => g.label === label(POS_NAV_GROUP.label));
+  const mainMenu = (
       <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto' }} aria-label={en ? 'Main menu' : 'Ana menü'}>
         {groups.map((g) => (
           <List
@@ -485,6 +483,40 @@ export function PanelLayout() {
           </List>
         )}
       </Box>
+  );
+
+  const drawer = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', '@media (max-height: 530px)': { height: 'auto' } }}>
+      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 2.5, py: 2 }}>
+        <Logo size={32} />
+        <Typography fontWeight={700} noWrap sx={{ flex: 1 }}>{BRAND}</Typography>
+        {!desktop && <IconButton aria-label={en ? 'Close menu' : 'Menüyü kapat'} onClick={() => setOpen(false)}><CloseIcon /></IconButton>}
+      </Stack>
+      <Box sx={{ px: 1.5, pb: 1 }}>
+        <Button
+          fullWidth
+          variant="outlined"
+          color="inherit"
+          endIcon={<UnfoldMoreIcon />}
+          onClick={(e) => setAccountMenu(e.currentTarget)}
+          sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left' }}
+          aria-label={en ? 'Switch account' : 'Hesap değiştir'}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="body2" fontWeight={600} noWrap>
+              {access?.account.name}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap component="div">
+              {access?.role.name}
+            </Typography>
+          </Box>
+        </Button>
+      </Box>
+      {posGroup ? (
+        <PosPanelMenu key={location.pathname} items={posGroup.items} en={en} onNavigate={() => setOpen(false)}>
+          {mainMenu}
+        </PosPanelMenu>
+      ) : mainMenu}
       <Divider />
       <List sx={{ px: 1 }}>
         <ListItemButton onClick={() => navigate('/m')}>
@@ -503,7 +535,7 @@ export function PanelLayout() {
         variant={desktop ? 'permanent' : 'temporary'}
         open={desktop || open}
         onClose={() => setOpen(false)}
-        sx={{ width: { md: DRAWER }, flexShrink: 0, '& .MuiDrawer-paper': { width: DRAWER, boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider' } }}
+        sx={{ width: desktop ? drawerWidth : undefined, flexShrink: 0, '& .MuiDrawer-paper': { width: drawerWidth, maxWidth: '92vw', bgcolor: pos ? 'background.paper' : 'background.default', boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider' } }}
       >
         {drawer}
       </Drawer>}
@@ -520,10 +552,10 @@ export function PanelLayout() {
               {access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
             <SearchButton compact={!desktop} en={en} />
-            <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
-              aria-label={en ? 'Menu language · Türkçe' : 'Menü dili · English'}>{en ? 'TR' : 'EN'}</Button>
+            {!(phone && pos) && <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
+              aria-label={en ? 'Menu language · Türkçe' : 'Menü dili · English'}>{en ? 'TR' : 'EN'}</Button>}
             <HelpMenuButton access={access} en={en} />
-            <ColorModeButton />
+            {!(phone && pos) && <ColorModeButton />}
             <AssistantButton />
             <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
               <NotificationBell variant="panel" />
@@ -571,7 +603,18 @@ export function PanelLayout() {
           </Alert>
         )}
         <EmailVerifyBanner />
-        <Box component="main" key={location.pathname} sx={{ p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1200, width: '100%', mx: 'auto' }}>
+        <Box component="main" key={location.pathname} sx={{
+          p: { xs: 2, sm: 3, lg: 4 }, maxWidth: pos ? 1400 : 1200, width: '100%', mx: 'auto', minWidth: 0,
+          ...(pos && {
+            '& h1.MuiTypography-h5': { fontSize: { xs: 22, sm: 26 }, fontWeight: 650, letterSpacing: '-0.025em' },
+            '& .MuiTabs-indicator': { bgcolor: 'info.main', height: 3, borderRadius: 2 },
+            '& .MuiTab-root.Mui-selected': { color: 'info.main', fontWeight: 650 },
+            '& .MuiTableCell-head': { color: 'text.secondary', fontWeight: 600 },
+            '@media (pointer: coarse)': {
+              '& .MuiButton-root, & .MuiTab-root, & .MuiToggleButton-root': { minHeight: 44 },
+            },
+          }),
+        }}>
           {location.pathname === AI_PATH && can(access, 'AI_USE') && <ConversationEstimate />}
           <Suspense fallback={<Loading />}>
             <Outlet />
@@ -621,6 +664,7 @@ export function PanelLayout() {
         <Divider />
         <Box sx={{ px: 2, py: 1.25, minWidth: 260 }}>
           <ColorModeSwitch />
+          {pos && phone && <Button onClick={toggle}>{en ? 'Menu language · Türkçe' : 'Menü dili · English'}</Button>}
           {userMenu && location.pathname !== AI_PATH && can(access, 'AI_USE') && (
             <Box sx={{ mt: 1, maxWidth: 310 }}><ConversationEstimate /></Box>
           )}

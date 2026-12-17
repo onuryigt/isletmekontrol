@@ -14,7 +14,7 @@
   <link rel="manifest" href="/kasa.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <link rel="icon" href="/icons/icon.svg">
-  <title>Deneme Kasası · RC7</title>
+  <title>Deneme Kasası · RC8</title>
   <style>
     :root{--bar:40px;--app-h:calc(100dvh - var(--bar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
     body{margin:0;background:#142c26;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -33,13 +33,16 @@
     #install-help button{width:100%;background:#142c26;color:#8cffdc;border-radius:10px;min-height:48px}
     @media(prefers-color-scheme:dark){#install-help{background:#202927;color:#f5fffb}#install-help p{color:#c1d2ce}#install-help button{background:#56faca;color:#142c26}}
     @media(max-width:570px){#test-info{font-size:12px;gap:3px}#test-info button{padding:0 6px}.long{display:none}}
+    #modules{display:flex;align-items:center}#modules button{color:#63ffd1;font-weight:650}
+    @media(max-width:640px){#test-info{justify-content:space-evenly}#test-info .long,#install svg{display:none}#test-info button{padding:0 4px}}
     @media(max-width:350px){#install svg{display:none}}
     @media(display-mode:standalone){#test-info #install{display:none}}
   </style>
 </head>
 <body>
   <aside id="test-info">
-    <span>RC7 · <span class="long">Örnek kasa · </span>Gerçek bilgi girmeyin</span>
+    <span>RC8 · <span class="long">Örnek kasa · </span>Gerçek veri girme</span>
+    <div id="modules"></div>
     <button id="install" aria-label="Uygulamayı yükle"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Yükle</button>
     <button id="reset">Sıfırla</button>
   </aside>

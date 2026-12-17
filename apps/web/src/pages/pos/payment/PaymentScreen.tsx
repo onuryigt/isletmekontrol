@@ -95,6 +95,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   // Kalan ya da bölme payı değişince alan yeniden dolar (ayar: kalan ya da boş).
   const shareKey = `${t?.id}|${a.remaining}|${split?.share ?? ''}|${split?.parts ?? ''}`;
+  // Bahşiş yalnız o tahsilata aittir, bir sonraki kişiye devretme.
+  useEffect(() => {
+    setTipPct(null);
+    setTipText('');
+  }, [t?.id, a.paid, a.pending]);
   const lastKey = useRef('');
   // Bölme elle tutarla bitince alan kasiyerin yazdığında kalır.
   const keepText = useRef(false);
@@ -115,6 +120,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   useEffect(() => {
     if (!p.open) {
       lastKey.current = '';
+      keepText.current = false;
       setSelection(new Map());
       setNotice(null);
       setTipPct(null);
@@ -123,7 +129,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   }, [p.open]);
 
   const typed = text.trim() ? parseAmount(text) : null;
-  const invalid = text.trim() !== '' && typed === null;
+  const invalid = !selection.size && text.trim() !== '' && typed === null;
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
   // Kişiye göre bölmede seçim bir kişinin kalemleriyse o kişinin payı (SPLIT + kalemler) olarak gider.
   const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
@@ -133,7 +139,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const customTip = tipText.trim() ? parseAmount(tipText) : null;
   const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
   const anyTip = p.settings.tipsEnabled && p.methods.some((s) => tipAllowed(s.method, p.settings));
-  const payable = !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy;
+  const payable = !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && tipText.trim() && customTip === null);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
   const endSplit = useCallback(
@@ -141,24 +147,32 @@ export function PaymentScreen(p: PaymentScreenProps) {
       if (!split) return;
       setNotice(`Bölme bitti: ${why}.`);
       keepText.current = true;
-      void p.onSplit(null).catch(() => undefined);
+      setSplitBusy(true);
+      void p.onSplit(null).catch(err => {
+        keepText.current = false;
+        setText(amountText(split.share));
+        setFresh(true);
+        setSelection(new Map());
+        setNotice(null);
+        setError(err instanceof Error ? err.message : 'Bölme sonlandırılamadı.');
+      }).finally(() => setSplitBusy(false));
     },
     [split, p],
   );
 
   const press = useCallback(
     (k: KeypadKey) => {
-      if (selection.size) return;
+      if (selection.size || p.busy) return;
       const next = keypadInput(text, k, fresh);
       setText(next);
       setFresh(false);
       setError(null);
       if (split) {
         const v = next.trim() ? parseAmount(next) : null;
-        if (v !== split.share) endSplit('elle tutar girildi');
+        if (!splitBusy && v !== split.share) endSplit('elle tutar girildi');
       }
     },
-    [selection.size, text, fresh, split, endSplit],
+    [selection.size, text, fresh, split, endSplit, p.busy, splitBusy],
   );
 
   const doSplit = useCallback(
@@ -230,7 +244,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
   }, [p.open]);
 
   const toggle = (l: TicketLine) => {
-    if (split) endSplit('kalem seçildi');
+    if (split) {
+      setText('');
+      setFresh(false);
+      endSplit('kalem seçildi');
+    }
     setSelection((s) => toggleLine(s, l));
   };
 
@@ -304,14 +322,23 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 onToggle={toggle}
                 onQty={(l, q) => setSelection((s) => setLineQty(s, l, q))}
                 onSelectAll={() => {
-                  if (split) endSplit('kalem seçildi');
+                  if (split) {
+                    setText('');
+                    setFresh(false);
+                    endSplit('kalem seçildi');
+                  }
                   setSelection(selectAllUnpaid(lines));
                 }}
                 onClear={() => setSelection(new Map())}
                 split={t.split}
-                onSaveGroups={(g) => void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.'))}
+                onSaveGroups={(g) => {
+                  setSelection(new Map());
+                  setError(null);
+                  setSplitBusy(true);
+                  void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.')).finally(() => setSplitBusy(false));
+                }}
                 onPayGroup={(ls) => setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])))}
-                disabled={t.status !== 'OPEN' || p.busy}
+                disabled={t.status !== 'OPEN' || p.busy || splitBusy}
               />
               <TicketAdjustments t={t} />
             </Box>
@@ -393,7 +420,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 <>
                   <Box sx={{ p: 1.5, bgcolor: ds.surface, borderBottom: `2px solid ${over || invalid ? ds.crit : ds.accent}` }}>
                     <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
-                      {selection.size ? 'Seçilen kalemler' : split ? `Kişi ${split.person} payı` : 'Ödenecek tutar'}
+                      {group ? group.label : selection.size ? 'Seçilen kalemler' : split ? `Kişi ${split.person} payı` : 'Ödenecek tutar'}
                     </Typography>
                     <Typography
                       aria-label="Ödenecek tutar"
@@ -402,6 +429,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     >
                       {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
                     </Typography>
+                    {!over && !invalid && intent.amount > 0 && intent.amount < a.remaining && (
+                      <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.5 }} aria-live="polite">
+                        Bu ödemeden sonra kalan {fmtMoney(a.remaining - intent.amount)}
+                      </Typography>
+                    )}
                     {(over || invalid) && (
                       <Typography role="alert" sx={{ color: ds.crit, fontWeight: 600 }}>
                         {invalid ? 'Tutar geçersiz.' : `Tutar kalandan fazla olamaz (kalan ${fmtMoney(a.remaining)}).`}

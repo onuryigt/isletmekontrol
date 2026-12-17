@@ -93,6 +93,30 @@ function useStaffSort<T>() {
   return { header, sorted };
 }
 
+function CashierPayments({ payments }: { payments: Stats['payments'] }) {
+  const rows = new Map<string, { name: string; count: number; amount: number; tip: number }>();
+  for (const p of payments) {
+    const name = p.takenByName || 'Belirtilmedi';
+    const row = rows.get(name) ?? { name, count: 0, amount: 0, tip: 0 };
+    row.count++;
+    row.amount += p.amount;
+    row.tip += p.tip;
+    rows.set(name, row);
+  }
+  if (!rows.size) return null;
+  return <Box sx={{ mt: 2 }}>
+    <Typography variant="subtitle1">Ödemeyi alan personele göre</Typography>
+    <Typography variant="body2" color="text.secondary">
+      Her parçalı ödeme ayrı sayılır. Bahşiş tutara dahil edilmez.
+    </Typography>
+    <table aria-label="Kasiyer tahsilatları">
+      <thead><tr><th>Kasiyer</th><th>Ödeme</th><th>Tutar</th><th>Bahşiş</th></tr></thead>
+      <tbody>{[...rows.values()].sort((a,b) => b.amount - a.amount).map(r =>
+        <tr key={r.name}><td>{r.name}</td><td>{r.count}</td><td>{fmtMoney(r.amount)}</td><td>{fmtMoney(r.tip)}</td></tr>)}</tbody>
+    </table>
+  </Box>;
+}
+
 export function Report({ data }: { data: Stats }) {
   const { t } = useLanguage();
   const [key, setKey] = useState<keyof typeof groups>('categories');
@@ -105,10 +129,14 @@ export function Report({ data }: { data: Stats }) {
     <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(5,1fr)' } }}>
       {data.cards.map((c,i) => <Card variant="outlined" key={c.label} sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
         <Typography color="text.secondary" variant="body2">{c.label}</Typography>
-        {i === 1 ? <Button onClick={() => setOpen(!open)}>{fmtMoney(c.value)} ›</Button> :
+        {i === 1 ? <Button aria-expanded={open} onClick={() => setOpen(!open)}>{fmtMoney(c.value)} ›</Button> :
           <Typography variant="h6">{c.count ? c.value : fmtMoney(c.value)}</Typography>}
       </Card>)}
     </Box>
+    {!!data.open?.length && <Alert severity={data.open.some(o => o.stale) ? 'warning' : 'info'}
+      action={<Button color="inherit" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Gizle' : 'Göster'}</Button>}>
+      {data.open.length} açık adisyon · Kalan {fmtMoney(data.open.reduce((sum,o) => sum + o.unpaid, 0))}
+    </Alert>}
     {open && <OpenList rows={data.open}/>}
     <Typography>Ortalama adisyon · {fmtMoney(data.average)} · Tartılı ürün {data.kg ?? 0} kg</Typography>
     <Box sx={wrap}>{(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
@@ -128,11 +156,12 @@ export function Report({ data }: { data: Stats }) {
         <tbody>{detail.sorted(data.staffDetail).map(r => <tr key={r.name}><td>{r.name}</td><td>{r.receipts}</td><td>{r.items}</td><td>{fmtMoney(r.total)}</td>
           <td>{fmtMoney(r.average)}</td><td>{r.perReceipt}</td><td>{fmtMoney(r.treat)}</td><td>{fmtMoney(r.waste)}</td><td>{fmtMoney(r.discount)}</td></tr>)}</tbody>
       </table>}
+      {key === 'staff' && <CashierPayments payments={data.payments ?? []}/>}
       {key === 'covers' && data.coverHours.map(h => <Typography key={h.name}>{h.name} · {h.quantity} kişi · Kişi başı ciro {fmtMoney(h.average)}</Typography>)}
       {key === 'tables' && data.seating.map(r => <Typography key={r.name} color={data.tableMinutes && r.minutes >= data.tableMinutes ? 'warning.main' : 'text.primary'}>
         {r.name} · Ortalama oturma {r.minutes} dk {data.tableMinutes && '· İlk renk eşiği ' + data.tableMinutes + ' dk'}
       </Typography>)}
-      {!data[key].length && <Typography sx={{ py: 2 }}>Bu aralıkta kayıt yok.</Typography>}
+      {!data[key].length && !(key === 'staff' && (data.staffDetail.length || data.payments?.length)) && <Typography sx={{ py: 2 }}>Bu aralıkta kayıt yok.</Typography>}
     </Box>
     <TextField select label="İşlem raporu" value={op} onChange={e => setOp(e.target.value)}>
       <MenuItem value="">Tüm işlemler</MenuItem>

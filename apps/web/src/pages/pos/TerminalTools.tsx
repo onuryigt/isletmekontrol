@@ -12,7 +12,7 @@ import { useOfflineOptional } from './offline/OfflineContext';
 import type { PosApi, TerminalWork } from './posApi';
 import { AttendanceCode, AttendanceList } from './AttendancePanel';
 import { branchTime } from '../../lib/posD1a';
-import { ConnectionNotice, shellNav } from './PosShell';
+import { ConnectionNotice, shellNav, usePosShell } from './PosShell';
 import { SubscriptionNotice } from './SubscriptionNotice';
 import { LanguagePicker } from './LanguagePicker';
 import { useLanguage } from './terminalLanguage';
@@ -97,6 +97,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
   const list = tab === 0 ? current : tab === 1 ? rows.filter(r => r.own) : pending;
   const close = () => { setOpen(undefined); setError(''); };
   const register = useRegister();
+  const shell = usePosShell();
   const setPendingCount = register?.setPending;
   useEffect(() => {
     setPendingCount?.(pending.length);
@@ -107,7 +108,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
       <Button color="inherit" disabled={!onFloor} aria-label={t('Masalar sekmesi', 'Tables tab')} onClick={() => { register?.openTools(false); onFloor?.(); }}>{t('Masalar', 'Tables')}</Button>
       <Button color="inherit" onClick={() => { register?.openTools(false); loadWork(); setOpen('tasks'); }}>{t('Görevler', 'Tasks')} {work?.tasks.length}</Button>
       <Button color="inherit" onClick={() => { register?.openTools(false); loadWork(); setOpen('shift'); }}> <span aria-hidden>QR&nbsp;</span>{t('Mesai', 'Shift')} {work && work.present + '/' + work.onBreak}</Button>
-      <Button color="inherit" disabled={!online} aria-current={delivery ? 'page' : undefined} onClick={() => { register?.openTools(false); if (onDelivery) onDelivery(); else shellNav.go('/satis/paket'); }}>{t('Paket servis', 'Delivery')}</Button>
+      {shell?.deliveryShortcut !== false && <Button color="inherit" disabled={!online} aria-current={delivery ? 'page' : undefined} onClick={() => { register?.openTools(false); if (onDelivery) onDelivery(); else shellNav.go('/satis/paket'); }}>{t('Paket servis', 'Delivery')}</Button>}
       <Button color={pending.length ? 'warning' : 'inherit'} onClick={() => { register?.openTools(false); setTab(current.length ? 0 : pending.some(r => r.canDecide) ? 2 : 1); setOpen('approvals'); if (online) void refresh(); }}>
         {waiting} {pending.length}
       </Button>

@@ -44,14 +44,14 @@ export function SplitPanel({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
-  const [tab, setTab] = useState<'lines' | 'people'>('lines');
+  const [tab, setTab] = useState<'lines' | 'people'>(split?.mode === 'ITEMS' ? 'people' : 'lines');
   const unpaidCount = lines.filter((l) => !lineUnpaid(l).paid).length;
   const itemsSplit = split?.mode === 'ITEMS' ? (split as ItemsSplit) : null;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 1.5, py: 1 }}>
-        <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => v && setTab(v)} aria-label="Kalem paneli">
+        <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) { onClear(); setTab(v); } }} aria-label="Kalem paneli">
           <ToggleButton value="lines" sx={{ minHeight: 44, px: 2 }}>
             Kalemler
           </ToggleButton>
@@ -174,19 +174,27 @@ function PeoplePanel({
     );
   }
 
-  const groups = Array.from({ length: people }, (_, i) => ({
-    label: `Kişi ${i + 1}`,
-    lines: unpaid.filter((l) => assign.get(l.id) === i).map((l) => ({ lineId: l.id, quantity: lineUnpaid(l).quantity })),
-  }));
-  const allAssigned = unpaid.length > 0 && unpaid.every((l) => assign.has(l.id));
+  const groups = Array.from({ length: people }, (_, i) => {
+    const rows = unpaid.filter(l => assign.get(l.id) === i);
+    return {
+      label: `Kişi ${i + 1}`,
+      amount: rows.reduce((n, l) => n + lineUnpaid(l).net, 0),
+      lines: rows.map(l => ({ lineId: l.id, quantity: lineUnpaid(l).quantity })),
+    };
+  }).filter(g => g.lines.length);
+  const assigned = groups.reduce((n, g) => n + g.lines.length, 0);
+  const allAssigned = unpaid.length > 0 && assigned === unpaid.length;
   return (
     <Box sx={{ p: 1.5, overflow: 'auto' }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
         <Typography sx={{ flex: 1 }}>Kişi sayısı</Typography>
-        <QtyStepper value={people} min={2} max={20} onChange={setPeople} label="Kişi sayısı" size={44} />
+        <QtyStepper value={people} min={2} max={20} onChange={n => {
+          setPeople(n);
+          setAssign(prev => new Map([...prev].filter(([, index]) => index < n)));
+        }} label="Kişi sayısı" size={44} />
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Her kalemde kişiye dokunun. Bütün kalemler atanınca bölme kaydedilir.
+        Her ürün için bir kişi seçin. {assigned}/{unpaid.length} kalem dağıtıldı.
       </Typography>
       <Box component="ul" aria-label="Kalemleri kişilere ata" sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {unpaid.map((l) => (
@@ -214,11 +222,18 @@ function PeoplePanel({
           </Box>
         ))}
       </Box>
+      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{ mt: 1 }} aria-live="polite">
+        {groups.map(g => (
+          <Typography key={g.label} variant="body2" fontWeight={700}>
+            {g.label} · {fmtMoney(g.amount)}
+          </Typography>
+        ))}
+      </Stack>
       <Button
         variant="contained"
         fullWidth
-        disabled={disabled || !allAssigned || groups.filter((g) => g.lines.length).length < 2}
-        onClick={() => onSave(groups.filter((g) => g.lines.length))}
+        disabled={disabled || !allAssigned || groups.length < 2}
+        onClick={() => onSave(groups.map(({ label, lines }) => ({ label, lines })))}
         sx={{ mt: 1.5, minHeight: 52, fontWeight: 700 }}
       >
         Bölmeyi kaydet

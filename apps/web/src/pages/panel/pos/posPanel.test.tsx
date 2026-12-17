@@ -175,7 +175,7 @@ describe('satış ekranı yardımcıları', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
     expect(group(posAccess())?.items.map((i) => i.label)).toEqual([
       'Satış ekranını aç', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
-      'Tükenen ürünler', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'Kasa ve gün sonu', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler',
+      'Tükenen ürünler', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'Kasa ve gün sonu', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler', 'Teslimat ayarları', 'Kanal fiyatları',
       'QR ve mobil menü', 'Ödeme raporları', 'Personel ürün puanları', 'Personel indirimleri', "Terminaller ve PIN'ler", "PIN'im",
       'ÖKC ve satış belgeleri',
       'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
@@ -189,11 +189,19 @@ describe('satış ekranı yardımcıları', () => {
     // Yalnız satış yapan personel panele girmez; yöneten girer.
     const seller = { ...staffAccess(), permissions: { ...staffAccess().permissions, POS_SELL: 'BRANCH' } } as MyAccess;
     expect(group(seller)?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', "PIN'im"]);
+    const reader: MyAccess = { ...seller, permissions: { SALES_VIEW: 'BRANCH' }, modules: { POS: true } };
+    expect(group(reader)?.items.map(i => i.label)).toEqual(['Ödeme raporları']);
+    expect(group({ ...reader, permissions: { POS_MANAGE: 'ACCOUNT' } })?.items.map(i => i.label)).not.toContain('Ödeme raporları');
     const approver: MyAccess = { ...seller, permissions: { ...seller.permissions, POS_APPROVE: 'BRANCH' } };
     expect(group(approver)?.items.map((i) => i.label)).toEqual(['Satış ekranını aç', 'Onay talepleri', "PIN'im"]);
     expect(isManager(seller)).toBe(false);
     expect(isManager({ ...seller, permissions: { ...seller.permissions, POS_MANAGE: 'BRANCH' } } as MyAccess)).toBe(true);
   });
+});
+
+it('POS kapalıysa satış izni ödeme raporlarına doğrudan erişim sağlamaz', async () => {
+  renderApp('/panel/satis-ekrani/odeme-raporlari', { ...signedIn, routes: routes(posAccess(false), {}) });
+  expect(await screen.findByText(/Satış ekranı modülü bu hesapta kapalı/)).toBeInTheDocument();
 });
 
 describe('satış kataloğu', () => {

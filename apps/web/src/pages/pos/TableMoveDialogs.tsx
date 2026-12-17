@@ -6,7 +6,7 @@
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import MergeTypeOutlinedIcon from '@mui/icons-material/MergeTypeOutlined';
-import { Alert, Box, Button, ButtonBase, Checkbox, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Checkbox, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { type KeyboardEvent, useId, useMemo, useState } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -15,6 +15,7 @@ import { fmtMoney } from '../../lib/format';
 import type { Ticket } from '../../lib/pos';
 import { type FloorArea, type FloorTable, type FloorTicket, type FloorView, lockedByOther, matchTable, TABLE_STATE_LABEL } from '../../lib/posFloor';
 import { conflictTickets, errorCode, lineShare, opsErrorText } from '../../lib/posTicketOps';
+import { RegisterTextField } from './RegisterTextField';
 import { qtyText } from './ticketModel';
 import { Kbd, QtyStepper, useFocusRing } from './ui';
 
@@ -80,6 +81,7 @@ export function TablePickerDialog({
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
+  const [emptyOnly, setEmptyOnly] = useState(false);
   const [q, setQ] = useState('');
   const [multi, setMulti] = useState<{ table: FloorTable; area: FloorArea; tickets: FloorTicket[] } | null>(() =>
     startTable ? { ...startTable, tickets: startTable.table.tickets.filter((x) => x.id !== current.id) } : null,
@@ -87,10 +89,10 @@ export function TablePickerDialog({
 
   const candidates = (t: FloorTable) => t.tickets.filter((x) => x.id !== current.id);
   const areas = useMemo(
-    () => (floor?.areas ?? []).map((a) => ({ area: a, tables: a.tables.filter((t) => !q.trim() || matchTable(t, a, q)) })).filter((a) => a.tables.length),
-    [floor, q],
+    () => (floor?.areas ?? []).map((a) => ({ area: a, tables: a.tables.filter((t) => (!emptyOnly || !t.tickets.length) && (!q.trim() || matchTable(t, a, q))) })).filter((a) => a.tables.length),
+    [floor, q, emptyOnly],
   );
-  const quick = (floor?.quickTickets ?? []).filter((t) => t.id !== current.id);
+  const quick = (floor?.quickTickets ?? []).filter((t) => !emptyOnly && t.id !== current.id);
 
   const pickTable = (table: FloorTable, area: FloorArea) => {
     const others = candidates(table);
@@ -153,7 +155,14 @@ export function TablePickerDialog({
           </Box>
         ) : (
           <>
-            <TextField label="Masa ara" value={q} onChange={(e) => setQ(e.target.value)} fullWidth autoComplete="off" sx={{ mb: 1.5 }} slotProps={{ htmlInput: { 'aria-label': 'Masa ara' } }} />
+            <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
+              <RegisterTextField label="Masa ara" value={q} onValue={setQ} fullWidth autoComplete="off" />
+              {mode !== 'MERGE' && (
+                <Button variant={emptyOnly ? 'contained' : 'outlined'} aria-pressed={emptyOnly} onClick={() => setEmptyOnly(!emptyOnly)} sx={{ minWidth: 112 }}>
+                  Sadece boşlar
+                </Button>
+              )}
+            </Stack>
             {loading && !floor ? (
               <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
                 <CircularProgress aria-label="Masa planı yükleniyor" />
@@ -256,7 +265,7 @@ export function TablePickerDialog({
                 )}
                 {!areas.length && (
                   <Typography color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                    {q.trim() ? `"${q.trim()}" ile eşleşen masa yok.` : 'Masa planında masa yok.'}
+                    {q.trim() ? `"${q.trim()}" ile eşleşen masa yok.` : emptyOnly ? 'Boş masa yok.' : 'Masa planında masa yok.'}
                   </Typography>
                 )}
               </Stack>

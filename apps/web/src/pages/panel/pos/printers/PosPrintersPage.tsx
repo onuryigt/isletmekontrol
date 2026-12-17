@@ -1,3 +1,4 @@
+import { deviceProblem } from './printValidation';
 import { Alert, Box, Button, Chip, TextField } from '@mui/material';
 import { useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
@@ -31,6 +32,7 @@ function Printers({ branchId, businessId }: BranchProps) {
   if (sort) list.sort((a, b) => a[key].localeCompare(b[key], 'tr') * (sort.startsWith('-') ? -1 : 1));
   const order = useSortable({ items: list, getId: p => p.id, getLabel: p => p.name, disabled: !!sort || archive, onReorder: ids => save.run(a => a.put('/pos/printers/order', { ids, branchId })) });
   const reset = () => { touch(false); set(blank); edit(''); select(branchId); };
+  const problem = deviceProblem(draft);
   const endpoint = '/pos/printers/';
   return <>
     <Section title={id ? 'Cihazı düzenle' : 'Yeni cihaz'}>
@@ -55,8 +57,18 @@ function Printers({ branchId, businessId }: BranchProps) {
         <Pick label="Yedek yazıcı" empty="Yok" value={draft.backupPrinterId} options={others(id)} onChange={backupPrinterId => set({ ...draft, backupPrinterId })} />
         {draft.deviceType !== 'LABEL' && <Check label="Varsayılan" value={draft.isDefault} onChange={isDefault => set({ ...draft, isDefault })} />}
       </Row>}
-      <Row><Button variant="contained" disabled={!draft.name.trim() || save.busy} onClick={() => save.run(async a => {
-        const body = { ...draft, stationId: draft.stationId || null, bridgeTerminalId: draft.connection === 'CLOUD' ? null : draft.bridgeTerminalId || null, backupPrinterId: draft.backupPrinterId || null, branchId: branch };
+      {problem && <Alert severity="warning">{problem}</Alert>}
+      <Row><Button variant="contained" disabled={!draft.name.trim() || save.busy || !!problem} onClick={() => save.run(async a => {
+        const printer = draft.kind === 'PRINTER';
+        const body = {
+          ...draft, branchId: branch, stationId: draft.stationId || null,
+          copies: printer ? draft.copies : 1,
+          host: printer && draft.connection === 'NETWORK' ? draft.host.trim() : null,
+          port: printer && draft.connection === 'NETWORK' ? draft.port : null,
+          usbName: printer && draft.connection === 'USB' ? draft.usbName.trim() : null,
+          bridgeTerminalId: printer && draft.connection !== 'CLOUD' ? draft.bridgeTerminalId || null : null,
+          backupPrinterId: printer ? draft.backupPrinterId || null : null,
+        };
         if (id) await a.patch(endpoint + id, body); else await a.post('/pos/printers', body);
         reset();
       }, id ? 'Cihaz güncellendi.' : draft.kind === 'KDS' ? 'Mutfak ekranı oluşturuldu.' : 'Yazıcı oluşturuldu.')}>{id ? 'Kaydet' : 'Oluştur'}</Button>

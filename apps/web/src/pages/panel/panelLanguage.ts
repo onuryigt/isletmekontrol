@@ -108,6 +108,8 @@ const english: Record<string, string> = {
   "İşlem günlüğü": "Transaction log",
   "Onay geçmişi": "Approval history",
   "Paket siparişler": "Delivery orders",
+  "Teslimat ayarları": "Delivery settings",
+  "Kanal fiyatları": "Channel prices",
   "QR ve mobil menü": "QR and mobile menu",
   "Ödeme raporları": "Payment reports",
   "Kasada sadakat": "Loyalty at checkout",

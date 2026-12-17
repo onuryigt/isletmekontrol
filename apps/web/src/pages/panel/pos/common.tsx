@@ -26,7 +26,7 @@ export function usePosBusiness(initial = '') {
 export function BusinessPicker({ businesses, value, onChange }: { businesses: { id: string; name: string }[]; value: string | undefined; onChange(id: string): void }) {
   if (businesses.length < 2) return null;
   return (
-    <TextField select size="small" label="İşletme" value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 220 }}>
+    <TextField select size="small" label="İşletme" value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
       {businesses.map((b) => (
         <MenuItem key={b.id} value={b.id}>
           {b.name}
@@ -48,7 +48,7 @@ export function BranchPicker({ branches, value, onChange }: { branches: PosUnitB
   if (branches.length < 2) return null;
   const multi = new Set(branches.map((b) => b.businessId)).size > 1;
   return (
-    <TextField select size="small" label="Şube" value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 220 }}>
+    <TextField select size="small" label="Şube" value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
       {branches.map((b) => (
         <MenuItem key={b.id} value={b.id}>
           {multi ? `${b.businessName} · ${b.name}` : b.name}

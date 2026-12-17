@@ -215,6 +215,74 @@ describe('eşitleyici (sync)', () => {
     else expect(reopened.outbox.byOp(operation.opId)?.conflict?.kind).toBe('line_changed');
   });
 
+  it.each([408, 429, 502])('toplu gönderim %i veya eksik yanıtta tekil isteklere dönüşmez, aynı anahtarlarla yinelenir', async status => {
+    vi.useFakeTimers();
+    const s = setup();
+    try {
+      const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+      const ids = s.outbox.entries().map(e => e.opId);
+      const replay = s.srv.transport.replay;
+      s.srv.transport.replay = async ops => {
+        if (status !== 502) throw new ApiError(status, 'Geçici hata');
+        const actual = await replay(ops);
+        return { results: actual.results.slice(0, 1) };
+      };
+      s.flags.offline = false;
+      await s.engine.drain();
+      expect(s.outbox.entries().map(e => e.opId)).toEqual(ids);
+      expect(s.outbox.entries().every(e => e.lastError?.status === status && e.nextAt)).toBe(true);
+      expect(s.srv.calls.filter(c => !c.startsWith('replay'))).toEqual([]);
+      s.srv.transport.replay = replay;
+      await vi.advanceTimersByTimeAsync(2);
+      expect(s.outbox.size).toBe(0);
+      expect(s.srv.tickets.get(id)?.lines).toEqual([expect.objectContaining({ quantity: 1 })]);
+    } finally {
+      s.engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('işlem sorgusu 429 aldığında komutu tekrar göndermeden durumu yeniden sorgular', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    try {
+      const { id } = await s.openOffline([]);
+      s.flags.offline = false;
+      await s.engine.drain();
+      const entry = await s.outbox.add(s.base({
+        ticketId: id, maybeSent: true,
+        cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 500, mode: 'AMOUNT' },
+      }));
+      const status = vi.fn<NonNullable<SyncTransport['opStatus']>>()
+        .mockRejectedValueOnce(new ApiError(429, 'Bekleyin'))
+        .mockResolvedValue({ clientOpId: entry.opId, applied: true, ticket: s.srv.tickets.get(id)! });
+      (s.srv.transport as SyncTransport).opStatus = status;
+      await s.engine.drain();
+      expect(s.outbox.byOp(entry.opId)?.lastError?.status).toBe(429);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(status).toHaveBeenCalledTimes(2);
+      expect(s.srv.calls.some(c => c.startsWith('command PAY'))).toBe(false);
+      expect(s.outbox.size).toBe(0);
+    } finally {
+      s.engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('başka sekme ürünü sildiyse eski paketteki kalem gönderilmez', async () => {
+    const db = memoryDb();
+    const sender = setup({ db });
+    const { id } = await sender.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    const other = new Outbox(db);
+    await other.ready;
+    await other.remove(other.entries()[1].seq);
+    sender.flags.offline = false;
+    await sender.engine.drain();
+    expect(sender.srv.tickets.get(id)?.lines).toEqual([]);
+    expect(sender.srv.replays).toEqual([]);
+    expect(sender.outbox.size).toBe(0);
+  });
+
   it('çakışmanın arkasında bekleyen kayıt zamanlayıcıyı sürekli tetiklemez, diğer adisyon yeniden denenir', async () => {
     vi.useFakeTimers();
     const s = setup();
