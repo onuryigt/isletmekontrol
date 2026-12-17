@@ -1,8 +1,9 @@
+import { reconcile, StatementDto } from './reconcile';
 import { detectImage } from '../../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
 import { PosItemImageInterceptor } from '../catalog-tools.controller';
 import type { ImageUpload } from '../catalog-tools.service';
-import { BadGatewayException, BadRequestException, UnauthorizedException, UploadedFile, UseInterceptors, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { HttpCode, BadGatewayException, BadRequestException, UnauthorizedException, UploadedFile, UseInterceptors, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
@@ -63,6 +64,11 @@ export class DeliveryAdminController {
     const selected = card ? cards.filter(c => (c.id ?? 'branch') === card) : cards;
     if (!selected.length) throw new NotFoundException('Masa bulunamadı.');
     return new StreamableFile(await menuPdf(selected), { type: 'application/pdf', disposition: card ? 'attachment; filename="menu-kodu.pdf"' : 'attachment; filename="masa-kodlari.pdf"' });
+  }
+  @Post('reconcile/:platform')
+  @HttpCode(200)
+  compare(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: StatementDto) {
+    return this.run(a, id, (tx, s) => reconcile(tx, s, platform, dto));
   }
   @Post('settings')
   branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }

@@ -157,6 +157,7 @@ async function run() {
         const press = name => pos.getByRole('button', { name, exact: typeof name === 'string' }).first().click();
         for (const digit of demo.pin) await press(digit);
         await pos.getByRole('link', { name: 'Paket servis' }).first().click();
+        let demoTotal;
         for (const platform of ['YEMEKSEPETI', 'GETIR', 'MIGROS', 'TRENDYOL']) {
           await press('Platform siparişi dene');
           await pos.getByLabel(/^Kaynak/).selectOption(platform);
@@ -167,9 +168,35 @@ async function run() {
           await press(/^Deneme siparişini al/);
           const response = await result;
           assert(response.ok(), platform + ' HTTP ' + response.status());
-          assert.equal((await response.json()).duplicate, false);
+          const created = await response.json();
+          assert.equal(created.duplicate, false);
+          if (platform === 'GETIR') demoTotal = created.total;
           console.log(platform, 'yerel deneme siparişi alındı');
         }
+        assert(Number.isSafeInteger(demoTotal));
+        const login = await pos.request.post(origin + '/api/auth/login', {
+          data: { email: demo.email, password: demo.password },
+        });
+        assert(login.ok(), 'Örnek işletme oturumu açılamadı');
+        const token = (await login.json()).accessToken;
+        assert(token);
+        await pos.evaluate(([token, id]) => {
+          localStorage.setItem('ik.token', token);
+          localStorage.setItem('ik.account', id);
+        }, [token, demo.accountId]);
+        await pos.goto(origin + '/panel/satis-ekrani/paket/mutabakat?sube=' + demo.branchId);
+        await pos.getByLabel('Yemek platformu', { exact: true }).selectOption('GETIR');
+        const tl = (demoTotal / 100).toFixed(2).replace('.', ',');
+        await pos.getByLabel('Platform raporu (CSV)').fill('Sipariş No;Tutar;Durum\nDEMO-GETIR;' + tl + ';Aktif\nDEMO-MISSING;10,15;Aktif');
+        await press('Siparişleri karşılaştır');
+        await pos.getByText('1 eşleşti', { exact: true }).waitFor();
+        await pos.getByText('1 inceleme gerekli', { exact: true }).waitFor();
+        for (const width of [390, 1024, 1366]) {
+          await pos.setViewportSize({ width, height: 820 });
+          await pos.waitForTimeout(300);
+          assert(await pos.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Mutabakat sayfası taşıyor ' + width);
+        }
+        console.log('Sipariş karşılaştırma panelinde bir eşleşme ve bir eksik sipariş doğrulandı');
         await pos.close();
       }
     } catch (error) {

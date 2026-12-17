@@ -25,6 +25,28 @@ Yeni yerel Kasa paketini boş bir klasöre açın. Kasa sorumlusu olarak girin. 
 
 Dört seçenek aynı yerel simülatörü kullanır. Bu prova platformların mesaj biçimini, imza kontrolünü, kuryelerini veya gerçek ödeme mutabakatını doğrulamaz.
 
+## Sipariş listesini kasayla karşılaştırma
+
+Bu prova için yeni yerel **Kasa** denemesini kullanın. Kasa ve Firma denemelerinin kayıtları ayrıdır.
+
+1. **Paket servis → Platform siparişi dene → Getir → Gel-al** ile birer çay içeren üç deneme siparişi açın. Dış sipariş numaraları sırasıyla `TEST-01`, `TEST-02` ve `TEST-03` olsun. Siparişleri beklemede bırakın.
+2. Aynı bilgisayarda Kasa uygulamasının gösterdiği örnek işletme hesabıyla [yerel panele](http://127.0.0.1:34190/giris) girin. **Paket ve QR → Sipariş karşılaştırma** ekranında Getir kanalını ve şubeyi kontrol edin.
+3. Bu örneği başlıkla birlikte yapıştırın ve **Siparişleri karşılaştır** düğmesine basın.
+
+```text
+Sipariş No;Tutar;Durum
+TEST-01;35,00;Aktif
+TEST-02;35,01;Aktif
+TEST-03;35,00;İptal
+TEST-04;35,00;Aktif
+```
+
+Beklenen sonuç **1 eşleşme, 3 inceleme**. İkinci kayıtta bir kuruş tutar farkı, üçüncüde platform iptali, dördüncüde kasaya hiç gelmeyen sipariş görünür. Karşılaştırmayı iki kez çalıştırın. Kasadaki üç siparişin durumu ve ödeme kayıtları değişmemeli.
+
+Liste tek kanala ve tek mağazaya ait olmalı. Bir seferde 1–500 sipariş ve 256 KiB kabul edilir. Excel'den sekmeyle ayrılmış üç sütun da yapıştırılabilir. Başında sıfır olan sipariş numaralarını metin olarak koruyun. İptal için de ilk tutarı yazın. Durum alanındaki Aktif, iptal edilmemiş siparişleri kapsar. Müşteri bilgisi, adres veya iletişim alanı eklemeyin. Hatalı satırda liste gönderilmez.
+
+Bu araç yalnız verilen sipariş numaralarını kontrol eder. Sağlayıcıdan tarihçe çekmez. Listede hiç yer almayan kasadaki siparişleri, komisyonu, hakedişi ve banka iadesinin gerçekleşip gerçekleşmediğini doğrulamaz. Fark gördüğünüzde siparişi tekrar açmadan önce ilgili mağazada sipariş numarasıyla kontrol edin. İptal ve iade için normal yetki ve onay süreci devam eder.
+
 ## Resmî test erişimi
 
 | Kanal | Doğrulanan bilgi | Sıradaki işlem |

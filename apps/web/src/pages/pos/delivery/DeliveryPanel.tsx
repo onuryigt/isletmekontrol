@@ -6,15 +6,17 @@ import { fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
+import { Reconcile } from './Reconcile';
 import { AddressBook } from './AddressBook';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
 import './delivery-admin.css';
 
-const sections = { siparisler: 'Paket siparişler', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
+const sections = { siparisler: 'Paket siparişler', mutabakat: 'Sipariş karşılaştırma', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
 export default function DeliveryPanel() {
   const { units, branch, setBranchId } = usePosBranch();
+  const { accountId, user } = useSession();
   const { section = 'siparisler' } = useParams();
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
@@ -25,7 +27,7 @@ export default function DeliveryPanel() {
       <div className="p7-admin__branch"><span>ÇALIŞILAN ŞUBE</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
     </header>
     <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
-    <Section key={branch.id + section} branchId={branch.id} section={section} />
+    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} section={section} />
   </main>;
 }
 function Section({ branchId, section }: { branchId: string; section: string }) {
@@ -40,6 +42,7 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
     } catch (e) { setError(errorText(e)); }
   }
   if (section === 'siparisler') return <OrdersPanel api={client} download={(from, to) => api.download(base + '/orders/export?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), `teslimat_kanal_${from}_${to}.csv`)} />;
+  if (section === 'mutabakat') return <Reconcile branchId={branchId} api={client} />;
   if (section === 'rapor') return <Reports api={client} />;
   return <>
     {error && <p role="alert">{error}</p>}
