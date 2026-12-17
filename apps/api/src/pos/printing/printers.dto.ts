@@ -86,6 +86,10 @@ export class BridgeQueryDto {
   @IsUUID() branchId!: string;
 }
 
-export class AdminRerouteDto {
+export class PrintReviewDto {
+  @IsOptional() @IsString() @MaxLength(150) expectedRevision?: string;
+}
+
+export class AdminRerouteDto extends PrintReviewDto {
   @IsUUID() printerId!: string;
 }

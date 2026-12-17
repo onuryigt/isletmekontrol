@@ -173,6 +173,7 @@ export class PosBridgeService {
       branchId: ctx.branchId,
       terminalId: ctx.terminalId,
       terminalName: ctx.terminalName,
+      pairedAtMs: ctx.pairedAt?.getTime(),
       bridgeId: bridge.id,
       version: dto.version ?? null,
       platform: dto.platform ?? null,
@@ -203,12 +204,12 @@ export class PosBridgeService {
   /** Kayıtta yoksa (sunucu yeniden başladı) son el sıkışmadan kurulur. */
   async connFor(ctx: TerminalCtx): Promise<BridgeConn> {
     const live = this.registry.get(ctx.terminalId);
-    if (live && live.accountId === ctx.accountId) {
+    if (live && live.accountId === ctx.accountId && live.pairedAtMs === ctx.pairedAt?.getTime()) {
       this.registry.touch(ctx.terminalId);
       return live;
     }
     const row = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posBridge.findUnique({ where: { terminalId: ctx.terminalId } }));
-    if (!row)
+    if (!row || !ctx.pairedAt || row.lastHelloAt < ctx.pairedAt)
       throw new BadRequestException({
         statusCode: 400,
         code: 'POS_BRIDGE_HELLO_REQUIRED',
@@ -219,6 +220,7 @@ export class PosBridgeService {
       branchId: ctx.branchId,
       terminalId: ctx.terminalId,
       terminalName: ctx.terminalName,
+      pairedAtMs: ctx.pairedAt?.getTime(),
       bridgeId: row.id,
       version: row.version,
       platform: row.platform,
@@ -246,7 +248,7 @@ export class PosBridgeService {
     await this.connFor(ctx);
     await this.seen(ctx);
     return {
-      jobs: await this.queue.pullForBridge(ctx.accountId, ctx.branchId, ctx.terminalId),
+      jobs: await this.queue.pullForBridge(ctx.accountId, ctx.branchId, ctx.terminalId, ctx.pairedAt),
     };
   }
 
@@ -269,8 +271,14 @@ export class PosBridgeService {
             code: 'POS_PRINT_JOB_NOT_FOUND',
             message: 'Yazdırma işi bulunamadı.',
           });
-        // Başka köprüye gönderilmiş işin onayı (eski bağlantı) yalnız PRINTED ise kabul edilir: fiş basıldıysa bir daha basılmasın.
-        if (job.bridgeTerminalId && job.bridgeTerminalId !== ctx.terminalId && dto.status !== 'PRINTED') {
+        // A late PRINTED is valid only from the bridge that received this
+        // attempt. Rerouting can clear bridgeTerminalId before the next send.
+        const dispatch = Array.isArray(job.history) && job.history.find(item =>
+          item && typeof item === 'object' && !Array.isArray(item) &&
+          item.status === 'DISPATCHED' && item.attempt === dto.attempt);
+        const assigned = dispatch && typeof dispatch === 'object' && !Array.isArray(dispatch)
+          ? dispatch.bridgeTerminalId : job.bridgeTerminalId;
+        if (assigned !== ctx.terminalId || !ctx.pairedAt || !job.dispatchedAt || job.dispatchedAt < ctx.pairedAt) {
           throw new ForbiddenException({
             statusCode: 403,
             code: 'POS_BRIDGE_NOT_ASSIGNED',
@@ -318,7 +326,13 @@ export class PosBridgeService {
       }
       const cap = COMMAND_CAPABILITY[input.type];
       const online = this.registry.forBranch(input.branchId, now.getTime()).filter((c) => this.registry.isStreaming(c));
-      const pool = preferred ? online.filter((c) => c.terminalId === preferred) : online;
+      const active = online.length ? await tx.posTerminal.findMany({
+        where: { accountId: input.accountId, branchId: input.branchId, id: { in: online.map(c => c.terminalId) },
+          tokenHash: { not: null }, revokedAt: null, pairedAt: { not: null } },
+        select: { id: true, pairedAt: true },
+      }) : [];
+      const pool = online.filter(c => (!preferred || preferred === c.terminalId)
+        && active.some(t => t.id === c.terminalId && t.pairedAt?.getTime() === c.pairedAtMs));
       const able = pool.filter((c) => (cap ? c.capabilities[cap] === true : true));
       const target = able[0] ?? null;
       let status = 'PENDING';
@@ -385,7 +399,7 @@ export class PosBridgeService {
       id: row.id,
       type: row.type,
       payload: row.payload ?? {},
-    });
+    }, target.pairedAtMs);
     if (!pushed) {
       this.registry.resolveCommand(row.id, {
         ok: false,
@@ -557,7 +571,7 @@ export class PosBridgeService {
   async connected(ctx: TerminalCtx) {
     await this.seen(ctx, null);
     try {
-      await this.queue.onBridgeConnected(ctx.accountId, ctx.branchId, ctx.terminalId);
+      await this.queue.onBridgeConnected(ctx.accountId, ctx.branchId, ctx.terminalId, ctx.pairedAt);
     } catch (e) {
       this.logger.error(`Köprü bağlanınca bekleyen işler gönderilemedi: ${(e as Error).message}`);
     }

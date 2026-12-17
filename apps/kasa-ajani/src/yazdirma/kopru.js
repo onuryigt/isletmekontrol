@@ -43,10 +43,22 @@ export class Bridge {
     this.fetch = deps.fetch;
     this.state = deps.state ?? new State(dataPath(cfg, 'durum.json'));
     this.queue = new PrintQueue(dataPath(cfg, 'yazdirma-kuyrugu'));
-    this.printed = new PrintedSet(dataPath(cfg, 'basilanlar.json'));
+    this.pendingPrinted = new Set();
+    this.printed = new PrintedSet(dataPath(cfg, 'basilanlar.json'), 5000, this.pendingPrinted);
     this.failed = new PrintedSet(dataPath(cfg, 'basarisiz-denemeler.json'));
-    this.uncertain = new PrintedSet(dataPath(cfg, 'teslim-belirsiz.json'));
+    this.uncertain = new PrintedSet(dataPath(cfg, 'teslim-belirsiz.json'), Infinity);
     this.outbox = new AckOutbox(dataPath(cfg, 'yazdirma-onay'));
+    for (const name of this.outbox.list()) {
+      try {
+        const { jobId, body } = this.outbox.read(name);
+        if (body?.status === 'PRINTED') this.pendingPrinted.add(jobId);
+      } catch {
+        // Bozuk bir onay, geçmişteki bir baskıyı gizleyebilir.
+        this.printingBlocked = true;
+      }
+    }
+    if (this.printed.unreadable || this.uncertain.unreadable || this.failed.unreadable) this.printingBlocked = true;
+    if (this.printingBlocked) this.log('Baskı geçmişi okunamadı. Çift baskıyı önlemek için yazdırma durduruldu. Kayıtları kontrol edin.');
     this.driverOpts = { dataDir: cfg.veriKlasoru, platform: deps.platform, ...(deps.driverOpts ?? {}) };
     this.bell = deps.bell ?? (() => process.stdout.write('\x07'));
     this.minBackoffMs = deps.minBackoffMs ?? 1000;
@@ -242,14 +254,18 @@ export class Bridge {
    * Daha önce basılmış iş basılmadan "basıldı" onayı alır.
    */
   receiveJob(job) {
-    if (!job || typeof job.id !== 'string') return;
+    if (this.printingBlocked || !job || typeof job.id !== 'string') return;
     const attempt = Number(job.attempt) || 0;
-    if (this.printed.has(job.id)) {
+    if (this.printed.has(job.id) || this.pendingPrinted.has(job.id)) {
       this.log(`İş ${job.id} daha önce basılmış; yeniden basılmadı.`);
       this.ack(job.id, { attempt, status: 'PRINTED' });
       return;
     }
     // Hata onayı yoldayken aynı deneme yeniden çekilebilir. Yeni denemeyi panel açar.
+    if (this.uncertain.has(job.id) && !this.queue.find(job.id)) {
+      this.ack(job.id, { attempt, status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN', error: 'Baskı başlamış olabilir. Çıktıyı kontrol edin.' });
+      return;
+    }
     if (this.failed.has(`${job.id}:${attempt}`)) {
       void this.flushAcks();
       return;
@@ -261,12 +277,12 @@ export class Bridge {
       this.log(`Yazdırma işi kuyruğa yazılamadı (${job.id}): ${e.message}`);
       return;
     }
-    this.ack(job.id, { attempt, status: 'RECEIVED' });
-    this.pump();
+    if (this.ack(job.id, { attempt, status: 'RECEIVED' })) this.pump();
   }
 
   /** Kuyruktaki işleri başlatır: yazıcı başına sırayla, yazıcılar arasında aynı anda. */
   pump() {
+    if (this.printingBlocked) return;
     const seen = new Set();
     for (const name of this.queue.list()) {
       if (this.inflight.has(name)) {
@@ -275,9 +291,11 @@ export class Bridge {
       let item;
       try {
         item = this.queue.read(name);
+        if (typeof item.job?.id !== 'string') throw new Error('İş kimliği eksik.');
       } catch {
-        this.queue.reject(name, 'Kuyruk dosyası okunamadı.');
-        continue;
+        this.printingBlocked = true;
+        this.log(`Kuyruk kaydı okunamadı (${name}). Çift baskıyı önlemek için yazdırma durduruldu.`);
+        return;
       }
       const spec = resolvePrinter(this.locals, item.job?.printer ?? {});
       const key = printerKey(spec, item.job?.printer?.id);
@@ -286,7 +304,10 @@ export class Bridge {
       if (this.busy.has(key)) continue;
       this.busy.add(key);
       this.inflight.add(name);
-      this.printOne(name, item, spec).finally(() => {
+      this.printOne(name, item, spec).catch(e => {
+        this.printingBlocked = true;
+        this.log(`Baskı sonucu kaydedilemedi (${item.job.id}): ${e.message}. Diski kontrol edip köprüyü yeniden başlatın.`);
+      }).finally(() => {
         this.busy.delete(key);
         this.inflight.delete(name);
         setImmediate(() => this.pump());
@@ -304,9 +325,10 @@ export class Bridge {
   async printOne(name, item, spec) {
     const job = item.job;
     let error = null;
-    if (!this.printed.has(job.id) && (item.writing || this.uncertain.has(job.id))) {
+    const printed = this.printed.has(job.id) || this.pendingPrinted.has(job.id);
+    if (!printed && (item.writing || this.uncertain.has(job.id))) {
       error = new PrintError('DELIVERY_UNKNOWN', 'Baskı başlamış olabilir. Çıktıyı kontrol edin.');
-    } else if (!this.printed.has(job.id)) {
+    } else if (!printed) {
       let writing = false;
       try {
         const driver = this.driverFor(spec);
@@ -344,9 +366,9 @@ export class Bridge {
     if (error) {
       this.failed.add(`${job.id}:${attempt}`);
       this.log(`Yazdırılamadı (${job.id}, ${error.code}): ${error.message}`);
-      this.ack(job.id, { attempt, status: 'FAILED', errorCode: error.code, error: error.message.slice(0, 300) });
+      if (!this.ack(job.id, { attempt, status: 'FAILED', errorCode: error.code, error: error.message.slice(0, 300) })) return;
     } else {
-      this.ack(job.id, { attempt, status: 'PRINTED' });
+      if (!this.ack(job.id, { attempt, status: 'PRINTED' })) return;
     }
     // Diskte sonuç onayı olmadan kuyruk kaydını değiştirme.
     if (retry) this.queue.save(name, { ...retry, writing: false });
@@ -356,8 +378,16 @@ export class Bridge {
   // --- Onaylar --------------------------------------------------------------------
 
   ack(jobId, body) {
-    this.outbox.push({ jobId, body });
+    if (body.status === 'PRINTED') this.pendingPrinted.add(jobId);
+    try {
+      this.outbox.push({ jobId, body });
+    } catch (e) {
+      this.printingBlocked = true;
+      this.log(`Yazdırma onayı kaydedilemedi (${jobId}): ${e.message}. Diski ve bağlantıyı kontrol edip köprüyü yeniden başlatın.`);
+      return false;
+    }
     this.flushAcks();
+    return true;
   }
 
   /** Bekleyen onayları sırayla gönderir; panele ulaşılamazsa onaylar diskte bekler. */
@@ -366,6 +396,7 @@ export class Bridge {
       async (item) => {
         try {
           await this.api('POST', `/jobs/${encodeURIComponent(item.jobId)}/ack`, item.body);
+          if (item.body.status === 'PRINTED') this.pendingPrinted.delete(item.jobId);
         } catch (e) {
           // Anahtar sorunu geçicidir (yeniden eşleme): onay atılmaz.
           if (e instanceof SendError && (e.status === 401 || e.status === 403)) e.retryable = true;

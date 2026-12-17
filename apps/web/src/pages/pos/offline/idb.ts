@@ -25,6 +25,8 @@ export interface PosDb {
   /** Veritabanı açıldı (ya da belleğe düşüldü). */
   readonly ready: Promise<void>;
   get<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined>;
+  /** Aynı yazma işleminde oku ve güncelle. Dönüşüm eşzamanlı ve yan etkisiz olmalı. */
+  updateMeta<T>(key: string, update: (current: T | undefined) => T): Promise<T>;
   /** Anahtar sırasıyla bütün kayıtlar. */
   getAll<T>(store: StoreName): Promise<T[]>;
   /** Kendiliğinden artan depolarda (`outbox`, `synclog`) anahtar kayıttadır; diğerlerinde `key` verilir. */
@@ -59,6 +61,11 @@ export function memoryDb(): PosDb {
     ready: Promise.resolve(),
     async get<T>(s: StoreName, key: IDBValidKey) {
       return clone(m(s).get(key) as T | undefined);
+    },
+    async updateMeta<T>(key: string, update: (current: T | undefined) => T) {
+      const value = update(clone(m('meta').get(key) as T | undefined));
+      m('meta').set(key, clone(value));
+      return value;
     },
     async getAll<T>(s: StoreName) {
       return [...m(s).entries()].sort(([a], [b]) => compareKeys(a, b)).map(([, v]) => clone(v as T));
@@ -188,6 +195,27 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       await ready;
       if (fallback) return fallback.get<T>(s, key);
       return withStore<T>(s, 'readonly', (st) => st.get(key) as IDBRequest<T>);
+    },
+    async updateMeta<T>(key: string, update: (current: T | undefined) => T) {
+      await ready;
+      if (fallback) return fallback.updateMeta(key, update);
+      const tx = transaction('meta', 'readwrite');
+      const done = txDone(tx);
+      const store = tx.objectStore('meta');
+      const read = store.get(key);
+      let value!: T;
+      let failure: unknown;
+      read.onsuccess = () => {
+        try {
+          value = update(read.result as T | undefined);
+          store.put(value, key);
+        } catch (err) {
+          failure = err;
+          tx.abort();
+        }
+      };
+      await done.catch(err => { throw failure ?? err; });
+      return value;
     },
     async getAll<T>(s: StoreName) {
       await ready;

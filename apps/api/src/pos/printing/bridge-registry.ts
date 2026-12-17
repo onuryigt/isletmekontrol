@@ -85,6 +85,7 @@ export const SERVICE_SIGNAL_MS = 6000;
 type Sender = (event: string, data: unknown) => void;
 
 export interface BridgeConn {
+  pairedAtMs?: number;
   accountId: string;
   branchId: string;
   terminalId: string;
@@ -126,10 +127,12 @@ export class PosBridgeRegistry {
 
   upsert(c: Omit<BridgeConn, 'streams' | 'lastSeenAt'>, now = Date.now()): BridgeConn {
     const prev = this.bridges.get(c.terminalId);
+    // A replacement device has no durable record of what the old one printed.
+    if (prev && prev.pairedAtMs !== c.pairedAtMs) this.remove(c.terminalId);
     const conn: BridgeConn = {
       ...c,
       lastSeenAt: now,
-      streams: prev?.streams ?? new Set(),
+      streams: this.bridges.get(c.terminalId)?.streams ?? new Set(),
     };
     this.bridges.set(c.terminalId, conn);
     return conn;
@@ -148,6 +151,9 @@ export class PosBridgeRegistry {
   attach(terminalId: string, send: Sender): () => void {
     const c = this.bridges.get(terminalId);
     if (!c) return () => undefined;
+    // A reconnect can overlap a half-open socket. Only one socket may
+    // receive physical side effects such as printing or opening the drawer.
+    c.streams.clear();
     c.streams.add(send);
     c.lastSeenAt = Date.now();
     return () => {
@@ -164,6 +170,8 @@ export class PosBridgeRegistry {
 
   /** Testte ya da eşleme kaldırılınca: köprüyü düşür. */
   remove(terminalId: string) {
+    this.bridges.get(terminalId)?.streams.clear();
+    this.lastScale.delete(terminalId);
     this.bridges.delete(terminalId);
   }
 
@@ -212,9 +220,9 @@ export class PosBridgeRegistry {
   }
 
   /** Köprünün canlı akışına olay yollar; akış yoksa false. */
-  push(terminalId: string, event: string, data: unknown): boolean {
+  push(terminalId: string, event: string, data: unknown, pairedAtMs?: number): boolean {
     const c = this.bridges.get(terminalId);
-    if (!c || !c.streams.size) return false;
+    if (!c || !c.streams.size || (pairedAtMs !== undefined && pairedAtMs !== c.pairedAtMs)) return false;
     let sent = false;
     for (const send of c.streams) {
       try {

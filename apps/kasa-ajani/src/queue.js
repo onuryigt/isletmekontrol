@@ -8,7 +8,7 @@ let seq = 0;
 /** Önce geçici dosyaya yazar, sonra adını değiştirir (yarım dosya kalmaz). */
 export function writeAtomic(file, data) {
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, data);
+  writeFileSync(tmp, data, { flush: true });
   renameSync(tmp, file);
 }
 

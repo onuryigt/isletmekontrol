@@ -52,16 +52,18 @@ export class PrintQueue extends FileQueue {
 }
 
 export class PrintedSet {
-  constructor(file, max = 5000) {
+  constructor(file, max = 5000, pinned = new Set()) {
+    this.pinned = pinned;
     this.file = file;
     this.max = max;
     this.ids = [];
     if (existsSync(file)) {
       try {
         const data = JSON.parse(readFileSync(file, 'utf8'));
-        if (Array.isArray(data)) this.ids = data.map(String);
+        if (!Array.isArray(data) || !data.every(id => typeof id === 'string')) throw new Error('Geçersiz kayıt');
+        this.ids = data;
       } catch {
-        this.ids = [];
+        this.unreadable = true;
       }
     }
     this.set = new Set(this.ids);
@@ -73,10 +75,15 @@ export class PrintedSet {
 
   add(id) {
     if (this.set.has(id)) return;
-    this.ids.push(id);
-    this.set.add(id);
-    while (this.ids.length > this.max) this.set.delete(this.ids.shift());
-    writeAtomic(this.file, JSON.stringify(this.ids));
+    if (this.unreadable) throw new Error('Baskı geçmişi okunamadı.');
+    // Onayı ulaşmamış iş, son 5000 kayıttan daha eski olsa bile korunur.
+    const ids = [...this.ids, id];
+    const recent = ids.length - this.max;
+    const next = recent > 0 ? ids.filter((key, i) => i >= recent || this.pinned.has(key)) : ids;
+    writeAtomic(this.file, JSON.stringify(next));
+    // Disk hatasında bellekte sahte bir başarı bırakma.
+    this.ids = next;
+    this.set = new Set(next);
   }
 
   get size() {
@@ -114,9 +121,9 @@ export class AckOutbox extends FileQueue {
             let item;
             try {
               item = this.read(name);
-            } catch {
-              this.remove(name);
-              continue;
+            } catch (error) {
+              // Kaydı silmek, kesinti sırasında basılmış bir işin tek kanıtını yok edebilir.
+              return { sent, dropped, left: this.length, error };
             }
             try {
               await send(item);

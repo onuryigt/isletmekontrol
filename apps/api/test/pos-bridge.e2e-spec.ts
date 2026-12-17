@@ -452,4 +452,41 @@ describe('POS-6 cihaz köprüsü', () => {
     expect(jobs).toContainEqual(expect.objectContaining({ id, attempt: 1 }));
     await ack(id, 1, 'PRINTED');
   });
+
+  it('iki açık akışta tek fiş gönderir ve başka terminalden basıldı onayını kabul etmez', async () => {
+    await S.B().post('/pos/bridge/hello').send({ capabilities: caps() }).expect(200);
+    const older = await open();
+    const latest = await open();
+    const id = await testJob(kitchen.id);
+    await latest.waitFor(e => e.event === 'job' && e.data.id === id);
+    await S.T().post('/pos/bridge/hello').send({ capabilities: caps() }).expect(200);
+    await S.T().post('/pos/bridge/jobs/' + id + '/ack').send({attempt:1,status:'PRINTED'}).expect(403);
+    expect(await job(id)).toMatchObject({status:'DISPATCHED', attempts:1});
+    expect(older.events.some(e => e.event === 'job' && e.data.id === id)).toBe(false);
+    expect(await ack(id, 1, 'PRINTED')).toMatchObject({ applied:true });
+  });
+
+  it('aynı terminalin yeni cihazı önceki baskıyı üstlenemez, eski bağlantıya yeni fiş gitmez', async () => {
+    await S.B().post('/pos/bridge/hello').send({ capabilities: caps() }).expect(200);
+    const old = await open();
+    const id = await testJob(kitchen.id);
+    await old.waitFor(e => e.event === 'job' && e.data.id === id);
+    await ack(id, 1, 'RECEIVED');
+    const renew = await S.admin().post('/pos/terminals/' + S.bridgeT.id + '/pairing-code').send({}).expect(201);
+    const request = (await import('supertest')).default;
+    const paired = await request(env.app.getHttpServer()).post('/pos/terminal/pair')
+      .send({code:renew.body.pairingCode}).expect(200);
+    const replacement = S.kit.terminal(paired.body.deviceToken);
+    await replacement.get('/pos/bridge/jobs').expect(400);
+    await replacement.post('/pos/bridge/hello').send({capabilities:caps()}).expect(200);
+    const next = await testJob(kitchen.id);
+    const jobs = (await replacement.get('/pos/bridge/jobs').expect(200)).body.jobs;
+    expect(jobs.map((j:{id:string})=>j.id)).not.toContain(id);
+    expect(jobs.map((j:{id:string})=>j.id)).toContain(next);
+    expect(old.events.some(e => e.event==='job' && e.data.id === next)).toBe(false);
+    await replacement.post('/pos/bridge/jobs/' + id + '/ack').send({attempt:1,status:'PRINTED'}).expect(403);
+    await replacement.post('/pos/bridge/jobs/' + next + '/ack').send({attempt:1,status:'PRINTED'}).expect(200);
+    await env.queue.tick(new Date(Date.now()+120000));
+    expect(await job(id)).toMatchObject({status:'FAILED',errorCode:'DELIVERY_UNKNOWN',retrying:false,attempts:1});
+  });
 });

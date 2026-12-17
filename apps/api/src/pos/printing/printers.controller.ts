@@ -5,7 +5,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
-import { TerminalPrintDto, AdminRerouteDto, BridgeQueryDto, CreatePrinterDto, MoveRoutesDto, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
+import { PrintReviewDto, TerminalPrintDto, AdminRerouteDto, BridgeQueryDto, CreatePrinterDto, MoveRoutesDto, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
 import { PosPrintersService } from './printers.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -103,8 +103,8 @@ export class PosPrintersController {
   @Post('print-jobs/:id/retry')
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')
-  retry(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.printers.manual(access, id, { type: 'RETRY' });
+  retry(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PrintReviewDto) {
+    return this.printers.manual(access, id, { type: 'RETRY' }, dto?.expectedRevision);
   }
 
   @Post('print-jobs/:id/reroute')
@@ -114,14 +114,14 @@ export class PosPrintersController {
     return this.printers.manual(access, id, {
       type: 'REROUTE',
       printerId: dto.printerId,
-    });
+    }, dto.expectedRevision);
   }
 
   @Post('print-jobs/:id/cancel')
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')
-  cancel(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.printers.manual(access, id, { type: 'CANCEL' });
+  cancel(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PrintReviewDto) {
+    return this.printers.manual(access, id, { type: 'CANCEL' }, dto?.expectedRevision);
   }
 
   /** Köprüler: yetenekler, sürüm, son görülme, çevrimiçi. */

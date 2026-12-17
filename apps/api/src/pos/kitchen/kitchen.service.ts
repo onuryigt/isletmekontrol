@@ -410,17 +410,41 @@ export class PosKitchenService implements OnModuleInit {
    * Genel denetim (her komuttan sonra): kaldırılan gönderilmiş kalemin mutfak
    * kalemi iptal; değişen adet ve not mutfağa bildirilir.
    */
-  private async reconcile(env: Env) {
+  private async reconcile(env: Env, restoredLineId?: string) {
     const { tx, now } = env;
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: env.ticket.id, sentAt: { not: null } } });
     if (!lines.length) return;
-    const items = await tx.posKitchenItem.findMany({ where: { lineId: { in: lines.map((l) => l.id) }, status: { not: 'VOIDED' } } });
+    const items = await tx.posKitchenItem.findMany({
+      where: {
+        lineId: { in: lines.map(l => l.id) },
+        OR: [
+          { status: { not: 'VOIDED' } },
+          ...(restoredLineId ? [
+            { ticketId: env.ticket.id, lineId: restoredLineId },
+            { ticketId: env.ticket.id, parentLineId: restoredLineId },
+          ] : []),
+        ],
+      },
+    });
     if (!items.length) return;
     const byId = new Map(lines.map((l) => [l.id, l]));
     const voids: { kind: 'VOID' | 'WASTE'; reason: string | null; items: ItemRow[] }[] = [];
     const changes: { item: ItemRow; delta: number | null }[] = [];
     for (const it of items) {
       const line = byId.get(it.lineId)!;
+      if (it.status === 'VOIDED') {
+        // Tam iptal geri alındı. Aynı istasyon kartını ve hazırlık aşamasını koru.
+        // Kısmi iptalde ayrılan satır silinik kalır, eski kalemin adedi aşağıda düzelir.
+        if (line.removedAt) continue;
+        const status = it.servedAt ? 'SERVED' : it.readyAt ? 'READY' : it.startedAt ? 'PREPARING' : it.sentAt ? 'SENT' : 'HELD';
+        const changeNote = it.changeNote === 'Zayi' ? 'Zayi geri alındı' : 'İptal geri alındı';
+        const restored = await tx.posKitchenItem.update({
+          where: { id: it.id },
+          data: { status, voidedAt: null, voidReason: null, changeNote, changedAt: now, version: { increment: 1 } },
+        });
+        changes.push({ item: { ...restored, note: [changeNote, restored.note].filter(Boolean).join(' · ') }, delta: null });
+        continue;
+      }
       if (line.removedAt) {
         if (line.removeKind === 'MOVED') continue;
         // Seçim değişince (UPDATE_LINE) bileşen satırı yeniden yazılır: mutfak kalemi yenisine geçer.
@@ -606,7 +630,7 @@ export class PosKitchenService implements OnModuleInit {
         break;
       }
     }
-    if (a.type !== 'MERGE') await this.reconcile(env);
+    if (a.type !== 'MERGE') await this.reconcile(env, a.type === 'UNDO_REMOVE' ? p.lineId : undefined);
     await this.finish(env);
   }
 

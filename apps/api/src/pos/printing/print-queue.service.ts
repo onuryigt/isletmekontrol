@@ -207,6 +207,7 @@ type DispatchOutcome =
   | { mode: 'cloud'; job: JobRow; printer: PosPrinter }
   | {
       mode: 'bridge';
+      pairedAtMs: number;
       job: JobRow;
       printer: PosPrinter;
       terminalId: string;
@@ -488,7 +489,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     if (out.mode === 'bridge') {
-      if (out.push) this.registry.push(out.terminalId, 'job', bridgeJobPayload(out.job, out.printer));
+      if (out.push) this.registry.push(out.terminalId, 'job', bridgeJobPayload(out.job, out.printer), out.pairedAtMs);
       this.notify(out.job);
       return;
     }
@@ -583,7 +584,14 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
         return changed ? { mode: 'idle', job: await this.save(tx, jobId, s) } : { mode: 'idle' };
       }
     }
-    if (!target) {
+    const pairedAtMs = target && this.registry.get(target.terminalId)?.pairedAtMs;
+    const valid = target && pairedAtMs != null && await tx.posTerminal.findFirst({
+      where: { id: target.terminalId, accountId: job.accountId, branchId: job.branchId,
+        pairedAt: new Date(pairedAtMs), tokenHash: { not: null }, revokedAt: null },
+      select: { id: true },
+    });
+    if (!target || !valid || pairedAtMs == null) {
+      if (target && this.registry.get(target.terminalId)?.pairedAtMs === pairedAtMs) this.registry.remove(target.terminalId);
       const t = transition(s, {
         type: 'NO_BRIDGE',
         at: now,
@@ -605,6 +613,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       .catch(() => undefined);
     return {
       mode: 'bridge',
+      pairedAtMs,
       job: await this.save(tx, jobId, s),
       printer,
       terminalId: target.terminalId,
@@ -810,10 +819,10 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
    * deneme numarasıyla yeniden itilir — köprü iş kimliğiyle idempotenttir.
    * PRINTED iş bir daha gönderilmez.
    */
-  async onBridgeConnected(accountId: string, branchId: string, terminalId: string) {
+  async onBridgeConnected(accountId: string, branchId: string, terminalId: string, pairedAt?: Date | null) {
     const inFlight = await this.db.run({ accountId }, async (tx) => {
       const jobs = await tx.posPrintJob.findMany({
-        where: { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED' },
+        where: { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED', ...(pairedAt && { dispatchedAt: { gte: pairedAt } }) },
         orderBy: { createdAt: 'asc' },
       });
       const printers = await tx.posPrinter.findMany({
@@ -822,16 +831,16 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       const byId = new Map(printers.map((p) => [p.id, p]));
       return jobs.flatMap((j) => (byId.get(j.printerId) ? [bridgeJobPayload(j, byId.get(j.printerId)!)] : []));
     });
-    for (const p of inFlight) this.registry.push(terminalId, 'job', p);
+    for (const p of inFlight) this.registry.push(terminalId, 'job', p, pairedAt?.getTime());
     for (const id of await this.pendingForBridge(accountId, branchId, terminalId)) await this.dispatch(accountId, id);
   }
 
   /** `GET /pos/bridge/jobs`: bekleyenleri bu köprüye verir, gönderilmiş ve onaylanmamışları döner. */
-  async pullForBridge(accountId: string, branchId: string, terminalId: string) {
+  async pullForBridge(accountId: string, branchId: string, terminalId: string, pairedAt?: Date | null) {
     // Onay bekleyenler de yanıt kotasını kullanır. Yanıta sığmayan bir işe
     // DISPATCHED demek, hiç gönderilmemiş fişi teslimi belirsiz hale getirir.
     const limit = 200;
-    const assigned = { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED' };
+    const assigned = { accountId, branchId, bridgeTerminalId: terminalId, status: 'DISPATCHED', ...(pairedAt && { dispatchedAt: { gte: pairedAt } }) };
     const inFlight = await this.db.run({ accountId }, (tx) => tx.posPrintJob.findMany({
       where: assigned,
       select: { id: true },

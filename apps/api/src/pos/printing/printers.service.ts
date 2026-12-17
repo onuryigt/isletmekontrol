@@ -5,8 +5,8 @@
  * köprü bağlantısı, deneme çıktısı, arşivlenen yazıcıya bağlı yönlendirmeleri
  * "yenisine taşı", yedek yazıcı.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, type PosPrinter } from '@prisma/client';
+import { ConflictException, BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, type PosPrintJob, type PosPrinter } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { audit, AUDIT_ACTIONS, type AuditAction } from '../../audit/audit';
@@ -19,6 +19,10 @@ import { testDocument } from './print-queue-docs';
 import { TerminalPrintDto, CreatePrinterDto, PRINTER_COLUMNS, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
 
 const PERM = 'POS_MANAGE';
+
+function revision(job: PosPrintJob) {
+  return [job.updatedAt.getTime(), job.status, job.attempts, job.printerId, job.receivedAt?.getTime()].join('-');
+}
 
 /**
  * İşlem kaydı: `pos.printer_*` eylemleri audit.ts'deki listeye eklenince
@@ -687,7 +691,7 @@ export class PosPrintersService {
       return {
         summary: Object.fromEntries(counts.map((c) => [c.status, c._count._all])),
         items: rows.map((r) => ({
-          ...jobView(r, names.get(r.printerId) ?? null),
+          ...jobView(r, names.get(r.printerId) ?? null), revision: revision(r),
           originalPrinterName: r.originalPrinterId ? (names.get(r.originalPrinterId) ?? null) : null,
         })),
       };
@@ -702,7 +706,7 @@ export class PosPrintersService {
       await this.branch(tx, access, j.branchId);
       const names = await this.queue.printerNames(tx, [j.printerId]);
       return {
-        ...jobView(j, names.get(j.printerId) ?? null),
+        ...jobView(j, names.get(j.printerId) ?? null), revision: revision(j),
         content: j.content,
         document: j.document,
         history: j.history ?? [],
@@ -710,7 +714,7 @@ export class PosPrintersService {
     });
   }
 
-  async manual(access: Access, id: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }) {
+  async manual(access: Access, id: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }, expectedRevision?: string) {
     const branchId = await this.db.run(access, async (tx) => {
       const j = await tx.posPrintJob.findUnique({
         where: { id },
@@ -722,6 +726,10 @@ export class PosPrintersService {
     });
     return this.queue.manual(access.accountId, id, action, (job) => {
       if (job.branchId !== branchId) throw new NotFoundException('Yazdırma işi bulunamadı.');
+      // The guard runs after SELECT FOR UPDATE, including concurrent panel requests.
+      if (expectedRevision !== undefined && expectedRevision !== revision(job)) {
+        throw new ConflictException({ code: 'POS_PRINT_CHANGED', message: 'Baskı durumu değişti. Güncel fişi kontrol edin.' });
+      }
     });
   }
 

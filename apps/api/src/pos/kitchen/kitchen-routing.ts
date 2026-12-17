@@ -175,8 +175,14 @@ export function destinationsFor(menuItemId: string | null, ctx: RouteContext): D
     const key = `station:${sid}`;
     out.set(key, { key, stationId: sid, printerIds: stationPrinters(sid) });
   };
-  // Başka şubenin ürüne özel yazıcısı yerel kategori kalıtımını kesmesin.
-  const routes = ctx.routes.filter(r => r.printerId ? printers.has(r.printerId) : r.stationId && stationIds.has(r.stationId));
+  // Bu şubede uygulanamayan bir ürün kuralı kategori kalıtımını kesmesin.
+  const routes = ctx.routes.filter(r => {
+    if (r.stationId) return stationIds.has(r.stationId);
+    const printer = r.printerId && printers.get(r.printerId);
+    if (!printer) return false;
+    if (ctx.settings.useOwnPrinters && printer.kind === 'PRINTER') return true;
+    return !!printer.stationId && stationIds.has(printer.stationId);
+  });
   for (const r of rulesFor(menuItemId, { ...ctx, routes })) {
     if (r.stationId) addStation(r.stationId);
     else if (r.printerId) {

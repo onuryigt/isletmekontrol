@@ -77,6 +77,13 @@ describe('mutfak yönlendirmesi', () => {
     expect(destinationsFor('ayran', c)).toEqual([{ key: 'station:bar', stationId: 'bar', printerIds: ['p-bar'] }]);
   });
 
+  it('doğrudan yönlendirme kapalıyken istasyonsuz kasa yazıcısı içeceğin Bar kuralını engellemez', () => {
+    const c = ctx();
+    c.settings.useOwnPrinters = false;
+    c.routes.push({ menuItemId: 'ayran', menuCategoryId: null, stationId: null, printerId: 'p-kasa' });
+    expect(destinationsFor('ayran', c)).toEqual([{ key: 'station:bar', stationId: 'bar', printerIds: ['p-bar'] }]);
+  });
+
   it('menü bileşeninin kendi marşı varsa üst satırın marşından önce gelir', () => {
     const lines = [
       line({ id: 'm', name: 'Menü', kind: 'SET', course: 1 }),

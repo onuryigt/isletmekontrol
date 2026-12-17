@@ -175,11 +175,17 @@ kısmi kesimdir (GS V 66). Logo (görsel) bu sürümde basılmaz.
    `OFFLINE`, `TIMEOUT`, `COVER_OPEN`, `NO_PRINTER`, `UNSUPPORTED`, `DRIVER_ERROR`)
    gider. Yeniden denemeyi ve yedek yazıcıya aktarmayı panel yönetir; köprü hata
    veren işi kendisi yeniden denemez.
-5. Basılan iş kimliği `basilanlar.json` dosyasına yazılır (son 5000). Aynı iş yeniden
+5. Basılan iş kimliği `basilanlar.json` dosyasına yazılır (son 5000 ve onayı bekleyenler). Aynı iş yeniden
    gelirse (bağlantı koptu, ajan yeniden başladı) basılmaz, yalnız `PRINTED` onayı
    gider.
 6. Panele ulaşılamazsa onaylar `yazdirma-onay` klasöründe bekler ve bağlantı gelince
    sırayla gönderilir.
+7. Yazma sırasında işlem kapanırsa ya da sürücü aktarımın tamamlandığını doğrulayamazsa
+   köprü `DELIVERY_UNKNOWN` bildirir. Aynı iş numarasını sonraki denemelerde de basmaz.
+   Önce fiziksel çıktıyı kontrol edin. Gerekiyorsa panelden yeni bir kopya isteyin.
+8. Baskı geçmişi okunamazsa veya onay diske kaydedilemezse yazdırma durur. Kayıtları
+   silmeden disk alanını, dosya izinlerini ve bağlantıyı kontrol edin. Bozuk kayıt varsa
+   desteğe bildirin. Sorun giderildikten sonra köprüyü yeniden başlatın.
 
 Cihaz komutlarının (`DRAWER_OPEN`, `BELL`, `BEEP`, `SCALE_READ`, `DISPLAY`) her birine
 yanıt verilir; bilinmeyen türe hemen `UNSUPPORTED` döner.
@@ -189,6 +195,7 @@ yanıt verilir; bilinmeyen türe hemen `UNSUPPORTED` döner.
 - `yazdirma-kuyrugu`: alınmış, henüz basılmamış işler
 - `yazdirma-onay`: panele gönderilmeyi bekleyen onaylar
 - `basilanlar.json`: basılmış iş kimlikleri
+- `teslim-belirsiz.json`: fiziksel teslimi belirsiz iş kimlikleri (otomatik silinmez)
 - `sahte-yazici`: sahte yazıcının çıktıları, çekmece/zil kayıtları
 - `durum.json` içinde `kopru`: terminal anahtarı, son bağlantı
 

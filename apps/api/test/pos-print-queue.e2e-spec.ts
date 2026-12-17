@@ -308,10 +308,18 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
       health: 'error',
     });
     expect(st.warnings.join(' ')).toMatch(/Bozuk: 1 fiş basılamadı/);
+    const previous = j.revision;
+    expect(typeof previous).toBe('string');
     // Elle yeniden dene: bir deneme daha, yine düşer.
     j = (await S.T().post(`/pos/print/jobs/${id}/retry`).expect(200)).body;
     expect(j.status).toBe('PENDING');
     j = await settled(id, (x) => x.attempts === 7 && x.status === 'FAILED');
+    for (const action of ['retry','reroute','cancel']) {
+      const result = await S.admin().post(`/pos/print-jobs/${id}/${action}`)
+        .send({ expectedRevision: previous, ...(action === 'reroute' ? { printerId: good.id } : {}) }).expect(409);
+      expect(result.body.code).toBe('POS_PRINT_CHANGED');
+    }
+    expect((await job(id)).attempts).toBe(7);
     // Başka yazıcıya gönder: basılır.
     j = (await S.T().post(`/pos/print/jobs/${id}/reroute`).send({ printerId: good.id }).expect(200)).body;
     j = await settled(id, (x) => x.status === 'PRINTED');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -295,6 +295,101 @@ describe('kalıcı yazdırma kuyruğu', () => {
     b.api = async () => ({});
     return b;
   }
+
+  it('onay kaybı, geçmiş sınırı ve yeniden başlatma birlikte olsa da yalnız onay gönderir', async () => {
+    const dir = tmp();
+    const data = job('geciken-onay', { id: 'p1' });
+    let sent = 0;
+    const first = isolated(dir);
+    first.printed.max = 1;
+    first.api = async () => { throw new Error('Kesildi'); };
+    first.driverFor = () => ({ send: async () => sent++ });
+    first.receiveJob(data);
+    await until(() => !first.inflight.size);
+    first.printed.add('yeni-is');
+    first.stop();
+    const next = isolated(dir);
+    next.printed.max = 1;
+    next.printed.add('ikinci-is');
+    assert.equal(next.printed.has(data.id), true);
+    next.driverFor = first.driverFor;
+    const replies = [];
+    next.api = async (_m, _p, body) => replies.push(body);
+    next.receiveJob({ ...data, attempt: 2 });
+    await next.flushAcks();
+    assert.equal(sent, 1);
+    assert.equal(replies.at(-1).status, 'PRINTED');
+    assert.equal(replies.at(-1).attempt, 2);
+    next.printed.add('son-is');
+    assert.equal(next.printed.size, 1);
+  });
+
+  it('yazıcıya gönderimden sonra sonuç diske yazılamazsa ikinci fiziksel gönderim yapmaz', async () => {
+    const dir = tmp();
+    const data = job('disk', { id: 'p1' });
+    const first = isolated(dir);
+    const replies = [];
+    let sent = 0;
+    first.driverFor = () => ({ send: async () => sent++ });
+    first.api = async (_m, _p, body) => replies.push(body);
+    first.printed.file = join(dir, 'olmayan-dizin', 'sonuc.json');
+    first.receiveJob(data);
+    await until(() => !first.inflight.size);
+    await first.flushAcks();
+    assert.equal(first.printed.has(data.id), false);
+    assert.equal(replies.at(-1).errorCode, 'DELIVERY_UNKNOWN');
+    const next = isolated(dir);
+    next.api = first.api;
+    next.driverFor = first.driverFor;
+    next.receiveJob({ ...data, attempt: 2 });
+    await next.flushAcks();
+    assert.equal(sent, 1);
+    assert.equal(replies.at(-1).errorCode, 'DELIVERY_UNKNOWN');
+  });
+
+  it('PRINTED onayı diske yazılamazsa işi saklar ve açılışta yalnız sonucu gönderir', async () => {
+    const dir = tmp();
+    const data = job('onay-yeri-yok', { id: 'p1' });
+    const first = isolated(dir);
+    let sent = 0;
+    first.driverFor = () => ({ send: async () => sent++ });
+    const push = first.outbox.push.bind(first.outbox);
+    first.outbox.push = item => {
+      if (item.body.status === 'PRINTED') throw new Error('Disk dolu');
+      return push(item);
+    };
+    first.receiveJob(data);
+    await until(() => !first.inflight.size);
+    assert.equal(first.queue.length, 1);
+    assert.equal(first.printingBlocked, true);
+    const next = isolated(dir);
+    const replies = [];
+    next.driverFor = first.driverFor;
+    next.api = async (_m, _p, body) => replies.push(body);
+    next.pump();
+    await next.flushAcks();
+    assert.equal(sent, 1);
+    assert.equal(next.queue.length, 0);
+    assert.equal(replies.at(-1).status, 'PRINTED');
+  });
+
+  it('bozuk teslim kaydını boş geçmiş sayıp yeniden basmaz', async () => {
+    for (const file of ['basilanlar.json', 'teslim-belirsiz.json']) {
+      const dir = tmp();
+      const path = join(isolated(dir).cfg.veriKlasoru, file);
+      writeFileSync(path, '[');
+      const b = isolated(dir);
+      let sent = 0;
+      b.driverFor = () => ({ send: async () => sent++ });
+      const data = job('eski-is', { id: 'p1' });
+      b.queue.add(data);
+      b.pump();
+      b.receiveJob(data);
+      assert.equal(sent, 0);
+      assert.equal(b.queue.length, 1);
+      assert.equal(readFileSync(path, 'utf8'), '[');
+    }
+  });
 
   it('aynı ağ yazıcısına bağlı iki panel kaydını sırayla, diğer yazıcıyı paralel işler', async () => {
     const b = isolated(tmp());

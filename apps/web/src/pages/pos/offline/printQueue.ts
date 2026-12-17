@@ -97,9 +97,12 @@ export class FakePrinter implements PrintDriver {
 const KEEP_MS = 24 * 3600_000;
 const FINAL: PrintStatus[] = ['printed', 'none'];
 
+type Update = (rows: PrintJob[]) => PrintJob[];
+
 export class PrintQueue {
   private jobs: PrintJob[] = [];
   private listeners = new Set<(jobs: PrintJob[]) => void>();
+  private pending: Update[] = [];
   private retrying = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
   readonly ready: Promise<void>;
@@ -134,60 +137,73 @@ export class PrintQueue {
     for (const fn of [...this.listeners]) fn(this.jobs);
   }
 
-  private persist() {
-    const snapshot = this.jobs;
-    const run = this.chain.then(() => this.db.put('meta', snapshot, this.key));
+  /** Sekmeler aynı anlık görüntüyü ezmesin: yalnız değişikliği, deponun son
+   * hali üzerine uygula. Geçici yazma hatasında bellekte tut ve sonraki
+   * işlemde bekleyen değişiklikleri de aynı işlemde yeniden dene. */
+  private update(change?: Update): Promise<PrintJob[]> {
+    const run = this.chain.then(async () => {
+      const changes = change ? [...this.pending, change] : this.pending;
+      try {
+        this.jobs = await this.db.updateMeta<PrintJob[]>(this.key, rows =>
+          changes.reduce((jobs, fn) => fn(jobs), Array.isArray(rows) ? rows : []));
+        this.pending = [];
+      } catch {
+        if (change) this.jobs = change(this.jobs);
+        this.pending = changes;
+      }
+      this.emit();
+      return this.jobs;
+    });
     this.chain = run.catch(() => undefined);
-    return run.catch(() => undefined);
+    return run;
   }
 
   /** İş ekler (aynı kimlik varsa dokunmaz: tekil). */
   async add(job: Omit<PrintJob, 'status' | 'createdAt' | 'updatedAt'> & { status?: PrintStatus }): Promise<PrintJob> {
     await this.ready;
-    const hit = this.jobs.find((j) => j.id === job.id);
-    if (hit) return hit;
     const at = new Date(this.now()).toISOString();
     const stored: PrintJob = { ...job, status: job.status ?? 'waiting', createdAt: at, updatedAt: at };
-    this.jobs = [...this.jobs, stored];
-    this.emit();
-    await this.persist();
-    return stored;
+    const rows = await this.update(jobs => jobs.some(j => j.id === stored.id) ? jobs : [...jobs, stored]);
+    return rows.find(j => j.id === stored.id)!;
   }
 
   /** İstemci kimlikli adisyon sunucuda başka kimlik aldıysa. */
   async rewriteTicket(from: string, to: string) {
-    if (!this.jobs.some((j) => j.ticketId === from)) return;
-    this.jobs = this.jobs.map((j) => (j.ticketId === from ? { ...j, ticketId: to } : j));
-    this.emit();
-    await this.persist();
+    await this.ready;
+    await this.update(jobs => jobs.map(j => j.ticketId === from ? { ...j, ticketId: to } : j));
   }
 
   /** Sonuçlanmamış işlerin sunucudaki halini okur; eski bitmiş işleri düşürür. */
   async refresh(driver: PrintDriver): Promise<void> {
     await this.ready;
-    const now = this.now();
-    let changed = false;
+    const changes = new Map<string, { before: PrintJob; after: PrintJob }>();
     for (const j of this.jobs) {
       if (FINAL.includes(j.status) || this.retrying.has(j.id)) continue;
       try {
         const r = await driver.check(j);
-        if (this.retrying.has(j.id) || !this.jobs.includes(j)) continue;
+        if (this.retrying.has(j.id)) continue;
         const retryError = r.status === 'failed' ? j.retryError : null;
         const error = retryError ?? r.error ?? null;
         if (r.status !== j.status || error !== (j.error ?? null)) {
-          Object.assign(j, { status: r.status, error, retryError, updatedAt: new Date(now).toISOString() });
-          changed = true;
+          changes.set(j.id, { before: j, after: { ...j, status: r.status, error, retryError, updatedAt: new Date(this.now()).toISOString() } });
         }
       } catch {
         // Ağ: sonra yeniden.
       }
     }
-    const before = this.jobs.length;
-    this.jobs = this.jobs.filter((j) => !(FINAL.includes(j.status) && now - Date.parse(j.updatedAt) > KEEP_MS));
-    if (changed || before !== this.jobs.length) {
-      this.emit();
-      await this.persist();
+    const now = this.now();
+    const expired = (j: PrintJob) => FINAL.includes(j.status) && now - Date.parse(j.updatedAt) > KEEP_MS;
+    if (!changes.size && !this.jobs.some(expired)) {
+      if (this.pending.length) await this.update();
+      return;
     }
+    await this.update(jobs => jobs.map(j => {
+      const change = changes.get(j.id);
+      // Geciken yanıt, sonradan basılmış veya yeniden denenmiş işi geriye götürmesin.
+      if (!change || j.createdAt !== change.before.createdAt || FINAL.includes(j.status)) return j;
+      if (change.after.status !== 'printed' && (j.updatedAt !== change.before.updatedAt || j.status !== change.before.status)) return j;
+      return { ...change.after, ticketId: j.ticketId };
+    }).filter(j => !expired(j)));
   }
 
   /** Hatalı işi yeniden dene (sunucudaki işi kuyruğa geri koyar). */
@@ -196,33 +212,32 @@ export class PrintQueue {
     const job = this.jobs.find((x) => x.id === id);
     if (!job || job.status !== 'failed' || !driver.retry || this.retrying.has(id)) return;
     this.retrying.add(id);
-    let status: PrintStatus = 'sent';
-    let error: string | null = null;
     try {
-      status = (await driver.retry(job)) ?? 'sent';
-    } catch (e) {
-      status = 'failed';
-      error = e instanceof Error && e.message ? e.message : 'Yazdırma yeniden denenemedi.';
+      let status: PrintStatus = 'sent';
+      let error: string | null = null;
+      try {
+        status = (await driver.retry(job)) ?? 'sent';
+      } catch (e) {
+        status = 'failed';
+        error = e instanceof Error && e.message ? e.message : 'Yazdırma yeniden denenemedi.';
+      }
+      const updatedAt = new Date(this.now()).toISOString();
+      await this.update(jobs => jobs.map(j => j.id === id && j.status === 'failed' && j.updatedAt === job.updatedAt
+        ? { ...j, status, error, retryError: error, updatedAt } : j));
     } finally {
       this.retrying.delete(id);
     }
-    this.jobs = this.jobs.map((j) => j.id === id ? { ...j, status, error, retryError: error, updatedAt: new Date(this.now()).toISOString() } : j);
-    this.emit();
-    await this.persist();
   }
 
   /** Kişi gördü: listeden kaldır (yalnız bitmiş ya da hatalı iş). */
   async dismiss(id: string): Promise<void> {
-    const j = this.jobs.find((x) => x.id === id);
-    if (!j || j.status === 'waiting' || j.status === 'sent') return;
-    this.jobs = this.jobs.filter((x) => x.id !== id);
-    this.emit();
-    await this.persist();
+    await this.ready;
+    if (this.retrying.has(id)) return;
+    await this.update(jobs => jobs.filter(j => j.id !== id || j.status === 'waiting' || j.status === 'sent'));
   }
 
   async clear(): Promise<void> {
-    this.jobs = [];
-    this.emit();
-    await this.persist();
+    await this.ready;
+    await this.update(() => []);
   }
 }
