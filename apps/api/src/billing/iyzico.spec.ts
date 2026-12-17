@@ -235,7 +235,7 @@ describe('iyzico sağlayıcısı', () => {
     expect(await p.chargeSaved('iyz:cuk-1:ctk-1', req)).toEqual({ ok: true, providerRef: '77' });
     expect(calls[1].url).toBe('https://sandbox-api.iyzipay.com/payment/detail');
     expect(calls[1].body).toMatchObject({ paymentConversationId: CONV });
-    expect(await p.chargeSaved('iyz:cuk-1:ctk-1', req)).toMatchObject({ ok: false });
+    await expect(p.chargeSaved('iyz:cuk-1:ctk-1', req)).rejects.toMatchObject({ unknownOutcome: true });
   });
 
   it('bildirim: imza doğrulanır, sonuç iyzico\'ya sorulur', async () => {

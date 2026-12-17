@@ -330,8 +330,10 @@ export class IyzicoPaymentProvider implements PaymentProvider {
    */
   private chargeResult(res: Json, req: ChargeRequest, verify = true): ChargeResult {
     const ref = typeof res.paymentId === 'string' || typeof res.paymentId === 'number' ? String(res.paymentId) : `error:${req.reference}`;
-    if (res.status !== 'success') return { ok: false, providerRef: ref, reason: failureReason(res) };
-    if (typeof res.paymentStatus === 'string' && res.paymentStatus !== 'SUCCESS') return { ok: false, providerRef: ref, reason: failureReason(res) };
+    if (res.status === 'failure' || res.paymentStatus === 'FAILURE') return { ok: false, providerRef: ref, reason: failureReason(res) };
+    if (res.status !== 'success' || (res.paymentStatus !== undefined && res.paymentStatus !== 'SUCCESS') ||
+        (!verify && res.paymentStatus !== 'SUCCESS') || res.currency !== req.currency || !res.paymentId)
+      throw new IyzicoError('iyzico çekim sonucu doğrulanamadı.', true);
     const fields = [res.paymentId, res.currency, res.basketId, res.conversationId, signaturePrice(res.paidPrice), signaturePrice(res.price)];
     if (verify && !checkResponseSignature(this.config.secretKey, res, fields)) throw new IyzicoError('iyzico yanıt imzası doğrulanamadı.');
     if (res.conversationId !== conversationId(req.accountId, req.reference) || toKurus(res.paidPrice) !== req.totalKurus) {
@@ -352,10 +354,8 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     } catch {
       throw original;
     }
-    if (res.status !== 'success') {
-      // Kayıt yoksa çekim yapılmamıştır.
-      return { ok: false, providerRef: `error:${req.reference}`, reason: 'Ödeme sağlayıcısına ulaşılamadı.' };
-    }
+    // A failed lookup after a timeout cannot establish that no charge occurred.
+    if (res.status !== 'success') throw original;
     return this.chargeResult(res, req, false);
   }
 

@@ -659,6 +659,9 @@ export class BillingService {
     const payment = await this.findEventPayment(event);
     if (!payment) throw new NotFoundException('Ödeme bulunamadı.');
     if (!CHECKOUT_KINDS.includes(payment.kind as PaymentKindKey)) {
+      if (payment.status === 'PENDING') {
+        this.logger.warn(`Ödeme ${payment.id} için bildirim ulaştı. Kayıt beklemede kalırsa sağlayıcı sonucunu kontrol edin.`);
+      }
       if (event.result.ok && payment.status === 'FAILED') {
         this.logger.error(`Ödeme ${payment.id} sağlayıcıda başarılı görünüyor ama kayıtta başarısız. Elle inceleyin (iade ya da dönem uzatma).`);
       }
@@ -1034,8 +1037,10 @@ export class BillingService {
       return await this.provider.chargeSaved(methodRef, req);
     } catch (e) {
       if (e instanceof PaymentsDisabledError) return { ok: false, providerRef: `error:${req.reference}`, reason: e.message };
-      this.logger.error(`Çekim yapılamadı: ${(e as Error).message}`);
-      return { ok: false, providerRef: `error:${req.reference}`, reason: 'Ödeme sağlayıcısına ulaşılamadı.' };
+      // No definitive refusal. Keep the pre-written PENDING row so retries
+      // and renewal jobs cannot charge the same account a second time.
+      this.logger.error(`Ödeme ${req.reference} sonucu belirsiz. Sağlayıcı kaydıyla uzlaştırın.`);
+      throw new ServiceUnavailableException(PENDING_MESSAGE);
     }
   }
 

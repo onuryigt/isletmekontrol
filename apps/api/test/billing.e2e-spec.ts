@@ -379,6 +379,23 @@ describe('abonelik', () => {
       } finally { spy.mockRestore(); }
     });
 
+    it('kayıtlı kart çekimi doğrulanamadığında otomatik yenilemeyi ve yeni şube çekimini durdurur', async () => {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+      await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
+      const spy = jest.spyOn(payments, 'chargeSaved').mockRejectedValueOnce(new Error('zaman aşımı'));
+      try {
+        await api(u).post('/billing/branches').send({ branches: 2 }).expect(503);
+        await api(u).post('/billing/branches').send({ branches: 2 }).expect(409);
+        const state = (await api(u).get('/billing').expect(200)).body;
+        expect(state.payments[0]).toMatchObject({ status: 'PENDING', kind: 'UPGRADE' });
+        expect(state.subscription.branchLimit).toBe(1);
+        expect(await billing.renewAccount(u.accountId, new Date(state.subscription.currentPeriodEnd))).toBe('SKIPPED');
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally { spy.mockRestore(); }
+    });
+
     it('sağlayıcı yanıtını beklerken aynı şube artışı ikinci ödeme açamaz', async () => {
       const u = await signup(app);
       await endTrial(u);
