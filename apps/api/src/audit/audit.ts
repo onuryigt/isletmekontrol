@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = {
   'module.franchise_policy': 'Franchise modül kuralı kaydedildi',
   'module.market_install': 'Şubenin entegrasyon kurulum kaydı değiştirildi',
   'module.branch_policy': 'Şubeye özel modül ayarları değiştirildi',
+  'pos.channel_test': 'Yemek kanalı test sonucu kaydedildi',
   'pos.field_checked': 'Şube saha testi sonucu kaydedildi',
   'pos.delivery_granted': 'Paket servis ayarları için süreli izin verildi',
   'pos.delivery_revoked': 'Paket servis ayar izni kaldırıldı',

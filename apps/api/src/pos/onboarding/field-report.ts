@@ -26,7 +26,7 @@ const tasks = [
   ['fallback','Bekleyen işlemler uzlaştırıldı ve eski sisteme dönüş provası tamamlandı.',true],
 ] as const;
 const states=['passed','failed','pending','unused'] as const;
-type Result={key:string;status:typeof states[number];revision:number;checkedAt:Date};
+type Result={key:string;status:typeof states[number];revision:number;checkedAt:Date;stage?:string};
 export class FieldDecision {
   @IsIn(tasks.map(t=>t[0])) key!:string;
   @IsIn(states) status!:Result['status'];
@@ -35,15 +35,17 @@ export class FieldDecision {
 
 export async function fieldReport(tx:Tx,accountId:string,branchId:string) {
   const rows=await tx.$queryRaw<Result[]>`
-    SELECT task AS key,status,revision,checked_at AS "checkedAt" FROM pos_field_checks
-    WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid`;
+    SELECT f.task AS key,f.status,f.revision,f.checked_at AS "checkedAt",l.stage FROM pos_field_checks f
+    LEFT JOIN pos_channel_labs l ON (l.account_id,l.branch_id,l.platform)=(f.account_id,f.branch_id,f.task)
+    WHERE f.account_id=${accountId}::uuid AND f.branch_id=${branchId}::uuid`;
   return applyFieldScope(renderReport(rows), await settings(tx, {accountId,branchId}));
 }
 
 export async function fieldReports(tx:Tx,accountId:string,branchIds:string[]) {
   const rows=await tx.$queryRaw<(Result & {branchId:string})[]>`
-    SELECT branch_id AS "branchId",task AS key,status,revision,checked_at AS "checkedAt" FROM pos_field_checks
-    WHERE account_id=${accountId}::uuid AND branch_id=ANY(${branchIds}::uuid[])`;
+    SELECT f.branch_id AS "branchId",f.task AS key,f.status,f.revision,f.checked_at AS "checkedAt",l.stage FROM pos_field_checks f
+    LEFT JOIN pos_channel_labs l ON (l.account_id,l.branch_id,l.platform)=(f.account_id,f.branch_id,f.task)
+    WHERE f.account_id=${accountId}::uuid AND f.branch_id=ANY(${branchIds}::uuid[])`;
   const grouped = new Map<string, Result[]>();
   for (const row of rows) {
     const group = grouped.get(row.branchId) ?? [];
@@ -56,7 +58,10 @@ export async function fieldReports(tx:Tx,accountId:string,branchIds:string[]) {
 function renderReport(rows:Result[]) {
   return tasks.map(([key,title,required])=>{
     const r=rows.find(row=>row.key===key);
-    return {key,title,required,status:r?.status??'pending',revision:r?.revision??0,checkedAt:r?.status==='pending'?null:r?.checkedAt??null};
+    const channel=marketplaces.includes(key);
+    const status=channel && r?.status==='passed' && r.stage!=='passed' ? 'pending' as const : r?.status??'pending';
+    return {key,title,required,status,revision:r?.revision??0,checkedAt:status==='pending'?null:r?.checkedAt??null,
+      ...(channel?{stagePassed:r?.stage==='passed'}:{})};
   });
 }
 
@@ -74,6 +79,18 @@ export function applyFieldScope(rows:ReturnType<typeof renderReport>,cfg:Setting
 export async function recordField(tx:Tx,access:Access,id:string,dto:FieldDecision){
   const {accountId,branchId}=await adminScope(tx,access,id);
   const {key,status,revision}=dto;
+  if (marketplaces.includes(key)) {
+    const cfg=await settings(tx,{accountId,branchId},true);
+    if (status==='passed') {
+      const [row]=await tx.$queryRaw<{revision:number;stage:string|null}[]>`
+        SELECT f.revision, l.stage FROM pos_field_checks f LEFT JOIN pos_channel_labs l
+          ON (l.account_id,l.branch_id,l.platform)=(f.account_id,f.branch_id,f.task)
+        WHERE f.account_id=${accountId}::uuid AND f.branch_id=${branchId}::uuid AND f.task=${key}`;
+      if ((row?.revision??0)!==revision) throw new ConflictException('Saha sonucu değişti. Listeyi yenileyin.');
+      if (!activeTask(key,cfg) || row?.stage!=='passed')
+        throw new BadRequestException('Önce kanalı açın ve entegrasyon test merkezinde yerel ve resmî testleri tamamlayın.');
+    }
+  }
   if(status==='unused'&&tasks.some(([k,,required])=>k===key&&required))
     throw new BadRequestException('Temel kontroller kapsam dışında bırakılamaz.');
   if (status==='unused' && activeTask(key,await settings(tx,{accountId,branchId},true)))

@@ -10,7 +10,7 @@ import {useSession} from '../../../lib/session';
 
 const labels={pending:'Bekliyor',passed:'Başarılı',failed:'Sorun var',unused:'Kullanılmıyor'};
 type Status=keyof typeof labels;
-type Item={key:string;title:string;status:Status;required:boolean;revision:number;checkedAt:string|null};
+type Item={key:string;title:string;status:Status;stagePassed?:boolean;required:boolean;revision:number;checkedAt:string|null};
 type Report={branchId:string;items:Item[]};
 
 function validReport(report:Report|undefined,branchId:string):report is Report {
@@ -63,6 +63,7 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
           (saved.revision===item.revision && saved.status!==item.status);
       })) throw Error();
       cache.setQueryData(queryKey,next);
+      if(row.stagePassed!==undefined) await cache.invalidateQueries({queryKey:['channel-lab',accountId,branch.id]});
     }catch(e){
       setMessage(e instanceof ApiError&&e.status===409?'Başka kayıt var. Son durumu kontrol edin.':'Kayıt doğrulanamadı. Son durumu kontrol edin.');
       await cache.invalidateQueries({queryKey});
@@ -93,12 +94,15 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
       <Stack key={row.key} direction={{xs:'column',sm:'row'}} gap={1.5} sx={{py:2,borderTop:1,borderColor:'divider',alignItems:{sm:'center'}}}>
         <Stack sx={{flex:1}}>
           <Typography>{row.title}</Typography>
+          {row.stagePassed!==undefined&&(!row.required||!row.stagePassed)&&<Typography variant="caption" color="warning.main">
+            {!row.required?'Saha onayı için kanal açılmalı.':'Önce entegrasyon test merkezinde resmî test sonucunu doğrulayın.'}
+          </Typography>}
           <Typography variant="caption" color="text.secondary">{row.required?'Zorunlu test':'Kullanılıyorsa'}{row.checkedAt?' · '+fmtDateTime(row.checkedAt):''}</Typography>
         </Stack>
         <TextField select label={busy===row.key?'Kaydediliyor':'Sonuç'} value={row.status} disabled={!!busy||!!view||query.isFetching}
           error={row.status==='failed'} sx={{minWidth:174}} slotProps={{select:{SelectDisplayProps:{'aria-label':row.title,'aria-labelledby':undefined}}}}
           onChange={e=>void change(row,e.target.value as Status)}>
-          {(Object.keys(labels) as Status[]).filter(s=>s!=='unused'||!row.required).map(s=><MenuItem value={s} key={s}>{labels[s]}</MenuItem>)}
+          {(Object.keys(labels) as Status[]).filter(s=>s!=='unused'||!row.required).map(s=><MenuItem disabled={s==='passed' && row.stagePassed!==undefined && (!row.stagePassed||!row.required)} value={s} key={s}>{labels[s]}</MenuItem>)}
         </TextField>
       </Stack>)}
   </Card>

@@ -1,3 +1,4 @@
+import { ChannelDecision, channelReport } from './channel-report';
 import { FieldDecision, fieldReport, recordField } from './field-report';
 import { Body, Put, Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
 import type { Access } from '../../access/access';
@@ -158,6 +159,18 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
 @RequirePermission('POS_MANAGE')
 export class ReadinessController {
   constructor(private db: PrismaService) {}
+
+  @Get('channel-lab')
+  @Header('Cache-Control', 'no-store')
+  channels(@CurrentAccess() access: Access, @Param('branchId', new ParseUUIDPipe()) id: string) {
+    return this.db.run(access, tx => channelReport(tx,access,id));
+  }
+
+  @Put('channel-lab')
+  @Header('Cache-Control', 'no-store')
+  testChannel(@CurrentAccess() access: Access, @Param('branchId', new ParseUUIDPipe()) id: string, @Body() body: ChannelDecision) {
+    return this.db.run(access, tx => channelReport(tx,access,id,body));
+  }
 
   @Get('field')
   @Header('Cache-Control', 'no-store')

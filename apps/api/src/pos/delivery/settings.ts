@@ -45,7 +45,7 @@ export async function adminScope(tx: Tx, access: Access, branchId: string) {
   const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true } } } });
   if (!branch) throw new NotFoundException('Şube bulunamadı.');
   if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Şubeyi yönetme yetkiniz yok.');
-  return { branchId, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul' };
+  return { branchId: branch.id, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul' };
 }
 export async function staffList(tx: Tx, s: BranchScope) {
   return (await membersWithAccess(tx, s.accountId)).filter(m => m.access.coversBranch('POS_SELL', { id: s.branchId, businessId: s.businessId }))
@@ -54,6 +54,15 @@ export async function staffList(tx: Tx, s: BranchScope) {
 // Same transaction and branch lock as the configuration change. Create a
 // revision even before the first observation so a stale form cannot approve it.
 async function requireRetest(tx: Tx, s: BranchScope, task: string) {
+  if (marketplaces.includes(task)) {
+    await tx.$executeRaw`INSERT INTO pos_channel_labs(account_id,branch_id,platform,revision)
+      VALUES(${s.accountId}::uuid,${s.branchId}::uuid,${task},1)
+      ON CONFLICT (account_id,branch_id,platform) DO UPDATE SET revision=pos_channel_labs.revision+1,
+        checks='[]'::jsonb,local_at=NULL,stage='pending',stage_at=NULL`;
+  }
+  await invalidateField(tx,s,task);
+}
+export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
   await tx.$executeRaw`INSERT INTO pos_field_checks(account_id,branch_id,task,status,revision)
     VALUES(${s.accountId}::uuid,${s.branchId}::uuid,${task},'pending',1)
     ON CONFLICT (account_id,branch_id,task) DO UPDATE SET

@@ -1,9 +1,10 @@
+import {ChannelLab} from './ChannelLab';
 import {FieldTrials} from './FieldTrials';
 import { Alert, Box, Button, Card, Checkbox, Chip, FormControlLabel, LinearProgress, Stack, Typography } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -143,6 +144,10 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
     queryFn:() => api.get<Readiness>('/pos/onboarding/'+branch.id+'/readiness'),
     retry:false, staleTime:0, refetchOnWindowFocus:true,
   });
+  useEffect(() => {
+    if (slug==='prova' && query.data && window.location.hash==='#sube-saha-testleri')
+      document.getElementById('sube-saha-testleri')?.scrollIntoView?.({block:'start'});
+  },[slug,query.data?.branchId]);
   const markKey = ['pos-rehearsal-v1', accountId, user?.id, branch.id].join(':');
   const [marks,setMarks] = useState<boolean[]>(() => {
     try {
@@ -243,7 +248,8 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
         </Card>
         {current.slug==='paket' && <DeliveryGrant branch={branch} />}
         {current.slug==='aktarim' && !customersPaused && <LegacyCustomers branches={[branch]} />}
-        {current.slug==='prova' && <FieldTrials branch={branch}/>}
+        {(current.slug==='paket'||current.slug==='prova') && <ChannelLab key={branch.id} branch={branch}/>}
+        {current.slug==='prova' && <div id="sube-saha-testleri"><FieldTrials branch={branch}/></div>}
         {current.slug==='prova' && <Card sx={{p:2}}>
           <Typography variant="h6" component="h3">Hızlı prova notları</Typography>
           <Typography variant="body2">İşaretler bu sekmede tutulur. Sekmeyi kapatmadan önce raporu indirin.</Typography>

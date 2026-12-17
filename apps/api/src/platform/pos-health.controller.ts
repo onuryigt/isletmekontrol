@@ -51,7 +51,7 @@ async function diagnostics(tx: Tx, accountId: string) {
   const scope = { accountId, branchId: { in: branches.map(b => b.id) } };
   const paired = { ...scope, pairedAt: { not: null }, tokenHash: { not: null }, revokedAt: null };
   const [terminals, revoked, bridges, printers, jobs, payments, refunds, callers, configurations, orders,
-    fields, blocks, modules, pauses] = await Promise.all([
+    fields, blocks, modules, pauses, labs] = await Promise.all([
     tx.posTerminal.findMany({
       where: paired, orderBy: { id: 'asc' },
       select: { branchId: true, id: true, pairedAt: true, lastSeenAt: true, lastSyncAt: true,
@@ -100,8 +100,26 @@ async function diagnostics(tx: Tx, accountId: string) {
     tx.$queryRaw<{ branchId: string; key: string }[]>`
       SELECT branch_id AS "branchId", integration_key AS key FROM market_installations
       WHERE account_id=${accountId}::uuid AND NOT enabled AND integration_key IN ('ANDROID_CALLER_ID','QR_MENU')`,
+    // Count only boolean successes. Check titles, keys and provider payloads
+    // stay in the tenant database, including on malformed or older records.
+    tx.$queryRaw<{
+      branchId: string; platform: string; total: number; passed: number;
+      localAt: Date | null; stage: string; stageAt: Date | null;
+    }[]>`
+      SELECT lab.branch_id AS "branchId", lab.platform, summary.total, summary.passed,
+             lab.local_at AS "localAt", lab.stage, lab.stage_at AS "stageAt"
+      FROM pos_channel_labs lab
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS total,
+               (count(*) FILTER (WHERE item->'passed' = 'true'::jsonb))::int AS passed
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(lab.checks) = 'array'
+          THEN lab.checks ELSE '[]'::jsonb END) AS checks(item)
+      ) summary
+      WHERE lab.account_id = ${accountId}::uuid AND lab.branch_id = ANY(${scope.branchId.in}::uuid[])
+        AND lab.platform = ANY(${marketplaces}::text[])`,
   ]);
   const now = new Date();
+  const byChannel = new Map(labs.map(row => [row.branchId + ':' + row.platform, row]));
   const active = ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, now).status) &&
     modules.active.includes('POS') && modules.active.includes('SALES');
   return branches.map(({ id: branchId, name, business }) => {
@@ -153,6 +171,16 @@ async function diagnostics(tx: Tx, accountId: string) {
       refundPending: refunds.find(here)?._count._all ?? 0,
       posEnabled, phoneOrders, callerPaused, callerEnabled: phoneOrders && !callerPaused, qrPaused,
       callers: callers.filter(here).map(c => ({ id: c.id, pairedAt: c.pairedAt, lastSeenAt: contact(c.pairedAt, now, c.lastSeenAt) })),
+      channelLabs: marketplaces.map(platform => {
+        const row = byChannel.get(branchId + ':' + platform);
+        const localAt = row?.localAt && row.localAt <= now && row.total > 0 ? row.localAt : null;
+        const stageAt = localAt && row?.stageAt && row.stageAt >= localAt && row.stageAt <= now &&
+          row.passed === row.total && (row.stage === 'passed' || row.stage === 'failed') ? row.stageAt : null;
+        return {
+          platform, total: localAt ? row!.total : 0, passed: localAt ? row!.passed : 0, localAt,
+          stage: stageAt ? row!.stage : 'pending', stageAt,
+        };
+      }),
       delivery: PROVIDERS.map(platform => ({
         platform, mode: posEnabled ? mode(cfg, platform) : 'disabled',
         lastOrderAt: orders.find(o => here(o) && o.platform === platform)?._max.createdAt ?? null,

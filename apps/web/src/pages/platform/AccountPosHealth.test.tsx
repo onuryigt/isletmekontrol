@@ -39,6 +39,36 @@ const options = () => within(branchSelect()).getAllByRole('option').slice(1).map
 
 describe('Destek · şube tarama', () => {
   beforeEach(() => { query.mockReset(); });
+  it('dört yemek kanalında yerel, elle bildirilen resmî ve saha sonuçlarını ayırır', async () => {
+    const pending = { passed: 0, total: 0, localAt: null, stage: 'pending', stageAt: null };
+    const actor = mount([
+      { ...base, field: [{ key: 'GETIR', status: 'pending', checkedAt: null }], channelLabs: [
+        { platform: 'GETIR', passed: 4, total: 4, localAt: checkedAt, stage: 'failed', stageAt: checkedAt },
+        { platform: 'MIGROS', ...pending, localAt: checkedAt, passed: 3, total: 4 },
+        { platform: 'TRENDYOL', ...pending },
+        { platform: 'YEMEKSEPETI', passed: 4, total: 4, localAt: checkedAt, stage: 'passed', stageAt: checkedAt },
+      ] },
+      { ...base, branchId: 'b', name: 'Başka şube' },
+    ]);
+    await actor.click(screen.getByText('Kasa raporunu getir'));
+    const button = filter(/Başarısız yemek kanalı testi/);
+    expect(button).toHaveTextContent('1 şube · 2 kayıt');
+    await actor.click(button);
+    expect(options()).toEqual(['a']);
+    const report = within(screen.getByRole('region', { name: 'Yemek kanalı testleri' }));
+    expect(report.queryByRole('button')).toBeNull();
+    expect(report.getByText(/elle bildirir/)).toHaveTextContent('canlı bağlantıyı doğrulamaz');
+    const getir = report.getByRole('group', { name: 'GetirYemek' });
+    expect(getir).toHaveTextContent('Yerel kontrol · 4/4 geçti');
+    expect(getir).toHaveTextContent('Resmî test · Başarısız');
+    expect(getir).toHaveTextContent('Saha · Bekliyor');
+    expect(report.getByRole('group', { name: 'Migros Yemek' })).toHaveTextContent('3/4 geçti');
+    expect(report.getByRole('group', { name: 'Trendyol Yemek' })).toHaveTextContent('Çalıştırılmadı');
+    expect(report.getByRole('group', { name: 'Yemeksepeti' })).toHaveTextContent('Resmî test · Geçti');
+    await actor.click(button);
+    await actor.selectOptions(branchSelect(), 'b');
+    expect(screen.queryByRole('region', { name: 'Yemek kanalı testleri' })).toBeNull();
+  });
   it('kasada kalan ödeme sayısını sunucudaki tahsilat sayısına eklemez', async () => {
     const queue = { pending: 3, payments: 2, reportedAt: checkedAt, oldestAt: '2026-05-01T11:00:00Z' };
     const actor = mount([

@@ -24,7 +24,17 @@ interface Observation {
   checkedAt: string | null;
 }
 
+interface ChannelLab {
+  platform: string;
+  total: number;
+  passed: number;
+  localAt: string | null;
+  stage: 'pending' | 'passed' | 'failed';
+  stageAt: string | null;
+}
+
 interface Branch {
+  channelLabs?: ChannelLab[];
   field?: Observation[];
   refundPending: number;
   branchId: string;
@@ -158,6 +168,48 @@ function FieldReport({ items }: { items?: Observation[] }) {
   );
 }
 
+const labFailed = (lab: ChannelLab) => lab.stage === 'failed' || (!!lab.localAt && lab.passed < lab.total);
+
+function ChannelLabReport({ labs, field }: { labs?: ChannelLab[]; field?: Observation[] }) {
+  if (!labs?.length) return null;
+  return (
+    <Box component="section" aria-label="Yemek kanalı testleri">
+      <Typography variant="subtitle1" component="h3" fontWeight={700}>Yemek kanalı testleri</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        Yerel kontroller örnek verilerle çalışır. Resmî test sonucunu şube ekibi elle bildirir. Bu kayıtlar canlı bağlantıyı doğrulamaz.
+      </Typography>
+      {labs.map(lab => {
+        const name = lab.platform === 'GETIR' ? 'GetirYemek' : providers.get(lab.platform) ?? 'Diğer kanal';
+        const onsite = field?.find(item => item.key === lab.platform);
+        return <Box key={lab.platform} role="group" aria-label={name} sx={{
+          display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1.6fr 1.6fr 1.3fr' }, gap: 0.5,
+          borderTop: 1, borderColor: 'divider', py: 1,
+        }}>
+          <Typography variant="body2" fontWeight={700}>{name}</Typography>
+          <Box>
+            <Typography variant="body2" color={lab.localAt && lab.passed < lab.total ? 'warning.main' : 'text.primary'}>
+              Yerel kontrol · {lab.localAt && lab.total > 0 ? lab.passed + '/' + lab.total + ' geçti' : 'Çalıştırılmadı'}
+            </Typography>
+            {lab.localAt && <Typography variant="caption" color="text.secondary">{stamp(lab.localAt)}</Typography>}
+          </Box>
+          <Box>
+            <Typography variant="body2" color={lab.stage === 'failed' ? 'warning.main' : 'text.primary'}>
+              Resmî test · {statuses[lab.stage]}
+            </Typography>
+            {lab.stageAt && <Typography variant="caption" color="text.secondary">{stamp(lab.stageAt)}</Typography>}
+          </Box>
+          <Box>
+            <Typography variant="body2" color={onsite?.status === 'failed' ? 'warning.main' : 'text.primary'}>
+              Saha · {onsite ? statuses[onsite.status] : 'Kayıt yok'}
+            </Typography>
+            {onsite?.checkedAt && <Typography variant="caption" color="text.secondary">{stamp(onsite.checkedAt)}</Typography>}
+          </Box>
+        </Box>;
+      })}
+    </Box>
+  );
+}
+
 function QueueGuidance({ uncertain, payments }: { uncertain: boolean; payments: boolean }) {
   return (
     <Alert severity="warning">
@@ -230,6 +282,7 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
         {b.qrPaused && <div>Müşterilerin QR menüye erişimi Market üzerinden duraklatıldı.</div>}
       </Alert>}
       <FieldReport items={b.field} />
+      <ChannelLabReport labs={b.channelLabs} field={b.field} />
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2,minmax(0,1fr))' }, columnGap: 3, rowGap: 2 }}>
         <Box>
           <Typography variant="subtitle1" component="h3" fontWeight={700}>Kasalar</Typography>
@@ -292,6 +345,7 @@ const filters = {
   unconfirmed: 'Güncel kuyruk raporu yok',
   print: 'Başarısız baskı',
   field: 'Başarısız saha testi',
+  channel: 'Başarısız yemek kanalı testi',
   retest: 'Yeniden doğrulanacak saha testi',
   backlog: 'Baskı kuyruğu',
   release: 'Sürüm raporunda hata',
@@ -310,6 +364,7 @@ function summarize(branches: Branch[], checkedAt: string) {
       unconfirmed: queues.filter(q => !q || q.stale).length,
       payment: (branch.paymentPending ?? 0) + (branch.voidPending ?? 0) + (branch.refundPending ?? 0),
       print: branch.printFailed,
+      channel: branch.channelLabs?.filter(labFailed).length ?? 0,
       field: branch.field?.filter(item => item.status === 'failed').length ?? 0,
       retest: branch.field?.filter(needsCheck).length ?? 0,
       backlog: branch.printBacklog,

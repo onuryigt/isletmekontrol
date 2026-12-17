@@ -39,3 +39,10 @@ Kaynak seçin, Gel-al ve bir ürün seçin. Dış sipariş no alanına DENEME-1
 yazın. Ürün kodunu boş bırakın. Deneme siparişini al düğmesine basın.
 Her yeni sipariş için farklı bir numara kullanın. Dört kanal yereldir.
 Gerçek platforma, müşteriye veya kuryeye bildirim gönderilmez.
+
+Entegrasyon test merkezi · Firma denemesi
+Oturum açtıktan sonra aynı tarayıcıda şu sayfaya gidin
+http://127.0.0.1:35190/panel/satis-ekrani/kurulum?adim=prova
+Entegrasyon test merkezi bölümünde kanalı seçip Yerel testi çalıştır'a basın.
+Sekiz kontrolü inceleyin. Bu denemede resmî test ve saha testini beklemede
+bırakın. Destek görünümü için Hesaplar → Deneme Lokantası → Kasa raporunu getir.

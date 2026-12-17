@@ -82,15 +82,19 @@ describe('Şube kurulum kontrolü', () => {
     expect(await row()).toMatchObject({required:true,status:'pending',revision:1,checkedAt:null});
     await b.api.put(url).send({key,status:'passed',revision:0}).expect(409);
     await b.api.put(url).send({key,status:'unused',revision:1}).expect(400);
-    await b.api.put(url).send({key,status:'passed',revision:1}).expect(200);
+    await b.api.put(url).send({key,status:'passed',revision:1}).expect(400);
+    const lab='/pos/onboarding/'+b.branchId+'/channel-lab';
+    await b.api.put(lab).send({platform:key,action:'run',revision:1}).expect(200);
+    await b.api.put(lab).send({platform:key,action:'stagePassed',revision:2}).expect(200);
+    await b.api.put(url).send({key,status:'passed',revision:3}).expect(200);
     await b.platform({remoteBranch:'yeni'});
-    expect(await row()).toMatchObject({status:'pending',revision:3,checkedAt:null});
-    await b.api.put(url).send({key,status:'failed',revision:3}).expect(200);
+    expect(await row()).toMatchObject({status:'pending',revision:5,checkedAt:null});
+    await b.api.put(url).send({key,status:'failed',revision:5}).expect(200);
     await b.platform({remoteBranch:'son'});
-    expect(await row()).toMatchObject({status:'failed',revision:5});
+    expect(await row()).toMatchObject({status:'failed',revision:7});
     await b.platform({remoteBranch:'son',enabled:false});
-    expect(await row()).toMatchObject({required:false,status:'failed',revision:6});
-    await b.api.put(url).send({key,status:'unused',revision:6}).expect(200);
+    expect(await row()).toMatchObject({required:false,status:'failed',revision:8});
+    await b.api.put(url).send({key,status:'unused',revision:8}).expect(200);
   });
 
   it('kapalı POS ve satış politikalarında şube ayarlarını açıklamaz, açılınca yeniden okur', async () => {

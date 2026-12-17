@@ -83,6 +83,34 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     expect(audit.body.items).toHaveLength(2);
   });
 
+  it('yemek testlerinde yalnız seçili hesabın şube ve kanal bazlı özetini döndürür', async () => {
+    const { accountId, branchId, businessId } = await deliveryKit(app);
+    const other = await signup(app);
+    const sibling = randomUUID();
+    const support = await enroll('destek');
+    await db.query(`INSERT INTO branches(id,account_id,business_id,name,updated_at)
+      VALUES ($1,$2,$3,'İkinci',now())`, [sibling, accountId, businessId]);
+    await db.query(`INSERT INTO pos_channel_labs(account_id,branch_id,platform,revision,checks,local_at,stage,stage_at)
+      VALUES ($1,$2,'GETIR',1,'[{"key":"private-key","title":"private-title","passed":true}]',now(),'failed',now()),
+             ($1,$3,'GETIR',2,'[{"passed":true},{"passed":false},{"passed":"true"}]',now(),'pending',NULL),
+             ($1,$3,'MIGROS',1,'[{"passed":true}]',now()+interval '1 day','passed',now()+interval '1 day'),
+             ($4,$5,'GETIR',3,'[{"passed":true}]',now(),'passed',now())`,
+      [accountId, branchId, sibling, other.accountId, other.branchId]);
+    const read = async (id: string) => (await support.get('/platform/accounts/' + id + '/pos-health').expect(200)).body.branches;
+    const branches = await read(accountId);
+    expect(branches).toHaveLength(2);
+    const labs = (id: string) => branches.find((b: any) => b.branchId === id).channelLabs;
+    expect(labs(branchId).map((l: any) => l.platform).sort()).toEqual(['GETIR', 'MIGROS', 'TRENDYOL', 'YEMEKSEPETI']);
+    expect(labs(branchId)).toContainEqual({ platform: 'GETIR', total: 1, passed: 1, localAt: expect.any(String), stage: 'failed', stageAt: expect.any(String) });
+    expect(labs(sibling)).toContainEqual({ platform: 'GETIR', total: 3, passed: 1, localAt: expect.any(String), stage: 'pending', stageAt: null });
+    for (const id of [branchId, sibling]) {
+      expect(labs(id)).toContainEqual({ platform: 'MIGROS', total: 0, passed: 0, localAt: null, stage: 'pending', stageAt: null });
+    }
+    expect(JSON.stringify(branches)).not.toContain('private-');
+    expect(JSON.stringify(branches)).not.toContain(other.branchId);
+    expect((await read(other.accountId))[0].channelLabs).toContainEqual(expect.objectContaining({ platform: 'GETIR', stage: 'passed' }));
+  });
+
   it('Market duraklaması telefon siparişini kapatmaz, yeniden eşleşen cihaz eski sağlık verisini taşımaz', async () => {
     const kit = await deliveryKit(app);
     const support = await enroll('destek');

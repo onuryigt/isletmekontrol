@@ -37,6 +37,26 @@ async function run() {
     await visit('/panel/satis-ekrani/kurulum?adim=prova&sube='+a.branchId);
     const task=page.getByRole('combobox',{name:/Kasayı yeniden açınca/});
     await task.waitFor();
+    await page.getByRole('heading',{name:'Entegrasyon test merkezi'}).waitFor();
+    const channels = page.getByRole('group',{name:'Yemek kanalları'}).getByRole('button');
+    assert.equal(await channels.count(),4);
+    const seen = new Set();
+    for (let i=0; i<4; i++) {
+      await channels.nth(i).click();
+      const observed = page.waitForResponse(r=>r.url().endsWith('/channel-lab') && r.request().method()==='PUT');
+      await button('Yerel testi çalıştır').click();
+      const response = await observed;
+      assert(response.ok());
+      const report = await response.json();
+      assert.equal(report.branchId,a.branchId);
+      const row = report.channels.find(c=>c.platform===response.request().postDataJSON().platform);
+      assert(row.checks.length===8 && row.checks.every(c=>c.passed));
+      assert(row.stage==='pending' && row.field==='pending' && !row.enabled);
+      seen.add(row.platform);
+      await button('Yeniden çalıştır').waitFor();
+    }
+    assert.equal(seen.size,4);
+    console.log('Dört kanalda 32 yerel kontrol geçti, resmî test ve saha onayları bekliyor');
     for(const width of [390,1024,1366]){
       await page.setViewportSize({width,height:820});
       await page.waitForTimeout(350);
@@ -59,6 +79,7 @@ async function run() {
     await page.getByRole('option',{name:'Sorun var'}).click();
     await page.getByText('1 sorun',{exact:true}).waitFor();
     await page.reload();
+    await button('Yeniden çalıştır').waitFor();
     await page.getByText('1 sorun',{exact:true}).waitFor();
     console.log('Mobil ve masaüstü yerleşimi, şube kaydı ve yenileme geçti');
     await visit('/panel/kasa-merkezi?sekme=ajan&sube='+a.branchId);
@@ -105,6 +126,7 @@ async function run() {
     await button('Kasa raporunu getir').click();
     await page.getByText('Başarısız · 1',{exact:true}).waitFor();
     await page.getByText(/Kasayı yeniden açınca/).first().waitFor();
+    await page.getByText('Yerel kontrol · 8/8 geçti',{exact:true}).nth(3).waitFor();
     assert.deepEqual(errors,[]);
     console.log('Şube sonucu yetkili firma ekranında doğrulandı');
   } catch(e) {
