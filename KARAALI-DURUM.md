@@ -4,12 +4,21 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [275055c değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/275055c) | Baskı, mutfak ve çevrimdışı işlemler için 369 otomatik test geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 275055c sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [f73f2c2 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/f73f2c2) | Logo ve müşteri ekranı dahil 144 arayüz ve 23 PostgreSQL testi geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | f73f2c2 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
+## Müşteri ekranı ve işletme logosu
+
+- [Kullanım ve kurulum](docs/pos-6.md#işletme-logosu-ve-müşteri-ekranı-tasarımı) · [Tasarım ve logo değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/701339e)
+- Chromium üzerinde örnek verilerle 390 × 844, 768 × 1024 ve 1366 × 768 boyutları denendi. Kare logo ve işletme adının üst üste geldiği hata düzeltildi. WebM video sessiz oynadı. 30 satırlık ödeme ekranında toplam ve kalan tutar görünür kaldı.
+- 144 farklı arayüz testi ve 23 PostgreSQL testi geçti. Son kontrol turunda bunların 69 arayüz ve 23 veritabanı testi tekrarlandı. Fiziksel Windows ve Mac açılışı, ikinci monitör, gerçek video dosyaları ve yazıcılar saha testini bekliyor.
+- Hostinger test sitesinde sağlık kontrolü başarılı. Yönetim oturumu açılmadı, bu sürüm sunucuya yüklenmedi. Yayın öncesi yedek, veritabanı güncellemesi ve eş zamanlı API, panel ve terminal güncellemesi gerekiyor.
+
 ## Baskı hatalarının yönetimi
+
+[275055c sürümünde](https://github.com/onuryigt/isletmekontrol/commit/275055c) baskı, mutfak ve çevrimdışı işlemler için 369 otomatik test geçti.
 
 Aynı baskı işinin aynı sürümüne eşzamanlı müdahale edildiğinde yalnızca ilk işlem kabul ediliyor. Yeniden deneme, başka yazıcıya yönlendirme ve iptal için çakışma kontrolleri geçti. Çevrimdışı işlemlerde kısmi hata artık tam başarı gibi gösterilmiyor. Ayrı oluşturulan fiş kopyaları bu korumanın dışında.
 
