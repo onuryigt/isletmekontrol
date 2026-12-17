@@ -4,12 +4,20 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [cf1fa84 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/cf1fa84) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 611a834 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [275055c değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/275055c) | Baskı, mutfak ve çevrimdışı işlemler için 369 otomatik test geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 275055c sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
-## Devam eden aşama · Yemek entegrasyonları
+## Baskı hatalarının yönetimi
+
+Aynı baskı işinin aynı sürümüne eşzamanlı müdahale edildiğinde yalnızca ilk işlem kabul ediliyor. Yeniden deneme, başka yazıcıya yönlendirme ve iptal için çakışma kontrolleri geçti. Çevrimdışı işlemlerde kısmi hata artık tam başarı gibi gösterilmiyor. Ayrı oluşturulan fiş kopyaları bu korumanın dışında.
+
+**Kurulumda API, panel ve terminalleri birlikte güncelleyin.** Eski istemcilerin iş sürümü içermeyen müdahaleleri reddedilir. Windows, Mac ve fiziksel yazıcı testleri bekliyor.
+
+## Beklemede · Yemek entegrasyonları
+
+Dört kanal için üç destek talebiyle bireysel geliştiricilerin test erişimi hakkında bilgi istendi. Resmî ortaklık başvurusu yapılmadı. Sağlayıcı yanıtları ve test hesapları bekleniyor.
 
 **GoPOS veri aktarımı beklemede.** Şu anki hedef her kullanılan yemek kanalında önce yerel prova, ardından sağlayıcının resmî test ortamı, en son şubede kontrollü doğrulama. Bu aşama açıkken veri aktarımına geçilmeyecek. Resmî hesap erişimi olmadan ileri adımlar tamamlandı sayılmaz.
 

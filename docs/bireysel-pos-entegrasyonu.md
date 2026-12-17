@@ -1,6 +1,6 @@
 # Bireysel geliştirici için restoran POS entegrasyonları
 
-**Başlangıç durumu** · Türkiye’de birden fazla işletmenin kullanabileceği bir POS ürünü geliştiriyoruz. Henüz şirket yok. Bir müşterinin satıcı kimliği, gerçek siparişleri veya canlı anahtarları kullanılmayacak. Hiçbir başvuru gönderilmedi.
+**Başlangıç durumu** · Türkiye’de birden fazla işletmenin kullanabileceği bir POS ürünü geliştiriyoruz. Henüz şirket yok. Bir müşterinin satıcı kimliği, gerçek siparişleri veya canlı anahtarları kullanılmayacak. Üç destek talebiyle test erişimi hakkında bilgi istendi. Resmî ortaklık başvurusu yapılmadı.
 
 ## Karar tablosu
 
