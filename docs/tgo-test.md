@@ -49,6 +49,8 @@ Sağlayıcı test hesabıyla henüz erişim yapılmadı. Tek paket yanıtının 
 
 ## Satıcı destek bildirimi taslağı
 
-> Merhaba, restoranlara yönelik bir POS yazılımı geliştiriyoruz. Bağımsız yazılım entegratörü olarak Trendyol Yemek ve GetirYemek entegrasyonlarını test etmek istiyoruz. Entegratör başvurusu için hangi kanalı kullanmalıyız? Mevcut bir restoran hesabına bağlanmadan test hesabı alabilir miyiz? İki kanal için test mağazası, ağ çıkış IP yetkilendirmesi ve teknik onay adımları nelerdir?
+[Dört platform için bireysel geliştirici başvuru araştırması](bireysel-pos-entegrasyonu.md)
+
+> Merhaba, henüz şirketim ve satıcı kimliğim yok. Restoranlara yönelik bir POS yazılımını bireysel olarak geliştiriyorum. Bağımsız yazılım entegratörü olarak Trendyol Yemek ve GetirYemek entegrasyonlarını test etmek istiyorum. Entegratör başvurusu için hangi kanalı kullanmalıyım? Mevcut bir restoran hesabına bağlanmadan test hesabı alabilir miyim? İki kanal için test mağazası, ağ çıkış IP yetkilendirmesi ve teknik onay adımları nelerdir?
 
 Bu taslak gönderilmedi. Test erişimi için firma adına izlenecek yol teyit edilmeden bir müşterinin satıcı hesabını kullanmayın.
