@@ -6,18 +6,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
-const BG = [0x1a, 0x19, 0x17];
-const FG = [0xff, 0xff, 0xff];
-
-// Simge 100x100 birimlik bir ızgarada tanımlanır: dükkân cephesi.
+// Same 32-unit geometry as src/design/BrandMark.tsx.
+const BG = [0, 245, 184];
+const FG = [6, 42, 32];
 const shapes = [
-  { x: 22, y: 28, w: 56, h: 12, r: 3 }, // tente
-  { x: 27, y: 40, w: 46, h: 34, r: 2 }, // gövde
+  {x:7,y:7,w:5,h:5,r:2}, {x:7,y:14,w:5,h:11,r:2.5}, {x:20,y:19,w:6,h:6,r:3},
 ];
-const holes = [
-  { x: 33, y: 47, w: 14, h: 27, r: 1 }, // kapı
-  { x: 53, y: 47, w: 14, h: 12, r: 1 }, // vitrin
-];
+const bar = {x:16,y:7,w:6,h:18,r:3};
+const cos = Math.cos(Math.PI / 6);
+function inMark(x,y) {
+  const dx=x-19, dy=y-16;
+  return shapes.some(s=>inRound(x,y,s)) || inRound(19+dx*cos+dy/2,16-dx/2+dy*cos,bar);
+}
 
 function inRound(px, py, s) {
   if (px < s.x || py < s.y || px >= s.x + s.w || py >= s.y + s.h) return false;
@@ -40,11 +40,11 @@ function render(size, { maskable }) {
         for (let sx = 0; sx < SS; sx++) {
           const ux = (x + (sx + 0.5) / SS) / scale;
           const uy = (y + (sy + 0.5) / SS) / scale;
-          const inBg = maskable || inRound(ux, uy, { x: 0, y: 0, w: 100, h: 100, r: 22 });
+          const inBg = maskable || inRound(ux, uy, { x: 0, y: 0, w: 100, h: 100, r: 28.125 });
           if (!inBg) continue;
           bg++;
           const gx = (ux - inset) / k, gy = (uy - inset) / k;
-          if (shapes.some((s) => inRound(gx, gy, s)) && !holes.some((s) => inRound(gx, gy, s))) fg++;
+          if (inMark(gx * .32, gy * .32)) fg++;
         }
       }
       const n = SS * SS;
