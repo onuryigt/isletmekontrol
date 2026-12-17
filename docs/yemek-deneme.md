@@ -96,3 +96,11 @@ Restoran POS entegrasyonumuzu canlı satışlara dokunmadan test etmek istiyoruz
 ## Saha öncesi
 
 Her kanal için gelen sipariş numarası, POS adisyonu, mutfak kaydı ve platformdaki son durum karşılaştırılmalı. Kesintiden sonra tekrarlanan olaylar çift adisyon veya tahsilat oluşturmamalı. Test hesabı ile canlı hesap ayrı tutulmalı. Erişim bilgileri sohbet veya Git üzerinden paylaşılmamalı.
+
+## İade kontrolü
+
+Ayrı test sunucusunda [iade dökümünü](../apps/api/src/pos/delivery/BRIDGE.md#tek-sipariş-için-iade-dökümü) destekleyen etkin bir test bağlantısı gerekir. Yerel deneme paketlerinde bu sekme gizlidir.
+
+1. **Paket ve QR → Sipariş karşılaştırma** altında mağazayı seçin. **İade kontrolü** ekranında kasaya alınan test siparişinin platform numarasını yazıp **İadeleri sorgula** düğmesine basın.
+2. Örneğin 100 TL siparişte kasada henüz iade yoksa 30 TL başarılı, 10 TL bekleyen ve 5 TL başarısız bildirim için fark 30 TL olmalıdır. Tekrar sorgulamada tutar aynı kalmalıdır.
+3. Fark varsa ikinci bir ödeme veya iade başlatmadan önce referansları platform kayıtları, banka hareketleri ve mali belgelerle karşılaştırın. Sıfır fark da banka veya mali cihaz onayı vermez. Sipariş değiştiğinde ya da sorgu başarısız olduğunda önceki sonuç ekranda kalmamalıdır.

@@ -252,6 +252,26 @@ async function run() {
         await pos.getByText(/Günlük rapor doğrulanamadı/).waitFor();
         assert.equal(await pos.getByText('KASA-ORNEK-01', { exact: true }).count(), 0);
         console.log('Örnek günlük rapor üç genişlikte açıldı, eksik yanıtta eski sonuç temizlendi');
+        await pos.route(root + '/refunds/GETIR', async route => {
+          const { remoteBranch, externalId } = route.request().postDataJSON();
+          await route.fulfill({ json: { remoteBranch, externalId, platform: 'GETIR',
+            localTotal: 12500, localRefund: 0, succeeded: 3000, pending: 1000, difference: 3000,
+            bankVerified: false, fiscalVerified: false, refunds: [
+              { reference: 'IADE-KISMI-01', amount: 3000, state: 'SUCCEEDED' },
+              { reference: 'IADE-BEKLEYEN-02', amount: 1000, state: 'PENDING' },
+              { reference: 'IADE-RED-03', amount: 1000, state: 'FAILED' },
+            ] } });
+        });
+        await press('İade kontrolü');
+        await pos.getByLabel('Sipariş numarası', { exact: true }).fill('IADE-ORNEK');
+        await press('İadeleri sorgula');
+        await pos.getByText('İade karşılaştırması', { exact: true }).waitFor();
+        for (const width of [390, 1024, 1366]) {
+          await pos.setViewportSize({ width, height: 820 });
+          await pos.waitForTimeout(200);
+          assert(await pos.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'İade raporu taşması ' + width);
+        }
+        console.log('Örnek iade yanıtı telefon, tablet ve masaüstü genişliklerinde açıldı');
         await pos.close();
       }
     } catch (error) {

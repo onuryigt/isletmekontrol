@@ -6,7 +6,7 @@ import { terminalSettings } from '../profiles.service';
 import { CARRIERS, PAYMENTS, PlatformDto, PROVIDERS, PullDto } from './delivery.dto';
 import type { CourierRequest, CourierReceipt, CourierService } from './courier';
 export type { CourierService } from './courier';
-import { MarketplaceBridge, bridgeMode, marketplaces } from './bridge';
+import { type BridgeRefund, MarketplaceBridge, bridgeMode, marketplaces } from './bridge';
 import { LABELS } from './workflow';
 
 export type Scope = { accountId: string; branchId: string };
@@ -21,6 +21,7 @@ export function serverWatchEnabled(c: Connection | undefined | null, platform: s
 export type RemoteOrder = { total?: number; externalId: string; courier: string; paymentChannel: string; raw: object; order: PullDto };
 export type HistoryRow = { externalId: string; total: number; cancelled: boolean };
 export interface DeliveryPlatform {
+  refunds?(externalId: string): Promise<BridgeRefund[]>;
   history?(from: string, until: string): Promise<HistoryRow[]>;
   test(): Promise<boolean>;
   pullOrders(sample?: PullDto): Promise<RemoteOrder[]>;

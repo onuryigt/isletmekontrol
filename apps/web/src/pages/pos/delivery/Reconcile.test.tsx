@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { fmtMoney } from '../../../lib/format';
 import { Reconcile } from './Reconcile';
 
 const header = 'Sipariş No;Tutar;Durum';
@@ -123,14 +124,17 @@ describe('Şubenin günlük test raporu', () => {
   it('demo modunda günlük sorgu sunmaz', async () => {
     await setup(false);
     expect(screen.queryByText('Günlük rapor')).toBeNull();
+    expect(screen.queryByText('İade kontrolü')).toBeNull();
   });
   it('sürücü yoksa günlük sorguyu gizler, kapalı kanalda etkinleştirme yolunu gösterir', async () => {
     const { api } = await setup();
     const platform = screen.getByLabelText('Yemek platformu');
     fireEvent.change(platform, { target: { value: 'MIGROS' } });
     expect(screen.queryByText('Günlük rapor')).toBeNull();
+    expect(screen.queryByText('İade kontrolü')).toBeNull();
     fireEvent.change(platform, { target: { value: 'TRENDYOL' } });
     expect(screen.getByText('Günlük rapor')).toBeDisabled();
+    expect(screen.getByText('İade kontrolü')).toBeDisabled();
     expect(screen.getByText(/bu kanalı etkinleştirin/)).toBeVisible();
     expect(screen.getByLabelText('Platform raporu (CSV)')).toBeVisible();
     expect(api.post).not.toHaveBeenCalled();
@@ -192,5 +196,109 @@ describe('Şubenin günlük test raporu', () => {
     compareDay();
     expect(await screen.findByRole('alert')).toHaveTextContent(/gelecek günler sorgulanamaz/);
     expect(screen.queryByText(/SECRET|eşleşti/i)).toBeNull();
+  });
+});
+
+const succeeded = { reference: 'R1', amount: 2100, state: 'SUCCEEDED' };
+const pending = { reference: 'R2', amount: 1000, state: 'PENDING' };
+const failed = { reference: 'R3;"', amount: 6000, state: 'FAILED' };
+const refundReport = {
+  platform: 'GETIR', remoteBranch: 'shop-GETIR', externalId: 'ABC-1', localTotal: 5000, localRefund: 2500,
+  succeeded: 2100, pending: 1000, difference: -400, refunds: [succeeded, pending, failed], bankVerified: false, fiscalVerified: false,
+};
+const inputOrder = (value: string) => fireEvent.change(screen.getByLabelText('Sipariş numarası'), { target: { value } });
+const queryRefunds = () => fireEvent.click(screen.getByText('İadeleri sorgula'));
+async function refunds() {
+  const view = await setup();
+  fireEvent.click(screen.getByText('İade kontrolü'));
+  expect(screen.getByText('İadeleri sorgula')).toBeDisabled();
+  inputOrder(refundReport.externalId);
+  view.api.post.mockResolvedValue(refundReport);
+  return view;
+}
+
+describe('Platform iade kontrolü', () => {
+  it('yalnızca seçili mağazayı ve siparişi iletir, başarılı tutardan kasa iadesini çıkarır', async () => {
+    const { api } = await refunds();
+    queryRefunds();
+    expect(await screen.findByText('İade karşılaştırması')).toBeVisible();
+    expect(api.post.mock.calls).toEqual([['/refunds/GETIR', { remoteBranch: 'shop-GETIR', externalId: 'ABC-1' }]]);
+    expect(screen.getByText('İade farkı · ' + fmtMoney(-400))).toBeVisible();
+    expect(screen.getByText('Bekleyen · ' + fmtMoney(1000))).toBeVisible();
+    expect(screen.getByText(/Banka hareketleri ve mali belgeler doğrulanmaz/)).toBeVisible();
+    expect(screen.getByText(/İade kayıtlarını inceleyin/)).toBeVisible();
+    const list = within(screen.getByRole('list', { name: 'Platform iade kayıtları' }));
+    expect(list.getByText('Başarılı bildirildi')).toBeVisible();
+    expect(list.getByText('Bekliyor')).toBeVisible();
+    expect(list.getByText('Başarısız')).toBeVisible();
+    expect(list.getByText(failed.reference)).toBeVisible();
+    expect(list.getByText(fmtMoney(6000))).toBeVisible();
+    expect(list.queryByRole('button')).toBeNull();
+    inputOrder('ABC-2');
+    expect(screen.queryByText('İade karşılaştırması')).toBeNull();
+  });
+  it('boş raporu ödeme kanıtı saymaz, eski sonuçları yeniden toplamaz', async () => {
+    const { api } = await refunds();
+    queryRefunds();
+    await screen.findByText('R1');
+    api.post.mockResolvedValue({ ...refundReport, localRefund: 0, succeeded: 0, pending: 0, difference: 0, refunds: [] });
+    queryRefunds();
+    expect(await screen.findByText(/iade kaydı döndürmedi/)).toBeVisible();
+    expect(screen.queryByText('R1')).toBeNull();
+    expect(screen.queryByText(/Eşleşti|Doğrulandı/)).toBeNull();
+  });
+  it('100 kaydı kabul eder, bekleyenler sıfır farkta da uyarı verir', async () => {
+    const { api } = await refunds();
+    api.post.mockResolvedValue({ ...refundReport, localRefund: 2100, difference: 0,
+      refunds: [succeeded, pending, ...Array.from({ length: 98 }, (_, i) => ({ ...failed, reference: String(i) }))] });
+    queryRefunds();
+    expect(await screen.findByText(/İade kayıtlarını inceleyin/)).toBeVisible();
+    expect(screen.getAllByRole('listitem')).toHaveLength(100);
+  });
+  it('geçersiz kimliği iletmez ve ham sunucu hatasını yansıtmaz', async () => {
+    const { api } = await refunds();
+    for (const id of [' ABC-1', 'a;b', 'a"b', 'a'.repeat(101), 'a\u202Eb']) {
+      inputOrder(id);
+      expect(screen.getByText('İadeleri sorgula')).toBeDisabled();
+      expect(screen.getByRole('alert')).toBeVisible();
+    }
+    expect(api.post).not.toHaveBeenCalled();
+    inputOrder('ABC-1');
+    api.post.mockRejectedValue(new Error('SECRET'));
+    queryRefunds();
+    expect(await screen.findByRole('alert')).not.toHaveTextContent('SECRET');
+  });
+  it.each(['input', 'mode', 'branch', 'platform'])('%s değişirse gecikmiş iade sonucu gösterilmez', async change => {
+    const { api, switchBranch } = await refunds();
+    let complete!: () => void;
+    api.post.mockReturnValueOnce(new Promise(resolve => { complete = () => resolve(refundReport); }));
+    queryRefunds();
+    expect(screen.getByText(/İadeler sorgulanıyor/)).toBeDisabled();
+    if (change === 'input') inputOrder('ABC-2');
+    if (change === 'mode') fireEvent.click(screen.getByText('Günlük rapor'));
+    if (change === 'branch') switchBranch();
+    if (change === 'platform') fireEvent.change(screen.getByLabelText('Yemek platformu'), { target: { value: 'MIGROS' } });
+    await act(async () => complete());
+    expect(screen.queryByText('İade karşılaştırması')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it.each([
+    { platform: 'MIGROS' }, { remoteBranch: 'shop-other' }, { externalId: 'other' }, { localTotal: 3000 },
+    { localRefund: 6000, difference: -3900 }, { difference: 400 }, { pending: 0 }, { succeeded: 2000, difference: -500 },
+    { bankVerified: true }, { fiscalVerified: undefined }, { customer: 'SECRET' }, { refunds: undefined },
+    { refunds: [succeeded, pending, { ...failed, reference: 'R1' }] },
+    { refunds: [succeeded, pending, { ...failed, reference: 'R\u202E3' }] },
+    { refunds: [succeeded, pending, { ...failed, state: 'UNKNOWN' }] },
+    { refunds: [succeeded, pending, { ...failed, amount: 0 }] },
+    { refunds: [succeeded, pending, { ...failed, amount: 1.5 }] },
+    { refunds: [succeeded, pending, { ...failed, customer: 'SECRET' }] },
+    { refunds: [succeeded, pending, ...Array.from({ length: 99 }, (_, i) => ({ ...failed, reference: String(i) }))] },
+  ])('eksik, tutarsız veya kapsam dışı iade yanıtını reddeder %#', async patch => {
+    const { api } = await refunds();
+    api.post.mockResolvedValue({ ...refundReport, ...patch });
+    queryRefunds();
+    expect(await screen.findByRole('alert')).toHaveTextContent('İade kayıtları karşılaştırılamadı');
+    expect(screen.queryByText('İade karşılaştırması')).toBeNull();
+    expect(screen.queryByText('SECRET')).toBeNull();
   });
 });

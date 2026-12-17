@@ -29,6 +29,12 @@ function historyTime(value: unknown): number {
   return ms;
 }
 
+export type BridgeRefund = { reference: string; amount: number; state: 'PENDING' | 'SUCCEEDED' | 'FAILED' };
+const refundKeys = new Set(['ok', 'platform', 'remoteBranch', 'externalId', 'complete', 'count', 'refunds']);
+const refundRowKeys = new Set(['reference', 'amount', 'state']);
+const validRefundId = (value: unknown): value is string => validExternalId(value) &&
+  !/[\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]/u.test(value);
+
 const historyKeys = new Set(['ok', 'platform', 'remoteBranch', 'from', 'until', 'page', 'pages', 'count', 'snapshot', 'rows']);
 const historyRowKeys = new Set(['externalId', 'total', 'cancelled', 'createdAt']);
 
@@ -121,6 +127,27 @@ export class MarketplaceBridge implements DeliveryPlatform {
   }
 
   async test() { await this.request('/health'); return true; }
+
+  async refunds(externalId: string): Promise<BridgeRefund[]> {
+    if (!this.cfg.enabled) throw new ConflictException('İade sorgusu için kanal açık olmalı.');
+    if (!validRefundId(externalId)) throw new BadRequestException('Sipariş numarası geçersiz.');
+    const data = await this.request('/refunds?' + new URLSearchParams({ externalId }));
+    const { refunds, count } = data;
+    if (Object.keys(data).some(key => !refundKeys.has(key)) ||
+        data.externalId !== externalId || data.complete !== true ||
+        !Array.isArray(refunds) || count !== refunds.length || refunds.length > 100) throw malformed();
+
+    const seen = new Set<string>();
+    return refunds.map((row): BridgeRefund => {
+      if (!object(row) || Object.keys(row).some(key => !refundRowKeys.has(key))) throw malformed();
+      const { reference, amount, state } = row;
+      if (!validRefundId(reference) || seen.has(reference) ||
+          typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0 ||
+          (state !== 'PENDING' && state !== 'SUCCEEDED' && state !== 'FAILED')) throw malformed();
+      seen.add(reference);
+      return { reference, amount, state };
+    });
+  }
 
   async history(from: string, until: string): Promise<HistoryRow[]> {
     if (!this.cfg.enabled) throw new ConflictException('Geçmiş siparişler için kanal açık olmalı.');

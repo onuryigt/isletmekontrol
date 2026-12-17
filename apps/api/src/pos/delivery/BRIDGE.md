@@ -114,3 +114,23 @@ GET /v1/GETIR/A1/history?from=2025-01-31T21%3A00%3A00.000Z&until=2025-02-01T21%3
 - `snapshot` 1–128 karakterlik sürüm kimliğidir. Aynı raporun tüm sayfalarında aynı veri kümesini ve sırayı koruyun. Veri değişirse sürüm de değişmelidir. Eksik sayfa, mükerrer numara, değişen sürüm, farklı mağaza, tarih dışı satır veya hatalı sayım raporun tamamını geçersiz kılar. Servisin kendi eksik beyanı bağımsız doğrulanamaz.
 - `localOnly` aynı mağaza ve kanalın o takvim gününde kasaya giren, platformun o günkü listesinde bulunmayan sipariş numaralarını içerir. Gecikmiş siparişleri komşu günlerde de araştırın. Platformdan gelen numaralar ise kasada tarihle kısıtlanmadan aranır. İki listenin zamanları farklı olabileceği için sayı farkını kayıp satış saymayın.
 - Rapor sipariş açmaz, kabul veya iptal göndermez, iade ya da hakediş kanıtı oluşturmaz. Kısmi iptaller için ayrı sağlayıcı doğrulaması gerekir. Bağlantının değişmesi veya sayfa hatasında kullanıcı raporu yeniden başlatır.
+
+## Tek sipariş için iade dökümü
+
+İsteğe bağlı test sözleşmesi. Yalnız `POS_MANAGE` yetkili kullanıcı panelde aynı şubede, mağazada ve bağlantıda kasaya alınmış bir siparişi sorgulayabilir. Panel `POST /pos/delivery/:branchId/refunds/:platform` ile `remoteBranch` ve `externalId` gönderir. Sunucu veritabanı işlemi dışındayken köprüye yalnız `GET /v1/GETIR/A1/refunds?externalId=TEST-1` gibi bir okuma isteği yapar. Dönüşte yetki, bağlantı, sipariş ve tutarlar yeniden kontrol edilir.
+
+```json
+{
+  "ok": true, "platform": "GETIR", "remoteBranch": "A1", "externalId": "TEST-1",
+  "complete": true, "count": 3,
+  "refunds": [
+    { "reference": "R1", "amount": 3000, "state": "SUCCEEDED" },
+    { "reference": "R2", "amount": 1000, "state": "PENDING" },
+    { "reference": "R3", "amount": 500, "state": "FAILED" }
+  ]
+}
+```
+
+Her sorgu tek siparişin tam, güncel dökümünü döndürür. Her iade için bir satır ve benzersiz sabit referans gerekir. Durum geçmişi gönderilmez. Tutar pozitif tam kuruştur. En çok 100 satır kabul edilir. Eksik döküm, yinelenen referans, fazladan alan veya uyuşmayan kapsam raporu engeller. Başarılı ve bekleyen satırların toplamı kasa sipariş tutarını aşamaz. Boş liste yalnız tam dökümde anlamlıdır. Desteklenmeyen uç nokta için boş liste taklit edilmemelidir.
+
+Bu sorgu ödeme, iade veya mali belge oluşturmaz. Banka ve mali cihaz hakkında kanıt içermez. Sağlayıcının iş ortağı ortamında ayrı doğrulama gerekir.

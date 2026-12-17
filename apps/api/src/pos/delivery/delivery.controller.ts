@@ -1,3 +1,4 @@
+import { RefundQueryDto, prepareRefunds, compareRefunds } from './marketplace-refunds';
 import { settlement, SettlementDto } from './settlement';
 import { HistoryDto, prepareHistory, compareHistory } from './marketplace-history';
 import { reconcile, StatementDto } from './reconcile';
@@ -71,6 +72,15 @@ export class DeliveryAdminController {
   @HttpCode(200)
   compareSettlement(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: SettlementDto) {
     return this.run(a, id, (tx, s) => settlement(tx, s, platform, dto));
+  }
+  @Post('refunds/:platform')
+  @HttpCode(200)
+  async refunds(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: RefundQueryDto) {
+    const request = await this.run(a, id, (tx, s) => prepareRefunds(tx, s, platform, dto));
+    const provider = this.drivers.platform(request.scope, request.config);
+    if (!provider.refunds) throw new BadRequestException('Kanalda iade sorgusu desteklenmiyor.');
+    const rows = await provider.refunds(request.externalId);
+    return this.run(a, id, (tx, s) => compareRefunds(tx, s, dto, request, rows));
   }
   @Post('history/:platform')
   @HttpCode(200)

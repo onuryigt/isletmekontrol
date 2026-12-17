@@ -28,9 +28,12 @@ type Props = { api: Client; branchId: string };
 const needsReview = (row: ResultRow) => row.issues.some(code => code !== 'STOP_ONLY');
 
 // Only show a complete, one-to-one response to this exact comparison.
-function validId(id: unknown): id is string {
+function validReference(id: unknown): id is string {
   return typeof id === 'string' && !!id && id.trim() === id && [...id].length <= 100 &&
-    !/[;"\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]/u.test(id);
+    !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]/u.test(id);
+}
+function validId(id: unknown): id is string {
+  return validReference(id) && !/[;"]/.test(id);
 }
 function validRow(row: ResultRow) {
   return row && validId(row.externalId) && Number.isSafeInteger(row.total) && row.total >= 0 && row.total <= 2147483647 &&
@@ -92,24 +95,27 @@ function ReportInput({ api }: { api: Client }) {
           <div>Platform şube kodu<br /><strong>{selected.remoteBranch}</strong></div>
         </div>
         <CompareMode key={JSON.stringify([selected.platform, selected.remoteBranch])} api={api} channel={selected}
-          historyEnabled={data.bridgeMode === true && selected.driver === 'bridge'} />
+          bridgeAvailable={data.bridgeMode === true && selected.driver === 'bridge'} />
       </div>}
   </section>;
 }
 
-function CompareMode({ api, channel, historyEnabled }: { api: Client; channel: Platform; historyEnabled: boolean }) {
-  const [mode, setMode] = useState<'csv' | 'daily' | 'settlement'>('csv');
+function CompareMode({ api, channel, bridgeAvailable }: { api: Client; channel: Platform; bridgeAvailable: boolean }) {
+  const [mode, setMode] = useState<'csv' | 'daily' | 'settlement' | 'refunds'>('csv');
   return <>
     <div role="group" aria-label="Karşılaştırma yöntemi" className="row">
       <button type="button" aria-pressed={mode === 'csv'} onClick={() => setMode('csv')}>CSV ile karşılaştır</button>
-      {historyEnabled && <button type="button" aria-pressed={mode === 'daily'} disabled={!channel.enabled}
+      {bridgeAvailable && <button type="button" aria-pressed={mode === 'daily'} disabled={!channel.enabled}
         onClick={() => setMode('daily')}>Günlük rapor</button>}
       <button type="button" aria-pressed={mode === 'settlement'} onClick={() => setMode('settlement')}>Hakediş kontrolü</button>
+      {bridgeAvailable && <button type="button" aria-pressed={mode === 'refunds'} disabled={!channel.enabled}
+        onClick={() => setMode('refunds')}>İade kontrolü</button>}
     </div>
-    {historyEnabled && !channel.enabled && <p className="hint">Günlük rapor için teslimat ayarlarından bu kanalı etkinleştirin.</p>}
-    {mode === 'settlement' ? <Settlement api={api} channel={channel} /> :
-      mode === 'daily' && historyEnabled && channel.enabled ? <DailyReport api={api} channel={channel} /> :
-        <Comparison api={api} channel={channel} />}
+    {bridgeAvailable && !channel.enabled && <p className="hint">Günlük rapor ve iade kontrolü için teslimat ayarlarından bu kanalı etkinleştirin.</p>}
+    {mode === 'csv' && <Comparison api={api} channel={channel} />}
+    {mode === 'settlement' && <Settlement api={api} channel={channel} />}
+    {mode === 'daily' && bridgeAvailable && channel.enabled && <DailyReport api={api} channel={channel} />}
+    {mode === 'refunds' && bridgeAvailable && channel.enabled && <Refunds api={api} channel={channel} />}
   </>;
 }
 
@@ -264,4 +270,107 @@ function Results({ rows, daily }: { rows: ResultRow[]; daily?: boolean }) {
       </li>)}
     </ul>
   </div>;
+}
+
+const refundStates = { PENDING: 'Bekliyor', SUCCEEDED: 'Başarılı bildirildi', FAILED: 'Başarısız' };
+type RefundReport = {
+  platform: string; remoteBranch: string; externalId: string;
+  localTotal: number; localRefund: number; succeeded: number; pending: number; difference: number;
+  refunds: { reference: string; amount: number; state: keyof typeof refundStates }[];
+  fiscalVerified: false; bankVerified: false;
+};
+
+const refundKeys = new Set(['platform', 'remoteBranch', 'externalId', 'localTotal', 'localRefund', 'succeeded',
+  'pending', 'difference', 'refunds', 'fiscalVerified', 'bankVerified']);
+const refundLineKeys = new Set(['reference', 'amount', 'state']);
+
+function validRefunds(data: RefundReport, channel: Platform, externalId: string) {
+  if (!data || Object.keys(data).some(k => !refundKeys.has(k)) || data.externalId !== externalId || data.platform !== channel.platform ||
+      data.remoteBranch !== channel.remoteBranch || data.fiscalVerified !== false || data.bankVerified !== false ||
+      !Array.isArray(data.refunds) || data.refunds.length > 100 ||
+      ![data.localTotal, data.localRefund, data.pending, data.succeeded].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 2147483647) ||
+      data.localRefund > data.localTotal || data.succeeded + data.pending > data.localTotal ||
+      data.difference !== data.succeeded - data.localRefund) return false;
+  let succeeded = 0;
+  let pending = 0;
+  const references = new Set<string>();
+  for (const refund of data.refunds) {
+    if (!refund || Object.keys(refund).some(k => !refundLineKeys.has(k)) || !validReference(refund.reference) || references.has(refund.reference) ||
+        !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
+        typeof refund.state !== 'string' || !Object.hasOwn(refundStates, refund.state)) return false;
+    references.add(refund.reference);
+    if (refund.state === 'SUCCEEDED') succeeded += refund.amount;
+    if (refund.state === 'PENDING') pending += refund.amount;
+  }
+  return succeeded === data.succeeded && pending === data.pending;
+}
+
+function Refunds({ api, channel }: { api: Client; channel: Platform }) {
+  const [externalId, setExternalId] = useState('');
+  const [result, setResult] = useState<RefundReport>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const generation = useRef(0);
+  async function compare() {
+    if (!validId(externalId) || busy) return;
+    setResult(undefined);
+    setBusy(true);
+    setError(false);
+    const current = ++generation.current;
+    try {
+      const report = await api.post<RefundReport>('/refunds/' + channel.platform, { externalId, remoteBranch: channel.remoteBranch });
+      if (current !== generation.current) return;
+      if (!validRefunds(report, channel, externalId)) throw Error();
+      setResult(report);
+    } catch {
+      if (current === generation.current) setError(true);
+    } finally {
+      if (current === generation.current) setBusy(false);
+    }
+  }
+  return <>
+    <p className="hint">Test bağlantısı üzerinden tek siparişin iade kayıtlarını okur. İade başlatmaz.
+      Banka hareketleri ve mali belgeler doğrulanmaz.</p>
+    <div className="row" style={{ alignItems: 'end' }}>
+      <label>Sipariş numarası
+        <input value={externalId} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={e => {
+          generation.current++;
+          setExternalId(e.target.value);
+          setBusy(false);
+          setError(false);
+          setResult(undefined);
+        }} />
+      </label>
+      <button type="button" className="go" disabled={busy || !validId(externalId)} onClick={() => void compare()}>
+        {busy ? 'İadeler sorgulanıyor…' : 'İadeleri sorgula'}
+      </button>
+    </div>
+    {externalId && !validId(externalId) && <p role="alert">Geçerli bir sipariş numarası girin. En fazla 100 karakter kullanın.
+      Başında veya sonunda boşluk bırakmayın.</p>}
+    {error && <p className="card warn" role="alert">İade kayıtları karşılaştırılamadı. Sipariş numarasını,
+      şubeyi ve test bağlantısını kontrol edin. En fazla 100 iade kaydı sorgulanabilir.</p>}
+    {result && <div className="stack rule">
+      <h3>İade karşılaştırması</h3>
+      <div className="row" role="status">
+        <span>Sipariş tutarı · {fmtMoney(result.localTotal)}</span>
+        <span>Kasadaki iade · {fmtMoney(result.localRefund)}</span>
+        <span>Platformun başarılı bildirdiği · {fmtMoney(result.succeeded)}</span>
+        <span>Bekleyen · {fmtMoney(result.pending)}</span>
+        <strong className={result.difference ? 'band warn' : undefined}>İade farkı · {fmtMoney(result.difference)}</strong>
+      </div>
+      <p className="hint">Fark, platformun başarılı bildirdiği tutardan kasa iadesi çıkarılarak hesaplanır.
+        Bekleyen ve başarısız işlemler farka dahil edilmez.</p>
+      {!result.refunds.length && <p className="card warn">Platform bu sipariş için iade kaydı döndürmedi.</p>}
+      {(result.difference !== 0 || result.refunds.some(r => r.state !== 'SUCCEEDED')) &&
+        <p className="card warn">İade kayıtlarını inceleyin. Yeni işlem yapmadan önce platformu, bankayı ve mali belgeleri kontrol edin.</p>}
+      {!!result.refunds.length && <ul className="stack scroll" aria-label="Platform iade kayıtları"
+        style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '48dvh' }}>
+        {result.refunds.map(refund => <li key={refund.reference} className="row rule spread">
+          <bdi style={{ overflowWrap: 'anywhere' }}>{refund.reference}</bdi>
+          <span className={refund.state === 'SUCCEEDED' ? undefined : 'band warn'}>{refundStates[refund.state]}</span>
+          <strong>{fmtMoney(refund.amount)}</strong>
+        </li>)}
+      </ul>}
+    </div>}
+  </>;
 }
