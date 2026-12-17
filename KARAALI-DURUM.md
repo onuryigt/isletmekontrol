@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [1852018 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/1852018) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 1852018 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [95117db değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/95117db) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 95117db sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -19,6 +19,16 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Tek siparişte kısmi iade karşılaştırması · 95117db
+
+[Panelde deneme adımları](docs/yemek-deneme.md#iade-kontrolü) · [Bağlantı sözleşmesi](apps/api/src/pos/delivery/BRIDGE.md#tek-sipariş-için-iade-dökümü) · [Veritabanı testleri](apps/api/test/pos-marketplace-refunds.e2e-spec.ts)
+
+- **Bağlantı ekibi** · card_lab test köprüsünden tam iade listesi okuma desteği ekledi. Aynı referans iki kez gelirse, kayıt sayısı tutmazsa veya mağaza farklıysa sonuç gösterilmiyor.
+- **Panel ekibi** · service_lab başarılı, bekleyen ve başarısız tutarları ayırdı. Yeni sorgu öncesi ve sipariş değiştiğinde eski sonuç siliniyor. İade farkı yalnız başarılı tutarla kasa kaydı arasındaki farktır. Ekran yalnız etkin test köprüsünde görünür. Yerel paketlerde dış bağlantı kapalıdır.
+- **Veritabanı ekibi** · split_lab 100 TL siparişte 30 TL başarılı ve 70 TL bekleyen iadeyi sınadı. Başarısız deneme toplama eklenmedi. Bir kuruş aşımda karşılaştırma durdu. İkinci okumada satış, ödeme, adisyon ve iade tabloları değişmedi. Yetkisiz işletme, yanlış mağaza ve bulunamayan siparişte köprüye istek çıkmadı.
+- **Test kapsamı** · 343 API birim, 85 PostgreSQL ve 263 web testi geçti. Bu turda toplam 691 test var. Paketlerden çıkarılan ortak uygulamada örnek iade yanıtı Chromium ile 390, 1024 ve 1366 pikselde denendi. Fiziksel Mac ve Windows denemesi bekliyor.
+- **Açık işler** · Bu ekran iade başlatmaz. Gerçek sağlayıcıdan iade dökümü, banka hareketi, mali belge ve şube kasası birlikte doğrulanmadı. Sıradaki iş Trendyol Go test mağazasında yetkili sipariş okuma ve kanal doğrulaması. [Test erişimi için gerekenler](docs/tgo-test.md). GoPOS aktarımı beklemede.
 
 ### Komisyon, hakediş ve iade kontrolü · 1852018
 
