@@ -244,10 +244,29 @@ describe('asistan çekmecesi', () => {
 });
 
 describe('yapay zekâ sayfası', () => {
+  it('paket fiyatını sunucudan alır ve şube yöneticisini kurulumla ortak kullanım geçmişine yönlendirir', async () => {
+    const access = withAi(ownerAccess());
+    access.permissions.POS_MANAGE = 'ACCOUNT';
+    renderApp('/panel/yapay-zeka', { ...signedIn, routes: routes({
+      'GET /modules': [{ key: 'AI', basis: 'TRIAL', enabled: true, monthlyPerBranchKurus: 32112 }],
+      'GET /ai': overview({ monthlyCredits: 650, balance: { ...overview().balance, reserved: 12 } }),
+      'GET /ai/usage': { items: [], byPerson: [], byFeature: [], people: [], totals: {} },
+    }, access) });
+    expect(await screen.findByText(/Şube başına aylık liste fiyatı.*321,12/)).toBeVisible();
+    expect(screen.getByText(/Aylık 650 kredi/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Aboneliği incele' })).toHaveAttribute('href', '/panel/abonelik?modul=AI');
+    expect(screen.getByRole('link', { name: 'Menü ve fotoğraflar' })).toHaveAttribute('href', '/panel/satis-ekrani/katalog?kurulum=1');
+    expect(screen.getByRole('link', { name: 'Şube kurulumu' })).toHaveAttribute('href', '/panel/satis-ekrani/kurulum');
+    await userEvent.click(screen.getByRole('link', { name: 'Kullanımı incele' }));
+    expect(await screen.findByText(/12 kredi ayrıldı/)).toBeVisible();
+  });
+
+
   it('menüde görünür; yönetici olmayan yalnızca asistan ve bağlantı sekmelerini görür', async () => {
     const manager: MyAccess = withAi({ ...staffAccess(), permissions: { ...staffAccess().permissions, SHIFT_MANAGE: 'BRANCH' } }, false);
     renderApp('/panel/yapay-zeka', { ...signedIn, routes: routes({ 'GET /ai': overview({ canManage: false, settings: null }) }, manager) });
     const tabs = await screen.findByRole('tablist', { name: 'Yapay zekâ bölümleri' });
+    expect(screen.queryByRole('link', { name: /Şube kurulumu|Kullanımı incele|Aboneliği incele/ })).toBeNull();
     expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Asistan', 'Dış asistan bağlantısı']);
     await userEvent.click(screen.getByRole('button', { name: 'Menüyü aç' }));
     expect(within(await screen.findByRole('navigation', { name: 'Ana menü' })).getByRole('link', { name: 'Yapay zekâ' })).toHaveAttribute('href', '/panel/yapay-zeka');

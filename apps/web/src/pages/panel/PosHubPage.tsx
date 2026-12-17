@@ -610,7 +610,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
                 <TextField fullWidth label="İlk gün" type="date" value={startFrom} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStartFrom(e.target.value); }} InputLabelProps={{ shrink: true }} />
                 <TextField fullWidth label="Son gün" type="date" value={endDate} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setEndDate(e.target.value); }} InputLabelProps={{ shrink: true }} inputProps={{ min: startFrom }} />
               </Stack>
-              <Alert severity="warning">Önce kapanmış tek bir günü aktarın ve gün sonuyla karşılaştırın. İki tarih de dahildir. Satışlar raporlara girer. Yeni sipariş, tahsilat veya mutfak fişi oluşmaz.</Alert>
+              <Alert severity="warning">Önizleme yalnız ilk iş gününü kontrol eder. Önce kapanmış tek bir gün seçin. Satış, iade, iptal ve net tutarı GoPOS gün sonuyla karşılaştırın. Gece yarısından sonra kapanan şubede kapanış saatine kadar olan fişler önceki güne girer. İki tarih de dahildir. Satışlar raporlara girer. Yeni sipariş, tahsilat veya mutfak fişi oluşmaz.</Alert>
             </>
           ) : <>
           <TextField label="Kasadaki şube kimliği (isteğe bağlı)" value={restaurantId} onChange={(e) => setRestaurantId(e.target.value)} helperText="Kasa hesabınızda birden çok şube varsa bu şubenin kimliği. Bağlantıyı denediğinizde liste görünür." />

@@ -12,9 +12,12 @@ yere taşınması aşağıda ayrı bir karar olarak duruyor.
 
 ## Ne yedeklenir
 
-Bütün veri PostgreSQL'de. Uygulama sunucusunda kalıcı dosya yok (yüklenen
-dosya özelliği henüz yok). Ortam değişkenleri (`.env`) ayrıca ve güvenli bir
-yerde saklanmalı: `JWT_SECRET` ve veritabanı parolaları yedekte yoktur.
+Veritabanı arşivi PostgreSQL kayıtlarını içerir. Görev fotoğrafları için
+`deploy/backup/yedek.sh` içindeki `BACKUP_UPLOADS_DIR` ayrı arşiv üretir.
+Veritabanı yedeğinin başarılı görünmesi fotoğraf arşivini doğrulamaz.
+Dosya deposunu, uygulamanın kullandığı şifreleme anahtarlarını ve kurulum
+ayarlarını ayrıca koruyun. Şifreli kayıtları açabilmek için geri yüklemede
+aynı anahtarların kullanılabildiğini doğrulayın.
 
 ## Günlük yedek
 
@@ -80,6 +83,48 @@ BACKUP_DIR=/var/backups/isletme scripts/restore-test.sh
 ```
 
 Denenmemiş yedek, yedek sayılmaz.
+
+## Üretim bağlantısı olmadan geri yükleme provası
+
+Depo kökünde normal Linux kullanıcısı ile çalıştırın. Yerel bağımlılıklar,
+üretilmiş Prisma istemcisi ve motorları ile PostgreSQL 16 gerekir.
+
+```bash
+node scripts/rehearse-backup.mjs
+```
+
+Betik parametre kabul etmez. Bağlantı adresi, arşiv veya parola istemez.
+Özel geçici klasörde yalnız Unix soketiyle çalışan bir küme oluşturur.
+Depodaki geçişleri uygular, iki örnek hesap ekler ve uygulama rolüne
+izinlerini verir. API, mutfak zamanlayıcısı ve dış sağlayıcılar çalıştırılmaz.
+
+- `/usr/lib/postgresql/16/bin` içinde `pg_dump` ve `pg_restore` varsa
+  gerçek `scripts/backup.sh` arşivini, SHA-256 dosyasını ve ikinci, boş
+  kümede geri yüklemeyi sınar. Rol ve izinler ayrıca oluşturulur.
+- Sistem sunucusu yoksa bu çalışma alanındaki `/workspace/pg` altında
+  kurulu PostgreSQL 16 kullanılabilir. İstemci araçları yoksa sunucu tamamen
+  durdurulur. Veri klasörü arşivlenip SHA-256 kontrolünden sonra yeni
+  konuma açılır. Bu yol aynı PostgreSQL sürümünde kapalı küme kurtarmayı
+  sınar. Üretimdeki özel biçimli `.dump` akışını doğrulamaz.
+- Geçişlerin başarı ve dosya özetleri, sütunlar, kısıtlar, indeksler,
+  işlevler, RLS kuralları, her genel şema tablosunun satır sayısı ve
+  sıralanmış içerik özeti karşılaştırılır. Tek kuruşluk değişikliğin satır
+  sayısı değişmeden saptandığı ayrı işlemde denenir ve değişiklik geri alınır.
+- Kısıtlı rolün hesap seçmeden veri görememesi, iki hesabı ayrı okuyabilmesi
+  ve bir kasa hareketini diğer hesaba geçirememesi gerekir. Hesap başına
+  bir bekleyen mutfak gönderimi, 12.345 kuruşluk nakit girişi ve süresi
+  dolmuş üç kredilik rezervasyon aynı kalmalıdır. Provada bunlar gönderilmez,
+  kapatılmaz veya yeniden ücretlendirilmez.
+- Başarısız doğrulamada çıkış kodu sıfırdan farklıdır. Normal çıkışta geçici
+  küme durdurulur ve prova klasörü kaldırılır. Şifreli arşiv, uzak kopya,
+  yüklenen dosyalar ve gerçek yedeğin aylık denemesi ayrı kontrollerdir.
+
+Gerçek kurtarmada kasa, yazıcı ve dış kanal bağlantılarını açmadan önce son
+yedekten sonraki hareketleri ilgili kaynak kayıtlarıyla karşılaştırın.
+Mutfak işlerinin daha önce basılıp basılmadığını, açık kasa bakiyelerini,
+kart işlemlerinin sonucunu ve bekleyen yapay zekâ rezervasyonlarının sağlayıcı
+kayıtlarını doğrulayın. Yedeğe dönmek dış dünyada tamamlanmış işlemleri geri
+almaz. Belirsiz bir işlemi otomatik tekrarlamayın.
 
 ## KVKK notu
 

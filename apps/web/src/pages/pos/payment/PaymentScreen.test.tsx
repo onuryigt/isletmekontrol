@@ -19,7 +19,7 @@ import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../../lib/posTerminal';
 import { freshEmotionCache } from '../../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../../test/fakeApi';
 import { makeTheme } from '../../../theme';
-import { PaidScreen } from '../PaymentDialog';
+import { PaidScreen, PaymentDialog } from '../PaymentDialog';
 import { createPosApi } from '../posApi';
 import { PosScreen } from '../PosScreenPage';
 import { splitShare } from './paymentModel';
@@ -590,6 +590,59 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.click(within(again).getByRole('button', { name: 'Gönder' }));
     await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'FIRE_COURSE', course: 2 }));
     expect(srv.pays()).toHaveLength(0);
+  });
+
+  it('kart yanıtı ve işlem sorgusu kaybolursa sonraki dokunuş yalnız önceki ödemeyi sorgular', async () => {
+    const srv = payServer();
+    const probes: string[] = [];
+    let available = false;
+    renderPos(srv.routes, f => async (input, init) => {
+      const url = String(input);
+      if (url.includes('/pos/ops/')) {
+        const clientOpId = url.split('/').pop()!;
+        probes.push(clientOpId);
+        if (!available) return new Response(JSON.stringify({ clientOpId, applied: false }));
+        return new Response(JSON.stringify({ clientOpId, applied: true, ticket: srv.ticket }));
+      }
+      const res = await f(input, init);
+      if (url.endsWith('/commands') && JSON.parse(String(init?.body)).type === 'PAY') {
+        return new Response('{}', { status: 504 });
+      }
+      return res;
+    });
+    await addItems(srv, ['Çay']);
+    const card = () => screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ });
+    await userEvent.click(card());
+    await screen.findByText(/Ödemenin sonucu bilinmiyor/);
+    const attempts = srv.pays().length;
+    expect(new Set(srv.pays().map(p => p.clientOpId)).size).toBe(1);
+    await userEvent.click(card());
+    await screen.findByText(/Önceki ödemenin sonucu bilinmiyor/);
+    available = true;
+    await userEvent.click(card());
+    await waitFor(() => expect(probes.length).toBeGreaterThanOrEqual(3));
+    expect(new Set(probes)).toEqual(new Set([srv.pays()[0].clientOpId]));
+    expect(srv.pays()).toHaveLength(attempts);
+    expect(srv.ticket.payments).toHaveLength(1);
+  });
+
+  it('aynı anda iki ödeme onayı tek işlem başlatır ve iptal edilen yönetici onayı pencereyi kilitlemez', async () => {
+    let finish!: () => void;
+    const submit = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    render(<ThemeProvider theme={makeTheme('light')}>
+      <PaymentDialog step={{ method: pkg.paymentMethods[0], amount: 1500, remaining: 1500, mode: 'FULL', tip: 0 }}
+        onClose={() => undefined} onConfirm={submit} />
+    </ThemeProvider>);
+    const pay = screen.getByRole('button', { name: 'Ödemeyi al' });
+    const form = pay.closest('form')!;
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(pay).toBeDisabled();
+    await act(async () => finish());
+    expect(pay).toBeEnabled();
   });
 
   it('bağlantı hatasında PAY aynı clientOpId ile yeniden denenir ve tek uygulanır', async () => {

@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ValidateIf, ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const emptyToUndefined = ({ value }: { value: unknown }) => {
@@ -25,6 +25,14 @@ export class CheckoutDto {
   @IsIn(PERIODS) period: 'MONTHLY' | 'YEARLY';
   /** Satın alınacak isteğe bağlı modüller. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) modules?: string[];
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER)
+  expectedTotalKurus?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(/^[A-Za-z0-9_-]{4,40}$/)
+  couponCode?: string;
 }
 
 export class ChangeModulesDto {

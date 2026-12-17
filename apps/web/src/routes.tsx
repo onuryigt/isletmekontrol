@@ -43,6 +43,10 @@ const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) =>
 const BusinessesPage = lazy(() => import('./pages/panel/BusinessesPage').then((m) => ({ default: m.BusinessesPage })));
 const LeavesPanelPage = lazy(() => import('./pages/panel/LeavesPanelPage').then((m) => ({ default: m.LeavesPanelPage })));
 const AiPage = lazy(() => import('./pages/panel/ai/AiPage').then((m) => ({ default: m.AiPage })));
+const MarketPage = lazy(() => import('./pages/panel/market/MarketPage'));
+const FranchisePage = lazy(() => import('./pages/panel/market/FranchisePage'));
+const FranchiseRequestsPage = lazy(() => import('./pages/panel/FranchiseRequestsPage').then(m => ({ default: m.FranchiseRequestsPage })));
+const OpenApiPage = lazy(() => import('./pages/panel/OpenApiPage').then(m => ({ default: m.OpenApiPage })));
 const ModulesPage = lazy(() => import('./pages/panel/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const OverviewPage = lazy(() => import('./pages/panel/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => ({ default: m.PanelLayout })));
@@ -435,6 +439,10 @@ export function AppRoutes() {
           <Route path="denetimler/:id" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionDetailPage /></RequireAnyPermission>} />
           <Route path="ayarlar" element={<SettingsHubPage />} />
           <Route path="ayarlar/api" element={<RequirePermission permission="API_MANAGE"><ApiAccessPage /></RequirePermission>} />
+          <Route path="market" element={<RequirePermission permission="ACCOUNT_MANAGE"><MarketPage /></RequirePermission>} />
+          <Route path="market/franchise" element={<RequirePermission permission="ACCOUNT_MANAGE"><FranchisePage /></RequirePermission>} />
+          <Route path="market/talepler" element={<RequireAnyPermission anyOf={['ACCOUNT_MANAGE', 'POS_MANAGE']}><FranchiseRequestsPage /></RequireAnyPermission>} />
+          <Route path="market/api" element={<RequirePermission permission="ACCOUNT_MANAGE"><RequirePermission permission="API_MANAGE" needsModule="API_ACCESS"><OpenApiPage /></RequirePermission></RequirePermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="yapay-zeka" element={<RequirePermission permission="AI_USE"><AiPage /></RequirePermission>} />
           <Route path="hesabim" element={<AccountPage />} />

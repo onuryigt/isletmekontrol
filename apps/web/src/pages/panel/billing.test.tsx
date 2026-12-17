@@ -412,3 +412,69 @@ describe('şube arşivi ve şube sınırı', () => {
     expect(screen.getByRole('link', { name: 'Aboneliğe git' })).toHaveAttribute('href', '/panel/abonelik');
   });
 });
+
+describe('ilk abonelik kuponu', () => {
+  it('indirimi yeniden hesaplar ve yalnızca son onaylanan toplamı ödeme isteğine ekler', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/abonelik', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /billing': trialOverview({ profile }),
+        'GET /modules': [],
+        'GET /billing/quote': quoteRoute,
+        'POST /billing/discount-quote': ({ body }: FakeRequest) => {
+          const q = quoteFor(body.branches, body.period);
+          const netKurus = q.netKurus - 10000;
+          return { ...q, discountKurus: 10000, netKurus, taxKurus: netKurus / 5, totalKurus: netKurus * 1.2 };
+        },
+        'POST /billing/checkout': { status: 'ACTIVE' },
+      },
+    });
+    await user.type(await screen.findByLabelText('Kupon kodu'), 'KA-12');
+    const buy = screen.getByRole('button', { name: 'Test ödemesiyle abone ol' });
+    expect(buy).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Uygula' }));
+    expect(await screen.findByText('İlk ödeme indirimi')).toBeInTheDocument();
+    expect(screen.getByText(/Kupon yalnızca ilk ödemede/)).toBeInTheDocument();
+    expect(screen.getByText(/1\.068,00/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Yıllık/ }));
+    expect(await screen.findByText(/11\.760,00/)).toBeInTheDocument();
+    const plan = { couponCode: 'KA-12', branches: 1, period: 'YEARLY', modules: [] };
+    expect(api.find('POST', '/billing/discount-quote').at(-1)?.body).toEqual(plan);
+    await user.click(buy);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/11\.760,00.*ilk ödemeye/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Öde ve başlat' }));
+    await waitFor(() => expect(api.find('POST', '/billing/checkout')).toHaveLength(1));
+    expect(api.find('POST', '/billing/checkout')[0].body).toEqual({ ...plan, expectedTotalKurus: 1176000 });
+  });
+
+  it('reddedilen kupondan sonra tam ücreti sessizce tahsil etmez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/abonelik', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /billing': trialOverview({ profile }),
+        'GET /modules': [],
+        'GET /billing/quote': quoteRoute,
+        'POST /billing/discount-quote': reply(400, { message: 'Kupon bu hesaba ait değil.' }),
+      },
+    });
+    const field = await screen.findByLabelText('Kupon kodu');
+    await user.type(field, 'ABC');
+    const apply = screen.getByRole('button', { name: 'Uygula' });
+    expect(apply).toBeDisabled();
+    await user.type(field, '_123');
+    await user.click(apply);
+    expect(await screen.findByText('Kupon bu hesaba ait değil.')).toBeInTheDocument();
+    const buy = screen.getByRole('button', { name: 'Test ödemesiyle abone ol' });
+    expect(buy).toBeDisabled();
+    expect(api.find('POST', '/billing/checkout')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Kaldır' }));
+    await waitFor(() => expect(buy).toBeEnabled());
+    expect(field).toHaveValue('');
+    expect(screen.getByText(/1\.188,00/)).toBeInTheDocument();
+  });
+});

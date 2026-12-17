@@ -1,3 +1,4 @@
+import { branchModuleEnabled } from '../../modules/branch-policy';
 /**
  * POS-6: numaratör (sipariş durum panosu, Kardo E·P-04/05).
  *
@@ -193,7 +194,7 @@ export class PosBoardsService {
     return this.db.run({ accountId: r.accountId }, async (tx) => {
       const b = await tx.posOrderBoard.findUnique({ where: { id: r.boardId }, include: { branch: { select: { name: true, archivedAt: true, business: { select: { name: true, archivedAt: true } } } } } });
       if (!b || b.archivedAt || b.branch.archivedAt || b.branch.business.archivedAt) throw notFound('POS_BOARD_NOT_FOUND');
-      if (!b.active) throw notFound('POS_BOARD_INACTIVE');
+      if (!b.active || b.branchId !== r.branchId || !await branchModuleEnabled(tx, r.accountId, b.branchId, 'POS')) throw notFound('POS_BOARD_INACTIVE');
       const now = new Date();
       if (!b.lastSeenAt || now.getTime() - b.lastSeenAt.getTime() > LAST_SEEN_EVERY_MS) await tx.posOrderBoard.update({ where: { id: b.id }, data: { lastSeenAt: now } });
       const orders = await tx.posKitchenOrder.findMany({

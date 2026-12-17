@@ -1,4 +1,4 @@
-// Kasa.command tarafından çalıştırılır. Başka veritabanlarını veya servisleri kullanmaz.
+// Yerel Mac ve Windows deneme paketleri. Başka veritabanlarını veya servisleri kullanmaz.
 import { spawn, execFileSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, openSync } from 'node:fs';
@@ -11,13 +11,19 @@ if (process.env.POS_DEMO !== 'local' || process.env.POS_MAC_DEMO !== '1' || proc
   throw Error('Kasa.command ile başlatın.');
 }
 process.umask(0o077);
+const windows = process.platform === 'win32';
 const firma = process.argv.includes('--firma');
+if (windows && (!process.stdout.isTTY || process.arch !== 'x64' || process.env.PRIVATE_RC6 || process.argv.length !== (firma ? 3 : 2) ||
+    !process.env.LOCALAPPDATA || !process.cwd().toLowerCase().startsWith(resolve(process.env.LOCALAPPDATA,'IKDeneme').toLowerCase() + '\\'))) {
+  throw Error('Yalnız Windows x64 kullanıcı klasöründe yerel deneme desteklenir.');
+}
 if (firma && (process.argv.length !== 3 || process.env.PRIVATE_RC6 === '1')) {
   throw Error('Firma.command yalnızca yerel ve ayrı bir kurulumla açılır.');
 }
 const base = resolve(firma ? '.kasa/firma' : '.kasa');
 mkdirSync(base, {recursive:true});
-const bin = resolve(process.env.PRIVATE_RC6 === '1' ? 'deploy/private-rc6' : '.kasa', 'node_modules/@embedded-postgres', process.platform + '-' + process.arch, 'native/bin');
+const bin = resolve(process.env.PRIVATE_RC6 === '1' ? 'deploy/private-rc6' : '.kasa', 'node_modules/@embedded-postgres', windows ? 'windows-x64' : process.platform + '-' + process.arch, 'native/bin');
+const pgTool = name => resolve(bin, windows ? name + '.exe' : name);
 const data = resolve(base,'data');
 const path = name => resolve(base,name);
 const host = '127.0.0.1';
@@ -48,11 +54,19 @@ function demoStaff() {
 const owner = key('owner');
 const app = key('app');
 const database = '@127.0.0.1:' + dbPort + '/postgres';
+const pathForEngine = name => resolve('.kasa',name);
 const env = {
   ...(firma ? {
     HOME:process.env.HOME, PATH:process.env.PATH, TMPDIR:process.env.TMPDIR, LANG:process.env.LANG,
     POS_MAC_DEMO:'1', POS_DEMO:'local', PLATFORM_2FA_KEY:key('totp'), PLATFORM_2FA_ISSUER:'Firma yerel deneme',
   } : process.env),
+  ...(windows ? {
+    SystemRoot:process.env.SystemRoot, USERPROFILE:process.env.USERPROFILE, TEMP:process.env.TEMP, TMP:process.env.TMP,
+    APPDATA:process.env.APPDATA, LOCALAPPDATA:process.env.LOCALAPPDATA, ComSpec:process.env.ComSpec,
+    PROCESSOR_ARCHITECTURE:process.env.PROCESSOR_ARCHITECTURE, PATHEXT:process.env.PATHEXT,
+    PRISMA_SCHEMA_ENGINE_BINARY:pathForEngine('schema-engine.exe'), PRISMA_QUERY_ENGINE_LIBRARY:pathForEngine('query_engine.dll.node'),
+    CHECKPOINT_DISABLE:'1', PRISMA_HIDE_UPDATE_MESSAGE:'1',
+  } : {}),
   POS_FIRMA_DEMO:firma ? '1' : '0', DELIVERY_PLATFORM_DRIVER:'fake', DELIVERY_BRIDGE_ORIGIN:'', POS_ONBOARDING_AI_BRANCHES:'', POS_ONBOARDING_OPENAI_KEY:'', NODE_ENV:'development', PORT:String(apiPort), APP_URL:site,
   DATABASE_URL:'postgresql://postgres:'+owner+database,
   APP_DATABASE_URL:'postgresql://pos_demo_user:'+app+database, APP_DB_ROLE:'pos_demo_user',
@@ -65,17 +79,40 @@ const children = [];
 const stdio = ['ignore',log,log];
 let started = false;
 let closing = false;
-function stop() {
-  if (closing) return;
+let apiChild;
+const running = child => child && child.exitCode === null && child.signalCode === null;
+function finish() {
   closing = true;
-  for (const child of children.reverse()) child.kill('SIGTERM');
+  for (const child of children) if (running(child)) child.kill('SIGKILL');
   if (started) {
-    try { execFileSync(resolve(bin,'pg_ctl'),['-D',data,'-m','fast','-w','stop'],{stdio}); }
+    started = false;
+    try { execFileSync(pgTool('pg_ctl'),['-D',data,'-m','fast','-w','stop'],{stdio}); }
     catch { console.error('Veritabanı kapanışı için '+logPath+' dosyasına bakın.'); }
   }
 }
-for (const signal of ['SIGINT','SIGTERM','SIGHUP']) process.once(signal,()=>{stop();process.exit(0);});
-process.once('exit',stop);
+async function stop(signal, code) {
+  if (closing) return;
+  closing = true;
+  const api = apiChild;
+  for (const child of children) if (child !== api && running(child)) child.kill('SIGTERM');
+  if (running(api)) {
+    console.log('Kasa işlemleri tamamlanıyor. Lütfen bekleyin…');
+    const exited = new Promise(done => api.once('exit', done));
+    // Ctrl+C reaches every attached console process. Windows child.kill()
+    // force-terminates even with SIGTERM, so let Nest process the console signal.
+    if (signal !== 'SIGINT' && !windows) api.kill('SIGTERM');
+    if (signal === 'SIGINT' && !windows) {
+      // Some supervisors signal only the launcher. Give group SIGINT time
+      // to reach the child first, avoiding a second signal during its hooks.
+      setTimeout(() => { if (running(api)) api.kill('SIGINT'); }, 250).unref();
+    }
+    await Promise.race([exited, delay(10_000)]);
+  }
+  finish();
+  process.exit(code);
+}
+for (const signal of ['SIGINT','SIGTERM','SIGHUP']) process.on(signal,()=>{void stop(signal,0);});
+process.once('exit',finish);
 async function free(port) {
   await new Promise((ok,fail)=>{
     const server = createServer();
@@ -85,7 +122,7 @@ async function free(port) {
 }
 async function start(args,url,cwd=process.cwd()) {
   const childEnv = { ...env };
-  if (firma) {
+  if (firma || windows) {
     // Runtime uses the restricted database user. The preview requires no server secrets.
     childEnv.DATABASE_URL = childEnv.APP_DATABASE_URL;
     if (args[0] === 'scripts/pos-preview.mjs') {
@@ -94,11 +131,18 @@ async function start(args,url,cwd=process.cwd()) {
   }
   const child = spawn(process.execPath,args,{cwd,env:childEnv,stdio});
   children.push(child);
-  child.on('exit',()=>{ if(!closing){ console.error('Yerel servis kapandı. '+logPath+' dosyasını kontrol edin.');process.exit(1); } });
+  if (args[0] === 'dist/main.js') apiChild = child;
+  child.on('exit',()=>{ if(!closing){
+    setTimeout(() => {
+      if (closing) return;
+      console.error('Yerel servis kapandı. '+logPath+' dosyasını kontrol edin.');
+      void stop('exit',1);
+    },100);
+  } });
   for(let i=0;i<120;i++){
     try {
       const r=await fetch(url,{signal:AbortSignal.timeout(1500)});
-      if(r.ok) return;
+      if(r.ok && !closing) return;
     } catch {}
     await delay(500);
   }
@@ -111,9 +155,9 @@ async function main() {
   if (firma && (fresh ? existsSync(file) : !existsSync(file))) throw Error('Firma kurulumu eksik. ZIP dosyasını yeni ve boş bir klasöre açın.');
   console.log('Özel deneme veritabanı açılıyor…');
   if (fresh) {
-    execFileSync(resolve(bin,'initdb'),['-D',data,'-U','postgres','--pwfile='+path('owner'),'--auth=scram-sha-256','--encoding=UTF8','--locale=C'],{stdio});
+    execFileSync(pgTool('initdb'),['-D',data,'-U','postgres','--pwfile='+path('owner'),'--auth=scram-sha-256','--encoding=UTF8','--locale=C'],{stdio});
   }
-  execFileSync(resolve(bin,'pg_ctl'),['-D',data,'-l',path('postgres.log'),'-o',"-p "+dbPort+" -h 127.0.0.1 -k ''",'-w','start'],{stdio});
+  execFileSync(pgTool('pg_ctl'),['-D',data,'-l',path('postgres.log'),'-o',"-p "+dbPort+" -h 127.0.0.1"+(windows ? "" : " -k ''"),'-w','start'],{stdio});
   started = true;
   const db = new pg.Client({connectionString:env.DATABASE_URL});
   await db.connect();
@@ -204,7 +248,7 @@ async function main() {
   }
   console.log('\nDeneme Kasa Sorumlusu    PIN  '+account.pin+'\n'+site+'/\n\nKasa açıkken bu pencereyi açık tutun. Bitince Control + C ile kapatın.');
   if(account.waiterPin) console.log('Deneme Garsonu    PIN  '+account.waiterPin);
-  if(process.platform==='darwin' && process.stdout.isTTY && account.email?.endsWith('@example.invalid')) {
+  if((windows || process.platform==='darwin') && process.stdout.isTTY && account.email?.endsWith('@example.invalid')) {
     console.log('\nYerel deneme paneli   '+site+'/giris\nÖrnek kullanıcı   '+account.email+'\nÖrnek parola   '+account.password);
     console.log('Menü asistanı   '+site+'/panel/satis-ekrani/katalog?kurulum=1\nBu pencereyi ve deneme parolasını paylaşmayın.');
   }
@@ -213,6 +257,5 @@ async function main() {
 main().catch(error=>{
   console.error(error.message.split('\n')[0]);
   console.error('Başlatma durdu. Ayrıntılar '+logPath+' dosyasında.');
-  stop();
-  process.exitCode=1;
+  void stop('error',1);
 });

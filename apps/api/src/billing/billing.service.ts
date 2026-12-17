@@ -19,7 +19,8 @@ import { appUrl } from '../mail/mail';
 import { claimTrial, denyTrial, normalizeTaxId } from '../trial/trial';
 import { accessEndsAt, effectiveAccountState } from './account-state';
 import { BILLING_PRICING, branchLimitOf, countActiveBranches } from './branch-limit';
-import { BillingProfileDto } from './dto';
+import { applyCoupon } from './coupons';
+import { BillingProfileDto, CheckoutDto } from './dto';
 import { BillingNoticeService, paymentDescription } from './billing-notice.service';
 import { INVOICE_ISSUER, InvoiceIssuer } from './invoice-issuer';
 import {
@@ -48,7 +49,7 @@ export function apiPublicUrl(env: NodeJS.ProcessEnv = process.env) {
   return (env.API_PUBLIC_URL || `${appUrl(env)}/api`).replace(/\/+$/, '');
 }
 
-type FinishOutcome = { ok: true; kind: PaymentKindKey; newly: boolean } | { ok: false; reason: string; kind: PaymentKindKey; newly: boolean };
+type FinishOutcome = { ok: true; kind: PaymentKindKey; newly: boolean } | { ok: false; reason: string; kind: PaymentKindKey; newly: boolean; pending?: boolean };
 type PaymentKindKey = 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
 /** Sağlayıcının kendi sayfasında ödenen (bildirimle ya da dönüşle sonuçlanan) ödeme türleri. */
 const CHECKOUT_KINDS: PaymentKindKey[] = ['NEW', 'CARD_UPDATE'];
@@ -70,6 +71,14 @@ function moduleNames(keys: readonly string[]): string {
 /** Satın alınan modülleri hesapta açar (satın alınca kendiliğinden çalışsın). */
 async function switchOnModules(tx: Tx, accountId: string, keys: readonly ModuleKey[], userId: string | null) {
   for (const module of keys) {
+    // Grant first-time access, but never reverse an explicit AI opt-out (including during a trial).
+    if (module === 'AI') {
+      await tx.accountModule.createMany({
+        data: [{ accountId, module, enabled: true, updatedById: userId }],
+        skipDuplicates: true,
+      });
+      continue;
+    }
     await tx.accountModule.upsert({
       where: { accountId_module: { accountId, module } },
       create: { accountId, module, enabled: true, updatedById: userId },
@@ -132,6 +141,13 @@ export class BillingService {
   quote(branches: number, period: BillingPeriodKey, modules: readonly string[] = []) {
     this.assertBranchRange(branches);
     return quote(this.pricing, branches, period, this.assertModules(modules));
+  }
+
+  async discountQuote(access: Access, dto: CheckoutDto) {
+    const q = this.quote(dto.branches, dto.period, dto.modules);
+    if (!dto.couponCode) throw new BadRequestException('İndirim kodu gerekli.');
+    const code = dto.couponCode.toUpperCase();
+    return this.db.run(access, tx => applyCoupon(tx, access.accountId, code, q, this.pricing));
   }
 
   private assertModules(modules: readonly string[]): ModuleKey[] {
@@ -198,6 +214,8 @@ export class BillingService {
           period: p.period,
           branchCount: p.branchCount,
           modules: storedModules(p.modules),
+          discountKurus: p.discountKurus,
+          couponCode: p.couponCode,
           netKurus: p.netKurus,
           taxKurus: p.taxKurus,
           totalKurus: p.totalKurus,
@@ -268,7 +286,7 @@ export class BillingService {
    * ediyorsa ücretli dönem deneme bitince başlar (kalan deneme günleri
    * kaybolmaz).
    */
-  async checkout(access: Access, branches: number, period: BillingPeriodKey, now = new Date(), moduleKeys: readonly string[] = []) {
+  async checkout(access: Access, branches: number, period: BillingPeriodKey, now = new Date(), moduleKeys: readonly string[] = [], couponCode?: string, expectedTotalKurus?: number) {
     this.assertBranchRange(branches);
     const modules = this.assertModules(moduleKeys);
     if (!this.provider.enabled) throw new ServiceUnavailableException('Ödeme altyapısı henüz bağlanmadı.');
@@ -282,10 +300,9 @@ export class BillingService {
       if (state.status === 'ACTIVE') {
         throw new ConflictException('Aboneliğiniz zaten etkin. Şube sayısını ya da dönemi abonelik ekranından değiştirebilirsiniz.');
       }
-      const pending = await tx.payment.findFirst({
-        where: { status: 'PENDING', createdAt: { gt: new Date(now.getTime() - 30 * 60_000) } },
-      });
-      if (pending) throw new ConflictException('Tamamlanmamış bir ödeme var. Birkaç dakika sonra tekrar deneyin.');
+      // A timeout is not proof of rejection, with or without a coupon.
+      const pending = await pendingPayment(tx, now);
+      if (pending) return { pending } as const;
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
       const active = await countActiveBranches(tx);
@@ -297,7 +314,13 @@ export class BillingService {
           ? account.trialEndsAt
           : now;
       const end = addPeriod(start, period);
-      const q = quote(this.pricing, branches, period, modules);
+      const original = quote(this.pricing, branches, period, modules);
+      const code = couponCode?.toUpperCase();
+      const q = code ? await applyCoupon(tx, access.accountId, code, original, this.pricing)
+        : { ...original, discountKurus: 0 };
+      if ((code || expectedTotalKurus !== undefined) && expectedTotalKurus !== q.totalKurus) {
+        throw new ConflictException('Ödeme tutarı değişti. Tutarı yeniden kontrol edin.');
+      }
       const previous = await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { paymentMethodRef: true } });
       const id = randomUUID();
       await tx.payment.create({
@@ -305,6 +328,8 @@ export class BillingService {
           id,
           accountId: access.accountId,
           kind: 'NEW',
+          couponCode: code ?? null,
+          discountKurus: q.discountKurus,
           status: 'PENDING',
           provider: this.provider.key,
           providerRef: `pending:${id}`,
@@ -319,8 +344,24 @@ export class BillingService {
           createdById: access.userId,
         },
       });
-      return { paymentId: id, total: q.totalKurus, buyer: toBuyer(profile), methodRef: previous?.paymentMethodRef ?? null };
+      return { pending: null, paymentId: id, total: q.totalKurus, buyer: toBuyer(profile), methodRef: previous?.paymentMethodRef ?? null };
     });
+
+    if (prepared.pending !== null) {
+      const p = prepared.pending;
+      if (p.kind === 'NEW' && p.createdAt.getTime() <= now.getTime() - 30 * 60_000 &&
+          this.provider.retrieveCheckout && p.provider === this.provider.key && !p.providerRef.startsWith('pending:')) {
+        // Do not hold the account lock across a provider lookup. Settlement
+        // locks it again and is idempotent against an arriving webhook.
+        const event = await this.provider.retrieveCheckout(p.providerRef).catch(() => null);
+        if (event && event !== 'PENDING' && event.accountId === access.accountId && event.reference === p.id &&
+            event.providerRef === p.providerRef && (!event.result.ok || event.amountKurus === p.totalKurus)) {
+          await this.settle(access.accountId, p.id, event.result, now, event.amountKurus);
+          throw new ConflictException('Önceki ödeme sonuçlandı. Yeni ödeme başlatılmadı. Sayfayı yenileyip ödeme geçmişini kontrol edin.');
+        }
+      }
+      throw new ConflictException(PENDING_MESSAGE);
+    }
 
     const res = await this.runCheckout(access.accountId, prepared.paymentId, {
       description: `Abonelik: ${branches} şube, ${period === 'MONTHLY' ? 'aylık' : 'yıllık'}${modules.length ? ` + ${moduleNames(modules)}` : ''}`,
@@ -361,7 +402,10 @@ export class BillingService {
 
     if (result.kind === 'redirect') {
       const ref = result.providerRef;
-      await this.db.run({ accountId }, (tx) => tx.payment.update({ where: { id: paymentId }, data: { providerRef: ref } }));
+      const changed = await this.db.run({ accountId }, (tx) => tx.payment.updateMany({
+        where: { id: paymentId, status: 'PENDING', providerRef: `pending:${paymentId}` }, data: { providerRef: ref },
+      }));
+      if (!changed.count) throw new ConflictException('Ödeme durumu değişti. Ödeme geçmişini kontrol edin.');
       return { status: 'REDIRECT', redirectUrl: result.url };
     }
     const outcome = await this.settle(accountId, paymentId, result.result, now);
@@ -371,7 +415,7 @@ export class BillingService {
 
   private async markFailed(accountId: string, paymentId: string, reason: string) {
     await this.db.run({ accountId }, (tx) =>
-      tx.payment.update({ where: { id: paymentId }, data: { status: 'FAILED', failureReason: reason } }),
+      tx.payment.updateMany({ where: { id: paymentId, status: 'PENDING', providerRef: `pending:${paymentId}` }, data: { status: 'FAILED', failureReason: reason } }),
     );
   }
 
@@ -497,11 +541,12 @@ export class BillingService {
         this.logger.error(`Ödeme ${paymentId}: sağlayıcı ${amountKurus} kuruş bildirdi, beklenen ${payment.totalKurus}. Elle inceleyin.`);
         await tx.payment.update({
           where: { id: paymentId },
-          data: { status: 'FAILED', providerRef: result.providerRef, failureReason: 'Ödeme tutarı beklenenden farklı; destekle iletişime geçin.' },
+          // A charge may already exist. Keep the checkout token for reconciliation.
+          data: { failureReason: 'Ödeme tutarı beklenenden farklı. Destekle iletişime geçin.' },
         });
-        return { ok: false as const, kind, newly: false, reason: 'Ödeme tutarı beklenenden farklı; destekle iletişime geçin.' };
+        return { ok: false as const, kind, newly: false, pending: true, reason: PENDING_MESSAGE };
       }
-      await tx.payment.update({ where: { id: paymentId }, data: { status: 'SUCCEEDED', providerRef: result.providerRef } });
+      await tx.payment.update({ where: { id: paymentId }, data: { status: 'SUCCEEDED', providerRef: result.providerRef, failureReason: null } });
       if (kind === 'CARD_UPDATE') {
         if (!result.paymentMethodRef) {
           await tx.payment.update({ where: { id: paymentId }, data: { failureReason: 'Kart kaydedilmedi; tutar iade edilir.' } });
@@ -586,7 +631,11 @@ export class BillingService {
       const p = event.reference
         ? await tx.payment.findUnique({ where: { id: event.reference } })
         : await tx.payment.findUnique({ where: { provider_providerRef: { provider: this.provider.key, providerRef: event.providerRef } } });
-      return p && p.provider === this.provider.key && p.accountId === event.accountId ? p : null;
+      if (!p || p.provider !== this.provider.key || p.accountId !== event.accountId) return null;
+      // A direct saved-card notification is not confirmation of a checkout form.
+      if (p.status === 'PENDING' && CHECKOUT_KINDS.includes(p.kind as PaymentKindKey) &&
+          !p.providerRef.startsWith('pending:') && p.providerRef !== event.providerRef) return null;
+      return p;
     });
   }
 
@@ -648,6 +697,7 @@ export class BillingService {
       return `${page}?odeme=hata${islem}`;
     }
     const r = await this.settle(outcome.accountId, payment.id, outcome.result, now, outcome.amountKurus);
+    if (!r.ok && r.pending) return `${page}?odeme=bekliyor${islem}`;
     return `${page}?odeme=${r.ok ? 'basarili' : 'basarisiz'}${islem}`;
   }
 
@@ -664,10 +714,7 @@ export class BillingService {
     const prepared = await this.db.run(access, async (tx) => {
       await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
-      const pending = await tx.payment.findFirst({
-        where: { status: 'PENDING', createdAt: { gt: new Date(now.getTime() - 30 * 60_000) } },
-      });
-      if (pending) throw new ConflictException('Tamamlanmamış bir ödeme var. Birkaç dakika sonra tekrar deneyin.');
+      if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
       const id = randomUUID();
@@ -728,6 +775,7 @@ export class BillingService {
     const prep = await this.db.run(access, async (tx) => {
       await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const active = await countActiveBranches(tx);
       if (branches < active) {
         throw new BadRequestException(`Hesapta ${active} etkin şube var. Azaltmadan önce fazla şubeleri arşivleyin.`);
@@ -856,10 +904,7 @@ export class BillingService {
       if (!subscription.paymentMethodRef) throw new BadRequestException('Kayıtlı ödeme yöntemi yok.');
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
-      const pending = await tx.payment.findFirst({
-        where: { status: 'PENDING', createdAt: { gt: new Date(now.getTime() - 30 * 60_000) } },
-      });
-      if (pending) throw new ConflictException('Tamamlanmamış bir ödeme var. Birkaç dakika sonra tekrar deneyin.');
+      if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const tax = vatOf(this.pricing, net);
       const id = randomUUID();
       await tx.payment.create({
@@ -1009,6 +1054,7 @@ export class BillingService {
       if (sub.currentPeriodEnd.getTime() > now.getTime()) return null;
       if (account.accessEndsAt && account.accessEndsAt.getTime() <= now.getTime()) return null;
       if (sub.lastRenewalAttemptAt && now.getTime() - sub.lastRenewalAttemptAt.getTime() < retryGap) return null;
+      if (await pendingPayment(tx, now)) return null;
       await tx.subscription.update({ where: { accountId }, data: { lastRenewalAttemptAt: now } });
       const profile = await tx.billingProfile.findUnique({ where: { accountId } });
       const active = await countActiveBranches(tx);
@@ -1125,6 +1171,21 @@ export class BillingService {
     }
     return results;
   }
+}
+
+const PENDING_MESSAGE = 'Tamamlanmamış bir ödeme var. Tekrar ödeme yapmayın. Sonuç görünmüyorsa destekle iletişime geçin.';
+
+/** Call inside the account lock. A card-verification page can be abandoned.
+ * Unresolved subscription charges must never be duplicated based on age. */
+function pendingPayment(tx: Tx, now: Date) {
+  return tx.payment.findFirst({
+    where: { status: 'PENDING', OR: [
+      { kind: { not: 'CARD_UPDATE' } },
+      { createdAt: { gt: new Date(now.getTime() - 30 * 60_000) } },
+    ] },
+    select: { id: true, kind: true, createdAt: true, provider: true, providerRef: true, totalKurus: true },
+    orderBy: { createdAt: 'asc' },
+  });
 }
 
 async function lockAccount(tx: Tx, accountId: string) {

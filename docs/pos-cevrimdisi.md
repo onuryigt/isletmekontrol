@@ -330,7 +330,8 @@ yöntemler, ödeme silme, iade, yeniden açma, bölme ve kalem bazlı ödeme
 | Kısmi nakit | Alınır; adisyon açık kalır ("Kuyruğa yazıldı: Nakit ₺X alındı, kalan ₺Y"). Kalanı bağlantı gelince başka yöntemle de ödenebilir. |
 | Kapanış zamanı | Sunucu, cihaz saati güvenli sınırdaysa (`offline-time.ts`: şimdiden ileri değil, en çok 12 sa geride, cihazdaki açılıştan 5 dk'dan önce değil) kapanışı cihaz saatine yazar; değilse sunucu saati. İş günü adisyonun iş günüdür: gece yarısını aşan kesintide ödeme alındığı güne düşer. |
 | Sunucu denetimi | Kuyruktan gelen ödemede nakit dışı yöntem `POS_OFFLINE_PAYMENT_KIND` (400), bölme/kalem kipi `POS_OFFLINE_PAYMENT_MODE` (400), çevrimiçi "sonra eşle" `POS_MATCH_LATER_ONLINE` (400), kalan değişmişse `POS_OFFLINE_PAY_STALE` (409; `remaining`, `expectedRemaining`, `amount`, `total`). Kuyruğa yazılmış nakit, ayar sonradan kapatılsa da reddedilmez: para kasaya girmiştir. |
-| Yanıt kaybı (çift tahsilat yok) | Gönderilmiş olabilecek (`maybeSent`) ödeme yeniden gönderilmeden önce `GET /pos/ops/:clientOpId` ile sorulur: uygulanmışsa adisyon sunucudan alınır, yeniden gönderilmez; uygulanmamışsa aynı anahtarla gider. Çevrimiçi ödemede yanıt kaybolursa da önce sorulur; sunucuya ulaşılamıyorsa nakit aynı `clientOpId` ile kuyruğa yazılır, nakit dışında "Ödeme sonucu bilinmiyor" denir ve bağlantı gelince yeniden sorulur. |
+| Kuyruktaki ödemede yanıt kaybı | Gönderilmiş olabilecek ödeme (`maybeSent`) yeniden gönderilmeden önce `GET /pos/ops/:clientOpId` ile sorulur. Uygulanmışsa adisyon sunucudan alınır. Tekrar gönderim aynı anahtarla yapılır. |
+| Çevrimiçi ödemede yanıt kaybı | Önce işlem anahtarı sorgulanır. Sorgu da iletilemezse ve çevrimdışı nakit açıksa onaysız nakit ödeme aynı anahtarla, ilk görülen kalan tutar korunarak kuyruğa alınabilir. Kuyruk yazımı başarısız olursa veya sonuç belirsizse yeni tahsilat engellenir. Aşağıdaki kontrolü uygulayın. |
 
 ## 15. Ödeme çakışması ve kasa farkı (POS-10b)
 
@@ -482,3 +483,16 @@ Sözleşme (`offline/printQueue.ts`, IndexedDB `meta` deposunda `printq`):
 | Hiç geri bağlanmayan cihazın kuyruğunu sunucunun bilmesi | Sunucu yalnız son bildirimi görür | Kapanmaz (uyarı metni bunu söyler) |
 | Bağımsız kart cihazının gün sonu dosyasıyla otomatik eşleme | Banka/cihaz entegrasyonu yok; eşleme elle | Banka mutabakatı işi |
 | Playwright testlerinin CI'da koşması | CI'da tarayıcı ve ek veritabanı yok | CI işi |
+
+## 21. Yanıtı kaybolan ödeme için saha kontrolü
+
+1. Müşteriden tekrar ödeme almayın. Adisyonun ödeme geçmişini ve varsa banka cihazının işlem kaydını kontrol edin. Sunucuda kayıt bulunmaması, cihazdan para çekilmediğini kanıtlamaz.
+2. Ödeme sonucu belirsizken aynı adisyonda yeniden ödeme denemesi yalnızca önceki işlemi sorgular. İşlem kaydı bulunursa durumunu inceleyin. Bekleyen cihaz işleminde sonucun gelmesini bekleyin.
+3. İlk iki dakika içindeki olumsuz sorgu kilidi kaldırmaz. İki dakika sonrasında kasiyerin başlattığı sorgu eski işlem için kayıt bulamazsa inceleme uyarısı verilir. O dokunuşta yeni ödeme gönderilmez. Cihaz ile adisyon uyuşmuyorsa yöneticiyi çağırın.
+4. Tarayıcı kalıcı kayıt yazamıyorsa belirsiz işlem yalnızca bellekte tutulabilir. Bu durumda ekranı kapatmayın ve başka kasadan tekrar tahsil etmeyin. Cihazda ve sunucuda sonucu doğrulayın.
+
+### Tekrarlanabilir yazılım testleri
+
+- `CashRecovery.test.tsx` ilk denemede 65 TL kalan adisyonun başka cihazdan 40 TL'ye düştüğü durumda yeniden gönderim için 65 TL beklentisinin korunduğunu sınar. Kuyruğa yazılamayan ilk ödemenin işlem anahtarını saklar ve ikinci isteği engeller.
+- `LostPayment.test.ts` erken olumsuz sorgu, farklı işlem anahtarı ve kayıt deposu hatalarını kapsar.
+- API tarafında `pos-offline-payment.e2e-spec.ts` değişmiş kalan tutarın `POS_OFFLINE_PAY_STALE` ile reddedilmesini sınar. Gerçek banka cihazı ve mali yazıcı için ayrıca saha provası gerekir.

@@ -16,6 +16,7 @@ import { PositionDto, TaskDoneDto } from '../workforce/dto';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { TasksService, UploadedPhoto } from '../workforce/tasks.service';
 import { membersWithAccess } from './members';
+import { requirePosBranch } from './branch-availability';
 import { PosAuthService, sha256 } from './pos-auth.service';
 import type { PosHeaders } from './remote-approval.controller';
 import { PosStaffService } from './staff.service';
@@ -101,6 +102,7 @@ export class TerminalAccessController {
       const terminal = await tx.posTerminal.findFirst({ where: { id: code.terminalId, revokedAt: null, tokenHash: { not: null } }, include: { branch: true } });
       const pin = await tx.posStaffPin.findUnique({ where: { membershipId: access.membershipId } });
       if (!terminal || !pin || (pin.lockedUntil && pin.lockedUntil > new Date()) || !access.coversBranch('POS_SELL', terminal.branch)) throw new ForbiddenException();
+      await requirePosBranch(tx, access.accountId, terminal.branchId);
       const hit = await tx.posAccessGrant.updateMany({ where: { digest, membershipId: null, expiresAt: { gt: new Date() } }, data: { membershipId: access.membershipId } });
       if (!hit.count) throw expired();
       return { terminal: terminal.name, branch: terminal.branch.name };
@@ -132,9 +134,7 @@ export class TerminalAccessController {
   @Post('logout')
   @HttpCode(200)
   async logout(@Headers() h: PosHeaders) {
-    const { accountId, terminalId } = await this.auth.terminal(h.authorization);
-    await this.db.run({ accountId }, tx => tx.posAccessGrant.deleteMany({ where: { terminalId, kind: 'SESSION', digest: sha256(h['x-pos-session'] ?? '') } }));
-    return { ok: true };
+    return this.auth.logout(h.authorization, h['x-pos-session']);
   }
 
   /** PIN ekranında da kullanılabilir. Satış oturumu vermez, telefonun mesai yetkisi gerekir. */

@@ -29,6 +29,10 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtDateTime, fmtDay, fmtMoney } from '../../lib/format';
 import { INVOICE_STATUS, label, NOTICE_KIND, PAYMENT_KIND, PAYMENT_STATUS, stateLabel, SUB_STATUS } from './labels';
+import { AccountAiCredits } from './AccountAiCredits';
+import { AccountCoupons } from './AccountCoupons';
+import { AccountFranchise } from './AccountFranchise';
+import { AccountPosHealth } from './AccountPosHealth';
 import { RemoteDeliverySettings } from './RemoteDeliverySettings';
 import { AccountDetail, openViewTab, StartedView, usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
 
@@ -294,6 +298,12 @@ export function PlatformAccountPage() {
         </Alert>
       )}
 
+      {technical && (
+        <Section title="Kasa tanılama">
+          <AccountPosHealth key={a.id} accountId={a.id} />
+        </Section>
+      )}
+
       <Section title="Hesap">
         <Grid container spacing={2}>
           <Fact k="Açılış" v={fmtDay(a.createdAt)} />
@@ -317,6 +327,22 @@ export function PlatformAccountPage() {
           </>)}
         </Grid>
       </Section>
+
+      {isAdmin && (
+        <Section title="Franchise kuralları">
+          <AccountFranchise key={a.id} accountId={a.id} accountName={a.name} />
+        </Section>
+      )}
+      {isAdmin && (
+        <Section title="İndirim kodları">
+          <AccountCoupons key={a.id} accountId={a.id} accountName={a.name} />
+        </Section>
+      )}
+      {isAdmin && (
+        <Section title="Yapay zekâ kredileri">
+          <AccountAiCredits key={a.id} accountId={a.id} accountName={a.name} />
+        </Section>
+      )}
 
       <Section title="Kişiler">
         <Rows head={['Ad', 'E-posta', 'Rol', 'Doğrulandı']} empty="Kişi yok.">

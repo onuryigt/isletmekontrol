@@ -1,0 +1,207 @@
+import {
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
+  Stack, TextField, Typography,
+} from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { SectionCard } from '../../components/ui';
+import { fmtDateTime } from '../../lib/format';
+import { can } from '../../lib/permissions';
+import { useAccountQuery } from '../../lib/queries';
+import { useAccess, useSession } from '../../lib/session';
+
+const path = '/modules/franchise-requests';
+const payers = { MASTER: 'Merkez', BRANCH: 'Şube' };
+const statuses = { PENDING: 'Karar bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi' };
+type Status = keyof typeof statuses;
+type Branch = { id: string; businessName: string; name: string };
+type Item = {
+  id: string; branchId: string; businessName: string; branchName: string; module: string; moduleLabel: string; canApprove: boolean;
+  reason: string; status: Status; createdAt: string; decidedAt: string | null;
+  decisionNote: string | null; mine: boolean; canDecide: boolean; payer: keyof typeof payers;
+};
+type ModuleChoice = { key: string; label: string; payer: keyof typeof payers };
+type Catalog = { items: Item[]; modules: ModuleChoice[] };
+type Action = { item: Item; decision: 'APPROVED' | 'REJECTED' };
+const select = { select: { native: true }, inputLabel: { shrink: true } };
+const validNote = (note: string) => note.trim().length >= 4 && note.length <= 400;
+const noteProps = { multiline: true, minRows: 2, fullWidth: true, slotProps: { htmlInput: { maxLength: 400 } } };
+const noteHelp = '4–400 karakter. Müşteri bilgisi veya parola yazmayın.';
+
+export function FranchiseRequestsPage() {
+  const { view, accountId } = useSession();
+  const { data } = useAccess();
+  const master = can(data, 'ACCOUNT_MANAGE');
+  if (view || (!master && !can(data, 'POS_MANAGE'))) {
+    return <Alert severity="warning">Şube taleplerine kendi yönetici oturumunuzdan erişebilirsiniz.</Alert>;
+  }
+  return <Requests key={accountId} master={master} owner={!!data?.role.isOwner}
+    writable={data?.account.status === 'ACTIVE' || data?.account.status === 'TRIAL'} />;
+}
+
+function Requests({ master, owner, writable }: { master: boolean; owner: boolean; writable: boolean }) {
+  const [chosen, choose] = useState('');
+  const permission = master ? 'ACCOUNT_MANAGE' : 'POS_MANAGE';
+  const list = useAccountQuery<Branch[]>('request-branches', '/me/branches?permission=' + permission, true, [permission]);
+  const branches = list.data ?? [];
+  const branch = branches.find(b => b.id === chosen) ?? (!master && branches.length === 1 ? branches[0] : undefined);
+  return <>
+    <PageHeader title="Şube talepleri"
+      subtitle={master ? 'Şubelerin modül ihtiyaçlarını inceleyin. Yeni talep için bir şube seçin.' : 'İhtiyacınız olan modülü merkeze iletin ve yanıtı buradan takip edin.'}
+      action={master ? <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button> : undefined} />
+    <Stack spacing={2.5}>
+      <Alert severity="info">Onay verildiğinde ücret alınmaz ve modül açılmaz. Satın alma gerekiyorsa işlemi hesap sahibi ayrıca tamamlar.</Alert>
+      {!writable && <Alert severity="warning">Bu hesapta şimdilik yalnızca talepleri görüntüleyebilirsiniz.</Alert>}
+      <ErrorAlert error={list.error} />
+      {list.isLoading && <Loading />}
+      {list.isSuccess && (master || branches.length > 0 ? (
+        <TextField label="Talep şubesi" select slotProps={select} value={branch?.id ?? ''} onChange={e => choose(e.target.value)}>
+          <option value="" disabled={!master}>{master ? 'Tüm şubeler' : 'Şube seçin'}</option>
+          {branches.map(b => <option key={b.id} value={b.id}>{b.businessName} · {b.name}</option>)}
+        </TextField>
+      ) : <Alert severity="info">Talep oluşturabileceğiniz etkin şube yok.</Alert>)}
+      {list.isSuccess && (branch || (master && !chosen)) &&
+        <Inbox key={branch?.id ?? 'all'} branch={branch} master={master} owner={owner} writable={writable} />}
+    </Stack>
+  </>;
+}
+
+function Inbox({ branch, master, owner, writable }: {
+  branch?: Branch; master: boolean; owner: boolean; writable: boolean;
+}) {
+  const { api, accountId } = useSession();
+  const cache = useQueryClient();
+  const url = path + (branch ? '?branchId=' + encodeURIComponent(branch.id) : '');
+  const query = useAccountQuery<Catalog>('franchise-requests', url, true, [branch?.id ?? 'all', master]);
+  const [chosen, choose] = useState('');
+  const [reason, setReason] = useState('');
+  const [filter, filterBy] = useState<Status | ''>('');
+  const [action, setAction] = useState<Action>();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const [message, setMessage] = useState('');
+  const lock = useRef(false);
+  const items = query.data?.items ?? [];
+  const pending = items.filter(item => item.status === 'PENDING');
+  const options = query.data?.modules.filter(m => !pending.some(item => item.module === m.key)) ?? [];
+  const selected = options.find(m => m.key === chosen);
+  const visible = filter ? items.filter(i => i.status === filter) : [...pending, ...items.filter(i => i.status !== 'PENDING')];
+  const canDecide = (item: Item) => master && item.canDecide && !item.mine && item.status === 'PENDING';
+  const submitting = writable && !query.isError && !busy;
+  const valid = submitting && (action
+    ? validNote(note) && pending.some(i => i.id === action.item.id && canDecide(i) && (action.decision === "REJECTED" || i.canApprove))
+    : branch && selected && validNote(reason));
+
+  function review(item: Item, decision: Action['decision']) {
+    setNote('');
+    setMessage('');
+    setError(undefined);
+    setAction({ item, decision });
+  }
+
+  async function submit() {
+    if (lock.current || !valid) return;
+    lock.current = true;
+    setBusy(true);
+    setError(undefined);
+    setMessage('');
+    try {
+      if (action) {
+        await api.post(path + '/' + encodeURIComponent(action.item.id) + '/decision', { decision: action.decision, note: note.trim() });
+        setMessage(action.decision === 'APPROVED' ? 'Talep onaylandı. Ücret alınmadı ve modül açılmadı.' : 'Talep reddedildi.');
+        setAction(undefined);
+      } else if (branch && selected) {
+        await api.post(path, { branchId: branch.id, module: selected.key, reason: reason.trim() });
+        setMessage(selected.label + ' talebi merkeze gönderildi.');
+        setReason('');
+        choose('');
+      }
+      filterBy('');
+    } catch (e) {
+      setError(e);
+    } finally {
+      await cache.invalidateQueries({ queryKey: ['franchise-requests', accountId] });
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+
+  return <>
+    <ErrorAlert error={query.error} />
+    {query.isLoading && <Loading />}
+    {message && <Alert severity="success">{message}</Alert>}
+    {!action && <ErrorAlert error={error} />}
+    {query.data && <>
+      {branch && writable && <SectionCard title="Yeni modül talebi" subtitle={branch.businessName + ' · ' + branch.name}>
+        {options.length ? <Stack spacing={2}>
+          <TextField select label="Talep edilen modül" slotProps={select} value={selected?.key ?? ''} disabled={busy}
+            onChange={e => choose(e.target.value)} helperText={selected && 'Ödemeyi üstlenen taraf · ' + payers[selected.payer]}>
+            <option value="" disabled>Modül seçin</option>
+            {options.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+          </TextField>
+          <TextField {...noteProps} label="İhtiyaç gerekçesi" helperText={noteHelp} value={reason} disabled={busy}
+            onChange={e => setReason(e.target.value)} />
+          <Button variant="contained" sx={{ alignSelf: 'flex-start' }} disabled={!valid || !!action} onClick={() => void submit()}>
+            Merkeze gönder
+          </Button>
+        </Stack> : <Typography variant="body2">Bu şubede şu anda yeni talep açılabilecek modül yok. Bekleyen talepleri aşağıda görebilirsiniz.</Typography>}
+      </SectionCard>}
+      <SectionCard title="Talep geçmişi" subtitle={pending.length + ' talep karar bekliyor'}>
+        <Stack spacing={2}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <TextField select fullWidth label="Talep durumu" size="small" slotProps={select} value={filter}
+              onChange={e => filterBy(e.target.value as Status | '')}>
+              <option value="">Tüm durumlar</option>
+              {Object.entries(statuses).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+            </TextField>
+            <Button disabled={query.isFetching || busy} onClick={() => void query.refetch()}>Yenile</Button>
+          </Stack>
+          {!visible.length && <Typography variant="body2">{filter ? 'Bu durumda talep bulunamadı.' : 'Henüz talep yok.'}</Typography>}
+          <Stack spacing={2} divider={<Divider />}>
+            {visible.map(i => <Stack key={i.id} spacing={1} sx={{ overflowWrap: 'anywhere' }}>
+              <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
+                <Typography fontWeight={700}>{i.moduleLabel}</Typography>
+                <Chip size="small" label={statuses[i.status]} color={i.status === 'PENDING' ? 'warning' : i.status === 'APPROVED' ? 'success' : 'default'} />
+                {i.mine && <Chip size="small" variant="outlined" label="Benim talebim" />}
+              </Stack>
+              <Typography variant="body2" color="text.secondary">{i.businessName} · {i.branchName} · {fmtDateTime(i.createdAt)} · Ödeyen taraf · {payers[i.payer]}</Typography>
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{i.reason}</Typography>
+              {i.decisionNote && <Box sx={{ borderLeft: 3, borderColor: 'divider', pl: 1.5 }}>
+                <Typography variant="caption">Merkez yanıtı {i.decidedAt && ' · ' + fmtDateTime(i.decidedAt)}</Typography>
+                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{i.decisionNote}</Typography>
+              </Box>}
+              {i.status === 'PENDING' && i.mine && master && <Typography variant="caption">Kendi talebinize başka bir merkez yöneticisi karar verebilir.</Typography>}
+              {canDecide(i) && !i.canApprove && <Typography variant="caption">Güncel şube veya modül koşulları onaya uygun değil. Talebi gerekçesiyle reddedebilirsiniz.</Typography>}
+              {writable && canDecide(i) && <Stack direction="row" spacing={1}>
+                <Button variant="outlined" disabled={!submitting || !i.canApprove} onClick={() => review(i, "APPROVED")}>Onayla</Button>
+                <Button color="error" disabled={!submitting} onClick={() => review(i, 'REJECTED')}>Reddet</Button>
+              </Stack>}
+              {i.status === 'APPROVED' && owner && writable && <Button sx={{ alignSelf: 'flex-start' }} component={Link} to="/panel/abonelik">Aboneliği incele</Button>}
+            </Stack>)}
+          </Stack>
+        </Stack>
+      </SectionCard>
+    </>}
+    {action && <Dialog open maxWidth="sm" fullWidth onClose={() => { if (!busy) setAction(undefined); }}>
+      <DialogTitle>{action.decision === 'APPROVED' ? 'Talebi onayla' : 'Talebi reddet'}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2}>
+          <Typography fontWeight={700}>{action.item.businessName} · {action.item.branchName} · {action.item.moduleLabel}</Typography>
+          <Typography sx={{ overflowWrap: 'anywhere' }}>{action.item.reason}</Typography>
+          {action.decision === 'APPROVED' && <Alert severity="info">Onay yalnızca kararı kaydeder. Ödeme alınmaz ve modül açılmaz.</Alert>}
+          <ErrorAlert error={error} />
+          <TextField {...noteProps} label="Şubeye yanıt" value={note} onChange={e => setNote(e.target.value)} disabled={busy} helperText={noteHelp} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={busy} onClick={() => { setAction(undefined); setError(undefined); }}>Vazgeç</Button>
+        <Button disabled={!valid} variant="contained" color={action.decision === 'APPROVED' ? 'primary' : 'error'} onClick={() => void submit()}>
+          {action.decision === 'APPROVED' ? 'Onayı kaydet' : 'Reddi kaydet'}
+        </Button>
+      </DialogActions>
+    </Dialog>}
+  </>;
+}

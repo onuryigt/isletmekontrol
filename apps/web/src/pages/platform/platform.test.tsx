@@ -430,3 +430,198 @@ describe('uzaktan paket servis ayarı', () => {
     },
   );
 });
+
+describe('şube bazında kasa tanılama', () => {
+  const path = '/platform/accounts/' + ACCOUNT_ID + '/pos-health';
+  const checkedAt = '2026-05-01T12:00:00Z';
+  const terminal = {
+    id: 't1', pairedAt: checkedAt, lastSeenAt: checkedAt, lastSyncAt: null, bridgeSeenAt: null,
+    releaseVersion: 'pilot-1', releaseHealth: 'ok', releaseSeenAt: '2026-05-01T11:44:59Z',
+  };
+  const base = {
+    branchId: 'br1', name: 'Kadıköy', businessName: 'Yılmaz Kafe',
+    paymentPending: 0, voidPending: 0, refundPending: 0, printBacklog: 0, printFailed: 0,
+    terminals: [], printers: [], phoneOrders: false, callers: [], delivery: [],
+  };
+  const busy = {
+    ...base, terminals: [terminal], printFailed: 2, printBacklog: 1, refundPending: 1, phoneOrders: true,
+    printers: [{ id: 'p1', failed: 2, backlog: 1, lastPrintedAt: null, lastErrorAt: checkedAt }],
+    delivery: [{ platform: 'GETIR', mode: 'demo', lastOrderAt: null, apiKey: 'gizli-kod' }],
+    callers: [{ id: 'c1', lastSeenAt: null, pairedAt: checkedAt, phone: '05051111111' }],
+    field: [
+      { key: 'p', title: 'Yazıcı testi', required: true, revision: 2, checkedAt, status: 'failed' },
+      { key: 'c', title: 'Telefon', required: false, revision: 1, checkedAt, status: 'unused' },
+    ],
+  };
+  function show(role: 'ADMIN' | 'SUPPORT' | 'OPERATIONS', response: Route) {
+    withPlatformSession();
+    return renderApp('/yonetim/hesaplar/' + ACCOUNT_ID, { ...signedIn, routes: routes({
+      'GET /platform/me': me(role), ['GET ' + path]: response,
+    }) }).api;
+  }
+  it('müşteri operasyonları raporu okuyamaz', async () => {
+    const api = show('OPERATIONS', { checkedAt, branches: [busy] });
+    await screen.findByText('Yılmaz Gıda');
+    expect(screen.queryByText('Kasa tanılama')).toBeNull();
+    expect(api.find('GET', path)).toHaveLength(0);
+  });
+  it('destek istekte bulununca rapor zamanına göre eski kayıtları, başarısız testleri ve işlem önerilerini gösterir', async () => {
+    const api = show('SUPPORT', { checkedAt, branches: [busy] });
+    const load = await screen.findByText('Kasa raporunu getir');
+    expect(api.find('GET', path)).toHaveLength(0);
+    await userEvent.click(load);
+    expect(await screen.findByText('Eski sürüm raporu')).toBeVisible();
+    expect(screen.getByText(/tekrar tahsilat/)).toBeVisible();
+    expect(screen.getByText(/Çift baskıyı önlemek/)).toBeVisible();
+    expect(screen.getByText(/Yazıcı testi \(zorunlu\)/)).toBeVisible();
+    expect(screen.getByText('Kullanılmıyor · 1')).toBeVisible();
+    expect(screen.queryByText(/05051111111|gizli-kod|Çevrimiçi/)).toBeNull();
+    expect(api.find('GET', path)[0].headers['X-Platform-Session']).toBe('psess');
+  });
+  it('şube değişikliğinde yalnızca seçili şubeyi gösterir ve yenilemede hata olursa eski raporu kaldırır', async () => {
+    let count = 0;
+    const second = { ...base, branchId: 'br2', name: 'Merkez', terminals: [{ ...terminal, releaseSeenAt: '2026-05-01T11:45:00Z' }] };
+    const api = show('ADMIN', () => ++count === 1 ? { checkedAt, branches: [busy, second] } : reply(403, { message: 'gizli-kod' }));
+    await userEvent.click(await screen.findByText('Kasa raporunu getir'));
+    const select = await screen.findByLabelText('Tanılama şubesi');
+    await userEvent.selectOptions(select, 'br1');
+    expect(screen.getByText('Eski sürüm raporu')).toBeVisible();
+    await userEvent.selectOptions(select, 'br2');
+    expect(screen.queryByText('Eski sürüm raporu')).toBeNull();
+    expect(screen.getByText('Son raporda hata bildirilmedi')).toBeVisible();
+    expect(screen.getByText('Saha testi kaydı yok.')).toBeVisible();
+    await userEvent.click(screen.getByText('Raporu yenile'));
+    expect(await screen.findByText(/Kasa raporu alınamadı/)).toBeVisible();
+    expect(screen.queryByText(/Son raporda hata bildirilmedi|gizli-kod/)).toBeNull();
+    expect(api.find('GET', path)).toHaveLength(2);
+  });
+});
+
+describe('hesap bazında yapay zekâ kredisi', () => {
+  const path = '/platform/accounts/' + ACCOUNT_ID + '/ai-credits';
+  const wallet = {
+    active: true, period: '2026-10', monthlyCredits: 100, balance: 87, reserved: 5,
+    grants: [{ amount: 12, createdAt: '2026-10-01T11:45:00Z' }],
+    usage: [{ feature: 'guide', model: 'gpt-4.1-mini', credits: 25, operations: 5 }],
+  };
+  function show(role: 'ADMIN' | 'OPERATIONS' | 'SUPPORT', post: Route, current = wallet) {
+    withPlatformSession();
+    return renderApp('/yonetim/hesaplar/' + ACCOUNT_ID, { ...signedIn, routes: routes({
+      'GET /platform/me': me(role), ['GET ' + path]: current, ['POST ' + path]: post,
+    }) }).api;
+  }
+
+  it.each(['SUPPORT', 'OPERATIONS'] as const)('%s müşteri bakiyesini alamaz', async role => {
+    const api = show(role, wallet);
+    await screen.findByText('Yılmaz Gıda');
+    expect(screen.queryByText('Yapay zekâ kredileri')).toBeNull();
+    expect(api.find('GET', path)).toHaveLength(0);
+  });
+
+  it('kapalı hesapta kredi eklemeyi gizler', async () => {
+    show('ADMIN', wallet, { ...wallet, active: false });
+    await userEvent.click(await screen.findByText('Bakiye ve kullanımı göster'));
+    expect(await screen.findByText(/Bu hesapta kredi ekleme kapalı/)).toBeVisible();
+    expect(screen.queryByText('Kredi ekle')).toBeNull();
+  });
+
+  it('gerekçeli onay ister ve kesilen yanıt sonrası aynı işlem numarasını kullanır', async () => {
+    const actor = userEvent.setup();
+    let attempt = 0;
+    const api = show('ADMIN', () => ++attempt === 1 ? reply(503, { message: 'Hata' }) : { ...wallet, balance: 337 });
+    await actor.click(await screen.findByText('Bakiye ve kullanımı göster'));
+    expect(await screen.findByText(/5 işlem · 25 kredi/)).toBeVisible();
+    const amount = screen.getByLabelText('Eklenecek kredi');
+    await actor.type(amount, '100001');
+    const submit = screen.getByText('Kredi ekle');
+    await actor.type(screen.getByLabelText('Kredi ekleme nedeni'), 'Kurulum desteği');
+    expect(submit).toBeDisabled();
+    await actor.clear(amount);
+    await actor.type(amount, '250');
+    await actor.click(submit);
+    expect(api.find('POST', path)).toHaveLength(0);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/Yılmaz Gıda hesabına 250 kredi/)).toBeVisible();
+    await actor.click(dialog.getByText('Onayla ve kredi ekle'));
+    await screen.findByText(/işlemin sonucu doğrulanamadı/);
+    expect(amount).toBeDisabled();
+    expect(JSON.stringify(sessionStorage)).not.toContain('Kurulum desteği');
+    await actor.click(screen.getByText('Aynı işlemi tekrar dene'));
+    await actor.click(within(await screen.findByRole('dialog')).getByText('Onayla ve kredi ekle'));
+    expect(await screen.findByText('337')).toBeVisible();
+    const requests = api.find('POST', path);
+    expect(requests).toHaveLength(2);
+    expect(requests[0].body).toEqual({ amount: 250, requestId: expect.stringMatching(/^[a-f0-9-]{36}$/), reason: 'Kurulum desteği' });
+    expect(requests[0].headers['X-Platform-Session']).toBe('psess');
+    expect(requests[1].body).toEqual(requests[0].body);
+    expect(screen.getByLabelText('Eklenecek kredi')).toHaveValue('');
+  });
+});
+
+describe('indirim kodları', () => {
+  const path = '/platform/accounts/' + ACCOUNT_ID + '/coupons';
+  const item = { id: 'c1', code: 'GENEL', accountId: null, module: null, branchId: null, disabledAt: null, expiresAt: future(1440), percent: 25 };
+  function setup(role: 'ADMIN' | 'OPERATIONS' | 'SUPPORT' = 'ADMIN') {
+    withPlatformSession();
+    const { api } = renderApp('/yonetim/hesaplar/' + ACCOUNT_ID, { ...signedIn, routes: routes({
+      'GET /platform/me': me(role),
+      ['GET ' + path]: {
+        items: [item], branches: [{ id: 'br1', businessName: 'Kafe', name: 'Kadıköy' }], modules: [{ key: 'POS', label: 'Kasa' }],
+      },
+      ['POST ' + path]: { item },
+      ['DELETE ' + path + '/c1']: { ok: true },
+    }) });
+    return { api, u: userEvent.setup() };
+  }
+
+  it.each(['SUPPORT', 'OPERATIONS'] as const)('%s kod yönetimini görmez', async role => {
+    const { api } = setup(role);
+    await screen.findByText('Yılmaz Gıda');
+    expect(screen.queryByText('İndirim kodları')).toBeNull();
+    expect(api.find('GET', path)).toHaveLength(0);
+  });
+
+  it.each([false, true])('onay, tek şube ve genel kod kapsamını korur (genel %s)', async global => {
+    const { api, u } = setup();
+    await u.click(await screen.findByText('İndirim kodlarını göster'));
+    await u.type(await screen.findByLabelText('İndirim kodu'), 'pide');
+    await u.type(screen.getByLabelText('Son geçerlilik günü'), '2099-05-01');
+    const rate = screen.getByLabelText('İndirim oranı (%)');
+    await u.type(rate, '100');
+    const review = screen.getByText('Kodu gözden geçir');
+    expect(review).toBeDisabled();
+    await u.clear(rate);
+    await u.type(rate, '15');
+    const branch = screen.getByLabelText('Şube kapsamı');
+    expect(branch).toBeDisabled();
+    await u.selectOptions(screen.getByLabelText('İndirim modülü'), 'POS');
+    await u.selectOptions(branch, 'br1');
+    if (global) {
+      await u.selectOptions(screen.getByLabelText('Hesap kapsamı'), 'all');
+      expect(branch).toBeDisabled();
+      expect(branch).toHaveValue('');
+    }
+    await u.click(review);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(global ? /PIDE.*Tüm hesaplar/ : /PIDE.*Kadıköy/)).toBeInTheDocument();
+    expect(api.find('POST', path)).toHaveLength(0);
+    await u.click(dialog.getByText('Kodu oluştur'));
+    await screen.findByText('PIDE oluşturuldu.');
+    expect(api.find('POST', path)[0].body).toEqual({
+      code: 'PIDE', percent: 15, module: 'POS', allAccounts: global, expiresAt: '2099-05-01T20:59:59.999Z',
+      ...(!global && { branchId: 'br1' }),
+    });
+  });
+
+  it('genel kod kapatılmadan önce kapsamı gösterir', async () => {
+    const { api, u } = setup();
+    await u.click(await screen.findByText('İndirim kodlarını göster'));
+    await u.click(await screen.findByLabelText('GENEL kodunu devre dışı bırak'));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/GENEL.*Tüm hesaplar/)).toBeInTheDocument();
+    expect(api.find('DELETE', path + '/c1')).toHaveLength(0);
+    await u.click(dialog.getByText('Devre dışı bırak'));
+    await screen.findByText('GENEL devre dışı bırakıldı.');
+    expect(api.find('DELETE', path + '/c1')).toHaveLength(1);
+  });
+});

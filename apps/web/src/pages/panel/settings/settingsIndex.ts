@@ -78,6 +78,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: 'pos-hub', tab: 'satis', title: 'Kasa bağlantı merkezi', description: 'Kasa ajanı ve bağlantı durumu.', keywords: ['kasa ajanı', 'bağlantı', 'pos'], to: '/panel/kasa-merkezi', level: 'branch', permission: 'POS_HUB_MANAGE' },
   { id: 'sales-targets', tab: 'satis', title: 'Ciro hedefleri ve uyarılar', description: 'Şube ciro hedefi, gün içi kontrol ve şüpheli işlem uyarıları.', keywords: ['ciro hedefi', 'hedef', 'uyarı', 'şüpheli'], to: '/panel/satislar', level: 'branch', permission: 'SALES_MANAGE' },
   // Modüller
+  { id: 'market', tab: 'moduller', title: 'Market', description: 'Modülleri inceleyin, entegrasyonları şube bazında kurun ve güncelleyin.', keywords: ['uygulama', 'mağaza', 'entegrasyon', 'kurulum', 'güncelleme'], to: '/panel/market', level: 'branch', permission: 'ACCOUNT_MANAGE' },
   { id: 'modules', tab: 'moduller', title: 'Modüller', description: 'Satış, finans, stok gibi modülleri açıp kapatma.', keywords: ['modül', 'paket', 'özellik aç'], to: '/panel/ayarlar/moduller', level: 'account', permission: 'ACCOUNT_MANAGE' },
   { id: 'billing', tab: 'moduller', title: 'Abonelik', description: 'Plan, şube hakkı ve ödemeler.', keywords: ['abonelik', 'ödeme', 'plan', 'fatura'], to: '/panel/abonelik', level: 'account', ownerOnly: true },
   // Hesap

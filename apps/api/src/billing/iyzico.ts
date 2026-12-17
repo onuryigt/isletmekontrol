@@ -385,7 +385,8 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     if (res.basketId !== undefined && res.basketId !== conv.reference) return null;
     const paymentId = res.paymentId !== undefined && res.paymentId !== null ? String(res.paymentId) : token;
     if (res.paymentStatus !== 'SUCCESS') {
-      if (res.paymentStatus === 'INIT_THREEDS' || res.paymentStatus === 'CALLBACK_THREEDS') return 'PENDING';
+      // An unfamiliar intermediate status must not release a checkout for another charge.
+      if (res.paymentStatus !== 'FAILURE') return 'PENDING';
       return { ...conv, providerRef: token, result: { ok: false, providerRef: paymentId, reason: failureReason(res) } };
     }
     // fraudStatus: 1 onaylı, 0 incelemede, -1 reddedildi.
@@ -393,13 +394,15 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     if (res.fraudStatus === -1 || res.fraudStatus === '-1') {
       return { ...conv, providerRef: token, result: { ok: false, providerRef: paymentId, reason: 'Ödeme güvenlik incelemesinden geçmedi.' } };
     }
+    const amountKurus = toKurus(res.paidPrice);
+    if (res.currency !== 'TRY' || amountKurus === undefined || !Number.isSafeInteger(amountKurus) || amountKurus <= 0) return 'PENDING';
     const cardUserKey = typeof res.cardUserKey === 'string' ? res.cardUserKey : undefined;
     const cardToken = typeof res.cardToken === 'string' ? res.cardToken : undefined;
     const saved = cardUserKey && cardToken;
     return {
       ...conv,
       providerRef: token,
-      amountKurus: toKurus(res.paidPrice),
+      amountKurus,
       result: {
         ok: true,
         providerRef: paymentId,

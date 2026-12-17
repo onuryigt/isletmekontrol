@@ -1,0 +1,82 @@
+import type { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { totpCode } from '../src/platform/totp';
+import { as, createTestApp, signup, testEnv } from './helpers';
+import { deliveryKit } from './pos-delivery-kit';
+
+const cli = require('../scripts/platform-admin.js');
+
+describe('Hesaba özel kasa sağlık bilgisi', () => {
+  let app: INestApplication;
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  beforeAll(async () => { app = await createTestApp(); await db.connect(); });
+  afterAll(async () => { await db.end(); await app.close(); });
+
+  async function enroll(role: string) {
+    const user = await signup(app, 'Firma');
+    await cli.run(testEnv().ownerUrl, { command: 'ekle', email: user.email, role }, () => undefined);
+    const api = as(app, user.token);
+    const setup = await api.post('/platform/2fa/setup').send({ password: 'parola-12345' }).expect(200);
+    const login = await api.post('/platform/2fa/confirm').send({ code: totpCode(setup.body.secret, new Date()) }).expect(200);
+    return { api, get: (path: string) => api.get(path).set('X-Platform-Session', login.body.platformSession) };
+  }
+
+  it('sadece teknik destek ve sahip okuyabilir, hesaplar ayrılır, hassas alanlar dışarı çıkmaz', async () => {
+    const kit = await deliveryKit(app);
+    const other = await signup(app, 'Başka işletme');
+    const { accountId, branchId, businessId, terminal } = kit;
+    const path = '/platform/accounts/' + accountId + '/pos-health';
+    const support = await enroll('destek');
+    const admin = await enroll('yonetici');
+    const ops = await enroll('operasyon');
+    await kit.api.get(path).expect(403);
+    await ops.get(path).expect(403);
+    await support.api.get(path).expect(401);
+    await support.get(path.replace(accountId, randomUUID())).expect(404);
+    const initial = (await support.get(path).expect(200)).body.branches[0];
+    expect(initial.terminals[0]).toMatchObject({ releaseSeenAt: null, releaseVersion: null, releaseHealth: null, bridgeSeenAt: null });
+    expect(initial.delivery.find((c: any) => c.platform === 'GETIR')).toMatchObject({ mode: 'unconfigured', lastOrderAt: null });
+    expect(initial.field.find((r: any) => r.key === 'login')).toMatchObject({ status: 'pending', revision: 0, checkedAt: null });
+    await db.query("INSERT INTO pos_field_checks (account_id,branch_id,task,status,revision) VALUES ($1,$2,'login','failed',1)", [accountId, branchId]);
+    const printer = randomUUID();
+    await db.query(`INSERT INTO pos_printers (id,account_id,business_id,branch_id,name,host,last_error,last_error_at,updated_at)
+      VALUES ($1,$2,$3,$4,'private-device','private-host','private-error',now(),now())`, [printer, accountId, businessId, branchId]);
+    await db.query(`INSERT INTO pos_print_jobs (id,account_id,branch_id,printer_id,kind,content,document,status,updated_at)
+      SELECT gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,'TEST','private-content','{}'::jsonb,s,now()
+      FROM unnest(ARRAY['PENDING','DISPATCHED','FAILED','PRINTED','CANCELLED']) s`, [accountId, branchId, printer]);
+    await db.query(`INSERT INTO pos_caller_devices (id,account_id,branch_id,name,token_hash,paired_at,last_seen_at)
+      VALUES (gen_random_uuid(),$1,$2,'private-caller','private-key',now(),now())`, [accountId, branchId]);
+    const ticket = randomUUID();
+    await db.query(`INSERT INTO pos_tickets (id,account_id,business_id,branch_id,number,opened_by_name,updated_at)
+      VALUES ($1,$2,$3,$4,123,'private-staff',now())`, [ticket, accountId, businessId, branchId]);
+    await db.query(`INSERT INTO pos_ticket_payments (id,account_id,ticket_id,kind,name,amount,taken_by_name,status)
+      SELECT gen_random_uuid(),$1::uuid,$2::uuid,'CARD','private-card',130,'private-staff',s
+      FROM unnest(ARRAY['SUCCESS','PENDING','PENDING_DEVICE_VOID']) s`, [accountId, ticket]);
+    await db.query(`INSERT INTO pos_refunds (id,account_id,business_id,branch_id,ticket_id,seq,kind,lines,amount,payments,reason,by_name)
+      VALUES (gen_random_uuid(),$1,$2,$3,$4,1,'FULL','[]',130,'[{"status":"PENDING"}]','private-refund','private-staff')`,
+      [accountId, businessId, branchId, ticket]);
+    await kit.platform({ remoteBranch: 'private-branch' });
+    await request(app.getHttpServer()).post('/pos/terminal/rollout').set('Authorization', 'Bearer ' + terminal.deviceToken)
+      .send({ version: 'pilot-3', health: 'error' }).expect(200);
+    const response = await support.get(path).expect(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body.branches).toHaveLength(1);
+    const branch = response.body.branches[0];
+    expect(branch).toMatchObject({ branchId, printBacklog: 2, printFailed: 1, paymentPending: 1, voidPending: 1, refundPending: 1 });
+    expect(branch.field.find((r: any) => r.key === 'login')).toMatchObject({ status: 'failed', revision: 1, checkedAt: expect.any(String) });
+    expect(branch.printers).toEqual([{ id: printer, backlog: 2, failed: 1, lastPrintedAt: null, lastErrorAt: expect.any(String) }]);
+    expect(branch.callers).toEqual([{ id: expect.any(String), pairedAt: expect.any(String), lastSeenAt: expect.any(String) }]);
+    expect(branch.terminals[0]).toMatchObject({ id: terminal.id, releaseVersion: 'pilot-3', releaseHealth: 'error', releaseSeenAt: expect.any(String) });
+    expect(branch.delivery.find((c: any) => c.platform === 'GETIR')).toMatchObject({ mode: 'demo' });
+    for (const secret of ['private-', 'deneme-anahtarı', 'tokenHash', kit.owner.email, terminal.deviceToken, ticket, other.branchId]) {
+      expect(response.text).not.toContain(secret);
+    }
+    const isolated = (await admin.get(path.replace(accountId, other.accountId)).expect(200)).body.branches;
+    expect(isolated).toHaveLength(1);
+    expect(isolated[0]).toMatchObject({ branchId: other.branchId, terminals: [], callers: [], printers: [], paymentPending: 0, printBacklog: 0 });
+    const audit = await admin.get('/platform/audit?action=pos_health.viewed&accountId=' + accountId).expect(200);
+    expect(audit.body.items).toHaveLength(2);
+  });
+});

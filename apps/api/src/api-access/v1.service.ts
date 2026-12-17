@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { branchBlocks } from '../modules/branch-policy';
 import { moduleDisabled } from '../modules/errors';
 import { isModuleEnabled } from '../modules/module-state';
 import type { ModuleKey } from '../modules/modules';
@@ -84,13 +85,21 @@ export class DataApiService {
     );
   }
 
-  /** İstenen şube kapsamda mı; değilse 403. Şube verilmezse anahtarın kapsamı (boş: hepsi). */
-  private branchFilter(key: ApiKeyContext, branchId?: string): string[] | null {
+  // null means unrestricted. An empty list must remain an explicit deny-all filter.
+  private async branchFilter(tx: Tx, key: ApiKeyContext, branchId?: string, feature?: ModuleKey): Promise<string[] | null> {
+    if (branchId) assertBranchInScope(key, branchId);
+    const excluded = (await branchBlocks(tx, key.accountId))
+      .filter(({ blocked }) => blocked.includes('API_ACCESS') || (feature && blocked.includes(feature)))
+      .map(row => row.branchId);
     if (branchId) {
-      assertBranchInScope(key, branchId);
+      if (excluded.includes(branchId.toLowerCase())) throw moduleDisabled('API_ACCESS');
       return [branchId];
     }
-    return key.branchIds.length ? key.branchIds : null;
+    if (!excluded.length) return key.branchIds.length ? key.branchIds : null;
+    const denied = new Set(excluded);
+    if (key.branchIds.length) return key.branchIds.filter(id => !denied.has(id.toLowerCase()));
+    const rows = await tx.branch.findMany({ where: { accountId: key.accountId, id: { notIn: excluded } }, select: { id: true } });
+    return rows.map(row => row.id);
   }
 
   me(key: ApiKeyContext) {
@@ -112,8 +121,8 @@ export class DataApiService {
   branches(key: ApiKeyContext, q: V1PageQueryDto) {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
-    const scope = this.branchFilter(key);
     return this.run(key, [], async (tx) => {
+      const scope = await this.branchFilter(tx, key);
       const rows = await tx.branch.findMany({
         where: { id: { ...(scope ? { in: scope } : {}), ...(cursor ? { gt: cursor.id } : {}) } },
         orderBy: { id: 'asc' },
@@ -139,8 +148,8 @@ export class DataApiService {
   staff(key: ApiKeyContext, q: V1StaffQueryDto) {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
-    const scope = this.branchFilter(key, q.branchId);
     return this.run(key, [], async (tx) => {
+      const scope = await this.branchFilter(tx, key, q.branchId);
       let visibleUnits: Prisma.MembershipUnitWhereInput | undefined;
       if (scope) {
         const businesses = await tx.branch.findMany({ where: { id: { in: scope } }, select: { businessId: true } });
@@ -187,8 +196,8 @@ export class DataApiService {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
     const r = range(q);
-    const scope = this.branchFilter(key, q.branchId);
     return this.run(key, [], async (tx) => {
+      const scope = await this.branchFilter(tx, key, q.branchId);
       const rows = await tx.shift.findMany({
         where: {
           startsAt: { gte: r.from, lt: r.toExclusive },
@@ -208,8 +217,8 @@ export class DataApiService {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
     const r = range(q);
-    const scope = this.branchFilter(key, q.branchId);
     return this.run(key, [], async (tx) => {
+      const scope = await this.branchFilter(tx, key, q.branchId);
       const rows = await tx.attendanceRecord.findMany({
         where: {
           clockInAt: { gte: r.from, lt: r.toExclusive },
@@ -228,8 +237,8 @@ export class DataApiService {
 
   salesSummary(key: ApiKeyContext, q: V1RangeQueryDto) {
     const r = range(q);
-    const scope = this.branchFilter(key, q.branchId);
     return this.run(key, ['SALES'], async (tx) => {
+      const scope = await this.branchFilter(tx, key, q.branchId, 'SALES');
       const rows = await tx.$queryRaw<
         { branch_id: string; day: Date; receipts: number; gross: number; returns: number; return_count: number; discount: number; cancelled: number; cancelled_total: number; guests: number }[]
       >(Prisma.sql`
@@ -272,8 +281,8 @@ export class DataApiService {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
     const r = range(q);
-    const scope = this.branchFilter(key, q.branchId);
     return this.run(key, ['SALES'], async (tx) => {
+      const scope = await this.branchFilter(tx, key, q.branchId, 'SALES');
       const rows = await tx.sale.findMany({
         where: {
           soldAt: { gte: r.from, lt: r.toExclusive },
@@ -346,8 +355,8 @@ export class DataApiService {
   stockLevels(key: ApiKeyContext, q: V1BranchQueryDto) {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
-    const scope = this.branchFilter(key, q.branchId);
     return this.run(key, ['STOCK'], async (tx) => {
+      const scope = await this.branchFilter(tx, key, q.branchId, 'STOCK');
       const rows = await tx.stockLevel.findMany({
         where: {
           warehouse: { archivedAt: null, ...(scope ? { branchId: { in: scope } } : {}) },
@@ -401,6 +410,7 @@ export class DataApiService {
       key,
       ['SALES'],
       async (tx) => {
+        await this.branchFilter(tx, key, branchId, 'SALES');
         const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true, business: { select: { currency: true, archivedAt: true } } } });
         if (!branch) throw new HttpException({ statusCode: 404, code: 'NOT_FOUND', message: 'Şube bulunamadı.' }, 404);
         if (branch.archivedAt || branch.business.archivedAt) throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_ARCHIVED', message: 'Şube kapatılmış; kayıt kabul edilmiyor.' });
@@ -464,6 +474,7 @@ export class DataApiService {
     try {
       const d = describeError(e);
       await this.db.run({ accountId: key.accountId }, async (tx) => {
+        await this.branchFilter(tx, key, branchId, 'SALES');
         const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { businessId: true } });
         if (!branch) return;
         const source = await tx.salesSource.findFirst({ where: { businessId: branch.businessId, kind: 'API', name: DATA_API_SOURCE_NAME, archivedAt: null }, select: { id: true } });

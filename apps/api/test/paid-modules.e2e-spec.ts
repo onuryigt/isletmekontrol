@@ -76,6 +76,31 @@ describe('ücretli modüller', () => {
     expect(m.BONUS).toMatchObject({ enabled: true, switchedOn: true, basis: 'TRIAL' });
   });
 
+  it.each(['checkout', 'upgrade'])('AI ilk satın alımda açılır (%s)', async (mode) => {
+    const u = await signup(app, 'Asistan Kafe', undefined, { salesModule: false });
+    expect((await modules(u)).AI).toMatchObject({ enabled: false, basis: 'TRIAL' });
+    await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+    await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY', modules: mode === 'checkout' ? ['AI'] : [] }).expect(200);
+    if (mode === 'upgrade') {
+      expect((await modules(u)).AI).toMatchObject({ enabled: false, available: false });
+      await api(u).post('/billing/modules').send({ modules: ['AI'] }).expect(200);
+    }
+    expect((await modules(u)).AI).toMatchObject({ enabled: true, purchased: true, basis: 'SUBSCRIPTION' });
+    await api(u).get('/ai').expect(200);
+  });
+
+  it('denemede açıkça kapatılan AI satın alındığında kullanıcı tercihine dokunulmaz', async () => {
+    const u = await signup(app, 'Tercih Kafe', undefined, { salesModule: false });
+    await api(u).put('/modules/AI').send({ enabled: true }).expect(200);
+    await api(u).put('/modules/AI').send({ enabled: false }).expect(200);
+    await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+    await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY', modules: ['AI'] }).expect(200);
+    expect((await modules(u)).AI).toMatchObject({ enabled: false, switchedOn: false, purchased: true, available: true });
+    await api(u).get('/ai').expect(403);
+    await api(u).put('/modules/AI').send({ enabled: true }).expect(200);
+    await api(u).get('/ai').expect(200);
+  });
+
   describe('abonelik', () => {
     let u: SignedUp;
 

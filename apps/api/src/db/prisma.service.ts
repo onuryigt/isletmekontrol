@@ -33,6 +33,7 @@ export type Tx = Omit<Extended, '$connect' | '$disconnect' | '$on' | '$transacti
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
+  private readonly pending = new Set<Promise<unknown>>();
   private readonly base: PrismaClient;
   private readonly client: Extended;
 
@@ -47,7 +48,30 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.assertRowLevelSecurityEnforced();
   }
 
+  /** Keep detached work alive while Nest shuts down. Does not delay an HTTP response. */
+  trackBackground<T>(work: Promise<T>): Promise<T> {
+    this.pending.add(work);
+    const done = () => { this.pending.delete(work); };
+    void work.then(done, done);
+    return work;
+  }
+
   async onModuleDestroy() {
+    // Do not disconnect underneath a post-commit drawer/print job. A job may
+    // finish a nested transaction that schedules more work during shutdown.
+    const deadline = Date.now() + 8000;
+    while (this.pending.size && Date.now() < deadline) {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          Promise.allSettled([...this.pending]),
+          new Promise<void>(resolve => { timer = setTimeout(resolve, Math.max(1, deadline - Date.now())); }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    if (this.pending.size) this.logger.warn('Kapanışta tamamlanamayan işlem sonrası görev sayısı ' + this.pending.size);
     await this.base.$disconnect();
   }
 
@@ -98,9 +122,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     );
     // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
     for (const job of afterCommit) {
-      void Promise.resolve()
+      const work = Promise.resolve()
         .then(job)
         .catch((e) => this.logger.error(`İşlem sonrası iş çalışmadı: ${(e as Error).message}`));
+      this.trackBackground(work);
     }
     return result;
   }

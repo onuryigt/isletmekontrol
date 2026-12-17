@@ -17,6 +17,10 @@ import { Snapshots } from './snapshots';
 import { type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
 
+// applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
+const PAYMENT_REVIEW_DELAY_MS = 120_000;
+type LostPayment = { opId: string; ticketId: string; label: string; at: string; membershipId: string };
+
 export interface OfflinePolicy {
   /** false: çevrimdışı satış kapalı (kuyruğa alınmaz, eski davranış). */
   enabled: boolean;
@@ -770,35 +774,72 @@ export class OfflineRuntime {
 
   // ---- POS-10b: yanıtı kaybolan (nakit dışı) ödemeler ----
 
-  /** Sonucu bilinmeyen ödeme: bağlantı gelince anahtarıyla sorulur ve kasiyere söylenir. */
-  async rememberLostOp(op: { opId: string; ticketId: string; label: string; at: string; membershipId: string }) {
-    const list = ((await this.db.get<typeof op[]>('meta', 'lostOps').catch(() => undefined)) ?? []).filter((x) => x.opId !== op.opId);
-    await this.db.put('meta', [...list, op].slice(-50), 'lostOps').catch(() => undefined);
-    void this.log.add('queued', `${op.label}: yanıt kayboldu, sonuç bilinmiyor; bağlantı gelince sunucuya sorulacak.`);
+  // Keep unresolved payments in memory too if a storage write fails. Serialize just
+  // the record updates, never a network request, so another ticket can still pay.
+  private readonly lostPayments = new Map<string, LostPayment>();
+  private lostWrite = Promise.resolve();
+  private checkingLost: Promise<void> | null = null;
+
+  private async listLost() {
+    const stored = await this.db.get<LostPayment[]>('meta', 'lostOps');
+    const merged = new Map((stored ?? []).map(op => [op.opId, op]));
+    for (const [id, op] of this.lostPayments) merged.set(id, op);
+    return [...merged.values()];
   }
 
-  /** Bilinmeyen sonuçları sorar: uygulandıysa / uygulanmadıysa kasiyere bildirim. */
-  async checkLostOps() {
+  private updateLost(remove: Set<string>) {
+    this.lostWrite = this.lostWrite.then(async () => {
+      const remaining = (await this.listLost()).filter(op => !remove.has(op.opId));
+      await this.db.put('meta', remaining, 'lostOps');
+      for (const id of remove) this.lostPayments.delete(id);
+    }).catch(() => undefined);
+    return this.lostWrite;
+  }
+
+  async rememberLostOp(op: LostPayment) {
+    this.lostPayments.set(op.opId, op);
+    await this.updateLost(new Set());
+    void this.log.add('queued', op.label + ' · Ödeme sonucu bilinmiyor. Yeniden tahsil etmeyin.');
+  }
+
+  /** A new tap on an unresolved ticket only checks the old operation. Never turn
+   * that same gesture into a second PAY, even if the old response has just arrived. */
+  async verifyBeforePayment(ticketId: string) {
+    const blocked = () => new ApiError(409, 'Önceki ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
+    const unresolved = async () => {
+      try { return (await this.listLost()).some(op => op.ticketId === ticketId); }
+      catch { throw blocked(); }
+    };
+    if (!await unresolved()) return;
+    await this.checkLostOps(ticketId);
+    if (await unresolved()) throw blocked();
+    throw new ApiError(409, 'Önceki işlem sorgulandı. Yeni tahsilat yapılmadı. Adisyonu ve ödeme geçmişini kontrol edin.', 'POS_PAY_REVIEW');
+  }
+
+  async checkLostOps(reviewTicketId?: string) {
     if (this.conn.offline) return;
-    const list = (await this.db.get<{ opId: string; ticketId: string; label: string; at: string; membershipId: string }[]>('meta', 'lostOps').catch(() => undefined)) ?? [];
-    if (!list.length) return;
-    const left: typeof list = [];
-    for (const op of list) {
+    this.checkingLost ??= this.resolveLost(reviewTicketId).catch(() => undefined).finally(() => { this.checkingLost = null; });
+    return this.checkingLost;
+  }
+
+  private async resolveLost(reviewTicketId?: string) {
+    const resolved = new Set<string>();
+    for (const op of await this.listLost()) {
       try {
         const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
-        if (st.applied && st.ticket) {
+        if (st?.clientOpId !== op.opId) continue;
+        if (st.applied === true && st.ticket?.id === op.ticketId) {
           this.serverTicket(st.ticket);
-          this.ui({ type: 'toast', severity: 'success', text: `${op.label}: ödeme sunucuya ulaşmıştı (${ticketLabel(st.ticket)}). Yeniden almayın.` });
-          void this.log.add('sent', `${op.label}: sonucu soruldu, ödeme işlenmiş (${ticketLabel(st.ticket)}).`);
-        } else {
-          this.ui({ type: 'toast', severity: 'warning', text: `${op.label}: ödeme sunucuya ulaşmamıştı; tahsil edilmedi. Gerekirse yeniden alın.` });
-          void this.log.add('discarded', `${op.label}: sonucu soruldu, ödeme işlenmemiş (tahsilat yok).`);
-        }
-      } catch {
-        left.push(op);
-      }
+          this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · İşlem kaydı bulundu. Yeniden tahsil etmeyin. Ödeme durumunu kontrol edin.' });
+          void this.log.add('sent', op.label + ' · İşlem kaydı bulundu (' + ticketLabel(st.ticket) + ').');
+        } else if (st.applied === false && op.ticketId === reviewTicketId && Date.now() - Date.parse(op.at) >= PAYMENT_REVIEW_DELAY_MS) {
+          this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · Sunucuda işlem kaydı bulunamadı. Tahsilattan önce cihazı kontrol edin.' });
+          void this.log.add('discarded', op.label + ' · Sunucuda işlem kaydı bulunamadı.');
+        } else continue;
+        resolved.add(op.opId);
+      } catch { /* Keep unresolved until a later independent status check. */ }
     }
-    await this.db.put('meta', left, 'lostOps').catch(() => undefined);
+    if (resolved.size) await this.updateLost(resolved);
   }
 
   // ---- POS-10b: yazdırma kuyruğu, mutfağa gönderme, kuyruk özeti ----

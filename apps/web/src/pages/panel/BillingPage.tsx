@@ -103,13 +103,13 @@ function useOverview() {
   return useQuery({ queryKey: ['billing', accountId], queryFn: () => api.get<BillingOverview>('/billing'), enabled: !!accountId });
 }
 
-function useQuote(branches: number, period: BillingPeriod, modules: string[] = []) {
+function useQuote(branches: number, period: BillingPeriod, modules: string[] = [], enabled = true) {
   const { api } = useSession();
   const mods = modules.join(',');
   return useQuery({
     queryKey: ['quote', branches, period, mods],
     queryFn: () => api.get<Quote>(`/billing/quote?branches=${branches}&period=${period}${mods ? `&modules=${mods}` : ''}`, { account: false }),
-    enabled: Number.isInteger(branches) && branches >= 1,
+    enabled: enabled && Number.isInteger(branches) && branches >= 1,
   });
 }
 
@@ -139,7 +139,7 @@ export function BillingPage() {
         <Grid size={{ xs: 12, md: 5 }}>
           <StatusCard o={o} />
         </Grid>
-        <Grid size={{ xs: 12, md: 7 }}>{paid ? <ManageCard o={o} /> : <SubscribeCard o={o} />}</Grid>
+        <Grid size={{ xs: 12, md: 7 }}>{paid ? <ManageCard o={o} /> : <SubscribeCard key={o.account.id} o={o} />}</Grid>
         <Grid size={12}>
           <ProfileCard profile={o.profile} />
         </Grid>
@@ -357,12 +357,19 @@ function QuoteBox({ q }: { q: Quote | undefined }) {
             <Divider sx={{ my: 0.5 }} />
           </>
         ) : null}
+        {!!q.discountKurus && (
+          <>
+            <Row label="İndirim öncesi tutar" value={tl(q.netKurus + q.discountKurus)} />
+            <Row label="İlk ödeme indirimi" value={`−${tl(q.discountKurus)}`} />
+            <Typography variant="caption">Kupon yalnızca ilk ödemede geçerlidir. Yenilemede uygulanmaz. Şubeye özel kuponlarda indirim, ilgili modülün tek şubelik tutarı üzerinden hesaplanır.</Typography>
+          </>
+        )}
         <Row label={`${q.branches} şube, ${PERIOD_LABEL[q.period].toLocaleLowerCase('tr')}`} value={tl(q.netKurus)} />
         <Row label={`KDV (%${q.vatPercent})`} value={tl(q.taxKurus)} />
         <Divider sx={{ my: 0.5 }} />
         <Row label="Toplam" value={tl(q.totalKurus)} />
         <Typography variant="caption" color="text.secondary">
-          Şube başına aylık ortalama {tl(q.perBranchMonthlyKurus)} + KDV{q.moduleLines?.length ? ' (modüller dahil)' : ''}.
+          {q.discountKurus ? 'Kupon öncesi şube başına aylık ortalama' : 'Şube başına aylık ortalama'} {tl(q.perBranchMonthlyKurus)} + KDV{q.moduleLines?.length ? ' (modüller dahil)' : ''}.
           {q.savingKurus > 0 ? ` Yıllık ödemede ${tl(q.savingKurus)} + KDV daha az ödersiniz.` : ''}
         </Typography>
       </Stack>
@@ -463,13 +470,15 @@ export function initialModules(list: AccountModule[], wanted: string | null): st
   return v;
 }
 
+type Checkout = { branches: number; period: BillingPeriod; modules: string[]; couponCode?: string; expectedTotalKurus?: number };
+
 function SubscribeCard({ o }: { o: BillingOverview }) {
   const min = Math.max(1, o.branches.active);
   // Kayıttan önce fiyat sayfasında seçilen plan varsa onunla başlar.
   const [intent] = useState(readPlanIntent);
   const [branches, setBranches] = useState(Math.max(min, intent?.branches ?? min));
   const [period, setPeriod] = useState<BillingPeriod>(intent?.period ?? 'MONTHLY');
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<number | null>(null);
   const moduleList_ = useModules();
   const [search] = useSearchParams();
   const wanted = search.get('modul');
@@ -480,20 +489,46 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
     if (mods === null && moduleList_.data) setMods(initialModules(moduleList_.data, wanted));
   }, [moduleList_.data, mods, wanted]);
   const selected = mods ?? [];
-  const quote = useQuote(branches, period, selected);
-  const checkout = useAccountMutation<{ branches: number; period: BillingPeriod; modules: string[] }, { status: 'ACTIVE' | 'REDIRECT'; redirectUrl?: string }>(
+  const { api, accountId } = useSession();
+  const [draft, setDraft] = useState('');
+  const [coupon, setCoupon] = useState('');
+  const code = draft.trim();
+  const couponValid = /^[A-Za-z0-9_-]{4,40}$/.test(code);
+  const plan: Checkout = { branches, period, modules: selected, ...(coupon ? { couponCode: coupon } : {}) };
+  const valid = Number.isInteger(branches) && branches >= min && code === coupon;
+  const regular = useQuote(branches, period, selected, !coupon);
+  const discounted = useQuery({
+    queryKey: ['discount-quote', accountId, plan],
+    queryFn: async () => {
+      const result = await api.post<Quote>('/billing/discount-quote', plan);
+      if (!(result.discountKurus && result.discountKurus > 0) || !Number.isSafeInteger(result.totalKurus) ||
+          result.branches !== branches || result.period !== period) {
+        throw new Error('İndirim doğrulanamadı. Kodu yeniden uygulayın.');
+      }
+      return result;
+    },
+    enabled: valid && !!coupon && !!accountId,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const quote = coupon ? discounted : regular;
+  const checkout = useAccountMutation<Checkout, { status: 'ACTIVE' | 'REDIRECT'; redirectUrl?: string }>(
     (api, body) => api.post('/billing/checkout', body),
-    ['billing', 'me-access', 'branches'],
+    ['billing', 'me-access', 'branches', 'modules'],
   );
-  const valid = Number.isInteger(branches) && branches >= min;
-  const ready = !!o.profile && o.provider.enabled && valid;
+  const ready = !!o.profile && o.provider.enabled && valid && quote.isSuccess && !quote.isFetching && !checkout.isPending;
+  const total = quote.data?.totalKurus;
+  const stale = confirm !== null && total !== confirm;
 
   function pay() {
+    if (!ready || confirm === null || stale) return;
     checkout.mutate(
-      { branches, period, modules: selected },
+      coupon ? { ...plan, expectedTotalKurus: confirm } : plan,
       {
         onSuccess: (res) => {
-          setConfirm(false);
+          setConfirm(null);
           savePlanIntent(null);
           if (res.status === 'REDIRECT' && res.redirectUrl) window.location.assign(res.redirectUrl);
         },
@@ -513,7 +548,21 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
             <PeriodToggle value={period} onChange={setPeriod} />
           </Stack>
           <ModulePicker list={list} value={selected} onChange={setMods} />
-          <QuoteBox q={valid ? quote.data : undefined} />
+          {!o.subscription && (
+            <Stack direction="row" alignItems="flex-start" spacing={1}>
+            <TextField size="small" fullWidth label="Kupon kodu" value={draft} disabled={!!coupon}
+              onChange={e => setDraft(e.target.value)} inputProps={{ maxLength: 40 }}
+              error={!!code && !couponValid}
+              helperText={code && !couponValid ? '4–40 karakter kullanın. İngilizce harf, rakam, kısa çizgi ve alt çizgi kabul edilir.' : code && !coupon ? 'Tutarı görmek için kodu uygulayın veya temizleyin.' : 'İsteğe bağlı, yalnızca ilk ödeme için.'} />
+            <Button variant="outlined" disabled={!coupon && !couponValid} onClick={() => {
+              if (coupon) { setCoupon(''); setDraft(''); }
+              else setCoupon(code);
+            }}>{coupon ? 'Kaldır' : 'Uygula'}</Button>
+            </Stack>
+          )}
+          {valid && <ErrorAlert error={quote.error} />}
+          {valid && quote.isFetching && <Typography role="status">Tutar hesaplanıyor…</Typography>}
+          <QuoteBox q={valid && quote.isSuccess && !quote.isFetching ? quote.data : undefined} />
           {o.account.status === 'TRIAL' && list.some((m) => (m.switchedOn ?? m.enabled) && !selected.includes(m.key)) && (
             <Alert severity="warning">
               Seçmediğiniz modüller ({list.filter((m) => (m.switchedOn ?? m.enabled) && !selected.includes(m.key)).map((m) => m.label).join(', ')}) ücretli dönem
@@ -527,21 +576,25 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
           )}
           {!o.profile && <Alert severity="info">Abone olmadan önce aşağıdaki fatura bilgilerini doldurun.</Alert>}
           <Box>
-            <Button variant="contained" size="large" disabled={!ready} onClick={() => setConfirm(true)}>
+            <Button variant="contained" size="large" disabled={!ready} onClick={() => { checkout.reset(); setConfirm(total ?? null); }}>
               {o.provider.testMode ? 'Test ödemesiyle abone ol' : 'Abone ol'}
             </Button>
           </Box>
         </Stack>
       </CardContent>
       <ConfirmDialog
-        open={confirm}
+        open={confirm !== null}
         title="Aboneliği başlat"
-        text={`${branches} şube, ${PERIOD_LABEL[period].toLocaleLowerCase('tr')} ödeme. Modüller: ${selected.length ? moduleList(selected, list) : 'yok, yalnızca temel paket'}. Toplam ${quote.data ? tl(quote.data.totalKurus) : ''} (KDV dahil). Dönem sonunda kayıtlı karttan otomatik yenilenir; istediğiniz zaman iptal edebilirsiniz.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`}
+        text={`${branches} şube, ${PERIOD_LABEL[period].toLocaleLowerCase('tr')} ödeme. Modüller: ${selected.length ? moduleList(selected, list) : 'yok, yalnızca temel paket'}. Toplam ${confirm !== null ? tl(confirm) : ''} (KDV dahil).${coupon ? ' Kupon yalnızca ilk ödemeye uygulanır.' : ''} Dönem sonunda kayıtlı karttan otomatik yenilenir; istediğiniz zaman iptal edebilirsiniz.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`}
         confirmLabel="Öde ve başlat"
-        busy={checkout.isPending}
-        error={checkout.error}
+        busy={!ready || stale}
+        error={stale ? new Error('Tutar değişti. Pencereyi kapatıp yeni tutarı kontrol edin.') : checkout.error}
         onConfirm={pay}
-        onClose={() => setConfirm(false)}
+        onClose={() => {
+          if (checkout.isPending) return;
+          setConfirm(null);
+          if (coupon && checkout.isError) void discounted.refetch();
+        }}
       />
     </Card>
   );

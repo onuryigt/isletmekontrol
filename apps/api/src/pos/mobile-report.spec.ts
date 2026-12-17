@@ -101,3 +101,52 @@ describe('E11 · mobil yönetici', () => {
     expect(db.stockMovement.findMany).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Mobil günlük satış özeti', () => {
+  beforeEach(() => { jest.useFakeTimers().setSystemTime(now); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  function setup() {
+    const aggregate = jest.fn().mockResolvedValue([]);
+    const policy = jest.fn().mockResolvedValue([]);
+    const tx = {
+      $queryRaw: policy,
+      branch: { findUnique: async () => ({ ...site, timezone: site.tz, dayCutoffHour: 3, business: { name: 'İşletme' } }) },
+      sale: { groupBy: aggregate },
+    };
+    const db = { run: (_: unknown, fn: Function) => fn(tx) } as unknown as PrismaService;
+    const controller = new MobilePosController(db, {} as AttendanceService);
+    const access = { accountId: 'a', moduleEnabled: () => true,
+      coversBranch: (key: string, branch: typeof site) => key === 'SALES_VIEW' && branch.id === site.id,
+    } as unknown as Access;
+    return { aggregate, policy, controller, access };
+  }
+
+  it('şubenin gece kesimiyle net satış ve fiş sayısı verir, ayrıntı içermez', async () => {
+    const { aggregate, controller, access } = setup();
+    aggregate.mockResolvedValueOnce([
+      { type: 'SALE', _count: 3, _sum: { total: 84000, nonRevenueTotal: 1500 } },
+      { type: 'RETURN', _count: 1, _sum: { total: 23000, nonRevenueTotal: 500 } },
+    ]);
+    expect(await controller.summary(access, site.id)).toEqual({
+      accountId: 'a', businessId: 'i', branchId: 's', localFrom: '2026-03-02T03:00', localTo: '2026-03-03T03:00',
+      revenue: 60000, receipts: 3,
+    });
+    expect(aggregate).toHaveBeenCalledWith({
+      by: ['type'], _count: true, _sum: { total: true, nonRevenueTotal: true },
+      where: { accountId: 'a', businessId: 'i', branchId: 's', source: { accountId: 'a', kind: 'POS' },
+        status: 'COMPLETED', soldAt: { gte: period.from, lt: period.to } },
+    });
+    await expect(controller.summary(access, site.id)).resolves.toMatchObject({ revenue: 0, receipts: 0 });
+  });
+
+  it('yalnız kasa raporu yetkisi veya kapalı POS ile satış toplamı okunmaz', async () => {
+    const { aggregate, policy, controller, access } = setup();
+    const restricted = { ...access, coversBranch: (key: string) => key === 'POS_REPORTS_VIEW' } as unknown as Access;
+    await expect(controller.summary(restricted, site.id)).rejects.toMatchObject({ status: 403 });
+    policy.mockResolvedValue([{ blocked: ['POS'] }]);
+    await expect(controller.summary(access, site.id)).rejects.toMatchObject({ status: 403 });
+    await expect(controller.sales(access, site.id, { period: 'today' })).rejects.toMatchObject({ status: 403 });
+    expect(aggregate).not.toHaveBeenCalled();
+  });
+});

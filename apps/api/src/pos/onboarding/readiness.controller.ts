@@ -1,4 +1,5 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
+import { FieldDecision, fieldReport, recordField } from './field-report';
+import { Body, Put, Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { effectiveAccountState } from '../../billing/account-state';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
@@ -10,6 +11,8 @@ import { LABELS } from '../delivery/workflow';
 import { membersWithAccess } from '../members';
 import { loadStockOuts } from '../option-defs';
 import { canTakePayment, effectiveSettings, isRole } from '../settings';
+import { isPracticeAi } from './ai';
+import { aiAccessReason } from './ai-access';
 import { platformAiKey } from '../../platform/ai-settings.controller';
 
 type Status = 'configured' | 'missing' | 'blocked' | 'optional';
@@ -101,7 +104,7 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
   const caller = await tx.posCallerDevice.count({ where: paired });
   const customers = await tx.posCustomer.count({ where: atBranch });
   const couriers = members.filter(m => cfg.branch.couriers.includes(m.membershipId)).length;
-  const ai = !!(await platformAiKey(tx,branchId));
+  const ai = !aiAccessReason(access, branch, writable) && (isPracticeAi() || !!(await platformAiKey(tx, branchId)));
   const ids = new Set(products.map(p => p.id));
   const checks: Check[] = [
     check('business', 'İşletme ve şube', writable && sales ? 'configured' : 'blocked',
@@ -112,7 +115,7 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
     check('catalog', 'Satış kataloğu', available.length ? 'configured' : 'missing',
       available.length ? available.length + ' ürün satışa açık. Fiyatları ve KDV oranlarını kontrol edin.' : 'Şubede stokta ve fiyatı tanımlı bir ürün hazırlayın.'),
     check('ai', 'Menü asistanı', ai ? 'configured' : 'optional',
-      ai ? 'Şube izni ve sunucu anahtarı var. Sağlayıcıya istek gönderilmedi.' : 'Yapay zekâ kapalı. Ürün ve fotoğrafları elle ekleyebilirsiniz.'),
+      ai && isPracticeAi() ? 'Yerel deneme. Yalnızca örnek sonuçlar gösterilir.' : ai ? 'Modül, kullanım yetkisi ve sağlayıcı anahtarı var. Sağlayıcıya istek gönderilmedi.' : 'Yapay zekâ kapalı. Ürün ve fotoğrafları elle ekleyebilirsiniz.'),
     check('qr', 'QR menü', cfg.qr.published ? 'configured' : 'optional',
       cfg.qr.published ? 'Yayın açık. Menü bağlantısını telefonda kontrol edin.' : 'Menü yayını kapalı.'),
     check('floor', 'Salon ve masalar', tables ? 'configured' : 'optional',
@@ -140,6 +143,21 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
 @RequirePermission('POS_MANAGE')
 export class ReadinessController {
   constructor(private db: PrismaService) {}
+
+  @Get('field')
+  @Header('Cache-Control', 'no-store')
+  field(@CurrentAccess() access: Access, @Param('branchId', new ParseUUIDPipe()) id: string) {
+    return this.db.run(access, async tx => {
+      const {accountId,branchId}=await adminScope(tx,access,id);
+      return {branchId,items:await fieldReport(tx,accountId,branchId)};
+    });
+  }
+
+  @Put('field')
+  @Header('Cache-Control', 'no-store')
+  save(@CurrentAccess() access: Access, @Param('branchId', new ParseUUIDPipe()) id: string, @Body() body: FieldDecision) {
+    return this.db.run(access, tx => recordField(tx,access,id,body));
+  }
 
   @Get('readiness')
   @Header('Cache-Control', 'no-store')

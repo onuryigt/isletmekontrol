@@ -4,6 +4,7 @@ import type { Request } from 'express';
 
 import { Public } from '../common/decorators';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { branchBlocks } from '../modules/branch-policy';
 import { moduleDisabled } from '../modules/errors';
 import { loadModuleState } from '../modules/module-state';
 import { V1PageQueryDto } from './api-access.dto';
@@ -45,6 +46,8 @@ export class PosReadController {
     return this.db.run({ accountId: key.accountId }, async tx => {
       const state = await loadModuleState(tx, key.accountId);
       for (const m of ['SALES', 'POS'] as const) if (!state.active.includes(m)) throw moduleDisabled(m);
+      const exceptions = (await branchBlocks(tx, key.accountId)).find(row => row.branchId === q.branchId.toLowerCase());
+      for (const m of ['API_ACCESS', 'POS'] as const) if (exceptions?.blocked.includes(m)) throw moduleDisabled(m);
       const site = await tx.branch.findFirst({
         where: { id: q.branchId, accountId: key.accountId, archivedAt: null, business: { archivedAt: null } },
         select: { businessId: true, business: { select: { currency: true } } },

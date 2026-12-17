@@ -24,6 +24,10 @@ Her istekte `Authorization: Bearer <köprü anahtarı>` kullanılır. Ana yol `/
 {"ok":true,"platform":"GETIR","remoteBranch":"A1","orders":[{"externalId":"S1","total":12000,"orderType":"DELIVERY","courier":"PLATFORM","paymentChannel":"ONLINE","items":[{"code":"pide","quantity":1,"note":"Az pişmiş"}]}]}
 ```
 
+Köprüden gelen her yeni siparişin içeriğini karşılaştırmak için ham sepet yerine SHA-256 özeti tutulur. Alanların yazılış sırası değişse bile aynı sipariş bir kez kaydedilir. Aynı kimlik farklı mağaza kodu, tutar veya içerikle gelirse sistem `409 BRIDGE_ORDER_CONFLICT` döndürür. Eski kayıtlarda özet yoksa sadece kaynak, mağaza ve tutar karşılaştırılabilir. Dizilerde kalemlerin sırası korunmalıdır.
+
+Otomatik kabul açıksa önce sipariş `PENDING` olarak kaydedilir. Yalnızca yeni kayıt açan istek kabulü dener. Kabul yanıtı kaybolursa `502 BRIDGE_APPROVAL_UNCERTAIN` döner. Panodaki bekleyen siparişi sağlayıcıyla karşılaştırın. Platforma yeni bir sipariş göndermeyin. Tekrarlanan sorgular kabulü yeniden denemez. Durum doğrulandıktan sonra gerektiğinde aynı süreyle elle onay verin. Yanıt kaybında otomatik mutabakat henüz yoktur.
+
 Toplam kuruştur. Ödeme ONLINE, CASH veya CARD. Tip DELIVERY veya TAKEAWAY. PLATFORM kuryesi ve gel-al için müşteri zorunlu değildir. OWN ile teslimat için şubede kayıtlı müşteri ve geçerli adresin yerel UUID değerleri customerId ve addressId olarak gerekir. İsteğe bağlı note, promisedLocal (şubenin yerel saatinde YYYY-MM-DDTHH:mm), kalemlerde options ve components yerel seçim şemasını izler. Dış seçenek ve kampanya dönüştürmeleri iş ortağı tarafından doğrulanmalıdır.
 
 **POST /actions** JSON gövdesi externalId, action ve gerektiğinde minutes veya reason içerir. Eylemler approve, reject, prepared, call, handover, arrive, deliver, fail, cancel. Kabulde minutes zorunlu, ret, iptal ve başarısızlık için reason zorunludur. Sağlayıcı desteklemediği duruma sahte onay dönmemelidir.

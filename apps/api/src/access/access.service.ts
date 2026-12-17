@@ -1,3 +1,4 @@
+import { branchBlocks } from '../modules/branch-policy';
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../db/prisma.service';
@@ -48,6 +49,7 @@ export class AccessService {
           .filter((u) => u.branch)
           .map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
         modules: moduleState.active,
+        branchBlocks: await branchBlocks(tx,accountId),
         overrides: overrides.map((o) => ({ permission: o.permission, effect: o.effect === 'REVOKE' ? 'REVOKE' : 'GRANT', scope: o.scope })),
       });
       // Deneme ya da ödenmiş dönem bittiyse saklanan durum ne olursa olsun salt okunur.

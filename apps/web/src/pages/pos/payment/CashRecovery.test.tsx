@@ -1,0 +1,71 @@
+import { act, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Ticket } from '../../../lib/pos';
+import { OfflineProvider } from '../offline/OfflineContext';
+import { OfflineRuntime } from '../offline/runtime';
+import type { CommandBody, PosApi } from '../posApi';
+import { useTicket } from '../useTicket';
+
+const ticket: Ticket = {
+  id: 't1', number: 7, status: 'OPEN', version: 1, orderType: 'TAKEAWAY',
+  openedAt: '2026-12-13T09:00:00Z', openedByName: 'Ayşe', closedAt: null, closedByName: null,
+  terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 10000, taxTotal: 0, paidTotal: 3000,
+  pendingTotal: 500, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [],
+};
+const pay = { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000 } as const;
+const options = { queue: false, cashFallback: true };
+
+function setup() {
+  const rt = new OfflineRuntime({
+    idbFactory: null, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
+    fetchImpl: async () => { throw new TypeError('offline'); },
+  });
+  rt.staff = { membershipId: 'staff', name: 'Ayşe' };
+  rt.policy = { ...rt.policy, enabled: true, allowCash: true };
+  const command = vi.fn(async (_ticketId: string, _body: CommandBody) => { throw new TypeError('lost'); });
+  const opStatus = vi.fn(async (_id: string) => { throw new TypeError('offline'); });
+  const api = { command, opStatus } as unknown as PosApi;
+  const { result } = renderHook(() => useTicket(api, new Map(), { retryDelays: [] }, undefined, ticket), {
+    wrapper: ({ children }: { children: ReactNode }) => <OfflineProvider rt={rt}>{children}</OfflineProvider>,
+  });
+  return { rt, command, opStatus, result };
+}
+
+describe('Yanıtı kaybolan nakit ödeme', () => {
+  it('canlı güncelleme gelse de ilk bakiyeyi ve işlem kimliğini korur', async () => {
+    const { rt, command, opStatus, result } = setup();
+    const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+      stored: { ...entry, seq: 1, state: 'queued', attempts: 0 },
+      outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+    }));
+    let fail!: () => void;
+    opStatus.mockImplementationOnce(() => new Promise<never>((_, reject) => { fail = () => reject(new TypeError('offline')); }));
+    let pending!: ReturnType<typeof result.current.runPay>;
+    await act(async () => { pending = result.current.runPay(pay, options); });
+    act(() => result.current.adopt({ ...ticket, version: 2, remaining: 4000 }));
+    await act(async () => {
+      fail();
+      await expect(pending).resolves.toMatchObject({ queued: true });
+    });
+    const opId = command.mock.calls[0][1].clientOpId;
+    expect(opStatus).toHaveBeenCalledWith(opId);
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      opId, ticketId: ticket.id, cmd: { ...pay, expectedRemaining: 6500 },
+    }));
+  });
+
+  it('kuyruk da yazılamazsa eski anahtarı saklar ve ikinci tahsilatı engeller', async () => {
+    const { rt, command, result } = setup();
+    vi.spyOn(rt, 'submit').mockRejectedValue(new Error('quota'));
+    const remember = vi.spyOn(rt, 'rememberLostOp');
+    await act(async () => {
+      await expect(result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+      await expect(result.current.runPay(pay, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    });
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(remember).toHaveBeenCalledWith(expect.objectContaining({
+      opId: command.mock.calls[0][1].clientOpId, ticketId: ticket.id, membershipId: 'staff',
+    }));
+  });
+});

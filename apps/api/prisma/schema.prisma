@@ -1543,6 +1543,8 @@ model Payment {
   branchCount   Int           @map("branch_count")
   /// Bu ödemenin kapsadığı modüller (ödeme sonrası abonelikteki modül listesi).
   modules       String[]      @default([])
+  couponCode    String?       @map("coupon_code")
+  discountKurus Int           @default(0) @map("discount_kurus")
   netKurus      Int           @map("net_kurus")
   taxKurus      Int           @map("tax_kurus")
   totalKurus    Int           @map("total_kurus")

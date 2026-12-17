@@ -1,0 +1,244 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Reflection;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly: AssemblyTitle("Karaali · Şube Testi")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+internal sealed class Kasa : Form
+{
+    private readonly WebView2 view = new WebView2();
+    private readonly Label message = new Label {
+        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+        Text = "Test kasası açılıyor…", ForeColor = Color.White, Font = new Font("Segoe UI", 14)
+    };
+
+    private readonly Button expand = ActionButton("Tam ekran", 142);
+    private Rectangle normalBounds;
+    private bool maximized;
+    private bool full;
+
+    private static Button ActionButton(string text, int width)
+    {
+        var b = new Button {
+            Dock = DockStyle.Right, Width = width, Text = text, AccessibleName = text,
+            BackColor = Color.FromArgb(20,44,38), ForeColor = Color.FromArgb(114,255,211),
+            Font = new Font("Segoe UI", 11, FontStyle.Bold), FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false, Cursor = Cursors.Hand
+        };
+        b.FlatAppearance.BorderSize = 0;
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(38,76,65);
+        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(56,97,85);
+        return b;
+    }
+
+    // Only change the bounds of this window. No system shortcuts, shell or desktop settings.
+    private void ToggleSize()
+    {
+        SuspendLayout();
+        if (!full) {
+            maximized = WindowState == FormWindowState.Maximized;
+            normalBounds = maximized ? RestoreBounds : Bounds;
+            var monitor = Screen.FromControl(this);
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = monitor.Bounds;
+        } else {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            Bounds = normalBounds;
+            if (maximized) WindowState = FormWindowState.Maximized;
+        }
+        full = !full;
+        expand.Text = expand.AccessibleName = full ? "Pencereye dön" : "Tam ekran";
+        ResumeLayout();
+        view.Focus();
+    }
+
+    private readonly Policy site;
+    private readonly Button retry = ActionButton("Yenile", 120);
+    private bool ready;
+    private bool navigating;
+    private Kasa(Policy policy)
+    {
+        site = policy;
+        Text = "Karaali · Şube Testi · " + site.Origin;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(560, 420);
+        StartPosition = FormStartPosition.Manual;
+        Load += (_, e) => {
+            // Size after initial DPI scaling, staying within the operator's work area.
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+            Size = new Size(Math.Min(1280 * DeviceDpi / 96, area.Width * 9 / 10),
+                Math.Min(900 * DeviceDpi / 96, area.Height * 9 / 10));
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+        };
+        BackColor = Color.FromArgb(20, 44, 38);
+        view.Dock = DockStyle.Fill;
+        view.DefaultBackgroundColor = BackColor;
+        view.CreationProperties = new CoreWebView2CreationProperties {
+            UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IsletmeKontrol", "BranchTest", site.Profile, "WebView2"),
+            IsInPrivateModeEnabled = false
+        };
+        var controls = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = BackColor };
+        var minimize = ActionButton("Küçült", 92);
+        var close = ActionButton("Kapat", 86);
+        close.ForeColor = Color.White;
+        controls.Controls.Add(new Label {
+            Text = "Test  ·  " + site.Origin, Font = new Font("Segoe UI", 11, FontStyle.Bold),
+            Padding = new Padding(12, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft,
+            Dock = DockStyle.Fill, ForeColor = Color.White, AutoEllipsis = true
+        });
+        controls.Controls.Add(retry);
+        retry.Enabled = false;
+        retry.Click += (_, e) => Reconnect();
+        controls.Controls.Add(expand);
+        controls.Controls.Add(minimize);
+        controls.Controls.Add(close);
+        expand.Click += (_, e) => ToggleSize();
+        minimize.Click += (_, e) => WindowState = FormWindowState.Minimized;
+        close.Click += (_, e) => Close();
+        FormClosing += (_, e) => {
+            if (ready && e.CloseReason == CloseReason.UserClosing)
+                e.Cancel = MessageBox.Show(this, "Ödeme ve eşitleme tamamlandıysa kasayı kapatabilirsiniz. Kapatılsın mı?",
+                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
+        };
+        var content = new Panel { Dock = DockStyle.Fill };
+        content.Controls.Add(view);
+        content.Controls.Add(message);
+        message.BringToFront();
+        Controls.Add(content);
+        Controls.Add(controls);
+        Shown += Start;
+    }
+
+    private async void Start(object sender, EventArgs args)
+    {
+        try
+        {
+            await view.EnsureCoreWebView2Async();
+            if (IsDisposed) return;
+            var core = view.CoreWebView2;
+            view.AllowExternalDrop = false;
+            var settings = core.Settings;
+            settings.AreHostObjectsAllowed = false;
+            settings.IsWebMessageEnabled = false;
+            settings.AreDevToolsEnabled = false;
+            settings.AreDefaultContextMenusEnabled = false;
+            settings.AreBrowserAcceleratorKeysEnabled = false;
+            settings.IsGeneralAutofillEnabled = false;
+            settings.IsPasswordAutosaveEnabled = false;
+            settings.IsStatusBarEnabled = false;
+            settings.IsSwipeNavigationEnabled = false;
+            core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
+            core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+            core.DownloadStarting += (_, e) => e.Cancel = true;
+            settings.IsBuiltInErrorPageEnabled = false;
+            core.BasicAuthenticationRequested += (_, e) => e.Cancel = true;
+            core.ClientCertificateRequested += (_, e) => e.Cancel = true;
+            core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+            core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+            core.NewWindowRequested += (_, e) => {
+                e.Handled = true;
+                if (!e.IsUserInitiated) return;
+                var address = e.Uri;
+                BeginInvoke(new Action(() => {
+                    if (site.Screen(address)) Navigate(address);
+                    else MessageBox.Show(this, "Bu bağlantıyı yönetim cihazınızdan açın.", Text);
+                }));
+            };
+            core.WebResourceRequested += (_, e) => {
+                if (!site.Request(e.Request.Uri, e.Request.Method))
+                    e.Response = core.Environment.CreateWebResourceResponse(null, 403, "Forbidden", "Cache-Control: no-store");
+            };
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
+                CoreWebView2WebResourceRequestSourceKinds.All);
+            core.NavigationStarting += (_, e) => {
+                // An update or restored network must never restart an active till silently.
+                if (!site.CanNavigate(e.Uri, core.Source, ready, navigating)) {
+                    e.Cancel = true;
+                    if (ready) retry.Text = "Yenile *";
+                    return;
+                }
+                navigating = true;
+                retry.Enabled = false;
+            };
+            core.NavigationCompleted += (_, e) => {
+                if (!navigating) return;
+                navigating = false;
+                retry.Enabled = true;
+                ready = e.IsSuccess && e.HttpStatusCode < 400 && site.Screen(core.Source);
+                retry.Text = ready ? "Yenile" : "Tekrar dene";
+                message.Visible = !ready;
+                if (!ready) {
+                    message.Text = "Test kasası açılamadı. Ağı, sertifikayı ve sunucuyu kontrol edin.\nBağlantı geri gelince Tekrar dene’ye dokunun.";
+                    message.BringToFront();
+                }
+            };
+            core.ProcessFailed += (_, e) => {
+                if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited &&
+                    e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+                retry.Enabled = false;
+                message.Text = "Kasa durdu. Uygulamayı kapatıp açın. Son ödeme sonucunu kontrol etmeden tekrar işlem yapmayın.";
+                message.Show();
+                message.BringToFront();
+            };
+            Navigate(site.Origin + "/satis");
+        }
+        catch (Exception) {
+            if (!IsDisposed) message.Text = "Kasa açılamadı. Microsoft Edge WebView2 Runtime’ı güncelleyin ve uygulamayı yeniden açın.";
+        }
+    }
+
+    private void Reconnect()
+    {
+        Navigate(site.Origin + "/satis");
+    }
+
+    private void Navigate(string address)
+    {
+        if (navigating || !site.Screen(address)) return;
+        if (ready && MessageBox.Show(this, "Ekran değişecek. Ödeme ve eşitleme bitti mi? Kaydedilmemiş bilgiler kaybolabilir.",
+            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        navigating = true;
+        retry.Enabled = false;
+        retry.Text = "Açılıyor";
+        view.CoreWebView2.Navigate(address);
+    }
+
+    [STAThread]
+    public static void Main()
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        try {
+            if (Setup.Elevated()) {
+                Setup.Configure();
+                return;
+            }
+            var site = Setup.Read();
+            if (site == null) {
+                MessageBox.Show("Test adresi tanımlı değil veya geçersiz. KasaSube.exe dosyasına sağ tıklayıp Yönetici olarak çalıştır seçeneğiyle test adresini kaydedin.");
+                return;
+            }
+            bool created;
+            using (var single = new System.Threading.Mutex(false, @"Local\KaraaliBranch-" + site.Profile, out created)) {
+                if (!created) {
+                    MessageBox.Show("Bu kasanın penceresi zaten açık.");
+                    return;
+                }
+                CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory);
+                Application.Run(new Kasa(site));
+            }
+        } catch (Exception) {
+            MessageBox.Show("Başlatılamadı. Kurulum dosyalarını, WebView2 Runtime sürümünü ve Windows izinlerini kontrol edin.");
+        }
+    }
+}

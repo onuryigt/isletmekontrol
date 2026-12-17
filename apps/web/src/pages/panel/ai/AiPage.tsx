@@ -12,6 +12,7 @@ import { can } from '../../../lib/permissions';
 import { useAccess } from '../../../lib/session';
 import { AiConnectionsTab } from './AiConnectionsTab';
 import { AiCreditsTab } from './AiCreditsTab';
+import { AiPackage } from './AiPackage';
 import { AiSettingsTab } from './AiSettingsTab';
 
 type TabKey = 'asistan' | 'ayarlar' | 'kredi' | 'baglantilar';
@@ -34,12 +35,13 @@ export function AiPage() {
 
   return (
     <Box>
-      <PageHeader title="Yapay zekâ" subtitle="İşletme verinizi kendi yetkinizle soran asistan, aylık kredi ve dış asistan bağlantıları." />
+      <PageHeader title="Yapay zekâ" subtitle="Satış, stok ve ekip raporlarınızı yetkiniz kapsamında sorgulayın. Hazır sorular kredi harcamaz." />
       <Tabs value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label="Yapay zekâ bölümleri" variant="scrollable">
         {tabs.map((t) => (
           <Tab key={t.key} value={t.key} label={t.label} />
         ))}
       </Tabs>
+      {tab === 'asistan' && <AiPackage />}
       {tab === 'asistan' && (
         <SectionCard>
           <Box sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>

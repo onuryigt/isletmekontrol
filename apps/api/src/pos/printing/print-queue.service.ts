@@ -245,7 +245,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   start(ms = 2_000) {
     this.stop();
-    this.timer = setInterval(() => void this.tick().catch((e) => this.logger.error(`Yazdırma kuyruğu çalışmadı: ${(e as Error).message}`)), ms);
+    this.timer = setInterval(() => void this.db.trackBackground(this.tick()).catch((e) => this.logger.error(`Yazdırma kuyruğu çalışmadı: ${(e as Error).message}`)), ms);
     this.timer.unref();
   }
 
@@ -361,7 +361,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
 
   /** İşlem kaydedildikten sonra: beklemeden göndermeyi dene. */
   dispatchSoon(accountId: string, jobId: string) {
-    void this.dispatch(accountId, jobId).catch((e) => this.logger.error(`İş gönderilemedi (${jobId}): ${(e as Error).message}`));
+    void this.db.trackBackground(this.dispatch(accountId, jobId)).catch((e) => this.logger.error(`İş gönderilemedi (${jobId}): ${(e as Error).message}`));
   }
 
   private async settings(tx: Tx, businessId: string) {

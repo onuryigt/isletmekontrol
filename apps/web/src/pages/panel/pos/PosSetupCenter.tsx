@@ -1,3 +1,4 @@
+import {FieldTrials} from './FieldTrials';
 import { Alert, Box, Button, Card, Checkbox, Chip, FormControlLabel, LinearProgress, Stack, Typography } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
@@ -158,6 +159,13 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
     saveBlob(new Blob(['\ufeff',content],{type:'text/plain;charset=utf-8'}),'kurulum-kontrolu.txt');
   }
   return <Stack spacing={2}>
+    <SetupGuide branchId={branch.id} checks={r.checks} steps={list} trial={trial} go={step => {
+      go(step);
+      requestAnimationFrame(() => {
+        stepHeading.current?.focus({ preventScroll: true });
+        stepHeading.current?.scrollIntoView?.({ block: 'start' });
+      });
+    }} />
     <Card sx={{p:2}}>
       <Stack direction={{xs:'column',sm:'row'}} alignItems={{sm:'center'}} justifyContent="space-between" gap={1}>
         <Box aria-live="polite">
@@ -175,13 +183,6 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
       Canlı satış onayı yok. Bu kontrol cihaz veya sağlayıcı testi yapmaz.
       {blocked.length > 0 && ' Doğrulama bekleyenler — '+blocked.map(c=>c.title).join(', ')+'.'}
     </Alert>
-    <SetupGuide branchId={branch.id} checks={r.checks} steps={list} trial={trial} go={step => {
-      go(step);
-      requestAnimationFrame(() => {
-        stepHeading.current?.focus({ preventScroll: true });
-        stepHeading.current?.scrollIntoView?.({ block: 'start' });
-      });
-    }} />
     <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'252px minmax(0,1fr)'},gap:2,alignItems:'start'}}>
       <Card component="nav" aria-label="Kurulum adımları" sx={{p:1,display:'flex',gap:.5,flexDirection:{xs:'row',md:'column'},overflowX:'auto'}}>
         {list.map((step,i) => {
@@ -212,8 +213,9 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
         </Card>
         {current.slug==='paket' && <DeliveryGrant branch={branch} />}
         {current.slug==='aktarim' && <LegacyCustomers branches={[branch]} />}
+        {current.slug==='prova' && <FieldTrials branch={branch}/>}
         {current.slug==='prova' && <Card sx={{p:2}}>
-          <Typography variant="h6" component="h3">Manuel kontrol listesi</Typography>
+          <Typography variant="h6" component="h3">Hızlı prova notları</Typography>
           <Typography variant="body2">İşaretler bu sekmede tutulur. Sekmeyi kapatmadan önce raporu indirin.</Typography>
           <Stack spacing={1} sx={{my:2}}>
             {tests.map((t,i)=><FormControlLabel key={t} control={<Checkbox checked={!!marks[i]} onChange={e=>{

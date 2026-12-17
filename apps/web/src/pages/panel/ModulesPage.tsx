@@ -1,10 +1,11 @@
 import ExtensionIcon from '@mui/icons-material/Extension';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Alert, Box, Button, Card, CardContent, Chip, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, Chip, Stack, Switch, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
+import { BranchModulePolicy, matchesModule } from './BranchModulePolicy';
 import type { AccountModule } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtMoneyWhole } from '../../lib/format';
@@ -53,11 +54,37 @@ const label = (key: string) => MODULE_LABEL[key as ModuleKey] ?? key;
  */
 export function ModulesPage() {
   const { data: access } = useAccess();
+  const { accountId, view } = useSession();
+  const [params] = useSearchParams();
+  const [scope, setScope] = useState<'account' | 'branch'>(params.get('sube') ? 'branch' : 'account');
+  const [locked, setLocked] = useState(false);
+  const manage = can(access, 'ACCOUNT_MANAGE') && !view;
+  return (
+    <>
+      <PageHeader title="Modüller" subtitle="Hesap genelindeki modülleri yönetin veya seçtiğiniz şubelerde kullanımı sınırlayın."
+        action={manage && <Button component={RouterLink} to="/panel/market" variant="outlined">Marketi aç</Button>} />
+      {manage && (
+        <Tabs aria-label="Modül kapsamı" value={scope} onChange={(_, value) => setScope(value)}
+          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tab value="account" label="Hesap geneli" disabled={locked} />
+          <Tab value="branch" label="Şube ayarları" />
+        </Tabs>
+      )}
+      {manage && scope === 'branch'
+        ? <BranchModulePolicy key={accountId} lockScope={setLocked} />
+        : <AccountModules />}
+    </>
+  );
+}
+
+function AccountModules() {
+  const { data: access } = useAccess();
   const modules = useModules();
-  const { api } = useSession();
+  const { api, view } = useSession();
+  const [term, setTerm] = useState('');
   const qc = useQueryClient();
   const [confirmOff, setConfirmOff] = useState<AccountModule | null>(null);
-  const canManage = can(access, 'ACCOUNT_MANAGE');
+  const canManage = !view && can(access, 'ACCOUNT_MANAGE');
   const isOwner = !!access?.role.isOwner;
   // Menüdeki "Paketinizde yok · Ekle" buraya ?modul=<anahtar> ile gelir.
   const [search, setSearch] = useSearchParams();
@@ -97,11 +124,12 @@ export function ModulesPage() {
   const trial = all.some((m) => m.basis === 'TRIAL');
   const subscribed = all.some((m) => m.basis === 'SUBSCRIPTION');
   const counts = MODULE_CATEGORIES.map((c) => ({ ...c, count: all.filter((m) => m.category === c.key).length })).filter((c) => c.count > 0);
-  const list = category ? all.filter((m) => m.category === category.key) : all;
+  const list = all.filter(m => (!category || m.category === category.key) &&
+    matchesModule(term, m.label, m.key, m.description, m.categoryLabel ?? ''));
 
   return (
     <>
-      <PageHeader title="Modüller" subtitle="Ayarlar › Modüller. İşletmenize göre ek özellikleri seçin; her modül şube başına ayrı ücretlendirilir." />
+      <TextField size="small" fullWidth label="Modül ara" value={term} onChange={e => setTerm(e.target.value)} sx={{ mb: 2 }} />
       {trial && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Deneme süresince bütün modülleri ücretsiz deneyebilirsiniz. Abone olurken hangilerini tutacağınızı seçersiniz; seçmedikleriniz kilitlenir, ayarları
@@ -124,9 +152,9 @@ export function ModulesPage() {
         <EmptyState title="Açılabilecek modül yok" />
       ) : !list.length ? (
         <EmptyState
-          title={`${category?.label ?? 'Bu'} kategorisinde modül yok`}
+          title={term ? 'Aramaya uygun modül yok.' : `${category?.label ?? 'Bu'} kategorisinde modül yok`}
           action={
-            <Button variant="outlined" onClick={() => pickCategory(null)}>
+            <Button variant="outlined" onClick={() => { setTerm(''); pickCategory(null); }}>
               Bütün modülleri göster
             </Button>
           }

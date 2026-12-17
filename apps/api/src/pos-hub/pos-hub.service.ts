@@ -320,7 +320,7 @@ export class PosHubService {
     return this.db.run(access, async (tx) => {
       const b = await branchDay(tx, dto.branchId);
       if (!b || b.businessId !== dto.businessId) throw new BadRequestException('Şube bu işletmeye ait değil.');
-      return { ...parsed, tz: b.tz };
+      return { ...parsed, tz: b.tz, dayShift: b.shift };
     });
   }
 
@@ -342,18 +342,28 @@ export class PosHubService {
       const b = await tx.branch.findUnique({ where: { id: dto.branchId }, select: { businessId: true, archivedAt: true, business: { select: { archivedAt: true } } } });
       if (!b || b.businessId !== dto.businessId || b.business.archivedAt) throw new BadRequestException('Şube bu işletmeye ait değil.');
       if (b.archivedAt) throw new BadRequestException('Arşivlenmiş şubeye kasa bağlanamaz.');
+      let boundaries: { timeZone: string; dayShift: number } | undefined;
       if (adapter.key === 'GOPOS') {
+        const target = await branchDay(tx, dto.branchId);
+        if (!target || zonedInstant(addDays(config.endDate, 1), target.shift, target.tz) > new Date())
+          throw new BadRequestException('Yalnızca kapanmış iş günlerini seçin.');
+        boundaries = { timeZone: target.tz, dayShift: target.shift };
         // Fiş tekilliği kaynak bazında. Aynı şubeyi çakışan iki kaynakla saymayalım.
         const lock = access.accountId + ':gopos:' + config.storeGoId;
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`);
         const previous = await tx.salesSource.findMany({
           where: { accountId: access.accountId, adapter: 'GOPOS', config: { path: ['storeGoId'], equals: config.storeGoId } },
-          select: { config: true },
+          select: { config: true, syncState: true },
         });
         for (const row of previous) {
           const range = row.config as Record<string, string>;
           if (range.startDate <= config.endDate && range.endDate >= config.startDate)
             throw new BadRequestException('Bu GoPOS şubesi için tarih aralığı mevcut aktarımla çakışıyor. Mevcut kaynaktan devam edin.');
+          if (addDays(range.endDate, 1) === config.startDate || addDays(config.endDate, 1) === range.startDate) {
+            const saved = syncStateOf(row.syncState).adapter as { timeZone?: string; dayShift?: number } | undefined;
+            if ((saved?.dayShift ?? 0) !== target.shift || (saved?.timeZone ?? target.tz) !== target.tz)
+              throw new BadRequestException('Bitişik GoPOS dönemlerinde aynı iş günü sınırını ve saat dilimini kullanın.');
+          }
         }
       }
       const id = randomUUID();
@@ -374,6 +384,7 @@ export class PosHubService {
           adapter: adapter.key,
           config: config as unknown as Prisma.InputJsonValue,
           secretEnc,
+          ...(boundaries ? { syncState: { adapter: boundaries } } : {}),
           syncEveryMinutes: dto.syncEveryMinutes ?? 15,
           nextSyncAt: new Date(),
           staleAfterMinutes: adapter.key === 'GOPOS' ? null : DEFAULT_PULL_STALE_MINUTES,

@@ -184,6 +184,15 @@ describe('iyzico sağlayıcısı', () => {
     expect(await p.completeReturn({})).toBeNull();
   });
 
+  it('eksik tutar, farklı para birimi veya bilinmeyen durum ödemeyi kesinleştirmez', async () => {
+    const { p } = provider([
+      retrieveResponse({ paidPrice: undefined }),
+      retrieveResponse({ currency: 'EUR' }),
+      retrieveResponse({ paymentStatus: 'WAITING' }),
+    ]);
+    for (let i = 0; i < 3; i++) expect(await p.completeReturn({ token: 'tok-12345678' })).toBe('PENDING');
+  });
+
   it('dönüş: reddedilen, 3D bekleyen, incelemedeki ve imzası bozuk sonuç', async () => {
     const { p } = provider([
       retrieveResponse({ paymentStatus: 'FAILURE', errorMessage: 'Kart limiti yetersiz' }),

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { CreditHeader, useSetupWallet } from './SetupWallet';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { ErrorAlert } from '../../../components/common';
@@ -7,7 +7,7 @@ import { kurusOf, tlInput } from '../../../lib/finance';
 import type { MenuAdmin } from '../../../lib/pos';
 import { POS_MENU_INVALIDATE, POS_PATHS, TAX_CHOICES } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
-import { useSession } from '../../../lib/session';
+
 import { SetupSource } from './SetupSource';
 import { SetupStudio } from './SetupStudio';
 
@@ -19,7 +19,7 @@ const keyOf = (s: string) => s.trim().toLocaleLowerCase('tr-TR');
 const stages = ['Menüyü getir', 'Ürünleri kontrol et', 'Fotoğrafları düzenle', 'Kasayı hazırla'];
 
 export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; close(): void; initialBranch?: string | null }) {
-  const { api, accountId } = useSession();
+  const [charging, setCharging] = useState(false);
   const branches = menu.branches.filter(b => b.editable);
   const [branchId, branch] = useState(branches.find(b => b.id === initialBranch)?.id ?? (branches.length === 1 ? branches[0].id : ''));
   const [step, go] = useState(0);
@@ -31,11 +31,9 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
   const [page, paginate] = useState(0);
   const size = 10;
   const root = '/pos/onboarding/' + branchId;
-  const config = useQuery({
-    queryKey: ['setup-ai', accountId, branchId], enabled: !!branchId,
-    queryFn: () => api.get<{enabled: boolean}>(root + '/ai'), retry: false,
-  });
-  const enabled = config.data?.enabled === true;
+  const config = useSetupWallet(branchId);
+  const wallet = config.isError ? undefined : config.data;
+  const enabled = wallet?.enabled === true;
   const existing = menu.items.filter(i => !i.archived).map(i => ({
     id: i.id, name: i.name, category: menu.categories.find(c => c.id === i.menuCategoryId)?.name ?? '',
   }));
@@ -66,7 +64,7 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
   const exit = () => { if (!apply.isPending) step === 1 && !discard ? ask(true) : close(); };
   const saved = apply.isSuccess;
   const firstError = errors.findIndex(Boolean);
-  const busy = apply.isPending;
+  const busy = apply.isPending || charging;
   return <Dialog open fullWidth maxWidth="md" onClose={() => { if (!busy) step === 1 ? ask(true) : close(); }}>
     <DialogTitle>
       <Typography component="span" variant="overline" color="text.secondary">{menu.business.name} · Kurulum asistanı · {step + 1} / 4</Typography>
@@ -74,25 +72,22 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
     </DialogTitle>
     <DialogContent dividers>
       <Stack spacing={2}>
+        {branchId && <CreditHeader query={config} />}
         {step === 0 && <>
-          <TextField select label="Kurulum yapılacak şube" value={branchId} onChange={e => branch(e.target.value)}>
+          <TextField select disabled={busy} label="Kurulum yapılacak şube" value={branchId} onChange={e => branch(e.target.value)}>
             {branches.map(b => <MenuItem value={b.id} key={b.id}>{b.name}</MenuItem>)}
           </TextField>
           {!branches.length && <Alert severity="warning">Düzenleme yetkiniz olan bir şube gerekiyor.</Alert>}
           {branchId && <>
-            {config.isError && <ErrorAlert error={config.error} />}
-            {!config.isPending && !enabled && <Alert severity="info">
-              Bu şubede yapay zekâ kapalı. Ürünleri elle girebilir ve telefon fotoğraflarını doğrudan yükleyebilirsiniz.
-            </Alert>}
-            {import.meta.env.VITE_POS_DEMO === '1' && !enabled && (
+            {import.meta.env.VITE_POS_DEMO === '1' && !config.isPending && !enabled && (
               <Button variant="contained" onClick={() => begin([
                 {name:'Örnek kıymalı pide',category:'Pideler',description:'Kıyma, soğan ve maydanoz',price:22000},
                 {name:'Örnek kaşarlı pide',category:'Pideler',description:'Kaşar peyniri ve tereyağı',price:24550},
                 {name:'Örnek yayık ayranı',category:'Soğuk içecekler',description:'30 cl',price:null},
               ], ['Bu örnek bir taslaktır. Ayranın fiyatını siz girin.'])}>Örnek pide menüsüyle dene</Button>
             )}
-            <SetupSource key={branchId} branchId={branchId} enabled={enabled} onDraft={begin} />
-            {!!existing.length && <Button variant="outlined" onClick={() => { show(existing); go(2); }}>Mevcut ürünlere fotoğraf ekle</Button>}
+            <SetupSource key={branchId} branchId={branchId} wallet={wallet} onBusy={setCharging} enabled={enabled} onDraft={begin} />
+            {!!existing.length && <Button variant="outlined" disabled={busy} onClick={() => { show(existing); go(2); }}>Mevcut ürünlere fotoğraf ekle</Button>}
           </>}
         </>}
         {step === 1 && <>
@@ -133,7 +128,7 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
         </>}
         {step === 2 && <>
           {saved && <Alert severity="success">{studio.length} ürün kaydedildi. Fotoğrafları şimdi veya daha sonra ekleyebilirsiniz.</Alert>}
-          <SetupStudio branchId={branchId} items={studio} enabled={enabled}/>
+          <SetupStudio branchId={branchId} items={studio} wallet={wallet} onBusy={setCharging} enabled={enabled && !wallet?.demo}/>
         </>}
         {step === 3 && <>
           <Alert severity="info">Kasada fiyat ve ürünleri kontrol edin. Menü için yayın ayarlarını ve şube görünürlüğünü gözden geçirin.</Alert>
@@ -146,7 +141,7 @@ export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; c
       <Button disabled={busy} onClick={exit}>{discard ? 'Taslağı sil ve kapat' : 'Kapat'}</Button>
       {step === 1 && <Button variant="contained" disabled={!approved || firstError>=0 || !rows.length || busy || rows.length>500}
         onClick={() => apply.mutate(undefined,{onSuccess: result => { show(result.items); go(2); ask(false); }})}>{busy ? 'Kaydediliyor…' : rows.length+' ürünü kaydet'}</Button>}
-      {step === 2 && <Button variant="contained" onClick={() => go(3)}>Kuruluma devam et</Button>}
+      {step === 2 && <Button variant="contained" disabled={busy} onClick={() => go(3)}>Kuruluma devam et</Button>}
     </DialogActions>
   </Dialog>;
 }

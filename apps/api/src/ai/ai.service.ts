@@ -24,7 +24,7 @@ import { CsvColumn } from '../reports/csv';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
-import { AiFeatureKey, balanceOf, chargeCredits, ensureMonthlyGrant, FEATURE_LABEL, KIND_LABEL, memberUsage } from './ai-ledger';
+import { AiFeatureKey, balanceOf, chargeCredits, ensureMonthlyGrant, FEATURE_LABEL, KIND_LABEL, memberUsage, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
 import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
 import { completionCredits, shouldWarn } from './credits';
@@ -205,7 +205,9 @@ export class AiService {
     const model = this.resolveModel(undefined, settings.modelOrder);
     const out = await work(model);
     const credits = await this.db.run(access, async (tx) => {
-      const bal = await balanceOf(tx, now, settings.warnPercent);
+      await walletLock(tx, access.accountId);
+      const now = this.now();
+      const bal = await this.credit(tx, access.accountId, settings, now);
       const spent = await chargeCredits(tx, {
         accountId: access.accountId,
         membershipId: access.membershipId,
@@ -412,13 +414,15 @@ export class AiService {
     }
 
     return this.db.run(access, async (tx) => {
+      if (reply.credits > 0) await walletLock(tx, access.accountId);
+      const now = this.now();
       await this.purgeOld(tx, now);
       const conv = dto.conversationId
         ? await tx.aiConversation.findUniqueOrThrow({ where: { id: dto.conversationId } })
         : await tx.aiConversation.create({ data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), lastMessageAt: now } });
       let spent = 0;
       if (reply.credits > 0) {
-        const bal = await balanceOf(tx, now, settings.warnPercent);
+        const bal = await this.credit(tx, access.accountId, settings, now);
         spent = await chargeCredits(tx, {
           accountId: access.accountId,
           membershipId: access.membershipId,

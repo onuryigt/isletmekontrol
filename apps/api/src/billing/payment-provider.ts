@@ -97,6 +97,8 @@ export interface PaymentProvider {
   parseEvent(headers: Record<string, string | string[] | undefined>, body: unknown): Promise<PaymentEvent | 'IGNORED' | null>;
   /** Sağlayıcının ödeme sayfasından dönüşte gönderdiği sonucu doğrular. */
   completeReturn?(body: unknown): Promise<ReturnOutcome>;
+  /** Yeni bir tahsilat başlatmadan bekleyen ödeme sayfasının kesin sonucunu sorgular. */
+  retrieveCheckout?(token: string): Promise<ReturnOutcome>;
   /** Kart doğrulaması için çekilen tutarı iade eder. */
   cancelCharge?(providerRef: string, req: { accountId: string; reference: string; ip?: string }): Promise<boolean>;
   /** Kayıtlı kartı sağlayıcıdan siler. */

@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import type { AuditAction } from '../audit/audit';
 import { AuditService } from '../audit/audit.service';
 import { AllowWhenReadOnly, CurrentAccess, OwnerOnly, Public, RequireVerifiedEmail } from '../common/decorators';
+import { RateLimit } from '../common/rate-limit';
 import { legalInfo } from '../legal/legal';
 import { BillingService } from './billing.service';
 import { BillingProfileDto, ChangeBranchesDto, ChangeModulesDto, ChangePeriodDto, CheckoutDto, QuoteQuery } from './dto';
@@ -56,10 +57,21 @@ export class BillingController {
   @AllowWhenReadOnly()
   @HttpCode(200)
   @RequireVerifiedEmail()
+  @RateLimit({ name: 'billing-discount', limit: 20, windowSec: 60, by: ['ip'] })
+  @Post('billing/discount-quote')
+  discountQuote(@CurrentAccess() access: Access, @Body() dto: CheckoutDto) {
+    return this.billing.discountQuote(access, dto);
+  }
+
+  @OwnerOnly()
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @RequireVerifiedEmail()
+  @RateLimit({ name: 'billing-checkout', limit: 15, windowSec: 60, by: ['ip'] })
   @Post('billing/checkout')
   checkout(@CurrentAccess() access: Access, @Body() dto: CheckoutDto) {
     const modules = dto.modules ?? [];
-    return this.logged(access, 'billing.subscribed', this.billing.checkout(access, dto.branches, dto.period, undefined, modules), {
+    return this.logged(access, 'billing.subscribed', this.billing.checkout(access, dto.branches, dto.period, undefined, modules, dto.couponCode, dto.expectedTotalKurus), {
       branches: dto.branches,
       period: dto.period,
       modules,

@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import type { PrismaService } from '../../db/prisma.service';
+import { branchModuleEnabled } from '../../modules/branch-policy';
 import { appUrl } from '../../mail/mail';
 
 type ReceiptScope = { accountId: string; branchId: string; ticketId: string };
@@ -66,6 +67,7 @@ export function progress(status: string, delivery: Delivery | undefined, items: 
 export function receiptStatus(db: PrismaService, token: unknown) {
   const { accountId, branchId, ticketId } = readReceiptToken(token);
   return db.run({ accountId }, async tx => {
+    if (!await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw unavailable();
     const ticket = await tx.posTicket.findFirst({
       where: { accountId, branchId, id: ticketId, branch: { archivedAt: null, business: { archivedAt: null } } },
       select: { status: true, deliveries: { where: { accountId, branchId }, select: { status: true, kitchenAt: true } } },

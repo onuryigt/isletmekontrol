@@ -1,3 +1,4 @@
+import { marketPaused } from '../../modules/market-runtime';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import { cartOf, checkMinimum, guestActor, quote, storedCart, unavailable, valid
 import { BadRequestException, ConflictException, HttpException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { effectiveAccountState } from '../../billing/account-state';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { branchBlocks, branchModuleEnabled } from '../../modules/branch-policy';
 import { loadModuleState } from '../../modules/module-state';
 import { imageUrlOf } from '../catalog-extras';
 import { effectivePrice } from '../catalog.service';
@@ -47,6 +49,7 @@ export class QrService {
 
   private async context(tx: Tx, s: MenuScope, term?: TerminalCtx) {
     const { accountId, branchId, tableId } = s;
+    if ((!term && await marketPaused(tx, accountId, branchId, 'QR_MENU')) || !await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw new ForbiddenException('Menü yayında değil.');
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const modules = await loadModuleState(tx, accountId);
     const branch = await tx.branch.findFirst({ where: { accountId, id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true, currency: true, name: true } } } });
@@ -67,11 +70,16 @@ export class QrService {
   private businessMenu(token: string) {
     const { accountId, businessId } = readBusiness(token);
     return this.db.run({ accountId }, async tx => {
-      const rows = await tx.posDeliverySettings.findMany({
+      const published = await tx.posDeliverySettings.findMany({
         where: { accountId, branch: { accountId, businessId, archivedAt: null, business: { archivedAt: null } },
           settings: { path: ['qr', 'published'], equals: true } },
         select: { branchId: true, branch: { select: { name: true } } }, orderBy: { branch: { name: 'asc' } },
       });
+      const disabled = new Set((await branchBlocks(tx, accountId)).filter(b => b.blocked.includes('POS')).map(b => b.branchId));
+      const paused = await tx.$queryRaw<{ branchId: string }[]>`SELECT branch_id AS "branchId" FROM market_installations
+        WHERE account_id=${accountId}::uuid AND integration_key='QR_MENU' AND NOT enabled`;
+      for (const row of paused) disabled.add(row.branchId);
+      const rows = published.filter(b => !disabled.has(b.branchId));
       if (!rows.length) throw new ForbiddenException('Menü yayında değil.');
       const { branch } = await this.context(tx, { accountId, branchId: rows[0].branchId, tableId: null });
       return { name: branch.business.name, branches: rows.map(r => ({

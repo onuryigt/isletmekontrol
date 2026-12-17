@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../../api/client';
 import { bridgeChannels, type Board, type Client } from './types';
 
 interface SyncProps {
@@ -23,6 +24,7 @@ export function MarketplaceSync({ board, api, refresh, onFatal }: SyncProps) {
 
 function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 'board'> & { channel: string; label: string }) {
   const [issue, setIssue] = useState('');
+  const [uncertain, setUncertain] = useState(false);
   // Board filters and the current staff session can change while a pull is in flight.
   const handlers = useRef({ refresh, onFatal });
   handlers.current = { refresh, onFatal };
@@ -48,7 +50,19 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
       } catch (error) {
         if (stopped) return;
         if (handlers.current.onFatal(error)) stopped = true;
-        else setIssue('Siparişler alınamadı. Platform ekranını kontrol edin. Otomatik olarak tekrar denenecek.');
+        else {
+          // A failed approval response can follow an already committed ticket.
+          if (error instanceof ApiError && error.code === 'BRIDGE_APPROVAL_UNCERTAIN') {
+            setUncertain(true);
+            setIssue('');
+          } else if (error instanceof ApiError && error.code === 'BRIDGE_ORDER_CONFLICT') {
+            setIssue('Sipariş numarası aynı ancak mağaza veya içerik farklı. Platformla karşılaştırın.');
+          } else {
+            setIssue('Siparişler alınamadı. Platform ekranını kontrol edin. Otomatik olarak tekrar denenecek.');
+          }
+          try { await handlers.current.refresh(); }
+          catch (readError) { if (!stopped && handlers.current.onFatal(readError)) stopped = true; }
+        }
       } finally {
         busy = false;
         if (!stopped) timer = window.setTimeout(sync, 30_000);
@@ -67,5 +81,11 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
       document.removeEventListener('visibilitychange', sync);
     };
   }, [api, channel]);
-  return issue ? <p className="warn" role="alert">{label} · {issue}</p> : null;
+  return <>
+    {uncertain && <div className="warn" role="alert">
+      {label} · Sipariş kasaya kaydedildi. Otomatik kabul doğrulanamadı. Bekleyen siparişi işlem yapmadan önce platformla karşılaştırın. Kabul otomatik olarak tekrarlanmayacak.
+      <button type="button" onClick={() => setUncertain(false)}>Uyarıyı kapat</button>
+    </div>}
+    {issue && <p className="warn" role="alert">{label} · {issue}</p>}
+  </>;
 }

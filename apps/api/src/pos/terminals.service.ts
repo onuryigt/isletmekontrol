@@ -17,6 +17,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadBranch } from '../workforce/workplace';
+import { requirePairingBranch, requirePosBranch } from './branch-availability';
 import { DevicePairing, deviceDigest, invalidPairing } from './device-pairing';
 import { AttachDeviceDto, CreateTerminalDto, UpdateTerminalDto } from './pos.dto';
 import { sha256, TERMINAL_TOKEN_PREFIX } from './pos-auth.service';
@@ -152,6 +153,7 @@ export class PosTerminalsService {
   private async createRow(tx: Tx, access: Access, dto: CreateTerminalDto) {
     const branch = await loadBranch(tx, dto.branchId, { active: true });
     if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubeye terminal ekleme yetkiniz yok.');
+    await requirePosBranch(tx, access.accountId, branch.id);
     const name = dto.name.trim();
     const dup = await tx.posTerminal.findFirst({ where: { branchId: branch.id, revokedAt: null, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
     if (dup) throw new BadRequestException('Bu şubede aynı adlı bir terminal var.');
@@ -217,6 +219,7 @@ export class PosTerminalsService {
     return this.db.run(access, async (tx) => {
       const t = await this.load(tx, access, id);
       if (t.revokedAt) throw new BadRequestException('Bu terminal kaldırılmış.');
+      await requirePosBranch(tx, access.accountId, t.branchId);
       const pairing = await this.issueCode(tx, id);
       await audit(tx, access, { action: 'pos.terminal_pairing_code', entityType: 'PosTerminal', entityId: id, meta: { wasPaired: t.tokenHash !== null } });
       const row = await tx.posTerminal.findUniqueOrThrow({ where: { id }, include: INCLUDE });
@@ -261,10 +264,11 @@ export class PosTerminalsService {
     const hit = await this.resolvePairing(digest, true);
     return this.db.run({ accountId: hit.account_id }, async tx => {
       const row = await tx.posTerminal.findFirst({
-        where: { id: hit.terminal_id, accountId: hit.account_id, pairingCodeHash: digest, pairingExpiresAt: { gt: new Date() }, revokedAt: null },
-        select: { name: true, branch: { select: { name: true, business: { select: { name: true } } } } },
+        where: { id: hit.terminal_id, accountId: hit.account_id, pairingCodeHash: digest, pairingExpiresAt: { gt: new Date() }, revokedAt: null, branch: { archivedAt: null, business: { archivedAt: null } } },
+        select: { branchId: true, name: true, branch: { select: { name: true, business: { select: { name: true } } } } },
       });
       if (!row) throw invalidPairing();
+      await requirePairingBranch(tx, hit.account_id, row.branchId);
       return { name: row.name, branchName: row.branch.name, businessName: row.branch.business.name };
     });
   }
@@ -341,8 +345,14 @@ export class PosTerminalsService {
     return this.db.run({ accountId: hit.account_id }, async (tx) => {
       const now = new Date();
       const where = { id: hit.terminal_id, accountId: hit.account_id };
+      const target = await tx.posTerminal.findFirst({
+        where: { ...where, pairingCodeHash: digest, revokedAt: null, branch: { archivedAt: null, business: { archivedAt: null } } },
+        select: { branchId: true },
+      });
+      if (!target) throw invalidPairing();
+      await requirePairingBranch(tx, hit.account_id, target.branchId);
       const claimed = await tx.posTerminal.updateMany({
-        where: { ...where, pairingCodeHash: digest, pairingExpiresAt: { gt: now }, revokedAt: null },
+        where: { ...where, branchId: target.branchId, pairingCodeHash: digest, pairingExpiresAt: { gt: new Date() }, revokedAt: null },
         data: { tokenHash: sha256(token), tokenPrefix: token.slice(0, TERMINAL_TOKEN_PREFIX.length + 6), pairedAt: now, lastSeenAt: now, pairingCodeHash: null, pairingExpiresAt: null },
       });
       if (!claimed.count) throw invalidPairing();

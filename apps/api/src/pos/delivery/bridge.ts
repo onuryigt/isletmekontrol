@@ -13,6 +13,25 @@ const malformed = () => new BadGatewayException('Platform yanıtı doğrulanamad
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Sort object fields so differently ordered JSON is a retry. Array order, notes,
+// options and tender still matter. Store a digest rather than the source payload.
+function fingerprint(entry: Data) {
+  try {
+    const value = JSON.stringify(entry, (_key, v) => object(v)
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+    return createHash('sha256').update(value).digest('hex');
+  } catch { throw malformed(); }
+}
+
+export function assertSameOrder(stored: unknown, incoming: unknown) {
+  if (!object(stored) || !object(incoming) || stored.source !== 'bridge-v1' ||
+      stored.remoteBranch !== incoming.remoteBranch || stored.total !== incoming.total ||
+      (stored.fingerprint !== undefined && stored.fingerprint !== incoming.fingerprint)) {
+    throw new ConflictException({ statusCode: 409, code: 'BRIDGE_ORDER_CONFLICT',
+      message: 'Aynı sipariş numarası farklı mağaza veya içerikle geldi. Platformdaki siparişi karşılaştırın.' });
+  }
+}
+
 async function parseReply(response: Response) {
   if (response.status !== 200 || !response.body || !/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
     await response.body?.cancel();
@@ -100,7 +119,7 @@ export class MarketplaceBridge implements DeliveryPlatform {
         if (validateSync(order, { whitelist: true, forbidNonWhitelisted: true }).length) throw malformed();
       } catch { throw malformed(); }
       return { order, externalId, courier: fields.courier, paymentChannel: order.paymentChannel, total,
-        raw: { source: 'bridge-v1', remoteBranch: this.cfg.remoteBranch, total } };
+        raw: { source: 'bridge-v1', remoteBranch: this.cfg.remoteBranch, total, fingerprint: fingerprint(entry) } };
     });
   }
 

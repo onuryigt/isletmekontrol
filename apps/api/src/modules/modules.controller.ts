@@ -1,4 +1,11 @@
-import { Body, Controller, Get, NotFoundException, Param, Put } from '@nestjs/common';
+import { BILLING_PRICING } from '../billing/branch-limit';
+import type { PricingConfig } from '../billing/pricing';
+import { marketCatalog } from './market';
+import { loadModuleState } from './module-state';
+import { ApplyBranchBatch, branchBatch, PreviewBranchBatch } from './branch-batches';
+import { branchPolicy, branchRuntime, SetBranchPolicy } from './branch-policy';
+import { PrismaService } from '../db/prisma.service';
+import { Body, Inject, Controller, Get, Header, HttpCode, Post, ParseUUIDPipe, NotFoundException, Param, Put } from '@nestjs/common';
 import { IsBoolean } from 'class-validator';
 
 import { Access } from '../access/access';
@@ -17,7 +24,55 @@ export class SetModuleDto {
  */
 @Controller('modules')
 export class ModulesController {
-  constructor(private readonly modules: ModulesService) {}
+  constructor(
+    private readonly modules: ModulesService,
+    private readonly db: PrismaService,
+    @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
+  ) {}
+
+  @Get('market')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('ACCOUNT_MANAGE')
+  market(@CurrentAccess() access: Access) {
+    return this.db.run(access, async (tx) =>
+      marketCatalog(await loadModuleState(tx, access.accountId), this.pricing, access.isOwner));
+  }
+
+  @Post('branch-batches/preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('ACCOUNT_MANAGE')
+  previewBatch(@CurrentAccess() access: Access, @Body() dto: PreviewBranchBatch) {
+    return this.db.run(access, tx => branchBatch(tx, access, dto), { timeoutMs: 15_000 });
+  }
+
+  @Post('branch-batches/apply')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('ACCOUNT_MANAGE')
+  applyBatch(@CurrentAccess() access: Access, @Body() dto: ApplyBranchBatch) {
+    return this.db.run(access, tx => branchBatch(tx, access, dto), { timeoutMs: 15_000 });
+  }
+
+  @Get('branches/:branchId/runtime')
+  @Header('Cache-Control','no-store')
+  runtime(@CurrentAccess() access:Access,@Param('branchId',ParseUUIDPipe) id:string){
+    return this.db.run(access,tx=>branchRuntime(tx,access,id.toLowerCase()));
+  }
+
+  @Get('branches/:branchId/policy')
+  @RequirePermission('ACCOUNT_MANAGE')
+  @Header('Cache-Control','no-store')
+  policy(@CurrentAccess() access:Access,@Param('branchId',ParseUUIDPipe) id:string){
+    return this.db.run(access,tx=>branchPolicy(tx,access,id.toLowerCase()));
+  }
+
+  @Put('branches/:branchId/policy')
+  @RequirePermission('ACCOUNT_MANAGE')
+  @Header('Cache-Control','no-store')
+  updatePolicy(@CurrentAccess() access:Access,@Param('branchId',ParseUUIDPipe) id:string,@Body() dto:SetBranchPolicy){
+    return this.db.run(access,tx=>branchPolicy(tx,access,id.toLowerCase(),dto));
+  }
 
   @Get()
   list(@CurrentAccess() access: Access) {

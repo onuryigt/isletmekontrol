@@ -1,0 +1,56 @@
+import { Body, Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe, Put } from '@nestjs/common';
+import { Transform } from 'class-transformer';
+import { IsString, Length } from 'class-validator';
+import { PrismaService } from '../db/prisma.service';
+import { Edit, changeRule } from '../modules/franchise.controller';
+import { MODULES, isModuleKey } from '../modules/modules';
+import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
+import { platformAudit } from './platform-audit';
+
+class AdminChange extends Edit {
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @Length(12, 300) reason!: string;
+}
+
+@Controller('platform/accounts/:accountId/franchise')
+@PlatformOnly('ADMIN')
+export class FranchiseAdminController {
+  constructor(private readonly db: PrismaService) {}
+
+  @Get()
+  @Header('Cache-Control','no-store')
+  list(@CurrentPlatformAdmin() actor: PlatformActor, @Param('accountId', ParseUUIDPipe) accountId: string) {
+    return this.db.run({ accountId, userId: actor.userId }, async tx => {
+      const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true } });
+      if (!account) throw new NotFoundException('Hesap bulunamadı.');
+      const branches = await tx.branch.findMany({ where: { accountId, archivedAt: null, business: { archivedAt: null } },
+        select: { id: true, name: true, business: { select: { name: true } } }, orderBy: [{ name:'asc' }, { id:'asc' }] });
+      const rules = await tx.$queryRaw`SELECT branch_id AS "branchId", module, payer, approval_required AS "approvalRequired",
+        allowed, revision FROM franchise_module_rules WHERE account_id=${accountId}::uuid`;
+      await platformAudit(tx,actor.userId,{action:'franchise.viewed',accountId});
+      return { branches: branches.map(b=>({id:b.id,label:b.business.name+' / '+b.name})),
+        modules: MODULES.map(({key,label})=>({key,label})), rules };
+    });
+  }
+
+  @Put(':key')
+  @Header('Cache-Control','no-store')
+  update(@CurrentPlatformAdmin() actor: PlatformActor, @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Param('key') key: string, @Body() body: AdminChange) {
+    if (!isModuleKey(key)) throw new NotFoundException('Modül bulunamadı.');
+    const branchId = body.branchId?.toLowerCase() ?? null;
+    return this.db.run({ accountId, userId: actor.userId }, async tx => {
+      if (!await tx.account.findUnique({ where: { id: accountId }, select: { id: true } }))
+        throw new NotFoundException('Hesap bulunamadı.');
+      if (branchId && !await tx.branch.findFirst({ where:{ id: branchId, accountId, archivedAt:null, business:{archivedAt:null} }, select:{id:true} }))
+        throw new NotFoundException('Şube bulunamadı.');
+      const [previous] = await tx.$queryRaw<object[]>`SELECT payer, approval_required, allowed FROM franchise_module_rules
+        WHERE account_id=${accountId}::uuid AND module=${key} AND branch_id IS NOT DISTINCT FROM ${branchId}::uuid`;
+      await changeRule(tx, accountId, key, branchId, body.revision, body.rule);
+      await platformAudit(tx,actor.userId,{action:'franchise.updated',accountId,reason:body.reason,
+        targetType:branchId?'branch':'account',targetId:branchId??accountId,
+        meta:{key,previous:previous??null,rule:body.rule,revision:body.revision+1}});
+      return { revision:body.revision+1 };
+    });
+  }
+}

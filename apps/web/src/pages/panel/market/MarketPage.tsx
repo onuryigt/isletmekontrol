@@ -1,0 +1,194 @@
+import ApiOutlined from '@mui/icons-material/ApiOutlined';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import CallOutlined from '@mui/icons-material/CallOutlined';
+import ChevronRight from '@mui/icons-material/ChevronRight';
+import CloudSyncOutlined from '@mui/icons-material/CloudSyncOutlined';
+import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
+import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
+import LoyaltyOutlined from '@mui/icons-material/LoyaltyOutlined';
+import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined';
+import PointOfSaleOutlined from '@mui/icons-material/PointOfSaleOutlined';
+import QrCode2Outlined from '@mui/icons-material/QrCode2Outlined';
+import RestaurantOutlined from '@mui/icons-material/RestaurantOutlined';
+import Search from '@mui/icons-material/Search';
+import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined';
+import TrendingUp from '@mui/icons-material/TrendingUp';
+import { Alert, Box, Button, Card, CardActionArea, Chip, InputAdornment, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { fmtMoney } from '../../../lib/format';
+import { MODULES_PATH } from '../../../lib/modules';
+import { can } from '../../../lib/permissions';
+import { useAccountQuery } from '../../../lib/queries';
+import { useAccess, useSession } from '../../../lib/session';
+import { useSharedBranch } from '../../../lib/sharedBranch';
+import { branchLabel, enabledHere, installPath, labels, newer, plans, searchKey,
+  type Branch, type Catalog, type Entry, type Installs, type Policy } from './catalog';
+import { MarketDetails } from './MarketDetails';
+
+const icons: Record<string, typeof ApiOutlined> = {
+  POS: PointOfSaleOutlined, SALES: TrendingUp, BONUS: LoyaltyOutlined, POS_HUB: CloudSyncOutlined,
+  AI: AutoAwesomeOutlined, API_ACCESS: ApiOutlined, FINANCE: PaymentsOutlined, STOCK: Inventory2Outlined,
+  LOYALTY: LoyaltyOutlined, QR_MENU: QrCode2Outlined, ANDROID_CALLER_ID: CallOutlined,
+  GETIR: RestaurantOutlined, YEMEKSEPETI: RestaurantOutlined, TRENDYOL: RestaurantOutlined, MIGROS: RestaurantOutlined,
+  GOPOS: CloudSyncOutlined, GOPOS_CUSTOMERS: CloudSyncOutlined, LOCAL_AGENT: CloudSyncOutlined, KARDO: CloudSyncOutlined,
+};
+const tabs = { all: 'Tümü', module: 'Modüller', integration: 'Entegrasyonlar', installed: 'Kurulanlar', updates: 'Güncellemeler' };
+
+export default function MarketPage() {
+  const { accountId } = useSession();
+  return <Market key={accountId} />;
+}
+
+function Market() {
+  const { data: access } = useAccess();
+  const { view } = useSession();
+  const catalog = useAccountQuery<Catalog>('module-market', '/modules/market');
+  const list = useAccountQuery<Branch[]>('module-branches', '/me/branches?permission=ACCOUNT_MANAGE');
+  const [selected, select] = useSharedBranch(list.data);
+  const branches = list.data ?? [];
+  const branch = list.isSuccess ? branches.find(b => b.id === selected) ?? (branches.length === 1 ? branches[0] : undefined) : undefined;
+  const id = branch?.id ?? '';
+  const installs = useAccountQuery<Installs>('market-installs', installPath(id), !!id, [id]);
+  const policy = useAccountQuery<Policy>('branch-module-policy', '/modules/branches/' + id + '/policy', !!id, [id]);
+  const [term, setTerm] = useState('');
+  const [tab, setTab] = useState<keyof typeof tabs>('all');
+  const [category, setCategory] = useState('');
+  const [opened, open] = useState('');
+  if (catalog.isPending) return <Loading />;
+  if (!catalog.isSuccess) return <ErrorAlert error={catalog.error} />;
+  const data = catalog.data;
+  const items: Entry[] = [
+    ...data.modules.map(item => ({ ...item, kind: 'module' as const })),
+    ...data.integrations.map(item => ({ ...item, kind: 'integration' as const })),
+  ];
+  const current = policy.isSuccess && policy.data.branchId === id ? policy.data : undefined;
+  const snapshot = installs.isSuccess && installs.data.branchId === id ? installs.data : undefined;
+  const installed = new Map(snapshot?.items.map(row => [row.key, row]));
+  const updates = items.filter(item => item.kind === 'integration' && item.status !== 'unverified' &&
+    installed.has(item.key) && newer(item.version, installed.get(item.key)!.version));
+  const visible = items.filter(item => {
+    if (tab === 'updates') return updates.includes(item);
+    if (tab === 'installed') return item.kind === 'integration' && installed.has(item.key);
+    return tab === 'all' || tab === item.kind;
+  });
+  const categories = Array.from(new Set(visible.map(item => item.category)));
+  const matches = visible.filter(item => (!category || item.category === category) &&
+    searchKey([item.label, item.key, item.description, item.category, ...item.prerequisites].join(' ')).includes(searchKey(term.trim())));
+  const detail = items.find(item => item.key === opened);
+  const writable = !view && (access?.account.status === 'ACTIVE' || access?.account.status === 'TRIAL');
+  const loading = !!id && (policy.isFetching || installs.isFetching);
+  function status(item: Entry) {
+    if (item.kind === 'module') {
+      if (!item.entitled) return 'Paket dışı';
+      if (!item.enabled) return 'Hesapta kapalı';
+      if (current && !enabledHere(current, item.key)) return 'Şubede kapalı';
+      return item.basis ? plans[item.basis] : 'Hesapta açık';
+    }
+    const record = installed.get(item.key);
+    if (item.status === 'unverified') return labels.unverified;
+    if (updates.includes(item)) return 'Güncelleme var';
+    if (record) return record.enabled ? 'Kurulu' : 'Duraklatıldı';
+    return item.status === 'pilot' ? labels.pilot : 'Entegrasyon';
+  }
+
+  return <Stack spacing={2.5}>
+    <Stack direction={{ xs: 'column', lg: 'row' }} justifyContent="space-between" gap={2} alignItems={{ lg: 'center' }}>
+      <Box>
+        <Stack direction="row" gap={1} alignItems="center">
+          <StorefrontOutlined sx={{ fontSize: 28 }} />
+          <Typography variant="h4" component="h1" fontWeight={750}>Market</Typography>
+        </Stack>
+        <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
+          Hesabınıza modül ekleyin, şubelerinizin entegrasyonlarını yönetin.
+        </Typography>
+      </Box>
+      <Stack direction="row" gap={1} flexWrap="wrap">
+        <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button>
+        <Button component={Link} to="/panel/market/talepler">Modül talepleri</Button>
+        {can(access, 'API_MANAGE') && <Button component={Link} to="/panel/market/api" startIcon={<ApiOutlined />}>Şube API anahtarları</Button>}
+        <Button component={Link} to={MODULES_PATH} variant="outlined">Modülleri yönet</Button>
+      </Stack>
+    </Stack>
+    <Box sx={{ borderRadius: 2, bgcolor: '#112c29', color: '#f5fffb', p: { xs: 2, sm: 2.5 } }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} gap={2} alignItems={{ md: 'center' }} justifyContent="space-between">
+        <Box>
+          <Typography fontWeight={700} sx={{ color: '#88f7cd' }}>Şube kurulumları</Typography>
+          <Typography variant="body2" sx={{ mt: 0.5 }}>
+            {!id ? 'Kurulumları görmek için bir şube seçin.' : snapshot
+              ? installed.size + ' kurulum · ' + updates.length + ' güncelleme'
+              : loading ? 'Kurulumlar okunuyor…' : 'Kurulumlar doğrulanamadı.'}
+          </Typography>
+        </Box>
+        <TextField select label="Market şubesi" value={id} disabled={!branches.length}
+          onChange={e => { open(''); setCategory(''); select(e.target.value); }}
+          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} size="small"
+          sx={{ bgcolor: 'background.paper', borderRadius: 1, width: { xs: '100%', md: 330 },
+            '& .MuiInputLabel-root': { bgcolor: 'background.paper', px: 0.75, borderRadius: 0.5 } }}>
+          <option disabled value="">Şube seçin</option>
+          {branches.map(b => <option key={b.id} value={b.id}>{branchLabel(b)}</option>)}
+        </TextField>
+      </Stack>
+    </Box>
+    <ErrorAlert error={list.error ?? (id ? installs.error ?? policy.error : null)} />
+    {list.isSuccess && !branches.length && <Alert severity="info">Henüz yönetebileceğiniz bir şube yok.</Alert>}
+    {!writable && <Alert severity="info">Bu oturumda Market salt okunur.</Alert>}
+    <Box>
+      <Tabs value={tab} variant="scrollable" scrollButtons="auto" aria-label="Market bölümleri"
+        onChange={(_, next) => { setTab(next); setCategory(''); }} sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
+        {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => (
+          <Tab key={key} value={key} label={tabs[key]} disabled={(key === 'installed' || key === 'updates') && !snapshot} />
+        ))}
+      </Tabs>
+      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5}>
+        <TextField size="small" label="Markette ara" placeholder="Modül veya entegrasyon adı" type="search" value={term}
+          sx={{ flex: 1 }} onChange={e => setTerm(e.target.value)}
+          slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />
+        <TextField select label="Kategori" value={category} onChange={e => setCategory(e.target.value)}
+          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} size="small" sx={{ minWidth: 220 }}>
+          <option value="">Tüm kategoriler</option>
+          {categories.map(value => <option key={value} value={value}>{value}</option>)}
+        </TextField>
+      </Stack>
+    </Box>
+    {!matches.length && <EmptyState title={tab === 'updates' && !updates.length ? 'Listelenecek güncelleme yok.' :
+      tab === 'installed' && !installed.size ? 'Bu şubede kayıtlı kurulum yok.' : 'Aramanızla eşleşen ürün yok.'}
+      action={(!!term || !!category) && <Button onClick={() => { setTerm(''); setCategory(''); }}>Filtreleri temizle</Button>} />}
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%, 286px),1fr))', gap: 2 }}>
+      {matches.map(item => {
+        const Icon = icons[item.key] ?? ExtensionOutlined;
+        const integration = item.kind === 'integration';
+        return <Card key={item.key} variant="outlined" sx={{ display: 'flex', borderRadius: 2 }}>
+          <CardActionArea aria-label={item.label + ' ayrıntıları'} onClick={() => open(item.key)} sx={{
+            display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', p: 2,
+            minHeight: 226, gap: 1.5, overflowWrap: 'anywhere' }}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+              <Box sx={{ bgcolor: integration ? '#cef9eb' : '#e8eafc', color: integration ? '#0c5141' : '#353d83',
+                width: 44, height: 44, borderRadius: 2, display: 'grid', placeItems: 'center', flexShrink: 0 }}><Icon /></Box>
+              <Chip size="small" label={status(item)} variant="outlined"
+                color={item.status === 'unverified' || updates.includes(item) ? 'warning' : 'default'} />
+            </Stack>
+            <Box sx={{ flexGrow: 1 }}>
+              <Typography variant="caption" color="text.secondary">{item.category}</Typography>
+              <Typography component="h2" variant="h6" fontWeight={700}>{item.label}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{item.description}</Typography>
+            </Box>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+              <Typography variant="body2" fontWeight={600}>
+                {item.monthlyKurus === null ? 'Modüle dahil' : fmtMoney(item.monthlyKurus) + ' / şube / ay + KDV'}
+              </Typography>
+              <ChevronRight fontSize="small" />
+            </Stack>
+          </CardActionArea>
+        </Card>;
+      })}
+    </Box>
+    <Typography variant="caption" color="text.secondary">
+      Katalog {data.version} · Entegrasyon kurulumu sağlayıcı bağlantısını doğrulamaz. Dış hizmet ücretleri ayrıca uygulanabilir.
+    </Typography>
+    {detail && <MarketDetails key={id + detail.key} item={detail} catalog={data} branch={branch} policy={current}
+      ready={!!snapshot && !!current && !loading && !catalog.isFetching} record={installed.get(detail.key)}
+      writable={writable} close={() => open('')} />}
+  </Stack>;
+}

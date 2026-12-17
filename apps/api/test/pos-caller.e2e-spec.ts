@@ -30,6 +30,12 @@ describe('Android arayan numara bağlantısı', () => {
     const { token, deviceId, branchName } = attempts.find(r => r.status === 201)!.body;
     expect(branchName).toBeTruthy();
     expect(token).toMatch(/^ipc_/);
+    const install = '/modules/branches/' + a.branchId + '/market/installations/ANDROID_CALLER_ID';
+    await a.api.put(install).send({action:'install',version:'1.0.0',revision:0}).expect(200);
+    await a.api.put(install).send({action:'pause',revision:1}).expect(200);
+    await status(token).expect(403);
+    await device(token).send(event()).expect(403);
+    await a.api.put(install).send({action:'resume',revision:2}).expect(200);
     await status(a.terminal.deviceToken).expect(401);
     await status(token).expect('Cache-Control', /no-store/).expect(200, { deviceId, branchName });
     expect((await a.get('/inbox')).body.calls).toEqual([]);

@@ -3,7 +3,8 @@
  *
  * Bir modül, işletmenin kullanmayı seçebileceği bir özellik kümesidir.
  * Modül hesap bazında açılır veya kapanır (bir hesabın bütün işletme ve
- * şubeleri için). Modül kapalıyken ona bağlı izinler, rollerde kayıtlı
+ * şubelerine varsayılan olarak uygulanır). branch-policy.ts şube bazında
+ * ek kısıtlama getirir. Modül hesapta kapalıyken ona bağlı izinler, rollerde kayıtlı
  * olsalar bile etkisizdir: menüde görünmez, uçlar 403 `MODULE_DISABLED`
  * döner, zamanlanmış işler o hesabı atlar. Veriler silinmez; modül yeniden
  * açılınca her şey kaldığı yerden görünür.
@@ -128,7 +129,7 @@ export const MODULES = [
     label: 'Yapay zekâ asistanı',
     category: 'connections',
     description:
-      'Panelin sağından açılan asistan: "bugün kim geç kaldı", "dünkü ciro", "bekleyen onaylar", "kritik stok", "bu haftanın fazla mesaisi" gibi hazır soruları kendi yetkinizdeki veriyle yanıtlar ve her yanıtta verinin nereden geldiğini gösterir. Aylık kredi bakiyesi, kişi başı sınır ve kullanım geçmişi; ChatGPT, Claude gibi dış asistanları salt okunur bağlantı anahtarıyla (MCP) bağlama. Hazır sorular kredi harcamaz; serbest soru ve belge okuma için yapay zekâ sağlayıcısı tanımlanmış olmalı. Konuşmalar yalnızca soran kişiye görünür, 90 gün saklanır. Kapatınca konuşmalar ve kredi geçmişi silinmez, dış asistan bağlantıları çalışmaz.',
+      'Satış, stok ve ekip verileriniz hakkında hazır soruları kredi harcamadan sorun. Satış ekranı olan şubelerde yapay zekâ ile kurulum için menü fotoğraflarından ürün ve fiyat taslakları çıkarın, ürün görsellerini düzenleyin. Bu işlemler sağlayıcı ayarlarına ve şube iznine bağlıdır. Aylık krediyi tüm şubeler paylaşır. Kişi başına sınır belirleyin ve kullanımı izleyin. ChatGPT veya Claude gibi dış asistanlara salt okunur erişim verebilirsiniz. Modülü kapatınca konuşmalar ve kredi geçmişi korunur.',
     defaultEnabled: false,
     permissions: ['AI_USE', 'AI_MANAGE'],
     requires: [],

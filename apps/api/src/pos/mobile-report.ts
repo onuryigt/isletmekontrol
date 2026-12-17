@@ -53,6 +53,24 @@ export function operation(e: { type: string; amount: number | null; actorName: s
 
 export const mask = (last: string | null) => last && /^\d{4}$/.test(last) ? '•••• ' + last : null;
 
+// Keep the small mobile view on the same business day and revenue definition
+// as mobileReport, without loading any ticket, line, payment or staff detail.
+export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch, now: Date) {
+  const { id: branchId, businessId } = branch;
+  const { localFrom, localTo, from, to } = mobilePeriod(branch, { period: 'today' }, now);
+  const rows = await tx.sale.groupBy({
+    by: ['type'],
+    where: { accountId, businessId, branchId, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: { gte: from, lt: to } },
+    _count: true,
+    _sum: { total: true, nonRevenueTotal: true },
+  });
+  const revenue = sum(rows, row => net({
+    type: row.type, total: row._sum.total ?? 0, nonRevenueTotal: row._sum.nonRevenueTotal ?? 0,
+  }));
+  const receipts = rows.find(row => row.type === 'SALE')?._count ?? 0;
+  return { accountId, branchId, businessId, localFrom, localTo, revenue, receipts };
+}
+
 /** Satış kapanışa, kayıp işleme, paket siparişe, tahsilat ödeme zamanına göre sayılır. */
 export async function mobileReport(tx: Tx, accountId: string, branchId: string, dates: ReturnType<typeof mobilePeriod>, showCost: boolean) {
   const scope = { accountId, branchId };

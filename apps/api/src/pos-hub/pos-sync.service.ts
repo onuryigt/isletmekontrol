@@ -1,3 +1,4 @@
+import { marketPaused } from '../modules/market-runtime';
 /**
  * Kasa bağlantı merkezinin arka plan işleri (34. aşama):
  *
@@ -20,6 +21,7 @@ import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { businessClock, businessDayShift } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { branchBlocks, branchModuleEnabled } from '../modules/branch-policy';
 import { isModuleEnabled } from '../modules/module-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
@@ -56,6 +58,17 @@ export interface SyncOutcome {
   error?: string;
 }
 
+async function pullEnabled(tx: Tx, accountId: string, branchId: string, adapter: string | null) {
+  if (!await branchModuleEnabled(tx, accountId, branchId, 'POS_HUB')) return false;
+  if (adapter !== 'GOPOS' && adapter !== 'KARDO') return true;
+  return !await marketPaused(tx, accountId, branchId, adapter);
+}
+
+async function blockedBranches(tx: Tx, accountId: string) {
+  const blocks = await branchBlocks(tx, accountId);
+  return new Set(blocks.filter((row) => row.blocked.includes('POS_HUB')).map((row) => row.branchId));
+}
+
 async function recipientsForSource(tx: Tx, accountId: string, s: { businessId: string; branchId: string | null }) {
   const all = await memberAccesses(tx, accountId);
   return all.filter((a) => a.moduleEnabled('POS_HUB') && coversSource(a, s)).map((a) => a.membershipId);
@@ -87,11 +100,11 @@ export class PosSyncService {
   }
 
   /** Kaydedilmeden önce bağlantıyı dener (yalnızca okuma). */
-  async testDraft(adapter: PullAdapter<any, any>, config: unknown, secret: unknown, timeZone: string) {
+  async testDraft(adapter: PullAdapter<any, any>, config: unknown, secret: unknown, timeZone: string, dayShift = 0) {
     return adapter.test({
       sourceId: '00000000-0000-0000-0000-000000000000',
       branchId: '00000000-0000-0000-0000-000000000000',
-      timeZone,
+      timeZone, dayShift,
       config,
       secret,
       state: null,
@@ -106,10 +119,14 @@ export class PosSyncService {
     const loaded = await this.load(accountId, sourceId);
     if (!loaded) throw new AdapterError('Bu kaynak kasadan çekme bağlantısı değil.', 'CONFIG');
     const { adapter, config, secret, tz } = loaded;
-    const res = await adapter.test({ sourceId, branchId: loaded.branchId, timeZone: tz, config, secret, state: null, now: new Date(), fetch: this.fetchImpl, known: async () => new Map() });
+    const res = await adapter.test({ sourceId, branchId: loaded.branchId, timeZone: tz, dayShift: loaded.dayShift, config, secret, state: null, now: new Date(), fetch: this.fetchImpl, known: async () => new Map() });
     if (res.secret) {
       const sealed = sealConnectionSecret(sourceId, res.secret);
-      await this.db.run({ accountId }, (tx) => tx.salesSource.update({ where: { id: sourceId }, data: { secretEnc: sealed } }));
+      await this.db.run({ accountId }, async (tx) => {
+        if (await pullEnabled(tx, accountId, loaded.branchId, loaded.source.adapter)) {
+          await tx.salesSource.update({ where: { id: sourceId }, data: { secretEnc: sealed } });
+        }
+      });
     }
     return { message: res.message, branches: res.branches ?? null, requests: res.requests };
   }
@@ -118,9 +135,10 @@ export class PosSyncService {
     return this.db.run({ accountId }, async (tx) => {
       const s = await tx.salesSource.findUnique({
         where: { id: sourceId },
-        include: { branch: { select: { timezone: true, archivedAt: true } }, business: { select: { timezone: true, currency: true, archivedAt: true } } },
+        include: { branch: { select: { timezone: true, archivedAt: true, salesTarget: { select: { openHour: true, closeHour: true } } } }, business: { select: { timezone: true, currency: true, archivedAt: true } } },
       });
       if (!s || s.archivedAt || s.kind !== 'PULL' || !s.branchId || !s.secretEnc) return null;
+      if (!(await pullEnabled(tx, accountId, s.branchId, s.adapter))) return null;
       const adapter = getAdapter(s.adapter);
       if (!adapter) return null;
       const config = adapter.parseConfig(s.config);
@@ -132,6 +150,7 @@ export class PosSyncService {
         secret,
         branchId: s.branchId,
         tz: s.branch?.timezone ?? s.business.timezone,
+        dayShift: s.branch?.salesTarget ? businessDayShift(s.branch.salesTarget) : 0,
         archived: !!(s.branch?.archivedAt || s.business.archivedAt),
       };
     });
@@ -160,6 +179,7 @@ export class PosSyncService {
           sourceId,
           branchId: loaded.branchId,
           timeZone: tz,
+          dayShift: loaded.dayShift,
           config,
           secret,
           state: (st.adapter as Json | undefined) ?? null,
@@ -180,6 +200,8 @@ export class PosSyncService {
       return this.db.run(
         { accountId },
         async (tx) => {
+          // Dış istek sürerken şube aktarımı kapatılmışsa imleci de ilerletme.
+          if (!(await pullEnabled(tx, accountId, loaded.branchId, loaded.source.adapter))) return { sourceId, status: 'SKIPPED' as const };
           const written = res.sales.length
             ? await upsert(tx, { accountId, businessId: source.businessId, sourceId, currency: loaded!.source.business.currency }, res.sales)
             : { created: 0, updated: 0, watch: { createdIds: [], cancelledIds: [] } };
@@ -252,9 +274,10 @@ export class PosSyncService {
     return this.db.run({ accountId }, async (tx) => {
       const s = await tx.salesSource.findUnique({
         where: { id: sourceId },
-        select: { id: true, name: true, businessId: true, branchId: true, syncEveryMinutes: true, syncFailures: true, syncState: true, branch: { select: { name: true } } },
+        select: { id: true, name: true, businessId: true, adapter: true, branchId: true, syncEveryMinutes: true, syncFailures: true, syncState: true, branch: { select: { name: true } } },
       });
       if (!s) return { sourceId, status: 'FAILED' as const, error: err.message };
+      if (s.branchId && !(await pullEnabled(tx, accountId, s.branchId, s.adapter))) return { sourceId, status: 'SKIPPED' as const };
       const failures = s.syncFailures + 1;
       const backoff = err.retryAfterSec ? Math.ceil(err.retryAfterSec / 60) : Math.min(s.syncEveryMinutes * 2 ** Math.min(failures, 10), MAX_BACKOFF_MIN);
       const st = syncStateOf(s.syncState);
@@ -330,12 +353,13 @@ export class PosSyncService {
   private dueSources(accountId: string, now: Date) {
     return this.db.run({ accountId }, async (tx) => {
       if (!(await this.accountActive(tx, accountId, now))) return [];
+      const blocked = await blockedBranches(tx, accountId);
       const rows = await tx.salesSource.findMany({
         where: { kind: 'PULL', archivedAt: null, nextSyncAt: { lte: now }, branch: { archivedAt: null }, business: { archivedAt: null } },
-        select: { id: true, syncState: true, pausedAt: true },
+        select: { id: true, branchId: true, syncState: true, pausedAt: true },
         orderBy: { nextSyncAt: 'asc' },
       });
-      return rows.filter((r) => !r.pausedAt && !syncStateOf(r.syncState).paused).map((r) => r.id);
+      return rows.filter((r) => r.branchId && !blocked.has(r.branchId) && !r.pausedAt && !syncStateOf(r.syncState).paused).map((r) => r.id);
     });
   }
 
@@ -347,6 +371,8 @@ export class PosSyncService {
         const res = { stale: 0, down: 0, agentsDown: 0, zMismatches: 0 };
         if (!(await this.accountActive(tx, accountId, now))) return res;
 
+        const blocked = await blockedBranches(tx, accountId);
+
         // 1) Tazelik
         const sources = await tx.salesSource.findMany({
           where: { archivedAt: null, staleAfterMinutes: { not: null }, staleNotifiedAt: null, business: { archivedAt: null } },
@@ -356,7 +382,7 @@ export class PosSyncService {
           },
         });
         for (const s of sources) {
-          if (s.branch?.archivedAt) continue;
+          if (s.branch?.archivedAt || (s.branchId && blocked.has(s.branchId))) continue;
           if (s.pausedAt || (s.kind === 'PULL' && syncStateOf(s.syncState).paused)) continue;
           const since = s.lastDataAt ?? s.createdAt;
           const silentMin = (now.getTime() - since.getTime()) / 60_000;
@@ -392,7 +418,7 @@ export class PosSyncService {
           },
         });
         for (const s of downs) {
-          if (s.branch?.archivedAt) continue;
+          if (s.branch?.archivedAt || (s.branchId && blocked.has(s.branchId))) continue;
           if (s.kind === 'PULL' && syncStateOf(s.syncState).paused) continue;
           const since = s.lastDataAt ?? s.createdAt;
           const silentMin = (now.getTime() - since.getTime()) / 60_000;
@@ -427,6 +453,7 @@ export class PosSyncService {
           include: { source: { select: { id: true, name: true, businessId: true, branchId: true } }, key: { select: { branch: { select: { name: true, archivedAt: true } } } } },
         });
         for (const a of agents) {
+          if (blocked.has(a.branchId)) continue;
           await tx.posAgent.update({ where: { id: a.id }, data: { downNotifiedAt: now } });
           if (a.key.branch.archivedAt) continue;
           await this.notifications.notify(tx, accountId, {
@@ -452,7 +479,7 @@ export class PosSyncService {
           select: { branchId: true, businessDate: true, sourceId: true },
         });
         const groups = new Map<string, { branchId: string; businessDate: Date; sourceId: string | null }>();
-        for (const c of closes) groups.set(`${c.branchId}|${c.businessDate.toISOString()}|${c.sourceId ?? ''}`, c);
+        for (const c of closes) if (!blocked.has(c.branchId)) groups.set(`${c.branchId}|${c.businessDate.toISOString()}|${c.sourceId ?? ''}`, c);
         for (const g of groups.values()) {
           const b = await tx.branch.findUnique({
             where: { id: g.branchId },

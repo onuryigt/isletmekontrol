@@ -63,8 +63,44 @@ describe('GoPOS history', () => {
     const preview = await adapter.test(ctx);
     expect(ctx.fetch.mock.calls[0][1]?.body).toBe('[]');
     expect(preview.message).toContain('3 adisyon, net 0.00 TL');
+    expect(preview.message).toContain('1 satış (235.30 TL), 1 iade (235.30 TL), 1 iptal');
     expect(preview.requests).toBe(2);
     await expect(adapter.test(context({ success: true, catalog: [] }))).rejects.toMatchObject({ code: 'PACKAGE' });
+  });
+
+  test('uses the same overnight shift as Z reconciliation for preview and each resumed day', async () => {
+    const dayShift = 120;
+    const late = { ...sale, closedAt: '2025-10-02T01:59:59+03:00' };
+    const boundary = { ...sale, id: 121, closedAt: '2025-10-02T02:00:00+03:00' };
+    const ctx = { ...context(response([late, boundary])), dayShift };
+    ctx.fetch.mockResolvedValueOnce(Response.json({ success: true, catalog: names.map(name => ({ name })) }));
+    const preview = await adapter.test(ctx);
+    expect(preview.message).toContain('1 adisyon, net 235.30 TL');
+    expect(preview.message).toContain('02:00 (Europe/Istanbul)');
+    const result = await adapter.pull(ctx);
+    expect(result.sales.map(r => r.externalId)).toEqual(['gopos:branch-A:120']);
+    expect(ctx.fetch.mock.calls[1][1]?.body).toEqual(ctx.fetch.mock.calls[2][1]?.body);
+    const [order] = JSON.parse(String(ctx.fetch.mock.calls[2][1]?.body));
+    expect(order.parameters).toEqual({ startDate: '2025-09-30T23:00:00.000Z', endDate: '2025-10-01T23:00:00.000Z' });
+    const next = { ...context(response([boundary])), state: result.state, dayShift };
+    await expect(adapter.pull({ ...next, dayShift: 0 })).rejects.toMatchObject({ code: 'CONFIG' });
+    await expect(adapter.pull({ ...next, timeZone: 'UTC' })).rejects.toMatchObject({ code: 'CONFIG' });
+    expect(next.fetch).not.toHaveBeenCalled();
+    expect((await adapter.pull(next)).sales.map(r => r.externalId)).toEqual(['gopos:branch-A:121']);
+  });
+
+  test('an overnight workday remains open past midnight until the configured closing hour', async () => {
+    const ctx = { ...context(response([])), dayShift: 120, now: new Date('2025-10-03T01:59:59+03:00') };
+    await expect(adapter.pull(ctx)).rejects.toMatchObject({ code: 'CONFIG' });
+    expect(ctx.fetch).not.toHaveBeenCalled();
+    await expect(adapter.pull({ ...ctx, now: new Date('2025-10-03T02:00:00+03:00') })).resolves.toMatchObject({ done: false });
+  });
+
+  test('never passes non-mobile phone data as a loyalty plaintext identifier', async () => {
+    const data = response(['02120000000', 'ABCD1234', 5000000000, '+90 (500) 000 00 00']
+      .map((customerPhone, i) => ({ ...sale, id: i + 1, customerPhone })));
+    const result = await adapter.pull(context(data));
+    expect(result.sales.map(s => s.customer)).toEqual([null, null, '905000000000', '905000000000']);
   });
 
   test('halts on wrong branch, an open day, partial failures, invalid money or unsupported shapes', async () => {

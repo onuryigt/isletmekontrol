@@ -1,3 +1,4 @@
+import { marketPaused } from '../../modules/market-runtime';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Headers, NotFoundException, Param, ParseUUIDPipe, Post, UnauthorizedException } from '@nestjs/common';
 import { IsISO8601, IsString, IsUUID, Length, Matches } from 'class-validator';
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
@@ -9,6 +10,7 @@ import { RateLimit } from '../../common/rate-limit';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { loadModuleState } from '../../modules/module-state';
 import { sealConnectionSecret } from '../../pos-hub/secret';
+import { requirePosBranch } from '../branch-availability';
 import { sha256 } from '../pos-auth.service';
 import { phoneOf } from './customers';
 import { connectionId, DeliveryDrivers, type Scope } from './drivers';
@@ -25,6 +27,9 @@ function codeHash(code: string) {
 }
 
 async function checkPhone(tx: Tx, s: Scope) {
+  await requirePosBranch(tx, s.accountId, s.branchId);
+  if (await marketPaused(tx, s.accountId, s.branchId, 'ANDROID_CALLER_ID'))
+    throw new ForbiddenException('Android Caller ID bu şubede Market üzerinden duraklatıldı.');
   if (!(await settings(tx, s, true)).branch.phone) throw new ForbiddenException('Telefon siparişi kapalı.');
 }
 

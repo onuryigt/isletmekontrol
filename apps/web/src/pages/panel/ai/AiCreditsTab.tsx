@@ -40,6 +40,7 @@ import {
 import { saveBlob } from '../../../lib/download';
 import { addDays, dayKey, fmtDateTime } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { AiPackage } from './AiPackage';
 
 type Preset = 'bu-ay' | 'gecen-ay' | 'son-30' | 'son-90' | 'ozel';
 const PRESETS: { key: Preset; label: string }[] = [
@@ -137,6 +138,10 @@ export function AiCreditsTab() {
         </Grid>
       </Grid>
 
+      <AiPackage usage />
+      {!!b.reserved && <Typography role="status" variant="body2">
+        Devam eden işlemler için {fmtCredits(b.reserved)} ayrıldı. Kalan kredi bu tutar düşüldükten sonraki bakiyedir.
+      </Typography>}
       <SectionCard
         title="Kullanım geçmişi"
         subtitle="Her kredi hareketi: aylık yükleme, kullanım, düzeltme ve ay sonunda düşen kredi."
@@ -184,6 +189,8 @@ export function AiCreditsTab() {
           </TextField>
           <TextField select size="small" label="Kullanan" value={params.get('kisi') ?? ''} onChange={(e) => set({ kisi: e.target.value })} sx={{ minWidth: 170 }}>
             <MenuItem value="">Herkes</MenuItem>
+            {filter.membershipId && !u?.people.some(p => p.id === filter.membershipId) &&
+              <MenuItem value={filter.membershipId}>Seçili kişi</MenuItem>}
             {(u?.people ?? []).map((p) => (
               <MenuItem key={p.id} value={p.id}>
                 {p.name}
@@ -276,7 +283,7 @@ export function AiCreditsTab() {
                   {u.byPerson.map((p) => (
                     <TableRow key={p.membershipId}>
                       <TableCell>{p.personName}</TableCell>
-                      <TableCell align="right">{p.count} soru</TableCell>
+                      <TableCell align="right">{p.count} işlem</TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                         {fmtCredits(p.credits)}
                       </TableCell>

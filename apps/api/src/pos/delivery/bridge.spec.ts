@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { sealConnectionSecret } from '../../pos-hub/secret';
-import { MarketplaceBridge, marketplaces } from './bridge';
+import { assertSameOrder, MarketplaceBridge, marketplaces } from './bridge';
 import { Connection, connectionId, DeliveryDrivers } from './drivers';
 import { OrdersService } from './orders.service';
 import type { Tx } from '../../db/prisma.service';
@@ -62,6 +62,20 @@ describe('Pazaryeri bağlantısı', () => {
     await expect(driver.pullOrders()).rejects.toThrow();
   });
 
+  it('JSON alan sırası değişirse tekrardır, mağaza veya sepet değişirse çakışmadır', async () => {
+    const reversed = Object.fromEntries(Object.entries(order).reverse());
+    const replies = [order, reversed, { ...order, paymentChannel: 'CASH' }];
+    const client = new MarketplaceBridge(config(), 'key', async () => response({ orders: [replies.shift()] }));
+    const [first] = await client.pullOrders();
+    const [retry] = await client.pullOrders();
+    const [changed] = await client.pullOrders();
+    expect(first.raw).toEqual({ source: 'bridge-v1', remoteBranch: 'A1', total: 12000, fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(() => assertSameOrder(first.raw, retry.raw)).not.toThrow();
+    expect(() => assertSameOrder(first.raw, changed.raw)).toThrow('farklı mağaza veya içerikle');
+    expect(() => assertSameOrder(first.raw, { ...retry.raw, remoteBranch: 'A2' })).toThrow('farklı mağaza veya içerikle');
+    expect(() => assertSameOrder({ source: 'bridge-v1', remoteBranch: 'A1', total: 500 }, retry.raw)).toThrow();
+  });
+
   it('aynı eylem aynı anahtarı taşır, onay başka sipariş için geçerli olmaz', async () => {
     const fn = jest.spyOn(global, 'fetch').mockResolvedValueOnce(response({ externalId: 'other', action: 'approve' }))
       .mockResolvedValueOnce(response({ externalId: 'S1', action: 'approve' }))
@@ -85,7 +99,7 @@ describe('Pazaryeri bağlantısı', () => {
   it('şube ve kanal bazında tekrarı atlar, tutar uyuşmazlığında siparişi onaylamaz', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async () => response({ orders: [order] }));
     const settings = { branch: { minimum: 0 }, platforms: { GETIR: { ...config(), autoAccept: true } } };
-    const known = jest.fn().mockResolvedValueOnce([{ externalId: 'S1' }]).mockResolvedValueOnce([]);
+    const known = jest.fn().mockResolvedValueOnce([{ externalId: 'S1', raw: {source:'bridge-v1',remoteBranch:'A1',total:12000} }]).mockResolvedValueOnce([]);
     const tx = { $executeRaw: jest.fn(), posDeliverySettings: { findFirst: async () => ({ settings }) },
       posExternalOrder: { findMany: known, findFirst: jest.fn() }, posDelivery: { findFirst: jest.fn() } } as unknown as Tx;
     const tickets = { orderLines: jest.fn().mockResolvedValue({ total: 11999 }) };

@@ -1,3 +1,4 @@
+import { CreditHeader, ModelQuote, useQuote, useSetupWallet } from './SetupWallet';
 import { Alert, Box, Button, Card, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { ApiError } from '../../../api/client';
@@ -41,11 +42,14 @@ function Guide({ branchId, checks, steps, trial, go }: GuideProps) {
   const { api } = useSession();
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState('');
-  const [consent, setConsent] = useState(false);
+  const walletQuery = useSetupWallet(branchId);
+  const wallet = walletQuery.isError ? undefined : walletQuery.data;
+  const quote = useQuote(wallet, 'guide');
+  const { consent, setConsent } = quote;
   const [answer, setAnswer] = useState<Answer>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const enabled = checks.some(c => c.key === 'ai' && c.status === 'configured');
+  const enabled = !!wallet?.enabled;
   const blocked = sensitive.test(question.normalize('NFKC')) || question.length > 400;
   const hint = localHint(checks, trial);
   const target = steps.find(step => step.keys.includes(hint.key) || step.slug === hint.key);
@@ -60,39 +64,59 @@ function Guide({ branchId, checks, steps, trial, go }: GuideProps) {
 
   async function ask() {
     if (!enabled || !open || !consent || blocked || busy) return;
+    const order = quote.begin();
+    if (!order) return;
     setBusy(true);
     setAnswer(undefined);
     setError('');
-    setConsent(false);
     try {
       const result = await api.post<Answer>('/pos/onboarding/' + encodeURIComponent(branchId) + '/ai/guide', {
-        consent: true, ...(question.trim() ? { question: question.trim() } : {}),
+        ...order.charge, ...(!wallet?.demo && question.trim() ? { question: question.trim() } : {}),
       });
       if (!result.guidance?.trim() || !Array.isArray(result.steps) || !stepsFor(result.steps, checks, steps).length) {
         throw new Error();
       }
       setAnswer(result);
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 400 ? e.message
+      setError(e instanceof ApiError && [400, 402, 403, 409].includes(e.status) ? e.message
         : e instanceof ApiError && e.status === 429 ? 'İstek sınırına ulaşıldı. Daha sonra yeniden deneyin.'
         : 'Öneri alınamadı. Yerel öneriyle kuruluma devam edebilirsiniz.');
-    } finally { setBusy(false); }
+    } finally {
+      await order.finish();
+      setBusy(false);
+    }
   }
 
   return <Card component="section" aria-label="Kurulum rehberi" sx={{ p: 2 }}>
     <Stack spacing={1.5}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1}>
+        <Box sx={{ flex: 1 }}>
+          <Typography component="h2" variant="h6" fontWeight={650}>Kurulum asistanı</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {enabled && quote.model
+              ? (wallet?.demo ? 'Örnek öneri' : quote.model.label) + ' · ' + quote.cost + (wallet?.demo ? ' deneme kredisi' : ' kredi / öneri')
+              : 'Şubenin kayıtlı ayarlarına göre ilerleyin.'}
+          </Typography>
+        </Box>
+        {enabled && <Button variant="contained" disabled={busy} aria-expanded={open} sx={{ minHeight: 44 }}
+          onClick={() => { edit(''); setOpen(!open); }}>{open ? 'Asistanı kapat' : wallet?.demo ? 'Örnek öneriyi dene' : 'Yapay zekâya sor'}</Button>}
+      </Stack>
+      <CreditHeader query={walletQuery} />
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} gap={1}>
         <Box>
-          <Typography component="h2" variant="subtitle1" fontWeight={600}>Kurulum rehberi · Yerel öneri</Typography>
+          <Typography component="h2" variant="subtitle1" fontWeight={600}>Yerel öneri</Typography>
           <Typography variant="body2">{hint.text}</Typography>
         </Box>
-        <Stack direction="row" gap={1} flexWrap="wrap" sx={{ flexShrink: 0 }}>
+        <Stack direction="row" gap={1} flexWrap="wrap">
           {target && <Button sx={{ minHeight: 44 }} onClick={() => go(target.slug)}>{target.title} adımını aç</Button>}
-          {enabled && <Button variant="outlined" disabled={busy} aria-expanded={open} sx={{ minHeight: 44 }}
-            onClick={() => { edit(''); setOpen(!open); }}>{open ? 'Asistanı kapat' : 'Yapay zekâya sor'}</Button>}
         </Stack>
       </Stack>
       {enabled && open && <Stack spacing={1.5} sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
+        {wallet?.demo ? <Typography variant="body2">Şubenin kontrol listesine göre yerel bir öneri hazırlanır.</Typography> : <>
+        <Stack direction="row" gap={1} flexWrap="wrap">
+          {['İlk satış için ne eksik?', 'Menüyü nasıl eklerim?', 'Paket servis hazır mı?'].map(prompt =>
+            <Button key={prompt} variant="outlined" disabled={busy} onClick={() => edit(prompt)}>{prompt}</Button>)}
+        </Stack>
         <TextField label="Kurulum sorusu (isteğe bağlı)" value={question} onChange={e => edit(e.target.value)}
           placeholder="Örneğin, paket servis için hangi ayarları kontrol etmeliyim?"
           multiline maxRows={4} error={blocked} disabled={busy} autoComplete="off"
@@ -101,13 +125,16 @@ function Guide({ branchId, checks, steps, trial, go }: GuideProps) {
         <Typography variant="body2" color="text.secondary">
           Soruyu boş bırakırsanız asistan sıradaki adımları önerir. Ayarları değiştiremez veya satış başlatamaz.
         </Typography>
-        <FormControlLabel control={<Checkbox disabled={busy || blocked} checked={consent} onChange={e => setConsent(e.target.checked)} />}
-          label="Sorumun ve şubedeki kurulum adımlarının durumlarının bu istek için OpenAI’a gönderilmesini onaylıyorum." />
+        </>}
+        <ModelQuote quote={quote} busy={busy} onChange={() => { setAnswer(undefined); setError(''); }} />
+        <FormControlLabel control={<Checkbox disabled={busy || blocked || !!quote.problem} checked={consent} onChange={e => setConsent(e.target.checked)} />}
+          label={wallet?.demo ? 'Yerel öneri için gösterilen deneme kredisinin kullanımını onaylıyorum.' :
+            'Sorumun ve şubenin kurulum durumunun OpenAI’a gönderilmesini ve gösterilen kredi tutarını onaylıyorum.'} />
         <Button variant="contained" sx={{ minHeight: 44, alignSelf: 'flex-start' }} onClick={() => void ask()}
           disabled={!consent || blocked || busy}>{busy ? 'Öneri hazırlanıyor…' : 'Öneri al'}</Button>
         {error && <Alert severity="warning">{error}</Alert>}
         {answer && <Box role="status" sx={{ p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
-          <Typography fontWeight={600}>Yapay zekâ önerisi</Typography>
+          <Typography fontWeight={600}>{wallet?.demo ? 'Yerel deneme önerisi' : 'Yapay zekâ önerisi'}</Typography>
           <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{answer.guidance}</Typography>
           <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
             {suggested.map((step, i) => <Button variant="outlined" key={step.slug} sx={{ minHeight: 44 }}

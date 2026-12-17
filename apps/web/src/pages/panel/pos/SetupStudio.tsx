@@ -1,3 +1,4 @@
+import { ModelQuote, type SetupWallet, useQuote } from './SetupWallet';
 import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { fitWithin, IMAGE_TYPES, MAX_IMAGE_BYTES } from '../../../lib/posCatalog';
@@ -5,7 +6,7 @@ import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 
-type SetupProps = { branchId: string; enabled: boolean; items: { id: string; name: string; category: string }[] };
+type SetupProps = { wallet?: SetupWallet; onBusy?(busy: boolean): void; branchId: string; enabled: boolean; items: { id: string; name: string; category: string }[] };
 const templates = [
   { id: 'studio', label: 'Stüdyo', position: '66.6667% 85%', filter: 'brightness(1.12) saturate(.78)' },
   { id: 'natural', label: 'Gün ışığı', position: '0% 85%', filter: 'none' },
@@ -49,17 +50,18 @@ function jpegBlob(url: string) {
 }
 
 export function SetupStudio(props: SetupProps) {
-  return <Studio key={props.branchId + ':' + props.enabled} {...props} />;
+  return <Studio key={props.branchId} {...props} />;
 }
 
-function Studio({ branchId, items, enabled }: SetupProps) {
+function Studio({ branchId, items, enabled, wallet, onBusy }: SetupProps) {
   const { api } = useSession();
   const [selected, select] = useState('');
   const item = items.find(i => i.id === selected);
   const [source, setSource] = useState('');
   const [result, setResult] = useState('');
   const [style, setStyle] = useState<Style>('studio');
-  const [consent, setConsent] = useState(false);
+  const quote = useQuote(wallet, 'style');
+  const { consent, setConsent } = quote;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
@@ -90,17 +92,24 @@ function Studio({ branchId, items, enabled }: SetupProps) {
 
   async function generate() {
     if (!item || !source || !enabled || !consent || busy) return;
+    const order = quote.begin();
+    if (!order) return;
+    onBusy?.(true);
     setError('');
     setBusy('Ön izleme hazırlanıyor…');
     try {
       const { image } = await api.post<{ image: string }>('/pos/onboarding/' + encodeURIComponent(branchId) + '/ai/style', {
-        image: source, name: item.name.slice(0, 100), consent: true, style,
+        image: source, name: item.name.slice(0, 100), ...order.charge, style,
       });
       jpegBlob(image);
       setResult(image);
     } catch {
       setError('Ön izleme hazırlanamadı. Tekrar deneyebilir veya kendi fotoğrafınızı kaydedebilirsiniz.');
-    } finally { setBusy(''); }
+    } finally {
+      await order.finish();
+      setBusy('');
+      onBusy?.(false);
+    }
   }
 
   async function save() {
@@ -131,11 +140,10 @@ function Studio({ branchId, items, enabled }: SetupProps) {
             disabled={!item || !!busy} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
         </Button>)}
       </Stack>
-      {(enabled || import.meta.env.VITE_POS_DEMO === '1') && <>
-        {!enabled && <Typography variant="body2">Örnek stiller. Yerel denemede yalnızca orijinal fotoğraf kaydedilir.</Typography>}
+      {enabled && !wallet?.demo && <>
         <Box role="group" aria-label="Fotoğraf stili" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 1, maxWidth: 620 }}>
           {templates.map(t => <ButtonBase key={t.id} aria-pressed={style === t.id} disabled={!!busy}
-            onClick={() => { if (style !== t.id) { setStyle(t.id); setResult(''); setError(''); } }}
+            onClick={() => { if (style !== t.id) { setStyle(t.id); setConsent(false); setResult(''); setError(''); } }}
             sx={{ flexDirection: 'column', borderRadius: 2, border: '2px solid', borderColor: style === t.id ? 'primary.main' : 'divider',
               p: .5, '&.Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: 2 } }}>
             <Box aria-hidden sx={{ width: '100%', aspectRatio: '1.45', borderRadius: 1, filter: t.filter,
@@ -143,9 +151,10 @@ function Studio({ branchId, items, enabled }: SetupProps) {
             <Typography variant="body2" fontWeight={600} sx={{ py: .75 }}>{t.label}</Typography>
           </ButtonBase>)}
         </Box>
+        <ModelQuote quote={quote} busy={!!busy} onChange={() => { setResult(''); setError(''); }} />
         {enabled && source && item && <Stack alignItems="flex-start">
-          <FormControlLabel control={<Checkbox checked={consent} disabled={!!busy} onChange={e => setConsent(e.target.checked)} />}
-            label="Fotoğrafın ve ürün adının OpenAI hizmetine gönderilmesini onaylıyorum." />
+          <FormControlLabel control={<Checkbox checked={consent} disabled={!!busy || !!quote.problem} onChange={e => setConsent(e.target.checked)} />}
+            label="Fotoğrafın ve ürün adının OpenAI hizmetine gönderilmesini ve gösterilen kredi tutarını onaylıyorum." />
           <Button disabled={!consent || !!busy} onClick={generate}>Ön izleme oluştur</Button>
         </Stack>}
       </>}

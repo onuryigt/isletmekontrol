@@ -38,7 +38,7 @@ export class PosHubController {
   async testDraft(@CurrentAccess() access: Access, @Body() dto: TestConnectionDto) {
     const p = await this.hub.prepareDraftTest(access, dto);
     try {
-      const r = await this.sync.testDraft(p.adapter, p.config, p.secret, p.tz);
+      const r = await this.sync.testDraft(p.adapter, p.config, p.secret, p.tz, p.dayShift);
       return { message: r.message, branches: r.branches ?? null, requests: r.requests };
     } catch (e) {
       adapterErrorToHttp(e);

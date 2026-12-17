@@ -49,4 +49,25 @@ describe('Şube kurulum kontrolü', () => {
     expect(response.body.readyForTrial).toBe(false);
     expect(response.body.checks).toContainEqual(expect.objectContaining({key:'catalog',status:'missing'}));
   });
+
+  it('şubede ortak saha sonuçlarını saklar, yanlış hesap ve eşzamanlı ezmeyi engeller',async()=>{
+    const url='/pos/onboarding/'+a.branchId+'/field';
+    const first={key:'payment',revision:0,status:'passed'};
+    await b.api.get(url).expect(404);
+    await b.api.put(url).send(first).expect(404);
+    await a.api.put(url).send({...first,key:'invalid'}).expect(400);
+    await a.api.put(url).send({...first,status:'unused'}).expect(400);
+    const saved=await Promise.all(['passed','failed'].map(status=>a.api.put(url).send({...first,status})));
+    expect(saved.map(x=>x.status).sort()).toEqual([200,409]);
+    const observed=(await a.api.get(url).expect(200)).body.items.find((r:any)=>r.key==='payment');
+    expect(observed.revision).toBe(1);
+    expect(observed.checkedAt).toBeTruthy();
+    await a.api.put(url).send({...first,status:'pending',revision:1}).expect(200);
+    await a.api.put(url).send({...first,revision:1}).expect(409);
+    const latest=await a.api.put(url).send({...first,key:'caller',status:'unused'}).expect(200);
+    expect(latest.body.items).toContainEqual(expect.objectContaining({key:'payment',status:'pending',revision:2}));
+    expect(latest.body.items).toContainEqual(expect.objectContaining({key:'caller',status:'unused',revision:1}));
+    const other=await b.api.get('/pos/onboarding/'+b.branchId+'/field').expect(200);
+    expect(other.body.items.every((r:any)=>r.revision===0)).toBe(true);
+  });
 });

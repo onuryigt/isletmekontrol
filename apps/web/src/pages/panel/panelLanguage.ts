@@ -86,6 +86,8 @@ const english: Record<string, string> = {
   "İşletmeler": "Businesses",
   "Şubeler": "Branches",
   "Roller ve izinler": "Roles and permissions",
+  "Market": "Marketplace",
+  "Modül talepleri": "Module requests",
   "Modüller": "Modules",
   "API ve dış bağlantılar": "API and integrations",
   "Abonelik": "Subscription",

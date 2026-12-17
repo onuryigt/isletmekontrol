@@ -3,7 +3,8 @@
  * Katalog ve zarf belgeli. Satır şeması yayımlanmadığı için aşağıdaki TL sözleşmesi
  * anonim bir ihracatla doğrulanmalı. Eşleşmeyen gün hiçbir kısmi sonuç üretmez.
  */
-import { addDays, localClock, zonedInstant } from '../../common/clock';
+import { addDays, formatHm, zonedInstant } from '../../common/clock';
+import { normalizeMobile } from '../../sales/customer-ref';
 import { NormalizedSale, orderTypeOf, paymentMethodOf } from '../../sales/normalized';
 import { secretHint } from '../secret';
 import { AdapterError, Json, PullAdapter, PullContext } from './types';
@@ -138,7 +139,9 @@ function sale(row: Json, branchId: string, store: string, methods: Map<string, J
     total, discountTotal, serviceCharge, taxTotal: row.taxTotal == null ? null : money(row.taxTotal),
     items, payments, orderType: orderTypeOf(text(row.orderType)), channel: text(row.channel) || null,
     staffName: text(row.staffName) || null, tableName: text(row.tableName) || null,
-    customer: text(row.customerPhone) || null,
+    // This source field is never a loyalty code. Invalid or landline numbers
+    // must not fall through to the writer's plaintext member-code fallback.
+    customer: normalizeMobile(Number.isSafeInteger(row.customerPhone) ? String(row.customerPhone) : text(row.customerPhone)),
   };
 }
 
@@ -166,26 +169,40 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
     const missing = required.filter(key => !names.includes(key));
     if (missing.length) throw new AdapterError('GoPOS kataloğunda eksik izinler var — ' + missing.join(', '), 'PACKAGE');
     const sample = await goposAdapter.pull({ ...ctx, state: null });
-    const net = sample.sales.reduce((sum, s) => sum + (s.status === 'CANCELLED' ? 0 : s.type === 'RETURN' ? -s.total : s.total), 0);
+    const completed = sample.sales.filter(s => s.status !== 'CANCELLED');
+    const returns = completed.filter(s => s.type === 'RETURN');
+    const refunded = returns.reduce((sum, s) => sum + s.total, 0);
+    const gross = completed.filter(s => s.type === 'SALE').reduce((sum, s) => sum + s.total, 0);
+    const net = gross - refunded;
     return {
       message: ctx.config.startDate + ' günü için ' + sample.sales.length + ' adisyon, net ' +
-        (net / 100).toFixed(2) + ' TL. ' + (sample.sales.length ? 'GoPOS ile karşılaştırın.' : 'Satır eşlemesi doğrulanamadı.') +
+        (net / 100).toFixed(2) + ' TL. ' +
+        (completed.length - returns.length) + ' satış (' + (gross / 100).toFixed(2) + ' TL), ' +
+        returns.length + ' iade (' + (refunded / 100).toFixed(2) + ' TL), ' +
+        (sample.sales.length - completed.length) + ' iptal. İş günü sınırı ' + formatHm(ctx.dayShift ?? 0) +
+        ' (' + ctx.timeZone + '). ' + (completed.length ? 'GoPOS gün sonuyla karşılaştırın.' : 'Satır eşlemesi doğrulanamadı.') +
         ' Veri kaydedilmedi.',
       requests: 2,
     };
   },
   async pull(ctx) {
     const { startDate, endDate } = ctx.config;
-    const today = localClock(ctx.now, ctx.timeZone).day;
-    if (endDate >= today) throw new AdapterError('Yalnızca geçmiş günleri seçin.', 'CONFIG');
+    const dayShift = ctx.dayShift ?? 0;
+    const timeZone = ctx.timeZone;
+    // Older cursors were written with local midnight boundaries. Do not silently
+    // resume at a different hour: that would duplicate or skip overnight receipts.
+    if (ctx.state && ((ctx.state.dayShift ?? 0) !== dayShift || (ctx.state.timeZone ?? timeZone) !== timeZone))
+      throw new AdapterError('Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.', 'CONFIG');
+    if (zonedInstant(addDays(endDate, 1), dayShift, timeZone) > ctx.now)
+      throw new AdapterError('Yalnızca kapanmış iş günlerini seçin.', 'CONFIG');
     if (ctx.state?.storeGoId && ctx.state.storeGoId !== ctx.config.storeGoId)
       throw new AdapterError('Kayıtlı GoPOS şubesi değiştirilemez.', 'CONFIG');
     const cursor = ctx.state?.startDate === startDate && ctx.state.endDate === endDate ? day(ctx.state.nextDay) : startDate;
     if (cursor > endDate)
       return { sales: [], dayCloses: [], state: { ...ctx.state, complete: true }, requests: 0, done: true };
     const next = addDays(cursor, 1);
-    const start = zonedInstant(cursor, 0, ctx.timeZone);
-    const end = zonedInstant(next, 0, ctx.timeZone);
+    const start = zonedInstant(cursor, dayShift, timeZone);
+    const end = zonedInstant(next, dayShift, timeZone);
     const data = await read(ctx, [
       { name: orders, parameters: { startDate: start.toISOString(), endDate: end.toISOString() } },
       paymentTypes, taxes,
@@ -200,12 +217,12 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
     const seen = new Set<string>();
     for (const row of rows(results[orders])) {
       const mapped = sale(row, ctx.branchId, storeGoId, methods, rates);
-      if (+mapped.soldAt === +end) continue; // Bitiş dahil dönen gece yarısı kaydı ertesi gün alınır.
+      if (+mapped.soldAt === +end) continue; // Bitiş dahil dönen sınır kaydı ertesi gün alınır.
       if (mapped.soldAt < start || mapped.soldAt > end || seen.has(mapped.externalId)) invalid();
       seen.add(mapped.externalId);
       sales.push(mapped);
     }
     const complete = cursor === endDate;
-    return { sales, dayCloses: [], state: { startDate, endDate, nextDay: next, storeGoId, complete }, requests: 1, done: complete };
+    return { sales, dayCloses: [], state: { startDate, endDate, nextDay: next, storeGoId, complete, dayShift, timeZone }, requests: 1, done: complete };
   },
 };

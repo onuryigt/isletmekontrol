@@ -24,6 +24,7 @@ import { BusinessesController } from './businesses/businesses.controller';
 import { BusinessesService } from './businesses/businesses.service';
 import { AuthGuard } from './common/auth.guard';
 import { PlatformAuthService } from './platform/platform-auth.service';
+import { PlatformCouponsController } from './billing/coupons';
 import { PlatformController, PlatformViewController } from './platform/platform.controller';
 import { PlatformService } from './platform/platform.service';
 import { PlatformTokens } from './platform/platform-tokens';
@@ -48,6 +49,7 @@ import { PERSONNEL_CONTROLLERS, PERSONNEL_PROVIDERS } from './personnel/personne
 import { WORKFORCE_CONTROLLERS, WORKFORCE_PROVIDERS } from './workforce/workforce.controller';
 import { LEAVE_TERMS_CONTROLLERS, LEAVE_TERMS_PROVIDERS } from './workforce/leave-terms.controller';
 import { PHASE53_CONTROLLERS, PHASE53_PROVIDERS } from './overview/mobile.providers';
+import { BranchKeysController, ExternalReadController } from './api-access/branch-keys.controller';
 import { API_ACCESS_CONTROLLERS, API_ACCESS_PROVIDERS } from './api-access/api-access.parts';
 import { PHASE41_CONTROLLERS, PHASE41_PROVIDERS } from './workforce/phase41.parts';
 import { AuditService } from './audit/audit.service';
@@ -108,6 +110,10 @@ import { SalesTargetsService } from './sales/targets.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
+import { FranchiseAdminController } from './platform/franchise-admin.controller';
+import { FranchiseRequestsController } from './modules/franchise-requests.controller';
+import { FranchiseController } from './modules/franchise.controller';
+import { MarketInstallController } from './modules/market-install.controller';
 import { ModulesController } from './modules/modules.controller';
 import { ModulesService } from './modules/modules.service';
 import { OnboardingController } from './onboarding/onboarding.controller';
@@ -135,7 +141,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS],
+  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,

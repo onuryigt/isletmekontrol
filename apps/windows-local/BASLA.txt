@@ -1,0 +1,51 @@
+WINDOWS 10 / 11 x64   ·   YEREL FİRMA VE KASA DENEMESİ
+
+Bu paket yerel deneme içindir. Şubedeki GoPOS'a bağlanmaz. Üretim verisi,
+müşteri bilgisi, gerçek anahtar ve ödeme kullanmayın. Mac veya diğer Windows
+denemelerindeki kayıtları devralmaz. İmzalanmamış test uygulamasıdır.
+Windows'ta fiziksel deneme henüz yapılmadı. Güvenlik uyarılarını aşmayın.
+
+Gerekenler
+Windows 10/11 x64, standart kullanıcı, .NET Framework 4.8, Microsoft Visual C++
+2015–2022 x64 çalışma zamanı ve yaklaşık 3 GB boş disk alanı gerekir.
+İlk kurulum her uygulama için internet gerektirir. Windows, kurumsal ağ
+veya güvenlik yazılımı engellerse yönetici olarak çalıştırmayın, güvenlik
+ayarlarını değiştirmeyin. Yönetilen cihazda bilgi işlem sorumlusuna danışın.
+
+Başlangıç
+1. İndirilen ZIP'in tamamını normal bir kullanıcı klasörüne çıkarın.
+   İçindeki Uygulama.zip dosyasını açmayın. İki EXE ile aynı yerde kalsın.
+2. Firma.exe ile yönetim denemesi veya Kasa.exe ile ayrı bir kasa açın.
+   Node.js, uygulama bağımlılıkları, Prisma motorları ve PostgreSQL kullanıcı
+   klasörüne kurulur. Programı başlatan pencere açık kalmalıdır.
+3. Pencerede adres ve örnek giriş bilgileri görünene kadar bekleyin.
+   Adresi tarayıcıya kendiniz yazın. Pencereyi ve parolaları paylaşmayın.
+4. Bitirince oturumdan çıkın. Konsola dönüp Ctrl+C ile durdurun.
+   Aynı sürümde aynı EXE'yi açınca o denemenin kayıtları korunur.
+   Windows hizmeti, otomatik başlatma veya uzaktan erişim kurulmaz.
+
+Firma.exe
+   http://127.0.0.1:35190/yonetim
+   E-posta ve yerel parolayla giriş yapın. İlk girişte parolayı tekrar girip
+   telefonunuzdaki doğrulayıcıya ayrı bir test hesabı ekleyin. Zamana dayalı
+   6 haneli kodu onaylayın. Kullanılmış kodu tekrar girmeyin.
+   /yonetim/ekip bölümünden konsoldaki iki deneme kullanıcısına farklı roller
+   verebilirsiniz. Başlangıçta yetkileri yoktur. Ayrı tarayıcı profillerinde
+   her kullanıcı kendi doğrulayıcısını kurar.
+   Aynı firmanın örnek kasası http://127.0.0.1:35190/deneme adresindedir.
+
+Kasa.exe
+   http://127.0.0.1:34190/
+   Örnek kasa sorumlusunu seçin, konsoldaki PIN'i girin. Bu kasa Firma.exe
+   veritabanından bağımsızdır. Şube paneli http://127.0.0.1:34190/giris
+   adresindedir. Örnekte tahsilat ve mali cihaz adımları benzetimdir.
+
+Veri ve güvenlik
+   Yerel dosyalar %LOCALAPPDATA%\IKDeneme altında, sürüme ve uygulamaya göre
+   ayrılır. Çalışan program API ve veritabanını yalnız 127.0.0.1 üzerinde açar.
+   Ek hizmetlere gerçek API anahtarı, internet adresi veya görsel girerseniz
+   bunlar dış servislere gönderilebilir. Gerçek veri ile kullanmayın.
+   Kurulum kaynakları nodejs.org, registry.npmjs.org ve binaries.prisma.sh
+   adresleridir. Dosya özetleri kontrol edilir. Kurulum yarıda kalırsa
+   uygulamayı yeniden açın. Önceki bir denemeyi silmeden veya taşımadan
+   önce kapatın. Veri klasörünü, doğrulama anahtarını ve günlükleri paylaşmayın.

@@ -1,3 +1,4 @@
+import { wallet } from './SetupWallet.fixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -13,10 +14,10 @@ function setup(enabled = true) {
   const client = new QueryClient();
   const invalidations = vi.spyOn(client, 'invalidateQueries');
   const element = (branchId: string) => <QueryClientProvider client={client}>
-    <SetupStudio branchId={branchId} enabled={enabled} items={items} />
+    <SetupStudio wallet={wallet} branchId={branchId} enabled={enabled} items={items} />
   </QueryClientProvider>;
   const view = render(element('sube'));
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'pide' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Ürün' }), { target: { value: 'pide' } });
   const choose = (photo = file) => fireEvent.change(screen.getByLabelText('Dosya seç'), { target: { files: [photo] } });
   return { choose, invalidations, switchBranch: () => view.rerender(element('yeni')) };
 }
@@ -56,7 +57,7 @@ it('yerel ön izleme, gönderim izni ve katalog onayı birbirinden bağımsızd�
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText('Ön izleme oluştur'));
   await screen.findByAltText('Kuşbaşılı öneri');
-  expect(api.post).toHaveBeenCalledWith('/pos/onboarding/sube/ai/style', { image: jpeg, name: 'Kuşbaşılı', style: 'dark', consent: true });
+  expect(api.post).toHaveBeenCalledWith('/pos/onboarding/sube/ai/style', { image: jpeg, name: 'Kuşbaşılı', style: 'dark', requestId: expect.any(String), model: 'gpt-image-1.5:low', expectedCredits: 10, consent: true });
   expect(api.upload).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Öneriyi onayla ve kaydet'));
   await screen.findByText(/fotoğraf kaydedildi/);

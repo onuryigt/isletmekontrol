@@ -1,6 +1,8 @@
 import { useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
+import { runtimePermissions } from '../api/branchRuntime';
+import { BranchAccess } from './BranchAccess';
 import type { MyAccess } from '../api/types';
 import { BRAND } from '../config';
 import { accountStatusText, can, canManage, isManager, managerTools, PermissionKey } from '../lib/permissions';
@@ -53,6 +55,7 @@ export function HomeScreen() {
   const { user, accounts, logout, selectAccount } = useSession();
   const router = useRouter();
   const cards = visibleCards(access.data);
+  const grants = runtimePermissions(access.data?.permissions ?? {});
   const firstName = user?.fullName.split(/\s+/)[0] ?? '';
   const status = access.data?.account.status;
   const unreadCount = unread.data?.unread ?? 0;
@@ -124,6 +127,9 @@ export function HomeScreen() {
       <ErrorBanner error={access.error} />
       {status === 'READ_ONLY' || status === 'SUSPENDED' ? <Banner tone="warning">{accountStatusText(status, access.data?.account.trialEndsAt ?? null)}</Banner> : null}
       {access.isPending ? <Loading /> : null}
+      {access.isSuccess && access.fetchStatus === 'idle' && grants.length > 0 && (status === 'ACTIVE' || status === 'TRIAL') &&
+        <BranchAccess key={JSON.stringify([access.data.account.id, access.data.membershipId, access.data.units, access.data.permissions, access.data.modules])}
+          accountId={access.data.account.id} membershipId={access.data.membershipId} grants={grants} />}
       {phoneUnverified ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Telefonumu doğrula" onPress={() => router.push('/telefon')}>
           <Banner tone="warning">Telefonunuz doğrulanmadı. Doğrulamak için dokunun.</Banner>

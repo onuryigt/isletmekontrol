@@ -2,7 +2,7 @@ import { detectImage } from '../../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
 import { PosItemImageInterceptor } from '../catalog-tools.controller';
 import type { ImageUpload } from '../catalog-tools.service';
-import { BadRequestException, UploadedFile, UseInterceptors, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, UnauthorizedException, UploadedFile, UseInterceptors, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
@@ -113,8 +113,18 @@ export class DeliveryTerminalController {
   @Post('orders')
   create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
   @Post('sync/:platform')
-  sync(@Headers() h: Head, @Param('platform') platform: string) {
-    return this.run(h, (tx, c) => this.orders.sync(tx, c, platform));
+  async sync(@Headers() h: Head, @Param('platform') platform: string) {
+    const { imported, duplicates, approvalId } = await this.run(h, (tx, c) => this.orders.sync(tx, c, platform));
+    if (approvalId) {
+      try {
+        await this.run(h, (tx, c) => this.orders.approveImported(tx, c, platform, approvalId));
+      } catch (error) {
+        if (error instanceof ForbiddenException || error instanceof UnauthorizedException) throw error;
+        throw new BadGatewayException({ statusCode: 502, code: 'BRIDGE_APPROVAL_UNCERTAIN',
+          message: 'Sipariş kaydedildi. Otomatik kabul doğrulanamadı. İşlem yapmadan önce platformu kontrol edin.' });
+      }
+    }
+    return { imported, duplicates };
   }
   @Post('pull')
   pull(@Headers() h: Head, @Body() dto: PullDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }

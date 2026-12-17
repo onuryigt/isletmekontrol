@@ -1,11 +1,12 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
 import { coveredBranch, visibleBranches } from '../finance/finance-common';
 import { moduleDisabled } from '../modules/errors';
 import { AttendanceService } from '../workforce/attendance.service';
-import { MobilePeriod, mobilePeriod, mobileReport } from './mobile-report';
+import { requirePosBranch } from './branch-availability';
+import { MobilePeriod, mobilePeriod, mobileReport, mobileSummary } from './mobile-report';
 
 @Controller('pos-admin/mobile')
 export class MobilePosController {
@@ -35,12 +36,26 @@ export class MobilePosController {
     });
   }
 
+  @Get(':id/summary')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('SALES_VIEW')
+  summary(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
+    if (!access.moduleEnabled('SALES')) throw moduleDisabled('SALES');
+    return this.db.run(access, async tx => {
+      const branch = await coveredBranch(tx, access, id, ['SALES_VIEW'], { active: true });
+      await requirePosBranch(tx, access.accountId, branch.id);
+      return mobileSummary(tx, access.accountId, branch, new Date());
+    });
+  }
+
   @Get(':id/sales')
   @RequirePermission('SALES_VIEW')
   sales(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Query() query: MobilePeriod) {
     if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
     return this.db.run(access, async tx => {
       const branch = await coveredBranch(tx, access, id, ['SALES_VIEW']);
+      await requirePosBranch(tx, access.accountId, branch.id);
       return mobileReport(tx, access.accountId, id, mobilePeriod(branch, query, new Date()), access.coversBranch('STOCK_VIEW', branch));
     }, { timeoutMs: 30000 });
   }

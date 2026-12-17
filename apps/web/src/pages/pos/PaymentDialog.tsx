@@ -72,6 +72,7 @@ export function PaymentDialog({
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
@@ -102,7 +103,8 @@ export function PaymentDialog({
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
-    if (!canPay || !s) return;
+    if (!canPay || !s || submitLock.current) return;
+    submitLock.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -110,6 +112,9 @@ export function PaymentDialog({
       else await onConfirm({ amount: s.amount, mode: s.mode, tip, ...(cash ? { tendered: tendered ?? need } : {}) });
     } catch (err) {
       setError(err);
+    } finally {
+      // Cancelling manager approval resolves without closing this dialog.
+      submitLock.current = false;
       setSubmitting(false);
     }
   }

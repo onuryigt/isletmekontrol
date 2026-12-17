@@ -1,0 +1,44 @@
+KARAALİ • BAĞLANTILI ŞUBE TESTİ • WINDOWS x64
+
+Bu paket test sunucusuna bağlanır. Sunucu, hesap veya örnek kasa içermez.
+Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.
+
+1. Sunucuyu doğrulayın
+   Dağıtımı yapan kişiden yalnızca izole test ortamının HTTPS adresini alın.
+   /satis ve /api aynı adreste, sertifika geçerli ve deneme şubesi hazır olmalı.
+   Statik demo, portal veya GoPOS adresi kullanmayın. Adresin biçimi denetlenir.
+   Sunucunun test ortamı olduğunu kurulum sorumlusu doğrulamalıdır.
+
+2. Windows yöneticisi bir kez kurar
+   Windows x64, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Runtime gerekir.
+   Bu test paketi imzasızdır. Kaynağı ve ZIP özetini doğrulamadan çalıştırmayın.
+   Paketi yönetici olarak Program Files altında yalnız yöneticilerin yazabildiği
+   bir klasöre tamamen çıkarın. DLL dosyalarını EXE ile aynı klasörde tutun.
+   KasaSube.exe üzerine sağ tıklayın ve Yönetici olarak çalıştır seçeneğini kullanın.
+   https:// ile başlayan alan adını girin. Gerekirse sonuna :port ekleyin.
+   /satis, şifre, kullanıcı adı veya kod eklemeyin. Adresi kontrol edip kaydedin.
+   Yönetici modu yalnız ayarları açar. Tüm kullanıcılar aynı adresi kullanır.
+
+3. Kasa kullanıcısı eşler
+   KasaSube.exe dosyasını normal kullanıcı olarak açın. Üstte test adresini doğrulayın.
+   Yönetim cihazında aynı test ortamına girin. Panel › Satış ekranı › Terminaller
+   bölümünden doğru şube için terminal oluşturup sekiz karakterli eşleme kodunu
+   kasaya 15 dakika içinde girin. Alternatif olarak kasada Cihaz kodu göster'e basın.
+   Altı haneli kodu 5 dakika içinde panelde Terminal ekle › Cihaz kodu alanına yazın.
+   Kasada Şubeyi kontrol et'e basın. Doğruysa Bu şubeyle eşle'yi seçin.
+   Personel PIN'i ile giriş yapın. Kodu ve PIN'i paylaşmayın.
+   Sonraki açılışlarda aynı Windows kullanıcısını kullanın.
+
+4. Kesinti ve güncelleme
+   İlk açılış ve eşleme internet gerektirir. Sonrasında çevrimdışı kullanım yalnız
+   web uygulamasının önbelleği, yetkileri ve desteklediği işlemlerle sınırlıdır.
+   Ağ kesilirse açık ekranı koruyun. Bağlantı gelince eşitlemeyi kontrol edin.
+   İlk yükleme başarısızsa Tekrar dene'ye basın. Yenile * otomatik yenileme
+   engellendiğinde görülebilir. Yenile satış ekranına döner. Ödeme sonucu belirsizse
+   işlemi tekrarlamayın. Ödemeyi ve eşitlemeyi doğrulamadan yenilemeyin, kasayı
+   kapatmayın, Windows hesabını veya sunucu adresini değiştirmeyin.
+   Profili silmek bekleyen kayıtları kaybettirebilir. Adres değiştirmeden veya
+   cihazı devretmeden önce eşitlemeyi bitirin ve eski eşleşmeyi panelden iptal edin.
+
+Tam ekran yalnızca bu pencereyi büyütür. Windows kilitlenmez. Panel ve harici
+bağlantıları yönetim cihazında açın. Bu paket yazıcı, ÖKC veya kurye sürücüsü içermez.

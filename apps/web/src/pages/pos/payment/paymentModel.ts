@@ -401,6 +401,8 @@ const PAY_ERRORS: Record<string, string> = {
 
 /** Ödeme hatasının Türkçe metni: sunucunun mesajı önceliklidir (ACCOUNT_LIMIT, STAFF_POINTS_SHORT gibi ayrıntı taşır). */
 export function payErrorText(err: unknown): string {
+  // Network status 0 normally suggests retry. An uncertain payment must never do that.
+  if (err instanceof ApiError && err.code === 'POS_PAY_UNKNOWN') return err.message;
   const code = errorCode(err);
   if (err instanceof ApiError && code === 'POS_DRAFT_LINES') return err.message || 'Kaydedilmemiş kalem var: önce kaydedin.';
   if (err instanceof ApiError && err.message && err.status >= 400 && err.status < 500 && code && !PAY_ERRORS[code]) return opsErrorText(err);

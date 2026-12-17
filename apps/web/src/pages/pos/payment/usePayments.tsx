@@ -132,6 +132,9 @@ export function usePayments(d: PaymentDeps) {
   const [pendingOpen, setPendingOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [paying, setPaying] = useState(false);
+  // React state is not a synchronous lock for two input events in one render.
+  const payLock = useRef(false);
+  const drawerLock = useRef(false);
 
   const queued = !!d.queue?.active;
   // POS-10b: kuyruk kipinde tutarlar iyimser görünümden (kuyruktaki ürünler ve ödemeler dahil).
@@ -197,7 +200,7 @@ export function usePayments(d: PaymentDeps) {
 
   /** PAY: kuyruktan; onay gerekirse yerinde onay. Hata fırlatır (pencere gösterir). */
   const pay = useCallback(
-    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}): Promise<Ticket | null> => {
+    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }): Promise<Ticket | null> => {
       const dd = ref.current;
       const viaQueue = !!dd.queue?.active && !!dd.runPay;
       // Pencere açıldıktan sonra bağlantı kopabilir. Sadakat ödemesi kart gibi kuyruğa girmesin.
@@ -221,6 +224,8 @@ export function usePayments(d: PaymentDeps) {
       // POS-10b: kuyruğa yazılan ödeme tutarla (alınan nakit) ve cihazın gördüğü kalanla gider; sunucu başka tutar almaz.
       const queuedCmd = { ...cmd, mode: 'AMOUNT' as const, expectedRemaining: amountsOf(cur).remaining, ...(method.kind !== 'CASH' ? { matchLater: true } : {}) };
       const label = `${cur.number ? `#${cur.number}` : 'Adisyon'} · ${method.name} ${fmtMoney(intent.amount)}`;
+      if (payLock.current) return null;
+      payLock.current = true;
       setPaying(true);
       try {
         if (viaQueue) {
@@ -242,15 +247,21 @@ export function usePayments(d: PaymentDeps) {
         }
         const res = await approval.run(
           async (a) =>
-            dd.runPay && !a
-              ? (await dd.runPay({ ...cmd } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, cashFallback: method.kind === 'CASH', label: `${label}` })).ticket
+            dd.runPay
+              ? (await dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, cashFallback: method.kind === 'CASH' && !a, label })).ticket
               : dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand),
-          `${method.name} · ${fmtMoney(intent.amount)}`,
+          override?.label ?? `${method.name} · ${fmtMoney(intent.amount)}`,
+          override?.request,
         );
         if (!res) return null;
         after(res, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount);
         return res;
       } catch (err) {
+        if (err instanceof ApiError && err.code === 'POS_PAY_REVIEW') {
+          closeAll();
+          dd.notify({ severity: 'warning', text: err.message });
+          return null;
+        }
         if ((err as { code?: string }).code === 'DRAWER_REQUIRED') dd.onDrawerStatus?.(false);
         if ((err as { code?: string }).code === 'DRAWER_REQUIRED' && onDrawer) {
           closeAll();
@@ -270,6 +281,7 @@ export function usePayments(d: PaymentDeps) {
         }
         throw err;
       } finally {
+        payLock.current = false;
         setPaying(false);
       }
     },
@@ -279,6 +291,7 @@ export function usePayments(d: PaymentDeps) {
   /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
   const choose = useCallback(
     (m: Method, intent: PayIntent, tip = 0, opts: { oneTouch?: boolean } = {}) => {
+      if (payLock.current || drawerLock.current) return;
       // İstemci engeli: tutar kalandan fazla olamaz (sunucu da 422 verir).
       if (intent.amount > amounts.remaining) return ref.current.notify({ severity: 'error', text: `Tutar kalandan fazla olamaz (kalan ${fmtMoney(amounts.remaining)}).` });
       // POS-10b: kuyruk kipinde yalnız nakit (ve ayarla kart "sonra eşle"); hep pencereyle (para üstü / eşleme uyarısı).
@@ -298,6 +311,7 @@ export function usePayments(d: PaymentDeps) {
         void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
       };
       if (m.kind === 'CASH' && onDrawer && ref.current.api.drawer) {
+        drawerLock.current = true;
         const ticket = ref.current.server?.id;
         void ref.current.api.drawer.get<{ open: boolean }>('/drawers/status').then(({ open }) => {
           ref.current.onDrawerStatus?.(open);
@@ -306,10 +320,11 @@ export function usePayments(d: PaymentDeps) {
           else { closeAll(); onDrawer('cash'); }
         }).catch(err => {
           // POS-10b: kasa sorusu yolda kaldı (bağlantı o an koptu): kasa son bilinen haliyle açıksa nakit alınır, ödeme kuyruğa düşer.
+          if (ref.current.server?.id !== ticket) return;
           const lost = err instanceof TypeError || (err as { status?: number }).status === 0;
           if (lost && ref.current.queue?.allowCash && ref.current.runPay) return proceed();
           ref.current.notify({ severity: 'error', text: payErrorText(err) });
-        });
+        }).finally(() => { drawerLock.current = false; });
         return;
       }
       proceed();
@@ -439,21 +454,10 @@ export function usePayments(d: PaymentDeps) {
         amount={sp.intent.amount}
         onClose={() => setSpecial(null)}
         onPick={async (acc, override) => {
-          const dd = ref.current;
-          if (!override) {
-            await pay(sp.method, sp.intent, { partyId: acc.id });
-            return;
-          }
-          // Limit aşımı: POS_ACCOUNT_MANAGE yetkilisinin PIN'iyle.
-          const cur = dd.server;
-          if (!cur) return;
-          const before = new Set(cur.payments.map((p) => p.id));
-          const res = await approval.run(
-            (a) => dd.run({ type: 'PAY', paymentMethodId: sp.method.id, amount: sp.intent.amount, mode: sp.intent.mode, ...(sp.intent.lines?.length ? { lines: sp.intent.lines } : {}), partyId: acc.id, ...(a ? { approval: a } : {}) }),
-            `${acc.name} · ${fmtMoney(sp.intent.amount)}`,
-            APPROVAL('ACCOUNT_LIMIT', 'Cari limit aşımı', sp.intent.amount),
-          );
-          if (res) after(res, before, null, sp.intent.amount);
+          await pay(sp.method, sp.intent, { partyId: acc.id }, override ? {
+            label: `${acc.name} · ${fmtMoney(sp.intent.amount)}`,
+            request: APPROVAL('ACCOUNT_LIMIT', 'Cari limit aşımı', sp.intent.amount),
+          } : undefined);
         }}
       />
     );

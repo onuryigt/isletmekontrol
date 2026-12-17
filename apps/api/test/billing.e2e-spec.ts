@@ -302,6 +302,110 @@ describe('abonelik', () => {
   });
 
   describe('sağlayıcı sayfasında ödeme (yönlendirme ve bildirim)', () => {
+    it('sonucu belirsiz ilk ödeme 30 dakikayı geçse de ikinci çekim açmaz', async () => {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+      const purchase = { branches: 1, period: 'MONTHLY' };
+      payments.nextOutcomes.push('redirect');
+      const before = payments.charges.length;
+      const page = await api(u).post('/billing/checkout').send(purchase).expect(200);
+      const ref = new URL(page.body.redirectUrl).searchParams.get('test_odeme');
+      await db.query("UPDATE payments SET created_at=now()-interval '35 minutes' WHERE account_id=$1", [u.accountId]);
+      await api(u).post('/billing/checkout').send(purchase).expect(409);
+      await api(u).post('/billing/checkout').send({ ...purchase, couponCode:'ABCD' }).expect(409);
+      expect(payments.charges).toHaveLength(before + 1);
+      await request(server()).post('/billing/webhooks/fake').set('x-fake-signature', 'test-bildirim-sirri')
+        .send({ accountId: u.accountId, providerRef: ref, ok: true }).expect(200);
+      const state = (await api(u).get('/billing').expect(200)).body;
+      expect(state.payments).toHaveLength(1);
+      expect(state.payments[0].status).toBe('SUCCEEDED');
+    });
+
+    it('geciken ödeme için tutarı doğrulamadan aboneliği açmaz, sonuç sorgusunda yeni çekim yapmaz', async () => {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+      const purchase = { branches: 1, period: 'MONTHLY' };
+      const before = payments.charges.length;
+      payments.nextOutcomes.push('redirect');
+      const page = await api(u).post('/billing/checkout').send(purchase).expect(200);
+      const providerRef = new URL(page.body.redirectUrl).searchParams.get('test_odeme')!;
+      const { accountId, reference, totalKurus } = payments.charges[before].req;
+      const event = { accountId, reference, providerRef, result: { ok: true as const, providerRef: 'test-' + reference } };
+      jest.spyOn(payments, 'completeReturn').mockResolvedValueOnce({ ...event, amountKurus: totalKurus - 1 });
+      try {
+        const redirect = await request(server()).post('/billing/return/fake').send({}).expect(303);
+        expect(redirect.headers.location).toContain('odeme=bekliyor');
+      } finally {
+        jest.restoreAllMocks();
+      }
+      const state = (await api(u).get('/billing').expect(200)).body;
+      expect(state.subscription).toBeNull();
+      expect(state.payments[0].status).toBe('PENDING');
+      await db.query("UPDATE payments SET created_at=now()-interval '35 minutes' WHERE account_id=$1", [accountId]);
+      const retrieveCheckout = jest.fn().mockResolvedValueOnce('PENDING').mockResolvedValueOnce({ ...event, amountKurus: totalKurus });
+      Object.assign(payments, { retrieveCheckout });
+      try {
+        await api(u).post('/billing/checkout').send(purchase).expect(409);
+        await api(u).post('/billing/checkout').send(purchase).expect(409);
+        expect(retrieveCheckout).toHaveBeenCalledWith(providerRef);
+        expect(payments.charges).toHaveLength(before + 1);
+        const paid = (await api(u).get('/billing').expect(200)).body;
+        expect(paid.payments[0]).toMatchObject({ status: 'SUCCEEDED', failureReason: null });
+        expect(paid.subscription.status).toBe('ACTIVE');
+      } finally {
+        Reflect.deleteProperty(payments, 'retrieveCheckout');
+      }
+    });
+
+    it('erken gelen başarılı bildirimin son referansı geç yönlendirmeyle değişmez', async () => {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+      const spy = jest.spyOn(payments, 'startCheckout').mockImplementationOnce(async req => {
+        const notify = jest.spyOn(payments, 'parseEvent').mockResolvedValueOnce({
+          accountId: req.accountId, reference: req.reference, providerRef: 'page-' + req.reference,
+          amountKurus: req.totalKurus, result: { ok: true, providerRef: 'paid-' + req.reference },
+        });
+        try { await billing.handleEvent('fake', {}, {}); } finally { notify.mockRestore(); }
+        return { kind: 'redirect', providerRef: 'page-' + req.reference, url: 'https://example.invalid' };
+      });
+      try {
+        await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(409);
+        const payment = (await db.query('SELECT id,status,provider_ref FROM payments WHERE account_id=$1', [u.accountId])).rows[0];
+        expect(payment.status).toBe('SUCCEEDED');
+        expect(payment.provider_ref).toBe('paid-' + payment.id);
+      } finally { spy.mockRestore(); }
+    });
+
+    it('sağlayıcı yanıtını beklerken aynı şube artışı ikinci ödeme açamaz', async () => {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+      await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
+      const send = payments.chargeSaved.bind(payments);
+      let start!: () => void;
+      const started = new Promise<void>(resolve => { start = resolve; });
+      let release!: () => void;
+      const paused = new Promise<void>(resolve => { release = resolve; });
+      const spy = jest.spyOn(payments, 'chargeSaved').mockImplementationOnce(async (method, req) => {
+        start();
+        await paused;
+        return send(method, req);
+      });
+      const first = api(u).post('/billing/branches').send({ branches: 2 }).then(r => r.status);
+      try {
+        await Promise.race([started, first.then(status => { throw Error('İlk istek erken sonlandı ' + status); })]);
+        await api(u).post('/billing/branches').send({ branches: 2 }).expect(409);
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        release();
+        spy.mockRestore();
+        expect(await first).toBe(200);
+      }
+    });
+
     it('imzalı bildirim aboneliği açar; imzasız bildirim reddedilir', async () => {
       const u = await signup(app);
       await endTrial(u);

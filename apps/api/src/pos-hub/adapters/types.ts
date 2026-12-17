@@ -24,6 +24,8 @@ export interface PullContext<C, S> {
   sourceId: string;
   branchId: string;
   timeZone: string;
+  /** Gün sonu mutabakatının şube yerel saatindeki dakika sınırı. */
+  dayShift?: number;
   config: C;
   secret: S;
   state: Json | null;

@@ -1,10 +1,11 @@
+import { ModelQuote, type SetupWallet, useQuote } from './SetupWallet';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { useSession } from '../../../lib/session';
 
 type MenuItem = { category: string; name: string; description: string; price: number | null };
-type SourceProps = { branchId: string; enabled: boolean; onDraft(items: MenuItem[], warnings: string[]): void };
+type SourceProps = { wallet?: SetupWallet; onBusy?(busy: boolean): void; branchId: string; enabled: boolean; onDraft(items: MenuItem[], warnings: string[]): void };
 const sources = { photo: 'Fotoğraf', link: 'QR veya bağlantı', text: 'Metin' };
 type Source = keyof typeof sources;
 
@@ -53,16 +54,17 @@ async function menuQr(file: File) {
 
 export function SetupSource(props: SourceProps) {
   const { accountId } = useSession();
-  return <SourcePicker key={JSON.stringify([accountId, props.branchId, props.enabled])} {...props} />;
+  return <SourcePicker key={JSON.stringify([accountId, props.branchId, props.wallet?.demo])} {...props} />;
 }
 
-function SourcePicker({ branchId, enabled, onDraft }: SourceProps) {
+function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProps) {
   const { api } = useSession();
-  const [source, setSource] = useState<Source>('photo');
+  const [source, setSource] = useState<Source>(wallet?.demo ? 'text' : 'photo');
   const [images, setImages] = useState<string[]>([]);
   const [url, setUrl] = useState('');
-  const [text, setText] = useState('');
-  const [consent, setConsent] = useState(false);
+  const [text, setText] = useState(wallet?.demo ? 'Örnek kaşarlı pide 185 TL, örnek ayran 35 TL' : '');
+  const quote = useQuote(wallet, 'extract', source === 'photo' ? Math.max(1, images.length) : 1);
+  const { consent, setConsent } = quote;
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const mounted = useRef(false);
@@ -100,6 +102,9 @@ function SourcePicker({ branchId, enabled, onDraft }: SourceProps) {
 
   async function extract() {
     if (!enabled || !branchId || !valid || !consent || busy) return;
+    const order = quote.begin();
+    if (!order) return;
+    onBusy?.(true);
     const base = '/pos/onboarding/' + encodeURIComponent(branchId);
     setProgress(isQr ? 'Menü bağlantısı okunuyor…' : 'Taslak hazırlanıyor…');
     setError('');
@@ -112,26 +117,31 @@ function SourcePicker({ branchId, enabled, onDraft }: SourceProps) {
       }
       setProgress('Taslak hazırlanıyor…');
       const result = await api.post<{ items: MenuItem[]; warnings: string[] }>(base + '/ai/extract',
-        source === 'photo' ? { consent: true, images } : { consent: true, text: input });
+        source === 'photo' ? { ...order.charge, images } : { ...order.charge, text: input });
       if (!mounted.current) return;
       if (!result.items.length) setError(result.warnings.join(' ') || 'Ürün bulunamadı. Farklı bir kaynak deneyin.');
       else onDraft(result.items, result.warnings);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Taslak oluşturulamadı. Tekrar deneyin veya ürünleri elle girin.');
-    } finally { setProgress(''); }
+    } finally {
+      await order.finish();
+      setProgress('');
+      onBusy?.(false);
+    }
   }
 
   return <Stack spacing={2}>
     {enabled && <>
+      {wallet?.demo ? <Typography>Örnek taslakla fiyat ve KDV kontrolünü deneyin. Denemede fotoğraf veya bağlantı okunmaz.</Typography> :
       <Stack direction="row" useFlexGap flexWrap="wrap" gap={1} role="group" aria-label="Menü kaynağı">
         {(Object.keys(sources) as Source[]).map(key => <Button key={key} aria-pressed={key === source}
           disabled={busy} variant={key === source ? 'contained' : 'outlined'} sx={{ minHeight: 44 }}
           onClick={() => { setSource(key); reset(); }}>{sources[key]}</Button>)}
-      </Stack>
+      </Stack>}
       {isQr && <TextField label="Herkese açık menü bağlantısı" type="url" value={url} placeholder="https://"
         disabled={busy} error={!!url && !valid} onChange={e => { setUrl(e.target.value); reset(); }}
         helperText={url && !valid ? 'Kullanıcı adı veya parola içermeyen HTTPS bağlantısı girin.' : 'Adresi kontrol edin. QR fotoğrafı cihazınızda okunur.'} />}
-      {source === 'text' ? <TextField label="Menü metni" multiline minRows={4} maxRows={10} value={text}
+      {source === 'text' ? <TextField label="Menü metni" multiline minRows={4} maxRows={10} value={text} slotProps={{input:{readOnly: !!wallet?.demo}}}
         onChange={e => { setText(e.target.value); reset(); }} disabled={busy}
         error={text.length > 30000} helperText={text.length + ' / 30000 karakter'} placeholder={'Pideler\nKıymalı pide 250 TL'} /> : <>
         <Button component="label" variant="outlined" disabled={busy || (!isQr && images.length >= 4)} sx={{ minHeight: 48 }}>
@@ -152,8 +162,10 @@ function SourcePicker({ branchId, enabled, onDraft }: SourceProps) {
       <Typography variant="body2" color="text.secondary">
         Yalnızca menü içeriği paylaşın. Müşteri bilgisi veya özel bağlantı eklemeyin. Fiyatları kaydetmeden önce kontrol edin.
       </Typography>
-      <FormControlLabel control={<Checkbox checked={consent} disabled={!valid || busy} onChange={e => setConsent(e.target.checked)} />}
-        label="Menü içeriğinin taslak oluşturmak için yapay zekâ sağlayıcısına gönderilmesini onaylıyorum." />
+      <ModelQuote quote={quote} busy={busy} />
+      <FormControlLabel control={<Checkbox checked={consent} disabled={!valid || busy || !!quote.problem} onChange={e => setConsent(e.target.checked)} />}
+        label={wallet?.demo ? 'Örnek taslak için deneme kredisi kullanımını onaylıyorum.' :
+          'Menü içeriğinin OpenAI’a gönderilmesini ve gösterilen kredi tutarını onaylıyorum.'} />
       {error && <Alert severity="error">{error}</Alert>}
       {busy && <Typography role="status">{progress}</Typography>}
     </>}

@@ -11,6 +11,11 @@ import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 
 export const PLATFORM_ACTIONS = {
+  'franchise.viewed': 'Franchise kuralları görüntülendi',
+  'franchise.updated': 'Franchise kuralı firma yöneticisi tarafından değiştirildi',
+  'coupon.listed': 'Abonelik indirim kodları görüntülendi',
+  'coupon.created': 'Abonelik indirim kodu oluşturuldu',
+  'coupon.disabled': 'Abonelik indirim kodu kapatıldı',
   'delivery.listed': 'Şubelerin uzaktan ayar izinleri görüntülendi',
   'delivery.updated': 'Paket servis ayarları şubenin izniyle güncellendi',
   'staff.listed': 'Şirket personeli listelendi',
@@ -20,9 +25,12 @@ export const PLATFORM_ACTIONS = {
   'session.denied': 'Yönetici oturumu reddedildi (yanlış kod)',
   '2fa.setup_started': '2FA kurulumu başlatıldı',
   '2fa.enabled': '2FA açıldı',
+  'pos_health.viewed': 'Şubelerin kasa ve cihaz sağlık bilgileri görüntülendi',
   'pos_rollout.viewed': 'Kasa yayın durumu görüntülendi',
   'pos_rollout.terminals': 'Kasa sürümleri görüntülendi',
   'pos_rollout.updated': 'Kasa özelliklerinin yayın kapsamı güncellendi',
+  'ai.credits_viewed': 'Yapay zekâ kredi özeti görüntülendi',
+  'ai.credits_granted': 'Hesaba ek yapay zekâ kredisi yüklendi',
   'ai.viewed': 'Kurulum asistanı ayarları görüntülendi',
   'ai.saved': 'Kurulum asistanı ayarları değişti',
   'ai.removed': 'Kurulum asistanı devre dışı bırakıldı',

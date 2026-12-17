@@ -1,29 +1,44 @@
 import {
-  BadRequestException, Body, Controller, Get, Header, HttpCode, HttpException,
+  BadRequestException, ConflictException, ForbiddenException, Body, Controller, Get, Header, HttpCode, HttpException,
   Inject, Param, ParseUUIDPipe, Post, ServiceUnavailableException,
 } from '@nestjs/common';
-import { ArrayMaxSize, Equals, IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsIn, IsInt, IsUUID, Min, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { RATE_LIMITER, RateLimit, type RateLimiter } from '../../common/rate-limit';
-import { PrismaService } from '../../db/prisma.service';
-import { platformAiKey } from '../../platform/ai-settings.controller';
+import { creditPeriod } from '../../ai/credits';
+import { finishSetup, reserveSetup, setupBalance } from '../../ai/setup-wallet';
+import { effectiveAccountState } from '../../billing/account-state';
+import { BILLING_PRICING } from '../../billing/branch-limit';
+import type { PricingConfig } from '../../billing/pricing';
+import { aiAccessReason } from './ai-access';
+import { PrismaService, type Tx } from '../../db/prisma.service';
+import { platformAiKey, platformAiOffers } from '../../platform/ai-settings.controller';
 import { adminScope } from '../delivery/settings';
-import { extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
-import { guideBranch, safeQuestion } from './ai-guide';
+import { isPracticeAi, practiceMenu, extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
+import { practiceGuide, guideBranch, safeQuestion } from './ai-guide';
 import { readiness } from './readiness.controller';
 
-class GuideDto {
+const textModels = ['gpt-4.1-mini', 'gpt-4.1'];
+const imageModels = ['gpt-image-1.5:low', 'gpt-image-1.5:medium', 'gpt-image-1.5:high'];
+type Feature = 'guide' | 'extract' | 'style';
+
+class RequestDto {
   @Equals(true) consent!: boolean;
+  @IsUUID() requestId!: string;
+  @IsInt() @Min(1) expectedCredits!: number;
+}
+class GuideDto extends RequestDto {
+  @IsIn(textModels) model!: string;
   @IsOptional() @IsString() @MaxLength(400) question?: string;
 }
-class ExtractDto {
-  @Equals(true) consent!: boolean;
+class ExtractDto extends RequestDto {
+  @IsIn(textModels) model!: string;
   @IsOptional() @IsString() @MaxLength(30000) text?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) @MaxLength(maxDataUrl, { each: true }) images?: string[];
 }
-class StyleDto {
-  @Equals(true) consent!: boolean;
+class StyleDto extends RequestDto {
+  @IsIn(imageModels) model!: string;
   @IsString() @MaxLength(maxDataUrl) image!: string;
   @IsString() @MaxLength(100) name!: string;
   @IsIn(Object.keys(styles)) style!: keyof typeof styles;
@@ -33,26 +48,72 @@ const branch = () => Param('branchId', new ParseUUIDPipe());
 @Controller('pos/onboarding/:branchId/ai')
 @RequirePermission('POS_MANAGE')
 export class OnboardingAiController {
-  constructor(private db: PrismaService, @Inject(RATE_LIMITER) private limits: RateLimiter) {}
+  constructor(
+    private db: PrismaService,
+    @Inject(RATE_LIMITER) private limits: RateLimiter,
+    @Inject(BILLING_PRICING) private pricing: Pick<PricingConfig, 'aiMonthlyCredits'>,
+  ) {}
 
-  private async key(access: Access, branchId: string) {
-    // Complete the branch authorization transaction before starting external work.
-    return this.db.run(access, async tx => platformAiKey(tx,(await adminScope(tx,access,branchId)).branchId));
+  private async accessReason(tx: Tx, access: Access, id: string) {
+    const scope = await adminScope(tx, access, id);
+    const account = await tx.account.findUniqueOrThrow({
+      where: { id: access.accountId },
+      select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true },
+    });
+    return aiAccessReason(access, { id: scope.branchId, businessId: scope.businessId },
+      ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account).status));
   }
 
-  private async authorize(access: Access, branchId: string, kind: 'extract' | 'style' | 'guide') {
-    const key = await this.key(access, branchId);
-    if (!key) throw new ServiceUnavailableException('Bu şubede yapay zekâ ile kurulum kapalı.');
-    const bucket = 'onboarding:' + access.accountId + ':' + branchId.toLowerCase() + ':' + kind;
-    const quota = this.limits.hit(bucket, { extract: 12, style: 30, guide: 20 }[kind], 3600000);
-    if (!quota.allowed) throw new HttpException({ message: 'Şubenin saatlik işlem sınırına ulaşıldı.', retryAfterSec: quota.retryAfterSec }, 429);
-    return key;
+  private async execute<T>(access: Access, id: string, feature: Feature, dto: GuideDto | ExtractDto | StyleDto,
+    pages: number, work: (key: string) => Promise<T>, practice?: () => Promise<T>) {
+    const branchId = id.toLowerCase();
+    const requestId = dto.requestId.toLowerCase();
+    const key = await this.db.run(access, async tx => {
+      const reason = await this.accessReason(tx, access, branchId);
+      if (reason) throw new ForbiddenException(reason);
+      const demo = isPracticeAi();
+      if (demo && !practice) throw new ForbiddenException('Yerel denemede bu özellik kapalı.');
+      const provider = demo ? null : await platformAiKey(tx, branchId);
+      if (!demo && !provider) throw new ServiceUnavailableException('Yapay zekâ sağlayıcısı etkin değil.');
+      const offer = (await platformAiOffers(tx)).find(o => o.feature === feature && o.id === dto.model);
+      if (!offer || !(feature === 'style' ? imageModels : textModels).includes(dto.model)) {
+        throw new BadRequestException('Geçerli bir model seçin.');
+      }
+      const credits = offer.credits * pages;
+      if (credits !== dto.expectedCredits) throw new ConflictException('Kredi tutarı değişti. Güncel tutarı kontrol edin.');
+      const bucket = 'onboarding:' + access.accountId + ':' + branchId + ':' + feature;
+      const quota = this.limits.hit(bucket, { extract: 12, style: 30, guide: 20 }[feature], 3600000);
+      if (!quota.allowed) throw new HttpException({ message: 'Şubenin saatlik işlem sınırına ulaşıldı.', retryAfterSec: quota.retryAfterSec }, 429);
+      await reserveSetup(tx, access, this.pricing.aiMonthlyCredits, { branchId, requestId, feature, model: dto.model, credits });
+      return provider;
+    });
+    // Commit the hold before external work. A settlement failure cannot safely be treated as a provider failure.
+    let result: T;
+    try {
+      if (key) result = await work(key);
+      else if (practice) result = await practice();
+      else throw new ServiceUnavailableException();
+    } catch (err) {
+      await this.db.run(access, tx => finishSetup(tx, access, requestId, false));
+      throw err;
+    }
+    await this.db.run(access, tx => finishSetup(tx, access, requestId, true));
+    return result;
   }
 
   @Get()
   @Header('Cache-Control', 'no-store')
   async status(@CurrentAccess() access: Access, @branch() id: string) {
-    return { enabled: Boolean(await this.key(access, id)) };
+    return this.db.run(access, async tx => {
+      const reason = await this.accessReason(tx, access, id.toLowerCase());
+      const demo = isPracticeAi();
+      if (reason) return { enabled: false, demo, reason, balance: 0, low: false, period: creditPeriod(new Date()),
+        memberRemaining: null, reserved: 0, models: [] };
+      const enabled = demo || Boolean(await platformAiKey(tx, id.toLowerCase()));
+      const wallet = await setupBalance(tx, access, this.pricing.aiMonthlyCredits);
+      return { enabled, demo, reason: enabled ? null : 'Yapay zekâ sağlayıcısı etkin değil.', ...wallet,
+        models: (await platformAiOffers(tx)).filter(o => !demo || o.feature !== 'style') };
+    });
   }
 
   @Post('guide')
@@ -61,9 +122,10 @@ export class OnboardingAiController {
   @Header('Cache-Control', 'no-store')
   async guide(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: GuideDto) {
     const question = safeQuestion(dto.question);
-    const key = await this.authorize(access, id, 'guide');
-    const { checks } = await this.db.run(access, tx => readiness(tx, access, id));
-    return guideBranch(key, checks, question);
+    const checks = async () => (await this.db.run(access, tx => readiness(tx, access, id))).checks;
+    return this.execute(access, id, 'guide', dto, 1,
+      async key => guideBranch(key, await checks(), question, dto.model),
+      async () => practiceGuide(await checks()));
   }
 
   @Post('extract')
@@ -75,7 +137,7 @@ export class OnboardingAiController {
     const images = dto.images ?? [];
     if (!text && !images.length) throw new BadRequestException('Menü metni veya fotoğrafı ekleyin.');
     images.forEach(readPhoto);
-    return extractMenu(await this.authorize(access, id, 'extract'), text, images);
+    return this.execute(access, id, 'extract', dto, Math.max(1, images.length), key => extractMenu(key, text, images, dto.model), async () => practiceMenu());
   }
 
   @Post('style')
@@ -85,6 +147,6 @@ export class OnboardingAiController {
   async style(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: StyleDto) {
     if (!dto.name.trim()) throw new BadRequestException('Ürün adı gerekli.');
     const photo = readPhoto(dto.image);
-    return stylePhoto(await this.authorize(access, id, 'style'), photo, dto.name.trim(), dto.style);
+    return this.execute(access, id, 'style', dto, 1, key => stylePhoto(key, photo, dto.name.trim(), dto.style, dto.model.split(':')[1]));
   }
 }

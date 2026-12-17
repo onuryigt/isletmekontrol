@@ -16,6 +16,16 @@ import { currentRequestMeta } from '../db/request-context';
 
 /** Kaydedilen işlemler. Yeni bir hassas işlem eklenince buraya da eklenir. */
 export const AUDIT_ACTIONS = {
+  'module.franchise_requested': 'Şube modül talebi oluşturuldu',
+  'module.franchise_approved': 'Şube modül talebi onaylandı',
+  'module.franchise_rejected': 'Şube modül talebi reddedildi',
+  'open_api.created': 'Şube okuma anahtarı oluşturuldu',
+  'open_api.revoked': 'Şube okuma anahtarı iptal edildi',
+  'open_api.read': 'Şube verisi okuma anahtarıyla paylaşıldı',
+  'module.franchise_policy': 'Franchise modül kuralı kaydedildi',
+  'module.market_install': 'Şubenin entegrasyon kurulum kaydı değiştirildi',
+  'module.branch_policy': 'Şubeye özel modül ayarları değiştirildi',
+  'pos.field_checked': 'Şube saha testi sonucu kaydedildi',
   'pos.delivery_granted': 'Paket servis ayarları için süreli izin verildi',
   'pos.delivery_revoked': 'Paket servis ayar izni kaldırıldı',
   'platform.delivery_updated': 'Paket servis ayarları uzaktan güncellendi',

@@ -20,8 +20,12 @@ function app(step:string, hub:boolean, wrong=false) {
       {key:'fiscal',title:'ÖKC',status:'blocked',detail:'Fiziksel test gerekli',required:false},
     ],
   };
+  const trial={key:'login',title:'Kasa erişimi',required:true,revision:0,status:'pending',checkedAt:null};
   return renderApp(POS_PATHS.setup+'?adim='+step+'&sube='+BRANCH_ID,{token:'tok',accountId:ACCOUNT_ID,routes:{
     ...signedInRoutes(access),
+    ['GET /pos/onboarding/'+BRANCH_ID+'/field']:{branchId:BRANCH_ID,items:[trial]},
+    ['GET /pos/onboarding/'+other+'/field']:{branchId:other,items:[trial]},
+    ['PUT /pos/onboarding/'+BRANCH_ID+'/field']:{branchId:BRANCH_ID,items:[{...trial,status:'passed',revision:1}]},
     'GET /me/branches':[branch,{...branch,id:other,name:'Bahçe'}],
     ['GET '+path(BRANCH_ID)]:{...report,branchId:wrong?other:BRANCH_ID},
     ['GET '+path(other)]:{...report,branchId:other,readyForTrial:true,checks:report.checks.filter(c=>c.key!=='catalog')},
@@ -57,6 +61,15 @@ describe('Kasa kurulum merkezi',()=>{
     await user.click(await screen.findByRole('button',{name:'Provaya geç'}));
     expect(await screen.findByRole('checkbox',{name:/Ürün fiyatı/})).not.toBeChecked();
     expect(screen.getByText(/Canlı satış onayı yok/)).toBeVisible();
+  });
+  it('şube sonucunu sunucu onayından sonra gösterir, temel testi atlatmaz',async()=>{
+    const user=userEvent.setup();
+    const {api}=app('prova',true);
+    await user.click(await screen.findByRole('combobox',{name:'Kasa erişimi'}));
+    expect(screen.queryByRole('option',{name:'Kullanılmıyor'})).toBeNull();
+    await user.click(screen.getByRole('option',{name:'Başarılı'}));
+    expect(await screen.findByText('1 başarılı')).toBeVisible();
+    expect(api.find('PUT','/pos/onboarding/'+BRANCH_ID+'/field')).toHaveLength(1);
   });
   it('farklı şubeye ait cevapları göstermez',async()=>{
     app('isletme',true,true);

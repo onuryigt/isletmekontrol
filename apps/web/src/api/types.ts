@@ -1254,6 +1254,7 @@ export interface QuoteModuleLine {
 }
 
 export interface Quote {
+  discountKurus?: number;
   branches: number;
   period: BillingPeriod;
   /** Fiyata dahil modüller. */

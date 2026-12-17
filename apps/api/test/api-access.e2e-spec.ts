@@ -229,6 +229,19 @@ describe("veri API'si", () => {
     });
   });
 
+  it('şube kısıtlaması mevcut genel ve tek şubeli anahtarların erişimini daraltır', async () => {
+    const path = '/modules/branches/' + A.branchId + '/policy';
+    await api(A).put(path).send({revision:0,blocked:['API_ACCESS']}).expect(200);
+    try {
+      expect((await v1(readKey,'get','/branches').expect(200)).body.items.map((b:any)=>b.id)).toEqual([kadikoyId]);
+      expect((await v1(writeKey,'get','/branches').expect(200)).body.items).toEqual([]);
+      await v1(readKey,'get','/staff?branchId='+A.branchId.toUpperCase()).expect(403);
+      await v1(writeKey,'post','/sales?branchId='+A.branchId).send({sales:[]}).expect(403);
+    } finally {
+      await api(A).put(path).send({revision:1,blocked:[]}).expect(200);
+    }
+  });
+
   it('her istek kaydedilir: günlük kullanım, ret nedenleri ve istek kaydı', async () => {
     await flush();
     const usage = await api(A).get('/api-access/usage?days=7').expect(200);

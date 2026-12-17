@@ -4,25 +4,33 @@ Bu pilot şube yöneticisine taslak döndürür. Menüyü kaydetmez, fiş ve sip
 
 ## Firma paneli
 
-Firma sahibi iki adımlı doğrulamayla `/yonetim/yapay-zeka` ekranına girer. Anahtarı yalnızca özel kurulumunuzda HTTPS üzerinden girin. İzin verilen şubeleri seçin, erişimi açın ve ayarları kaydedin. Kayıt sonrasında yalnızca son dört karakter görünür. Bağlantı testi yalnızca gpt-4.1-mini model bilgisini sorgular. Görsel üretimini veya faturalandırmayı sınamaz.
+Firma sahibi iki adımlı doğrulamayla `/yonetim/yapay-zeka` ekranına girer. Anahtarı yalnızca özel kurulumunuzda HTTPS üzerinden girin. Sağlayıcıyı etkinleştirin ve ayarları kaydedin. Ayrı bir şube listesi gerekmez. Kayıt sonrasında yalnızca son dört karakter görünür. Bağlantı testi yalnızca gpt-4.1-mini model bilgisini sorgular. Görsel üretimini veya faturalandırmayı sınamaz.
 
 Anahtar AES-256-GCM ile saklanır. İlk kayıttan önce sunucuda ayrı, en az 32 karakterlik `POS_SECRET_KEY` tanımlayın ve güvenli yedekleyin. Aksi durumda şifreleme anahtarı `JWT_SECRET` üzerinden türetilir. Şifreleme sırrını değiştirirken kayıtlı bağlantıları yeniden şifreleyin. Sağlayıcı anahtarını tamamen iptal etmek için sağlayıcı panelinde de kaldırın.
 
 ## Sunucu
 
 - `POS_ONBOARDING_OPENAI_KEY` yalnız API sunucusunun gizli değişkeninde tutulur. Ayrı proje anahtarı ve sağlayıcı tarafında harcama sınırı kullanın.
-- `POS_ONBOARDING_AI_BRANCHES` virgülle ayrılmış izinli şube UUID’lerini içerir. Platform ayarlarında yönetilen şubeler için sunucuda saklanan anahtar kullanılır. İlk panel kaydından önce ortam değişkenleri geçerlidir. İlk kayıtta panel yönetimine geçilir. Panelde silme veya kapatma eski ortam anahtarını yeniden etkinleştirmez. Şube için `POS_MANAGE` gerekir.
-- Bu pilot, asistanın kredi hesabından bağımsızdır. İzinli şubede saatte 20 rehber, 12 menü ve 30 görsel isteği, kullanıcı başına dakikada 4 rehber, 4 menü ve 6 görsel isteği sınırı vardır. Başarısız sağlayıcı istekleri de sayılır. Bellek sayacı süreç yeniden başlayınca sıfırlanır. Birden çok sunucuda paylaşılan sayaç gerekir. Üretimde hız sınırlarını devre dışı bırakmayın.
-- OpenAI Responses ile gpt-4.1-mini ve Image Edits ile gpt-image-1.5 kullanılır. Proje her iki modele de erişebilmelidir. Ağ geçidinin gövde ve zaman sınırlarını kontrol edin. Uygulama istekleri 75 ve 120 saniyede sonlandırır. Zaman aşımı ücret oluşmadığını göstermez. Otomatik tekrar yoktur.
+- İlk panel kaydından önce ortam anahtarı için `POS_ONBOARDING_AI_ENABLED=true` gerekir. İlk panel kaydından sonra anahtar panelden yönetilir. Panelde silme veya kapatma eski ortam anahtarını yeniden etkinleştirmez.
+- Hesabın deneme veya abonelik erişimi sürmeli ve yapay zekâ modülü açık olmalıdır. İlgili şubede `POS_MANAGE` ve ayrıca `AI_USE` veya `AI_MANAGE` gerekir.
+- Asistanın ortak kredi bakiyesi ve kişi başı aylık sınırı kullanılır. Her şubede saatte 20 rehber, 12 menü ve 30 görsel isteği, kullanıcı başına dakikada 4 rehber, 4 menü ve 6 görsel isteği sınırı vardır. Başarısız sağlayıcı istekleri de hız sınırına dahildir. Bellek sayacı süreç yeniden başlayınca sıfırlanır. Birden çok sunucuda paylaşılan sayaç gerekir.
+- Metin ve menü işlemlerinde `gpt-4.1-mini` veya `gpt-4.1`, görsel düzenlemede `gpt-image-1.5:low`, `gpt-image-1.5:medium` veya `gpt-image-1.5:high` seçilir. Projenin seçilen modele erişimi olmalıdır. Ağ geçidinin gövde ve zaman sınırlarını kontrol edin. Uygulama istekleri 75 ve 120 saniyede sonlandırır. Zaman aşımı sağlayıcı ücreti oluşmadığını göstermez. Otomatik tekrar yoktur.
 
 ## İstekler
 
 Kök yol `/pos/onboarding/:branchId/ai`. Sunucunun genel API öneki ayrıca eklenir.
 
-- `GET` yalnızca şube için yapılandırma durumunu döndürür. Sağlayıcıya istek yapmaz.
-- `POST /guide` için `{"consent":true,"question":"Arayan kimliğini nasıl denerim?"}` örneğini kullanın. Soru isteğe bağlıdır ve en çok 400 karakter alır. Yanıtta `steps` listesi bir ila üç kontrol kodu içerir. `guidance` alanında bu adımlara uygun Türkçe yönergeler yer alır. Şube ayarlarına yazılmaz.
-- `POST /extract` için `{"consent":true,"text":"Kaşarlı pide 125,50 TL"}` veya `images` alanında en fazla dört JPEG veya PNG data URL gönderilir. Her görsel en çok 2 MiB, metin en çok 30.000 karakterdir. Yanıt `items` ve `warnings` dizilerini içerir. Satırda `name`, `category`, `description`, `price` vardır. Fiyat tamsayı kuruş veya `null` olur.
-- `POST /style` için `consent` değeri true, `name` ürün adı, `image` JPEG veya PNG data URL ve `style` değeri studio, natural ya da dark olmalıdır. Yanıt `image` alanında JPEG data URL içerir.
+- `GET` erişim durumunu (`enabled`, `reason`, `demo`), ayrılmış kredilerin düşüldüğü kullanılabilir bakiyeyi (`balance`), düşük bakiye uyarısını (`low`), dönemi (`period`), kalan kişisel krediyi (`memberRemaining`, sınır yoksa `null`), ayrılmış tutarı (`reserved`) ve güncel teklifleri (`models`) döndürür. Sağlayıcıya istek yapmaz.
+- Tüm POST gövdelerinde `consent: true`, her işlem için benzersiz bir UUID olan `requestId`, teklifin `id` değeri olan `model` ve onaylanan toplam kredi tutarı `expectedCredits` zorunludur. Aynı kimlik tekrar kullanılamaz. Her işlem için ilgili `feature` teklifinin `credits` değerini kullanın. Menü okumada birim tutarı görsel sayısıyla çarpın. Yalnızca metin bir sayfadır. Fiyat değişirse HTTP 409 döner. Güncel tutarı yeniden gösterip onay alın.
+- `POST /guide` isteğine isteğe bağlı `question` eklenebilir. En çok 400 karakter alır. Yanıtta `steps` listesi bir ila üç kontrol kodu içerir. `guidance` alanında bu adımlara uygun Türkçe yönergeler yer alır. Şube ayarlarına yazılmaz.
+- `POST /extract` için `text` alanında menü metni veya `images` alanında en fazla dört JPEG veya PNG data URL gönderilir. Her görsel en çok 2 MiB, metin en çok 30.000 karakterdir. Yanıt `items` ve `warnings` dizilerini içerir. Satırda `name`, `category`, `description`, `price` vardır. Fiyat tamsayı kuruş veya `null` olur.
+- `POST /style` için `name` ürün adı, `image` JPEG veya PNG data URL ve `style` değeri studio, natural ya da dark olmalıdır. Yanıt `image` alanında JPEG data URL içerir.
+
+Sunucu hesap ve fiyat denetimlerinden sonra krediyi ayırır. Sağlayıcı çağrısı veritabanı işlemi kapandıktan sonra başlar. Çıktı doğrulanınca harcama kesinleşir. Sağlayıcı hatasında ayrılan kredi serbest bırakılır. Sunucu kesintisiyle açık kalan rezervasyonlar on dakika sonra geçerliliğini yitirir.
+
+### Yerel deneme
+
+Yalnızca `NODE_ENV=development`, `POS_DEMO=local` ve `POS_FIRMA_DEMO=1` birlikte ayarlıysa `demo: true` döner. Bu kipte sağlayıcıya veri aktarılmaz. Rehber yerel kontrol listesinden öneri verir. Menü okuma her zaman aynı örnek pide ve ayran satırlarını gösterir. Fotoğraf düzenleme kapalıdır. Deneme hesabının kredi kayıtları çalışır.
 
 ## Bilgi güvenliği
 

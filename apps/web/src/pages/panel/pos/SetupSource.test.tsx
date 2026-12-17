@@ -1,3 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { wallet } from './SetupWallet.fixture';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +12,11 @@ vi.mock('jsqr', () => ({ default: qr }));
 const draft = { items: [{ name: 'Pide', price: 27000, category: 'Fırın', description: '' }], warnings: ['Fiyatı kontrol edin'] };
 const file = new File(['demo'], 'menu.jpg', { type: 'image/jpeg' });
 const image = 'data:image/jpeg;base64,ZXhhbXBsZQ==';
+
+function mount(node: ReactNode) {
+  const client = new QueryClient();
+  return render(node, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+}
 
 function prepare() {
   vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 100, height: 80, close: vi.fn() }));
@@ -28,7 +36,7 @@ afterEach(() => {
 describe('Menü kurulumu', () => {
   it('yapay zekâ kapalıyken boş satırla başlar', async () => {
     const onDraft = vi.fn();
-    render(<SetupSource branchId="b" enabled={false} onDraft={onDraft} />);
+    mount(<SetupSource wallet={wallet} branchId="b" enabled={false} onDraft={onDraft} />);
     expect(screen.queryByText('Taslak oluştur')).not.toBeInTheDocument();
     await userEvent.click(screen.getByText('Ürünleri elle gir'));
     expect(onDraft).toHaveBeenCalledWith([{ category: '', description: '', name: '', price: null }], []);
@@ -38,7 +46,7 @@ describe('Menü kurulumu', () => {
   it('düzenleme ve şube değişimi onayı temizler', async () => {
     const user = userEvent.setup();
     const onDraft = vi.fn();
-    const view = render(<SetupSource branchId="b" enabled onDraft={onDraft} />);
+    const view = mount(<SetupSource wallet={wallet} branchId="b" enabled onDraft={onDraft} />);
     await user.click(screen.getByText('Metin'));
     await user.type(screen.getByLabelText('Menü metni'), 'Pide');
     await user.click(screen.getByRole('checkbox'));
@@ -47,9 +55,9 @@ describe('Menü kurulumu', () => {
     await user.click(screen.getByRole('checkbox'));
     post.mockResolvedValueOnce(draft);
     await user.click(screen.getByText('Taslak oluştur'));
-    expect(post).toHaveBeenCalledWith('/pos/onboarding/b/ai/extract', { consent: true, text: 'Pide 270' });
+    expect(post).toHaveBeenCalledWith('/pos/onboarding/b/ai/extract', { requestId: expect.any(String), model: 'gpt-4.1-mini', expectedCredits: 2, consent: true, text: 'Pide 270' });
     expect(onDraft).toHaveBeenCalledWith(draft.items, draft.warnings);
-    view.rerender(<SetupSource branchId="c" enabled onDraft={onDraft} />);
+    view.rerender(<SetupSource wallet={wallet} branchId="c" enabled onDraft={onDraft} />);
     expect(screen.getByRole('checkbox')).not.toBeChecked();
   });
 
@@ -58,7 +66,7 @@ describe('Menü kurulumu', () => {
     const user = userEvent.setup();
     const url = 'https://menu.example/pide';
     qr.mockReturnValue({ data: url });
-    render(<SetupSource branchId="b" enabled onDraft={vi.fn()} />);
+    mount(<SetupSource wallet={wallet} branchId="b" enabled onDraft={vi.fn()} />);
     await user.click(screen.getByText('QR veya bağlantı'));
     await user.upload(screen.getByLabelText('QR görseli'), file);
     await screen.findByDisplayValue(url);
@@ -68,14 +76,14 @@ describe('Menü kurulumu', () => {
     await user.click(screen.getByText('Taslak oluştur'));
     expect(post.mock.calls).toEqual([
       ['/pos/onboarding/b/link', { url }],
-      ['/pos/onboarding/b/ai/extract', { text: 'Pide 270', consent: true }],
+      ['/pos/onboarding/b/ai/extract', { text: 'Pide 270', requestId: expect.any(String), model: 'gpt-4.1-mini', expectedCredits: 2, consent: true }],
     ]);
   });
 
   it('fazla sayfa ve geçersiz URL gönderilmez, fotoğraflar onayla işlenir', async () => {
     prepare();
     const user = userEvent.setup();
-    render(<SetupSource branchId="b" enabled onDraft={vi.fn()} />);
+    mount(<SetupSource wallet={wallet} branchId="b" enabled onDraft={vi.fn()} />);
     await user.click(screen.getByText('QR veya bağlantı'));
     await user.type(screen.getByLabelText('Herkese açık menü bağlantısı'), 'http://menu.example/');
     expect(screen.getByRole('checkbox')).toBeDisabled();
@@ -88,6 +96,14 @@ describe('Menü kurulumu', () => {
     post.mockResolvedValueOnce(draft);
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByText('Taslak oluştur'));
-    expect(post).toHaveBeenCalledWith('/pos/onboarding/b/ai/extract', { consent: true, images: [image, image] });
+    expect(post).toHaveBeenCalledWith('/pos/onboarding/b/ai/extract', { requestId: expect.any(String), model: 'gpt-4.1-mini', expectedCredits: 4, consent: true, images: [image, image] });
   });
+});
+
+it('deneme menüsünde fotoğraf veya harici bağlantı kabul etmez', async () => {
+  mount(<SetupSource wallet={{ ...wallet, demo: true }} branchId="b" enabled onDraft={vi.fn()} />);
+  expect(screen.queryByText('QR veya bağlantı')).toBeNull();
+  expect(screen.queryByLabelText('Menü görselleri')).toBeNull();
+  expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
+  expect(post).not.toHaveBeenCalled();
 });

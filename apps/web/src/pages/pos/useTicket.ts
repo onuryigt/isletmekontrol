@@ -20,6 +20,7 @@ import { useOffline } from './offline/OfflineContext';
 import { cmdLineId, isTmpLine, type OutboxEntry } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
 import type { LocalTicket } from './offline/runtime';
+import { amountsOf } from './payment/paymentModel';
 import { newOpId, type PosApi } from './posApi';
 import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel';
 
@@ -281,26 +282,44 @@ export function useTicket(
 
   const runPay = useCallback(
     async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean }> => {
+      const ticketId = idRef.current;
+      const staff = rt.staff;
+      if (!ticketId || !staff) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
+      // Capture the cashier's balance before awaiting anything. A live update
+      // during PAY/status lookup must not silently rebase a cash replay.
+      const seen = serverRef.current;
+      const expectedRemaining = cmd.expectedRemaining ?? (seen?.id === ticketId ? amountsOf(seen).remaining : undefined);
+      await rt.verifyBeforePayment(ticketId);
+      if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId) {
+        throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
+      }
       const opId = newOpId();
       if (o.queue) return queuePay(cmd, opId, o.label);
       try {
         return { ticket: await runDirect(cmd, opId), queued: false };
       } catch (err) {
         // Gönderilmeden reddedildi (kesik, kuyruk, yerel adisyon) ya da sunucu yanıt verdi: olduğu gibi.
-        const sent = err instanceof TypeError || (err instanceof ApiError && err.status === 0 && !['OFFLINE', 'POS_QUEUE_PENDING', 'POS_TICKET_LOCAL'].includes(err.code ?? ''));
+        const sent = err instanceof TypeError || err instanceof SyntaxError || (err instanceof ApiError && (err.status === 0 || err.status >= 500) && !['OFFLINE', 'POS_QUEUE_PENDING', 'POS_TICKET_LOCAL'].includes(err.code ?? ''));
         if (!sent) throw err;
         // Yanıt kayboldu: yeniden denemeden önce aynı anahtarla sorulur (çift tahsilat olmasın).
         const st = await apiRef.current.opStatus(opId).catch(() => null);
-        if (st?.applied && st.ticket) {
+        if (st?.clientOpId === opId && st.applied === true && st.ticket?.id === ticketId) {
           rt.noteTicket(st.ticket);
           if (st.ticket.id === idRef.current) setServer((prev) => newer(prev, st.ticket!));
           return { ticket: st.ticket, queued: false };
         }
-        if (st && !st.applied) throw err;
         // Sunucuya sorulamadı: nakit aynı anahtarla kuyruğa (sunucuya ulaşmışsa tekrar sayılır); diğerleri bilinmiyor.
-        if (o.cashFallback && rt.policy.enabled && rt.policy.allowCash) return queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining: cmd.expectedRemaining }, opId, o.label);
-        await rt.rememberLostOp({ opId, ticketId: idRef.current ?? '', label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: rt.staff?.membershipId ?? '' });
-        throw new ApiError(0, 'Ödemenin sonucu bilinmiyor: sunucuya ulaşılamadı. Kartı yeniden çekmeyin; bağlantı gelince sonuç kendiliğinden sorulup bildirilecek.', 'POS_PAY_UNKNOWN');
+        if (o.cashFallback && !cmd.approval && !st && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
+            rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
+          try {
+            return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label);
+          } catch {
+            // A failed enqueue cannot tell us whether the original PAY reached
+            // the server. Preserve that original key for reconciliation below.
+          }
+        }
+        await rt.rememberLostOp({ opId, ticketId, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
+        throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
       }
     },
     [rt, runDirect, queuePay],

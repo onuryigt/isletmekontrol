@@ -75,6 +75,7 @@ import RequestQuoteIcon from '@mui/icons-material/RequestQuote';
 import CalculateIcon from '@mui/icons-material/Calculate';
 import RequestPageIcon from '@mui/icons-material/RequestPage';
 import TableIcon from '@mui/icons-material/TableChart';
+import MarketIcon from '@mui/icons-material/StorefrontOutlined';
 import StoreIcon from '@mui/icons-material/Storefront';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import SyncAltIcon from '@mui/icons-material/SyncAlt';
@@ -187,6 +188,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Genel',
     items: [
       { to: '/panel', label: 'Genel bakış', icon: <DashboardIcon /> },
+      { to: '/panel/market', label: 'Market', icon: <MarketIcon />, end: true, permission: 'ACCOUNT_MANAGE', keywords: 'modül entegrasyon uygulama mağaza bağlantı kurulum güncelleme açık API' },
+      { to: '/panel/market/talepler', label: 'Modül talepleri', icon: <ListAltIcon />, anyOf: ['ACCOUNT_MANAGE', 'POS_MANAGE'], keywords: 'market şube franchise onay' },
       { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/akis', label: 'Durum akışı', icon: <TimelineIcon />, keywords: 'işlem kaydı geçmiş kim ne yaptı log' },
       { to: '/panel/rehberler', label: 'Rehberler', icon: <TourIcon />, keywords: 'tur eğitim nasıl kurulum' },

@@ -51,7 +51,7 @@ async function seed() {
     taxId: String(randomInt(1000000000, 10000000000)), address: 'Test adresi', city: 'İstanbul', email,
   });
 
-  const moduleKeys = ['SALES', 'POS', 'STOCK', 'FINANCE', 'LOYALTY', 'POS_HUB', 'BONUS'];
+  const moduleKeys = ['SALES', 'POS', 'STOCK', 'FINANCE', 'LOYALTY', 'POS_HUB', 'BONUS', ...(firma ? ['AI'] : [])];
   for (const key of moduleKeys) await admin('PUT', `/modules/${key}`, { enabled: true });
   const modules = await admin('GET', '/modules');
   const inactive = moduleKeys.filter((key) => !modules.some((mod) => mod.key === key && mod.enabled));

@@ -19,6 +19,7 @@ import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { loadModuleState } from '../modules/module-state';
+import { requirePosBranch } from './branch-availability';
 import { issuedAt, pinVersion, sessionRevoked, verifyStaffSession } from './pin';
 
 export const TERMINAL_TOKEN_PREFIX = 'ipt_';
@@ -67,6 +68,12 @@ export class PosAuthService {
 
   /** Cihaz anahtarı → terminal; hesap, modül ve şube durumu denetlenir. */
   async terminal(authorization: unknown, opts: { write?: boolean; now?: number } = {}): Promise<TerminalCtx> {
+    return this.resolveTerminal(authorization, opts, false);
+  }
+
+  // Only session revocation can bypass the branch switch. Never expose a
+  // TerminalCtx to operational callers through the revocation path.
+  private async resolveTerminal(authorization: unknown, opts: { write?: boolean; now?: number }, revoking: boolean): Promise<TerminalCtx> {
     const now = opts.now ?? Date.now();
     const raw = bearer(authorization);
     if (!raw || !raw.startsWith(TERMINAL_TOKEN_PREFIX) || raw.length > 200) throw notPaired();
@@ -86,7 +93,7 @@ export class PosAuthService {
         }),
         loadModuleState(tx, hit.account_id, new Date(now)),
       ]);
-      if (!account || !t) throw notPaired();
+      if (!account || !t || t.branchId !== hit.branch_id || t.revokedAt || t.tokenHash !== sha256(raw)) throw notPaired();
       const state = effectiveAccountState(account, new Date(now));
       if (state.status === 'SUSPENDED') throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_SUSPENDED', message: 'Hesap askıya alınmış; satış yapılamıyor.' });
       if (opts.write && state.status !== 'TRIAL' && state.status !== 'ACTIVE') {
@@ -97,7 +104,8 @@ export class PosAuthService {
       if (t.branch.archivedAt || t.branch.business.archivedAt) {
         throw new ForbiddenException({ statusCode: 403, code: 'POS_BRANCH_CLOSED', message: 'Şube kapatılmış; bu terminal kullanılamıyor.' });
       }
-      if (!t.lastSeenAt || now - t.lastSeenAt.getTime() > LAST_SEEN_EVERY_MS) {
+      if (!revoking) await requirePosBranch(tx, hit.account_id, t.branchId);
+      if (!revoking && (!t.lastSeenAt || now - t.lastSeenAt.getTime() > LAST_SEEN_EVERY_MS)) {
         await tx.posTerminal.update({ where: { id: t.id }, data: { lastSeenAt: new Date(now) } });
       }
       return {
@@ -115,6 +123,12 @@ export class PosAuthService {
     });
   }
 
+  async logout(authorization: unknown, session: string | undefined) {
+    const { accountId, terminalId } = await this.resolveTerminal(authorization, {}, true);
+    await this.db.run({ accountId }, tx => tx.posAccessGrant.deleteMany({ where: { terminalId, kind: 'SESSION', digest: sha256(session ?? '') } }));
+    return { ok: true };
+  }
+
   /**
    * D1-13: personel oturumunu sunucuda bitirir ("Kilitle", hareketsizlik
    * kilidi, çevrimdışı kilitten sonra ilk bağlantı). Jetonun veriliş anı
@@ -123,7 +137,7 @@ export class PosAuthService {
    * zaten geçersiz jeton sessizce kabul edilir (istek tekrar edilebilir).
    */
   async endSession(authorization: unknown, session: unknown, now = Date.now()): Promise<{ ok: true; ended: boolean }> {
-    const term = await this.terminal(authorization, { now });
+    const term = await this.resolveTerminal(authorization, { now }, true);
     const claims = verifyStaffSession(session, now, { allowExpired: true });
     if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) return { ok: true, ended: false };
     const at = issuedAt(claims);

@@ -1,3 +1,4 @@
+import { wallet } from './SetupWallet.fixture';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -9,7 +10,7 @@ import { renderApp } from '../../../test/render';
 const other = '66666666-6666-4666-8666-666666666666';
 const guide = '/pos/onboarding/' + BRANCH_ID + '/ai/guide';
 
-async function app(enabled: boolean, steps = ['GETIR', 'MIGROS', 'catalog']) {
+async function app(enabled: boolean, steps = ['GETIR', 'MIGROS', 'catalog'], config = wallet) {
   const owner = ownerAccess();
   const access: MyAccess = { ...owner, permissions: { ...owner.permissions, POS_MANAGE: 'ACCOUNT' }, modules: { POS: true } };
   const branch = { id: BRANCH_ID, name: 'Merkez', businessId: BUSINESS_ID, businessName: 'Örnek işletme' };
@@ -28,10 +29,13 @@ async function app(enabled: boolean, steps = ['GETIR', 'MIGROS', 'catalog']) {
       'GET /me/branches': [branch, { ...branch, id: other, name: 'İkinci' }],
       ['GET /pos/onboarding/' + BRANCH_ID + '/readiness']: report,
       ['GET /pos/onboarding/' + other + '/readiness']: { ...report, branchId: other },
+      ['GET /pos/onboarding/' + BRANCH_ID + '/ai']: { ...config, enabled },
+      ['GET /pos/onboarding/' + other + '/ai']: { ...config, enabled },
       ['POST ' + guide]: { guidance: 'Önce şubenin ürün kodlarını doğrulayın.', steps },
     },
   });
   const panel = within(await screen.findByRole('region', { name: 'Kurulum rehberi' }));
+  await panel.findByText(/bakiyesi|Ortak bakiye/);
   return { api, panel, user: userEvent.setup() };
 }
 
@@ -59,8 +63,9 @@ describe('Kurulum rehberi', () => {
     await user.click(panel.getByRole('checkbox'));
     await user.click(panel.getByText('Öneri al'));
     expect(await panel.findByText('Yapay zekâ önerisi')).toBeVisible();
-    expect(api.find('POST', guide)[0].body).toEqual({ question: 'Paket servis', consent: true });
-    expect(panel.getByText('Öneri al')).toBeDisabled();
+    expect(api.find('POST', guide)[0].body).toEqual({ question: 'Paket servis', requestId: expect.any(String), model: 'gpt-4.1-mini', expectedCredits: 1, consent: true });
+    await waitFor(() => expect(panel.getByText('Öneri al')).toBeDisabled());
+    expect(api.find('GET', '/pos/onboarding/' + BRANCH_ID + '/ai')).toHaveLength(2);
     expect(panel.getAllByText(/adımına git/)).toHaveLength(2);
     await user.click(panel.getByText('1. Paket ve kurye adımına git'));
     expect(await screen.findByRole('heading', { name: 'Paket ve kurye' })).toBeVisible();
@@ -72,7 +77,7 @@ describe('Kurulum rehberi', () => {
     await user.click(panel.getByRole('checkbox'));
     await user.click(panel.getByText('Öneri al'));
     expect(await panel.findByRole('alert')).toHaveTextContent('Öneri alınamadı');
-    expect(api.find('POST', guide)[0].body).toEqual({ consent: true });
+    expect(api.find('POST', guide)[0].body).toEqual({ requestId: expect.any(String), model: 'gpt-4.1-mini', expectedCredits: 1, consent: true });
     expect(panel.queryByRole('link')).toBeNull();
     expect(panel.getByRole('heading', { name: /Yerel öneri/ })).toBeVisible();
   });
@@ -89,4 +94,38 @@ describe('Kurulum rehberi', () => {
     expect(screen.getByRole('textbox')).toHaveValue('');
     expect(screen.getByRole('checkbox')).not.toBeChecked();
   });
+});
+
+it('model ve tutar değişince yeni onay alır, kişisel limiti aşan işlemi engeller', async () => {
+  const { api, panel, user } = await app(true, undefined, { ...wallet, memberRemaining: 3 });
+  await user.click(panel.getByText('Yapay zekâya sor'));
+  await user.click(panel.getByRole('checkbox'));
+  await user.selectOptions(panel.getByRole('combobox'), 'gpt-4.1');
+  expect(panel.getByText('5 kredi')).toBeVisible();
+  expect(panel.getByText(/kişisel limitiniz/)).toBeVisible();
+  expect(panel.getByRole('checkbox')).not.toBeChecked();
+  expect(panel.getByRole('checkbox')).toBeDisabled();
+  await user.selectOptions(panel.getByRole('combobox'), 'gpt-4.1-mini');
+  expect(panel.getByText('Öneri al')).toBeDisabled();
+  expect(api.find('POST', guide)).toHaveLength(0);
+});
+
+it('ortak kredi yokken istek göndermeden yerel adıma yönlendirir', async () => {
+  const { api, panel, user } = await app(true, undefined, { ...wallet, balance: 0, low: true });
+  await user.click(panel.getByText('Yapay zekâya sor'));
+  expect(panel.getByText(/Kullanılabilir kredi kalmadı/)).toBeVisible();
+  expect(panel.getByRole('checkbox')).toBeDisabled();
+  expect(panel.getByText('Menü ve fiyatlar adımını aç')).toBeEnabled();
+  expect(api.find('POST', guide)).toHaveLength(0);
+});
+
+it('yerel denemede gerçek bir soru kabul etmez', async () => {
+  const { api, panel, user } = await app(true, undefined, { ...wallet, demo: true });
+  await user.click(panel.getByText('Örnek öneriyi dene'));
+  expect(panel.queryByRole('textbox')).toBeNull();
+  expect(panel.getByText(/Dış sağlayıcıya istek gitmez/)).toBeVisible();
+  await user.click(panel.getByRole('checkbox'));
+  await user.click(panel.getByText('Öneri al'));
+  expect(await panel.findByText('Yerel deneme önerisi')).toBeVisible();
+  expect(api.find('POST', guide)[0].body.question).toBeUndefined();
 });

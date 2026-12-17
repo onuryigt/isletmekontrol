@@ -23,6 +23,7 @@ import type { Request } from 'express';
 
 import { effectiveAccountState } from '../billing/account-state';
 import { Public } from '../common/decorators';
+import { branchModuleEnabled } from '../modules/branch-policy';
 import { moduleDisabled } from '../modules/errors';
 import { isModuleEnabled } from '../modules/module-state';
 import type { ModuleKey } from '../modules/modules';
@@ -258,6 +259,9 @@ export class SalesIngestService {
       throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_READ_ONLY', message: `Hesap salt okunur; ${what} kabul edilmiyor.` });
     }
     for (const m of modules) if (!(await isModuleEnabled(tx, m))) throw moduleDisabled(m);
+    // Şube istisnası hem POS_HUB hem de bağımlılığı SALES kapatıldığında geçerli.
+    // Sadece SALES aboneliğiyle kullanılan mevcut API bağlantıları çalışmaya devam eder.
+    if (!(await branchModuleEnabled(tx, key.account_id, key.branch_id, 'POS_HUB'))) throw moduleDisabled('POS_HUB');
     const branch = await tx.branch.findUnique({
       where: { id: key.branch_id },
       select: { businessId: true, archivedAt: true, timezone: true, business: { select: { currency: true, timezone: true } } },
@@ -491,6 +495,7 @@ export class SalesIngestService {
     return this.guarded(rawKey, { kind: 'HEARTBEAT', rows: 0, pausable: false }, async (key, started) => {
       const dto = await validateBody(AgentHeartbeatDto, body);
       return this.db.run({ accountId: key.account_id }, async (tx) => {
+        await this.assertWritable(tx, key, ['SALES'], 'ajan bildirimi');
         const now = new Date();
         const prev = await tx.posAgent.findUnique({ where: { keyId_instanceId: { keyId: key.key_id, instanceId: dto.instanceId } } });
         const lastError = dto.lastError ? `${dto.lastErrorCode ? `[${dto.lastErrorCode}] ` : ''}${dto.lastError}`.slice(0, 500) : null;

@@ -7,7 +7,7 @@ import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
 import { PosTicketsService } from '../tickets.service';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
-import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
+import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { DeliveryDrivers, localReasons, RemoteOrder } from './drivers';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
@@ -38,13 +38,35 @@ export class OrdersService {
     if (JSON.stringify(current) !== JSON.stringify(cfg)) throw new ConflictException('Platform ayarları değişti. Yeniden alın.');
     const known = await tx.posExternalOrder.findMany({
       where: { branchId: ctx.branchId, platform, externalId: { in: orders.map(r => r.externalId) } },
-      select: { externalId: true },
+      select: { externalId: true, raw: true },
     });
-    const fresh = orders.filter(o => !known.some(row => row.externalId === o.externalId));
-    // Never confirm several remote orders inside a single transaction.
+    const fresh = orders.filter(o => {
+      const duplicate = known.find(row => row.externalId === o.externalId);
+      if (!duplicate) return true;
+      assertSameOrder(duplicate.raw, o.raw);
+      return false;
+    });
+    // Commit the ticket before any remote action. Only its first importer may
+    // attempt automatic approval. A repeated poll must never retry approval.
     const batch = current.autoAccept ? fresh.slice(0, 1) : fresh;
-    for (const remote of batch) await this.create(tx, ctx, remote.order, remote);
-    return { imported: batch.length, duplicates: known.length };
+    let imported = 0;
+    let approvalId: string | undefined;
+    for (const remote of batch) {
+      const result = await this.create(tx, ctx, remote.order, remote);
+      if (result.duplicate) continue;
+      imported++;
+      if (current.autoAccept) approvalId = result.id;
+    }
+    return { imported, duplicates: known.length + batch.length - imported, approvalId };
+  }
+
+  async approveImported(tx: Tx, ctx: StaffCtx, platform: string, id: string) {
+    const cfg = (await settings(tx, ctx, true)).platforms[platform];
+    if (!bridgeMode() || cfg?.driver !== 'bridge' || !cfg.enabled || !cfg.autoAccept) return;
+    const pending = await tx.posDelivery.findFirst({
+      where: { id, branchId: ctx.branchId, channel: platform, status: 'PENDING' }, select: { id: true },
+    });
+    if (pending) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
   }
 
   async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder) {
@@ -90,7 +112,7 @@ export class OrdersService {
       }
     });
     if (external) await tx.posExternalOrder.create({ data: { ...external, accountId, branchId, deliveryId: d.id } });
-    if (connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve', minutes: connection.minutes });
+    if (!received && connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve', minutes: connection.minutes });
     await this.drivers.notify(tx, ctx, 'ORDER', d.id);
     return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false };
   }

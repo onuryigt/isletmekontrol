@@ -17,6 +17,7 @@ async function main() {
   }
   const logger = AppLogger.fromEnv(reporter);
   const app = configureApp(await NestFactory.create(AppModule, { logger }));
+  app.enableShutdownHooks(['SIGINT','SIGTERM']);
   const port = Number(process.env.PORT ?? 3000);
   if (process.env.POS_DEMO === 'local') await app.listen(port, '127.0.0.1');
   else await app.listen(port);

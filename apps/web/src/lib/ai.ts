@@ -26,6 +26,7 @@ export interface AiModel {
 }
 
 export interface AiBalance {
+  reserved?: number;
   period: string;
   balance: number;
   monthly: { granted: number; used: number; remaining: number };

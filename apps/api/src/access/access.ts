@@ -25,6 +25,7 @@ export interface AccessInput {
    * Verilmezse bütün modüller açık sayılır (yalnızca birim testleri için).
    */
   modules?: readonly string[];
+  branchBlocks?: {branchId:string;blocked:ModuleKey[]}[];
   /**
    * Kişiye özel izin istisnaları (54. aşama). GRANT rolde olmayan izni verir
    * ya da kapsamını genişletir; REVOKE rolde olan izni kaldırır. Süresi
@@ -53,6 +54,7 @@ export class Access {
   private readonly perms = new Map<string, PermissionScope>();
   /** Roldeki bütün izinler (yetki devri denetimi bunlara bakar). */
   private readonly rolePerms = new Map<string, PermissionScope>();
+  private readonly excluded = new Map<ModuleKey,Set<string>>();
   private readonly modules: Set<string>;
   /** Kişiye özel istisnayla eklenen ya da kaldırılan izinler. */
   private readonly overridden = new Map<string, 'GRANT' | 'REVOKE'>();
@@ -89,6 +91,10 @@ export class Access {
     for (const [permission, scope] of this.rolePerms) {
       const module = moduleOfPermission(permission);
       if (!module || this.modules.has(module)) this.perms.set(permission, scope);
+    }
+    for(const row of input.branchBlocks??[]) for(const key of row.blocked){
+      if(!this.excluded.has(key)) this.excluded.set(key,new Set());
+      this.excluded.get(key)!.add(row.branchId.toLowerCase());
     }
     this.directBusinessIds = new Set(input.unitBusinessIds);
     this.branchIds = new Set(input.unitBranches.map((b) => b.branchId));
@@ -151,6 +157,8 @@ export class Access {
 
   /** İzin bu şube üzerinde geçerli mi? */
   coversBranch(permission: string, branch: BranchRef): boolean {
+    const module=moduleOfPermission(permission);
+    if(module&&this.excluded.get(module)?.has(branch.id.toLowerCase()))return false;
     const scope = this.perms.get(permission);
     if (scope === 'ACCOUNT') return true;
     if (scope === 'BUSINESS') return this.memberBusinessIds.has(branch.businessId);
@@ -173,6 +181,13 @@ export class Access {
 
   /** Listeleme için şube filtresi (Prisma `where`). `null`: hiçbiri. */
   branchWhere(permission: string): Record<string, unknown> | null {
+    const allowed=this.baseBranchWhere(permission);
+    const module=moduleOfPermission(permission);
+    const excluded=module&&this.excluded.get(module);
+    return allowed&&excluded?.size ? {AND:[allowed,{id:{notIn:[...excluded]}}]} : allowed;
+  }
+
+  private baseBranchWhere(permission: string): Record<string, unknown> | null {
     const scope = this.perms.get(permission);
     if (!scope) return null;
     if (scope === 'ACCOUNT') return {};
