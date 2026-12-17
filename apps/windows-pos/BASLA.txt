@@ -1,0 +1,14 @@
+Deneme Kasası · Windows RC10 · x64
+
+Windows 10 veya 11, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Runtime gerekir.
+ZIP dosyasının tamamını bir klasöre çıkarın. Kasa.exe dosyasını açın.
+Yönetici yetkisi gerekmez. Deneme sürümü dijital olarak imzalanmadı.
+Güvenlik uyarılarını devre dışı bırakmayın.
+
+Yalnızca örnek veriler kullanın. Gerçek müşteri veya kart bilgisi girmeyin.
+Örnek oturum doğrudan açılır. Kilit ekranı için deneme PIN'i 1234.
+Masa seçin, ürün ekleyin, ödeme alın. Bağlantılar bölümünde örnek paket
+oluşturup QR kodunu okutun. Kod, o andaki örnek sipariş durumunu metin olarak taşır.
+Sıfırla ile başa dönün. Pencereyi kapatınca oturum sona erer.
+
+Bu pakette gerçek tahsilat, cihaz bağlantısı, dosya indirme ve sunucuyla eşitleme yoktur.

@@ -38,6 +38,7 @@ document.getElementById('reset')!.onclick=()=>{
     sessionStorage.removeItem('rc6-state')
     sessionStorage.removeItem('rc6-started')
     sessionStorage.removeItem('rc8-options')
+    sessionStorage.removeItem('practice-device-v1')
     location.replace('/')
   }
 }

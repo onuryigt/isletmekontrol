@@ -1,3 +1,4 @@
+import {DevicePractice} from './DevicePractice'
 import {useState,useEffect} from 'react'
 import {Alert,Box,Button,Divider,Stack,Typography} from '@mui/material'
 import QRCode from 'qrcode'
@@ -103,6 +104,7 @@ export function DemoConnections({close}:{close:()=>void}){
         <Typography variant="body2">İki Latte içeren paket mutfağa düşer. Teslim edilince rapora eklenir.</Typography>
         <Button disabled={busy} variant="contained" onClick={()=>send('demo-courier')}>Örnek paket oluştur</Button></>}
     </Stack>
+    <DevicePractice/>
     <DataPreview data={data}/>
   </Stack>
 }
