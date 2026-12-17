@@ -476,7 +476,7 @@ export function PosCatalogPage() {
       )}
       {copyCategory && <CopyCategoryDialog category={copyCategory} onClose={() => setCopyCategory(null)} onCopied={(id) => setCategoryFilter(id)} />}
       {prices && data && <BranchPricesDialog menu={data} item={data.items.find((i) => i.id === prices.id) ?? prices} onClose={() => setPrices(null)} />}
-      {setup && canEdit && data && <SetupWizard key={businessId} menu={data} close={() => { setSetup(false); if (params.has('kurulum')) setParam('kurulum', null); }} />}
+      {setup && canEdit && data && <SetupWizard key={businessId} menu={data} initialBranch={params.get('sube')} close={() => { setSetup(false); if (params.has('kurulum')) setParam('kurulum', null); }} />}
       {importing && data && businessId && <ImportDialog menu={data} businessId={businessId} onClose={() => setImporting(false)} />}
       {excel && data && <ExcelPriceDialog menu={data} onClose={() => setExcel(false)} />}
     </>

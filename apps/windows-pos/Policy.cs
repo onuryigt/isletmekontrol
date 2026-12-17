@@ -5,6 +5,7 @@ internal static class Policy
 {
     // A reserved host. All responses come from assembly resources, never a server.
     public const string Home = "https://kasa.invalid/";
+    public const string Setup = Home + "?kurulum=1";
     public const string Headers =
         "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n" +
         "Referrer-Policy: no-referrer\r\n" +

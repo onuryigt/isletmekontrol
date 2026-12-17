@@ -44,7 +44,7 @@ def run(*args, **kwargs):
 def prepare(demo):
     index = demo / 'index.html'
     html = index.read_text('utf-8')
-    match = re.search(r'<title>Deneme Kasası · (RC[0-9]+|Final Test)</title>', html)
+    match = re.search(r'<title>Deneme Kasası · (Karaali Pilot)</title>', html)
     if not match or 'Gerçek veri girme' not in html:
         raise ValueError('Expected a versioned sample checkout')
     # Keep the install element for install.js, but disable redundant PWA installation.
@@ -80,7 +80,8 @@ def build(work, cache, output):
         shutil.copy(sdk / doc, stage / ('WebView2-' + doc))
     for font in ['inter', 'inter-tight']:
         shutil.copy(REPO / 'node_modules/@fontsource-variable' / font / 'LICENSE', stage / (font + '-LICENSE.txt'))
-    shutil.copy(HERE / 'BASLA.txt', stage)
+    # Notepad on Windows 10 also recognises the Turkish UTF-8 text via BOM.
+    (stage / 'BASLA.txt').write_bytes((HERE / 'BASLA.txt').read_text('utf-8').replace('\n','\r\n').encode('utf-8-sig'))
     # ICO supports a PNG payload directly.
     png = (demo / 'icons/icon-192.png').read_bytes()
     icon = work / 'kasa.ico'

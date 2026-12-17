@@ -18,10 +18,10 @@ const blank: Row = { name: '', category: '', amount: '', tax: '', description: '
 const keyOf = (s: string) => s.trim().toLocaleLowerCase('tr-TR');
 const stages = ['Menüyü getir', 'Ürünleri kontrol et', 'Fotoğrafları düzenle', 'Kasayı hazırla'];
 
-export function SetupWizard({ menu, close }: { menu: MenuAdmin; close(): void }) {
+export function SetupWizard({ menu, close, initialBranch }: { menu: MenuAdmin; close(): void; initialBranch?: string | null }) {
   const { api, accountId } = useSession();
   const branches = menu.branches.filter(b => b.editable);
-  const [branchId, branch] = useState(branches.length === 1 ? branches[0].id : '');
+  const [branchId, branch] = useState(branches.find(b => b.id === initialBranch)?.id ?? (branches.length === 1 ? branches[0].id : ''));
   const [step, go] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
   const [warnings, warn] = useState<string[]>([]);

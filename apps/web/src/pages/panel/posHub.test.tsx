@@ -229,3 +229,14 @@ it('GoPOS geçmişinde ilk gün kontrolü gerekir, şube değişince onay sıfı
   await user.type(d.getByLabelText('GoPOS şube kimliği (storeGoId)'),'2');
   expect(submit).toBeDisabled();
 });
+
+it('kurulum merkezinden GoPOS ve seçilen şubeyi getirir, kendiliğinden bağlantı denemez', async () => {
+  const { api } = renderApp('/panel/kasa-merkezi?sube='+BRANCH_ID+'&aktar=gopos', { ...signedIn, routes: {
+    ...signedInRoutes(hubAccess()),
+    'GET /pos-hub': {...overview([]),adapters:[...overview([]).adapters,{key:'GOPOS',label:'GoPOS',note:'Geçmiş aktarımı'}]},
+  }});
+  const dialog=within(await screen.findByRole('dialog'));
+  expect(dialog.getByLabelText('GoPOS şube kimliği (storeGoId)')).toHaveValue('');
+  expect(dialog.getByRole('combobox',{name:'Şube'})).toHaveTextContent('Kadıköy');
+  expect(api.find('POST','/pos-hub/connections/test')).toHaveLength(0);
+});

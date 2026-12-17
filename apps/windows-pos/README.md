@@ -1,8 +1,8 @@
-# Windows deneme kasası · Final Test
+# Windows deneme kasası · Karaali Pilot
 
 Windows x64 için taşınabilir WinForms uygulaması. Pencere içinde Microsoft Edge WebView2
 çalışır. Örnek uygulama sürümü ayrı numaralandırılır. Örneğin
-`Kasa-Windows-x64-Final-Test.zip` dosyası Final Test Windows istemcisiyle Final örnek kasasını içerir.
+`Kasa-Windows-x64-Karaali-Pilot.zip` dosyası Karaali kurulum provasını ve örnek satış kasasını içerir.
 
 ## Çalıştırma
 
@@ -10,6 +10,12 @@ Windows 10/11 x64, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Evergre
 Runtime gerekir. ZIP dosyasının tamamını çıkarıp `Kasa/Kasa.exe` uygulamasını açın.
 Kurulum, yönetici yetkisi, API anahtarı veya dinleyen yerel sunucu gerekmez.
 Bu deneme paketi imzasızdır. Güvenlik kontrollerini devre dışı bırakmayın.
+
+Uygulama normal bir pencerede, kurulum asistanıyla başlar. Üstteki 48 birim
+yüksekliğindeki dokunmatik çubukta **Tam ekran**, **Küçült** ve **Kapat** bulunur.
+**Pencereye dön** önceki boyuta döner. Uygulama başka pencereleri kilitlemez.
+GoPOS üzerinde çalışmaya devam etmek için denemeyi küçültün. Kapatınca örnek
+oturum biter. Sistem ayarlarını, cihaz eşlemelerini ve GoPOS verilerini değiştirmez.
 
 ## Derleme
 
@@ -45,7 +51,8 @@ Derleyici, .NET Framework referansları ve WebView2 SDK'sı NuGet'ten indirilir.
 - Derleme, `PolicyTests.cs` ile yönlendirme ve erişim kurallarını, gömülü
   kaynakların açılabildiğini, örnek veri uyarısını ve çevrimdışı QR seçeneğinin
   derlemeye girdiğini kontrol eder. ZIP bütünlüğü de sınanır.
-- Windows kabul testinde bağlantıyı kesip uygulamayı açın. Yükle düğmesinin gizli
+- Windows kabul testinde bağlantıyı kesip uygulamayı açın. Kurulumun otomatik başladığını, tam ekran geçişini, pencereye
+  dönüşü, küçültüp sürdürmeyi, yüksek DPI ayarında dokunmayı, Yükle düğmesinin gizli
   olduğunu, kasa ve paket servis arasında geçişi, ödeme almayı ve Sıfırla işlemini
   deneyin. Bağlantılar bölümünden örnek paket oluşturun. QR kodu okutulduğunda
   bağlantı yerine sipariş durumu metni görünmeli. Pencereyi tamamen kapatıp

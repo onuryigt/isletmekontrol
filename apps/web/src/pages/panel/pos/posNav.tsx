@@ -28,6 +28,7 @@ export const POS_NAV_GROUP = {
   label: 'Satış ekranı',
   items: [
     { to: POS_PATHS.screen, label: 'Satış ekranını aç', icon: <OpenInNewIcon />, anyOf: POS_ANY, keywords: 'pos adisyon kasa satış yap terminal' },
+    { to: POS_PATHS.setup, label: 'Kurulum ve test', icon: <FactCheckIcon />, permission: 'POS_MANAGE' as const, keywords: 'kurulum sihirbazı cihaz bağlantı kontrol GoPOS geçmiş aktarım yardım' },
     { to: POS_PATHS.catalog, label: 'Satış kataloğu', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'menü ürün fiyat kategori barkod kdv' },
     { to: POS_PATHS.options, label: 'Seçenekler', icon: <TuneIcon />, permission: 'POS_MANAGE' as const, keywords: 'seçim grubu opsiyon porsiyon boy ekstra set menü bölüm hazır not' },
     { to: POS_PATHS.paymentMethods, label: 'Ödeme yöntemleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'nakit kart yemek kartı multinet sodexo klavye kısayol ödeme tuşu hızlı ödeme F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12' },

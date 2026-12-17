@@ -14,7 +14,7 @@
   <link rel="manifest" href="/kasa.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <link rel="icon" href="/icons/icon.svg">
-  <title>Deneme Kasası · Final Test</title>
+  <title>Deneme Kasası · Karaali Pilot</title>
   <style>
     :root{--bar:44px;--app-h:calc(100dvh - var(--bar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
     body{margin:0;background:#142c26;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -38,11 +38,15 @@
     @media(max-width:350px){#install svg{display:none}}
     @media(max-width:380px){#test-info{font-size:12px;gap:0}#test-info button{padding:0 4px}}
     @media(display-mode:standalone){#test-info #install{display:none}}
+    #test-info #setup{color:#63ffd1;font-weight:650}
+    @media(max-width:510px){#test-info:has(#setup:not([hidden]))>span{display:none}}
+    @media(max-width:365px){#test-info{gap:0}}
   </style>
 </head>
 <body>
   <aside id="test-info">
-    <span><span class="long">Final Test · </span>Gerçek veri girme</span>
+    <span><span class="long">Karaali Pilot · </span>Gerçek veri girme</span>
+    <button id="setup">Kurulum</button>
     <div id="modules"></div>
     <button id="install" aria-label="Uygulamayı yükle"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Yükle</button>
     <button id="reset">Sıfırla</button>

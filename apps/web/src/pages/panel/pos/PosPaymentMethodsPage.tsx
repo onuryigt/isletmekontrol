@@ -33,7 +33,7 @@ import {
   Typography,
 } from '@mui/material';
 import { type FormEvent, useId, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ArchiveToggle, type ArchiveView } from '../../../components/table/ArchiveToggle';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -107,7 +107,8 @@ function FlagBadges({ m }: { m: MethodRow }) {
 }
 
 export function PosPaymentMethodsPage() {
-  const { units, businessId, setBusinessId } = usePosBusiness();
+  const [params] = useSearchParams();
+  const { units, businessId, setBusinessId } = usePosBusiness(params.get('isletme') ?? '');
   const methods = usePosPaymentMethods(businessId);
   const [view, setView] = useState<ArchiveView>('active');
   const [byName, setByName] = useState(false);

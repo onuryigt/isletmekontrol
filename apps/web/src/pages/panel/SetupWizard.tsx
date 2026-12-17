@@ -280,9 +280,14 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
                 : 'Kurulum tamamlandı. İşletmeniz kullanıma hazır.'}
             </Alert>
             {access?.modules?.POS && can(access, 'POS_MANAGE') && (
-              <Button variant="outlined" component={Link} to={POS_PATHS.catalog + '?kurulum=1'} onClick={onClose}>
-                Fotoğraf veya QR menüyle satış kataloğunu kur
-              </Button>
+              <Stack spacing={1} sx={{ mb: 2 }}>
+                <Button variant="contained" component={Link} to={POS_PATHS.setup} onClick={onClose}>
+                  Kasa kurulumuna başla
+                </Button>
+                <Button component={Link} to={POS_PATHS.catalog + '?kurulum=1'} onClick={onClose}>
+                  Fotoğraf veya QR menüyle satış kataloğunu kur
+                </Button>
+              </Stack>
             )}
             {!state.emailVerified && (
               <Typography variant="body2" color="text.secondary">

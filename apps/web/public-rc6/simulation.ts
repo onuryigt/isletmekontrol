@@ -3,15 +3,55 @@ import {splitShare} from '../src/pages/pos/payment/paymentModel'
 import {localDay} from '../src/lib/posD1a'
 // Sadece yerel örnek kayıtlar. Hiçbir istek sunucuya iletilmez.
 import sample from './sample.json'
-const data:Record<string,any> = sample
+import {dayNet,expectedNet,pilotCustomer,pilotItems,receipts,validMenu,type PilotPrice} from './pilotMenu'
+const data:Record<string,any> = {...sample}
 const now=()=>new Date().toISOString()
 const id=()=>crypto.randomUUID()
 export const session={...data.session,expiresAt:new Date(Date.now()+86400000).toISOString()}
-const menu=data['menu/terminal']
+const baseMenu=data['menu/terminal']
+const menu=data['menu/terminal']={...baseMenu}
 const board=data['terminal/delivery']
 const tables=data.floor.areas.flatMap(a=>a.tables)
 const state=JSON.parse(sessionStorage.getItem('rc6-state')||'null') || {tickets:[],orders:[],customers:[]}
 const {tickets,orders,customers}=state
+// Taslak sadece onaydan sonra etkin olur. Tarihsel fişler açık satışlara eklenmez.
+function hydrateMenu() {
+  const rows=state.pilot?.rows
+  if (!validMenu(rows)) { Object.assign(menu,baseMenu); return }
+  const beverage=baseMenu.categories.find(c=>c.name==='İçecekler')
+  const pide={...beverage,id:'9ba5a589-3c56-4779-a93a-d20000000007',name:'Pideler',sortOrder:-1}
+  const additions=pilotItems.map((p,i)=>({...baseMenu.items[0],...p,...rows[i],
+    categoryId:i===2 ? beverage.id : pide.id,sortOrder:i-3}))
+  menu.categories=[pide,...baseMenu.categories]
+  menu.items=[...additions,...baseMenu.items]
+  menu.version=baseMenu.version+':pilot:'+rows.map(r=>r.price+'-'+r.taxRateBp).join('.')
+}
+hydrateMenu()
+export function pilotRows():PilotPrice[]|undefined {
+  return validMenu(state.pilot?.rows) ? state.pilot.rows : undefined
+}
+export function pilotPhoneConflict() {
+  return customers.some(c=>c.id!==pilotCustomer.id && c.phone?.replace(/\D/g,'').slice(-10)===pilotCustomer.phone)
+}
+export function installPilot(rows:PilotPrice[]) {
+  if (!validMenu(rows)||dayNet!==expectedNet||pilotPhoneConflict())return false
+  const next=customers.some(c=>c.id===pilotCustomer.id) ? customers : [structuredClone(pilotCustomer),...customers]
+  const pilot={rows,receipts,dayNet}
+  try { sessionStorage.setItem('rc6-state', JSON.stringify({...state,customers:next,pilot})) }
+  catch { return false }
+  if(next!==customers)customers.unshift(next[0])
+  state.pilot=pilot
+  hydrateMenu()
+  refreshDemo()
+  return true
+}
+export function resetPilot() {
+  delete state.pilot
+  const index=customers.findIndex(c=>c.id===pilotCustomer.id)
+  if(index>=0)customers.splice(index,1)
+  hydrateMenu()
+  if(sessionStorage.getItem('rc6-state'))sessionStorage.setItem('rc6-state', JSON.stringify(state))
+}
 const findItem=k=>menu.items.find(i=>i.id===k)
 const line=x=>{
   const i=findItem(x.menuItemId),quantity=x.quantity||1,total=Math.round(i.price*quantity)
@@ -404,7 +444,7 @@ function delivery(k,b,q){
     if(b.promisedLocal && !(promised>time))return invalid('İstanbul saatine göre ileri bir tarih seçin.')
     const lines=b.items.map(line)
     const order={...b,id:id(),name:c?.name,phone:c?.phone,address:a?.address,addressLabel:a?.label,
-      location:a?.location,contact:a?.contact,addressNote:a?.note,channel:b.orderType,status:'PENDING',
+      location:a?.location,contact:a?.contact,addressNote:a?.note,channel:['YEMEKSEPETI','GETIR','TRENDYOL','MIGROS'].includes(b.demoPlatform)?b.demoPlatform:b.orderType,status:'PENDING',
       number:orders.length+1,lines,total:sum(lines),collected:b.paymentChannel==='ONLINE',
       promisedAt:promised?new Date(promised).toISOString():undefined,courier:b.orderType==='DELIVERY'?'OWN':'PICKUP',
       reasons:['Müşteri talebi','Adres bulunamadı','Ürün kalmadı','Diğer'],timeline:[event('create')]}
@@ -514,7 +554,7 @@ function route(k,b,q,method){
   if(k==='terminal'||k==='terminal/settings'){
     const config=k==='terminal'?data.terminal.settings:data[k]
     const next={...config,settings:currentOptions(),version:config.version+(sessionStorage.getItem('rc8-options')||'')}
-    return k==='terminal'?{...data.terminal,settings:next}:next
+    return k==='terminal'?{...data.terminal,terminal:sessionStorage.getItem('kw-progress-v1')?{...data.terminal.terminal,businessName:'Karaali Pidecisi · Örnek',branchName:'Merkez'}:data.terminal.terminal,settings:next}:next
   }
   if(k==='receipts')return receipts(q)
   if(k.startsWith('receipts/')){

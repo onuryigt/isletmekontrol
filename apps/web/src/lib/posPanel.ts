@@ -13,6 +13,7 @@ import { parseTl } from './posHub';
 import { useSession } from './session';
 
 export const POS_PATHS = {
+  setup: '/panel/satis-ekrani/kurulum',
   catalog: '/panel/satis-ekrani/katalog',
   /** POS-2: seçim grupları, menü bölümleri, hazır notlar (`?sekme=bolumler|notlar`). */
   options: '/panel/satis-ekrani/secenekler',

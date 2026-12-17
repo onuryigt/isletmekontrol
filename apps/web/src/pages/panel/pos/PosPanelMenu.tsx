@@ -10,7 +10,7 @@ import { POS6_PATHS } from '../../pos/pos6Routes';
 
 const sections: { title: string; en: string; paths: string[] }[] = [
   { title: 'Kasa ve salon', en: 'Register and floor', paths: [
-    '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
+    POS_PATHS.setup, '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
   ] },
   { title: 'Menü ve fiyatlar', en: 'Menu and pricing', paths: [
     POS_PATHS.catalog, POS_PATHS.options, POS_PATHS.stockOuts, POS_PATHS.promotions, '/panel/satis-ekrani/paket/menu', POS6_PATHS.labels,

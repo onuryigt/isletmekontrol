@@ -92,7 +92,11 @@ export function PosHubPage() {
   const overview = useOverview();
   const businesses = useBusinesses();
   const branches = useBranches();
+  const fromSetup = params.get('aktar') === 'gopos';
+  const requestedBranch = fromSetup && branches.data?.find(b => b.id === params.get('sube') && !b.archivedAt);
   const [connecting, setConnecting] = useState(false);
+  const setupBranch = requestedBranch && businesses.data?.some(b => b.id === requestedBranch.businessId) &&
+      overview.data?.adapters.some(a => a.key === 'GOPOS') ? requestedBranch : undefined;
   const pullAdapters = overview.data?.adapters ?? [];
 
   const go = (next: Partial<Record<'sekme' | 'kaynak' | 'gun' | 'sube' | 'sonuc' | 'tur' | 'kod' | 'bas' | 'bit', string | null>>) => {
@@ -141,8 +145,17 @@ export function PosHubPage() {
       {overview.data && tab === 'mutabakat' && (
         <ReconcileTab sources={overview.data.sources} branches={branches.data ?? []} day={params.get('gun')} branchId={params.get('sube')} />
       )}
-      {connecting && overview.data && (
-        <ConnectDialog adapters={overview.data.adapters} businesses={businesses.data ?? []} branches={branches.data ?? []} onClose={() => setConnecting(false)} />
+      {fromSetup && !setupBranch && !branches.isPending && !businesses.isPending && !overview.isPending &&
+        <Alert severity="warning">GoPOS bağlantısı veya şube yetkisi doğrulanamadı. Kasa ve şubeyi elle seçin.</Alert>}
+      {(connecting || setupBranch) && overview.data && (
+        <ConnectDialog adapters={overview.data.adapters} businesses={businesses.data ?? []} branches={branches.data ?? []} setupBranch={setupBranch} onClose={() => {
+          setConnecting(false);
+          if (fromSetup) {
+            const clean = new URLSearchParams(params);
+            clean.delete('aktar');
+            setParams(clean, {replace:true});
+          }
+        }} />
       )}
     </>
   );
@@ -492,11 +505,11 @@ function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(
 // Kasa bağlama (çekme bağlantısı)
 // ---------------------------------------------------------------------------
 
-function ConnectDialog({ adapters, businesses, branches, onClose }: { adapters: PosOverview['adapters']; businesses: Business[]; branches: Branch[]; onClose(): void }) {
-  const [adapter, setAdapter] = useState(adapters[0]?.key ?? '');
-  const [businessId, setBusinessId] = useState(businesses.length === 1 ? businesses[0].id : '');
+function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }: { setupBranch?: Branch; adapters: PosOverview['adapters']; businesses: Business[]; branches: Branch[]; onClose(): void }) {
+  const [adapter, setAdapter] = useState(setupBranch ? 'GOPOS' : adapters[0]?.key ?? '');
+  const [businessId, setBusinessId] = useState(setupBranch?.businessId ?? (businesses.length === 1 ? businesses[0].id : ''));
   const open = branches.filter((b) => b.businessId === businessId && !b.archivedAt);
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useState(setupBranch?.id ?? '');
   const [name, setName] = useState('');
   const [mode, setMode] = useState<'KEY' | 'CLIENT'>('KEY');
   const [apiKey, setApiKey] = useState('');

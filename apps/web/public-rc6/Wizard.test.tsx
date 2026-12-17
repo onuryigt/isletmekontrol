@@ -1,0 +1,35 @@
+import {expect,it} from 'vitest'
+import {render,screen,fireEvent,waitFor} from '@testing-library/react'
+import {Wizard,runSale,resetWizard} from './Wizard'
+import {fetchDemo} from './simulation'
+
+it('kurulumdan örnek satışa geçer ve yenilemede ikinci fiş açmaz',async()=>{
+  resetWizard()
+  let view=render(<Wizard/>)
+  const tap=(label:string)=>fireEvent.click(screen.getByRole('button',{name:label}))
+  tap('Şubeyi kaydet ve devam et')
+  fireEvent.click(screen.getByText(/Örnek fiyatı kullan/))
+  fireEvent.click(screen.getByRole('checkbox'))
+  tap('Örnek kayıtları kasaya aktar')
+  const test=await screen.findByText('Örnek siparişleri dene')
+  await waitFor(()=>expect(test).toBeEnabled())
+  fireEvent.click(test)
+  await waitFor(()=>expect(screen.getByText('Kaydet ve devam et')).toBeEnabled())
+  tap('Kaydet ve devam et')
+  fireEvent.click(await screen.findByText('Cihazları dene'))
+  await waitFor(()=>expect(screen.getByText('Kaydet ve devam et')).toBeEnabled())
+  tap('Kaydet ve devam et')
+  await screen.findByText('Girişi doğrula')
+  for(const n of '1234')tap(n)
+  tap('Girişi doğrula')
+  tap('Örnek satış yap ve doğrula')
+  await screen.findByText('Kasa provası tamamlandı')
+  const {receipt,total}=await runSale()
+  expect(total).toBe(22000)
+  const history=await (await fetchDemo('/api/pos/receipts?status=PAID')).json()
+  expect(history.rows.filter(r=>r.number===receipt)).toHaveLength(1)
+  view.unmount();view=render(<Wizard/>)
+  expect(screen.getByText('Kasa provası tamamlandı')).toBeVisible()
+  view.unmount()
+  resetWizard()
+})

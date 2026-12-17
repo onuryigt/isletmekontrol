@@ -1,14 +1,23 @@
-Deneme Kasası · Windows Final Test · x64
+Karaali · Dokunmatik Windows kasası
+Yalnızca örnek verilerle kurulum provası
 
-Windows 10 veya 11, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Runtime gerekir.
-ZIP dosyasının tamamını bir klasöre çıkarın. Kasa.exe dosyasını açın.
-Yönetici yetkisi gerekmez. Deneme sürümü dijital olarak imzalanmadı.
-Güvenlik uyarılarını devre dışı bırakmayın.
+1. ZIP dosyasının tamamını yeni bir klasöre çıkarın.
+2. Kasa klasörünü açıp Kasa.exe dosyasına iki kez dokunun.
+   Diğer dosyaları aynı klasörde bırakın. GoPOS’u kapatmayın.
+3. Kurulum adımlarını örnek verilerle izleyin. Fiyat girmek istemezseniz
+   “Örnek fiyatı kullan” seçeneğine dokunun. Gerçek müşteri bilgisi,
+   mağaza anahtarı, ödeme bilgisi veya personel parolası girmeyin.
+4. Örnek kasada bir masa seçin. Pide ekleyin ve deneme ödemesini kontrol edin.
+   Paket servis ekranında örnek siparişleri inceleyin.
+5. GoPOS’a dönmek için üstteki Küçült düğmesine dokunun. Aynı oturuma
+   dönmek için görev çubuğundan Karaali penceresini seçin.
+6. Tam ekran isteğe bağlıdır. Pencereye dön düğmesiyle önceki boyuta
+   geçebilirsiniz. Kapat düğmesi denemeyi bitirir. Uygulamayı yeniden
+   açtığınızda önceki oturumun kayıtları korunmaz.
 
-Yalnızca örnek veriler kullanın. Gerçek müşteri veya kart bilgisi girmeyin.
-Örnek oturum doğrudan açılır. Kilit ekranı için deneme PIN'i 1234.
-Masa seçin, ürün ekleyin, ödeme alın. Bağlantılar bölümünde örnek paket
-oluşturup QR kodunu okutun. Kod, o andaki örnek sipariş durumunu metin olarak taşır.
-Sıfırla ile başa dönün. Pencereyi kapatınca oturum sona erer.
+Windows 10 veya 11 x64, .NET Framework 4.8 ve güncel Microsoft Edge WebView2
+Runtime gerekir. Paket imzasızdır. Windows çalıştırmayı engellerse korumayı
+kapatmayın. İşletmenin BT sorumlusuna başvurun veya web demosunu kullanın.
 
-Bu pakette gerçek tahsilat, cihaz bağlantısı, dosya indirme ve sunucuyla eşitleme yoktur.
+Bu pilot uygulaması GoPOS’a, yazıcılara, ÖKC’ye, telefona veya sipariş
+platformlarına bağlanmaz. Ödeme ve cihaz kontrolleri örnek işlemlerdir.

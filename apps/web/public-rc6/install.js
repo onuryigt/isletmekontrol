@@ -37,7 +37,7 @@ button.onclick = async () => {
 }
 document.querySelector('#close-help').onclick = () => help.close()
 state.textContent = 'Çevrimdışı kullanım için bağlantıyı açık tutun.'
-if ('serviceWorker' in navigator) {
+if (location.hostname!=='kasa.invalid' && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/kasa-sw.js').then(reg => {
     const check = () => {
       if (reg.active) state.textContent = 'Kasa bu cihazda çevrimdışı açılmaya hazır.'

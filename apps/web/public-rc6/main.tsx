@@ -1,4 +1,5 @@
 import './install.js'
+import {Wizard,resetWizard} from './Wizard'
 import {readStage} from './demoTracking'
 import {CustomerSample} from './DemoConnections'
 import {DemoModules} from './DemoModules'
@@ -24,9 +25,14 @@ shellNav.go=href=>{
  if(['/satis','/satis/paket','/m/kurye'].includes(target.pathname)) location.assign('/'+target.search+'#'+target.pathname)
  else alert('Bu bölüm yalnızca tam test sunucusunda kullanılabilir.')
 }
+if(location.hostname==='kasa.invalid') document.getElementById('install')!.hidden=true
+const setup=new URLSearchParams(location.search).get('kurulum')==='1'
+const setupButton=document.getElementById('setup')!
+setupButton.hidden=setup
+setupButton.onclick=()=>location.assign('/?kurulum=1')
 const search=location.search
 const path = location.hash.slice(1) || location.pathname.replace(/\/$/,'')
-history.replaceState(null,'', ['/satis','/satis/paket','/m/kurye'].includes(path)?path+search:'/satis')
+if(!setup)history.replaceState(null,'', ['/satis','/satis/paket','/m/kurye'].includes(path)?path+search:'/satis')
 localStorage.setItem('ik.pos.terminal','demo-terminal')
 sessionStorage.setItem('ik.demo.pin','1234')
 if (!sessionStorage.getItem('rc6-started')) {
@@ -35,12 +41,13 @@ if (!sessionStorage.getItem('rc6-started')) {
 }
 document.getElementById('reset')!.onclick=()=>{
   if (confirm('Bu sekmedeki örnek siparişler, ayarlar ve test listesi sıfırlansın mı?')) {
+    resetWizard()
     sessionStorage.removeItem('rc6-state')
     sessionStorage.removeItem('rc6-started')
     sessionStorage.removeItem('rc8-options')
     sessionStorage.removeItem('practice-device-v1')
     sessionStorage.removeItem('checklist-v1')
-    location.replace('/')
+    location.replace(setup?'/?kurulum=1':'/')
   }
 }
 document.addEventListener('click',e=>{
@@ -51,6 +58,6 @@ document.addEventListener('click',e=>{
   else alert('Bu bölüm yalnızca tam test sunucusunda kullanılabilir.')
 })
 window.addEventListener('hashchange',()=> { if (location.hash.startsWith('#/')) location.reload() })
-createRoot(document.getElementById('root')!).render(<BrowserRouter><RegisterWorkspace><DemoModules/><PosScreen fetchImpl={fetchDemo} idbFactory={null}/></RegisterWorkspace></BrowserRouter>)
+createRoot(document.getElementById('root')!).render(setup?<Wizard/>:<BrowserRouter><RegisterWorkspace><DemoModules/><PosScreen fetchImpl={fetchDemo} idbFactory={null}/></RegisterWorkspace></BrowserRouter>)
 
 }
