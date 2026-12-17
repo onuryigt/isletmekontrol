@@ -38,10 +38,32 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
     const sent = [...a.drivers.push.sent.values()].filter(r => r.terminalId === a.terminal.id);
     expect(sent.map(s => s.id)).toEqual([id, created.body.id]);
   });
+  it('sade pakette süre ve vardiya gerekmez, kapalı planlama uygulanır', async () => {
+    expect((await a.get()).body.branch).toMatchObject({ assign: false, requireMinutes: false, scheduledOrders: false });
+    await a.post('/orders', a.order({ promisedLocal: '2099-01-01T19:30' }), 403);
+    const { id } = (await a.post('/orders', a.order({ ...await a.address(), orderType: 'DELIVERY' }))).body;
+    await a.act(id, 'approve');
+    await a.act(id, 'prepared');
+    await a.act(id, 'call', {}, 409);
+    await a.act(id, 'handover');
+    await a.act(id, 'deliver');
+  });
+  it('dış kurye kendi bağlantısıyla, personel vardiyası olmadan çalışır', async () => {
+    const dto = a.order({ ...await a.address(), orderType: 'DELIVERY', courier: 'MAXIJETT' });
+    await a.post('/orders', dto, 409);
+    await a.platform({ platform: 'MAXIJETT' });
+    const { id } = (await a.post('/orders', dto)).body;
+    await a.act(id, 'approve');
+    await a.act(id, 'prepared');
+    await a.act(id, 'call');
+    await a.act(id, 'handover');
+    await a.act(id, 'deliver');
+  });
   it('nakit teslimatın zaman çizelgesi ve kapanışı, tahsilat bir kez', async () => {
     const membershipId = a.membershipId;
-    await a.save('/settings', { ...defaults.branch, couriers: [membershipId] });
+    await a.save('/settings', { ...defaults.branch, assign: true, couriers: [membershipId] });
     const shift = (await a.post('/shift/open', { membershipId })).body;
+    await a.save('/settings', defaults.branch, 409);
     const { id } = (await a.post('/orders', a.order({ ...await a.address(), orderType: 'DELIVERY' }))).body;
     const spy = jest.spyOn(a.drivers.payment, 'collect');
     await a.act(id, 'deliver', {}, 409);
@@ -89,6 +111,7 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
   });
 
   it('19.30 teslim 19.00 öncesi mutfağa düşmez, iki taramada tek çıktı', async () => {
+    await a.save('/settings', { ...defaults.branch, scheduledOrders: true, requireMinutes: true });
     const zone = (await a.get()).body.timezone;
     const day = addDays(localClock(new Date(), zone).day, 1);
     const due = zonedInstant(day, 19 * 60, zone);

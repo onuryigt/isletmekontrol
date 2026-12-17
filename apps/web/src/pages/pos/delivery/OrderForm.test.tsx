@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import type { PosApi } from '../posApi';
+import { OrderForm } from './OrderForm';
+import type { Board } from './types';
+
+function mount() {
+  const post = vi.fn(async (path: string) => path === '/customers' ? [] : { id: 'order' });
+  const menu = {
+    items: [{ id: 'tea', name: 'Çay', price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' },
+      { id: 'coffee', name: 'Kahve', price: 10000, groupIds: ['size'], kind: 'ITEM', saleUnit: 'PIECE' }],
+    notePresets: [],
+    optionGroups: [{ id: 'size', name: 'Boy', kind: 'SINGLE', minSelect: 1, maxSelect: 1, allowRepeat: false,
+      options: [{ id: 'big', name: 'Büyük', priceDelta: 2500, isDefault: false }] }],
+  };
+  const api = { menu: async () => menu, post, get: async () => [] } as unknown as PosApi['delivery'];
+  const b = { platforms: [], branch: { phone: true } } as unknown as Board;
+  render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
+  return post;
+}
+
+it('ürünü doğrudan ekler, yalnız dokunulan satırın notunu değiştirir', async () => {
+  const post = mount();
+  const tea = await screen.findByRole('button', { name: /Çay/ });
+  fireEvent.click(tea);
+  fireEvent.click(tea);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const lines = screen.getAllByRole('button', { name: /1 × Çay/ });
+  expect(lines).toHaveLength(2);
+  fireEvent.click(lines[1]);
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Kalem notu' }), { target: { value: 'Açık' } });
+  fireEvent.click(dialog.getByRole('button', { name: /Kaydet/ }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(lines[1]).toHaveTextContent('Açık');
+  fireEvent.click(screen.getByRole('button', { name: /Siparişi aç/ }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ items: [
+    { menuItemId: 'tea', quantity: 1 }, expect.objectContaining({ menuItemId: 'tea', note: 'Açık', quantity: 1 })
+  ] })));
+});
+
+it('zorunlu ürün seçimini sorar, not düzenlenirken fiyat farkını korur', async () => {
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /Kahve/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByRole('button', { name: /Ekle/ })).toBeDisabled();
+  fireEvent.click(dialog.getByText('Büyük'));
+  fireEvent.click(dialog.getByRole('button', { name: /Ekle/ }));
+  const line = await screen.findByRole('button', { name: /1 × Kahve/ });
+  expect(line).toHaveTextContent('125');
+  fireEvent.click(line);
+  const edit = within(await screen.findByRole('dialog'));
+  fireEvent.change(edit.getByRole('textbox', { name: 'Kalem notu' }), { target: { value: 'Sıcak' } });
+  fireEvent.click(edit.getByRole('button', { name: /Kaydet/ }));
+  expect(line).toHaveTextContent('Sıcak');
+  expect(line).toHaveTextContent('125');
+});
+
+it('kendi kurye ataması kapalıyken bağlı dış servisi bağımsız seçer', async () => {
+  const post = vi.fn(async (path: string) => path === '/customers' ? [] : { id: 'new' });
+  const api = { post, get: vi.fn(), menu: async () => ({
+    items: [{ id: 'tea', name: 'Çay', price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' }],
+    notePresets: [], optionGroups: [],
+  }) } as unknown as PosApi['delivery'];
+  const b = { platforms: [{ platform: 'MAXIJETT', state: 'OPEN' }], branch: { phone: true, assign: false, scheduledOrders: false } } as unknown as Board;
+  render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
+  expect(screen.queryByLabelText('Teslim saati')).toBeNull();
+  fireEvent.change(screen.getByLabelText(/Teslimatı yapan/), { target: { value: 'MAXIJETT' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Siparişi aç/ }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ courier: 'MAXIJETT' })));
+});

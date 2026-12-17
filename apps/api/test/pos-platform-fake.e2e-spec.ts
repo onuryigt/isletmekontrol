@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { defaults } from '../src/pos/delivery/settings';
 import { createTestApp } from './helpers';
 import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 
@@ -10,6 +11,7 @@ describe('POS-7 · platform gelen kutusu', () => {
   afterAll(async () => app?.close());
   const sample = (extra: object = {}) => a.order({ platform: 'GETIR', courier: 'PLATFORM', orderType: 'DELIVERY', externalId: randomUUID(), ...extra });
   it('aynı dış sipariş eşzamanlı iki kez çekilince tek sipariş, kurye tipi doğru', async () => {
+    await a.save('/settings', { ...defaults.branch, requireMinutes: true });
     const dto = sample({ externalId: 'tek' });
     const [one, two] = await Promise.all([a.post('/pull', dto), a.post('/pull', { ...dto, clientOpId: randomUUID() })]);
     expect(one.body.id).toBe(two.body.id);

@@ -170,6 +170,17 @@ function delivery(k,b,q){
   const staff = [session.staff]
   const shifts = state.shifts ??= [{...session.staff,id:'demo-shift',closedAt:null}]
   const openShift = shifts.find(s=>!s.closedAt)
+  const options = state.deliveryOptions ??= {
+    assign:orders.some(o=>o.shiftId && o.shiftId===openShift?.id),
+    scheduledOrders:false, requireMinutes:false, simulateCalls:false
+  }
+  if(k==='demo-settings'){
+    if(b.assign===false && openShift && orders.some(o=>o.shiftId===openShift.id && ['CALLED','HANDOVER','ARRIVED'].includes(o.status)))return invalid('Önce kuryeye atanmış teslimatları tamamlayın.')
+    for(const key of ['assign','scheduledOrders','requireMinutes','simulateCalls']){
+      if(typeof b[key]==='boolean')options[key]=b[key]
+    }
+    return {ok:true}
+  }
   const minute = 60000
   const time = Date.now()
   const event = (action:string)=>({action,at:now(),by:session.staff.name})
@@ -185,7 +196,7 @@ function delivery(k,b,q){
     const actions = {
       PENDING:['approve','reject'],
       ACCEPTED:scheduled?['cancel']:['prepared','cancel'],
-      READY:[o.courier==='PICKUP'?'deliver':'call','cancel'],
+      READY:[o.courier==='PICKUP'?'deliver':options.assign?'call':'handover','cancel'],
       CALLED:['handover','cancel'],
       HANDOVER:['arrive','deliver','fail'],
       ARRIVED:['deliver','fail']
@@ -240,6 +251,7 @@ function delivery(k,b,q){
     if(b.orderType==='DELIVERY'&&!a)return invalid('Paket siparişi için müşteri ve teslimat adresi seçin.')
     if(!b.items?.length||b.items.some(i=>!findItem(i.menuItemId)||!Number.isFinite(i.quantity)||i.quantity<=0))return invalid('Ürün ve miktarı kontrol edin.')
     // Sabit demo şubesi İstanbul (UTC+3). Cihazın saat dilimini kullanmayın.
+    if(b.promisedLocal && !options.scheduledOrders)return invalid('İleri tarihli sipariş kapalı.')
     const promised = b.promisedLocal && Date.parse(b.promisedLocal+'+03:00')
     if(b.promisedLocal && !(promised>time))return invalid('İstanbul saatine göre ileri bir tarih seçin.')
     const lines=b.items.map(line)
@@ -260,9 +272,10 @@ function delivery(k,b,q){
       o.reason=b.reason.trim()
     }
     if(action==='approve'){
-      if(![10,15,20,30].includes(b.minutes))return invalid('Hazırlama süresini seçin.')
-      o.promisedAt??=new Date(time+b.minutes*minute).toISOString()
-      o.kitchenDue=new Date(Math.max(time,Date.parse(o.promisedAt)-b.minutes*minute)).toISOString()
+      const minutes=options.requireMinutes?b.minutes:15
+      if(![10,15,20,30].includes(minutes))return invalid('Hazırlama süresini seçin.')
+      o.promisedAt??=new Date(time+minutes*minute).toISOString()
+      o.kitchenDue=new Date(Math.max(time,Date.parse(o.promisedAt)-minutes*minute)).toISOString()
     }
     if(action==='call'){
       if(!openShift||openShift.id!==b.shiftId)return invalid('Vardiyası açık bir kurye seçin.')
@@ -282,6 +295,7 @@ function delivery(k,b,q){
       daily:orders.filter(o=>o.shiftId).length,averageMinutes:null}
   })
   if(k==='shift/open'||k==='shift/close'){
+    if(!options.assign)return invalid('Kurye ataması kapalı.')
     if(b.membershipId!==session.staff.membershipId)return invalid('Deneme kuryesini seçin.')
     if(k==='shift/open'&&!openShift)shifts.push({...session.staff,id:id(),closedAt:null})
     if(k==='shift/close'&&openShift){
@@ -295,7 +309,8 @@ function delivery(k,b,q){
     const page=Math.max(0,Number(q.get('page'))||0)
     const rows=orders.filter(o=>!q.has('mine')||(openShift&&o.shiftId===openShift.id)).map(view)
     const matches=(o,key)=>key==='ALL'||o.group===key||(key==='SCHEDULED'&&o.scheduled)||(key==='LATE'&&o.late)
-    return {...board,staff,couriers,urgent:rows.filter(o=>o.urgent).map(o=>o.id),
+    return {...board,branch:{...board.branch,assign:options.assign,scheduledOrders:options.scheduledOrders,requireMinutes:options.requireMinutes},
+      demoSettings:{simulateCalls:options.simulateCalls},staff,couriers,urgent:rows.filter(o=>o.urgent).map(o=>o.id),
       orders:rows.filter(o=>matches(o,filter)).slice(page*25,page*25+25),
       counts:Object.fromEntries(Object.keys(board.counts).map(key=>[key,rows.filter(o=>matches(o,key)).length]))}
   }

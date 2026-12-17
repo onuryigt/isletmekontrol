@@ -18,23 +18,33 @@ function Check({ label, name, value }: { label: string; name: string; value: boo
 
 export function BranchSettings({ p, save }: SettingsProps) {
   const b = p.branch;
+  const [assign, setAssign] = useState(b.assign);
   return <form className="stack card" onSubmit={submit(f => save('/settings', {
-    phone: checked(f, 'phone'), assign: checked(f, 'assign'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
+    phone: checked(f, 'phone'), assign, scheduledOrders: checked(f, 'scheduledOrders'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
     minimum: number(f, 'min'), alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
   }))}>
     <h2>Şube kuralları</h2>
-    <div className="grid">
-      <Check name="phone" label="Telefon siparişi" value={b.phone} /><Check name="assign" label="Kurye atama" value={b.assign} />
+    <div className="p7-admin__features">
+      <Check name="phone" label="Telefon siparişi" value={b.phone} />
+      <Check name="scheduledOrders" label="Teslim saati seçimi" value={b.scheduledOrders ?? true} />
+      <Check name="require" label="Onayda hazırlama süresini sor" value={b.requireMinutes} />
       <Check name="print" label="Onaydan sonra paket çıktısı" value={b.printOnAccept} />
-      <Check name="require" label="Hazırlama süresini sor" value={b.requireMinutes} />
+      <label><input type="checkbox" name="assign" checked={assign} onChange={e => setAssign(e.target.checked)} />Kendi kuryeme ata</label>
+    </div>
+    <p className="hint">{assign ? 'Vardiya açabilecek kuryeleri seçin.' : 'Kurye seçmeden teslimatı tamamlayabilirsiniz. Dış kurye servislerini bağlantılardan ayrıca açabilirsiniz.'}</p>
+    {/* Keep the checkboxes mounted so turning off dispatch preserves the roster. */}
+    <div hidden={!assign}>
+      <fieldset className="p7-admin__roster">
+        <legend>Kurye olarak çalışanlar</legend>
+        {p.staff.map(m => <label key={m.membershipId}><input name="courier" type="checkbox" value={m.membershipId} defaultChecked={b.couriers.includes(m.membershipId)} />{m.name}</label>)}
+        {!p.staff.length && <p className="hint">Bu şubede satış yetkisi olan personel bulunamadı.</p>}
+      </fieldset>
     </div>
     <div className="grid">
       <label>En az sepet (kuruş)<input name="min" type="number" required min={0} defaultValue={b.minimum} /></label>
       <label>Acil uyarısı (dk)<input name="alert" type="number" required min={1} max={180} defaultValue={b.alertMinutes} /></label>
       <label>Adres saklama (gün)<input name="days" type="number" required min={1} max={3650} defaultValue={b.retention} /></label>
     </div>
-    <h3>Kurye olarak çalışanlar</h3>
-    <div className="row">{p.staff.map(m => <label key={m.membershipId}><input name="courier" type="checkbox" value={m.membershipId} defaultChecked={b.couriers.includes(m.membershipId)} />{m.name}</label>)}</div>
     <button className="go">Şube kurallarını kaydet</button>
   </form>;
 }
@@ -43,7 +53,7 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
   const [test, setTest] = useState('');
   const carrier = !!carriers[c.platform];
   const [mappings, setMappings] = useState(c.mappings ?? []);
-  const stateLabel = c.enabled ? 'Sipariş alımı açık' : c.configured ? 'Bağlı, kapalı' : 'Kurulum gerekli';
+  const stateLabel = c.enabled ? (carrier ? 'Servis açık' : 'Sipariş alımı açık') : c.configured ? 'Bağlı, kapalı' : 'Kurulum gerekli';
   const stateClass = !c.configured ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED';
   return <details className="card p7-admin__connection">
     <summary className="p7-admin__connection-summary">
@@ -56,15 +66,15 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
       platform: c.platform, remoteBranch: field(f, 'branch'), key: field(f, 'key') || undefined, enabled: checked(f, 'enabled'),
       autoAccept: checked(f, 'auto'), minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp'), mappings,
     }))}>
-      <p className="hint">{c.configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
+      <p className="hint">{carrier ? (c.configured ? 'Şubenizin kurye bağlantısını yönetin.' : 'Kurye çağırabilmek için bağlantı bilgilerini kaydedin.') : c.configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
       <div className="grid p7-admin__toggles">
-        <Check name="enabled" label="Bu kanaldan sipariş al" value={!!c.enabled} />
+        <Check name="enabled" label={carrier ? 'Kurye servisini kullan' : 'Bu kanaldan sipariş al'} value={!!c.enabled} />
         {!carrier && <Check name="auto" label="Otomatik kabul" value={!!c.autoAccept} />}
       </div>
       <div className="grid">
         <label>Platform şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
         <label>Erişim anahtarı<input type="password" autoComplete="new-password" name="key" required={!c.configured} placeholder={c.configured ? 'Kayıtlı anahtar korunur' : 'Bağlantı anahtarını girin'} /></label>
-        <label>Hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{(c.platform === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(m => <option key={m}>{m}</option>)}</select></label>
+        <label>Varsayılan hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{(c.platform === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(m => <option key={m}>{m}</option>)}</select></label>
         <label>Yanıt uyarısı (dk)<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
         <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
       </div>

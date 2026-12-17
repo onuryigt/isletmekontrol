@@ -30,3 +30,19 @@
 .p7-admin__notice { display:block; padding:12px; border-radius:10px; background:var(--soft); }
 @media(max-width:850px) { .p7-admin__settings { grid-template-columns:1fr; } }
 @media(max-width:600px) { .p7-admin__header { align-items:flex-start; flex-direction:column; } .p7-admin__branch { justify-items:start; } .p7-admin__connection-summary { padding:12px; } .p7-admin__disclosure { font-size:0; } }
+.p7-admin__features { border-block:1px solid var(--line); }
+.p7 .p7-admin__features label { min-height:48px; justify-content:space-between; cursor:pointer; }
+.p7-admin__features label + label { border-top:1px solid var(--line); }
+.p7 .p7-admin__features input[type=checkbox] {
+  order:1; appearance:none; flex:0 0 40px; width:40px; height:24px; margin:0; padding:3px; border:0; border-radius:14px;
+  background:var(--sub); cursor:pointer;
+}
+.p7-admin__features input::before { content:''; display:block; width:18px; height:18px; border-radius:50%; background:var(--paper); }
+.p7 .p7-admin__features input:checked { background:var(--accent); }
+.p7-admin__features input:checked::before { transform:translateX(16px); }
+.p7-admin__roster { margin:0; min-width:0; padding:6px 12px; border:1px solid var(--line); border-radius:10px; }
+.p7-admin__roster legend { font-size:14px; font-weight:650; }
+@media (forced-colors:active) {
+  .p7 .p7-admin__features input[type=checkbox] { appearance:auto; }
+  .p7-admin__features input::before { display:none; }
+}

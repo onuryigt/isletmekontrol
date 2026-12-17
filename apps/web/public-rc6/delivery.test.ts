@@ -15,6 +15,7 @@ const order={orderType:'DELIVERY',paymentChannel:'CASH',items:[item]}
 const member={membershipId:session.staff.membershipId}
 
 test('Telefon siparişi, kurye, nakit devir ve mükerrer işlem kontrolü',async()=>{
+  await read('/demo-settings',{assign:true,requireMinutes:true})
   const contact=await read('/customer',{phone:'05550000002',name:'Deneme',address:'Örnek sokak 1',label:'Ev',note:'Zili çalma'})
   const payload={...order,clientOpId:'one',customerId:contact.id,addressId:contact.addresses[0].id}
   const {id}=await read('/orders',payload)
@@ -30,6 +31,7 @@ test('Telefon siparişi, kurye, nakit devir ve mükerrer işlem kontrolü',async
   expect((await act('prepared')).nextActions).toContain('call')
   const shiftId=current.couriers.find(c=>!c.closedAt).id
   await act('call',{shiftId})
+  expect((await request('/demo-settings',{assign:false})).status).toBe(400)
   expect((await request('/shift/close',member)).status).toBe(400)
   expect((await read('?mine=1')).orders[0].id).toBe(id)
   await act('handover')
@@ -45,6 +47,7 @@ test('Telefon siparişi, kurye, nakit devir ve mükerrer işlem kontrolü',async
 })
 
 test('Gel-al ileri siparişi, mutfak zamanı ve kart tahsilatı',async()=>{
+  await read('/demo-settings',{scheduledOrders:true,requireMinutes:true})
   vi.useFakeTimers()
   try {
     vi.setSystemTime(new Date('2027-05-03T10:00:00Z'))

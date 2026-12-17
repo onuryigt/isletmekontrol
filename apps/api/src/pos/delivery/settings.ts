@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
@@ -16,7 +16,7 @@ export interface Settings {
   qr: MenuDto;
 }
 export const defaults: Settings = {
-  branch: { phone: true, assign: true, printOnAccept: true, requireMinutes: true, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },
+  branch: { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },
   platforms: {},
   qr: {
     published: false, orders: false, calls: false, gps: false, showRequestPrice: true, validateProductRequest: true,
@@ -27,7 +27,11 @@ export const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.s
 export async function settings(tx: Tx, s: Scope, lock = false): Promise<Settings> {
   if (lock) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-delivery:' + s.branchId},0))`;
   const row = await tx.posDeliverySettings.findFirst({ where: { branchId: s.branchId } });
-  return row ? row.settings as unknown as Settings : structuredClone(defaults);
+  if (!row) return structuredClone(defaults);
+  const cfg = row.settings as unknown as Settings;
+  // Existing branches already supported scheduled orders before this switch.
+  cfg.branch.scheduledOrders ??= true;
+  return cfg;
 }
 export async function saveSettings(tx: Tx, s: Scope, value: Settings) {
   const { accountId, branchId } = s;
@@ -50,7 +54,11 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
   if ('couriers' in dto) {
     const staff = await staffList(tx, s);
     if (dto.couriers.some(id => !staff.some(m => m.membershipId === id))) throw new BadRequestException('Kurye bu şubede çalışmıyor.');
-    cfg.branch = dto;
+    if (cfg.branch.assign && await tx.posCourierShift.findFirst({
+      where: { branchId: s.branchId, closedAt: null, ...(dto.assign ? { membershipId: { notIn: dto.couriers } } : {}) },
+      select: { id: true },
+    })) throw new ConflictException('Önce ilgili kuryelerin açık vardiyalarını kapatın.');
+    cfg.branch = { ...dto, scheduledOrders: dto.scheduledOrders ?? cfg.branch.scheduledOrders };
   } else {
     const defs = await loadMenuDefs(tx, s.businessId, s.branchId, null);
     if ('target' in dto) {

@@ -76,6 +76,7 @@ export class BranchDto {
   @IsBoolean() assign!: boolean;
   @IsBoolean() printOnAccept!: boolean;
   @IsBoolean() requireMinutes!: boolean;
+  @IsOptional() @IsBoolean() scheduledOrders?: boolean;
   @IsInt() @Min(1) @Max(180) alertMinutes!: number;
   @IsInt() @Min(0) @Max(100000000) minimum!: number;
   @IsInt() @Min(1) @Max(3650) retention!: number;

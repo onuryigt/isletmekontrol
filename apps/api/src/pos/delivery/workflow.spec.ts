@@ -34,6 +34,8 @@ describe('POS-7 · zaman ve geçişler', () => {
     expect(nextActions({ ...state, status: 'READY' })).toContain('handover');
     expect(nextActions({ ...state, status: 'READY', courier: 'PICKUP' })).toContain('deliver');
     expect(nextActions({ ...state, status: 'READY', courier: 'OWN' })).toContain('call');
+    expect(nextActions({ ...state, status: 'READY', courier: 'OWN' }, false)).toEqual(['handover', 'cancel']);
+    for (const courier of CARRIERS) expect(nextActions({ ...state, status: 'READY', courier }, false)).toContain('call');
     expect(nextActions({ ...state, status: 'ARRIVED' })).toEqual(['deliver', 'fail']);
     expect(nextActions({ ...state, status: 'FAILED' })).toEqual([]);
   });

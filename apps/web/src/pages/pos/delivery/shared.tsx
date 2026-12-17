@@ -32,7 +32,7 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
   const data = read.data;
   const order = data?.orders.find(o => o.id === id);
   const tabs = data && <nav aria-label="Sipariş durumları">
-    {Object.entries(data.counts).map(([key, n]) => <button key={key} aria-pressed={key === filter} className={key === 'LATE' && n ? 'warn' : ''} onClick={() => { setFilter(key); setPage(0); select(''); }}>{statuses[key]} · {n}</button>)}
+    {Object.entries(data.counts).filter(([key, n]) => key !== 'SCHEDULED' || data.branch.scheduledOrders !== false || n > 0 || filter === key).map(([key, n]) => <button key={key} aria-pressed={key === filter} className={key === 'LATE' && n ? 'warn' : ''} onClick={() => { setFilter(key); setPage(0); select(''); }}>{statuses[key]} · {n}</button>)}
     <button onClick={read.refresh}>Yenile</button>
   </nav>;
   const pagination = data && data.counts[filter] > 25 && <div className="row"><button disabled={!page} onClick={() => setPage(page - 1)}>Önceki</button>{page + 1}<button disabled={(page + 1) * 25 >= data.counts[filter]} onClick={() => setPage(page + 1)}>Sonraki</button></div>;
@@ -43,7 +43,7 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
         {o.group === 'CANCELLED' ? <span className="band cancelled">İptal · {statuses[o.status]}</span>
           : o.scheduled && <span className="band scheduled">İleri tarihli</span>}
         <span className="row spread"><strong>#{o.number} · {data.labels[o.channel]}</strong>{fmtMoney(o.total)}</span>
-        <span>{o.name ?? o.externalId ?? carriers[o.courier]} · {statuses[o.status]}</span>
+        <span>{o.name ?? o.externalId ?? (o.courier === 'OWN' && !data.branch.assign ? 'Paket' : carriers[o.courier])} · {statuses[o.status]}</span>
         <span>{o.urgent ? 'Acil · ' : ''}{o.late ? 'Gecikti · ' : ''}{o.age} dk {o.promisedAt && ' · ' + when(o.promisedAt, data.timezone)}</span>
       </button>)}
     </div>
@@ -55,7 +55,7 @@ export function Detail({ o, b }: { o: Order; b: Board }) {
   const shift = b.couriers.find(c => c.id === o.shiftId);
   return <>
     <div className="row spread"><h2>#{o.number} · {b.labels[o.channel]} {o.externalId}</h2><span className="tag">{statuses[o.status]}</span></div>
-    <p>{o.name} {o.phone && <a href={'tel:+' + o.phone}>{o.phone}</a>} · {carriers[o.courier]} {shift?.name}</p>
+    <p>{o.name} {o.phone && <a href={'tel:+' + o.phone}>{o.phone}</a>} {o.courier === 'OWN' && !b.branch.assign && !o.shiftId ? null : <> · {carriers[o.courier]} {shift?.name}</>}</p>
     {o.contact && <a href={'tel:+' + o.contact}>Adres irtibatı · {o.contact}</a>}
     {o.address && <p><b>{o.addressLabel}</b> {o.address} {o.location} · {o.addressNote}</p>}
     {o.note && <strong>{o.note}</strong>}

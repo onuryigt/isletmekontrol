@@ -1,7 +1,7 @@
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { lineTotal } from '../../../lib/pos';
-import { itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
+import { needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
 import { demoImagePosition, imageSrc } from '../CatalogPane';
 import './order-entry.css';
 import { useEffect, useState } from 'react';
@@ -24,14 +24,14 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const [pay, setPay] = useState('CASH');
   const [cart, setCart] = useState<Line[]>([]);
   const [pkg, setPkg] = useState<SalePackage>();
-  const [item, setItem] = useState<SaleItem>();
+  const [editor, setEditor] = useState<{ item: SaleItem; index?: number }>();
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const channel = platform || type;
   useEffect(() => {
     let current = true;
-    setPkg(undefined); setItem(undefined);
+    setPkg(undefined); setEditor(undefined);
     api.menu(channel).then(data => { if (current) setPkg(data); }, e => { if (current) setError(errorText(e)); });
     return () => { current = false; };
   }, [api, channel]);
@@ -47,14 +47,33 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   });
   const unavailable = prices.includes(null);
   const subtotal = prices.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
-  const select = item && pkg ? {
-    item, groups, mode: 'add' as const, notePresets: pkg.notePresets, onClose: () => setItem(undefined),
+  function add(product: SaleItem) {
+    if (needsDialog(product)) {
+      setEditor({ item: product });
+      return;
+    }
+    // Separate lines let the kitchen receive a different note for each serving.
+    setCart(lines => [...lines, { menuItemId: product.id, quantity: 1 }]);
+  }
+  const editing = editor?.index === undefined ? undefined : cart[editor.index];
+  const select = editor && pkg ? {
+    item: editor.item, groups, mode: editing ? 'edit' as const : 'add' as const,
+    notePresets: pkg.notePresets, onClose: () => setEditor(undefined),
     onSubmit: (r: OptionDialogResult | SetMenuDialogResult) => {
-      const lines = 'units' in r && r.units ? r.units.map(u => ({ ...u, menuItemId: item.id, quantity: 1 })) : [{ ...r, menuItemId: item.id }];
-      setCart([...cart, ...lines]); setItem(undefined);
+      const menuItemId = editor.item.id;
+      const lines = 'units' in r && r.units ? r.units.map(u => ({ ...u, menuItemId, quantity: 1 })) : [{ ...r, menuItemId }];
+      const index = editor.index;
+      setCart(prev => index === undefined ? [...prev, ...lines] : [...prev.slice(0, index), ...lines, ...prev.slice(index + 1)]);
+      setEditor(undefined);
     }
   } : null;
+  const counts = new Map<string, number>();
+  for (const line of cart) counts.set(line.menuItemId, (counts.get(line.menuItemId) ?? 0) + line.quantity);
   const active = b.platforms.filter(p => p.state === 'OPEN').map(p => p.platform);
+  const sources = active.filter(p => !carriers[p]);
+  const choices = ['OWN', ...(platform ? ['PLATFORM'] : []), ...active.filter(p => carriers[p])];
+  const sourceAvailable = platform ? sources.includes(platform) : b.branch.phone;
+  const courierAvailable = type !== 'DELIVERY' || choices.includes(courier);
   return <section className="stack card order-entry">
     <div className="row spread"><h2>Yeni sipariş</h2><button onClick={() => done()}>Vazgeç</button></div>
     <div className="dispatch-grid">
@@ -69,7 +88,8 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       <div className="dispatch-products">
         {pkg?.items.filter(i => !i.openPrice && i.name.toLocaleLowerCase('tr-TR').includes(query.trim().toLocaleLowerCase('tr-TR'))).map(i => {
           const pos = !i.imageUrl && demoImagePosition(i.name);
-          return <button key={i.id} type="button" disabled={i.soldOut} onClick={() => setItem(i)}>
+          return <button key={i.id} type="button" disabled={busy || i.soldOut} onClick={() => add(i)}>
+            {counts.has(i.id) && <span className="dispatch-count" aria-label={`Sepette ${counts.get(i.id)} adet`}>{counts.get(i.id)}</span>}
             {i.imageUrl ? <img loading="lazy" alt="" src={imageSrc(i.imageUrl)} /> : pos ? <span className="dispatch-shot" style={{ backgroundPosition: pos }} /> : null}
             <span className="dispatch-name">{i.name}</span>
             <strong>{i.soldOut ? 'Tükendi' : fmtMoney(i.price)}</strong>
@@ -81,16 +101,21 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     </section>
     <div className="dispatch-side stack">
     <div className="order-entry__section stack"><div className="grid">
-      <label>Kaynak<select value={platform} onChange={e => { setPlatform(e.target.value); setCourier(e.target.value ? 'PLATFORM' : 'OWN'); }}>
+      {(sources.length > 0 || platform) && <label>Kaynak<select value={platform} onChange={e => { setPlatform(e.target.value); setCourier(e.target.value ? 'PLATFORM' : 'OWN'); }}>
+        {!sourceAvailable && <option value={platform} disabled>Kanal kapandı</option>}
         {b.branch.phone && <option value="">Telefon</option>}
-        {active.filter(p => !carriers[p]).map(p => <option key={p} value={p}>{b.labels[p]} · deneme</option>)}
-      </select></label>
-      <label>Teslim<select value={type} onChange={e => {
-        setType(e.target.value);
-        if (e.target.value === 'DELIVERY' && !customer?.addressId) setCustomer(undefined);
-      }}><option value="DELIVERY">Paket</option><option value="TAKEAWAY">Gel-al</option></select></label>
-      {type === 'DELIVERY' && <label>Kurye<select value={courier} onChange={e => setCourier(e.target.value)}>
-        {['OWN', ...(platform ? ['PLATFORM'] : []), ...active.filter(p => carriers[p] && b.branch.assign)].map(p => <option value={p} key={p}>{carriers[p]}</option>)}
+        {sources.map(p => <option key={p} value={p}>{b.labels[p]} · deneme</option>)}
+      </select></label>}
+      <div role="group" aria-label="Teslim şekli" className="dispatch-type">
+        <button type="button" aria-pressed={type === 'DELIVERY'} onClick={() => {
+          if (type !== 'DELIVERY' && !customer?.addressId) setCustomer(undefined);
+          setType('DELIVERY');
+        }}>Paket</button>
+        <button type="button" aria-pressed={type === 'TAKEAWAY'} onClick={() => setType('TAKEAWAY')}>Gel-al</button>
+      </div>
+      {type === 'DELIVERY' && (choices.length > 1 || !courierAvailable) && <label>Teslimatı yapan<select value={courier} onChange={e => setCourier(e.target.value)}>
+        {!courierAvailable && <option value={courier} disabled>Bağlantı kapandı</option>}
+        {choices.map(p => <option value={p} key={p}>{p === 'OWN' && !b.branch.assign ? 'Atamasız teslimat' : carriers[p]}</option>)}
       </select></label>}
     </div></div>
     <div className="order-entry__section stack"><h3>Müşteri ve teslimat</h3>
@@ -100,6 +125,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     <form className="stack" autoComplete="off" onSubmit={async e => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
+      if (!sourceAvailable || !courierAvailable) return;
       setBusy(true);
       try {
         const result = await api.post<{ id: string; duplicate: boolean }>(platform ? '/pull' : '/orders', {
@@ -113,10 +139,20 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       {platform && <div className="grid"><label>Dış sipariş no<RegisterInput label="Dış sipariş no" name="external" required /></label><label>İlk ürünün platform kodu<RegisterInput label="İlk ürünün platform kodu" name="code" /></label></div>}
       <div className="order-entry__section stack order-entry__basket"><h3>Sepet</h3>
       {cart.length === 0 && <p className="order-entry__empty">Henüz ürün eklenmedi.</p>}
-      {cart.map((l, i) => <div key={i} className="order-entry__line row spread">{l.quantity} × {pkg?.items.find(it => it.id === l.menuItemId)?.name ?? 'Ürün bulunamadı'} {l.note}<strong>{prices[i] === null ? (pkg ? 'Mevcut değil' : '…') : fmtMoney(prices[i]!)}</strong><button type="button" onClick={() => setCart(cart.filter((_, n) => n !== i))}>Çıkar</button></div>)}
+      {cart.map((line, i) => {
+        const product = pkg?.items.find(it => it.id === line.menuItemId);
+        return <div key={i} className="order-entry__line">
+          <button type="button" className="order-entry__edit" aria-haspopup="dialog" title="Not ve adet düzenle"
+            disabled={busy || !product || prices[i] === null} onClick={() => product && setEditor({ item: product, index: i })}>
+            <span>{line.quantity} × {product?.name ?? 'Ürün bulunamadı'}{line.note && <small>{line.note}</small>}</span>
+            <strong>{prices[i] === null ? (pkg ? 'Mevcut değil' : '…') : fmtMoney(prices[i]!)}</strong>
+          </button>
+          <button type="button" disabled={busy} onClick={() => setCart(prev => prev.filter((_, n) => n !== i))}>Çıkar</button>
+        </div>;
+      })}
       </div>
       <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid dispatch-payment"><label>Ödeme<select value={pay} onChange={e => setPay(e.target.value)}>{Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-        <label>Teslim saati<input name="time" type="datetime-local" /></label>
+        {(platform || b.branch.scheduledOrders !== false) && <label>Teslim saati<input name="time" type="datetime-local" /></label>}
       </div>
       <div className="row">{['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'].map(t => <button type="button" key={t} onClick={() => setNote(current => [current, t].filter(Boolean).join(' · ').slice(0, 300))}>{t}</button>)}</div>
       <NoteKeyboard value={note} onChange={setNote} label="Teslim notu" maxLength={300}><label>Teslim notu<input maxLength={300} value={note} enterKeyHint="done" onChange={e => setNote(e.target.value)}
@@ -126,11 +162,17 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
           e.currentTarget.blur();
         }} /></label></NoteKeyboard>
       </div>
+      {!sourceAvailable && <p role="alert">Bu kanal kapatıldı. Açık bir sipariş kaynağı seçin.</p>}
+      {!courierAvailable && <p role="alert">Teslimat bağlantısı kapatıldı. Başka bir teslimat yöntemi seçin.</p>}
       {pkg && unavailable && <p role="alert">Bu kanalda bulunmayan ürünleri sepetten çıkarın.</p>}
       {error && <p role="alert">{error}</p>}
-      <button className="go order-entry__submit" disabled={!cart.length || busy || !pkg || unavailable}>{platform ? 'Deneme siparişini al' : 'Siparişi aç'}{!!cart.length && !unavailable && ' · ' + fmtMoney(subtotal)}</button>
+      <button className="go order-entry__submit" disabled={!sourceAvailable || !courierAvailable || !cart.length || busy || !pkg || unavailable}>{platform ? 'Deneme siparişini al' : 'Siparişi aç'}{!!cart.length && !unavailable && ' · ' + fmtMoney(subtotal)}</button>
     </form>
     </div></div>
-    {select && (select.item.kind === 'SET' ? <SetMenuDialog {...select} /> : <OptionDialog {...select} />)}
+    {select && (select.item.kind === 'SET'
+      ? <SetMenuDialog {...select} initial={editing && { quantity: editing.quantity, note: editing.note,
+          selection: setSelectionFromPicks(select.item, editing.components, groups) }} />
+      : <OptionDialog {...select} initial={editing && { quantity: editing.quantity, note: editing.note,
+          selection: optionSelectionFromPicks(itemGroups(select.item, groups), editing.options) }} />)}
   </section>;
 }

@@ -51,8 +51,9 @@ export class OrdersService {
     if (dto.addressId && (!customer || !await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }))) throw new NotFoundException('Adres bulunamadı.');
     const courier = dto.orderType === 'TAKEAWAY' ? 'PICKUP' : dto.courier ?? 'OWN';
     if (courier !== 'PICKUP' && courier !== 'PLATFORM' && !dto.addressId) throw new BadRequestException('Paket için adres seçin.');
-    if (carrier(courier) && (!cfg.branch.assign || !cfg.platforms[courier]?.enabled)) throw new ConflictException('Kurye bağlantısı kapalı.');
+    if (carrier(courier) && !cfg.platforms[courier]?.enabled) throw new ConflictException('Kurye bağlantısı kapalı.');
     const channel = platform ?? dto.orderType;
+    if (!platform && dto.promisedLocal && !cfg.branch.scheduledOrders) throw new ForbiddenException('İleri tarihli sipariş kapalı.');
     const promised = promisedAt(dto.promisedLocal, ctx.timezone, now);
     const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null);
     if (ticket.total < cfg.branch.minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında.');

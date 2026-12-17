@@ -67,7 +67,7 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
         <div className="p7-admin__connection-group"><h3>Sipariş platformları</h3><p className="hint">Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.</p>
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => !carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>
-        <div className="p7-admin__connection-group"><h3>Kurye servisleri</h3><p className="hint">Kurye atama akışında kullanacağınız teslimat servisleri.</p>
+        <div className="p7-admin__connection-group"><h3>Kurye servisleri</h3><p className="hint">Kendi kuryeniz olmasa da her servisi ayrı açabilirsiniz.</p>
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>
         <small className="p7-admin__notice">Deneme sürücüsü kullanılır. Gerçek erişim anahtarlarını bu ortamda kaydetmeyin.</small>
@@ -100,7 +100,7 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
     <div className="layout">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>Ayrıntılar için sipariş seçin.</p>}</div></div>
     <h2>Kapanış · deneme</h2>
     <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{payments[r.paymentChannel]}<p className="amount">{fmtMoney(r.total)}</p></div>)}
-      <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Kapıda nakit toplamının parçasıdır.</small></div>
+      {(b.branch.assign || !!b.closing?.cashFromCouriers) && <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Kapıda nakit toplamının parçasıdır.</small></div>}
     </div>
     <section className="card stack scroll"><h2>Kanal performansı · {from} – {to}</h2>
       <table><thead><tr>{['Kanal', 'Adet', 'Pay', 'Ciro', 'Komisyon', 'Net ciro', 'Kâr', 'Kabul (sn)', 'Ret', 'İptal', 'İptal oranı'].map(t => <th key={t}>{t}</th>)}</tr></thead>
@@ -109,7 +109,7 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
       <small>Ciro teslim edilen siparişleri, kâr komisyon, KDV ve reçete maliyeti düşüldükten sonra kalan tutarı gösterir.</small>
       {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{b.labels[c.channel]} · {key.replace(/^\w+/, s => statuses[s])} × {n}</p>))}
     </section>
-    <h2>Kurye teslim süreleri</h2>{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</p>)}
+    {b.couriers.length > 0 && <h2>Kurye teslim süreleri</h2>}{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</p>)}
   </>;
 }
 export function Reports({ api }: { api: Client }) {

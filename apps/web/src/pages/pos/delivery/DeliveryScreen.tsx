@@ -98,7 +98,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     }
     setBusy(true); setError('');
     try {
-      await api.delivery.post('/orders/' + o.id, { action, minutes: minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: shiftId || undefined, approval: pin });
+      await api.delivery.post('/orders/' + o.id, { action, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' && b.branch.assign !== false ? shiftId || undefined : undefined, approval: pin });
       setApproval(undefined); await refresh();
     } catch (e) {
       if (onFatal(e)) return;
@@ -112,10 +112,10 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   }
   return <>
     {o.ticketId && <FiscalTools key={o.ticketId} id={o.ticketId} open={!!o.nextActions.length} />}
-    {o.nextActions.includes('approve') && <label>Hazırlama süresi
-      <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">{b.branch.requireMinutes ? 'Süre seçin' : 'Varsayılan süre'}</option>
+    {b.branch.requireMinutes && o.nextActions.includes('approve') && <label>Hazırlama süresi
+      <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">Süre seçin</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
-    {o.nextActions.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
+    {b.branch.assign !== false && o.nextActions.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
       {b.couriers.filter(c => !c.closedAt).map(c => <button key={c.id} aria-pressed={shiftId === c.id} onClick={() => setShift(c.id)}>
         {c.name} · {c.active} aktif · Bugün {c.daily}</button>)}
       {!b.couriers.some(c => !c.closedAt) && 'Önce kurye vardiyası açın.'}
@@ -123,8 +123,8 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     {o.nextActions.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>İptal ve ret nedeni</summary><label>Ret, iptal veya başarısız teslim sebebi
       <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">Sebep seçin</option>{o.reasons.map(r => <option key={r}>{r}</option>)}</select>
       </label>{own && <NoteKeyboard value={reason} onChange={setReason} label="Serbest açıklama" maxLength={200}><input placeholder="Diğer neden" aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
-    <div className="row">{o.nextActions.map(a => <button key={a} disabled={busy || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
-      {a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
+    <div className="row">{o.nextActions.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
+      {a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? 'Yola çıkar' : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
     </button>)}</div>
     {error && <p role="alert">{error}</p>}
     {!!receiptError && <Dialog open onClose={() => setReceiptError('')} aria-labelledby="receipt-error">
@@ -161,7 +161,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">
     <header className="delivery-header"><div><h1>{courier ? 'Teslimatlarım' : 'Paket servis'}</h1></div>
-      <nav aria-label="Paket servis navigasyonu"><a href="/satis">Masalar</a><a href={courier ? '/satis/paket' : '/m/kurye'}>{courier ? 'Paket servis' : 'Kurye'}</a>{!courier && register && <button onClick={() => register.openTools(true)}>Personel</button>}{register && <button onClick={register.toggle} aria-label={register.mode === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}>{register.mode === 'dark' ? 'Açık tema' : 'Koyu tema'}</button>}<button onClick={onLock}>Kilitle</button></nav>
+      <nav aria-label="Paket servis navigasyonu"><a href="/satis">Masalar</a>{(courier || b?.branch.assign) && <a href={courier ? '/satis/paket' : '/m/kurye'}>{courier ? 'Paket servis' : 'Kurye'}</a>}{!courier && register && <button onClick={() => register.openTools(true)}>Personel</button>}{register && <button onClick={register.toggle} aria-label={register.mode === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}>{register.mode === 'dark' ? 'Açık tema' : 'Koyu tema'}</button>}<button onClick={onLock}>Kilitle</button></nav>
     </header>
     {error && <p role="alert">{error}</p>}
     {!b && !error && <p>Yükleniyor…</p>}
@@ -171,17 +171,21 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
         <ServiceNotices api={api} onFatal={onFatal} onPhone={n => { setRemote(false); setForm(n); }} />
         {form === undefined && <div className="delivery-actions row">
           {b.branch.phone && <><button className="go" onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>
-            <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details></>}
+            {b.demoSettings?.simulateCalls && <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details>}</>}
           {b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
         {b.platforms.some(p => p.state !== 'NONE') && <details className="delivery-connections"><summary>Sipariş kanalları <span>{b.platforms.filter(p => p.state === 'OPEN').length}/{b.platforms.filter(p => p.state !== 'NONE').length} açık</span></summary>
         <nav aria-label="Platform bağlantıları">{b.platforms.filter(p => p.state !== 'NONE').map(p => <button key={p.platform} className={'dot ' + p.state} disabled={!b.canManage || p.state === 'NONE'} onClick={() => send('/switch', { platform: p.platform, enabled: p.state !== 'OPEN' })}>
           {b.labels[p.platform]} · {p.state === 'OPEN' ? 'Açık' : p.state === 'CLOSED' ? 'Kapalı' : 'Kurulmadı'}</button>)}
-          {b.canManage && <a href={panelPath + 'ayarlar'}>Teslimat ayarları</a>}
+
         </nav></details>}
-          <button aria-pressed={shifts} onClick={() => showShifts(!shifts)}>Kurye hesabı</button>
+          {b.branch.assign && <button aria-pressed={shifts} onClick={() => showShifts(!shifts)}>Kurye hesabı</button>}
+          {b.canManage && (b.demoSettings
+            ? <DemoOptions branch={b.branch} simulateCalls={b.demoSettings.simulateCalls} save={async body => { await api.delivery.post('/demo-settings', body); await refresh(); }} />
+            : <a className="link" href={panelPath + 'ayarlar'}>Teslimat ayarları</a>)}
         </div>}
       </>}
-      {shifts && form === undefined && <section className="card stack"><h2>Kurye vardiyaları</h2>
+      {courier && !b.branch.assign && <p>Bu şubede kurye ataması kapalı. <a href="/satis/paket">Paket servise dön</a></p>}
+      {b.branch.assign && shifts && form === undefined && <section className="card stack"><h2>Kurye vardiyaları</h2>
         {b.staff.filter(m => !courier || m.membershipId === membershipId).map(m => {
           const c = b.couriers.find(c => c.membershipId === m.membershipId && !c.closedAt);
           return <div key={m.membershipId} className="row spread"><strong>{m.name}</strong>
@@ -203,4 +207,32 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
     </>}
     </FiscalBoundary>
   </div></main>;
+}
+
+function DemoOptions({ branch, simulateCalls, save }: {
+  branch: Board['branch']; simulateCalls: boolean; save: (options: Record<string, boolean>) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const options = [
+    ['requireMinutes', 'Hazırlama süresini sor', branch.requireMinutes],
+    ['scheduledOrders', 'İleri tarihli sipariş', branch.scheduledOrders],
+    ['assign', 'Kendi kuryemi ata', branch.assign],
+    ['simulateCalls', 'Arama simülasyonu', simulateCalls],
+  ] as const;
+  return <details className="delivery-options">
+    <summary>Teslimat ayarları</summary>
+    <div className="stack">
+      {options.map(([key, label, value]) => <label key={key}>
+        {label}<input type="checkbox" role="switch" checked={!!value} disabled={busy} onChange={async e => {
+          setBusy(true); setError('');
+          try { await save({ [key]: e.target.checked }); }
+          catch (err) { setError(errorText(err)); }
+          finally { setBusy(false); }
+        }} />
+      </label>)}
+      <small>Bu ayarlar yalnızca bu deneme sekmesinde geçerli.</small>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  </details>;
 }
