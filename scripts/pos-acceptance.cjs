@@ -114,6 +114,33 @@ async function run() {
       assert(text.includes('Z alındı · Tutarlar eşleşti'));
       assert(text.includes('Toplam fark ₺0,00'));
       assert(text.includes('Net fiş toplamı ₺310,00'));
+      if (process.env.FIELD_DISPOSABLE === '1' && process.env.POS_MAC_DEMO === '1') {
+        // Test the bundled startup account separately from the Z report.
+        const demo = require('../.kasa/deneme.json');
+        assert.match(demo.email, /^pos-demo-[a-f0-9]+@example[.]invalid$/);
+        const pos = await browser.newPage({ viewport: { width: 1366, height: 860 } });
+        pos.setDefaultTimeout(10000);
+        await pos.addInitScript(token => localStorage.setItem('ik.pos.terminal', token), demo.deviceToken);
+        await pos.goto(origin + '/satis');
+        await pos.getByText(demo.fullName, { exact: true }).first().click();
+        const press = name => pos.getByRole('button', { name, exact: typeof name === 'string' }).first().click();
+        for (const digit of demo.pin) await press(digit);
+        await pos.getByRole('link', { name: 'Paket servis' }).first().click();
+        for (const platform of ['YEMEKSEPETI', 'GETIR', 'MIGROS', 'TRENDYOL']) {
+          await press('Platform siparişi dene');
+          await pos.getByLabel(/^Kaynak/).selectOption(platform);
+          await press('Gel-al');
+          await pos.locator('.dispatch-products button').first().click();
+          await pos.locator('input[name=external]').fill('DEMO-' + platform);
+          const result = pos.waitForResponse(r => r.url().endsWith('/delivery/pull') && r.request().method() === 'POST');
+          await press(/^Deneme siparişini al/);
+          const response = await result;
+          assert(response.ok(), platform + ' HTTP ' + response.status());
+          assert.equal((await response.json()).duplicate, false);
+          console.log(platform, 'yerel deneme siparişi alındı');
+        }
+        await pos.close();
+      }
     } catch (error) {
       await snapshot('hata');
       console.error((await page.locator('body').innerText()).slice(-520));

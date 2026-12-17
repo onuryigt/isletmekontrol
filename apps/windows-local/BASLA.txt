@@ -49,3 +49,9 @@ Veri ve güvenlik
    adresleridir. Dosya özetleri kontrol edilir. Kurulum yarıda kalırsa
    uygulamayı yeniden açın. Önceki bir denemeyi silmeden veya taşımadan
    önce kapatın. Veri klasörünü, doğrulama anahtarını ve günlükleri paylaşmayın.
+
+Kasa denemesi · Paket servis → Platform siparişi dene
+Kaynak seçin, Gel-al ve bir ürün seçin. Dış sipariş no alanına DENEME-1
+yazın. Ürün kodunu boş bırakın. Deneme siparişini al düğmesine basın.
+Her yeni sipariş için farklı bir numara kullanın. Dört kanal yereldir.
+Gerçek platforma, müşteriye veya kuryeye bildirim gönderilmez.

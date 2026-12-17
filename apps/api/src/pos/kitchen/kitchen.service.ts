@@ -23,7 +23,6 @@ import { randomUUID } from 'node:crypto';
 
 import type { Tx } from '../../db/prisma.service';
 import { onCommit } from '../../db/request-context';
-import type { StaffCtx } from '../pos-auth.service';
 import { billPrinter, paymentDrawerEnabled } from '../printing/terminal-print';
 import { openDrawerForPayment } from '../printing/drawer.service';
 import { setBarcodeHandler } from '../printing/bridge.service';
@@ -33,7 +32,7 @@ import type { KitchenReceiptData, PrintChannel, PrintEvent, PrintRule, ReceiptDe
 import { PosReceiptsService } from '../printing/receipts.service';
 import { channelOf } from './board';
 import { checkSkip, checkUnskip, courseName, CourseError, firePlan, sendPlan } from './courses';
-import { KITCHEN_COMMANDS, setKitchenCommandRunner, setKitchenHook, type KitchenCommandArgs, type KitchenHookArgs } from './kitchen-hook';
+import { KITCHEN_COMMANDS, setKitchenCommandRunner, setKitchenHook, type KitchenCommandArgs, type KitchenHookArgs, type KitchenActor } from './kitchen-hook';
 import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
 import { destinationsFor, orderGroupKey, routeUnits, type RouteContext, type RouteLine } from './kitchen-routing';
@@ -87,7 +86,7 @@ interface PrintBatch {
 
 interface Env {
   tx: Tx;
-  ctx: StaffCtx;
+  ctx: KitchenActor;
   now: Date;
   ticket: TicketHead;
   values: PrintSettingsValues;
@@ -151,7 +150,7 @@ export class PosKitchenService implements OnModuleInit {
   // Ortam
   // ---------------------------------------------------------------------------
 
-  private async env(tx: Tx, ctx: StaffCtx, ticketId: string, opKey: string | undefined): Promise<Env> {
+  private async env(tx: Tx, ctx: KitchenActor, ticketId: string, opKey: string | undefined): Promise<Env> {
     const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id: ticketId }, select: TICKET_SELECT });
     const ps = await this.receipts.printSettings(tx, ctx.businessId);
     const values = { ...DEFAULT_PRINT_SETTINGS, ...ps.values };
@@ -515,7 +514,7 @@ export class PosKitchenService implements OnModuleInit {
         if (!this.kitchenOn(env)) break;
         const ids = await this.withoutKitchen(tx, p.lineIds ?? []);
         await this.sendLines(env, ids, true);
-        if (a.type === 'DELIVERY_CONFIRM') {
+        if (a.type === 'DELIVERY_CONFIRM' && env.ticket.orderType === 'DELIVERY') {
           for (const batch of env.prints) batch.event = 'DELIVERY_CONFIRM';
         }
         break;
@@ -545,7 +544,7 @@ export class PosKitchenService implements OnModuleInit {
           }
         }
         const { paymentMethodId, paymentId } = p;
-        if (ctx.terminalId && p.status === 'SUCCESS' && p.amount > 0 && typeof paymentId === 'string' && typeof paymentMethodId === 'string' &&
+        if ('membershipId' in ctx && ctx.terminalId && p.status === 'SUCCESS' && p.amount > 0 && typeof paymentId === 'string' && typeof paymentMethodId === 'string' &&
             await tx.posPaymentMethod.count({ where: { id: paymentMethodId, businessId: ctx.businessId, openDrawer: true } })) {
           // Bekleyen çekimi başka bir kasa veya personel yokladığında oradaki çekmeceyi açma.
           const ownPayment = a.type === 'PAY' || await tx.posTicketEvent.count({
@@ -631,6 +630,8 @@ export class PosKitchenService implements OnModuleInit {
       }
     }
     if (a.type !== 'MERGE') await this.reconcile(env, a.type === 'UNDO_REMOVE' ? p.lineId : undefined);
+    // Paket baskısı kapalı olsa da istasyon kartları ve canlı bildirimler güncellenir.
+    if ((a.type === 'DELIVERY_CONFIRM' || a.type === 'CANCEL_TICKET') && p.print === false) env.prints = [];
     await this.finish(env);
   }
 

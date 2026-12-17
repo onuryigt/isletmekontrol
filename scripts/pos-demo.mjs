@@ -132,6 +132,15 @@ async function seed() {
     integration: 'AUTO', fiscalOnSend: 'skip', profiles: [], threshold: 0, accounting: 'NONE', mappings: [],
   });
 
+  // Only the synthetic register created here, never a user-selected branch.
+  if (!firma && process.env.POS_MAC_DEMO === '1' && process.env.DELIVERY_PLATFORM_DRIVER === 'fake' && !process.env.DELIVERY_BRIDGE_ORIGIN) {
+    for (const platform of ['YEMEKSEPETI', 'GETIR', 'MIGROS', 'TRENDYOL']) {
+      await admin('POST', '/pos/delivery/' + branchId + '/platform', {
+        platform, enabled: true, key: randomBytes(16).toString('hex'), remoteBranch: 'DEMO-' + platform,
+        autoAccept: false, minutes: 15, alertMinutes: 10, commissionBp: 0, mappings: [],
+      });
+    }
+  }
   const itemCount = catalog.reduce((total, category) => total + category.items.length, 0);
   const tableCount = rooms.reduce((total, area) => total + area.count, 0);
   if (menu.items.length !== itemCount || floor.areas.flatMap((area) => area.tables).length !== tableCount) {

@@ -1,16 +1,29 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { confirmDeliveryKitchen, type KitchenActor } from '../kitchen/kitchen-hook';
 import { DeliveryDrivers, Scope } from './drivers';
 import { settings } from './settings';
 
 /** Aynı dakikada birden çok süreç uyansa bile yalnız koşullu güncellemeyi kazanan gönderir. */
-export async function dispatch(tx: Tx, s: Scope, id: string, now: Date, drivers: DeliveryDrivers) {
-  const where = { branchId: s.branchId, id, status: 'ACCEPTED', kitchenAt: null, kitchenDue: { lte: now } };
+export async function dispatch(tx: Tx, s: Scope, id: string, now: Date, drivers: DeliveryDrivers, actor?: KitchenActor) {
+  const where = { accountId: s.accountId, branchId: s.branchId, id, status: 'ACCEPTED', kitchenAt: null, kitchenDue: { lte: now } };
   const result = await tx.posDelivery.updateMany({ where, data: { kitchenAt: now } });
   if (!result.count) return;
-  const row = await tx.posDelivery.findFirstOrThrow({ where: { branchId: s.branchId, id } });
-  await tx.posTicketLine.updateMany({ where: { ticketId: row.ticketId, removedAt: null, sentAt: null }, data: { sentAt: now } });
+  const row = await tx.posDelivery.findFirstOrThrow({
+    where: { accountId: s.accountId, branchId: s.branchId, id,
+      ticket: { branchId: s.branchId, tableId: null, status: 'OPEN', orderType: { in: ['TAKEAWAY', 'DELIVERY'] } } },
+    select: { ticketId: true, ticket: { select: { orderType: true } }, branch: { select: {
+      businessId: true, name: true, timezone: true, business: { select: { name: true, timezone: true } },
+    } } },
+  });
+  const context = actor ?? {
+    accountId: s.accountId, branchId: s.branchId, businessId: row.branch.businessId, branchName: row.branch.name,
+    businessName: row.branch.business.name, timezone: row.branch.timezone ?? row.branch.business.timezone,
+    terminalId: null, terminalName: 'Zamanlayıcı', staffName: 'Zamanlı sipariş',
+  };
+  await tx.posTicketLine.updateMany({ where: { accountId: s.accountId, ticketId: row.ticketId, removedAt: null, sentAt: null }, data: { sentAt: now } });
   const print = (await settings(tx, s)).branch.printOnAccept;
+  await confirmDeliveryKitchen(tx, context, row.ticketId, id, row.ticket.orderType === 'TAKEAWAY' ? 'TAKEAWAY' : 'DELIVERY', print);
   await drivers.kitchen.send({ accountId: s.accountId, branchId: s.branchId, id, ticketId: row.ticketId, print });
 }
 

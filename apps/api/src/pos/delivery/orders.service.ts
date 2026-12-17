@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import type { Prisma, PosDelivery } from '@prisma/client';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { PosCatalogService } from '../catalog.service';
+import { runKitchenHook } from '../kitchen/kitchen-hook';
 import type { MemberAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
@@ -165,6 +166,10 @@ export class OrdersService {
       if (!reason || (platform && !platform.reasons().includes(reason))) throw new BadRequestException('Geçerli bir sebep gerekli.');
       Object.assign(change, { reason, completedAt: now, kitchenDue: null });
       await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, reason, approver);
+      if (d.kitchenAt) await runKitchenHook({
+        tx, ctx, ticketId: d.ticketId, type: 'CANCEL_TICKET',
+        dto: { clientOpId: id + ':cancel' }, payload: { print: cfg.branch.printOnAccept },
+      });
       if (action === 'cancel' && courier && previous?.status === 'ACCEPTED') {
         courierReceipt = await cancelCourier(d, courier, previous.reference);
       }
@@ -195,7 +200,7 @@ export class OrdersService {
     }
     change.timeline = timeline(action);
     await tx.posDelivery.update({ where: { branchId, id }, data: change });
-    if (action === 'approve') await dispatch(tx, ctx, id, now, this.drivers);
+    if (action === 'approve') await dispatch(tx, ctx, id, now, this.drivers, ctx);
     // No remote transition before local validations, kitchen dispatch and fiscal checks.
     if (minutes !== null) await platform?.accept(externalId, minutes);
     else if (action === 'reject') await platform?.reject(externalId, reason);

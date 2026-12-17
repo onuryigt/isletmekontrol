@@ -18,6 +18,7 @@ import { Command, errors, fail, FiscalLine, fiscalDriver, fiscalEnabled, portion
 import { fiscalLines, json, lockTicket, SalesDocuments, Scope, ticket, Ticket } from './documents';
 
 export type Actor = Scope & { membershipId:string; terminalId?:string; access:StaffCtx['access'] };
+type SendContext = Scope & { membershipId?:string; terminalId?:string|null };
 const allowed = (c:Actor, perm:string) => c.access.coversBranch(perm,{id:c.branchId,businessId:c.businessId});
 export function requireFiscal(c:Actor, perm = 'POS_TAKE_PAYMENT') {
   if (!allowed(c,perm)) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
@@ -56,7 +57,7 @@ export class FiscalService implements OnApplicationBootstrap {
     return bridgeStatus(tx, this.bridges, c);
   }
 
-  async route(tx:Tx, c:Actor, cfg:PosFiscalConfig, state:State = null) {
+  async route(tx:Tx, c:SendContext, cfg:PosFiscalConfig, state:State = null) {
     const settings = c.terminalId ? await terminalSettings(tx,c.terminalId) : null;
     const terminalId = settings?.bridge?.id ?? c.terminalId ?? null;
     const devices = await tx.posFiscalDevice.findMany({where:{accountId:c.accountId,branchId:c.branchId}});
@@ -69,7 +70,7 @@ export class FiscalService implements OnApplicationBootstrap {
     return {...signal, device:active ? device : undefined, mode, single:state?.single ?? settings?.settings.singleFiscalReceipt ?? true, terminalId};
   }
 
-  signal(c: Actor, id?: string) {
+  signal(c: SendContext, id?: string) {
     const bridgeRemainingMs = id ? this.bridges.signalRemaining(c, id) : null;
     return { bridgeRemainingMs, bridgeOnline: bridgeRemainingMs == null ? null : bridgeRemainingMs > 0 };
   }
@@ -85,7 +86,7 @@ export class FiscalService implements OnApplicationBootstrap {
     return d.mode === 'OFFLINE' || d.mode === 'PAPER' ? d.mode : null;
   }
 
-  async record(tx:Tx,c:Actor,d:PosFiscalDevice,cmd:Command,ticketId?:string,result?:unknown,error?:keyof typeof errors|null) {
+  async record(tx:Tx,c:SendContext,d:PosFiscalDevice,cmd:Command,ticketId?:string,result?:unknown,error?:keyof typeof errors|null) {
     const {accountId,branchId} = c;
     const now = new Date();
     const row = await tx.posDeviceCommand.create({ data:{accountId,branchId,type:'FISCAL_' + cmd,ticketId,
@@ -100,6 +101,8 @@ export class FiscalService implements OnApplicationBootstrap {
 
   async onTicket(a:KitchenHookArgs) {
     const {tx,ctx:c,ticketId:id,type,dto,payload} = a;
+    // The scheduler may only confirm preparation. Payments and refunds require staff.
+    if (!('access' in c) && type !== 'DELIVERY_CONFIRM') throw new ForbiddenException();
     const {branchId} = c;
     const target = dto?.targetTicketId as string|undefined ?? (type === 'UNDO_MOVE' ? await undoPeer(tx,id,dto?.eventId as string) : undefined);
     await guard(tx,c,id,type,target ?? undefined);
@@ -128,7 +131,7 @@ export class FiscalService implements OnApplicationBootstrap {
           await saveState(tx,c,id,{state:'RETRY',deviceId:d.id,owner:d.name});
         } else await this.send(tx,c,t,cfg,state,route.device,route.terminalId);
       }
-      if (payment) await this.pay(tx,c,t,cfg,state,route.device,route.single,type,route.terminalId,payload);
+      if (payment && 'access' in c) await this.pay(tx,c,t,cfg,state,route.device,route.single,type,route.terminalId,payload);
       if (type === 'REFUND' && state?.state === 'ISSUED') {
         const d = route.device;
         if (!d) return unavailable('OFFLINE');
@@ -145,7 +148,7 @@ export class FiscalService implements OnApplicationBootstrap {
     if (payment && t.status === 'PAID' && cfg.accounting !== 'NONE') await this.docs.transfer(tx,t,cfg);
   }
 
-  private async send(tx:Tx,c:Actor,t:Ticket,cfg:PosFiscalConfig,state:State,d?:PosFiscalDevice,terminalId?:string|null) {
+  private async send(tx:Tx,c:SendContext,t:Ticket,cfg:PosFiscalConfig,state:State,d?:PosFiscalDevice,terminalId?:string|null) {
     if (t.status !== 'OPEN' || !t.lines.length || state && locked(state.state,'SEND')) throw new ConflictException('Adisyon gönderime uygun değil.');
     if (!d) return unavailable('OFFLINE');
     const error = this.problem(d,cfg,terminalId);

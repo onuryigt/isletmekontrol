@@ -12,9 +12,13 @@
 import type { Tx } from '../../db/prisma.service';
 import type { StaffCtx } from '../pos-auth.service';
 
+// Zamanlanmış paket hazırlığı kişi oturumu ve çekmece yetkisi gerektirmez.
+export type KitchenActor = Pick<StaffCtx, 'accountId' | 'businessId' | 'branchId' | 'staffName' |
+  'businessName' | 'branchName' | 'terminalName' | 'timezone'> & { terminalId: string | null };
+
 export interface KitchenHookArgs {
   tx: Tx;
-  ctx: StaffCtx;
+  ctx: StaffCtx | KitchenActor;
   ticketId: string;
   /** Komut türü (`ADD_ITEM`, `PAY`, `MOVE_TABLE` …) ya da `UNLOCK` (oturum kapandı). */
   type: string;
@@ -53,17 +57,18 @@ export async function runKitchenHook(a: KitchenHookArgs): Promise<void> {
 }
 
 /** POS-7, kilitli adisyonda onaylanan satırları kayda geçirdikten sonra aynı işlemde çağırır. */
-export async function confirmDeliveryKitchen(tx: Tx, ctx: StaffCtx, ticketId: string, clientOpId: string) {
+export async function confirmDeliveryKitchen(tx: Tx, ctx: KitchenActor, ticketId: string, clientOpId: string,
+  orderType: 'TAKEAWAY' | 'DELIVERY' = 'DELIVERY', print = true) {
   const lines = await tx.posTicketLine.findMany({
     where: {
       accountId: ctx.accountId, ticketId, parentLineId: null, removedAt: null, sentAt: { not: null },
-      ticket: { businessId: ctx.businessId, branchId: ctx.branchId, orderType: 'DELIVERY', tableId: null },
+      ticket: { businessId: ctx.businessId, branchId: ctx.branchId, orderType, tableId: null },
     },
     select: { id: true },
   });
   if (!lines.length) return;
   await runKitchenHook({
-    tx, ctx, ticketId, type: 'DELIVERY_CONFIRM', dto: { clientOpId }, payload: { lineIds: lines.map(l => l.id) },
+    tx, ctx, ticketId, type: 'DELIVERY_CONFIRM', dto: { clientOpId }, payload: { lineIds: lines.map(l => l.id), ...(!print ? { print: false } : {}) },
   });
 }
 
