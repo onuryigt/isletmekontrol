@@ -1,0 +1,52 @@
+# Karaali Pidecisi · Satışa geçiş takibi
+
+**Karar — Gerçek satışa geçilmedi.** Şubenin satışları GoPOS'ta kalıyor. Bu belge test dalındaki son incelemeyi gösterir. Panelden alınmış bir Karaali saha raporu yok. Saha sonuçlarına otomasyon puanı eklenmedi.
+
+| Aşama | Kanıt | Durum |
+|---|---|---|
+| Kod ve otomasyon | [902c828 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/902c828) | Yazıcı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 902c828 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
+| Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
+
+## Birim teslimleri
+
+Bu turda dört görevli yapay zekâ alt ajanı çalıştı. Görevlerini bitirdiler. Aşağıdaki sorumluluklar proje içindeki görev dağılımını gösterir. Şube veya sağlayıcı adına onay verilmedi.
+
+| Sorumlu | Bulgu ve değişiklik | Doğrulama |
+|---|---|---|
+| Kasa ajanı · card_lab | Baskı onayı kaybolduğunda kayıtların silinmesini önledi. Bozuk kayıt veya disk hatasında baskı duruyor. | [47 kasa ajanı testi](apps/kasa-ajani/test), [kurtarma adımları](apps/kasa-ajani/README.md) |
+| Çevrimdışı kasa · service_lab | İki sekmenin birbirinin bekleyen fişlerini silmesini ve geç hata yanıtının basılmış fişi yeniden açmasını önledi. | [11 yazıcı kuyruğu testi](apps/web/src/pages/pos/offline/printQueue.test.ts) dahil 92 çevrimdışı test |
+| Operasyon paneli · checkout_design | Teslim belirsizken yeniden baskı ve aktarma kapalı. Mutfak kontrolü ve çift dokunma koruması eklendi. | [9 panel testi](apps/web/src/pages/panel/pos/printers/PosPrintQueuePage.test.tsx) |
+| Mutfak · split_lab | İptali geri alınan ürün iki istasyonda iptal edilmiş kalıyordu. Ürün önceki hazırlık durumuna dönüyor. Kategori yönlendirmesi düzeltildi. | 31 birim ve 31 PostgreSQL testi, [tekrar senaryoları](apps/api/test/pos-kitchen-replay.e2e-spec.ts) |
+| Proje yönetimi · sunucu ve paket | Aynı cihazın çakışan bağlantıları, cihaz değişimi, başka kasadan yanlış baskı onayı ve eski ekranla yeniden deneme sınandı. | 28 sunucu testi, [köprü](apps/api/test/pos-bridge.e2e-spec.ts) ve [kuyruk](apps/api/test/pos-print-queue.e2e-spec.ts) |
+
+Test sayıları farklı kapsamları gösterir. Toplamları ürünün hazır olma yüzdesi olarak kullanılmaz. Önceki sürümlerdeki ödeme, not, bahşiş ve masa taşıma bulguları [ödeme takibinde](docs/odeme-kullanilabilirlik.md).
+
+## Gerçek satıştan önce kapanacak işler
+
+| Sıra ve sahip | Açık iş | Kapanması için gereken kanıt |
+|---|---|---|
+| 1 · Müşteri operasyonları ve şube | GoPOS'taki aktif kanal, şube ve cihaz listesi doğrulanmadı. | Yetkili salt okunur envanter. Mağaza eşlemeleri, banka, ÖKC, yazıcı bağlantıları, kurye ve Caller ID kapsamı kaydedilmiş olmalı. |
+| 2 · Aktarım | Gerçek GoPOS satırları ve iş günü sınırı doğrulanmadı. | Yetkili, izole ortamda anonim kapanmış günle fiş, iptal, iade, KDV, indirim, ödeme yöntemi ve net satış karşılaştırması. Sayı ve tutar farkları sıfır. Müşteri ve adresleri ikinci kez yükleyince mükerrer kayıt yok. Ardından tarih aralığının tamamı karşılaştırılmalı. |
+| 3 · Entegrasyon | Dört yemek platformu için ortak köprü var. Platform adaptörleri ve yetkili uçtan uca testler açık. | Kullanılan her kanalda sipariş, kabul, iptal, durum, tekrar ve bağlantı kesintisi senaryoları. Paket ekranı kapalıyken sipariş takibi de doğrulanmalı. GoPOS ile paralel otomatik kabul açılmamalı. |
+| 4 · Cihaz ve mutfak | Windows paketi imzasız yerel deneme. Fiziksel çıktı ve telefon denenmedi. | Doğrulanmış dağıtım paketi, dokunmatik PC'de yeniden açılış, örnek arama, notlu sipariş, iptal ve geri alma. Kağıt bitmesi, ağ kesintisi ve güç kaybında el ile sayılan doğru çıktı ve doğru istasyon. |
+| 5 · Ödeme ve mali cihaz | Banka ve ÖKC denemeleri gerçek cihazda yapılmadı. | Yetkili test cihazında nakit, kart, parçalı ödeme, ret, gecikmeli yanıt, iptal ve iade. Banka kaydı, mali fiş, kasa ve Z raporu arasında fark sıfır. |
+| 6 · Altyapı ve destek | Üretim kurulumu, imzalı tam güncelleme, veri kurtarma ve vardiya desteği sahada doğrulanmadı. | HTTPS ve yetkiler, yedeği ayrı ortama geri yükleme, kayıt sayısı karşılaştırması, sürüm geri alma ve müşteri izniyle açılıp kapatılan destek oturumu. Birincil ve yedek destek sorumlusu ile acil iletişim yolu belirlenmiş olmalı. |
+| 7 · Kalite ve şube sorumlusu | Personel provası ve son karar bekliyor. | Garson ve kasiyer yardım almadan örnek vardiyayı bitirir. İki kasa, ürün notu, masa taşıma, bölme, iade ve gün sonu denenir. Kapsamdaki maddeler panelde kayıtlı, açıklanamayan fark yok ve GoPOS'a geri dönüş denenmiş olmalı. |
+
+**Önemli sınırlar.** Geçmiş satışların alınması stok, reçete, hiç satılmamış ürün, sadakat bakiyesi, açık hesap ve personel geçmişinin otomatik taşındığı anlamına gelmez. Her biri için aktarım veya açılış bakiyesi kararı gerekir. Yerel demoya gerçek müşteri bilgisi, banka bilgisi veya API anahtarı girilmez.
+
+**Durdurma kuralı.** Sonucu belirsiz ödeme tekrar alınmaz. Teslimi belirsiz fiş tekrar basılmadan önce mutfak ve cihaz kayıtları kontrol edilir. Kayıp sipariş, yetki ihlali, mükerrer tahsilat veya tutar farkı varsa geçiş durur. Bekleyen kayıtlar korunur ve uzlaştırılır. Şube sorumlusu onaylamadan kanal yönlendirmesi değiştirilmez.
+
+## Takip yöntemi
+
+Her teslimde bu dosyada sınanan sürüm, kanıt, açık iş ve sonraki karar güncellenir. Şubede **Kurulum ve test → Şube saha testleri → Bekleyenler ve sorunlar** görünümünden sonuç kaydedilir. **Saha raporunu indir** ile şube kanıtı alınır. Teknik destek yetkili firma hesabından bu sonuçları karşılaştırır. Panelde “kullanılmıyor” seçimi yalnız gerçekten kapsam dışı bırakılmış işlevler içindir.
+
+[Geçiş kılavuzu](docs/pos-karaali-pilot.md) · [Yemek platformları](apps/api/src/pos/delivery/BRIDGE.md) · [Destek yetkileri](docs/firma-destek-pilotu.md) · [Sunucu ve yedek](docs/canliya-cikis.md)
+
+## Paket kontrol kaydı · 902c828
+
+[Arşiv kontrolü](scripts/verify-local-packages.py) iki paketin ortak dosyalarını karşılaştırdı. [Kasa provasında](scripts/pos-acceptance.cjs) çevrimdışı iki ürün eşitlendi. 275 TL nakit satış, 70 TL karma ödeme ve 35 TL iade sonucu net 310 TL, fark 0 TL. [Firma provasında](scripts/pos-field-acceptance.cjs) iki adımlı giriş, örnek asistan kredisi, şube kaydı, kasa ajanı indirme, Market duraklatma ve yeniden açma, franchise ekranları ve şube sonucu görünümü geçti. Bu kontroller yerel PostgreSQL ve Chromium ile çalıştı. Windows ve macOS başlatıcıları kendi işletim sistemlerinde çalıştırılmadı.
+
+Önceki 345e50e yerel deneme paketinde bu turdaki yazıcı ve mutfak düzeltmeleri yok. Yeni arşivler ayrı, boş bir klasörde denenmeli.

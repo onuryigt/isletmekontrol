@@ -1,5 +1,7 @@
 # isletmekontrol (çalışma adı: isletme-saas)
 
+[Karaali satışa geçiş durumu, ekip teslimleri ve açık işler](KARAALI-DURUM.md)
+
 İnsanların üye olup kendi hesaplarını açtığı, bir hesap altında birden çok
 işletme ve şube yönettiği genel bir işletme yönetim ürünü. Bu depo eski
 `Justgida-yonetim-ap` sisteminden bağımsız, sıfırdan kurulmuştur; eski
