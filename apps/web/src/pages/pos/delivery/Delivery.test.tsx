@@ -158,26 +158,54 @@ describe('Paket panosu', () => {
     expect(post).toHaveBeenCalledWith('/customers', { query: c.phone });
     expect(repeat).toHaveBeenCalledWith(c);
   });
-  it('panel kanal raporunu tarih aralığıyla indirir', async () => {
-    const { api } = setup(undefined, { ...board, channels: [] });
+  it('şubenin gününü kullanır ve yalnızca ekrandaki tarih aralığı doğrulanınca CSV indirir', async () => {
+    const { api, get } = setup();
+    const data = { ...board, channels: [], reportRange: { from: '2027-01-10', to: '2027-01-10' } };
+    let finish!: (data: typeof board & { reportRange: { from: string; to: string } }) => void;
+    const loading = new Promise(resolve => { finish = resolve; });
+    get.mockResolvedValueOnce(data).mockReturnValue(loading);
     const download = vi.fn().mockResolvedValue({ blob: new Blob(['csv']), filename: 'teslimat.csv' });
     render(<OrdersPanel api={api.delivery} download={download} />);
     const dates = await screen.findAllByLabelText(/Başlangıç|Bitiş/);
+    expect(dates[0]).toHaveValue('2027-01-10');
+    expect(get.mock.calls[0][0]).not.toContain('from=');
     fireEvent.change(dates[0], { target: { value: '2027-01-01' } });
     fireEvent.change(dates[1], { target: { value: '2027-01-03' } });
-    fireEvent.click(screen.getByText('Kanal raporunu CSV indir'));
-    await waitFor(() => expect(download).toHaveBeenCalledWith('2027-01-01', '2027-01-03'));
+    const button = screen.getByText('Kanal raporunu CSV indir');
+    expect(button).toBeDisabled();
+    expect(screen.queryByText(/Kanal performansı/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(get).toHaveBeenLastCalledWith(expect.stringContaining('from=2027-01-01&to=2027-01-03'));
+    await act(async () => finish({ ...data, reportRange: { from: '2027-01-01', to: '2027-01-03' } }));
     expect(await screen.findByText(/Kanal performansı · 2027-01-01 – 2027-01-03/)).toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(download).toHaveBeenCalledWith('2027-01-01', '2027-01-03'));
+  });
+
+  it('boş, ters veya 366 günü aşan tarih aralıklarında eski raporu göstermez', async () => {
+    const { api } = setup(undefined, { ...board, channels: [], reportRange: { from: '2027-01-01', to: '2027-01-01' } });
+    render(<OrdersPanel api={api.delivery} download={vi.fn()} />);
+    const end = await screen.findByLabelText('Bitiş');
+    for (const value of ['', '2026-12-31', '2028-01-02']) {
+      fireEvent.change(end, { target: { value } });
+      expect(screen.getByRole('alert')).toHaveTextContent('366 günlük');
+      expect(screen.getByText('Kanal raporunu CSV indir')).toBeDisabled();
+      expect(screen.queryByText(/Kanal performansı/)).not.toBeInTheDocument();
+    }
   });
   it('panelde nakit devri ve eksik maliyetli kanal', async () => {
     const { api } = setup(undefined, {
-      ...board, closing: { cashFromCouriers: 11000, payments: [{ paymentChannel: 'CASH', total: 11000 }] },
+      ...board, reportRange: { from: '2027-01-01', to: '2027-01-01' }, closing: { cashFromCouriers: 11000, payments: [{ paymentChannel: 'CASH', total: 11000 }] },
       channels: [{ channel: 'GETIR', count: 1, shareBp: 10000, gross: 12000, commission: 600, net: 11400, profit: null, reasons: { 'REJECTED · Deneme': 1 } }]
     });
     render(<OrdersPanel api={api.delivery} />);
     expect(await screen.findByText('Maliyet eksik')).toBeInTheDocument();
     expect(screen.getByText(/Kurye nakit devri/)).toBeInTheDocument();
     expect(screen.getByText(/Reddedildi · Deneme/)).toBeInTheDocument();
+    expect(screen.getByText(/İadeler düşülmemiştir. Bu rapor platform ödemesini doğrulamaz/)).toBeVisible();
+    for (const name of ['İade öncesi brüt ciro', 'Tahmini komisyon', 'Tahmini net ciro', 'Tahmini kâr']) {
+      expect(screen.getByRole('columnheader', { name })).toBeVisible();
+    }
   });
   it('kanal fiyatını temizler, bağlantıyı sınar', async () => {
     const p = { targets: [{ target: 'item:1', name: 'Su', price: 20 }], prices: [], labels: { DELIVERY: 'Paket', GETIR: 'Getir' }, items: [] } as unknown as Panel;

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Loading } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { useRead } from './shared';
+import { Settlement } from './Settlement';
 import { parseStatement } from './statement';
 import { bridgeChannels, type Client, type Panel, type Platform } from './types';
 
@@ -97,14 +98,18 @@ function ReportInput({ api }: { api: Client }) {
 }
 
 function CompareMode({ api, channel, historyEnabled }: { api: Client; channel: Platform; historyEnabled: boolean }) {
-  const [daily, setDaily] = useState(false);
+  const [mode, setMode] = useState<'csv' | 'daily' | 'settlement'>('csv');
   return <>
-    {historyEnabled && <div role="group" aria-label="Karşılaştırma yöntemi" className="row">
-      <button type="button" aria-pressed={!daily} onClick={() => setDaily(false)}>CSV ile karşılaştır</button>
-      <button type="button" aria-pressed={daily} disabled={!channel.enabled} onClick={() => setDaily(true)}>Günlük rapor</button>
-    </div>}
+    <div role="group" aria-label="Karşılaştırma yöntemi" className="row">
+      <button type="button" aria-pressed={mode === 'csv'} onClick={() => setMode('csv')}>CSV ile karşılaştır</button>
+      {historyEnabled && <button type="button" aria-pressed={mode === 'daily'} disabled={!channel.enabled}
+        onClick={() => setMode('daily')}>Günlük rapor</button>}
+      <button type="button" aria-pressed={mode === 'settlement'} onClick={() => setMode('settlement')}>Hakediş kontrolü</button>
+    </div>
     {historyEnabled && !channel.enabled && <p className="hint">Günlük rapor için teslimat ayarlarından bu kanalı etkinleştirin.</p>}
-    {daily && historyEnabled && channel.enabled ? <DailyReport api={api} channel={channel} /> : <Comparison api={api} channel={channel} />}
+    {mode === 'settlement' ? <Settlement api={api} channel={channel} /> :
+      mode === 'daily' && historyEnabled && channel.enabled ? <DailyReport api={api} channel={channel} /> :
+        <Comparison api={api} channel={channel} />}
   </>;
 }
 

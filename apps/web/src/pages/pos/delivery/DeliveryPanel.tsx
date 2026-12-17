@@ -88,38 +88,52 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
   </>;
 }
 export function OrdersPanel({ api, download }: { api: Client; download?: (from: string, to: string) => Promise<{ blob: Blob; filename: string }> }) {
-  const today = new Date().toLocaleDateString('sv-SE');
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  // Leave the initial day to the branch clock, including after midnight.
+  const [period, setPeriod] = useState<{ from: string; to: string }>();
   const [exportError, setExportError] = useState('');
-  const { data: b, error, tabs, list, order } = useBoard(api, false, undefined, false, { from, to });
+  const invalid = !!period && (!period.from || !period.to || period.from > period.to ||
+    Date.parse(period.to) - Date.parse(period.from) >= 366 * 86400000);
+  const { data: b, error, tabs, list, order } = useBoard(api, false, undefined, false, invalid ? undefined : period);
+  const { from, to } = period ?? b?.reportRange ?? { from: '', to: '' };
+  const ready = !invalid && !error && b?.reportRange?.from === from && b.reportRange.to === to;
+  function changeRange(range: { from: string; to: string }) {
+    setExportError('');
+    setPeriod(range);
+  }
   async function exportReport() {
-    if (!download || from > to) return;
+    if (!download || !ready) return;
     try { const file = await download(from, to); saveBlob(file.blob, file.filename); setExportError(''); }
     catch (e) { setExportError(errorText(e)); }
   }
   if (!b) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     <div className="row spread"><h2>Bugün ve açık siparişler</h2><a href="/satis/paket">Paket servise git</a></div>
-    <section className="row" aria-label="Kanal raporu tarih aralığı">
-      <label>Başlangıç <input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
-      <label>Bitiş <input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
-      <button disabled={!download || from > to} onClick={() => void exportReport()}>Kanal raporunu CSV indir</button>
-      {exportError && <p role="alert">{exportError}</p>}
-    </section>
     {error && <p role="alert">{error}</p>}{tabs}
     <div className="layout">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>Ayrıntılar için sipariş seçin.</p>}</div></div>
-    <h2>Kapanış · deneme</h2>
-    <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{payments[r.paymentChannel]}<p className="amount">{fmtMoney(r.total)}</p></div>)}
-      {(b.branch.assign || !!b.closing?.cashFromCouriers) && <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Kapıda nakit toplamının parçasıdır.</small></div>}
-    </div>
-    <section className="card stack scroll"><h2>Kanal performansı · {from} – {to}</h2>
-      <table><thead><tr>{['Kanal', 'Adet', 'Pay', 'Ciro', 'Komisyon', 'Net ciro', 'Kâr', 'Kabul (sn)', 'Ret', 'İptal', 'İptal oranı'].map(t => <th key={t}>{t}</th>)}</tr></thead>
-        <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{b.labels[c.channel]}</td><td>{c.count}</td><td>%{c.shareBp / 100}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? 'Maliyet eksik' : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>%{c.cancelBp / 100}</td></tr>)}</tbody>
-      </table>
-      <small>Ciro teslim edilen siparişleri, kâr komisyon, KDV ve reçete maliyeti düşüldükten sonra kalan tutarı gösterir.</small>
-      {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{b.labels[c.channel]} · {key.replace(/^\w+/, s => statuses[s])} × {n}</p>))}
+    <section className="row" aria-label="Kanal raporu tarih aralığı">
+      <label>Başlangıç <input type="date" value={from} max={to} onChange={e => changeRange({ from: e.target.value, to })} /></label>
+      <label>Bitiş <input type="date" value={to} min={from} onChange={e => changeRange({ from, to: e.target.value })} /></label>
+      <button disabled={!download || !ready} onClick={() => void exportReport()}>Kanal raporunu CSV indir</button>
+      {invalid && <p role="alert">Başlangıç ve bitiş için en fazla 366 günlük geçerli bir aralık seçin.</p>}
+      {exportError && <p role="alert">{exportError}</p>}
     </section>
+    {!error && !invalid && !ready && (b.reportRange
+      ? <p role="status">Seçilen tarih aralığı yükleniyor…</p>
+      : <p role="alert">Raporun tarih aralığı doğrulanamadı.</p>)}
+    {ready && <>
+      <h2>Teslim edilen siparişler · {from} – {to}</h2>
+      <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{payments[r.paymentChannel]}<p className="amount">{fmtMoney(r.total)}</p></div>)}
+      </div>
+      <section className="card stack scroll"><h2>Kanal performansı · {from} – {to}</h2>
+        <p className="hint">Sipariş payı, seçilen tarihlerde oluşturulan tüm siparişlere göre hesaplanır. Brüt ciro yalnızca teslim edilen siparişleri kapsar. İadeler düşülmemiştir. Bu rapor platform ödemesini doğrulamaz.</p>
+        <table><thead><tr>{['Kanal', 'Adet', 'Sipariş payı', 'İade öncesi brüt ciro', 'Tahmini komisyon', 'Tahmini net ciro', 'Tahmini kâr', 'Kabul (sn)', 'Ret', 'İptal', 'İptal oranı'].map(t => <th key={t}>{t}</th>)}</tr></thead>
+          <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{b.labels[c.channel]}</td><td>{c.count}</td><td>%{c.shareBp / 100}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? 'Maliyet eksik' : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>%{c.cancelBp / 100}</td></tr>)}</tbody>
+        </table>
+        <small>Tahmini net ciro için brüt cirodan kanal komisyonu düşülür. Tahmini kâr için ayrıca KDV ve reçete maliyeti düşülür.</small>
+        {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{b.labels[c.channel]} · {key.replace(/^\w+/, s => statuses[s])} × {n}</p>))}
+      </section>
+    </>}
+    {(b.branch.assign || !!b.closing?.cashFromCouriers) && <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Bugünkü ve açık kurye vardiyalarını kapsar.</small></div>}
     {b.couriers.length > 0 && <h2>Kurye teslim süreleri</h2>}{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</p>)}
   </>;
 }

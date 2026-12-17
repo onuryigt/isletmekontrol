@@ -117,7 +117,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const net = gross - commission;
     const cancelled = list.filter(d => d.status === 'CANCELLED');
     return {
-      channel, count: list.length, shareBp: Math.round(list.length * 10000 / all.length), gross, commission, net,
+      channel, count: list.length, shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net,
       profit: delivered.some(d => d.cost === null) ? null : net - sum(delivered.map(d => d.ticket.taxTotal + (d.cost ?? 0))),
       acceptSeconds: mean(list.filter(d => d.acceptedAt).map(d => (Number(d.acceptedAt) - Number(d.createdAt)) / 1000)),
       rejected: list.filter(d => d.status === 'REJECTED').length, cancelled: cancelled.length, cancelBp: Math.round(cancelled.length * 10000 / list.length),
@@ -134,9 +134,9 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
 type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number };
 export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
   { header: 'Kanal', value: r => LABELS[r.channel] ?? r.channel }, { header: 'Sipariş', value: r => r.count },
-  { header: 'Pay (%)', value: r => r.shareBp / 100 }, { header: 'Brüt ciro (kuruş)', value: r => r.gross },
-  { header: 'Komisyon (kuruş)', value: r => r.commission }, { header: 'Net ciro (kuruş)', value: r => r.net },
-  { header: 'Kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
+  { header: 'Sipariş payı (%)', value: r => r.shareBp / 100 }, { header: 'İade öncesi brüt ciro (kuruş)', value: r => r.gross },
+  { header: 'Tahmini komisyon (kuruş)', value: r => r.commission }, { header: 'Tahmini net ciro (kuruş, platform ödemesini doğrulamaz)', value: r => r.net },
+  { header: 'Tahmini kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
   { header: 'Ret', value: r => r.rejected }, { header: 'İptal', value: r => r.cancelled }, { header: 'İptal oranı (%)', value: r => r.cancelBp / 100 },
 ];
 export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string) {

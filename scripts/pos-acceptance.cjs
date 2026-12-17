@@ -163,6 +163,7 @@ async function run() {
           await pos.getByLabel(/^Kaynak/).selectOption(platform);
           await press('Gel-al');
           await pos.locator('.dispatch-products button').first().click();
+          if (platform === 'GETIR') await pos.locator('.dispatch-payment select').first().selectOption('ONLINE');
           await pos.locator('input[name=external]').fill('DEMO-' + platform);
           const result = pos.waitForResponse(r => r.url().endsWith('/delivery/pull') && r.request().method() === 'POST');
           await press(/^Deneme siparişini al/);
@@ -200,6 +201,23 @@ async function run() {
           assert(await pos.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Mutabakat sayfası taşıyor ' + width);
         }
         console.log('Sipariş karşılaştırma panelinde bir eşleşme ve bir eksik sipariş doğrulandı');
+        await press('Hakediş kontrolü');
+        await pos.getByLabel('Hakediş raporu (CSV)').fill('Sipariş No;Brüt;İade;Komisyon;Kesinti;Hakediş\nDEMO-GETIR;' + tl + ';1,00;0;0;' + tl);
+        const compared = pos.waitForResponse(r => r.url().endsWith('/settlement/GETIR'));
+        await press('Hakedişi karşılaştır');
+        const settlement = await compared;
+        assert(settlement.ok());
+        const [entry] = (await settlement.json()).rows;
+        assert.equal(entry.localGross, demoTotal);
+        assert.equal(entry.calculatedNet, demoTotal - 100);
+        assert(entry.issues.includes('REFUND') && entry.issues.includes('NET') && !entry.issues.includes('NOT_ONLINE'));
+        await pos.getByText('1 kısmi iade', { exact: true }).waitFor();
+        for (const width of [390, 1024, 1366]) {
+          await pos.setViewportSize({ width, height: 820 });
+          await pos.waitForTimeout(200);
+          assert(await pos.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Hakediş raporu taşması ' + width);
+        }
+        console.log('Hakediş ekranı üç genişlikte açıldı, kısmi iade ve net farkı ayrı doğrulandı');
         // The desktop demo never contacts a bridge. Exercise the history UI
         // against a local fixture only after the real CSV round trip above.
         const root = origin + '/api/pos/delivery/' + demo.branchId;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_STATEMENT_BYTES, parseStatement } from './statement';
+import { MAX_STATEMENT_BYTES, parseSettlement, parseStatement } from './statement';
 
 const header = 'Sipariş No;Tutar;Durum';
 const list = (rows: string[]) => [header, ...rows].join('\n');
@@ -61,5 +61,46 @@ describe('Pazaryeri sipariş listesi', () => {
   it('hem metin uzunluğunu hem UTF-8 bayt sayısını sınırlar', () => {
     expect(() => parseStatement('a'.repeat(MAX_STATEMENT_BYTES + 1))).toThrow(/256/);
     expect(() => parseStatement('ş'.repeat(MAX_STATEMENT_BYTES / 2 + 1))).toThrow(/256/);
+  });
+});
+
+describe('Pazaryeri hakediş listesi', () => {
+  const heading = 'Sipariş No;Brüt;İade;Komisyon;Kesinti;Hakediş';
+  const settlement = (...rows: string[]) => [heading, ...rows].join('\n');
+
+  it.each([';', '\t'])('tam TL ve bir ya da iki ondalıklı tutarları kuruşa çevirir (%j)', delimiter => {
+    const text = '\uFEFF' + [heading, 'A;120,50;10;1,2;0,29;109,01', 'B;1;1;2;3,10;-5,10', ''].join('\r\n').replaceAll(';', delimiter);
+    expect(parseSettlement(text)).toEqual([
+      { externalId: 'A', gross: 12050, refund: 1000, commission: 120, deductions: 29, net: 10901 },
+      { externalId: 'B', gross: 100, refund: 100, commission: 200, deductions: 310, net: -510 },
+    ]);
+  });
+
+  it('bildirilen net farkını korur ve iki yönde de sınırı kabul eder', () => {
+    const rows = parseSettlement(settlement('A;21474836,47;0;0;0;21474836,47', 'B;0;0;0;21474836,47;-21474836,47',
+      'C;1;0;0;0;0,99', 'D;0;0;0;0;-0,00'));
+    expect(rows.map(row => row.net)).toEqual([2147483647, -2147483647, 99, 0]);
+  });
+
+  it.each([
+    'A;-1;0;0;0;0', 'A;1;-1;0;0;0', 'A;1;0;-1;0;0', 'A;1;0;0;-1;0', 'A;1;1,01;0;0;0',
+    'A;1;0;0;0;--1', 'A;1;0;0;0;+1', 'A;1;0;0;0;-', 'A;1;0;0;0;-21474836,48',
+    'A;1;0;0;0;21474836,48', 'A;1;0;0;0;-0,009', 'A;1;0;1.000;0;1', 'A;1;0;0;0;',
+    'A;1;0;0;0;1;private', 'A;1;0;0;1', 'A\t1\t0\t0\t0\t1', 'A\u202e;1;0;0;0;1',
+  ])('hatalı satırla tüm listeyi reddeder (%j)', row => {
+    const read = () => parseSettlement(settlement('B;1;0;0;0;1', row));
+    expect(read).toThrow(/3\. satır/);
+    expect(read).not.toThrow('private');
+  });
+
+  it('tekrar, yanlış başlık, satır ve dosya sınırlarını denetler', () => {
+    const rows = Array.from({ length: 500 }, (_, i) => `P${i};1;0;0;0;1`);
+    expect(parseSettlement(settlement(...rows))).toHaveLength(500);
+    expect(() => parseSettlement(settlement(...rows, 'K;1;0;0;0;1'))).toThrow(/500/);
+    expect(() => parseSettlement(settlement(rows[0], rows[0]))).toThrow(/tekrarlanıyor/);
+    expect(() => parseSettlement(heading)).toThrow(/500/);
+    expect(() => parseSettlement(heading + ';Telefon\n' + rows[0] + ';private')).toThrow(/İlk satır/);
+    expect(() => parseSettlement(list(['A;1;Aktif']))).toThrow(/İlk satır/);
+    expect(() => parseSettlement('ş'.repeat(MAX_STATEMENT_BYTES / 2 + 1))).toThrow(/256/);
   });
 });

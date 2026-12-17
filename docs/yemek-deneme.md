@@ -47,6 +47,30 @@ Liste tek kanala ve tek mağazaya ait olmalı. Bir seferde 1–500 sipariş ve 2
 
 CSV seçeneği yalnız verilen sipariş numaralarını kontrol eder. Sağlayıcıdan tarihçe çekmez. Listede hiç yer almayan kasadaki siparişleri, komisyonu, hakedişi ve banka iadesinin gerçekleşip gerçekleşmediğini doğrulamaz. Fark gördüğünüzde siparişi tekrar açmadan önce ilgili mağazada sipariş numarasıyla kontrol edin. İptal ve iade için normal yetki ve onay süreci devam eder.
 
+## Hakediş kontrolü
+
+Bu kontrol, platformun çevrim içi tahsil ettiği siparişler içindir. Platformun dönem raporunu sipariş bazında hazırlayın. Aynı sipariş için farklı tarihlerdeki iade ve kesintileri birleştirin. Her siparişin ilk brüt tutarı bir kez yer almalı. Kapıda tahsilatları veya kurye nakit devirlerini bu listeye katmayın.
+
+### Yerel prova
+
+1. Yeni yerel Kasa denemesinde **Paket servis → Platform siparişi dene → Getir → Gel-al** ile bir çay ekleyin. Ödemeyi **Çevrimiçi ödendi** seçin. Dış sipariş numarasına `HAK-01` yazıp siparişi alın.
+2. Kasa açıkken aynı örnek işletmenin panelinde **Paket ve QR → Sipariş karşılaştırma → Getir → Hakediş kontrolü** bölümüne geçin.
+3. Aşağıdaki örneği başlıkla birlikte yapıştırın ve **Hakedişi karşılaştır** düğmesine basın.
+
+```text
+Sipariş No;Brüt;İade;Komisyon;Kesinti;Hakediş
+HAK-01;35,00;5,00;0,00;1,00;30,00
+```
+
+Hesaplanan net 29 TL olmalı. Bildirilen hakediş 30 TL olduğu için 1 TL fark var. Kısmi iade, kasada bulunmayan 5 TL iade ve henüz kapanmamış sipariş ayrıca incelenir. Bildirilen hakedişi 29 TL olarak değiştirip tekrar deneyin. Net uyarısı kalkmalı, iade kontrolü kalmalı.
+
+### Sonucu yorumlama
+
+- Tüm tutarlar TL olarak girilir. Ondalık ayırıcı virgüldür. Yalnız hakediş negatif olabilir. En çok 500 farklı sipariş kabul edilir. Kişisel veri ve banka bilgisi eklemeyin.
+- Hesaplanan net, bildirilen ilk brütten toplam iade, komisyon ve diğer kesintiler çıkarılarak bulunur. Diğer kesintilerin doğruluğu platform belgesiyle kontrol edilir. Sözleşmedeki KDV, kampanya veya ek ücretler ayrıca değerlendirilmelidir.
+- Kasa tahmini, sipariş anında kayıtlı komisyon oranını kasadaki iade sonrası tutara uygular ve sipariş başına en yakın kuruşa yuvarlar. Sözleşmedeki iade ve komisyon kuralları farklı olabilir. Kanal performans raporu iade öncesi tahminleri gösterir.
+- Kısmi iadeler ve negatif net tutarlar inceleme gerektirir. **Hesap tutarlı** ifadesi paranın hesaba geçtiğini doğrulamaz. Karşılaştırma fiş kapatmaz, muhasebe kaydı veya banka iadesi oluşturmaz. Paket adisyonuna normal masa iadesi uygulanmaz. Platformdaki iadenin tamamlandığını ayrıca doğrulayın.
+
 ## Günlük sipariş geçmişi
 
 Ayrı test sunucusunda [geçmiş sorgusu](../apps/api/src/pos/delivery/BRIDGE.md#şube-günü-için-geçmiş-sorgusu) destekleyen köprü gerekir. Yerel Mac ve Windows paketlerinde CSV seçeneği bulunur. Gerçek platform anahtarlarını bu paketlere girmeyin.

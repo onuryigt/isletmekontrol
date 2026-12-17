@@ -7,8 +7,10 @@ import { deliveryDemoEnabled } from './drivers';
 import { type BranchScope, settings } from './settings';
 import { GROUPS } from './workflow';
 
-class StatementLine {
+export class OrderReference {
   @IsString() @Length(1, 100) @Matches(/^[^;"\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]+$/u) externalId!: string;
+}
+class StatementLine extends OrderReference {
   @IsInt() @Min(0) @Max(2147483647) total!: number;
   @IsBoolean() cancelled!: boolean;
 }
@@ -47,7 +49,15 @@ export function compareStatement(line: StatementLine, local: Local) {
   return { externalId: line.externalId, total: line.total, cancelled: line.cancelled, localTotal, issues };
 }
 
-export async function reconcile(tx: Tx, s: BranchScope, platform: string, dto: StatementDto) {
+export type FinancialSnapshot = Local & {
+  localRefund: number | null;
+  paymentChannel: string | null;
+  commissionBp: number | null;
+  ticketState: string | null;
+};
+
+export async function readOrderSnapshot(tx: Tx, s: BranchScope, platform: string,
+  dto: { remoteBranch: string; rows: OrderReference[] }) {
   if (!marketplaces.includes(platform)) throw new BadRequestException('Geçersiz yemek kanalı.');
   const ids = dto.rows.map(row => row.externalId);
   if (ids.some(id => id.trim() !== id) || new Set(ids).size !== ids.length)
@@ -62,8 +72,10 @@ export async function reconcile(tx: Tx, s: BranchScope, platform: string, dto: S
   // No upstream requests, customer fields, writes or unbounded history scans.
   const { accountId, branchId } = s;
   const store = dto.remoteBranch;
-  const rows = await tx.$queryRaw<Local[]>`
+  return tx.$queryRaw<FinancialSnapshot[]>`
     SELECT i.id AS "externalId",t.total AS "localTotal",d.status,
+      t.refunded_total AS "localRefund",d.payment_channel AS "paymentChannel",
+      d.commission_bp AS "commissionBp",t.status::text AS "ticketState",
       coalesce(d.collected OR t.paid_total>0,false) AS paid,
       (x.external_id IS NOT NULL OR coalesce(o.raw @> '{"remoteCancelled":true}'::jsonb,false)) AS stopped,
       r.external_id IS NOT NULL AS waiting, coalesce(r.conflict,false) AS conflict
@@ -78,5 +90,9 @@ export async function reconcile(tx: Tx, s: BranchScope, platform: string, dto: S
     LEFT JOIN pos_marketplace_cancellations x ON ${bridge} AND x.account_id=${accountId}::uuid
       AND x.branch_id=${branchId}::uuid AND x.platform=${platform} AND x.remote_branch=${store} AND x.external_id=i.id
     ORDER BY i.seq`;
+}
+
+export async function reconcile(tx: Tx, s: BranchScope, platform: string, dto: StatementDto) {
+  const rows = await readOrderSnapshot(tx, s, platform, dto);
   return { rows: rows.map((local, i) => compareStatement(dto.rows[i], local)) };
 }

@@ -3,7 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { Tx } from '../../db/prisma.service';
 import type { StaffCtx } from '../pos-auth.service';
 import * as bridge from './bridge';
-import { deliveryChannelCsv, deliveryReportRange, inbox } from './reports';
+import { board, deliveryChannelCsv, deliveryReportRange, inbox } from './reports';
 
 describe('delivery channel reporting range/export', () => {
   it('defaults to branch-local day and returns an end-exclusive timezone range', () => {
@@ -23,6 +23,33 @@ describe('delivery channel reporting range/export', () => {
     expect(() => deliveryReportRange('2027-03-02', '2027-03-01', 'UTC')).toThrow(BadRequestException);
     expect(() => deliveryReportRange('2025-01-01', '2027-01-02', 'UTC')).toThrow(BadRequestException);
   });
+  it('uses all orders in the selected branch days for share, even with an empty live board', async () => {
+    const createdAt = new Date('2027-01-01T10:00:00Z');
+    const delivered = {
+      channel: 'GETIR', status: 'DELIVERED', paymentChannel: 'ONLINE', createdAt,
+      ticket: { total: 12000, taxTotal: 1000 }, cost: 2000, commissionBp: 500,
+    };
+    const report = [delivered, { ...delivered, status: 'CANCELLED' }, { ...delivered, channel: 'MIGROS' }];
+    const findMany = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(report);
+    const empty = { findMany: async () => [] };
+    const tx = {
+      posDelivery: { findMany }, posDeliverySettings: { findFirst: async () => null },
+      posAddress: empty, posCustomer: empty, posTicketLine: empty, posCourierShift: empty, membership: empty,
+    } as unknown as Tx;
+    const scope = { accountId: 'account', businessId: 'business', branchId: 'branch', timezone: 'Europe/Istanbul' };
+    const result = await board(tx, scope, null!, 'PENDING', 0, undefined, false, '2027-01-01', '2027-01-03');
+    expect(findMany.mock.calls[1][0].where).toEqual({
+      branchId: scope.branchId,
+      createdAt: { gte: new Date('2026-12-31T21:00:00Z'), lt: new Date('2027-01-03T21:00:00Z') },
+    });
+    expect(result).toMatchObject({
+      reportRange: { from: '2027-01-01', to: '2027-01-03' },
+      channels: [
+        { channel: 'GETIR', count: 2, shareBp: 6667, gross: 12000, commission: 600, net: 11400, profit: 8400 },
+        { channel: 'MIGROS', count: 1, shareBp: 3333 },
+      ],
+    });
+  });
   it('exports channel aggregates as formula-safe UTF-8 CSV', () => {
     const file = deliveryChannelCsv([{
       channel: '=HYPERLINK("x")', count: 1, shareBp: 10000, gross: 12000, commission: 0, net: 12000,
@@ -30,6 +57,11 @@ describe('delivery channel reporting range/export', () => {
     }], '2027-01-01', '2027-01-01');
     expect(file.filename).toBe('teslimat_kanal_2027-01-01_2027-01-01.csv');
     expect(file.body).toContain('\uFEFFKanal;Sipariş');
+    expect(file.body).toContain('İade öncesi brüt ciro');
+    expect(file.body).toContain('Tahmini komisyon');
+    expect(file.body).toContain('Tahmini net ciro');
+    expect(file.body).toContain('platform ödemesini doğrulamaz');
+    expect(file.body).toContain('Tahmini kâr');
     expect(file.body).toContain("'=HYPERLINK(\"\"x\"\"")
   });
 });

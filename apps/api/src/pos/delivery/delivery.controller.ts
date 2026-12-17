@@ -1,3 +1,4 @@
+import { settlement, SettlementDto } from './settlement';
 import { HistoryDto, prepareHistory, compareHistory } from './marketplace-history';
 import { reconcile, StatementDto } from './reconcile';
 import { detectImage } from '../../workforce/task-photo-storage';
@@ -65,6 +66,11 @@ export class DeliveryAdminController {
     const selected = card ? cards.filter(c => (c.id ?? 'branch') === card) : cards;
     if (!selected.length) throw new NotFoundException('Masa bulunamadı.');
     return new StreamableFile(await menuPdf(selected), { type: 'application/pdf', disposition: card ? 'attachment; filename="menu-kodu.pdf"' : 'attachment; filename="masa-kodlari.pdf"' });
+  }
+  @Post('settlement/:platform')
+  @HttpCode(200)
+  compareSettlement(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: SettlementDto) {
+    return this.run(a, id, (tx, s) => settlement(tx, s, platform, dto));
   }
   @Post('history/:platform')
   @HttpCode(200)
