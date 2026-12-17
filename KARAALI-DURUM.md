@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [2ff9d16 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/2ff9d16) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 2ff9d16 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [7b59c2b değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/7b59c2b) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 7b59c2b sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -19,6 +19,16 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Kasa kapalıyken sunucu takibi · 7b59c2b
+
+[Kurulum ve sınırlar](apps/api/src/pos/delivery/BRIDGE.md) · [Yedi sunucu senaryosu](apps/api/test/pos-marketplace-server.e2e-spec.ts) · [Panel testleri](apps/web/src/pages/pos/delivery/ServerWatch.test.tsx)
+
+- **Panel ve izinler** · card_lab kanal iznini, service_lab açık ve çelişen kayıtların yönetim ekranını ekledi. Yönetici her kanalda ayrı açıyor. Kanal yeniden açıldığında takip kendiliğinden başlamıyor. Bekleyenler ve çakışmalar toplam olarak, ilk 10 kayıt numara ve zamanla gösteriliyor. Güncel sonuç için paneli yenileyin.
+- **Sunucu ve kasa** · Sunucu işlemleri süreli kilitle ayrıldı. checkout_lab tutar ve içerik kontrolünü, iptal temizliğini ve kasaya aktarımı ekledi. Sunucu personel oturumu olmadan yalnız özet ve iptal topluyor. Adisyon, kasa aynı siparişi yeniden okuduğunda açılıyor. Otomatik kabul yetkisi kasada kalıyor.
+- **Test** · split_lab ve proje yönetimi tekrarlı okumayı, siparişten önce ve sonra iptali, içerik değişimini, iki eşzamanlı işçiyi, çalışırken takip izninin kaldırılmasını, bağlantı kesintisini ve hesap ayrımını sınadı. 213 API birim, 68 farklı PostgreSQL ve 101 web testi geçti. Toplam 382. Bu turda yemek ve mutfak kapsamına odaklanıldı. Önceki turun rakamına eklenmedi.
+- **Sınır** · PostgreSQL gerçek, platform yanıtları örnekti. Sürekli çalışan test API sunucusu ve köprü gereklidir. Yerel masaüstü denemeleri bu sunucunun yerini tutmaz. Platformdan hiç gelmeyen kayıtlar bu yolla tespit edilemez. Sağlayıcıdan geçmiş sorgusu ve kesinti sonrası tam mutabakat, resmî deneme mağazası ve şubede cihaz denemesi bekliyor.
+- **Sıradaki kontrol** · Yetkili test mağazası erişimi beklenirken, örnek platform sipariş listesiyle kasada eksik, çelişen ve iptali atlanmış kayıtları karşılaştırma. Canlı sistem ve GoPOS veri aktarımı beklemede.
 
 ### Satış sırasında yemek siparişi takibi · 2ff9d16
 
@@ -91,7 +101,7 @@ Test sayıları farklı kapsamları gösterir. Toplamları ürünün hazır olma
 |---|---|---|
 | 1 · Müşteri operasyonları ve şube | GoPOS'taki aktif kanal, şube ve cihaz listesi doğrulanmadı. | Yetkili salt okunur envanter. Mağaza eşlemeleri, banka, ÖKC, yazıcı bağlantıları, kurye ve Caller ID kapsamı kaydedilmiş olmalı. |
 | 2 · Aktarım | Gerçek GoPOS satırları ve iş günü sınırı doğrulanmadı. | Yetkili, izole ortamda anonim kapanmış günle fiş, iptal, iade, KDV, indirim, ödeme yöntemi ve net satış karşılaştırması. Sayı ve tutar farkları sıfır. Müşteri ve adresleri ikinci kez yükleyince mükerrer kayıt yok. Ardından tarih aralığının tamamı karşılaştırılmalı. |
-| 3 · Entegrasyon | Dört yemek platformu için ortak köprü var. Platform adaptörleri ve yetkili uçtan uca testler açık. | Kullanılan her kanalda sipariş, kabul, iptal, durum, tekrar ve bağlantı kesintisi senaryoları. Satış ekranında takip yerel provadan geçti. Tüm kasalar kapalıyken alım ve kesintiden dönüş henüz doğrulanmadı. GoPOS ile paralel otomatik kabul açılmamalı. |
+| 3 · Entegrasyon | Dört yemek platformu için ortak köprü var. Platform adaptörleri ve yetkili uçtan uca testler açık. | Kullanılan her kanalda sipariş, kabul, iptal, durum, tekrar ve bağlantı kesintisi senaryoları. Satış ekranında takip yerel provadan geçti. Kasalar kapalıyken sunucu takibi örnek köprüde doğrulandı. Sağlayıcı geçmişiyle tam karşılaştırma açık. GoPOS ile paralel otomatik kabul açılmamalı. |
 | 4 · Cihaz ve mutfak | Windows paketi imzasız yerel deneme. Fiziksel çıktı ve telefon denenmedi. | Doğrulanmış dağıtım paketi, dokunmatik PC'de yeniden açılış, örnek arama, notlu sipariş, iptal ve geri alma. Kağıt bitmesi, ağ kesintisi ve güç kaybında el ile sayılan doğru çıktı ve doğru istasyon. |
 | 5 · Ödeme ve mali cihaz | Banka ve ÖKC denemeleri gerçek cihazda yapılmadı. | Yetkili test cihazında nakit, kart, parçalı ödeme, ret, gecikmeli yanıt, iptal ve iade. Banka kaydı, mali fiş, kasa ve Z raporu arasında fark sıfır. |
 | 6 · Altyapı ve destek | Üretim kurulumu, imzalı tam güncelleme, veri kurtarma ve vardiya desteği sahada doğrulanmadı. | HTTPS ve yetkiler, yedeği ayrı ortama geri yükleme, kayıt sayısı karşılaştırması, sürüm geri alma ve müşteri izniyle açılıp kapatılan destek oturumu. Birincil ve yedek destek sorumlusu ile acil iletişim yolu belirlenmiş olmalı. |
