@@ -44,7 +44,7 @@ def run(*args, **kwargs):
 def prepare(demo):
     index = demo / 'index.html'
     html = index.read_text('utf-8')
-    match = re.search(r'<title>Deneme Kasası · (RC[0-9]+)</title>', html)
+    match = re.search(r'<title>Deneme Kasası · (RC[0-9]+|Final Test)</title>', html)
     if not match or 'Gerçek veri girme' not in html:
         raise ValueError('Expected a versioned sample checkout')
     # Keep the install element for install.js, but disable redundant PWA installation.
@@ -98,7 +98,8 @@ def build(work, cache, output):
     run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs')
     shutil.copy(compiler / 'csc.runtimeconfig.json', work / 'tests.runtimeconfig.json')
     run('dotnet', tests, exe)
-    archive = output / f'Kasa-Windows-RC10-x64-Demo-{version}.zip'
+    slug = version.replace(' ', '-')
+    archive = output / f'Kasa-Windows-x64-{slug}.zip'
     output.mkdir(parents=True, exist_ok=True)
     tmp = work / archive.name
     with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_DEFLATED) as dest:

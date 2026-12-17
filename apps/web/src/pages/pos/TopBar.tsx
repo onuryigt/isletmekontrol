@@ -139,6 +139,11 @@ export function TopBar({
           {trail?.[1] || terminalName}
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
+          sx={{
+            display: 'flex',
+            '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
+            '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
+          }}
           title={[branchName, terminalName, modeLabel, ...(trail ?? [])].join(' › ')}>
           {[branchName, modeLabel, ...(trail ?? [])].map((part, i, path) =>
             <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && (trail ? ' › ' : ' / ')}{part}</span>)}

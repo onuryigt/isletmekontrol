@@ -1,4 +1,4 @@
-Deneme Kasası · Windows RC10 · x64
+Deneme Kasası · Windows Final Test · x64
 
 Windows 10 veya 11, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Runtime gerekir.
 ZIP dosyasının tamamını bir klasöre çıkarın. Kasa.exe dosyasını açın.

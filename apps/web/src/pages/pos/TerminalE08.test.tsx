@@ -307,6 +307,36 @@ describe('E08 · satış ekranı', () => {
     expect(api.find('POST', '/pos/tickets/tk/commands')).toHaveLength(0);
   });
 
+  it('Adisyon işlemleri sadakat yöntemi varsa müşteri seçimini açar', async () => {
+    const api = mount({ 'GET /pos/menu/terminal': { version: 'v', terminal, items: [], categories: [],
+      paymentMethods: [{ id: 'sadakat', kind: 'LOYALTY', name: 'Puan' }] } });
+    await open();
+    await openBasketTools();
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon işlemleri' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sadakat kullan' }));
+    expect(await screen.findByRole('dialog', { name: 'Müşteri ekle' })).toBeVisible();
+    expect(api.find('POST', '/pos/tickets/tk/commands')).toHaveLength(0);
+  });
+
+  it.each([
+    ['Sadakat yöntemi yokken', {}],
+    ['Yalnızca sipariş alan terminalde', {
+      'GET /pos/terminal': { terminal, staff: [staff], settings: { ...cfg, role: 'ORDER' } },
+      'GET /pos/terminal/settings': { ...cfg, role: 'ORDER' },
+      'GET /pos/menu/terminal': { version: 'v', terminal, items: [], categories: [],
+        paymentMethods: [{ id: 'sadakat', kind: 'LOYALTY', name: 'Puan' }] },
+    }],
+  ] as [string, Record<string, Route>][])('%s adisyon işlemleri erişilebilir kalır', async (_, routes) => {
+    mount(routes);
+    await open();
+    await openBasketTools();
+    expect(screen.queryByRole('button', { name: 'Sadakat kullan' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon işlemleri' }));
+    const menu = within(await screen.findByRole('menu', { name: 'Adisyon işlemleri' }));
+    expect(menu.queryByRole('menuitem', { name: 'Sadakat kullan' })).toBeNull();
+    expect(menu.getByRole('menuitem', { name: /Adisyon notu/ })).toBeEnabled();
+  });
+
   it('A·S-03/07 · mutfak kısayolu satış oturumunu olduğu yerde bırakır', async () => {
     const show = vi.spyOn(window, 'open').mockReturnValue(null);
     try {

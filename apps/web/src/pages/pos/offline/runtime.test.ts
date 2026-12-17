@@ -43,6 +43,9 @@ describe('çalışma ortamı (runtime)', () => {
     expect(Object.keys(stored)).toEqual(['m-ali']);
     expect(JSON.stringify(stored)).not.toContain('pss_ayse');
     expect(rt.staff).toBeNull();
+    rt.onDayEnd();
+    expect(sessionStorage.getItem('ik.pos.tokens')).toBe('{}');
+    expect(rt.outbox.size).toBe(1);
     rt.stop();
   });
 

@@ -52,7 +52,10 @@ it.each([360, 768, 1366])('§7/15 · %i px kilit ve bekleyenler tek dokunuş, k�
   press('KeyL'); press('KeyB'); press('KeyB', screen.getByLabelText('Yazı'));
   expect(lock).toHaveBeenCalledTimes(2);
   expect(tickets).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('banner')).toHaveTextContent('Satış / Hızlı satış');
+  const path = within(screen.getByRole('banner')).getByRole('navigation', { name: 'Sayfa yolu' });
+  expect(path).toHaveTextContent('Şube'.repeat(14) + ' / Hızlı satış');
+  expect(within(path).getByText(/Hızlı satış/)).toHaveAttribute('aria-current', 'page');
+  expect(path).toHaveAttribute('title', 'Şube'.repeat(14) + ' › Terminal › Hızlı satış');
 });
 
 it('X-26/01 · kesintide ağ, sunucu ve akış ayrı, menü ve yardım açıkken kısayol işlemez', async () => {

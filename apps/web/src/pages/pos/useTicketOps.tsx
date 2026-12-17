@@ -629,7 +629,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   } else if (flow?.kind === 'ticket' && server) {
     const u = undoFor(server.id);
     const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
-    layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
+    layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'reason') {
     const sp = flow.spec;
     layer = (

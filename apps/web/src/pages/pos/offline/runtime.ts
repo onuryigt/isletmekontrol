@@ -363,10 +363,10 @@ export class OfflineRuntime {
     if (!token) return;
     try {
       const r = await this.api(token).drawer.get<{ open: boolean }>('/drawers/status');
-      this.noteDrawer(r.open ? 'open' : 'closed');
+      if (token === this.o.getSessionToken()) this.noteDrawer(r.open ? 'open' : 'closed');
     } catch (err) {
       // Eski sunucu (uç yok): kasa kuralı da yok.
-      if (err instanceof ApiError && err.status === 404 && !err.code) this.noteDrawer('none');
+      if (token === this.o.getSessionToken() && err instanceof ApiError && err.status === 404 && !err.code) this.noteDrawer('none');
     }
   }
 
@@ -418,6 +418,14 @@ export class OfflineRuntime {
   onLock() {
     this.staff = null;
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
+  }
+
+  // Z sonrasında sunucu bu terminalin tüm önceki oturumlarını iptal eder.
+  // Gönderilmemiş kayıtlar korunur, eşitleme için yeniden PIN gerekir.
+  onDayEnd() {
+    this.tokens.clear();
+    this.revokes.clear();
+    this.noteDrawer('closed');
   }
 
   setTerminal(id: string) {

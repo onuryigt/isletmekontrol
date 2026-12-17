@@ -20,10 +20,25 @@ function show(initial: DrawerView, changes: Partial<State> = {}) {
   const post = vi.fn().mockResolvedValue({ id: 'g' });
   const get = vi.fn().mockResolvedValue({ ...state, ...changes });
   const view = render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={vi.fn()} lock={lock}
-    onClosed={data => view.rerender(<ClosingResult data={data} dismiss={lock}/>)}/>);
+    onDayEnd={async request => view.rerender(<ClosingResult data={await request} dismiss={lock}/>)}/>);
   return { post, get, lock };
 }
 describe('Kasa ekranı', () => {
+  it('sonuç gösterildikten 10 saniye sonra PIN ekranına döner', () => {
+    vi.useFakeTimers();
+    const dismiss = vi.fn();
+    const data = { cash: 0, card: 0, mobile: 0, totalDiff: 0, banks: [], diff: { cash: 0, card: 0, mobile: 0 },
+      system: { cash: 0, card: 0, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 } };
+    const view = render(<ClosingResult data="pending" dismiss={dismiss}/>);
+    try {
+      vi.advanceTimersByTime(500);
+      view.rerender(<ClosingResult data={data} dismiss={dismiss}/>);
+      vi.advanceTimersByTime(9999);
+      expect(dismiss).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(dismiss).toHaveBeenCalledOnce();
+    } finally { view.unmount(); vi.useRealTimers(); }
+  });
   it('önceki kapanıştan tutar önerir ve değişikliği kuruşla yollar', async () => {
     const { post } = show('cash',{ session: null });
     const input = await screen.findByLabelText('Açılış tutarı (₺)');

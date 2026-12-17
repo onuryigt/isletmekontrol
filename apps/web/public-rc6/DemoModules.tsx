@@ -1,3 +1,4 @@
+import {TrialGuide} from './TrialGuide'
 import {DemoConnections} from './DemoConnections'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -49,7 +50,7 @@ function Modules({ close }: { close():void }) {
 }
 
 export function DemoModules(){
-  const [page,setPage]=useState<Section>()
+  const [page,setPage]=useState<Section|'guide'>()
   const [locked,lock]=useState(!readStaffSession())
   useEffect(()=>{
     const timer=setInterval(()=>{const value=!readStaffSession();lock(value);if(value)setPage(undefined)},750)
@@ -58,7 +59,7 @@ export function DemoModules(){
   const close=()=>{if(page==='kitchen'||page==='links')refreshDemo();setPage(undefined)}
   if(locked)return null
   return <>
-    {createPortal(<button onClick={()=>setPage('settings')}>Menü</button>,document.getElementById('modules')!)}
+    {createPortal(<><button onClick={()=>setPage('settings')}>Menü</button><button onClick={()=>setPage('guide')}>Test</button></>,document.getElementById('modules')!)}
     <Dialog fullScreen open={!!page} onClose={close} slotProps={{paper:{'aria-label':'Deneme kasası menüsü',sx:{'& .MuiButton-root':{minHeight:44}}}}}>
       <Stack direction="row" alignItems="center" sx={{p:1,flexWrap:'wrap','@media(max-width:480px)':{display:'grid',gridTemplateColumns:'repeat(4,1fr)','& button:first-of-type':{gridColumn:'1/-1'}},'& button':{minHeight:44,minWidth:0,px:{xs:1,sm:2},fontSize:{xs:13,sm:15}}}}>
         <Button color="inherit" sx={{mr:'auto'}} onClick={close}>← Kasa</Button>
@@ -67,7 +68,7 @@ export function DemoModules(){
       </Stack>
       <Divider/>
       <Box sx={{flex:1,overflowY:'auto'}} key={page}>
-        {page==='settings'?<Modules close={close}/>:page==='kitchen'?<DemoKitchen/>:page==='reports'?<DemoReports/>:page==='links'?<DemoConnections close={close}/>:null}
+        {page==='guide'?<TrialGuide go={key=>key==='sale'?close():setPage(key)}/>:page==='settings'?<Modules close={close}/>:page==='kitchen'?<DemoKitchen/>:page==='reports'?<DemoReports/>:page==='links'?<DemoConnections close={close}/>:null}
       </Box>
     </Dialog>
   </>

@@ -34,11 +34,12 @@ if (!sessionStorage.getItem('rc6-started')) {
   sessionStorage.setItem('rc6-started','yes')
 }
 document.getElementById('reset')!.onclick=()=>{
-  if (confirm('Bu sekmedeki örnek siparişler sıfırlansın mı?')) {
+  if (confirm('Bu sekmedeki örnek siparişler, ayarlar ve test listesi sıfırlansın mı?')) {
     sessionStorage.removeItem('rc6-state')
     sessionStorage.removeItem('rc6-started')
     sessionStorage.removeItem('rc8-options')
     sessionStorage.removeItem('practice-device-v1')
+    sessionStorage.removeItem('checklist-v1')
     location.replace('/')
   }
 }

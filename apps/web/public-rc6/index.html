@@ -14,12 +14,12 @@
   <link rel="manifest" href="/kasa.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <link rel="icon" href="/icons/icon.svg">
-  <title>Deneme Kasası · RC11</title>
+  <title>Deneme Kasası · Final Test</title>
   <style>
-    :root{--bar:40px;--app-h:calc(100dvh - var(--bar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+    :root{--bar:44px;--app-h:calc(100dvh - var(--bar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
     body{margin:0;background:#142c26;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
     #test-info{font:500 14px system-ui;display:flex;align-items:center;justify-content:center;gap:12px;background:#142c26;color:#d9fff4;height:var(--bar)}
-    #test-info button,#install-help button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0 10px;min-height:40px}
+    #test-info button,#install-help button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0 10px;min-height:44px;min-width:44px}
     #test-info #install{color:#63ffd1;font-weight:650;display:flex;align-items:center;gap:5px}
     #test-info #install[hidden]{display:none}
     #test-info #reset{border-left:1px solid #ffffff26}
@@ -36,12 +36,13 @@
     #modules{display:flex;align-items:center}#modules button{color:#63ffd1;font-weight:650}
     @media(max-width:640px){#test-info{justify-content:space-evenly}#test-info .long,#install svg{display:none}#test-info button{padding:0 4px}}
     @media(max-width:350px){#install svg{display:none}}
+    @media(max-width:380px){#test-info{font-size:12px;gap:0}#test-info button{padding:0 4px}}
     @media(display-mode:standalone){#test-info #install{display:none}}
   </style>
 </head>
 <body>
   <aside id="test-info">
-    <span>RC11 · <span class="long">Örnek kasa · </span>Gerçek veri girme</span>
+    <span><span class="long">Final Test · </span>Gerçek veri girme</span>
     <div id="modules"></div>
     <button id="install" aria-label="Uygulamayı yükle"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Yükle</button>
     <button id="reset">Sıfırla</button>

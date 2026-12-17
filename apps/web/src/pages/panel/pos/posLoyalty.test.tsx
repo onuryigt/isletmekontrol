@@ -8,6 +8,7 @@ import { fmtMoney } from '../../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import type { Ticket } from '../../../lib/pos';
+import { openBasketTools } from '../../pos/ticketPanelTestTools';
 import { TicketPanel } from '../../pos/TicketPanel';
 import { TicketMenuDialog } from '../../pos/OpsMenus';
 import { AccountsScreen } from '../../pos/payment/AccountsScreen';
@@ -137,17 +138,22 @@ describe('Kasada sadakat', () => {
     expect(api.find('GET', '/pos-admin/loyalty/records').some((r) => r.query.get('consent') === 'yes' && r.query.get('verified') === 'yes')).toBe(true);
   }, 20000);
 
-  it('A·S-07/09 ve D·E2/08 adisyonda tek dokunuş ve işlem menüsünden sadakat', () => {
+  it('A·S-07/09 ve D·E2/08 sepet araçları ve adisyon işlemlerinden sadakat', async () => {
     const pick = vi.fn();
     const noop = vi.fn();
     const panel = render(<TicketPanel ticket={null} methods={[]} selectedLineId={null} onSelectLine={noop} onQuantity={noop}
       onRemove={noop} onPay={noop} onCustomer={noop} onLoyalty={pick} onHold={noop} onClear={noop} busy={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sadakat kullan' }));
+    expect(screen.queryByRole('button', { name: 'Sadakat kullan' })).toBeNull();
+    await openBasketTools();
+    await userEvent.click(screen.getByRole('button', { name: 'Sadakat kullan' }));
     expect(pick).toHaveBeenCalledOnce();
     panel.unmount();
     const ticket = { lines: [], payments: [], number: 1, total: 0 } as unknown as Ticket;
-    render(<TicketMenuDialog ticket={ticket} ops={null} tableSales={false} canAssignWaiter={false} onPick={pick} onClose={noop} />);
-    fireEvent.click(screen.getByText('Sadakat kullan'));
+    const props = { ticket, ops: null, tableSales: false, canAssignWaiter: false, onPick: pick, onClose: noop };
+    const menu = render(<TicketMenuDialog {...props} canUseLoyalty={false} />);
+    expect(screen.queryByRole('menuitem', { name: 'Sadakat kullan' })).toBeNull();
+    menu.rerender(<TicketMenuDialog {...props} canUseLoyalty />);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Sadakat kullan' }));
     expect(pick).toHaveBeenLastCalledWith('LOYALTY');
   });
 

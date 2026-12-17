@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("Deneme Kasası · Windows RC10")]
+[assembly: AssemblyTitle("Deneme Kasası · Windows Final Test")]
 [assembly: AssemblyVersion("10.0.0.0")]
 
 internal sealed class Kasa : Form
@@ -19,7 +19,7 @@ internal sealed class Kasa : Form
 
     private Kasa()
     {
-        Text = "Deneme Kasası · Windows RC10 · Örnek veriler";
+        Text = "Deneme Kasası · Windows Final Test · Örnek veriler";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         WindowState = FormWindowState.Maximized;
         MinimumSize = new Size(760, 540);

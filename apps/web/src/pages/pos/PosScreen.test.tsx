@@ -346,7 +346,7 @@ function renderPos(routes: Record<string, Route>, opts: { paired?: boolean; sign
 const payButton = (name: RegExp | string) => screen.getByRole('button', { name });
 
 describe('satış ekranı (/satis)', () => {
-  it('Z kaydı personeli hemen kilitler, gecikmiş 401 kapanış sonucunun 10 saniyesini kesmez', async () => {
+  it.each(['önce', 'sonra'])('Z kaydı personeli hemen kilitler, 401 kapanış yanıtından %s gelse de sonuç görünür', async timing => {
     const previousUrl = window.location.href;
     window.history.replaceState(null, '', '/satis?ekran=kasa');
     const server = posServer();
@@ -360,34 +360,45 @@ describe('satış ekranı (/satis)', () => {
       day: '2026-04-01', timezone: 'Europe/Istanbul', from: '2026-04-01T02:00:00Z', to: '2026-04-02T02:00:00Z',
       session: { id: 's', cashier: 'Ayşe', opening: 0 }, expenses: [], denominations: [], control: { open: [] },
     };
-    server.routes['POST /pos/day-end'] = {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const result = {
       fiscalZ: { status: 'OK', expected: 31000, amount: 31000, difference: 0, devices: [] },
       cash: 31000, card: 0, mobile: 0, banks: [], totalDiff: 0, diff: { cash: 0, card: 0, mobile: 0 },
       system: { cash: 31000, card: 0, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 },
     };
+    server.routes['POST /pos/day-end'] = async () => { await gate; return result; };
     const { api, unmount } = renderPos(server.routes, { signedIn: true });
     try {
       fireEvent.click(await screen.findByRole('tab', { name: 'Gün sonu' }));
       fireEvent.click(screen.getByLabelText('Küpür adediyle say'));
       fireEvent.change(screen.getByLabelText('Nakit (₺)'), { target: { value: '310' } });
-      vi.useFakeTimers();
-      await act(async () => { fireEvent.click(screen.getByText('Sayımı kaydet ve Z al')); });
+      const submit = screen.getByText('Sayımı kaydet ve Z al');
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+      await waitFor(() => expect(api.find('POST', '/pos/day-end')).toHaveLength(1));
+      const unauthorized = reply(401, { code: 'POS_SESSION_REQUIRED', message: 'Oturum kapalı.' });
+      if (timing === 'önce') {
+        expired(unauthorized);
+        expect(await screen.findByText('Kapanış sonucu bekleniyor…')).toBeVisible();
+        expect(sessionStorage.getItem(POS_SESSION_KEY)).toBeNull();
+      }
+      finish();
+      expect(await screen.findByText(/Net fiş toplamı ₺310,00/)).toBeVisible();
       expect(sessionStorage.getItem(POS_SESSION_KEY)).toBeNull();
-      expect(api.find('DELETE', '/pos/session')).toHaveLength(1);
-      const beats = api.find('POST', '/pos/terminal/fiscal/heartbeat').length;
-      expect(beats).toBeGreaterThan(0);
-      await act(async () => { expired(reply(401, { code: 'POS_SESSION_REQUIRED', message: 'Oturum kapalı.' })); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
-      expect(screen.getByText(/Net fiş toplamı ₺310,00/)).toBeVisible();
+      expect(sessionStorage.getItem('ik.pos.tokens')).toBe('{}');
+      if (timing === 'sonra') {
+        expect(api.find('DELETE', '/pos/session')).toHaveLength(1);
+        await act(async () => { expired(unauthorized); });
+      }
+      expect(api.find('POST', '/pos/terminal/fiscal/heartbeat').length).toBeGreaterThan(0);
       expect(screen.queryByText('Kim satış yapıyor?')).toBeNull();
       expect(screen.queryByText('Sayımı kaydet ve Z al')).toBeNull();
-      expect(api.find('POST', '/pos/terminal/fiscal/heartbeat')).toHaveLength(beats);
-      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-      expect(screen.getByText('Kim satış yapıyor?')).toBeVisible();
+      fireEvent.click(screen.getByText('PIN ekranına dön'));
+      expect(await screen.findByText('Kim satış yapıyor?')).toBeVisible();
       expect(screen.queryByText(/Net fiş toplamı/)).toBeNull();
     } finally {
       unmount();
-      vi.useRealTimers();
       window.history.replaceState(null, '', previousUrl);
     }
   });

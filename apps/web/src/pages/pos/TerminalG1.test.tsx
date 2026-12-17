@@ -59,6 +59,7 @@ describe('A01 · satış terminali', () => {
   it('A·S-01/12 · doğrudan adreste de önce logo ve PIN', async () => {
     const api = mount('/satis?arac=tasks', true);
     expect(await screen.findByAltText('Satış terminali')).toHaveAttribute('src', '/icons/icon.svg');
+    expect(screen.getByRole('region', { name: 'Personel PIN girişi' })).toBeVisible();
     expect(api.find('GET', '/pos/terminal/work')).toHaveLength(0);
   });
   it('A·S-02/05,09 · doğrudan hızlı satış adresi ve sayfa yolu', async () => {

@@ -1,8 +1,8 @@
-# Windows deneme kasası · RC10
+# Windows deneme kasası · Final Test
 
 Windows x64 için taşınabilir WinForms uygulaması. Pencere içinde Microsoft Edge WebView2
 çalışır. Örnek uygulama sürümü ayrı numaralandırılır. Örneğin
-`Kasa-Windows-RC10-x64-Demo-RC9.zip` dosyası RC10 Windows istemcisiyle RC9 örnek kasasını içerir.
+`Kasa-Windows-x64-Final-Test.zip` dosyası Final Test Windows istemcisiyle Final örnek kasasını içerir.
 
 ## Çalıştırma
 

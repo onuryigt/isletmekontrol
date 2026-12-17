@@ -10,11 +10,11 @@ import { OpenList, Report, Result, wrap, ZReport } from './Report';
 import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
 
 export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
-type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onClosed(data: Count): void };
+type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>): Promise<void> };
 
 // Kapanış personel oturumunu sunucuda geçersiz kılar. Bu görünümde satış,
 // oturum ve arka plan istekleri yoktur. Sonuç yalnız bellekte tutulur.
-export function ClosingResult({ data, dismiss }: { data: Count; dismiss(): void }) {
+export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dismiss(): void }) {
   const { t } = useLanguage();
   useEffect(() => {
     const timer = setTimeout(dismiss, 10_000);
@@ -25,15 +25,17 @@ export function ClosingResult({ data, dismiss }: { data: Count; dismiss(): void 
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', hidden);
     };
-  }, [dismiss]);
+  }, [dismiss, data]);
   return <Dialog open maxWidth="md" fullWidth onClose={dismiss} aria-labelledby="closing-title">
     <DialogTitle id="closing-title">{t('Kasa ve gün sonu', 'Register and day end')}</DialogTitle>
-    <DialogContent dividers><Result data={data}/></DialogContent>
+    <DialogContent dividers>
+      {data === 'pending' ? <Typography role="status">{t('Kapanış sonucu bekleniyor…', 'Waiting for closing result…')}</Typography> : <Result data={data}/>}
+    </DialogContent>
     <DialogActions><Button onClick={dismiss}>{t('PIN ekranına dön', 'Return to PIN')}</Button></DialogActions>
   </Dialog>;
 }
 
-export function Drawer({ api, memberId, initial, dismiss, lock, onClosed }: Props) {
+export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const { t } = useLanguage();
   const [state, setState] = useState<State>();
   const [tab, setTab] = useState(initial);
@@ -128,7 +130,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onClosed }: Prop
   const coins = (state?.denominations ?? []).map((value,i) => ({ value, count: Number(values['coin'+i] || 0) }));
   const end = () => run(async () => {
     const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
-    onClosed(await api.drawer.post<Count>('/day-end', {
+    await onDayEnd(api.drawer.post<Count>('/day-end', {
       sessionId: s?.id, reason: diffReason, print, banks: rows, ...(queued.length && queueAck ? { offlineQueueAck: true } : {}), carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
     }));

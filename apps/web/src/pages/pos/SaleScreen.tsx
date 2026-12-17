@@ -346,6 +346,9 @@ export function SaleScreen({
 
   // ---- POS-4: adisyon işlemleri ----
   const loadOpenRef = useRef<() => Promise<void>>(async () => undefined);
+  // Sepet ve adisyon menüsü aynı müşteri doğrulama ve ödeme akışını açar.
+  const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
+    ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const opsCtl = useTicketOps({
     notePresets,
     api,
@@ -366,7 +369,7 @@ export function SaleScreen({
     markLocked: lease.markLocked,
     notify: setNotice,
     removeDraft: (line) => void send({ type: 'REMOVE_LINE', lineId: line.id }).catch(fail),
-    onLoyalty: () => openLoyalty(),
+    onLoyalty: loyalty && online && !readOnly && !ticket.busy && !ticket.queued && !ticket.server?.localOnly ? openLoyalty : undefined,
     onGuests: () => {
       setGuestError(null);
       setGuestOpen(true);
@@ -1221,9 +1224,9 @@ export function SaleScreen({
     });
   }
   const quickPay: typeof payments.quick = (...args) => (!payGate(args[0] ?? null) ? undefined : held ? setWaiting(true) : payments.quick(...args));
-  const loyalty = payAllowed && methods.find((m) => m.kind === 'LOYALTY');
   function openLoyalty() {
-    if (view?.customerLabel && loyalty) quickPay(loyalty);
+    if (!loyalty || readOnly || ticket.busy || !payGate()) return;
+    if (view?.customerLabel) quickPay(loyalty);
     else setCustomerOpen(true);
   }
   const showPayment = () => (!payGate() ? undefined : held ? setWaiting(true) : payments.openScreen());
@@ -1430,7 +1433,7 @@ export function SaleScreen({
           onEditQuantity={editKg}
           onPay={quickPay}
           onCustomer={() => setCustomerOpen(true)}
-          onLoyalty={loyalty && ticket.server?.status === 'OPEN' && lines.length && (ticket.server.remaining ?? 1) > 0 ? openLoyalty : undefined}
+          onLoyalty={loyalty ? openLoyalty : undefined}
           onHold={basket.length ? () => requestLeave(hold) : hold}
           onSend={!tableMode && basket.length && !orderBlocked && !readOnly ? () => void sendOrder() : undefined}
           onClear={askClear}

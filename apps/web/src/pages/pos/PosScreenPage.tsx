@@ -66,8 +66,12 @@ export interface PosScreenProps {
 
 export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFactory, pinIterations, connectivity }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
-  const [closing, setClosing] = useState<Count>();
-  const dismissClosing = useCallback(() => setClosing(undefined), []);
+  const [closing, setClosing] = useState<Count | 'pending'>();
+  const dayEndRequest = useRef<Promise<Count> | null>(null);
+  const dismissClosing = useCallback(() => {
+    dayEndRequest.current = null;
+    setClosing(undefined);
+  }, []);
   const [destination, setDestination] = useState<Destination>();
   const [session, setSession] = useState<StaffSession | null>(() => (readTerminalToken() ? readStaffSession() : null));
   const [home, setHome] = useState<TerminalHome | null>(null);
@@ -135,19 +139,37 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   // ağ yoksa ekran yine kilitlenir, bitirme isteği ilk bağlantıda gönderilir.
   const isNetwork = useCallback((err: unknown) => classifyPosError(err) === 'network', []);
   const userLock = useCallback(() => {
+    dismissClosing();
     const token = sessionRef.current;
     const member = rt.staff?.membershipId;
     // POS-10a: kuyrukta işi varsa iptali çalışma ortamı erteler (lock içinde); yoksa D1-13 yolu.
     const deferred = !!(token && member && rt.hasQueuedFor(member));
     lock(true);
     if (token && !deferred) void endSession(token, api.endSession, isNetwork, !rt.offline);
-  }, [lock, api, isNetwork, rt]);
-  const onDayEnd = useCallback((data: Count) => {
-    // Gecikmiş sonuç, kilitlenen veya değişen personel oturumunu açmamalı.
-    if (!session || sessionRef.current !== session.sessionToken) return;
-    userLock();
-    setClosing(data);
-  }, [session, userLock]);
+  }, [lock, api, isNetwork, rt, dismissClosing]);
+  const onDayEnd = useCallback(async (request: Promise<Count>) => {
+    // Sunucunun oturumu iptal etmesiyle kapanış yanıtı yarışabilir.
+    // 401 kilidi hemen uygular, yalnız bu istek sonuç ekranını tamamlayabilir.
+    dayEndRequest.current = request;
+    setClosing('pending');
+    try {
+      const data = await request;
+      if (dayEndRequest.current !== request) return;
+      dayEndRequest.current = null;
+      const token = sessionRef.current;
+      if (token) {
+        lock(true);
+        // Z zaten tüm eski oturumları iptal etti. Ağ hatasında geçersiz
+        // jetonu çevrimdışı kilit kuyruğuna yeniden yazma.
+        void api.endSession(token).catch(() => undefined);
+      }
+      rt.onDayEnd();
+      setClosing(data);
+    } catch (err) {
+      if (dayEndRequest.current === request) dismissClosing();
+      throw err;
+    }
+  }, [api, lock, rt, dismissClosing]);
   const flushing = useRef<Promise<unknown> | null>(null);
   useEffect(() => {
     if (!deviceToken) return;
@@ -173,7 +195,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   }, [api, deviceToken, isNetwork, rt]);
 
   const unpair = useCallback(() => {
-    setClosing(undefined);
+    dismissClosing();
     clearSessionEnds();
     writeTerminalToken(null);
     writeStaffSession(null);
@@ -184,7 +206,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     setSession(null);
     setHome(null);
     setHomeError(null);
-  }, [rt]);
+  }, [rt, dismissClosing]);
 
   const onFatal = useCallback(
     (err: unknown): boolean => {
@@ -193,18 +215,23 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
           unpair();
           return true;
         case 'session':
-          lock();
+          if (sessionRef.current) lock();
           return true;
         case 'module':
-          setClosing(undefined);
+          dismissClosing();
           setModuleError(err);
           return true;
         default:
           return false;
       }
     },
-    [unpair, lock],
+    [unpair, lock, dismissClosing],
   );
+  // Eski kasanın gecikmiş 401 yanıtı, PIN ile başlayan yeni oturumu kilitlemesin.
+  const onStaffFatal = useCallback((err: unknown) => {
+    if (classifyPosError(err) === 'session' && sessionRef.current !== session?.sessionToken) return true;
+    return onFatal(err);
+  }, [session, onFatal]);
 
   useEffect(() => {
     if (!deviceToken) return;
@@ -284,7 +311,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
           /* Tarayıcı saklamaya izin vermedi. */
         }
       }
-      setClosing(undefined);
+      dismissClosing();
       writeStaffSession(s);
       sessionRef.current = s.sessionToken;
       rt.registerSession(s);
@@ -294,7 +321,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
       else if (target === 'delivery' && !rt.offline) shellNav.go('/satis/paket');
       else if (target && window.location.pathname === '/satis/paket') window.history.replaceState(window.history.state, '', '/satis');
     },
-    [rt, home],
+    [rt, home, dismissClosing],
   );
 
   /** Çevrimiçi PIN girişi; başarılıysa cihazda çevrimdışı giriş kaydı yenilenir (düz PIN/jeton saklanmaz). */
@@ -365,14 +392,14 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     screen = <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
   } else {
     const start = destination ?? (new URLSearchParams(window.location.search).get('ekran') === 'masalar' ? 'floor' : undefined);
-    screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} onDayEnd={onDayEnd} idleMs={idleMs} retryDelays={retryDelays} />;
+    screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onStaffFatal} onLock={userLock} onDayEnd={onDayEnd} idleMs={idleMs} retryDelays={retryDelays} />;
   }
 
   return (
     <OfflineProvider rt={rt}>
       <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings.languages }}>
         {screen}
-        {deviceToken && home && !closing && <OfflineLayer login={loginOnline} />}
+        {deviceToken && home && (!closing || session) && <OfflineLayer login={loginOnline} />}
       </LanguageScope.Provider>
     </OfflineProvider>
   );

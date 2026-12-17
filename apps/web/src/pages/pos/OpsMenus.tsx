@@ -191,6 +191,7 @@ export function TicketMenuDialog({
   ops,
   tableSales,
   canAssignWaiter,
+  canUseLoyalty,
   undo,
   blocked,
   onPick,
@@ -200,6 +201,7 @@ export function TicketMenuDialog({
   ops: TerminalOps | null;
   tableSales: boolean;
   canAssignWaiter: boolean;
+  canUseLoyalty: boolean;
   /** Geri alınabilecek son işlem ("Birleştirmeyi geri al (#4)", ipucu "24 dk içinde"). */
   undo?: { label: string; hint?: string } | null;
   blocked?: string | null;
@@ -211,7 +213,7 @@ export function TicketMenuDialog({
   const hasLines = ticket.lines.length > 0;
   const paid = ticket.payments.length > 0 || ticket.paidTotal > 0;
   const items: MenuItem<TicketAction>[] = [];
-  items.push({ action: 'LOYALTY', label: 'Sadakat kullan', hint: ticket.customerLabel ?? 'Kart barkodunu okutun', icon: <LoyaltyIcon />, disabled: off });
+  if (canUseLoyalty) items.push({ action: 'LOYALTY', label: 'Sadakat kullan', hint: ticket.customerLabel ?? 'Kart barkodunu okutun', icon: <LoyaltyIcon />, disabled: off });
   if (undo) items.push({ action: 'UNDO', label: undo.label, hint: undo.hint, icon: <UndoOutlinedIcon />, disabled: off });
   if (ticket.discount) {
     items.push({ action: 'DISCOUNT', label: 'Adisyon indirimini değiştir', hint: `Şimdiki: ${discountLabel(ticket.discount)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });

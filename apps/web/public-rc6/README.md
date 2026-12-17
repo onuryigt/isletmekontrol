@@ -1,4 +1,4 @@
-# RC11 · Tarayıcı demosu
+# Final Test · Tarayıcı demosu
 
 Depo kökünde npm ci çalıştırdıktan sonra apps/web/public-rc6 içinde node build.mjs kullanın.
 Çıktı dist dizinine yazılır. RC6_OUTPUT ile ayrı bir mutlak hedef dizin seçilebilir.
@@ -28,3 +28,9 @@ Menü → Bağlantılar içinden bir arama bildirimini veya dış kuryeye verile
 Kurye yanıtını geciktirirseniz aynı isteği sorgulayın. Kabulden sonra kuryeye verip teslim edin.
 Örnek QR yalnız o anki aşamayı içerir. Anlık takip ve cihaz eşlemesi sunuculu uygulamada çalışır.
 API önizlemesi aynı sekmede kapanan kasa adisyonlarının seçili alanlarını gösterir.
+
+## Final test listesi
+
+Üstte Test düğmesini açın. Altı adım manuel olarak işaretlenir. Örnek kayıt bulunduğu
+uyarısı kullanıcı onayı yerine geçmez. Sıfırla seçeneği bu sekmenin test işaretlerini,
+örnek siparişlerini, ayarlarını ve cihaz alıştırmasını temizler.
