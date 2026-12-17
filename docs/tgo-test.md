@@ -1,9 +1,9 @@
 # Trendyol Go Yemek ve GetirYemek test mağazası
 
-## İşletme ve destek ekibi
+## POS entegratörü olarak test erişimi
 
-1. [Test ortamı talebi](https://developers.tgoapps.com/docs/canli-test-ortam-bilgileri/index.html) için 0850 210 75 55 üzerinden satıcı bildirimi açın. Test sunucusunun ağ çıkış IP adresinin yetkilendirilmesini isteyin. Sağlayıcı statik IP adreslerini yetkilendiremediğini belirtiyor. Adres türünün uygunluğunu temsilciyle teyit edin. Mevcut GoPOS bağlantısının korunacağını teyit edin.
-2. [Test panelinde](https://stagepartner.tgoyemek.com/account/login) ortak test hesabı veya ayrı test mağazası kullanılabilir. Karaali için ayrı test mağazası tercih edin. Test hesabından alınan [yetkilendirme bilgilerini](https://developers.tgoapps.com/docs/authorization/index.html) yalnızca test sunucusunun gizli ayarlarına girin. Gerçek mağaza anahtarlarını, müşteri bilgilerini ve şifreleri destek kaydına veya sohbete eklemeyin.
+1. [Test ortamı belgesi](https://developers.tgoapps.com/docs/canli-test-ortam-bilgileri/index.html) 0850 210 75 55 üzerinden satıcı bildirimi açılmasını tarif ediyor. Bağımsız POS yazılım firması için aynı yolun geçerli olduğu doğrulanmadı. Önce entegratör başvuru kanalını ve test hesabı koşullarını sorun. Bir restoran adına işlem yapmayın.
+2. Sağlayıcı test sunucusunun ağ çıkış IP adresini istiyor ve statik IP adreslerini yetkilendiremediğini belirtiyor. Test API’sinin çalıştığı ortamdan adresi ve sağlayıcıyla uygunluğunu doğrulayın. Yetki sonrasında [test panelinde](https://stagepartner.tgoyemek.com/account/login) ortak test hesabı veya ayrı test mağazası kullanılabilir. Test hesabından alınan [yetkilendirme bilgilerini](https://developers.tgoapps.com/docs/authorization/index.html) yalnızca test sunucusunun gizli ayarlarına girin. Gerçek mağaza anahtarlarını, müşteri bilgilerini ve şifreleri destek kaydına veya sohbete eklemeyin.
 3. **Kurulum ve test → Paket ve kurye → Entegrasyon test merkezi** ekranından ilgili şubeyi ve kanalı seçin. Yerel testi çalıştırın. İki kanalda da ayrı ayrı 12 kontrol geçmeli. Eski sürümdeki sekiz kontrol yeni paket denetimini içermez.
 4. Seçili test kanalında **Paket kimliği** veya **Sipariş numarası** seçin. GetirYemek için Galaxy, Trendyol Yemek için TrendyolGo veya Trendyol uygulamasına ait test siparişlerini kullanın.
    - **Sipariş numarası** seçeneğinde [test siparişi oluşturma](https://developers.tgoapps.com/docs/trendyol-go-yemek-entegrasyonu/siparis-entegrasyonu/ymk-test-siparisi-olusturma/index.html) yanıtındaki `orderNumber` değerini girin. Panel 1–20 rakam kabul eder. Baştaki sıfırlar korunur. Bu sınır uygulamaya aittir.
@@ -49,10 +49,6 @@ Sağlayıcı test hesabıyla henüz erişim yapılmadı. Tek paket yanıtının 
 
 ## Satıcı destek bildirimi taslağı
 
-> Karaali Pidecisi için Trendyol Yemek ve GetirYemek POS entegrasyonunu ayrı bir test ortamında denemek istiyoruz. Canlı şubemizde kullanılan GoPOS bağlantısının ve sipariş yönlendirmesinin aynı kalmasını istiyoruz. Lütfen canlı mağazaya işlem uygulamayın.
->
-> TrendyolGo ve Galaxy için test satıcısı ve restoran tanımlama sürecini, her iki kanalın aynı test mağazasında denenip denenemediğini, test sunucusunun ağ çıkış IP adresi için uygunluk koşullarını ve yetkilendirme adımlarını ve entegratör kaydı koşullarını paylaşabilir misiniz? Test hesabı bilgilerini yetkili panelden güvenli şekilde almak istiyoruz.
->
-> İlk aşamada yalnız test paketini okumayı planlıyoruz. Sonraki aşama için kabul, ret, iptal, teslim, kısmi iade ve hakediş doğrulamasında kullanılabilen test senaryolarını, desteklenmeyen işlemleri ve onay ölçütlerinizi paylaşmanızı rica ederiz.
+> Merhaba, restoranlara yönelik bir POS yazılımı geliştiriyoruz. Bağımsız yazılım entegratörü olarak Trendyol Yemek ve GetirYemek entegrasyonlarını test etmek istiyoruz. Entegratör başvurusu için hangi kanalı kullanmalıyız? Mevcut bir restoran hesabına bağlanmadan test hesabı alabilir miyiz? İki kanal için test mağazası, ağ çıkış IP yetkilendirmesi ve teknik onay adımları nelerdir?
 
-Bu taslak gönderilmedi. Başvuruda işletme kimliğini yalnız sağlayıcının resmî satıcı kanalında doğrulayın. Ağ çıkış IP adresini test API sunucusunun işletmecisiyle doğrulayın. Mağazanın internet adresini veya web sitesinin DNS kaydını varsaymayın.
+Bu taslak gönderilmedi. Test erişimi için firma adına izlenecek yol teyit edilmeden bir müşterinin satıcı hesabını kullanmayın.
