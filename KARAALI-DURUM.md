@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [2fe943b değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/2fe943b) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 2fe943b sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [1852018 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/1852018) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 1852018 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -19,6 +19,16 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Komisyon, hakediş ve iade kontrolü · 1852018
+
+[Adım adım yerel prova](docs/yemek-deneme.md#hakediş-kontrolü) · [Mali kayıt denetimi](apps/api/test/pos-marketplace-settlement.e2e-spec.ts) · [Kuruş hesabı](apps/api/src/pos/delivery/settlement.spec.ts)
+
+- **İşletme paneli** · Paket ve QR → Sipariş karşılaştırma → Hakediş kontrolü. card_lab altı sütunlu listeyi doğruladı. service_lab tutar farklarını, kısmi iadeleri ve negatif hakedişleri ayrı işaretledi. Yalnız platformun tahsil ettiği çevrim içi siparişler için tek mağazadan, sipariş başına birikimli bir satır gerekir.
+- **Mali kontrol** · split_lab 100 TL tutarlı siparişlerde önce %5, sonra %7,5 komisyonla eski siparişin oranını koruduğunu doğruladı. Brüt, iade, komisyon ve net farkları ayrı gösterildi. Aynı karşılaştırma tekrarlandığında adisyon, satış, ödeme ve iade kayıtları değişmedi. Paket fişleri için normal masa iadesi kısıtı korundu.
+- **Rapor düzeltmesi** · checkout_lab kanal payını seçilen dönem toplamına bağladı. Tarih değişirken önceki sonuç gizleniyor ve yeni rapor gelene kadar indirme kapanıyor. Kanal performansında iade öncesi brüt ciro ve tahmini tutarlar açıkça belirtiliyor.
+- **Kanıt** · 307 API birim, 81 PostgreSQL ve 236 web testi geçti. Bu turun toplamı 624. Chromium üzerinde 390, 1024 ve 1366 pikselde yerel paket hakediş ekranı açıldı. Kısmi iade ve bildirilen net tutardaki fark doğrulandı.
+- **Açık** · Bu deneme kendi örnek raporumuzu kullanıyor. Platform kesintilerinin doğruluğu, gerçek hakediş belgesi, bankaya yatış ve kısmi iadenin platform, mali cihaz ve kasa kayıtlarıyla tamamlanması henüz doğrulanmadı. Karşılaştırma iade başlatmaz. GoPOS veri aktarımı beklemede.
 
 ### Tarihe göre iki yönlü sipariş karşılaştırması · 2fe943b
 
