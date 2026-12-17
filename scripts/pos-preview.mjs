@@ -25,14 +25,15 @@ await preview({
     name: 'pos-deneme',
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (firma) {
+        if (mac && !hosted) {
           const { host, origin } = req.headers;
-          if (host !== '127.0.0.1:35190' || (origin && origin !== 'http://127.0.0.1:35190')) {
+          const local = firma ? '127.0.0.1:35190' : '127.0.0.1:34190';
+          if (host !== local || (origin && origin !== 'http://' + local)) {
             res.statusCode = 403;
             return res.end();
           }
           res.setHeader('X-Frame-Options', 'DENY');
-          if (req.url?.split('?')[0] === '/') return next();
+          if (firma && req.url?.split('?')[0] === '/') return next();
         }
         if (req.method !== 'GET' || !['/', '/deneme'].includes(req.url?.split('?')[0])) return next();
         res.setHeader('Content-Type', 'text/html; charset=utf-8');

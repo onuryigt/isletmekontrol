@@ -1,29 +1,45 @@
 import { Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe } from '@nestjs/common';
 
+import { effectiveAccountState } from '../billing/account-state';
+import { RateLimit } from '../common/rate-limit';
+import { branchBlocks } from '../modules/branch-policy';
+import { loadModuleState } from '../modules/module-state';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { bridgeMode, marketplaces } from '../pos/delivery/bridge';
 import { PROVIDERS } from '../pos/delivery/delivery.dto';
 import { deliveryDemoEnabled } from '../pos/delivery/drivers';
 import { defaults, type Settings } from '../pos/delivery/settings';
-import { fieldReport } from '../pos/onboarding/field-report';
+import { fieldReports } from '../pos/onboarding/field-report';
 import { CurrentPlatformAdmin, type PlatformActor, PlatformOnly } from './decorators';
 import { platformAudit } from './platform-audit';
 
 // No provider calls. Even a valid bridge configuration or a recent order cannot
 // establish present connectivity. Only report the mode and actual timestamps.
 function mode(cfg: Settings, platform: string) {
-  const c = cfg.platforms[platform];
+  const c = cfg.platforms?.[platform];
   if (!c) return 'unconfigured';
-  if (!c.enabled) return 'disabled';
-  if (!c.secret || !c.remoteBranch || c.platform !== platform) return 'unconfigured';
-  if (c.driver !== 'bridge') return deliveryDemoEnabled() ? 'demo' : 'unconfigured';
+  if (c.enabled === false) return 'disabled';
+  if (c.enabled !== true || c.platform !== platform ||
+      typeof c.secret !== 'string' || !/^p1\.[\w-]{16}\.[\w-]{22}\.[\w-]+$/.test(c.secret) ||
+      typeof c.remoteBranch !== 'string' || !c.remoteBranch.trim()) return 'unconfigured';
+  if (c.driver === undefined) return deliveryDemoEnabled() ? 'demo' : 'unconfigured';
+  if (c.driver !== 'bridge' || !/^[a-zA-Z0-9_-]{1,80}$/.test(c.remoteBranch)) return 'unconfigured';
   const origin = process.env.DELIVERY_BRIDGE_ORIGIN ?? '';
   return bridgeMode() && marketplaces.includes(platform) && URL.canParse(origin) &&
     origin.startsWith('https://') && new URL(origin).origin === origin ? 'bridge' : 'unconfigured';
 }
 
+// A terminal id survives pairing to a different physical device.
+function contact(paired: Date | null, now: Date, ...timestamps: (Date | null | undefined)[]) {
+  let latest: Date | null = null;
+  for (const time of timestamps) {
+    if (paired && time && time >= paired && time <= now && (!latest || time > latest)) latest = time;
+  }
+  return latest;
+}
+
 async function diagnostics(tx: Tx, accountId: string) {
-  const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true } });
+  const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true } });
   if (!account) throw new NotFoundException('Hesap bulunamadı.');
   const branches = await tx.branch.findMany({
     where: { accountId, archivedAt: null, business: { archivedAt: null } },
@@ -33,7 +49,8 @@ async function diagnostics(tx: Tx, accountId: string) {
   if (!branches.length) return [];
   const scope = { accountId, branchId: { in: branches.map(b => b.id) } };
   const paired = { ...scope, pairedAt: { not: null }, tokenHash: { not: null }, revokedAt: null };
-  const [terminals, bridges, printers, jobs, payments, refunds, callers, configurations, orders] = await Promise.all([
+  const [terminals, bridges, printers, jobs, payments, refunds, callers, configurations, orders,
+    fields, blocks, modules, pauses] = await Promise.all([
     tx.posTerminal.findMany({
       where: paired, orderBy: { id: 'asc' },
       select: { branchId: true, id: true, pairedAt: true, lastSeenAt: true, lastSyncAt: true,
@@ -67,10 +84,23 @@ async function diagnostics(tx: Tx, accountId: string) {
     tx.posExternalOrder.groupBy({
       by: ['branchId', 'platform'], where: { ...scope, platform: { in: PROVIDERS } }, _max: { createdAt: true },
     }),
+    fieldReports(tx, accountId, scope.branchId.in),
+    branchBlocks(tx, accountId),
+    loadModuleState(tx, accountId),
+    tx.$queryRaw<{ branchId: string; key: string }[]>`
+      SELECT branch_id AS "branchId", integration_key AS key FROM market_installations
+      WHERE account_id=${accountId}::uuid AND NOT enabled AND integration_key IN ('ANDROID_CALLER_ID','QR_MENU')`,
   ]);
-  return Promise.all(branches.map(async ({ id: branchId, name, business }) => {
+  const now = new Date();
+  const active = ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, now).status) &&
+    modules.active.includes('POS') && modules.active.includes('SALES');
+  return branches.map(({ id: branchId, name, business }) => {
     const here = (row: { branchId: string }) => row.branchId === branchId;
     const cfg = (configurations.find(here)?.settings as unknown as Settings | undefined) ?? defaults;
+    const posEnabled = active && !blocks.find(here)?.blocked.includes('POS');
+    const phoneOrders = posEnabled && cfg.branch?.phone === true;
+    const callerPaused = pauses.some(p => here(p) && p.key === 'ANDROID_CALLER_ID');
+    const qrPaused = pauses.some(p => here(p) && p.key === 'QR_MENU');
     const pay = payments.find(here);
     const work = jobs.filter(here);
     const counts = (printerId?: string) => {
@@ -85,14 +115,18 @@ async function diagnostics(tx: Tx, accountId: string) {
     };
     const total = counts();
     return {
-      branchId, name, businessName: business.name, field: await fieldReport(tx, accountId, branchId),
+      branchId, name, businessName: business.name, field: fields.get(branchId),
       terminals: terminals.filter(here).map(t => {
         const bridge = bridges.find(b => here(b) && b.terminalId === t.id);
+        const releaseSeenAt = contact(t.pairedAt, now, t.releaseSeenAt);
         return {
-          id: t.id, pairedAt: t.pairedAt, lastSeenAt: t.lastSeenAt, lastSyncAt: t.lastSyncAt,
-          releaseVersion: t.releaseVersion, releaseSeenAt: t.releaseSeenAt,
-          releaseHealth: t.releaseHealth === 'ok' || t.releaseHealth === 'error' ? t.releaseHealth : null,
-          bridgeSeenAt: bridge?.lastSeenAt ?? bridge?.lastHelloAt ?? null,
+          id: t.id, pairedAt: t.pairedAt, lastSeenAt: contact(t.pairedAt, now, t.lastSeenAt),
+          lastSyncAt: contact(t.pairedAt, now, t.lastSyncAt),
+          releaseVersion: releaseSeenAt && t.releaseVersion && /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(t.releaseVersion)
+            ? t.releaseVersion : null,
+          releaseSeenAt,
+          releaseHealth: releaseSeenAt && (t.releaseHealth === 'ok' || t.releaseHealth === 'error') ? t.releaseHealth : null,
+          bridgeSeenAt: contact(t.pairedAt, now, bridge?.lastSeenAt, bridge?.lastHelloAt),
         };
       }),
       printers: printers.filter(here).map(p => ({
@@ -101,14 +135,14 @@ async function diagnostics(tx: Tx, accountId: string) {
       printBacklog: total.backlog, printFailed: total.failed,
       paymentPending: pay?.pending ?? 0, voidPending: pay?.voids ?? 0,
       refundPending: refunds.find(here)?._count._all ?? 0,
-      phoneOrders: cfg.branch.phone,
-      callers: callers.filter(here).map(c => ({ id: c.id, pairedAt: c.pairedAt, lastSeenAt: c.lastSeenAt })),
+      posEnabled, phoneOrders, callerPaused, callerEnabled: phoneOrders && !callerPaused, qrPaused,
+      callers: callers.filter(here).map(c => ({ id: c.id, pairedAt: c.pairedAt, lastSeenAt: contact(c.pairedAt, now, c.lastSeenAt) })),
       delivery: PROVIDERS.map(platform => ({
-        platform, mode: mode(cfg, platform),
+        platform, mode: posEnabled ? mode(cfg, platform) : 'disabled',
         lastOrderAt: orders.find(o => here(o) && o.platform === platform)?._max.createdAt ?? null,
       })),
     };
-  }));
+  });
 }
 
 @Controller('platform/accounts/:id/pos-health')
@@ -117,6 +151,7 @@ export class PlatformPosHealthController {
 
   @Get()
   @PlatformOnly('SUPPORT')
+  @RateLimit({ name: 'platform-pos-health', limit: 30, windowSec: 60, by: ['user'] })
   @Header('Cache-Control', 'no-store')
   read(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) accountId: string) {
     return this.db.run({ userId: actor.userId, accountId }, async tx => {

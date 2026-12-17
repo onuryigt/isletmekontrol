@@ -2,7 +2,7 @@ from io import BytesIO
 from pathlib import Path
 from subprocess import check_output, run
 from tempfile import TemporaryDirectory
-import os, json, hashlib, struct, zipfile as z
+import os, json, hashlib, struct, re, zipfile as z
 repo=Path.cwd()
 src=z.ZipFile(BytesIO(check_output(['git','archive','--format=zip','HEAD'])))
 api=Path(os.environ.get('FIRMA_API_DIST','apps/api/dist'))
@@ -37,7 +37,7 @@ with TemporaryDirectory() as td:
   assert not path.endswith(('.env','.pem','.key','.log','.jks','.map')) and '/.kasa/' not in path
   archive.writestr(z.ZipInfo(path), content, compress_type=z.ZIP_DEFLATED, compresslevel=5)
  with z.ZipFile(payload,'w') as p:
-  for f in ['package.json','package-lock.json','apps/api/package.json','apps/api/scripts/apply-app-role.js','apps/web/package.json','apps/web/vite.config.ts','scripts/pos-preview.mjs','scripts/pos-mac.mjs','scripts/pos-demo.mjs','apps/windows-local/bootstrap.mjs']:
+  for f in ['package.json','package-lock.json','apps/api/package.json','apps/api/scripts/apply-app-role.js','apps/web/package.json','apps/web/vite.config.ts','scripts/pos-preview.mjs','scripts/pos-mac.mjs','scripts/pos-demo.mjs','apps/windows-local/bootstrap.mjs','apps/windows-local/runtime-layout.mjs']:
    write(p,f,source(f))
   for n in src.namelist():
    if not n.endswith('/') and n.startswith(('apps/api/prisma/','apps/api/assets/')):write(p,n,src.read(n))
@@ -46,6 +46,17 @@ with TemporaryDirectory() as td:
     if f.is_file() and f.suffix not in ['.map','.tsbuildinfo']:write(p,prefix+f.relative_to(d).as_posix(),f.read_bytes())
  with z.ZipFile(payload) as p:
   assert not p.testzip()
+  # Reject stale/missing compiled modules before shipping a database schema
+  # that does not match the API, and verify the web entry's local assets.
+  for n in src.namelist():
+   if n.startswith('apps/api/src/') and n.endswith('.ts') and not n.endswith(('.spec.ts','.d.ts')):
+    compiled = 'apps/api/dist/' + n[len('apps/api/src/'):-3] + '.js'
+    if compiled not in p.namelist(): raise ValueError('API build missing ' + compiled)
+  entry = p.read('apps/web/dist/index.html').decode('utf8')
+  for asset in re.findall(r'<(?:script|link)\b[^>]*?\b(?:src|href)=[\"\x27]/([^\"\x27?#]+)',entry):
+   if not p.getinfo('apps/web/dist/' + asset).file_size: raise ValueError('Empty web asset ' + asset)
+  if not any(n.startswith('apps/web/dist/assets/MarketPage-') and n.endswith('.js') for n in p.namelist()):
+   raise ValueError('Missing Market page. Rebuild web assets.')
   for f in ['apps/api/dist/main.js','apps/web/dist/index.html','apps/api/dist/platform/ai-settings.controller.js','apps/api/dist/platform/pos-rollout.controller.js','apps/api/dist/auth/password.js','apps/api/prisma/schema.prisma','apps/api/dist/platform/platform.controller.js']:
    assert p.getinfo(f).file_size
  for name in ['Launch.cs','LaunchTests.cs','app.manifest']:

@@ -34,6 +34,7 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     await kit.api.get(path).expect(403);
     await ops.get(path).expect(403);
     await support.api.get(path).expect(401);
+    await support.get(path.replace(accountId, 'invalid')).expect(400);
     await support.get(path.replace(accountId, randomUUID())).expect(404);
     const initial = (await support.get(path).expect(200)).body.branches[0];
     expect(initial.terminals[0]).toMatchObject({ releaseSeenAt: null, releaseVersion: null, releaseHealth: null, bridgeSeenAt: null });
@@ -78,5 +79,41 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     expect(isolated[0]).toMatchObject({ branchId: other.branchId, terminals: [], callers: [], printers: [], paymentPending: 0, printBacklog: 0 });
     const audit = await admin.get('/platform/audit?action=pos_health.viewed&accountId=' + accountId).expect(200);
     expect(audit.body.items).toHaveLength(2);
+  });
+
+  it('Market duraklaması telefon siparişini kapatmaz, yeniden eşleşen cihaz eski sağlık verisini taşımaz', async () => {
+    const kit = await deliveryKit(app);
+    const support = await enroll('destek');
+    const { branchId, accountId, terminal } = kit;
+    const read = async () => (await support.get('/platform/accounts/' + accountId + '/pos-health').expect(200)).body.branches[0];
+    await kit.platform();
+    expect(await read()).toMatchObject({
+      posEnabled: true, phoneOrders: true, callerEnabled: true, callerPaused: false, qrPaused: false,
+    });
+    await db.query(`INSERT INTO market_installations(account_id,branch_id,integration_key,version,enabled,revision)
+      VALUES ($1,$2,'ANDROID_CALLER_ID','1.0.0',false,2),($1,$2,'QR_MENU','1.0.0',false,2)`, [accountId, branchId]);
+    await db.query(`UPDATE pos_terminals SET paired_at=now()-interval '5 min',last_seen_at=now()+interval '5 min',
+      last_sync_at=now()-interval '6 min',release_seen_at=now()-interval '6 min',release_health='ok',
+      release_version='private-previous' WHERE id=$1`, [terminal.id]);
+    const bridge = await db.query(`INSERT INTO pos_bridges(id,account_id,branch_id,terminal_id,capabilities,last_hello_at,last_seen_at,updated_at)
+      VALUES(gen_random_uuid(),$1,$2,$3,'{}',now()-interval '1 min',now()-interval '3 min',now())
+      RETURNING last_hello_at`, [accountId, branchId, terminal.id]);
+    const paused = await read();
+    expect(paused).toMatchObject({ phoneOrders: true, callerPaused: true, callerEnabled: false, qrPaused: true });
+    expect(paused.terminals[0]).toMatchObject({
+      releaseSeenAt: null, releaseVersion: null, releaseHealth: null, lastSyncAt: null, lastSeenAt: null,
+      bridgeSeenAt: bridge.rows[0].last_hello_at.toISOString(),
+    });
+    await db.query(`INSERT INTO branch_module_policies(account_id,branch_id,blocked,revision)
+      VALUES ($1,$2,ARRAY['SALES'],1)`, [accountId, branchId]);
+    const blocked = await read();
+    expect(blocked).toMatchObject({ posEnabled: false, phoneOrders: false, callerEnabled: false });
+    expect(blocked.delivery.find((p:any) => p.platform === 'GETIR').mode).toBe('disabled');
+    await db.query('DELETE FROM branch_module_policies WHERE branch_id=$1', [branchId]);
+    await db.query(`UPDATE pos_delivery_settings SET settings='{"branch":{"phone":{"secret":"private-value"}}}' WHERE branch_id=$1`, [branchId]);
+    const malformed = await read();
+    expect(malformed).toMatchObject({ posEnabled: true, phoneOrders: false });
+    expect(JSON.stringify(malformed)).not.toContain('private-');
+    expect(malformed.delivery.find((p:any) => p.platform === 'GETIR').mode).toBe('unconfigured');
   });
 });

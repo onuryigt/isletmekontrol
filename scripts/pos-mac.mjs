@@ -122,7 +122,7 @@ async function free(port) {
 }
 async function start(args,url,cwd=process.cwd()) {
   const childEnv = { ...env };
-  if (firma || windows) {
+  if (!hosted && process.env.PRIVATE_RC6 !== '1') {
     // Runtime uses the restricted database user. The preview requires no server secrets.
     childEnv.DATABASE_URL = childEnv.APP_DATABASE_URL;
     if (args[0] === 'scripts/pos-preview.mjs') {

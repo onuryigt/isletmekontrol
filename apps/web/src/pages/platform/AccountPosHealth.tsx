@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Chip, Stack, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { usePlatformQuery } from './platformApi';
 
 interface Terminal {
@@ -35,6 +35,10 @@ interface Branch {
   printers: { id: string; lastPrintedAt: string | null; lastErrorAt: string | null; backlog: number; failed: number }[];
   paymentPending: number;
   voidPending: number;
+  posEnabled?: boolean;
+  callerPaused?: boolean;
+  callerEnabled?: boolean;
+  qrPaused?: boolean;
   phoneOrders: boolean;
   callers: { id: string; pairedAt: string; lastSeenAt: string | null }[];
   delivery: { platform: string; mode: 'bridge' | 'demo' | 'disabled' | 'unconfigured'; lastOrderAt: string | null }[];
@@ -136,6 +140,11 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
           Başarısız baskı sayısı geçmişten kalan işleri de içerir.
         </Alert>
       )}
+      {(b.posEnabled === false || b.callerPaused || b.qrPaused) && <Alert severity="info">
+        {b.posEnabled === false && <div>Bu şubede POS modülü kapalı. Hesap ve şube modül ayarlarını kontrol edin.</div>}
+        {b.callerPaused && <div>Android çağrı bildirimleri Market üzerinden duraklatıldı.</div>}
+        {b.qrPaused && <div>Müşterilerin QR menüye erişimi Market üzerinden duraklatıldı.</div>}
+      </Alert>}
       <FieldReport items={b.field} />
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2,minmax(0,1fr))' }, columnGap: 3, rowGap: 2 }}>
         <Box>
@@ -159,7 +168,9 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
           <Typography variant="subtitle1" component="h3" fontWeight={700}>Android arayan numara</Typography>
           <Typography variant="body2">
             {b.phoneOrders ? 'Telefon siparişi açık.' : 'Telefon siparişi kapalı.'}
-            {b.phoneOrders && !b.callers.length && ' Eşleşmiş telefon yok. Numarayı kasada görmek için Android cihazı şubeyle eşleyin.'}
+            {b.callerEnabled && ' Android çağrı bildirimleri ayarlarda açık.'}
+            {b.callerEnabled === false && !b.callerPaused && ' Android çağrı bildirimleri kapalı.'}
+            {(b.callerEnabled ?? (b.phoneOrders && !b.callerPaused)) && !b.callers.length && ' Eşleşmiş telefon yok. Numarayı kasada görmek için Android cihazı şubeyle eşleyin.'}
           </Typography>
           {b.callers.map((caller, i) => (
             <Typography variant="body2" key={caller.id}>
@@ -189,12 +200,58 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
   );
 }
 
+const filters = {
+  payment: 'Bekleyen ödeme, iptal veya iade',
+  print: 'Başarısız baskı',
+  field: 'Başarısız saha testi',
+  backlog: 'Baskı kuyruğu',
+  release: 'Sürüm raporunda hata',
+};
+type Filter = keyof typeof filters;
+const keys = Object.keys(filters) as Filter[];
+const normalize = (value: string) => value.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('ı', 'i');
+
+function summarize(branches: Branch[]) {
+  const rows = branches.map(branch => {
+    const counts = {
+      payment: (branch.paymentPending ?? 0) + (branch.voidPending ?? 0) + (branch.refundPending ?? 0),
+      print: branch.printFailed,
+      field: branch.field?.filter(item => item.status === 'failed').length ?? 0,
+      backlog: branch.printBacklog,
+      release: branch.terminals.filter(t => t.releaseHealth === 'error').length,
+    };
+    const issues = keys.filter(key => counts[key] > 0);
+    const label = branch.businessName + ' · ' + branch.name;
+    const option = [
+      label,
+      branch.posEnabled === false && 'POS kapalı',
+      branch.callerPaused && 'Çağrı duraklatıldı',
+      branch.qrPaused && 'QR duraklatıldı',
+      ...issues.map(key => filters[key] + ' (' + counts[key] + ')'),
+    ].filter(Boolean).join(' · ');
+    return { branch, label, option, match: normalize(label), counts, issues };
+  });
+  const totals = keys.map(key => {
+    const affected = rows.filter(row => row.counts[key] > 0);
+    return { key, branches: affected.length, count: affected.reduce((sum, row) => sum + row.counts[key], 0) };
+  });
+  return { rows, totals, flagged: rows.filter(row => row.issues.length > 0).length };
+}
+
 export function AccountPosHealth({ accountId }: { accountId: string }) {
   const [opened, setOpened] = useState(false);
   const [selected, setSelected] = useState('');
+  const [term, setTerm] = useState('');
+  const [filter, setFilter] = useState<Filter | 'all'>('all');
   const query = usePlatformQuery<Snapshot>(['pos-health', accountId], '/platform/accounts/' + accountId + '/pos-health', opened);
-  const branches = query.data?.branches ?? [];
-  const branch = branches.find(b => b.branchId === selected) ?? (branches.length === 1 ? branches[0] : undefined);
+  // Keep account-wide counts independent of the visible list and never append
+  // device IDs, provider fields or payment data to the searchable text.
+  const { rows, totals, flagged } = useMemo(() => summarize(query.data?.branches ?? []), [query.data]);
+  const words = normalize(term.trim()).split(/\s+/);
+  const visible = rows.filter(row => (filter === 'all' || row.counts[filter] > 0) && words.every(word => row.match.includes(word)));
+  const hidden = flagged - visible.filter(row => row.issues.length > 0).length;
+  const selectedRow = visible.find(row => row.branch.branchId === selected) ?? (visible.length === 1 ? visible[0] : undefined);
+  const reset = () => { setFilter('all'); setTerm(''); setSelected(''); };
   return (
     <Stack spacing={1.5}>
       <Typography variant="body2" color="text.secondary">
@@ -209,14 +266,52 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
       {opened && query.isSuccess && !query.isFetching && (
         <>
           <Typography variant="body2">Kontrol zamanı · {stamp(query.data.checkedAt)} (cihaz saati)</Typography>
-          {branches.length === 0 ? <Typography>Raporlanacak şube yok.</Typography> : (
-            <TextField select label="Tanılama şubesi" value={branch?.branchId ?? ''} onChange={e => setSelected(e.target.value)}
-              slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-              <option disabled value="">Şube seçin</option>
-              {branches.map(b => <option key={b.branchId} value={b.branchId}>{b.businessName} · {b.name}</option>)}
-            </TextField>
-          )}
-          {branch && <BranchReport branch={branch} checkedAt={query.data.checkedAt} />}
+          {!rows.length ? <Typography>Raporlanacak şube yok.</Typography> : <>
+            <Typography variant="subtitle2" component="h3">
+              Hesap genelinde {rows.length} şube · {flagged} şubede bekleyen işlem veya hata kaydı
+            </Typography>
+            <Box role="group" aria-label="Şube filtreleri" sx={{ display: 'grid', gap: 1,
+              gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', md: 'repeat(3,minmax(0,1fr))' } }}>
+              <Button variant={filter === 'all' ? 'contained' : 'outlined'} aria-pressed={filter === 'all'}
+                onClick={() => setFilter('all')}>Tüm şubeler · {rows.length}</Button>
+              {totals.map(({ key, branches, count }) => (
+                <Button key={key} aria-pressed={filter === key} variant={filter === key ? 'contained' : 'outlined'}
+                  color={count > 0 ? 'warning' : 'inherit'} sx={{ flexDirection: 'column', gap: 0.5, lineHeight: 1.35, px: 1 }}
+                  onClick={() => setFilter(filter === key ? 'all' : key)}>
+                  <span>{filters[key]}</span>
+                  <Typography variant="caption" component="span">{branches} şube · {count} kayıt</Typography>
+                </Button>
+              ))}
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              Sayılar tüm hesaba aittir. Aynı şube birkaç grupta yer alabilir. Baskı hatalarına geçmiş işler, sürüm hatalarına eski raporlar da dahildir.
+            </Typography>
+            <Stack direction={{ xs: 'column', md: 'row' }} gap={1.5}>
+              <TextField type="search" size="small" label="İşletme veya şube ara" value={term}
+                onChange={e => setTerm(e.target.value)} sx={{ flex: 1, minWidth: 0 }} />
+              <TextField select size="small" label="Tanılama şubesi" value={selectedRow?.branch.branchId ?? ''}
+                disabled={!visible.length} onChange={e => setSelected(e.target.value)} sx={{ flex: 1.5, minWidth: 0 }}
+                slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
+                <option disabled value="">{visible.length ? 'Şube seçin' : 'Eşleşen şube yok'}</option>
+                {visible.map(row => <option key={row.branch.branchId} value={row.branch.branchId}>{row.option}</option>)}
+              </TextField>
+            </Stack>
+            <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1}>
+              <Typography role="status" variant="body2">
+                {visible.length ? visible.length + ' şube listelendi.' : 'Arama ve filtreye uyan şube yok.'}
+                {hidden > 0 && <Box component="span" sx={{ color: 'warning.main', fontWeight: 700 }}>
+                  {' '}{hidden} şubedeki bekleyen işlem veya hata kaydı filtre dışında.
+                </Box>}
+              </Typography>
+              {(filter !== 'all' || term) && <Button size="small" onClick={reset}>Filtreleri temizle</Button>}
+            </Stack>
+            {selectedRow && <>
+              <Typography variant="subtitle1" component="h3" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+                {selectedRow.label}
+              </Typography>
+              <BranchReport branch={selectedRow.branch} checkedAt={query.data.checkedAt} />
+            </>}
+          </>}
         </>
       )}
     </Stack>

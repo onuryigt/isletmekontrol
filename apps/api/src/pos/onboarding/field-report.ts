@@ -36,6 +36,23 @@ export async function fieldReport(tx:Tx,accountId:string,branchId:string) {
   const rows=await tx.$queryRaw<Result[]>`
     SELECT task AS key,status,revision,checked_at AS "checkedAt" FROM pos_field_checks
     WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid`;
+  return renderReport(rows);
+}
+
+export async function fieldReports(tx:Tx,accountId:string,branchIds:string[]) {
+  const rows=await tx.$queryRaw<(Result & {branchId:string})[]>`
+    SELECT branch_id AS "branchId",task AS key,status,revision,checked_at AS "checkedAt" FROM pos_field_checks
+    WHERE account_id=${accountId}::uuid AND branch_id=ANY(${branchIds}::uuid[])`;
+  const grouped = new Map<string, Result[]>();
+  for (const row of rows) {
+    const group = grouped.get(row.branchId) ?? [];
+    group.push(row);
+    grouped.set(row.branchId, group);
+  }
+  return new Map(branchIds.map(id => [id, renderReport(grouped.get(id) ?? [])]));
+}
+
+function renderReport(rows:Result[]) {
   return tasks.map(([key,title,required])=>{
     const r=rows.find(row=>row.key===key);
     return {key,title,required,status:r?.status??'pending',revision:r?.revision??0,checkedAt:r?.checkedAt??null};

@@ -88,6 +88,69 @@ bench('Şube modülleri ölçek ölçümü', () => {
         p95Ms: ms(timings[Math.ceil(samples * 0.95) - 1]),
       });
     }
+    // Dense policy scenario. Each wave contains three pairs of neighbouring
+    // terminals, an unrelated account and one deliberately forbidden read.
+    const parallel = 8;
+    const warmWaves = 2;
+    const waves = 30;
+    const otherApi = as(app, other.token, other.accountId);
+    const durations: number[] = [];
+    const waveDurations: number[] = [];
+    const counts = { allDisabled: 0, posEnabled: 0, otherTenant: 0, outsideScope: 0, outsideTenant: 0 };
+    for (let wave = 0; wave < warmWaves + waves; wave++) {
+      const offset = (wave * 6) % N;
+      const start = performance.now();
+      const responses = await Promise.all(Array.from({ length: parallel }, async (_, lane) => {
+        const second = lane === 6;
+        const denied = lane === 7;
+        const forbidden = denied && wave % 2 === 0;
+        const client = second ? otherApi : forbidden ? restricted : api;
+        const id = second || (denied && !forbidden) ? other.branchId : ids[(offset + lane) % N];
+        const begin = performance.now();
+        const response = await client.get(runtime(id)).expect(forbidden ? 403 : denied ? 404 : 200);
+        return { lane, id, second, denied, forbidden, response, elapsed: performance.now() - begin };
+      }));
+      const measured = wave >= warmWaves;
+      if (measured) waveDurations.push(performance.now() - start);
+      for (const { lane, id, second, denied, forbidden, response, elapsed } of responses) {
+        if (denied) {
+          for (const key of ['accountId', 'businessId', 'branchId', 'modules', 'capabilities', 'surfaces']) {
+            expect(response.body).not.toHaveProperty(key);
+          }
+          if (measured) counts[forbidden ? 'outsideScope' : 'outsideTenant']++;
+          continue;
+        }
+        const selling = !second && lane % 2 === 1;
+        const sales = selling || second;
+        expect(response.body).toMatchObject({
+          schemaVersion: 1, accountId: second ? other.accountId : accountId,
+          businessId: second ? other.businessId : businessId, branchId: id,
+          modules: { SALES: sales, POS: selling, POS_HUB: selling, AI: false },
+          capabilities: { sell: selling, pay: selling, reports: sales, manage: selling, deliver: false, setupAi: false },
+          surfaces: selling ? ['owner', 'waiter', 'cashier'] : second ? ['owner'] : [],
+          revision: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+        if (measured) {
+          durations.push(elapsed);
+          counts[second ? 'otherTenant' : selling ? 'posEnabled' : 'allDisabled']++;
+        }
+      }
+    }
+    expect(counts).toEqual({ allDisabled: 90, posEnabled: 90, otherTenant: 30, outsideScope: 15, outsideTenant: 15 });
+    function stats(values: number[]) {
+      const sorted = [...values].sort((a,b) => a-b);
+      const ms = (n: number) => Number(n.toFixed(2));
+      return {
+        n: sorted.length,
+        medianMs: ms((sorted[sorted.length/2 - 1] + sorted[sorted.length/2]) / 2),
+        p95Ms: ms(sorted[Math.ceil(sorted.length * 0.95) - 1]),
+        maxMs: ms(sorted[sorted.length - 1]),
+      };
+    }
+    const concurrent = {
+      parallel, warmWaves, waves, counts, successful: stats(durations), wave: stats(waveDurations),
+      requestsPerSecond: Number((parallel * waves * 1000 / waveDurations.reduce((a,b) => a + b, 0)).toFixed(2)),
+    };
     await restricted.get(runtime(branchId)).expect(200);
     await restricted.get(runtime(ids[1])).expect(403);
     await api.get(runtime(other.branchId)).expect(404);
@@ -101,7 +164,7 @@ bench('Şube modülleri ölçek ölçümü', () => {
     expect((await api.get(runtime(ids[3])).expect(200)).body.capabilities.sell).toBe(true);
     const postgres = (await db.query('SHOW server_version')).rows[0].server_version;
     console.info('BRANCH_RUNTIME_BENCH', JSON.stringify({
-      postgres, node: process.version, branches: N, maxKeys: MODULE_KEYS.length, concurrency: 1, warmups, results,
+      postgres, node: process.version, branches: N, maxKeys: MODULE_KEYS.length, concurrency: 1, warmups, results, concurrent,
     }));
   }, 180_000);
 });
