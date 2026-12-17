@@ -14,7 +14,7 @@ import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { MOVEMENT_TYPE_KEYS, MOVEMENT_TYPES, MovementType } from './stock';
-import { iso, requireAny, resolveRange, STOCK_READERS, unitMap, visibleBranches, warehousesOf } from './stock-common';
+import { iso, requireAny, resolveRange, stockReportDay, STOCK_READERS, unitMap, visibleBranches, warehousesOf } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
 import { ConsumptionQueryDto, UsageQueryDto } from './stock2.dto';
 
@@ -38,7 +38,7 @@ export class StockReportsService {
   private async scope(tx: Tx, access: Access, q: ConsumptionQueryDto) {
     const branches = await visibleBranches(tx, access, STOCK_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
     const warehouses = (await warehousesOf(tx, branches, { includeArchived: true })).filter((w) => !q.warehouseId || w.id === q.warehouseId);
-    const range = resolveRange(q.from, q.to, iso(new Date()), 30, 731);
+    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30, 731);
     const text = q.q?.trim() ? `%${q.q.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
     const filter = Prisma.sql`
       ${q.categoryId ? Prisma.sql`AND p."category_id" = ${q.categoryId}::uuid` : Prisma.empty}

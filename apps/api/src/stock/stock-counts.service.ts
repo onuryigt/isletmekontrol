@@ -22,7 +22,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } from './stock';
 import { countDiff } from './stock-calc';
-import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CreateCountsDto, ReasonDto } from './stock2.dto';
@@ -116,7 +116,7 @@ export class StockCountsService {
 
   private async listRows(tx: Tx, access: Access, q: CountQueryDto) {
     const branches = await visibleBranches(tx, access, COUNT_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-    const range = resolveRange(q.from, q.to, iso(new Date()), 30);
+    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
     const rows = await tx.stockCount.findMany({
       where: {
         branchId: { in: branches.map((b) => b.id) },

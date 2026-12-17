@@ -6,7 +6,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, convertUnitPrice, Dec, dec, num, UnitMismatchError } from './stock';
-import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
+import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
@@ -173,7 +173,7 @@ export class StockEntriesService {
 
   private async where(tx: Tx, access: Access, q: EntryQueryDto) {
     const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_ENTRY'], { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-    const range = resolveRange(q.from, q.to, iso(new Date()), 30);
+    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
     const text = q.q?.trim();
     const supplier = q.supplier?.trim();
     const entry: Prisma.StockEntryWhereInput = {

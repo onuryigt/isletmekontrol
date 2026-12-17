@@ -463,7 +463,7 @@ describe('yapay zekâ asistanı (deneme sağlayıcısı)', () => {
   it('ay dönünce kullanılmayan ücretsiz kredi düşer, yenisi yazılır', async () => {
     const { AiService } = await import('../src/ai/ai.service');
     const svc = app.get(AiService);
-    const next = new Date(Date.now() + 32 * 86_400_000);
+    const next = new Date(ist(istDay(32), '12:00'));
     const prevNow = svc.now;
     svc.now = () => next;
     try {
@@ -488,7 +488,7 @@ describe('yapay zekâ asistanı (deneme sağlayıcısı)', () => {
     const { AiService } = await import('../src/ai/ai.service');
     const svc = app.get(AiService);
     const prevNow = svc.now;
-    const next = new Date(Date.now() + 32 * 86_400_000);
+    const next = new Date(ist(istDay(32), '12:00'));
     svc.now = () => next;
     try {
       const weekStart = mondayOf(istDay(7));

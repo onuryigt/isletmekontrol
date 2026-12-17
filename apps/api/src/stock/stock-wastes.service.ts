@@ -8,7 +8,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { detectImage, maxPhotoBytes } from '../workforce/task-photo-storage';
 import { convertQuantity, dec, valueOf } from './stock';
-import { actorName, coveredBranch, coveredWarehouse, documentDay, ensureWasteReasons, iso, requireAny, resolveRange, StockBranch, unitMap, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, visibleBranches } from './stock-common';
 import { unitsFor } from './stock-entries.service';
 import { StockLedger } from './stock-ledger';
 import { StockPhotoStorage } from './stock-photo-storage';
@@ -129,7 +129,7 @@ export class StockWastesService {
 
   private async where(tx: Tx, access: Access, q: WasteQueryDto) {
     const branches = await visibleBranches(tx, access, WASTE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-    const range = resolveRange(q.from, q.to, iso(new Date()), 30);
+    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
     const text = q.q?.trim();
     const where: Prisma.StockWasteWhereInput = {
       branchId: { in: branches.map((b) => b.id) },

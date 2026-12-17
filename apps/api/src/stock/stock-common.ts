@@ -129,6 +129,12 @@ export function dbDay(value: string, label = 'Tarih'): Date {
 /** Şubenin bugünü. */
 export const todayIn = (tz: string, now = new Date()) => dayIn(now, tz);
 
+// Ortak raporun varsayılan üst sınırı, görünür şubelerde başlamış en son yerel gündür.
+export function stockReportDay(branches: readonly Pick<StockBranch, 'tz'>[], now = new Date()): string {
+  const days = [...new Set(branches.map(b => b.tz))].map(tz => todayIn(tz, now));
+  return days.sort().pop() ?? iso(now);
+}
+
 /** Belge tarihi: verilmezse şubenin bugünü; gelecekte olamaz, en çok 366 gün geriye. */
 export function documentDay(value: string | undefined, tz: string, now = new Date()): Date {
   const today = todayIn(tz, now);

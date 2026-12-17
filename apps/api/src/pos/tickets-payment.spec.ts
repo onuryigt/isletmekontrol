@@ -141,7 +141,9 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
     const { send, tx, terminal } = setup();
     const dto = { type: 'PAY', paymentMethodId: 'kart', mode: 'AMOUNT', amount: 500 } as const;
     await send(dto);
-    tx.posTicketEvent.findUnique.mockResolvedValue({ ticketId: 'adisyon' });
+    const event = tx.posTicketEvent.create.mock.calls.find(([e]) => e.data.type === 'PAY')?.[0];
+    expect(event).toBeDefined();
+    tx.posTicketEvent.findUnique.mockResolvedValue({ ...event?.data, ticketId: 'adisyon' });
     await expect(send(dto)).resolves.toMatchObject({ duplicate: true, ticket: { paidTotal: 500 } });
     expect(tx.posTicketEvent.findUnique).toHaveBeenLastCalledWith(expect.objectContaining({
       where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: command.clientOpId } },

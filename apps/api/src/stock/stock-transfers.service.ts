@@ -25,7 +25,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, convertUnitPrice, Dec, dec, nameKey, num, roundCost, UnitMismatchError, ZERO } from './stock';
 import { transferLineTotal, transferNo } from './stock-calc';
-import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
@@ -513,7 +513,7 @@ export class StockTransfersService {
   private async scope(tx: Tx, access: Access, q: TransferQueryDto) {
     const branches = await visibleBranches(tx, access, READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
     const ids = branches.map((b) => b.id);
-    const range = resolveRange(q.from, q.to, iso(new Date()), 30);
+    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
     const side = (dir: 'IN' | 'OUT'): Prisma.StockTransferWhereInput =>
       dir === 'OUT' ? { sourceBranchId: { in: ids }, ...(q.warehouseId ? { sourceWarehouseId: q.warehouseId } : {}) } : { targetBranchId: { in: ids }, ...(q.warehouseId ? { targetWarehouseId: q.warehouseId } : {}) };
     const text = q.q?.trim();

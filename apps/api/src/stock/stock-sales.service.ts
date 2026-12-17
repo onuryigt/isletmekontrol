@@ -22,7 +22,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { registerSalesHook } from '../sales/sales-hooks';
 import { Dec, valueOf, ZERO } from './stock';
 import { deductionDelta, RecipeShape, saleContentHash } from './stock-calc';
-import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, todayIn, visibleBranches } from './stock-common';
+import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, todayIn, visibleBranches } from './stock-common';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { itemsConsumption, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
@@ -463,7 +463,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     requireAny(access, ['STOCK_VIEW', 'STOCK_ADJUST']);
     return this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_ADJUST'], { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-      const range = resolveRange(q.from, q.to, iso(new Date()), 7, 366);
+      const range = resolveRange(q.from, q.to, stockReportDay(branches), 7, 366);
       const text = q.q?.trim();
       const where: Prisma.StockSaleSyncWhereInput = {
         branchId: { in: branches.map((b) => b.id) },

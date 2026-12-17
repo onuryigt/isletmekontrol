@@ -37,7 +37,7 @@ import {
   ensureWarehouses,
   iso,
   requireAny,
-  resolveRange,
+  resolveRange, stockReportDay,
   StockBranch,
   todayIn,
   unitMap,
@@ -299,7 +299,7 @@ export class StockLevelsService {
 
   private async movementWhere(tx: Tx, access: Access, q: MovementQueryDto) {
     const branches = await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-    const today = iso(new Date());
+    const today = stockReportDay(branches);
     const range = resolveRange(q.from, q.to, today, 30);
     const text = q.q?.trim();
     const where: Prisma.StockMovementWhereInput = {
@@ -553,7 +553,7 @@ export class StockLevelsService {
       await ensureWarehouses(tx, branches);
       const branchIds = branches.map((b) => b.id);
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
-      const today = iso(new Date());
+      const today = stockReportDay(branches);
       const todayDate = dbDay(today);
       const dow = (todayDate.getUTCDay() + 6) % 7; // Pazartesi = 0
       const weekStart = new Date(todayDate.getTime() - dow * 86_400_000);

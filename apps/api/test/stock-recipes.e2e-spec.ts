@@ -19,7 +19,7 @@ const DAY = 86_400_000;
 const istDay = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - back * DAY));
 /** Geçmiş bir günün öğle saati (UTC 09:00 = İstanbul 12:00). */
 const noonOf = (back: number) => {
-  const d = new Date(Date.now() - back * DAY);
+  const d = new Date(istDay(back) + 'T00:00:00Z');
   d.setUTCHours(9, 0, 0, 0);
   return d.toISOString();
 };
