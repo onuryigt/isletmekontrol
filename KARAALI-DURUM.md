@@ -4,12 +4,23 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [902c828 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/902c828) | Yazıcı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 902c828 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [244ff4a değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/244ff4a) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 244ff4a sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
-## Birim teslimleri
+## Yemek platformları · 244ff4a
+
+[Deneme adımları ve resmî kaynaklar](docs/yemek-deneme.md) · [Kod ve testler](https://github.com/onuryigt/isletmekontrol/commit/244ff4a)
+
+- **checkout_lab** Yemeksepeti mağaza ve restoran test süreçlerini ayırdı. Türkiye restoran erişimi için teyit gerekiyor.
+- **service_lab** GetirYemek yönlendirmesini ve Trendyol Go Yemek test hesabı sürecini doğruladı. Migros Yemek için açık test belgesi doğrulanamadı.
+- **split_lab** yerel sağlayıcıyla mutfak kaydının eksik kaldığını buldu ve düzeltti. Kabulde tek kayıt, iptalde aynı kaydın kapanması ve zamanlı gönderim sınandı.
+- **Sürüm kontrolü** Zamanlayıcıya ödeme ve iade yetkisi verilmeden derleme tamamlandı. Paket servis ve örnek mali cihaz için 34/34 PostgreSQL testi geçti. Bu sayı önceki çalıştırmaları içermez. [Kasa ekranı testi](scripts/pos-acceptance.cjs) dört yerel kanalda birer örnek sipariş aldı.
+
+Hiçbir sağlayıcıya sipariş gönderilmedi. Resmî test hesabı, platformdan gelen bildirim ve sahadaki cihaz testleri bekliyor. GoPOS aktif kalacak.
+
+## Önceki birim teslimleri · 902c828
 
 Bu turda dört görevli yapay zekâ alt ajanı çalıştı. Görevlerini bitirdiler. Aşağıdaki sorumluluklar proje içindeki görev dağılımını gösterir. Şube veya sağlayıcı adına onay verilmedi.
 
