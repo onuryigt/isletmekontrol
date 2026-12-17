@@ -9,7 +9,7 @@ jest.setTimeout(120_000);
 type Action = 'run' | 'stagePassed' | 'stageFailed' | 'reset';
 type Check = { key: string; title: string; passed: boolean };
 type Channel = {
-  platform: string; label: string; enabled: boolean; revision: number;
+  platform: string; label: string; enabled: boolean; revision: number; localOnly?: boolean;
   checks: Check[]; localAt: string | null;
   stage: 'pending' | 'passed' | 'failed'; stageAt: string | null;
   field: 'pending' | 'unused' | 'passed' | 'failed'; fieldAt: string | null;
@@ -212,5 +212,53 @@ describe('Yemek kanalları test merkezi', () => {
       const now=await current('TRENDYOL');
       expect(now).toMatchObject({stage:'pending',field:'pending',revision:local.revision});
     } finally { process.env=savedEnv; }
+  });
+
+  it.each([
+    { POS_DEMO: 'local', POS_MAC_DEMO: '0' },
+    { POS_DEMO: '', POS_MAC_DEMO: '1' },
+  ])('yerel denemede resmî onayları gizler ve yeni onay almaz ($POS_DEMO, Mac $POS_MAC_DEMO)', async mode => {
+    const savedEnv = process.env;
+    const legacyKey = 'GETIR';
+    try {
+      process.env = { ...savedEnv, POS_DEMO: '', POS_MAC_DEMO: '0' };
+      const verified = await save(await save(await current(legacyKey), 'run'), 'stagePassed');
+      await saveField(await fieldRow(legacyKey), 'passed');
+      const legacy = await current(legacyKey);
+      expect(legacy).toMatchObject({
+        stage: 'passed', stageAt: expect.any(String), field: 'passed', fieldAt: expect.any(String),
+      });
+
+      process.env = { ...savedEnv, ...mode };
+      const demo = await read();
+      expect(demo.channels.map(row => row.platform).sort()).toEqual(platforms);
+      for (const row of demo.channels) expect(row.localOnly).toBe(true);
+      const masked = channel(demo, legacyKey);
+      expect(masked).toMatchObject({
+        revision: verified.revision, localAt: verified.localAt,
+        stage: 'pending', stageAt: null, field: 'pending', fieldAt: null,
+      });
+      const field = await fieldRow(legacyKey);
+      expect(field).toMatchObject({ status: 'pending', checkedAt: null, stagePassed: false });
+      await saveField(field, 'passed', 400);
+      await put(masked, 'stagePassed').expect(400);
+      expect(await current(legacyKey)).toEqual(masked);
+
+      process.env = { ...savedEnv, POS_DEMO: '', POS_MAC_DEMO: '0' };
+      expect(await current(legacyKey)).toEqual(legacy);
+      process.env = { ...savedEnv, ...mode };
+      for (const platform of platforms) {
+        const local = await save(await current(platform), 'run');
+        expect(local).toMatchObject({ localOnly: true, localAt: expect.any(String), stage: 'pending', field: 'pending' });
+        expect(local.checks.length).toBeGreaterThan(0);
+        expect(local.checks.every(check => check.passed)).toBe(true);
+        await put(local, 'stagePassed').expect(400);
+        await saveField(await fieldRow(platform), 'passed', 400);
+        const failed = await save(local, 'stageFailed');
+        expect(failed).toMatchObject({ localOnly: true, stage: 'failed', stageAt: expect.any(String), field: 'pending' });
+      }
+    } finally {
+      process.env = savedEnv;
+    }
   });
 });

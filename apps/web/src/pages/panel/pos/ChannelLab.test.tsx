@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { ChannelLab } from './ChannelLab';
@@ -27,7 +27,7 @@ function setup() {
     <ChannelLab branch={{ id, name: id, businessName: 'Test', businessId: 'f' }} />
   </QueryClientProvider>;
   const ui = render(node('b'));
-  return { change: (id: string) => ui.rerender(node(id)), invalidate };
+  return { client, change: (id: string) => ui.rerender(node(id)), invalidate };
 }
 
 beforeEach(() => {
@@ -174,5 +174,47 @@ describe('Test bağlantısı durumu', () => {
     setup();
     expect(await screen.findByText(/Mağaza erişimi henüz doğrulanmadı/)).toBeVisible();
     expect(screen.queryByText('Test paketini oku')).toBeNull();
+  });
+});
+
+describe('Yerel deneme modu', () => {
+  function localReport(localOnly: boolean, failed = false) {
+    const base = report();
+    return { ...base, channels: base.channels.map(row => ({
+      ...row, revision: failed ? 2 : 1, localAt: at, checks: [{ key: 'tgo_package', title: 'Test paketi', passed: true }],
+      localOnly, stage: failed ? 'failed' : 'pending', stageAt: failed ? at : null,
+      ...(row.platform === 'GETIR' && { tgoConfigured: !localOnly, tgoAccess: localOnly ? 'LOCAL_ONLY' : 'READY' }),
+    })) };
+  }
+  it.each([['GETIR', /GetirYemek/], ['MIGROS', /Migros Yemek/]] as const)(
+    '%s kanalında resmî başarı verilemez, sorun bildirilebilir', async (platform, label) => {
+      api.get.mockResolvedValue(localReport(true));
+      api.put.mockResolvedValue(localReport(true, true));
+      setup();
+      fireEvent.click(await screen.findByRole('button', { name: label }));
+      expect(screen.getByText(/Yerel deneme modunda resmî test başarısı kaydedilemez/)).toBeVisible();
+      expect(screen.queryByText('Başarılı bildir')).toBeNull();
+      expect(screen.queryByText('Test paketini oku')).toBeNull();
+      fireEvent.click(button('Sorun bildir'));
+      expect(button('Sonucu kaydet')).toBeDisabled();
+      fireEvent.click(screen.getByRole('checkbox', { name: /sorun tespit ettim/ }));
+      fireEvent.click(button('Sonucu kaydet'));
+      expect(api.put).toHaveBeenCalledWith(path, { action: 'stageFailed', platform, revision: 1 });
+      expect(await screen.findByText('Sorun var')).toBeVisible();
+    });
+
+  it.each([/GetirYemek/, /Migros Yemek/])('yerel moda geçişte %s için açık başarı teyidini düşürür', async label => {
+    api.get.mockResolvedValue(localReport(false));
+    const { client } = setup();
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    fireEvent.click(button('Başarılı bildir'));
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(button('Sonucu kaydet')).toBeEnabled();
+    act(() => { client.setQueryData(['channel-lab', 'a', 'b', 'u', false], localReport(true)); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Başarılı bildir')).toBeNull();
+    fireEvent.click(button('Sorun bildir'));
+    expect(button('Sonucu kaydet')).toBeDisabled();
+    expect(api.put).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,4 @@
+import { localChannelLab } from './channel-mode';
 import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
 import { IsIn, IsInt, IsString, Matches, Max, Min } from 'class-validator';
 import type { Scope } from './drivers';
@@ -26,7 +27,7 @@ type AccessCheck = { state:'READY'; selected:Binding } |
 
 // Do not export bindings or details about other tenants to the setup panel.
 function inspectBinding(scope:Scope, env:NodeJS.ProcessEnv):AccessCheck {
-  if (env.POS_DEMO==='local' || env.POS_MAC_DEMO==='1') return {state:'LOCAL_ONLY'};
+  if (localChannelLab(env)) return {state:'LOCAL_ONLY'};
   if (env.NODE_ENV==='production' || env.TGO_STAGE_READ!=='1') return {state:'DISABLED'};
   try {
     const rows:Binding[] = JSON.parse(env.TGO_STAGE_BINDINGS ?? '[]');

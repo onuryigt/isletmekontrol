@@ -1,3 +1,4 @@
+import { localChannelLab } from '../delivery/channel-mode';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { IsIn, IsInt, Max, Min } from 'class-validator';
 import type { Access } from '../../access/access';
@@ -22,6 +23,7 @@ type Row = {
 };
 
 export async function channelReport(tx:Tx, access:Access, id:string, decision?:ChannelDecision) {
+  const localOnly = localChannelLab();
   const scope = await adminScope(tx,access,id);
   const {accountId,branchId} = scope;
   // Share the branch lock with connection changes and field approval.
@@ -35,6 +37,8 @@ export async function channelReport(tx:Tx, access:Access, id:string, decision?:C
     const current = saved.get(platform);
     if ((current?.revision ?? 0) !== revision)
       throw new ConflictException('Test sonucu değişti. Son durumu yenileyin.');
+    if (action==='stagePassed' && localOnly)
+      throw new BadRequestException('Yerel deneme paketinde resmî test başarısı kaydedilemez.');
     const stage = action==='stagePassed' ? 'passed' : action==='stageFailed' ? 'failed' : 'pending';
     const checks = action==='run' ? await runChannelLab(platform) : action==='reset' ? [] : current?.checks ?? [];
     if (stage!=='pending' && ((['GETIR','TRENDYOL'].includes(platform) && !checks.some(c=>c.key==='tgo_package')) || !current?.localAt || !checks.length || !checks.every(c=>c.passed)))
@@ -57,9 +61,10 @@ export async function channelReport(tx:Tx, access:Access, id:string, decision?:C
     const r = saved.get(platform);
     const f = fields.find(row=>row.key===platform);
     const isTgo = platform==='GETIR'||platform==='TRENDYOL';
-    return {platform,tgoConfigured:isTgo && accessState==='READY',...(isTgo ? {tgoAccess:accessState} : {}),
+    const hiddenPass = localOnly && r?.stage==='passed';
+    return {platform,localOnly,tgoConfigured:isTgo && accessState==='READY',...(isTgo ? {tgoAccess:accessState} : {}),
       label:platform==='GETIR'?'GetirYemek':LABELS[platform],enabled:!!cfg.platforms[platform]?.enabled,
-      revision:r?.revision??0,checks:r?.checks??[],localAt:r?.localAt??null,stage:r?.stage??'pending',
-      stageAt:r?.stageAt??null,field:f?.status??'pending',fieldAt:f?.checkedAt??null};
+      revision:r?.revision??0,checks:r?.checks??[],localAt:r?.localAt??null,stage:hiddenPass?'pending':r?.stage??'pending',
+      stageAt:hiddenPass?null:r?.stageAt??null,field:f?.status??'pending',fieldAt:f?.checkedAt??null};
   })};
 }

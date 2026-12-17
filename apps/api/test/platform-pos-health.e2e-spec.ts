@@ -108,6 +108,15 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     }
     expect(JSON.stringify(branches)).not.toContain('private-');
     expect(JSON.stringify(branches)).not.toContain(other.branchId);
+    const original = process.env;
+    try {
+      process.env = { ...original, POS_DEMO: 'local' };
+      expect((await read(other.accountId))[0].channelLabs).toContainEqual(expect.objectContaining({
+        platform: 'GETIR', passed: 1, stage: 'pending', stageAt: null,
+      }));
+      expect((await read(accountId)).find((b: any) => b.branchId === branchId).channelLabs)
+        .toContainEqual(expect.objectContaining({ platform: 'GETIR', stage: 'failed' }));
+    } finally { process.env = original; }
     expect((await read(other.accountId))[0].channelLabs).toContainEqual(expect.objectContaining({ platform: 'GETIR', stage: 'passed' }));
   });
 

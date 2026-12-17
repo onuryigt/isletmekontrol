@@ -1,3 +1,4 @@
+import { acceptsStagePass } from '../pos/delivery/channel-mode';
 import { Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe } from '@nestjs/common';
 
 import { terminalQueue } from '../pos/terminal-queue';
@@ -175,7 +176,7 @@ async function diagnostics(tx: Tx, accountId: string) {
         const row = byChannel.get(branchId + ':' + platform);
         const localAt = row?.localAt && row.localAt <= now && row.total > 0 ? row.localAt : null;
         const stageAt = localAt && row?.stageAt && row.stageAt >= localAt && row.stageAt <= now &&
-          row.passed === row.total && (row.stage === 'passed' || row.stage === 'failed') ? row.stageAt : null;
+          row.passed === row.total && (acceptsStagePass(row.stage) || row.stage === 'failed') ? row.stageAt : null;
         return {
           platform, total: localAt ? row!.total : 0, passed: localAt ? row!.passed : 0, localAt,
           stage: stageAt ? row!.stage : 'pending', stageAt,

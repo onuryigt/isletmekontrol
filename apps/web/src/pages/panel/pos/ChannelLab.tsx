@@ -4,7 +4,7 @@ import {
 } from '@mui/material';
 import { TgoStage, type TgoAccess } from './TgoStage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { Loading } from '../../../components/common';
 import { fmtDateTime } from '../../../lib/format';
@@ -21,7 +21,7 @@ const labels = { pending: 'Bekliyor', unused: 'Kullanılmıyor', passed: 'Başar
 type Status = keyof typeof labels;
 type Action = 'run' | 'stagePassed' | 'stageFailed' | 'reset';
 type Channel = {
-  tgoConfigured?: boolean; tgoAccess?: TgoAccess; platform: string; label: string; enabled: boolean; revision: number;
+  localOnly?: boolean; tgoConfigured?: boolean; tgoAccess?: TgoAccess; platform: string; label: string; enabled: boolean; revision: number;
   checks: { key: string; title: string; passed: boolean }[];
   localAt: string | null; stage: Exclude<Status, 'unused'>; stageAt: string | null;
   field: Status; fieldAt: string | null;
@@ -30,6 +30,7 @@ type Report = { branchId: string; channels: Channel[] };
 type Props = { branch: PosUnitBranch };
 const dated = (value: unknown) => value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 const text = (s: unknown) => typeof s === 'string' && !!s.trim();
+const localMode = (c: Channel) => c.localOnly === true || c.tgoAccess === 'LOCAL_ONLY';
 const localPassed = (c: Channel) => !!c.localAt && !!c.checks.length && c.checks.every(check => check.passed);
 
 function valid(report: Report | undefined, branch: string): report is Report {
@@ -37,6 +38,7 @@ function valid(report: Report | undefined, branch: string): report is Report {
   const seen = new Set<string>();
   return report.channels.every(c => {
     if (!c || !text(c.platform) || seen.has(c.platform) || !text(c.label) || typeof c.enabled !== 'boolean' ||
+        (c.localOnly !== undefined && typeof c.localOnly !== 'boolean') ||
         !Number.isSafeInteger(c.revision) || c.revision < 0 || !Array.isArray(c.checks) ||
         !c.checks.every(x => x && text(x.key) && text(x.title) && typeof x.passed === 'boolean') ||
         new Set(c.checks.map(x => x.key)).size !== c.checks.length ||
@@ -76,6 +78,11 @@ function Lab({ branch }: Props) {
   const disabled = busy || query.isFetching;
   const refresh = <Button disabled={disabled} onClick={() => { warn(''); void query.refetch(); }}>Kanalları yenile</Button>;
   const report = query.data;
+  const blockedPrompt = prompt?.action === 'stagePassed' && Array.isArray(report?.channels) && report.channels.some(c =>
+    c?.platform === prompt.channel.platform && localMode(c));
+  useEffect(() => {
+    if (blockedPrompt) { ask(null); check(false); }
+  }, [blockedPrompt]);
   if (query.isPending) return <Loading />;
   if (query.isError || !valid(report, branch.id))
     return <Alert severity="warning" action={refresh}>Entegrasyon testleri okunamadı.</Alert>;
@@ -84,13 +91,16 @@ function Lab({ branch }: Props) {
   const row = channels.find(c => c.platform === platform) ?? channels[0];
   const outdated = ['GETIR','TRENDYOL'].includes(row.platform) && !!row.localAt && (row.tgoConfigured !== undefined || row.tgoAccess !== undefined) &&
     !row.checks.some(c=>c.key==='tgo_package');
+  const localOnly = localMode(row);
+  const hideStage = localOnly && row.stage === 'passed';
   const passed = !outdated && localPassed(row);
   const stageAction = prompt?.action === 'stagePassed' || prompt?.action === 'stageFailed';
   const hasResults = !!row.localAt || row.stage !== 'pending' || row.field !== 'pending';
   const close = () => { ask(null); check(false); };
   const fieldKey = ['field-trials', accountId, branch.id];
   async function save(action: Action) {
-    if (view || disabled || saving.current || (action.startsWith('stage') && (!passed || !checked))) return;
+    if (view || disabled || saving.current || (action === 'stagePassed' && localOnly) ||
+        (action.startsWith('stage') && (!passed || !checked || prompt?.channel !== row || cache.getQueryData(queryKey) !== report))) return;
     saving.current = true;
     setBusy(true);
     warn('');
@@ -158,9 +168,10 @@ function Lab({ branch }: Props) {
         </Stack>}
       </Stack>
       <Stack gap={1}>
-        <Result title="2. Resmî test" status={row.stage} at={row.stageAt} />
+        <Result title="2. Resmî test" status={hideStage ? 'pending' : row.stage} at={hideStage ? null : row.stageAt} />
         <Typography variant="body2" color="text.secondary">
-          {passed ? 'Sağlayıcının test ortamında işlemleri kontrol edin. Sonucu buraya elle kaydedin.' : 'Önce tüm yerel kontrolleri geçin.'}
+          {localOnly ? 'Yerel deneme modunda resmî test başarısı kaydedilemez. Sağlayıcı testleri için ayrı bir test ortamı kullanın.' :
+            passed ? 'Sağlayıcının test ortamında işlemleri kontrol edin. Sonucu buraya elle kaydedin.' : 'Önce tüm yerel kontrolleri geçin.'}
         </Typography>
         <details>
           <summary style={{cursor:'pointer',paddingBlock:10}}>Test erişimi ve kontrol adımları</summary>
@@ -171,11 +182,11 @@ function Lab({ branch }: Props) {
             Test paketi sorgusu yalnızca yetkili test mağazasından okuma yapar. Canlı anahtar veya müşteri bilgisi kullanmayın.
           </Typography>
         </details>
-        {(row.tgoAccess !== undefined || (passed && !view)) && (row.platform === 'GETIR' || row.platform === 'TRENDYOL') &&
+        {!localOnly && (row.tgoAccess !== undefined || (passed && !view)) && (row.platform === 'GETIR' || row.platform === 'TRENDYOL') &&
           <TgoStage key={[branch.id,row.platform,row.revision].join(':')} branchId={branch.id} platform={row.platform}
             revision={row.revision} configured={row.tgoConfigured === true} access={row.tgoAccess} localPassed={passed} />}
         {!view && passed && <Stack direction="row" gap={1} flexWrap="wrap">
-          <Button variant="outlined" disabled={disabled || row.stage === 'passed'} onClick={() => ask({ action: 'stagePassed', channel: row })}>Başarılı bildir</Button>
+          {!localOnly && <Button variant="outlined" disabled={disabled || row.stage === 'passed'} onClick={() => ask({ action: 'stagePassed', channel: row })}>Başarılı bildir</Button>}
           <Button variant="outlined" color="error" disabled={disabled || row.stage === 'failed'} onClick={() => ask({ action: 'stageFailed', channel: row })}>Sorun bildir</Button>
         </Stack>}
       </Stack>
@@ -188,14 +199,14 @@ function Lab({ branch }: Props) {
           }}>Şube saha testlerine git</Button>
       </Stack>
     </Stack>
-    {prompt && !view && <Dialog open aria-labelledby="channel-confirm-title" onClose={close} maxWidth="xs" fullWidth>
+    {prompt && !view && !blockedPrompt && !(localOnly && prompt.action === 'stagePassed') && <Dialog open aria-labelledby="channel-confirm-title" onClose={close} maxWidth="xs" fullWidth>
       <DialogTitle id="channel-confirm-title">{row.label} · {stageAction ? 'Resmî test sonucu' : prompt.action === 'run' ? 'Yerel testi tekrarla' : 'Sonuçları sıfırla'}</DialogTitle>
       <DialogContent>
         {prompt.channel !== row ? <Alert severity="warning">Kanal değişti. Güncel sonuçları kontrol edin.</Alert> :
           stageAction ? <Stack gap={1}>
             {row.field !== 'pending' && <Alert severity="warning">Önceki saha onayı kaldırılacak. Açık arızalar korunur.</Alert>}
             <FormControlLabel sx={{ alignItems: 'flex-start' }} control={<Checkbox checked={checked} onChange={e => check(e.target.checked)} />}
-            label={'Sağlayıcının test ortamında sipariş, kabul, iptal ve tekrarlanan bildirimleri kontrol ettim. ' +
+            label={localOnly ? 'Bu kanalın testinde sorun tespit ettim.' : 'Sağlayıcının test ortamında sipariş, kabul, iptal ve tekrarlanan bildirimleri kontrol ettim. ' +
               (prompt.action === 'stagePassed' ? 'Tümü başarılı.' : 'Sorun tespit ettim.')} /></Stack> :
             <Typography>Bu kanalın önceki resmî test ve saha onayları sıfırlanacak. Devam etmek istiyor musunuz?</Typography>}
       </DialogContent>

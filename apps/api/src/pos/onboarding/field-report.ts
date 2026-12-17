@@ -1,3 +1,4 @@
+import { acceptsStagePass } from '../delivery/channel-mode';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { IsIn, IsInt, Max, Min } from 'class-validator';
 import type { Access } from '../../access/access';
@@ -59,9 +60,9 @@ function renderReport(rows:Result[]) {
   return tasks.map(([key,title,required])=>{
     const r=rows.find(row=>row.key===key);
     const channel=marketplaces.includes(key);
-    const status=channel && r?.status==='passed' && r.stage!=='passed' ? 'pending' as const : r?.status??'pending';
+    const status=channel && r?.status==='passed' && !acceptsStagePass(r.stage) ? 'pending' as const : r?.status??'pending';
     return {key,title,required,status,revision:r?.revision??0,checkedAt:status==='pending'?null:r?.checkedAt??null,
-      ...(channel?{stagePassed:r?.stage==='passed'}:{})};
+      ...(channel?{stagePassed:acceptsStagePass(r?.stage)}:{})};
   });
 }
 
@@ -87,7 +88,7 @@ export async function recordField(tx:Tx,access:Access,id:string,dto:FieldDecisio
           ON (l.account_id,l.branch_id,l.platform)=(f.account_id,f.branch_id,f.task)
         WHERE f.account_id=${accountId}::uuid AND f.branch_id=${branchId}::uuid AND f.task=${key}`;
       if ((row?.revision??0)!==revision) throw new ConflictException('Saha sonucu değişti. Listeyi yenileyin.');
-      if (!activeTask(key,cfg) || row?.stage!=='passed')
+      if (!activeTask(key,cfg) || !acceptsStagePass(row?.stage))
         throw new BadRequestException('Önce kanalı açın ve entegrasyon test merkezinde yerel ve resmî testleri tamamlayın.');
     }
   }

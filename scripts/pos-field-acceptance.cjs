@@ -52,14 +52,17 @@ async function run() {
       const row = report.channels.find(c=>c.platform===response.request().postDataJSON().platform);
       assert(row.checks.length===(['GETIR','TRENDYOL'].includes(row.platform)?12:8) && row.checks.every(c=>c.passed));
       assert(row.stage==='pending' && row.field==='pending' && !row.enabled);
+      assert.equal(row.localOnly,true);
       if (['GETIR','TRENDYOL'].includes(row.platform)) {
         assert.equal(row.tgoAccess,'LOCAL_ONLY');
         assert.equal(row.tgoConfigured,false);
-        await page.getByText(/Bu ortamda yalnızca yerel kontroller çalışır/).waitFor();
         assert.equal(await page.getByRole('button',{name:'Test paketini oku'}).count(),0);
       } else assert.equal(row.tgoAccess,undefined);
+      await page.getByText(/Yerel deneme modunda resmî test başarısı kaydedilemez/).waitFor();
       seen.add(row.platform);
       await button('Yeniden çalıştır').waitFor();
+      assert.equal(await button('Başarılı bildir').count(),0);
+      await button('Sorun bildir').waitFor();
     }
     assert.equal(seen.size,4);
     console.log('Dört kanalda 40 yerel kontrol geçti, resmî test ve saha onayları bekliyor');
@@ -86,6 +89,8 @@ async function run() {
     await page.getByText('1 sorun',{exact:true}).waitFor();
     await page.reload();
     await button('Yeniden çalıştır').waitFor();
+    assert.equal(await button('Başarılı bildir').count(),0);
+    await button('Sorun bildir').waitFor();
     await page.getByText('1 sorun',{exact:true}).waitFor();
     console.log('Mobil ve masaüstü yerleşimi, şube kaydı ve yenileme geçti');
     await visit('/panel/kasa-merkezi?sekme=ajan&sube='+a.branchId);
