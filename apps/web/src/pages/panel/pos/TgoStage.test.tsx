@@ -141,3 +141,62 @@ describe('Test mağazası erişim tanısı', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('Test mağazasında sipariş numarasıyla sorgu', () => {
+  const orderMode = () => screen.getByRole('radio', { name: 'Sipariş numarası' });
+  const packageMode = () => screen.getByRole('radio', { name: 'Paket kimliği' });
+  const orderInput = () => screen.getByRole('textbox', { name: 'Test sipariş numarası' });
+  const enter = (value: string) => fireEvent.change(orderInput(), { target: { value } });
+
+  it.each(['0', '00001234567890123456'])('başındaki sıfırları koruyarak yalnızca sipariş numarasını gönderir %s', async orderNumber => {
+    render(<TgoStage {...props} />);
+    expect(packageMode()).toBeChecked();
+    fill();
+    fireEvent.click(orderMode());
+    expect(orderInput()).toHaveValue('');
+    expect(orderInput()).toHaveAttribute('inputmode', 'numeric');
+    expect(screen.getByText(/son 15 dakikada güncellenen/)).toHaveTextContent(/50 kayıt.*paket kimliğini/);
+    enter(orderNumber);
+    fireEvent.click(button());
+    expect(orderInput()).toHaveValue('');
+    expect(post.mock.calls).toEqual([['/pos/onboarding/b/channel-lab/tgo-read', { platform: 'TRENDYOL', revision: 3, orderNumber }]]);
+    expect(await screen.findByRole('status')).toHaveTextContent('Hazırlanıyor');
+    fireEvent.click(packageMode());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(input()).toHaveValue('');
+  });
+
+  it('boşluk, işaret, harf, uzun veya ASCII dışı rakamları kabul etmez', () => {
+    render(<TgoStage {...props} />);
+    fireEvent.click(orderMode());
+    for (const value of ['', ' 1', '1 ', '1 2', '+1', '-1', '1.1', '1e2', '١٢', '３', 'a', '1'.repeat(21)]) {
+      enter(value);
+      expect(button()).toBeDisabled();
+    }
+    enter('123');
+    fireEvent.paste(orderInput(), { clipboardData: { getData: () => '12\n34' } });
+    expect(orderInput()).toHaveValue('');
+    expect(button()).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Tek bir sipariş numarası');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('okurken yöntem değişimini kilitler, eksik sonuçta paket kimliğine yönlendirir ve geçişte uyarıyı temizler', async () => {
+    let reject!: (reason: unknown) => void;
+    post.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    render(<TgoStage {...props} platform="GETIR" />);
+    fireEvent.click(orderMode());
+    enter('001234');
+    fireEvent.click(button());
+    expect(orderMode()).toBeDisabled();
+    expect(packageMode()).toBeDisabled();
+    expect(orderInput()).toBeDisabled();
+    await act(async () => reject({ code: 'TGO_WINDOW', message: 'private-provider-data' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/50 kayıt.*Paket kimliğiyle/);
+    expect(document.body).not.toHaveTextContent('private-provider-data');
+    fireEvent.click(packageMode());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(input()).toHaveValue('');
+    expect(post.mock.calls).toEqual([['/pos/onboarding/b/channel-lab/tgo-read', { platform: 'GETIR', revision: 3, orderNumber: '001234' }]]);
+  });
+});

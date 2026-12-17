@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
 import { useRef, useState, type FormEvent } from 'react';
 import { fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
@@ -17,13 +17,14 @@ type Props = {
   access?: TgoAccess; localPassed?: boolean;
 };
 const readErrors = {
+  TGO_WINDOW: 'Son 15 dakikanın sonuçları eksik veya 50 kayıt sınırı aşıldı. Paket kimliğiyle tekrar deneyin.',
   TGO_AUTH: 'Test mağazası erişimi reddedildi. Teknik destekten test hesabının yetkilerini ve IP iznini kontrol etmesini isteyin.',
-  TGO_NOT_FOUND: 'Test paketi bulunamadı. Kimliğin seçili mağazaya ve kanala ait olduğunu kontrol edin.',
+  TGO_NOT_FOUND: 'Test paketi bulunamadı. Seçili mağazayı, kanalı ve girdiğiniz bilgiyi kontrol edin.',
   TGO_LIMIT: 'Sorgu sınırına ulaşıldı. Bir süre bekleyip yeniden deneyin.',
   TGO_UNAVAILABLE: 'Test hizmetine ulaşılamadı. Biraz sonra yeniden deneyin.',
-  TGO_MISMATCH: 'Paket bilgileri beklenen kayıtla uyuşmuyor. Şubeyi, kanalı ve test paket kimliğini kontrol edin.',
+  TGO_MISMATCH: 'Paket bilgileri beklenen kayıtla uyuşmuyor. Şubeyi, kanalı ve girdiğiniz bilgiyi kontrol edin.',
 };
-const fallback = 'Test paketi doğrulanamadı. Kanalı ve paket kimliğini kontrol edip kanal listesini yenileyin.';
+const fallback = 'Test paketi doğrulanamadı. Kanalı ve girdiğiniz bilgiyi kontrol edip kanal listesini yenileyin.';
 function readError(response: unknown) {
   const code = response && typeof response === 'object' && 'code' in response ? response.code : undefined;
   return typeof code === 'string' && Object.hasOwn(readErrors, code) ? readErrors[code as keyof typeof readErrors] : fallback;
@@ -77,24 +78,29 @@ export function TgoStage(props: Props) {
 function ReadForm(props: Props) {
   const { api, view } = useSession();
   const { branchId, platform, revision } = props;
-  const [packageId, setPackageId] = useState('');
+  const [byOrder, setByOrder] = useState(false);
+  const [identifier, setIdentifier] = useState('');
   const [result, setResult] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const valid = /^[a-zA-Z0-9]{64}$/.test(packageId);
+  const valid = byOrder ? /^[0-9]{1,20}$/.test(identifier) : /^[a-zA-Z0-9]{64}$/.test(identifier);
+
+  function edit(value: string) {
+    setIdentifier(value);
+    setResult(null);
+    setError('');
+  }
 
   async function read(event: FormEvent) {
     event.preventDefault();
     if (lock.current || view || !valid) return;
     lock.current = true;
     setBusy(true);
-    setPackageId('');
-    setResult(null);
-    setError('');
+    edit('');
     try {
       const response = await api.post<unknown>('/pos/onboarding/' + encodeURIComponent(branchId) + '/channel-lab/tgo-read',
-        { platform, revision, packageId });
+        { platform, revision, [byOrder ? 'orderNumber' : 'packageId']: identifier });
       const parsed = summary(response, props);
       if (parsed) setResult(parsed);
       else setError(readError(response));
@@ -112,12 +118,34 @@ function ReadForm(props: Props) {
     <Typography variant="body2" color="text.secondary">
       Yalnızca test mağazası sorgulanır. Canlı sisteme istek gönderilmez. Bu okuma resmî onay yerine geçmez.
     </Typography>
+    <RadioGroup row aria-label="Test paketi arama yöntemi" value={byOrder ? 'order' : 'package'}
+      onChange={(_, value) => {
+        if (lock.current) return;
+        setByOrder(value === 'order');
+        edit('');
+      }}>
+      <FormControlLabel value="package" control={<Radio />} disabled={busy} label="Paket kimliği" />
+      <FormControlLabel value="order" control={<Radio />} disabled={busy} label="Sipariş numarası" />
+    </RadioGroup>
+    {byOrder && <Typography variant="body2">
+      Yalnızca test mağazasında son 15 dakikada güncellenen siparişler aranır. En fazla 50 kayıt taranır.
+      Daha eski siparişler için veya bu sınır aşılırsa paket kimliğini kullanın.
+    </Typography>}
     <Stack component="form" onSubmit={read} autoComplete="off" direction={{ xs: 'column', sm: 'row' }}
       alignItems={{ sm: 'flex-start' }} gap={1}>
-      <TextField fullWidth label="Test paket kimliği" value={packageId} disabled={busy}
-        slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off' } }}
-        error={!!packageId && !valid} helperText="Test mağazasındaki 64 karakterlik kimliği girin. Yalnızca A–Z, a–z ve 0–9 kullanın."
-        onChange={e => { setPackageId(e.target.value); setResult(null); setError(''); }} />
+      <TextField fullWidth label={byOrder ? 'Test sipariş numarası' : 'Test paket kimliği'} value={identifier} disabled={busy}
+        slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off', inputMode: byOrder ? 'numeric' : 'text' } }}
+        error={!!identifier && !valid} helperText={byOrder ? '1–20 rakam girin (0–9). Baştaki sıfırları koruyun, boşluk eklemeyin.' :
+          'Test mağazasındaki 64 karakterlik kimliği girin. Yalnızca A–Z, a–z ve 0–9 kullanın.'}
+        onPaste={e => {
+          // A single-line input silently removes newlines, potentially changing the order number.
+          if (byOrder && /[\r\n]/.test(e.clipboardData.getData('text'))) {
+            e.preventDefault();
+            edit('');
+            setError('Tek bir sipariş numarası yapıştırın. Satır sonlarını kaldırın.');
+          }
+        }}
+        onChange={e => edit(e.target.value)} />
       <Button type="submit" variant="outlined" disabled={!valid || busy} sx={{ flexShrink: 0, minHeight: 48 }}>
         {busy ? 'Okunuyor…' : 'Test paketini oku'}
       </Button>

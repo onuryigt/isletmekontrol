@@ -86,3 +86,39 @@ describe('TGO test mağazası',()=>{
     expect(hasTgoStage({...scope,accountId:'else'},env)).toBe(false);
   });
 });
+
+describe('TGO sipariş numarasıyla test paketi',()=>{
+  const lookup:TgoRead={platform:'GETIR',revision:3,orderNumber:'0012345678'};
+  const record={...sample,orderNumber:lookup.orderNumber,packageModificationDate:Date.now()};
+  const page={page:0,size:50,totalPages:1,totalCount:1,content:[record]};
+  it('yalnız tek mağazada son 15 dakikayı bir kez sorar, sipariş numarasını sağlayıcı URL’sine eklemez',async()=>{
+    const request=jest.fn(async (_url:string|URL|Request,_init?:RequestInit)=>Response.json(page));
+    const result=await readTgoStage(scope,lookup,env,request);
+    expect(result).toEqual({branchId:'b',platform:'GETIR',revision:3,status:'Created',units:2,total:25050,payment:'ONLINE',courier:'PLATFORM'});
+    expect(request).toHaveBeenCalledTimes(1);
+    const [url,init]=request.mock.calls[0];
+    const parsed=new URL(String(url));
+    expect(parsed.origin+parsed.pathname).toBe('https://stageapi.tgoapis.com/integrator/order/meal/suppliers/15/packages');
+    const params=Object.fromEntries(parsed.searchParams);
+    expect(params).toEqual({storeId:'153',packageModificationStartDate:expect.any(String),
+      packageModificationEndDate:expect.any(String),page:'0',size:'50'});
+    expect(Number(params.packageModificationEndDate)-Number(params.packageModificationStartDate)).toBe(900000);
+    expect(init).toMatchObject({method:'GET',redirect:'error',cache:'no-store'});
+  });
+  it.each([{}, {orderNumber:'123 '}, {orderNumber:'-1'}, {orderNumber:'0'.repeat(21)}, {orderNumber:'123',packageId:sample.id}])(
+    'eksik veya belirsiz numarayı ağdan önce reddeder %#',async fields=>{
+      const request=jest.fn();
+      await expect(readTgoStage(scope,{platform:'GETIR',revision:3,...fields},env,request)).rejects.toMatchObject({status:400});
+      expect(request).not.toHaveBeenCalled();
+    });
+  it.each([
+    [{...page,totalCount:51,totalPages:2},'TGO_WINDOW'],
+    [{...page,content:[{...record,orderNumber:'12345678'}]},'TGO_NOT_FOUND'],
+    [{...page,content:[{...record,appName:'TrendyolGo'}]},'TGO_MISMATCH'],
+    [{...page,content:[{...record,totalPrice:1}]},'TGO_MISMATCH'],
+  ] as const)('kapsamı veya içeriği doğrulanamayan listede özet üretmez %#',async (data,code)=>{
+    const failure=await readTgoStage(scope,lookup,env,async()=>Response.json(data)).catch(e=>e);
+    expect(failure.getResponse().code).toBe(code);
+    expect(JSON.stringify(failure)).not.toContain('private');
+  });
+});

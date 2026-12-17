@@ -204,6 +204,16 @@ describe('Yemek kanalları test merkezi', () => {
       expect(result.body).toEqual({platform:'TRENDYOL',branchId:a.branchId,revision:local.revision,
         total:25050,units:2,payment:'ONLINE',courier:'PLATFORM',status:'Created'});
       expect(network).toHaveBeenCalledTimes(1);
+      const lookup={platform:dto.platform,revision:dto.revision,orderNumber:'0012345678'};
+      await a.api.post(path).send({...lookup,packageId:pkg.id}).expect(400);
+      expect(network).toHaveBeenCalledTimes(1);
+      network.mockResolvedValueOnce(Response.json({
+        page:0,size:50,totalCount:1,totalPages:1,content:[{...pkg,appName:'TrendyolGo',
+          supplierId:15,orderNumber:lookup.orderNumber,packageModificationDate:Date.now(),address:'hidden'}],
+      }));
+      const identified=await a.api.post(path).send(lookup).expect(200);
+      expect(identified.body).toEqual(result.body);
+      expect(network).toHaveBeenCalledTimes(2);
       network.mockResolvedValueOnce(Response.json({secret:'never-return-this'},{status:403}));
       const denial=await a.api.post(path).send(dto).expect(502);
       expect(denial.body.code).toBe('TGO_AUTH');

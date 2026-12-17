@@ -1,13 +1,17 @@
+import { selectTestOrder } from './tgo-window';
 import { localChannelLab } from './channel-mode';
-import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
-import { IsIn, IsInt, IsString, Matches, Max, Min } from 'class-validator';
+import { BadGatewayException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { IsIn, IsInt, IsString, Matches, Max, Min, ValidateIf } from 'class-validator';
 import type { Scope } from './drivers';
 import { parseTgoPackage } from './tgo-package';
 
 export class TgoRead {
   @IsIn(['TRENDYOL','GETIR']) platform!: 'TRENDYOL'|'GETIR';
   @IsInt() @Min(1) @Max(2147483646) revision!: number;
-  @IsString() @Matches(/^[a-zA-Z0-9]{64}$/) packageId!: string;
+  @ValidateIf(o=>o.orderNumber===undefined || o.packageId!==undefined)
+  @IsString() @Matches(/^[a-zA-Z0-9]{64}$/) packageId?: string;
+  @ValidateIf(o=>o.packageId===undefined || o.orderNumber!==undefined)
+  @IsString() @Matches(/^[0-9]{1,20}$/) orderNumber?: string;
 }
 
 type Binding = Scope & {
@@ -51,6 +55,7 @@ function binding(scope:Scope, env:NodeJS.ProcessEnv) {
 }
 
 const stageErrors = {
+  TGO_WINDOW: 'Liste eksik veya tek sayfaya sığmıyor. Paket kimliğiyle sorgulayın.',
   TGO_AUTH: 'Test mağazası erişimini ve çıkış IP yetkisini kontrol edin.',
   TGO_NOT_FOUND: 'Test paketi bulunamadı. Paket kimliğini ve seçili mağazayı kontrol edin.',
   TGO_LIMIT: 'Sorgu sınırına ulaşıldı. Bir süre bekleyip tekrar deneyin.',
@@ -85,10 +90,19 @@ async function readJson(res:Response) {
 export async function readTgoStage(scope:Scope,dto:TgoRead,env=process.env,transport=fetch) {
   const b=binding(scope,env);
   if (!b) throw new ServiceUnavailableException('Test mağazası bağlantısı tanımlanmadı.');
-  if (!/^[a-zA-Z0-9]{64}$/.test(dto.packageId)) throw stageFailure('TGO_MISMATCH');
+  const { orderNumber, packageId } = dto;
+  if ((orderNumber===undefined)===(packageId===undefined) ||
+      (orderNumber!==undefined && (typeof orderNumber!=='string' || !/^[0-9]{1,20}$/.test(orderNumber))) ||
+      (packageId!==undefined && (typeof packageId!=='string' || !/^[a-zA-Z0-9]{64}$/.test(packageId))))
+    throw new BadRequestException('Yalnız bir test paket kimliği veya sipariş numarası girin.');
+  const until=Date.now(), from=until-15*60_000;
+  const path=orderNumber===undefined ? '/'+packageId : '?'+new URLSearchParams({
+    storeId:b.storeId, packageModificationStartDate:String(from), packageModificationEndDate:String(until),
+    page:'0', size:'50',
+  });
   let res: Response;
   try {
-    const url='https://stageapi.tgoapis.com/integrator/order/meal/suppliers/'+b.supplierId+'/packages/'+dto.packageId;
+    const url='https://stageapi.tgoapis.com/integrator/order/meal/suppliers/'+b.supplierId+'/packages'+path;
     res=await transport(url,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),headers:{
       Accept:'application/json',Authorization:'Basic '+Buffer.from(b.key+':'+b.secret).toString('base64'),
       'User-Agent':b.supplierId+' - '+b.agent,'x-agentname':b.agent,'x-executor-user':b.executor,
@@ -104,15 +118,30 @@ export async function readTgoStage(scope:Scope,dto:TgoRead,env=process.env,trans
     if (res.status === 408 || res.status >= 500) throw stageFailure('TGO_UNAVAILABLE');
     throw stageFailure('TGO_MISMATCH');
   }
+  let raw;
+  try { raw=await readJson(res); }
+  catch (error) { throw stageFailure(error instanceof InterruptedRead ? 'TGO_UNAVAILABLE' : 'TGO_MISMATCH'); }
   try {
-    const raw=await readJson(res);
-    const data=Array.isArray(raw?.content) && raw.content.length===1 && raw.totalCount===1 ? raw.content[0] : raw;
-    if (data?.testPackage!==true || data.id!==dto.packageId || ![b.supplierId,Number(b.supplierId)].includes(data.supplierId) ||
-        !(dto.platform==='GETIR' ? data.appName==='Galaxy' : dto.platform==='TRENDYOL' && ['TrendyolGo','Trendyol'].includes(data.appName))) throw Error();
+    let data: unknown;
+    if (orderNumber!==undefined) {
+      try {
+        data=selectTestOrder(raw,{supplierId:b.supplierId,storeId:b.storeId,orderNumber,from,until});
+      } catch (error) {
+        if (error instanceof Error && (error.message==='TGO_WINDOW' || error.message==='TGO_NOT_FOUND'))
+          throw stageFailure(error.message);
+        throw error;
+      }
+    } else {
+      data=Array.isArray(raw?.content) && raw.content.length===1 && raw.totalCount===1 ? raw.content[0] : raw;
+    }
+    const item=data as Record<string, unknown> | null;
+    if (item?.testPackage!==true || (packageId!==undefined && item.id!==packageId) || (item.supplierId!==b.supplierId && item.supplierId!==Number(b.supplierId)) ||
+        !(dto.platform==='GETIR' ? item.appName==='Galaxy' : dto.platform==='TRENDYOL' && (item.appName==='TrendyolGo'||item.appName==='Trendyol'))) throw Error();
     const parsed=parseTgoPackage(data,b.storeId);
     return {branchId:scope.branchId,platform:dto.platform,revision:dto.revision,status:parsed.status,
       units:parsed.lines.reduce((sum,l)=>sum+l.quantity,0),total:parsed.total,payment:parsed.payment,courier:parsed.courier};
   } catch (error) {
-    throw stageFailure(error instanceof InterruptedRead ? 'TGO_UNAVAILABLE' : 'TGO_MISMATCH');
+    if (error instanceof BadGatewayException) throw error;
+    throw stageFailure('TGO_MISMATCH');
   }
 }
