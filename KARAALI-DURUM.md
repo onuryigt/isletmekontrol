@@ -4,7 +4,7 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [611a834 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/611a834) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Kod ve otomasyon | [dc1ed5f değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/dc1ed5f) | Dört yerel yemek kanalı ve mutfak testleri geçti |
 | Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 611a834 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
@@ -19,6 +19,14 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Yetkili test sunucusunda sipariş numarasıyla sorgu · dc1ed5f
+
+[İşletme adımları ve resmî belgeler](docs/tgo-test.md) · [Liste denetimleri](apps/api/src/pos/delivery/tgo-window.spec.ts) · [Panel denemeleri](apps/web/src/pages/panel/pos/TgoStage.test.tsx)
+
+- **Trendyol ve Getir** · Test siparişi oluşturulunca dönen sipariş numarasıyla sorgu seçeneği eklendi. Tek test mağazasında son 15 dakikada güncellenen en fazla 50 kayıt incelenir. Tam liste alınamazsa paket kimliği kullanılmalıdır. Aynı numara iki kez bulunursa veya mağaza uyuşmazsa özet gösterilmez.
+- **Ekip ve kanıt** · card_lab sayfa ve şube doğrulamasını, service_lab formu ve arama yönteminin değişmesini sınadı. Örnek sağlayıcı yanıtıyla iki arama aynı özeti verdi. Onay durumu değişmedi. Seçili 417 API birim, 87 PostgreSQL ve 314 web testi geçti. Toplam 818.
+- **Sınır** · Değişiklik test dalında. Sunucuya dağıtılmadı. Yerel masaüstü paketleri 611a834 sürümünde kaldı. Bu paketlerde sağlayıcı sorgusu kapalıdır. Test hesabı, mağaza ve IP yetkisiyle gerçek yanıtın doğrulanması bekliyor. GoPOS aktarımı başlatılmadı.
 
 ### Yerel paketlerde yanlış onayı önleme · 611a834
 
