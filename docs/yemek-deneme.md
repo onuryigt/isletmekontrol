@@ -2,6 +2,8 @@
 
 ## Entegrasyon test merkezi
 
+Trendyol Yemek ve GetirYemek için 12, diğer iki kanal için 8 yerel kontrol var. [Test mağazası sorgusu ve erişim adımları](tgo-test.md) ayrı test sunucusuna yöneliktir.
+
 **Firma denemesi** açıldıktan sonra aynı tarayıcıdan [Kasa provası](http://127.0.0.1:35190/panel/satis-ekrani/kurulum?adim=prova) sayfasına gidin. Adres yalnız kendi bilgisayarınızdaki Firma uygulaması açıkken çalışır. Panelde **Kurulum ve test → Paket ve kurye** bölümünde de aynı merkez var. Şubeyi kontrol edin.
 
 1. Yemek kanalını seçin. Kapalı kanalda da **Yerel testi çalıştır** kullanılabilir. Kanal kendiliğinden açılmaz. Örnek ürün kodu ve not, eksik eşleme, kabul, ret, iptal, teslim, tekrar ve çakışan bildirim kontrollerini inceleyin. Bu adım gerçek mağazanın ürünlerini veya bağlantısını sınamaz.
@@ -28,7 +30,7 @@ Dört seçenek aynı yerel simülatörü kullanır. Bu prova platformların mesa
 | Kanal | Doğrulanan bilgi | Sıradaki işlem |
 |---|---|---|
 | Trendyol Go Yemek | [Test hesabı ve IP yetkisi](https://developers.tgoapps.com/docs/canli-test-ortam-bilgileri/index.html) canlıdan ayrı. [Sipariş oluşturma](https://developers.tgoapps.com/docs/trendyol-go-yemek-entegrasyonu/siparis-entegrasyonu/ymk-test-siparisi-olusturma/index.html) ve [webhook testi](https://developers.tgoapps.com/docs/trendyol-go-yemek-entegrasyonu/webhook-entegrasyonu/servisler/ymk-webhook-test-siparisi-olusturma/index.html) belgelenmiş. | 0850 210 75 55 üzerinden satıcı bildirimi açarak test hesabı ve test sunucusunun çıkış IP'si için yetki isteyin. Yalnız stage kullanın. |
-| GetirYemek | [Geliştirici portalı](https://developers.getir.com/) yeni API başvurularını kapatıp Uber Eats Trendyol Go'ya yönlendiriyor. | GetirYemek siparişlerinin hangi test mağazası ve kanal kimliğiyle geleceğini ayrıca teyit edin. |
+| GetirYemek | [Geliştirici portalı](https://developers.getir.com/) yeni API başvurularını kapatıp Uber Eats Trendyol Go'ya yönlendiriyor. | GetirYemek için Galaxy uygulamasını seçin ve test mağazasını doğrulayın. |
 | Yemeksepeti | [Açık mağaza belgeleri](https://developer.yemeksepeti.com/en/documentation/introduction) restoranları ayrı portala yönlendiriyor. [Delivery Hero](https://developers.deliveryhero.com/documentation/pos.html#integration-process) test işletmesi bilgilerini yerel temsilcinin verdiğini açıklıyor. | Türkiye restoran erişimini ve [POS üzerinden kabul ve ret yetkisini](https://developers.deliveryhero.com/documentation/pos.html#direct-flow) temsilciden doğrulayın. |
 | Migros Yemek | Herkese açık resmî restoran test ortamı doğrulanamadı. | Entegrasyon ekibinden test restoranı ve sertifikasyon koşullarını isteyin. |
 

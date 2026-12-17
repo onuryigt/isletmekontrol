@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [712d058 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/712d058) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 712d058 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [2354d3c değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/2354d3c) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 2354d3c sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -15,10 +15,22 @@
 
 | Kanal | Yerel örnek | Resmî ortam | Karaali saha | Açık iş |
 |---|---|---|---|---|
-| Trendyol Yemek | 8/8 geçti | Bekliyor | Bekliyor | Öncelikli. Ayrı test hesabı, çıkış IP yetkisi ve sipariş entegrasyonu |
-| GetirYemek | 8/8 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
+| Trendyol Yemek | 12/12 geçti | Bekliyor | Bekliyor | Öncelikli. Ayrı test hesabı, çıkış IP yetkisi ve sipariş entegrasyonu |
+| GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Test mağazası · 2354d3c
+
+[Trendyol Go ve GetirYemek test adımları](docs/tgo-test.md) · [Kod](https://github.com/onuryigt/isletmekontrol/commit/2354d3c)
+
+Şube yöneticisi için test paketini okuma, satıcı ve mağaza eşleşmesi, Galaxy ile TrendyolGo ayrımı ve sipariş özetini gösterme eklendi. Yerel paketlerde dış istek kapalı. Sağlayıcı erişimi doğrulanmadı. Onay ve iptal gibi durum değişiklikleri şu an yalnızca yerel istek taslağı olarak sınandı. Gerçek satış, mutfak veya ödeme kaydı açılmadı.
+
+- checkout_lab paket ve tutarı, service_lab kabul, teslim ve iptali, split_lab örnek sipariş gövdesini, card_lab şube ekranını sınadı.
+- 142 API birim testi, 40 PostgreSQL testi ve 66 panel testi geçti. Önceki sürümle ortak testler tekrar sayılmadı. Dış istek sınamalarında sahte yanıt kullanıldı.
+- Sıradaki doğrulama yetkili test sunucusundan iki kanalı ayrı ayrı okumak. Resmî test mağazası ve çıkış IP yetkisi bekleniyor. Sipariş yazma, sağlayıcıdan iptal alma, çevrim dışı kurtarma ve mutabakat sınamaları açık.
+
+### Önceki sürüm · 712d058
 
 [Kurulum ve test adımları](docs/yemek-deneme.md) · [Kaynak kodu](https://github.com/onuryigt/isletmekontrol/commit/712d058)
 
