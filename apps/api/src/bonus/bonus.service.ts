@@ -580,29 +580,36 @@ export class BonusService {
   private async loadSales(tx: Tx, branchIds: string[], from: Date, to: Date, items: boolean, payments = false): Promise<SaleFact[]> {
     if (branchIds.length === 0) return [];
     const saleWhere: Prisma.SaleWhereInput = { branchId: { in: branchIds }, soldAt: { gte: from, lt: to }, status: 'COMPLETED' };
-    const [rows, itemRows, paymentRows] = await Promise.all([
-      tx.sale.findMany({
-        where: saleWhere,
-        select: { id: true, branchId: true, soldAt: true, type: true, total: true, staffMembershipId: true },
-      }),
-      items
-        ? tx.saleItem.findMany({
-            // İkram satırı satış değildir: adet ve ürün hedeflerine yazılmaz (38. aşama).
-            where: { sale: { is: saleWhere }, treat: false },
-            select: { saleId: true, name: true, productCode: true, quantity: true, total: true, staffMembershipId: true, category: true, ourCategory: { select: { name: true } } },
-          })
-        : Promise.resolve([]),
-      // Ödeme tipi hedefi (38. aşama): yalnızca geçen ödemeler bu tabloda durur.
-      payments ? tx.salePayment.findMany({ where: { sale: { is: saleWhere } }, select: { saleId: true, method: true, amount: true } }) : Promise.resolve([]),
-    ]);
+    const rows = await tx.sale.findMany({
+      where: saleWhere,
+      select: { id: true, branchId: true, soldAt: true, type: true, total: true, staffMembershipId: true },
+    });
+    // Keep relationship lookups bounded even when a weekly plan covers thousands of receipts.
     const paidBySale = new Map<string, { method: string; amount: number }[]>();
-    for (const pay of paymentRows) paidBySale.set(pay.saleId, [...(paidBySale.get(pay.saleId) ?? []), { method: pay.method, amount: pay.amount }]);
     const bySale = new Map<string, SaleFact['items']>();
-    for (const i of itemRows) {
-      const list = bySale.get(i.saleId) ?? [];
-      const categories = [i.category, i.ourCategory?.name].filter((c): c is string => !!c);
-      list.push({ name: i.name, code: i.productCode, quantity: Number(i.quantity), total: i.total, staffId: i.staffMembershipId, categories });
-      bySale.set(i.saleId, list);
+    const batchSize = 500;
+    for (let offset = 0; (items || payments) && offset < rows.length; offset += batchSize) {
+      const saleId = { in: rows.slice(offset, offset + batchSize).map(row => row.id) };
+      if (items) {
+        const lines = await tx.saleItem.findMany({
+          where: { saleId, treat: false },
+          select: { saleId: true, name: true, productCode: true, quantity: true, total: true, staffMembershipId: true, category: true, ourCategory: { select: { name: true } } },
+        });
+        for (const i of lines) {
+          const list = bySale.get(i.saleId) ?? [];
+          const categories = [i.category, i.ourCategory?.name].filter((c): c is string => !!c);
+          list.push({ name: i.name, code: i.productCode, quantity: Number(i.quantity), total: i.total, staffId: i.staffMembershipId, categories });
+          bySale.set(i.saleId, list);
+        }
+      }
+      if (payments) {
+        const paid = await tx.salePayment.findMany({ where: { saleId }, select: { saleId: true, method: true, amount: true } });
+        for (const pay of paid) {
+          const list = paidBySale.get(pay.saleId) ?? [];
+          list.push({ method: pay.method, amount: pay.amount });
+          paidBySale.set(pay.saleId, list);
+        }
+      }
     }
     return rows.map((r) => ({
       branchId: r.branchId,

@@ -39,6 +39,10 @@ jobs:
       - if: matrix.suite != 'unit'
         run: npm run test:db -w apps/api -- --shard=${{ matrix.suite }}
   web:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [build, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,9 +51,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck -w apps/web
-      - run: npm test -w apps/web
-      - run: npm run build -w apps/web
+      - if: matrix.suite == 'build'
+        run: npm run typecheck -w apps/web && npm run build -w apps/web
+      - if: matrix.suite != 'build'
+        run: npm test -w apps/web -- --shard=${{ matrix.suite }}
   mobile:
     runs-on: ubuntu-latest
     defaults:
