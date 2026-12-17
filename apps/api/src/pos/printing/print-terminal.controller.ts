@@ -11,7 +11,8 @@ import { PosAuthService } from '../pos-auth.service';
 import { PosDeviceService } from './device.service';
 import { DeviceCommandDto, DrawerLogQueryDto, DrawerOpenDto, DrawerPaymentDto } from './drawer.dto';
 import { PosDrawerService } from './drawer.service';
-import { PrintRequestDto, RerouteDto } from './print-terminal.dto';
+import { PrintRequestDto } from './print-terminal.dto';
+import { PrintReviewDto, AdminRerouteDto } from './printers.dto';
 import { PosPrintTerminalService } from './print-terminal.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -49,16 +50,16 @@ export class PosPrintTerminalController {
 
   @Post('print/jobs/:id/retry')
   @HttpCode(200)
-  async retry(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
+  async retry(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: PrintReviewDto) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
-    return this.print.retry(ctx, id);
+    return this.print.retry(ctx, id, dto?.expectedRevision);
   }
 
   @Post('print/jobs/:id/reroute')
   @HttpCode(200)
-  async reroute(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: RerouteDto) {
+  async reroute(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: AdminRerouteDto) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
-    return this.print.reroute(ctx, id, dto.printerId);
+    return this.print.reroute(ctx, id, dto.printerId, dto.expectedRevision);
   }
 
   /** Çekmeceyi elle aç (POS_CASH_DRAWER; satışsız açılış kayıtlı). */

@@ -14,7 +14,3 @@ export class PrintRequestDto {
   @IsOptional() @IsString() @MaxLength(2000) message?: string;
   @IsOptional() @IsUUID() tableId?: string;
 }
-
-export class RerouteDto {
-  @IsUUID() printerId!: string;
-}

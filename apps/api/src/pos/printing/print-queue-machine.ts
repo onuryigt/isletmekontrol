@@ -330,6 +330,8 @@ export function transition(s: JobState, e: QueueEvent): Transition {
       const next: JobState = {
         ...s,
         status: 'PENDING',
+        errorCode: null,
+        error: null,
         nextAttemptAt: null,
         failStreak: 0,
         maxAttempts: Math.max(s.maxAttempts, s.attempts + Math.max(1, e.extraAttempts)),

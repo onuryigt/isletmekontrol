@@ -235,12 +235,22 @@ Uygulamada kesinleşenler:
 - İşlerin `dedupeKey`'i `req:<clientRequestId>` (birden çok iş açan istekte
   sonrakiler `req:<id>:2`, `req:<id>:3` …).
 - Yanıt (POST ve GET aynı): `{ clientRequestId, status, errorCode, error,
-  noBridge, duplicate, jobs: [{ id, kind, status, retrying, printerId,
+  noBridge, duplicate, jobs: [{ id, revision, kind, status, retrying, printerId,
   printerName, attempts, errorCode, error, nextAttemptAt, … }] }`. `status`
   işlerden tek durum: herhangi biri FAILED → `FAILED`; hepsi basıldı →
   `PRINTED`; hepsi iptal → `CANCELLED`; bekleyen varsa `PENDING`; yoksa `DISPATCHED`.
-- Terminalden elle: `POST /pos/print/jobs/:id/retry`,
-  `POST /pos/print/jobs/:id/reroute { printerId }` (personel oturumu, aynı şube).
+- Aynı şubedeki personel terminali `POST /pos/print/jobs/:id/retry` için
+  `{ expectedRevision }`, `POST /pos/print/jobs/:id/reroute` için
+  `{ printerId, expectedRevision }` gönderir. Paneldeki tekrar, aktarım ve iptal
+  işlemlerinde de sürüm zorunludur. İstemci gördüğü işin `revision` değerini
+  aynen kullanır. Eski terminal ve panel sürümlerini sunucuyla birlikte güncelleyin.
+- Sunucu şube kontrolünden sonra kilitli satırın sürümünü karşılaştırır.
+  Eksik veya eski sürümde `409 POS_PRINT_CHANGED` döner. Güncel durumu
+  yeniden okuyun. Yeni sürümle kendiliğinden tekrar göndermeyin.
+- Otomatik tekrar bekleyen işte `409 POS_PRINT_RETRYING` yeniden denemeyi ve
+  yazıcı değişikliğini durdurur. Teslim belirsizse yazıcıyı ve köprüyü kontrol
+  edin. Bu koruma aynı kuyruk işi içindir. Bilerek yeni bir fiş oluşturmak
+  ayrı bir işlemdir.
 
 ## 4. Cihaz köprüsü sözleşmesi
 

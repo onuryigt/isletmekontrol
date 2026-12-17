@@ -2,6 +2,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ApiError } from '../../../api/client';
 import { ErrorAlert } from '../../../components/common';
 import type { Ticket, TicketCommand } from '../../../lib/pos';
 import type { PosSettingsValues } from '../../../lib/posFloor';
@@ -17,7 +18,7 @@ interface Status {
   billPrinterId?: string; paymentDrawerEnabled?: boolean; warnings: string[]; indicator: Record<string, { label: string }>; printerMessages: boolean; scaleEnabled: boolean; canOpenDrawer: boolean;
 }
 interface Call { id: string; status: string; tableId: string; tableName: string; kindLabel: string }
-interface Failure { id: string; printerName: string; errorCode: string; error: string }
+interface Failure { id: string; revision?: string; retrying?: boolean; printerName: string; errorCode: string; error: string }
 interface Course { number: number; name: string; status: string; pending: number; ready: boolean; unskipUntil?: string }
 export interface Summary {
   ticketId: string; splitSetComponents?: boolean; courseNames: string[]; coursesEnabled: boolean; callNumberMode: string; callNumber?: string;
@@ -192,12 +193,36 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
   const [error, fail] = useState<unknown>();
   const [notice, tell] = useState('');
   const now = useClock();
-  const print = summary?.print;
+  const print = ticket && summary?.ticketId === ticket.id ? summary.print : undefined;
+  const actionLock = useRef(false);
+  const [handled, markHandled] = useState(() => new Map<string, string>());
+  const hasRevision = (f: Failure) => typeof f.revision === 'string' && f.revision.length > 0 &&
+    f.revision.length <= 150 && f.revision === f.revision.trim();
+  const blocked = (f: Failure) => disabled || busy || f.retrying === true || f.errorCode === 'DELIVERY_UNKNOWN' ||
+    !hasRevision(f) || handled.get(f.id) === f.revision;
   const printers = status?.printers.filter(p => p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
   async function act(run: () => Promise<unknown>, text = 'Kaydedildi.') {
-    if (busy) return;
+    if (busy || actionLock.current) return;
+    actionLock.current = true;
     block(true); fail(undefined); tell('');
-    try { await run(); tell(text); refresh(); } catch (err) { fail(err); } finally { block(false); }
+    try { await run(); tell(text); refresh(); } catch (err) { fail(err); } finally { actionLock.current = false; block(false); }
+  }
+  function recoverPrint(f: Failure, action: 'retry' | 'reroute') {
+    const expectedRevision = f.revision;
+    if (!expectedRevision || blocked(f) || (action === 'reroute' && !printerId)) return;
+    const remember = () => markHandled(old => new Map(old).set(f.id, expectedRevision));
+    void act(async () => {
+      try {
+        await api.kitchenPost('print/jobs/' + f.id + '/' + action,
+          action === 'retry' ? { expectedRevision } : { expectedRevision, printerId });
+        remember();
+      } catch (err) {
+        if (!(err instanceof ApiError) || err.status !== 409) throw err;
+        remember();
+        refresh();
+        throw new ApiError(409, 'Baskı durumu değişti. İşlem tekrarlanmadı. Güncel fişi ve yazıcı çıktısını kontrol edin.');
+      }
+    }, 'Baskı isteği kuyruğa alındı.');
   }
   const command = (cmd: TicketCommand) => act(async () => { await send(cmd); select([]); });
   const lineIds = selected.filter(id => summary?.lines.some(l => l.lineId === id));
@@ -222,7 +247,7 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
     <Row>
       {print && <small>Bekliyor {print.pending} · Basıldı {print.printed} · Hata {print.failed}</small>}
       {(print?.noBridge || !!status?.warnings.length) && <strong role="alert">{print?.noBridge ? 'Köprü yok · Mutfağa gitmedi' : status?.warnings[0]}</strong>}
-      {print?.failures.map(f => <strong key={f.id}>{f.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · ' + f.printerName : f.errorCode}</strong>)}
+      {print?.failures.map(f => <strong key={f.id}>{f.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · ' + f.printerName : f.retrying ? 'Otomatik baskı tekrarı bekleniyor · ' + f.printerName : f.errorCode}</strong>)}
       {!ticket?.tableId && summary?.courses.filter(c => c.ready).map(c => <strong key={c.number}>{c.name} hazır</strong>)}
     </Row>
     {!open && <><ErrorAlert error={error} />{notice && <Alert onClose={() => tell('')}>{notice}</Alert>}</>}
@@ -280,9 +305,13 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
           <Button disabled={busy || !printerId} onClick={() => request('TEST')}>Yazıcıyı dene</Button>
         </Row>
         {print?.failures.map(f => <Row key={f.id}>{f.printerName} · {f.errorCode} {f.error}
-          {f.errorCode === 'DELIVERY_UNKNOWN' ? <strong role="alert">Teslim belirsiz. Tekrar basmadan önce yazıcıyı ve köprüyü kontrol edin.</strong> : <>
-          <Button disabled={busy} onClick={() => act(() => api.kitchenPost('print/jobs/' + f.id + '/retry'))}>Yeniden dene</Button>
-          <Button disabled={busy || !printerId} onClick={() => act(() => api.kitchenPost('print/jobs/' + f.id + '/reroute', { printerId }))}>Seçilen yazıcıya gönder</Button></>}
+          {f.errorCode === 'DELIVERY_UNKNOWN' ? <strong role="alert">Teslim belirsiz. Tekrar basmadan önce yazıcıyı ve köprüyü kontrol edin.</strong> :
+          f.retrying ? <strong role="status">Baskı otomatik olarak yeniden denenecek. Yazıcı çıktısını kontrol edin.</strong> : <>
+          {!hasRevision(f) && <Alert severity="warning" action={<Button disabled={busy} onClick={refresh}>Fişleri yenile</Button>}>
+            Baskı kaydının sürümü eksik. Yeniden göndermeden önce fişleri yenileyin.
+          </Alert>}
+          <Button disabled={blocked(f)} onClick={() => recoverPrint(f, 'retry')}>Yeniden dene</Button>
+          <Button disabled={blocked(f) || !printerId} onClick={() => recoverPrint(f, 'reroute')}>Seçilen yazıcıya gönder</Button></>}
         </Row>)}
         {status?.printerMessages && <Row>
           <NoteKeyboard value={message} onChange={value => write([...value].slice(0, 200).join(''))} label="Yazıcıya mesaj" maxLength={200} disabled={busy}>

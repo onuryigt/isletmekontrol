@@ -7,19 +7,40 @@ import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
-import { createPosApi, newOpId, type PosApi } from '../posApi';
+import { createPosApi, newOpId, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
 import { Snapshots } from './snapshots';
-import { remainingPaymentId, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
+import { remainingPaymentId, type OpStatus, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
 type LostPayment = { opId: string; ticketId: string; label: string; at: string; membershipId: string };
+
+type ServerPrintJob = NonNullable<OpStatus['print']>['jobs'][number];
+const UNCERTAIN = 'Teslim belirsiz. Çıktıyı kontrol edin.';
+const AUTO_RETRY = 'Otomatik baskı denemesi bekleniyor. Tekrar göndermeyin.';
+const CHECK_PRINT = 'Baskı durumu doğrulanamadı. Çıktıyı ve yazıcı kuyruğunu kontrol edin.';
+
+function printBlock(jobs: ServerPrintJob[]) {
+  if (jobs.some(j => j.errorCode === 'DELIVERY_UNKNOWN')) return UNCERTAIN;
+  if (jobs.some(j => j.retrying || j.nextAttemptAt)) return AUTO_RETRY;
+  if (jobs.some(j => !validPrintRevision(j.revision))) return CHECK_PRINT;
+  return null;
+}
+
+function printRetryError(reason: unknown) {
+  if (reason instanceof ApiError) {
+    if (reason.code === 'POS_PRINT_UNCERTAIN') return UNCERTAIN;
+    if (reason.code === 'POS_PRINT_RETRYING') return AUTO_RETRY;
+    if (reason.code === 'POS_PRINT_CHANGED') return 'Baskı durumu değişti. Güncel fişi kontrol edin.';
+  }
+  return CHECK_PRINT;
+}
 
 export interface OfflinePolicy {
   /** false: çevrimdışı satış kapalı (kuyruğa alınmaz, eski davranış). */
@@ -271,11 +292,17 @@ export class OfflineRuntime {
     // ödemenin işlem kimliğine bağlanır. Yeniden açılışta da izlenir.
     const printStatus = async (api: PosApi, job: PrintJob) => {
       let id = job.opId;
-      let st = await api.opStatus(id);
+      const read = async (opId: string) => {
+        const result = await api.opStatus(opId).catch(() => null);
+        if (!result || typeof result.applied !== 'boolean' || (result.clientOpId != null && result.clientOpId !== opId)
+          || (result.print != null && !Array.isArray(result.print.jobs))) throw new Error(CHECK_PRINT);
+        return result;
+      };
+      let st = await read(id);
       for (let depth = 0; job.kind === 'RECEIPT' && !st.applied && st.cashDiff?.reason === 'OVERPAID'; depth++) {
         if (depth === 16) throw new Error('Ödeme zincirini kontrol edin.');
         id = remainingPaymentId(id);
-        st = await api.opStatus(id);
+        st = await read(id);
       }
       return st;
     };
@@ -283,8 +310,8 @@ export class OfflineRuntime {
       check: async (job: PrintJob) => {
         const st = await printStatus(this.api(this.o.getSessionToken()), job);
         const jobs = st.print?.jobs ?? [];
-        const failed = jobs.find((j) => j.status === 'FAILED');
-        return { status: statusFromServer(st.applied || !!st.cashDiff, jobs), error: failed ? (failed.error ?? 'Yazıcı hatası.') : null };
+        const failed = jobs.filter((j) => j.status === 'FAILED');
+        return { status: statusFromServer(st.applied || !!st.cashDiff, jobs), error: failed.length ? (printBlock(failed) ?? 'Yazıcı hatası.') : null };
       },
       retry: async (job: PrintJob) => {
         const api = this.api(this.o.getSessionToken());
@@ -292,9 +319,21 @@ export class OfflineRuntime {
         const jobs = st.print?.jobs ?? [];
         const failed = jobs.filter((j) => j.status === 'FAILED');
         if (!st.applied || !failed.length) return statusFromServer(st.applied || !!st.cashDiff, jobs);
-        const results = await Promise.allSettled(failed.map((j) => api.retryPrintJob(j.id)));
-        const rejected = results.find((r) => r.status === 'rejected');
-        if (rejected) throw rejected.reason;
+        if (new Set(jobs.map(j => j.id)).size !== jobs.length || failed.some(j => typeof j.id !== 'string' || !j.id.trim())) {
+          throw new Error(CHECK_PRINT);
+        }
+        // Her yazıcının en son okunan sürümünü kullan. Tek bir belirsiz teslim bile
+        // varsa diğer yazıcıların kabulü tüm grubun gönderildiği anlamına gelmez.
+        const results = await Promise.allSettled(failed.map(async j => {
+          if (!validPrintRevision(j.revision) || printBlock([j])) return;
+          const ack = await api.retryPrintJob(j.id, j.revision);
+          if (ack?.id !== j.id || !['PENDING', 'DISPATCHED', 'PRINTED'].includes(ack.status) || ack.retrying || ack.errorCode) {
+            throw new Error(CHECK_PRINT);
+          }
+        }));
+        const blocked = printBlock(failed);
+        const errors = results.flatMap(r => r.status === 'rejected' ? [printRetryError(r.reason)] : []);
+        if (blocked || errors.length) throw new Error(errors.includes(UNCERTAIN) ? UNCERTAIN : blocked ?? errors[0]);
         return 'sent';
       },
     };

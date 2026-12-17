@@ -108,7 +108,7 @@ describe('POS-6 cihaz köprüsü', () => {
       bridgeOnline: false,
       noBridge: 1,
     });
-    await S.admin().post(`/pos/print-jobs/${id}/cancel`).expect(200);
+    await S.admin().post(`/pos/print-jobs/${id}/cancel`).send({ expectedRevision: (await job(id)).revision }).expect(200);
   });
 
   it('el sıkışma: yetenekler kaydedilir; atanmış yazıcılar ve zaman aşımları döner', async () => {
@@ -222,7 +222,7 @@ describe('POS-6 cihaz köprüsü', () => {
     const ev = await s2.waitFor((e) => e.event === 'job' && e.data.id === live);
     await ack(live, ev.data.attempt, 'PRINTED');
     expect((await S.T().get('/pos/print/status').expect(200)).body.indicator.bridge).toEqual({ state: 'warn', label: 'Bazı yazıcılar köprüde yok' });
-    await S.admin().post(`/pos/print-jobs/${barJob}/cancel`).expect(200);
+    await S.admin().post(`/pos/print-jobs/${barJob}/cancel`).send({ expectedRevision: (await job(barJob)).revision }).expect(200);
   });
 
   it('basılmamış gönderilmiş iş yeniden bağlanınca aynı denemeyle yeniden itilir (köprü kimlikle idempotent)', async () => {
@@ -252,7 +252,15 @@ describe('POS-6 cihaz köprüsü', () => {
     const reconnect = await open();
     expect(first.data.attempt).toBe(1);
     expect((await S.B().get('/pos/bridge/jobs').expect(200)).body.jobs.map((j: any) => j.id)).not.toContain(id);
-    await S.T().post(`/pos/print/jobs/${id}/retry`).expect(400);
+    const expectedRevision = (await job(id)).revision;
+    for (const action of ['retry', 'reroute']) {
+      const dto = { expectedRevision, ...(action === 'reroute' ? { printerId: bar.id } : {}) };
+      const terminal = await S.T().post(`/pos/print/jobs/${id}/${action}`).send(dto).expect(400);
+      const panel = await S.admin().post(`/pos/print-jobs/${id}/${action}`).send(dto).expect(400);
+      expect(terminal.body.code).toBe('POS_PRINT_UNCERTAIN');
+      expect(panel.body.code).toBe('POS_PRINT_UNCERTAIN');
+    }
+    expect(await job(id)).toMatchObject({ revision: expectedRevision, attempts: 1, errorCode: 'DELIVERY_UNKNOWN' });
     expect(reconnect.events.some(e => e.event === 'job' && e.data.id === id)).toBe(false);
     expect(await ack(id, 1, 'PRINTED')).toMatchObject({ applied: true, status: 'PRINTED' });
   });
@@ -276,7 +284,7 @@ describe('POS-6 cihaz köprüsü', () => {
       lastErrorCode: 'COVER_OPEN',
       retrying: 1,
     });
-    await S.admin().post(`/pos/print-jobs/${id}/cancel`).expect(200);
+    await S.admin().post(`/pos/print-jobs/${id}/cancel`).send({ expectedRevision: (await job(id)).revision }).expect(200);
   });
 
   it('çekme kipi: canlı akışsız köprü işini GET /pos/bridge/jobs ile alır', async () => {

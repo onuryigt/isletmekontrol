@@ -49,12 +49,12 @@ describe('çalışma ortamı (runtime)', () => {
   it('bar baskısını yinelemez, yalnız hatalı yazıcıları dener ve API hatasını kuyrukta gösterir', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/mutfak/retry')) return Response.json({ message: 'Teslim belirsiz. Çıktıyı kontrol edin.' }, { status: 400 });
-      if (url.endsWith('/soguk/retry')) return Response.json({});
+      if (url.endsWith('/mutfak/retry')) return Response.json({ code: 'POS_PRINT_UNCERTAIN', message: 'private printer' }, { status: 400 });
+      if (url.endsWith('/soguk/retry')) return Response.json({ id: 'soguk', status: 'PENDING' });
       return Response.json({ applied: true, print: { jobs: [
         { id: 'bar', status: 'PRINTED' },
-        { id: 'mutfak', status: 'FAILED', error: 'Yazıcı hatası.' },
-        { id: 'soguk', status: 'FAILED' },
+        { id: 'mutfak', revision: 'v1', status: 'FAILED', error: 'Yazıcı hatası.' },
+        { id: 'soguk', revision: 'v2', status: 'FAILED' },
         { id: 'bekleyen', status: 'PENDING' },
       ] } });
     });
@@ -67,6 +67,61 @@ describe('çalışma ortamı (runtime)', () => {
 
       expect(fetchImpl.mock.calls.map(([url]) => String(url).split('/').slice(-2).join('/')).filter((path) => path.endsWith('/retry'))).toEqual(['mutfak/retry', 'soguk/retry']);
       expect(rt.prints.list()[0]).toMatchObject({ status: 'failed', error: 'Teslim belirsiz. Çıktıyı kontrol edin.' });
+    } finally {
+      rt.stop();
+    }
+  });
+
+  it.each([
+    [{ errorCode: 'DELIVERY_UNKNOWN', revision: 'v' }, 'Teslim belirsiz'],
+    [{ retrying: true, revision: 'v' }, 'Otomatik baskı'],
+    [{ nextAttemptAt: '2026-11-12T12:00:00Z', revision: 'v' }, 'Otomatik baskı'],
+    [{}, 'doğrulanamadı'],
+    [{ revision: ' ' }, 'doğrulanamadı'],
+  ] as const)('engellenen baskıyı atlar, diğer yazıcı başarılı olsa bile hata korunur %j', async (blocked, warning) => {
+    let revision = 'eski';
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      if (String(input).endsWith('/retry')) return Response.json({ id: 'bar', status: 'PENDING' });
+      return Response.json({ applied: true, print: { jobs: [
+        { id: 'mutfak', status: 'FAILED', error: 'private', ...blocked },
+        { id: 'bar', status: 'FAILED', revision },
+      ] } });
+    });
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+    try {
+      const job = await rt.prints.add({ id: 'op:KITCHEN', opId: 'op', kind: 'KITCHEN', ticketId: 'tk', label: 'Masa 1' });
+      await rt.prints.refresh(rt.printDriver);
+      expect(rt.prints.list()[0].error).toContain(warning);
+      revision = 'guncel';
+      await rt.prints.retry(job.id, rt.printDriver);
+      const posts = fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/retry'));
+      expect(posts).toHaveLength(1);
+      expect(String(posts[0][0])).toMatch(/bar\/retry$/);
+      expect(JSON.parse(String(posts[0][1]?.body))).toEqual({ expectedRevision: 'guncel' });
+      expect(rt.prints.list()[0]).toMatchObject({ status: 'failed', error: expect.stringContaining(warning) });
+    } finally {
+      rt.stop();
+    }
+  });
+
+  it.each([
+    [200, { id: 'bar', status: 'PENDING' }, 'sent'],
+    [200, { id: 'other', status: 'PENDING' }, 'failed'],
+    [200, { id: 'bar', status: 'FAILED' }, 'failed'],
+    [200, {}, 'failed'],
+    [409, { code: 'POS_PRINT_CHANGED', message: 'private' }, 'failed'],
+  ] as const)('baskı kabulü %i %j sonucunda %s olur', async (code, ack, status) => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/retry')
+      ? Response.json(ack, { status: code })
+      : Response.json({ applied: true, print: { jobs: [{ id: 'bar', status: 'FAILED', revision: 'v1' }] } }));
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+    try {
+      const job = await rt.prints.add({ id: 'op:KITCHEN', opId: 'op', kind: 'KITCHEN', ticketId: 'tk', label: 'Masa 1' });
+      await rt.prints.refresh(rt.printDriver);
+      await rt.prints.retry(job.id, rt.printDriver);
+      expect(rt.prints.list()[0].status).toBe(status);
+      expect(rt.prints.list()[0].error ?? '').not.toContain('private');
+      if (code === 409) expect(rt.prints.list()[0].error).toContain('değişti');
     } finally {
       rt.stop();
     }

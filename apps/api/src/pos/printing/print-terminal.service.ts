@@ -325,11 +325,11 @@ export class PosPrintTerminalService {
     };
   }
 
-  retry(ctx: StaffCtx, jobId: string) {
-    return this.queue.manual(ctx.accountId, jobId, { type: 'RETRY' }, this.guard(ctx));
+  retry(ctx: StaffCtx, jobId: string, expectedRevision?: string) {
+    return this.queue.manual(ctx.accountId, jobId, { type: 'RETRY' }, this.guard(ctx), expectedRevision);
   }
 
-  reroute(ctx: StaffCtx, jobId: string, printerId: string) {
-    return this.queue.manual(ctx.accountId, jobId, { type: 'REROUTE', printerId }, this.guard(ctx));
+  reroute(ctx: StaffCtx, jobId: string, printerId: string, expectedRevision?: string) {
+    return this.queue.manual(ctx.accountId, jobId, { type: 'REROUTE', printerId }, this.guard(ctx), expectedRevision);
   }
 }

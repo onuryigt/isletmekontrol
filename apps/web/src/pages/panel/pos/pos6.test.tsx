@@ -59,16 +59,24 @@ it('şablonda serbest adres ve yerel yazı tipi canlı ön izlemeye yansır', as
 
 it('kuyrukta hata kodunu ve fişi gösterir, seçilen işi yeniden dener', async () => {
   const retry = vi.fn(() => ({ ok: true }));
+  const job = { id: 'is', revision: 'r1', kind: 'KITCHEN', printerName: 'Kasa', printerId: 'p',
+    status: 'FAILED', attempts: 1, maxAttempts: 3, errorCode: 'PAPER_OUT' };
   panel(POS6_PATHS.printQueue, {
-    'GET /pos/print-jobs': { items: [{ id: 'is', kind: 'KITCHEN', printerName: 'Kasa', status: 'FAILED', attempts: 1, maxAttempts: 3, errorCode: 'PAPER_OUT' }] },
-    'GET /pos/print-jobs/is': { content: 'Masa 3 · Çorba' },
+    'GET /pos/print-jobs': { items: [job] },
+    'GET /pos/print-jobs/is': { ...job, content: 'Masa 3 · Çorba' },
     'POST /pos/print-jobs/is/retry': retry,
   });
   fireEvent.click(await screen.findByText('Fişi göster'));
   expect(screen.getByText(/PAPER_OUT/)).toBeVisible();
   expect(await screen.findByText('Masa 3 · Çorba')).toBeVisible();
   fireEvent.click(screen.getByText('Yeniden dene'));
+  const confirm = await screen.findByRole('button', { name: 'Yeniden kuyruğa al' });
+  expect(confirm).toBeDisabled();
+  expect(retry).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Mutfakla doğruladım/ }));
+  fireEvent.click(confirm);
   await waitFor(() => expect(retry).toHaveBeenCalledTimes(1));
+  expect(retry).toHaveBeenCalledWith(expect.objectContaining({ body: { expectedRevision: 'r1' } }));
 });
 
 it('numaratör KDS gereksinimini ve hızlı satış uyarısını ayar bağlantısıyla gösterir', async () => {
@@ -248,7 +256,7 @@ it('teslim belirsizse tekrar ve aktarım sunmaz, gönderim ve yeniden baskıyı 
     'GET /pos/print-jobs/a': { content: 'Örnek' },
   });
   expect(await screen.findByText('Teslim belirsiz')).toBeVisible();
-  expect(screen.getByText('Gönderildi')).toBeVisible();
+  expect(screen.getByText('Baskı onayı bekleniyor')).toBeVisible();
   expect(screen.getByText('Yeniden basıldı')).toBeVisible();
   expect(screen.getByText('İptal')).toBeVisible();
   fireEvent.click(screen.getAllByText('Fişi göster')[0]);

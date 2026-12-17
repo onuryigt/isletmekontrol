@@ -14,6 +14,10 @@ import type { CashDiffBody, OpenBody, OpStatus, ReplayOp, ReplayResult } from '.
 import type { SyncReport } from './offline/syncLog';
 
 export const POS_VERSION = 2;
+export function validPrintRevision(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 150 && value.trim() === value;
+}
+
 export interface AttendanceQr { shift: string; pause: string | null; refreshMs: number }
 export interface TerminalWork {
   timezone?: string;
@@ -125,7 +129,12 @@ export function createPosApi(deps: PosApiDeps) {
     /** Kuyruk özeti (gün sonu uyarısı). */
     queueStatus: (body: { pending: number; payments: number; paymentTotal: number; oldestAt: string | null }) => api.post<unknown>('/pos/terminal/queue-status', body, staff()),
     /** POS-6: hatalı yazdırma işini yeniden dene. */
-    retryPrintJob: (id: string) => api.post<unknown>(`/pos/print/jobs/${encodeURIComponent(id)}/retry`, {}, staff()),
+    retryPrintJob: async (id: string, expectedRevision: string) => {
+      if (!validPrintRevision(expectedRevision)) throw new Error('Güncel baskı kaydı gerekli.');
+      return api.post<{ id: string; status: string; errorCode?: string | null; retrying?: boolean }>(
+        `/pos/print/jobs/${encodeURIComponent(id)}/retry`, { expectedRevision }, staff(),
+      );
+    },
     // ---- POS-3 ----
     settings: () => api.get<TerminalSettings>('/pos/terminal/settings', staff()),
     floor: () => api.get<FloorView>('/pos/floor', staff()),

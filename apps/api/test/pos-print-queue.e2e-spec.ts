@@ -222,6 +222,10 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
       noBridge: false,
     });
     expect(badge.failures.map((f) => f.errorCode).sort()).toEqual(['OFFLINE', 'PAPER_OUT', 'TIMEOUT']);
+    expect(badge.failures.find(f => f.id === first.id)).toMatchObject({ revision: first.revision, retrying: true });
+    const unrelated = await S.T().post('/pos/print/jobs/' + ids[1] + '/retry')
+      .send({ expectedRevision: first.revision }).expect(409);
+    expect(unrelated.body.code).toBe('POS_PRINT_CHANGED');
     // Şube özeti (terminal göstergesi).
     const st = (await S.T().get('/pos/print/status').expect(200)).body;
     expect(st.failed).toBeGreaterThanOrEqual(3);
@@ -231,9 +235,16 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
       lastErrorCode: 'PAPER_OUT',
       health: 'warn',
     });
-    for (const id of ids) await S.admin().post(`/pos/print-jobs/${id}/cancel`).expect(200);
-    expect((await job(ids[0])).status).toBe('CANCELLED');
-    await S.admin().post(`/pos/print-jobs/${ids[0]}/cancel`).expect(400);
+    for (const id of ids) {
+      const expectedRevision = (await job(id)).revision;
+      const cancel = () => S.admin().post(`/pos/print-jobs/${id}/cancel`).send({ expectedRevision });
+      const outcomes = await Promise.all([cancel(), cancel()]);
+      expect(outcomes.map(r => r.status).sort()).toEqual([200, 409]);
+      expect(outcomes.find(r => r.status === 409)!.body.code).toBe('POS_PRINT_CHANGED');
+    }
+    const cancelled = await job(ids[0]);
+    expect(cancelled.status).toBe('CANCELLED');
+    await S.admin().post(`/pos/print-jobs/${ids[0]}/cancel`).send({ expectedRevision: cancelled.revision }).expect(400);
   });
 
   it('art arda 2 hatadan sonra yedek yazıcıya aktarılır ve orada basılır', async () => {
@@ -308,23 +319,71 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
       health: 'error',
     });
     expect(st.warnings.join(' ')).toMatch(/Bozuk: 1 fiş basılamadı/);
-    const previous = j.revision;
+    const terminalJob = async () => {
+      const response = await S.T().get(`/pos/print/requests/${r.clientRequestId}`).expect(200);
+      expect(response.body.jobs).toHaveLength(1);
+      return response.body.jobs[0];
+    };
+    const previous = (await terminalJob()).revision;
     expect(typeof previous).toBe('string');
-    // Elle yeniden dene: bir deneme daha, yine düşer.
-    j = (await S.T().post(`/pos/print/jobs/${id}/retry`).expect(200)).body;
-    expect(j.status).toBe('PENDING');
-    j = await settled(id, (x) => x.attempts === 7 && x.status === 'FAILED');
-    for (const action of ['retry','reroute','cancel']) {
-      const result = await S.admin().post(`/pos/print-jobs/${id}/${action}`)
-        .send({ expectedRevision: previous, ...(action === 'reroute' ? { printerId: good.id } : {}) }).expect(409);
-      expect(result.body.code).toBe('POS_PRINT_CHANGED');
+    expect(previous).toBe(j.revision);
+
+    const checkRejected = async (expectedRevision?: string) => {
+      for (const terminal of [true, false]) {
+        const api = terminal ? S.T() : S.admin();
+        const path = terminal ? '/pos/print/jobs/' : '/pos/print-jobs/';
+        for (const action of terminal ? ['retry', 'reroute'] : ['retry', 'reroute', 'cancel']) {
+          const result = await api.post(path + id + '/' + action)
+            .send({ expectedRevision, ...(action === 'reroute' ? { printerId: good.id } : {}) }).expect(409);
+          expect(result.body.code).toBe('POS_PRINT_CHANGED');
+        }
+      }
+    };
+    await checkRejected();
+    expect(await job(id)).toMatchObject({ revision: previous, attempts: 6, history: j.history });
+
+    // İki kasiyer aynı hata kaydını gördüğünde yalnız bir tekrar gönderilir.
+    const retry = () => S.T().post(`/pos/print/jobs/${id}/retry`).send({ expectedRevision: previous });
+    const retries = await Promise.all([retry(), retry()]);
+    expect(retries.map(reply => reply.status).sort()).toEqual([200, 409]);
+    expect(retries.find(reply => reply.status === 409)!.body.code).toBe('POS_PRINT_CHANGED');
+    expect(retries.find(reply => reply.status === 200)!.body).toMatchObject({status: 'PENDING', errorCode: null, error: null});
+    j = await settled(id, x => x.attempts === 7 && x.status === 'FAILED');
+    expect(j.history.filter((h: { status: string }) => h.status === 'RETRY')).toHaveLength(1);
+    expect(j.revision).not.toBe(previous);
+    await checkRejected(previous);
+    expect(await job(id)).toMatchObject({ revision: j.revision, attempts: 7, history: j.history });
+
+    expect(j).toMatchObject({ retrying: true, maxAttempts: 12 });
+    for (const action of ['retry', 'reroute']) {
+      const dto = { expectedRevision: j.revision, ...(action === 'reroute' ? { printerId: good.id } : {}) };
+      const terminal = await S.T().post(`/pos/print/jobs/${id}/${action}`).send(dto).expect(409);
+      const admin = await S.admin().post(`/pos/print-jobs/${id}/${action}`).send(dto).expect(409);
+      expect(terminal.body.code).toBe('POS_PRINT_RETRYING');
+      expect(admin.body.code).toBe('POS_PRINT_RETRYING');
     }
-    expect((await job(id)).attempts).toBe(7);
-    // Başka yazıcıya gönder: basılır.
-    j = (await S.T().post(`/pos/print/jobs/${id}/reroute`).send({ printerId: good.id }).expect(200)).body;
-    j = await settled(id, (x) => x.status === 'PRINTED');
-    expect(j).toMatchObject({ printerId: good.id, originalPrinterId: bad.id });
-    await S.T().post(`/pos/print/jobs/${id}/retry`).expect(400);
+    expect(await job(id)).toMatchObject({ revision: j.revision, attempts: 7, history: j.history });
+    for (let attempt = 8; attempt <= 12; attempt++) {
+      await env.queue.tick(later(10 * attempt));
+      j = await settled(id, x => x.attempts === attempt && x.status === 'FAILED');
+    }
+    expect(j.retrying).toBe(false);
+
+    // Panel ve kasa aynı anda aynı işi yedek yazıcıya geçirir.
+    const reroute = { expectedRevision: (await terminalJob()).revision, printerId: good.id };
+    const moves = await Promise.all([
+      S.T().post(`/pos/print/jobs/${id}/reroute`).send(reroute),
+      S.admin().post(`/pos/print-jobs/${id}/reroute`).send(reroute),
+    ]);
+    expect(moves.map(reply => reply.status).sort()).toEqual([200, 409]);
+    expect(moves.find(reply => reply.status === 409)!.body.code).toBe('POS_PRINT_CHANGED');
+    j = await settled(id, x => x.status === 'PRINTED');
+    expect(j).toMatchObject({ printerId: good.id, originalPrinterId: bad.id, attempts: 13 });
+    for (const status of ['REROUTE', 'PRINTED']) {
+      expect(j.history.filter((h: { status: string }) => h.status === status)).toHaveLength(1);
+    }
+    await S.T().post(`/pos/print/jobs/${id}/retry`).send({ expectedRevision: j.revision }).expect(400);
+    expect(await terminalJob()).toMatchObject({ id, status: 'PRINTED', revision: j.revision, attempts: 13 });
     // Başka şubenin işi yok sayılır.
     await S.T().post(`/pos/print/jobs/${randomUUID()}/retry`).expect(404);
   });

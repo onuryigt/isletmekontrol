@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
 import { contrastRatio, POS_BOARD_COLORS, POS_KDS_NIGHT } from '../../../design/tokens';
 import { writeTerminalToken } from '../../../lib/posTerminal';
 import { BoardPage } from '../board/BoardPage';
@@ -164,7 +165,7 @@ it('terminal köprü uyarısını ve hata kodunu verir, marşı açık numarası
   const summary = {
     ticketId: 't', lines: [], courseNames: [], coursesEnabled: true,
     courses: [{ number: 2, name: 'Ana yemek', status: 'HELD', pending: 2 }],
-    print: { pending: 1, printed: 0, failed: 1, noBridge: true, failures: [{ id: 'x', errorCode: 'PAPER_OUT', printerName: 'Kasa' }] },
+    print: { pending: 1, printed: 0, failed: 1, noBridge: true, failures: [{ id: 'x', revision: 'r1', errorCode: 'PAPER_OUT', printerName: 'Kasa' }] },
   } as unknown as Summary;
   const station = { kitchenGet: async () => ({ printers: [], indicator: {}, warnings: [], printerMessages: true }), streamHeaders: () => ({}), streamFetch: () => new Promise(() => {}) };
   render(<KitchenEvents api={station as never} settings={{} as never}><KitchenTools api={{ kitchenPost: retry } as unknown as PosApi} open toggle={() => { }} send={send}
@@ -180,7 +181,7 @@ it('terminal köprü uyarısını ve hata kodunu verir, marşı açık numarası
   expect(send).toHaveBeenCalledWith({ type: 'FIRE_COURSE', course: 2 });
   fireEvent.click(screen.getByText('Yeniden dene'));
   await tick();
-  expect(retry).toHaveBeenCalledWith('print/jobs/x/retry');
+  expect(retry).toHaveBeenCalledWith('print/jobs/x/retry', { expectedRevision: 'r1' });
 });
 
 it('müşteri ekranında ikramla kapanan sıfır tutarlı fişte ödeme ve para üstü yazmaz', async () => {
@@ -335,4 +336,98 @@ it('B·S8/11 ve E·S-02/08 · marşsız grup önce gelir, adisyon seçili ekrana
   fireEvent.click(screen.getByRole('option', { name: 'Tezgâh' }));
   await tick(100);
   expect(post).toHaveBeenCalledWith('customer-display/push', { mode: 'CART', ticketId: 't', displayId: 'ekran' });
+});
+
+async function failedPrint(revision?: string, errorCode = 'PAPER_OUT', retrying = false) {
+  const kitchenPost = vi.fn().mockResolvedValue({});
+  const kitchenGet = vi.fn().mockResolvedValue({
+    printers: [{ id: 'p2', name: 'Yedek', kind: 'PRINTER', deviceType: 'RECEIPT' }], indicator: {}, warnings: [],
+  });
+  const station = { kitchenGet, streamHeaders: () => ({}), streamFetch: () => new Promise(() => {}) };
+  const node = (version?: string) => <KitchenEvents api={station as never} settings={{} as never}>
+    <KitchenTools api={{ kitchenPost } as unknown as PosApi} open toggle={() => {}} send={vi.fn()}
+      ticket={{ id: 't', number: 1 } as Ticket} disabled={false} summary={{
+        ticketId: 't', lines: [], coursesEnabled: false, courses: [], callNumberMode: '', courseNames: [],
+        print: { pending: 0, printed: 0, failed: 1, noBridge: false,
+          failures: [{ id: 'job', revision: version, retrying, printerName: 'Kasa', error: '', errorCode }] },
+      }} />
+  </KitchenEvents>;
+  const view = render(node(revision));
+  await tick();
+  const choose = async () => {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Yazıcı' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Yedek' }));
+    await tick(300);
+  };
+  return { kitchenPost, kitchenGet, choose, update: (v: string) => view.rerender(node(v)) };
+}
+
+it.each([undefined, '', ' ', 'r1 ', 'x'.repeat(151)])('baskı sürümü geçersizken göndermez, yenilemeye yönlendirir %#', async revision => {
+  const { kitchenPost, kitchenGet, choose } = await failedPrint(revision);
+  await choose();
+  expect(screen.getByText('Yeniden dene')).toBeDisabled();
+  expect(screen.getByText('Seçilen yazıcıya gönder')).toBeDisabled();
+  expect(screen.getByText(/Baskı kaydının sürümü eksik/)).toBeVisible();
+  kitchenGet.mockClear();
+  fireEvent.click(screen.getByText('Fişleri yenile'));
+  await tick();
+  expect(kitchenGet).toHaveBeenCalledWith('print/status');
+  expect(kitchenPost).not.toHaveBeenCalled();
+});
+
+it('yazıcı değişikliğinde sürümü gönderir, çift basışı ve yenileme gelmeden eski kaydı engeller', async () => {
+  const { kitchenPost, choose, update } = await failedPrint('r1');
+  await choose();
+  let finish!: () => void;
+  kitchenPost.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  const reroute = screen.getByText('Seçilen yazıcıya gönder');
+  act(() => { fireEvent.click(reroute); fireEvent.click(reroute); });
+  expect(kitchenPost.mock.calls).toEqual([['print/jobs/job/reroute', { expectedRevision: 'r1', printerId: 'p2' }]]);
+  expect(screen.getByText('Yeniden dene')).toBeDisabled();
+  await act(async () => finish());
+  expect(reroute).toBeDisabled();
+  expect(screen.getByText('Yeniden dene')).toBeDisabled();
+  update('r2');
+  fireEvent.click(screen.getByText('Yeniden dene'));
+  await tick();
+  expect(kitchenPost).toHaveBeenLastCalledWith('print/jobs/job/retry', { expectedRevision: 'r2' });
+});
+
+it('409 durumunda eski baskıyı tekrar göndermeden durumu yeniler ve çıktıyı kontrol ettirir', async () => {
+  const { kitchenPost, kitchenGet, update } = await failedPrint('r1');
+  kitchenGet.mockClear();
+  kitchenPost.mockRejectedValueOnce(new ApiError(409, 'raw', 'POS_PRINT_CHANGED'));
+  fireEvent.click(screen.getByText('Yeniden dene'));
+  await tick();
+  expect(screen.getByText(/Baskı durumu değişti/)).toHaveTextContent('yazıcı çıktısını kontrol edin');
+  expect(kitchenGet).toHaveBeenCalledWith('print/status');
+  expect(screen.getByText('Yeniden dene')).toBeDisabled();
+  expect(kitchenPost).toHaveBeenCalledTimes(1);
+  update('r2');
+  expect(screen.getByText('Yeniden dene')).toBeEnabled();
+});
+
+it('teslim belirsizse sürüm olsa bile yeniden basma veya yönlendirme sunmaz', async () => {
+  const { kitchenPost } = await failedPrint('r1', 'DELIVERY_UNKNOWN');
+  expect(screen.getByText(/Tekrar basmadan önce/)).toBeVisible();
+  expect(screen.queryByText('Yeniden dene')).toBeNull();
+  expect(screen.queryByText('Seçilen yazıcıya gönder')).toBeNull();
+  expect(kitchenPost).not.toHaveBeenCalled();
+});
+
+it('otomatik tekrar bekleyen işte el ile iki kez baskıyı engeller', async () => {
+  const { kitchenPost } = await failedPrint('r1', 'PAPER_OUT', true);
+  expect(screen.getByText(/Baskı otomatik olarak yeniden denenecek/)).toBeVisible();
+  expect(screen.queryByText('Yeniden dene')).toBeNull();
+  expect(screen.queryByText('Seçilen yazıcıya gönder')).toBeNull();
+  expect(kitchenPost).not.toHaveBeenCalled();
+});
+
+it('köprü yoksa sürümlü tekrar ve yedek yazıcı seçeneklerini korur', async () => {
+  const { kitchenPost, choose } = await failedPrint('r1', 'NO_BRIDGE');
+  await choose();
+  expect(screen.getByText('Seçilen yazıcıya gönder')).toBeEnabled();
+  fireEvent.click(screen.getByText('Yeniden dene'));
+  await tick();
+  expect(kitchenPost).toHaveBeenCalledWith('print/jobs/job/retry', { expectedRevision: 'r1' });
 });

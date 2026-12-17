@@ -25,9 +25,9 @@
  * zamanlayıcı yalnız birinde açılmalı ve köprü olayları LISTEN/NOTIFY ile
  * süreçler arasında taşınmalı.
  */
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma, type PosPrintJob, type PosPrinter } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { onCommit } from '../../db/request-context';
@@ -49,6 +49,8 @@ export interface TicketPrintSummary {
   /** Son başarısız işlerin kısa özeti (rozet ipucu). */
   failures: {
     id: string;
+    revision: string;
+    retrying: boolean;
     printerName: string;
     kind: string;
     errorCode: string | null;
@@ -129,7 +131,15 @@ function stateData(s: JobState): Prisma.PosPrintJobUncheckedUpdateInput {
   };
 }
 
+// Shared by terminal, panel and offline status. Compare only after locking the row.
+function printRevision(job: Pick<JobRow, 'id' | 'updatedAt' | 'status' | 'attempts' | 'printerId' |
+  'receivedAt' | 'errorCode' | 'nextAttemptAt' | 'maxAttempts'>) {
+  return createHash('sha256').update(JSON.stringify([job.id, job.updatedAt, job.status,
+    job.attempts, job.printerId, job.receivedAt, job.errorCode, job.nextAttemptAt, job.maxAttempts])).digest('hex');
+}
+
 export interface JobView {
+  revision: string;
   id: string;
   kind: string;
   status: string;
@@ -157,6 +167,7 @@ export interface JobView {
 export function jobView(j: JobRow, printerName: string | null = null): JobView {
   return {
     id: j.id,
+    revision: printRevision(j),
     kind: j.kind,
     status: j.status,
     reprint: isReprint(j.kind, j.dedupeKey),
@@ -327,6 +338,11 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       where: { ticketId, status: { not: 'CANCELLED' } },
       select: {
         id: true,
+        updatedAt: true,
+        attempts: true,
+        maxAttempts: true,
+        receivedAt: true,
+        nextAttemptAt: true,
         status: true,
         kind: true,
         errorCode: true,
@@ -349,6 +365,8 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       failed: failedRows.length,
       failures: attention.slice(0, 5).map((r) => ({
         id: r.id,
+        revision: printRevision(r),
+        retrying: r.status === 'FAILED' && r.nextAttemptAt !== null,
         printerName: names.get(r.printerId) ?? '',
         kind: r.kind,
         errorCode: r.errorCode,
@@ -870,7 +888,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   // ---------------------------------------------------------------- elle işlemler
 
   /** Elle yeniden dene / başka yazıcıya gönder / iptal. `guard` şube ve yetkiyi denetler. */
-  async manual(accountId: string, jobId: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }, guard: (job: JobRow) => void): Promise<JobView> {
+  async manual(accountId: string, jobId: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }, guard: (job: JobRow) => void, expectedRevision: string | undefined): Promise<JobView> {
     const now = new Date();
     const res = await this.db.run({ accountId }, async (tx) => {
       const job = await this.lock(tx, jobId);
@@ -881,6 +899,10 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           message: 'Yazdırma işi bulunamadı.',
         });
       guard(job);
+      if (expectedRevision !== printRevision(job))
+        throw new ConflictException({ code: 'POS_PRINT_CHANGED', message: 'Baskı durumu değişti. Güncel fişi kontrol edin.' });
+      if (action.type !== 'CANCEL' && job.status === 'FAILED' && job.nextAttemptAt !== null)
+        throw new ConflictException({ code: 'POS_PRINT_RETRYING', message: 'Otomatik baskı denemesi bekleniyor. Fişi tekrar göndermeyin.' });
       if (job.errorCode === 'DELIVERY_UNKNOWN' && action.type !== 'CANCEL') {
         throw new BadRequestException({ code: 'POS_PRINT_UNCERTAIN', message: 'Teslim belirsiz. Yazıcıyı ve köprü kuyruğunu kontrol edin.' });
       }

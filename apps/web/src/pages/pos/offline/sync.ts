@@ -60,7 +60,7 @@ export interface OpStatus {
   ticket?: Ticket;
   payment?: { id: string; kind: string; name: string; amount: number; tendered: number | null; change: number; status: string; offline: boolean; matchStatus: string | null } | null;
   cashDiff?: { id: string; amount: number; resolution: string; reason: string } | null;
-  print?: { status: string; jobs: { id: string; kind: string; status: string; printerName: string | null; error: string | null }[] } | null;
+  print?: { status: string; jobs: { id: string; kind: string; status: string; revision?: string; errorCode?: string | null; retrying?: boolean; nextAttemptAt?: string | null; printerName: string | null; error: string | null }[] } | null;
 }
 
 /** POS-10b: `POST /pos/offline/cash-diffs` gövdesi. */

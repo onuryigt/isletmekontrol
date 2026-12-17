@@ -275,7 +275,10 @@ describe('yazdırma işi durum makinesi', () => {
       status: 'PENDING',
       maxAttempts: 12,
       failStreak: 0,
+      errorCode: null,
+      error: null,
     });
+    expect(r.history.at(-1)).toMatchObject({ status: 'RETRY', code: 'OFFLINE' });
     const rr = transition(s, {
       type: 'REROUTE',
       at: at(1),

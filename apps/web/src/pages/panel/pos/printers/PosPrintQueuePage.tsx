@@ -21,7 +21,7 @@ interface Detail extends Job {
 type Action = keyof typeof actions;
 
 function sameAttempt(a: Job, b?: Job) {
-  return !!b && a.id === b.id && a.revision === b.revision && a.attempts === b.attempts && a.status === b.status &&
+  return !!b && !!a.revision?.trim() && a.id === b.id && a.revision === b.revision && a.attempts === b.attempts && a.status === b.status &&
     a.errorCode === b.errorCode && a.nextAttemptAt === b.nextAttemptAt && a.printerId === b.printerId;
 }
 
@@ -117,7 +117,7 @@ function Queue({ branchId }: BranchProps) {
         <Row><strong>{unknown ? 'Teslim belirsiz' : automatic ? 'Otomatik tekrar bekleniyor' : j.status === 'PRINTED' && j.reprint ? 'Yeniden basıldı' : statuses[j.status]}</strong>
           {j.copies} kopya · {date(j.createdAt)} · {j.kind === 'KITCHEN' ? 'Mutfak fişi' : j.kind} · {j.printerName} · Deneme {j.attempts}/{j.maxAttempts}
           {j.originalPrinterName && 'İlk yazıcı ' + j.originalPrinterName}
-          {j.errorCode !== 'DELIVERY_UNKNOWN' && j.error} {j.nextAttemptAt && 'Sonraki deneme ' + date(j.nextAttemptAt)}
+          {j.errorCode !== 'DELIVERY_UNKNOWN' && (j.error || j.errorCode)} {j.nextAttemptAt && 'Sonraki deneme ' + date(j.nextAttemptAt)}
           <Button aria-expanded={id === j.id} disabled={save.busy} onClick={() => openJob(j.id === id ? '' : j.id)}>{id === j.id ? 'Fişi gizle' : 'Fişi göster'}</Button>
         </Row>
         {unknown && <Alert severity="warning">
