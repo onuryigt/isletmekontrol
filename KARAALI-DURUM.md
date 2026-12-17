@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [7b59c2b değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/7b59c2b) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 7b59c2b sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [7654eda değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/7654eda) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 7654eda sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -19,6 +19,17 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Sipariş karşılaştırma · 7654eda
+
+[Örnek liste ve prova](docs/yemek-deneme.md#sipariş-listesini-kasayla-karşılaştırma) · [Yetki ve değişmezlik testleri](apps/api/test/pos-marketplace-reconcile.e2e-spec.ts) · [Bildirimler](apps/api/test/pos-events-bridge.e2e-spec.ts)
+
+- **Yönetim** · Şube yöneticisi Paket ve QR içindeki Sipariş karşılaştırma sekmesinde yemek kanalı ve mağazayı kontrol eder. card_lab üç sütunlu liste kontrolünü, service_lab sonuç ekranını ve inceleme filtresini geliştirdi. Başka kanal veya şubeye geçildiğinde önceki sonuç gösterilmez.
+- **Kapsam** · Yalnız gönderilen 1–500 numara incelenir. Eksik sipariş, bir kuruş fark, içerik çakışması, bekleyen kayıt, farklı iptal durumları ve ödeme incelemesi ayrılır. Birden fazla sorun aynı satırda gösterilir. Adisyon açılmadan önce kaydedilmiş iptal ayrıca sayılır.
+- **Denetim** · split_lab karşılaştırmadan önce ve sonra adisyon, sipariş, iptal, sunucu kaydı ve ödemeleri kıyasladı. Kayıtlar değişmedi. Farklı hesaplarda aynı numarayla kaydedilen siparişler karışmadı. Platforma istek gönderilmedi. Mali fiş doğrulaması olmayan örnek köprü teslimatı engelledi.
+- **Süreklilik** · Toplu siparişlerde görülen eşzamanlı PostgreSQL sorgusu uyarısı giderildi. İki API süreci arasında 30 bildirim sırasıyla, her biri tek kez iletildi. Bağlantı kesilmesi ve yeniden bağlanma testi geçti.
+- **Kanıt** · 220 API birim testi, 83 farklı PostgreSQL ve 177 web testi geçti. Toplam 480. Son bildirim düzeltmesinden sonra ilgili 15 veritabanı testi çalıştırıldı. Aynı dört karşılaştırma testi ikinci kez sayılmadı. Paket provasında tek eşleşme ve tek eksik kayıtla 390, 1024 ve 1366 pikselde yatay taşma kontrol edildi.
+- **Açık** · Ekran platformun kendi raporunu otomatik indirmiyor. Listede bulunmayan kasa kayıtlarını saptamak için eksiksiz mağaza tarihçesi ve ortak zaman aralığı gerekiyor. Kesinti sonrası gerçek mağaza geçmişi, hakediş ve iade doğrulaması açık. Veri aktarımı beklemede.
 
 ### Kasa kapalıyken sunucu takibi · 7b59c2b
 
