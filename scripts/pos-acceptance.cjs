@@ -185,7 +185,10 @@ async function run() {
           localStorage.setItem('ik.account', id);
         }, [token, demo.accountId]);
         await pos.goto(origin + '/panel/satis-ekrani/paket/mutabakat?sube=' + demo.branchId);
-        await pos.getByLabel('Yemek platformu', { exact: true }).selectOption('GETIR');
+        await pos.getByRole('combobox', { name: /Yemek platformu/ }).selectOption('GETIR').catch(async err => {
+          console.error('Karşılaştırma', new URL(pos.url()).pathname, await pos.locator('h1,h2,[role=alert]').allTextContents());
+          throw err;
+        });
         const tl = (demoTotal / 100).toFixed(2).replace('.', ',');
         await pos.getByLabel('Platform raporu (CSV)').fill('Sipariş No;Tutar;Durum\nDEMO-GETIR;' + tl + ';Aktif\nDEMO-MISSING;10,15;Aktif');
         await press('Siparişleri karşılaştır');

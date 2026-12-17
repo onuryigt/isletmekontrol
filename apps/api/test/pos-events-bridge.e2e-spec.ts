@@ -50,6 +50,20 @@ describe('POS canlı olay köprüsü (LISTEN/NOTIFY)', () => {
     await admin?.end();
   });
 
+  it('aynı anda yayımlanan sipariş bildirimlerini sırasıyla ve bir kez iletir', async () => {
+    const branch = randomUUID();
+    const ticketId = randomUUID();
+    const seen: number[] = [];
+    const off = two.subscribe(branch, e => { if (e.type === 'ticket' && e.version !== undefined) seen.push(e.version); });
+    try {
+      const versions = Array.from({ length: 30 }, (_, i) => i + 1);
+      for (const version of versions) one.publish(branch, { type: 'ticket', ticketId, tableId: null, version });
+      await until(() => seen.length >= versions.length);
+      await settle();
+      expect(seen).toEqual(versions);
+    } finally { off(); }
+  });
+
   it('iki süreç ayrı bağlantıyla dinler; olay iki sürecin istemcisine de bir kez ulaşır', async () => {
     expect(one.bridge).toBe('live');
     expect(two.bridge).toBe('live');

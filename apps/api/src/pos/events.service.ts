@@ -219,13 +219,23 @@ export class PosEventsService implements OnModuleInit, OnModuleDestroy {
     for (const type of ['floor', 'menu', 'settings'] as const) this.deliver(ids, { type });
   }
 
-  private async send(payloads: string[]) {
+  // One LISTEN connection per process. Queue whole batches, keeping the
+  // synchronous local delivery path independent of the PostgreSQL round trip.
+  private notifications: Promise<void> = Promise.resolve();
+
+  private send(payloads: string[]) {
     const c = this.client;
     if (!c) {
       this.dropped = true;
       return;
     }
+    this.notifications = this.notifications.then(() => this.flush(c, payloads));
+  }
+
+  private async flush(c: Client, payloads: string[]) {
     for (const p of payloads) {
+      // Reconnect already requests a full refresh. Don't replay stale events.
+      if (this.stopped || c !== this.client) return;
       try {
         await c.query('SELECT pg_notify($1, $2)', [POS_EVENTS_CHANNEL, p]);
       } catch (err) {
