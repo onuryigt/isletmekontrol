@@ -9,8 +9,8 @@ TEST = Path('/opt/isletmekontrol-test')
 DOMAIN = 'test.theroofoffice.com'
 BASE = ROOT / 'deploy/docker-compose.yml'
 EXTRA = TEST / 'docker-compose.test.yml'
-CI = 'refs/heads/release/karaali-ci'
-BRANCH = 'refs/heads/test/karaali-updates'
+CI = 'refs/heads/release/pos-ci'
+BRANCH = 'refs/heads/test/pos'
 
 
 def require(condition, reason):

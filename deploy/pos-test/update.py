@@ -12,7 +12,7 @@ from pathlib import Path
 from check import (BRANCH, DOMAIN, ROOT, TEST, candidate, compose, config_for, git,
                    inspect_service, output, require, validate)
 
-STATE = TEST / 'karaali-ci'
+STATE = TEST / 'pos-ci'
 SERVICES = ('api', 'web', 'backup')
 FILES = ('deploy/docker-compose.yml', 'deploy/Caddyfile', 'deploy/api.Dockerfile', 'deploy/web.Dockerfile')
 

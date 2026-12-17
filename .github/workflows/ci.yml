@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, test/karaali-updates]
+    branches: [main, test/pos]
   pull_request:
 # API tür denetimi (Prisma türleri büyük) Node'un varsayılan ~2 GB yığınını aşıyor.
 env:
@@ -78,18 +78,18 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -B deploy/karaali/test_update.py
+      - run: python3 -B deploy/pos-test/test_update.py
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh
-  karaali-ready:
-    if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/karaali-updates'
+  pos-ready:
+    if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
     needs: [api, web, mobile, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     concurrency:
-      group: karaali-ready
+      group: pos-ready
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -100,10 +100,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tip=$(git ls-remote --exit-code origin refs/heads/test/karaali-updates | cut -f1)
+          tip=$(git ls-remote --exit-code origin refs/heads/test/pos | cut -f1)
           if [[ "$tip" != "$GITHUB_SHA" ]]; then
             echo 'Daha yeni sürüm var. Bu sürüm yayınlanmayacak.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git push origin "$GITHUB_SHA:refs/heads/release/karaali-ci"
+          git push origin "$GITHUB_SHA:refs/heads/release/pos-ci"
           echo "Testler geçti. Sunucunun alabileceği sürüm $GITHUB_SHA. Bu adım sunucuya kurulumu doğrulamaz." >> "$GITHUB_STEP_SUMMARY"

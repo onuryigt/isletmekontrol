@@ -9,6 +9,12 @@ SHA = '1' * 40
 
 
 class Guard(unittest.TestCase):
+    def test_scope_of_publisher(self):
+        self.assertEqual(check.BRANCH, 'refs/heads/test/pos')
+        self.assertEqual(check.CI, 'refs/heads/release/pos-ci')
+        self.assertEqual(check.DOMAIN, 'test.theroofoffice.com')
+        self.assertEqual(update.STATE, check.TEST / 'pos-ci')
+
     def test_ref(self):
         tip = SHA + '\t' + check.BRANCH
         for second, expected in [('', None), ('2' * 40, None), (SHA, SHA)]:
