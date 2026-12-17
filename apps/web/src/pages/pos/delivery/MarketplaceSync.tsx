@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useDs } from '../../../design/ds';
 import { ApiError } from '../../../api/client';
-import { bridgeChannels, type Board, type Client } from './types';
+import { bridgeChannels, type Board, type Client, type Inbox } from './types';
 
 interface SyncProps {
   api: Client;
@@ -22,7 +23,31 @@ export function MarketplaceSync({ board, api, refresh, onFatal }: SyncProps) {
   </>;
 }
 
-function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 'board'> & { channel: string; label: string }) {
+type ChannelProps = Omit<SyncProps, 'board'> & { channel: string; label: string; watch?: boolean };
+
+type WatchProps = Omit<SyncProps, 'board'> & {
+  summary: NonNullable<Inbox['marketplace']>;
+  readFailed: boolean;
+};
+
+/** Kasa yalnız anonim sayaçları gösterir. Pano, eylemler ve müşteri verileri burada açılmaz. */
+export function MarketplaceWatch({ summary, api, refresh, onFatal, readFailed }: WatchProps) {
+  const ds = useDs();
+  const channels = bridgeChannels.filter(c => Array.isArray(summary.channels) && summary.channels.includes(c));
+  const pending = Number.isSafeInteger(summary.pending) && summary.pending > 0 ? summary.pending : 0;
+  const cancelled = Number.isSafeInteger(summary.cancelled) && summary.cancelled > 0 ? summary.cancelled : 0;
+  if (!channels.length && !pending && !cancelled) return null;
+  return <div className="marketplace-watch" role="status" aria-live="polite" aria-atomic="true"
+    style={{ color: cancelled ? ds.crit : pending ? ds.warn : ds.ink2,
+      background: cancelled ? ds.critSoft : pending ? ds.warnSoft : ds.surface2, pointerEvents: 'none' }}>
+    <strong>Paket · {pending} bekliyor · {cancelled} iptal</strong>
+    {readFailed && <span>Güncel değil</span>}
+    {channels.map(channel => <ChannelSync key={channel} watch api={api} channel={channel} label={channel}
+      refresh={refresh} onFatal={onFatal} />)}
+  </div>;
+}
+
+function ChannelSync({ channel, label, api, refresh, onFatal, watch = false }: ChannelProps) {
   const [issue, setIssue] = useState('');
   const [cancelled, setCancelled] = useState(0);
   const [uncertain, setUncertain] = useState(false);
@@ -48,15 +73,18 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
       const isFollowUp = fastPoll;
       fastPoll = false;
       try {
-        const result = await api.post<{ imported: number; cancellations?: number }>('/sync/' + channel, {});
+        const result = await api.post<{ imported: number; cancellations?: number; skipped?: boolean }>((watch ? '/watch/' : '/sync/') + channel, {});
         if (stopped) return;
         const count = result.cancellations ?? 0;
         // Bir sonraki sorgu boş dönse bile kasiyer görene kadar uyarıyı koru.
         const cancelled = Number.isSafeInteger(count) && count > 0;
-        if (cancelled) setCancelled(previous => previous + count);
+        if (cancelled && !watch) setCancelled(previous => previous + count);
         needsRefresh ||= cancelled || result.imported > 0;
         if (offline()) return;
-        setIssue('');
+        if (!watch || !result.skipped) {
+          setIssue('');
+          if (watch) setUncertain(false);
+        }
         if (needsRefresh) {
           needsRefresh = (await handlers.current.refresh()) === false || offline();
           // İptaller önce işlenir. Ertelenen siparişleri bir kez erken al.
@@ -95,7 +123,8 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
       window.removeEventListener('offline', sync);
       document.removeEventListener('visibilitychange', sync);
     };
-  }, [api, channel]);
+  }, [api, channel, watch]);
+  if (watch) return issue || uncertain ? <span>{uncertain ? 'Kabul belirsiz' : 'Bağlantı sorunu'}</span> : null;
   return <>
     {cancelled > 0 && <div className="card row spread warn" role="alert">
       <strong>{label} · Platform {cancelled} siparişi iptal etti. Hazırlığı durdurun, kuryeyi ve ödemeyi kontrol edin.</strong>

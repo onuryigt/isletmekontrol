@@ -187,7 +187,7 @@ export class PosTerminalsService {
   }
 
   async update(access: Access, id: string, dto: UpdateTerminalDto) {
-    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings);
+    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings, 'terminal');
     const res = await this.db.run(access, async (tx) => {
       const t = await this.load(tx, access, id);
       if (t.revokedAt) throw new BadRequestException('Bu terminal kaldırılmış.');

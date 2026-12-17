@@ -11,7 +11,7 @@ import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/
 import { errorCode, approvalRequest, type ApprovalRequest } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
 import { newOpId, type PosApi } from '../posApi';
-import { MarketplaceSync } from './MarketplaceSync';
+import { MarketplaceSync, MarketplaceWatch } from './MarketplaceSync';
 import { OrderForm } from './OrderForm';
 import { Detail, useBoard, useRead } from './shared';
 import { actions, carriers, panelPath, type Board, type Inbox, type Order } from './types';
@@ -31,8 +31,8 @@ function ring() {
   tone.onended = () => void audio.close();
 }
 
-export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, onOrderBell = ring }: { children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
-  const { data, refresh, setError, error } = useRead<Inbox>(api.delivery, '/inbox', 5000, onFatal);
+export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, watchMarketplace = false, onOrderBell = ring }: { watchMarketplace?: boolean; children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
+  const { data, refresh, tryRefresh, setError, error } = useRead<Inbox>(api.delivery, '/inbox', 5000, onFatal);
   const seen = useRef(new Set<string>());
   const [claiming, setClaiming] = useState(false);
   const lastOrders = useRef<Set<string> | null>(null);
@@ -63,6 +63,8 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, onO
   }
   const visible = !!(data?.calls?.length || data?.requests?.length || (onPhone && data?.tables.length));
   return <TableCalls.Provider value={data?.calls ?? []}>
+    {watchMarketplace && data?.marketplace && <MarketplaceWatch api={api.delivery} refresh={tryRefresh}
+      summary={data.marketplace} readFailed={!!error} onFatal={onFatal} />}
     <OpenDeliveryCount.Provider value={data?.orderBellIds?.filter(id => !data.requests?.some(r => r.id === id)).length ?? 0}>
       {children}
     </OpenDeliveryCount.Provider>

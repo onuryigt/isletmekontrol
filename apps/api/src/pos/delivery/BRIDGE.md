@@ -8,6 +8,13 @@
 2. Panelden her kanal için benzersiz, yalnız o mağazaya yetkili köprü anahtarı, mağaza kodu ve ürün kodu eşlemeleri girin. Kodu 1–80 karakterlik ASCII harf, rakam, alt çizgi ve tire ile sınırlandırın. Doğrudan platform parolası kullanmayın. Deneme anahtarları bu sürücüde çalışmaz. Anahtarları sohbete, kaynak koduna veya günlük dosyasına eklemeyin.
 3. Kanal fiyatlarını doğrulayın. İlk kontrolde otomatik kabulü kapalı tutun. Etkinleştirme sırasında sağlık yanıtı doğrulanır. Terminalde oturum açan satış personeli `POST /pos/terminal/delivery/sync/:platform` çağrısıyla siparişleri alır. Sonuç `{imported,duplicates}` ve yeni iptal bildirimi varsa `cancellations` sayısını içerir. Sunucu arka planda bağımsız dinleme yapmaz.
 
+## Satış sırasında takip
+
+- Panelden **Terminaller → ilgili terminal → Cihaz → Yemek platformu siparişlerini otomatik eşitle** seçeneğini yalnız prova için belirlediğiniz kasa veya sipariş terminalinde açın. Ayar başlangıçta kapalıdır. İşletme ve profil ayarlarından diğer cihazlara yayılmaz. Paket ekranının kendi sorgusu bu ayardan bağımsızdır.
+- Satış veya masa ekranı görünürken açık test kanalları 30 saniyede bir kontrol edilir. Üst şeritte bekleyen ve henüz yerelde kapatılmamış iptal sayıları görünür. Bildirim ödeme işlemini değiştirmez. İptalde hazırlığı durdurun ve paket ekranında kontrol edin. Zil ayrı ayardır. Kanalda otomatik kabul açıksa satış ekranından alınan sipariş de otomatik kabul sürecine girer.
+- Oturum ve yazma yetkisi her istekte denetlenir. `POST /pos/terminal/delivery/watch/:platform` için aynı şube ve kanalda eşzamanlı bir izleme veya son 15 saniye içinde başlayan başarılı bir izleme varsa yanıt `skipped: true` içerir. Bu yanıt platforma ulaşıldığı anlamına gelmez. Başarısız okuma ve yeni iptalden sonra bir sonraki kontrol bekletilmez. Paket ekranındaki `/sync` ayrı sorgu yapabilir. Aynı sipariş anahtarıyla iki adisyon açılmaz.
+- Masaüstü deneme paketlerinde yalnız örnek sipariş sürücüsü var. İzleme provası için ayrı test köprüsü gerekir. Uygulama kapandığında, ekran kilitlendiğinde veya görünür sekme kalmadığında kesintisiz izleme garantisi yoktur. Satışa geçmeden önce oturumdan bağımsız sipariş alımı ve sağlayıcıyla kesinti sonrası karşılaştırma doğrulanmalıdır.
+
 ## HTTPS sözleşmesi
 
 Her istekte `Authorization: Bearer <köprü anahtarı>` kullanılır. Ana yol `/v1/{platform}/{remoteBranch}`. Platform değerleri GETIR, YEMEKSEPETI, TRENDYOL, MIGROS. Servis her anahtarın yalnız kendi platformu ve mağazasına eriştiğini doğrulamalıdır. Yanıt HTTP 200, application/json ve en fazla 512 KiB olmalı. Zaman aşımı 4 saniye. Yönlendirmeler ve belirsiz sonuçlar başarısız sayılır.
@@ -54,7 +61,7 @@ Köprü bir siparişin tümüyle iptal edildiğini doğruladıysa `GET /orders` 
 - En çok 20 benzersiz sipariş kimliği gönderin. Uzunluk 1–100 karakter. Başta veya sonda boşluk ve kontrol karakteri kabul edilmez. Eksik dizi eski sürümle uyumludur.
 - Yeni iptaller diğer siparişlerden önce ayrı olarak kaydedilir. Bozuk bir ürün eşlemesi doğrulanmış iptali engellemez. Geçersiz zarf veya bozuk iptal listesinde değişiklik yapılmaz. Köprü, okunmamış siparişleri ve iptalleri sonraki sorgularda yeniden sunmalıdır. GET isteğini teslim alındı saymayın.
 - Aynı şube, mağaza, kanal ve sipariş kimliğine ait iptal tekrar işlenmez. Bildirim siparişten önce gelirse o siparişin aktarımı durur. Mağaza kodunu ve sipariş kimliğini başka siparişler için yeniden kullanmayın.
-- Bağlantı geri geldiğinde ve paket ekranı görünür olduğunda yeniden sorgu yapılır. Yeni iptal alındıktan ve pano yenilendikten sonra diğer siparişler için iki saniye içinde bir erken sorgu yapılır. Ardından olağan 30 saniyelik aralığa dönülür. Bu sürüm ekran kapalıyken arka planda dinleme yapmaz.
+- Bağlantı geri geldiğinde ve paket ekranı veya takibi açık satış ekranı görünür olduğunda yeniden sorgu yapılır. Yeni iptal alındıktan ve pano yenilendikten sonra diğer siparişler için iki saniye içinde bir erken sorgu yapılır. Ardından olağan 30 saniyelik aralığa dönülür. Kapalı uygulamada sunucu kendiliğinden sorgu başlatmaz.
 
 ## Kasada ve mutfakta
 

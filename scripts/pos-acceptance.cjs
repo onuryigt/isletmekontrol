@@ -24,6 +24,16 @@ async function run() {
     await page.addInitScript(({ origin, token }) => {
       if (location.origin === origin) localStorage.setItem('ik.pos.terminal', token);
     }, {origin, token: account.deviceToken});
+    // Exercise the compact banner without enabling any real marketplace.
+    const watchLayout = process.env.POS_MAC_DEMO === '1' && !process.env.POS_SCREENSHOTS;
+    if (watchLayout) {
+      await page.route('**/pos/terminal/settings', async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.settings.marketplaceWatch = true;
+        await route.fulfill({ response, json });
+      });
+    }
     await page.goto(origin + '/satis');
     try {
       await label(account.fullName).waitFor();
@@ -52,12 +62,29 @@ async function run() {
       await page.getByLabel(/^Bağlantı: (Çevrimiçi|Bağlantı zayıf)[.]/).first().waitFor({ timeout: 30000 });
       await label('₺275,00').waitFor();
       console.log('İki ürün bağlantı kesikken kaydedildi ve kuyruk boşaldı');
+      if (watchLayout) {
+        // Simulate unresolved orders from a channel that is now disabled.
+        await page.route('**/pos/terminal/delivery/inbox', route => route.fulfill({
+          json: { calls: [], requests: [], tables: [], orderBellIds: [],
+            marketplace: { channels: [], pending: 3, cancelled: 1 } },
+        }));
+        await label('Paket · 3 bekliyor · 1 iptal').waitFor();
+      }
       await snapshot('sepet');
       if (process.env.POS_SCREENSHOTS) await page.waitForTimeout(7500);
       for (const width of [390, 1024, 1366]) {
         const height = width === 1024 ? 768 : 860;
         await page.setViewportSize({ width, height });
         await snapshot('kasa-' + width);
+        if (watchLayout) {
+          const banner = page.locator('.marketplace-watch');
+          const fits = await banner.evaluate(el => {
+            const box = el.nextElementSibling.getBoundingClientRect();
+            return el.scrollWidth <= el.clientWidth && box.top >= el.getBoundingClientRect().bottom &&
+              box.bottom <= innerHeight + 1;
+          });
+          assert(fits, 'Paket bildirimi satış alanını taşırdı (' + width + ')');
+        }
         if (width >= 1024) {
           const bounds = await button('Nakit ile öde').boundingBox();
           assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height);
@@ -66,6 +93,10 @@ async function run() {
       await click('Nakit ile öde');
       await label('₺300').click();
       await label('₺25,00').waitFor();
+      if (watchLayout) {
+        await label('Paket · 3 bekliyor · 1 iptal').waitFor();
+        console.log('Örnek paket bildirimi ile 390, 1024 ve 1366 px kasa düzeni ve para üstü doğrulandı');
+      }
       await click(/Ödemeyi al/);
       await label('Ödeme alındı').waitFor();
       await label('₺25,00').waitFor();

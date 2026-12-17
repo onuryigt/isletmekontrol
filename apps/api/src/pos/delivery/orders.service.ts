@@ -16,6 +16,14 @@ import { dispatch } from './dispatch';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
 import { carrier, GROUPS, kitchenTime, nextActions, preparation, promisedAt, transitions } from './workflow';
 
+export type PollResult = {
+  imported: number;
+  duplicates: number;
+  cancellations?: number;
+  approvalId?: string;
+  skipped?: true;
+};
+
 const missing = () => new NotFoundException('Sipariş bulunamadı.');
 export const event = (ctx: StaffCtx, action: string, at: Date) => ({ action, at: at.toISOString(), by: ctx.staffName });
 export function allowedReasons(drivers: DeliveryDrivers, s: BranchScope, cfg: Settings, d: PosDelivery) {
@@ -29,6 +37,29 @@ export const manager = (ctx: StaffCtx) => ctx.access.coversBranch('POS_MANAGE', 
 @Injectable()
 export class OrdersService {
   constructor(private db: PrismaService, private tickets: PosTicketsService, private catalog: PosCatalogService, private drivers: DeliveryDrivers) { }
+
+  async watch(tx: Tx, ctx: StaffCtx, platform: string): Promise<PollResult> {
+    if (!bridgeMode() || !marketplaces.includes(platform)) throw new BadRequestException('Platform köprüsü etkin değil.');
+    const skipped: PollResult = { imported: 0, duplicates: 0, skipped: true };
+    const { accountId, branchId } = ctx;
+    // Never queue all tills behind a slow remote GET. The claim and import
+    // commit together, so a failed poll cannot hide work from the next till.
+    const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>`
+      SELECT pg_try_advisory_xact_lock(hashtextextended(${'pos-watch:' + branchId + ':' + platform}, 0)) AS acquired`;
+    if (!lock.acquired) return skipped;
+    const claimed = await tx.$executeRaw`
+      INSERT INTO pos_marketplace_watch(account_id, branch_id, platform, next_poll_at)
+      VALUES (${accountId}::uuid, ${branchId}::uuid, ${platform}, clock_timestamp() + interval '15 seconds')
+      ON CONFLICT (account_id, branch_id, platform) DO UPDATE SET next_poll_at = EXCLUDED.next_poll_at
+      WHERE pos_marketplace_watch.next_poll_at <= clock_timestamp()`;
+    if (!claimed) return skipped;
+    const result = await this.sync(tx, ctx, platform);
+    // Cancellations defer the order batch until the immediate follow-up.
+    if (result.cancellations) await tx.$executeRaw`
+      DELETE FROM pos_marketplace_watch
+      WHERE account_id = ${accountId}::uuid AND branch_id = ${branchId}::uuid AND platform = ${platform}`;
+    return result;
+  }
 
   async sync(tx: Tx, ctx: StaffCtx, platform: string) {
     if (!bridgeMode() || !marketplaces.includes(platform)) throw new BadRequestException('Platform köprüsü etkin değil.');

@@ -61,6 +61,8 @@ export interface PosSettingsValues {
   layout: 'AUTO' | 'DESKTOP' | 'TABLET' | 'PHONE';
   showImages: boolean;
   orderBell: boolean;
+  /** Yalnız satış terminali açıkça seçerse test köprüsünü izle. */
+  marketplaceWatch: boolean;
   hideSoftKeyboard: boolean;
   waiterCalls: boolean;
   waiterCallBell: boolean;
@@ -129,6 +131,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   layout: 'AUTO',
   showImages: true,
   orderBell: false,
+  marketplaceWatch: false,
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
@@ -179,6 +182,8 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'colorBase', label: 'Renk zamanlayıcısı neye göre saysın', hint: 'Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.', group: 'Masa' },
   { key: 'layout', label: 'Ekran yerleşimi', group: 'Cihaz' },
   { key: 'showImages', label: 'Ürün görseli göster', hint: 'Satış ekranında ürün kartlarındaki fotoğrafları gösterir.', group: 'Cihaz' },
+  { key: 'marketplaceWatch', label: 'Yemek platformu siparişlerini otomatik eşitle', group: 'Cihaz',
+    hint: 'Bu terminalde satış ekranı açık ve görünürken test köprüsü üzerinden siparişler alınır. Kanalda otomatik kabul açıksa gelen siparişler otomatik kabul edilir.' },
   { key: 'orderBell', label: 'Yeni siparişte zil', hint: 'Mutfak ve paket siparişleriyle (POS-6/7) çalışır.', group: 'Cihaz' },
   { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
   { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },

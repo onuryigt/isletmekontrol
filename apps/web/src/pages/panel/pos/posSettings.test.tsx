@@ -91,6 +91,7 @@ describe('satış ekranı ayarları ve profiller', () => {
     const section = await screen.findByRole('region', { name: 'İşletme geneli' });
     const save = within(section).getByRole('button', { name: 'Ayarları kaydet' });
     expect(save).toBeDisabled();
+    expect(within(section).queryByLabelText('Yemek platformu siparişlerini otomatik eşitle')).toBeNull();
     await user.click(within(section).getByLabelText('Bir masada birden çok adisyon'));
     expect(within(section).getByText('Varsayılan: Kapalı')).toBeInTheDocument();
     // Değiştirip geri almak: sıfırla ile anahtar düşer.
@@ -213,6 +214,37 @@ describe('satış ekranı ayarları ve profiller', () => {
 });
 
 describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
+  it('yemek kanalını izlemeyi yalnız seçilen satış terminalinde açıkça etkinleştirir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      [`PATCH /pos/terminals/${T1}`]: terminal({ settings: { marketplaceWatch: true } }),
+    }) });
+    const name = 'Bar kasası: bu terminale özel ayarlar';
+    await user.click(await screen.findByRole('button', { name }));
+    const dialog = within(await screen.findByRole('dialog', { name }));
+    const control = dialog.getByLabelText('Yemek platformu siparişlerini otomatik eşitle');
+    expect(control).not.toBeChecked();
+    expect(dialog.getByText(/satış ekranı açık ve görünürken test köprüsü/)).toHaveTextContent('otomatik kabul');
+    await user.click(control);
+    expect(control).toBeChecked();
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)).toHaveLength(1));
+    expect(api.find('PATCH', `/pos/terminals/${T1}`)[0].body).toEqual({ settings: { marketplaceWatch: true } });
+    expect(api.find('PATCH', `/pos/terminals/${T2}`)).toHaveLength(0);
+  });
+
+  it('mutfak ekranında platform eşitleme anahtarı sunmaz', async () => {
+    const user = userEvent.setup();
+    renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/terminals': [terminal({ profileId: P1, role: 'KDS' })],
+      'GET /pos/settings': settings({ profiles: [profile({ role: 'KDS' })] }),
+    }) });
+    const name = 'Bar kasası: bu terminale özel ayarlar';
+    await user.click(await screen.findByRole('button', { name }));
+    const dialog = within(await screen.findByRole('dialog', { name }));
+    expect(dialog.queryByLabelText('Yemek platformu siparişlerini otomatik eşitle')).toBeNull();
+  });
+
   it('profil ve köprü seçimi PATCH gövdesiyle gider; rol ve geçerli ayar görünür', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({ [`PATCH /pos/terminals/${T1}`]: terminal() }) });

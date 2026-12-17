@@ -13,7 +13,7 @@ import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { AFTER_ORDER_LABEL, AFTER_PAYMENT_LABEL, AUTO_LOCK_CHOICES, autoLockText, DEFAULT_PAYMENT_AMOUNT_LABEL, LAYOUT_LABEL, type PosSettingsValues, SETTING_META, type SettingKey, START_PAGE_LABEL } from '../../../lib/posFloor';
 import { COLOR_BASE_LABEL, PRINT_LINKS, STALE_CHOICES, staleText } from '../../../lib/posFloor';
-import { POS_LANGUAGES } from '../../../lib/posFloor';
+import { canSell, POS_LANGUAGES, type TerminalRole } from '../../../lib/posFloor';
 import { languageNames } from '../../pos/terminalLanguage';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
 import { dropKey, type Layer, parseTipPresets, setKey, valueText } from './settingsLayers';
@@ -48,6 +48,7 @@ export function SettingsEditor({
   onChange,
   disabled,
   keys,
+  terminalRole,
 }: {
   /** Bu katmanın değiştirdiği anahtarlar. */
   layer: Layer;
@@ -58,6 +59,7 @@ export function SettingsEditor({
   disabled?: boolean;
   /** Sunucunun bildiği anahtarlar (eski sunucuda olmayan ayar gösterilmez). */
   keys?: readonly SettingKey[];
+  terminalRole?: TerminalRole;
 }) {
   const ds = useDs();
   const known = keys ? new Set(keys) : null;
@@ -68,6 +70,7 @@ export function SettingsEditor({
   const [onlyOwn, toggleOwn] = useState(false);
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
   const visible = SETTING_META.filter(m => (!known || known.has(m.key)) &&
+    (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
     (parent === 'default' || !['mobileTips', 'breakQr'].includes(m.key)) &&
     (!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')));
   const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
@@ -171,6 +174,7 @@ export function SettingsEditor({
             </Typography>
             <Stack divider={<Box sx={{ borderTop: `1px solid ${ds.line}` }} />} sx={{ border: `1px solid ${ds.line}`, borderRadius: 3 }}>
               {rows.map((m) => {
+                const origin = m.key === 'marketplaceWatch' ? PARENT_TEXT.default : text;
                 const own = m.key in layer;
                 const parentValue = inherited[m.key];
                 const isBool = typeof parentValue === 'boolean';
@@ -184,11 +188,11 @@ export function SettingsEditor({
                         {own ? <StatusBadge status="info" label="Değiştirildi" /> : null}
                         <Typography sx={{ fontSize: 12, color: ds.ink3, display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
                           {m.key === 'colorRules' && <ColorRulesDots rules={parentValue as PosSettingsValues['colorRules']} />}
-                          {own ? `${text.from}: ${valueText(m.key, parentValue)}` : parent === 'default' ? 'Varsayılan' : `${text.from}: ${valueText(m.key, parentValue)}`}
+                          {!own && parent === 'default' ? 'Varsayılan' : `${origin.from}: ${valueText(m.key, parentValue)}`}
                         </Typography>
                         {own && (
-                          <Button size="small" disabled={disabled} onClick={() => onChange(dropKey(layer, m.key))} aria-label={`${m.label}: ${text.reset}`}>
-                            {text.reset}
+                          <Button size="small" disabled={disabled} onClick={() => onChange(dropKey(layer, m.key))} aria-label={`${m.label}: ${origin.reset}`}>
+                            {origin.reset}
                           </Button>
                         )}
                       </Stack>

@@ -110,3 +110,23 @@
 .delivery-workspace .delivery-options input[role=switch]::before { content:''; display:block; width:18px; height:18px; border-radius:50%; background:var(--sub); }
 .delivery-workspace .delivery-options input[role=switch]:checked { background:var(--workspace-button); }
 .delivery-workspace .delivery-options input[role=switch]:checked::before { transform:translateX(18px); background:var(--workspace-button-text); }
+
+/* Masalar ve satış aynı tam ekran alanını kullanır. Bildirim normal akışta
+   yer kaplar, ödeme ve menü tuşlarının üzerine sabitlenmez. */
+.marketplace-watch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 24px;
+  padding-inline: 6px;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+.marketplace-watch span ~ span { display: none; }
+.marketplace-watch span { font-weight: 700; }
+@media (max-width: 370px) { .marketplace-watch { font-size: 11px; gap: 4px; padding-inline: 2px; } }
+.marketplace-watch:not(:empty) + .MuiBox-root { height: calc(100dvh - 24px); }

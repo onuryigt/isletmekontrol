@@ -143,6 +143,30 @@ export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: str
   return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumns, channels) };
 }
 
+async function marketplaceInbox(tx: Tx, { accountId, branchId }: StaffCtx, platforms: Record<string, Connection>) {
+  const channels = marketplaces.filter(key => {
+    const connection = platforms[key];
+    return connection?.enabled && connection.driver === 'bridge' && connection.platform === key;
+  });
+  // Only active channels can pull. Previously imported deliveries still need
+  // attention after a channel is disabled. Count each delivery once, giving
+  // an unresolved remote cancellation priority over a pending approval.
+  const [{ pending, cancelled }] = await tx.$queryRaw<{ pending: number; cancelled: number }[]>`
+    SELECT count(*) FILTER (WHERE status = 'PENDING' AND NOT stopped)::int AS pending,
+           count(*) FILTER (WHERE stopped)::int AS cancelled
+    FROM (
+      SELECT d.id, d.status, bool_or(o.raw @> '{"remoteCancelled":true}'::jsonb) AS stopped
+      FROM pos_deliveries d
+      JOIN pos_external_orders o
+        ON (o.account_id, o.branch_id, o.delivery_id, o.platform) = (d.account_id, d.branch_id, d.id, d.channel)
+      WHERE d.account_id = ${accountId}::uuid AND d.branch_id = ${branchId}::uuid
+        AND d.completed_at IS NULL AND d.channel = ANY(${marketplaces}::text[])
+        AND o.raw->>'source' = 'bridge-v1'
+      GROUP BY d.id, d.status
+    ) AS open_orders`;
+  return channels.length || pending || cancelled ? { channels, pending, cancelled } : undefined;
+}
+
 export async function inbox(tx: Tx, ctx: StaffCtx) {
   const { branchId } = ctx;
   const { settings: prefs } = await terminalSettings(tx, ctx.terminalId);
@@ -151,6 +175,9 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
     where: { accountId: ctx.accountId, branchId, completedAt: null }, select: { id: true },
   }) : [];
   const cfg = await settings(tx, ctx);
+  const marketplace = prefs.marketplaceWatch && bridgeMode()
+    ? await marketplaceInbox(tx, ctx, cfg.platforms)
+    : undefined;
   const calls = await tx.posServiceCall.findMany({
     where: { branchId, answeredAt: null, OR: [
       ...(prefs.waiterCalls ? [{ kind: { not: 'PHONE' } }] : []),
@@ -163,6 +190,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const list = await tables(tx, ctx);
   const name = (id: string | null) => list.find(t => t.id === id)?.name;
   return {
+    ...(marketplace ? { marketplace } : {}),
     bell: prefs.waiterCallBell, tables: list,
     orderBellIds: prefs.orderBell ? [...orders.map(d => d.id), ...requests.map(r => r.id)] : [],
     calls: calls.filter(c => c.kind !== 'PHONE' || cfg.branch.phone).map(c => ({

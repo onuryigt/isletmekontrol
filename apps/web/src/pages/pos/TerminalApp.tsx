@@ -412,7 +412,7 @@ export function TerminalApp({
         action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
         {tr('Mesaiyi başlat?', 'Start shift?')} <Button onClick={() => setStartShift(false)}>{tr('Sonra', 'Later')}</Button>
       </Alert>}
-      <ServiceNotices api={api} onFatal={onFatal}>
+      <ServiceNotices api={api} onFatal={onFatal} watchMarketplace={online && settings.marketplaceWatch}>
       {view.kind === 'floor' ? (
         <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar

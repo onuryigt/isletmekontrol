@@ -444,7 +444,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
           {profile ? `Bu terminal "${profile.name}" profilini kullanıyor. ` : 'Bu terminalin profili yok; işletme ayarlarını kullanıyor. '}
           Burada yalnız bu terminalde farklı olmasını istediğiniz ayarları değiştirin.
         </DialogContentText>
-        <SettingsEditor layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
+        <SettingsEditor terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
         <Box sx={{ mt: 2 }}>
           <ErrorAlert error={save.error} />
         </Box>

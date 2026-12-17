@@ -16,7 +16,7 @@ import { canSell } from '../settings';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftDto, SwitchDto } from './delivery.dto';
 import { connectionId, DeliveryDrivers } from './drivers';
-import { manager, OrdersService } from './orders.service';
+import { manager, OrdersService, type PollResult } from './orders.service';
 import { board, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
 import { adminScope, BranchScope, change, settings, toggle } from './settings';
 
@@ -97,10 +97,12 @@ type Head = Record<string, string>;
 @Public()
 export class DeliveryTerminalController {
   constructor(private db: PrismaService, private auth: PosAuthService, private drivers: DeliveryDrivers, private orders: OrdersService, private qr: QrService) { }
-  private async run<T>(h: Head, fn: (tx: Tx, ctx: StaffCtx) => Promise<T>, write = true) {
+  private async run<T>(h: Head, fn: (tx: Tx, ctx: StaffCtx) => Promise<T>, write = true, watch = false) {
     const ctx = await this.auth.staff(h.authorization, h['x-pos-session'], { write });
     return this.db.run({ accountId: ctx.accountId }, async tx => {
-      if (!canSell((await terminalSettings(tx, ctx.terminalId)).role)) throw new ForbiddenException('Bu terminal satış yapamaz.');
+      const terminal = await terminalSettings(tx, ctx.terminalId);
+      if (watch && !terminal.settings.marketplaceWatch) throw new ForbiddenException('Bu terminalde platform takibi kapalı.');
+      if (!canSell(terminal.role)) throw new ForbiddenException('Bu terminal satış yapamaz.');
       return fn(tx, ctx);
     }, { timeoutMs: 20000 });
   }
@@ -112,12 +114,22 @@ export class DeliveryTerminalController {
   inbox(@Headers() h: Head) { return this.run(h, inbox, false); }
   @Post('orders')
   create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
+  @Post('watch/:platform')
+  watch(@Headers() h: Head, @Param('platform') platform: string) {
+    return this.receive(h, platform, true);
+  }
   @Post('sync/:platform')
   async sync(@Headers() h: Head, @Param('platform') platform: string) {
-    const { imported, duplicates, approvalId, cancellations } = await this.run(h, (tx, c) => this.orders.sync(tx, c, platform));
+    return this.receive(h, platform, false);
+  }
+  private async receive(h: Head, platform: string, watch: boolean) {
+    const result = await this.run<PollResult>(h, (tx, c) =>
+      watch ? this.orders.watch(tx, c, platform) : this.orders.sync(tx, c, platform), true, watch);
+    if (result.skipped) return result;
+    const { imported, duplicates, approvalId, cancellations } = result;
     if (approvalId) {
       try {
-        await this.run(h, (tx, c) => this.orders.approveImported(tx, c, platform, approvalId));
+        await this.run(h, (tx, c) => this.orders.approveImported(tx, c, platform, approvalId), true, watch);
       } catch (error) {
         if (error instanceof ForbiddenException || error instanceof UnauthorizedException) throw error;
         throw new BadGatewayException({ statusCode: 502, code: 'BRIDGE_APPROVAL_UNCERTAIN',

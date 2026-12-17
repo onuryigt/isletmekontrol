@@ -77,6 +77,8 @@ export interface PosSettingsValues {
   showImages: boolean;
   /** Yeni siparişte bu terminalde zil (POS-6/7). */
   orderBell: boolean;
+  /** Yalnız satış terminali açıkça seçerse test köprüsünü izle. */
+  marketplaceWatch: boolean;
   /** Ekran klavyesini gizle (dokunmatik cihazda sistem klavyesi açılmasın). */
   hideSoftKeyboard: boolean;
   /** Garson çağrısı bildirimi alır / zil çalar (POS-7 QR). */
@@ -158,6 +160,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   layout: 'AUTO',
   showImages: true,
   orderBell: false,
+  marketplaceWatch: false,
   hideSoftKeyboard: false,
   waiterCalls: false,
   waiterCallBell: false,
@@ -302,6 +305,7 @@ export function effectiveSettings(layers: { business?: unknown; profile?: unknow
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
+      if (name !== 'terminal' && k === 'marketplaceWatch') continue;
       if (name !== 'business' && (k === 'mobileTips' || k === 'breakQr')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;

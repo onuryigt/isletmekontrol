@@ -2,16 +2,40 @@ import type { Tx } from '../db/prisma.service';
 import { bridgeStatus } from './bridge-status';
 import { DevicePairing, deviceDigest } from './device-pairing';
 import type { PosBridgeRegistry } from './printing/bridge-registry';
-import { parseLayer } from './profiles.service';
+import { parseLayer, terminalSettings } from './profiles.service';
 import { mobileTipOptions } from './qr/mobile-tips';
 import { effectiveSettings } from './settings';
 
 describe('E15 · işletme ve cihaz sınırları', () => {
+  it('yemek platformu izleme varsayılan olarak kapalıdır ve üst katmandan miras alınmaz', () => {
+    const layer = { marketplaceWatch: true };
+    expect(effectiveSettings({ business: layer, profile: layer })).toMatchObject({
+      values: { marketplaceWatch: false }, source: { marketplaceWatch: 'default' },
+    });
+    expect(() => parseLayer(layer, 'business')).toThrow();
+    expect(() => parseLayer(layer, 'profile')).toThrow();
+    expect(() => parseLayer({ marketplaceWatch: 'true' }, 'terminal')).toThrow();
+    expect(() => parseLayer({ mobileTips: true }, 'terminal')).toThrow();
+    expect(effectiveSettings({ terminal: parseLayer(layer, 'terminal') })).toMatchObject({
+      values: layer, source: { marketplaceWatch: 'terminal' },
+    });
+  });
+
+  it.each(['CASHIER', 'ORDER', 'KDS', 'KIOSK', 'CUSTOMER_DISPLAY', 'PRINT_BRIDGE'])(
+    'yemek izleme yalnız satış terminalinde etkinleşir · %s', async role => {
+      const tx = {
+        posSettings: { findUnique: async () => null },
+        posTerminal: { findUniqueOrThrow: async () => ({ profile: { role }, branch: { businessId: 'b' }, settings: { marketplaceWatch: true } }) },
+      } as unknown as Tx;
+      const result = await terminalSettings(tx, 't');
+      expect(result.settings.marketplaceWatch).toBe(['CASHIER', 'ORDER'].includes(role));
+    });
+
   it('X-08/05,12 · varsayılanlar korunur, profil veya terminal işletmenin kararını değiştiremez', () => {
     expect(effectiveSettings({}).values).toMatchObject({ breakQr: true, mobileTips: false });
-    const business = parseLayer({ breakQr: false, mobileTips: true }, true);
+    const business = parseLayer({ breakQr: false, mobileTips: true }, 'business');
     expect(() => parseLayer(business)).toThrow();
-    expect(() => parseLayer({ breakQr: 'hayır' }, true)).toThrow();
+    expect(() => parseLayer({ breakQr: 'hayır' }, 'business')).toThrow();
     expect(effectiveSettings({ business, profile: { breakQr: true }, terminal: { mobileTips: false } }))
       .toMatchObject({ values: business, source: { breakQr: 'business', mobileTips: 'business' } });
   });

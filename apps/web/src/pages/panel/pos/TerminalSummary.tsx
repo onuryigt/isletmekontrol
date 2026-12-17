@@ -1,7 +1,7 @@
 import { Box, Button, FormControlLabel, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import type { PosTerminal } from '../../../lib/pos';
-import { type PosSettingsAdmin, ROLE_LABEL, SETTING_META, type TerminalProfileAdmin } from '../../../lib/posFloor';
+import { canSell, type PosSettingsAdmin, ROLE_LABEL, SETTING_META, type TerminalProfileAdmin } from '../../../lib/posFloor';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { effectiveOf, valueText } from './settingsLayers';
 
@@ -15,7 +15,8 @@ export function TerminalSummary({ terminal: t, settings: s, profile }: {
   const current = effectiveOf(s.defaults, s.settings, profile?.settings, t.settings);
   const b = t.summary;
   const state = (v: boolean) => v ? 'Açık' : 'Kapalı';
-  const rows = SETTING_META.filter(m => s.keys.includes(m.key)).map(({ key, label, group }) => {
+  const rows = SETTING_META.filter(m => s.keys.includes(m.key) &&
+    (m.key !== 'marketplaceWatch' || canSell(profile?.role ?? t.role ?? 'CASHIER'))).map(({ key, label, group }) => {
     const base = s.effective[key];
     const raw = t.settings?.[key] ?? profile?.settings[key] ?? s.settings[key] ?? s.defaults[key];
     const source = key in (t.settings ?? {}) ? 'Terminal' : key in (profile?.settings ?? {}) ? 'Profil' : key in s.settings ? 'İşletme' : 'Varsayılan';

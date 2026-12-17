@@ -16,15 +16,16 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
-export function parseLayer(raw: unknown, business = false) {
+export function parseLayer(raw: unknown, target: 'business' | 'profile' | 'terminal' = 'profile') {
   try {
     const layer = normalizePartial(raw);
-    if (!business && ('mobileTips' in layer || 'breakQr' in layer)) throw new SettingsError('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.');
+    if (target !== 'terminal' && 'marketplaceWatch' in layer) throw new SettingsError('Yemek platformu eşitlemesi yalnız terminale özel ayarlardan değiştirilebilir.');
+    if (target !== 'business' && ('mobileTips' in layer || 'breakQr' in layer)) throw new SettingsError('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.');
     return layer;
   } catch (e) {
     if (e instanceof SettingsError) throw bad('POS_SETTINGS_INVALID', e.message);
@@ -42,6 +43,10 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
   const profile = t.profile && !t.profile.archivedAt ? t.profile : null;
   const role: TerminalRole = profile && isRole(profile.role) ? profile.role : 'CASHIER';
   const { values, source } = effectiveSettings({ business: business?.settings, profile: profile?.settings, terminal: t.settings });
+  if (!canSell(role)) {
+    values.marketplaceWatch = false;
+    source.marketplaceWatch = 'default';
+  }
   const body = {
     role,
     roleLabel: ROLE_LABEL[role],
@@ -131,7 +136,7 @@ export class PosProfilesService {
    */
   async put(access: Access, dto: PutSettingsDto) {
     if (dto.settings === undefined && dto.offline === undefined) throw bad('POS_SETTINGS_INVALID', 'Değiştirilecek ayar gönderilmedi.');
-    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings, true);
+    const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings, 'business');
     const ids = await this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
@@ -221,7 +226,9 @@ function stripUndefined<T extends object>(o: T): Partial<T> {
 
 function parseLayerSafe(raw: unknown) {
   try {
-    return normalizePartial(raw);
+    const layer = normalizePartial(raw);
+    delete layer.marketplaceWatch;
+    return layer;
   } catch {
     return {};
   }
