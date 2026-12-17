@@ -134,7 +134,7 @@ describe('tekrarlı görevler ve fotoğraflı tamamlama', () => {
       const monday = nextWeekday(1);
       const rule = await api(A)
         .post('/task-recurrences')
-        .send({ branchId: A.branchId, title: 'Haftalık derin temizlik', frequency: 'WEEKLY', weekdays: [1], dueTime: '22:00', assigneeId: staff.membershipId })
+        .send({ branchId: A.branchId, title: 'Haftalık derin temizlik', startsOn: monday, frequency: 'WEEKLY', weekdays: [1], dueTime: '22:00', assigneeId: staff.membershipId })
         .expect(201);
       expect(rule.body.label).toBe('Her Pazartesi · 22:00');
       expect(rule.body.nextOn).toBe(monday);
