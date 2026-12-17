@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [d64efe6 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/d64efe6) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | d64efe6 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [611a834 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/611a834) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 611a834 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -19,6 +19,15 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Yerel paketlerde yanlış onayı önleme · 611a834
+
+[Şube testi](apps/api/test/pos-channel-lab.e2e-spec.ts) · [Firma destek ekranı testi](apps/api/test/platform-pos-health.e2e-spec.ts) · [Panelde deneme](docs/yemek-deneme.md)
+
+- **Bulgu ve düzeltme** · Yerel kontrolleri geçen kullanıcı örnek pakette resmî başarı kaydı açabiliyordu. Dört kanalda hem arayüz hem sunucu bu işlemi engelliyor. Sorun bildirme açık kalıyor.
+- **İşletme ve firma paneli** · Önceki başarı kayıtları yerel modda beklemede görünür. Bu görüntüleme işlemi asıl kaydı silmez. Açık sorunlar görünür kalır. Saha onayı için de aynı kontrol uygulanır.
+- **Ekip ve test** · service_lab yerel moda geçiş sırasında açık kalan onay penceresini kapattı. split_lab her iki yerel ayarı dört kanalda sınadı. Seçili 365 API birim, 87 PostgreSQL ve 310 web testi geçti. Toplam 762. Linux üzerinde paketlerin ortak uygulamasında 40 yerel kontrol tamamlandı. Fiziksel Windows ve Mac denemeleri bekliyor.
+- **Açık işler** · Ayrı test sunucusundaki başarı bildirimi operatör beyanıdır. Sağlayıcı onayını otomatik doğrulamaz. [Test mağazası talebi](docs/tgo-test.md#satıcı-destek-bildirimi-taslağı) gönderilmedi. Resmî ortam ve saha aşamaları açık. GoPOS veri aktarımı beklemede.
 
 ### Trendyol ve Getir test mağazası erişim kontrolü · d64efe6
 
