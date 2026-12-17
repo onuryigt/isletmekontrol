@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [95117db değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/95117db) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 95117db sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [d64efe6 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/d64efe6) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | d64efe6 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -19,6 +19,15 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Trendyol ve Getir test mağazası erişim kontrolü · d64efe6
+
+[Panel açıklamaları ve satıcı başvuru taslağı](docs/tgo-test.md) · [Şube ve işletme ayrımı testi](apps/api/test/pos-channel-lab.e2e-spec.ts)
+
+- **Panel** · Kurulum ve test → Paket ve kurye → Entegrasyon test merkezi. Yerel paket, kapalı okuma, geçersiz ayar, şubeye bağlanmamış mağaza, çakışan kayıt ve hazır yapılandırma ayrı gösteriliyor. Yapılandırma tek başına erişimi kanıtlamıyor.
+- **Ekip çalışması** · card_lab yetki, bulunamayan paket, sorgu sınırı, hizmet kesintisi ve veri uyuşmazlığı hatalarını ayırdı. service_lab panelde güvenli açıklamaları ve sonraki adımları ekledi. Başka işletmenin mağaza bilgileri ve sağlayıcının ham yanıtı ekrana taşınmadı.
+- **Yerel doğrulama** · Bu turda 365 API birim, 85 PostgreSQL ve 306 web testi geçti. Toplam 756 testin kapsamına test merkezi ekranları da dahil. Örnek paketlerde iki TGO kanalında yerel kullanım uyarısı göründü ve dış sorgu düğmesi gösterilmedi.
+- **Sıradaki işlem** · Test satıcısı, test mağazası, sunucu çıkış IP yetkisi ve yetkili test paket kimliği gerekli. Bu çalışma ortamında TGO test bağlantısı tanımlı değil. Başvuru taslağı gönderilmedi. Hiçbir resmî test veya Karaali saha onayı verilmedi. GoPOS veri aktarımı beklemede.
 
 ### Tek siparişte kısmi iade karşılaştırması · 95117db
 

@@ -42,3 +42,13 @@ Erişim reddinde test hesabı ile çıkış IP yetkisini, bulunamayan pakette se
 ## Açık doğrulamalar
 
 Sağlayıcı test hesabıyla henüz erişim yapılmadı. Tek paket yanıtının biçimi, testPackage işareti, kimlik doğrulama, kampanya ve kapıda ödeme sözleşmesi doğrulanmalı. Örnek sipariş, durum ve tam iptal istekleri yalnızca yerel olarak hazırlanıp test ediliyor. Bunları gönderen bir akış açık değil. Örnek siparişte boş kupon nesnesi, boş kampanya listesi ve sentetik adres varsayımı bulunuyor. Tam iptalde paketin tüm packageItemId değerleri ve geçerli neden kodu gerekiyor. Yalnızca işletme kuryesi için manuel yola çıktı ve teslim edildi bildirimi planlanabilir. Panel okuması satış, mutfak, ödeme veya canlı kanal durumunu değiştirmez.
+
+## Satıcı destek bildirimi taslağı
+
+> Karaali Pidecisi için Trendyol Yemek ve GetirYemek POS entegrasyonunu ayrı bir test ortamında denemek istiyoruz. Canlı şubemizde kullanılan GoPOS bağlantısının ve sipariş yönlendirmesinin aynı kalmasını istiyoruz. Lütfen canlı mağazaya işlem uygulamayın.
+>
+> TrendyolGo ve Galaxy için test satıcısı ve restoran tanımlama sürecini, her iki kanalın aynı test mağazasında denenip denenemediğini, sabit çıkış IP adresini yetkilendirme adımlarını ve entegratör kaydı koşullarını paylaşabilir misiniz? Test hesabı bilgilerini yetkili panelden güvenli şekilde almak istiyoruz.
+>
+> İlk aşamada yalnız test paketini okumayı planlıyoruz. Sonraki aşama için kabul, ret, iptal, teslim, kısmi iade ve hakediş doğrulamasında kullanılabilen test senaryolarını, desteklenmeyen işlemleri ve onay ölçütlerinizi paylaşmanızı rica ederiz.
+
+Bu taslak gönderilmedi. Başvuruda işletme kimliğini yalnız sağlayıcının resmî satıcı kanalında doğrulayın. Test sunucusunun sabit çıkış IP adresini altyapı sorumlusu teyit ettikten sonra yetkilendirin.
