@@ -17,9 +17,10 @@ import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
+import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import MapOutlinedIcon from '@mui/icons-material/MapOutlined';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Collapse, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import { Badge, Drawer, IconButton, useMediaQuery, useTheme } from '@mui/material';
+import { Badge, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, useMediaQuery, useTheme } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -70,6 +71,7 @@ export interface FloorMoves {
   canMove: boolean;
   /** Dolu masaya bırakınca birleştirme yetkisi. */
   canMerge: boolean;
+  onMove?: (table: FloorTable, area: FloorArea) => void;
   onDrop(from: { table: FloorTable; area: FloorArea }, to: { table: FloorTable; area: FloorArea }, mode: 'MOVE_TABLE' | 'MERGE'): void;
 }
 
@@ -120,6 +122,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   const smallScreen = useMediaQuery(theme.breakpoints.down('md'));
   const narrow = smallScreen || settings.layout === 'PHONE';
   const [ticketsOpen, setTicketsOpen] = useState(false);
+  const [pickSource, setPickSource] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   useClock(30_000); // süreler yarım dakikada bir tazelensin
   const { t: tr } = useLanguage();
@@ -219,6 +222,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
     for (const x of floor.quickTickets) rows.push({ ticket: x, label: x.customerName ?? 'Masasız' });
     return rows.sort((p, q) => p.ticket.openedAt.localeCompare(q.ticket.openedAt));
   }, [floor]);
+  const hasOccupied = areas.some(a => a.tables.some(t => t.tickets.length));
   const summaryTables = listTables.map(({ t }) => t);
   const occupiedCount = summaryTables.filter(t => t.tickets.length > 0).length;
   const emptyCount = summaryTables.length - occupiedCount;
@@ -293,6 +297,13 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               {tr('Self Servis', 'Self service')}{matches.length > 1 ? ' · ' + area.name : ''}
             </Button>
           ))}
+          {moves?.canMove && (
+            <Button variant="outlined" startIcon={<DriveFileMoveOutlinedIcon />} aria-haspopup="dialog"
+              disabled={!moves.onMove || !hasOccupied}
+              onClick={() => setPickSource(true)} sx={{ minHeight: 48, whiteSpace: 'nowrap' }}>
+              {tr('Masa taşı', 'Move table')}
+            </Button>
+          )}
           {onQuick && <Button variant="contained" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ minHeight: 48, px: 2.5, bgcolor: ds.button, color: ds.buttonText, fontWeight: 700, '&:hover': { bgcolor: ds.button, opacity: .9 } }}>{tr('Hızlı satış', 'Quick sale')} <Box component="span" aria-hidden sx={{ display: { xs: 'none', md: 'inline-flex' }, ml: 1 }}><Kbd>F4</Kbd></Box></Button>}
         </Stack>
         <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ px: 2, pt: { xs: 0, sm: 1.5 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
@@ -421,6 +432,42 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           )}
         </Box>
       </Box>
+      {pickSource && (
+        <Dialog open onClose={() => setPickSource(false)} fullWidth maxWidth="sm" aria-labelledby="move-source-title">
+          <DialogTitle id="move-source-title">{tr('Hangi masa taşınsın?', 'Which table do you want to move?')}</DialogTitle>
+          <DialogContent>
+            {!moves?.canMove || !moves.onMove ? (
+              <Alert severity="warning">{tr('Bağlantıyı ve taşıma yetkinizi kontrol edin.', 'Check your connection and permission to move tables.')}</Alert>
+            ) : !hasOccupied ? (
+              <Alert severity="info">{tr('Taşınacak açık masa kalmadı.', 'There are no occupied tables left.')}</Alert>
+            ) : areas.map(area => {
+              const occupied = area.tables.filter(t => t.tickets.length);
+              if (!occupied.length) return null;
+              return (
+                <Box key={area.id} sx={{ mb: 1.5 }}>
+                  <Typography component="h3" sx={{ fontWeight: 700, mb: 1 }}>{area.name}</Typography>
+                  <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))' }}>
+                    {occupied.map(table => {
+                      const ticket = table.tickets[0];
+                      const reason = table.tickets.length > 1 ? tr('Adisyondan taşıyın', 'Move from ticket')
+                        : lockedByOtherFn(ticket.lock, membershipId, now) ? tr('Başka kullanıcıda', 'In use') : null;
+                      return (
+                        <Button key={table.id} variant="outlined" disabled={!!reason}
+                          onClick={() => { setPickSource(false); moves.onMove?.(table, area); }}
+                          sx={{ minHeight: 64, flexDirection: 'column', alignItems: 'flex-start', overflowWrap: 'anywhere' }}>
+                          {table.name}
+                          <Typography variant="caption">{reason ?? `#${ticket.number} · ${fmtMoney(ticket.total)}`}</Typography>
+                        </Button>
+                      );
+                    })}
+                  </Box>
+                </Box>
+              );
+            })}
+          </DialogContent>
+          <DialogActions><Button onClick={() => setPickSource(false)} sx={{ minHeight: 48 }}>{tr('Vazgeç', 'Cancel')}</Button></DialogActions>
+        </Dialog>
+      )}
       <Box role="status" aria-live="polite" sx={srOnly}>
         {drag ? `${drag.from.table.name} sürükleniyor${drag.over && drag.over.table.id !== drag.from.table.id ? `; ${drag.over.table.name}: ${drag.mark === 'MOVE_TABLE' ? 'bırakınca taşınır' : drag.mark === 'MERGE' ? 'bırakınca birleştirilir' : 'buraya bırakılamaz'}` : ''}` : ''}
       </Box>

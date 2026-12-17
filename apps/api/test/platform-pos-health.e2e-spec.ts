@@ -119,6 +119,26 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     expect(malformed.delivery.find((p:any) => p.platform === 'GETIR').mode).toBe('unconfigured');
   });
 
+  it('kayıp cihazın son kuyruğu güncel sayılara katılmaz, tutar ve kimlik geçmişe sızmaz', async () => {
+    const {api,terminal,t,accountId}=await deliveryKit(app);
+    const support = await enroll('destek');
+    const read = async (id = accountId) => (await support.get('/platform/accounts/'+id+'/pos-health').expect(200)).body.branches[0];
+    const report = () => t.post('/pos/terminal/queue-status').send({pending:3,payments:2,paymentTotal:876543});
+    await report().expect(200);
+    const before = await read();
+    expect(before.revokedQueueReports).toBeUndefined();
+    await api.delete('/pos/terminals/'+terminal.id).expect(200);
+    await report().expect(401);
+    const after = await read();
+    expect(after.terminals).toEqual([]);
+    expect(after.revokedQueueReports).toEqual([{reportedAt:before.terminals[0].queue.reportedAt,
+      revokedAt:expect.any(String),pending:3,payments:2}]);
+    const other = await deliveryKit(app);
+    expect((await read(other.accountId)).revokedQueueReports).toBeUndefined();
+    await db.query("UPDATE pos_terminals SET queue_reported_at=paired_at-interval '1 second' WHERE id=$1",[terminal.id]);
+    expect((await read()).revokedQueueReports).toBeUndefined();
+  });
+
   it('kuyruk doluyken yeniden kod üretmez, silinmeyen eski istek yeni cihazı düşürmez', async () => {
     const {api,terminal,t,branchId}=await deliveryKit(app);
     const url='/pos/terminals/'+terminal.id+'/pairing-code';

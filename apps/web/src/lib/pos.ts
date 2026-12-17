@@ -948,6 +948,7 @@ export type TicketCommand =
 
 /** POS-5: PAY ek alanları. */
 export interface PayFields {
+  splitLabel?: string;
   mode?: PayMode;
   /** POS-10b: çevrimdışı ödemede cihazın gördüğü kalan; sunucudaki kalan farklıysa 409 POS_OFFLINE_PAY_STALE (sessizce başka tutar alınmaz). */
   expectedRemaining?: number;

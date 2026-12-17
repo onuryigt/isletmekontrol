@@ -135,6 +135,12 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
         break;
       }
       case 'SET_SPLIT':
+        if (b.split?.mode === 'ITEMS') {
+          next.split = { mode: 'ITEMS', groups: b.split.groups.map((g: {label: string; lines: {lineId: string; quantity: number}[]}) => ({
+            ...g, paid: false, amount: g.lines.reduce((sum, row) => sum + row.quantity * t.lines.find(l => l.id === row.lineId)!.unitPrice, 0),
+          })) };
+          break;
+        }
         if (b.split && (b.split.parts < 2 || b.split.parts > 999)) return bad(400, { code: 'POS_SPLIT_INVALID', message: 'Kişi sayısı 2–999.' });
         next.split = b.split ? { mode: 'EQUAL', parts: b.split.parts, paidParts: 0, nextShare: 0 } : null;
         break;
@@ -326,6 +332,24 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(within(paid).getByRole('list', { name: 'Ödemeler' })).toBeInTheDocument();
     expect(within(paid).getByRole('button', { name: 'İade' })).toBeInTheDocument();
   });
+
+  it('aynı satırdaki iki çaydan ikinci kişinin payı nakit onayına ve komuta taşınır', async () => {
+    const srv = payServer();
+    renderPos(srv.routes);
+    await addItems(srv, ['Çay']);
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00, adisyonda 1/ }));
+    await waitFor(() => expect(srv.ticket.lines[0].quantity).toBe(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = await payScreen();
+    for (const name of ['Kişilere böl', 'Çay adetlerini paylaştır', 'Bölmeyi kaydet', 'Kişi 2 payını seç', 'Nakit ile öde']) {
+      await userEvent.click(await within(ps).findByRole('button', { name }));
+    }
+    const cash = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(cash).getByRole('button', { name: /Ödemeyi al/ }));
+    await waitFor(() => expect(srv.pays()).toEqual([expect.objectContaining({
+      splitLabel: 'Kişi 2', mode: 'SPLIT', amount: 1500, lines: [{ lineId: 'line-Çay', quantity: 1 }],
+    })]));
+  }, 30000);
 
   it('1/2 bölme en çok 4 dokunuşla: Ödeme ekranı → 1/2 → Nakit → Enter; sıradaki pay alana gelir', async () => {
     const srv = payServer();

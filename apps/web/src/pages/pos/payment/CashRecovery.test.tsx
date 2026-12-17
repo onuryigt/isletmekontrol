@@ -68,4 +68,20 @@ describe('Yanıtı kaybolan nakit ödeme', () => {
       opId: command.mock.calls[0][1].clientOpId, ticketId: ticket.id, membershipId: 'staff',
     }));
   });
+
+  it.each(['SPLIT', 'ITEMS'] as const)('yanıtı kaybolan %s tahsilatını düz tutara dönüştürmez', async mode => {
+    const { rt, command, result } = setup();
+    const submit = vi.spyOn(rt, 'submit');
+    const remember = vi.spyOn(rt, 'rememberLostOp');
+    const cmd = { ...pay, mode, ...(mode === 'ITEMS' ? { lines: [{ lineId: 'item', quantity: 1 }] } : {}) };
+    await act(async () => {
+      await expect(result.current.runPay(cmd, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+      await expect(result.current.runPay(cmd, options)).rejects.toMatchObject({ code: 'POS_PAY_UNKNOWN' });
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(remember).toHaveBeenCalledWith(expect.objectContaining({
+      opId: command.mock.calls[0][1].clientOpId, ticketId: ticket.id, membershipId: 'staff',
+    }));
+  });
 });

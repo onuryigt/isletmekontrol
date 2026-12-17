@@ -251,7 +251,12 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
   );
 
   const ops = d.ops;
-  const moves: FloorMoves | undefined = ops ? { canMove: ops.can.moveTable, canMerge: ops.can.mergeTable, onDrop: (from, to, mode) => void drop(from, to, mode) } : undefined;
+  const moves: FloorMoves | undefined = ops ? {
+    canMove: ops.can.moveTable,
+    canMerge: ops.can.mergeTable,
+    onMove: d.online && ops.can.moveTable ? (table, area) => void startPick({ table, area }, 'MOVE_TABLE') : undefined,
+    onDrop: (from, to, mode) => void drop(from, to, mode),
+  } : undefined;
 
   // ---- Çizim ----
   let layer: ReactNode = null;

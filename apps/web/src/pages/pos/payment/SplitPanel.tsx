@@ -39,7 +39,7 @@ export function SplitPanel({
   split: TicketSplit | null | undefined;
   onSaveGroups(groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null): void;
   /** Kişinin kalemlerini seçer. */
-  onPayGroup(lines: { lineId: string; quantity: number }[]): void;
+  onPayGroup(lines: { lineId: string; quantity: number }[], label: string): void;
   disabled?: boolean;
 }) {
   const ds = useDs();
@@ -136,17 +136,29 @@ function PeoplePanel({
   lines: readonly TicketLine[];
   split: ItemsSplit | null;
   onSave(groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null): void;
-  onPayGroup(lines: { lineId: string; quantity: number }[]): void;
+  onPayGroup(lines: { lineId: string; quantity: number }[], label: string): void;
   disabled?: boolean;
 }) {
   const ds = useDs();
-  const unpaid = useMemo(() => lines.filter((l) => !lineUnpaid(l).paid), [lines]);
+  const unpaid = useMemo(() => lines.map(line => ({ line, open: lineUnpaid(line) }))
+    .filter(({ open }) => !open.paid && open.net > 0), [lines]);
   const [people, setPeople] = useState(2);
-  const [assign, setAssign] = useState<Map<string, number>>(() => new Map());
+  const [assign, setAssign] = useState<Map<string, number[]>>(() => new Map());
+  const distribute = (id: string, quantities: number[]) => setAssign(prev => new Map(prev).set(id, quantities));
 
   if (split) {
+    const openById = new Map(unpaid.map(({ line, open }) => [line.id, open]));
+    const rounded = split.groups.some(g => !g.paid && g.lines.some(({ lineId, quantity }) => {
+      const open = openById.get(lineId);
+      return open && quantity < open.quantity && (quantity * open.net) % open.quantity !== 0;
+    }));
     return (
       <Box sx={{ p: 1.5, overflow: 'auto' }}>
+        {rounded && (
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            Her pay şimdi ödenirse alınacak tutarı gösterir. Kuruş farkı ödeme sırasına göre değişebilir.
+          </Typography>
+        )}
         <Box component="ul" aria-label="Kişiler" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
           {split.groups.map((g, i) => (
             <Box component="li" key={i} sx={{ p: 1.5, border: `1px solid ${ds.line}`, borderRadius: '12px', opacity: g.paid ? 0.6 : 1 }}>
@@ -156,7 +168,7 @@ function PeoplePanel({
                 {g.paid ? (
                   <Chip size="small" label="Ödendi" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
                 ) : (
-                  <Button variant="contained" onClick={() => onPayGroup(g.lines)} disabled={disabled} sx={{ minHeight: 44 }} aria-label={`${g.label} payını seç`}>
+                  <Button variant="contained" onClick={() => onPayGroup(g.lines, g.label)} disabled={disabled || g.amount <= 0} sx={{ minHeight: 44 }} aria-label={`${g.label} payını seç`}>
                     Seç
                   </Button>
                 )}
@@ -174,44 +186,65 @@ function PeoplePanel({
     );
   }
 
-  const groups = Array.from({ length: people }, (_, i) => {
-    const rows = unpaid.filter(l => assign.get(l.id) === i);
-    return {
-      label: `Kişi ${i + 1}`,
-      amount: rows.reduce((n, l) => n + lineUnpaid(l).net, 0),
-      lines: rows.map(l => ({ lineId: l.id, quantity: lineUnpaid(l).quantity })),
-    };
-  }).filter(g => g.lines.length);
-  const assigned = groups.reduce((n, g) => n + g.lines.length, 0);
-  const allAssigned = unpaid.length > 0 && assigned === unpaid.length;
+  const groups = Array.from({ length: people }, (_, i) => ({
+    label: `Kişi ${i + 1}`,
+    amount: 0,
+    lines: [] as { lineId: string; quantity: number }[],
+  }));
+  let rounding = false;
+  const rows = unpaid.map(({ line, open }) => {
+    const canDivide = Number.isInteger(open.quantity) && open.quantity > 1;
+    const previous = assign.get(line.id);
+    const quantities = groups.map((_, i) => previous?.[i] ?? 0);
+    const allocated = quantities.reduce((sum, q) => sum + q, 0);
+    // A refreshed ticket may have fewer unpaid units than the draft.
+    if (allocated > open.quantity || quantities.some(q => q && q !== open.quantity && (!canDivide || !Number.isInteger(q)))) {
+      quantities.fill(0);
+    }
+    const remaining = { ...open };
+    quantities.forEach((quantity, i) => {
+      if (!quantity) return;
+      const amount = lineSelectionAmount(remaining, quantity);
+      groups[i].lines.push({ lineId: line.id, quantity });
+      groups[i].amount += amount;
+      if (quantity < open.quantity && (quantity * open.net) % open.quantity !== 0) rounding = true;
+      remaining.net -= amount;
+      remaining.quantity -= quantity;
+    });
+    return { line, open, canDivide, quantities, left: remaining.quantity, editing: canDivide && !!previous && !quantities.includes(open.quantity) };
+  });
+  const assigned = rows.filter(row => row.left === 0).length;
+  const allAssigned = rows.length > 0 && assigned === rows.length;
+  const valid = allAssigned && groups.every(group => group.lines.length && group.amount > 0);
   return (
     <Box sx={{ p: 1.5, overflow: 'auto' }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
         <Typography sx={{ flex: 1 }}>Kişi sayısı</Typography>
-        <QtyStepper value={people} min={2} max={20} onChange={n => {
+        <QtyStepper value={people} min={disabled ? people : 2} max={disabled ? people : 20} onChange={n => {
           setPeople(n);
-          setAssign(prev => new Map([...prev].filter(([, index]) => index < n)));
+          setAssign(prev => new Map([...prev].map(([id, quantities]) => [id, quantities.slice(0, n)])));
         }} label="Kişi sayısı" size={44} />
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Her ürün için bir kişi seçin. {assigned}/{unpaid.length} kalem dağıtıldı.
+        {assigned}/{unpaid.length} kalem dağıtıldı.
       </Typography>
       <Box component="ul" aria-label="Kalemleri kişilere ata" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {unpaid.map((l) => (
+        {rows.map(({ line: l, open, canDivide, quantities, left, editing }) => (
           <Box component="li" key={l.id} sx={{ py: 1, borderBottom: `1px solid ${ds.line}` }}>
             <Typography sx={{ fontWeight: 600 }}>
-              {qtyText(lineUnpaid(l).quantity)} × {l.name} · {fmtMoney(lineUnpaid(l).net)}
+              {qtyText(open.quantity)} × {l.name} · {fmtMoney(open.net)}
             </Typography>
-            <Stack direction="row" spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap', rowGap: 0.75 }} role="radiogroup" aria-label={`${l.name} kime`}>
+            <Stack direction="row" useFlexGap spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap' }} role="radiogroup" aria-label={`${l.name} kime`}>
               {Array.from({ length: people }, (_, i) => {
-                const on = assign.get(l.id) === i;
+                const on = quantities[i] === open.quantity;
                 return (
                   <Chip
                     key={i}
                     role="radio"
                     aria-checked={on}
                     label={`Kişi ${i + 1}`}
-                    onClick={() => setAssign((m) => new Map(m).set(l.id, i))}
+                    disabled={disabled}
+                    onClick={() => distribute(l.id, groups.map((_, j) => j === i ? open.quantity : 0))}
                     color={on ? 'primary' : 'default'}
                     variant={on ? 'filled' : 'outlined'}
                     sx={{ minHeight: 44, minWidth: 72, fontWeight: 600 }}
@@ -219,6 +252,32 @@ function PeoplePanel({
                 );
               })}
             </Stack>
+            {canDivide && !editing && (
+              <Button
+                disabled={disabled}
+                aria-label={`${l.name} adetlerini paylaştır`}
+                sx={{ minHeight: 44 }}
+                onClick={() => distribute(l.id, groups.map((_, i) =>
+                  Math.floor(open.quantity / people) + Number(i < open.quantity % people)))}
+              >
+                Adetleri paylaştır
+              </Button>
+            )}
+            {editing && (
+              <Box sx={{ mt: 1 }}>
+                <Typography variant="body2" aria-live="polite">
+                  {left ? `${left} adet daha dağıtın.` : 'Adetleri değiştirmek için önce bir kişiden azaltın.'}
+                </Typography>
+                {groups.map(({ label }, i) => (
+                  <Stack key={label} direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 0.5 }}>
+                    <Typography>{label}</Typography>
+                    <QtyStepper size={44} label={`${l.name} ${label} adet`} value={quantities[i]}
+                      min={disabled ? quantities[i] : 0} max={quantities[i] + (disabled ? 0 : left)}
+                      onChange={n => distribute(l.id, quantities.map((q, j) => i === j ? n : q))} />
+                  </Stack>
+                ))}
+              </Box>
+            )}
           </Box>
         ))}
       </Box>
@@ -229,10 +288,12 @@ function PeoplePanel({
           </Typography>
         ))}
       </Stack>
+      {rounding && <Typography variant="body2">Kuruş farkı ödeme sırasına göre değişebilir.</Typography>}
+      {allAssigned && !valid && <Typography role="status" variant="body2">Her kişiye en az bir kuruşluk ürün atayın.</Typography>}
       <Button
         variant="contained"
         fullWidth
-        disabled={disabled || !allAssigned || groups.length < 2}
+        disabled={disabled || !valid}
         onClick={() => onSave(groups.map(({ label, lines }) => ({ label, lines })))}
         sx={{ mt: 1.5, minHeight: 52, fontWeight: 700 }}
       >

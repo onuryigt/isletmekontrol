@@ -1,3 +1,6 @@
+import { OfflineProvider } from '../offline/OfflineContext';
+import { OfflineRuntime } from '../offline/runtime';
+import { useTicket } from '../useTicket';
 import { ThemeProvider } from '@mui/material';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -101,5 +104,55 @@ describe('Kart güvenliği · sahte cihaz', () => {
       expect(run).not.toHaveBeenCalled();
     }
     expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', paymentMethodId: 'cash' }));
+  });
+});
+
+describe('İki terminal, aynı adisyon ve aynı kart yöntemi', () => {
+  it.each([
+    { lost: true, mine: 'SUCCESS', other: 'FAILED', identified: true },
+    { lost: true, mine: 'FAILED', other: 'SUCCESS', identified: true },
+    { lost: false, mine: 'SUCCESS', other: 'FAILED', identified: true },
+    { lost: false, mine: 'FAILED', other: 'SUCCESS', identified: true },
+    { lost: true, mine: 'FAILED', other: 'SUCCESS', identified: false },
+    { lost: false, mine: 'SUCCESS', other: null, identified: true },
+  ] as const)('kayıp yanıt=$lost · benim=$mine · diğer=$other · kimlik=$identified', async ({ lost, mine, other, identified }) => {
+    const rt = new OfflineRuntime({
+      idbFactory: null, apiBase: '/api', getDeviceToken: () => 'device', getSessionToken: () => 'staff',
+      fetchImpl: async () => { throw new TypeError('offline'); },
+    });
+    rt.staff = { membershipId: 'staff', name: 'Kasiyer' };
+    const initial = { ...pending, remaining: 6000, pendingTotal: 0, payments: [] };
+    const own = { ...failed.payments[0], id: 'mine', status: mine };
+    const ticket = {
+      ...pending, version: 3, status: 'PAID' as const, paidTotal: 6000, pendingTotal: 0,
+      payments: [...(other ? [{ ...pending.payments[0], id: 'other', status: other }] : []), own],
+    };
+    const command = vi.fn(async (_id: string, _body: { clientOpId: string }) => {
+      if (lost) throw new TypeError('lost');
+      return { ticket, duplicate: false };
+    });
+    const opStatus = vi.fn(async (clientOpId: string) => ({ clientOpId, applied: true, ticket, payment: identified ? own : null }));
+    const api = { command, opStatus } as unknown as PosApi;
+    const onPaid = vi.fn(), notify = vi.fn();
+    function App() {
+      const sale = useTicket(api, new Map(), { retryDelays: [] }, undefined, initial);
+      const deps = {
+        api, methods: [{ id: 'bank', kind: 'CARD', name: 'Eski banka', terminalType: 'CARD' }],
+        settings: { confirmPayment: false }, ops: null, staff: rt.staff,
+        online: true, readOnly: false, payAllowed: true, isDraft: () => false,
+        ...sale, notify, onFatal: () => false, onPaid, onReopened: vi.fn(),
+      } as unknown as PaymentDeps;
+      const payments = usePayments(deps);
+      return <><button onClick={() => payments.quick(deps.methods[0])}>Kart al</button>{payments.layer}</>;
+    }
+    render(<ThemeProvider theme={theme}><OfflineProvider rt={rt}><App /></OfflineProvider></ThemeProvider>);
+    await act(async () => { fireEvent.click(screen.getByText('Kart al')); });
+    expect(command).toHaveBeenCalledTimes(1);
+    if (lost || other) expect(opStatus).toHaveBeenCalledWith(command.mock.calls[0][1].clientOpId);
+    else expect(opStatus).not.toHaveBeenCalled();
+    expect(onPaid).toHaveBeenCalledTimes(identified && mine === 'SUCCESS' ? 1 : 0);
+    if (!identified) expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', text: expect.stringContaining('Yeniden tahsil etmeyin') }));
+    else if (mine === 'FAILED') expect(screen.getByRole('dialog', { name: 'Ödeme geçmedi' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Yeniden dene' })).toBeNull();
   });
 });

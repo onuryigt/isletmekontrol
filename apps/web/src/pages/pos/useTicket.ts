@@ -47,7 +47,7 @@ export interface UseTicket {
    * sorulur: uygulandıysa o hal döner, sorulamıyorsa nakit kuyruğa (aynı
    * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
    */
-  runPay(cmd: PayCommand, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean }>;
+  runPay(cmd: PayCommand, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
   /** Başka bir adisyona geç (null: yeni boş satış). */
   switchTo(ticket: Ticket | null): void;
   /** POS-3: dışarıdan gelen güncel hal (canlı akış, kira); yalnız daha yeni sürüm alınır. */
@@ -281,7 +281,7 @@ export function useTicket(
   );
 
   const runPay = useCallback(
-    async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean }> => {
+    async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
       const ticketId = idRef.current;
       const staff = rt.staff;
       if (!ticketId || !staff) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
@@ -296,7 +296,22 @@ export function useTicket(
       const opId = newOpId();
       if (o.queue) return queuePay(cmd, opId, o.label);
       try {
-        return { ticket: await runDirect(cmd, opId), queued: false };
+        const ticket = await runDirect(cmd, opId);
+        // A replay or another terminal's settlement can add several payments
+        // to this snapshot. Resolve the command by key, never by row order.
+        const before = new Set(seen?.payments.map(p => p.id));
+        const fresh = ticket.payments.filter(p => !before.has(p.id));
+        if (fresh.length === 1) return { ticket, queued: false, paymentId: fresh[0].id };
+        const status = await apiRef.current.opStatus(opId).catch(() => null);
+        if (status?.clientOpId !== opId || !status.applied || status.ticket?.id !== ticketId) {
+          return { ticket, queued: false, paymentId: null };
+        }
+        const latest = newer(ticket, status.ticket);
+        if (latest.version > ticket.version) {
+          rt.noteTicket(latest);
+          if (ticketId === idRef.current) setServer(prev => newer(prev, latest));
+        }
+        return { ticket: latest, queued: false, paymentId: status.payment?.id ?? null };
       } catch (err) {
         // Gönderilmeden reddedildi (kesik, kuyruk, yerel adisyon) ya da sunucu yanıt verdi: olduğu gibi.
         const sent = err instanceof TypeError || err instanceof SyntaxError || (err instanceof ApiError && (err.status === 0 || err.status >= 500) && !['OFFLINE', 'POS_QUEUE_PENDING', 'POS_TICKET_LOCAL'].includes(err.code ?? ''));
@@ -306,10 +321,13 @@ export function useTicket(
         if (st?.clientOpId === opId && st.applied === true && st.ticket?.id === ticketId) {
           rt.noteTicket(st.ticket);
           if (st.ticket.id === idRef.current) setServer((prev) => newer(prev, st.ticket!));
-          return { ticket: st.ticket, queued: false };
+          return { ticket: st.ticket, queued: false, paymentId: st.payment?.id ?? null };
         }
         // Sunucuya sorulamadı: nakit aynı anahtarla kuyruğa (sunucuya ulaşmışsa tekrar sayılır); diğerleri bilinmiyor.
-        if (o.cashFallback && !cmd.approval && !st && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
+        // Kalem veya kişi dağılımını düz tutar olarak yeniden göndermek
+        // aynı bakiye ile farklı bir ödeme kaydı yaratabilir.
+        const simpleCash = (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
+        if (o.cashFallback && simpleCash && !cmd.approval && !st && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
             rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
           try {
             return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label);

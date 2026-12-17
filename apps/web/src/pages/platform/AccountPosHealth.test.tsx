@@ -91,6 +91,56 @@ describe('Destek · şube tarama', () => {
     expect(screen.queryByText(/Son bildirimde bekleyen işlem yok/)).toBeNull();
     expect(screen.getByText(/Güncelleme başlatmayın/)).toBeVisible();
   });
+  it('eski eşleşmedeki işlemleri aktif kasadan ve sunucudan ayrı tutar', async () => {
+    const previous = { revokedAt: checkedAt, reportedAt: '2026-05-01T10:00:00Z', pending: 6, payments: 4 };
+    const actor = mount([
+      { ...base, revokedQueueReports: [previous, { ...previous, payments: 0 }] },
+      { ...base, branchId: 'b', name: 'Diğer', revokedQueueReports: [] },
+    ]);
+    await actor.click(screen.getByText('Kasa raporunu getir'));
+    expect(filter(/Cihazda bekleyen ödeme/)).toHaveTextContent('0 şube · 0 kayıt');
+    expect(filter(/Cihazda bekleyen işlem/)).toHaveTextContent('0 şube · 0 kayıt');
+    expect(filter(/Bekleyen ödeme, iptal veya iade/)).toHaveTextContent('0 şube · 0 kayıt');
+    const history = filter(/Eşleşmesi kaldırılan kasa/);
+    expect(history).toHaveTextContent('1 şube · 2 kasa');
+    await actor.click(history);
+    expect(options()).toEqual(['a']);
+    expect(screen.getByText(/6 işlem bekliyordu .*4 ödeme dahil/)).toBeVisible();
+    expect(screen.getByText(/canlı değildir/)).toHaveTextContent('karşılaştırmadan işlemleri tekrarlamayın');
+  });
+  it('yerel ödemeyi sunucu sıfırken de bulur ve kasada yapılacak kontrolleri verir', async () => {
+    const queue = { pending: 2, payments: 1, reportedAt: checkedAt, oldestAt: null };
+    const actor = mount([
+      { ...base, terminals: [{ id: 'a', queue }] },
+      { ...base, branchId: 'b', terminals: [{ id: 'b', queue: { ...queue, payments: 0 } }] },
+    ]);
+    await actor.click(screen.getByText('Kasa raporunu getir'));
+    const local = filter(/Cihazda bekleyen ödeme/);
+    expect(local).toHaveTextContent('1 şube · 1 kayıt');
+    await actor.click(local);
+    expect(options()).toEqual(['a']);
+    expect(screen.getByText(/doğrulamadan yeniden ödeme almayın/)).toBeVisible();
+    expect(screen.getByText(/Çakışmaları aç/)).toBeVisible();
+    expect(screen.getByText(/PIN istemeyin/)).toBeVisible();
+  });
+  it('önbellekte eskiyen sıfır kuyruğu güncel göstermez', async () => {
+    const queue = { pending: 0, payments: 0, reportedAt: checkedAt, oldestAt: null };
+    query.mockReturnValue({ data: { checkedAt, branches: [{ ...base, terminals: [{ id: 'a', queue }] }] },
+      dataUpdatedAt: Date.now() - 16 * 60_000, isSuccess: true });
+    render(<AccountPosHealth accountId="account" />);
+    await userEvent.click(screen.getByText('Kasa raporunu getir'));
+    expect(screen.getByText(/Raporun güncelliği/)).toBeVisible();
+    expect(screen.getByText(/Bildirilmemiş ödeme olabilir/)).toBeVisible();
+    expect(screen.queryByText(/Son bildirimde bekleyen işlem yok/)).toBeNull();
+  });
+  it.each([true, false])('panel rapor alamazsa eski sonucu saklar, kesintiyi kasaya atfetmez (duraklatıldı %s)', async paused => {
+    query.mockReturnValue({ data: { checkedAt, branches: [base] }, isSuccess: paused, isPaused: paused, isError: !paused });
+    render(<AccountPosHealth accountId="account" />);
+    await userEvent.click(screen.getByText('Kasa raporunu getir'));
+    expect(screen.getByRole('alert')).toHaveTextContent(paused ? 'Destek paneli bağlantı bekliyor' : 'Kasa raporu alınamadı');
+    expect(screen.getByRole('alert')).toHaveTextContent('sonucu belirsiz ödemeyi tekrarlamayın');
+    expect(screen.queryByText(/Hesap genelinde/)).toBeNull();
+  });
   it('yeniden açılan zorunlu testi ilk kurulumdan ve arızadan ayırır', async () => {
     const task = { key: 'GETIR', title: 'Yeni mağaza kontrolü', status: 'pending', required: true, revision: 2 };
     const actor = mount([{ ...base, field: [task] }, { ...branches[5], field: [{...task,revision:0}] }]);

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type FloorView } from '../../lib/posFloor';
 import { FloorScreen } from './FloorScreen';
@@ -26,5 +26,29 @@ describe('masa araması', () => {
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(onTable).toHaveBeenCalledOnce();
     expect(onTable).toHaveBeenCalledWith(tables[1], area);
+  });
+});
+
+describe('masa taşı kısayolu', () => {
+  it('çevrimdışı kullanılamaz, kilitli veya birden fazla adisyonlu masadan işlem başlatmaz', () => {
+    const ticket = { id: 't', number: 12, openedAt: new Date().toISOString(), total: 100, lock: null };
+    const tables = [
+      { id: '1', name: 'Masa 1', tickets: [{ ...ticket, lock: { membershipId: 'other', expiresAt: new Date(Date.now() + 60000).toISOString() } }] },
+      { id: '2', name: 'Masa 2', tickets: [{ ...ticket, id: 't2' }, { ...ticket, id: 't3' }] },
+    ];
+    const floor = { areas: [{ id: 'a', name: 'Salon', tables, colorRules: [], fixtures: [], showPlan: false }], quickTickets: [] } as unknown as FloorView;
+    const moves = { canMove: true, canMerge: true, onDrop: vi.fn() };
+    const props = { floor, loading: false, error: null, now: Date.now, settings: DEFAULT_SETTINGS, membershipId: 'm', onRetry: vi.fn(), onTable: vi.fn(), onTicket: vi.fn(), onClean: vi.fn() };
+    const { rerender } = render(<FloorScreen {...props} moves={moves} />);
+    expect(screen.getByRole('button', { name: 'Masa taşı' })).toBeDisabled();
+    const onMove = vi.fn();
+    rerender(<FloorScreen {...props} moves={{ ...moves, onMove }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Masa taşı' }));
+    const modal = within(screen.getByRole('dialog', { name: 'Hangi masa taşınsın?' }));
+    expect(modal.getByRole('button', { name: /Masa 1 Başka kullanıcıda/ })).toBeDisabled();
+    expect(modal.getByRole('button', { name: /Masa 2 Adisyondan taşıyın/ })).toBeDisabled();
+    fireEvent.click(modal.getByRole('button', { name: 'Vazgeç' }));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(props.onTable).not.toHaveBeenCalled();
   });
 });

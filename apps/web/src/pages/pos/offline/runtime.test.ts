@@ -167,6 +167,68 @@ describe('terminal kuyruk bildirimi', () => {
     } finally { rt.stop(); vi.useRealTimers(); }
   });
 
+  it('yoğun işlem sırasında bildirim süresini her değişiklikte ileri atmaz', async () => {
+    vi.useFakeTimers();
+    const { rt, send } = setup();
+    try {
+      await vi.advanceTimersByTimeAsync(2000);
+      send.mockClear();
+      for (let i = 0; i < 6; i++) {
+        await rt.outbox.add(pay('first'));
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ pending: 6, payments: 6, paymentTotal: 15000 }));
+    } finally { rt.stop(); vi.useRealTimers(); }
+  });
+
+  it('hata sonrası yeni ödeme varsa uzun yeniden deneme süresini beklemez', async () => {
+    vi.useFakeTimers();
+    const { rt, send } = setup();
+    try {
+      send.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+      await vi.advanceTimersByTimeAsync(2000);
+      await rt.outbox.add(pay('first'));
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ payments: 1, paymentTotal: 2500 }));
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally { rt.stop(); vi.useRealTimers(); }
+  });
+
+  it('yeniden açıldığında kalıcı depodaki sadece kendi terminaline ait ödemeleri bildirir', async () => {
+    const storage = new IDBFactory();
+    const first = setup(storage);
+    try {
+      await first.rt.outbox.add(pay('other'));
+      await first.rt.outbox.add(pay('first'));
+    } finally { first.rt.stop(); first.rt.db.close(); }
+    const next = setup(storage);
+    try {
+      await next.rt.reportQueue();
+      expect(next.send).toHaveBeenLastCalledWith(expect.objectContaining({ pending: 1, payments: 1, paymentTotal: 2500 }));
+    } finally { next.rt.stop(); next.rt.db.close(); }
+  });
+
+  it('bekleyen raporun geç yanıtı yeni terminalin ilk bildirimini engellemez', async () => {
+    vi.useFakeTimers();
+    const { rt, send } = setup();
+    try {
+      let respond!: (r: Response) => void;
+      send.mockImplementationOnce(() => new Promise<Response>(resolve => { respond = resolve; }));
+      const pending = rt.reportQueue();
+      await vi.advanceTimersByTimeAsync(0);
+      rt.setTerminal('second');
+      await vi.advanceTimersByTimeAsync(2000);
+      respond(Response.json({ ok: true }));
+      await pending;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(empty);
+    } finally { rt.stop(); vi.useRealTimers(); }
+  });
+
   it('başka sekmenin bildirdiği ödeme silinirse önceki boş raporu güncel saymaz', async () => {
     const storage = new IDBFactory();
     const a = setup(storage);

@@ -28,6 +28,7 @@ type Method = SalePackage['paymentMethods'][number];
 
 /** Onaylanacak ödeme. */
 export interface PayStep {
+  splitLabel?: string;
   method: Method;
   /** Bu ödemenin adisyona sayılacak tutarı. */
   amount: number;

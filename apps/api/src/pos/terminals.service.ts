@@ -240,6 +240,8 @@ export class PosTerminalsService {
 
   revoke(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
+      // Capture the last queue report in the same serialization order as revocation.
+      await tx.$queryRaw`SELECT id FROM pos_terminals WHERE id=${id}::uuid AND account_id=${access.accountId}::uuid FOR UPDATE`;
       const t = await this.load(tx, access, id);
       if (t.revokedAt) return view(t);
       const row = await tx.posTerminal.update({
@@ -247,7 +249,11 @@ export class PosTerminalsService {
         data: { revokedAt: new Date(), tokenHash: null, pairingCodeHash: null, pairingExpiresAt: null },
         include: INCLUDE,
       });
-      await audit(tx, access, { action: 'pos.terminal_revoked', entityType: 'PosTerminal', entityId: id, meta: { branchId: t.branchId, name: t.name } });
+      const queue = terminalQueue(row, row.revokedAt!);
+      await audit(tx, access, { action: 'pos.terminal_revoked', entityType: 'PosTerminal', entityId: id,
+        meta: { branchId: t.branchId, name: t.name, ...(queue?.pending ? {
+          queueReportedAt: queue.reportedAt.toISOString(), queuePending: queue.pending, queuePayments: queue.payments,
+        } : {}) } });
       return view(row);
     });
   }

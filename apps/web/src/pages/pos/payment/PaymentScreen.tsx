@@ -43,6 +43,7 @@ import {
   selectAllUnpaid,
   selectionTotal,
   setLineQty,
+  SPECIAL_KINDS,
   splitDirect,
   tipAllowed,
   tipFromPercent,
@@ -74,6 +75,10 @@ export interface PaymentScreenProps {
   onClose(): void;
 }
 
+// Özel ödeme pencerelerinde bahşiş alanı yoktur, yöntem ayarı tek başına yeterli olmaz.
+const acceptsTip = (method: Method, settings: PaySettings) =>
+  !SPECIAL_KINDS.has(method.kind) && tipAllowed(method, settings);
+
 export function PaymentScreen(p: PaymentScreenProps) {
   const ds = useDs();
   const titleId = useId();
@@ -84,9 +89,19 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const [text, setText] = useState('');
   const [fresh, setFresh] = useState(false);
-  const [selection, setSelection] = useState<Map<string, number>>(() => new Map());
+  const [selection, updateSelection] = useState<Map<string, number>>(() => new Map());
+  const [selectedPerson, setSelectedPerson] = useState<string>();
+  function setSelection(next: Parameters<typeof updateSelection>[0], label?: string) {
+    setSelectedPerson(label);
+    updateSelection(next);
+  }
   const [tipPct, setTipPct] = useState<number | null>(null);
   const [tipText, setTipText] = useState('');
+  const tipTitleId = useId();
+  const [tipCheck, setTipCheck] = useState<{
+    method: Method; ticketId: string; version: number; amount: number; tip: number;
+  } | null>(null);
+  const tipConfirmed = useRef(false);
   const [nOpen, setNOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -137,14 +152,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const invalid = !selection.size && text.trim() !== '' && typed === null;
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
   // Kişiye göre bölmede seçim bir kişinin kalemleriyse o kişinin payı (SPLIT + kalemler) olarak gider.
-  const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
-  const intent: PayIntent = group ? { ...base, mode: 'SPLIT' } : base;
+  const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && (!selectedPerson || selectedPerson === g.label) && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  const intent: PayIntent = group ? { ...base, mode: 'SPLIT', splitLabel: group.label } : base;
   const over = exceedsRemaining(intent.amount, a.remaining);
   const tipBase = intent.amount;
   const customTip = tipText.trim() ? parseAmount(tipText) : null;
   const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
-  const anyTip = p.settings.tipsEnabled && p.methods.some((s) => tipAllowed(s.method, p.settings));
-  const payable = !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && tipText.trim() && customTip === null);
+  const anyTip = p.settings.tipsEnabled && p.methods.some((s) => acceptsTip(s.method, p.settings));
+  const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && tipText.trim() && customTip === null);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
   const endSplit = useCallback(
@@ -198,20 +213,34 @@ export function PaymentScreen(p: PaymentScreenProps) {
     [p],
   );
 
+  const checkedMethod = tipCheck && p.methods.find(s => s.method.id === tipCheck.method.id);
+  const validCheck = tipCheck && p.open && payable && !p.suspended && t?.id === tipCheck.ticketId
+    && t.version === tipCheck.version && intent.amount === tipCheck.amount && tip === tipCheck.tip
+    && checkedMethod && !checkedMethod.disabled && checkedMethod.method.kind === tipCheck.method.kind
+    && checkedMethod.method.name === tipCheck.method.name && !acceptsTip(checkedMethod.method, p.settings);
+  useEffect(() => {
+    if (tipCheck && !validCheck) setTipCheck(null);
+  }, [tipCheck, validCheck]);
+
   const choose = useCallback(
     (s: MethodState) => {
-      if (!payable || s.disabled) return;
-      p.onChoose(s.method, intent, tipAllowed(s.method, p.settings) ? tip : 0);
+      if (!payable || s.disabled || !t || tipCheck || p.suspended) return;
+      if (tip > 0 && !acceptsTip(s.method, p.settings)) {
+        tipConfirmed.current = false;
+        setTipCheck({ method: s.method, ticketId: t.id, version: t.version, amount: intent.amount, tip });
+        return;
+      }
+      p.onChoose(s.method, intent, tip);
     },
-    [payable, p, intent, tip],
+    [payable, p, intent, tip, tipCheck, t],
   );
 
   const primaryMethod = p.methods[0];
   const { direct, more } = splitDirect(p.methods);
 
   // Klavye: rakamlar, Backspace, Delete, Enter (ilk yöntem), Esc, F-kısayolları.
-  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl, nOpen });
-  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl, nOpen };
+  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
+  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
   useEffect(() => {
     if (!p.open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -235,7 +264,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
       }
       if (isEditableTarget(e.target)) return;
       if (e.key === 'Enter') {
-        if (e.target instanceof HTMLButtonElement) return;
+        if (e.target instanceof Element && e.target.closest('button, [role="button"]')) return;
         e.preventDefault();
         if (s.primaryMethod && !s.primaryMethod.disabled) s.choose(s.primaryMethod);
         return;
@@ -302,6 +331,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         </Button>
       </Stack>
 
+      {selectedPerson && !group && <Alert severity="warning" onClose={() => setSelection(new Map())}>Pay değişti. Kişiyi yeniden seçin.</Alert>}
       {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
       {narrow && t && (
         <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}
@@ -351,7 +381,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   setSplitBusy(true);
                   void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.')).finally(() => setSplitBusy(false));
                 }}
-                onPayGroup={(ls) => { setSelection(new Map(ls.map((x) => [x.lineId, x.quantity]))); setDetails(false); }}
+                onPayGroup={(ls, label) => { setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])), label); setDetails(false); }}
                 disabled={t.status !== 'OPEN' || p.busy || splitBusy}
               />
               <TicketAdjustments t={t} />
@@ -540,6 +570,30 @@ export function PaymentScreen(p: PaymentScreenProps) {
             </Stack>
           </Box>
         </Box>
+      )}
+      {validCheck && checkedMethod && tipCheck && (
+        <Dialog open maxWidth="xs" fullWidth aria-labelledby={tipTitleId} aria-describedby={tipTitleId + '-body'}
+          onClose={() => setTipCheck(null)}>
+          <DialogTitle id={tipTitleId}>Bahşiş olmadan devam edilsin mi?</DialogTitle>
+          <DialogContent>
+            <Typography id={tipTitleId + '-body'} sx={{ overflowWrap: 'anywhere' }}>
+              {checkedMethod.method.name} ile bahşiş alınamıyor. Seçtiğiniz {fmtMoney(tipCheck.tip)} bahşiş bu ödemeye eklenmeyecek.
+            </Typography>
+            <Stack spacing={1} sx={{ mt: 2 }}>
+              <Button variant="contained" sx={{ minHeight: 52 }} onClick={() => setTipCheck(null)}>
+                Başka yöntem seç
+              </Button>
+              <Button variant="outlined" sx={{ minHeight: 52 }} onClick={() => {
+                if (tipConfirmed.current) return;
+                tipConfirmed.current = true;
+                setTipCheck(null);
+                p.onChoose(checkedMethod.method, intent, 0);
+              }}>
+                Bahşişsiz devam et · {fmtMoney(tipCheck.amount)}
+              </Button>
+            </Stack>
+          </DialogContent>
+        </Dialog>
       )}
       {nOpen && (
         <SplitCountDialog

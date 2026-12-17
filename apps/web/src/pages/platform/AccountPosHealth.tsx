@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Chip, Stack, TextField, Typography } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePlatformQuery } from './platformApi';
 
 interface Terminal {
@@ -31,6 +31,7 @@ interface Branch {
   businessName: string;
   name: string;
   terminals: Terminal[];
+  revokedQueueReports?: { revokedAt: string; reportedAt: string; pending: number; payments: number }[];
   printBacklog: number;
   printFailed: number;
   printers: { id: string; lastPrintedAt: string | null; lastErrorAt: string | null; backlog: number; failed: number }[];
@@ -157,11 +158,30 @@ function FieldReport({ items }: { items?: Observation[] }) {
   );
 }
 
+function QueueGuidance({ uncertain, payments }: { uncertain: boolean; payments: boolean }) {
+  return (
+    <Alert severity="warning">
+      <Typography variant="body2" fontWeight={700}>
+        {uncertain ? 'Bazı kasalarda güncel kuyruk bilgisi yok.' : 'Son raporda kasada bekleyen işlem var.'}
+      </Typography>
+      Güncelleme başlatmayın ve kasa verilerini silmeyin. Uygulamayı açık tutun, eşleşmeyi kaldırmayın.
+      {(payments || uncertain) && <Typography variant="body2" fontWeight={600}>
+        {payments ? 'Cihazda ödeme bildirildi.' : 'Bildirilmemiş ödeme olabilir.'} Adisyonu, kasa kaydını ve varsa kart cihazındaki sonucu doğrulamadan yeniden ödeme almayın.
+      </Typography>}
+      <Box component="ol" sx={{ my: 0.5, pl: 2 }}>
+        <li>Şubeden satış ekranındaki bağlantı göstergesine dokunmasını isteyin. Bağlantı panelinde Bulut ve Kuyruk durumunu kontrol edin.</li>
+        <li>Bağlantı gelince eşitlemeyi bekleyin. “PIN bekliyor” görünürse ilgili personel PIN’ini yalnız kasada girsin. PIN istemeyin.</li>
+        <li>Çakışma varsa “Çakışmaları aç” ile bekleyen işlemleri inceleyin. Şube sorumlusu kayıtları karşılaştırmadan işlemden vazgeçmeyin.</li>
+        <li>Kuyruğun boşaldığını kasada doğrulayın. Raporu yenileyip yeni bildirim saatini kontrol edin.</li>
+      </Box>
+    </Alert>
+  );
+}
+
 function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: string }) {
-  const checkDevice = b.terminals.some(t => {
-    const q = readQueue(t, checkedAt);
-    return !q || q.stale || q.pending > 0;
-  });
+  const queues = b.terminals.map(t => readQueue(t, checkedAt));
+  const uncertain = queues.some(q => !q || q.stale);
+  const checkDevice = uncertain || queues.some(q => q && q.pending > 0);
   const counts = [
     ['Sunucuda bekleyen ödeme', b.paymentPending], ['Sunucuda bekleyen iptal', b.voidPending], ['Sunucuda bekleyen iade', b.refundPending],
     ['Baskı kuyruğu', b.printBacklog], ['Başarısız baskı', b.printFailed],
@@ -176,10 +196,22 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
           </Box>
         ))}
       </Box>
-      {checkDevice && <Alert severity="warning">
-        Güncelleme başlatmayın ve kasa verilerini silmeyin. Cihazda gönderilmemiş işlemler kaybolabilir.
-        Kasada bağlantıyı ve bekleyen işlemleri kontrol ettirin. Eşitleme sonrası raporu yenileyin.
-      </Alert>}
+      {checkDevice && <QueueGuidance uncertain={uncertain} payments={queues.some(q => q && q.payments > 0)} />}
+      {!!b.revokedQueueReports?.length && (
+        <Alert severity="warning">
+          <Typography variant="body2" fontWeight={700}>Eşleşmesi kaldırılan kasalar · geçmiş kayıt</Typography>
+          Bu kayıtlar canlı değildir ve aktif kasa sayılarına dahil edilmez. İşlemler sonradan sonuçlanmış olabilir.
+          Eski cihazın verilerini koruyun. Şube sorumlusuyla adisyonları, kasa ve ödeme cihazı kayıtlarını karşılaştırmadan işlemleri tekrarlamayın.
+          <Box component="ul" sx={{ my: 0.5, pl: 2 }}>
+            {b.revokedQueueReports.map((r, index) => (
+              <li key={index}>
+                Eşleşme kaldırıldı · {stamp(r.revokedAt)} · Son bildirim · {stamp(r.reportedAt)}
+                {' · '}{r.pending} işlem bekliyordu ({r.payments} ödeme dahil)
+              </li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {(b.paymentPending > 0 || b.voidPending > 0 || b.refundPending > 0) && (
         <Alert severity="warning">
           Kasada Bekleyen ödemeler ekranını ve ödeme cihazındaki işlem sonucunu karşılaştırın.
@@ -202,7 +234,7 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
         <Box>
           <Typography variant="subtitle1" component="h3" fontWeight={700}>Kasalar</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Kontrol anında 15 dakikadan eski kuyruk ve sürüm raporları işaretlenir.
+            15 dakikadan eski kuyruk ve sürüm raporları işaretlenir. Çakışmalar ve PIN bekleyen işlemler yalnız kasada görünür.
           </Typography>
           {!b.terminals.length && <Typography variant="body2">Eşleşmiş kasa kaydı yok. Şubeyi ve terminal eşleşmesini doğrulayın.</Typography>}
           {b.terminals.map((t, index) => <TerminalReport key={t.id} terminal={t} index={index} checkedAt={checkedAt} />)}
@@ -254,7 +286,9 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
 
 const filters = {
   payment: 'Bekleyen ödeme, iptal veya iade',
+  localPayment: 'Cihazda bekleyen ödeme · son bildirim',
   queue: 'Cihazda bekleyen işlem · son bildirim',
+  revoked: 'Eşleşmesi kaldırılan kasa · geçmiş kuyruk',
   unconfirmed: 'Güncel kuyruk raporu yok',
   print: 'Başarısız baskı',
   field: 'Başarısız saha testi',
@@ -270,7 +304,9 @@ function summarize(branches: Branch[], checkedAt: string) {
   const rows = branches.map(branch => {
     const queues = branch.terminals.map(t => readQueue(t, checkedAt));
     const counts = {
+      localPayment: queues.reduce((sum, q) => sum + (q?.payments ?? 0), 0),
       queue: queues.reduce((sum,q) => sum + (q?.pending ?? 0), 0),
+      revoked: branch.revokedQueueReports?.length ?? 0,
       unconfirmed: queues.filter(q => !q || q.stale).length,
       payment: (branch.paymentPending ?? 0) + (branch.voidPending ?? 0) + (branch.refundPending ?? 0),
       print: branch.printFailed,
@@ -303,9 +339,26 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
   const [term, setTerm] = useState('');
   const [filter, setFilter] = useState<Filter | 'all'>('all');
   const query = usePlatformQuery<Snapshot>(['pos-health', accountId], '/platform/accounts/' + accountId + '/pos-health', opened);
+  // Only advance the server clock by the time this result spent in the browser.
+  // Local wall time and the server's timestamps can be in different clock domains.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!opened || !query.dataUpdatedAt) return;
+    const update = () => setNow(Date.now());
+    update();
+    const timer = window.setInterval(update, 60_000);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, [opened, query.dataUpdatedAt]);
+  const elapsed = query.dataUpdatedAt ? Math.max(0, now - query.dataUpdatedAt) : 0;
+  const serverTime = Date.parse(query.data?.checkedAt ?? '');
+  const referenceTime = Number.isFinite(serverTime) ? new Date(serverTime + elapsed).toISOString() : '';
   // Keep account-wide counts independent of the visible list and never append
   // device IDs, provider fields or payment data to the searchable text.
-  const { rows, totals, flagged } = useMemo(() => summarize(query.data?.branches ?? [], query.data?.checkedAt ?? ''), [query.data]);
+  const { rows, totals, flagged } = useMemo(() => summarize(query.data?.branches ?? [], referenceTime), [query.data, referenceTime]);
   const words = normalize(term.trim()).split(/\s+/);
   const visible = rows.filter(row => (filter === 'all' || row.counts[filter] > 0) && words.every(word => row.match.includes(word)));
   const hidden = flagged - visible.filter(row => row.issues.length > 0).length;
@@ -316,15 +369,21 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
       <Typography variant="body2" color="text.secondary">
         Son kayıtları karşılaştırın. Bu rapor cihazlara komut göndermez ve canlı bağlantıyı doğrulamaz.
       </Typography>
-      <Button sx={{ alignSelf: 'flex-start' }} variant="outlined" disabled={query.isFetching}
+      <Button sx={{ alignSelf: 'flex-start' }} variant="outlined" disabled={query.isFetching || (opened && query.isPaused)}
         onClick={() => opened ? void query.refetch() : setOpened(true)}>
         {opened ? 'Raporu yenile' : 'Kasa raporunu getir'}
       </Button>
       {opened && query.isFetching && <Typography role="status">Kayıtlar okunuyor…</Typography>}
-      {opened && query.isError && <Alert severity="warning">Kasa raporu alınamadı. Yetkinizi ve bağlantıyı kontrol edip tekrar deneyin.</Alert>}
-      {opened && query.isSuccess && !query.isFetching && (
+      {opened && (query.isPaused || query.isError) && <Alert severity="warning">
+        {query.isPaused ? 'Destek paneli bağlantı bekliyor. Bu durum kasanın çevrimdışı olduğunu göstermez.' : 'Kasa raporu alınamadı. Yetkinizi ve bağlantıyı kontrol edip tekrar deneyin.'}
+        {' '}Kuyruk doğrulanamadı. Kasada Bağlantı panelini kontrol ettirin. Kasa verilerini silmeyin ve sonucu belirsiz ödemeyi tekrarlamayın.
+      </Alert>}
+      {opened && query.isSuccess && !query.isPaused && !query.isFetching && (
         <>
           <Typography variant="body2">Kontrol zamanı · {stamp(query.data.checkedAt)} (cihaz saati)</Typography>
+          {(elapsed > freshness || !referenceTime) && <Alert severity="warning">
+            Raporun güncelliği doğrulanamıyor. İşlem yapmadan önce raporu yenileyin.
+          </Alert>}
           {!rows.length ? <Typography>Raporlanacak şube yok.</Typography> : <>
             <Typography variant="subtitle2" component="h3">
               Hesap genelinde {rows.length} şube · {flagged} şubede bekleyen işlem, hata veya doğrulama gereksinimi
@@ -338,13 +397,13 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
                   color={count > 0 ? 'warning' : 'inherit'} sx={{ flexDirection: 'column', gap: 0.5, lineHeight: 1.35, px: 1 }}
                   onClick={() => setFilter(filter === key ? 'all' : key)}>
                   <span>{filters[key]}</span>
-                  <Typography variant="caption" component="span">{branches} şube · {count} {key === 'unconfirmed' ? 'kasa' : 'kayıt'}</Typography>
+                  <Typography variant="caption" component="span">{branches} şube · {count} {key === 'unconfirmed' || key === 'revoked' ? 'kasa' : 'kayıt'}</Typography>
                 </Button>
               ))}
             </Box>
             <Typography variant="caption" color="text.secondary">
               Sayılar tüm hesaba aittir. Aynı şube birkaç grupta yer alabilir. Cihaz kuyruğu son bildirimi gösterir.
-              Ödeme, iptal ve iade sayıları sunucuya aittir. Bu sayıları toplamayın. Geçmiş baskı hataları ve eski raporlar dahildir.
+              Cihaz ödemeleri kuyruk sayısına dahildir. Sunucuda bekleyen ödeme, iptal ve iadeler ayrı gösterilir. Bu sayıları toplamayın. Geçmiş baskı hataları ve eski raporlar dahildir.
             </Typography>
             <Stack direction={{ xs: 'column', md: 'row' }} gap={1.5}>
               <TextField type="search" size="small" label="İşletme veya şube ara" value={term}
@@ -369,7 +428,7 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
               <Typography variant="subtitle1" component="h3" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
                 {selectedRow.label}
               </Typography>
-              <BranchReport branch={selectedRow.branch} checkedAt={query.data.checkedAt} />
+              <BranchReport branch={selectedRow.branch} checkedAt={referenceTime} />
             </>}
           </>}
         </>

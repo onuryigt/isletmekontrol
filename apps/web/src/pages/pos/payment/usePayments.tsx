@@ -92,7 +92,7 @@ export interface PaymentDeps {
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
   view?: Ticket | null;
   /** PAY gönderimi (kuyruk ya da doğrudan; yanıt kaybında anahtarla sorgu). Verilmezse `run`. */
-  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean }>;
+  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
 }
 
 /** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
@@ -176,10 +176,27 @@ export function usePayments(d: PaymentDeps) {
 
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
-    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number) => {
+    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null) => {
       const dd = ref.current;
-      const fresh = res.payments.find((p) => !before.has(p.id));
-      const st = fresh ? paymentStatus(fresh) : 'SUCCESS';
+      if (retry && (dd.server?.id !== ticketId || res.id !== ticketId)) {
+        dd.notify({ severity: 'warning', text: 'Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.' });
+        return;
+      }
+      // Undefined is a legacy response. Explicit null means lookup failed:
+      // even a single new row may belong to a different terminal.
+      const rows = res.payments.filter((p) => !before.has(p.id));
+      const fresh = paymentId === undefined
+        ? (rows.length === 1 ? rows[0] : undefined)
+        : rows.find(p => p.id === paymentId);
+      const st = fresh && paymentStatus(fresh);
+      if (retry && (!fresh || fresh.kind !== retry.method.kind ||
+          (fresh.paymentMethodId && fresh.paymentMethodId !== retry.method.id) ||
+          fresh.amount !== amount || (fresh.tip ?? 0) !== retry.tip ||
+          (st !== 'SUCCESS' && st !== 'FAILED' && st !== 'PENDING'))) {
+        closeAll();
+        dd.notify({ severity: 'warning', text: 'Kart işlemi doğrulanamadı. Yeniden tahsil etmeyin. Adisyonun ödeme geçmişini kontrol edin.' });
+        return;
+      }
       setStep(null);
       setSpecial(null);
       if (fresh && retry && (st === 'PENDING' || st === 'FAILED')) {
@@ -204,6 +221,9 @@ export function usePayments(d: PaymentDeps) {
       const dd = ref.current;
       const viaQueue = !!dd.queue?.active && !!dd.runPay;
       // Pencere açıldıktan sonra bağlantı kopabilir. Sadakat ödemesi kart gibi kuyruğa girmesin.
+      if (viaQueue && (intent.mode === 'SPLIT' || intent.mode === 'ITEMS')) {
+        throw new ApiError(409, 'Kalem ve kişi ödemesi için bağlantı ve eşitleme gerekli.', 'POS_QUEUE_PENDING');
+      }
       if (viaQueue && !offlineOk(method)) {
         if (!dd.online) throw new ApiError(0, 'Bağlantı gelince yeniden deneyin.', 'OFFLINE');
         throw new ApiError(409, 'Kuyruktaki işlemler gönderildikten sonra yeniden deneyin.', 'POS_QUEUE_PENDING');
@@ -217,6 +237,7 @@ export function usePayments(d: PaymentDeps) {
         amount: intent.amount,
         mode: intent.mode,
         ...(intent.lines?.length ? { lines: intent.lines } : {}),
+        ...(intent.splitLabel ? { splitLabel: intent.splitLabel } : {}),
         ...extra,
         ...(extra.tip ? { tip: extra.tip } : {}),
       };
@@ -233,7 +254,7 @@ export function usePayments(d: PaymentDeps) {
           setStep(null);
           setSpecial(null);
           if (!r.queued) {
-            after(r.ticket, before, null, intent.amount);
+            after(r.ticket, before, null, intent.amount, cur.id);
             return r.ticket;
           }
           if (r.ticket.status === 'PAID') {
@@ -245,17 +266,17 @@ export function usePayments(d: PaymentDeps) {
           }
           return r.ticket;
         }
-        const res = await approval.run(
+        const result = await approval.run<{ ticket: Ticket; paymentId?: string | null }>(
           async (a) =>
             dd.runPay
-              ? (await dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, cashFallback: method.kind === 'CASH' && !a, label })).ticket
-              : dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand),
+              ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, cashFallback: method.kind === 'CASH' && !a, label })
+              : { ticket: await dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand) },
           override?.label ?? `${method.name} · ${fmtMoney(intent.amount)}`,
           override?.request,
         );
-        if (!res) return null;
-        after(res, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount);
-        return res;
+        if (!result) return null;
+        after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId);
+        return result.ticket;
       } catch (err) {
         if (err instanceof ApiError && err.code === 'POS_PAY_REVIEW') {
           closeAll();
@@ -304,7 +325,7 @@ export function usePayments(d: PaymentDeps) {
       if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', method: m, intent });
       if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', method: m, intent });
       if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', method: m });
-      const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, remaining: amounts.remaining, tip };
+      const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
       const proceed = () => {
         if (usesCashStep(m)) return setStep(base);
         if (s.confirmPayment || !opts.oneTouch) return setStep({ ...base, confirm: s.confirmPayment });
@@ -386,7 +407,7 @@ export function usePayments(d: PaymentDeps) {
   const confirmStep = useCallback(
     async (r: PayConfirm) => {
       if (!step) return;
-      await pay(step.method, { mode: r.mode, amount: r.amount, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}) });
+      await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}) });
     },
     [step, pay],
   );

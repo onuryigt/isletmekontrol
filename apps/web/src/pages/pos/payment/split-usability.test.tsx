@@ -122,7 +122,72 @@ describe('Ödeme provası · gerçek kalem paneli',()=>{
     });
     expect(screen.queryByRole('button',{name:'Kişi 1 payını seç'})).toBeNull();
     await actor.click(role('Kişi 2 payını seç'));
-    expect(payGroup).toHaveBeenCalledWith([{lineId:'p',quantity:1}]);
+    expect(payGroup).toHaveBeenCalledWith([{lineId:'p',quantity:1}], 'Kişi 2');
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('iki çayı tek dokunuşla iki kişiye atar ve kalan kuruşu net tutara göre gösterir',async()=>{
+    const {actor,save}=mount([line('c','Çay',3,10500,{paidQuantity:1,paidAmount:3333,netTotal:10000})]);
+    await actor.click(role('Kişilere böl'));
+    await actor.click(role('Çay adetlerini paylaştır'));
+    expect(screen.getByText('Kişi 1 · ₺33,34')).toBeVisible();
+    expect(screen.getByText('Kişi 2 · ₺33,33')).toBeVisible();
+    expect(screen.getByText(/Kuruş farkı ödeme sırasına/)).toBeVisible();
+    expect(role('Çay Kişi 1 adet artır')).toBeDisabled();
+    await actor.click(role('Bölmeyi kaydet'));
+    expect(save).toHaveBeenCalledWith([1,2].map(n=>({label:'Kişi '+n,lines:[{lineId:'c',quantity:1}]})));
+  });
+
+  it('üç kişide boş pay, eksik adet ve kişi sayısını azaltınca silinen atama kaydı engeller',async()=>{
+    const {actor,save}=mount([line('c','Çay',4,14000)]);
+    await actor.click(role('Kişilere böl'));
+    await actor.click(role('Çay adetlerini paylaştır'));
+    await actor.click(role('Kişi sayısı artır'));
+    const submit=role('Bölmeyi kaydet');
+    expect(submit).toBeDisabled();
+    await actor.click(role('Çay Kişi 1 adet azalt'));
+    expect(submit).toBeDisabled();
+    await actor.click(role('Çay Kişi 3 adet artır'));
+    expect(submit).toBeEnabled();
+    await actor.click(role('Kişi sayısı azalt'));
+    expect(submit).toBeDisabled();
+    await actor.click(role('Çay Kişi 2 adet artır'));
+    await actor.click(submit);
+    expect(save).toHaveBeenCalledWith([
+      {label:'Kişi 1',lines:[{lineId:'c',quantity:1}]},
+      {label:'Kişi 2',lines:[{lineId:'c',quantity:3}]},
+    ]);
+  });
+
+  it('kesirli kalemi tam miktarıyla atar, ikramı dağıtıma katmaz',async()=>{
+    const {actor,save}=mount([line('p','Pide',1.5,13500),line('c','Çay',1,3500),line('s','Su',1,0)]);
+    await actor.click(role('Kişilere böl'));
+    expect(screen.queryByText('Adetleri paylaştır')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup',{name:'Su kime'})).not.toBeInTheDocument();
+    for (const [name,n] of [['Pide',1],['Çay',2]]) {
+      await actor.click(within(screen.getByRole('radiogroup',{name:name+' kime'})).getByRole('radio',{name:'Kişi '+n}));
+    }
+    await actor.click(role('Bölmeyi kaydet'));
+    expect(save).toHaveBeenCalledWith([
+      {label:'Kişi 1',lines:[{lineId:'p',quantity:1.5}]},
+      {label:'Kişi 2',lines:[{lineId:'c',quantity:1}]},
+    ]);
+  });
+
+  it('bir kuruşluk kalemi iki sıfırdan büyük paya bölemez',async()=>{
+    const {actor,save}=mount([line('c','Çay',2,1)]);
+    await actor.click(role('Kişilere böl'));
+    await actor.click(role('Çay adetlerini paylaştır'));
+    expect(role('Bölmeyi kaydet')).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('aynı kalem ve miktardaki ikinci payı kendi etiketiyle seçer',async()=>{
+    const lines=[{lineId:'c',quantity:1}];
+    const {actor,payGroup}=mount([line('c','Çay',2,7000)],{
+      mode:'ITEMS',groups:[1,2].map(n=>({label:'Kişi '+n,lines,amount:3500,paid:false})),
+    });
+    await actor.click(role('Kişi 2 payını seç'));
+    expect(payGroup).toHaveBeenCalledWith(lines,'Kişi 2');
   });
 });

@@ -14,9 +14,9 @@ import { type Method, paySettings } from './paymentModel';
 
 const methods: Method[] = [
   { id: 'cash', name: 'Nakit', kind: 'CASH' },
-  { id: 'card', name: 'Kredi kartı', kind: 'CARD' },
+  { id: 'card', name: 'Kredi kartı', kind: 'CARD', allowTip: true },
   { id: 'meal', name: 'Yemek kartı', kind: 'MEAL_CARD' },
-  { id: 'account', name: 'Cari hesap', kind: 'ACCOUNT' },
+  { id: 'account', name: 'Cari hesap', kind: 'ACCOUNT', allowTip: true },
   { id: 'other', name: 'Diğer', kind: 'OTHER' },
 ];
 
@@ -36,17 +36,18 @@ function mount(paid = false, disableCash = false) {
       note: null, configKey: null, children: [], displayUnitPrice: 7500, displayTotal: 7500, unpaidNet: paid ? 0 : 7500,
     }],
   };
-  render(
+  const view = (version: number) => (
     <ThemeProvider theme={makeTheme('dark')}>
-      <PaymentScreen open ticket={ticket} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
-        settings={paySettings({ defaultPaymentAmount: 'REMAINING' })}
+      <PaymentScreen open ticket={{ ...ticket, version }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
+        settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled: true, tipPresets: [10] })}
         fKeys={new Map([['F8', methods[0]], ['F9', methods[1]]])}
         busy={false} online suspended={false} blocked={null}
         onChoose={choose} onCloseTicket={closeTicket} onSplit={vi.fn()} onSplitGroups={vi.fn()}
         onVoid={vi.fn()} onEdit={vi.fn()} onWait={vi.fn()} onClose={vi.fn()} />
-    </ThemeProvider>,
+    </ThemeProvider>
   );
-  return { actor, choose, closeTicket };
+  const { rerender } = render(view(1));
+  return { actor, choose, closeTicket, changeVersion: () => rerender(view(2)) };
 }
 
 async function menu() {
@@ -122,5 +123,53 @@ describe('Ödeme ekranı · seçim güvenliği', () => {
     await actor.click(screen.getByRole('button', { name: 'Adisyonu kapat' }));
     expect(closeTicket).toHaveBeenCalledOnce();
     expect(await screen.findByText('Adisyon sunucuda değişti.')).toBeVisible();
+  });
+});
+
+describe('Bahşişi desteklemeyen yöntemler', () => {
+  async function withTip() {
+    const test = mount();
+    await test.actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+    return test;
+  }
+  const confirmation = () => screen.getByRole('dialog', { name: 'Bahşiş olmadan devam edilsin mi?' });
+
+  it('nakitte tutarı gösterir, hızlı çift onayda tek seçim yapar', async () => {
+    const { actor, choose } = await withTip();
+    await actor.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    expect(choose).not.toHaveBeenCalled();
+    expect(confirmation()).toHaveTextContent('Nakit ile bahşiş alınamıyor. Seçtiğiniz ₺7,50');
+    const button = within(confirmation()).getByRole('button', { name: 'Bahşişsiz devam et · ₺75,00' });
+    act(() => { button.click(); button.click(); });
+    expect(choose).toHaveBeenCalledExactlyOnceWith(methods[0], { mode: 'FULL', amount: 7500 }, 0);
+  });
+
+  it('F8 onayını kısayolla atlamaz, geri dönünce karttaki bahşişi korur', async () => {
+    const { actor, choose } = await withTip();
+    await actor.keyboard('{F8}{F9}2');
+    expect(choose).not.toHaveBeenCalled();
+    await actor.click(within(confirmation()).getByRole('button', { name: 'Başka yöntem seç' }));
+    await actor.keyboard('{F9}');
+    expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], { mode: 'FULL', amount: 7500 }, 750);
+  });
+
+  it('diğer ödemeler menüsünde cari hesabın bahşişi kaybetmesine izin vermez', async () => {
+    const { actor, choose } = await withTip();
+    await actor.click(screen.getByRole('button', { name: 'Diğer ödemeler' }));
+    await actor.click(screen.getByRole('menuitem', { name: 'Cari hesap' }));
+    expect(confirmation()).toHaveTextContent('Cari hesap ile bahşiş alınamıyor.');
+    await actor.keyboard('{Escape}');
+    expect(choose).not.toHaveBeenCalled();
+    expect(screen.getByText(/Kartta çekilecek/)).toHaveTextContent('₺82,50');
+  });
+
+  it('adisyon değişince Enter ile açılan eski bahşiş onayını iptal eder', async () => {
+    const { actor, choose, changeVersion } = await withTip();
+    await actor.click(screen.getByRole('button', { name: '2' }));
+    await actor.keyboard('{Enter}');
+    expect(confirmation()).toHaveTextContent('₺0,20');
+    changeVersion();
+    expect(screen.queryByText('Bahşiş olmadan devam edilsin mi?')).toBeNull();
+    expect(choose).not.toHaveBeenCalled();
   });
 });

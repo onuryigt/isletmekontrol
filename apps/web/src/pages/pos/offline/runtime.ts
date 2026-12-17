@@ -183,6 +183,7 @@ export class OfflineRuntime {
   private queuePaused = false;
   private readonly queueReporter = newOpId();
   private queueChain: Promise<void> = Promise.resolve();
+  private queueReportDue = 0;
   private queueReportTimer: ReturnType<typeof setTimeout> | null = null;
   private printTimer: ReturnType<typeof setInterval> | null = null;
   /**
@@ -965,8 +966,15 @@ export class OfflineRuntime {
   }
 
   private scheduleQueueReport(delay = 1500) {
-    if (!this.started) return;
-    if (this.queueReportTimer) clearTimeout(this.queueReportTimer);
+    if (!this.started || this.queuePaused) return;
+    // Yoğun satışta her işlem sayacı başa sarmasın. Yeni işlem yalnızca
+    // daha geç planlanan bir yeniden denemeyi öne çekebilir.
+    const due = Date.now() + delay;
+    if (this.queueReportTimer) {
+      if (this.queueReportDue <= due) return;
+      clearTimeout(this.queueReportTimer);
+    }
+    this.queueReportDue = due;
     this.queueReportTimer = setTimeout(() => {
       this.queueReportTimer = null;
       void this.reportQueue();

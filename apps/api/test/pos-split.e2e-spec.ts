@@ -144,6 +144,28 @@ describe('POS-5 hesap bölme', () => {
     expect(t).toMatchObject({ status: 'PAID', paidTotal: 6000, remaining: 0 });
   });
 
+  it('iki özdeş çay payında seçilen Kişi 2 önce öder, hatalı seçim Kişi 1’e kaymaz', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.cay, 2]]);
+    const lineId = t.lines[0].id;
+    const lines = [{ lineId, quantity: 1 }];
+    const groups = ['Kişi 1', 'Kişi 2'].map(label => ({ label, lines }));
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'ITEMS', groups } })).ticket;
+    const pay = { type: 'PAY', mode: 'SPLIT', paymentMethodId: k.methods.cash.id, splitLabel: 'Kişi 2', lines };
+    for (const invalid of [
+      { splitLabel: 'Kişi 3' }, { lines: [{ lineId, quantity: 2 }] }, { lines: [{ lineId }] },
+      { lines: [{ lineId: randomUUID(), quantity: 1 }] }, { lines: [] }, { mode: 'FULL' },
+    ]) {
+      await cmd(k.W(), t, { ...pay, ...invalid }, 400);
+    }
+    t = (await cmd(k.W(), t, pay)).ticket;
+    expect(t.split.groups).toMatchObject([{ label: 'Kişi 1', paid: false }, { label: 'Kişi 2', paid: true }]);
+    expect(t.payments).toMatchObject([{ splitLabel: 'Kişi 2', amount: 2000 }]);
+    expect((await cmd(k.W(), t, pay, 400)).code).toBe('POS_SPLIT_DONE');
+    t = (await cmd(k.W(), t, { ...pay, splitLabel: 'Kişi 1' })).ticket;
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 4000, remaining: 0 });
+    expect(t.payments).toMatchObject([{ splitLabel: 'Kişi 2' }, { splitLabel: 'Kişi 1' }]);
+  });
+
   it('bir kuruş kalınca sıfır tutarlı ilk pay oluşturmaz', async () => {
     let t = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
     t = (await cmd(k.W(), t, { type: 'PAY', mode: 'AMOUNT', amount: 1999, paymentMethodId: k.methods.cash.id })).ticket;

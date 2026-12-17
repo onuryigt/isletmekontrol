@@ -1014,6 +1014,25 @@ describe('masa planı: menü ve sürükle-bırak (POS-4b)', () => {
     expect(srv.cmds).toHaveLength(0);
   });
 
+  it('dokunmatik kısayol yalnız dolu masaları sunar, onaydan önce taşımaz ve geri alır', async () => {
+    const srv = opsServer();
+    renderPos(srv.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Masa taşı' }));
+    const source = within(await screen.findByRole('dialog', { name: 'Hangi masa taşınsın?' }));
+    expect(source.queryByRole('button', { name: /^Masa 3/ })).toBeNull();
+    await userEvent.click(source.getByRole('button', { name: /^Masa 1 / }));
+    const pick = await screen.findByRole('dialog', { name: 'Hangi masaya taşınsın?' });
+    await userEvent.click(within(pick).getByRole('button', { name: /^Masa 3, Boş/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Masa taşıma' });
+    expect(srv.cmds).toHaveLength(0);
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Taşı' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(srv.cmds).toMatchObject([
+      { path: 'tk-1', body: { type: 'MOVE_TABLE', tableId: 'tb-3', version: 1 } },
+      { path: 'tk-1', body: { type: 'MOVE_TABLE', tableId: 'tb-1', version: 2 } },
+    ]));
+  });
+
   it('sağ tıkla masa menüsü: "Masa taşı" hedef seçimi ve özetle taşır; "Geri al" bildirimi', async () => {
     const srv = opsServer();
     renderPos(srv.routes);
@@ -1066,7 +1085,7 @@ describe('masa planı: menü ve sürükle-bırak (POS-4b)', () => {
     expect(await screen.findByText('Masa 1 (#41) → Masa 2 (#40) birleştirildi.')).toBeInTheDocument();
   });
 
-  it('yetki yoksa sürükleme başlamaz', async () => {
+  it('yetki yoksa taşıma kısayolu görünmez ve sürükleme başlamaz', async () => {
     const srv = opsServer({ ops: baseOps({ can: { ...baseOps().can, moveTable: false, mergeTable: false } }) });
     const api = renderPos(srv.routes);
     await screen.findByRole('button', { name: /^Masa 1, Açık/ });
@@ -1081,6 +1100,7 @@ describe('masa planı: menü ve sürükle-bırak (POS-4b)', () => {
     } finally {
       document.elementFromPoint = orig;
     }
+    expect(screen.queryByRole('button', { name: 'Masa taşı' })).toBeNull();
     expect(target).not.toHaveAttribute('data-drop');
     await wait(50);
     expect(screen.queryByRole('dialog', { name: 'Masa taşıma' })).not.toBeInTheDocument();

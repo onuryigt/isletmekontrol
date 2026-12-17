@@ -281,6 +281,7 @@ export const exceedsRemaining = (amount: number, remaining: number) => amount > 
 // ---- Ödeme biçimi ----
 
 export interface PayIntent {
+  splitLabel?: string;
   mode: PayMode;
   amount: number;
   lines?: { lineId: string; quantity: number }[];

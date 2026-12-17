@@ -350,6 +350,9 @@ async function pay(env: PayEnv) {
     });
   }
   const split = splitOf(t);
+  if (dto.splitLabel !== undefined && (mode !== 'SPLIT' || split?.mode !== 'ITEMS' || !dto.lines?.length)) {
+    throw bad('POS_SPLIT_INVALID', 'Kişi seçtiğinizde ürün payını ve adetleri de gönderin.');
+  }
   let amount: number;
   let lineShares: { lineId: string; quantity: number; amount: number }[] | null = null;
   let splitPart: number | null = null;
@@ -378,9 +381,16 @@ async function pay(env: PayEnv) {
         const paidLabels = new Set(currentSplitPayments(t.payments, split).map(p => p.splitLabel));
         const wanted = dto.lines?.length ? new Map(dto.lines.map(l => [l.lineId, l.quantity])) : null;
         if (wanted && wanted.size !== dto.lines?.length) throw bad('POS_SPLIT_INVALID', 'Aynı kalem iki kez seçilemez.');
-        const candidates = split.groups.filter(g => !paidLabels.has(g.label) && (!wanted ||
-          (g.lines.length === wanted.size && g.lines.every(l => wanted.has(l.lineId) &&
-            (wanted.get(l.lineId) == null || wanted.get(l.lineId) === l.quantity)))));
+        const candidates = split.groups.filter(g => {
+          if (paidLabels.has(g.label)) return false;
+          if (dto.splitLabel !== undefined && dto.splitLabel !== g.label) return false;
+          if (!wanted) return true;
+          return g.lines.length === wanted.size && g.lines.every(l => {
+            if (!wanted.has(l.lineId)) return false;
+            const quantity = wanted.get(l.lineId);
+            return quantity === l.quantity || (dto.splitLabel === undefined && quantity == null);
+          });
+        });
         const group = candidates[0];
         if (wanted && group && candidates.slice(1).some(other => other.lines.some(line =>
           group.lines.find(l => l.lineId === line.lineId)?.quantity !== line.quantity)))

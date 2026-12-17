@@ -511,8 +511,11 @@ export class PosTicketsService {
         // Henüz kilitlenecek adisyon yok. Aynı açılışın paralel tekrarını olay
         // sorgusundan önce sırala, yoksa tekrar yanlışlıkla TABLE_OCCUPIED döner.
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-open:${ctx.accountId}:${dto.clientOpId.toLowerCase()}`}, 0))`);
-        const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true } });
-        if (seen) return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
+        const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
+        if (seen) {
+          assertSameOperation(seen, 'OPEN', dto.id);
+          return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true };
+        }
         // POS-10a: istemci kimliği başka bir işlemle kullanılmışsa açılmaz (başka hesaptaki kimlik
         // görünmez; o durumda oluşturma birincil anahtardan düşer, aşağıdaki catch aynı hatayı verir).
         if (dto.id && (await tx.posTicket.findUnique({ where: { id: dto.id }, select: { id: true } }))) throw idTakenError();
@@ -596,7 +599,7 @@ export class PosTicketsService {
       }));
     } catch (e) {
       // Aynı işlem aynı anda iki kez geldiyse ilki açtı; değilse istemci kimliği başkasınındır.
-      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, dto.id ? idTakenError : undefined);
+      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, 'OPEN', dto.id, dto.id ? idTakenError : undefined);
       throw e;
     }
   }
@@ -701,10 +704,11 @@ export class PosTicketsService {
     return res;
   }
 
-  private async byOp(ctx: StaffCtx, clientOpId: string, missing?: () => Error) {
+  private async byOp(ctx: StaffCtx, clientOpId: string, type: string, ticketId?: string, missing?: () => Error) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true, type: true, payload: true } });
       if (!seen) throw missing ? missing() : new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
+      assertSameOperation(seen, type, ticketId);
       return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen) };
     });
   }
@@ -740,7 +744,7 @@ export class PosTicketsService {
         }));
       }
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
-      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId);
+      if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, dto.type, id);
       throw e;
     }
   }
@@ -1314,6 +1318,7 @@ export class PosTicketsService {
     // ki tekrar, sürüm çakışmasına düşmeden kayıtlı kalem kimliklerini alsın.
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true, payload: true } });
     if (seen) {
+      assertSameOperation(seen, dto.type, id);
       const ticket = ticketView(await this.load(tx, ctx, seen.ticketId));
       const payload = seen.payload as { refundId?: string; paymentId?: string; device?: boolean } | null;
       const attempt = seen.type === 'REFUND' && ticket.refundAttempts.find(row => row.id === payload?.refundId);
@@ -1801,6 +1806,17 @@ const roundQty = (q: number) => Math.round(q * 1000) / 1000;
 function shortName(name: string) {
   const parts = name.trim().split(/\s+/);
   return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
+}
+
+// Aynı anahtarın farklı adisyon veya komutta kullanılması başarılı bir tekrar değildir.
+// Bu denetim hem normal sorguda hem de eşzamanlı benzersizlik ihlalinde yapılır.
+function assertSameOperation(seen: { ticketId: string; type: string }, type: string, ticketId?: string) {
+  if (seen.type !== type || (ticketId && seen.ticketId !== ticketId.toLowerCase())) {
+    throw new ConflictException({
+      statusCode: 409, code: 'POS_OPERATION_CONFLICT',
+      message: 'İşlem kimliği başka bir işlemde kullanılmış. Tekrar denemeden önce adisyonu ve ödemeleri kontrol edin.',
+    });
+  }
 }
 
 function isUniqueClash(e: unknown): boolean {

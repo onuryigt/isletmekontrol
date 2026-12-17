@@ -50,13 +50,21 @@ async function diagnostics(tx: Tx, accountId: string) {
   if (!branches.length) return [];
   const scope = { accountId, branchId: { in: branches.map(b => b.id) } };
   const paired = { ...scope, pairedAt: { not: null }, tokenHash: { not: null }, revokedAt: null };
-  const [terminals, bridges, printers, jobs, payments, refunds, callers, configurations, orders,
+  const [terminals, revoked, bridges, printers, jobs, payments, refunds, callers, configurations, orders,
     fields, blocks, modules, pauses] = await Promise.all([
     tx.posTerminal.findMany({
       where: paired, orderBy: { id: 'asc' },
       select: { branchId: true, id: true, pairedAt: true, lastSeenAt: true, lastSyncAt: true,
         queuePending:true, queuePayments:true, queueOldestAt:true, queueReportedAt:true,
         releaseHealth: true, releaseSeenAt: true, releaseVersion: true },
+    }),
+    // Once access is revoked, the device cannot report whether its queue was
+    // reconciled. Keep its last observation separate from all live counters.
+    tx.posTerminal.findMany({
+      where: { ...scope, revokedAt: { not: null }, pairedAt: { not: null }, queuePending: { gt: 0 }, queueReportedAt: { not: null } },
+      orderBy: [{ revokedAt: 'desc' }, { id: 'asc' }],
+      select: { branchId: true, revokedAt: true, pairedAt: true, queuePending: true,
+        queuePayments: true, queueReportedAt: true, queueOldestAt: true },
     }),
     tx.posBridge.findMany({ where: scope, select: { branchId: true, terminalId: true, lastSeenAt: true, lastHelloAt: true } }),
     tx.posPrinter.findMany({
@@ -116,8 +124,14 @@ async function diagnostics(tx: Tx, accountId: string) {
       return { backlog, failed };
     };
     const total = counts();
+    const revokedQueueReports = revoked.filter(here).flatMap(t => {
+      if (!t.revokedAt || t.revokedAt > now) return [];
+      const q = terminalQueue(t, t.revokedAt);
+      return q ? [{ revokedAt: t.revokedAt, reportedAt: q.reportedAt, pending: q.pending, payments: q.payments }] : [];
+    });
     return {
       branchId, name, businessName: business.name, field: applyFieldScope(fields.get(branchId) ?? [], cfg),
+      ...(revokedQueueReports.length ? { revokedQueueReports } : {}),
       terminals: terminals.filter(here).map(t => {
         const bridge = bridges.find(b => here(b) && b.terminalId === t.id);
         const releaseSeenAt = contact(t.pairedAt, now, t.releaseSeenAt);

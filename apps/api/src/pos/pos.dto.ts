@@ -597,6 +597,8 @@ export class TicketCommandDto {
   // ---- POS-5: ödeme, bölme, iade ----
   /** PAY: ödeme biçimi (verilmezse `amount` varsa AMOUNT, yoksa FULL). ITEMS'ta kalemler `lines` ile gelir. */
   @IsOptional() @IsIn(PAY_MODES) mode?: PayMode;
+  /** PAY/SPLIT: ürün payının adı. Seçili payın tüm kalem ve adetleri de gönderilir. */
+  @ValidateIf((_, value) => value !== undefined) @IsString() @Length(1, 40) splitLabel?: string;
   /** PAY: bahşiş (kuruş; adisyon toplamına sayılmaz). */
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) tip?: number;
   /** PAY (ACCOUNT): cari hesap. */

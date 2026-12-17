@@ -48,3 +48,13 @@ Dokunmatik Windows kasa, iPad ve telefonda garsonlarla yönlendirmesiz deneme ya
 Depo kökünde Playwright Chromium ile `STRICT_LAYOUT=1 ROUNDS=10 node scripts/checkout-usability.cjs` ödeme bileşenlerini sahte yanıtlarla çalıştırır. Gerekirse CHROMIUM_PATH ver. 275 TL için ödeme ekranından elle kapatmaya kadar tek, ikili ve üçlü akışlarda 3, 6 ve 8 işlem ölçülür.
 
 `POS_DEMO=local POS_MAC_DEMO=1 FIELD_DISPOSABLE=1 node scripts/pos-checkout-lab.cjs` yalnız 34190 portunda çalışan atılabilir yerel kasa ve ona bağlı deneme veritabanında kullanılmalı. Örnek işletmeler ve satışlar oluşturur. Ölçülen sürüm def31cf paketinin Linux üzerinde yerel çalıştırmasıdır. Gerçek banka, saha donanımı ve çalışan katılımı yoktur.
+
+## İkinci turda yapılanlar
+
+- Aynı satırdaki ürünler kişi başına adetle dağıtılabiliyor. Kaydetmeden önce paylar gösteriliyor. Boş veya sıfır değerli pay kaydedilemiyor. İki özdeş payda önce ikinci kişi ödeyebiliyor. Bölünemeyen son kuruş ödeme sırasına göre değişebilir.
+- Seçilen yöntem bahşişi kabul etmiyorsa onay isteniyor. Vazgeçince bahşiş korunuyor.
+- Masa planındaki **Masa taşı** düğmesiyle kaynak, hedef ve onay sırasıyla seçiliyor. Geri alma mevcut. Yetkisiz veya bağlantısız kasa bu işlemi başlatamıyor.
+- İki kasa aynı adisyonu kapatmaya çalışırsa satış bir kez oluşuyor. İki ayrı adisyonda aynı işlem anahtarı kullanımı reddediliyor. Birden fazla yeni kart kaydı varsa kasa ödeme sonucunu işlem anahtarıyla doğruluyor.
+- Teknik destek canlı kuyruk ile erişimi kaldırılan cihazın son bildirimini ayrı görüyor. Son rapor, ödemenin bankada gerçekleştiğini kanıtlamaz. Tekrar tahsilattan önce cihaz ve ödeme kayıtları karşılaştırılmalı.
+
+Bu sonuçlar otomasyon ve yerel veritabanı denemelerine dayanıyor. Fiziksel cihaz, banka ve personel kabulü ayrıca yapılmalı.
