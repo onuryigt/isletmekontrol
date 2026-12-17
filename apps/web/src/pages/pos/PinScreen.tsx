@@ -1,3 +1,4 @@
+import { ScreenLogo } from './ScreenLogo';
 import { RolloutHints } from './TerminalRollout';
 /** Personel seçimi ve PIN girişi (4–6 hane, dokunmatik tuş takımı ve fiziksel klavye). */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -124,7 +125,7 @@ export function PinScreen({
       {import.meta.env.VITE_POS_DEMO === '1' && <PreviewPin />}
       <VersionBanner occupied={false} minimum={home.minimumVersion} />
       <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 1.5, sm: 4 }, py: { xs: 1, sm: 1.75 }, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
-        <Box component="img" src="/icons/icon.svg" alt={t('Satış terminali', 'Sales terminal')} width={40} height={40} />
+        <ScreenLogo size={44} fallback={<Box component="img" src="/icons/icon.svg" alt={t('Satış terminali', 'Sales terminal')} width={40} height={40} />} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
             {home.terminal.businessName}
@@ -142,7 +143,7 @@ export function PinScreen({
             {fmtLongDay(now)}
           </Typography>
         </Box>
-        <MoreMenu locked extra={(['cash', 'expense', 'kitchen'] as const).map(key => ({
+        <MoreMenu locked businessId={home.terminal.businessId} extra={(['cash', 'expense', 'kitchen'] as const).map(key => ({
           key, label: destinations[key], hint: t('PIN gerekli', 'PIN required'), icon: <AccessTimeIcon />, run: () => choose(key),
         }))} />
       </Box>

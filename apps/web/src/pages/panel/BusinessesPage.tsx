@@ -6,7 +6,7 @@ import CheckIcon from '@mui/icons-material/CheckCircleOutline';
 import MissingIcon from '@mui/icons-material/ErrorOutline';
 import { Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, IconButton, Link, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { FormEvent, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { Business } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -101,7 +101,14 @@ export function BusinessesPage() {
   }, [list, branches.data, members.data]);
   const [editing, setEditing] = useState<Business | 'new' | null>(null);
   const [breakTypesOf, setBreakTypesOf] = useState<Business | null>(null);
-  const [logoOf, setLogoOf] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const logoOf = params.get('logo');
+  const setLogoOf = (id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('logo', id);
+    else next.delete('logo');
+    setParams(next, { replace: true });
+  };
   const logoBusiness = logoOf ? list.find((b) => b.id === logoOf) : undefined;
   const canCreate = scopeOf(access, 'BUSINESS_CREATE') === 'ACCOUNT';
   const canUpdate = can(access, 'BUSINESS_UPDATE');
@@ -241,7 +248,7 @@ export function BusinessesPage() {
         </>
       )}
       {editing && <BusinessDialog business={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-      {logoBusiness && <LogoDialog business={logoBusiness} onClose={() => setLogoOf(null)} />}
+      {canUpdate && logoBusiness && <LogoDialog business={logoBusiness} onClose={() => setLogoOf(null)} />}
       {breakTypesOf && <BreakTypesDialog businessId={breakTypesOf.id} businessName={breakTypesOf.name} onClose={() => setBreakTypesOf(null)} />}
     </>
   );

@@ -121,11 +121,21 @@ export class PosSlideFilesController {
   async file(@Param('accountId') accountId: string, @Param('file') file: string, @Res() res: Response) {
     const f = await this.slides.file(accountId, file);
     res.setHeader('Content-Type', f.mime);
-    res.setHeader('Content-Length', String(f.data.length));
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.end(f.data);
+    // Safari ilk iki baytı ayrıca ister. Akış ve Range desteğiyle tüm videoyu belleğe almayız.
+    res.sendFile(f.path, { acceptRanges: true }, error => {
+      if (!error || res.destroyed) return;
+      if (res.headersSent) { res.destroy(); return; }
+      res.setHeader('Cache-Control', 'no-store');
+      if ('status' in error && error.status === 416) {
+        res.setHeader('Content-Range', 'bytes */' + f.size);
+        res.status(416).end();
+      } else {
+        res.status(404).end();
+      }
+    });
   }
 }

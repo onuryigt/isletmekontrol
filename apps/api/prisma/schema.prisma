@@ -9064,6 +9064,8 @@ model PosPrintSettings {
   businessId    String   @unique @map("business_id") @db.Uuid
   /// Yalnız değiştirilen anahtarlar (gerisi varsayılan).
   settings      Json
+  /// Müşteri ekranı tasarımı. Baskı ayarları kaydedildiğinde korunur.
+  customerDisplay Json? @map("customer_display")
   /// Kural tablosu; boşsa varsayılan kurallar.
   rules         Json?
   updatedByName String?  @map("updated_by_name")

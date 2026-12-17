@@ -24,7 +24,7 @@ export function logoProblem(file: { size: number; type: string }): string | null
 
 type WithLogo = Business & { logoMime?: string | null; logoUpdatedAt?: string | null };
 
-function useLogoUrl(b: WithLogo) {
+export function useLogoUrl(b: Pick<WithLogo, 'id' | 'logoMime' | 'logoUpdatedAt'>) {
   const { api, accountId } = useSession();
   const q = useQuery({
     queryKey: ['business-logo', accountId, b.id, b.logoUpdatedAt],
@@ -45,7 +45,7 @@ function useLogoUrl(b: WithLogo) {
 export function BusinessLogo({ business, size = 40 }: { business: WithLogo; size?: number }) {
   const url = useLogoUrl(business);
   return (
-    <Avatar variant="rounded" src={url ?? undefined} alt={business.logoMime ? `${business.name} logosu` : undefined} sx={{ width: size, height: size, bgcolor: 'action.hover', color: 'text.secondary' }}>
+    <Avatar variant="rounded" src={url ?? undefined} alt={business.logoMime ? `${business.name} logosu` : undefined} sx={{ width: size, height: size, bgcolor: 'action.hover', color: 'text.secondary', '& img': { objectFit: 'contain' } }}>
       <StoreIcon />
     </Avatar>
   );
@@ -57,7 +57,7 @@ export function LogoDialog({ business, onClose }: { business: WithLogo; onClose(
   const input = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
-  const refresh = () => Promise.all(['businesses', 'business-logo', 'settings-overview'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  const refresh = () => Promise.all(['businesses', 'business-logo', 'settings-overview', 'pos6'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
   const upload = useMutation({
     mutationFn: (file: File) => {
       const form = new FormData();
@@ -101,19 +101,23 @@ export function LogoDialog({ business, onClose }: { business: WithLogo; onClose(
         <Stack direction="row" spacing={2} alignItems="center">
           <BusinessLogo business={business} size={72} />
           <Typography variant="body2" color="text.secondary">
-            PNG, JPEG ya da WebP; en fazla 1 MB. Raporlarda ve çıktılarda işletmenizi tanıtır.
+            PNG, JPEG veya WebP · En fazla 1 MB
           </Typography>
         </Stack>
+        <Typography variant="body2" sx={{ mt: 2 }}>
+          Bu logo işletmenin tüm şubelerinde PIN girişinde, mutfak ekranında ve raporlarda kullanılır.
+          Müşteri ekranında logoyu tasarım ayarlarından gizleyebilirsiniz.
+        </Typography>
         <input ref={input} type="file" accept={LOGO_ACCEPT} hidden onChange={pick} data-testid="logo-input" />
       </DialogContent>
       <DialogActions>
         {business.logoMime && (
-          <Button color="error" onClick={() => setRemoving(true)} disabled={remove.isPending}>
+          <Button color="error" onClick={() => setRemoving(true)} disabled={remove.isPending || upload.isPending}>
             Logoyu kaldır
           </Button>
         )}
         <Button onClick={onClose}>Kapat</Button>
-        <Button variant="contained" onClick={() => input.current?.click()} disabled={upload.isPending}>
+        <Button variant="contained" onClick={() => input.current?.click()} disabled={upload.isPending || remove.isPending}>
           {business.logoMime ? 'Yeni logo yükle' : 'Logo yükle'}
         </Button>
       </DialogActions>

@@ -1,3 +1,4 @@
+import { posKit } from './pos-helpers';
 /**
  * 54. aşama: ayarlar merkezi ve işletme bilgileri (logo, adres, şirket türü,
  * şube çalışma saatleri). Hesaplar arası ayrım ve yetki denetimi.
@@ -60,6 +61,24 @@ describe('Ayarlar merkezi ve işletme bilgileri', () => {
     expect(cleared.body.district).toBeNull();
     // Başka hesabın işletmesi görünmez.
     await api(B, B).patch(`/businesses/${A.businessId}`).send({ city: 'Ankara' }).expect(404);
+  });
+
+  it('PIN öncesi yalnız eşlenmiş işletmenin logosu okunur, iptal edilen cihaz erişemez', async () => {
+    const { pairedTerminal, terminal } = posKit(() => app, () => A);
+    const path = '/pos/terminal/logo';
+    await request(app.getHttpServer()).get(path).expect(401);
+    for (const owner of [A, B]) await api(owner, owner).put('/modules/POS').send({ enabled: true }).expect(200);
+    const first = await pairedTerminal(A, A.branchId);
+    const other = await pairedTerminal(B, B.branchId);
+    await api(A).post(`/businesses/${A.businessId}/logo`).attach('file', PNG, 'logo.png').expect(200);
+    const image = await terminal(first.deviceToken).get(path).expect(200);
+    expect(image.headers['cache-control']).toContain('no-store');
+    expect(image.body).toEqual(PNG);
+    await terminal(other.deviceToken).get(path + '?businessId=' + A.businessId).expect(204);
+    await api(A).delete(`/businesses/${A.businessId}/logo`).expect(200);
+    await terminal(first.deviceToken).get(path).expect(204);
+    await api(A).delete('/pos/terminals/' + first.id).expect(200);
+    await terminal(first.deviceToken).get(path).expect(401);
   });
 
   it('logo yüklenir, okunur, değiştirilir ve kaldırılır; SVG ve büyük dosya reddedilir', async () => {

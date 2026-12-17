@@ -52,7 +52,7 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
   const [error, fail] = useState<unknown>();
   const channel = useRef<BroadcastChannel | null>(null);
   const refresh = () => bump(n => n + 1);
-  type Background = Pick<Display, 'business' | 'slides' | 'wifi'> & { showTicket: boolean };
+  type Background = Pick<Display, 'business' | 'slides' | 'wifi' | 'design'> & { showTicket: boolean };
   const background = useRef<Background | undefined>(undefined);
   const [windowKey, opened] = useState('');
   const project = (data: Display | null) => {

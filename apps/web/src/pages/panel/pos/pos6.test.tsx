@@ -289,3 +289,54 @@ it.each(['Ürün', 'Kategori'])('%s yönlendirmesinde toplu seçim yalnız gör�
     [source === 'Ürün' ? 'items' : 'categories']: [expect.objectContaining({ printerIds: ['a', 'c'] })],
   }) })));
 });
+
+const design = { layout: 'SLIDES', showLogo: true, welcome: '', background: '#101918', fit: 'contain' };
+const displayRoutes = {
+  'GET /pos/customer-displays': { displays: [], sources: [], design, hasLogo: false },
+  'GET /pos/slides': { slides: [
+    { id: 'elsewhere', branchId: 'other', kind: 'VIDEO', url: '/pos/slides/files/other.mp4', live: true },
+    { id: 'current', branchId: BRANCH_ID, kind: 'VIDEO', url: '/pos/slides/files/here.mp4', live: true },
+  ] },
+  'GET /pos/menu': { items: [], categories: [], business: { name: 'Karaali' } },
+};
+
+it('müşteri ekranı taslağını seçili şubenin videosuyla gösterir, tasarımı işletmeye kaydeder', async () => {
+  const put = vi.fn(() => ({ design }));
+  panel(POS6_PATHS.displays, { ...displayRoutes, 'PUT /pos/customer-displays/design': put });
+  const preview = await screen.findByRole('region', { name: 'Müşteri ekranı ön izlemesi' });
+  await waitFor(() => expect(preview.querySelector('video')?.src).toContain('/pos/slides/files/here.mp4'));
+  expect(screen.getByText('Logo yükle')).toHaveAttribute('href', '/panel/isletmeler?logo=' + BUSINESS_ID);
+  fireEvent.click(screen.getByText('Logo ve mesaj'));
+  expect(preview.querySelector('video')).toBeNull();
+  fireEvent.click(screen.getByText('Bölünmüş ekran'));
+  fireEvent.change(screen.getByLabelText('Karşılama mesajı'), { target: { value: 'Hoş geldiniz!' } });
+  expect(preview).toHaveTextContent('Hoş geldiniz!');
+  fireEvent.click(screen.getByLabelText('İşletme logosunu göster'));
+  expect(put).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Tasarımı kaydet'));
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ body: {
+    businessId: BUSINESS_ID, design: { ...design, layout: 'SPLIT', welcome: 'Hoş geldiniz!', showLogo: false },
+  } })));
+  expect(await screen.findByText('Karşılama ekranı kaydedildi.')).toBeVisible();
+});
+
+it('geçersiz slaytı engeller, geçerli videoyu doğru şubeye bir defa ekler', async () => {
+  const post = vi.fn(() => ({ ok: true }));
+  panel(POS6_PATHS.displays, { ...displayRoutes, 'POST /pos/slides/upload': post });
+  const input = await screen.findByLabelText(/Görsel \(2 MB\)/);
+  const add = screen.getByText('Slayt ekle');
+  fireEvent.change(input, { target: { files: [new File(['svg'], 'file.svg', { type: 'image/svg+xml' })] } });
+  expect(add).toBeDisabled();
+  fireEvent.change(input, { target: { files: [new File(['video'], 'file.webm', { type: 'video/webm' })] } });
+  fireEvent.change(screen.getByLabelText('Süre (sn)'), { target: { value: '301' } });
+  expect(add).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Süre (sn)'), { target: { value: '30' } });
+  fireEvent.click(add);
+  expect(await screen.findByText('Slayt eklendi.')).toBeVisible();
+  expect(add).toBeDisabled();
+  expect(post).toHaveBeenCalledTimes(1);
+  const req = (post.mock.calls as unknown as [FakeRequest][])[0][0];
+  expect(req.query.get('branchId')).toBe(BRANCH_ID);
+  expect(req.query.get('durationSec')).toBe('30');
+  expect(req.body.get('file').name).toBe('file.webm');
+});

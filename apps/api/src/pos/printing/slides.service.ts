@@ -13,7 +13,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 
 import { Access } from '../../access/access';
@@ -274,7 +274,7 @@ export class PosSlidesService {
     try {
       const full = slidePath(key);
       const st = await stat(full);
-      return { data: await readFile(full), mime: MIME[ext], size: st.size };
+      return { path: full, mime: MIME[ext], size: st.size };
     } catch {
       throw new NotFoundException('Dosya bulunamadı.');
     }

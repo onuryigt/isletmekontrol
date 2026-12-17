@@ -491,7 +491,7 @@ export class PosTerminalController {
   async terminal(@Headers('authorization') authorization: string | undefined) {
     const ctx = await this.auth.terminal(authorization);
     return {
-      terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
+      terminal: { id: ctx.terminalId, businessId: ctx.businessId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
       minimumVersion: Number(process.env.POS_MIN_CLIENT_VERSION || 1),
       staff: await this.staff.terminalStaff(ctx),
       // POS-3: rol ve geçerli ayar (PIN ekranı rolü, hareketsizlik süresini bilsin).

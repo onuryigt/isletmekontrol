@@ -16,6 +16,8 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { audit } from '../../audit/audit';
+import { DEFAULT_DESIGN, parseDesign } from './customer-display-design';
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
@@ -68,7 +70,8 @@ export class PosCustomerDisplayService {
 
   local(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async tx => {
-      const pref = await tx.posPrintSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } });
+      const pref = await tx.posPrintSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true, customerDisplay: true } });
+      const business = await tx.business.findUnique({ where: { id: ctx.businessId }, select: { logoKey: true, logoUpdatedAt: true } });
       const info = await tx.posBranchInfo.findUnique({ where: { branchId: ctx.branchId }, select: { wifi: true } });
       const links = await tx.posCustomerDisplay.findMany({
         where: { accountId: ctx.accountId, branchId: ctx.branchId, sourceTerminalId: ctx.terminalId },
@@ -80,7 +83,8 @@ export class PosCustomerDisplayService {
       });
       return {
         displays,
-        business: { name: ctx.businessName },
+        business: { name: ctx.businessName, hasLogo: !!business?.logoKey, logoUpdatedAt: business?.logoUpdatedAt ?? null },
+        design: parseDesign(pref?.customerDisplay) ?? DEFAULT_DESIGN,
         showTicket: effectivePrintSettings(pref?.settings).customerDisplayTicket,
         slides: await activeSlides(tx, ctx.businessId, ctx.branchId),
         wifi: parseWifi(info?.wifi),
@@ -92,15 +96,16 @@ export class PosCustomerDisplayService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const [row, settings, info, business, slides] = await Promise.all([
         tx.posCustomerDisplay.findUnique({ where: { terminalId: ctx.terminalId } }),
-        tx.posPrintSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } }),
+        tx.posPrintSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true, customerDisplay: true } }),
         tx.posBranchInfo.findUnique({ where: { branchId: ctx.branchId }, select: { wifi: true } }),
-        tx.business.findUnique({ where: { id: ctx.businessId }, select: { id: true, name: true, logoKey: true } }),
+        tx.business.findUnique({ where: { id: ctx.businessId }, select: { id: true, name: true, logoKey: true, logoUpdatedAt: true } }),
         activeSlides(tx, ctx.businessId, ctx.branchId, now),
       ]);
       const base = {
         serverNow: now.toISOString(),
         terminal: { id: ctx.terminalId, name: ctx.terminalName },
-        business: { name: business?.name ?? ctx.businessName, hasLogo: !!business?.logoKey },
+        business: { name: business?.name ?? ctx.businessName, hasLogo: !!business?.logoKey, logoUpdatedAt: business?.logoUpdatedAt ?? null },
+        design: parseDesign(settings?.customerDisplay) ?? DEFAULT_DESIGN,
         branchName: ctx.branchName,
         currency: ctx.currency,
         wifi: parseWifi(info?.wifi).map((w) => ({ ssid: w.ssid, password: w.password, label: w.label })),
@@ -218,7 +223,7 @@ export class PosCustomerDisplayService {
   list(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
-      const b = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true } });
+      const b = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true, logoKey: true, logoUpdatedAt: true, posPrintSettings: { select: { customerDisplay: true } } } });
       if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
       const terms = await tx.posTerminal.findMany({ where: { revokedAt: null, branch: { businessId, archivedAt: null } }, select: { id: true, name: true, branchId: true, lastSeenAt: true, branch: { select: { name: true } } }, orderBy: [{ branchId: 'asc' }, { name: 'asc' }] });
       const roles = new Map<string, TerminalRole>();
@@ -227,6 +232,8 @@ export class PosCustomerDisplayService {
       const byTerminal = new Map(rows.map((r) => [r.terminalId, r]));
       const name = new Map(terms.map((t) => [t.id, t.name]));
       return {
+        hasLogo: !!b.logoKey, logoUpdatedAt: b.logoUpdatedAt,
+        design: parseDesign(b.posPrintSettings?.customerDisplay) ?? DEFAULT_DESIGN,
         displays: terms
           .filter((t) => roles.get(t.id) === 'CUSTOMER_DISPLAY')
           .map((t) => {
@@ -236,6 +243,31 @@ export class PosCustomerDisplayService {
         sources: terms.filter((t) => canSell(roles.get(t.id)!)).map((t) => ({ terminalId: t.id, name: t.name, branchId: t.branchId })),
       };
     });
+  }
+
+  async saveDesign(access: Access, businessId: string, input: unknown) {
+    this.assert(access, businessId);
+    const design = parseDesign(input);
+    if (!design) throw bad('POS_DISPLAY_DESIGN_INVALID', 'Görünüm, renk, logo ve karşılama metnini kontrol edin.');
+    const targets = await this.db.run(access, async tx => {
+      const business = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true } });
+      if (!business || business.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
+      await tx.posPrintSettings.upsert({
+        where: { businessId },
+        create: { businessId, accountId: access.accountId, settings: {}, customerDisplay: design },
+        update: { customerDisplay: design },
+      });
+      await audit(tx, access, {
+        action: 'pos.settings_updated', entityType: 'PosPrintSettings', entityId: businessId,
+        meta: { section: 'customer_display', layout: design.layout, showLogo: design.showLogo, fit: design.fit },
+      });
+      return tx.posTerminal.findMany({
+        where: { accountId: access.accountId, revokedAt: null, branch: { businessId, archivedAt: null } },
+        select: { id: true },
+      });
+    });
+    this.events.publish(targets.map(t => t.id), { type: 'config' });
+    return { design };
   }
 
   async assign(access: Access, dto: { terminalId: string; sourceTerminalId: string | null }) {

@@ -1,6 +1,6 @@
 /** POS-6: müşteri ekranı uçları. Bkz. customer-display.service.ts. */
 import { Body, Controller, Get, Headers, HttpCode, Post, Put, Query, Req, Res } from '@nestjs/common';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import type { Request, Response } from 'express';
 
 import { Access } from '../../access/access';
@@ -25,6 +25,10 @@ export class DisplayPushDto {
 
 export class DisplaysQueryDto {
   @IsUUID() businessId!: string;
+}
+
+export class DisplayDesignDto extends DisplaysQueryDto {
+  @IsObject() design!: Record<string, unknown>;
 }
 
 export class AssignDisplayDto {
@@ -113,6 +117,12 @@ export class PosCustomerDisplaysAdminController {
   @RequirePermission('POS_MANAGE')
   list(@CurrentAccess() access: Access, @Query() q: DisplaysQueryDto) {
     return this.display.list(access, q.businessId);
+  }
+
+  @Put('design')
+  @RequirePermission('POS_MANAGE')
+  design(@CurrentAccess() access: Access, @Body() dto: DisplayDesignDto) {
+    return this.display.saveDesign(access, dto.businessId, dto.design);
   }
 
   @Put()

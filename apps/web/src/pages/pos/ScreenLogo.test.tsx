@@ -1,0 +1,41 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { POS_TERMINAL_KEY, writeTerminalToken } from '../../lib/posTerminal';
+import { device } from './deviceScreen';
+import { ScreenLogo } from './ScreenLogo';
+
+afterEach(() => {
+  writeTerminalToken(null);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('eşleşmeden logo istemez, geçersiz görselde varsayılanı korur', async () => {
+  const download = vi.spyOn(device, 'download').mockResolvedValue({ blob: new Blob(['x'], { type: 'text/html' }), filename: 'x' });
+  render(<ScreenLogo fallback={<span>Kasa</span>} />);
+  expect(download).not.toHaveBeenCalled();
+  writeTerminalToken('first');
+  await act(async () => { fireEvent(window, new StorageEvent('storage', { key: POS_TERMINAL_KEY })); });
+  expect(download).toHaveBeenCalledWith('/pos/terminal/logo', 'logo');
+  expect(screen.getByText('Kasa')).toBeVisible();
+});
+
+it('eski cihazın geciken logosunu göstermez, bozuk görselde PIN simgesine döner', async () => {
+  writeTerminalToken('first');
+  const createObjectURL = vi.fn(() => 'blob:logo');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+  const image = { blob: new Blob(['x'], { type: 'image/png' }), filename: 'logo' };
+  let resolve!: (result: typeof image) => void;
+  vi.spyOn(device, 'download').mockImplementationOnce(() => new Promise(done => { resolve = done; })).mockResolvedValue(image);
+  const { unmount } = render(<ScreenLogo fallback={<span>Kasa</span>} />);
+  writeTerminalToken('second');
+  fireEvent(window, new StorageEvent('storage', { key: POS_TERMINAL_KEY }));
+  const logo = await screen.findByAltText('İşletme logosu');
+  await act(async () => resolve(image));
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  fireEvent.error(logo);
+  expect(screen.getByText('Kasa')).toBeVisible();
+  unmount();
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:logo');
+});

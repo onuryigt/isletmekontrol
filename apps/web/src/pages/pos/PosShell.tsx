@@ -1,3 +1,4 @@
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import { useRegister } from './RegisterWorkspace';
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 import ContrastOutlinedIcon from '@mui/icons-material/ContrastOutlined';
@@ -68,7 +69,7 @@ interface Item {
 }
 
 /** ⋮ menüsü. PIN öncesi (`locked`) yalnız panel, yardım ve sürüm. */
-export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; extra?: Item[] }) {
+export function MoreMenu({ locked = false, businessId, extra = [] }: { businessId?: string; locked?: boolean; extra?: Item[] }) {
   const shell = usePosShell();
   const ds = useDs();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -92,6 +93,11 @@ export function MoreMenu({ locked = false, extra = [] }: { locked?: boolean; ext
     { key: 'end', label: tr('Gün sonu ve raporlar','Day end and reports'), icon: <FactCheckOutlinedIcon />, run: () => shell.onDrawer?.('close') },
   );
   items.push(...extra);
+  if (locked) items.push({
+    key: 'logo', label: tr('İşletme logosu', 'Business logo'), icon: <ImageOutlinedIcon />,
+    hint: tr('Yetkili panelinde düzenle', 'Edit in the management panel'),
+    run: () => shellNav.go('/panel/isletmeler' + (businessId ? '?logo=' + encodeURIComponent(businessId) : '')),
+  });
   if (!locked) items.push({ key: 'handheld', label: tr('El terminali', 'Handheld'), icon: <PhoneOutlinedIcon />, run: () => setHandheld(true) });
   if (locked || shell?.canManage) items.push({ key: 'terminal', label: tr('Terminal ayarları', 'Terminal settings'), hint: tr('Panelde açılır', 'Opens in the panel'), icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });
   if (!locked && shell?.canManage) items.push({ key: 'opslog', label: tr('İşlem günlüğü', 'Activity log'), hint: tr('Panelde açılır', 'Opens in the panel'), icon: <FactCheckOutlinedIcon />, run: () => shellNav.go(PANEL_OPS_LOG) });

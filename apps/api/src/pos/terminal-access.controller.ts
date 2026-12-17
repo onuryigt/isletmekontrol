@@ -1,4 +1,7 @@
-import { Body, Controller, Inject, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import type { Response } from 'express';
+import { AccountFileStorage, LOGO_MAX_BYTES, sendStoredFile } from '../account/account-files';
+import { detectImage } from '../workforce/task-photo-storage';
+import { Res, Body, Controller, Inject, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { IsString, Length, Matches } from 'class-validator';
 import { randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
@@ -45,6 +48,25 @@ const expired = () => new UnauthorizedException({ statusCode: 401, code: 'POS_QR
 
 @Controller('pos/terminal')
 export class TerminalAccessController {
+  @Inject(AccountFileStorage) private readonly logoFiles!: AccountFileStorage;
+
+  // The device is already paired, even before a staff PIN has been entered.
+  @Public()
+  @Get('logo')
+  async logo(@Headers() h: PosHeaders, @Res() res: Response) {
+    const { accountId, businessId } = await this.auth.terminal(h.authorization);
+    const business = await this.db.run({ accountId }, tx => tx.business.findUnique({
+      where: { id: businessId }, select: { logoKey: true, logoMime: true },
+    }));
+    res.setHeader('Cache-Control', 'private, no-store');
+    const key = business?.logoKey;
+    if (!key?.startsWith(`${accountId}/settings/logo/${businessId}/`)) return res.status(204).end();
+    const data = await this.logoFiles.read(key).catch(() => null);
+    const image = data && data.length <= LOGO_MAX_BYTES && detectImage(data);
+    if (!data || !image || image.mime !== business?.logoMime) return res.status(204).end();
+    sendStoredFile(res, { data, mime: image.mime, name: `logo.${image.ext}` });
+  }
+
   @Inject(PosTerminalsService) private readonly terminals!: PosTerminalsService;
 
   constructor(

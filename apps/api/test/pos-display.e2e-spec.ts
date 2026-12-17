@@ -68,6 +68,10 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       expect(big.body.code).toBe('FILE_TOO_LARGE');
       const vid = (await upload(mp4(3 * 1024 * 1024), 'v.mp4').expect(201)).body;
       expect(vid).toMatchObject({ kind: 'VIDEO', mime: 'video/mp4', durationSec: 5 });
+      await request(app.getHttpServer()).get(vid.url).set('Range', 'bytes=0-1')
+        .expect(206).expect('Accept-Ranges', 'bytes').expect('Content-Range', 'bytes 0-1/3145728').expect('Content-Length', '2');
+      await request(app.getHttpServer()).get(vid.url).set('Range', 'bytes=3145728-')
+        .expect(416).expect('Content-Range', 'bytes */3145728');
       const huge = await upload(mp4(25 * 1024 * 1024 + 1), 'h.mp4').expect(413);
       expect(huge.body.code).toBe('FILE_TOO_LARGE');
       const txt = await upload(Buffer.from('merhaba dünya'), 'a.txt').expect(400);
@@ -146,6 +150,30 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       const idle = (await D().expect(200)).body;
       expect(idle).toMatchObject({ mode: 'IDLE', source: { id: kasa.id, name: 'Kasa' }, cart: null, wifi: [{ ssid: 'Misafir', password: 'kahve2026' }] });
       expect(idle.slides.every((x: any) => x.live)).toBe(true);
+    });
+
+    it('tasarım işletmede saklanır, iki ekran türüne yansır ve yazdırma ayarlarından bağımsızdır', async () => {
+      const businessId = w.A.businessId;
+      const design = { layout: 'SPLIT', showLogo: false, background: '#1D2939', fit: 'cover', welcome: 'Hoş geldiniz' };
+      const url = '/pos/customer-displays/design';
+      const list = async () => (await api().get('/pos/customer-displays').query({ businessId }).expect(200)).body;
+      expect((await list()).design).toMatchObject({ layout: 'SLIDES', showLogo: true });
+      await w.kit.api(w.B, w.B).put(url).send({ businessId, design }).expect(r => expect([403, 404]).toContain(r.status));
+      for (const invalid of [{ layout: 'HTML' }, { welcome: 'a'.repeat(101) }, { showLogo: 'false' }, { background: 'url(x)' }, { fit: 'scale' }, { style: {} }]) {
+        await api().put(url).send({ businessId, design: { ...design, ...invalid } }).expect(400);
+      }
+      await api().put('/pos/print-settings').send({ businessId, values: { billCopies: 3 } }).expect(200);
+      const config = jest.fn();
+      const unsubscribe = app.get(PosCustomerDisplayEvents).subscribe(display.id, config);
+      try {
+        await api().put(url).send({ businessId, design: { ...design, welcome: ' Hoş geldiniz ' } }).expect(200, { design });
+        expect(config).toHaveBeenCalledWith(expect.objectContaining({ type: 'config' }));
+      } finally { unsubscribe(); }
+      expect((await api().get('/pos/print-settings').query({ businessId }).expect(200)).body.values.billCopies).toBe(3);
+      await api().put('/pos/print-settings').send({ businessId, values: { billCopies: 1 } }).expect(200);
+      expect((await list()).design).toEqual(design);
+      expect((await D().expect(200)).body.design).toEqual(design);
+      expect((await kasa.client.get('/pos/customer-display/local').expect(200)).body.design).toEqual(design);
     });
 
     it('karekod ve kalan tutar yalnız kendi şubesindeki bekleyen ödemeden gelir, iptal edilince silinir', async () => {

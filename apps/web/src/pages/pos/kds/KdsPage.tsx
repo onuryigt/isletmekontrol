@@ -1,3 +1,4 @@
+import { ScreenLogo } from '../ScreenLogo';
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
@@ -96,6 +97,7 @@ function Kitchen() {
     }),
   }}>
     <Stack {...toolbar} alignItems="center" mb={2}>
+      <ScreenLogo size={40} />
       <Typography variant="h5" component="h1">Mutfak</Typography>
       <TextField size="small" select label="KDS ekranı" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={screen} onChange={e => {
         setScreen(e.target.value);
