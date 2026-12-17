@@ -33,6 +33,7 @@ export interface TerminalCtx {
   branchId: string;
   terminalId: string;
   terminalName: string;
+  pairedAt?: Date | null;
   branchName: string;
   businessName: string;
   timezone: string;
@@ -114,6 +115,7 @@ export class PosAuthService {
         branchId: t.branchId,
         terminalId: t.id,
         terminalName: t.name,
+        pairedAt: t.pairedAt,
         branchName: t.branch.name,
         businessName: t.branch.business.name,
         timezone: t.branch.timezone ?? t.branch.business.timezone,

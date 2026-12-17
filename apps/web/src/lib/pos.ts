@@ -63,6 +63,7 @@ export type SaleUnit = 'PIECE' | 'KG' | 'LODGING';
 export type TerminalStatus = 'PAIRED' | 'PAIRING' | 'NOT_PAIRED' | 'REVOKED';
 
 export interface PosTerminal {
+  queue?: {pending:number; payments:number; reportedAt:string; oldestAt:string|null} | null;
   id: string;
   name: string;
   branchId: string;

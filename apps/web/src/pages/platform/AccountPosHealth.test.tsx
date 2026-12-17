@@ -39,6 +39,58 @@ const options = () => within(branchSelect()).getAllByRole('option').slice(1).map
 
 describe('Destek · şube tarama', () => {
   beforeEach(() => { query.mockReset(); });
+  it('kasada kalan ödeme sayısını sunucudaki tahsilat sayısına eklemez', async () => {
+    const queue = { pending: 3, payments: 2, reportedAt: checkedAt, oldestAt: '2026-05-01T11:00:00Z' };
+    const actor = mount([
+      { ...base, paymentPending: 1, terminals: [{id:'device-a', queue}, {id:'device-b', queue:{...queue,pending:1,payments:0}}] },
+      { ...base, branchId:'b', name:'Diğer', paymentPending: 2 },
+    ]);
+    await actor.click(screen.getByText('Kasa raporunu getir'));
+    expect(filter(/Bekleyen ödeme, iptal veya iade/)).toHaveTextContent('2 şube · 3 kayıt');
+    const local = filter(/Cihazda bekleyen işlem/);
+    expect(local).toHaveTextContent('1 şube · 4 kayıt');
+    await actor.click(local);
+    expect(options()).toEqual(['a']);
+    expect(screen.getByText(/3 işlem bekliyor · 2 ödeme dahil/)).toBeVisible();
+    expect(screen.getByText(/1 işlem bekliyor · 0 ödeme dahil/)).toBeVisible();
+    expect(screen.getAllByText(/En eski işlem/)).toHaveLength(2);
+    expect(screen.getByText(/Güncelleme başlatmayın/)).toBeVisible();
+    expect(screen.queryByText(/device-a|device-b/)).toBeNull();
+  });
+  it('eski sıfır ile güncel sıfırı ayırır, eski rapordaki bekleyen işi görünür tutar', async () => {
+    const current = { pending:0, payments:0, reportedAt:'2026-05-01T11:45:00Z', oldestAt:null };
+    const stale = { ...current, reportedAt:'2026-05-01T11:44:59Z' };
+    const actor = mount([
+      { ...base, terminals:[{id:'a',queue: current}] },
+      { ...base, branchId:'b', name:'Diğer', terminals:[{id:'b',queue: stale},{id:'c',queue:{ ...stale, pending:2,payments:1 }}] },
+    ]);
+    await actor.click(screen.getByText('Kasa raporunu getir'));
+    await actor.selectOptions(branchSelect(),'a');
+    expect(screen.getByText(/Son bildirimde bekleyen işlem yok/)).toBeVisible();
+    expect(screen.queryByText(/Güncelleme başlatmayın/)).toBeNull();
+    expect(filter(/Cihazda bekleyen işlem/)).toHaveTextContent('1 şube · 2 kayıt');
+    const review = filter(/Güncel kuyruk raporu yok/);
+    expect(review).toHaveTextContent('1 şube · 2 kasa');
+    await actor.click(review);
+    expect(options()).toEqual(['b']);
+    expect(screen.getAllByText(/Eski kuyruk raporu/)).toHaveLength(2);
+    expect(screen.getByText(/Son bildirilen 2 işlem · 1 ödeme dahil/)).toBeVisible();
+    expect(screen.queryByText(/Son bildirimde bekleyen işlem yok|0 işlem bekliyor/)).toBeNull();
+    expect(screen.getByText(/Güncelleme başlatmayın/)).toBeVisible();
+  });
+  it('eksik, gelecekteki ve tutarsız raporları boş kuyruk saymaz', async () => {
+    const queue = { pending: 0, payments: 0, reportedAt: checkedAt, oldestAt:null };
+    const actor = mount([{...base,terminals:[
+      {id:'a',queue:null}, {id:'b'}, {id:'c',queue:{...queue,reportedAt:'2026-05-01T12:01:00Z'}},
+      {id:'d',queue:{...queue,payments:1}}, {id:'e',queue:{...queue,reportedAt:'invalid'}},
+      {id:'f',pairedAt:checkedAt,queue:{...queue,reportedAt:'2026-05-01T11:59:59Z'}},
+    ]}]);
+    await actor.click(screen.getByText('Kasa raporunu getir'));
+    expect(filter(/Güncel kuyruk raporu yok/)).toHaveTextContent('1 şube · 6 kasa');
+    expect(screen.getAllByText(/Cihaz kuyruğu bilinmiyor/)).toHaveLength(6);
+    expect(screen.queryByText(/Son bildirimde bekleyen işlem yok/)).toBeNull();
+    expect(screen.getByText(/Güncelleme başlatmayın/)).toBeVisible();
+  });
   it('yeniden açılan zorunlu testi ilk kurulumdan ve arızadan ayırır', async () => {
     const task = { key: 'GETIR', title: 'Yeni mağaza kontrolü', status: 'pending', required: true, revision: 2 };
     const actor = mount([{ ...base, field: [task] }, { ...branches[5], field: [{...task,revision:0}] }]);

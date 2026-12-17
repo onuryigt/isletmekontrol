@@ -4,16 +4,17 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
 import { can, type PermissionKey } from '../../../lib/permissions';
-import { POS_PATHS, type PosUnitBranch } from '../../../lib/posPanel';
+import { readSharedBranch, writeSharedBranch } from '../../../lib/sharedBranch';
+import { POS_PATHS, type PosUnitBranch, usePosUnits } from '../../../lib/posPanel';
 import { useAccess, useSession } from '../../../lib/session';
 import { POS6_PATHS } from '../../pos/pos6Routes';
-import { BranchPicker, NoUnits, usePosBranch } from './common';
+import { BranchPicker, NoUnits } from './common';
 import { SetupGuide } from './SetupGuide';
 import { DeliveryGrant } from './DeliveryGrant';
 import { LegacyCustomers } from './LegacyCustomers';
@@ -24,6 +25,7 @@ type Check = {
   status: 'configured' | 'missing' | 'blocked' | 'optional';
   detail: string;
   required: boolean;
+  marketPaused?: true;
 };
 type Readiness = {
   branchId: string;
@@ -60,7 +62,7 @@ function steps(b: PosUnitBranch): Step[] {
     },
     {
       slug: 'aktarim', title: 'Eski kasadan geçiş', keys: ['migration', 'customers'],
-      help: 'GoPOS için Kasa bağla ekranında şube anahtarını, storeGoId değerini ve kapanmış tek günü seçin. Önce önizlemeyi kontrol edin. Aktarılan satışlar rapora girer. Gün sonu tutmazsa devam etmeyin. Müşteri dosyasını ayrıca önizleyin.',
+      help: 'GoPOS için Kasa bağla ekranında şube anahtarını, storeGoId değerini ve kapanmış tek günü seçin. Önce önizlemeyi kontrol edin. Aktarılan satışlar rapora girer. Gün sonu tutmazsa devam etmeyin.',
       links: [['Kasa bağla', '/panel/kasa-merkezi'+branch+'&aktar=gopos', 'POS_HUB_MANAGE'], ['Mutabakat', '/panel/kasa-merkezi'+branch+'&sekme=mutabakat', 'POS_HUB_MANAGE'],
         ['Aktarım günlüğü', '/panel/kasa-merkezi'+branch+'&sekme=olaylar', 'POS_HUB_MANAGE']],
     },
@@ -96,19 +98,39 @@ function steps(b: PosUnitBranch): Step[] {
 }
 
 export default function PosSetupCenter() {
-  const { units, branch, setBranchId } = usePosBranch();
+  const units = usePosUnits();
   const [params, navigate] = useSearchParams();
-  const { accountId } = useSession();
+  const { accountId, user } = useSession();
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
-  if (!branch) return <NoUnits />;
+  const branches = units.branches;
+  if (!branches.length) return <NoUnits />;
+  const ids = params.getAll('sube');
+  // Pin an implicit choice in the URL so a permissions refresh cannot move the
+  // open wizard to a different branch. Never reinterpret an invalid deep link.
+  const id = ids.length ? ids[0] : readSharedBranch(accountId) || (branches.length === 1 ? branches[0].id : '');
+  const branch = ids.length > 1 ? undefined : branches.find(b => b.id === id);
+  function choose(next:string) {
+    writeSharedBranch(accountId,next);
+    const requestedStep = !ids.length && !id ? params.get('adim') : null;
+    navigate({sube:next, ...(requestedStep ? {adim:requestedStep} : {})}, {replace:true});
+  }
+  if (!branch) return <Stack spacing={2}>
+    <PageHeader title="Kurulum ve test" subtitle="Kurulum yapacağınız şubeyi seçin." />
+    {(ids.length > 0 || id) && <Alert severity="warning">Seçili şube doğrulanamadı. Şubeyi yeniden seçin.</Alert>}
+    {branches.length === 1
+      ? <Button variant="outlined" onClick={()=>choose(branches[0].id)}>{branches[0].businessName} · {branches[0].name}</Button>
+      : <BranchPicker branches={branches} value="" onChange={choose}/>}
+  </Stack>;
+  if (!ids.length) {
+    const next = new URLSearchParams(params);
+    next.set('sube',branch.id);
+    return <Navigate replace to={{ search:next.toString() }} />;
+  }
   return <>
     <PageHeader title="Kurulum ve test" subtitle={branch.businessName + ' · ' + branch.name}
-      action={<BranchPicker branches={units.branches} value={branch.id} onChange={id => {
-        setBranchId(id);
-        navigate({sube:id}, {replace:true});
-      }} />} />
-    <Center key={accountId+':'+branch.id} branch={branch} slug={params.get('adim')} go={adim => navigate({sube:branch.id, adim}, {replace:true})} />
+      action={<BranchPicker branches={branches} value={branch.id} onChange={choose} />} />
+    <Center key={[accountId,user?.id,branch.id].join(':')} branch={branch} slug={params.get('adim')} go={adim => navigate({sube:branch.id, adim}, {replace:true})} />
   </>;
 }
 
@@ -148,6 +170,8 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
   const index = list.indexOf(current);
   const links = current.links.filter(([, ,permission]) => !permission || can(access,permission));
   const stageChecks = (s:Step) => r.checks.filter(c => s.keys.includes(c.key));
+  const paused = stageChecks(current).filter(c=>c.marketPaused);
+  const customersPaused = paused.some(c=>c.key==='customers');
   const nextProblem = list.find(s => stageChecks(s).some(c => c.required && c.status !== 'configured'));
   const time = fmtDateTime(r.checkedAt);
   function report(data:Readiness) {
@@ -205,6 +229,12 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
             </Stack>
             <Typography variant="body2" sx={{mt:.5}}>{c.detail}</Typography>
           </Box>)}
+          {paused.length>0 && <Alert severity="warning">
+            Market’te duraklatıldı · {paused.map(c=>c.title).join(', ')}
+            {can(access,'ACCOUNT_MANAGE') ? <Box sx={{mt:1}}>
+              <Button component={Link} to={'/panel/market?sube='+encodeURIComponent(branch.id)} variant="outlined">Şube Market’ini aç</Button>
+            </Box> : ' · Devam etmek için hesap yöneticinize başvurun.'}
+          </Alert>}
           {current.slug==='aktarim' && !can(access,'POS_HUB_MANAGE') && <Alert severity="info">Satış geçmişi için Kasa bağlantı merkezi yetkisi gerekiyor.</Alert>}
           <Stack direction="row" flexWrap="wrap" gap={1} useFlexGap sx={{mt:2}}>
             {links.map(([name,url])=><Button key={url} component={Link} to={url} variant="outlined">{name}</Button>)}
@@ -212,7 +242,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
           {!links.length && <Typography variant="body2">Düzenleme için ilgili panel yetkileri gerekiyor.</Typography>}
         </Card>
         {current.slug==='paket' && <DeliveryGrant branch={branch} />}
-        {current.slug==='aktarim' && <LegacyCustomers branches={[branch]} />}
+        {current.slug==='aktarim' && !customersPaused && <LegacyCustomers branches={[branch]} />}
         {current.slug==='prova' && <FieldTrials branch={branch}/>}
         {current.slug==='prova' && <Card sx={{p:2}}>
           <Typography variant="h6" component="h3">Hızlı prova notları</Typography>

@@ -179,6 +179,10 @@ export class OfflineRuntime {
   private kitchenListeners = new Set<() => void>();
   private kitchenSnap: string[] = [];
   private lastQueueReport = '';
+  private queueGeneration = 0;
+  private queuePaused = false;
+  private readonly queueReporter = newOpId();
+  private queueChain: Promise<void> = Promise.resolve();
   private queueReportTimer: ReturnType<typeof setTimeout> | null = null;
   private printTimer: ReturnType<typeof setInterval> | null = null;
   /**
@@ -333,6 +337,9 @@ export class OfflineRuntime {
       })
       .catch(() => undefined);
     this.scheduleQueueReport();
+    // Firma paneli on beş dakikadan eski raporu güncel kabul etmez.
+    const heartbeat = setInterval(() => void this.reportQueue(true), 9 * 60_000);
+    this.stops.push(() => clearInterval(heartbeat));
     this.printTimer = setInterval(() => void this.refreshPrints(), 10_000);
     this.stops.push(() => {
       if (this.printTimer) clearInterval(this.printTimer);
@@ -342,6 +349,7 @@ export class OfflineRuntime {
 
   stop() {
     this.started = false;
+    this.resetQueueReport();
     for (const s of this.stops.splice(0)) s();
     this.conn.stop();
     this.engine.stop();
@@ -352,6 +360,8 @@ export class OfflineRuntime {
   /** Girişli personel (çevrimiçi ya da çevrimdışı giriş). */
   registerSession(s: StaffSession) {
     this.tokens.set(s);
+    this.queuePaused = false;
+    this.resetQueueReport();
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
     void this.engine.reauth(s.staff.membershipId);
     void this.refreshDrawer();
@@ -432,6 +442,8 @@ export class OfflineRuntime {
    * (kuyruğu bekleyenlerinki, gönderim için kalır; bkz. docs/pos-cevrimdisi.md §6).
    */
   onLock() {
+    this.queuePaused = true;
+    this.resetQueueReport(false);
     this.staff = null;
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
   }
@@ -439,13 +451,17 @@ export class OfflineRuntime {
   // Z sonrasında sunucu bu terminalin tüm önceki oturumlarını iptal eder.
   // Gönderilmemiş kayıtlar korunur, eşitleme için yeniden PIN gerekir.
   onDayEnd() {
+    this.queuePaused = true;
+    this.resetQueueReport(false);
     this.tokens.clear();
     this.revokes.clear();
     this.noteDrawer('closed');
   }
 
   setTerminal(id: string) {
+    if (id === this.terminalId) return;
     this.terminalId = id;
+    this.resetQueueReport();
   }
 
   setPolicy(p: OfflinePolicy) {
@@ -662,6 +678,7 @@ export class OfflineRuntime {
       void this.log.add('offline', s.testMode ? 'Deneme: bağlantı yapay olarak kesildi.' : `Bağlantı koptu. ${s.reason}`);
       this.ui({ type: 'toast', severity: 'warning', text: 'Çevrimdışı: satış sürüyor, işlemler kuyruğa yazılıyor. Tükendi bilgisi eski olabilir.' });
     } else if (prev === 'offline' && s.state !== 'offline') {
+      this.resetQueueReport();
       void this.log.add('online', 'Bağlantı geldi; kuyruk gönderiliyor.');
       const n = this.outbox.size;
       this.ui({ type: 'toast', severity: 'success', text: n ? `Bağlantı geldi: kuyruktaki ${n} işlem gönderiliyor.` : 'Bağlantı geldi.' });
@@ -939,32 +956,68 @@ export class OfflineRuntime {
     this.emitKitchen();
   }
 
-  /** Kuyruk özeti (bağlantı varken, değiştikçe): sunucu gün sonunda "cihazda gönderilmemiş ödeme var" der. */
-  private scheduleQueueReport() {
+  private resetQueueReport(schedule = true) {
+    this.queueGeneration++;
+    this.lastQueueReport = '';
     if (this.queueReportTimer) clearTimeout(this.queueReportTimer);
-    this.queueReportTimer = setTimeout(() => void this.reportQueue(), 1500);
+    this.queueReportTimer = null;
+    if (schedule) this.scheduleQueueReport();
   }
 
-  async reportQueue() {
-    if (this.conn.offline) return;
-    const token = this.o.getSessionToken();
-    if (!token) return;
-    const entries = this.outbox.entries();
-    const pays = entries.filter((e) => e.cmd?.type === 'PAY');
-    const body = {
-      pending: entries.length,
-      payments: pays.length,
-      paymentTotal: pays.reduce((a, e) => a + ((e.cmd as { amount?: number }).amount ?? 0), 0),
-      oldestAt: entries.length ? entries.reduce((m, e) => (e.createdAt < m ? e.createdAt : m), entries[0].createdAt) : null,
-    };
-    const key = JSON.stringify(body);
-    if (key === this.lastQueueReport) return;
-    try {
+  private scheduleQueueReport(delay = 1500) {
+    if (!this.started) return;
+    if (this.queueReportTimer) clearTimeout(this.queueReportTimer);
+    this.queueReportTimer = setTimeout(() => {
+      this.queueReportTimer = null;
+      void this.reportQueue();
+    }, delay);
+  }
+
+  /** Karşılaştırma ve yazım aynı sırada. Bir ödeme raporu beklerken
+   * kuyruk yeniden boşalsa bile boşluk önceki onayla karıştırılmaz. */
+  reportQueue(force = false): Promise<void> {
+    const generation = this.queueGeneration;
+    const active = () => this.started && !this.queuePaused && generation === this.queueGeneration && !this.conn.offline && !!this.terminalId;
+    const send = async () => {
+      if (!active() || !this.o.getSessionToken()) return;
+      await this.outbox.flush();
+      // Başka sekmede yazılan/silinen işlemleri de kapsa. Depo okunamazsa
+      // hatalı bir boş kuyruk raporu yerine yeniden dene.
+      const rows = await this.db.getAll<OutboxEntry>('outbox');
+      if (!active()) return;
+      const entries = rows.filter(e => e.terminalId === this.terminalId);
+      const pays = entries.filter(e => e.cmd?.type === 'PAY');
+      const body = {
+        pending: entries.length,
+        payments: pays.length,
+        paymentTotal: pays.reduce((a, e) => a + (e.cmd?.type === 'PAY' ? e.cmd.amount ?? 0 : 0), 0),
+        oldestAt: entries.length ? entries.reduce((m, e) => e.createdAt < m ? e.createdAt : m, entries[0].createdAt) : null,
+      };
+      const key = JSON.stringify(body);
+      // Diğer sekmenin son bildirimi bizim yerel önbelleğimizi geçersiz kılar.
+      // Depoya ödeme veya oturum bilgisi yerine yalnızca rastgele sekme kimliği yaz.
+      const ownerKey = 'queueReportOwner';
+      if (!force && key === this.lastQueueReport &&
+          (!this.db.persistent || await this.db.get('meta', ownerKey) === this.queueReporter)) return;
+      if (this.db.persistent) await this.db.put('meta', this.queueReporter, ownerKey);
+      const token = this.o.getSessionToken();
+      if (!active() || !token || !this.o.getDeviceToken()) return;
       await this.api(token).queueStatus(body);
-      this.lastQueueReport = key;
-    } catch {
-      // Eski sunucu ya da ağ: sonraki değişiklikte yeniden.
-    }
+      if (active()) this.lastQueueReport = key;
+    };
+    this.queueChain = this.queueChain.then(async () => {
+      if (!active()) return;
+      await this.db.ready;
+      const locks = typeof navigator !== 'undefined' && this.db.persistent ? navigator.locks : undefined;
+      if (locks?.request) await locks.request('ik-pos-queue-report', send);
+      else await send();
+    }).catch(() => {
+      if (!active()) return;
+      // Yanıt kaybolmuş olsa da sunucu raporu işlemiş olabilir.
+      this.lastQueueReport = '';
+      if (!this.queueReportTimer) this.scheduleQueueReport(15_000);
+    });
+    return this.queueChain;
   }
 
   /** Yeni kesinti: kuyrukta geçici numaralı açılış kalmadıysa sayaç baştan (Ç-1). */

@@ -13,7 +13,7 @@
  * `report`: cihazın eşitleme günlüğü özeti (kopma/dönüş, sayılar, test kipi)
  * saklanır, terminalin `lastSyncAt`'i güncellenir ve işlem kaydına yazılır.
  */
-import { ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
@@ -276,11 +276,20 @@ export class PosOfflineService {
 
   /** Terminalin kuyruk özeti: gün sonunda "cihazda gönderilmemiş ödeme var" uyarısı buradan. */
   async queueStatus(ctx: StaffCtx, dto: QueueStatusDto) {
+    if (dto.payments > dto.pending || (!dto.payments && dto.paymentTotal !== 0) || (!dto.pending && dto.oldestAt)) {
+      throw new BadRequestException('Kuyruktaki işlem ve ödeme bilgileri tutarsız.');
+    }
+    if (!ctx.pairedAt) throw new ConflictException('Terminal eşlemesini kontrol edin.');
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      await tx.posTerminal.update({
-        where: { id: ctx.terminalId },
-        data: { queuePending: dto.pending, queuePayments: dto.payments, queuePaymentTotal: dto.paymentTotal, queueOldestAt: dto.oldestAt ? new Date(dto.oldestAt) : null, queueReportedAt: new Date(), ...(dto.pending === 0 ? { lastSyncAt: new Date() } : {}) },
+      const now = new Date();
+      const result = await tx.posTerminal.updateMany({
+        where: { id:ctx.terminalId, branchId:ctx.branchId, accountId:ctx.accountId, revokedAt:null,
+          pairedAt:ctx.pairedAt, tokenHash:{not:null} },
+        data: { queuePending: dto.pending, queuePayments: dto.payments, queuePaymentTotal: dto.paymentTotal,
+          queueOldestAt: dto.oldestAt ? new Date(dto.oldestAt) : null, queueReportedAt: now,
+          ...(dto.pending === 0 ? { lastSyncAt: now } : {}) },
       });
+      if (!result.count) throw new ConflictException('Terminal eşlemesi değişti. Kasa bilgilerini kontrol edin.');
       return { ok: true };
     });
   }

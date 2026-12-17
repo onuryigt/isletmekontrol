@@ -30,6 +30,7 @@ import {
   MenuQueryDto,
   OpenTicketDto,
   PairTerminalDto,
+  RenewPairingDto,
   PinLoginDto,
   ReorderDto,
   SetPinDto,
@@ -313,8 +314,8 @@ export class PosAdminController {
 
   @Post('terminals/:id/pairing-code')
   @RequirePermission('POS_MANAGE')
-  pairingCode(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.terminals.pairingCode(access, id);
+  pairingCode(@CurrentAccess() access: Access, @Id() id: string, @Body() expected: RenewPairingDto) {
+    return this.terminals.pairingCode(access, id, expected);
   }
 
   @Delete('terminals/:id')

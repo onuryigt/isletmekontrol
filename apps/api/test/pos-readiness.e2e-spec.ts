@@ -1,4 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { MARKET_INTEGRATIONS } from '../src/modules/market';
+import { defaults } from '../src/pos/delivery/settings';
 import { PrismaService } from '../src/db/prisma.service';
 import { createTestApp } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
@@ -88,5 +91,55 @@ describe('Şube kurulum kontrolü', () => {
     await b.platform({remoteBranch:'son',enabled:false});
     expect(await row()).toMatchObject({required:false,status:'failed',revision:6});
     await b.api.put(url).send({key,status:'unused',revision:6}).expect(200);
+  });
+
+  it('kapalı POS ve satış politikalarında şube ayarlarını açıklamaz, açılınca yeniden okur', async () => {
+    const id = (await b.api.post('/branches').send({businessId:b.businessId, name:'Politika sınaması'}).expect(201)).body.id;
+    const policy = '/modules/branches/' + id + '/policy';
+    let revision = 0;
+    for (const key of ['POS', 'SALES']) {
+      await b.api.put(policy).send({revision: revision++, blocked:[key]}).expect(200);
+      await b.api.get(path(id)).expect(403);
+      await b.api.get(path(b.branchId)).expect(200);
+      await b.api.put(policy).send({revision: revision++, blocked:[]}).expect(200);
+      await b.api.get(path(id)).expect(200);
+    }
+  });
+
+  it('Market duraklatmalarını yalnız ilgili şubede gösterir, müşteri aktarımı ve satış geçmişini ayırır', async () => {
+    const {api, branchId, businessId, save, address} = await deliveryKit(app, 'Kurulum sınaması');
+    const sibling = (await api.post('/branches').send({businessId, name:'İkinci şube'}).expect(201)).body.id;
+    await api.put('/modules/POS_HUB').send({enabled:true}).expect(200);
+    await api.get('/pos/payment-methods?businessId='+businessId).expect(200);
+    await address();
+    await save('/menu', {...defaults.qr, published:true});
+    const {code} = (await save('/caller/code', {})).body;
+    await request(app.getHttpServer()).post('/pos/caller/pair').send({code, deviceName:'Örnek telefon'}).expect(201);
+    const statuses = async (id:string) => {
+      const {body} = await api.get(path(id)).expect(200);
+      if (id === branchId) expect(body).toMatchObject({readyForTrial:true, readyForLive:false});
+      return Object.fromEntries(body.checks.map((c:{key:string;status:string}) => [c.key,c.status]));
+    };
+    const before = await statuses(branchId);
+    const siblingBefore = await statuses(sibling);
+    expect(before).toMatchObject({qr:'configured', caller:'configured', customers:'configured', migration:'optional'});
+    for (const [key,check] of [
+      ['QR_MENU','qr'], ['ANDROID_CALLER_ID','caller'], ['GOPOS_CUSTOMERS','customers'], ['GOPOS','migration'],
+    ]) {
+      const url = '/modules/branches/'+branchId+'/market/installations/'+key;
+      const version = MARKET_INTEGRATIONS.find(item=>item.key===key)!.version;
+      await api.put(url).send({action:'install', version, revision:0}).expect(200);
+      await api.put(url).send({action:'pause', revision:1}).expect(200);
+      expect(await statuses(branchId)).toEqual({...before, [check]:'blocked'});
+      expect(await statuses(sibling)).toEqual(siblingBefore);
+      if (key === 'GOPOS') {
+        const policy = '/modules/branches/'+branchId+'/policy';
+        await api.put(policy).send({revision:0, blocked:['POS_HUB']}).expect(200);
+        expect((await statuses(branchId)).migration).toBe('optional');
+        await api.put(policy).send({revision:1, blocked:[]}).expect(200);
+      }
+      await api.put(url).send({action:'resume', revision:2}).expect(200);
+      expect(await statuses(branchId)).toEqual(before);
+    }
   });
 });

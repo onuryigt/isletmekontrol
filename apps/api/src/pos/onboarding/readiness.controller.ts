@@ -16,10 +16,15 @@ import { aiAccessReason } from './ai-access';
 import { platformAiKey } from '../../platform/ai-settings.controller';
 
 type Status = 'configured' | 'missing' | 'blocked' | 'optional';
-type Check = { key: string; title: string; status: Status; detail: string; required: boolean };
+type Check = { key: string; title: string; status: Status; detail: string; required: boolean; marketPaused?: true };
 const essential = new Set(['business', 'catalog', 'staff', 'terminals', 'payments']);
 const check = (key: string, title: string, status: Status, detail: string): Check =>
   ({ key, title, status, detail, required: essential.has(key) });
+
+const pausedCheck = (key: string, title: string): Check => ({
+  ...check(key, title, 'blocked', 'Bu şubede Market üzerinden duraklatıldı. Kullanılacaksa hesap sahibi Market’ten devam ettirip ayarları yeniden kontrol etsin.'),
+  marketPaused: true,
+});
 
 export function marketplaceCheck(key: string, cfg: Settings, items: Set<string>): Check {
   const entry = cfg.platforms[key];
@@ -37,11 +42,12 @@ export function marketplaceCheck(key: string, cfg: Settings, items: Set<string>)
   return check(key, label, 'configured', entry.mappings.length + ' ürün kodu eşlenmiş. Sağlayıcıdan sipariş akışı doğrulanmadı.');
 }
 
-async function migrationCheck(tx: Tx, access: Access, branchId: string, businessId: string): Promise<Check> {
+async function migrationCheck(tx: Tx, access: Access, branchId: string, businessId: string, paused: boolean): Promise<Check> {
   const title = 'GoPOS satış geçmişi';
   if (!access.moduleEnabled('SALES') || !access.coversBranch('POS_HUB_MANAGE', { id: branchId, businessId })) {
     return check('migration', title, 'optional', 'Aktarım için satış modülü ve kasa bağlantı merkezi yetkisi gerekiyor.');
   }
+  if (paused) return pausedCheck('migration', title);
   const sources = await tx.salesSource.findMany({
     where: { businessId, branchId, archivedAt: null, adapter: 'GOPOS', kind: 'PULL' },
     select: { syncState: true, syncFailures: true },
@@ -101,23 +107,31 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
   });
   const faults = printers.filter(p => p.lastErrorAt && (!p.lastPrintedAt || p.lastPrintedAt < p.lastErrorAt)).length;
   const fiscal = await tx.posFiscalDevice.count({ where: atBranch });
-  const caller = await tx.posCallerDevice.count({ where: paired });
-  const customers = await tx.posCustomer.count({ where: atBranch });
+  // A missing Market row leaves existing installations under their original settings.
+  // Fetch only paused keys, never the customer file or connection credentials.
+  const pauses = await tx.$queryRaw<{key: string}[]>`SELECT integration_key AS key FROM market_installations
+    WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid AND NOT enabled
+      AND integration_key IN ('QR_MENU','ANDROID_CALLER_ID','GOPOS_CUSTOMERS','GOPOS')`;
+  const paused = new Set(pauses.map(row => row.key));
+  const caller = paused.has('ANDROID_CALLER_ID') ? 0 : await tx.posCallerDevice.count({ where: paired });
+  const customers = paused.has('GOPOS_CUSTOMERS') ? 0 : await tx.posCustomer.count({ where: atBranch });
   const couriers = members.filter(m => cfg.branch.couriers.includes(m.membershipId)).length;
   const ai = !aiAccessReason(access, branch, writable) && (isPracticeAi() || !!(await platformAiKey(tx, branchId)));
   const ids = new Set(available.map(p => p.id));
   const checks: Check[] = [
     check('business', 'İşletme ve şube', writable && sales ? 'configured' : 'blocked',
       !writable ? 'Hesap satış işlemlerine kapalı.' : !sales ? 'Satış ve POS modüllerini açın.' : 'Şube ve satış modülleri açık. Çalışma saatlerini kontrol edin.'),
-    await migrationCheck(tx, access, branchId, businessId),
-    check('customers', 'Müşteri ve adresler', customers ? 'configured' : 'optional',
-      customers ? customers + ' müşteri kayıtlı. Aktarımın tamlığını kaynakla karşılaştırın.' : 'Gerekirse müşteri dosyasını önizleyin.'),
+    await migrationCheck(tx, access, branchId, businessId, paused.has('GOPOS')),
+    paused.has('GOPOS_CUSTOMERS') ? pausedCheck('customers', 'GoPOS müşteri ve adres aktarımı') :
+      check('customers', 'Müşteri ve adresler', customers ? 'configured' : 'optional',
+        customers ? customers + ' müşteri kayıtlı. Aktarımın tamlığını kaynakla karşılaştırın.' : 'Gerekirse müşteri dosyasını önizleyin.'),
     check('catalog', 'Satış kataloğu', available.length ? 'configured' : 'missing',
       available.length ? available.length + ' ürün satışa açık. Fiyatları ve KDV oranlarını kontrol edin.' : 'Şubede stokta ve fiyatı tanımlı bir ürün hazırlayın.'),
     check('ai', 'Menü asistanı', ai ? 'configured' : 'optional',
       ai && isPracticeAi() ? 'Yerel deneme. Yalnızca örnek sonuçlar gösterilir.' : ai ? 'Modül, kullanım yetkisi ve sağlayıcı anahtarı var. Sağlayıcıya istek gönderilmedi.' : 'Yapay zekâ kapalı. Ürün ve fotoğrafları elle ekleyebilirsiniz.'),
-    check('qr', 'QR menü', cfg.qr.published ? 'configured' : 'optional',
-      cfg.qr.published ? 'Yayın açık. Menü bağlantısını telefonda kontrol edin.' : 'Menü yayını kapalı.'),
+    paused.has('QR_MENU') ? pausedCheck('qr', 'QR menü') :
+      check('qr', 'QR menü', cfg.qr.published ? 'configured' : 'optional',
+        cfg.qr.published ? 'Yayın açık. Menü bağlantısını telefonda kontrol edin.' : 'Menü yayını kapalı.'),
     check('floor', 'Salon ve masalar', tables ? 'configured' : 'optional',
       tables ? tables + ' etkin masa var.' : 'Masalı satış için salona masa ekleyin.'),
     check('staff', 'Personel ve PIN', pinCount ? 'configured' : 'missing',
@@ -129,8 +143,9 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
     check('printers', 'Yazıcılar', faults ? 'blocked' : printers.length ? 'configured' : 'optional',
       faults ? faults + ' yazıcıda son işlem hatalı. Bağlantıyı kontrol edin.' : printers.length ? printers.length + ' yazıcı kayıtlı. Fiziksel çıktıyı ayrıca kontrol edin.' : 'Fiş veya mutfak çıktısı gerekiyorsa yazıcı tanımlayın.'),
     check('fiscal', 'ÖKC ve mali fiş', 'blocked', fiscal + ' cihaz tanımlı. Gerçek mali fiş sürücüsü ve fiziksel doğrulama gerekiyor.'),
-    check('caller', 'Android arayan kimliği', !cfg.branch.phone ? 'optional' : caller ? 'configured' : 'optional',
-      !cfg.branch.phone ? 'Telefon siparişi kapalı.' : caller ? caller + ' telefon eşleşmiş. Ayrı test hattından doğrulayın.' : 'Kullanacaksanız test telefonunu eşleyin.'),
+    paused.has('ANDROID_CALLER_ID') ? pausedCheck('caller', 'Android arayan kimliği') :
+      check('caller', 'Android arayan kimliği', !cfg.branch.phone ? 'optional' : caller ? 'configured' : 'optional',
+        !cfg.branch.phone ? 'Telefon siparişi kapalı.' : caller ? caller + ' telefon eşleşmiş. Ayrı test hattından doğrulayın.' : 'Kullanacaksanız test telefonunu eşleyin.'),
     ...marketplaces.map(key => marketplaceCheck(key, cfg, ids)),
     check('courier', 'Kendi kuryem', !cfg.branch.assign ? 'optional' : couriers ? 'configured' : 'missing',
       !cfg.branch.assign ? 'Kurye atama kapalı.' : couriers ? couriers + ' yetkili kurye seçili.' : 'Kurye atama açık. Yetkili personel seçin.'),

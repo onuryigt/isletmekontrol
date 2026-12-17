@@ -2,7 +2,7 @@ import { BadGatewayException, BadRequestException } from '@nestjs/common';
 import { openai, responseJson } from './ai';
 import type { readiness } from './readiness.controller';
 
-type State = Pick<Awaited<ReturnType<typeof readiness>>['checks'][number], 'key' | 'status'>;
+type State = Pick<Awaited<ReturnType<typeof readiness>>['checks'][number], 'key' | 'status' | 'marketPaused'>;
 type Hint = [setup: string, verify: string];
 
 function channel(name: string): Hint {
@@ -30,6 +30,10 @@ const hints: Record<string, Hint> = {
   courier: ['Kendi kuryeniz varsa şube için yetkili personeli kontrol edin. Dış kurye kullanıyorsanız atamayı kapalı tutabilirsiniz.', 'Test siparişini tek kuryenin üstlenebildiğini kontrol edin.'],
   GETIR: channel('Getir'), MIGROS: channel('Migros Yemek'), TRENDYOL: channel('Trendyol Yemek'), YEMEKSEPETI: channel('Yemeksepeti'),
 };
+const pausedLabels = new Map([
+  ['caller', 'Android arayan kimliği'], ['qr', 'QR menü'],
+  ['migration', 'GoPOS satış geçmişi'], ['customers', 'GoPOS müşteri ve adres aktarımı'],
+]);
 const core = ['business', 'catalog', 'staff', 'terminals', 'payments'];
 
 export function practiceGuide(checks: State[]) {
@@ -76,7 +80,15 @@ export async function guideBranch(key: string, checks: State[], question: string
     const status = new Map(states.map(c => [c.key, c.status]));
     const required = question ? [] : core.filter(id => status.has(id) && status.get(id) !== 'configured');
     const keys = [...new Set([...required, ...steps])].slice(0, 3);
-    const guidance = keys.map(id => hints[id][status.get(id) === 'configured' ? 1 : 0]).join(' ');
+    // Pause details are local. Never send installation metadata to the model,
+    // or advise re-pairing a device while the operator has paused the service.
+    const guidance = keys.map(id => {
+      if (checks.some(c => c.key === id && c.status === 'blocked' && c.marketPaused)) {
+        const label = pausedLabels.get(id);
+        if (label) return label + ' bu şubede duraklatıldı. Kullanılacaksa önce hesap sahibi Market’ten devam ettirsin.';
+      }
+      return hints[id][status.get(id) === 'configured' ? 1 : 0];
+    }).join(' ');
     return { guidance, steps: keys };
   } catch {
     throw new BadGatewayException('Asistan geçerli bir adım öneremedi. Kurulum listesini kullanabilirsiniz.');

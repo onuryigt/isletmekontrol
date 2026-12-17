@@ -649,3 +649,8 @@ export class TicketCommandDto {
   /** PRINT_BILL: yazıcı (boş: terminalin/şubenin varsayılanı). */
   @IsOptional() @IsUUID() printerId?: string;
 }
+
+export class RenewPairingDto {
+  @IsOptional() @IsDateString({strict:true}) expectedPairedAt?:string|null;
+  @IsOptional() @IsDateString({strict:true}) expectedExpiresAt?:string|null;
+}

@@ -37,10 +37,11 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     await support.get(path.replace(accountId, 'invalid')).expect(400);
     await support.get(path.replace(accountId, randomUUID())).expect(404);
     const initial = (await support.get(path).expect(200)).body.branches[0];
-    expect(initial.terminals[0]).toMatchObject({ releaseSeenAt: null, releaseVersion: null, releaseHealth: null, bridgeSeenAt: null });
+    expect(initial.terminals[0]).toMatchObject({ queue:null, releaseSeenAt: null, releaseVersion: null, releaseHealth: null, bridgeSeenAt: null });
     expect(initial.delivery.find((c: any) => c.platform === 'GETIR')).toMatchObject({ mode: 'unconfigured', lastOrderAt: null });
     expect(initial.field.find((r: any) => r.key === 'login')).toMatchObject({ status: 'pending', revision: 0, checkedAt: null });
     await db.query("INSERT INTO pos_field_checks (account_id,branch_id,task,status,revision) VALUES ($1,$2,'login','failed',1)", [accountId, branchId]);
+    await kit.t.post('/pos/terminal/queue-status').send({ pending:5, payments:2, paymentTotal:12345678, oldestAt:new Date(Date.now()-60000).toISOString() }).expect(200);
     const printer = randomUUID();
     await db.query(`INSERT INTO pos_printers (id,account_id,business_id,branch_id,name,host,last_error,last_error_at,updated_at)
       VALUES ($1,$2,$3,$4,'private-device','private-host','private-error',now(),now())`, [printer, accountId, businessId, branchId]);
@@ -70,8 +71,9 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     expect(branch.printers).toEqual([{ id: printer, backlog: 2, failed: 1, lastPrintedAt: null, lastErrorAt: expect.any(String) }]);
     expect(branch.callers).toEqual([{ id: expect.any(String), pairedAt: expect.any(String), lastSeenAt: expect.any(String) }]);
     expect(branch.terminals[0]).toMatchObject({ id: terminal.id, releaseVersion: 'pilot-3', releaseHealth: 'error', releaseSeenAt: expect.any(String) });
+    expect(branch.terminals[0].queue).toEqual({ pending:5,payments:2,reportedAt:expect.any(String),oldestAt:expect.any(String) });
     expect(branch.delivery.find((c: any) => c.platform === 'GETIR')).toMatchObject({ mode: 'demo' });
-    for (const secret of ['private-', 'deneme-anahtarı', 'tokenHash', kit.owner.email, terminal.deviceToken, ticket, other.branchId]) {
+    for (const secret of ['private-', 'queuePaymentTotal', '12345678', 'deneme-anahtarı', 'tokenHash', kit.owner.email, terminal.deviceToken, ticket, other.branchId]) {
       expect(response.text).not.toContain(secret);
     }
     const isolated = (await admin.get(path.replace(accountId, other.accountId)).expect(200)).body.branches;
@@ -94,7 +96,7 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
       VALUES ($1,$2,'ANDROID_CALLER_ID','1.0.0',false,2),($1,$2,'QR_MENU','1.0.0',false,2)`, [accountId, branchId]);
     await db.query(`UPDATE pos_terminals SET paired_at=now()-interval '5 min',last_seen_at=now()+interval '5 min',
       last_sync_at=now()-interval '6 min',release_seen_at=now()-interval '6 min',release_health='ok',
-      release_version='private-previous' WHERE id=$1`, [terminal.id]);
+      queue_reported_at=now()-interval '6 min',queue_pending=3,queue_payments=2,release_version='private-previous' WHERE id=$1`, [terminal.id]);
     const bridge = await db.query(`INSERT INTO pos_bridges(id,account_id,branch_id,terminal_id,capabilities,last_hello_at,last_seen_at,updated_at)
       VALUES(gen_random_uuid(),$1,$2,$3,'{}',now()-interval '1 min',now()-interval '3 min',now())
       RETURNING last_hello_at`, [accountId, branchId, terminal.id]);
@@ -102,7 +104,7 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     expect(paused).toMatchObject({ phoneOrders: true, callerPaused: true, callerEnabled: false, qrPaused: true });
     expect(paused.terminals[0]).toMatchObject({
       releaseSeenAt: null, releaseVersion: null, releaseHealth: null, lastSyncAt: null, lastSeenAt: null,
-      bridgeSeenAt: bridge.rows[0].last_hello_at.toISOString(),
+      queue:null, bridgeSeenAt: bridge.rows[0].last_hello_at.toISOString(),
     });
     await db.query(`INSERT INTO branch_module_policies(account_id,branch_id,blocked,revision)
       VALUES ($1,$2,ARRAY['SALES'],1)`, [accountId, branchId]);
@@ -115,5 +117,25 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     expect(malformed).toMatchObject({ posEnabled: true, phoneOrders: false });
     expect(JSON.stringify(malformed)).not.toContain('private-');
     expect(malformed.delivery.find((p:any) => p.platform === 'GETIR').mode).toBe('unconfigured');
+  });
+
+  it('kuyruk doluyken yeniden kod üretmez, silinmeyen eski istek yeni cihazı düşürmez', async () => {
+    const {api,terminal,t,branchId}=await deliveryKit(app);
+    const url='/pos/terminals/'+terminal.id+'/pairing-code';
+    const list=async()=> (await api.get('/pos/terminals').query({branchId}).expect(200)).body.find((item:any)=>item.id===terminal.id);
+    const paired=await list();
+    const expected={ expectedPairedAt:paired.pairedAt,expectedExpiresAt:null };
+    const report=(pending:number,payments:number,paymentTotal:number)=>t.post('/pos/terminal/queue-status').send({pending,payments,paymentTotal});
+    await report(1,1,3500).expect(200);
+    await report(0,1,3500).expect(400);
+    await report(0,0,3500).expect(400);
+    await api.post(url).send(expected).expect(409);
+    expect((await list()).queue).toEqual({pending:1,payments:1,reportedAt:expect.any(String),oldestAt:null});
+    await report(0,0,0).expect(200);
+    await api.post(url).send({expectedPairedAt:null}).expect(409);
+    const results=await Promise.all([api.post(url).send(expected),api.post(url).send(expected)]);
+    expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+    expect((await list()).queue).toBeNull();
+    await report(0,0,0).expect(401);
   });
 });

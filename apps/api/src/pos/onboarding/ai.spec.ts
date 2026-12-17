@@ -98,6 +98,18 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     }
   });
 
+  it.each(['caller', 'qr', 'migration', 'customers'])('Market’te duraklatılan %s için önce bağlantıyı açmayı önerir', async key => {
+    jest.mocked(readiness).mockResolvedValue({ ...snapshot, checks: [
+      { ...snapshot.checks[1], key, status:'blocked', marketPaused:true },
+    ] });
+    mock.mockResolvedValueOnce(choose([key]));
+    const result = await api.guide(access, id, guide);
+    expect(result.guidance).toContain('Market’ten devam ettirsin');
+    expect(result.guidance).not.toContain('kişisel bilgi');
+    const request = JSON.parse(mock.mock.calls[0][1].body);
+    expect(JSON.parse(request.input).checks).toEqual([{key, status:'blocked'}]);
+  });
+
   it('soru yoksa eksik temel adımı öne alır, geçersiz adım veya çoğaltma kabul etmez', async () => {
     jest.mocked(readiness).mockResolvedValue(snapshot);
     mock.mockResolvedValueOnce(choose(['caller']));

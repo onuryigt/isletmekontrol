@@ -506,6 +506,24 @@ describe('terminaller ve PIN', () => {
     expect(localStorage.getItem(POS_TERMINAL_STORAGE_KEY)).toBe('ipt_secret_token');
   });
 
+  it('bekleyen ödeme varken eşlemeyi korur, kayıp cihazın erişimini kesmeye izin verir',async()=>{
+    const user=userEvent.setup();
+    const row=terminal({queue:{pending:3,payments:1,reportedAt:new Date().toISOString(),oldestAt:null}});
+    renderApp('/panel/satis-ekrani/terminaller',{...signedIn,routes:routes(posAccess(),{'GET /pos/terminals':[row]})});
+    expect(await screen.findByRole('button',{name:'Bar kasası için yeni kod'})).toBeDisabled();
+    await user.click(screen.getByRole('button',{name:'Bar kasası terminalini kaldır'}));
+    const dialog=await screen.findByRole('dialog',{name:'Terminali kaldır'});
+    expect(dialog).toHaveTextContent('3 bekleyen işlem');
+    expect(within(dialog).getByRole('button',{name:'Kaldır'})).toBeEnabled();
+  });
+  it('cihaz değiştirmeden vazgeçilirse kod üretmez',async()=>{
+    const user=userEvent.setup();
+    const {api}=renderApp('/panel/satis-ekrani/terminaller',{...signedIn,routes:routes(posAccess(),{})});
+    await user.click(await screen.findByRole('button',{name:'Bar kasası için yeni kod'}));
+    const dialog=await screen.findByRole('dialog',{name:'Eşleşen cihazı değiştir'});
+    await user.click(within(dialog).getByRole('button',{name:'Vazgeç'}));
+    expect(api.find('POST',`/pos/terminals/${TERMINAL_ID}/pairing-code`)).toHaveLength(0);
+  });
   it('terminali onayla kaldırır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes(posAccess(), { [`DELETE /pos/terminals/${TERMINAL_ID}`]: { ok: true } }) });

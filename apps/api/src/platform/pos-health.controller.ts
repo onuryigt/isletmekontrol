@@ -1,5 +1,6 @@
 import { Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe } from '@nestjs/common';
 
+import { terminalQueue } from '../pos/terminal-queue';
 import { effectiveAccountState } from '../billing/account-state';
 import { RateLimit } from '../common/rate-limit';
 import { branchBlocks } from '../modules/branch-policy';
@@ -54,6 +55,7 @@ async function diagnostics(tx: Tx, accountId: string) {
     tx.posTerminal.findMany({
       where: paired, orderBy: { id: 'asc' },
       select: { branchId: true, id: true, pairedAt: true, lastSeenAt: true, lastSyncAt: true,
+        queuePending:true, queuePayments:true, queueOldestAt:true, queueReportedAt:true,
         releaseHealth: true, releaseSeenAt: true, releaseVersion: true },
     }),
     tx.posBridge.findMany({ where: scope, select: { branchId: true, terminalId: true, lastSeenAt: true, lastHelloAt: true } }),
@@ -120,7 +122,7 @@ async function diagnostics(tx: Tx, accountId: string) {
         const bridge = bridges.find(b => here(b) && b.terminalId === t.id);
         const releaseSeenAt = contact(t.pairedAt, now, t.releaseSeenAt);
         return {
-          id: t.id, pairedAt: t.pairedAt, lastSeenAt: contact(t.pairedAt, now, t.lastSeenAt),
+          id: t.id, pairedAt: t.pairedAt, queue:terminalQueue(t,now), lastSeenAt: contact(t.pairedAt, now, t.lastSeenAt),
           lastSyncAt: contact(t.pairedAt, now, t.lastSyncAt),
           releaseVersion: releaseSeenAt && t.releaseVersion && /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(t.releaseVersion)
             ? t.releaseVersion : null,

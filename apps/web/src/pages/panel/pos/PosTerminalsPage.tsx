@@ -65,13 +65,19 @@ export function PosTerminalsPage() {
   const [creating, setCreating] = useState<'code' | 'here' | null>(null);
   const [pairing, setPairing] = useState<PosPairingResponse | null>(null);
   const [renaming, setRenaming] = useState<PosTerminal | null>(null);
+  const [replacing, setReplacing] = useState<PosTerminal | null>(null);
   const [revoking, setRevoking] = useState<PosTerminal | null>(null);
   const [attached, setAttached] = useState('');
   const [storageFailed, setStorageFailed] = useState(false);
-  const newCode = useAccountMutation((api, id: string) => api.post<PosPairingResponse>(`/pos/terminals/${id}/pairing-code`, {}), POS_TERMINALS_INVALIDATE);
+  const newCode = useAccountMutation((api, t: PosTerminal) => api.post<PosPairingResponse>(`/pos/terminals/${t.id}/pairing-code`, {
+    expectedPairedAt:t.pairedAt, expectedExpiresAt:t.pairingExpiresAt,
+  }), POS_TERMINALS_INVALIDATE);
   const revoke = useAccountMutation((api, id: string) => api.delete(`/pos/terminals/${id}`), POS_TERMINALS_INVALIDATE);
   const narrow = useNarrow();
 
+  useEffect(() => {
+    setReplacing(null); setRevoking(null); setRenaming(null); setTuning(null); setPairing(null); setCreating(null);
+  }, [branch?.id]);
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
@@ -114,6 +120,7 @@ export function PosTerminalsPage() {
               Terminal profilleri ve ayarlar yüklenemedi; profil ve köprü seçimi şu an yapılamıyor.
             </Alert>
           )}
+          <Button onClick={()=>void terminals.refetch()} disabled={terminals.isFetching}>Terminal durumunu yenile</Button>
           <SectionCard title="Terminaller" subtitle={`${branch.name} şubesi`}>
             {terminals.isPending ? (
               <Loading rows={2} />
@@ -136,12 +143,16 @@ export function PosTerminalsPage() {
                           {t.status === 'NOT_PAIRED' && 'Cihazı eşlemek için yeni kod alın.'}
                           {t.lastStaffName ? ` · Son kasiyer: ${t.lastStaffName}` : ''}
                         </Typography>
+                        {!!t.queue?.pending && <Alert severity="warning" sx={{mt:1}}>
+                          Son cihaz bildirimi · {fmtDateTime(t.queue.reportedAt)}. Gönderilmeyen {t.queue.pending} işlem var.
+                          Bunların {t.queue.payments} tanesi ödeme. Cihazı internete bağlayın, eşitleme tamamlanınca durumu yenileyin.
+                        </Alert>}
                       </Box>
                       <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                         <Button size="small" onClick={() => setRenaming(t)} aria-label={`${t.name} adını değiştir`}>
                           Adını değiştir
                         </Button>
-                        <Button size="small" disabled={newCode.isPending} onClick={() => newCode.mutate(t.id, { onSuccess: setPairing })} aria-label={`${t.name} için yeni kod`}>
+                        <Button size="small" disabled={newCode.isPending || !!t.queue?.pending} onClick={() => t.status==='PAIRED' ? setReplacing(t) : newCode.mutate(t, { onSuccess: setPairing })} aria-label={`${t.name} için yeni kod`}>
                           {t.status === 'PAIRED' ? 'Cihazı değiştir' : 'Yeni kod'}
                         </Button>
                         <Button size="small" color="error" onClick={() => setRevoking(t)} aria-label={`${t.name} terminalini kaldır`}>
@@ -182,13 +193,22 @@ export function PosTerminalsPage() {
         />
       )}
       {pairing && pairing.terminal.branchId === branch?.id && <PairingDialog pairing={pairing} busy={newCode.isPending} error={newCode.error}
-        renew={() => newCode.mutate(pairing.terminal.id, { onSuccess: setPairing })} onClose={() => setPairing(null)} />}
+        renew={() => newCode.mutate({...pairing.terminal,pairingExpiresAt:pairing.pairingExpiresAt}, { onSuccess: setPairing })} onClose={() => setPairing(null)} />}
       {renaming && <RenameDialog terminal={renaming} onClose={() => setRenaming(null)} />}
       {tuning && settings.data && <TerminalSettingsDialog terminal={tuning} settings={settings.data} onClose={() => setTuning(null)} />}
       <ConfirmDialog
-        open={!!revoking}
+        open={!!replacing && replacing.branchId===branch?.id}
+        title="Eşleşen cihazı değiştir"
+        text={replacing ? `${replacing.branchName} · ${replacing.name}. Yeni kod alırsanız mevcut cihaz bağlantısı hemen kesilir. Önce kasada bekleyen sipariş veya ödeme kalmadığını kontrol edin. Çevrimdışı işlemler son bildirime yansımamış olabilir.` : ''}
+        confirmLabel="Bağlantıyı kes ve kod al"
+        danger busy={newCode.isPending} error={newCode.error}
+        onClose={()=>{if(!newCode.isPending)setReplacing(null)}}
+        onConfirm={()=>replacing && replacing.branchId===branch?.id && newCode.mutate(replacing,{onSuccess:result=>{setReplacing(null);setPairing(result)}})}
+      />
+      <ConfirmDialog
+        open={!!revoking && revoking.branchId===branch?.id}
         title="Terminali kaldır"
-        text={revoking ? `${revoking.name} kaldırılsın mı? Cihaz hemen satış yapamaz; açık oturumlar düşer. Geçmiş satışlar silinmez.` : ''}
+        text={revoking ? `${revoking.name} kaldırılsın mı? Cihazın sunucuya erişimi kesilir. Geçmiş satışlar silinmez. ${revoking.queue?.pending ? `Son raporda ${revoking.queue.pending} bekleyen işlem var. ` : ''}Gönderilmeyen işlemler cihazda kalabilir. Kayıp cihaz için erişimi kesin ve destek ekibine haber verin.` : ''}
         confirmLabel="Kaldır"
         danger
         busy={revoke.isPending}

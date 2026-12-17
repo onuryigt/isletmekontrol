@@ -1,3 +1,4 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
 import { deviceLock, OfflineRuntime } from './runtime';
@@ -101,5 +102,111 @@ describe('çalışma ortamı (runtime)', () => {
     const fn = vi.fn(async () => 'x');
     await expect(run(fn)).resolves.toBeNull();
     expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe('terminal kuyruk bildirimi', () => {
+  const empty = { pending: 0, payments: 0, paymentTotal: 0, oldestAt: null };
+  const pay = (terminalId: string) => ({
+    opId: crypto.randomUUID(), terminalId, ticketId: 'tk', kind: 'COMMAND' as const, membershipId: 'owner', staffName: 'Test',
+    createdAt: '2026-01-01T10:00:00.000Z', offline: true, state: 'auth' as const,
+    cmd: { type: 'PAY' as const, amount: 2500, paymentMethodId: 'cash', mode: 'AMOUNT' as const },
+  });
+  function setup(idbFactory: IDBFactory | null = null) {
+    let token: string | null = 'session-1';
+    const send = vi.fn(async (_body: typeof empty | { pending: number; oldestAt: string | null }) => Response.json({ ok: true }));
+    const rt = new OfflineRuntime({
+      apiBase: '/api', idbFactory, getDeviceToken: () => 'device', getSessionToken: () => token,
+      connectivity: { onlineProbeMs: 3600_000 },
+      fetchImpl: async (url,init) => String(url).endsWith('/queue-status') ? send(JSON.parse(String(init?.body))) : Response.json({}),
+    });
+    rt.setTerminal('first');
+    rt.start();
+    return { rt, send, lock: () => { token = null; rt.onLock(); } };
+  }
+
+  it('eski ödeme raporu yanıtını beklerken boşalan kuyruğu kaybetmez', async () => {
+    vi.useFakeTimers();
+    const { rt, send } = setup();
+    try {
+      await rt.reportQueue();
+      expect(send).toHaveBeenLastCalledWith(empty);
+      const row = await rt.outbox.add(pay('first'));
+      let respond!: (r: Response) => void;
+      send.mockImplementationOnce(() => new Promise<Response>(resolve => { respond = resolve; }));
+      const pending = rt.reportQueue();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).toHaveBeenLastCalledWith({ ...empty, pending: 1, payments: 1, paymentTotal: 2500, oldestAt: row.createdAt });
+      await rt.outbox.remove(row.seq);
+      const cleared = rt.reportQueue();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).toHaveBeenCalledTimes(2);
+      respond(Response.json({ok:true}));
+      await Promise.all([pending,cleared]);
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(send).toHaveBeenLastCalledWith(empty);
+    } finally { rt.stop(); vi.useRealTimers(); }
+  });
+
+  it('farklı terminalde bekleyen ödemeyi taşımaz ve bağlantı dönünce güncel rapor verir', async () => {
+    vi.useFakeTimers();
+    const { rt, send } = setup();
+    try {
+      await rt.outbox.add(pay('first'));
+      await rt.reportQueue();
+      rt.setTerminal('second');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(send).toHaveBeenLastCalledWith(empty);
+      send.mockClear();
+      rt.conn.setBrowserOnline(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(send).not.toHaveBeenCalled();
+      rt.conn.setBrowserOnline(true);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(send).toHaveBeenLastCalledWith(empty);
+    } finally { rt.stop(); vi.useRealTimers(); }
+  });
+
+  it('başka sekmenin bildirdiği ödeme silinirse önceki boş raporu güncel saymaz', async () => {
+    const storage = new IDBFactory();
+    const a = setup(storage);
+    const b = setup(storage);
+    try {
+      await a.rt.reportQueue();
+      const row = await b.rt.outbox.add(pay('first'));
+      await b.rt.reportQueue();
+      expect(b.send).toHaveBeenLastCalledWith(expect.objectContaining({payments:1}));
+      await b.rt.outbox.remove(row.seq);
+      await a.rt.reportQueue();
+      expect(a.send).toHaveBeenCalledTimes(2);
+      expect(a.send).toHaveBeenLastCalledWith(empty);
+      await a.rt.reportQueue();
+      expect(a.send).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const {rt} of [a,b]) { rt.stop(); rt.db.close(); }
+    }
+  });
+
+  it('geçici hata sonrası yeniden iletir, aktifken tazeler, kilit ve kapanışta durur', async () => {
+    vi.useFakeTimers();
+    const { rt, send, lock } = setup();
+    try {
+      send.mockResolvedValueOnce(Response.json({}, {status:503}));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(send).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(send).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(600000);
+      expect(send).toHaveBeenCalledTimes(3);
+      rt.stop();
+      await vi.advanceTimersByTimeAsync(600000);
+      expect(send).toHaveBeenCalledTimes(3);
+      rt.start();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(send).toHaveBeenCalledTimes(4);
+      lock();
+      await vi.advanceTimersByTimeAsync(600000);
+      expect(send).toHaveBeenCalledTimes(4);
+    } finally { rt.stop(); vi.useRealTimers(); }
   });
 });

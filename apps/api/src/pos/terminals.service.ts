@@ -8,7 +8,7 @@
  * Panelde "bu cihazı terminal yap" için `pairHere`: terminal oluşturulur ve
  * aynı yanıtta cihaz anahtarı döner (kod yazmak gerekmez).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomBytes, randomInt } from 'node:crypto';
 
@@ -18,8 +18,9 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadBranch } from '../workforce/workplace';
 import { requirePairingBranch, requirePosBranch } from './branch-availability';
+import { terminalQueue } from './terminal-queue';
 import { DevicePairing, deviceDigest, invalidPairing } from './device-pairing';
-import { AttachDeviceDto, CreateTerminalDto, UpdateTerminalDto } from './pos.dto';
+import { AttachDeviceDto, CreateTerminalDto, RenewPairingDto, UpdateTerminalDto } from './pos.dto';
 import { sha256, TERMINAL_TOKEN_PREFIX } from './pos-auth.service';
 import { PosEventsService } from './events.service';
 import { parseLayer } from './profiles.service';
@@ -71,6 +72,7 @@ function view(t: Row) {
     tokenPrefix: t.tokenPrefix,
     pairingExpiresAt: t.tokenHash ? null : t.pairingExpiresAt,
     pairedAt: t.pairedAt,
+    queue: t.tokenHash && !t.revokedAt ? terminalQueue(t) : null,
     lastSeenAt: t.lastSeenAt,
     lastStaffName: t.lastStaffName,
     createdAt: t.createdAt,
@@ -215,11 +217,20 @@ export class PosTerminalsService {
     return res.view;
   }
 
-  pairingCode(access: Access, id: string) {
+  pairingCode(access: Access, id: string, expected: RenewPairingDto = {}) {
     return this.db.run(access, async (tx) => {
+      // Serialize device replacement against incoming reports and other code requests.
+      await tx.$queryRaw`SELECT id FROM pos_terminals WHERE id=${id}::uuid AND account_id=${access.accountId}::uuid FOR UPDATE`;
       const t = await this.load(tx, access, id);
       if (t.revokedAt) throw new BadRequestException('Bu terminal kaldırılmış.');
       await requirePosBranch(tx, access.accountId, t.branchId);
+      const stale = (date:Date|null, value:string|null|undefined) =>
+        value !== undefined && (date?.getTime() ?? null) !== (value === null ? null : Date.parse(value));
+      if (stale(t.pairedAt, expected.expectedPairedAt) || stale(t.tokenHash ? null : t.pairingExpiresAt, expected.expectedExpiresAt))
+        throw new ConflictException('Terminal eşlemesi değişti. Listeyi yenileyip cihazı tekrar kontrol edin.');
+      if (t.tokenHash && (t.queuePending || t.queuePayments) && (!t.pairedAt || !t.queueReportedAt || t.queueReportedAt >= t.pairedAt)) {
+        throw new ConflictException('Kasada gönderilmeyen işlemler var. Eski cihazı internete bağlayıp kuyruğu eşitleyin. Cihaz kayıpsa erişimi kaldırın ve destek ekibiyle kayıtları kontrol edin.');
+      }
       const pairing = await this.issueCode(tx, id);
       await audit(tx, access, { action: 'pos.terminal_pairing_code', entityType: 'PosTerminal', entityId: id, meta: { wasPaired: t.tokenHash !== null } });
       const row = await tx.posTerminal.findUniqueOrThrow({ where: { id }, include: INCLUDE });

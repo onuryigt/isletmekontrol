@@ -13,31 +13,55 @@ type Status=keyof typeof labels;
 type Item={key:string;title:string;status:Status;required:boolean;revision:number;checkedAt:string|null};
 type Report={branchId:string;items:Item[]};
 
+function validReport(report:Report|undefined,branchId:string):report is Report {
+  if (!report || report.branchId!==branchId || !Array.isArray(report.items) || !report.items.length) return false;
+  const seen=new Set<string>();
+  return report.items.every(item=>{
+    if (!item || typeof item.key!=='string' || !item.key.trim() || seen.has(item.key) ||
+      typeof item.title!=='string' || !item.title.trim() || typeof item.required!=='boolean' ||
+      typeof item.status!=='string' || !Object.hasOwn(labels,item.status) || (item.required && item.status==='unused') ||
+      !Number.isSafeInteger(item.revision) || item.revision<0 ||
+      (item.checkedAt!==null && (typeof item.checkedAt!=='string' || !Number.isFinite(Date.parse(item.checkedAt))))) return false;
+    seen.add(item.key);
+    return true;
+  });
+}
+
 export function FieldTrials({branch}:{branch:PosUnitBranch}){
-  const {api,accountId,view}=useSession();
+  const {api,accountId,user,view}=useSession();
   const cache=useQueryClient();
   const [busy,setBusy]=useState('');
   const [message,setMessage]=useState('');
   const [openOnly,setOpenOnly]=useState(false);
   const path='/pos/onboarding/'+encodeURIComponent(branch.id)+'/field';
-  const queryKey=['field-trials',accountId,branch.id];
+  const queryKey=['field-trials',accountId,branch.id,user?.id,!!view];
   const query=useQuery({queryKey,queryFn:()=>api.get<Report>(path),staleTime:0,retry:false,refetchOnWindowFocus:'always'});
   if(query.isPending) return <Loading/>;
   const data=query.data;
   const refresh=<Button disabled={!!busy||query.isFetching} onClick={()=>void query.refetch()}>Sonuçları yenile</Button>;
-  if(query.isError||data?.branchId!==branch.id||!data.items?.length)
+  if(query.isError||!validReport(data,branch.id))
     return <Alert severity="warning">Şube saha sonuçları okunamadı. {refresh}</Alert>;
   const items=data.items;
   const count=(s:Status)=>items.filter(r=>r.status===s).length;
   async function change(row:Item,status:Status){
-    if(busy||view||row.status===status)return;
+    if(busy||view||query.isFetching||row.status===status)return;
     setBusy(row.key);
     setMessage('');
     try{
       await cache.cancelQueries({queryKey});
       const next=await api.put<Report>(path,{key:row.key,revision:row.revision,status});
-      if(next.branchId!==branch.id||!next.items.some(r=>r.key===row.key&&r.revision>row.revision&&r.status===status))throw Error();
-      await cache.cancelQueries({queryKey});
+      // Never let a delayed acknowledgement replace a more recent report or
+      // silently drop other open issues. Re-read without retrying the write.
+      const current=cache.getQueryData<Report>(queryKey);
+      if (current!==data || cache.isFetching({queryKey}) || !validReport(next,branch.id) ||
+        next.items.length!==items.length) throw Error();
+      const byKey=new Map(next.items.map(item=>[item.key,item]));
+      const changed=byKey.get(row.key);
+      if (changed?.revision!==row.revision+1 || changed.status!==status || items.some(item=>{
+        const saved=byKey.get(item.key);
+        return !saved || !Number.isSafeInteger(saved.revision) || saved.revision<item.revision ||
+          (saved.revision===item.revision && saved.status!==item.status);
+      })) throw Error();
       cache.setQueryData(queryKey,next);
     }catch(e){
       setMessage(e instanceof ApiError&&e.status===409?'Başka kayıt var. Son durumu kontrol edin.':'Kayıt doğrulanamadı. Son durumu kontrol edin.');
@@ -71,7 +95,7 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
           <Typography>{row.title}</Typography>
           <Typography variant="caption" color="text.secondary">{row.required?'Zorunlu test':'Kullanılıyorsa'}{row.checkedAt?' · '+fmtDateTime(row.checkedAt):''}</Typography>
         </Stack>
-        <TextField select label={busy===row.key?'Kaydediliyor':'Sonuç'} value={row.status} disabled={!!busy||!!view}
+        <TextField select label={busy===row.key?'Kaydediliyor':'Sonuç'} value={row.status} disabled={!!busy||!!view||query.isFetching}
           error={row.status==='failed'} sx={{minWidth:174}} slotProps={{select:{SelectDisplayProps:{'aria-label':row.title,'aria-labelledby':undefined}}}}
           onChange={e=>void change(row,e.target.value as Status)}>
           {(Object.keys(labels) as Status[]).filter(s=>s!=='unused'||!row.required).map(s=><MenuItem value={s} key={s}>{labels[s]}</MenuItem>)}

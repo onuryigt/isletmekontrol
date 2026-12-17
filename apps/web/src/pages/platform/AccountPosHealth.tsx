@@ -11,6 +11,7 @@ interface Terminal {
   releaseSeenAt: string | null;
   releaseHealth: 'ok' | 'error' | null;
   bridgeSeenAt: string | null;
+  queue?: { pending: number; payments: number; reportedAt: string; oldestAt: string | null } | null;
 }
 
 const statuses = { pending: 'Bekliyor', passed: 'Geçti', failed: 'Başarısız', unused: 'Kullanılmıyor' };
@@ -58,9 +59,42 @@ const modes = { bridge: 'Köprü seçili', demo: 'Deneme', disabled: 'Kapalı', 
 const localTime = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
 const stamp = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? localTime.format(new Date(value)) : 'Kayıt yok';
 
+const freshness = 15 * 60_000;
+
+// Use the server's snapshot time. A disconnected terminal can have new sales
+// that aren't reflected even in its most recent report.
+function readQueue(t: Terminal, checkedAt: string) {
+  const q = t.queue;
+  if (!q || !Number.isSafeInteger(q.pending) || !Number.isSafeInteger(q.payments)
+    || q.pending < 0 || q.payments < 0 || q.payments > q.pending) return null;
+  const reported = Date.parse(q.reportedAt);
+  const age = Date.parse(checkedAt) - reported;
+  if (!Number.isFinite(age) || age < 0 || reported < Date.parse(t.pairedAt)) return null;
+  return { ...q, stale: age > freshness };
+}
+
+function QueueReport({ queue }: { queue: ReturnType<typeof readQueue> }) {
+  if (!queue) return <Typography variant="body2" color="warning.main">Cihaz kuyruğu bilinmiyor.</Typography>;
+  const { pending, payments, reportedAt, oldestAt, stale } = queue;
+  return <Box sx={{ mt: 1 }}>
+    <Typography variant="body2" color={stale ? 'warning.main' : 'text.secondary'}>
+      {stale ? 'Eski kuyruk raporu' : 'Cihaz kuyruğu'} · {stamp(reportedAt)}
+    </Typography>
+    {pending > 0 ? <>
+      <Typography variant="body2" fontWeight={600}>
+        {stale ? 'Son bildirilen ' + pending + ' işlem' : pending + ' işlem bekliyor'} · {payments} ödeme dahil
+      </Typography>
+      {oldestAt && Date.parse(oldestAt) <= Date.parse(reportedAt) &&
+        <Typography variant="body2">En eski işlem · {stamp(oldestAt)}</Typography>}
+    </> : <Typography variant="body2">
+      {stale ? 'Bekleyen işlem sayısı doğrulanamadı.' : 'Son bildirimde bekleyen işlem yok.'}
+    </Typography>}
+  </Box>;
+}
+
 function TerminalReport({ terminal: t, index, checkedAt }: { terminal: Terminal; index: number; checkedAt: string }) {
   const age = t.releaseSeenAt ? Date.parse(checkedAt) - Date.parse(t.releaseSeenAt) : NaN;
-  const current = age >= 0 && age <= 15 * 60_000;
+  const current = age >= 0 && age <= freshness;
   const reported = age >= 0 && !!t.releaseHealth;
   const label = !reported ? 'Sürüm raporu yok' : !current ? 'Eski sürüm raporu' :
     t.releaseHealth === 'error' ? 'Son raporda hata var' : 'Son raporda hata bildirilmedi';
@@ -78,6 +112,7 @@ function TerminalReport({ terminal: t, index, checkedAt }: { terminal: Terminal;
         Yazıcı köprüsü · {stamp(t.bridgeSeenAt)}<br />
         Sürüm raporu · {stamp(t.releaseSeenAt)}
       </Typography>
+      <QueueReport queue={readQueue(t, checkedAt)} />
       {(!current || !reported) && <Typography variant="body2" sx={{ mt: 1 }}>
         Kasada uygulamanın açık olduğunu ve ağ bağlantısını kontrol ettirin. Ardından raporu yenileyin.
       </Typography>}
@@ -123,8 +158,12 @@ function FieldReport({ items }: { items?: Observation[] }) {
 }
 
 function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: string }) {
+  const checkDevice = b.terminals.some(t => {
+    const q = readQueue(t, checkedAt);
+    return !q || q.stale || q.pending > 0;
+  });
   const counts = [
-    ['Bekleyen ödeme', b.paymentPending], ['Bekleyen iptal', b.voidPending], ['Bekleyen iade', b.refundPending],
+    ['Sunucuda bekleyen ödeme', b.paymentPending], ['Sunucuda bekleyen iptal', b.voidPending], ['Sunucuda bekleyen iade', b.refundPending],
     ['Baskı kuyruğu', b.printBacklog], ['Başarısız baskı', b.printFailed],
   ] as const;
   return (
@@ -137,6 +176,10 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
           </Box>
         ))}
       </Box>
+      {checkDevice && <Alert severity="warning">
+        Güncelleme başlatmayın ve kasa verilerini silmeyin. Cihazda gönderilmemiş işlemler kaybolabilir.
+        Kasada bağlantıyı ve bekleyen işlemleri kontrol ettirin. Eşitleme sonrası raporu yenileyin.
+      </Alert>}
       {(b.paymentPending > 0 || b.voidPending > 0 || b.refundPending > 0) && (
         <Alert severity="warning">
           Kasada Bekleyen ödemeler ekranını ve ödeme cihazındaki işlem sonucunu karşılaştırın.
@@ -159,7 +202,7 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
         <Box>
           <Typography variant="subtitle1" component="h3" fontWeight={700}>Kasalar</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Kontrol anında 15 dakikadan eski sürüm raporları eski olarak işaretlenir.
+            Kontrol anında 15 dakikadan eski kuyruk ve sürüm raporları işaretlenir.
           </Typography>
           {!b.terminals.length && <Typography variant="body2">Eşleşmiş kasa kaydı yok. Şubeyi ve terminal eşleşmesini doğrulayın.</Typography>}
           {b.terminals.map((t, index) => <TerminalReport key={t.id} terminal={t} index={index} checkedAt={checkedAt} />)}
@@ -211,6 +254,8 @@ function BranchReport({ branch: b, checkedAt }: { branch: Branch; checkedAt: str
 
 const filters = {
   payment: 'Bekleyen ödeme, iptal veya iade',
+  queue: 'Cihazda bekleyen işlem · son bildirim',
+  unconfirmed: 'Güncel kuyruk raporu yok',
   print: 'Başarısız baskı',
   field: 'Başarısız saha testi',
   retest: 'Yeniden doğrulanacak saha testi',
@@ -221,9 +266,12 @@ type Filter = keyof typeof filters;
 const keys = Object.keys(filters) as Filter[];
 const normalize = (value: string) => value.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('ı', 'i');
 
-function summarize(branches: Branch[]) {
+function summarize(branches: Branch[], checkedAt: string) {
   const rows = branches.map(branch => {
+    const queues = branch.terminals.map(t => readQueue(t, checkedAt));
     const counts = {
+      queue: queues.reduce((sum,q) => sum + (q?.pending ?? 0), 0),
+      unconfirmed: queues.filter(q => !q || q.stale).length,
       payment: (branch.paymentPending ?? 0) + (branch.voidPending ?? 0) + (branch.refundPending ?? 0),
       print: branch.printFailed,
       field: branch.field?.filter(item => item.status === 'failed').length ?? 0,
@@ -257,7 +305,7 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
   const query = usePlatformQuery<Snapshot>(['pos-health', accountId], '/platform/accounts/' + accountId + '/pos-health', opened);
   // Keep account-wide counts independent of the visible list and never append
   // device IDs, provider fields or payment data to the searchable text.
-  const { rows, totals, flagged } = useMemo(() => summarize(query.data?.branches ?? []), [query.data]);
+  const { rows, totals, flagged } = useMemo(() => summarize(query.data?.branches ?? [], query.data?.checkedAt ?? ''), [query.data]);
   const words = normalize(term.trim()).split(/\s+/);
   const visible = rows.filter(row => (filter === 'all' || row.counts[filter] > 0) && words.every(word => row.match.includes(word)));
   const hidden = flagged - visible.filter(row => row.issues.length > 0).length;
@@ -279,7 +327,7 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
           <Typography variant="body2">Kontrol zamanı · {stamp(query.data.checkedAt)} (cihaz saati)</Typography>
           {!rows.length ? <Typography>Raporlanacak şube yok.</Typography> : <>
             <Typography variant="subtitle2" component="h3">
-              Hesap genelinde {rows.length} şube · {flagged} şubede bekleyen işlem veya hata kaydı
+              Hesap genelinde {rows.length} şube · {flagged} şubede bekleyen işlem, hata veya doğrulama gereksinimi
             </Typography>
             <Box role="group" aria-label="Şube filtreleri" sx={{ display: 'grid', gap: 1,
               gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', md: 'repeat(3,minmax(0,1fr))' } }}>
@@ -290,12 +338,13 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
                   color={count > 0 ? 'warning' : 'inherit'} sx={{ flexDirection: 'column', gap: 0.5, lineHeight: 1.35, px: 1 }}
                   onClick={() => setFilter(filter === key ? 'all' : key)}>
                   <span>{filters[key]}</span>
-                  <Typography variant="caption" component="span">{branches} şube · {count} kayıt</Typography>
+                  <Typography variant="caption" component="span">{branches} şube · {count} {key === 'unconfirmed' ? 'kasa' : 'kayıt'}</Typography>
                 </Button>
               ))}
             </Box>
             <Typography variant="caption" color="text.secondary">
-              Sayılar tüm hesaba aittir. Aynı şube birkaç grupta yer alabilir. Baskı hatalarına geçmiş işler, sürüm hatalarına eski raporlar da dahildir.
+              Sayılar tüm hesaba aittir. Aynı şube birkaç grupta yer alabilir. Cihaz kuyruğu son bildirimi gösterir.
+              Ödeme, iptal ve iade sayıları sunucuya aittir. Bu sayıları toplamayın. Geçmiş baskı hataları ve eski raporlar dahildir.
             </Typography>
             <Stack direction={{ xs: 'column', md: 'row' }} gap={1.5}>
               <TextField type="search" size="small" label="İşletme veya şube ara" value={term}
@@ -311,7 +360,7 @@ export function AccountPosHealth({ accountId }: { accountId: string }) {
               <Typography role="status" variant="body2">
                 {visible.length ? visible.length + ' şube listelendi.' : 'Arama ve filtreye uyan şube yok.'}
                 {hidden > 0 && <Box component="span" sx={{ color: 'warning.main', fontWeight: 700 }}>
-                  {' '}{hidden} şubedeki bekleyen işlem veya hata kaydı filtre dışında.
+                  {' '}{hidden} şubedeki bekleyen işlem, hata veya doğrulama gereksinimi filtre dışında.
                 </Box>}
               </Typography>
               {(filter !== 'all' || term) && <Button size="small" onClick={reset}>Filtreleri temizle</Button>}

@@ -16,7 +16,9 @@ type GuideProps = { branchId: string; checks: Check[]; steps: Step[]; trial: boo
 type Answer = { guidance: string; steps: string[] };
 
 function localHint(checks: Check[], trial: boolean) {
-  const pending = checks.filter(c => c.status === 'blocked' || c.status === 'missing');
+  // The fiscal driver is a live-sale gate, not a prerequisite for an isolated rehearsal.
+  const pending = checks.filter(c => (c.status === 'blocked' || c.status === 'missing') &&
+    !(trial && !c.required && c.key === 'fiscal'));
   const first = pending.find(c => c.required && c.status === 'blocked')
     ?? pending.find(c => c.required)
     ?? pending.find(c => c.status === 'missing')
@@ -32,18 +34,18 @@ function localHint(checks: Check[], trial: boolean) {
 const sensitive = /@|:\/\/|www\.|\b[\w-]+\.[a-z]{2,}\b|(?:\d[\s().+-]*){4}|\b(?:bearer|sk-|ipc_|ikpos_)|(?:pin|şifre|parola|token|anahtar|kod)\w*\s*[:=]|[\w-]{24,}|[\x00-\x08\x0b\x0c\x0e-\x1f<>]/iu;
 
 export function SetupGuide(props: GuideProps) {
-  const { accountId } = useSession();
+  const { accountId, user, view } = useSession();
   // Discard the question, consent and any late response when the branch or setup state changes.
-  const key = JSON.stringify([accountId, props.branchId, props.checks.map(c => [c.key, c.status, c.required])]);
+  const key = JSON.stringify([accountId, user?.id, !!view, props.branchId, props.trial, props.checks]);
   return <Guide key={key} {...props} />;
 }
 
 function Guide({ branchId, checks, steps, trial, go }: GuideProps) {
-  const { api } = useSession();
+  const { api, view } = useSession();
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState('');
   const walletQuery = useSetupWallet(branchId);
-  const wallet = walletQuery.isError ? undefined : walletQuery.data;
+  const wallet = view || walletQuery.isError ? undefined : walletQuery.data;
   const quote = useQuote(wallet, 'guide');
   const { consent, setConsent } = quote;
   const [answer, setAnswer] = useState<Answer>();

@@ -308,6 +308,7 @@ describe('E15 · işletme ayarı ve şube özeti', () => {
       }),
     }) });
     await user.click(await screen.findByRole('button', { name: 'Bar kasası için yeni kod' }));
+    await user.click(await screen.findByRole('button',{name:'Bağlantıyı kes ve kod al'}));
     expect(await screen.findByRole('timer')).toHaveTextContent('Kodun süresi doldu');
     await user.click(screen.getByRole('button', { name: 'Yeni kod al' }));
     expect(await screen.findByText('YENI1234')).toBeVisible();
