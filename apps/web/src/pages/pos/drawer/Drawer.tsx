@@ -10,16 +10,36 @@ import { OpenList, Report, Result, wrap, ZReport } from './Report';
 import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
 
 export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
-type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void };
+type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onClosed(data: Count): void };
 
-export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
+// Kapanış personel oturumunu sunucuda geçersiz kılar. Bu görünümde satış,
+// oturum ve arka plan istekleri yoktur. Sonuç yalnız bellekte tutulur.
+export function ClosingResult({ data, dismiss }: { data: Count; dismiss(): void }) {
+  const { t } = useLanguage();
+  useEffect(() => {
+    const timer = setTimeout(dismiss, 10_000);
+    const hidden = () => { if (document.hidden) dismiss(); };
+    document.addEventListener('visibilitychange', hidden);
+    hidden();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, [dismiss]);
+  return <Dialog open maxWidth="md" fullWidth onClose={dismiss} aria-labelledby="closing-title">
+    <DialogTitle id="closing-title">{t('Kasa ve gün sonu', 'Register and day end')}</DialogTitle>
+    <DialogContent dividers><Result data={data}/></DialogContent>
+    <DialogActions><Button onClick={dismiss}>{t('PIN ekranına dön', 'Return to PIN')}</Button></DialogActions>
+  </Dialog>;
+}
+
+export function Drawer({ api, memberId, initial, dismiss, lock, onClosed }: Props) {
   const { t } = useLanguage();
   const [state, setState] = useState<State>();
   const [tab, setTab] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [result, setResult] = useState<Count>();
   const [stats, setStats] = useState<Stats>();
   const [filter, setFilter] = useState({ from: '', to: '', terminalId: '', memberId: '' });
   const [values, setValues] = useState<Record<string,string>>({});
@@ -52,11 +72,6 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
     try { await work(); } catch (e) { setError(e instanceof Error && e.constructor === Error ? e.message : errorText(e)); } finally { setBusy(false); }
   }, []);
   useEffect(() => { void run(refresh); }, [run, refresh]);
-  useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(lock, 10000);
-    return () => clearTimeout(timer);
-  }, [result, lock]);
 
   const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
@@ -113,16 +128,16 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
   const coins = (state?.denominations ?? []).map((value,i) => ({ value, count: Number(values['coin'+i] || 0) }));
   const end = () => run(async () => {
     const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
-    setResult(await api.drawer.post<Count>('/day-end', {
+    onClosed(await api.drawer.post<Count>('/day-end', {
       sessionId: s?.id, reason: diffReason, print, banks: rows, ...(queued.length && queueAck ? { offlineQueueAck: true } : {}), carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
     }));
   });
 
-  return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : result ? lock : dismiss} aria-labelledby="drawer-title">
+  return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
     <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
       {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + fmtMoney(s.opening)}/>}</DialogTitle>
-    {!result && state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { switchTab(v); if (v === 'report') void x(); }}>
+    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { switchTab(v); if (v === 'report') void x(); }}>
       <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
       <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
@@ -132,7 +147,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
       {busy && <CircularProgress size={24}/>}
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
-      {result ? <Result data={result}/> : state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+      {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {view === 'report' && <Stack spacing={2}>
           <Box sx={wrap}>
             {(['from','to'] as const).map((k,i) => <TextField key={k} type="datetime-local" label={i ? 'Bitiş' : 'Başlangıç'} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}/>)}
@@ -243,8 +258,8 @@ export function Drawer({ api, memberId, initial, dismiss, lock }: Props) {
       </Box>}
     </DialogContent>
     <DialogActions>
-      {!result && <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>}
-      <Button disabled={busy} onClick={result ? lock : dismiss}>{result ? t('PIN ekranına dön','Return to PIN') : t('Kapat','Close')}</Button>
+      <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>
+      <Button disabled={busy} onClick={dismiss}>{t('Kapat','Close')}</Button>
     </DialogActions>
   </Dialog>;
 }

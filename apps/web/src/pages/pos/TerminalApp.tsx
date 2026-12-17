@@ -33,6 +33,7 @@ import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { LanguageScope, useLanguage } from './terminalLanguage';
+import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
@@ -55,6 +56,7 @@ export function TerminalApp({
   live,
   onFatal,
   onLock,
+  onDayEnd,
   idleMs,
   retryDelays,
 }: {
@@ -65,6 +67,7 @@ export function TerminalApp({
   live: LiveHub;
   onFatal(err: unknown): boolean;
   onLock(): void;
+  onDayEnd(data: Count): void;
   /** Testler için hareketsizlik süresi; verilmezse terminal ayarı. */
   idleMs?: number;
   retryDelays?: number[];
@@ -403,7 +406,7 @@ export function TerminalApp({
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
-      {drawerView && <Drawer initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock}/>}
+      {drawerView && <Drawer initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onClosed={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
         action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>

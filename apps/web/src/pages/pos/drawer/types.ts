@@ -28,6 +28,7 @@ export interface Issue { types: string[]; id: string; receipt: string; diff: num
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
   kg?: number;
+  duplicateStaffNames?: boolean;
   staffDetail: { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number; average: number; perReceipt: number }[];
   coverHours: (Group & { average: number })[];
   seating: { name: string; minutes: number }[];
@@ -35,7 +36,7 @@ export interface Stats {
   day: string; from: string; to: string; timezone: string; cards: { label: string; value: number; count?: boolean }[]; open: OpenTicket[]; average: number;
   categories: Group[]; methods: Group[]; staff: Group[]; hours: Group[]; platforms: Group[]; channels: Group[]; tables: Group[]; covers: Group[]; waste: Group[]; reasons: Group[];
   operations: { type: string; name: string; reason: string; quantity: number; staff: string; total: number; cost: number | null }[];
-  payments: { ticket: { number: number }; takenByName: string; createdAt: string; amount: number; tip: number; bankName?: string; name: string }[];
+  payments: { ticket: { number: number }; takenByName: string; cashierIndex?: number; createdAt: string; amount: number; tip: number; bankName?: string; name: string }[];
 }
 export interface Rules { noSaleLimit: number; treatPoints: number; deviation: number; resetStock: boolean }
 export interface Pulse {

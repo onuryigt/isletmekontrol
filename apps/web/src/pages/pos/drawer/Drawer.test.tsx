@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Drawer, type DrawerView } from './Drawer';
+import { ClosingResult, Drawer, type DrawerView } from './Drawer';
 import { ClosingLink, PulseCard, paymentsCsv } from './Panel';
 import { Report, Timeline, ZReport } from './Report';
 import { FiscalZ, kurus, localInput, Pulse, State, Stats } from './types';
@@ -19,7 +19,8 @@ function show(initial: DrawerView, changes: Partial<State> = {}) {
   const lock = vi.fn();
   const post = vi.fn().mockResolvedValue({ id: 'g' });
   const get = vi.fn().mockResolvedValue({ ...state, ...changes });
-  render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={vi.fn()} lock={lock}/>);
+  const view = render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={vi.fn()} lock={lock}
+    onClosed={data => view.rerender(<ClosingResult data={data} dismiss={lock}/>)}/>);
   return { post, get, lock };
 }
 describe('Kasa ekranı', () => {
@@ -175,4 +176,21 @@ it('Açık hesabın kalanını ve kasiyerin parçalı ödemelerini bahşişten a
   expect(screen.getByText(/1 açık adisyon/)).toHaveTextContent('Kalan ₺8,00');
   fireEvent.click(screen.getByRole('button', { name: 'Personel' }));
   expect(screen.getByRole('table', { name: 'Kasiyer tahsilatları' })).toHaveTextContent('Ece2₺12,00₺0,50');
+});
+
+it('Aynı isimli iki kasiyeri ayrı tutar, eski adla alınan ödemeyi aynı kişiye ekler', () => {
+  const payment = { ticket: { number: 1 }, createdAt: from, name: 'Kart', amount: 500, tip: 50 };
+  const stats = { from, to, timezone, average: 0, categories: [], staff: [], staffDetail: [], cards: [], operations: [],
+    open: [], duplicateStaffNames: true, payments: [
+      { ...payment, cashierIndex: 1, takenByName: 'Ece · 1' },
+      { ...payment, cashierIndex: 2, takenByName: 'Ece · 2' },
+      { ...payment, cashierIndex: 1, takenByName: 'Eski ad', amount: 700, tip: 0 },
+    ] } as unknown as Stats;
+  render(<Report data={stats}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Personel' }));
+  expect(screen.getByText(/sıra numaraları bu rapora özeldir/)).toBeVisible();
+  const table = screen.getByRole('table', { name: 'Kasiyer tahsilatları' });
+  expect(table.querySelectorAll('tbody tr')).toHaveLength(2);
+  expect(table).toHaveTextContent('Ece · 12₺12,00₺0,50');
+  expect(table).toHaveTextContent('Ece · 21₺5,00₺0,50');
 });

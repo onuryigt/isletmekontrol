@@ -38,6 +38,44 @@ describe('X ve Z dökümü', () => {
     expect(stats.operations.find(o => o.reason === 'Kupon')?.total).toBe(300);
   });
 
+  it('aynı adlı satıcılar, zayi işlemini yapan ve tahsilatı alan üyeler tek raporda ayrı kalır', async () => {
+    const sale = { type: 'SALE', staffName: 'Ece', source: { kind: 'POS' }, soldAt: now, externalId: 'b',
+      total: 100, nonRevenueTotal: 0, treatTotal: 0, discountTotal: 0, items: [], payments: [] };
+    const payment = { ticket: { number: 1, deliveries: [] }, name: 'Kart', takenByName: 'Ece', amount: 100, createdAt: now };
+    const tx = {
+      posTicket: many(), sale: many([
+        { ...sale, staffMembershipId: 'private-b', total: 200 },
+        { ...sale, staffMembershipId: 'private-a', staffName: 'Eski', soldAt: new Date(+now - 60000) },
+        { ...sale, staffMembershipId: 'private-a' },
+      ]),
+      posTicketPayment: { ...many([
+        { ...payment, takenByMembershipId: 'private-a' }, { ...payment, takenByMembershipId: 'private-b' },
+        { ...payment, takenByMembershipId: 'private-a', takenByName: 'Eski', createdAt: new Date(+now - 60000) },
+      ]), ...none, groupBy: async () => [] },
+      posTicketEvent: many([
+        { type: 'WASTE_LINE', actorName: 'Ece', membershipId: 'private-b', amount: 70, createdAt: now },
+        { type: 'DISCOUNT', actorName: 'Ece · 1', membershipId: 'private-c', amount: 50, createdAt: now },
+        { type: 'WASTE_LINE', actorName: 'Ece', membershipId: null, amount: 30, createdAt: now },
+      ]),
+      $queryRaw: async () => [], posRefund: none, posAccountEntry: many(), posMenuItem: many(),
+      posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
+    };
+    const { stats } = await report(tx as never, { from: now, to: now, day, site: { tz: 'Europe/Istanbul' } } as never, now);
+    const [a,b,old] = stats.payments;
+    expect(stats.duplicateStaffNames).toBe(true);
+    expect(a.cashierIndex).toBe(old.cashierIndex);
+    expect(a.cashierIndex).not.toBe(b.cashierIndex);
+    expect(old.takenByName).toBe(a.takenByName);
+    expect(new Set([a.takenByName, b.takenByName, 'Ece · 1', stats.operations[2].staff]).size).toBe(4);
+    expect(stats.staff).toEqual([
+      { name: b.takenByName, quantity: 1, total: 200, percent: 50 },
+      { name: a.takenByName, quantity: 2, total: 200, percent: 50 },
+    ]);
+    expect(stats.operations[0].staff).toBe(b.takenByName);
+    expect(stats.staffDetail.map(r => [r.name, r.waste])).toEqual([[b.takenByName, 70], [a.takenByName, 0], [stats.operations[2].staff, 30]]);
+    expect(JSON.stringify(stats)).not.toContain('private-');
+  });
+
   it('iade ödemesini satışın kasa aralığında sayar, eski kayıtları ve kullanıcı filtrelerini korur', async () => {
     const from = new Date('2026-04-05T03:00:00Z');
     const to = new Date('2026-04-06T03:00:00Z');

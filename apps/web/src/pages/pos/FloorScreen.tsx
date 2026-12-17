@@ -283,9 +283,9 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
 
   return (
     <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) 320px' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
-      <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-        <Stack direction="row" alignItems="center" spacing={2} sx={{ px: { xs: 2, md: 3 }, pt: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
-          <Box sx={{ flex: 1, minWidth: 180 }}>
+      <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+        <Stack direction="row" alignItems="center" spacing={2} useFlexGap sx={{ px: { xs: 2, md: 3 }, pt: { xs: 1, sm: 2 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 110 }}>
             <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 25, color: ds.ink }}>{tr('Masalar', 'Tables')}</Typography>
           </Box>
           {matches.map(({ table, area }) => (
@@ -295,7 +295,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           ))}
           {onQuick && <Button variant="contained" startIcon={<ShoppingBagOutlinedIcon />} onClick={onQuick} aria-keyshortcuts="F4" sx={{ minHeight: 48, px: 2.5, bgcolor: ds.button, color: ds.buttonText, fontWeight: 700, '&:hover': { bgcolor: ds.button, opacity: .9 } }}>{tr('Hızlı satış', 'Quick sale')} <Box component="span" aria-hidden sx={{ display: { xs: 'none', md: 'inline-flex' }, ml: 1 }}><Kbd>F4</Kbd></Box></Button>}
         </Stack>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+        <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ px: 2, pt: { xs: 0, sm: 1.5 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           {/* Sekmeler sığmazsa alt satıra iner (kesik görünmesin). */}
           <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, flex: '1 1 260px', minWidth: 0, pb: 0.25 }}>
             {areas.map((a) => (
@@ -315,7 +315,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             placeholder={tr('Masa ara', 'Search tables')}
             inputProps={{ 'aria-label': 'Masa ara (masa numarası yazıp Enter)', inputMode: 'search', ...searchKeyboard }}
             InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
-            sx={{ width: { xs: '100%', sm: 200 }, '& .MuiInputBase-root': { minHeight: 44 } }}
+            sx={{ width: { xs: '100%', sm: 200 }, '& .MuiInputBase-root': { minHeight: 44 }, '& input': { fontSize: 16 } }}
           />
           <ToggleButtonGroup size="small" exclusive value={shownView} onChange={(_, v) => {
             if (!v) return;
@@ -334,7 +334,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
               <GridViewIcon fontSize="small" />
             </ToggleButton>
           </ToggleButtonGroup>
-          <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setToolsOpen(v => !v)} aria-expanded={toolsOpen} aria-controls="floor-tools" sx={{ minHeight: 44 }}>{tr('Görünüm ve filtreler', 'View and filters')}</Button>
+          <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setToolsOpen(v => !v)} aria-expanded={toolsOpen} aria-controls="floor-tools" sx={{ minHeight: 44, px: { xs: 1, sm: 1.75 }, '@media(max-width:359px)': { '& .MuiButton-startIcon': { display: 'none' } } }}>{tr('Görünüm ve filtreler', 'View and filters')}</Button>
           {settings.showOpenTickets && narrow && (
             <Button
               variant="contained"
@@ -352,7 +352,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             </Button>
           )}
         </Stack>
-        <Collapse in={toolsOpen}>
+        <Collapse in={toolsOpen} sx={{ flexShrink: 0 }}>
           <Box id="floor-tools" sx={{ px: 2, pb: 1 }}>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, mb: 1 }}>
           {handover && <FloorHandover {...handover} tickets={openTickets.map(row => row.ticket)} />}
@@ -390,7 +390,9 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
         )}
           </Box>
         </Collapse>
-        <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2, pb: 2 }}>
+        <Box sx={{ flex: 1, minHeight: 190, overflow: 'auto', px: 2, pb: 2,
+          // Small screens scroll the complete list with the filters, not a narrow nested viewport.
+          ...(shownView === 'list' && { '@media(max-width:599px), (max-height:600px)': { flex: 'none', overflow: 'visible' } }), }}>
           {!areas.length ? (
             <EmptyState>
               <Typography variant="h6" fontWeight={700}>
@@ -502,7 +504,7 @@ function AreaTab({ selected, onClick, label, count }: { selected: boolean; onCli
       role="tab"
       aria-selected={selected}
       onClick={onClick}
-      sx={{ flex: 'none', px: 1.75, minHeight: 44, borderRadius: '10px', fontWeight: 700, fontSize: 15, gap: 0.75, bgcolor: selected ? ds.button : ds.surface, color: selected ? ds.buttonText : ds.ink, border: `1px solid ${selected ? ds.button : ds.line2}`, ...ring }}
+      sx={{ flex: 'none', px: { xs: 1, sm: 1.75 }, minHeight: 44, borderRadius: '10px', fontWeight: 700, fontSize: { xs: 14, sm: 15 }, gap: 0.75, bgcolor: selected ? ds.button : ds.surface, color: selected ? ds.buttonText : ds.ink, border: `1px solid ${selected ? ds.button : ds.line2}`, ...ring }}
     >
       {label}
       {count > 0 && (

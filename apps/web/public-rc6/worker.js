@@ -4,7 +4,11 @@ const paths = new Set(FILES)
 const screens = new Set(['/','/satis','/satis/paket','/m/kurye'])
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(
-    FILES.map(path=>new Request(path,{cache:'reload',credentials:'omit'}))
+    // Reuse the page's immutable build assets instead of transferring them twice on install.
+    FILES.map(path=>new Request(path,{
+      cache:/^\/assets\/.+-[a-zA-Z0-9_-]{8}\.\w+$/.test(path)?'force-cache':'reload',
+      credentials:'omit',
+    }))
   )).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', event => {

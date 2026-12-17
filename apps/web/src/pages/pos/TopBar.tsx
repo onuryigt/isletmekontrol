@@ -124,11 +124,11 @@ export function TopBar({
         flexWrap: 'wrap', py: 0.5,
         '& > .pos-clock': { display: { xs: 'none', lg: 'block' } },
         '& > .pos-user': { display: { xs: 'none', md: 'flex' } },
-        '& > .pos-title': { flex: '1 1 112px' },
+        '& > .pos-title': { flex: { xs: '1 1 96px', sm: '1 1 112px' } },
         '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
         '& .pos-lock': { minWidth: 44, width: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& span:last-child': { display: 'none' } },
         '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', lg: 'flex' } },
-        '& .pos-status button': { border: 0, px: 0.75, '& > .MuiTypography-root:first-of-type': { display: { xs: 'none', md: 'inline' } } },
+        '& .pos-status button': { minWidth: 44, border: 0, px: 0.75, '& > .MuiTypography-root:first-of-type': { display: { xs: 'none', md: 'inline' } } },
       }}
     >
       {onFloor ? (
@@ -144,7 +144,7 @@ export function TopBar({
             <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && (trail ? ' › ' : ' / ')}{part}</span>)}
         </Typography>
       </Box>
-      {scanner && <Box sx={{ display: 'flex', '& button': { px: 1, minWidth: 44 } }}>{scanner}</Box>}
+      {scanner && <Box sx={{ display: 'flex', '& button': { px: 1, minWidth: 44, minHeight: 44 } }}>{scanner}</Box>}
       {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
       <Box className="pos-status" sx={{ minWidth: 0, maxWidth: '100%', display: 'flex' }}>
       {shell?.status ? <StatusIndicator status={shell.status} bridgeName={shell.bridgeName} internet={connection} /> : connection}

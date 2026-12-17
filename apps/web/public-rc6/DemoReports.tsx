@@ -96,7 +96,7 @@ export function DemoReports() {
       Şu anda {open} açık sipariş var. Kalan tutar {fmtMoney(outstanding)}.
     </Typography>}
     <Tabs aria-label="Satış ayrıntıları" value={view} onChange={(_, v: View) => setView(v)} variant="fullWidth"
-      sx={{ '& .MuiTab-root': { minWidth: 0, px: 0.25, fontSize: { xs: 13, sm: 15 } } }}>
+      sx={{ '& .MuiTab-root': { minWidth: 0, mr: 0, px: 0.25, fontSize: { xs: 13, sm: 15 } } }}>
       {(Object.keys(views) as View[]).map(k => <Tab key={k} value={k} label={views[k][0]} />)}
     </Tabs>
     {view === 'staff' && <Typography variant="body2">Satışı kapatan veya teslimatı tamamlayan personele göre</Typography>}

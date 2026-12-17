@@ -59,10 +59,10 @@ export function DemoModules(){
   if(locked)return null
   return <>
     {createPortal(<button onClick={()=>setPage('settings')}>Menü</button>,document.getElementById('modules')!)}
-    <Dialog fullScreen open={!!page} onClose={close} aria-label="Deneme kasası menüsü">
+    <Dialog fullScreen open={!!page} onClose={close} slotProps={{paper:{'aria-label':'Deneme kasası menüsü',sx:{'& .MuiButton-root':{minHeight:44}}}}}>
       <Stack direction="row" alignItems="center" sx={{p:1,flexWrap:'wrap','@media(max-width:480px)':{display:'grid',gridTemplateColumns:'repeat(4,1fr)','& button:first-of-type':{gridColumn:'1/-1'}},'& button':{minHeight:44,minWidth:0,px:{xs:1,sm:2},fontSize:{xs:13,sm:15}}}}>
         <Button color="inherit" sx={{mr:'auto'}} onClick={close}>← Kasa</Button>
-        {(Object.keys(sections) as Section[]).map(k=><Button key={k} aria-pressed={k===page} color={k===page?'primary':'inherit'}
+        {(Object.keys(sections) as Section[]).map(k=><Button key={k} aria-pressed={k===page} sx={k===page?{backgroundColor:'info.light',color:'info.main'}:undefined} color={k===page?'primary':'inherit'}
           onClick={()=>{if(page==='kitchen'||page==='links')refreshDemo();setPage(k)}}>{sections[k]}</Button>)}
       </Stack>
       <Divider/>

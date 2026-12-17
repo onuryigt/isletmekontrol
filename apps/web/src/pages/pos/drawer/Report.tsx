@@ -94,14 +94,16 @@ function useStaffSort<T>() {
 }
 
 function CashierPayments({ payments }: { payments: Stats['payments'] }) {
-  const rows = new Map<string, { name: string; count: number; amount: number; tip: number }>();
+  const rows = new Map<string | number, { name: string; count: number; amount: number; tip: number }>();
   for (const p of payments) {
     const name = p.takenByName || 'Belirtilmedi';
-    const row = rows.get(name) ?? { name, count: 0, amount: 0, tip: 0 };
+    // Eski Z raporlarında yalnız ad saklanıyor.
+    const key = p.cashierIndex ?? name;
+    const row = rows.get(key) ?? { name, count: 0, amount: 0, tip: 0 };
     row.count++;
     row.amount += p.amount;
     row.tip += p.tip;
-    rows.set(name, row);
+    rows.set(key, row);
   }
   if (!rows.size) return null;
   return <Box sx={{ mt: 2 }}>
@@ -111,8 +113,8 @@ function CashierPayments({ payments }: { payments: Stats['payments'] }) {
     </Typography>
     <table aria-label="Kasiyer tahsilatları">
       <thead><tr><th>Kasiyer</th><th>Ödeme</th><th>Tutar</th><th>Bahşiş</th></tr></thead>
-      <tbody>{[...rows.values()].sort((a,b) => b.amount - a.amount).map(r =>
-        <tr key={r.name}><td>{r.name}</td><td>{r.count}</td><td>{fmtMoney(r.amount)}</td><td>{fmtMoney(r.tip)}</td></tr>)}</tbody>
+      <tbody>{[...rows].sort(([,a],[,b]) => b.amount - a.amount).map(([key, r]) =>
+        <tr key={key}><td>{r.name}</td><td>{r.count}</td><td>{fmtMoney(r.amount)}</td><td>{fmtMoney(r.tip)}</td></tr>)}</tbody>
     </table>
   </Box>;
 }
@@ -142,6 +144,9 @@ export function Report({ data }: { data: Stats }) {
     <Box sx={wrap}>{(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
       <Button key={k} variant={key === k ? 'contained' : 'outlined'} onClick={() => setKey(k)}>{groups[k]}</Button>)}</Box>
     <Box sx={{ overflow: 'auto', '& table': { width: '100%', textAlign: 'left' }, '& td, & th': { p: 1, borderBottom: 1, borderColor: 'divider' } }}>
+      {key === 'staff' && data.duplicateStaffNames && <Typography variant="body2" color="text.secondary">
+        Aynı isimli çalışanların sıra numaraları bu rapora özeldir.
+      </Typography>}
       <table aria-label={groups[key]}><thead><tr>{key === 'staff' ? <>
           {summary.header('Oran','percent')}{summary.header('Personel','name')}{summary.header('Adet','quantity')}{summary.header('Tutar','total')}
         </> : <><th>Oran</th><th>{key === 'covers' ? 'Kişi başı ücret' : groups[key]}</th><th>{key === 'covers' ? 'Kişi' : 'Adet'}</th><th>Tutar</th></>}</tr></thead>

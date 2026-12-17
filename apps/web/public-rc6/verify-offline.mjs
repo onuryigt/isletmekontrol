@@ -18,7 +18,14 @@ test('Simgeler, başlatma adresi ve bağımsız pencere',()=>{
 test('İnternetsiz açılış için tüm kaynaklar var, POST ve API önbellek dışı',async()=>{
   const files=new Map(), events={},removed=[]
   const cache={
-    addAll:async requests=>{for(const req of requests)files.set(new URL(req.url).pathname,read(new URL(req.url).pathname))},
+    addAll:async requests=>{
+      for(const req of requests){
+        const path=new URL(req.url).pathname
+        if(path.endsWith('.js')||path.endsWith('.css'))assert.equal(req.cache,'force-cache')
+        if(!path.startsWith('/assets/'))assert.equal(req.cache,'reload')
+        files.set(path,read(path))
+      }
+    },
     match:async path=>files.get(path),
   }
   let takeover=false

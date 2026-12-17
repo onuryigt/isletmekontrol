@@ -33,6 +33,8 @@ import { PinScreen } from './PinScreen';
 import { classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { SalesKiosk } from './delivery/SalesKiosk';
+import { ClosingResult } from './drawer/Drawer';
+import type { Count } from './drawer/types';
 import { TerminalApp } from './TerminalApp';
 import { useSalesManifest } from './Handheld';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
@@ -64,6 +66,8 @@ export interface PosScreenProps {
 
 export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFactory, pinIterations, connectivity }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
+  const [closing, setClosing] = useState<Count>();
+  const dismissClosing = useCallback(() => setClosing(undefined), []);
   const [destination, setDestination] = useState<Destination>();
   const [session, setSession] = useState<StaffSession | null>(() => (readTerminalToken() ? readStaffSession() : null));
   const [home, setHome] = useState<TerminalHome | null>(null);
@@ -138,6 +142,12 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     lock(true);
     if (token && !deferred) void endSession(token, api.endSession, isNetwork, !rt.offline);
   }, [lock, api, isNetwork, rt]);
+  const onDayEnd = useCallback((data: Count) => {
+    // Gecikmiş sonuç, kilitlenen veya değişen personel oturumunu açmamalı.
+    if (!session || sessionRef.current !== session.sessionToken) return;
+    userLock();
+    setClosing(data);
+  }, [session, userLock]);
   const flushing = useRef<Promise<unknown> | null>(null);
   useEffect(() => {
     if (!deviceToken) return;
@@ -163,6 +173,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   }, [api, deviceToken, isNetwork, rt]);
 
   const unpair = useCallback(() => {
+    setClosing(undefined);
     clearSessionEnds();
     writeTerminalToken(null);
     writeStaffSession(null);
@@ -185,6 +196,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
           lock();
           return true;
         case 'module':
+          setClosing(undefined);
           setModuleError(err);
           return true;
         default:
@@ -272,6 +284,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
           /* Tarayıcı saklamaya izin vermedi. */
         }
       }
+      setClosing(undefined);
       writeStaffSession(s);
       sessionRef.current = s.sessionToken;
       rt.registerSession(s);
@@ -346,18 +359,20 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     } else screen = <LoadingScreen />;
   } else if (home.settings?.role === 'KIOSK') {
     return <SalesKiosk api={api.kiosk} />;
+  } else if (closing && !session) {
+    screen = <ClosingResult data={closing} dismiss={dismissClosing} />;
   } else if (!session) {
     screen = <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
   } else {
     const start = destination ?? (new URLSearchParams(window.location.search).get('ekran') === 'masalar' ? 'floor' : undefined);
-    screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} idleMs={idleMs} retryDelays={retryDelays} />;
+    screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onFatal} onLock={userLock} onDayEnd={onDayEnd} idleMs={idleMs} retryDelays={retryDelays} />;
   }
 
   return (
     <OfflineProvider rt={rt}>
       <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings.languages }}>
         {screen}
-        {deviceToken && home && <OfflineLayer login={loginOnline} />}
+        {deviceToken && home && !closing && <OfflineLayer login={loginOnline} />}
       </LanguageScope.Provider>
     </OfflineProvider>
   );

@@ -109,6 +109,38 @@ export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
   });
 }
 
+// Kimliği bulunmayan eski kayıtları aynı isimli üyelerle birleştirme.
+// Ekran ve CSV için tek raporda geçerli bir etiket üret, üyelik kimliğini dışarı verme.
+type StaffRef = { id?: string | null; name?: string | null; at: Date };
+function staffLabels(records: StaffRef[]) {
+  const keyOf = (r: StaffRef) => r.id ? 'member:' + r.id : 'legacy:' + (r.name?.trim() || '—');
+  const latest = new Map<string, StaffRef>();
+  for (const row of records) {
+    const key = keyOf(row);
+    const prev = latest.get(key);
+    if (!prev || (row.name?.trim() && (!prev.name?.trim() || row.at > prev.at))) latest.set(key, row);
+  }
+  const counts = new Map<string, number>();
+  for (const { name } of latest.values()) {
+    const label = name?.trim() || '—';
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const labels = new Map<string, { name: string; index: number }>();
+  const numbers = new Map<string, number>();
+  // Adı zaten “Ece · 1” olan bir kişi varsa bu etiketi başka birine verme.
+  for (const key of [...latest.keys()].sort()) {
+    const base = latest.get(key)!.name?.trim() || '—';
+    let name = base;
+    if (counts.get(base)! > 1) {
+      let n = numbers.get(base) ?? 0;
+      do { name = base + ' · ' + (++n); } while (counts.has(name));
+      numbers.set(base, n);
+    }
+    labels.set(key, { name, index: labels.size + 1 });
+  }
+  return { label: (row: StaffRef) => labels.get(keyOf(row))!, duplicateStaffNames: numbers.size > 0 };
+}
+
 export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter = {}) {
   const { from, to, site } = p;
   const branchId = site.id;
@@ -127,7 +159,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const payments = await tx.posTicketPayment.findMany({ where: { ticket: { branchId, terminalId }, status: { in: PAID_STATUSES }, takenByMembershipId: memberId,
     OR: [{ settledAt: range }, { settledAt: null, createdAt: range }] },
     select: { kind: true, name: true, amount: true, tip: true, bankName: true, tendered: true, change: true, source: true,
-      takenByName: true, createdAt: true, ticket: { select: { number: true, deliveries: { select: { shiftId: true } } } } }, orderBy: { createdAt: 'asc' } });
+      takenByName: true, takenByMembershipId: true, createdAt: true, ticket: { select: { number: true, deliveries: { select: { shiftId: true } } } } }, orderBy: { createdAt: 'asc' } });
   // Onaylanan iadeyi satışla aynı zaman aralığında say. Eski iade satış kaydı yoksa istek zamanını kullan.
   const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue }[]>(Prisma.sql`
     SELECT r.payments
@@ -144,16 +176,20 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     select: { amount: true, method: true } });
   const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId }, createdAt: range, terminalId, membershipId: memberId,
     type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
-    select: { type: true, payload: true, actorName: true, amount: true } });
+    select: { type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
+  const seller = (s: Sale) => ({ id: s.staffMembershipId ?? byId.get(s.externalId)?.openedByMembershipId, name: s.staffName, at: s.soldAt });
+  const actor = (e: typeof events[number]) => ({ id: e.membershipId, name: e.actorName, at: e.createdAt });
+  const cashier = (p: typeof payments[number]) => ({ id: p.takenByMembershipId, name: p.takenByName, at: p.createdAt });
+  const { label, duplicateStaffNames } = staffLabels([...completed.map(seller), ...events.map(actor), ...payments.map(cashier)]);
   const operations = events.map(e => {
     const data = (e.payload ?? {}) as Record<string, unknown>;
-    return { type: e.type, staff: e.actorName, name: String(data.name ?? ''), reason: String(data.reason ?? '—'), quantity: Number(data.quantity ?? 1),
+    return { type: e.type, staff: label(actor(e)).name, name: String(data.name ?? ''), reason: String(data.reason ?? '—'), quantity: Number(data.quantity ?? 1),
       total: e.amount ?? 0, cost: typeof data.cost === 'number' ? data.cost : null };
   });
   for (const sale of completed) {
     const notes = (byId.get(sale.externalId)?.promoNotes ?? []) as unknown as PromoNote[];
     for (const n of notes.filter(n => n.applied)) operations.push({
-      type: 'APPLY_PROMOTION', staff: sale.staffName ?? '—', name: n.name, quantity: n.quantity ?? 1,
+      type: 'APPLY_PROMOTION', staff: label(seller(sale)).name, name: n.name, quantity: n.quantity ?? 1,
       total: n.amount, reason: n.mode === 'COUPON' ? 'Kupon' : 'Kampanya', cost: null,
     });
   }
@@ -180,20 +216,21 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const kg = Math.round(sum(items, i => i.productKey && weighed.has(i.productKey) ? Number(i.quantity) : 0) * 1000) / 1000;
   const covers = completed.filter(s => byId.get(s.externalId)?.serviceChargeType === 'PER_GUEST' && s.serviceCharge > 0);
   const hourly = (s: Sale) => String(Math.floor(localClock(s.soldAt, site.tz).minute / 60)).padStart(2, '0') + ':00';
-  const staffRows = new Map<string, { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number }>();
-  const staffRow = (name: string) => {
-    if (!staffRows.has(name)) staffRows.set(name,{ name, receipts: 0, items: 0, total: 0, treat: 0, discount: 0, waste: 0 });
-    return staffRows.get(name)!;
+  const staffRows = new Map<number, { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number }>();
+  const staffRow = (person: StaffRef) => {
+    const { name, index } = label(person);
+    if (!staffRows.has(index)) staffRows.set(index,{ name, receipts: 0, items: 0, total: 0, treat: 0, discount: 0, waste: 0 });
+    return staffRows.get(index)!;
   };
   for (const sale of completed) {
-    const row = staffRow(sale.staffName ?? '—');
+    const row = staffRow(seller(sale));
     row.receipts++;
     row.total += net(sale);
     row.items += sum(sale.items, i => Number(i.quantity));
     row.treat += sale.treatTotal;
     row.discount += sale.discountTotal;
   }
-  for (const o of operations) if (o.type === 'WASTE_LINE') staffRow(o.staff ?? '—').waste += o.total;
+  for (const e of events) if (e.type === 'WASTE_LINE') staffRow(actor(e)).waste += e.amount ?? 0;
   const staffDetail = [...staffRows.values()].map(r => ({ ...r, items: Math.round(1000*r.items)/1000,
     average: r.receipts ? Math.round(r.total/r.receipts) : 0, perReceipt: r.receipts ? Math.round(100*r.items/r.receipts)/100 : 0 }));
   const coverHours = group(completed.filter(s => s.guestCount).map(s => ({ name: hourly(s), total: net(s), quantity: s.guestCount! })))
@@ -202,12 +239,12 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     .map(s => ({ name: s.tableName!, total: +s.closedAt! - +s.openedAt! })))
     .map(r => ({ name: r.name, minutes: Math.round(r.total / r.quantity / 60000) }));
   const stats = {
-    staffDetail, coverHours, seating, tableMinutes: control.tableMinutes,
-    day: p.day, from, to, timezone: site.tz, cards, kg, open, revenue, receiptTotal: receiptTotal(rows), receipts: completed.length,
+    staffDetail, duplicateStaffNames, coverHours, seating, tableMinutes: control.tableMinutes,
+    day: p.day, from, to, timezone: site.tz, cards, kg, open: open.map(({ memberId: _member, ...ticket }) => ticket), revenue, receiptTotal: receiptTotal(rows), receipts: completed.length,
     average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
     categories: group(items.map(i => ({ name: i.category ?? 'Kategorisiz', quantity: Number(i.quantity), total: i.total }))),
     methods: group(payments.map(t => ({ name: t.name, total: t.amount }))),
-    staff: group(completed.map(s => ({ name: s.staffName ?? '—', total: net(s) }))),
+    staff: group(staffDetail.filter(r => r.receipts).map(r => ({ name: r.name, total: r.total, quantity: r.receipts }))),
     hours: group(completed.map(s => ({ name: hourly(s), total: net(s) }))).sort((a, b) => a.name.localeCompare(b.name)),
     platforms: group(completed.filter(s => s.orderType === 'DELIVERY' || byId.get(s.externalId)?.deliveries.length).map(s => ({ name: channel(s), total: net(s) }))),
     channels: group(completed.map(s => ({ name: channel(s), total: net(s) }))),
@@ -215,8 +252,12 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     covers: group(covers.map(s => ({ name: String(byId.get(s.externalId)?.serviceChargeValue ?? 0), quantity: s.guestCount ?? 0, total: s.serviceCharge }))),
     waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
     reasons: group(operations.map(o => ({ ...o, name: o.reason }))),
-    operations, payments: payments.map(({ ticket, ...p }) => ({ ...p, ticket: { number: ticket.number },
-      courierShift: ticket.deliveries.some(d => !!d.shiftId) })), collections, refunds,
+    operations, payments: payments.map(payment => {
+      const { ticket, takenByMembershipId: _id, ...rest } = payment;
+      const person = label(cashier(payment));
+      return { ...rest, cashierIndex: person.index, takenByName: person.name, ticket: { number: ticket.number },
+        courierShift: ticket.deliveries.some(d => !!d.shiftId) };
+    }), collections, refunds,
   };
   return { stats, control, rows };
 }
