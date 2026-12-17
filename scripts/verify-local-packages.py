@@ -14,6 +14,7 @@ import argparse, hashlib, os, time
 parser = argparse.ArgumentParser()
 for name in ('mac', 'windows', 'runtime', 'postgres'):
     parser.add_argument('--'+name, type=Path, required=True)
+parser.add_argument('--alternate-register-ports',action='store_true',help='Use 36190–36192 in the temporary test copy only')
 args = parser.parse_args()
 repo = Path(__file__).resolve().parents[1]
 head = check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).strip()
@@ -33,6 +34,12 @@ def check_app(root, firma):
     marker = b'Firma denemesi' if firma else b'Deneme Kasa Sorumlusu'
     script = 'pos-field-acceptance.cjs' if firma else 'pos-acceptance.cjs'
     (root/'scripts'/script).write_bytes((repo/'scripts'/script).read_bytes())
+    if not firma and args.alternate_register_ports:
+        print('Register test only: remapping loopback ports 34190–34192 to 36190–36192',flush=True)
+        port = 36190
+        for filename in (script,'pos-mac.mjs','pos-preview.mjs','pos-demo.mjs'):
+            path = root/'scripts'/filename
+            path.write_bytes(path.read_bytes().replace(b'3419', b'3619'))
     env = {k:os.environ[k] for k in ('HOME','PATH','LANG','TMPDIR') if k in os.environ}
     env.update(POS_MAC_DEMO='1', POS_DEMO='local', NODE_ENV='development')
     for attempt in range(2):
@@ -55,9 +62,19 @@ def check_app(root, firma):
                 else:
                     first=current
                     run(['node','scripts/'+script],cwd=root,check=True,timeout=180,
-                        env=dict(env, FIELD_DISPOSABLE='1', NODE_PATH=str(repo/'node_modules'),
+                        env=dict(env, FIELD_DISPOSABLE='1', NODE_PATH=os.pathsep.join(filter(None,[str(repo/'node_modules'),os.environ.get('NODE_PATH')])),
                                  CHROMIUM_PATH=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium')))
+            except Exception:
+                # Keep raw local logs private. They can contain synthetic credentials.
+                for path in [root/'startup.log', data.parent/'kasa.log', data.parent/'postgres.log']:
+                    if path.is_file():
+                        import tempfile
+                        with tempfile.NamedTemporaryFile(prefix='pos-diagnostic-',delete=False) as output:
+                            output.write(path.read_bytes())
+                            print(path.name, output.name,flush=True)
+                raise
             finally:
+                stopping = proc.poll() is None
                 proc.terminate()
                 try:
                     proc.wait(timeout=20)
@@ -65,7 +82,7 @@ def check_app(root, firma):
                     proc.kill()
                     proc.wait()
                     raise
-                assert proc.returncode==0, 'Unclean local shutdown'
+                if stopping: assert proc.returncode==0, 'Unclean local shutdown'
     print(script, 'restart and origin checks passed',flush=True)
 
 with ZipFile(args.mac) as mac, ZipFile(args.windows) as win:

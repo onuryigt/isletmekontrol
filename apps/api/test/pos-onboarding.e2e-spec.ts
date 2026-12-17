@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
@@ -16,7 +17,14 @@ describe('İlk kurulum ve eski kasa aktarımı', () => {
   it('şube yalıtımı, onay ve bir kez ürün kaydı, QR açıklaması', async () => {
     const path = '/pos/onboarding/' + a.branchId;
     await b.api.get(path + '/ai').expect(404);
-    await a.api.get(path + '/ai').expect(200,{enabled:false});
+    const status = await a.api.get(path + '/ai').expect(200);
+    expect(status.body).toEqual({
+      enabled: false, demo: false, reason: 'Yapay zekâ asistanı modülü kapalı.', balance: 0, low: false,
+      period: expect.stringMatching(/^\d{4}-\d{2}$/), memberRemaining: null, reserved: 0, models: [],
+    });
+    await a.api.post(path + '/ai/guide').send({
+      consent: true, requestId: randomUUID(), model: 'gpt-4.1-mini', expectedCredits: 1,
+    }).expect(403);
     const row = { name:'Kaşarlı pide', description:'Kaşar ve tereyağı', category:'Pideler', price:22050, taxRateBp:1000 };
     const body = { confirmed:true, items:[row] };
     await a.api.post(path+'/apply').send({...body,confirmed:false}).expect(400);
