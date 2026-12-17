@@ -2,6 +2,7 @@ import {
   Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent,
   DialogTitle, FormControlLabel, Stack, Typography,
 } from '@mui/material';
+import { TgoStage } from './TgoStage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
@@ -12,7 +13,7 @@ import { useSession } from '../../../lib/session';
 
 const accessGuide: Record<string,string> = {
   TRENDYOL: 'Trendyol Go Yemek için 0850 210 75 55 üzerinden test hesabı ve çıkış IP yetkisi talep edin. Yalnızca test mağazasını kullanın.',
-  GETIR: 'GetirYemek başvuruları Uber Eats Trendyol Go’ya yönlendiriliyor. Test mağazası ile GetirYemek kanal kimliğinin eşleştiğini ayrıca doğrulayın.',
+  GETIR: 'Uber Eats Trendyol Go test mağazasında GetirYemek için Galaxy uygulamasını seçin. Kanal kimliğini doğrulayın.',
   YEMEKSEPETI: 'Türkiye restoran entegrasyon ekibinden test restoranı ile POS üzerinden kabul ve ret yetkisi isteyin. Market siparişi testi bu adım için yeterli olmaz.',
   MIGROS: 'Migros Yemek entegrasyon ekibinden test restoranı ve onay senaryoları isteyin. Herkese açık bir deneme ortamı doğrulanmadı.',
 };
@@ -20,7 +21,7 @@ const labels = { pending: 'Bekliyor', unused: 'Kullanılmıyor', passed: 'Başar
 type Status = keyof typeof labels;
 type Action = 'run' | 'stagePassed' | 'stageFailed' | 'reset';
 type Channel = {
-  platform: string; label: string; enabled: boolean; revision: number;
+  tgoConfigured?:boolean; platform: string; label: string; enabled: boolean; revision: number;
   checks: { key: string; title: string; passed: boolean }[];
   localAt: string | null; stage: Exclude<Status, 'unused'>; stageAt: string | null;
   field: Status; fieldAt: string | null;
@@ -81,7 +82,9 @@ function Lab({ branch }: Props) {
 
   const channels = report.channels;
   const row = channels.find(c => c.platform === platform) ?? channels[0];
-  const passed = localPassed(row);
+  const outdated = ['GETIR','TRENDYOL'].includes(row.platform) && !!row.localAt && row.tgoConfigured!==undefined &&
+    !row.checks.some(c=>c.key==='tgo_package');
+  const passed = !outdated && localPassed(row);
   const stageAction = prompt?.action === 'stagePassed' || prompt?.action === 'stageFailed';
   const hasResults = !!row.localAt || row.stage !== 'pending' || row.field !== 'pending';
   const close = () => { ask(null); check(false); };
@@ -140,7 +143,8 @@ function Lab({ branch }: Props) {
     {busy && <Typography role="status">Sonuç kaydediliyor…</Typography>}
     <Stack divider={<Box sx={{ borderBottom: 1, borderColor: 'divider' }} />} spacing={1.5} sx={{ mt: 1.5 }}>
       <Stack gap={1} alignItems="flex-start">
-        <Result title="1. Yerel test" status={!row.localAt ? 'pending' : passed ? 'passed' : 'failed'} at={row.localAt} />
+        <Result title="1. Yerel test" status={!row.localAt || outdated ? 'pending' : passed ? 'passed' : 'failed'} at={row.localAt} />
+        {outdated && <Alert severity="warning">Paket kontrolleri güncellendi. Yeni deneme için yerel testi tekrarlayın.</Alert>}
         {row.localAt && <Box sx={{ display: 'grid', width: '100%', gap: .5, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}>
           {row.checks.map(item => <Typography key={item.key} variant="body2" color={item.passed ? 'text.primary' : 'error.main'}>
             {item.passed ? 'Geçti' : 'Kaldı'} · {item.title}
@@ -164,9 +168,12 @@ function Lab({ branch }: Props) {
           <Typography variant="body2" sx={{mt:1}}>
             Test mağazasında ürün, not ve tutarı karşılaştırın. Kabul, ret ve iptali ayrı siparişlerde deneyin.
             Aynı bildirim tekrarlanınca ikinci adisyon açılmadığını ve teslim durumunun sağlayıcıya döndüğünü doğrulayın.
-            Bu ekran resmî ortama bağlanmaz. Canlı anahtar veya müşteri bilgisi kullanmayın.
+            Test paketi sorgusu yalnızca yetkili test mağazasından okuma yapar. Canlı anahtar veya müşteri bilgisi kullanmayın.
           </Typography>
         </details>
+        {passed && !view && (row.platform==='GETIR'||row.platform==='TRENDYOL') &&
+          <TgoStage key={[branch.id,row.platform,row.revision].join(':')} branchId={branch.id} platform={row.platform}
+            revision={row.revision} configured={row.tgoConfigured===true}/>}
         {!view && passed && <Stack direction="row" gap={1} flexWrap="wrap">
           <Button variant="outlined" disabled={disabled || row.stage === 'passed'} onClick={() => ask({ action: 'stagePassed', channel: row })}>Başarılı bildir</Button>
           <Button variant="outlined" color="error" disabled={disabled || row.stage === 'failed'} onClick={() => ask({ action: 'stageFailed', channel: row })}>Sorun bildir</Button>

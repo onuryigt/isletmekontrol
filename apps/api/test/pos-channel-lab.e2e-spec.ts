@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { exampleTgoPackage } from '../src/pos/delivery/tgo-package';
 import { PrismaService } from '../src/db/prisma.service';
 import { createTestApp } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
@@ -175,5 +176,30 @@ describe('Yemek kanalları test merkezi', () => {
     });
     expect(counts).toEqual([0, 0, 0, 0]);
     expect(a.drivers.actions).toEqual([]);
+  });
+
+  it('test mağazasından tek paket okur, başka hesaba veya satışa taşımaz ve onay vermez', async () => {
+    const path=lab(a.branchId)+'/tgo-read';
+    const local=await save(await current('TRENDYOL'),'run');
+    const pkg=exampleTgoPackage('153');
+    const dto={platform:'TRENDYOL',revision:local.revision,packageId:pkg.id};
+    const savedEnv=process.env;
+    try {
+      process.env={...savedEnv,NODE_ENV:'test',POS_MAC_DEMO:'0',POS_DEMO:'',TGO_STAGE_READ:'1',TGO_STAGE_BINDINGS:JSON.stringify([{
+        accountId:a.accountId,branchId:a.branchId,storeId:'153',supplierId:'15',agent:'PosLab',
+        key:'stage-only',secret:'fake',executor:'test@example.invalid'}])};
+      await b.api.post(path).send(dto).expect(404);
+      await a.api.post(path).send({...dto,packageId:'../'}).expect(400);
+      await a.api.post(path).send({...dto,revision:local.revision+1}).expect(409);
+      expect(network).not.toHaveBeenCalled();
+      network.mockResolvedValueOnce(Response.json({...pkg,appName:'TrendyolGo',supplierId:15}));
+      const result=await a.api.post(path).send(dto).expect('Cache-Control','no-store').expect(200);
+      expect(result.body).toEqual({platform:'TRENDYOL',branchId:a.branchId,revision:local.revision,
+        total:25050,units:2,payment:'ONLINE',courier:'PLATFORM',status:'Created'});
+      expect(network).toHaveBeenCalledTimes(1);
+      network.mockClear();
+      const now=await current('TRENDYOL');
+      expect(now).toMatchObject({stage:'pending',field:'pending',revision:local.revision});
+    } finally { process.env=savedEnv; }
   });
 });

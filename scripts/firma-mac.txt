@@ -44,5 +44,5 @@ Entegrasyon test merkezi · Firma denemesi
 Oturum açtıktan sonra aynı tarayıcıda şu sayfaya gidin
 http://127.0.0.1:35190/panel/satis-ekrani/kurulum?adim=prova
 Entegrasyon test merkezi bölümünde kanalı seçip Yerel testi çalıştır'a basın.
-Sekiz kontrolü inceleyin. Bu denemede resmî test ve saha testini beklemede
+Kanala göre 8 veya 12 kontrolü inceleyin. Bu denemede resmî test ve saha testini beklemede
 bırakın. Destek görünümü için Hesaplar → Deneme Lokantası → Kasa raporunu getir.

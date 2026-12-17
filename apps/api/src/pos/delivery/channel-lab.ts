@@ -1,3 +1,6 @@
+import { buildTgoSample } from './tgo-sample';
+import { planTgoAction } from './tgo-actions';
+import { exampleTgoPackage, parseTgoPackage } from './tgo-package';
 import { strict as assert } from 'node:assert';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { assertSameOrder, marketplaces } from './bridge';
@@ -92,6 +95,36 @@ export async function runChannelLab(platform: string): Promise<Check[]> {
   await check('retry', 'Aynı siparişin tekrarını doğrulama', ({ receipt }) => {
     assertSameOrder(receipt, { ...receipt });
   });
+  if (platform==='GETIR' || platform==='TRENDYOL') {
+    const storeId='153';
+    const example=()=>exampleTgoPackage(storeId);
+    await check('tgo_source','Test siparişinde uygulama ve mağaza seçimi',()=>{
+      const draft=buildTgoSample({platform,storeId,supplierId:'100',productId:'101',price:12525});
+      assert.equal(draft.appName,platform==='GETIR'?'Galaxy':'TrendyolGo');
+      assert.equal(draft.store.storeId,153);
+      assert.equal(draft.lines[0].quantity,1);
+    });
+    await check('tgo_package','Paket adedi, kuruş tutarı ve çevrim içi ödeme',()=>{
+      const order=parseTgoPackage(example(),storeId);
+      assert.equal(order.total,25050);
+      assert.equal(order.payment,'ONLINE');
+      assert.equal(order.lines[0].quantity,2);
+      assert.throws(()=>parseTgoPackage(example(),'154'),BadRequestException);
+    });
+    await check('tgo_action','Kabul ve hazır bildirimlerinin sırası',()=>{
+      const order=parseTgoPackage(example(),storeId);
+      assert.ok(order.courier==='PLATFORM');
+      const a={id:order.id,status:order.status,courier:order.courier};
+      assert.equal(planTgoAction(a,'approve',15).path,'/packages/picked');
+      assert.throws(()=>planTgoAction(a,'prepared'),BadRequestException);
+      assert.equal(planTgoAction({...a,status:'Picking'},'prepared').path,'/packages/invoiced');
+    });
+    await check('tgo_courier','Platform kuryesi için elle teslimi engelleme',()=>{
+      const order=parseTgoPackage(example(),storeId);
+      assert.throws(()=>planTgoAction({id:order.id,status:'Shipped',courier:'PLATFORM'},'deliver'),BadRequestException);
+      assert.equal(planTgoAction({id:order.id,status:'Shipped',courier:'OWN'},'deliver').path,'/packages/'+order.id+'/manual-delivered');
+    });
+  }
   await check('conflict', 'Değişen sepet, tutar veya mağazayı engelleme', ({ receipt }) => {
     for (const patch of [{ fingerprint: 'b'.repeat(64) }, { total: 24001 }, { remoteBranch: 'OTHER' }]) {
       assert.throws(() => assertSameOrder(receipt, { ...receipt, ...patch }), ConflictException);

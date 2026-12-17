@@ -11,7 +11,8 @@ describe('Pazaryeri yerel sipariş provası', () => {
     const [first, second] = await Promise.all([runChannelLab(platform), runChannelLab(platform)]);
     expect(network).not.toHaveBeenCalled();
     expect(first).toEqual(second);
-    expect(first.map(row => row.key)).toEqual(['mapping', 'unknown_code', 'approve', 'reject', 'cancel', 'delivery', 'retry', 'conflict']);
+    expect(first.map(row => row.key)).toEqual(['mapping', 'unknown_code', 'approve', 'reject', 'cancel', 'delivery', 'retry',
+      ...(['GETIR','TRENDYOL'].includes(platform)?['tgo_source','tgo_package','tgo_action','tgo_courier']:[]), 'conflict']);
     for (const row of first) expect(row).toEqual({ key: expect.any(String), title: expect.any(String), passed: true });
   });
 

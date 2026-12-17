@@ -50,13 +50,13 @@ async function run() {
       const report = await response.json();
       assert.equal(report.branchId,a.branchId);
       const row = report.channels.find(c=>c.platform===response.request().postDataJSON().platform);
-      assert(row.checks.length===8 && row.checks.every(c=>c.passed));
+      assert(row.checks.length===(['GETIR','TRENDYOL'].includes(row.platform)?12:8) && row.checks.every(c=>c.passed));
       assert(row.stage==='pending' && row.field==='pending' && !row.enabled);
       seen.add(row.platform);
       await button('Yeniden çalıştır').waitFor();
     }
     assert.equal(seen.size,4);
-    console.log('Dört kanalda 32 yerel kontrol geçti, resmî test ve saha onayları bekliyor');
+    console.log('Dört kanalda 40 yerel kontrol geçti, resmî test ve saha onayları bekliyor');
     for(const width of [390,1024,1366]){
       await page.setViewportSize({width,height:820});
       await page.waitForTimeout(350);
@@ -126,7 +126,8 @@ async function run() {
     await button('Kasa raporunu getir').click();
     await page.getByText('Başarısız · 1',{exact:true}).waitFor();
     await page.getByText(/Kasayı yeniden açınca/).first().waitFor();
-    await page.getByText('Yerel kontrol · 8/8 geçti',{exact:true}).nth(3).waitFor();
+    await page.getByText('Yerel kontrol · 8/8 geçti',{exact:true}).nth(1).waitFor();
+    await page.getByText('Yerel kontrol · 12/12 geçti',{exact:true}).nth(1).waitFor();
     assert.deepEqual(errors,[]);
     console.log('Şube sonucu yetkili firma ekranında doğrulandı');
   } catch(e) {

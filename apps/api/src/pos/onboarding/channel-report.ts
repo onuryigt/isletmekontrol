@@ -6,6 +6,7 @@ import type { Tx } from '../../db/prisma.service';
 import { marketplaces } from '../delivery/bridge';
 import { runChannelLab } from '../delivery/channel-lab';
 import { adminScope, invalidateField, settings } from '../delivery/settings';
+import { hasTgoStage } from '../delivery/tgo-stage';
 import { LABELS } from '../delivery/workflow';
 import { fieldReport } from './field-report';
 
@@ -36,7 +37,7 @@ export async function channelReport(tx:Tx, access:Access, id:string, decision?:C
       throw new ConflictException('Test sonucu değişti. Son durumu yenileyin.');
     const stage = action==='stagePassed' ? 'passed' : action==='stageFailed' ? 'failed' : 'pending';
     const checks = action==='run' ? await runChannelLab(platform) : action==='reset' ? [] : current?.checks ?? [];
-    if (stage!=='pending' && (!current?.localAt || !checks.length || !checks.every(c=>c.passed)))
+    if (stage!=='pending' && ((['GETIR','TRENDYOL'].includes(platform) && !checks.some(c=>c.key==='tgo_package')) || !current?.localAt || !checks.length || !checks.every(c=>c.passed)))
       throw new BadRequestException('Önce bu kanalın yerel kontrollerini tamamlayın.');
     const localAt = action==='run' ? new Date() : action==='reset' ? null : current!.localAt;
     const stageAt = stage==='pending' ? null : new Date();
@@ -50,11 +51,12 @@ export async function channelReport(tx:Tx, access:Access, id:string, decision?:C
       meta:{platform,action,revision:next.revision,failed:checks.filter(c=>!c.passed).map(c=>c.key)}});
     saved.set(platform,next);
   }
+  const configured = hasTgoStage(scope);
   const fields = await fieldReport(tx,accountId,branchId);
   return {branchId,channels:marketplaces.map(platform=>{
     const r = saved.get(platform);
     const f = fields.find(row=>row.key===platform);
-    return {platform,label:platform==='GETIR'?'GetirYemek':LABELS[platform],enabled:!!cfg.platforms[platform]?.enabled,
+    return {platform,tgoConfigured:configured && (platform==='GETIR'||platform==='TRENDYOL'),label:platform==='GETIR'?'GetirYemek':LABELS[platform],enabled:!!cfg.platforms[platform]?.enabled,
       revision:r?.revision??0,checks:r?.checks??[],localAt:r?.localAt??null,stage:r?.stage??'pending',
       stageAt:r?.stageAt??null,field:f?.status??'pending',fieldAt:f?.checkedAt??null};
   })};

@@ -1,6 +1,8 @@
 import { ChannelDecision, channelReport } from './channel-report';
 import { FieldDecision, fieldReport, recordField } from './field-report';
-import { Body, Put, Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
+import { RateLimit } from '../../common/rate-limit';
+import { readTgoStage, TgoRead } from '../delivery/tgo-stage';
+import { Body, Put, Post, HttpCode, BadRequestException, ConflictException, Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { effectiveAccountState } from '../../billing/account-state';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
@@ -170,6 +172,25 @@ export class ReadinessController {
   @Header('Cache-Control', 'no-store')
   testChannel(@CurrentAccess() access: Access, @Param('branchId', new ParseUUIDPipe()) id: string, @Body() body: ChannelDecision) {
     return this.db.run(access, tx => channelReport(tx,access,id,body));
+  }
+
+  @Post('channel-lab/tgo-read')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RateLimit({name:'tgo-test-read',limit:6,windowSec:60,by:['user']})
+  async readTestPackage(@CurrentAccess() access:Access, @Param('branchId',new ParseUUIDPipe()) id:string, @Body() body:TgoRead) {
+    const verify = () => this.db.run(access, async tx => {
+      const report = await channelReport(tx,access,id);
+      const channel = report.channels.find(c=>c.platform===body.platform);
+      if (!channel || channel.revision!==body.revision) throw new ConflictException('Test sonucunu yenileyin.');
+      if (!channel.localAt || !channel.checks.some(c=>c.key==='tgo_package') || !channel.checks.every(c=>c.passed))
+        throw new BadRequestException('Önce güncel yerel kontrolleri tamamlayın.');
+      return {accountId:access.accountId,branchId:report.branchId};
+    });
+    // Do not keep a transaction or branch lock open during network I/O.
+    const result = await readTgoStage(await verify(),body);
+    await verify();
+    return result;
   }
 
   @Get('field')
