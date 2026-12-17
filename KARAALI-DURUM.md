@@ -4,7 +4,7 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [dc1ed5f değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/dc1ed5f) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Kod ve otomasyon | [cf1fa84 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/cf1fa84) | Dört yerel yemek kanalı ve mutfak testleri geçti |
 | Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 611a834 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
@@ -19,6 +19,12 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Resmî test erişimi · cf1fa84
+
+- [Sağlayıcının erişim belgesi](https://developers.tgoapps.com/docs/canli-test-ortam-bilgileri/index.html) ağ çıkış IP yetkilendirmesini ve ayrı test hesabını gerektiriyor. Statik IP yetkilendirmesi yapılamadığı belirtiliyor. [Başvuru taslağını](docs/tgo-test.md#satıcı-destek-bildirimi-taslağı) güncelledik. Bildirim gönderilmedi.
+- Test API’si 503 döndürürse panel ağ çıkış IP izninin doğrulanmasını öneriyor. Bu düzeltme için 124 API ve 52 panel testi geçti. Gerçek sağlayıcı çağrısı yapılmadı.
+- Test alan adının ana sayfası HTTP 200 döndürdü. Sunucudaki sürüm ve ağ çıkış adresi doğrulanamadı. Hostinger yönetim oturumu açık değil. Test dalından dağıtım yapılmadı. GoPOS aktarımı bekliyor.
 
 ### Yetkili test sunucusunda sipariş numarasıyla sorgu · dc1ed5f
 
