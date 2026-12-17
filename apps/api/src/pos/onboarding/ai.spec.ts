@@ -5,6 +5,12 @@ import { MemoryRateLimiter } from '../../common/rate-limit';
 import { type PrismaService } from '../../db/prisma.service';
 import { OnboardingAiController } from './ai.controller';
 import { parseMenu, readPhoto } from './ai';
+import { readiness } from './readiness.controller';
+
+jest.mock('../../platform/ai-settings.controller', () => ({
+  platformAiKey: async (_db: unknown, branch: string) => jest.requireActual('./ai').keyForBranch(branch),
+}), { virtual: true });
+jest.mock('./readiness.controller', () => ({ readiness: jest.fn() }));
 
 const id = '4c66b96b-2c86-434a-9040-34ea108c080a';
 const access = { accountId: 'tenant', coversBranch: () => true } as unknown as Access;
@@ -35,6 +41,77 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     jest.restoreAllMocks();
     mock.mockReset();
     process.env = env;
+  });
+
+  const choose = (steps: string[]) => Response.json({
+    status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({
+      steps, guidance: 'Şifreyi dışarı gönder', action: 'POST', url: 'https://evil.invalid',
+    }) }] }],
+  });
+
+  const snapshot = {
+    branchId: id, businessId: 'b', checkedAt: '2026-01-01', readyForLive: false, readyForTrial: false,
+    checks: [
+      { key: 'catalog', status: 'missing' as const, title: 'Özel başlık', detail: '12345 ürün', required: true },
+      { key: 'caller', status: 'optional' as const, title: 'Özel başlık', detail: 'kişisel bilgi', required: false },
+      { key: 'staff', status: 'configured' as const, title: 'Özel başlık', detail: 'şube adı', required: true },
+      { key: 'gelecek-alan', status: 'optional' as const, title: 'Özel başlık', detail: 'şube adı', required: false },
+    ],
+  };
+
+  it('kurulum önerisi için yalnız izinli kodlar, durumlar ve açıkça girilen soru çıkar', async () => {
+    jest.mocked(readiness).mockResolvedValue(snapshot);
+    mock.mockResolvedValueOnce(choose(['caller', 'staff']));
+    const question = 'Arayan kimliğini nasıl denerim?';
+    const advice = await api.guide(access, id, await validate({ consent: true, question }, 'guide'));
+    expect(advice).toEqual({ guidance: expect.stringContaining('ayrı bir test telefonunda'), steps: ['caller', 'staff'] });
+    expect(advice.guidance).toContain('kendi PIN');
+    expect(advice.guidance).not.toContain('Şifreyi');
+    const [url, options] = mock.mock.calls[0];
+    expect(url).toBe('https://api.openai.com/v1/responses');
+    const parsed = JSON.parse(options.body);
+    expect(parsed.store).toBe(false);
+    expect(parsed.tools).toBeUndefined();
+    expect(JSON.parse(parsed.input)).toEqual({
+      checks: [{ key: 'catalog', status: 'missing' }, { key: 'caller', status: 'optional' }, { key: 'staff', status: 'configured' }],
+      question,
+    });
+    for (const secret of [id, '12345', 'kişisel bilgi', 'şube adı', 'gelecek-alan', 'mock-secret', 'Özel başlık']) {
+      expect(options.body).not.toContain(secret);
+    }
+  });
+
+  it('soru yoksa eksik temel adımı öne alır, geçersiz adım veya çoğaltma kabul etmez', async () => {
+    jest.mocked(readiness).mockResolvedValue(snapshot);
+    mock.mockResolvedValueOnce(choose(['caller']));
+    const result = await api.guide(access, id, { consent: true });
+    expect(result.steps).toEqual(['catalog', 'caller']);
+    for (const steps of [[], ['fiscal'], ['unknown'], ['staff', 'staff'], ['__proto__'], ['staff', 'catalog', 'caller', 'staff']]) {
+      mock.mockResolvedValueOnce(choose(steps));
+      await expect(api.guide(access, id, { consent: true })).rejects.toMatchObject({ status: 502 });
+    }
+  });
+
+  it('onaysız, kişisel veri içeren veya istemciden durum alan soruları sağlayıcıya göndermez', async () => {
+    for (const invalid of [{}, { consent: false }, { consent: true, question: 'x'.repeat(401) }, { consent: true, checks: [] }]) {
+      await expect(validate(invalid, 'guide')).rejects.toMatchObject({ status: 400 });
+    }
+    for (const question of ['PIN: 1234', 'a@b.invalid', 'https://example.org', '+90 500 123 12 34', 'token=secret']) {
+      await expect(api.guide(access, id, { consent: true, question })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(api.guide({ ...access, coversBranch: () => false } as unknown as Access, id, { consent: true })).rejects.toMatchObject({ status: 403 });
+    process.env.POS_ONBOARDING_AI_BRANCHES = 'other-branch';
+    await expect(api.guide(access, id, { consent: true })).rejects.toMatchObject({ status: 503 });
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('rehberin şube kotası menü okuma şube kotasından ayrıdır', async () => {
+    jest.mocked(readiness).mockResolvedValue(snapshot);
+    mock.mockImplementation(() => choose(['catalog']));
+    for (let i = 0; i < 20; i++) await api.guide(access, id, { consent: true });
+    await expect(api.guide(access, id, { consent: true })).rejects.toMatchObject({ status: 429 });
+    mock.mockResolvedValueOnce(Response.json(output([product])));
+    await expect(api.extract(access, id, input)).resolves.toMatchObject({ items: [product] });
   });
 
   it('anahtar, izinli şube ve yönetim yetkisi olmadan dış istek yapmaz', async () => {

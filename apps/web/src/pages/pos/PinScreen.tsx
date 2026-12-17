@@ -1,3 +1,4 @@
+import { RolloutHints } from './TerminalRollout';
 /** Personel seçimi ve PIN girişi (4–6 hane, dokunmatik tuş takımı ve fiziksel klavye). */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
@@ -145,6 +146,7 @@ export function PinScreen({
           key, label: destinations[key], hint: t('PIN gerekli', 'PIN required'), icon: <AccessTimeIcon />, run: () => choose(key),
         }))} />
       </Box>
+      <RolloutHints />
       {offline?.active && (
         <Alert severity="warning" icon={<CloudOffOutlinedIcon />} role="status" sx={{ borderRadius: 0, alignItems: 'center' }}>
           <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. İşlemler bağlantı gelene kadar bekler.', 'Only previous users of this device can sign in. Sales will be queued until the connection returns.')}

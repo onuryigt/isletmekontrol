@@ -25,7 +25,7 @@ export function readPhoto(url: string) {
   return { bytes, mime: 'image/' + prefix[1], ext: prefix[1] };
 }
 
-async function openai(key: string, path: 'responses' | 'images/edits', input: FormData | object) {
+export async function openai(key: string, path: 'responses' | 'images/edits', input: FormData | object) {
   const signal = AbortSignal.timeout(path === 'responses' ? 75_000 : 120_000);
   const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
   if (!(input instanceof FormData)) headers['Content-Type'] = 'application/json';
@@ -79,13 +79,17 @@ function plain(value: unknown, limit: number) {
   return value.trim();
 }
 
+export function responseJson(response: unknown) {
+  const result = response as { status: string; output: {type: string; content: {type: string; text: string}[]}[] };
+  if (result.status !== 'completed') throw new Error();
+  const message = result.output.find(part => part.type === 'message');
+  if (!message || message.content.length !== 1 || message.content[0].type !== 'output_text') throw new Error();
+  return JSON.parse(message.content[0].text);
+}
+
 export function parseMenu(response: unknown) {
   try {
-    const result = response as { status: string; output: {type: string; content: {type: string; text: string}[]}[] };
-    if (result.status !== 'completed') throw new Error();
-    const message = result.output.find(part => part.type === 'message');
-    if (!message || message.content.length !== 1 || message.content[0].type !== 'output_text') throw new Error();
-    const { items, warnings } = JSON.parse(message.content[0].text);
+    const { items, warnings } = responseJson(response);
     if (!Array.isArray(items) || items.length > 200 || !Array.isArray(warnings) || warnings.length > 30) throw new Error();
     return {
       items: items.map(it => {

@@ -1,3 +1,4 @@
+import {UpdatePractice} from './UpdatePractice'
 import './install.js'
 import {Wizard,resetWizard} from './Wizard'
 import {readStage} from './demoTracking'
@@ -15,7 +16,12 @@ import {writeStaffSession} from '../src/lib/posTerminal'
 import {fetchDemo,session} from './simulation'
 
 const stage=readStage(location.hash)
-if(stage){
+if(new URLSearchParams(location.search).get('guncelleme')==='1'){
+ document.getElementById('test-info')!.remove()
+ createRoot(document.getElementById('root')!).render(<RegisterWorkspace><div style={{height:'100dvh',overflow:'auto',padding:16}}>
+ <button onClick={()=>location.assign('/?kurulum=1')} style={{padding:12}}>← Kuruluma dön</button>
+ <UpdatePractice/></div></RegisterWorkspace>)
+}else if(stage){
  document.getElementById('test-info')!.remove()
  document.documentElement.style.setProperty('--app-h','100dvh')
  createRoot(document.getElementById('root')!).render(<RegisterWorkspace><CustomerSample value={stage}/></RegisterWorkspace>)

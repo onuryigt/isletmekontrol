@@ -9,14 +9,15 @@ if (process.env.NODE_ENV === 'production' || !process.argv[2]) {
 const { deviceToken, pin } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 if (!/^ipt_[\w.-]+$/.test(deviceToken)) throw new Error('Deneme terminali anahtarı geçersiz.');
 const mac = process.env.POS_MAC_DEMO === '1';
-const hosted = mac && process.argv.includes('--private-preview') && !!process.env.CODEX_PREVIEW_HOST;
+const firma = mac && process.env.POS_FIRMA_DEMO === '1';
+const hosted = mac && !firma && process.argv.includes('--private-preview') && !!process.env.CODEX_PREVIEW_HOST;
 const host = mac && !hosted ? undefined : process.env.CODEX_PREVIEW_HOST;
-process.env.API_URL = mac ? 'http://127.0.0.1:34191' : 'http://127.0.0.1:3101';
+process.env.API_URL = firma ? 'http://127.0.0.1:35191' : mac ? 'http://127.0.0.1:34191' : 'http://127.0.0.1:3101';
 process.chdir(fileURLToPath(new URL('../apps/web/', import.meta.url)));
 await preview({
   preview: {
     host: host ? '0.0.0.0' : '127.0.0.1',
-    port: mac && !hosted ? 34190 : 3000,
+    port: firma ? 35190 : mac && !hosted ? 34190 : 3000,
     strictPort: true,
     allowedHosts: host ? [host] : [],
   },
@@ -24,6 +25,15 @@ await preview({
     name: 'pos-deneme',
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
+        if (firma) {
+          const { host, origin } = req.headers;
+          if (host !== '127.0.0.1:35190' || (origin && origin !== 'http://127.0.0.1:35190')) {
+            res.statusCode = 403;
+            return res.end();
+          }
+          res.setHeader('X-Frame-Options', 'DENY');
+          if (req.url?.split('?')[0] === '/') return next();
+        }
         if (req.method !== 'GET' || !['/', '/deneme'].includes(req.url?.split('?')[0])) return next();
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');

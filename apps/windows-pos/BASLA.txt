@@ -15,8 +15,23 @@ Yalnızca örnek verilerle kurulum provası
    geçebilirsiniz. Kapat düğmesi denemeyi bitirir. Uygulamayı yeniden
    açtığınızda önceki oturumun kayıtları korunmaz.
 
+Güncelleme provası
+İnternet varsa uygulama açılışında yalnız örnek arayüz paketini denetler.
+GoPOS’a, işletme verilerine veya ödeme cihazlarına erişmez. Windows dosyası
+değişmez. İnternet yoksa deneme yerel arayüzle devam eder.
+
+1. Kurulumun ilk adımında bir işlem yapmadan üstteki “Yeni 1.1”e dokunun.
+   Paket görünmezse “Sürüm 1.0” üzerinden yeniden kontrol edebilirsiniz.
+2. Evet ile hemen uygulayın. Hayır ile sonraki açılış seçeneğine geçin
+   ve isterseniz onaylayın. İptal güncellemeyi uygulamaz.
+3. İşleme başladıysanız yalnızca sonraki açılışta uygulama önerilir.
+   Denemeyi bitirdikten sonra kapatıp açın. Kurulum ekranı uygun değilse
+   uygulama kendiliğinden yenilenmez. Önceki örnek oturum kapanışta silinir.
+4. Yeni arayüzü “1.1 · Kurulum raporu” satırından kontrol edin. Doğrulama
+   başarısız olursa gömülü arayüz kullanılır.
+
 Windows 10 veya 11 x64, .NET Framework 4.8 ve güncel Microsoft Edge WebView2
-Runtime gerekir. Paket imzasızdır. Windows çalıştırmayı engellerse korumayı
+Runtime gerekir. EXE imzasızdır. Windows çalıştırmayı engellerse korumayı
 kapatmayın. İşletmenin BT sorumlusuna başvurun veya web demosunu kullanın.
 
 Bu pilot uygulaması GoPOS’a, yazıcılara, ÖKC’ye, telefona veya sipariş

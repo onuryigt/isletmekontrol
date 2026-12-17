@@ -346,16 +346,17 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       expect(all.body.unread).toBe(0);
     });
 
-    it('platform: destek taslak yazar ama yayımlayamaz; taslak hesaplara görünmez', async () => {
+    it('platform: taslak ve yayın yalnız şirket sahibine açık; taslak hesaplara görünmez', async () => {
       await pf(A).get('/platform/release-notes').expect(403);
-      const draft = await pf(support, supportSession)
+      await pf(support, supportSession).post('/platform/release-notes').send({}).expect(403);
+      const draft = await pf(admin, adminSession)
         .post('/platform/release-notes')
         .send({ title: 'Deneme özelliği', summary: 'Kısa özet', body: 'Uzun metin', kind: 'NEW', relatedPath: '/panel/vardiya' })
         .expect(201);
       expect(draft.body).toMatchObject({ slug: 'deneme-ozelligi', state: 'DRAFT' });
       await pf(support, supportSession).post(`/platform/release-notes/${draft.body.id}/publish`).send({}).expect(403);
       await api(A).get('/release-notes/deneme-ozelligi').expect(404);
-      await pf(support, supportSession).post('/platform/release-notes').send({ title: 'Kötü', summary: 'abc', body: 'abc', kind: 'NEW', relatedPath: 'https://dis.site' }).expect(400);
+      await pf(admin, adminSession).post('/platform/release-notes').send({ title: 'Kötü', summary: 'abc', body: 'abc', kind: 'NEW', relatedPath: 'https://dis.site' }).expect(400);
 
       const pub = await pf(admin, adminSession).post(`/platform/release-notes/${draft.body.id}/publish`).send({}).expect(200);
       expect(pub.body.state).toBe('PUBLISHED');

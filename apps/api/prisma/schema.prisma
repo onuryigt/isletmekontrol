@@ -2503,15 +2503,18 @@ model BillingNotice {
 enum PlatformRole {
   /// Tam yetki: askıya alma ve geri açma dahil.
   ADMIN
-  /// Destek: görüntüleme, deneme uzatma, e-posta/fatura tekrar deneme, salt okunur görüntüleme.
+  /// Müşteri işlemleri, deneme ve tahsilat takibi.
+  OPERATIONS
+  /// Teknik destek, salt okunur görüntüleme.
   SUPPORT
 }
 
-/// Platform yöneticisi. Yalnızca `scripts/platform-admin.js` ile eklenir.
+/// Platform yöneticisi. ADMIN rolü yalnızca sunucudan verilir.
 model PlatformAdmin {
   id                String       @id @default(uuid()) @db.Uuid
   userId            String       @unique @map("user_id") @db.Uuid
   role              PlatformRole @default(SUPPORT)
+  sessionVersion    Int          @default(0) @map("session_version")
   /// TOTP anahtarı, şifreli.
   totpSecret        String?      @map("totp_secret")
   /// Onaylanmamış kurulumdaki anahtar, şifreli.
@@ -7139,6 +7142,9 @@ model HrScoreSettings {
 /// Satış terminali: şubedeki kasa, tablet ya da el terminali. Kiosk gibi
 /// tek kullanımlık eşleme koduyla bağlanır; cihaz anahtarı yalnız özetiyle durur.
 model PosTerminal {
+  releaseVersion String?   @map("release_version") @db.VarChar(40)
+  releaseHealth  String?   @map("release_health")
+  releaseSeenAt  DateTime? @map("release_seen_at")
   id               String    @id @default(uuid()) @db.Uuid
   accountId        String    @map("account_id") @db.Uuid
   branchId         String    @map("branch_id") @db.Uuid
@@ -9248,6 +9254,8 @@ model PosLabelPrint {
 // ---- POS-7 · Paket ve QR ----
 
 model PosDeliverySettings {
+  grantMembershipId String? @map("grant_membership_id") @db.Uuid
+  grantExpiresAt DateTime? @map("grant_expires_at")
   id        String   @id @default(uuid()) @db.Uuid
   accountId String   @map("account_id") @db.Uuid
   branchId  String   @map("branch_id") @db.Uuid
@@ -9819,4 +9827,19 @@ model PosLoyaltyRejection {
   @@id([accountId, clientOpId])
   @@index([accountId, memberId, createdAt])
   @@map("pos_loyalty_rejections")
+}
+
+
+/// Platform yönetimine ait tek kademeli yayın kuralı.
+model PlatformPosRollout {
+  id Int @id
+  revision Int @default(0)
+  stage String @default("paused")
+  pilotAccountIds String[] @map("pilot_account_ids") @db.Uuid
+  targetVersion String @map("target_version") @db.VarChar(40)
+  setupHints Boolean @default(false) @map("setup_hints")
+  queueStatus Boolean @default(false) @map("queue_status")
+  releaseBanner Boolean @default(false) @map("release_banner")
+  updatedAt DateTime? @map("updated_at")
+  @@map("platform_pos_rollout")
 }

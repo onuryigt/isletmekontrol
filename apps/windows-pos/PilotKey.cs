@@ -1,0 +1,5 @@
+// Public RSA-3072 modulus only. The private key is not a build input for ordinary ZIPs.
+internal static class PilotKey
+{
+    public const string Modulus = "5vV89BkFc10W3y8PtMsyVavAyHIl2IxZuKI1WKSmOhNPS8v6ZVG2IjEVeqYIOXuRSofnez8BsfjhrSQ/utxx9MhHIN/0/7GGryI4EfosfhB+8hc0zBvm4+donjBnNn1y+aQXTL6fNsGFL2FiLO2IDWuaINi6KZ5n2k3tKNvntXuyjxG3aXHfhVaN1OHgMWMBQQM1gI38ooWkHItK83W632m3bdPVP5kwg55VcWlHfwpuzpVKECxrdVeH3xOS+XOKsCq+Aplq19zBG8guz8t+GvM+fu91ibwJbslswIg/rreqjctJoo85aF6DTAGyfKTOV1yleCALItB5yPDz7Kj5qgiX9DKYS8nt1kekaFzywTHwfw6KFEnEzV7Wc7nRcuqlTjY99Ny5/FVYVZESm3I6TIBa48ZEd2ldRYWQrKFhizjZDdWglTN+Xwc/z5l9k4X3THU3puo4klKRayNmqz2VhgDpz7OoNJdxUvtYaWDWTQuqApU5doOZ/QzZVyMbxPtT";
+}

@@ -17,6 +17,7 @@ import { qs, SUPPORT_STATUS_LABEL } from '../../lib/phase54';
 import { useSession } from '../../lib/session';
 import { STATUS_COLOR } from '../panel/support/SupportPage';
 import { ContextFacts, MessageList, ReplyBox, saveDownload } from '../panel/support/SupportThread';
+import { QuickAssistGuide } from './QuickAssistGuide';
 import { usePlatform, usePlatformQuery } from './platformApi';
 
 const STATUS_FILTERS = [
@@ -61,7 +62,7 @@ export function PlatformSupportPage() {
       {list.isPending ? (
         <Loading />
       ) : (
-        <Card>
+        <Card sx={{ overflowX: 'auto' }}>
           <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }} aria-label="Destek talepleri">
             <thead>
               <TableRow>
@@ -159,7 +160,7 @@ export function PlatformSupportTicketPage() {
                   label="Yanıt"
                   submitLabel="Yanıtla"
                   allowFile={false}
-                  note="Yanıt talebi açan kişiye bildirim ve e-postayla iletilir; talep Yanıtlandı olur."
+                  note="Yanıt bildirim ve e-postayla iletilir. Parola veya Hızlı Yardım kodu yazmayın."
                   send={async (body) => {
                     await p.post(`/platform/support/tickets/${t.id}/reply`, { body });
                     setSent(true);
@@ -202,6 +203,7 @@ export function PlatformSupportTicketPage() {
                   )}
                 </Box>
               </Card>
+              {!ticket.isError && !setStatus.isPending && <QuickAssistGuide key={t.id} ticket={t} />}
             </Grid>
           </Grid>
         )

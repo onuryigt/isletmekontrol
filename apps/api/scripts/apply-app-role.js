@@ -60,13 +60,16 @@ async function applyAppRole(databaseUrl, role) {
       // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.
       // (Hesap silinince kayıtlar veritabanının kendi zincirleme silmesiyle gider.)
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM ${r}`,
-      // Platform yöneticileri (18. aşama). Uygulama yönetici ekleyemez,
-      // silemez, rolünü değiştiremez; yalnızca kişinin kendi 2FA alanlarını
-      // günceller. Yöneticiler scripts/platform-admin.js ile (sahip rolüyle) eklenir.
+      // Doğrudan yetki yazılamaz. Personel değişikliği yalnızca ADMIN denetimli fonksiyondan geçer.
+      `GRANT EXECUTE ON FUNCTION platform_staff_list(), platform_staff_save(text, uuid, text, boolean) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_ai_branches(), onboarding_ai_config(uuid) TO ${r}`,
+      `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_ai_settings" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_is_admin(), platform_require_admin() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION release_note_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_accounts(text, text, timestamp, int, int) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_payments(text, int, int), platform_invoices(text, int, int), platform_failed_notices(text, int, int) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION pos_rollout_for_account(), platform_pos_reports(), platform_pos_pilots_valid(uuid[]) TO ${r}`,
+      `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_pos_rollout" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_overview(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_view_session_check(uuid) TO ${r}`,
       `REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "platform_admins" FROM ${r}`,

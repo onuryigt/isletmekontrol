@@ -44,7 +44,7 @@ function detail(over: Record<string, unknown> = {}) {
   };
 }
 
-function me(role: 'ADMIN' | 'SUPPORT' = 'ADMIN', twoFactorEnabled = true) {
+function me(role: 'ADMIN' | 'SUPPORT' | 'OPERATIONS' = 'ADMIN', twoFactorEnabled = true) {
   return { isPlatformAdmin: true, role, twoFactorEnabled, sessionMinutes: 120 };
 }
 
@@ -286,4 +286,147 @@ describe('görüntüleme sekmesi', () => {
     await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('/yonetim'));
     expect(api.find('GET', '/platform/me')).toHaveLength(0);
   });
+});
+
+describe('yönetim çalışma alanları', () => {
+  it('yönetim adresinden giriş yapıldığında yönetici doğrulamasına döner', async () => {
+    renderApp('/yonetim', { routes: routes({
+      'POST /auth/login': { accessToken: 'tok', user, accounts: [accountSummary(ownerAccess())] },
+    }) });
+    await userEvent.type(await screen.findByLabelText(/E-posta/), 'ayse@ornek.com');
+    await userEvent.type(screen.getByLabelText(/Parola/), 'gizli-parola');
+    await userEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+    expect(await screen.findByLabelText(/Doğrulama kodu/)).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/yonetim');
+  });
+
+  it('yeni doğrulamada değişen rolü yeniden okur', async () => {
+    let updated = false;
+    const { api } = renderApp('/yonetim/ekip', {
+      ...signedIn,
+      routes: routes({
+        'GET /platform/me': () => me(updated ? 'SUPPORT' : 'ADMIN'),
+        'POST /platform/session': () => {
+          updated = true;
+          return { platformSession: 'new', expiresAt: future(120) };
+        },
+      }),
+    });
+    await userEvent.type(await screen.findByLabelText(/Doğrulama kodu/), '123456');
+    await userEvent.click(screen.getByRole('button', { name: 'Giriş' }));
+    expect(await screen.findByText('Bu sayfa için yetkiniz yok.')).toBeInTheDocument();
+    expect(api.find('GET', '/platform/staff')).toHaveLength(0);
+  });
+
+  it.each([
+    ['ADMIN', 'Platform özeti', true, true],
+    ['OPERATIONS', 'Müşteri takibi', true, false],
+    ['SUPPORT', 'Teknik destek masası', false, true],
+  ] as const)('%s menüsünde yalnızca yetkili alanları açar', async (role, heading, billing, technical) => {
+    withPlatformSession();
+    renderApp('/yonetim', { ...signedIn, routes: routes({ 'GET /platform/me': me(role) }) });
+    await screen.findByText(heading);
+    await screen.findByText('Askıda');
+    const menu = within(screen.getByRole('navigation', { name: 'Yönetici menüsü' }));
+    for (const name of ['Yapay zekâ', 'Ekip', 'İşlem kaydı', 'Yenilikler']) {
+      expect(!!menu.queryByRole('link', { name })).toBe(role === 'ADMIN');
+    }
+    expect(!!menu.queryByRole('link', { name: 'Faturalar' })).toBe(billing);
+    expect(!!menu.queryByRole('link', { name: 'Kasa güncellemeleri' })).toBe(technical);
+    expect(!!screen.queryByText('Elle bakılacak fatura')).toBe(billing);
+    expect(!!screen.queryByText('Açık görüntüleme')).toBe(technical);
+  });
+
+  it.each([
+    ['OPERATIONS', 'ekip', '/platform/staff'],
+    ['SUPPORT', 'yapay-zeka', '/platform/ai-settings'],
+    ['SUPPORT', 'yenilikler', '/platform/release-notes'],
+    ['SUPPORT', 'faturalar', '/platform/invoices'],
+    ['OPERATIONS', 'destek', '/platform/support/tickets'],
+    ['OPERATIONS', 'guncellemeler', '/platform/pos-rollout'],
+  ] as const)('%s doğrudan %s adresinde veri isteği yapmaz', async (role, path, endpoint) => {
+    withPlatformSession();
+    const { api } = renderApp('/yonetim/' + path, { ...signedIn, routes: routes({ 'GET /platform/me': me(role) }) });
+    expect(await screen.findByText('Bu sayfa için yetkiniz yok.')).toBeInTheDocument();
+    expect(api.find('GET', endpoint)).toHaveLength(0);
+  });
+
+  it.each(['SUPPORT', 'OPERATIONS'] as const)('%s müşteri ekranını rolüyle sınırlar', async (role) => {
+    withPlatformSession();
+    renderApp('/yonetim/hesaplar/' + ACCOUNT_ID, { ...signedIn, routes: routes({ 'GET /platform/me': me(role) }) });
+    await screen.findByText('Yılmaz Gıda');
+    expect(!!screen.queryByRole('button', { name: 'Salt okunur görüntüle' })).toBe(role === 'SUPPORT');
+    expect(!!screen.queryByRole('button', { name: 'Denemeyi uzat' })).toBe(role === 'OPERATIONS');
+    expect(!!screen.queryByText('Son ödemeler')).toBe(role === 'OPERATIONS');
+    expect(screen.queryByText('Bu hesapta yönetici işlemleri')).toBeNull();
+  });
+});
+
+describe('uzaktan paket servis ayarı', () => {
+  const path = '/platform/accounts/' + ACCOUNT_ID + '/delivery-settings';
+  const settings = { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false };
+  const branch = { branchId: 'br1', name: 'Kadıköy', businessName: 'Yılmaz Kafe', revision: 'v1', settings, expiresAt: future(15) };
+  const denied = { ...branch, name: 'Merkez', branchId: 'br2', settings: null, revision: null, expiresAt: null };
+  const expired = { ...branch, name: 'Sahil', branchId: 'br3', expiresAt: future(-1) };
+  function show(role: 'ADMIN' | 'OPERATIONS' | 'SUPPORT', response: Route = { ok: true }) {
+    withPlatformSession();
+    return renderApp('/yonetim/hesaplar/' + ACCOUNT_ID, { ...signedIn, routes: routes({
+      'GET /platform/me': me(role),
+      ['GET ' + path]: { branches: [branch, denied, expired] },
+      ['PUT ' + path + '/br1']: response,
+    }) }).api;
+  }
+  async function prepare() {
+    await userEvent.click(await screen.findByText('Şube izinlerini kontrol et'));
+    await userEvent.selectOptions(await screen.findByLabelText('Paket servis şubesi'), 'br1');
+    await userEvent.click(screen.getByLabelText('Onayda hazırlama süresini sor'));
+    const check = screen.getByText('Değişiklikleri incele');
+    expect(check).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Değişiklik nedeni'), 'Müşteri talebi');
+    await userEvent.click(check);
+    return within(await screen.findByRole('dialog'));
+  }
+
+  it('destek ekibi şube ayarlarını okuyamaz', async () => {
+    const api = show('SUPPORT');
+    await screen.findByText('Yılmaz Gıda');
+    expect(screen.queryByText('Şube izinlerini kontrol et')).toBeNull();
+    expect(api.find('GET', path)).toHaveLength(0);
+  });
+
+  it('izin yoksa veya izin bittiyse ayarları açmaz', async () => {
+    const api = show('ADMIN');
+    await userEvent.click(await screen.findByText('Şube izinlerini kontrol et'));
+    const select = await screen.findByLabelText('Paket servis şubesi');
+    await userEvent.selectOptions(select, 'br2');
+    expect(screen.getByText(/aktif müşteri izni yok/)).toBeVisible();
+    await userEvent.selectOptions(select, 'br3');
+    expect(screen.getByText(/Şube izni geçerli değil/)).toBeVisible();
+    expect(screen.queryByLabelText('Telefon siparişi')).toBeNull();
+    expect(api.find('PUT', path + '/br1')).toHaveLength(0);
+  });
+
+  it('operasyon yalnızca seçilen şubenin beş ayarını onayla kaydeder', async () => {
+    const api = show('OPERATIONS');
+    const dialog = await prepare();
+    expect(api.find('PUT', path + '/br1')).toHaveLength(0);
+    expect(dialog.getByText(/Onayda hazırlama süresini sor açılacak/)).toBeVisible();
+    await userEvent.click(dialog.getByText('Şubeye uygula'));
+    await screen.findByText(/paket servis ayarları kaydedildi/);
+    const [call] = api.find('PUT', path + '/br1');
+    expect(call.headers['X-Platform-Session']).toBe('psess');
+    expect(call.body).toEqual({ revision: 'v1', reason: 'Müşteri talebi', settings: { ...settings, requireMinutes: true } });
+    expect(api.find('GET', path)).toHaveLength(2);
+  });
+
+  it.each([[403, /Şube izni geçerli değil/], [409, /Şube ayarları değişti/]] as const)(
+    '%s yanıtında eski taslağı tekrar göndermeyi engeller', async (status, message) => {
+      const api = show('ADMIN', reply(status, { message: 'Değişiklik uygulanamadı' }));
+      const dialog = await prepare();
+      await userEvent.click(dialog.getByText('Şubeye uygula'));
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(screen.queryByText('Şubeye uygula')).toBeNull();
+      expect(api.find('PUT', path + '/br1')).toHaveLength(1);
+    },
+  );
 });

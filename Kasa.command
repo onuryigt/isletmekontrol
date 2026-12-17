@@ -30,4 +30,8 @@ if [ ! -f "$base/ready-$machine" ] || [ ! -d node_modules/.prisma/client ]; then
   if [ ! -f apps/api/dist/main.js ] || [ ! -f apps/web/dist/index.html ]; then VITE_POS_DEMO=1 npm run build; fi
   touch "$base/ready-$machine"
 fi
-node scripts/pos-mac.mjs
+if [ "${1:-}" = "--firma" ]; then
+  node scripts/pos-mac.mjs --firma
+else
+  node scripts/pos-mac.mjs
+fi

@@ -4,9 +4,10 @@ import { randomBytes, randomInt } from 'node:crypto';
 if (process.env.POS_DEMO !== 'local' || process.env.NODE_ENV === 'production') {
   throw new Error('Yalnız izole yerel API ile POS_DEMO=local kullanın.');
 }
-const origin = process.env.POS_MAC_DEMO === '1' ? 'http://127.0.0.1:34191' : 'http://localhost:3101';
+const firma = process.env.POS_MAC_DEMO === '1' && process.env.POS_FIRMA_DEMO === '1';
+const origin = firma ? 'http://127.0.0.1:35191' : process.env.POS_MAC_DEMO === '1' ? 'http://127.0.0.1:34191' : 'http://localhost:3101';
 const email = `pos-demo-${randomBytes(5).toString('hex')}@example.invalid`;
-const password = `Demo-${randomBytes(9).toString('hex')}`;
+const password = `Demo-${randomBytes(firma ? 18 : 9).toString('hex')}`;
 const fullName = 'Deneme Kasa Sorumlusu';
 const businessName = 'Deneme Lokantası';
 const pin = String(randomInt(1000, 10000));
@@ -93,7 +94,7 @@ async function seed() {
     const { readFileSync } = await import('node:fs');
     let code;
     for (let attempt = 0; attempt < 20 && !code; attempt++) {
-      const fakeMailbox = readFileSync('.kasa/kasa.log', 'utf8').split('→ ' + email).at(-1);
+      const fakeMailbox = readFileSync(firma ? '.kasa/firma/kasa.log' : '.kasa/kasa.log', 'utf8').split('→ ' + email).at(-1);
       if (fakeMailbox?.startsWith('\nKonu: E-posta doğrulama')) code = fakeMailbox.match(/kodunuz: (\d+)/)?.[1];
       if (!code) await new Promise(done => setTimeout(done, 200));
     }
@@ -138,6 +139,7 @@ async function seed() {
   }
 
   console.log(JSON.stringify({
+    ...(firma ? { userId: signedUp.user.id } : {}),
     email, password, accountId, businessId, branchId, terminalId: terminal.id, fullName, pin, waiterPin,
     modules: moduleKeys, itemCount, tableCount,
     panelPath: '/giris', terminalPath: '/satis',

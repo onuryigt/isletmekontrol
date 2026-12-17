@@ -9,7 +9,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Karaali · Windows Pilot")]
 [assembly: AssemblyVersion("11.0.0.0")]
 
-internal sealed class Kasa : Form
+internal sealed partial class Kasa : Form
 {
     private readonly WebView2 view = new WebView2();
     private readonly Label message = new Label {
@@ -91,6 +91,8 @@ internal sealed class Kasa : Form
             Padding = new Padding(12, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft,
             Dock = DockStyle.Fill, ForeColor = Color.White, AutoEllipsis = true
         });
+        controls.Controls.Add(update);
+        update.Click += (_, e) => ReviewUpdate();
         controls.Controls.Add(expand);
         controls.Controls.Add(minimize);
         controls.Controls.Add(close);
@@ -134,17 +136,25 @@ internal sealed class Kasa : Form
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
                 CoreWebView2WebResourceRequestSourceKinds.All);
             core.NavigationCompleted += (_, e) => {
+                if (activating) {
+                    trialReady = e.IsSuccess;
+                    if (!e.IsSuccess) trialError = true;
+                    return;
+                }
                 if (e.IsSuccess) {
                     message.Hide();
                     view.Focus();
+                    if (!checkedOnce) BeginUpdates();
                 } else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) {
                     ShowError("Kasa yüklenemedi. Paketi yeniden çıkarıp uygulamayı açın.");
                 }
             };
             core.ProcessFailed += (_, e) => {
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
-                    e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) {
+                    trialError = true;
                     ShowError("Kasa oturumu kapandı. Yeniden başlatmak için uygulamayı kapatıp açın.");
+                }
             };
             core.Navigate(Policy.Setup);
         }
@@ -169,7 +179,8 @@ internal sealed class Kasa : Form
         var path = Policy.Resource(e.Request.Uri, e.Request.Method,
             e.ResourceContext == CoreWebView2WebResourceContext.Document);
         var mime = path == null ? null : Policy.Mime(path);
-        var stream = mime == null ? null : Assembly.GetExecutingAssembly().GetManifestResourceStream(path);
+        var stream = mime == null ? null : active != null ? active.Open(path)
+            : Assembly.GetExecutingAssembly().GetManifestResourceStream(path);
         e.Response = stream == null
             ? env.CreateWebResourceResponse(null, 403, "Forbidden", Policy.Headers)
             : env.CreateWebResourceResponse(stream, 200, "OK", Policy.Headers + "Content-Type: " + mime + "\r\n");

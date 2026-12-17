@@ -1,3 +1,4 @@
+import { TerminalRollout } from './TerminalRollout';
 import { RegisterWorkspace } from './RegisterWorkspace';
 /**
  * /satis: tam ekran satış terminali (POS-1). Panel kabuğunun dışında çalışır;
@@ -385,7 +386,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
       screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={network || queued ? undefined : unpair} note={note} />;
     } else screen = <LoadingScreen />;
   } else if (home.settings?.role === 'KIOSK') {
-    return <SalesKiosk api={api.kiosk} />;
+    screen = <SalesKiosk api={api.kiosk} />;
   } else if (closing && !session) {
     screen = <ClosingResult data={closing} dismiss={dismissClosing} />;
   } else if (!session) {
@@ -398,8 +399,10 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   return (
     <OfflineProvider rt={rt}>
       <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings.languages }}>
-        {screen}
-        {deviceToken && home && (!closing || session) && <OfflineLayer login={loginOnline} />}
+        <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
+          {screen}
+          {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} />}
+        </TerminalRollout>
       </LanguageScope.Provider>
     </OfflineProvider>
   );

@@ -5,19 +5,18 @@
  * girmek için ayrıca doğrulayıcı uygulamadaki 6 haneli kodu girer; bu,
  * `X-Platform-Session` başlığında taşınan kısa süreli bir yönetici oturumu
  * açar. 2FA kurulmadan yönetici oturumu açılamaz. Varsayılan bir yönetici
- * ya da parola yoktur: yöneticilik yalnızca sunucuda
+ * ya da parola yoktur: ADMIN rolü yalnızca sunucuda
  * `scripts/platform-admin.js` ile verilir.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 import { verifyPassword } from '../auth/password';
 import { PrismaService } from '../db/prisma.service';
-import { PlatformActor, PlatformRoleKey, PlatformRule } from './decorators';
+import { PlatformActor, PlatformRule } from './decorators';
 import { platformAudit } from './platform-audit';
 import { PlatformTokens, platformSessionMinutes } from './platform-tokens';
 import { generateTotpSecret, openSecret, otpauthUri, sealSecret, verifyTotp } from './totp';
 
-const RANK: Record<PlatformRoleKey, number> = { SUPPORT: 1, ADMIN: 2 };
 
 export function platformIssuer(env: NodeJS.ProcessEnv = process.env) {
   return (env.PLATFORM_2FA_ISSUER || env.PRODUCT_NAME || 'İşletme Kontrol').slice(0, 60);
@@ -42,7 +41,7 @@ export class PlatformAuthService {
   async authorize(userId: string, sessionHeader: unknown, rule: PlatformRule): Promise<PlatformActor> {
     const admin = await this.loadAdmin(userId);
     if (!admin || admin.disabledAt) throw new ForbiddenException('Bu alan yalnızca platform yöneticileri içindir.');
-    if (RANK[admin.role] < RANK[rule.role]) throw new ForbiddenException('Bu işlem için platform yetkiniz yok.');
+    if (admin.role !== 'ADMIN' && rule.role !== 'ANY' && admin.role !== rule.role) throw new ForbiddenException('Bu işlem için platform yetkiniz yok.');
     if (rule.session) {
       if (!admin.totpEnabledAt) {
         throw new ForbiddenException({ statusCode: 403, code: 'PLATFORM_2FA_SETUP_REQUIRED', message: 'Önce iki adımlı doğrulamayı kurun.' });
@@ -50,11 +49,11 @@ export class PlatformAuthService {
       const claims = await this.tokens.verifySession(sessionHeader);
       // 2FA sıfırlanıp yeniden kurulduysa önceki oturumlar geçersizdir.
       const staleBefore = Math.floor(admin.totpEnabledAt.getTime() / 1000);
-      if (!claims || claims.sub !== userId || (claims.iat ?? 0) < staleBefore) {
+      if (!claims || claims.sub !== userId || claims.version !== admin.sessionVersion || (claims.iat ?? 0) < staleBefore) {
         throw new UnauthorizedException({ statusCode: 401, code: 'PLATFORM_SESSION_REQUIRED', message: 'Yönetici oturumu yok ya da süresi doldu. Doğrulama kodunu girin.' });
       }
     }
-    return { userId, role: admin.role };
+    return { userId, role: admin.role, sessionVersion: admin.sessionVersion };
   }
 
   async me(userId: string) {
@@ -104,7 +103,7 @@ export class PlatformAuthService {
       await platformAudit(tx, actor.userId, { action: '2fa.enabled' });
       await platformAudit(tx, actor.userId, { action: 'session.started' });
     });
-    return this.sessionResponse(actor.userId, now);
+    return this.sessionResponse(actor.userId, now, admin.sessionVersion);
   }
 
   /** Doğrulama koduyla yönetici oturumu açar. */
@@ -131,12 +130,12 @@ export class PlatformAuthService {
       return r.count;
     });
     if (!claimed) throw new BadRequestException('Kod daha önce kullanıldı. Bir sonraki kodu bekleyin.');
-    return this.sessionResponse(actor.userId, now);
+    return this.sessionResponse(actor.userId, now, admin.sessionVersion);
   }
 
-  private async sessionResponse(userId: string, now: Date) {
+  private async sessionResponse(userId: string, now: Date, version: number) {
     return {
-      platformSession: await this.tokens.signSession(userId),
+      platformSession: await this.tokens.signSession(userId, version),
       expiresAt: new Date(now.getTime() + platformSessionMinutes() * 60_000),
     };
   }

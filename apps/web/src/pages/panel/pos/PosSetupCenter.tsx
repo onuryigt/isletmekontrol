@@ -2,7 +2,7 @@ import { Alert, Box, Button, Card, Checkbox, Chip, FormControlLabel, LinearProgr
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -13,6 +13,8 @@ import { POS_PATHS, type PosUnitBranch } from '../../../lib/posPanel';
 import { useAccess, useSession } from '../../../lib/session';
 import { POS6_PATHS } from '../../pos/pos6Routes';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
+import { SetupGuide } from './SetupGuide';
+import { DeliveryGrant } from './DeliveryGrant';
 import { LegacyCustomers } from './LegacyCustomers';
 
 type Check = {
@@ -111,6 +113,7 @@ export default function PosSetupCenter() {
 
 function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slug:string)=>void}) {
   const {api,accountId,user} = useSession();
+  const stepHeading = useRef<HTMLHeadingElement>(null);
   const {data:access} = useAccess();
   const query = useQuery({
     queryKey:['pos-readiness',accountId,branch.id],
@@ -172,6 +175,13 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
       Canlı satış onayı yok. Bu kontrol cihaz veya sağlayıcı testi yapmaz.
       {blocked.length > 0 && ' Doğrulama bekleyenler — '+blocked.map(c=>c.title).join(', ')+'.'}
     </Alert>
+    <SetupGuide branchId={branch.id} checks={r.checks} steps={list} trial={trial} go={step => {
+      go(step);
+      requestAnimationFrame(() => {
+        stepHeading.current?.focus({ preventScroll: true });
+        stepHeading.current?.scrollIntoView?.({ block: 'start' });
+      });
+    }} />
     <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'252px minmax(0,1fr)'},gap:2,alignItems:'start'}}>
       <Card component="nav" aria-label="Kurulum adımları" sx={{p:1,display:'flex',gap:.5,flexDirection:{xs:'row',md:'column'},overflowX:'auto'}}>
         {list.map((step,i) => {
@@ -185,7 +195,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
       </Card>
       <Stack spacing={2}>
         <Card sx={{p:{xs:2,sm:3}}}>
-          <Typography variant="h6" component="h2">{current.title}</Typography>
+          <Typography variant="h6" component="h2" ref={stepHeading} tabIndex={-1} sx={{scrollMarginTop:100}}>{current.title}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{my:1}}>{current.help}</Typography>
           {stageChecks(current).map(c => <Box key={c.key} sx={{py:1.5,borderTop:1,borderColor:'divider'}}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
@@ -200,6 +210,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
           </Stack>
           {!links.length && <Typography variant="body2">Düzenleme için ilgili panel yetkileri gerekiyor.</Typography>}
         </Card>
+        {current.slug==='paket' && <DeliveryGrant branch={branch} />}
         {current.slug==='aktarim' && <LegacyCustomers branches={[branch]} />}
         {current.slug==='prova' && <Card sx={{p:2}}>
           <Typography variant="h6" component="h3">Manuel kontrol listesi</Typography>

@@ -1,0 +1,15 @@
+KASA DESTEK   /   WINDOWS 10 ve 11 x64   /   PİLOT
+Bu taşınabilir uygulama Microsoft Hızlı Yardım'ı açar. .NET Framework 4.8 gerekir.
+ZIP'i yeni bir klasöre çıkarın. KasaDestek.exe'yi açın. İsterseniz sağ tıklayıp
+Başlangıç menüsüne sabitleyin. Otomatik başlangıç veya arka plan hizmeti yoktur.
+Uygulama imzasızdır. İşletmenin güvenlik politikasını değiştirmeyin.
+Doğrudan Windows + Ctrl + Q ile de aynı Microsoft aracını açabilirsiniz.
+
+İşletme önce destek talebi açmalı ve bilinen numarayı kendisi aramalıdır.
+Teknisyen kendi Windows bilgisayarında Hızlı Yardım üzerinden oturum açar,
+yardım etme seçeneğiyle geçici kod alır ve doğrulanmış çağrıda iletir.
+Kodu Microsoft'a girin. Ekran ve kontrol izinlerini ayrı ayrı değerlendirin.
+Panelde tutulan notlara kod, parola veya kart bilgisi yazmayın. Ödemeyi durdurun.
+Bağlantıyı Hızlı Yardım'dan bitirin. Panelden çıkmak oturumu kapatmaz.
+Hızlı Yardım oturumu Microsoft hizmetinden geçer, firma paneli bunu denetlemez.
+https://learn.microsoft.com/en-us/windows/client-management/client-tools/quick-assist

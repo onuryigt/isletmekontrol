@@ -16,6 +16,9 @@ import { currentRequestMeta } from '../db/request-context';
 
 /** Kaydedilen işlemler. Yeni bir hassas işlem eklenince buraya da eklenir. */
 export const AUDIT_ACTIONS = {
+  'pos.delivery_granted': 'Paket servis ayarları için süreli izin verildi',
+  'pos.delivery_revoked': 'Paket servis ayar izni kaldırıldı',
+  'platform.delivery_updated': 'Paket servis ayarları uzaktan güncellendi',
   'pos.customers_imported': 'Önceki kasadan müşteri ve adres kayıtları alındı',
   'account.created': 'Hesap açıldı',
   'demo.seeded': 'Demo verisi yüklendi',

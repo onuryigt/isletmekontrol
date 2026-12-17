@@ -1,6 +1,6 @@
 import { Button, Link, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
@@ -8,6 +8,7 @@ import { AuthShell } from './AuthShell';
 
 export function LoginPage() {
   const { login } = useSession();
+  const location = useLocation();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,7 +21,7 @@ export function LoginPage() {
     setError(null);
     try {
       const res = await login(email.trim(), password);
-      navigate(res.accounts.length === 1 ? '/' : '/hesaplar', { replace: true });
+      navigate(location.state?.from === '/yonetim' ? '/yonetim' : res.accounts.length === 1 ? '/' : '/hesaplar', { replace: true });
     } catch (err) {
       setError(err);
       setBusy(false);

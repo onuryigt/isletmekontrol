@@ -37,6 +37,13 @@ export class PlatformViewService {
     const now = this.now();
     const expiresAt = new Date(now.getTime() + mins * 60_000);
     const session = await this.db.run({ accountId, userId: actor.userId }, async (tx) => {
+      // Yetki iptali ile eşzamanlı bir istek, iptalden sonra açık bir görüntüleme bırakamaz.
+      const [allowed] = await tx.$queryRaw<{ ok: boolean }[]>(Prisma.sql`
+        SELECT true AS ok FROM platform_admins WHERE user_id = ${actor.userId}::uuid
+          AND disabled_at IS NULL AND role IN ('ADMIN','SUPPORT')
+          AND session_version = ${actor.sessionVersion ?? -1}::int FOR SHARE
+      `);
+      if (!allowed) throw new ForbiddenException('Görüntüleme yetkisi yok.');
       const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true, name: true } });
       if (!account) throw new NotFoundException('Hesap bulunamadı.');
       const owner = await tx.membership.findFirst({

@@ -15,6 +15,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export interface PlatformSessionClaims {
   sub: string;
   typ: 'platform';
+  version: number;
   iat?: number;
 }
 
@@ -47,8 +48,8 @@ function derivedSecret(): string {
 export class PlatformTokens {
   constructor(private readonly jwt: JwtService) {}
 
-  signSession(userId: string): Promise<string> {
-    return this.jwt.signAsync({ sub: userId, typ: 'platform' }, { secret: derivedSecret(), expiresIn: platformSessionMinutes() * 60 });
+  signSession(userId: string, version = 0): Promise<string> {
+    return this.jwt.signAsync({ sub: userId, version, typ: 'platform' }, { secret: derivedSecret(), expiresIn: platformSessionMinutes() * 60 });
   }
 
   async verifySession(token: unknown): Promise<PlatformSessionClaims | null> {

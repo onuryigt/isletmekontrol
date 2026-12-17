@@ -1,7 +1,7 @@
 /**
  * Platform yöneticilerini (süper yönetici / destek ekibi) yönetir.
  *
- * Uygulamada varsayılan bir yönetici ya da parola YOKTUR. Yöneticilik yalnızca
+ * Uygulamada varsayılan bir yönetici ya da parola YOKTUR. ADMIN yetkisi yalnızca
  * sunucuda, veritabanı sahibi bağlantısıyla bu betikle verilir. Kişinin önce
  * ürüne normal yoldan üye olmuş olması gerekir (e-posta + parola). Yönetici
  * ilk girişte iki adımlı doğrulamayı (doğrulayıcı uygulama) kurar.
@@ -13,19 +13,19 @@
  *   docker compose run --rm migrate node scripts/platform-admin.js 2fa-sifirla ad@ornek.com
  *   docker compose run --rm migrate node scripts/platform-admin.js kaldir ad@ornek.com
  *
- * Roller: yonetici (ADMIN, askıya alma dahil her şey), destek (SUPPORT:
- * görüntüleme, deneme uzatma, e-posta/fatura yeniden deneme, salt okunur görüntüleme).
+ * Roller: yonetici (ADMIN, askıya alma dahil her şey), destek (SUPPORT, teknik
+ * görüntüleme), operasyon (OPERATIONS, deneme ve fatura işlemleri).
  * Her komut platform işlem kaydına yazılır.
  */
 const { PrismaClient } = require('@prisma/client');
 
-const ROLES = { yonetici: 'ADMIN', destek: 'SUPPORT' };
+const ROLES = { yonetici: 'ADMIN', destek: 'SUPPORT', operasyon: 'OPERATIONS' };
 
 function usage() {
   return [
     'Kullanım:',
     '  node scripts/platform-admin.js liste',
-    '  node scripts/platform-admin.js ekle <e-posta> [--rol yonetici|destek]   (varsayılan: destek)',
+    '  node scripts/platform-admin.js ekle <e-posta> [--rol yonetici|destek|operasyon]   (varsayılan: destek)',
     '  node scripts/platform-admin.js 2fa-sifirla <e-posta>',
     '  node scripts/platform-admin.js kaldir <e-posta>',
   ].join('\n');
@@ -41,7 +41,7 @@ function parseArgs(argv) {
   }
   if (!['liste', 'ekle', '2fa-sifirla', 'kaldir'].includes(command)) throw new Error(usage());
   if (command !== 'liste' && !opts.email) throw new Error(`E-posta gerekli.\n${usage()}`);
-  if (!ROLES[opts.role]) throw new Error(`Rol "yonetici" ya da "destek" olmalı.\n${usage()}`);
+  if (!Object.hasOwn(ROLES, opts.role)) throw new Error(`Rol "yonetici", "destek" ya da "operasyon" olmalı.\n${usage()}`);
   return opts;
 }
 
@@ -72,7 +72,7 @@ async function run(databaseUrl, opts, out = console.log) {
       if (!rows.length) out('Platform yöneticisi yok.');
       for (const r of rows) {
         const state = r.disabled_at ? 'kaldırıldı' : r.totp_enabled_at ? '2FA açık' : '2FA kurulmadı';
-        out(`${r.email}\t${r.full_name}\t${r.role === 'ADMIN' ? 'yonetici' : 'destek'}\t${state}`);
+        out(`${r.email}\t${r.full_name}\t${Object.keys(ROLES).find(key => ROLES[key] === r.role)}\t${state}`);
       }
       return rows;
     }

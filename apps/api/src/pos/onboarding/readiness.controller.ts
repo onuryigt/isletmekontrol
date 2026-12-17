@@ -10,7 +10,7 @@ import { LABELS } from '../delivery/workflow';
 import { membersWithAccess } from '../members';
 import { loadStockOuts } from '../option-defs';
 import { canTakePayment, effectiveSettings, isRole } from '../settings';
-import { keyForBranch } from './ai';
+import { platformAiKey } from '../../platform/ai-settings.controller';
 
 type Status = 'configured' | 'missing' | 'blocked' | 'optional';
 type Check = { key: string; title: string; status: Status; detail: string; required: boolean };
@@ -101,7 +101,7 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
   const caller = await tx.posCallerDevice.count({ where: paired });
   const customers = await tx.posCustomer.count({ where: atBranch });
   const couriers = members.filter(m => cfg.branch.couriers.includes(m.membershipId)).length;
-  const ai = !!keyForBranch(branchId);
+  const ai = !!(await platformAiKey(tx,branchId));
   const ids = new Set(products.map(p => p.id));
   const checks: Check[] = [
     check('business', 'İşletme ve şube', writable && sales ? 'configured' : 'blocked',

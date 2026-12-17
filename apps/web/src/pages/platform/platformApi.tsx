@@ -16,7 +16,7 @@ export const PLATFORM_SESSION_KEY = 'ik.platform';
 /** Görüntüleme sekmesine jetonu adres çubuğuna koymadan aktarmak için tek kullanımlık anahtar öneki. */
 export const VIEW_HANDOFF_PREFIX = 'ik.view.handoff.';
 
-export type PlatformRole = 'ADMIN' | 'SUPPORT';
+export type PlatformRole = 'ADMIN' | 'OPERATIONS' | 'SUPPORT';
 
 export type PlatformMe =
   | { isPlatformAdmin: false }
@@ -55,6 +55,9 @@ interface PlatformCtx {
   session: StoredSession | null;
   setSession(s: StoredSession | null): void;
   get<T>(path: string): Promise<T>;
+  patch<T>(path: string, body: unknown): Promise<T>;
+  delete<T>(path: string): Promise<T>;
+  put<T>(path: string, body: unknown): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
 }
 
@@ -84,6 +87,9 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       session,
       setSession,
       get: <T,>(path: string) => guard(api.get<T>(path, { account: false, headers: headers() })),
+      patch: <T,>(path: string, body: unknown) => guard(api.patch<T>(path, body, { account: false, headers: headers() })),
+      delete: <T,>(path: string) => guard(api.delete<T>(path, undefined, { account: false, headers: headers() })),
+      put: <T,>(path: string, body: unknown) => guard(api.put<T>(path, body, { account: false, headers: headers() })),
       post: <T,>(path: string, body?: unknown) => guard(api.post<T>(path, body ?? {}, { account: false, headers: headers() })),
     };
   }, [api, session, setSession]);
@@ -139,10 +145,10 @@ export interface Overview {
   closing: number;
   new_7d: number;
   branches: number;
-  failed_payments_7d: number;
-  invoices_attention: number;
-  notices_failed: number;
-  active_views: number;
+  failed_payments_7d?: number;
+  invoices_attention?: number;
+  notices_failed?: number;
+  active_views?: number;
 }
 
 export interface EffectiveState {

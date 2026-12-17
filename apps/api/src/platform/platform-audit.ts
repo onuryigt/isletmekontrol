@@ -11,10 +11,22 @@ import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 
 export const PLATFORM_ACTIONS = {
+  'delivery.listed': 'Şubelerin uzaktan ayar izinleri görüntülendi',
+  'delivery.updated': 'Paket servis ayarları şubenin izniyle güncellendi',
+  'staff.listed': 'Şirket personeli listelendi',
+  'staff.created': 'Şirket personeli eklendi',
+  'staff.updated': 'Personel erişimi güncellendi ve yönetim oturumları sonlandırıldı',
   'session.started': 'Yönetici oturumu açıldı (2FA)',
   'session.denied': 'Yönetici oturumu reddedildi (yanlış kod)',
   '2fa.setup_started': '2FA kurulumu başlatıldı',
   '2fa.enabled': '2FA açıldı',
+  'pos_rollout.viewed': 'Kasa yayın durumu görüntülendi',
+  'pos_rollout.terminals': 'Kasa sürümleri görüntülendi',
+  'pos_rollout.updated': 'Kasa özelliklerinin yayın kapsamı güncellendi',
+  'ai.viewed': 'Kurulum asistanı ayarları görüntülendi',
+  'ai.saved': 'Kurulum asistanı ayarları değişti',
+  'ai.removed': 'Kurulum asistanı devre dışı bırakıldı',
+  'ai.tested': 'Model erişimi kontrol edildi',
   'overview.viewed': 'Özet görüntülendi',
   'accounts.listed': 'Hesap listesi görüntülendi',
   'account.viewed': 'Hesap ayrıntısı görüntülendi',

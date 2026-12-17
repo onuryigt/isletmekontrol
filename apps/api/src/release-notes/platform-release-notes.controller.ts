@@ -4,29 +4,25 @@ import { CurrentPlatformAdmin, PlatformActor, PlatformOnly } from '../platform/d
 import { PlatformReleaseNoteListDto, PublishDto, ReleaseNoteDto } from './release-notes.dto';
 import { ReleaseNotesService } from './release-notes.service';
 
-/**
- * Platform yönetimi: yenilik içeriği. Destek ekibi taslak yazar ve düzenler;
- * yayımlama, taslağa alma, arşiv ve silme yöneticidedir (bildirim
- * hesaplara gider, geri alınamaz).
- */
+/** Yenilik içeriğini ve yayınını yalnızca şirket sahibi yönetir. */
 @Controller('platform/release-notes')
 export class PlatformReleaseNotesController {
   constructor(private readonly notes: ReleaseNotesService) {}
 
   @Get()
-  @PlatformOnly()
+  @PlatformOnly('ADMIN')
   list(@CurrentPlatformAdmin() actor: PlatformActor, @Query() q: PlatformReleaseNoteListDto) {
     return this.notes.listAdmin(actor, q);
   }
 
   @Post()
-  @PlatformOnly()
+  @PlatformOnly('ADMIN')
   create(@CurrentPlatformAdmin() actor: PlatformActor, @Body() dto: ReleaseNoteDto) {
     return this.notes.create(actor, dto);
   }
 
   @Put(':id')
-  @PlatformOnly()
+  @PlatformOnly('ADMIN')
   update(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReleaseNoteDto) {
     return this.notes.update(actor, id, dto);
   }

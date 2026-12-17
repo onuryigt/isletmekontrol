@@ -1,3 +1,4 @@
+import { QueueReminder } from './TerminalRollout';
 import { useRegister } from './RegisterWorkspace';
 import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
@@ -126,6 +127,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
       </Dialog>
     ) : navigation}
     <ConnectionNotice />
+    <QueueReminder />
     {notice && <Alert sx={{ position: 'fixed', top: 4, right: 4, zIndex: 1200 }} onClose={() => setNotice('')}>{notice}</Alert>}
     <Dialog open={!!open} onClose={close} fullWidth>
       <DialogTitle>{open === 'approvals' ? t('Onay talepleri', 'Approval requests') : open === 'tasks' ? t('Görevler', 'Tasks') : t('QR mesai', 'QR attendance')}</DialogTitle>

@@ -46,20 +46,19 @@ describe('yönetim: yenilik notları', () => {
     expect(call.body).toEqual({});
   });
 
-  it('destek rolü yayınlayamaz; yeni not yazar, uyumsuz değişiklikte yürürlük tarihi zorunludur', async () => {
+  it('yönetici yeni not yazar, uyumsuz değişiklikte yürürlük tarihi zorunludur', async () => {
     const userE = userEvent.setup();
     const created: FakeRequest[] = [];
     renderApp('/yonetim/yenilikler', {
       token: 'tok',
-      routes: routes('SUPPORT', {
+      routes: routes('ADMIN', {
         'POST /platform/release-notes': (req: FakeRequest) => {
           created.push(req);
           return { ...draft, id: 'rn2', title: req.body.title };
         },
       }),
     });
-    const table = await screen.findByRole('table', { name: 'Yenilik notları' });
-    expect(within(table).queryByRole('button', { name: 'Yayınla' })).not.toBeInTheDocument();
+    await screen.findByRole('table', { name: 'Yenilik notları' });
     await userE.click(screen.getByRole('button', { name: 'Yeni not yaz' }));
     const dialog = await screen.findByRole('dialog', { name: 'Yeni yenilik notu' });
     const save = within(dialog).getByRole('button', { name: 'Kaydet' });

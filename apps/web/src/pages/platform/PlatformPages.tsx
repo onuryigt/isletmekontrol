@@ -35,7 +35,9 @@ import {
   Paged,
   PaymentRow,
   PlatformAuditResponse,
+  PlatformRole,
   usePlatform,
+  usePlatformMe,
   usePlatformQuery,
 } from './platformApi';
 
@@ -108,6 +110,7 @@ const OVERVIEW_CARDS: { key: keyof Overview; label: string; to?: string; warn?: 
   { key: 'new_7d', label: 'Son 7 günde yeni hesap' },
   { key: 'branches', label: 'Açık şube' },
   { key: 'trials', label: 'Denemede', to: '/yonetim/hesaplar?filtre=trial' },
+  { key: 'trials_ended', label: 'Denemesi bitmiş', to: '/yonetim/hesaplar?filtre=trial_ended' },
   { key: 'trials_ending_3d', label: '3 gün içinde denemesi biten', to: '/yonetim/hesaplar?filtre=trial' },
   { key: 'active', label: 'Ücretli aktif', to: '/yonetim/hesaplar?filtre=active' },
   { key: 'past_due', label: 'Ödemesi gecikmiş', to: '/yonetim/hesaplar?filtre=past_due', warn: true },
@@ -120,36 +123,81 @@ const OVERVIEW_CARDS: { key: keyof Overview; label: string; to?: string; warn?: 
   { key: 'active_views', label: 'Açık görüntüleme' },
 ];
 
+const WORKSPACES: Record<PlatformRole, { title: string; subtitle: string; stats: (keyof Overview)[]; links: [string, string][] }> = {
+  ADMIN: {
+    title: 'Platform özeti',
+    subtitle: 'İşletmelerin durumunu takip edin ve platform ayarlarını yönetin.',
+    stats: ['accounts', 'branches', 'active', 'new_7d'],
+    links: [['Ekip yetkileri', 'ekip'], ['Yapay zekâ ayarları', 'yapay-zeka'], ['Kasa sürümleri', 'guncellemeler'], ['Destek talepleri', 'destek']],
+  },
+  OPERATIONS: {
+    title: 'Müşteri takibi',
+    subtitle: 'Deneme sürelerini, ödemeleri ve fatura işlemlerini takip edin.',
+    stats: ['trials', 'trials_ending_3d', 'trials_ended', 'active'],
+    links: [['Müşteri ara', 'hesaplar'], ['Ödemeleri incele', 'odemeler'], ['Faturaları kontrol et', 'faturalar']],
+  },
+  SUPPORT: {
+    title: 'Teknik destek masası',
+    subtitle: 'Talepleri yanıtlayın, kasa raporlarını kontrol edin veya bir hesabı salt okunur açın.',
+    stats: ['accounts', 'branches', 'active_views', 'read_only'],
+    links: [['Yanıt bekleyen talepler', 'destek?durum=open'], ['Terminal raporları', 'guncellemeler'], ['Hesap ara', 'hesaplar']],
+  },
+};
+
 export function PlatformOverviewPage() {
-  const q = usePlatformQuery<Overview>(['overview'], '/platform/overview');
+  const me = usePlatformMe();
+  const role = me.data?.isPlatformAdmin ? me.data.role : null;
+  const q = usePlatformQuery<Overview>(['overview', role], '/platform/overview', !!role);
+  if (!role) return null;
+  const space = WORKSPACES[role];
+  const rows = OVERVIEW_CARDS.filter(({ key }) =>
+    !space.stats.includes(key) && q.data?.[key] != null &&
+    (role !== 'SUPPORT' || ['suspended', 'closing'].includes(key)) &&
+    (role !== 'OPERATIONS' || key !== 'active_views'),
+  );
   return (
     <>
-      <PageHeader title="Özet" subtitle="Tüm hesapların durumu" />
+      <PageHeader title={space.title} subtitle={space.subtitle} />
+      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 3 }}>
+        {space.links.map(([label, path], i) => (
+          <Button component={RouterLink} to={'/yonetim/' + path} variant={i ? 'outlined' : 'contained'} key={path}>{label}</Button>
+        ))}
+      </Stack>
       <ErrorAlert error={q.error} />
-      {q.isPending ? (
-        <Loading />
-      ) : q.data ? (
+      {q.isPending ? <Loading /> : q.data ? (
         <Grid container spacing={2}>
-          {OVERVIEW_CARDS.map((c) => {
-            const value = q.data[c.key] ?? 0;
-            const body = (
+          {space.stats.map((key) => {
+            const stat = OVERVIEW_CARDS.find((c) => c.key === key)!;
+            const content = (
               <CardContent>
-                <Typography variant="h4" component="p" color={c.warn && value > 0 ? 'error.main' : 'text.primary'}>
-                  {value}
-                </Typography>
-                <Typography color="text.secondary">{c.label}</Typography>
+                <Typography variant="body2" color="text.secondary">{stat.label}</Typography>
+                <Typography variant="h4" component="p" sx={{ mt: 1, fontWeight: 700 }}>{q.data[stat.key] ?? '—'}</Typography>
               </CardContent>
             );
             return (
-              <Grid key={c.key} size={{ xs: 6, sm: 4, md: 3 }}>
+              <Grid key={key} size={{ xs: 6, md: 3 }}>
                 <Card variant="outlined" sx={{ height: '100%' }}>
-                  {c.to ? (
-                    <CardActionArea component={RouterLink} to={c.to} sx={{ height: '100%' }}>
-                      {body}
-                    </CardActionArea>
-                  ) : (
-                    body
-                  )}
+                  {stat.to ? <CardActionArea component={RouterLink} to={stat.to} sx={{ height: '100%' }}>{content}</CardActionArea> : content}
+                </Card>
+              </Grid>
+            );
+          })}
+          {[true, false].map((warn) => {
+            const items = rows.filter((row) => !!row.warn === warn);
+            if (!items.length) return null;
+            return (
+              <Grid key={String(warn)} size={{ xs: 12, md: role === 'SUPPORT' ? 12 : 6 }}>
+                <Card variant="outlined">
+                  <Typography variant="h6" component="h2" sx={{ px: 2, py: 1.5 }}>
+                    {warn ? 'İşlem bekleyenler' : 'Hesap durumu'}
+                  </Typography>
+                  {items.map(({ key, label, to }) => (
+                    <Stack key={key} direction="row" justifyContent="space-between" alignItems="center" gap={1}
+                      sx={{ minHeight: 48, px: 2, borderTop: 1, borderColor: 'divider' }}>
+                      {to ? <Link component={RouterLink} to={to} color="inherit" underline="hover">{label}</Link> : label}
+                      <Typography fontWeight={700} color={warn && q.data[key] ? 'error.main' : 'text.primary'}>{q.data[key]}</Typography>
+                    </Stack>
+                  ))}
                 </Card>
               </Grid>
             );
@@ -180,9 +228,15 @@ function initialFilter(): AccountFilter {
 }
 
 export function PlatformAccountsPage() {
+  const me = usePlatformMe();
+  const billing = me.data?.isPlatformAdmin && me.data.role !== 'SUPPORT';
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<AccountFilter>(initialFilter);
+  const filters = billing ? ACCOUNT_FILTERS : ACCOUNT_FILTERS.filter(([value]) => !['active', 'past_due'].includes(value));
+  const [filter, setFilter] = useState<AccountFilter>(() => {
+    const initial = initialFilter();
+    return filters.some(([value]) => value === initial) ? initial : 'all';
+  });
   const [page, setPage] = useState(0);
 
   // Yazarken her harfte istek atmasın.
@@ -195,7 +249,7 @@ export function PlatformAccountsPage() {
   }, [search]);
 
   const path = `/platform/accounts${qs({ q, filter, limit: PAGE, offset: page * PAGE })}`;
-  const list = usePlatformQuery<Paged<AccountRow>>(['accounts', q, filter, page], path);
+  const list = usePlatformQuery<Paged<AccountRow>>(['accounts', q, filter, page, billing], path);
 
   return (
     <>
@@ -204,7 +258,7 @@ export function PlatformAccountsPage() {
         <TextField
           size="small"
           label="Ara"
-          placeholder="Hesap, işletme, sahip adı ya da e-postası, VKN/TCKN"
+          placeholder={billing ? "Hesap, işletme, sahip adı ya da e-postası, VKN/TCKN" : "Hesap, işletme, sahip adı ya da e-postası"}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           sx={{ flexGrow: 1 }}
@@ -212,7 +266,7 @@ export function PlatformAccountsPage() {
         <FilterSelect
           label="Durum"
           value={filter}
-          options={ACCOUNT_FILTERS}
+          options={filters}
           onChange={(v) => {
             setFilter(v);
             setPage(0);
@@ -224,7 +278,7 @@ export function PlatformAccountsPage() {
         <Loading />
       ) : list.data ? (
         <>
-          <ListTable head={['Hesap', 'Sahip', 'Durum', 'Abonelik', 'Şube', 'Kişi', 'Açılış']} empty="Bu ölçütlere uyan hesap yok.">
+          <ListTable head={['Hesap', 'Sahip', 'Durum', ...(billing ? ['Abonelik'] : []), 'Şube', 'Kişi', 'Açılış']} empty="Bu ölçütlere uyan hesap yok.">
             {list.data.items.map((a) => {
               const st = stateLabel(a.effective);
               return (
@@ -246,7 +300,7 @@ export function PlatformAccountsPage() {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell>{a.subscription_status ? `${label(SUB_STATUS, a.subscription_status)} · ${a.branch_limit} şube` : '—'}</TableCell>
+                  {billing && <TableCell>{a.subscription_status ? `${label(SUB_STATUS, a.subscription_status)} · ${a.branch_limit} şube` : '—'}</TableCell>}
                   <TableCell>{a.branch_count}</TableCell>
                   <TableCell>{a.member_count}</TableCell>
                   <TableCell>{fmtDay(a.created_at)}</TableCell>

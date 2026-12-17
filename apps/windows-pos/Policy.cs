@@ -3,7 +3,7 @@ using System.IO;
 
 internal static class Policy
 {
-    // A reserved host. All responses come from assembly resources, never a server.
+    // A reserved host. Only embedded or signature-verified UI resources are served.
     public const string Home = "https://kasa.invalid/";
     public const string Setup = Home + "?kurulum=1";
     public const string Headers =

@@ -122,9 +122,14 @@ function SessionCodeForm({ minutes }: { minutes: number }) {
   const { api } = useSession();
   const p = usePlatform();
   const [code, setCode] = useState('');
+  const qc = useQueryClient();
   const start = useMutation({
     mutationFn: () => api.post<SessionResponse>('/platform/session', { code }, { account: false }),
-    onSuccess: (r) => p.setSession({ token: r.platformSession, expiresAt: r.expiresAt }),
+    onSuccess: async (r) => {
+      // Oturum kapalıyken ekip yetkisi değişmiş olabilir.
+      await qc.invalidateQueries({ queryKey: ['platform', 'me'] });
+      p.setSession({ token: r.platformSession, expiresAt: r.expiresAt });
+    },
   });
   return (
     <Shell title="Yönetici paneli">

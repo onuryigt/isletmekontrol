@@ -2,14 +2,14 @@
 
 Windows x64 için taşınabilir WinForms uygulaması. Pencere içinde Microsoft Edge WebView2
 çalışır. Örnek uygulama sürümü ayrı numaralandırılır. Örneğin
-`Kasa-Windows-x64-Karaali-Pilot.zip` dosyası Karaali kurulum provasını ve örnek satış kasasını içerir.
+`Kasa-Windows-x64-Karaali-Update.zip` dosyası Karaali kurulum provasını ve örnek satış kasasını içerir.
 
 ## Çalıştırma
 
 Windows 10/11 x64, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Evergreen
 Runtime gerekir. ZIP dosyasının tamamını çıkarıp `Kasa/Kasa.exe` uygulamasını açın.
 Kurulum, yönetici yetkisi, API anahtarı veya dinleyen yerel sunucu gerekmez.
-Bu deneme paketi imzasızdır. Güvenlik kontrollerini devre dışı bırakmayın.
+Windows EXE dosyası Authenticode imzası taşımıyor. Güncelleme paketinin ayrı bir RSA imzası var. Güvenlik kontrollerini devre dışı bırakmayın.
 
 Uygulama normal bir pencerede, kurulum asistanıyla başlar. Üstteki 48 birim
 yüksekliğindeki dokunmatik çubukta **Tam ekran**, **Küçült** ve **Kapat** bulunur.
@@ -33,7 +33,7 @@ python apps/windows-pos/build.py --output "$env:TEMP\Kasa-Windows"
 ```
 
 Her çağrıda `apps/web/public-rc6/build.mjs` yeni bir geçici klasörde çalışır. Örnek kasa
-güncellendiğinde aynı komutla tekrar paketleyin. Çıktı sürümü HTML başlığından okunur.
+güncellendiğinde aynı komutla tekrar paketleyin. Derleyici örnek kasa başlığını doğrular.
 Aynı adla mevcut bir paket varsa başarılı derlemenin sonunda değiştirilir.
 Derleyici, .NET Framework referansları ve WebView2 SDK'sı NuGet'ten indirilir.
 `--cache` seçeneği, `build.py` içindeki sürümlere ait küçük harfli özgün
@@ -43,7 +43,7 @@ Derleyici, .NET Framework referansları ve WebView2 SDK'sı NuGet'ten indirilir.
 ## Sınırlar ve doğrulama
 
 - `https://kasa.invalid/` sadece uygulamadaki sanal kökendir. Yanıtlar EXE içinde
-  gömülü sabit dosyalardan gelir. Harici gezinme, alt çerçeveler, yeni pencere,
+  gömülü veya ayrıca imzası doğrulanmış sabit arayüz dosyalarından gelir. Harici gezinme, alt çerçeveler, yeni pencere,
   dosya indirme, hizmet çalışanları ve yerel nesne erişimi kapalıdır.
 - Tarayıcı bileşeni InPrivate modundadır. Örnek adisyonlar oturuma özeldir.
   WebView2 kendi çalışma dosyalarını `%LOCALAPPDATA%\DenemeKasa\WebView2`
@@ -57,3 +57,48 @@ Derleyici, .NET Framework referansları ve WebView2 SDK'sı NuGet'ten indirilir.
   deneyin. Bağlantılar bölümünden örnek paket oluşturun. QR kodu okutulduğunda
   bağlantı yerine sipariş durumu metni görünmeli. Pencereyi tamamen kapatıp
   yeniden açınca önceki adisyonlar görünmemeli.
+
+## İmzalı arayüz güncellemesi
+
+Windows kabuğu yeni sürüm denetimini WebView dışında yapar. Her açılışta ve kullanıcı
+yeniden denetlediğinde sabit `https://deneme-kasasi-rc6.carefreeboar13.chatgpt.site/updates/karaali.bin`
+adresine bir GET gönderir. İstek kimlik, cihaz, sürüm, çerez veya kasa içeriği taşımaz.
+Sunucu bağlantının IP adresini görebilir. Yönlendirme ve otomatik açma kapalıdır.
+İndirme 8 MiB ve 25 saniye ile sınırlıdır. İnternet olmadan gömülü kasa kullanılabilir.
+Bu pilot dağıtımının sabit adresi gerçek filo politikalarını uygulamaz.
+
+İlk kullanımda düğme yeni sürümü gösterir. Yalnızca açık onayla hemen veya sonraki açılışta
+uygulanır. Kabuğun uygulama öncesi denetimi yalnızca `https://kasa.invalid/?kurulum=1`
+ekranında ve `window.karaaliCanUpdate() === true` olduğunda geçer. Uygun olmayan açılışta
+bekleyen sürüm zorla etkinleştirilmez. Hemen uygulama onayı sırasında ekran değişirse işlem
+atlanır. Her açılış gömülü arayüzden başlar. Yerel dosya her defasında yeniden doğrulanır.
+Etkinleştirme öncesinde okunan dosya tüketilir. Böylece başarısız açılışta yeni paket
+süresiz tekrarlanmaz. Yeni sayfanın açılması, doğru sürüm işareti ve
+`window.karaaliHealthy === true` için 15 saniyelik kontrol vardır. Başarısız olursa
+gömülü sürüme dönülür. WebView2 sürecinin kapanması halinde uygulamayı tekrar açın.
+
+Dosyalar yalnızca `%LOCALAPPDATA%\DenemeKasa\PilotUI` içindeki `next.bin` ve
+`verified.bin` olarak tutulur. Yeni bir paket yalnızca çalışan sürümden yüksekse önerilir.
+Uygulamayı kapatıp bu iki dosyayı kaldırmak gömülü arayüzü geri getirir. Denemede
+bağımsız bir geri sürüm engelleme sayacı yoktur. Bu çalışma fiziksel Windows testi,
+kurumsal anahtar yönetimi veya üretim dağıtımı yerine geçmez.
+
+### İmzalama
+
+`--sign-key` verilmezse yalnızca ZIP derlenir. İmza işlemi OpenSSL ve depo dışında
+erişimi sınırlandırılmış ayrı bir RSA-3072 anahtarı gerektirir. Özel anahtarı dağıtmayın.
+Bu pilotun geçici anahtarı depoya veya ZIP'e eklenmemiştir. Yeni bir anahtar
+kullanmak için `PilotKey.cs` içindeki açık modülü değiştirerek yeni bir EXE dağıtın.
+Örnek komut, güvenli derleyicide önceden oluşturulmuş anahtarı kullanır.
+
+```sh
+python3 apps/windows-pos/build.py --output /tmp/kasa-win-release --sign-key "$PILOT_SIGN_KEY_FILE" --revision 1
+```
+
+`karaali.bin` içeriği sabit başlık, sürüm, dosya sayısı ve uzunluklarıyla yazılmış
+statik içerikten oluşur. Son 384 bayt RSA PKCS#1 v1.5 SHA-256 imzasıdır.
+Önce sabit açık anahtarla imza, ardından içerik biçimi doğrulanır. Dosya adları
+sınırlıdır. Arşiv diske açılmaz, çalıştırılabilir yerel kod veya DLL yüklenmez.
+WebView2 yalnızca izin verilen bellek kaynaklarını, aynı CSP ile tüketir.
+İmzalı arayüz JavaScript içerir. Anahtarın korunması ve sürümün gözden geçirilmesi gerekir.
+`UiTests.cs` imza, içerik bozma, boyut, geçici kayıt ve çevrimdışı yeniden açma kontrollerini kapsar.

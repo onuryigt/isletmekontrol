@@ -23,6 +23,7 @@ internal static class PolicyTests
         Check(Policy.Resource(Policy.Home + "assets/a.js", "GET", true) == null, "asset navigation");
         Check(Policy.Headers.Contains("connect-src 'none'") && Policy.Headers.Contains("worker-src 'none'"), "CSP");
 
+        if (args.Length == 3) UiTests.Test(args[1], args[2]);
         var assembly = Assembly.Load(File.ReadAllBytes(args[0]));
         var files = assembly.GetManifestResourceNames();
         bool qr = false, html = false, setup = false;

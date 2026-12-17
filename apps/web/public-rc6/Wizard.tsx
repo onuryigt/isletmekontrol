@@ -1,3 +1,4 @@
+import {safeToUpdate} from './pilotSafety'
 import React,{useState,useEffect} from 'react'
 import {currentOptions,saveOptions,fetchDemo,session,pilotRows} from './simulation'
 import {WizardMenu,menuReady,resetMenu} from './WizardMenu'
@@ -127,6 +128,21 @@ function Summary({p,move,checked}:{p:Progress,move:(n:number)=>void,checked:(c:P
 
 export function Wizard(){
  const [p,set]=useState(load)
+ useEffect(()=>{
+   const host=window as Window & {karaaliHealthy?:boolean;karaaliCanUpdate?:()=>boolean}
+   let dirty=false
+   const touch=()=>{dirty=true}
+   document.addEventListener('pointerdown',touch,true)
+   document.addEventListener('keydown',touch,true)
+   host.karaaliHealthy=true
+   host.karaaliCanUpdate=()=>p.step===0&&!dirty&&!document.querySelector('[role="dialog"],dialog[open]')&&safeToUpdate(sessionStorage)
+   return ()=>{
+     document.removeEventListener('pointerdown',touch,true)
+     document.removeEventListener('keydown',touch,true)
+     delete host.karaaliCanUpdate
+     delete host.karaaliHealthy
+   }
+ },[p.step])
  const flags=readiness(p)
  const step=p.step
  const count=flags.filter(Boolean).length
@@ -143,6 +159,9 @@ export function Wizard(){
    <div className="kw-nav">{titles.map((title,i)=><button key={i} aria-current={step===i?'step':undefined} onClick={()=>move(i)}>
      <span>{flags[i]?'✓':i+1}</span>{title}</button>)}</div>
    <button className="kw-back" onClick={()=>openRegister()}>Deneme kasasına geç ↗</button>
+   <button className="kw-back" onClick={()=>location.assign('/?guncelleme=1')}>Güncelleme provası</button>
+   {document.documentElement.dataset.pilotVersion==='1.1'&&<details><summary>1.1 · Kurulum raporu</summary>
+   <textarea readOnly aria-label="Kurulum raporu" rows={8} onFocus={e=>e.target.select()} value={['Karaali · Örnek şube',...flags.map((v,i)=>titles[i]+' — '+(v?'Hazır':'Eksik')),p.check&&p.check.version===version()?'Fiş #'+p.check.receipt+' · '+(p.check.total/100).toFixed(2)+' TL':'Satış doğrulanmadı'].join('\n')}/></details>}
    </nav>
    <article key={step}><div className="kw-row" style={{justifyContent:'space-between'}}>
     <span className="kw-muted">Adım {step+1} / 6</span>

@@ -20,6 +20,7 @@ import { effectiveAccountState } from '../billing/account-state';
 import { BillingNoticeService } from '../billing/billing-notice.service';
 import { InvoiceService } from '../billing/invoice.service';
 import { PrismaService, Tx } from '../db/prisma.service';
+import type { UpdateStaffDto } from './dto';
 import { PlatformActor } from './decorators';
 import { PLATFORM_ACTIONS, PlatformAction, platformAudit } from './platform-audit';
 
@@ -81,12 +82,45 @@ export class PlatformService {
     }
   }
 
+  staff(actor: PlatformActor) {
+    return this.read(actor, 'staff.listed', {}, async (tx) => ({
+      items: await tx.$queryRaw(Prisma.sql`SELECT * FROM platform_staff_list()`),
+    }));
+  }
+
+  saveStaff(actor: PlatformActor, userId: string | null, dto: UpdateStaffDto, email?: string) {
+    if (!dto.role && typeof dto.disabled !== 'boolean' && !dto.revokeSessions) {
+      throw new BadRequestException('Rol, erişim durumu veya oturum iptali seçin.');
+    }
+    return this.db.run({ userId: actor.userId }, async (tx) => {
+      const [row] = await tx.$queryRaw<{ id: string | null }[]>(Prisma.sql`
+        SELECT platform_staff_save(${email?.toLowerCase() ?? null}::text, ${userId}::uuid,
+          ${dto.role ?? null}::text, ${dto.disabled ?? null}::boolean) AS id
+      `);
+      if (!row?.id) {
+        throw new ConflictException(userId ? 'Personel bulunamadı veya şirket sahibi değiştirilemez.'
+          : 'Doğrulanmış bir e-posta gerekli. Mevcut personel için listedeki kaydı düzenleyin.');
+      }
+      await platformAudit(tx, actor.userId, {
+        action: userId ? 'staff.updated' : 'staff.created', targetType: 'user', targetId: row.id,
+        meta: { role: dto.role ?? null, disabled: dto.disabled ?? null, sessionsRevoked: !!userId },
+      });
+      return { ok: true };
+    });
+  }
+
   overview(actor: PlatformActor) {
     const now = this.now();
     return this.read(actor, 'overview.viewed', {}, async (tx) => {
       const [row] = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`SELECT * FROM platform_overview(${now}::timestamp)`);
       const out: Record<string, number> = {};
       for (const [k, v] of Object.entries(row ?? {})) out[k] = num(v);
+      if (actor.role === 'SUPPORT') {
+        delete out.failed_payments_7d;
+        delete out.invoices_attention;
+        delete out.notices_failed;
+      }
+      if (actor.role === 'OPERATIONS') delete out.active_views;
       return out;
     });
   }
@@ -213,7 +247,7 @@ export class PlatformService {
           orderBy: { createdAt: 'asc' },
           take: 200,
         }),
-        tx.subscription.findUnique({
+        actor.role === 'SUPPORT' ? null : tx.subscription.findUnique({
           where: { accountId },
           select: {
             status: true,
@@ -230,24 +264,24 @@ export class PlatformService {
             paymentMethodLabel: true,
           },
         }),
-        tx.billingProfile.findUnique({ where: { accountId } }),
-        tx.payment.findMany({
+        actor.role === 'SUPPORT' ? null : tx.billingProfile.findUnique({ where: { accountId } }),
+        actor.role === 'SUPPORT' ? [] : tx.payment.findMany({
           orderBy: { createdAt: 'desc' },
           take: 20,
           select: { id: true, kind: true, status: true, totalKurus: true, currency: true, branchCount: true, period: true, failureReason: true, createdAt: true },
         }),
-        tx.invoice.findMany({
+        actor.role === 'SUPPORT' ? [] : tx.invoice.findMany({
           orderBy: { createdAt: 'desc' },
           take: 20,
           select: { id: true, status: true, provider: true, number: true, documentType: true, issuedAt: true, totalKurus: true, attempts: true, nextAttemptAt: true, lastError: true, createdAt: true },
         }),
-        tx.billingNotice.findMany({
+        actor.role === 'SUPPORT' ? [] : tx.billingNotice.findMany({
           orderBy: { createdAt: 'desc' },
           take: 20,
           select: { id: true, kind: true, sentAt: true, recipientCount: true, attempts: true, lastError: true, releaseAt: true, createdAt: true },
         }),
-        tx.platformAuditLog.findMany({ where: { accountId }, orderBy: { createdAt: 'desc' }, take: 20 }),
-        tx.platformViewSession.findMany({ where: { accountId }, orderBy: { startedAt: 'desc' }, take: 10 }),
+        actor.role !== 'ADMIN' ? [] : tx.platformAuditLog.findMany({ where: { accountId }, orderBy: { createdAt: 'desc' }, take: 20 }),
+        actor.role === 'OPERATIONS' ? [] : tx.platformViewSession.findMany({ where: { accountId }, orderBy: { startedAt: 'desc' }, take: 10 }),
       ]);
       await platformAudit(tx, actor.userId, { action: 'account.viewed', accountId, targetType: 'account', targetId: accountId });
       return { account, businesses, branches, members, subscription, billingProfile, payments, invoices, notices, audits, views };
@@ -269,7 +303,7 @@ export class PlatformService {
       })),
       ...rest,
       audits: rest.audits.map((r) => ({ ...r, label: (PLATFORM_ACTIONS as Record<string, string>)[r.action] ?? r.action })),
-      providerEnabled: this.invoices.providerEnabled,
+      providerEnabled: actor.role !== 'SUPPORT' && this.invoices.providerEnabled,
     };
   }
 

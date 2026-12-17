@@ -120,6 +120,9 @@ const HelpPage = lazy(() => import('./pages/panel/help/HelpPage').then((m) => ({
 const ReleaseNotesPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNotesPage })));
 const ReleaseNoteDetailPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNoteDetailPage })));
 const PanelNotFound = lazy(() => import('./components/shell/PanelNotFound').then((m) => ({ default: m.PanelNotFound })));
+const PlatformAiPage = lazy(() => import('./pages/platform/PlatformAiPage').then((m) => ({ default: m.PlatformAiPage })));
+const PlatformStaffPage = lazy(() => import('./pages/platform/PlatformStaffPage').then((m) => ({ default: m.PlatformStaffPage })));
+const PlatformUpdatesPage = lazy(() => import('./pages/platform/PlatformUpdatesPage'));
 const PlatformReleaseNotesPage = lazy(() => import('./pages/platform/ReleaseNotesAdminPage').then((m) => ({ default: m.PlatformReleaseNotesPage })));
 const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').then((m) => ({ default: m.ViewHandoffPage })));
 const CashClosingPage = lazy(() => import('./pages/panel/finance/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
@@ -305,7 +308,8 @@ function NotInView({ children }: { children: ReactNode }) {
 
 function GuestOnly({ children }: { children: ReactNode }) {
   const { token } = useSession();
-  if (token) return <Navigate to="/" replace />;
+  const location = useLocation();
+  if (token) return <Navigate to={location.state?.from === '/yonetim' ? '/yonetim' : '/'} replace />;
   return <>{children}</>;
 }
 
@@ -469,6 +473,9 @@ export function AppRoutes() {
           <Route path="destek" element={<PlatformSupportPage />} />
           <Route path="destek/:id" element={<PlatformSupportTicketPage />} />
           <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
+          <Route path="yapay-zeka" element={<PlatformAiPage />} />
+          <Route path="ekip" element={<PlatformStaffPage />} />
+          <Route path="guncellemeler" element={<PlatformUpdatesPage />} />
         </Route>
         <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />

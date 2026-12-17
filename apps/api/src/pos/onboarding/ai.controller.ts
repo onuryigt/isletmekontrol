@@ -7,9 +7,16 @@ import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { RATE_LIMITER, RateLimit, type RateLimiter } from '../../common/rate-limit';
 import { PrismaService } from '../../db/prisma.service';
+import { platformAiKey } from '../../platform/ai-settings.controller';
 import { adminScope } from '../delivery/settings';
-import { extractMenu, keyForBranch, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
+import { extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
+import { guideBranch, safeQuestion } from './ai-guide';
+import { readiness } from './readiness.controller';
 
+class GuideDto {
+  @Equals(true) consent!: boolean;
+  @IsOptional() @IsString() @MaxLength(400) question?: string;
+}
 class ExtractDto {
   @Equals(true) consent!: boolean;
   @IsOptional() @IsString() @MaxLength(30000) text?: string;
@@ -30,15 +37,14 @@ export class OnboardingAiController {
 
   private async key(access: Access, branchId: string) {
     // Complete the branch authorization transaction before starting external work.
-    const scope = await this.db.run(access, tx => adminScope(tx, access, branchId));
-    return keyForBranch(scope.branchId);
+    return this.db.run(access, async tx => platformAiKey(tx,(await adminScope(tx,access,branchId)).branchId));
   }
 
-  private async authorize(access: Access, branchId: string, kind: 'extract' | 'style') {
+  private async authorize(access: Access, branchId: string, kind: 'extract' | 'style' | 'guide') {
     const key = await this.key(access, branchId);
-    if (!key) throw new ServiceUnavailableException('Bu şubede yapay zekâ ile menü hazırlama kapalı.');
+    if (!key) throw new ServiceUnavailableException('Bu şubede yapay zekâ ile kurulum kapalı.');
     const bucket = 'onboarding:' + access.accountId + ':' + branchId.toLowerCase() + ':' + kind;
-    const quota = this.limits.hit(bucket, kind === 'style' ? 30 : 12, 3600000);
+    const quota = this.limits.hit(bucket, { extract: 12, style: 30, guide: 20 }[kind], 3600000);
     if (!quota.allowed) throw new HttpException({ message: 'Şubenin saatlik işlem sınırına ulaşıldı.', retryAfterSec: quota.retryAfterSec }, 429);
     return key;
   }
@@ -47,6 +53,17 @@ export class OnboardingAiController {
   @Header('Cache-Control', 'no-store')
   async status(@CurrentAccess() access: Access, @branch() id: string) {
     return { enabled: Boolean(await this.key(access, id)) };
+  }
+
+  @Post('guide')
+  @HttpCode(200)
+  @RateLimit({ name: 'branch-guide', limit: 4, windowSec: 60, by: ['user'] })
+  @Header('Cache-Control', 'no-store')
+  async guide(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: GuideDto) {
+    const question = safeQuestion(dto.question);
+    const key = await this.authorize(access, id, 'guide');
+    const { checks } = await this.db.run(access, tx => readiness(tx, access, id));
+    return guideBranch(key, checks, question);
   }
 
   @Post('extract')

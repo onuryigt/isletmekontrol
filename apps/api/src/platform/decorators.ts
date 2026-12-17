@@ -4,11 +4,11 @@ export const PLATFORM_KEY = 'auth:platform';
 export const ALLOW_IN_VIEW_KEY = 'auth:allowInView';
 export const VIEW_END_KEY = 'auth:platformViewEnd';
 
-export type PlatformRoleKey = 'ADMIN' | 'SUPPORT';
+export type PlatformRoleKey = 'ADMIN' | 'SUPPORT' | 'OPERATIONS';
 
 export interface PlatformRule {
-  /** En az bu rol. ADMIN, SUPPORT'un yapabildiği her şeyi yapar. */
-  role: PlatformRoleKey;
+  /** ADMIN her role, ANY tüm etkin personele izin verir. */
+  role: PlatformRoleKey | 'ANY';
   /**
    * true (varsayılan): 2FA ile açılmış yönetici oturumu (`X-Platform-Session`)
    * gerekir. false: yalnızca platform yöneticisi olmak yeter (2FA kurulumu).
@@ -17,7 +17,7 @@ export interface PlatformRule {
 }
 
 /** Platform yöneticisi ucu. Hesap seçilmez; hesaplar arası çalışır. */
-export const PlatformOnly = (role: PlatformRoleKey = 'SUPPORT', opts: { session?: boolean } = {}) =>
+export const PlatformOnly = (role: PlatformRule['role'] = 'SUPPORT', opts: { session?: boolean } = {}) =>
   SetMetadata(PLATFORM_KEY, { role, session: opts.session ?? true } satisfies PlatformRule);
 
 /**
@@ -35,6 +35,7 @@ export const PlatformViewEnd = () => SetMetadata(VIEW_END_KEY, true);
 export interface PlatformActor {
   userId: string;
   role: PlatformRoleKey;
+  sessionVersion?: number;
 }
 
 export interface PlatformViewContext {

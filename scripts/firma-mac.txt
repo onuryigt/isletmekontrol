@@ -1,0 +1,35 @@
+FİRMA YÖNETİMİ   /   MAC   /   YEREL TEST
+
+1. ZIP dosyasını kişisel, boş bir klasöre açın. Firma.command, Kasa.command
+   ve Uygulama klasörü birlikte kalsın. Önceki denemenin üzerine açmayın.
+2. Firma.command dosyasına çift tıklayın. Apple Silicon ve Intel desteklenir.
+   İlk açılışta Node.js ve bağımlılıklar için internet gerekir. macOS izin
+   vermezse güvenlik ayarlarını kapatmayın. Terminal'de "bash " yazın,
+   Firma.command dosyasını sürükleyin ve komutu inceleyip Enter'a basın.
+3. Terminal'de görünen yerel kullanıcı ve yerel parolayla giriş yapın.
+   Yönetim açılmazsa aynı tarayıcıda http://127.0.0.1:35190/yonetim adresine gidin.
+4. İlk girişte aynı parolayı yeniden girin. Telefonunuzdaki doğrulayıcıda
+   ayrı bir test kaydı açın. “Anahtar ile ekle” seçeneğine ekrandaki anahtarı
+   girin. Zamana dayalı 6 haneli kodu yönetim ekranında onaylayın. Bir kod
+   bir kez kullanılabilir. Yeniden giriş için sonraki kodu bekleyin.
+5. Hesaplar listesinden Deneme Lokantası'nı inceleyin. Bu veritabanındaki
+   kasayı aynı tarayıcıda http://127.0.0.1:35190/deneme adresinden açın.
+   Terminal'deki kasa sorumlusu PIN'ini kullanın. Yönetici oturumu ve kasa
+   oturumu farklıdır. Kasa.command ayrıca çalıştırılırsa bağımsız bir demo açar.
+6. Ekip rollerini denemek için yönetici olarak http://127.0.0.1:35190/yonetim/ekip
+   adresini açın. Terminal'deki Deneme Ekip 1 ve 2 hesapları başlangıçta
+   hiçbir şirkete bağlı değildir ve yönetim yetkileri yoktur. İlk adrese
+   Teknik destek, ikincisine Müşteri operasyonları görevini verebilirsiniz.
+   Her üyeyi ayrı bir tarayıcı profilinde /yonetim üzerinden deneyin.
+   Her hesap için doğrulayıcıda ayrı bir kayıt oluşturun. Bir üyeyi kapatıp
+   o üyenin yönetim oturumunun artık çalışmadığını kontrol edin.
+7. Bitirince yönetimden çıkın ve Terminal'de Control + C ile kapatın.
+   Sonraki açılışta aynı Firma.command dosyasını kullanın. Eşlenmiş
+   doğrulayıcı korunur. Kayıp parolayı veya doğrulayıcıyı sıfırlamak yerine
+   yeni bir örnek hesap için ZIP'i başka bir boş klasöre açabilirsiniz.
+
+Yerel test dosyalarını, Terminal ekranını ve doğrulayıcı anahtarını paylaşmayın.
+Parola ve veritabanı Uygulama/.kasa/firma altında yerel olarak saklanır.
+Satış ve ödemeler örnektir. Gerçek müşteri verisi, gerçek API anahtarı
+veya üretim bağlantısı girmeyin. Bağlantı ayarlarına girilen gerçek
+anahtarlar veya menü adresleri dış servislere erişim sağlayabilir.

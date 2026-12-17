@@ -1,6 +1,6 @@
 // Kasa.command tarafından çalıştırılır. Başka veritabanlarını veya servisleri kullanmaz.
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, openSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
@@ -11,15 +11,20 @@ if (process.env.POS_DEMO !== 'local' || process.env.POS_MAC_DEMO !== '1' || proc
   throw Error('Kasa.command ile başlatın.');
 }
 process.umask(0o077);
-const base = resolve('.kasa');
+const firma = process.argv.includes('--firma');
+if (firma && (process.argv.length !== 3 || process.env.PRIVATE_RC6 === '1')) {
+  throw Error('Firma.command yalnızca yerel ve ayrı bir kurulumla açılır.');
+}
+const base = resolve(firma ? '.kasa/firma' : '.kasa');
 mkdirSync(base, {recursive:true});
-const bin = resolve(process.env.PRIVATE_RC6 === '1' ? 'deploy/private-rc6' : base, 'node_modules/@embedded-postgres', process.platform + '-' + process.arch, 'native/bin');
+const bin = resolve(process.env.PRIVATE_RC6 === '1' ? 'deploy/private-rc6' : '.kasa', 'node_modules/@embedded-postgres', process.platform + '-' + process.arch, 'native/bin');
 const data = resolve(base,'data');
 const path = name => resolve(base,name);
 const host = '127.0.0.1';
-const dbPort = 34192;
+const dbPort = firma ? 35192 : 34192;
+const apiPort = firma ? 35191 : 34191;
 const hosted = process.argv.includes('--private-preview') && !!process.env.CODEX_PREVIEW_HOST && process.platform === 'linux';
-const webPort = hosted ? 3000 : 34190;
+const webPort = firma ? 35190 : hosted ? 3000 : 34190;
 const site = 'http://127.0.0.1:' + webPort;
 const key = name => {
   const file = path(name);
@@ -28,16 +33,33 @@ const key = name => {
   if (!/^[0-9a-f]{64}$/.test(value)) throw Error('Yerel anahtar okunamadı.');
   return value;
 };
+// A per-install seed keeps synthetic login details out of the preview and database.
+function demoStaff() {
+  const seed = key('team');
+  return [1, 2].map(index => {
+    const part = field => createHmac('sha256', seed).update('staff:' + index + ':' + field).digest('hex');
+    return {
+      email: 'firma-' + part('email').slice(0, 16) + '@example.invalid',
+      password: 'Demo-' + part('password').slice(0, 36),
+      name: 'Deneme Ekip ' + index,
+    };
+  });
+}
 const owner = key('owner');
 const app = key('app');
-const database = '@127.0.0.1:34192/postgres';
+const database = '@127.0.0.1:' + dbPort + '/postgres';
 const env = {
-  ...process.env, DELIVERY_PLATFORM_DRIVER:'fake', DELIVERY_BRIDGE_ORIGIN:'', POS_ONBOARDING_AI_BRANCHES:'', POS_ONBOARDING_OPENAI_KEY:'', NODE_ENV:'development', PORT:'34191', APP_URL:site,
+  ...(firma ? {
+    HOME:process.env.HOME, PATH:process.env.PATH, TMPDIR:process.env.TMPDIR, LANG:process.env.LANG,
+    POS_MAC_DEMO:'1', POS_DEMO:'local', PLATFORM_2FA_KEY:key('totp'), PLATFORM_2FA_ISSUER:'Firma yerel deneme',
+  } : process.env),
+  POS_FIRMA_DEMO:firma ? '1' : '0', DELIVERY_PLATFORM_DRIVER:'fake', DELIVERY_BRIDGE_ORIGIN:'', POS_ONBOARDING_AI_BRANCHES:'', POS_ONBOARDING_OPENAI_KEY:'', NODE_ENV:'development', PORT:String(apiPort), APP_URL:site,
   DATABASE_URL:'postgresql://postgres:'+owner+database,
   APP_DATABASE_URL:'postgresql://pos_demo_user:'+app+database, APP_DB_ROLE:'pos_demo_user',
   JWT_SECRET:key('jwt'), MAIL_DRIVER:'log', LOG_FORMAT:'text', PHONE_VERIFY_DRIVER:'none',
   PAYMENT_DRIVER:'fake', CARD_TERMINAL_DRIVER:'fake', FISCAL_DRIVER:'fake', SENTRY_DSN:'',
 };
+const logPath = firma ? '.kasa/firma/kasa.log' : '.kasa/kasa.log';
 const log = openSync(path('kasa.log'),'a');
 const children = [];
 const stdio = ['ignore',log,log];
@@ -49,7 +71,7 @@ function stop() {
   for (const child of children.reverse()) child.kill('SIGTERM');
   if (started) {
     try { execFileSync(resolve(bin,'pg_ctl'),['-D',data,'-m','fast','-w','stop'],{stdio}); }
-    catch { console.error('Veritabanı kapanışı için .kasa/kasa.log dosyasına bakın.'); }
+    catch { console.error('Veritabanı kapanışı için '+logPath+' dosyasına bakın.'); }
   }
 }
 for (const signal of ['SIGINT','SIGTERM','SIGHUP']) process.once(signal,()=>{stop();process.exit(0);});
@@ -62,9 +84,17 @@ async function free(port) {
   });
 }
 async function start(args,url,cwd=process.cwd()) {
-  const child = spawn(process.execPath,args,{cwd,env,stdio});
+  const childEnv = { ...env };
+  if (firma) {
+    // Runtime uses the restricted database user. The preview requires no server secrets.
+    childEnv.DATABASE_URL = childEnv.APP_DATABASE_URL;
+    if (args[0] === 'scripts/pos-preview.mjs') {
+      for (const secret of ['DATABASE_URL','APP_DATABASE_URL','PLATFORM_2FA_KEY','JWT_SECRET']) delete childEnv[secret];
+    }
+  }
+  const child = spawn(process.execPath,args,{cwd,env:childEnv,stdio});
   children.push(child);
-  child.on('exit',()=>{ if(!closing){ console.error('Yerel servis kapandı. .kasa/kasa.log dosyasını kontrol edin.');process.exit(1); } });
+  child.on('exit',()=>{ if(!closing){ console.error('Yerel servis kapandı. '+logPath+' dosyasını kontrol edin.');process.exit(1); } });
   for(let i=0;i<120;i++){
     try {
       const r=await fetch(url,{signal:AbortSignal.timeout(1500)});
@@ -72,15 +102,18 @@ async function start(args,url,cwd=process.cwd()) {
     } catch {}
     await delay(500);
   }
-  throw Error('Servis başlamadı. .kasa/kasa.log dosyasını kontrol edin.');
+  throw Error('Servis başlamadı. '+logPath+' dosyasını kontrol edin.');
 }
 async function main() {
-  for(const port of [webPort,34191,dbPort]) await free(port);
+  for(const port of [webPort,apiPort,dbPort]) await free(port);
+  const file = path('deneme.json');
+  const fresh = !existsSync(resolve(data,'PG_VERSION'));
+  if (firma && (fresh ? existsSync(file) : !existsSync(file))) throw Error('Firma kurulumu eksik. ZIP dosyasını yeni ve boş bir klasöre açın.');
   console.log('Özel deneme veritabanı açılıyor…');
-  if (!existsSync(resolve(data,'PG_VERSION'))) {
+  if (fresh) {
     execFileSync(resolve(bin,'initdb'),['-D',data,'-U','postgres','--pwfile='+path('owner'),'--auth=scram-sha-256','--encoding=UTF8','--locale=C'],{stdio});
   }
-  execFileSync(resolve(bin,'pg_ctl'),['-D',data,'-l',path('postgres.log'),'-o',"-p 34192 -h 127.0.0.1 -k ''",'-w','start'],{stdio});
+  execFileSync(resolve(bin,'pg_ctl'),['-D',data,'-l',path('postgres.log'),'-o',"-p "+dbPort+" -h 127.0.0.1 -k ''",'-w','start'],{stdio});
   started = true;
   const db = new pg.Client({connectionString:env.DATABASE_URL});
   await db.connect();
@@ -92,12 +125,57 @@ async function main() {
   const options = {cwd:resolve('apps/api'),env,stdio};
   execFileSync(process.execPath,[resolve('node_modules/prisma/build/index.js'),'migrate','deploy'],options);
   execFileSync(process.execPath,['scripts/apply-app-role.js'],options);
-  await start(['dist/main.js'],'http://127.0.0.1:34191/health',options.cwd);
-  const file = path('deneme.json');
+  if (firma && fresh) {
+    const ownerDb = new pg.Client({ connectionString:env.DATABASE_URL });
+    await ownerDb.connect();
+    try {
+      const users = await ownerDb.query('SELECT 1 FROM users LIMIT 1');
+      if (users.rowCount) throw Error('Firma deneme veritabanı boş değil.');
+    } finally { await ownerDb.end(); }
+  }
+  await start(['dist/main.js'],'http://127.0.0.1:'+apiPort+'/health',options.cwd);
   if (!existsSync(file) || process.argv.includes('--new')) {
     const result = execFileSync(process.execPath,['scripts/pos-demo.mjs'],{env,stdio:['ignore','pipe',log],encoding:'utf8'});
-    JSON.parse(result);
-    writeFileSync(file,result);
+    const created = JSON.parse(result);
+    if (firma) {
+      // Startup never grants a stored account. Only the freshly signed-up synthetic user
+      // is eligible, and only on the same launch that created this empty cluster.
+      if (!fresh || !/^pos-demo-[0-9a-f]{10}@example[.]invalid$/.test(created.email)) {
+        throw Error('Firma için yeni ve yerel bir deneme kullanıcısı gerekli.');
+      }
+      const ownerDb = new pg.Client({ connectionString:env.DATABASE_URL });
+      await ownerDb.connect();
+      try {
+        const { hashPassword } = await import('../apps/api/dist/auth/password.js');
+        await ownerDb.query('BEGIN');
+        for (const member of demoStaff()) {
+          // No memberships or platform permissions. The owner assigns each role after TOTP.
+          await ownerDb.query(`
+            INSERT INTO users (id, email, full_name, password_hash, email_verified_at, created_at, updated_at)
+            VALUES (gen_random_uuid(), $1, $2, $3, now(), now(), now())
+          `, [member.email, member.name, await hashPassword(member.password)]);
+        }
+        const granted = await ownerDb.query(`
+          WITH created AS (
+            INSERT INTO platform_admins (id, user_id, role, created_at, updated_at)
+            SELECT gen_random_uuid(), u.id, 'ADMIN', now(), now()
+            FROM users u JOIN memberships m ON m.user_id = u.id
+            WHERE u.id = $1 AND u.email = $2 AND m.account_id = $3
+              AND NOT EXISTS (SELECT 1 FROM platform_admins)
+            RETURNING user_id
+          )
+          INSERT INTO platform_audit_logs (id, actor_user_id, action, target_type, target_id, meta, created_at)
+          SELECT gen_random_uuid(), NULL, 'cli.admin_added', 'platform_admin', user_id,
+            '{"localDemo":true,"role":"ADMIN"}'::jsonb, now() FROM created
+        `, [created.userId, created.email, created.accountId]);
+        if (granted.rowCount !== 1) throw Error('Yerel firma hesabı doğrulanamadı.');
+        await ownerDb.query('COMMIT');
+      } catch (error) {
+        await ownerDb.query('ROLLBACK');
+        throw error;
+      } finally { await ownerDb.end(); }
+    }
+    writeFileSync(file,result,firma ? { flag:'wx', mode:0o600 } : undefined);
   }
   const account = JSON.parse(readFileSync(file,'utf8'));
   if (process.env.PRIVATE_RC6 === '1') {
@@ -107,6 +185,23 @@ async function main() {
   }
   await start(['scripts/pos-preview.mjs',file,...(hosted ? ['--private-preview'] : [])],site+'/api/health');
   if (hosted) return;
+  if (firma) {
+    console.log('\nFirma denemesi   ' + site + '/yonetim');
+    if (process.stdout.isTTY) {
+      console.log('Yerel kullanıcı   ' + account.email + '\nYerel parola   ' + account.password);
+      console.log('Örnek kasa   ' + site + '/deneme  ·  Kasa sorumlusu PIN   ' + account.pin);
+      if (existsSync(path('team'))) {
+        console.log('\nEkip denemesi   ' + site + '/yonetim/ekip');
+        console.log('Bu hesaplar başlangıçta yetkisizdir. Görevleri yönetici olarak siz seçin.');
+        for (const member of demoStaff()) console.log(member.name + '   ' + member.email + '   ' + member.password);
+        console.log('Üyeyi ayrı bir gizli pencerede deneyin. Her üye kendi doğrulayıcısını kurar.\n');
+      }
+    }
+    console.log('Girişten sonra yönetim bağlantısını açın. İlk girişte doğrulayıcı uygulamanızı kurun.');
+    console.log('Yalnızca örnek veriler kullanın. Terminali ve klasörü paylaşmayın. Çıkış için Control + C.');
+    if(process.platform==='darwin') execFileSync('/usr/bin/open',[site+'/yonetim']);
+    return;
+  }
   console.log('\nDeneme Kasa Sorumlusu    PIN  '+account.pin+'\n'+site+'/\n\nKasa açıkken bu pencereyi açık tutun. Bitince Control + C ile kapatın.');
   if(account.waiterPin) console.log('Deneme Garsonu    PIN  '+account.waiterPin);
   if(process.platform==='darwin' && process.stdout.isTTY && account.email?.endsWith('@example.invalid')) {
@@ -117,7 +212,7 @@ async function main() {
 }
 main().catch(error=>{
   console.error(error.message.split('\n')[0]);
-  console.error('Başlatma durdu. Ayrıntılar .kasa/kasa.log dosyasında.');
+  console.error('Başlatma durdu. Ayrıntılar '+logPath+' dosyasında.');
   stop();
   process.exitCode=1;
 });

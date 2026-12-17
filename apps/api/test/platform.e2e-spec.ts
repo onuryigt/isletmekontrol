@@ -28,6 +28,8 @@ describe('platform yöneticisi paneli', () => {
   let adminSecret: string;
   let adminSession: string;
   let supportSession: string;
+  let ops: SignedUp;
+  let opsSession: string;
 
   const quiet = () => undefined;
   const cli = (command: string, email: string, role = 'destek') =>
@@ -43,6 +45,7 @@ describe('platform yöneticisi paneli', () => {
     };
     return {
       get: (url: string) => wrap(request(server).get(url)),
+      patch: (url: string) => wrap(request(server).patch(url)),
       post: (url: string) => wrap(request(server).post(url)),
     };
   };
@@ -160,11 +163,45 @@ describe('platform yöneticisi paneli', () => {
     await pf(support, supportSession).get('/platform/accounts/00000000-0000-4000-8000-000000000000').expect(404);
   });
 
+  it('yalnız şirket sahibi, doğrulanmış kullanıcıyı kısıtlı rolle ekleyebilir', async () => {
+    const root = pf(admin, adminSession);
+    const pending = await signup(app, 'Onaysız', undefined, { verified: false, salesModule: false });
+    ops = await signup(app, 'Operasyon');
+    await root.post('/platform/staff').send({ email: pending.email, role: 'SUPPORT' }).expect(409);
+    await root.post('/platform/staff').send({ email: ops.email, role: 'ADMIN' }).expect(400);
+    await root.patch('/platform/staff/' + admin.userId).send({ disabled: true }).expect(409);
+    await root.post('/platform/staff').send({ email: ops.email, role: 'OPERATIONS' }).expect(200);
+    await root.post('/platform/staff').send({ email: ops.email, role: 'SUPPORT' }).expect(409);
+    const listed = await root.get('/platform/staff').expect(200);
+    expect(listed.body.items).toContainEqual({ userId: ops.userId, email: ops.email, role: 'OPERATIONS', disabled: false, twoFactorEnabled: false, lastSessionAt: null });
+    await pf(ops).get('/platform/accounts').expect(403);
+    opsSession = (await enroll(ops)).session;
+  });
+
+  it('teknik destek ve operasyon yetkileri birbirine açılmaz', async () => {
+    const technical = pf(support, supportSession);
+    const customer = pf(ops, opsSession);
+    for (const caller of [technical, customer]) {
+      for (const path of ['staff', 'audit', 'release-notes']) await caller.get('/platform/' + path).expect(403);
+      await caller.patch('/platform/staff/' + support.userId).send({ role: 'OPERATIONS' }).expect(403);
+    }
+    for (const path of ['payments', 'invoices', 'notices']) await technical.get('/platform/' + path).expect(403);
+    const accountPath = '/platform/accounts/' + tenant.accountId;
+    await technical.post(accountPath + '/extend-trial').send({ days: 5, reason: 'Müşteri talebi' }).expect(403);
+    await customer.post(accountPath + '/view').send({ reason: 'Yetkisiz görüntüleme' }).expect(403);
+    await customer.get('/platform/pos-rollout').expect(403);
+    await customer.get('/platform/support/tickets').expect(403);
+    expect((await technical.get(accountPath).expect(200)).body).toMatchObject({ billingProfile: null, subscription: null, payments: [], invoices: [], notices: [], audits: [] });
+    expect((await customer.get(accountPath).expect(200)).body).toMatchObject({ views: [], audits: [] });
+    expect((await technical.get('/platform/overview').expect(200)).body).not.toHaveProperty('invoices_attention');
+    expect((await customer.get('/platform/overview').expect(200)).body).not.toHaveProperty('active_views');
+  });
+
   it('deneme süresi uzatılır; hesabın kendi kaydında "Destek ekibi" görünür', async () => {
     const before = await owner.query('SELECT trial_ends_at FROM accounts WHERE id = $1', [tenant.accountId]);
-    await pf(support, supportSession).post(`/platform/accounts/${tenant.accountId}/extend-trial`).send({ days: 7 }).expect(400); // neden yok
-    await pf(support, supportSession).post(`/platform/accounts/${tenant.accountId}/extend-trial`).send({ days: 45, reason: 'Kurulum gecikti' }).expect(400);
-    const r = await pf(support, supportSession)
+    await pf(ops, opsSession).post(`/platform/accounts/${tenant.accountId}/extend-trial`).send({ days: 7 }).expect(400); // neden yok
+    await pf(ops, opsSession).post(`/platform/accounts/${tenant.accountId}/extend-trial`).send({ days: 45, reason: 'Kurulum gecikti' }).expect(400);
+    const r = await pf(ops, opsSession)
       .post(`/platform/accounts/${tenant.accountId}/extend-trial`)
       .send({ days: 7, reason: 'Kurulum gecikti, müşteri istedi' })
       .expect(200);
@@ -178,7 +215,7 @@ describe('platform yöneticisi paneli', () => {
   });
 
   it('askıya alma yalnızca ADMIN; askıdaki hesaba girilemez, geri açılınca döner', async () => {
-    await pf(support, supportSession).post(`/platform/accounts/${tenant.accountId}/suspend`).send({ reason: 'Ödeme itirazı' }).expect(403);
+    await pf(ops, opsSession).post(`/platform/accounts/${tenant.accountId}/suspend`).send({ reason: 'Ödeme itirazı' }).expect(403);
     await pf(admin, adminSession).post(`/platform/accounts/${tenant.accountId}/suspend`).send({ reason: 'Ödeme itirazı inceleniyor' }).expect(200);
     await as(app, tenant.token, tenant.accountId).get('/businesses').expect(403);
     await pf(admin, adminSession).post(`/platform/accounts/${tenant.accountId}/suspend`).send({ reason: 'Ödeme itirazı inceleniyor' }).expect(409);
@@ -206,26 +243,26 @@ describe('platform yöneticisi paneli', () => {
     );
     const invoiceId = inv.rows[0].id;
 
-    const list = await pf(support, supportSession).get('/platform/invoices').expect(200);
+    const list = await pf(ops, opsSession).get('/platform/invoices').expect(200);
     expect(list.body.items.map((i: { id: string }) => i.id)).toContain(invoiceId);
     expect(list.body.providerEnabled).toBe(false);
 
-    await pf(support, supportSession).post(`/platform/accounts/${other.accountId}/invoices/${invoiceId}/retry`).send({ reason: 'Tekrar dene' }).expect(409);
+    await pf(ops, opsSession).post(`/platform/accounts/${other.accountId}/invoices/${invoiceId}/retry`).send({ reason: 'Tekrar dene' }).expect(409);
     // Başka hesabın altından erişilemez.
-    await pf(support, supportSession)
+    await pf(ops, opsSession)
       .post(`/platform/accounts/${tenant.accountId}/invoices/${invoiceId}/mark-issued`)
       .send({ number: 'ABC2026000000001', documentType: 'E_ARSIV', reason: 'Elle kesildi' })
       .expect(404);
-    await pf(support, supportSession)
+    await pf(ops, opsSession)
       .post(`/platform/accounts/${other.accountId}/invoices/${invoiceId}/mark-issued`)
       .send({ number: 'yanlis', documentType: 'E_ARSIV', reason: 'Elle kesildi' })
       .expect(400);
-    const marked = await pf(support, supportSession)
+    const marked = await pf(ops, opsSession)
       .post(`/platform/accounts/${other.accountId}/invoices/${invoiceId}/mark-issued`)
       .send({ number: 'abc2026000000001', documentType: 'E_ARSIV', reason: 'Entegratör panelinden elle kesildi' })
       .expect(200);
     expect(marked.body).toMatchObject({ status: 'ISSUED', number: 'ABC2026000000001' });
-    const after = await pf(support, supportSession).get('/platform/invoices').expect(200);
+    const after = await pf(ops, opsSession).get('/platform/invoices').expect(200);
     expect(after.body.items.map((i: { id: string }) => i.id)).not.toContain(invoiceId);
   });
 
@@ -237,18 +274,18 @@ describe('platform yöneticisi paneli', () => {
       [other.accountId, JSON.stringify({ trialEndsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), daysLeft: 3 })],
     );
     const noticeId = n.rows[0].id;
-    const list = await pf(support, supportSession).get('/platform/notices').expect(200);
+    const list = await pf(ops, opsSession).get('/platform/notices').expect(200);
     const row = list.body.items.find((x: { id: string }) => x.id === noticeId);
     expect(row).toMatchObject({ gave_up: true, last_error: 'SMTP kapalı' });
 
     const before = mail.sent.length;
-    const r = await pf(support, supportSession)
+    const r = await pf(ops, opsSession)
       .post(`/platform/accounts/${other.accountId}/notices/${noticeId}/resend`)
       .send({ reason: 'SMTP düzeldi' })
       .expect(200);
     expect(r.body.delivered).toBe(true);
     expect(mail.sent.slice(before).map((m) => m.to)).toContain(other.email);
-    await pf(support, supportSession)
+    await pf(ops, opsSession)
       .post(`/platform/accounts/${other.accountId}/notices/${noticeId}/resend`)
       .send({ reason: 'SMTP düzeldi' })
       .expect(409);
@@ -341,6 +378,26 @@ describe('platform yöneticisi paneli', () => {
       await as(app, r.body.viewToken, tenant.accountId).get('/businesses').expect(401);
       await pf(support, supportSession).get('/platform/overview').expect(403);
     });
+  });
+
+  it('oturum iptali görüntüleme jetonunu da kapatır, rol değişimi ve yeniden açma eski jetonu canlandırmaz', async () => {
+    const member = await signup(app, 'Teknik');
+    const root = pf(admin, adminSession);
+    const path = '/platform/staff/' + member.userId;
+    await root.post('/platform/staff').send({ email: member.email, role: 'SUPPORT' }).expect(200);
+    const { session, secret } = await enroll(member);
+    const view = await pf(member, session).post('/platform/accounts/' + tenant.accountId + '/view').send({ reason: 'Teknik yardım' }).expect(200);
+    await root.patch(path).send({ revokeSessions: true }).expect(200);
+    await pf(member, session).get('/platform/overview').expect(401);
+    await as(app, view.body.viewToken, tenant.accountId).get('/businesses').expect(401);
+    const code = totpCode(secret, new Date(Date.now() + 30000));
+    const next = (await pf(member).post('/platform/session').send({ code }).expect(200)).body.platformSession;
+    await root.patch(path).send({ role: 'OPERATIONS' }).expect(200);
+    await pf(member, next).get('/platform/overview').expect(401);
+    await root.patch(path).send({ disabled: true }).expect(200);
+    await pf(member, next).get('/platform/overview').expect(403);
+    await root.patch(path).send({ disabled: false }).expect(200);
+    await pf(member, next).get('/platform/overview').expect(401);
   });
 
   it('platform işlem kaydı her işlemi ve nedenini tutar; kayıt değiştirilemez', async () => {

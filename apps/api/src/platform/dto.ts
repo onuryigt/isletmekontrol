@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEmail, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -67,4 +67,16 @@ export class CodeDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.replace(/\s/g, '') : value))
   @Matches(/^\d{6}$/, { message: 'Kod 6 haneli olmalı.' })
   code: string;
+}
+
+
+export class AddStaffDto {
+  @Transform(trim) @IsEmail() @MaxLength(254) email!: string;
+  @IsIn(['OPERATIONS', 'SUPPORT']) role!: 'OPERATIONS' | 'SUPPORT';
+}
+
+export class UpdateStaffDto {
+  @IsOptional() @IsIn(['OPERATIONS', 'SUPPORT']) role?: 'OPERATIONS' | 'SUPPORT';
+  @IsOptional() @IsBoolean() disabled?: boolean;
+  @IsOptional() @IsIn([true]) revokeSessions?: true;
 }

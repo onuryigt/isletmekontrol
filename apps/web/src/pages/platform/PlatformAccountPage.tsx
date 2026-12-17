@@ -29,6 +29,7 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtDateTime, fmtDay, fmtMoney } from '../../lib/format';
 import { INVOICE_STATUS, label, NOTICE_KIND, PAYMENT_KIND, PAYMENT_STATUS, stateLabel, SUB_STATUS } from './labels';
+import { RemoteDeliverySettings } from './RemoteDeliverySettings';
 import { AccountDetail, openViewTab, StartedView, usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
 
 type Action =
@@ -229,9 +230,12 @@ function Rows({ head, children, empty }: { head: string[]; children: ReactNode[]
 export function PlatformAccountPage() {
   const { id = '' } = useParams();
   const me = usePlatformMe();
-  const q = usePlatformQuery<AccountDetail>(['account', id], `/platform/accounts/${id}`, !!id);
+  const role = me.data?.isPlatformAdmin ? me.data.role : null;
+  const billing = role === 'ADMIN' || role === 'OPERATIONS';
+  const technical = role === 'ADMIN' || role === 'SUPPORT';
+  const q = usePlatformQuery<AccountDetail>(['account', id, role], `/platform/accounts/${id}`, !!id);
   const [action, setAction] = useState<Action | null>(null);
-  const isAdmin = me.data?.isPlatformAdmin && me.data.role === 'ADMIN';
+  const isAdmin = role === 'ADMIN';
 
   if (q.isPending) return <Loading />;
   if (q.isError || !q.data) {
@@ -248,7 +252,7 @@ export function PlatformAccountPage() {
   const a = d.account;
   const st = stateLabel(a.effective);
   const owner = d.members.find((m) => m.isOwner);
-  const canExtend = a.status === 'TRIAL' && !a.deletionScheduledFor;
+  const canExtend = billing && a.status === 'TRIAL' && !a.deletionScheduledFor;
 
   return (
     <>
@@ -262,9 +266,11 @@ export function PlatformAccountPage() {
       />
 
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        <Button variant="contained" onClick={() => setAction({ kind: 'view' })}>
-          Salt okunur görüntüle
-        </Button>
+        {technical && (<>
+          <Button variant="contained" onClick={() => setAction({ kind: 'view' })}>
+            Salt okunur görüntüle
+          </Button>
+        </>)}
         {canExtend && (
           <Button variant="outlined" onClick={() => setAction({ kind: 'extend' })}>
             Denemeyi uzat
@@ -296,17 +302,19 @@ export function PlatformAccountPage() {
           {a.trialDeniedReason && <Fact k="Deneme engeli" v={a.trialDeniedReason} />}
           {a.deletionScheduledFor && <Fact k="Silinecek" v={fmtDay(a.deletionScheduledFor)} />}
           <Fact k="İşletme / şube" v={`${d.businesses.filter((b) => !b.archivedAt).length} / ${d.branches.filter((b) => !b.archivedAt).length}`} />
-          <Fact
-            k="Abonelik"
-            v={
-              d.subscription
-                ? `${label(SUB_STATUS, d.subscription.status)} · ${d.subscription.branchLimit} şube · ${d.subscription.period === 'YEARLY' ? 'yıllık' : 'aylık'}`
-                : 'Yok'
-            }
-          />
-          {d.subscription && <Fact k="Dönem sonu" v={`${fmtDay(d.subscription.currentPeriodEnd)}${d.subscription.cancelAtPeriodEnd ? ' (yenilenmeyecek)' : ''}`} />}
-          {d.subscription?.paymentMethodLabel && <Fact k="Kart" v={d.subscription.paymentMethodLabel} />}
-          {d.billingProfile && <Fact k="Fatura bilgisi" v={`${d.billingProfile.name} · ${d.billingProfile.taxId}`} />}
+          {billing && (<>
+            <Fact
+              k="Abonelik"
+              v={
+                d.subscription
+                  ? `${label(SUB_STATUS, d.subscription.status)} · ${d.subscription.branchLimit} şube · ${d.subscription.period === 'YEARLY' ? 'yıllık' : 'aylık'}`
+                  : 'Yok'
+              }
+            />
+            {d.subscription && <Fact k="Dönem sonu" v={`${fmtDay(d.subscription.currentPeriodEnd)}${d.subscription.cancelAtPeriodEnd ? ' (yenilenmeyecek)' : ''}`} />}
+            {d.subscription?.paymentMethodLabel && <Fact k="Kart" v={d.subscription.paymentMethodLabel} />}
+            {d.billingProfile && <Fact k="Fatura bilgisi" v={`${d.billingProfile.name} · ${d.billingProfile.taxId}`} />}
+          </>)}
         </Grid>
       </Section>
 
@@ -344,107 +352,119 @@ export function PlatformAccountPage() {
         )}
       </Section>
 
-      <Section title="Son ödemeler">
-        <Rows head={['Tarih', 'Tür', 'Tutar', 'Durum', 'Neden']} empty="Ödeme yok.">
-          {d.payments.map((r) => {
-            const s = PAYMENT_STATUS[r.status] ?? { label: r.status, color: 'default' as const };
-            return (
+      {billing && (a.effective.status === 'TRIAL' || a.effective.status === 'ACTIVE') && (
+        <Section title="Paket servis ayarları">
+          <RemoteDeliverySettings key={a.id} accountId={a.id} />
+        </Section>
+      )}
+
+      {billing && (<>
+        <Section title="Son ödemeler">
+          <Rows head={['Tarih', 'Tür', 'Tutar', 'Durum', 'Neden']} empty="Ödeme yok.">
+            {d.payments.map((r) => {
+              const s = PAYMENT_STATUS[r.status] ?? { label: r.status, color: 'default' as const };
+              return (
+                <TableRow key={r.id}>
+                  <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
+                  <TableCell>{label(PAYMENT_KIND, r.kind)}</TableCell>
+                  <TableCell>{fmtMoney(r.totalKurus)}</TableCell>
+                  <TableCell>
+                    <Chip size="small" color={s.color} label={s.label} />
+                  </TableCell>
+                  <TableCell>{r.failureReason ?? '—'}</TableCell>
+                </TableRow>
+              );
+            })}
+          </Rows>
+        </Section>
+
+        <Section title="Faturalar">
+          <Rows head={['Tarih', 'Tutar', 'Durum', 'Son hata', '']} empty="Fatura yok.">
+            {d.invoices.map((r) => {
+              const s = INVOICE_STATUS[r.status] ?? { label: r.status, color: 'default' as const };
+              const open = r.status === 'FAILED' || r.status === 'MANUAL';
+              return (
+                <TableRow key={r.id}>
+                  <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
+                  <TableCell>{fmtMoney(r.totalKurus)}</TableCell>
+                  <TableCell>
+                    <Chip size="small" color={s.color} label={s.label} />
+                    {r.number && (
+                      <Typography variant="caption" display="block">
+                        {r.number}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>{r.lastError ?? '—'}</TableCell>
+                  <TableCell align="right">
+                    {open && d.providerEnabled && (
+                      <Button size="small" onClick={() => setAction({ kind: 'retry', invoiceId: r.id })}>
+                        Yeniden dene
+                      </Button>
+                    )}
+                    {open && (
+                      <Button size="small" onClick={() => setAction({ kind: 'mark', invoiceId: r.id })}>
+                        Kesildi olarak işaretle
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </Rows>
+        </Section>
+
+        <Section title="Abonelik e-postaları">
+          <Rows head={['Tarih', 'E-posta', 'Durum', 'Son hata', '']} empty="E-posta yok.">
+            {d.notices.map((r) => {
+              const delivered = !!r.sentAt && (r.recipientCount ?? 0) > 0;
+              return (
+                <TableRow key={r.id}>
+                  <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
+                  <TableCell>{label(NOTICE_KIND, r.kind)}</TableCell>
+                  <TableCell>{delivered ? <Chip size="small" color="success" label="Gönderildi" /> : <Chip size="small" label={r.lastError ? 'Gönderilemedi' : 'Sırada'} />}</TableCell>
+                  <TableCell>{r.lastError ?? '—'}</TableCell>
+                  <TableCell align="right">
+                    {!delivered && (
+                      <Button size="small" onClick={() => setAction({ kind: 'resend', noticeId: r.id })}>
+                        Yeniden gönder
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </Rows>
+        </Section>
+      </>)}
+
+      {technical && (<>
+        <Section title="Görüntülemeler">
+          <Rows head={['Başlangıç', 'Bitiş', 'Neden']} empty="Bu hesap hiç görüntülenmedi.">
+            {d.views.map((v) => (
+              <TableRow key={v.id}>
+                <TableCell>{fmtDateTime(v.startedAt)}</TableCell>
+                <TableCell>{fmtDateTime(v.endedAt ?? v.expiresAt)}</TableCell>
+                <TableCell>{v.reason}</TableCell>
+              </TableRow>
+            ))}
+          </Rows>
+        </Section>
+      </>)}
+
+      {isAdmin && (<>
+        <Section title="Bu hesapta yönetici işlemleri">
+          <Rows head={['Zaman', 'İşlem', 'Neden']} empty="Kayıt yok.">
+            {d.audits.map((r) => (
               <TableRow key={r.id}>
                 <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-                <TableCell>{label(PAYMENT_KIND, r.kind)}</TableCell>
-                <TableCell>{fmtMoney(r.totalKurus)}</TableCell>
-                <TableCell>
-                  <Chip size="small" color={s.color} label={s.label} />
-                </TableCell>
-                <TableCell>{r.failureReason ?? '—'}</TableCell>
+                <TableCell>{r.label}</TableCell>
+                <TableCell>{r.reason ?? '—'}</TableCell>
               </TableRow>
-            );
-          })}
-        </Rows>
-      </Section>
-
-      <Section title="Faturalar">
-        <Rows head={['Tarih', 'Tutar', 'Durum', 'Son hata', '']} empty="Fatura yok.">
-          {d.invoices.map((r) => {
-            const s = INVOICE_STATUS[r.status] ?? { label: r.status, color: 'default' as const };
-            const open = r.status === 'FAILED' || r.status === 'MANUAL';
-            return (
-              <TableRow key={r.id}>
-                <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-                <TableCell>{fmtMoney(r.totalKurus)}</TableCell>
-                <TableCell>
-                  <Chip size="small" color={s.color} label={s.label} />
-                  {r.number && (
-                    <Typography variant="caption" display="block">
-                      {r.number}
-                    </Typography>
-                  )}
-                </TableCell>
-                <TableCell>{r.lastError ?? '—'}</TableCell>
-                <TableCell align="right">
-                  {open && d.providerEnabled && (
-                    <Button size="small" onClick={() => setAction({ kind: 'retry', invoiceId: r.id })}>
-                      Yeniden dene
-                    </Button>
-                  )}
-                  {open && (
-                    <Button size="small" onClick={() => setAction({ kind: 'mark', invoiceId: r.id })}>
-                      Kesildi olarak işaretle
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </Rows>
-      </Section>
-
-      <Section title="Abonelik e-postaları">
-        <Rows head={['Tarih', 'E-posta', 'Durum', 'Son hata', '']} empty="E-posta yok.">
-          {d.notices.map((r) => {
-            const delivered = !!r.sentAt && (r.recipientCount ?? 0) > 0;
-            return (
-              <TableRow key={r.id}>
-                <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-                <TableCell>{label(NOTICE_KIND, r.kind)}</TableCell>
-                <TableCell>{delivered ? <Chip size="small" color="success" label="Gönderildi" /> : <Chip size="small" label={r.lastError ? 'Gönderilemedi' : 'Sırada'} />}</TableCell>
-                <TableCell>{r.lastError ?? '—'}</TableCell>
-                <TableCell align="right">
-                  {!delivered && (
-                    <Button size="small" onClick={() => setAction({ kind: 'resend', noticeId: r.id })}>
-                      Yeniden gönder
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </Rows>
-      </Section>
-
-      <Section title="Görüntülemeler">
-        <Rows head={['Başlangıç', 'Bitiş', 'Neden']} empty="Bu hesap hiç görüntülenmedi.">
-          {d.views.map((v) => (
-            <TableRow key={v.id}>
-              <TableCell>{fmtDateTime(v.startedAt)}</TableCell>
-              <TableCell>{fmtDateTime(v.endedAt ?? v.expiresAt)}</TableCell>
-              <TableCell>{v.reason}</TableCell>
-            </TableRow>
-          ))}
-        </Rows>
-      </Section>
-
-      <Section title="Bu hesapta yönetici işlemleri">
-        <Rows head={['Zaman', 'İşlem', 'Neden']} empty="Kayıt yok.">
-          {d.audits.map((r) => (
-            <TableRow key={r.id}>
-              <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-              <TableCell>{r.label}</TableCell>
-              <TableCell>{r.reason ?? '—'}</TableCell>
-            </TableRow>
-          ))}
-        </Rows>
-      </Section>
+            ))}
+          </Rows>
+        </Section>
+      </>)}
 
       {action && <ActionDialog accountId={a.id} action={action} onClose={() => setAction(null)} />}
     </>
