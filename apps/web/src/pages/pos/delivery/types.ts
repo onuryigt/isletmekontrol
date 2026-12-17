@@ -21,6 +21,7 @@ export interface Panel {
 }
 export type Shift = Staff & { id: string; cash: number; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
+  remoteCancelled?: boolean;
   ticketId?: string;
   courierReceipt?: { requestId: string; status: 'ACCEPTED' | 'REJECTED' | 'PENDING' | 'CANCELLED'; reference?: string };
   id: string; number: number; total: number; orderType: string; channel: string; paymentChannel: string; status: string; externalId?: string;
@@ -55,10 +56,10 @@ export interface Client {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
 }
-export const statuses: Record<string, string> = { ALL: 'Tümü', PENDING: 'Bekleyen', PREPARING: 'Hazırlanıyor', ROAD: 'Yolda', DONE: 'Tamamlanan', CANCELLED: 'İptal', SCHEDULED: 'İleri tarihli', LATE: 'Geciken', ACCEPTED: 'Onaylandı', READY: 'Hazır', CALLED: 'Kurye çağrıldı', HANDOVER: 'Yolda', ARRIVED: 'Ulaştı', DELIVERED: 'Teslim edildi', FAILED: 'Teslim başarısız', REJECTED: 'Reddedildi' };
+export const statuses: Record<string, string> = { ALL: 'Tümü', REMOTE_STOP: 'Platform iptali bekliyor', PENDING: 'Bekleyen', PREPARING: 'Hazırlanıyor', ROAD: 'Yolda', DONE: 'Tamamlanan', CANCELLED: 'İptal', SCHEDULED: 'İleri tarihli', LATE: 'Geciken', ACCEPTED: 'Onaylandı', READY: 'Hazır', CALLED: 'Kurye çağrıldı', HANDOVER: 'Yolda', ARRIVED: 'Ulaştı', DELIVERED: 'Teslim edildi', FAILED: 'Teslim başarısız', REJECTED: 'Reddedildi' };
 export const payments: Record<string, string> = { ONLINE: 'Çevrimiçi ödendi', CASH: 'Kapıda nakit', CARD: 'Kapıda kart' };
 export const actions: Record<string, string> = { create: 'Alındı', approve: 'Onayla', prepared: 'Hazır', call: 'Kurye çağır', handover: 'Kuryeye teslim et', arrive: 'Ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal et', reject: 'Reddet' };
-export const timelineActions: Record<string, string> = { create: 'Sipariş alındı', approve: 'Onaylandı', prepared: 'Hazırlandı', call: 'Kurye çağrıldı', courierPending: 'Kurye yanıtı bekleniyor', courierRejected: 'Kurye talebi reddedildi', handover: 'Kuryeye teslim edildi', arrive: 'Müşteriye ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal edildi', reject: 'Reddedildi' };
+export const timelineActions: Record<string, string> = { remoteCancel: 'Platform iptali alındı', create: 'Sipariş alındı', approve: 'Onaylandı', prepared: 'Hazırlandı', call: 'Kurye çağrıldı', courierPending: 'Kurye yanıtı bekleniyor', courierRejected: 'Kurye talebi reddedildi', handover: 'Kuryeye teslim edildi', arrive: 'Müşteriye ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal edildi', reject: 'Reddedildi' };
 export const carriers: Record<string, string> = { OWN: 'İşletme kuryesi', PLATFORM: 'Platform kuryesi', PICKUP: 'Gel-al', HESAP_KURYE: 'Hesap Kurye', MAXIJETT: 'MaxiJett' };
 export const panelPath = '/panel/satis-ekrani/paket/';
 export const when = (value: string, timezone: string) => new Date(value).toLocaleString('tr-TR', { timeZone: timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

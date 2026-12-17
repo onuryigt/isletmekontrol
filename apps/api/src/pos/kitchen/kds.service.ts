@@ -30,6 +30,24 @@ import { courseName, UNSKIP_WINDOW_MS } from './courses';
 import { PosKitchenEventsService } from './kitchen-events.service';
 import { PosKitchenService } from './kitchen.service';
 
+// Serialize updates on marketplace items with cancellation intake. Lock the
+// source rows before testing the flag so a concurrent stop cannot slip through.
+async function marketplaceStops(tx:Tx,ctx:TerminalCtx,ids:string[],write=false) {
+  if (!ids.length) return new Set<string>();
+  const rows=await tx.$queryRaw<{ticketId:string;stopped:boolean}[]>(Prisma.sql`
+    SELECT d.ticket_id AS "ticketId",
+      (e.raw->>'source'='bridge-v1' AND e.raw->'remoteCancelled'='true'::jsonb) AS stopped
+    FROM pos_deliveries d JOIN pos_external_orders e
+      ON (e.account_id,e.branch_id,e.delivery_id)=(d.account_id,d.branch_id,d.id)
+    WHERE d.account_id=${ctx.accountId}::uuid AND d.branch_id=${ctx.branchId}::uuid
+      AND d.ticket_id=ANY(${[...new Set(ids)]}::uuid[])
+    ORDER BY e.id ${write ? Prisma.sql`FOR SHARE OF e` : Prisma.empty}`);
+  const stopped=new Set(rows.filter(r=>r.stopped).map(r=>r.ticketId));
+  if(write && stopped.size) throw new ConflictException({statusCode:409,code:'KDS_PLATFORM_CANCELLED',
+    message:'Platform iptali var. Hazırlığı durdurun ve kasa ile kontrol edin.'});
+  return stopped;
+}
+
 export const KDS_STATUSES = ['SENT', 'PREPARING', 'READY', 'SERVED'] as const;
 export type KdsStatus = (typeof KDS_STATUSES)[number];
 
@@ -236,6 +254,7 @@ export class PosKdsService {
         take: 50,
         select: { id: true, orderId: true, name: true, quantity: true, status: true, changeNote: true, changedAt: true, voidReason: true, order: { select: { ticketNumber: true, tableName: true, callNumber: true } } },
       });
+      const stopped=await marketplaceStops(tx,ctx,orders.map(o=>o.ticketId));
       return {
         serverNow: now.toISOString(),
         cursor,
@@ -249,7 +268,8 @@ export class PosKdsService {
         }),
         bell: (await terminalSettings(tx, ctx.terminalId)).settings.orderBell,
         counters,
-        orders: orders.map((o) => this.orderView(o, target, names, now)),
+        orders: orders.map((o) => ({...this.orderView(o, target, names, now),
+          ...(stopped.has(o.ticketId)?{remoteCancelled:true}:{})})),
         ...(removed ? { removed } : {}),
         heldCourses: [...heldMap.values()],
         notifications: changes.map((c) => ({
@@ -274,6 +294,7 @@ export class PosKdsService {
     const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const item = await tx.posKitchenItem.findUnique({ where: { id } });
       if (!item || item.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'KDS_ITEM_NOT_FOUND', message: 'Kalem bulunamadı.' });
+      await marketplaceStops(tx,ctx,[item.ticketId],true);
       if (item.status === dto.status) return { item, changed: false };
       if (item.version !== dto.version) throw this.changedError(item);
       if (!TRANSITIONS[item.status]?.includes(dto.status)) {
@@ -305,6 +326,7 @@ export class PosKdsService {
       const items = await tx.posKitchenItem.findMany({ where: { branchId: ctx.branchId, ...(dto.orderId ? { orderId: dto.orderId } : { id: { in: dto.itemIds } }) } });
       if (!items.length) throw new NotFoundException({ statusCode: 404, code: 'KDS_ITEM_NOT_FOUND', message: 'Kalem bulunamadı.' });
       const now = new Date();
+      await marketplaceStops(tx,ctx,items.map(i=>i.ticketId),true);
       const moved: string[] = [];
       for (const it of items) {
         if (it.status === dto.status || !TRANSITIONS[it.status]?.includes(dto.status)) continue;
@@ -323,6 +345,7 @@ export class PosKdsService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const order = await tx.posKitchenOrder.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
       if (!order || order.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'KDS_ORDER_NOT_FOUND', message: 'Sipariş bulunamadı.' });
+      await marketplaceStops(tx,ctx,[order.ticketId],true);
       const ready = order.items.filter((i) => i.status === 'READY' || i.status === 'SERVED');
       if (!ready.length) throw new ConflictException({ statusCode: 409, code: 'KDS_NOTHING_TO_RECALL', message: 'Geri çağrılacak hazır kalem yok.' });
       const now = new Date();

@@ -9,6 +9,7 @@ export interface Item {
   detail: { name: string }[]; changeNote?: string; voidReason?: string;
 }
 export interface Order {
+  remoteCancelled?: boolean; ticketId?: string;
   id: string; number: string; stationId: string; courseName?: string; tableName?: string;
   channel?: string; ticketNote?: string; waiterName?: string; ageSec: number | null; items: Item[];
 }
@@ -67,12 +68,14 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
         const orders = mergeOrders(current, page.orders, removed);
         if (previous) {
           const changes = page.notifications.filter(n => !previous?.notifications.some(p => p.itemId === n.itemId && p.at === n.at));
-          const incoming = done ? [] : orders.filter(o => !previous?.orders.some(p => p.id === o.id));
-          if (changes.length || incoming.length) {
+          const incoming = done ? [] : orders.filter(o => !o.remoteCancelled && !previous?.orders.some(p => p.id === o.id));
+          const stoppedOrders = orders.filter(o => o.remoteCancelled && !previous?.orders.some(p => p.id === o.id && p.remoteCancelled));
+          if (changes.length || incoming.length || stoppedOrders.length) {
             const messages = changes.map(n => '#' + n.number + ' · ' + n.name + (n.kind === 'VOID' ? ' iptal edildi' : ' değişti'));
+            if (stoppedOrders.length) messages.unshift('Platform iptali · ' + [...new Set(stoppedOrders.map(o => '#' + o.number))].join(', ') + ' · Hazırlamayın');
             if (incoming.length) messages.push('Yeni sipariş · ' + [...new Set(incoming.map(o => '#' + o.number))].join(', '));
             if (comparing) {
-              recovered += changes.length + incoming.length;
+              recovered += changes.length + incoming.length + stoppedOrders.length;
               messages.unshift('Kesintide bulunan bildirim: ' + recovered);
             }
             notify(messages.join(' · '));

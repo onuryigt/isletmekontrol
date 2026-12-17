@@ -114,7 +114,7 @@ export class DeliveryTerminalController {
   create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
   @Post('sync/:platform')
   async sync(@Headers() h: Head, @Param('platform') platform: string) {
-    const { imported, duplicates, approvalId } = await this.run(h, (tx, c) => this.orders.sync(tx, c, platform));
+    const { imported, duplicates, approvalId, cancellations } = await this.run(h, (tx, c) => this.orders.sync(tx, c, platform));
     if (approvalId) {
       try {
         await this.run(h, (tx, c) => this.orders.approveImported(tx, c, platform, approvalId));
@@ -124,7 +124,7 @@ export class DeliveryTerminalController {
           message: 'Sipariş kaydedildi. Otomatik kabul doğrulanamadı. İşlem yapmadan önce platformu kontrol edin.' });
       }
     }
-    return { imported, duplicates };
+    return { imported, duplicates, ...(cancellations ? {cancellations} : {}) };
   }
   @Post('pull')
   pull(@Headers() h: Head, @Body() dto: PullDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }

@@ -5,7 +5,7 @@ import { bridgeChannels, type Board, type Client } from './types';
 interface SyncProps {
   api: Client;
   board: Board;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<boolean | void>;
   onFatal: (e: unknown) => boolean;
 }
 
@@ -24,6 +24,7 @@ export function MarketplaceSync({ board, api, refresh, onFatal }: SyncProps) {
 
 function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 'board'> & { channel: string; label: string }) {
   const [issue, setIssue] = useState('');
+  const [cancelled, setCancelled] = useState(0);
   const [uncertain, setUncertain] = useState(false);
   // Board filters and the current staff session can change while a pull is in flight.
   const handlers = useRef({ refresh, onFatal });
@@ -32,6 +33,8 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
     let stopped = false;
     const offline = () => navigator.onLine === false;
     let busy = false;
+    let needsRefresh = false;
+    let fastPoll = false;
     let timer: number | undefined;
     async function sync() {
       if (stopped) return;
@@ -42,11 +45,23 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
       }
       if (document.hidden || busy) return;
       busy = true;
+      const isFollowUp = fastPoll;
+      fastPoll = false;
       try {
-        const result = await api.post<{ imported: number }>('/sync/' + channel, {});
-        if (stopped || offline()) return;
+        const result = await api.post<{ imported: number; cancellations?: number }>('/sync/' + channel, {});
+        if (stopped) return;
+        const count = result.cancellations ?? 0;
+        // Bir sonraki sorgu boş dönse bile kasiyer görene kadar uyarıyı koru.
+        const cancelled = Number.isSafeInteger(count) && count > 0;
+        if (cancelled) setCancelled(previous => previous + count);
+        needsRefresh ||= cancelled || result.imported > 0;
+        if (offline()) return;
         setIssue('');
-        if (result.imported > 0) await handlers.current.refresh();
+        if (needsRefresh) {
+          needsRefresh = (await handlers.current.refresh()) === false || offline();
+          // İptaller önce işlenir. Ertelenen siparişleri bir kez erken al.
+          fastPoll = cancelled && !needsRefresh && !isFollowUp;
+        }
       } catch (error) {
         if (stopped) return;
         if (handlers.current.onFatal(error)) stopped = true;
@@ -65,7 +80,7 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
         }
       } finally {
         busy = false;
-        if (!stopped) timer = window.setTimeout(sync, 30_000);
+        if (!stopped) timer = window.setTimeout(sync, fastPoll ? 2_000 : 30_000);
       }
     }
     // Defer the first POST so a StrictMode mount/cleanup does not double-submit.
@@ -82,6 +97,10 @@ function ChannelSync({ channel, label, api, refresh, onFatal }: Omit<SyncProps, 
     };
   }, [api, channel]);
   return <>
+    {cancelled > 0 && <div className="card row spread warn" role="alert">
+      <strong>{label} · Platform {cancelled} siparişi iptal etti. Hazırlığı durdurun, kuryeyi ve ödemeyi kontrol edin.</strong>
+      <button type="button" onClick={() => setCancelled(0)}>İptal uyarısını kapat</button>
+    </div>}
     {uncertain && <div className="warn" role="alert">
       {label} · Sipariş kasaya kaydedildi. Otomatik kabul doğrulanamadı. Bekleyen siparişi işlem yapmadan önce platformla karşılaştırın. Kabul otomatik olarak tekrarlanmayacak.
       <button type="button" onClick={() => setUncertain(false)}>Uyarıyı kapat</button>

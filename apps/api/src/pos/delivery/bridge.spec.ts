@@ -77,6 +77,63 @@ describe('Pazaryeri bağlantısı', () => {
     await expect(client.pullOrders()).rejects.toMatchObject({status:502});
   });
 
+  it('iptal edilen siparişi eşlemeden atlar ve diğer siparişi tek GET ile döndürür', async () => {
+    const obsolete = { ...order, items: [{ code: 'silinen', quantity: 1 }] };
+    const transport = jest.fn(async () => response({
+      orders: [obsolete, { ...order, externalId: 'S2' }], cancellations: ['S1', 'S3'],
+    }));
+    const client = new MarketplaceBridge(config(), 'key', transport);
+    const batch = await client.pullBatch();
+    expect(batch.cancellations).toEqual(['S1', 'S3']);
+    expect(batch.orders.map(o => o.externalId)).toEqual(['S2']);
+    expect(batch.orders).toBe(batch.orders);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledWith('https://partner.example/v1/GETIR/A1/orders', expect.objectContaining({ method: 'GET' }));
+  });
+
+  it('iptal alanı olmayan yanıtı destekler, eski çağrıda iptal kaybına izin vermez', async () => {
+    const legacy = new MarketplaceBridge(config(), 'key', async () => response({ orders: [] }));
+    await expect(legacy.pullBatch()).resolves.toEqual({ orders: [], cancellations: [] });
+    const cancellations = Array.from({ length: 20 }, (_, i) => String(i).padStart(100, 'A'));
+    const client = new MarketplaceBridge(config(), 'key', async () => response({ orders: [], cancellations }));
+    await expect(client.pullBatch()).resolves.toEqual({ orders: [], cancellations });
+    await expect(client.pullOrders()).rejects.toMatchObject({ status: 409 });
+  });
+
+  it.each([
+    null, 1, 'S1', ['S1', 'S1'], [1], [{}], [''], [' S1'], ['S1 '], ['S\n1'], ['S\u007f1'],
+    ['S\u00851'], ['A'.repeat(101)], Array.from({ length: 21 }, (_, i) => String(i)),
+  ].map(cancellations => ({ cancellations })))('geçersiz iptal listesinde tüm paketi reddeder %#', async ({ cancellations }) => {
+    const client = new MarketplaceBridge(config(), 'key', async () => response({ orders: [order], cancellations }));
+    await expect(client.pullBatch()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('iptal önceliği yinelenen veya bozuk sipariş kimliklerini gizlemez', async () => {
+    for (const orders of [[order, order], [{ ...order, externalId: 'S\t1' }]]) {
+      const client = new MarketplaceBridge(config(), 'key', async () => response({ orders, cancellations: ['S1'] }));
+      const batch = await client.pullBatch();
+      expect(batch.cancellations).toEqual(['S1']);
+      expect(() => batch.orders).toThrow('Platform yanıtı doğrulanamadı');
+    }
+  });
+
+  it('farklı siparişteki hata doğrulanmış iptale erişimi engellemez', async () => {
+    const client = new MarketplaceBridge(config(), 'key', async () => response({
+      orders: [{ ...order, items: [{ code: 'silinen', quantity: 1 }] }], cancellations: ['S2'],
+    }));
+    const batch = await client.pullBatch();
+    expect(batch.cancellations).toEqual(['S2']);
+    expect(() => batch.orders).toThrow('Platform ürün kodunu katalogla eşleyin');
+    await expect(client.pullOrders()).rejects.toThrow('Platform iptalleri');
+  });
+
+  it('kapalı bağlantıda iptal sorgusu da yapmaz', async () => {
+    const transport = jest.fn();
+    const client = new MarketplaceBridge({ ...config(), enabled: false }, 'key', transport);
+    await expect(client.pullBatch()).rejects.toMatchObject({ status: 409 });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it('bozuk UTF-8 kimlikleri aynı karaktere dönüştürüp içe almaz', async () => {
     const bytes = Buffer.from(JSON.stringify({ok:true,platform:'GETIR',remoteBranch:'A1',orders:[order]}));
     bytes[bytes.indexOf('S1')] = 0xff;
@@ -136,7 +193,7 @@ describe('Pazaryeri bağlantısı', () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async () => response({ orders: [order] }));
     const settings = { branch: { minimum: 0 }, platforms: { GETIR: { ...config(), autoAccept: true } } };
     const known = jest.fn().mockResolvedValueOnce([{ externalId: 'S1', raw: {source:'bridge-v1',remoteBranch:'A1',total:12000} }]).mockResolvedValueOnce([]);
-    const tx = { $executeRaw: jest.fn(), posDeliverySettings: { findFirst: async () => ({ settings }) },
+    const tx = { $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([]), posDeliverySettings: { findFirst: async () => ({ settings }) },
       posExternalOrder: { findMany: known, findFirst: jest.fn() }, posDelivery: { findFirst: jest.fn() } } as unknown as Tx;
     const tickets = { orderLines: jest.fn().mockResolvedValue({ total: 11999 }) };
     const service = new OrdersService(null!, tickets as never, null!, new DeliveryDrivers());

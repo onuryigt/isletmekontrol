@@ -6,7 +6,7 @@
 
 1. API sunucusunda `DELIVERY_PLATFORM_DRIVER=bridge` ve `DELIVERY_BRIDGE_ORIGIN=https://partner.example` tanımlayın. Örnek adresi kendi güvenilir servisinizle değiştirin. Adres yol, sorgu, kimlik veya son eğik çizgi içermez. Geçerli bir TLS sertifikası gerekir. Çıkış bağlantılarını sunucu tarafında bu servise sınırlayın.
 2. Panelden her kanal için benzersiz, yalnız o mağazaya yetkili köprü anahtarı, mağaza kodu ve ürün kodu eşlemeleri girin. Kodu 1–80 karakterlik ASCII harf, rakam, alt çizgi ve tire ile sınırlandırın. Doğrudan platform parolası kullanmayın. Deneme anahtarları bu sürücüde çalışmaz. Anahtarları sohbete, kaynak koduna veya günlük dosyasına eklemeyin.
-3. Kanal fiyatlarını doğrulayın. İlk kontrolde otomatik kabulü kapalı tutun. Etkinleştirme sırasında sağlık yanıtı doğrulanır. Terminalde oturum açan satış personeli `POST /pos/terminal/delivery/sync/:platform` çağrısıyla siparişleri alır. Sonuç `{imported,duplicates}` içerir. Sunucu arka planda bağımsız dinleme yapmaz.
+3. Kanal fiyatlarını doğrulayın. İlk kontrolde otomatik kabulü kapalı tutun. Etkinleştirme sırasında sağlık yanıtı doğrulanır. Terminalde oturum açan satış personeli `POST /pos/terminal/delivery/sync/:platform` çağrısıyla siparişleri alır. Sonuç `{imported,duplicates}` ve yeni iptal bildirimi varsa `cancellations` sayısını içerir. Sunucu arka planda bağımsız dinleme yapmaz.
 
 ## HTTPS sözleşmesi
 
@@ -40,4 +40,26 @@ Toplam kuruştur. Ödeme ONLINE, CASH veya CARD. Tip DELIVERY veya TAKEAWAY. PLA
 {"ok":true,"platform":"GETIR","remoteBranch":"A1","externalId":"S1","action":"approve"}
 ```
 
-Servis Idempotency-Key başlığını kalıcı saklamalı, aynı eylemi iki kez uygulamamalı, aynı anahtarla değişik içerik gelirse çakışma döndürmelidir. Ağ kesintisi veya yerel kayıt hatası sonrasında karşı tarafı kontrol edin. İki sistem arasında atomik işlem garantisi yoktur. Dışarıdan başlatılan iptal/değişiklikler henüz otomatik alınmaz. Mevcut mali fiş sürücüsü deneme moduyla sınırlı olduğundan gerçek ÖKC doğrulaması olmadan köprü üzerinden teslimat kapanmaz. Bu aşamada siparişler üzerinde saha operasyonu yapmayın.
+Servis Idempotency-Key başlığını kalıcı saklamalı, aynı eylemi iki kez uygulamamalı, aynı anahtarla değişik içerik gelirse çakışma döndürmelidir. Ağ kesintisi veya yerel kayıt hatası sonrasında karşı tarafı kontrol edin. İki sistem arasında atomik işlem garantisi yoktur. İptal dışındaki değişiklikler otomatik işlenmez. Mevcut mali fiş sürücüsü deneme moduyla sınırlı olduğundan gerçek ÖKC doğrulaması olmadan köprü üzerinden teslimat kapanmaz. Bu aşamada siparişler üzerinde saha operasyonu yapmayın.
+
+
+## Platformdan gelen tam iptal
+
+Köprü bir siparişin tümüyle iptal edildiğini doğruladıysa `GET /orders` yanıtına isteğe bağlı `cancellations` dizisini ekler. Kısmi iptal, tutar düzeltmesi, iade veya henüz onaylanmamış iptal talebi bu diziye girmemelidir.
+
+```json
+{"ok":true,"platform":"GETIR","remoteBranch":"A1","orders":[],"cancellations":["S1"]}
+```
+
+- En çok 20 benzersiz sipariş kimliği gönderin. Uzunluk 1–100 karakter. Başta veya sonda boşluk ve kontrol karakteri kabul edilmez. Eksik dizi eski sürümle uyumludur.
+- Yeni iptaller diğer siparişlerden önce ayrı olarak kaydedilir. Bozuk bir ürün eşlemesi doğrulanmış iptali engellemez. Geçersiz zarf veya bozuk iptal listesinde değişiklik yapılmaz. Köprü, okunmamış siparişleri ve iptalleri sonraki sorgularda yeniden sunmalıdır. GET isteğini teslim alındı saymayın.
+- Aynı şube, mağaza, kanal ve sipariş kimliğine ait iptal tekrar işlenmez. Bildirim siparişten önce gelirse o siparişin aktarımı durur. Mağaza kodunu ve sipariş kimliğini başka siparişler için yeniden kullanmayın.
+- Bağlantı geri geldiğinde ve paket ekranı görünür olduğunda yeniden sorgu yapılır. Yeni iptal alındıktan ve pano yenilendikten sonra diğer siparişler için iki saniye içinde bir erken sorgu yapılır. Ardından olağan 30 saniyelik aralığa dönülür. Bu sürüm ekran kapalıyken arka planda dinleme yapmaz.
+
+## Kasada ve mutfakta
+
+1. **Platform iptali bekliyor** filtresiyle açık kayıtları bulun. Hazırlığı durdurun. Çıktı alınmışsa mutfağa ayrıca haber verin. Zamanlı gönderim durur. İptal alan mutfak kartını ilerletmek veya toplu hazır yapmak engellenir.
+2. Siparişin gerçekten iptal edildiğini, kuryenin ve ödemenin durumunu platformla karşılaştırın. Bekleyen kaydı reddedin. Kabul edilen kaydı iptal edin. Yola çıkmış siparişi yetkili yönetici gerekçeyle teslim edilemedi olarak kapatabilir. Mevcut PIN ve mali cihaz kuralları geçerlidir.
+3. Kasadaki kapatma platforma ikinci bir ret veya iptal göndermez. Banka iadesi ve kurye geri çağırma sonucunu ayrıca kontrol edin. Tamamlanmış satışlar geri alınmaz. Sonradan gelen iptallerde kurumun iade ve mutabakat sürecini izleyin.
+
+Köprüde `cancellations` desteği sağlayıcı başına doğrulanmalıdır. Bu sözleşme tek başına bir sağlayıcının iptallerini aktardığını kanıtlamaz.

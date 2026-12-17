@@ -398,7 +398,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
 
   return (
     <OfflineProvider rt={rt}>
-      <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings.languages }}>
+      <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings?.languages }}>
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
           {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} />}

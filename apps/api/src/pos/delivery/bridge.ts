@@ -13,6 +13,11 @@ const malformed = () => new BadGatewayException('Platform yanıtı doğrulanamad
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Do not silently trim an ID and cancel a different order. Both lists use
+// the same canonical form and the same character limit as PullDto.
+const validExternalId = (value: unknown): value is string => typeof value === 'string' &&
+  value.length > 0 && value === value.trim() && [...value].length <= 100 && !/\p{Cc}/u.test(value);
+
 // Sort object fields so differently ordered JSON is a retry. Array order, notes,
 // options and tender still matter. Store a digest rather than the source payload.
 function fingerprint(entry: Data) {
@@ -104,21 +109,48 @@ export class MarketplaceBridge implements DeliveryPlatform {
   async test() { await this.request('/health'); return true; }
 
   async pullOrders(sample?: PullDto): Promise<RemoteOrder[]> {
-    if (sample || !this.cfg.enabled) throw new ConflictException('Yalnız açık platformdan sipariş alınabilir.');
-    const { orders } = await this.request('/orders');
+    if (sample) throw new ConflictException('Yalnız açık platformdan sipariş alınabilir.');
+    const batch = await this.pullBatch();
+    if (batch.cancellations.length) throw new ConflictException('Platform iptalleri siparişlerle birlikte işlenmeli.');
+    return batch.orders;
+  }
+
+  async pullBatch(): Promise<{ orders: RemoteOrder[]; cancellations: string[] }> {
+    if (!this.cfg.enabled) throw new ConflictException('Yalnız açık platformdan sipariş alınabilir.');
+    const { orders, cancellations = [] } = await this.request('/orders');
+    if (!Array.isArray(cancellations) || cancellations.length > 20) throw malformed();
+    const cancelled = new Set<string>();
+    for (const id of cancellations) {
+      if (!validExternalId(id) || cancelled.has(id)) throw malformed();
+      cancelled.add(id);
+    }
+    // Let the transaction commit newly received cancellations before attempting
+    // unrelated orders. Cache successful parsing so client operation IDs stay stable.
+    const parse = () => this.parseOrders(orders, cancelled);
+    let parsed = cancelled.size ? undefined : parse();
+    return {
+      cancellations: [...cancelled],
+      get orders() { return parsed ??= parse(); },
+    };
+  }
+
+  private parseOrders(orders: unknown, cancelled: ReadonlySet<string>): RemoteOrder[] {
     if (!Array.isArray(orders) || orders.length > 20) throw malformed();
     const ids = new Set<string>();
-    return orders.map(entry => {
+    const active: RemoteOrder[] = [];
+    for (const entry of orders) {
       if (!object(entry)) throw malformed();
       const { total, items, externalId, ...fields } = entry;
+      if (!validExternalId(externalId) || ids.has(externalId)) throw malformed();
+      ids.add(externalId);
+      // A stale, no-longer-mapped product must not block its own cancellation.
+      if (cancelled.has(externalId)) continue;
       if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0 ||
-          typeof externalId !== 'string' || !externalId || externalId.trim() !== externalId || ids.has(externalId) ||
           !Array.isArray(items) || !items.length || items.length > 40 ||
           (fields.courier !== 'OWN' && fields.courier !== 'PLATFORM') ||
           (fields.addressId != null && !fields.customerId) ||
           (fields.orderType === 'DELIVERY' && fields.courier === 'OWN' && !fields.addressId) ||
           Object.keys(fields).some(k => !['orderType', 'paymentChannel', 'courier', 'customerId', 'addressId', 'note', 'promisedLocal'].includes(k))) throw malformed();
-      ids.add(externalId);
       const lines = items.map(item => {
         if (!object(item) || typeof item.code !== 'string' ||
             !optionList(item.options) || !componentList(item.components) ||
@@ -133,9 +165,10 @@ export class MarketplaceBridge implements DeliveryPlatform {
         order = plainToInstance(PullDto, { ...fields, externalId, platform: this.cfg.platform, clientOpId: randomUUID(), items: lines });
         if (validateSync(order, { whitelist: true, forbidNonWhitelisted: true }).length) throw malformed();
       } catch { throw malformed(); }
-      return { order, externalId, courier: fields.courier, paymentChannel: order.paymentChannel, total,
-        raw: { source: 'bridge-v1', remoteBranch: this.cfg.remoteBranch, total, fingerprint: fingerprint(entry) } };
-    });
+      active.push({ order, externalId, courier: fields.courier, paymentChannel: order.paymentChannel, total,
+        raw: { source: 'bridge-v1', remoteBranch: this.cfg.remoteBranch, total, fingerprint: fingerprint(entry) } });
+    }
+    return active;
   }
 
   async accept(externalId: string, minutes: number) { await this.request('/actions', { externalId, action: 'approve', minutes }); }

@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { POS_KDS_NIGHT } from '../../../design/tokens';
 import { DeviceScreen, device, ring, useClock } from '../deviceScreen';
@@ -36,15 +36,24 @@ function Kitchen() {
   const [undo, setUndo] = useState<{ until: number; items: Item[]; before: Item[] }>();
   const now = useClock();
   const { data, error: readError, offline, received, reload, notice, dismiss } = useKitchen(station, done, sound);
+  const cancelled = data?.orders.filter(o => o.remoteCancelled) ?? [];
+  const blockedItems = useRef(new Set<string>());
+  blockedItems.current = new Set(cancelled.flatMap(o => o.items.map(i => i.id)));
+  const blocked = (items: Item[]) => items.some(i => blockedItems.current.has(i.id));
+  const undoBlocked = !!undo && blocked(undo.before);
+  useEffect(() => { if (undoBlocked) setUndo(undefined); }, [undoBlocked]);
   const cards = (data?.orders ?? []).filter(o => !channel || o.channel === channel).map(o => {
     const s = data?.stations.find(s => s.id === o.stationId);
-    const age = o.ageSec === null ? null : o.ageSec + Math.max(0, Math.floor((now - received) / 1000));
+    const age = o.remoteCancelled || o.ageSec === null ? null : o.ageSec + Math.max(0, Math.floor((now - received) / 1000));
     const late = age !== null && age >= (s?.targetMinutes ?? 10) * 60;
     const warn = age !== null && age >= (s?.warnMinutes ?? 5) * 60;
     return { o, s, age, late, warn };
   });
   const lateCards = cards.filter(card => card.late);
   const displayed = !done && lateOnly ? lateCards : cards;
+  const hiddenCancellations = cancelled.filter(order => !displayed.some(({ o }) => o.id === order.id));
+  const units = displayed.reduce((count, { o }) => o.remoteCancelled ? count :
+    count + o.items.reduce((sum, i) => ['SENT', 'PREPARING'].includes(i.status) ? sum + i.quantity : sum, 0), 0);
   const visible = !!focus && displayed.some(({ o }) => o.id === focus.id);
   useEffect(() => {
     if (!focus || !visible) return;
@@ -53,7 +62,7 @@ function Kitchen() {
     return () => clearTimeout(timer);
   }, [focus, visible]);
   async function mark(items: Item[], status: string, order?: Order) {
-    if (pending) return;
+    if (pending || order?.remoteCancelled || blocked(items)) return;
     setPending({ ids: items.map(i => i.id), status });
     setError(null);
     try {
@@ -62,13 +71,13 @@ function Kitchen() {
         const result = items.length === 1
           ? [(await device.post<{ item: Item }>('/pos/kds/items/' + items[0].id + '/status', { status, version: items[0].version })).item]
           : (await device.post<{ items: Item[] }>('/pos/kds/bulk', { status, itemIds: items.map(i => i.id) })).items;
-        if (status === 'READY') setUndo({ items: result.filter(i => i.status === 'READY'), before: items, until: Date.now() + 5000 });
+        if (status === 'READY' && !blocked(items)) setUndo({ items: result.filter(i => i.status === 'READY'), before: items, until: Date.now() + 5000 });
       }
     } catch (err) { setError(err); }
     finally { setPending(undefined); reload.current(); }
   }
   async function revert() {
-    if (!undo || undo.until <= Date.now()) return;
+    if (!undo || blocked(undo.before) || undo.until <= Date.now()) return;
     setUndo(undefined);
     for (const i of undo.items) {
       const old = undo.before.find(b => b.id === i.id);
@@ -111,7 +120,7 @@ function Kitchen() {
     {offline && <Alert severity="warning">Bağlantı yok. Altı saniyede bir kontrol ediliyor.</Alert>}
     <ErrorAlert error={error || readError} />
     {!!readError && <Button onClick={() => reload.current()}>Yeniden dene</Button>}
-    {undo && undo.until > now && <Alert severity="success" action={<Button onClick={revert}>Geri al</Button>}>Hazır işaretlendi</Alert>}
+    {undo && !undoBlocked && undo.until > now && <Alert severity="success" action={<Button onClick={revert}>Geri al</Button>}>Hazır işaretlendi</Alert>}
     {panel && <Paper id="kds-notifications" sx={{ p: 2, mb: 2, maxHeight: 280, overflow: 'auto' }}>
       <Button onClick={() => setPanel(false)}>Kapat</Button>
       {data?.notifications.map(n => <Button color="error" key={n.itemId} onClick={() => {
@@ -120,7 +129,7 @@ function Kitchen() {
         setFocus({ id: n.orderId });
       }}>#{n.number} · {n.name} · {n.kind === 'VOID' ? 'İptal' : 'Değişti'} {n.note}</Button>)}
     </Paper>}
-    {data?.heldCourses.map(c => <Chip sx={{ mb: 2, mr: 1 }} color="warning" key={c.ticketId + c.courseName} label={'#' + c.ticketNumber + ' · ' + c.courseName + ' bekliyor'} />)}
+    {data?.heldCourses.filter(c => !cancelled.some(o => o.ticketId === c.ticketId)).map(c => <Chip sx={{ mb: 2, mr: 1 }} color="warning" key={c.ticketId + c.courseName} label={'#' + c.ticketNumber + ' · ' + c.courseName + ' bekliyor'} />)}
     <Stack {...toolbar} alignItems="center" mb={2}>
       <TextField size="small" select label="Sipariş kanalı" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={channel} onChange={e => setChannel(e.target.value)}>
         <MenuItem value="">Tüm kanallar</MenuItem>
@@ -129,11 +138,17 @@ function Kitchen() {
       {!done && <Button color="error" aria-pressed={lateOnly} variant={lateOnly ? 'contained' : 'outlined'} onClick={() => setLateOnly(!lateOnly)}>Gecikenler ({lateCards.length})</Button>}
       {(channel || (!done && lateOnly)) && <Button onClick={() => { setChannel(''); setLateOnly(false); }}>Filtreleri temizle</Button>}
     </Stack>
+    {hiddenCancellations.length > 0 && <Alert severity="error" sx={{ mb: 1 }}>
+      Platform iptali · Hazırlamayın · {hiddenCancellations.map(o => '#' + o.number).join(', ')} · Yerel onay bekleniyor.
+    </Alert>}
+    {!done && displayed.length > 0 && <Typography sx={{ mb: 1 }} fontWeight={700}>
+      Görünen kartlarda hazırlanacak ürün · {units.toLocaleString('tr-TR')}
+    </Typography>}
     {data && !!data.orders.length && !displayed.length && <Alert severity="info">Seçili filtrelere uygun sipariş yok.</Alert>}
     {data && !data.orders.length && <Alert severity="info">{done ? 'Tamamlanan sipariş yok.' : 'Bekleyen sipariş yok.'}</Alert>}
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 2, alignItems: 'start' }}>
       {displayed.map(({ o, s, age, late, warn }) => {
-        const color = age === null ? 'success.main' : late ? 'error.main' : warn ? 'warning.main' : 'primary.main';
+        const color = o.remoteCancelled ? 'error.main' : age === null ? 'success.main' : late ? 'error.main' : warn ? 'warning.main' : 'primary.main';
         const queued = o.items.filter(i => i.status === 'SENT');
         const active = o.items.filter(i => ['SENT', 'PREPARING'].includes(i.status));
         const ready = o.items.filter(i => i.status === 'READY');
@@ -142,31 +157,35 @@ function Kitchen() {
             <Typography component="h2" variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>#{o.number} {o.tableName}</Typography>
             {age !== null && <Typography variant="h6" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}
           </Stack>
+          {o.remoteCancelled && <Alert severity="error" variant="filled" sx={{ my: 1 }}>
+            <Typography fontWeight={800}>Platform iptali · Hazırlamayın</Typography>
+            Yerel onay bekleniyor. Kasayla görüşün.
+          </Alert>}
           {warn && <Chip size="small" sx={{ mr: 1 }} color={late ? 'error' : 'warning'} label={late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
           {[o.channel && channels[o.channel], s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
           {o.ticketNote && <KitchenNote label="Sipariş notu" text={o.ticketNote} />}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
             {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'error.contrastText', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
-            <Typography variant="h6" sx={{ textDecoration: i.status === 'VOIDED' ? 'line-through' : 'none' }}>{i.quantity} × {i.name}</Typography>
+            <Typography variant="h6" sx={{ textDecoration: o.remoteCancelled || i.status === 'VOIDED' ? 'line-through' : 'none' }}>{i.quantity} × {i.name}</Typography>
             {!!i.detail.length && <Box component="ul" sx={{ mt: 0, mb: 0.5, ps: 3 }}>
               {i.detail.map((d, k) => <li key={k}>{d.name}</li>)}
             </Box>}
             {i.note && <KitchenNote label="Kalem notu" text={i.note} />}
-            <Stack {...toolbar} alignItems="center">
+            {!o.remoteCancelled && <Stack {...toolbar} alignItems="center">
               {labels[pending?.ids.includes(i.id) ? pending.status : i.status]}
               {individual && i.status === 'SENT' && <Button disabled={!!pending} onClick={() => mark([i], 'PREPARING')}>Başla</Button>}
               {individual && active.includes(i) && <Button disabled={!!pending} variant="contained" color="success" onClick={() => mark([i], 'READY')}>Hazır</Button>}
               {individual && ready.includes(i) && <Button disabled={!!pending} onClick={() => mark([i], 'SERVED')}>Servis edildi</Button>}
-            </Stack>
+            </Stack>}
           </Box>)}
-          <Stack {...toolbar} mt={1}>
+          {!o.remoteCancelled && <Stack {...toolbar} mt={1}>
             {!!active.length && <>
               {!!queued.length && <Button disabled={!!pending} onClick={() => mark(queued, 'PREPARING')}>Hazırlamaya başla</Button>}
               <Button disabled={!!pending} variant="contained" onClick={() => mark(active, 'READY')}>Tümü hazır</Button>
             </>}
             {!!ready.length && <Button disabled={!!pending} onClick={() => mark(ready, 'SERVED')}>Hazırları servis et</Button>}
             {done && o.items.some(i => i.status !== 'VOIDED') && <Button disabled={!!pending} onClick={() => { if (window.confirm('Sipariş yeniden hazırlansın mı?')) void mark(o.items, 'PREPARING', o); }}>Geri çağır</Button>}
-          </Stack>
+          </Stack>}
         </Paper>;
       })}
     </Box>

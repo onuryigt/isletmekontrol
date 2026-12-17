@@ -15,6 +15,7 @@ export type RemoteOrder = { total?: number; externalId: string; courier: string;
 export interface DeliveryPlatform {
   test(): Promise<boolean>;
   pullOrders(sample?: PullDto): Promise<RemoteOrder[]>;
+  pullBatch?(): Promise<{ orders: RemoteOrder[]; cancellations: string[] }>;
   accept(id: string, minutes: number): Promise<void>;
   reject(id: string, reason: string): Promise<void>;
   updateStatus(id: string, action: string, reason?: string): Promise<void>;

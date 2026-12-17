@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { writeTerminalToken } from '../../../lib/posTerminal';
 import { device } from '../deviceScreen';
@@ -55,4 +55,58 @@ it('istasyon hedefine göre gecikenleri süzer ve yalnız sıradaki kalemleri ba
   expect(post).toHaveBeenCalledWith('/pos/kds/items/a/status', { status: 'PREPARING', version: 3 });
   fireEvent.click(screen.getByText('Filtreleri temizle'));
   expect(await screen.findByText('#2')).toBeVisible();
+});
+
+const item = { id: 'pide', name: 'Pide', quantity: 2, version: 1, status: 'SENT', detail: [] };
+const cancelled = {
+  id: 'stopped', number: '17', ticketId: 't1', channel: 'DELIVERY', ageSec: 999, remoteCancelled: true,
+  items: [item, { ...item, id: 'ayran', status: 'PREPARING' }, { ...item, id: 'su', status: 'READY' }],
+};
+const snapshot = {
+  screens: [], stations: [], notifications: [], cursor: 1, counters: { active: 2, done: 1 },
+  heldCourses: [{ ticketId: 't1', ticketNumber: 17, courseName: 'Ana yemek' }],
+  orders: [cancelled, { id: 'active', number: '18', ageSec: 800, items: [
+    { ...item, id: 'a' }, { ...item, id: 'b', quantity: 3, status: 'PREPARING' }, { ...item, id: 'c', status: 'READY' },
+  ] }],
+};
+
+it('iptal kartını sayar, hazırlamaya ve gecikmeye katmaz, yalnız diğer kartın ürünlerini toplu işler', async () => {
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  vi.spyOn(device, 'get').mockResolvedValue(snapshot);
+  const post = vi.spyOn(device, 'post').mockResolvedValue({ items: [] });
+  render(<KdsPage />);
+  expect(await screen.findByText('Platform iptali · Hazırlamayın')).toBeVisible();
+  expect(screen.getByText(/Yerel onay bekleniyor/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Aktif (2)' })).toBeVisible();
+  expect(screen.getByText('Görünen kartlarda hazırlanacak ürün · 5')).toBeVisible();
+  expect(screen.queryByText(/Ana yemek bekliyor/)).toBeNull();
+  const stopped = within(document.getElementById('stopped')!);
+  expect(stopped.queryByRole('button')).toBeNull();
+  expect(stopped.queryByText(/Gecikti|Hazırlanıyor|Sırada/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Gecikenler (1)' }));
+  expect(screen.getByText(/Platform iptali · Hazırlamayın · #17/)).toBeVisible();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tümü hazır' })); });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/pos/kds/bulk', { status: 'READY', itemIds: ['a', 'b'] });
+});
+
+it('işlemden sonra iptal gelirse geri al ve tamamlanan kartta geri çağır seçeneklerini kaldırır', async () => {
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const get = vi.spyOn(device, 'get').mockResolvedValue({ ...snapshot, orders: [{ ...cancelled, remoteCancelled: false, items: [item] }] });
+  const post = vi.spyOn(device, 'post').mockResolvedValue({ item: { ...item, version: 2, status: 'READY' } });
+  render(<KdsPage />);
+  await screen.findByText('#17');
+  get.mockResolvedValue({ ...snapshot, orders: [cancelled] });
+  fireEvent.click(screen.getByRole('button', { name: 'Hazır' }));
+  expect(await screen.findByText('Platform iptali · Hazırlamayın')).toBeVisible();
+  expect(screen.queryByText('Geri al')).toBeNull();
+  expect(screen.queryByText('Hazır işaretlendi')).toBeNull();
+  expect(screen.queryByText(/Yeni sipariş/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Tamamlananlar (1)' }));
+  expect(await screen.findByText('Platform iptali · Hazırlamayın')).toBeVisible();
+  expect(screen.queryByText('Geri çağır')).toBeNull();
+  expect(screen.queryByText('Hazırları servis et')).toBeNull();
+  expect(post).toHaveBeenCalledTimes(1);
 });

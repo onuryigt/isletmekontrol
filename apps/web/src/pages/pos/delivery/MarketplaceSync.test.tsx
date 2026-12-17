@@ -31,6 +31,66 @@ describe('Pazar yeri sipariş alımı', () => {
     expect(props.api.post).toHaveBeenCalledTimes(4);
   });
 
+  it('yalnızca iptal gelirse de panoyu yeniler, sonraki boş yanıtta uyarıyı korur', async () => {
+    const props = setup();
+    props.api.post.mockResolvedValueOnce({ imported: 0, cancellations: 2 });
+    render(<MarketplaceSync {...props} />);
+    await tick();
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Getir · Platform 2 siparişi iptal etti');
+    await tick(30_000);
+    expect(screen.getByRole('alert')).toHaveTextContent('kuryeyi ve ödemeyi kontrol edin');
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+    props.api.post.mockResolvedValueOnce({ imported: 1, cancellations: 1 });
+    await tick(30_000);
+    expect(props.refresh).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('3 siparişi iptal etti');
+    fireEvent.click(screen.getByRole('button', { name: 'İptal uyarısını kapat' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('iptalde tek erken sorgu yapar, art arda iptallerde 30 saniyeye döner', async () => {
+    const props = setup();
+    props.api.post.mockResolvedValue({ imported: 0, cancellations: 1 });
+    render(<MarketplaceSync {...props} />);
+    await tick(1999);
+    expect(props.api.post).toHaveBeenCalledTimes(1);
+    await tick(1);
+    expect(props.api.post).toHaveBeenCalledTimes(2);
+    await tick(29999);
+    expect(props.api.post).toHaveBeenCalledTimes(2);
+    await tick(1);
+    expect(props.api.post).toHaveBeenCalledTimes(3);
+  });
+
+  it('iptal yanıtı çevrimdışıyken gelirse bağlantı döndüğünde boş yanıtta bile yeniler', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const props = setup();
+    props.api.post.mockImplementationOnce(async () => {
+      online.mockReturnValue(false);
+      return { imported: 0, cancellations: 1 };
+    });
+    render(<MarketplaceSync {...props} />);
+    await tick();
+    expect(props.refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('1 siparişi iptal etti');
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    await tick();
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('başarısız pano okumasından sonra hızlanmaz ve sonraki boş yanıtta tekrar okur', async () => {
+    const props = setup();
+    props.api.post.mockResolvedValueOnce({ imported: 0, cancellations: 1 });
+    props.refresh.mockResolvedValueOnce(false);
+    render(<MarketplaceSync {...props} />);
+    await tick(29999);
+    expect(props.api.post).toHaveBeenCalledTimes(1);
+    await tick(1);
+    expect(props.refresh).toHaveBeenCalledTimes(2);
+  });
+
   it('gizli veya çevrimdışı durumda bekler ve tekrar görünür olduğunda devam eder', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);

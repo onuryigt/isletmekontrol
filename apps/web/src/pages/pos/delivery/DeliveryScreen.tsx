@@ -7,7 +7,7 @@ import { OpenDeliveryCount, useRegister } from '../RegisterWorkspace';
 import './delivery-workspace.css';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
-import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { errorCode, approvalRequest, type ApprovalRequest } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
 import { newOpId, type PosApi } from '../posApi';
@@ -95,16 +95,25 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   const [busy, setBusy] = useState(false);
   const [receiptError, setReceiptError] = useState('');
   const [approval, setApproval] = useState<{ request: ApprovalRequest; action: string }>();
+  const [confirm, setConfirm] = useState('');
+  const allowed = o.remoteCancelled ? o.nextActions.filter(a => a === 'cancel' || a === 'reject' || (a === 'fail' && ['HANDOVER', 'ARRIVED'].includes(o.status))) : o.nextActions;
   const receipt = o.courierReceipt;
   const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
   const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
-  async function send(action: string, pin?: { membershipId: string; pin: string }) {
+  async function send(action: string, pin?: { membershipId: string; pin: string }, confirmed = false) {
+    if (busy || !allowed.includes(action)) return;
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
       rejection.current.open = true;
       rejection.current.querySelector('summary')?.focus();
       setError('Önce işlem nedenini seçin.');
       return;
     }
+    if (o.remoteCancelled && !confirmed && !pin) {
+      setError('');
+      setConfirm(action);
+      return;
+    }
+    setConfirm('');
     setBusy(true); setError('');
     try {
       await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' && b.branch.assign !== false ? shiftId || undefined : undefined, approval: pin });
@@ -120,43 +129,57 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     } finally { setBusy(false); }
   }
   return <>
-    {o.ticketId && <FiscalTools key={o.ticketId} id={o.ticketId} open={!!o.nextActions.length} />}
-    {b.branch.requireMinutes && o.nextActions.includes('approve') && <label>Hazırlama süresi
+    {o.remoteCancelled && !allowed.length && <p className="warn">Kasada işlem yapılamıyor. Şube yöneticisine başvurun.</p>}
+    {!o.remoteCancelled && o.ticketId && <FiscalTools key={o.ticketId} id={o.ticketId} open={!!allowed.length} />}
+    {b.branch.requireMinutes && allowed.includes('approve') && <label>Hazırlama süresi
       <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">Süre seçin</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
-    {receipt && (o.status !== 'CANCELLED' || receipt.status === 'CANCELLED') && <p role="status">
+    {!o.remoteCancelled && receipt && (o.status !== 'CANCELLED' || receipt.status === 'CANCELLED') && <p role="status">
       <strong>{carriers[o.courier] ?? o.courier}</strong> · {receipt.status === 'PENDING'
         ? 'Yanıt bekleniyor. Yeni çağrı açmadan durumu sorgulayın.'
         : receipt.status === 'REJECTED' ? 'Kurye talebi reddedildi. Sipariş hazır.'
         : receipt.status === 'CANCELLED' ? 'Kurye çağrısı iptal edildi.'
         : 'Çağrı onaylandı.'} {receipt.reference}
     </p>}
-    {b.branch.assign !== false && o.nextActions.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
+    {b.branch.assign !== false && allowed.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
       {b.couriers.filter(c => !c.closedAt).map(c => <button key={c.id} aria-pressed={shiftId === c.id} onClick={() => setShift(c.id)}>
         {c.name} · {c.active} aktif · Bugün {c.daily}</button>)}
       {!b.couriers.some(c => !c.closedAt) && 'Önce kurye vardiyası açın.'}
     </fieldset>}
-    {o.nextActions.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>İptal ve ret nedeni</summary><label>Ret, iptal veya başarısız teslim sebebi
+    {allowed.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>İptal ve ret nedeni</summary><label>Ret, iptal veya başarısız teslim sebebi
       <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">Sebep seçin</option>{o.reasons.map(r => <option key={r}>{r}</option>)}</select>
       </label>{own && <NoteKeyboard value={reason} onChange={setReason} label="Serbest açıklama" maxLength={200}><input placeholder="Diğer neden" aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
-    <div className="row">{o.nextActions.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
+    <div className="row">{allowed.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
       {a === 'call' ? callLabel : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? 'Yola çıkar' : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
     </button>)}</div>
     {error && <p role="alert">{error}</p>}
+    {!!confirm && <Dialog open onClose={() => setConfirm('')} aria-label="Yerel kaydı kapat">
+      <DialogTitle>#{o.number} · {actions[confirm]}</DialogTitle>
+      <DialogContent>
+        Platform siparişi zaten iptal etti. Yalnızca kasadaki sipariş kaydı kapanacak. Platforma tekrar iptal gönderilmeyecek.
+        {confirm === 'cancel' && receipt?.status === 'ACCEPTED' && <p>Aktif kurye çağrısı için iptal istenecek.</p>}
+        <p>Kurye ve ödeme durumunu ayrıca kontrol edin.</p>
+        <p>İşlem nedeni · {reason}</p>
+      </DialogContent>
+      <DialogActions>
+        <Button sx={{ minHeight: 48 }} onClick={() => setConfirm('')}>Vazgeç</Button>
+        <Button sx={{ minHeight: 48 }} variant="contained" color="error" disabled={busy} onClick={() => void send(confirm, undefined, true)}>Yerel kaydı kapat</Button>
+      </DialogActions>
+    </Dialog>}
     {!!receiptError && <Dialog open onClose={() => setReceiptError('')} aria-labelledby="receipt-error">
       <DialogTitle id="receipt-error">ÖKC fişi · Deneme</DialogTitle>
       <DialogContent>{receiptError} Teslimat açık kaldı.</DialogContent>
       <DialogActions><button onClick={() => setReceiptError('')}>Kapat</button>
         <button onClick={() => { setReceiptError(''); void send('deliver'); }}>Yeniden dene</button></DialogActions>
     </Dialog>}
-    {approval && <ApprovalDialog request={approval.request} onClose={() => setApproval(undefined)} onSubmit={pin => send(approval.action, pin)} />}
+    {approval && <ApprovalDialog request={approval.request} summary={o.remoteCancelled ? '#' + o.number + ' · Yalnızca yerel kayıt kapanacak.' : undefined} onClose={() => setApproval(undefined)} onSubmit={pin => send(approval.action, pin)} />}
   </>;
 }
 
 export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: Props & { onLock: () => void; courier: boolean; membershipId: string }) {
   const ds = useDs();
   const register = useRegister();
-  const { data: b, refresh, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
+  const { data: b, refresh, tryRefresh, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
   const [form, setForm] = useState<string>();
   const [remote, setRemote] = useState(false);
   const [phone, setPhone] = useState('');
@@ -171,7 +194,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
     catch (e) { if (!onFatal(e)) setError(errorText(e)); }
   }
   const mine = b?.couriers.find(c => c.membershipId === membershipId && !c.closedAt);
-  const detail = (o: Order) => <article className="card stack" key={o.id + o.status}>
+  const detail = (o: Order) => <article className="card stack" key={o.id + o.status + (o.remoteCancelled ? ':iptal:' + o.nextActions.join(',') : '')}>
     <Detail o={o} b={b!} /><Decision api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
   </article>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
@@ -184,7 +207,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
     <FiscalBoundary api={api}>
     {b && <>
       {!courier && <>
-        <MarketplaceSync api={api.delivery} board={b} refresh={refresh} onFatal={onFatal} />
+        <MarketplaceSync api={api.delivery} board={b} refresh={tryRefresh} onFatal={onFatal} />
         <ServiceNotices api={api} onFatal={onFatal} phoneBusy={form !== undefined} onPhone={n => { setForm(current => current ?? n); }} />
         {form === undefined && <div className="delivery-actions row">
           {b.branch.phone && <><button className="go" onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>

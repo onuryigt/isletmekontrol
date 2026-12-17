@@ -1,3 +1,4 @@
+import { cancellationReason, cancelledIds, rememberCancellations, wasCancelled, afterCancellation } from './marketplace-cancellations';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, PosDelivery } from '@prisma/client';
 import { PrismaService, Tx } from '../../db/prisma.service';
@@ -33,10 +34,18 @@ export class OrdersService {
     if (!bridgeMode() || !marketplaces.includes(platform)) throw new BadRequestException('Platform köprüsü etkin değil.');
     const cfg = (await settings(tx, ctx)).platforms[platform];
     if (!cfg?.enabled || cfg.driver !== 'bridge') throw new ConflictException('Platform bu şubede kapalı.');
-    const orders = await this.drivers.platform(ctx, cfg).pullOrders();
+    const provider = this.drivers.platform(ctx, cfg);
+    if (!provider.pullBatch) throw new ConflictException('Platform bildirimleri okunamıyor.');
+    const incoming = await provider.pullBatch();
     // Avoid holding the branch write lock over the network read. Reject stale credentials/mappings.
     const current = (await settings(tx, ctx, true)).platforms[platform];
     if (JSON.stringify(current) !== JSON.stringify(cfg)) throw new ConflictException('Platform ayarları değişti. Yeniden alın.');
+    // Commit new cancellation notices first. An unrelated malformed product or
+    // pricing mismatch must not roll back a stop already received from the bridge.
+    const cancellations = await rememberCancellations(tx, ctx, platform, current.remoteBranch, incoming.cancellations);
+    if (cancellations) return { imported: 0, duplicates: 0, cancellations };
+    const stopped = await cancelledIds(tx, ctx, platform, current.remoteBranch, incoming.orders.map(r=>r.externalId));
+    const orders = incoming.orders.filter(o=>!stopped.has(o.externalId));
     const known = await tx.posExternalOrder.findMany({
       where: { branchId: ctx.branchId, platform, externalId: { in: orders.map(r => r.externalId) } },
       select: { externalId: true, raw: true },
@@ -58,16 +67,16 @@ export class OrdersService {
       imported++;
       if (current.autoAccept) approvalId = result.id;
     }
-    return { imported, duplicates: known.length + batch.length - imported, approvalId };
+    return { imported, duplicates: stopped.size + known.length + batch.length - imported, approvalId };
   }
 
   async approveImported(tx: Tx, ctx: StaffCtx, platform: string, id: string) {
     const cfg = (await settings(tx, ctx, true)).platforms[platform];
     if (!bridgeMode() || cfg?.driver !== 'bridge' || !cfg.enabled || !cfg.autoAccept) return;
     const pending = await tx.posDelivery.findFirst({
-      where: { id, branchId: ctx.branchId, channel: platform, status: 'PENDING' }, select: { id: true },
+      where: { id, branchId: ctx.branchId, channel: platform, status: 'PENDING' }, select: { id: true, externalOrders:{select:{raw:true}} },
     });
-    if (pending) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
+    if (pending && !pending.externalOrders.some(row=>wasCancelled(row.raw))) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
   }
 
   async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder) {
@@ -139,7 +148,9 @@ export class OrdersService {
         (action === 'cancel' && d.status === 'CANCELLED' && carrier(d.courier))) {
       return { id, status: d.status, courierReceipt: previous, duplicate: true };
     }
-    if (!nextActions(d, cfg.branch.assign).includes(action)) throw new ConflictException('Bu adım artık uygulanamaz. Panoyu yenileyin.');
+    const remoteCancelled = d.externalOrders.some(row=>wasCancelled(row.raw));
+    const actions = nextActions(d, cfg.branch.assign);
+    if (!(remoteCancelled ? afterCancellation(actions,manager(ctx)) : actions).includes(action)) throw new ConflictException('Bu adım artık uygulanamaz. Panoyu yenileyin.');
     const status = transitions[action];
     const change: Prisma.PosDeliveryUncheckedUpdateInput = { status };
     const carrierConfig = carrier(d.courier) ? cfg.platforms[d.courier] : null;
@@ -160,10 +171,10 @@ export class OrdersService {
     }
     const reason = dto.reason?.trim() ?? '';
     const connection = cfg.platforms[d.channel];
-    const platform = connection ? this.drivers.platform(ctx, connection) : null;
+    const platform = connection && !remoteCancelled ? this.drivers.platform(ctx, connection) : null;
     const externalId = d.externalOrders[0]?.externalId ?? id;
     if (['cancel', 'reject', 'fail'].includes(action)) {
-      if (!reason || (platform && !platform.reasons().includes(reason))) throw new BadRequestException('Geçerli bir sebep gerekli.');
+      if (!reason || (remoteCancelled && reason!==cancellationReason && !bridgeReasons.includes(reason)) || (platform && !platform.reasons().includes(reason))) throw new BadRequestException('Geçerli bir sebep gerekli.');
       Object.assign(change, { reason, completedAt: now, kitchenDue: null });
       await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, reason, approver);
       if (d.kitchenAt) await runKitchenHook({

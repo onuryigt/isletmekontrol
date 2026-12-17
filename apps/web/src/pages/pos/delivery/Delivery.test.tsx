@@ -38,6 +38,53 @@ describe('Paket panosu', () => {
     fireEvent.click(screen.getByRole('button', { name: label }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({ action: 'call', retryOf })));
   });
+  it.each([['PENDING', 'reject', 'Reddet'], ['ACCEPTED', 'cancel', 'İptal et'], ['HANDOVER', 'fail', 'Teslim başarısız'], ['ARRIVED', 'fail', 'Teslim başarısız']])(
+    'platform iptalinde %s için yalnız yerel kayıt kapanır, gerekçe ve yönetici PIN akışı korunur', async (status, action, label) => {
+      const { api, post } = setup(undefined, { ...board, orders: [{ ...row, status, remoteCancelled: true,
+        nextActions: [action, 'approve', 'prepared', 'call', 'handover', 'deliver'], reasons: ['Platform iptali', 'Diğer'] }] });
+      render(<DeliveryScreen {...props} api={api} />);
+      fireEvent.click(await screen.findByText('Platform iptali · Hazırlamayın'));
+      expect(screen.getByRole('alert')).toHaveTextContent('Kuryeyi ve ödemeyi kontrol edin');
+      expect(screen.getByText(/Yeni tahsilat yapmayın/)).toBeVisible();
+      expect(screen.queryByLabelText(/Hazırlama süresi/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /^(Onayla|Hazır|Kurye çağır|Teslim edildi|Getir'e teslim ettim)$/ })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(screen.getByText('Önce işlem nedenini seçin.')).toBeVisible();
+      fireEvent.change(screen.getByLabelText(/Ret, iptal veya başarısız teslim sebebi/), { target: { value: 'Platform iptali' } });
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(screen.getByRole('dialog')).toHaveTextContent('Yalnızca kasadaki sipariş kaydı kapanacak');
+      fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+      expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      post.mockRejectedValueOnce(new ApiError(403, 'Onay gerekli', 'POS_APPROVAL_REQUIRED', {
+        approvers: [{ membershipId: 'manager', name: 'Yönetici' }],
+      }));
+      fireEvent.click(screen.getByRole('button', { name: 'Yerel kaydı kapat' }));
+      const pin = within(await screen.findByRole('dialog', { name: 'Yönetici onayı' }));
+      expect(pin.getByText(/Yalnızca yerel kayıt kapanacak/)).toBeVisible();
+      for (const n of '1234') fireEvent.click(pin.getByRole('button', { name: n }));
+      fireEvent.click(pin.getByRole('button', { name: 'Onayla' }));
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({
+        action, reason: 'Platform iptali', approval: { membershipId: 'manager', pin: '1234' },
+      })));
+    });
+
+  it('platform iptali açık teslimat tekrarını kapatır, işlem yoksa yöneticiye yönlendirir', async () => {
+    const orders = [{ ...row, status: 'ARRIVED', remoteCancelled: false, nextActions: ['deliver'] }];
+    const { api, post, get } = setup(undefined, { ...board, orders });
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş hatası', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Teslimat açık kaldı');
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...orders[0], remoteCancelled: true, nextActions: [] }] });
+    fireEvent.click(screen.getByText('Yenile'));
+    expect(await screen.findByText(/Şube yöneticisine başvurun/)).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Yeniden dene')).toBeNull();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+
   it('sunucu sayacı, yenileme, acil rozeti, sonraki fiiller ve hazırlık süresi', async () => {
     const { api, post, get } = setup();
     render(<DeliveryScreen {...props} api={api} />);
@@ -287,4 +334,11 @@ it('hazır teslim notu ikinci dokunuşta kalkar, sınıra sığmayan talimat yar
   fireEvent.click(button);
   expect(field).toHaveValue('Arka kapı');
   expect(post).not.toHaveBeenCalledWith('/orders', expect.anything());
+});
+
+it('açık platform iptallerini tek dokunuşla süzer',async()=>{
+  const {api,get}=setup(undefined,{...board,counts:{ALL:30,REMOTE_STOP:1}});
+  render(<DeliveryScreen {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Platform iptali bekliyor · 1'}));
+  await waitFor(()=>expect(get).toHaveBeenCalledWith('?filter=REMOTE_STOP&page=0'));
 });

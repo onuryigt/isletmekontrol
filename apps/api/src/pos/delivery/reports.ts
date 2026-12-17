@@ -1,3 +1,4 @@
+import { cancellationReason, afterCancellation, wasCancelled } from './marketplace-cancellations';
 import { localClock, zonedInstant } from '../../common/clock';
 import { BadRequestException } from '@nestjs/common';
 import { CsvColumn, toCsv } from '../../reports/csv';
@@ -9,7 +10,7 @@ import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { storedCart } from '../qr/cart';
 import { menuLinks } from '../qr/menu';
-import { bridgeMode, marketplaces } from './bridge';
+import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
@@ -53,11 +54,11 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
   const rows = await tx.posDelivery.findMany({
     where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
-    include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true } }, externalOrders: { select: { externalId: true } } }, orderBy: { createdAt: 'desc' }
+    include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
   });
   const all = rows.map(d => ({ ...d, ...timing(d, now, cfg.platforms[d.channel]?.alertMinutes ?? cfg.branch.alertMinutes) }));
-  const keys = ['ALL', 'PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED', 'SCHEDULED', 'LATE'];
-  const matches = (d: typeof all[number], key: string) => key === 'ALL' || key === d.group || (key === 'SCHEDULED' && d.scheduled) || (key === 'LATE' && d.late);
+  const keys = ['ALL', 'REMOTE_STOP', 'PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED', 'SCHEDULED', 'LATE'];
+  const matches = (d: typeof all[number], key: string) => key === 'ALL' || (key === 'REMOTE_STOP' && !d.completedAt && d.externalOrders.some(row=>wasCancelled(row.raw))) || key === d.group || (key === 'SCHEDULED' && d.scheduled) || (key === 'LATE' && d.late);
   const counts = Object.fromEntries(keys.map(key => [key, all.filter(d => matches(d, key)).length]));
   const filtered = all.filter(d => matches(d, filter));
   const slice = filtered.slice(page * 25, page * 25 + 25);
@@ -65,6 +66,8 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const clients = await tx.posCustomer.findMany({ where: { branchId, id: { in: slice.flatMap(d => d.customerId ? [d.customerId] : []) } } });
   const lines = await tx.posTicketLine.findMany({ where: { ticketId: { in: slice.map(d => d.ticketId) }, removedAt: null }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, name: true, quantity: true, total: true, note: true, kind: true } });
   const orders = slice.map(d => {
+    const remoteCancelled = d.externalOrders.some(row=>wasCancelled(row.raw));
+    const actions = nextActions(d, cfg.branch.assign);
     const customer = clients.find(c => c.id === d.customerId);
     const address = addresses.find(a => a.id === d.addressId);
     return {
@@ -75,7 +78,8 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(l => ({ ...l, quantity: Number(l.quantity) })),
-      nextActions: nextActions(d, cfg.branch.assign), reasons: allowedReasons(drivers, s, cfg, d)
+      ...(remoteCancelled ? {remoteCancelled:true}:{}), nextActions: remoteCancelled ? afterCancellation(actions,!ctx || manager(ctx)) : actions,
+      reasons: remoteCancelled ? [cancellationReason,...bridgeReasons] : allowedReasons(drivers, s, cfg, d)
     };
   });
   const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
