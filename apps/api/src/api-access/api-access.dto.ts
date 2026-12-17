@@ -15,7 +15,7 @@ import {
   MinLength,
 } from 'class-validator';
 
-export const API_SCOPES = ['READ', 'READ_WRITE'] as const;
+export const API_SCOPES = ['READ', 'READ_WRITE', 'POS_READ'] as const;
 
 export class CreateApiKeyDto {
   @IsString() @MinLength(2) @MaxLength(80) name!: string;

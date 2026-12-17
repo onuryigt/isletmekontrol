@@ -60,6 +60,10 @@ const TABS: { key: TabKey; label: string }[] = [
 const KEY_QUERIES = ['api-keys', 'api-usage', 'api-requests'];
 
 export const API_ENDPOINTS: { method: 'GET' | 'POST'; path: string; text: string; write?: boolean }[] = [
+  { method: 'GET', path: '/v1/pos/catalog?branchId=', text: 'Şube kataloğu ve liste fiyatları' },
+  { method: 'GET', path: '/v1/pos/sales?branchId=&from=&to=', text: 'POS fişleri, satış ve iade durumları' },
+  { method: 'GET', path: '/v1/pos/payments?branchId=&from=&to=', text: 'POS fişlerindeki ödeme satırları' },
+  { method: 'GET', path: '/v1/pos/products?branchId=&from=&to=', text: 'POS fişlerindeki ürün satırları' },
   { method: 'GET', path: '/v1/me', text: 'Anahtarın adı, yetkisi ve kapsadığı şubeler' },
   { method: 'GET', path: '/v1/branches', text: 'İşletmeler ve şubeler' },
   { method: 'GET', path: '/v1/staff', text: 'Personel (ad, rol, şube; iletişim bilgisi yok)' },
@@ -194,7 +198,10 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                       <TableCell>
                         {SCOPE_LABEL[k.scope]}
                         <Typography variant="caption" color="text.secondary" component="div">
-                          {k.allBranches ? 'Bütün şubeler' : k.branches.map((b) => b.name).join(', ')}
+                          {k.scope !== 'POS_READ' && (k.allBranches ? 'Bütün şubeler' : k.branches.map((b) => b.name).join(', '))}
+                          {k.scope === 'POS_READ' && k.branches.map(b => (
+                            <Box component="span" key={b.id} sx={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{b.name} · {b.id}</Box>
+                          ))}
                           {k.expiresAt ? ` · ${fmtDateTime(k.expiresAt)} tarihine kadar` : ''}
                         </Typography>
                       </TableCell>
@@ -266,10 +273,15 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
             </Link>
           </SectionCard>
 
-          <SectionCard title="Nasıl kullanılır" subtitle={`Her isteğe "Authorization: Bearer ${data.limits.prefix}…" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.`}>
+          <SectionCard title="Nasıl kullanılır" subtitle={`Her isteğe "Authorization: Bearer <anahtar>" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.`}>
             <Typography variant="body2" sx={{ fontFamily: 'monospace', mb: 1.5, wordBreak: 'break-all' }}>
               {base}
             </Typography>
+            <Typography variant="body2" sx={{ mb: 1.5 }}>
+              /v1/pos/ yolları yalnızca ikpos_ ile başlayan POS okuma anahtarıyla çalışır. Her istekte seçili şubelerden birinin kimliğini branchId olarak gönderin.
+              Tarihler şubenin iş günüdür. Tutarlar para birimi cinsindendir. Ödeme ve ürün satırlarını saleId ile fişe bağlayın.
+            </Typography>
+            <TableContainer>
             <Table size="small" aria-label="Veri API'si uçları">
               <TableBody>
                 {API_ENDPOINTS.map((e) => (
@@ -285,6 +297,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                 ))}
               </TableBody>
             </Table>
+            </TableContainer>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
               Ret yanıtlarında "code" alanı nedeni söyler: KEY_REVOKED, KEY_EXPIRED, MODULE_DISABLED, RATE_LIMIT, SCOPE, BRANCH_SCOPE, ACCOUNT_READ_ONLY. Satış kaynakları ve
               yerel ajan için ayrıntılı kılavuz Kasa bağlantı merkezinin olay günlüğündedir.
@@ -335,6 +348,7 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
   const [note, setNote] = useState('');
   const [scope, setScope] = useState<ApiKeyScope>('READ');
   const [all, setAll] = useState(true);
+  const allBranches = scope !== 'POS_READ' && all;
   const [picked, setPicked] = useState<string[]>([]);
   const [expires, setExpires] = useState('');
   const create = useAccountMutation<void, CreatedApiKey>(
@@ -343,12 +357,12 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
         name: name.trim(),
         ...(note.trim() ? { note: note.trim() } : {}),
         scope,
-        branchIds: all ? [] : picked,
+        branchIds: allBranches ? [] : picked,
         ...(expires ? { expiresAt: dayEdge(expires, 'end') } : {}),
       }),
     KEY_QUERIES,
   );
-  const ready = name.trim().length >= 2 && (all || picked.length > 0);
+  const ready = name.trim().length >= 2 && (allBranches || picked.length > 0);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Anahtar oluştur</DialogTitle>
@@ -358,11 +372,14 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
           <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} helperText="Anahtarı kimin, hangi araç için kullandığını anlatın. Örneğin: Muhasebe aktarımı." />
           <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
           <RadioGroup value={scope} onChange={(e) => setScope(e.target.value as ApiKeyScope)}>
+            <FormControlLabel value="POS_READ" control={<Radio />} label="Yalnızca POS okuma · Katalog, fişler, ödemeler ve ürün satırları" />
             <FormControlLabel value="READ" control={<Radio />} label="Okuma: şube, personel, vardiya, giriş-çıkış, satış ve stok verisini okur" />
             <FormControlLabel value="READ_WRITE" control={<Radio />} label="Okuma ve yazma: ayrıca satış yazabilir (her yazma kayda geçer)" />
           </RadioGroup>
-          <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Bütün şubeler (sonradan açılanlar dahil)" />
-          {!all && (
+          {scope === 'POS_READ'
+            ? <Alert severity="info">Yalnızca seçilen şubelere erişir. Personel, vardiya ve stok verilerini okuyamaz. Kayıt oluşturamaz.</Alert>
+            : <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Bütün şubeler (sonradan açılanlar dahil)" />}
+          {!allBranches && (
             <TextField
               select
               label="Şubeler"

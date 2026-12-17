@@ -38,6 +38,7 @@ export const AGENT_STATUS: Record<PosAgentStatus, { status: Status; label: strin
 
 export const SCOPE_LABEL: Record<ApiKeyScope | 'SALES_PUSH', string> = {
   READ: 'Okuma',
+  POS_READ: 'Yalnızca POS okuma',
   READ_WRITE: 'Okuma ve yazma',
   SALES_PUSH: 'Yazma (satış gönderme)',
 };

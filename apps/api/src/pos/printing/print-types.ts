@@ -111,6 +111,7 @@ export interface BillReceiptData {
   payments: { name: string; amount: number; tendered?: number | null; change?: number }[];
   paidTotal: number;
   wifi: { ssid: string; password?: string | null; label?: string | null }[];
+  trackingUrl?: string;
   qr?: { url: string; caption?: string | null } | null;
   footer?: string | null;
   currency: string;

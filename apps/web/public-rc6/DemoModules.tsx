@@ -1,3 +1,4 @@
+import {DemoConnections} from './DemoConnections'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Alert, Box, Button, Dialog, Divider, FormControlLabel, Stack, Switch, Typography } from '@mui/material'
@@ -7,7 +8,7 @@ import { DemoKitchen } from './DemoKitchen'
 import { DemoReports } from './DemoReports'
 import { currentOptions, saveOptions, refreshDemo } from './simulation'
 
-const sections = { settings: 'Modüller', kitchen: 'Mutfak', reports: 'Raporlar' }
+const sections = { settings: 'Modüller', kitchen: 'Mutfak', reports: 'Raporlar', links: 'Bağlantılar' }
 type Section = keyof typeof sections
 const toggles = [
   ['tableSales','Masalı satış'], ['quickSales','Hızlı satış'], ['deliveryShortcut','Paket servis kısayolu'],
@@ -54,19 +55,19 @@ export function DemoModules(){
     const timer=setInterval(()=>{const value=!readStaffSession();lock(value);if(value)setPage(undefined)},750)
     return ()=>clearInterval(timer)
   },[])
-  const close=()=>{if(page==='kitchen')refreshDemo();setPage(undefined)}
+  const close=()=>{if(page==='kitchen'||page==='links')refreshDemo();setPage(undefined)}
   if(locked)return null
   return <>
     {createPortal(<button onClick={()=>setPage('settings')}>Menü</button>,document.getElementById('modules')!)}
     <Dialog fullScreen open={!!page} onClose={close} aria-label="Deneme kasası menüsü">
-      <Stack direction="row" alignItems="center" sx={{p:1,flexWrap:'wrap','& button':{minHeight:44,minWidth:0,px:{xs:1,sm:2},fontSize:{xs:13,sm:15}}}}>
+      <Stack direction="row" alignItems="center" sx={{p:1,flexWrap:'wrap','@media(max-width:480px)':{display:'grid',gridTemplateColumns:'repeat(4,1fr)','& button:first-of-type':{gridColumn:'1/-1'}},'& button':{minHeight:44,minWidth:0,px:{xs:1,sm:2},fontSize:{xs:13,sm:15}}}}>
         <Button color="inherit" sx={{mr:'auto'}} onClick={close}>← Kasa</Button>
         {(Object.keys(sections) as Section[]).map(k=><Button key={k} aria-pressed={k===page} color={k===page?'primary':'inherit'}
-          onClick={()=>{if(page==='kitchen')refreshDemo();setPage(k)}}>{sections[k]}</Button>)}
+          onClick={()=>{if(page==='kitchen'||page==='links')refreshDemo();setPage(k)}}>{sections[k]}</Button>)}
       </Stack>
       <Divider/>
       <Box sx={{flex:1,overflowY:'auto'}} key={page}>
-        {page==='settings'?<Modules close={close}/>:page==='kitchen'?<DemoKitchen/>:page==='reports'?<DemoReports/>:null}
+        {page==='settings'?<Modules close={close}/>:page==='kitchen'?<DemoKitchen/>:page==='reports'?<DemoReports/>:page==='links'?<DemoConnections close={close}/>:null}
       </Box>
     </Dialog>
   </>

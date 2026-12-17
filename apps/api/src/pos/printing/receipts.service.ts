@@ -16,6 +16,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
 import { allocate, vatOf } from '../money';
+import { receiptTrackingUrl } from '../qr/receipt-tracking';
 import { priceOf } from '../pricing';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintRule, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { effectivePrintSettings, effectiveRules, type PrintSettingsValues } from './print-settings';
@@ -63,11 +64,14 @@ export class PosReceiptsService {
     scope: ReceiptScope,
     kind: ReceiptKind,
     data: KitchenReceiptData | BillReceiptData | ReportReceiptData | LabelReceiptData,
-    opts: { columns: number; stationId?: string | null },
+    opts: { columns: number; stationId?: string | null; trackingTicketId?: string },
   ): Promise<{ document: PrintDocument; templateId: string | null; templateVersion: number | null }> {
     const effKind = templateKindFor(kind, data);
     const [tpl, settings] = await Promise.all([activeTemplate(tx, scope, effKind, opts.stationId), this.printSettings(tx, scope.businessId)]);
     const blocks = tpl ? safeBlocks(effKind, tpl.blocks) : defaultBlocks(effKind);
+    if (effKind === 'BILL' && 'wifi' in data && opts.trackingTicketId && blocks.some(b => b.enabled && b.type === 'QR' && b.options.orderTracking === true)) {
+      data = { ...data, trackingUrl: receiptTrackingUrl({ accountId: scope.accountId, branchId: scope.branchId, ticketId: opts.trackingTicketId }) };
+    }
     if (effKind === 'REPORT' && 'summary' in data) {
       const noSaleOpened = await tx.posDeviceCommand.count({
         where: {

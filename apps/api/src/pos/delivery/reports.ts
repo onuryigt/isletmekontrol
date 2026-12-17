@@ -10,6 +10,7 @@ import { terminalSettings } from '../profiles.service';
 import { storedCart } from '../qr/cart';
 import { menuLinks } from '../qr/menu';
 import { channelPrices } from './channels';
+import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
 import { PAYMENTS, PROVIDERS } from './delivery.dto';
 import { connectionId, DeliveryDrivers } from './drivers';
@@ -67,7 +68,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
       scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
-      timeline: d.timeline, reason: d.reason, courier: d.courier, shiftId: d.shiftId,
+      timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(l => ({ ...l, quantity: Number(l.quantity) })),
       nextActions: nextActions(d, cfg.branch.assign), reasons: allowedReasons(drivers, s, cfg, d)
     };
@@ -139,7 +140,13 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
     where: { accountId: ctx.accountId, branchId, completedAt: null }, select: { id: true },
   }) : [];
   const cfg = await settings(tx, ctx);
-  const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: null, ...(!prefs.waiterCalls ? { kind: 'PHONE' } : {}) }, orderBy: { createdAt: 'asc' } });
+  const calls = await tx.posServiceCall.findMany({
+    where: { branchId, answeredAt: null, OR: [
+      ...(prefs.waiterCalls ? [{ kind: { not: 'PHONE' } }] : []),
+      ...(cfg.branch.phone ? [{ kind: 'PHONE', createdAt: { gte: new Date(Date.now() - 300_000) } }] : []),
+    ] },
+    orderBy: { createdAt: 'asc' },
+  });
   const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'PENDING', ticket: { status: 'OPEN' } }, include: { ticket: { select: { tableId: true, number: true } } } });
   const names = await tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, id: { in: requests.flatMap(r => storedCart(r.selection).map(l => l.menuItemId)) } }, select: { name: true, id: true } });
   const list = await tables(tx, ctx);

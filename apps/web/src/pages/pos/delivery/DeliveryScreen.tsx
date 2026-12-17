@@ -30,9 +30,10 @@ function ring() {
   tone.onended = () => void audio.close();
 }
 
-export function ServiceNotices({ api, onFatal, onPhone, children, onOrderBell = ring }: { children?: React.ReactNode; onPhone?: (phone: string) => void; onOrderBell?: () => void } & Props) {
+export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, onOrderBell = ring }: { children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
   const { data, refresh, setError, error } = useRead<Inbox>(api.delivery, '/inbox', 5000, onFatal);
   const seen = useRef(new Set<string>());
+  const [claiming, setClaiming] = useState(false);
   const lastOrders = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!data) return;
@@ -53,8 +54,11 @@ export function ServiceNotices({ api, onFatal, onPhone, children, onOrderBell = 
     }
   }, [data]);
   async function answer(path: string, body = {}, phone?: string) {
+    if (phone && (phoneBusy || claiming)) return;
+    if (phone) setClaiming(true);
     try { await api.delivery.post(path, body); if (phone) onPhone?.(phone); await refresh(); }
     catch (e) { if (!onFatal(e)) setError(errorText(e)); }
+    finally { if (phone) setClaiming(false); }
   }
   const visible = !!(data?.calls?.length || data?.requests?.length || (onPhone && data?.tables.length));
   return <TableCalls.Provider value={data?.calls ?? []}>
@@ -64,8 +68,10 @@ export function ServiceNotices({ api, onFatal, onPhone, children, onOrderBell = 
     {visible && <aside className="p7 stack delivery-notices" aria-label="Servis çağrıları" style={onPhone ? { padding: 0 } : { position: 'fixed', bottom: 8, right: 8, zIndex: 1100, maxWidth: '95vw', maxHeight: '35vh', overflow: 'auto' }}>
       {error && <p role="alert">{error}</p>}
       {data?.calls?.map(c => <div key={c.id} role="status" className="row card flash">
-        <strong>{c.table} · {kinds[c.kind]} {c.phone}</strong>
-        {c.phone && !onPhone ? <a href="/satis/paket">Müşteri kartını aç</a> : <button onClick={() => answer('/answer/' + c.id, {}, c.phone)}>{c.phone ? 'Müşteriyi ara' : 'Yanıtla'}</button>}
+        <strong>{c.table ? c.table + ' · ' : ''}{kinds[c.kind]} {c.phone && (onPhone ? c.phone : '••• ' + c.phone.slice(-4))}</strong>
+        {c.phone && !onPhone ? <a href="/satis/paket">Paket servise git</a> : <button disabled={!!c.phone && (phoneBusy || claiming)} onClick={() => answer('/answer/' + c.id, {}, c.phone)}>{c.phone ? 'Müşteriyi ara' : 'Yanıtla'}</button>}
+        {c.phone && phoneBusy && <small>Önce açık siparişi tamamlayın veya kapatın.</small>}
+        {c.phone && onPhone && <button disabled={claiming} onClick={() => answer('/answer/' + c.id)}>Çağrıyı kapat</button>}
       </div>)}
       {data?.requests?.map(r => <div key={r.id} className="row card">
         <strong>QR · {r.table} #{r.number}</strong>
@@ -88,6 +94,8 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   const [busy, setBusy] = useState(false);
   const [receiptError, setReceiptError] = useState('');
   const [approval, setApproval] = useState<{ request: ApprovalRequest; action: string }>();
+  const receipt = o.courierReceipt;
+  const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
   const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
   async function send(action: string, pin?: { membershipId: string; pin: string }) {
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
@@ -98,7 +106,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     }
     setBusy(true); setError('');
     try {
-      await api.delivery.post('/orders/' + o.id, { action, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' && b.branch.assign !== false ? shiftId || undefined : undefined, approval: pin });
+      await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' && b.branch.assign !== false ? shiftId || undefined : undefined, approval: pin });
       setApproval(undefined); await refresh();
     } catch (e) {
       if (onFatal(e)) return;
@@ -115,6 +123,13 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     {b.branch.requireMinutes && o.nextActions.includes('approve') && <label>Hazırlama süresi
       <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">Süre seçin</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
+    {receipt && (o.status !== 'CANCELLED' || receipt.status === 'CANCELLED') && <p role="status">
+      <strong>{carriers[o.courier] ?? o.courier}</strong> · {receipt.status === 'PENDING'
+        ? 'Yanıt bekleniyor. Yeni çağrı açmadan durumu sorgulayın.'
+        : receipt.status === 'REJECTED' ? 'Kurye talebi reddedildi. Sipariş hazır.'
+        : receipt.status === 'CANCELLED' ? 'Kurye çağrısı iptal edildi.'
+        : 'Çağrı onaylandı.'} {receipt.reference}
+    </p>}
     {b.branch.assign !== false && o.nextActions.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
       {b.couriers.filter(c => !c.closedAt).map(c => <button key={c.id} aria-pressed={shiftId === c.id} onClick={() => setShift(c.id)}>
         {c.name} · {c.active} aktif · Bugün {c.daily}</button>)}
@@ -124,7 +139,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
       <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">Sebep seçin</option>{o.reasons.map(r => <option key={r}>{r}</option>)}</select>
       </label>{own && <NoteKeyboard value={reason} onChange={setReason} label="Serbest açıklama" maxLength={200}><input placeholder="Diğer neden" aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
     <div className="row">{o.nextActions.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
-      {a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? 'Yola çıkar' : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
+      {a === 'call' ? callLabel : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? 'Yola çıkar' : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
     </button>)}</div>
     {error && <p role="alert">{error}</p>}
     {!!receiptError && <Dialog open onClose={() => setReceiptError('')} aria-labelledby="receipt-error">
@@ -168,7 +183,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
     <FiscalBoundary api={api}>
     {b && <>
       {!courier && <>
-        <ServiceNotices api={api} onFatal={onFatal} onPhone={n => { setRemote(false); setForm(n); }} />
+        <ServiceNotices api={api} onFatal={onFatal} phoneBusy={form !== undefined} onPhone={n => { setForm(current => current ?? n); }} />
         {form === undefined && <div className="delivery-actions row">
           {b.branch.phone && <><button className="go" onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>
             {b.demoSettings?.simulateCalls && <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details>}</>}
@@ -195,7 +210,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
         })}
         {!b.staff.length && <p>Teslimat ayarlarından bir personeli kurye olarak seçin.</p>}
       </section>}
-      {form !== undefined && <OrderForm key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={id => { setForm(undefined); if (id) { select(id); void refresh(); } }} />}
+      {form !== undefined && <OrderForm key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={id => { setRemote(false); setForm(undefined); if (id) { select(id); void refresh(); } }} />}
       {form === undefined && (courier ? <><div className="delivery-filters">{tabs}</div>{b.orders.filter(o => mine && o.shiftId === mine.id).map(detail)}{pagination}</> : <>
         <div className="delivery-filters">{tabs}</div>
         {!b.counts.ALL ? <section className="delivery-empty-state">

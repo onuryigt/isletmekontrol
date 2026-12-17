@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -28,6 +28,7 @@ export class ApiAccessController {
 
   /** Anahtar yalnızca bu yanıtta görünür; veritabanında özeti durur. */
   @Post('keys')
+  @Header('Cache-Control', 'no-store')
   create(@CurrentAccess() access: Access, @Body() dto: CreateApiKeyDto) {
     return this.api.create(access, dto);
   }

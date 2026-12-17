@@ -1,4 +1,4 @@
-# RC8 · Tarayıcı demosu
+# RC9 · Tarayıcı demosu
 
 Depo kökünde npm ci çalıştırdıktan sonra apps/web/public-rc6 içinde node build.mjs kullanın.
 Çıktı dist dizinine yazılır. RC6_OUTPUT ile ayrı bir mutlak hedef dizin seçilebilir.
@@ -21,3 +21,10 @@ cihazda tutulur. Çevrimdışı başlatma kalıcı kayıt veya sunucuya eşitlem
 Derlemeden sonra aynı RC6_OUTPUT değeriyle node verify-offline.mjs çalıştırın.
 Bu kontrol derlenmiş dosyaları ve çevrimdışı istek kurallarını benzetimde sınar.
 Fiziksel cihazda ilk açılış, bağlantısız yeniden açılış ve yön değişimini ayrıca deneyin.
+
+## Bağlantılar
+
+Menü → Bağlantılar içinden bir arama bildirimini veya dış kuryeye verilecek iki Latte siparişini canlandırın.
+Kurye yanıtını geciktirirseniz aynı isteği sorgulayın. Kabulden sonra kuryeye verip teslim edin.
+Örnek QR yalnız o anki aşamayı içerir. Anlık takip ve cihaz eşlemesi sunuculu uygulamada çalışır.
+API önizlemesi aynı sekmede kapanan kasa adisyonlarının seçili alanlarını gösterir.

@@ -4,6 +4,8 @@ import type { Tx } from '../../db/prisma.service';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { terminalSettings } from '../profiles.service';
 import { CARRIERS, PAYMENTS, PlatformDto, PROVIDERS, PullDto } from './delivery.dto';
+import type { CourierRequest, CourierReceipt, CourierService } from './courier';
+export type { CourierService } from './courier';
 import { LABELS } from './workflow';
 
 export type Scope = { accountId: string; branchId: string };
@@ -16,11 +18,6 @@ export interface DeliveryPlatform {
   reject(id: string, reason: string): Promise<void>;
   updateStatus(id: string, action: string, reason?: string): Promise<void>;
   reasons(): string[];
-}
-export interface CourierService {
-  test(): Promise<boolean>;
-  call(orderId: string, ticketId: string): Promise<void>;
-  updateStatus(orderId: string, action: string): Promise<void>;
 }
 export interface CallerId { incomingCall(sample: string): Promise<string> }
 export interface WaiterBellDriver { ring(tableId: string): Promise<string> }
@@ -64,6 +61,27 @@ export class FakeProvider implements DeliveryPlatform, CourierService {
   async reject(id: string, reason: string) { this.log(id, 'reject:' + reason); }
   async updateStatus(id: string, action: string, reason?: string) { this.log(id, [action, reason].filter(Boolean).join(':')); }
   async call(orderId: string, ticketId: string) { this.log(orderId, 'call:' + ticketId); }
+  // Yerel sınama kodları yalnız ilk denemeyi etkiler. Referans ve sorgu
+  // sonucu aynı çağrı kimliğiyle süreç yeniden başladığında da değişmez.
+  async request(input: CourierRequest): Promise<CourierReceipt> {
+    if (input.attempt === 1 && this.config.remoteBranch === 'DEMO-RET') {
+      this.log(input.deliveryId, 'courier-rejected');
+      return { requestId: input.requestId, status: 'REJECTED' };
+    }
+    await this.call(input.deliveryId, input.ticketId);
+    if (input.attempt === 1 && this.config.remoteBranch === 'DEMO-GECIKME') {
+      return { requestId: input.requestId, status: 'PENDING' };
+    }
+    return { requestId: input.requestId, status: 'ACCEPTED', reference: 'TEST-' + input.requestId.slice(0, 12) };
+  }
+  async lookup({ requestId }: CourierRequest): Promise<CourierReceipt> {
+    if (this.config.remoteBranch !== 'DEMO-GECIKME') return { requestId, status: 'PENDING' };
+    return { requestId, status: 'ACCEPTED', reference: 'TEST-' + requestId.slice(0, 12) };
+  }
+  async cancel(input: CourierRequest, reference: string): Promise<CourierReceipt> {
+    this.log(input.deliveryId, 'cancel');
+    return { requestId: input.requestId, reference, status: 'CANCELLED' };
+  }
   reasons() { return ['Ürün tükendi', 'Adres hizmet dışında', LABELS[this.config.platform] + ' · Kurye bulunamadı']; }
 }
 
@@ -106,7 +124,7 @@ export class DeliveryDrivers {
   bell: WaiterBellDriver = { ring: async id => id };
   caller: CallerId = {
     incomingCall: async number => {
-      if ((process.env.CALLER_ID_DRIVER ?? 'fake') !== 'fake') throw new BadRequestException('Santral sürücüsü kurulmamış.');
+      if (process.env.NODE_ENV === 'production' || (process.env.CALLER_ID_DRIVER ?? 'fake') !== 'fake') throw new BadRequestException('Santral sürücüsü kurulmamış.');
       return number;
     }
   };

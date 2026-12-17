@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Post } from '@nestjs/common';
 import { RateLimit } from '../../common/rate-limit';
 import { Public } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
@@ -26,6 +26,11 @@ export class QrController {
   async kioskTrack(@Headers('authorization') auth: string, @Body() dto: TrackDto) {
     return this.qr.track('', dto, await this.auth.terminal(auth));
   }
+  @Post('receipt-status')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @RateLimit({ name: 'pos-receipt-status', limit: 240, windowSec: 60, by: ['ip'] })
+  receiptStatus(@Body('token') token: unknown) { return this.qr.receiptStatus(token); }
   @Post('track')
   track(@Headers('x-menu-token') token: string, @Body() dto: TrackDto) { return this.qr.track(token, dto); }
   @Post('feedback')

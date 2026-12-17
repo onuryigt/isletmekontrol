@@ -22,6 +22,7 @@ const PosPrintSettingsPage = p(() => import('../panel/pos/receipts/PosPrintSetti
 const PosBoardsPage = p(() => import('../panel/pos/receipts/PosBoardsPage'), 'PosBoardsPage');
 const PosDisplaysPage = p(() => import('../panel/pos/receipts/PosDisplaysPage'), 'PosDisplaysPage');
 const PosLabelsPage = p(() => import('../panel/pos/receipts/PosLabelsPage'), 'PosLabelsPage');
+const OrderTrackingPage = p(() => import('./OrderTrackingPage'), 'OrderTrackingPage');
 const KdsPage = p(() => import('./kds/KdsPage'), 'KdsPage');
 const BoardPage = p(() => import('./board/BoardPage'), 'BoardPage');
 const CustomerDisplayPage = p(() => import('./display/CustomerDisplayPage'), 'CustomerDisplayPage');
@@ -68,6 +69,7 @@ export function pos6PanelRoutes(Guard: Guard) {
 
 /** Tam ekran cihaz ekranları (terminal cihaz anahtarıyla ya da gizli anahtarla; kişi oturumu yok). */
 export const pos6AppRoutes = [
+  <Route key="/siparis-takip" path="/siparis-takip" element={<OrderTrackingPage />} />,
   <Route key="/mutfak" path="/mutfak" element={<KdsPage />} />,
   <Route key="/numarator" path="/numarator/:anahtar" element={<BoardPage />} />,
   <Route key="/satis/musteri-ekrani" path="/satis/musteri-ekrani" element={<CustomerDisplayPage />} />,

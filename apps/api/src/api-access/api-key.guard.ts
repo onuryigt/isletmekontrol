@@ -2,7 +2,7 @@
  * Veri API'si anahtarı (52. aşama): `/v1/...` uçları oturumla değil hesap
  * düzeyindeki anahtarla çağrılır.
  *
- *   Authorization: Bearer ika_...
+ *   Authorization: Bearer ika_... veya ikpos_...
  *
  * Anahtar veritabanında yalnızca SHA-256 özetiyle durur; özet, hesap
  * bağlamı olmadan çalışan dar bir SECURITY DEFINER fonksiyonuyla çözülür,
@@ -37,10 +37,14 @@ import { describeError } from '../pos-hub/source-events';
 import { hashApiKey } from '../sales/sources.service';
 
 export const DATA_API_KEY_PREFIX = 'ika_';
+// Eski sunucular tanımadıkları kapsamı READ sayıyordu. Ayrı ön ek sayesinde
+// kademeli dağıtımda veya sürüm geri alındığında bu anahtarları reddederler.
+export const POS_READ_PREFIX = 'ikpos_';
+export const POS_READ_ROUTE = Symbol('POS_READ_ROUTE');
 export const API_RATE_LIMITER = Symbol('API_RATE_LIMITER');
 
-export function newDataApiKey(): string {
-  return DATA_API_KEY_PREFIX + randomBytes(32).toString('base64url');
+export function newDataApiKey(posRead = false): string {
+  return (posRead ? POS_READ_PREFIX : DATA_API_KEY_PREFIX) + randomBytes(32).toString('base64url');
 }
 
 /** Dakikada en çok istek (anahtar başına). `API_RATE_LIMIT_PER_MIN=0` sınırı kapatır. */
@@ -57,7 +61,7 @@ export interface ApiKeyContext {
   keyId: string;
   accountId: string;
   prefix: string;
-  scope: 'READ' | 'READ_WRITE';
+  scope: 'READ' | 'READ_WRITE' | 'POS_READ';
   /** Boş: bütün şubeler. */
   branchIds: string[];
   /** Hesap salt okunur (deneme ya da abonelik bitmiş): okuma serbest, yazma kapalı. */
@@ -145,8 +149,8 @@ export class ApiKeyGuard implements CanActivate {
     const res = http.getResponse<Response>();
     const started = Date.now();
     const raw = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? null;
-    if (!raw || !raw.startsWith(DATA_API_KEY_PREFIX) || raw.length > 200) {
-      throw new UnauthorizedException({ statusCode: 401, code: 'KEY_INVALID', message: 'Geçersiz API anahtarı. Authorization: Bearer ika_... başlığı gerekli.' });
+    if (!raw || (!raw.startsWith(DATA_API_KEY_PREFIX) && !raw.startsWith(POS_READ_PREFIX)) || raw.length > 200) {
+      throw new UnauthorizedException({ statusCode: 401, code: 'KEY_INVALID', message: 'Geçersiz API anahtarı. Authorization: Bearer başlığı gerekli.' });
     }
     const rows = await this.db.run({}, (tx) =>
       tx.$queryRaw<ResolvedRow[]>(Prisma.sql`SELECT key_id, account_id, scope, branch_ids, prefix, expires_at, revoked_at FROM api_key_resolve(${hashApiKey(raw)})`),
@@ -188,6 +192,12 @@ export class ApiKeyGuard implements CanActivate {
       }
     }
 
+    // Anahtarların kapsamı yeni uç eklendiğinde kendiliğinden genişlemez.
+    const posRoute = Reflect.getMetadata(POS_READ_ROUTE, ctx.getClass()) === true;
+    if (posRoute ? row.scope !== 'POS_READ' : row.scope !== 'READ' && row.scope !== 'READ_WRITE') {
+      throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
+    }
+    if (posRoute && !row.branch_ids?.length) throw fail(403, 'BRANCH_SCOPE', 'Şube yetkisi gerekli.');
     const isWrite = req.method !== 'GET' && req.method !== 'HEAD';
     if (isWrite && row.scope !== 'READ_WRITE') throw fail(403, 'SCOPE', 'Bu anahtar yalnızca okuma yetkili; yazma için "okuma ve yazma" anahtarı gerekli.');
     const readOnly = state.status !== 'TRIAL' && state.status !== 'ACTIVE';
@@ -197,7 +207,7 @@ export class ApiKeyGuard implements CanActivate {
       keyId: row.key_id,
       accountId: row.account_id,
       prefix: row.prefix,
-      scope: row.scope === 'READ_WRITE' ? 'READ_WRITE' : 'READ',
+      scope: posRoute ? 'POS_READ' : row.scope === 'READ_WRITE' ? 'READ_WRITE' : 'READ',
       branchIds: row.branch_ids ?? [],
       readOnly,
     };

@@ -480,6 +480,7 @@ model Branch {
   posQrVisitRows PosQrVisit[]
   posQrFeedbackRows PosQrFeedback[]
   posServiceCallRows PosServiceCall[]
+  posCallerDevices PosCallerDevice[]
   posStockOuts         PosStockOut[]
   posDailyLimits PosDailyLimit[]
   // ---- POS-6 ----
@@ -6439,6 +6440,7 @@ model PosAgent {
 }
 
 enum ApiKeyScope {
+  POS_READ
   READ
   READ_WRITE
 }
@@ -9436,6 +9438,24 @@ model PosQrVisit {
 
   @@index([accountId, branchId])
   @@map("pos_qr_visits")
+}
+
+/// Only hashes are retained. Each device can submit incoming calls for one branch.
+model PosCallerDevice {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  branch       Branch    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  name         String?
+  codeHash     String?   @unique @map("code_hash")
+  expiresAt    DateTime? @map("expires_at")
+  tokenHash    String?   @unique @map("token_hash")
+  pairedAt     DateTime? @map("paired_at")
+  lastSeenAt   DateTime? @map("last_seen_at")
+  revokedAt    DateTime? @map("revoked_at")
+
+  @@index([accountId, branchId])
+  @@map("pos_caller_devices")
 }
 
 model PosServiceCall {

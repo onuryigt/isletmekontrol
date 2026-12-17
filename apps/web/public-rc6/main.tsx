@@ -1,4 +1,6 @@
 import './install.js'
+import {readStage} from './demoTracking'
+import {CustomerSample} from './DemoConnections'
 import {DemoModules} from './DemoModules'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -11,6 +13,12 @@ import {RegisterWorkspace} from '../src/pages/pos/RegisterWorkspace'
 import {writeStaffSession} from '../src/lib/posTerminal'
 import {fetchDemo,session} from './simulation'
 
+const stage=readStage(location.hash)
+if(stage){
+ document.getElementById('test-info')!.remove()
+ document.documentElement.style.setProperty('--app-h','100dvh')
+ createRoot(document.getElementById('root')!).render(<RegisterWorkspace><CustomerSample value={stage}/></RegisterWorkspace>)
+}else{
 shellNav.go=href=>{
  const target=new URL(href,location.origin)
  if(['/satis','/satis/paket','/m/kurye'].includes(target.pathname)) location.assign('/'+target.search+'#'+target.pathname)
@@ -35,10 +43,12 @@ document.getElementById('reset')!.onclick=()=>{
 }
 document.addEventListener('click',e=>{
   const a=(e.target as Element).closest('a')
-  if (!a||e.defaultPrevented) return
+  if (!a||e.defaultPrevented||a.hash.startsWith('#ornek-takip/')) return
   e.preventDefault()
   if(['/satis','/satis/paket','/m/kurye'].includes(a.pathname)) location.assign('/#'+a.pathname)
   else alert('Bu bölüm yalnızca tam test sunucusunda kullanılabilir.')
 })
 window.addEventListener('hashchange',()=> { if (location.hash.startsWith('#/')) location.reload() })
 createRoot(document.getElementById('root')!).render(<BrowserRouter><RegisterWorkspace><DemoModules/><PosScreen fetchImpl={fetchDemo} idbFactory={null}/></RegisterWorkspace></BrowserRouter>)
+
+}

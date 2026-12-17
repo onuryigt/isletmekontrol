@@ -127,6 +127,7 @@ const BILL_BLOCKS: BlockSpec[] = [
     defaults: base({ align: 'center' }),
     common: [],
     options: [
+      { key: 'orderTracking', label: 'Sipariş takibi için 6 saatlik QR kod kullan', type: 'boolean', default: false },
       { key: 'url', label: 'QR bağlantısı', type: 'url', default: '', help: 'Boşsa şube bilgisindeki QR bağlantısı.' },
       { key: 'caption', label: 'QR üstü metin', type: 'text', default: '' },
     ],

@@ -304,6 +304,24 @@ function delivery(k,b,q){
     assign:orders.some(o=>o.shiftId && o.shiftId===openShift?.id),
     scheduledOrders:false, requireMinutes:false, simulateCalls:false
   }
+  if(k==='demo-call'){
+    const phone='5550000009'
+    if(!calls.some(c=>c.phone===phone))calls.push({id:id(),kind:'PHONE',table:'Örnek arama',phone})
+    return {ok:true}
+  }
+  if(k==='demo-courier'){
+    const current=orders.find(o=>o.demoCourier && !['CANCELLED','DELIVERED','FAILED','REJECTED'].includes(o.status))
+    if(current)return {id:current.id,duplicate:true}
+    const item=menu.items.find(i=>i.name==='Latte')||menu.items[0]
+    const items=[{menuItemId:item.id,quantity:2}]
+    const lines=items.map(line)
+    const o={id:id(),number:orders.length+1,items,lines,total:sum(lines),status:'ACCEPTED',
+      customerId:null,name:'Deneme müşterisi',address:'Örnek sokak 9',orderType:'DELIVERY',channel:'DELIVERY',
+      demoCourier:true,courier:'PLATFORM',collected:false,paymentChannel:'CASH',kitchenAt:now(),
+      reasons:['Müşteri talebi','Adres bulunamadı'],timeline:['create','approve'].map(action=>({action,at:now(),by:session.staff.name}))}
+    orders.unshift(o)
+    return {id:o.id,duplicate:false}
+  }
   if(k==='demo-settings'){
     if(b.assign===false && openShift && orders.some(o=>o.shiftId===openShift.id && ['CALLED','HANDOVER','ARRIVED'].includes(o.status)))return invalid('Önce kuryeye atanmış teslimatları tamamlayın.')
     for(const key of ['assign','scheduledOrders','requireMinutes','simulateCalls']){
@@ -326,7 +344,7 @@ function delivery(k,b,q){
     const actions = {
       PENDING:['approve','reject'],
       ACCEPTED:scheduled?['cancel']:['prepared','cancel'],
-      READY:[o.courier==='PICKUP'?'deliver':options.assign?'call':'handover','cancel'],
+      READY:o.demoCourier?['cancel']:[o.courier==='PICKUP'?'deliver':options.assign?'call':'handover','cancel'],
       CALLED:['handover','cancel'],
       HANDOVER:['arrive','deliver','fail'],
       ARRIVED:['deliver','fail']
@@ -392,6 +410,17 @@ function delivery(k,b,q){
       reasons:['Müşteri talebi','Adres bulunamadı','Ürün kalmadı','Diğer'],timeline:[event('create')]}
     orders.unshift(order)
     return {id:order.id,duplicate:false}
+  }
+  if(k==='demo-request'){
+    const o=orders.find(o=>o.demoCourier && o.id===b.id)
+    if(!o||o.status!=='READY'||!['PENDING','REJECTED','ACCEPTED'].includes(b.result))return invalid('Bu paket çağrıya uygun değil.')
+    if(o.dispatch!=='PENDING')o.requestId=id()
+    o.dispatch=b.result
+    if(b.result==='ACCEPTED'){
+      o.status='CALLED'
+      o.timeline.push(event('call'))
+    }
+    return {requestId:o.requestId,dispatch:o.dispatch}
   }
   if(k.startsWith('orders/')){
     const o=orders.find(o=>o.id===k.split('/')[1])

@@ -76,7 +76,7 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE DELETE, TRUNCATE ON TABLE "platform_view_sessions" FROM ${r}`,
       // POS-1: satış terminali çözümü; adisyon olay günlüğü yalnızca eklenir ve okunur.
       `GRANT EXECUTE ON FUNCTION pos_approval_due_accounts(timestamp) TO ${r}`,
-      `GRANT EXECUTE ON FUNCTION pos_terminal_pairing_resolve(text), pos_terminal_resolve(text) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION pos_terminal_pairing_resolve(text), pos_terminal_resolve(text), pos_caller_resolve(text, boolean) TO ${r}`,
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "pos_ticket_events" FROM ${r}`,
       // POS-6: numaratör TV ekranı gizli anahtarla (hesap seçilmeden) çözülür.
       `GRANT EXECUTE ON FUNCTION pos_board_resolve(text), pos_print_queue_account_ids() TO ${r}`,

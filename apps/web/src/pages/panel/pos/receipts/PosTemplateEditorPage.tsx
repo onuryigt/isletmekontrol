@@ -87,6 +87,7 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
                     <Check label="Altına ayraç" value={b.divider} onChange={divider => update({ divider })} />
                   </Row>
                   {spec?.options.map(f => {
+                    if (b.type === 'QR' && b.options.orderTracking && ['url', 'caption'].includes(f.key)) return null;
                     const value = b.options[f.key];
                     const change = (v: string | string[] | boolean) => update({ options: { ...b.options, [f.key]: v } });
                     return f.type === 'boolean' ? <Check key={f.key} label={f.label} value={!!value} onChange={change} /> : <TextField key={f.key} label={f.label} helperText={f.help} multiline={f.type === 'lines'} value={Array.isArray(value) ? value.join('\n') : value ?? ''} onChange={e => change(f.type === 'lines' ? e.target.value.split('\n') : e.target.value)} />;

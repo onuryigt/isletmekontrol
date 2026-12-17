@@ -319,6 +319,12 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (cfg.notesOnBill && d.ticketNote) out.text(`Not: ${d.ticketNote}`, s);
       return;
     case 'QR': {
+      if (opt(b, 'orderTracking', false)) {
+        out.text('Siparişinizi takip edin', { align: 'center' });
+        if (d.trackingUrl) out.lines.push({ kind: 'qr', value: d.trackingUrl, align: 'center' });
+        else out.text('[Takip kodu baskıda oluşur]', { align: 'center' });
+        return;
+      }
       const url = optText(b, 'url') || d.qr?.url || '';
       if (!url) return;
       const caption = optText(b, 'caption') || d.qr?.caption || '';

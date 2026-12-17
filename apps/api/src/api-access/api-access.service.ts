@@ -15,7 +15,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { guideFor } from '../pos-hub/error-guide';
 import { hashApiKey } from '../sales/sources.service';
 import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
-import { apiRateLimitPerMinute, DATA_API_KEY_PREFIX, newDataApiKey, usageDay } from './api-key.guard';
+import { apiRateLimitPerMinute, DATA_API_KEY_PREFIX, POS_READ_PREFIX, newDataApiKey, usageDay } from './api-key.guard';
 
 export const API_LOG_RETENTION_DAYS = 90;
 const WRITE_KINDS = ['PUSH', 'PRICE_CHANGES', 'Z_REPORTS', 'ROWS', 'API_WRITE'] as const;
@@ -141,6 +141,9 @@ export class ApiAccessService {
 
   create(access: Access, dto: CreateApiKeyDto, now = new Date()) {
     const branchIds = [...new Set(dto.branchIds ?? [])];
+    if (dto.scope === 'POS_READ' && !branchIds.length) {
+      throw new BadRequestException('POS okuma anahtarı için en az bir şube seçin.');
+    }
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');
     return this.db.run(access, async (tx) => {
@@ -149,13 +152,14 @@ export class ApiAccessService {
         if (found.length !== branchIds.length) throw new BadRequestException('Seçilen şubelerden biri bulunamadı ya da kapatılmış.');
       }
       const user = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
-      const key = newDataApiKey();
+      const isPos = dto.scope === 'POS_READ';
+      const key = newDataApiKey(isPos);
       const row = await tx.apiKey.create({
         data: {
           accountId: access.accountId,
           name: dto.name.trim(),
           note: dto.note?.trim() || null,
-          prefix: key.slice(0, DATA_API_KEY_PREFIX.length + 6),
+          prefix: key.slice(0, (isPos ? POS_READ_PREFIX : DATA_API_KEY_PREFIX).length + 6),
           keyHash: hashApiKey(key),
           scope: dto.scope,
           branchIds,

@@ -1,0 +1,1 @@
+ALTER TYPE "ApiKeyScope" ADD VALUE 'POS_READ';

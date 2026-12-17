@@ -29,6 +29,7 @@ export class PullDto extends OrderDto {
   @IsOptional() @IsString() @Length(1, 80) productCode?: string;
 }
 export class ActionDto {
+  @IsOptional() @Matches(/^[0-9a-f]{64}$/) retryOf?: string;
   @IsString() @Length(1, 32) action!: string;
   @IsOptional() @IsInt() @Min(5) @Max(60) minutes?: number;
   @IsOptional() @IsUUID() shiftId?: string;

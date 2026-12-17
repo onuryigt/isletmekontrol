@@ -26,6 +26,18 @@ function setup(inbox: object = { calls: [], requests: [], tables: [] }, data: ob
 const props = { onFatal: () => false, onLock: vi.fn(), membershipId: 'm', courier: false };
 
 describe('Paket panosu', () => {
+  it.each([
+    ['PENDING', 'Kurye durumunu sorgula', undefined],
+    ['REJECTED', 'Yeniden kurye çağır', 'onceki-istek'],
+  ])('%s dış kurye adımında doğru çağrı kimliği kullanılır', async (status, label, retryOf) => {
+    const { api, post } = setup(undefined, { ...board, orders: [{ ...row, status: 'READY', courier: 'MAXIJETT',
+      courierReceipt: { status, requestId: 'onceki-istek' }, nextActions: ['call'] }] });
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.queryByText('Kuryeye teslim et')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({ action: 'call', retryOf })));
+  });
   it('sunucu sayacı, yenileme, acil rozeti, sonraki fiiller ve hazırlık süresi', async () => {
     const { api, post, get } = setup();
     render(<DeliveryScreen {...props} api={api} />);

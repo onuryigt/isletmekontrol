@@ -834,7 +834,7 @@ export class PosKitchenService implements OnModuleInit {
     const printer = await this.billPrinter(env, printerId ?? billRule?.printerId ?? undefined);
     if (!printer) throw bad('POS_NO_BILL_PRINTER', 'Şubede varsayılan adisyon yazıcısı yok; yazıcı seçin ya da panelden varsayılan yazıcı belirleyin.');
     const data = await this.receipts.billData(tx, this.scope(env), env.ticket.id, 'BILL');
-    const doc = await this.receipts.document(tx, this.scope(env), 'BILL', data, { columns: printer.columns });
+    const doc = await this.receipts.document(tx, this.scope(env), 'BILL', data, { columns: printer.columns, trackingTicketId: env.ticket.id });
     const rule = targetsFor(env.rules, 'BILL', this.channel(env))[0];
     const job = await this.queue.enqueue(tx, {
       accountId: ctx.accountId,
@@ -869,7 +869,7 @@ export class PosKitchenService implements OnModuleInit {
       const printer = rule.target === 'PRINTER' && rule.printerId ? await tx.posPrinter.findFirst({ where: { id: rule.printerId, branchId: ctx.branchId, archivedAt: null, kind: 'PRINTER' } }) : await this.billPrinter(env, null);
       if (!printer) continue;
       data ??= await this.receipts.billData(tx, this.scope(env), env.ticket.id, 'RECEIPT');
-      const doc = await this.receipts.document(tx, this.scope(env), 'BILL', data, { columns: printer.columns });
+      const doc = await this.receipts.document(tx, this.scope(env), 'BILL', data, { columns: printer.columns, trackingTicketId: env.ticket.id });
       await this.queue.enqueue(tx, {
         accountId: ctx.accountId,
         branchId: ctx.branchId,

@@ -5,6 +5,7 @@ import { saveBlob } from '../../../lib/download';
 import { fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
+import { CallerDevices } from './CallerDevices';
 import { AddressBook } from './AddressBook';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
@@ -61,7 +62,10 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
   return <>
     {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {section === 'menu' ? <MenuSettings p={p} save={save} download={download} upload={upload} /> : section === 'fiyatlar' ? <ChannelPrices p={p} save={save} /> : <div className="p7-admin__settings">
-      <BranchSettings p={p} save={save} />
+      <div className="stack">
+        <BranchSettings p={p} save={save} />
+        <CallerDevices api={api} enabled={p.branch.phone} />
+      </div>
       <section className="card stack p7-admin__connections" aria-labelledby="channel-heading">
         <div className="p7-admin__section-head"><div><p className="p7-admin__eyebrow">ENTEGRASYONLAR</p><h2 id="channel-heading">Kanal ve kurye bağlantıları</h2><p className="hint">Bağlantı durumunu görüntüleyin, ürün eşleştirmelerini yönetin ve kurulumu sınayın.</p></div></div>
         <div className="p7-admin__connection-group"><h3>Sipariş platformları</h3><p className="hint">Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.</p>

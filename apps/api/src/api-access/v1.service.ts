@@ -32,10 +32,10 @@ const WRITE_TIMEOUT_MS = 60_000;
 
 const DAY_MS = 86_400_000;
 
-function range(q: V1RangeQueryDto) {
+export function range(q: V1RangeQueryDto) {
   const from = new Date(`${q.from}T00:00:00Z`);
   const to = new Date(`${q.to}T00:00:00Z`);
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from.toISOString().slice(0, 10) !== q.from || to.toISOString().slice(0, 10) !== q.to) {
     throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: 'Tarihler YYYY-AA-GG biçiminde olmalı.' });
   }
   if (from > to) throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: 'from, to tarihinden sonra olamaz.' });
@@ -45,11 +45,11 @@ function range(q: V1RangeQueryDto) {
   return { from, to, toExclusive: new Date(to.getTime() + DAY_MS) };
 }
 
-function decodeCursor(c?: string): { at: Date | null; id: string } | null {
+export function decodeCursor(c?: string): { at: Date | null; id: string } | null {
   if (!c) return null;
   const s = Buffer.from(c, 'base64url').toString('utf8');
   const [a, id] = s.includes('|') ? s.split('|') : ['', s];
-  if (!/^[0-9a-f-]{36}$/i.test(id ?? '')) throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: 'Geçersiz sayfa imleci.' });
+  if (s.split('|').length > 2 || Buffer.from(s).toString('base64url') !== c || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id ?? '')) throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: 'Geçersiz sayfa imleci.' });
   const at = a ? new Date(a) : null;
   if (at && Number.isNaN(at.getTime())) throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: 'Geçersiz sayfa imleci.' });
   return { at, id };
@@ -57,14 +57,14 @@ function decodeCursor(c?: string): { at: Date | null; id: string } | null {
 
 const encodeCursor = (id: string, at?: Date) => Buffer.from(at ? `${at.toISOString()}|${id}` : id, 'utf8').toString('base64url');
 
-function page<T extends { id: string }>(rows: T[], limit: number, at?: (r: T) => Date) {
+export function page<T extends { id: string }>(rows: T[], limit: number, at?: (r: T) => Date) {
   const more = rows.length > limit;
   const items = more ? rows.slice(0, limit) : rows;
   const last = items[items.length - 1];
   return { items, nextCursor: more && last ? encodeCursor(last.id, at?.(last)) : null };
 }
 
-const tl = (kurus: number | null | undefined) => (kurus === null || kurus === undefined ? null : Math.round(kurus) / 100);
+export const tl = (kurus: number | null | undefined) => (kurus === null || kurus === undefined ? null : Math.round(kurus) / 100);
 
 @Injectable()
 export class DataApiService {
@@ -115,7 +115,7 @@ export class DataApiService {
     const scope = this.branchFilter(key);
     return this.run(key, [], async (tx) => {
       const rows = await tx.branch.findMany({
-        where: { ...(scope ? { id: { in: scope } } : {}), ...(cursor ? { id: { gt: cursor.id } } : {}) },
+        where: { id: { ...(scope ? { in: scope } : {}), ...(cursor ? { gt: cursor.id } : {}) } },
         orderBy: { id: 'asc' },
         take: limit + 1,
         select: { id: true, name: true, businessId: true, timezone: true, archivedAt: true, business: { select: { name: true, timezone: true, currency: true } } },
@@ -141,15 +141,15 @@ export class DataApiService {
     const cursor = decodeCursor(q.cursor);
     const scope = this.branchFilter(key, q.branchId);
     return this.run(key, [], async (tx) => {
-      let unitFilter: Prisma.MembershipWhereInput = {};
+      let visibleUnits: Prisma.MembershipUnitWhereInput | undefined;
       if (scope) {
         const businesses = await tx.branch.findMany({ where: { id: { in: scope } }, select: { businessId: true } });
         const businessIds = [...new Set(businesses.map((b) => b.businessId))];
-        unitFilter = { units: { some: { OR: [{ branchId: { in: scope } }, { businessId: { in: businessIds } }] } } };
+        visibleUnits = { OR: [{ branchId: { in: scope } }, { branchId: null, businessId: { in: businessIds } }] };
       }
       const rows = await tx.membership.findMany({
         where: {
-          ...unitFilter,
+          ...(visibleUnits ? { units: { some: visibleUnits } } : {}),
           ...(q.status === 'ALL' ? {} : { status: 'ACTIVE' }),
           ...(cursor ? { id: { gt: cursor.id } } : {}),
         },
@@ -163,7 +163,7 @@ export class DataApiService {
           shiftEnabled: true,
           user: { select: { fullName: true } },
           role: { select: { name: true } },
-          units: { select: { businessId: true, branchId: true } },
+          units: { where: visibleUnits, select: { businessId: true, branchId: true } },
         },
       });
       const p = page(rows, limit);

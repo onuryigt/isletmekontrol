@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { formatHm, localClock, parseHm, zonedInstant } from '../../common/clock';
+import { lastCourierReceipt } from './courier';
+import type { PosDelivery } from '@prisma/client';
 import { CARRIERS } from './delivery.dto';
 
 export const LABELS: Record<string, string> = {
@@ -15,13 +17,14 @@ export const transitions: Record<string, string> = {
   approve: 'ACCEPTED', prepared: 'READY', call: 'CALLED', handover: 'HANDOVER', arrive: 'ARRIVED',
   deliver: 'DELIVERED', fail: 'FAILED', reject: 'REJECTED', cancel: 'CANCELLED',
 };
-type State = { status: string; channel: string; courier: string; kitchenAt: Date | null; shiftId: string | null };
+type State = { timeline?: PosDelivery['timeline']; status: string; channel: string; courier: string; kitchenAt: Date | null; shiftId: string | null };
 export function nextActions(d: State, assign = true): string[] {
   if (d.status === 'PENDING') return ['approve', 'reject'];
   if (['DONE', 'CANCELLED'].includes(GROUPS[d.status])) return [];
   const actions: string[] = [];
   if (d.status === 'ACCEPTED' && d.kitchenAt) actions.push('prepared');
   if (d.status === 'READY') {
+    if (carrier(d.courier) && d.timeline && lastCourierReceipt(d.timeline)?.status === 'PENDING') return ['call'];
     if (d.courier === 'PICKUP') actions.push('deliver');
     else if (d.courier === 'PLATFORM' || (!assign && d.courier === 'OWN')) actions.push('handover');
     else actions.push('call');

@@ -1,3 +1,4 @@
+import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { runKitchenHook } from '../kitchen/kitchen-hook';
@@ -41,6 +42,8 @@ export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: strin
 @Injectable()
 export class QrService {
   constructor(private db: PrismaService, private drivers: DeliveryDrivers, private tickets: PosTicketsService) { }
+
+  receiptStatus(token: unknown) { return receiptStatus(this.db, token); }
 
   private async context(tx: Tx, s: MenuScope, term?: TerminalCtx) {
     const { accountId, branchId, tableId } = s;

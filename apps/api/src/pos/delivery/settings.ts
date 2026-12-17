@@ -6,7 +6,7 @@ import { sealConnectionSecret } from '../../pos-hub/secret';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
 import { channelPrices } from './channels';
-import { BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
+import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope } from './drivers';
 
 export type BranchScope = Scope & { businessId: string; timezone: string };
@@ -70,6 +70,10 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
     }
     if ('platform' in dto) {
       const { key, ...rest } = dto;
+      if (CARRIERS.includes(dto.platform) && cfg.platforms[dto.platform]?.remoteBranch !== dto.remoteBranch &&
+          await tx.posDelivery.findFirst({ where: { branchId: s.branchId, courier: dto.platform, completedAt: null }, select: { id: true } })) {
+        throw new ConflictException('Şube kodunu değiştirmeden önce açık kurye siparişlerini tamamlayın.');
+      }
       if (dto.mappings.some(m => !defs.items.has(m.itemId))) throw new BadRequestException('Eşlenen ürün bulunamadı.');
       if (new Set(dto.mappings.map(m => m.code.trim())).size !== dto.mappings.length || dto.mappings.some(m => !m.code.trim())) {
         throw new BadRequestException('Her dış ürün kodunu bir kez girin.');

@@ -395,6 +395,9 @@ export const AUDIT_ACTIONS = {
   // POS-1: satış ekranı.
   'pos.terminal_created': 'Satış terminali eklendi',
   'pos.terminal_updated': 'Satış terminalinin adı değişti',
+  'pos.caller_code': 'Telefon eşleştirme kodu üretildi',
+  'pos.caller_paired': 'Arayan numara cihazı bağlandı',
+  'pos.caller_revoked': 'Arayan numara bağlantısı kaldırıldı',
   'pos.terminal_pairing_code': 'Satış terminali için eşleme kodu alındı',
   'pos.terminal_paired': 'Satış terminali eşlendi',
   'pos.terminal_revoked': 'Satış terminali kaldırıldı',

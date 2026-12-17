@@ -3348,7 +3348,7 @@ export interface PosAgentSetupResult {
   config: Record<string, unknown>;
 }
 
-export type ApiKeyScope = 'READ' | 'READ_WRITE';
+export type ApiKeyScope = 'READ' | 'READ_WRITE' | 'POS_READ';
 export type ApiKeyStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
 
 export interface DataApiKey {

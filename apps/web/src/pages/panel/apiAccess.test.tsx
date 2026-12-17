@@ -243,3 +243,27 @@ describe('API sayfası', () => {
     expect(api.find('GET', '/api-access/keys')).toHaveLength(0);
   });
 });
+
+it('POS okuma anahtarı için tüm şubeler seçeneği yoktur ve şube seçmeden anahtar üretilemez', async () => {
+  const user = userEvent.setup();
+  const { api } = renderApp('/panel/ayarlar/api', {
+    ...signedIn,
+    routes: {
+      ...signedInRoutes(apiAccess()),
+      'GET /api-access/keys': list([]),
+      'POST /api-access/keys': reply(201, { ...key({ scope: 'POS_READ' }), key: 'ika_ornek' }),
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: '+ Anahtar oluştur' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.type(dialog.getByLabelText('Ad'), 'Aktarım');
+  await user.click(dialog.getByRole('radio', { name: /Yalnızca POS okuma/ }));
+  expect(dialog.queryByLabelText(/Bütün şubeler/)).toBeNull();
+  const create = dialog.getByRole('button', { name: 'Oluştur' });
+  expect(create).toBeDisabled();
+  await user.click(dialog.getByRole('combobox', { name: 'Şubeler' }));
+  await user.click(await screen.findByRole('option', { name: 'Kadıköy' }));
+  await user.keyboard('{Escape}');
+  await user.click(create);
+  await waitFor(() => expect(api.find('POST', '/api-access/keys')[0].body).toEqual({ name: 'Aktarım', scope: 'POS_READ', branchIds: [BRANCH_ID] }));
+});

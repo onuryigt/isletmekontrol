@@ -94,3 +94,6 @@ import { MobilePosController } from './mobile.controller';
 
 import { LoyaltyJoinController } from './loyalty-join.controller';
 (POS_CONTROLLERS as unknown[]).push(LoyaltyJoinController);
+
+import { CallerAdminController, CallerController } from './delivery/caller.controller';
+(POS_CONTROLLERS as unknown[]).push(CallerAdminController, CallerController);

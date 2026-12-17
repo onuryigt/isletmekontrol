@@ -239,7 +239,7 @@ export class PosPrintTerminalService {
           try {
             const data = await this.receipts.billData(tx, scope, t.id, 'BILL');
             rendered = await this.receipts.document(tx, scope, 'BILL', data, {
-              columns: p.columns,
+              columns: p.columns, trackingTicketId: t.id,
             });
           } catch (e) {
             if (e instanceof HttpException) throw e;

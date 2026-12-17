@@ -8,6 +8,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { PosTicketsService } from '../tickets.service';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
 import { DeliveryDrivers, localReasons } from './drivers';
+import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
 import { carrier, GROUPS, kitchenTime, nextActions, preparation, promisedAt, transitions } from './workflow';
@@ -87,9 +88,30 @@ export class OrdersService {
     await tx.$queryRaw`SELECT id FROM pos_deliveries WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid AND id=${id}::uuid FOR UPDATE`;
     const d = await tx.posDelivery.findFirst({ where: { id, branchId }, include: { externalOrders: true, ticket: { include: { lines: true } }, shift: true } });
     if (!d) throw missing();
+    const previous = carrier(d.courier) ? lastCourierReceipt(d.timeline) : undefined;
+    if ((action === 'call' && previous?.status === 'ACCEPTED') ||
+        (action === 'cancel' && d.status === 'CANCELLED' && carrier(d.courier))) {
+      return { id, status: d.status, courierReceipt: previous, duplicate: true };
+    }
     if (!nextActions(d, cfg.branch.assign).includes(action)) throw new ConflictException('Bu adım artık uygulanamaz. Panoyu yenileyin.');
     const status = transitions[action];
-    const change: Prisma.PosDeliveryUncheckedUpdateInput = { status, timeline: json([...(d.timeline as Prisma.JsonArray), event(ctx, action, now)]) };
+    const change: Prisma.PosDeliveryUncheckedUpdateInput = { status };
+    const carrierConfig = carrier(d.courier) ? cfg.platforms[d.courier] : null;
+    const courier = carrierConfig ? this.drivers.courier(ctx, carrierConfig) : null;
+    if (carrier(d.courier) && !courier) throw new ConflictException('Kurye bağlantısı bulunamadı.');
+    let courierReceipt: CourierReceipt | undefined;
+    const timeline = (step: string) => json([...(d.timeline as Prisma.JsonArray), { ...event(ctx, step, now), courierReceipt }]);
+    if (action === 'call' && courier) {
+      const result = await requestCourier(d, courier, !!carrierConfig?.enabled, dto.retryOf);
+      courierReceipt = result.receipt;
+      if (result.duplicate || courierReceipt.status !== 'ACCEPTED') {
+        if (!result.duplicate) await tx.posDelivery.update({
+          where: { branchId, id },
+          data: { timeline: timeline(courierReceipt.status === 'PENDING' ? 'courierPending' : 'courierRejected') },
+        });
+        return { id, status: d.status, courierReceipt, duplicate: result.duplicate };
+      }
+    }
     const reason = dto.reason?.trim() ?? '';
     const connection = cfg.platforms[d.channel];
     const platform = connection ? this.drivers.platform(ctx, connection) : null;
@@ -98,6 +120,9 @@ export class OrdersService {
       if (!reason || (platform && !platform.reasons().includes(reason))) throw new BadRequestException('Geçerli bir sebep gerekli.');
       Object.assign(change, { reason, completedAt: now, kitchenDue: null });
       await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, reason, approver);
+      if (action === 'cancel' && courier && previous?.status === 'ACCEPTED') {
+        courierReceipt = await cancelCourier(d, courier, previous.reference);
+      }
     }
     if (action === 'approve') {
       const minutes = preparation(dto.minutes, d.courier, cfg.branch.requireMinutes, connection?.minutes ?? 15);
@@ -106,15 +131,11 @@ export class OrdersService {
       await platform?.accept(externalId, minutes);
     } else if (action === 'reject') await platform?.reject(externalId, reason);
     else await platform?.updateStatus(externalId, action, reason);
-    const courier = carrier(d.courier) ? this.drivers.courier(ctx, cfg.platforms[d.courier]) : null;
-    if (action === 'call') {
-      if (courier) await courier.call(id, d.ticketId);
-      else {
-        const shift = dto.shiftId && await tx.posCourierShift.findFirst({ where: { id: dto.shiftId, branchId, closedAt: null } });
-        if (!shift || !cfg.branch.couriers.includes(shift.membershipId) || !(await staffList(tx, ctx)).some(m => m.membershipId === shift.membershipId)) throw new BadRequestException('Açık bir kurye vardiyası seçin.');
-        change.shiftId = shift.id;
-      }
-    } else if (d.status === 'CALLED' || GROUPS[d.status] === 'ROAD') await courier?.updateStatus(id, action);
+    if (action === 'call' && !courier) {
+      const shift = dto.shiftId && await tx.posCourierShift.findFirst({ where: { id: dto.shiftId, branchId, closedAt: null } });
+      if (!shift || !cfg.branch.couriers.includes(shift.membershipId) || !(await staffList(tx, ctx)).some(m => m.membershipId === shift.membershipId)) throw new BadRequestException('Açık bir kurye vardiyası seçin.');
+      change.shiftId = shift.id;
+    } else if (!courierReceipt && (d.status === 'CALLED' || GROUPS[d.status] === 'ROAD')) await courier?.updateStatus(id, action);
     if (action === 'deliver') {
       if (platform) {
         const lines = d.ticket.lines.filter(l => l.asSaleLine && !l.removedAt).map(l => ({ taxRateBp: l.taxRateBp, total: l.total }));
@@ -128,9 +149,10 @@ export class OrdersService {
       if (d.shiftId && d.paymentChannel === 'CASH') await tx.posCourierShift.update({ where: { id: d.shiftId, branchId, closedAt: null }, data: { cash: { increment: d.ticket.total } } });
       await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, '', null, { channel: d.paymentChannel, amount: d.ticket.total });
     }
+    change.timeline = timeline(action);
     await tx.posDelivery.update({ where: { branchId, id }, data: change });
     if (action === 'approve') await dispatch(tx, ctx, id, now, this.drivers);
-    return { id, status };
+    return { id, status, courierReceipt };
   }
 
   async shift(tx: Tx, ctx: StaffCtx, membershipId: string, close: boolean) {
