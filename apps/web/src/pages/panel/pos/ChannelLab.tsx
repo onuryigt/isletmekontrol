@@ -2,7 +2,7 @@ import {
   Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent,
   DialogTitle, FormControlLabel, Stack, Typography,
 } from '@mui/material';
-import { TgoStage } from './TgoStage';
+import { TgoStage, type TgoAccess } from './TgoStage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
@@ -21,7 +21,7 @@ const labels = { pending: 'Bekliyor', unused: 'Kullanılmıyor', passed: 'Başar
 type Status = keyof typeof labels;
 type Action = 'run' | 'stagePassed' | 'stageFailed' | 'reset';
 type Channel = {
-  tgoConfigured?:boolean; platform: string; label: string; enabled: boolean; revision: number;
+  tgoConfigured?: boolean; tgoAccess?: TgoAccess; platform: string; label: string; enabled: boolean; revision: number;
   checks: { key: string; title: string; passed: boolean }[];
   localAt: string | null; stage: Exclude<Status, 'unused'>; stageAt: string | null;
   field: Status; fieldAt: string | null;
@@ -82,7 +82,7 @@ function Lab({ branch }: Props) {
 
   const channels = report.channels;
   const row = channels.find(c => c.platform === platform) ?? channels[0];
-  const outdated = ['GETIR','TRENDYOL'].includes(row.platform) && !!row.localAt && row.tgoConfigured!==undefined &&
+  const outdated = ['GETIR','TRENDYOL'].includes(row.platform) && !!row.localAt && (row.tgoConfigured !== undefined || row.tgoAccess !== undefined) &&
     !row.checks.some(c=>c.key==='tgo_package');
   const passed = !outdated && localPassed(row);
   const stageAction = prompt?.action === 'stagePassed' || prompt?.action === 'stageFailed';
@@ -171,9 +171,9 @@ function Lab({ branch }: Props) {
             Test paketi sorgusu yalnızca yetkili test mağazasından okuma yapar. Canlı anahtar veya müşteri bilgisi kullanmayın.
           </Typography>
         </details>
-        {passed && !view && (row.platform==='GETIR'||row.platform==='TRENDYOL') &&
+        {(row.tgoAccess !== undefined || (passed && !view)) && (row.platform === 'GETIR' || row.platform === 'TRENDYOL') &&
           <TgoStage key={[branch.id,row.platform,row.revision].join(':')} branchId={branch.id} platform={row.platform}
-            revision={row.revision} configured={row.tgoConfigured===true}/>}
+            revision={row.revision} configured={row.tgoConfigured === true} access={row.tgoAccess} localPassed={passed} />}
         {!view && passed && <Stack direction="row" gap={1} flexWrap="wrap">
           <Button variant="outlined" disabled={disabled || row.stage === 'passed'} onClick={() => ask({ action: 'stagePassed', channel: row })}>Başarılı bildir</Button>
           <Button variant="outlined" color="error" disabled={disabled || row.stage === 'failed'} onClick={() => ask({ action: 'stageFailed', channel: row })}>Sorun bildir</Button>

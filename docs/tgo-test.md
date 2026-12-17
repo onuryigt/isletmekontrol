@@ -24,6 +24,21 @@ Bir test mağazasını iki şubeye bağlamayın. Üretimde ve yerel demo paketle
 
 Panel sunucuya yalnızca kanal, test sürümü ve paket kimliğini iletir. Sunucu şube yöneticisi yetkisini ve sürümü dış istek öncesi ve sonrasında kontrol eder. Yalnızca stageapi.tgoapis.com üzerinde sabit HTTPS GET çağrısı yapılır. Yönlendirme izlenmez. Yanıt sınırı 512 KiB, süre sınırı 5 saniye. Yanıtın testPackage alanı true olmalı. Satıcı, mağaza, uygulama ve paket kimliği birebir eşleşmeli. Kısmi iptal, belirsiz yemek kartı ve tutarsız toplamlar reddedilir. Başarısız okuma satış veya saha kaydı açmaz.
 
+## Test bağlantısını kontrol etme
+
+**Entegrasyon test merkezi** seçili şubenin durumunu ağ sorgusu yapmadan gösterir. Mağaza erişimi ancak sağlayıcıdan yetkili test paketi okununca sınanır. Tek paket okuması kanal kabulü veya saha onayı vermez.
+
+| Panelde görülen durum | Teknik destek adımı |
+|---|---|
+| Yalnız yerel kontroller | Mac ve Windows örnek paketlerini değiştirmeden ayrı test sunucusunu kullanın. |
+| Okuma kapalı | Test sunucusunda okuma ayarını kontrol edin. Üretimde açmayın. |
+| Geçersiz ayarlar | Gizli ayarlardaki JSON dizisini ve zorunlu alanları kontrol edin. |
+| Şubeye mağaza bağlanmamış | Hesap ve şube kimliklerini kayıtla karşılaştırın. |
+| Eşleştirmeler çakışıyor | Aynı şubenin iki kaydı veya aynı satıcı ve mağazaya bağlı iki şube olup olmadığını kontrol edin. |
+| Yapılandırıldı | Yerel kontrollerden sonra ilgili kanalın test paketini sorgulayın. |
+
+Erişim reddinde test hesabı ile çıkış IP yetkisini, bulunamayan pakette seçili mağazayı ve paket kimliğini kontrol edin. Sorgu sınırında veya geçici kesintide bekleyin. Uyuşmayan paketi başarılı işaretlemeyin. Destek için kanal, şube, saat ve ekrandaki açıklama yeterlidir. Ham sağlayıcı yanıtını ve gizli bilgileri paylaşmayın.
+
 ## Açık doğrulamalar
 
 Sağlayıcı test hesabıyla henüz erişim yapılmadı. Tek paket yanıtının biçimi, testPackage işareti, kimlik doğrulama, kampanya ve kapıda ödeme sözleşmesi doğrulanmalı. Örnek sipariş, durum ve tam iptal istekleri yalnızca yerel olarak hazırlanıp test ediliyor. Bunları gönderen bir akış açık değil. Örnek siparişte boş kupon nesnesi, boş kampanya listesi ve sentetik adres varsayımı bulunuyor. Tam iptalde paketin tüm packageItemId değerleri ve geçerli neden kodu gerekiyor. Yalnızca işletme kuryesi için manuel yola çıktı ve teslim edildi bildirimi planlanabilir. Panel okuması satış, mutfak, ödeme veya canlı kanal durumunu değiştirmez.

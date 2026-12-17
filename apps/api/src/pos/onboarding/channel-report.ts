@@ -6,7 +6,7 @@ import type { Tx } from '../../db/prisma.service';
 import { marketplaces } from '../delivery/bridge';
 import { runChannelLab } from '../delivery/channel-lab';
 import { adminScope, invalidateField, settings } from '../delivery/settings';
-import { hasTgoStage } from '../delivery/tgo-stage';
+import { tgoAccess } from '../delivery/tgo-stage';
 import { LABELS } from '../delivery/workflow';
 import { fieldReport } from './field-report';
 
@@ -51,12 +51,14 @@ export async function channelReport(tx:Tx, access:Access, id:string, decision?:C
       meta:{platform,action,revision:next.revision,failed:checks.filter(c=>!c.passed).map(c=>c.key)}});
     saved.set(platform,next);
   }
-  const configured = hasTgoStage(scope);
+  const accessState = tgoAccess(scope);
   const fields = await fieldReport(tx,accountId,branchId);
   return {branchId,channels:marketplaces.map(platform=>{
     const r = saved.get(platform);
     const f = fields.find(row=>row.key===platform);
-    return {platform,tgoConfigured:configured && (platform==='GETIR'||platform==='TRENDYOL'),label:platform==='GETIR'?'GetirYemek':LABELS[platform],enabled:!!cfg.platforms[platform]?.enabled,
+    const isTgo = platform==='GETIR'||platform==='TRENDYOL';
+    return {platform,tgoConfigured:isTgo && accessState==='READY',...(isTgo ? {tgoAccess:accessState} : {}),
+      label:platform==='GETIR'?'GetirYemek':LABELS[platform],enabled:!!cfg.platforms[platform]?.enabled,
       revision:r?.revision??0,checks:r?.checks??[],localAt:r?.localAt??null,stage:r?.stage??'pending',
       stageAt:r?.stageAt??null,field:f?.status??'pending',fieldAt:f?.checkedAt??null};
   })};

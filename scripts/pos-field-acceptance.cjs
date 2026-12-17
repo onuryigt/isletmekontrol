@@ -52,6 +52,12 @@ async function run() {
       const row = report.channels.find(c=>c.platform===response.request().postDataJSON().platform);
       assert(row.checks.length===(['GETIR','TRENDYOL'].includes(row.platform)?12:8) && row.checks.every(c=>c.passed));
       assert(row.stage==='pending' && row.field==='pending' && !row.enabled);
+      if (['GETIR','TRENDYOL'].includes(row.platform)) {
+        assert.equal(row.tgoAccess,'LOCAL_ONLY');
+        assert.equal(row.tgoConfigured,false);
+        await page.getByText(/Bu ortamda yalnızca yerel kontroller çalışır/).waitFor();
+        assert.equal(await page.getByRole('button',{name:'Test paketini oku'}).count(),0);
+      } else assert.equal(row.tgoAccess,undefined);
       seen.add(row.platform);
       await button('Yeniden çalıştır').waitFor();
     }

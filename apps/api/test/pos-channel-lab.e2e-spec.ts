@@ -188,6 +188,13 @@ describe('Yemek kanalları test merkezi', () => {
       process.env={...savedEnv,NODE_ENV:'test',POS_MAC_DEMO:'0',POS_DEMO:'',TGO_STAGE_READ:'1',TGO_STAGE_BINDINGS:JSON.stringify([{
         accountId:a.accountId,branchId:a.branchId,storeId:'153',supplierId:'15',agent:'PosLab',
         key:'stage-only',secret:'fake',executor:'test@example.invalid'}])};
+      const panel=await read();
+      expect(channel(panel,'TRENDYOL')).toMatchObject({tgoAccess:'READY',tgoConfigured:true});
+      expect(channel(panel,'GETIR')).toMatchObject({tgoAccess:'READY',tgoConfigured:true});
+      expect(channel(panel,'MIGROS')).not.toHaveProperty('tgoAccess');
+      expect(JSON.stringify(panel)).not.toMatch(/stage-only|test@example|PosLab|supplierId|storeId/);
+      const other=(await b.api.get(lab(b.branchId)).expect(200)).body;
+      expect(channel(other,'GETIR')).toMatchObject({tgoAccess:'UNBOUND',tgoConfigured:false});
       await b.api.post(path).send(dto).expect(404);
       await a.api.post(path).send({...dto,packageId:'../'}).expect(400);
       await a.api.post(path).send({...dto,revision:local.revision+1}).expect(409);
@@ -197,6 +204,10 @@ describe('Yemek kanalları test merkezi', () => {
       expect(result.body).toEqual({platform:'TRENDYOL',branchId:a.branchId,revision:local.revision,
         total:25050,units:2,payment:'ONLINE',courier:'PLATFORM',status:'Created'});
       expect(network).toHaveBeenCalledTimes(1);
+      network.mockResolvedValueOnce(Response.json({secret:'never-return-this'},{status:403}));
+      const denial=await a.api.post(path).send(dto).expect(502);
+      expect(denial.body.code).toBe('TGO_AUTH');
+      expect(JSON.stringify(denial.body)).not.toContain('never-return-this');
       network.mockClear();
       const now=await current('TRENDYOL');
       expect(now).toMatchObject({stage:'pending',field:'pending',revision:local.revision});

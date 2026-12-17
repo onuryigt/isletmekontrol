@@ -3,7 +3,31 @@ import { useRef, useState, type FormEvent } from 'react';
 import { fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 
-type Props = { branchId: string; platform: string; revision: number; configured: boolean };
+const accessHints = {
+  LOCAL_ONLY: 'Bu ortamda yalnızca yerel kontroller çalışır. Test mağazasına bağlanmak için teknik destekten ayrı bir test ortamı isteyin.',
+  DISABLED: 'Test mağazasından okuma kapalı. Teknik destekten test ortamında paket okuma özelliğini açmasını isteyin.',
+  INVALID: 'Test bağlantısı ayarları geçersiz. Teknik destekten mağaza ve yetki bilgilerini düzeltmesini isteyin.',
+  UNBOUND: 'Bu şubeye test mağazası bağlanmamış. Teknik destekten doğru test mağazasını bu şubeye bağlamasını isteyin.',
+  CONFLICT: 'Test mağazası eşleştirmeleri çakışıyor. Teknik destekten yinelenen eşleştirmeleri kaldırmasını isteyin.',
+  READY: 'Test bağlantısı yapılandırıldı. Mağaza erişimi henüz doğrulanmadı.',
+};
+export type TgoAccess = keyof typeof accessHints;
+type Props = {
+  branchId: string; platform: string; revision: number; configured: boolean;
+  access?: TgoAccess; localPassed?: boolean;
+};
+const readErrors = {
+  TGO_AUTH: 'Test mağazası erişimi reddedildi. Teknik destekten test hesabının yetkilerini ve IP iznini kontrol etmesini isteyin.',
+  TGO_NOT_FOUND: 'Test paketi bulunamadı. Kimliğin seçili mağazaya ve kanala ait olduğunu kontrol edin.',
+  TGO_LIMIT: 'Sorgu sınırına ulaşıldı. Bir süre bekleyip yeniden deneyin.',
+  TGO_UNAVAILABLE: 'Test hizmetine ulaşılamadı. Biraz sonra yeniden deneyin.',
+  TGO_MISMATCH: 'Paket bilgileri beklenen kayıtla uyuşmuyor. Şubeyi, kanalı ve test paket kimliğini kontrol edin.',
+};
+const fallback = 'Test paketi doğrulanamadı. Kanalı ve paket kimliğini kontrol edip kanal listesini yenileyin.';
+function readError(response: unknown) {
+  const code = response && typeof response === 'object' && 'code' in response ? response.code : undefined;
+  return typeof code === 'string' && Object.hasOwn(readErrors, code) ? readErrors[code as keyof typeof readErrors] : fallback;
+}
 const payments = { ONLINE: 'Çevrimiçi ödeme', CASH: 'Nakit', CARD: 'Kart' };
 const deliveries = { OWN: 'İşletme kuryesi', PLATFORM: 'Platform kuryesi', PICKUP: 'Gel al' };
 const statuses = {
@@ -34,15 +58,19 @@ export function TgoStage(props: Props) {
   const { view, user, accountId } = useSession();
   const { branchId, platform, revision, configured } = props;
   if (!['GETIR', 'TRENDYOL'].includes(platform)) return null;
+  if (props.access !== undefined && props.access !== 'READY') {
+    const known = typeof props.access === 'string' && Object.hasOwn(accessHints, props.access);
+    return <Typography variant="body2">{known ? accessHints[props.access] : 'Test bağlantısı durumu okunamadı. Kanal listesini yenileyin.'}</Typography>;
+  }
   if (configured !== true) return <Box>
     <Typography variant="body2" fontWeight={600}>Test mağazası bağlantısı tanımlanmadı.</Typography>
     <Typography variant="body2" color="text.secondary">
       Teknik destekten bu şube ve kanal için test mağazası erişimini tanımlamasını isteyin.
     </Typography>
   </Box>;
-  if (view) return <Typography variant="body2">Görüntüleme modunda test paketi sorgulanamaz.</Typography>;
-  if (!branchId || !Number.isSafeInteger(revision) || revision < 1 || revision > 2147483646)
-    return <Typography variant="body2">Test paketini okumadan önce yerel kontrolleri çalıştırın.</Typography>;
+  if (view || props.localPassed === false || !branchId || !Number.isSafeInteger(revision) || revision < 1 || revision > 2147483646)
+    return <Typography variant="body2">{accessHints.READY} {view ? 'Görüntüleme modunda test paketi sorgulanamaz.' :
+      'Test paketini okumadan önce tüm yerel kontrolleri geçin.'}</Typography>;
   return <ReadForm key={JSON.stringify([accountId, user?.id, branchId, platform, revision])} {...props} />;
 }
 
@@ -51,7 +79,7 @@ function ReadForm(props: Props) {
   const { branchId, platform, revision } = props;
   const [packageId, setPackageId] = useState('');
   const [result, setResult] = useState<Summary | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const valid = /^[a-zA-Z0-9]{64}$/.test(packageId);
@@ -63,15 +91,15 @@ function ReadForm(props: Props) {
     setBusy(true);
     setPackageId('');
     setResult(null);
-    setFailed(false);
+    setError('');
     try {
       const response = await api.post<unknown>('/pos/onboarding/' + encodeURIComponent(branchId) + '/channel-lab/tgo-read',
         { platform, revision, packageId });
       const parsed = summary(response, props);
       if (parsed) setResult(parsed);
-      else setFailed(true);
-    } catch {
-      setFailed(true);
+      else setError(readError(response));
+    } catch (err) {
+      setError(readError(err));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -80,6 +108,7 @@ function ReadForm(props: Props) {
 
   return <Stack spacing={1}>
     <Typography component="h4" fontWeight={700}>Test mağazasından paket oku</Typography>
+    {!result && <Typography variant="body2">{accessHints.READY} Erişimi sınamak için bir test paketi okuyun.</Typography>}
     <Typography variant="body2" color="text.secondary">
       Yalnızca test mağazası sorgulanır. Canlı sisteme istek gönderilmez. Bu okuma resmî onay yerine geçmez.
     </Typography>
@@ -88,12 +117,12 @@ function ReadForm(props: Props) {
       <TextField fullWidth label="Test paket kimliği" value={packageId} disabled={busy}
         slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off' } }}
         error={!!packageId && !valid} helperText="Test mağazasındaki 64 karakterlik kimliği girin. Yalnızca A–Z, a–z ve 0–9 kullanın."
-        onChange={e => { setPackageId(e.target.value); setResult(null); setFailed(false); }} />
+        onChange={e => { setPackageId(e.target.value); setResult(null); setError(''); }} />
       <Button type="submit" variant="outlined" disabled={!valid || busy} sx={{ flexShrink: 0, minHeight: 48 }}>
         {busy ? 'Okunuyor…' : 'Test paketini oku'}
       </Button>
     </Stack>
-    {failed && <Alert severity="warning">Test paketi doğrulanamadı. Kanalı ve paket kimliğini kontrol edip kanal listesini yenileyin.</Alert>}
+    {error && <Alert severity="warning">{error}</Alert>}
     {result && <Box role="status" sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5 }}>
       <Typography fontWeight={700}>Test paketi · {statuses[result.status]}</Typography>
       <Typography variant="body2">{result.units} adet · {fmtMoney(result.total)}</Typography>

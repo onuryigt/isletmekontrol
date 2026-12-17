@@ -157,3 +157,22 @@ describe('Entegrasyon test merkezi', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('Test bağlantısı durumu', () => {
+  it('yerel kontrollerden önce de mağaza eşleştirme gereksinimini bildirir', async () => {
+    const row = { ...initial, tgoAccess: 'UNBOUND', tgoConfigured: false };
+    api.get.mockResolvedValue(report(row));
+    setup();
+    expect(await screen.findByText(/test mağazası bağlanmamış/)).toBeVisible();
+    expect(screen.queryByText('Test paketini oku')).toBeNull();
+    fireEvent.click(button(/Migros Yemek/));
+    expect(screen.queryByText(/test mağazası bağlanmamış/)).toBeNull();
+  });
+  it('eski yerel kontrolleri geçen kanalda hazır bağlantıyla sorguya izin vermez', async () => {
+    const row = { ...local, tgoAccess: 'READY', tgoConfigured: true };
+    api.get.mockResolvedValue(report(row));
+    setup();
+    expect(await screen.findByText(/Mağaza erişimi henüz doğrulanmadı/)).toBeVisible();
+    expect(screen.queryByText('Test paketini oku')).toBeNull();
+  });
+});

@@ -34,6 +34,49 @@ describe('TGO test mağazası',()=>{
     {testPackage:null},{totalPrice:0}])('yanlış kaydı engeller %j',async patch=>{
     await expect(readTgoStage(scope,dto,env,async()=>Response.json({...sample,...patch}))).rejects.toThrow(BadGatewayException);
   });
+  it.each([
+    [401, 'TGO_AUTH'], [403, 'TGO_AUTH'], [404, 'TGO_NOT_FOUND'], [429, 'TGO_LIMIT'],
+    [408, 'TGO_UNAVAILABLE'], [500, 'TGO_UNAVAILABLE'], [503, 'TGO_UNAVAILABLE'],
+    [504, 'TGO_UNAVAILABLE'], [400, 'TGO_MISMATCH'], [302, 'TGO_MISMATCH'],
+  ] as const)('HTTP %i için güvenli %s hatası döndürür', async (status, code) => {
+    const request = jest.fn(async () => Response.json({ error: 'private-error', token: config.secret }, { status }));
+    const error = await readTgoStage(scope, dto, env, request).catch(e => e);
+    expect(error).toBeInstanceOf(BadGatewayException);
+    expect(error.getStatus()).toBe(502);
+    expect(error.getResponse()).toEqual({ code, message: expect.stringMatching(/^Test paketi doğrulanamadı/) });
+    for (const secret of ['private-error', config.secret, config.key, config.executor, dto.packageId]) {
+      expect(JSON.stringify(error)).not.toContain(secret);
+    }
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('bağlantı, zaman aşımı ve akış kesintisini içerik hatasından ayırır', async () => {
+    const interrupted = () => new Response(new ReadableStream({
+      start(controller) { controller.error(new Error('private-stream')); },
+    }), { headers: { 'Content-Type': 'application/json' } });
+    for (const request of [
+      async () => { throw new TypeError('private-network'); },
+      async () => { throw new DOMException('private-timeout', 'TimeoutError'); },
+      async () => interrupted(),
+    ]) {
+      const error = await readTgoStage(scope, dto, env, request).catch(e => e);
+      expect(error).toMatchObject({ status: 502, response: { code: 'TGO_UNAVAILABLE' } });
+      expect(JSON.stringify(error)).not.toContain('private');
+    }
+  });
+
+  it('HTTP 200 yanlış kapsam, tür, boyut ve bozuk içeriği TGO_MISMATCH olarak bildirir', async () => {
+    for (const response of [
+      Response.json({ ...sample, storeId: 999 }), Response.json({ ...sample, testPackage: false }),
+      Response.json({ ...sample, note: 'x'.repeat(530000) }), new Response('private-text'),
+      new Response('{private-json', { headers: { 'Content-Type': 'application/json' } }),
+    ]) {
+      const error = await readTgoStage(scope, dto, env, async () => response).catch(e => e);
+      expect(error).toMatchObject({ status: 502, response: { code: 'TGO_MISMATCH' } });
+      expect(JSON.stringify(error)).not.toContain('private');
+    }
+  });
+
   it('bozuk veya büyük yanıtı ve yönlendirmeyi sızdırmaz',async()=>{
     for(const request of [async()=>Response.json({secret:'private'},{status:403}),async()=>Response.redirect('https://example.invalid'),
       async()=>Response.json({...sample,note:'a'.repeat(530000)}),async()=>{throw Error('private');}]) {

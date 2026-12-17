@@ -95,3 +95,49 @@ describe('Trendyol Go test mağazası', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     });
 });
+
+describe('Test mağazası erişim tanısı', () => {
+  it.each([
+    ['LOCAL_ONLY', 'ayrı bir test ortamı'],
+    ['DISABLED', 'paket okuma özelliğini açmasını'],
+    ['INVALID', 'yetki bilgilerini düzeltmesini'],
+    ['UNBOUND', 'bu şubeye bağlamasını'],
+    ['CONFLICT', 'yinelenen eşleştirmeleri kaldırmasını'],
+  ] as const)('%s durumunda sonraki adımı gösterir ve okuma açmaz', (access, hint) => {
+    render(<TgoStage {...props} access={access} />);
+    expect(document.body).toHaveTextContent(hint);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('hazır yapılandırmada erişim iddiasında bulunmaz, yerel kontrolleri atlamaz', async () => {
+    const ui = render(<TgoStage {...props} access="READY" localPassed={false} />);
+    expect(screen.getByText(/tüm yerel kontrolleri geçin/)).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    ui.rerender(<TgoStage {...props} access="READY" localPassed />);
+    expect(screen.getByText(/Mağaza erişimi henüz doğrulanmadı/)).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+    submit();
+    await screen.findByRole('status');
+    expect(screen.queryByText(/henüz doğrulanmadı/)).toBeNull();
+  });
+
+  it.each([
+    ['TGO_AUTH', 'IP iznini'],
+    ['TGO_NOT_FOUND', 'Test paketi bulunamadı'],
+    ['TGO_LIMIT', 'Sorgu sınırına ulaşıldı'],
+    ['TGO_UNAVAILABLE', 'Test hizmetine ulaşılamadı'],
+    ['TGO_MISMATCH', 'beklenen kayıtla uyuşmuyor'],
+    ['constructor', 'Test paketi doğrulanamadı'],
+    ['private-provider-data', 'Test paketi doğrulanamadı'],
+  ])('%s için yalnız güvenli hata metnini sunar', async (code, hint) => {
+    post.mockRejectedValue({ code, message: 'private-provider-data ' + packageId });
+    render(<TgoStage {...props} access="READY" />);
+    submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent(hint);
+    expect(document.body).not.toHaveTextContent(packageId);
+    expect(document.body).not.toHaveTextContent('private-provider-data');
+    fill('a');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
