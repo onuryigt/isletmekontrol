@@ -37,6 +37,10 @@ import { KITCHEN_CONTROLLERS, KITCHEN_PROVIDERS } from './kitchen/kitchen.parts'
 import { PRINTING_CONTROLLERS, PRINTING_PROVIDERS } from './printing/printing.parts';
 import { RECEIPTS_CONTROLLERS, RECEIPTS_PROVIDERS } from './printing/receipts.parts';
 
+import { OnboardingAiController } from './onboarding/ai.controller';
+import { OnboardingApplyController } from './onboarding/apply.controller';
+import { OnboardingLinkController } from './onboarding/link.controller';
+import { LegacyCustomersController } from './delivery/legacy.controller';
 import { DeliveryAdminController, DeliveryTerminalController } from './delivery/delivery.controller';
 import { OrdersService } from './delivery/orders.service';
 import { DeliveryDrivers } from './delivery/drivers';
@@ -52,7 +56,7 @@ import { PosStockOutAdminService } from './stock-out-admin.service';
 import { PosOfflineController } from './offline.controller';
 import { PosOfflineService } from './offline.service';
 
-export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController, PosOfflineController];
+export const POS_CONTROLLERS = [ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, OnboardingAiController, OnboardingApplyController, OnboardingLinkController, LegacyCustomersController, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController, PosOfflineController];
 export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, QrService, PosReceiptsService, PosDailyLimitsService, PosStockOutAdminService, PosCatalogD1bService, PosOptionRecipesService, PosPanelTicketsService, PosPaymentReportsService, PosOfflineService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
 
 // POS-5: cari hesap, sadakatle ödeme ve personel puanı (satış ekranı, personel telefonu, panel, raporlar).

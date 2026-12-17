@@ -5,6 +5,7 @@ import type { Tx } from '../../db/prisma.service';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
+import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope } from './drivers';
@@ -79,10 +80,18 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
         throw new BadRequestException('Her dış ürün kodunu bir kez girin.');
       }
       rest.mappings = dto.mappings.map(m => ({ ...m, code: m.code.trim() }));
-      const secret = key ? sealConnectionSecret(connectionId(s, dto.platform), key) : cfg.platforms[dto.platform]?.secret;
+      const driver = bridgeMode() && marketplaces.includes(dto.platform) ? 'bridge' as const : undefined;
+      const old = cfg.platforms[dto.platform];
+      if (old && !CARRIERS.includes(dto.platform) &&
+          (old.remoteBranch !== dto.remoteBranch || old.driver !== driver) &&
+          await tx.posDelivery.findFirst({ where: { branchId: s.branchId, channel: dto.platform, completedAt: null }, select: { id: true } })) {
+        throw new ConflictException('Bağlantıyı değiştirmeden önce açık platform siparişlerini tamamlayın.');
+      }
+      const secret = key ? sealConnectionSecret(connectionId(s, dto.platform) + (driver ? ':bridge' : ''), key)
+        : old?.driver === driver ? old?.secret : undefined;
       if (!secret || !dto.remoteBranch.trim()) throw new BadRequestException('Bağlantı anahtarı ve şube kodu gerekli.');
       if (dto.platform !== 'MAXIJETT' && ![10, 15, 20, 30].includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
-      const connection = { ...rest, secret };
+      const connection = { ...rest, driver, secret };
       if (dto.enabled && !await drivers.provider(s, connection).test()) throw new BadRequestException('Anahtarı ve şube kodunu kontrol edin.');
       cfg.platforms[dto.platform] = connection;
     } else {

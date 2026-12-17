@@ -7,7 +7,8 @@ import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
 import { PosTicketsService } from '../tickets.service';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
-import { DeliveryDrivers, localReasons } from './drivers';
+import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
+import { DeliveryDrivers, localReasons, RemoteOrder } from './drivers';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
@@ -17,6 +18,8 @@ const missing = () => new NotFoundException('Sipariş bulunamadı.');
 export const event = (ctx: StaffCtx, action: string, at: Date) => ({ action, at: at.toISOString(), by: ctx.staffName });
 export function allowedReasons(drivers: DeliveryDrivers, s: BranchScope, cfg: Settings, d: PosDelivery) {
   const provider = cfg.platforms[d.channel];
+  if (provider?.driver === 'bridge') return bridgeReasons;
+  if (bridgeMode()) return localReasons;
   return provider ? drivers.platform(s, provider).reasons() : localReasons;
 }
 export const manager = (ctx: StaffCtx) => ctx.access.coversBranch('POS_MANAGE', { id: ctx.branchId, businessId: ctx.businessId });
@@ -25,7 +28,26 @@ export const manager = (ctx: StaffCtx) => ctx.access.coversBranch('POS_MANAGE', 
 export class OrdersService {
   constructor(private db: PrismaService, private tickets: PosTicketsService, private catalog: PosCatalogService, private drivers: DeliveryDrivers) { }
 
-  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto) {
+  async sync(tx: Tx, ctx: StaffCtx, platform: string) {
+    if (!bridgeMode() || !marketplaces.includes(platform)) throw new BadRequestException('Platform köprüsü etkin değil.');
+    const cfg = (await settings(tx, ctx)).platforms[platform];
+    if (!cfg?.enabled || cfg.driver !== 'bridge') throw new ConflictException('Platform bu şubede kapalı.');
+    const orders = await this.drivers.platform(ctx, cfg).pullOrders();
+    // Avoid holding the branch write lock over the network read. Reject stale credentials/mappings.
+    const current = (await settings(tx, ctx, true)).platforms[platform];
+    if (JSON.stringify(current) !== JSON.stringify(cfg)) throw new ConflictException('Platform ayarları değişti. Yeniden alın.');
+    const known = await tx.posExternalOrder.findMany({
+      where: { branchId: ctx.branchId, platform, externalId: { in: orders.map(r => r.externalId) } },
+      select: { externalId: true },
+    });
+    const fresh = orders.filter(o => !known.some(row => row.externalId === o.externalId));
+    // Never confirm several remote orders inside a single transaction.
+    const batch = current.autoAccept ? fresh.slice(0, 1) : fresh;
+    for (const remote of batch) await this.create(tx, ctx, remote.order, remote);
+    return { imported: batch.length, duplicates: known.length };
+  }
+
+  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder) {
     const { accountId, branchId, businessId } = ctx;
     const cfg = await settings(tx, ctx, true);
     const now = new Date();
@@ -35,7 +57,7 @@ export class OrdersService {
     let external: { platform: string; externalId: string; raw: Prisma.InputJsonValue } | null = null;
     if ('platform' in input) {
       if (!connection?.enabled) throw new ConflictException('Platform bu şubede kapalı.');
-      const [remote] = await this.drivers.platform(ctx, connection).pullOrders(input);
+      const remote = received ?? (await this.drivers.platform(ctx, connection).pullOrders(input))[0];
       if (!remote?.externalId) throw new BadRequestException('Dış sipariş numarası gerekli.');
       const prev = await tx.posExternalOrder.findFirst({ where: { branchId, platform: input.platform, externalId: remote.externalId } });
       if (prev) return { id: prev.deliveryId, duplicate: true };
@@ -57,6 +79,7 @@ export class OrdersService {
     if (!platform && dto.promisedLocal && !cfg.branch.scheduledOrders) throw new ForbiddenException('İleri tarihli sipariş kapalı.');
     const promised = promisedAt(dto.promisedLocal, ctx.timezone, now);
     const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null);
+    if (received && ticket.total !== received.total) throw new ConflictException('Platform ile kasa toplamı farklı. Kanal fiyatlarını ve indirimleri kontrol edin.');
     if (ticket.total < cfg.branch.minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında.');
     const cost = await this.catalog.deliveryCost(tx, businessId, ticket.id);
     const d = await tx.posDelivery.create({
@@ -124,13 +147,11 @@ export class OrdersService {
         courierReceipt = await cancelCourier(d, courier, previous.reference);
       }
     }
-    if (action === 'approve') {
-      const minutes = preparation(dto.minutes, d.courier, cfg.branch.requireMinutes, connection?.minutes ?? 15);
+    const minutes = action === 'approve' ? preparation(dto.minutes, d.courier, cfg.branch.requireMinutes, connection?.minutes ?? 15) : null;
+    if (minutes !== null) {
       const due = kitchenTime(d.promisedAt, minutes, now);
       Object.assign(change, { acceptedAt: now, kitchenDue: due, promisedAt: d.promisedAt ?? new Date(+now + minutes * 60000) });
-      await platform?.accept(externalId, minutes);
-    } else if (action === 'reject') await platform?.reject(externalId, reason);
-    else await platform?.updateStatus(externalId, action, reason);
+    }
     if (action === 'call' && !courier) {
       const shift = dto.shiftId && await tx.posCourierShift.findFirst({ where: { id: dto.shiftId, branchId, closedAt: null } });
       if (!shift || !cfg.branch.couriers.includes(shift.membershipId) || !(await staffList(tx, ctx)).some(m => m.membershipId === shift.membershipId)) throw new BadRequestException('Açık bir kurye vardiyası seçin.');
@@ -140,6 +161,7 @@ export class OrdersService {
       if (platform) {
         const lines = d.ticket.lines.filter(l => l.asSaleLine && !l.removedAt).map(l => ({ taxRateBp: l.taxRateBp, total: l.total }));
         if (!await this.drivers.fiscal.issue(id, lines)) {
+          if (bridgeMode()) throw new ConflictException('Mali fiş doğrulanmadı. ÖKC bağlantısını kontrol edin.');
           throw new ConflictException({ statusCode: 409, code: 'POS_DELIVERY_RECEIPT', message: 'Deneme fişi hazırlanamadı. Ürünlerin KDV bilgilerini kontrol edin.' });
         }
       }
@@ -152,6 +174,10 @@ export class OrdersService {
     change.timeline = timeline(action);
     await tx.posDelivery.update({ where: { branchId, id }, data: change });
     if (action === 'approve') await dispatch(tx, ctx, id, now, this.drivers);
+    // No remote transition before local validations, kitchen dispatch and fiscal checks.
+    if (minutes !== null) await platform?.accept(externalId, minutes);
+    else if (action === 'reject') await platform?.reject(externalId, reason);
+    else await platform?.updateStatus(externalId, action, reason);
     return { id, status, courierReceipt };
   }
 

@@ -9,14 +9,19 @@ import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { storedCart } from '../qr/cart';
 import { menuLinks } from '../qr/menu';
+import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
 import { PAYMENTS, PROVIDERS } from './delivery.dto';
-import { connectionId, DeliveryDrivers } from './drivers';
+import { connectionId, DeliveryDrivers, deliveryDemoEnabled, type Connection } from './drivers';
 import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { LABELS, nextActions, timing } from './workflow';
+
+function compatible(c: Connection) {
+  return c.driver === 'bridge' ? bridgeMode() && marketplaces.includes(c.platform) : deliveryDemoEnabled();
+}
 
 const mean = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -83,10 +88,12 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   });
   const platforms = PROVIDERS.map(platform => {
     const c = cfg.platforms[platform];
-    return { platform, state: !c ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED' };
+    return { platform, state: !c || !compatible(c) ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED' };
   });
   const staff = (await staffList(tx, s)).filter(m => cfg.branch.couriers.includes(m.membershipId) && (!mine || m.membershipId === ctx?.membershipId));
   const base = {
+    bridgeMode: bridgeMode(),
+    bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
   };
@@ -173,7 +180,7 @@ export async function panel(tx: Tx, s: BranchScope) {
     const c = cfg.platforms[platform];
     const { secret, ...safe } = c ?? {};
     return {
-      ...safe, platform, configured: !!secret, last: last.find(r => r.platform === platform)?._max.createdAt,
+      ...safe, platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
       unmatched: items.filter(i => !c?.mappings.some(m => m.itemId === i.id)).length
     };
   });
@@ -181,7 +188,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   const receivers = [];
   for (const t of terminals) if ((await terminalSettings(tx, t.id)).settings.waiterCalls) receivers.push(t.name);
   return {
-    branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };

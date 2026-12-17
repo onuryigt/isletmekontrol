@@ -35,6 +35,7 @@ import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosSettings } from '../../../lib
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
+import { LegacyCustomers } from './LegacyCustomers';
 import { SettingsEditor } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 
@@ -70,6 +71,7 @@ export function PosSettingsPage() {
               <BusinessSettings key={data.business.id} data={data} onDirtyChange={setDirty} />
               {data.offline && <OfflineCard key={`off-${data.business.id}`} data={data} offline={data.offline} />}
               <Profiles data={data} />
+              <LegacyCustomers branches={units.branches.filter(b => b.businessId === businessId)} />
             </Stack>
           )}
         </>

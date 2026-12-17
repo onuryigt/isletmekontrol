@@ -19,7 +19,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const [op] = useState(newOpId);
   const [customer, setCustomer] = useState<{ id: string; name: string; addressId?: string; address?: string }>();
   const [type, setType] = useState('DELIVERY');
-  const [platform, setPlatform] = useState(!remote && b.branch.phone ? '' : b.platforms.find(p => p.state === 'OPEN' && !carriers[p.platform])?.platform ?? '');
+  const [platform, setPlatform] = useState(b.bridgeMode || (!remote && b.branch.phone) ? '' : b.platforms.find(p => p.state === 'OPEN' && !carriers[p.platform])?.platform ?? '');
   const [courier, setCourier] = useState(platform ? 'PLATFORM' : 'OWN');
   const [pay, setPay] = useState('CASH');
   const [cart, setCart] = useState<Line[]>([]);
@@ -70,7 +70,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const counts = new Map<string, number>();
   for (const line of cart) counts.set(line.menuItemId, (counts.get(line.menuItemId) ?? 0) + line.quantity);
   const active = b.platforms.filter(p => p.state === 'OPEN').map(p => p.platform);
-  const sources = active.filter(p => !carriers[p]);
+  const sources = b.bridgeMode ? [] : active.filter(p => !carriers[p]);
   const choices = ['OWN', ...(platform ? ['PLATFORM'] : []), ...active.filter(p => carriers[p])];
   const sourceAvailable = platform ? sources.includes(platform) : b.branch.phone;
   const courierAvailable = type !== 'DELIVERY' || choices.includes(courier);

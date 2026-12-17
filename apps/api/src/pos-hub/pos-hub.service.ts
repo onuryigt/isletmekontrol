@@ -342,6 +342,20 @@ export class PosHubService {
       const b = await tx.branch.findUnique({ where: { id: dto.branchId }, select: { businessId: true, archivedAt: true, business: { select: { archivedAt: true } } } });
       if (!b || b.businessId !== dto.businessId || b.business.archivedAt) throw new BadRequestException('Şube bu işletmeye ait değil.');
       if (b.archivedAt) throw new BadRequestException('Arşivlenmiş şubeye kasa bağlanamaz.');
+      if (adapter.key === 'GOPOS') {
+        // Fiş tekilliği kaynak bazında. Aynı şubeyi çakışan iki kaynakla saymayalım.
+        const lock = access.accountId + ':gopos:' + config.storeGoId;
+        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`);
+        const previous = await tx.salesSource.findMany({
+          where: { accountId: access.accountId, adapter: 'GOPOS', config: { path: ['storeGoId'], equals: config.storeGoId } },
+          select: { config: true },
+        });
+        for (const row of previous) {
+          const range = row.config as Record<string, string>;
+          if (range.startDate <= config.endDate && range.endDate >= config.startDate)
+            throw new BadRequestException('Bu GoPOS şubesi için tarih aralığı mevcut aktarımla çakışıyor. Mevcut kaynaktan devam edin.');
+        }
+      }
       const id = randomUUID();
       let secretEnc: string;
       try {
@@ -362,7 +376,7 @@ export class PosHubService {
           secretEnc,
           syncEveryMinutes: dto.syncEveryMinutes ?? 15,
           nextSyncAt: new Date(),
-          staleAfterMinutes: DEFAULT_PULL_STALE_MINUTES,
+          staleAfterMinutes: adapter.key === 'GOPOS' ? null : DEFAULT_PULL_STALE_MINUTES,
         },
       });
       await audit(tx, access, { action: 'pos.connection_created', entityType: 'SALES_SOURCE', entityId: id, meta: { name: source.name, adapter: adapter.key } });
@@ -414,6 +428,8 @@ export class PosHubService {
           previous = null;
         }
         try {
+          if (dto.config !== undefined && s.adapter === 'GOPOS')
+            throw new BadRequestException('Aktarım başladıktan sonra GoPOS şubesi veya tarih aralığı değiştirilemez.');
           if (dto.config !== undefined) {
             const prevConfig = (s.config ?? {}) as Record<string, unknown>;
             data.config = adapter.parseConfig({ ...prevConfig, ...dto.config }) as unknown as Prisma.InputJsonValue;

@@ -8,11 +8,13 @@ export interface Customer {
 }
 export type Staff = { membershipId: string; name: string };
 export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[] };
-export type Platform = { platform: string; configured: boolean; last: string | null; unmatched: number; enabled: boolean; autoAccept: boolean; minutes: number; alertMinutes: number; remoteBranch: string; commissionBp: number; mappings: { code: string; itemId: string }[] };
+export type Platform = { driver?: 'bridge'; platform: string; configured: boolean; last: string | null; unmatched: number; enabled: boolean; autoAccept: boolean; minutes: number; alertMinutes: number; remoteBranch: string; commissionBp: number; mappings: { code: string; itemId: string }[] };
 export type Product = { id: string; name: string; imageUrl?: string };
 export type QrProduct = { tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string };
 export type Style = { kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; social: string; reviews: string; logo: string; cover: string };
+export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
+  bridgeMode?: boolean;
   labels: Record<string, string>; branch: Branch; qr: Style & { products: QrProduct[] }; receivers: string[]; staff: Staff[];
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
   targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
@@ -28,6 +30,8 @@ export type Order = {
   lines: { name: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
 };
 export interface Board {
+  bridgeMode?: boolean;
+  bridgePlatforms?: string[];
   demoSettings?: { simulateCalls: boolean };
   labels: Record<string, string>; counts: Record<string, number>; orders: Order[]; couriers: Shift[]; staff: Staff[];
   platforms: { platform: string; state: string }[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;

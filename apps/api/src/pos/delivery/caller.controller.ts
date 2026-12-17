@@ -140,6 +140,23 @@ export class CallerController {
     });
   }
 
+  // Pairing can be verified before assigning Android's sole call-screening role.
+  @Get('status')
+  @Header('Cache-Control', 'no-store')
+  @RateLimit({ name: 'caller-status', limit: 30, windowSec: 60, by: ['ip'] })
+  async status(@Headers('authorization') auth: string) {
+    const tokenHash = tokenDigest(auth);
+    const s = await this.resolve(tokenHash, false);
+    return this.db.run(s, async tx => {
+      const branchName = await this.active(tx, s);
+      const device = await tx.posCallerDevice.findFirst({
+        where: { ...s, tokenHash, revokedAt: null }, select: { id: true },
+      });
+      if (!device) throw invalid();
+      return { deviceId: device.id, branchName };
+    });
+  }
+
   @Post('events')
   @RateLimit({ name: 'caller-events', limit: 120, windowSec: 60, by: ['ip'] })
   async event(@Headers('authorization') auth: string, @Body() dto: CallDto) {

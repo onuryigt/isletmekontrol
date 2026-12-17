@@ -421,4 +421,52 @@ describe('kasa bağlantı merkezi', () => {
       await api(A).put('/modules/SALES').send({ enabled: true }).expect(200);
     }
   });
+
+  it('GoPOS tek gün aktarımı şube ve tarih çakışmasını engeller, satış bir kez yazılır ve çekme durur', async () => {
+    await api(A).put('/modules/POS_HUB').send({ enabled: true }).expect(200);
+    const previous = sync.fetchImpl;
+    const config = { storeGoId: 'demo-branch', startDate: dayStr, endDate: dayStr };
+    const draft = { businessId: A.businessId, branchId: kadikoyId, adapter: 'GOPOS', config, secret: { apiKey: 'synthetic-gopos-token' } };
+    const names = ['pos.get-orders-by-date', 'paymenttype.getall', 'tax.get-all'];
+    const fetchMock = jest.fn(async (_url: unknown, opts?: RequestInit) => {
+      if (opts?.body === '[]') return Response.json({ success: true, catalog: names.map(name => ({ name })) });
+      return Response.json({
+        success: true, storeGoId: config.storeGoId,
+        results: {
+          [names[0]]: [{
+            id: 51, closedAt: at(10), status: 'PAID', total: '149.50',
+            items: [{ name: 'Pide', quantity: 1, unitPrice: 149.5, total: 149.5, taxId: 1 }],
+            payments: [{ paymentTypeId: 2, amount: 149.5 }],
+          }],
+          [names[1]]: [{ id: 2, name: 'Nakit' }],
+          [names[2]]: [{ id: 1, name: 'KDV10', ratePercent: 10 }],
+        },
+      });
+    });
+    sync.fetchImpl = fetchMock;
+    try {
+      const preview = await api(A).post('/pos-hub/connections/test').send(draft).expect(200);
+      expect(preview.body.message).toContain('149.50 TL');
+      const created = await api(A).post('/pos-hub/connections').send({ ...draft, name: 'GoPOS deneme' }).expect(201);
+      const id = created.body.id;
+      await api(A).post('/pos-hub/connections').send({
+        ...draft, name: 'Çakışan aralık', config: { ...config, startDate: new Date(+base - DAY).toISOString().slice(0, 10) },
+      }).expect(400);
+      await api(A).patch(`/pos-hub/sources/${id}`).send({ config: { storeGoId: 'changed' } }).expect(400);
+      const first = await api(A).post(`/pos-hub/sources/${id}/sync`).expect(200);
+      expect(first.body).toMatchObject({ status: 'OK', created: 1, done: true });
+      expect(await sync.syncSource(A.accountId, id)).toMatchObject({ status: 'SKIPPED' });
+      const replay = await api(A).post(`/pos-hub/sources/${id}/sync`).expect(200);
+      expect(replay.body).toMatchObject({ status: 'OK', created: 0, done: true, requests: 0 });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      const source = await db.query('SELECT sync_state, next_sync_at FROM sales_sources WHERE id = $1', [id]);
+      expect(source.rows[0]).toMatchObject({ next_sync_at: null, sync_state: { paused: true, adapter: { complete: true } } });
+      const stored = await db.query(
+        'SELECT s.total, s.branch_id, i.name, i.tax_rate_bp, p.method, p.amount FROM sales s ' +
+        'JOIN sale_items i ON i.sale_id = s.id JOIN sale_payments p ON p.sale_id = s.id WHERE s.source_id = $1', [id]);
+      expect(stored.rows).toEqual([{ total: 14950, branch_id: kadikoyId, name: 'Pide', tax_rate_bp: 1000, method: 'CASH', amount: 14950 }]);
+    } finally {
+      sync.fetchImpl = previous;
+    }
+  });
 });

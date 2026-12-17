@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
-import { carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
+import { bridgeChannels, carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
 
 export type SettingsProps = { p: Panel; save: (path: string, body: unknown) => Promise<void> };
 const checked = (f: FormData, k: string) => f.has(k);
@@ -52,9 +52,12 @@ export function BranchSettings({ p, save }: SettingsProps) {
 export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; api: Client }) {
   const [test, setTest] = useState('');
   const carrier = !!carriers[c.platform];
+  const usesBridge = p.bridgeMode && bridgeChannels.includes(c.platform);
+  const configured = c.configured && (c.driver === 'bridge') === !!usesBridge;
+  const enabled = configured && !!c.enabled;
   const [mappings, setMappings] = useState(c.mappings ?? []);
-  const stateLabel = c.enabled ? (carrier ? 'Servis açık' : 'Sipariş alımı açık') : c.configured ? 'Bağlı, kapalı' : 'Kurulum gerekli';
-  const stateClass = !c.configured ? 'NONE' : c.enabled ? 'OPEN' : 'CLOSED';
+  const stateLabel = enabled ? (carrier ? 'Servis açık' : 'Sipariş alımı açık') : configured ? 'Bağlı, kapalı' : 'Kurulum gerekli';
+  const stateClass = !configured ? 'NONE' : enabled ? 'OPEN' : 'CLOSED';
   return <details className="card p7-admin__connection">
     <summary className="p7-admin__connection-summary">
       <span className={'p7-admin__state dot ' + stateClass}>{stateLabel}</span>
@@ -66,14 +69,15 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
       platform: c.platform, remoteBranch: field(f, 'branch'), key: field(f, 'key') || undefined, enabled: checked(f, 'enabled'),
       autoAccept: checked(f, 'auto'), minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp'), mappings,
     }))}>
-      <p className="hint">{carrier ? (c.configured ? 'Şubenizin kurye bağlantısını yönetin.' : 'Kurye çağırabilmek için bağlantı bilgilerini kaydedin.') : c.configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
+      {usesBridge && <p className="hint">Her ürünü platform koduyla eşleştirin. Otomatik kabul açıksa siparişler siz onaylamadan aracı servise bildirilir.</p>}
+      <p className="hint">{carrier ? (configured ? 'Şubenizin kurye bağlantısını yönetin.' : 'Kurye çağırabilmek için bağlantı bilgilerini kaydedin.') : configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
       <div className="grid p7-admin__toggles">
-        <Check name="enabled" label={carrier ? 'Kurye servisini kullan' : 'Bu kanaldan sipariş al'} value={!!c.enabled} />
-        {!carrier && <Check name="auto" label="Otomatik kabul" value={!!c.autoAccept} />}
+        <Check name="enabled" label={carrier ? 'Kurye servisini kullan' : 'Bu kanaldan sipariş al'} value={enabled} />
+        {!carrier && <Check name="auto" label="Otomatik kabul" value={configured && !!c.autoAccept} />}
       </div>
       <div className="grid">
         <label>Platform şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
-        <label>Erişim anahtarı<input type="password" autoComplete="new-password" name="key" required={!c.configured} placeholder={c.configured ? 'Kayıtlı anahtar korunur' : 'Bağlantı anahtarını girin'} /></label>
+        <label>{usesBridge ? 'Aracı servis test anahtarı' : 'Erişim anahtarı'}<input type="password" autoComplete="new-password" name="key" required={!configured} placeholder={configured ? 'Kayıtlı anahtar korunur' : 'Bağlantı anahtarını girin'} /></label>
         <label>Varsayılan hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{(c.platform === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(m => <option key={m}>{m}</option>)}</select></label>
         <label>Yanıt uyarısı (dk)<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
         <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
@@ -89,7 +93,7 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
         <button type="button" onClick={() => setMappings([...mappings, { code: '', itemId: '' }])}>+ Ürün eşlemesi ekle</button>
       </details>}
       <div className="row p7-admin__actions"><button className="go">Ayarları kaydet</button>
-        <button type="button" disabled={!c.configured} onClick={async () => {
+        <button type="button" disabled={!configured} onClick={async () => {
           try { setTest((await api.post<{ ok: boolean }>('/test/' + c.platform, {})).ok ? 'Bağlantı başarılı.' : 'Bağlantı kurulamadı.'); }
           catch (e) { setTest(errorText(e)); }
         }}>Bağlantıyı sına</button><span role="status" aria-live="polite">{test}</span>

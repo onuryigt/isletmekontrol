@@ -71,7 +71,7 @@ public final class Setup extends Activity {
     }
     private void draw() {
         panel.removeAllViews();
-        text("KASA TELEFONU   /   RC9", 13, MINT);
+        text("KASA TELEFONU   /   PİLOT", 13, MINT);
         JSONObject session;
         try { session = Store.session(this); }
         catch (Exception e) {
@@ -134,6 +134,18 @@ public final class Setup extends Activity {
                     draw();
                 });
             }
+            button("Bağlantıyı kontrol et", false, () -> background("Şube kontrol ediliyor…", () -> {
+                try {
+                    String branch = Api.status(session);
+                    return "Sunucu bağlantısı doğrulandı. Şube: " + branch + ". Test çağrısı gönderilmedi.";
+                } catch (Api.Failure e) {
+                    if (e.status == 401) return "Eşleme geçersiz. Eski bağlantıyı kaldırıp tekrar eşleyin.";
+                    if (e.status == 403) return "Şube veya telefon siparişleri kapalı. Paneli kontrol edin.";
+                    if (e.status == 404) return "Sunucu bağlantı kontrolünü desteklemiyor. API sürümünü kontrol edin.";
+                    if (e.status == 429) return "Çok sık kontrol edildi. Bir dakika sonra tekrar deneyin.";
+                    throw e;
+                }
+            }, "Bağlantı doğrulanamadı. İnterneti ve sunucu adresini kontrol edin."));
             button("Eşlemeyi kaldır", false, () -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Şube bağlantısı kaldırılsın mı?")
                 .setMessage("Aktarım durur ve bekleyen çağrılar silinir. Android ayarlarından önceki arayan kimliği uygulamanızı yeniden seçebilirsiniz.")

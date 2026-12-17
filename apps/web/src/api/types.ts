@@ -2656,7 +2656,7 @@ export interface PosSyncInfo {
   lastError: string | null;
   failures: number;
   lastRun: { at: string; ok: boolean; created: number; updated: number; dayCloses: number; requests: number; done: boolean; error?: string } | null;
-  config: { baseUrl?: string; restaurantId?: string | null; startFrom?: string | null; maxDetailsPerRun?: number } | null;
+  config: { startDate?: string; endDate?: string; storeGoId?: string; baseUrl?: string; restaurantId?: string | null; startFrom?: string | null; maxDetailsPerRun?: number } | null;
   secretHint: string | null;
 }
 

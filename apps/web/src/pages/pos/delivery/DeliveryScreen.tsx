@@ -11,6 +11,7 @@ import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material
 import { errorCode, approvalRequest, type ApprovalRequest } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
 import { newOpId, type PosApi } from '../posApi';
+import { MarketplaceSync } from './MarketplaceSync';
 import { OrderForm } from './OrderForm';
 import { Detail, useBoard, useRead } from './shared';
 import { actions, carriers, panelPath, type Board, type Inbox, type Order } from './types';
@@ -183,11 +184,12 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
     <FiscalBoundary api={api}>
     {b && <>
       {!courier && <>
+        <MarketplaceSync api={api.delivery} board={b} refresh={refresh} onFatal={onFatal} />
         <ServiceNotices api={api} onFatal={onFatal} phoneBusy={form !== undefined} onPhone={n => { setForm(current => current ?? n); }} />
         {form === undefined && <div className="delivery-actions row">
           {b.branch.phone && <><button className="go" onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>
             {b.demoSettings?.simulateCalls && <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details>}</>}
-          {b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
+          {!b.bridgeMode && b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
         {b.platforms.some(p => p.state !== 'NONE') && <details className="delivery-connections"><summary>Sipariş kanalları <span>{b.platforms.filter(p => p.state === 'OPEN').length}/{b.platforms.filter(p => p.state !== 'NONE').length} açık</span></summary>
         <nav aria-label="Platform bağlantıları">{b.platforms.filter(p => p.state !== 'NONE').map(p => <button key={p.platform} className={'dot ' + p.state} disabled={!b.canManage || p.state === 'NONE'} onClick={() => send('/switch', { platform: p.platform, enabled: p.state !== 'OPEN' })}>
           {b.labels[p.platform]} · {p.state === 'OPEN' ? 'Açık' : p.state === 'CLOSED' ? 'Kapalı' : 'Kurulmadı'}</button>)}

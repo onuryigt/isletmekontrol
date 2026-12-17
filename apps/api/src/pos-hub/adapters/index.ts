@@ -1,9 +1,11 @@
+import { goposAdapter } from './gopos';
 import { kardoAdapter } from './kardo';
 import type { PullAdapter } from './types';
 
 /** Çekme adaptörleri. Yeni kasa markası buraya eklenir. */
 export const ADAPTERS: Record<string, PullAdapter<any, any>> = {
   KARDO: kardoAdapter,
+  GOPOS: goposAdapter,
 };
 
 export function getAdapter(key: string | null | undefined): PullAdapter<any, any> | undefined {

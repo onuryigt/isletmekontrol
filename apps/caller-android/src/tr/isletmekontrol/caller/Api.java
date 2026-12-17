@@ -25,6 +25,12 @@ final class Api {
                 .put("branchName", res.getString("branchName"));
     }
 
+    static String status(JSONObject session) throws Exception {
+        JSONObject res = send(session.getString("origin"), "status", session.getString("token"), null);
+        if (!session.getString("deviceId").equals(res.getString("deviceId"))) throw new Failure(400);
+        return res.getString("branchName");
+    }
+
     static void deliver(JSONObject session, JSONObject event) throws Exception {
         String path = event == null ? "revoke" : "events";
         if (!send(session.getString("origin"), path, session.getString("token"),
@@ -37,15 +43,17 @@ final class Api {
         try {
             h.setInstanceFollowRedirects(false);
             h.setUseCaches(false);
-            h.setRequestMethod("POST");
+            h.setRequestMethod(body == null ? "GET" : "POST");
             h.setConnectTimeout(6000);
             h.setReadTimeout(6000);
-            h.setDoOutput(true);
-            h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             if (token != null) h.setRequestProperty("Authorization", "Bearer " + token);
-            byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
-            h.setFixedLengthStreamingMode(data.length);
-            try (OutputStream out = h.getOutputStream()) { out.write(data); }
+            if (body != null) {
+                h.setDoOutput(true);
+                h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+                h.setFixedLengthStreamingMode(data.length);
+                try (OutputStream out = h.getOutputStream()) { out.write(data); }
+            }
             int status = h.getResponseCode();
             if (status < 200 || status >= 300) throw new Failure(status);
             try (InputStream in = h.getInputStream(); ByteArrayOutputStream result = new ByteArrayOutputStream()) {

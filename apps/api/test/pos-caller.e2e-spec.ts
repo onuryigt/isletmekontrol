@@ -17,6 +17,7 @@ describe('Android arayan numara bağlantısı', () => {
 
   const pair = (code: string) => request(app.getHttpServer()).post('/pos/caller/pair').send({ code, deviceName: 'Sipariş telefonu' });
   const device = (token: string, path = 'events') => request(app.getHttpServer()).post('/pos/caller/' + path).set('Authorization', 'Bearer ' + token);
+  const status = (token: string) => request(app.getHttpServer()).get('/pos/caller/status').set('Authorization', 'Bearer ' + token);
   const event = () => ({ eventId: randomUUID(), occurredAt: new Date().toISOString(), phone: '+905000000000' });
 
   it('kod değişir, tek kez kullanılabilir, yönetim ekranında anahtarlar görünmez', async () => {
@@ -29,23 +30,30 @@ describe('Android arayan numara bağlantısı', () => {
     const { token, deviceId, branchName } = attempts.find(r => r.status === 201)!.body;
     expect(branchName).toBeTruthy();
     expect(token).toMatch(/^ipc_/);
+    await status(a.terminal.deviceToken).expect(401);
+    await status(token).expect('Cache-Control', /no-store/).expect(200, { deviceId, branchName });
+    expect((await a.get('/inbox')).body.calls).toEqual([]);
     const list = await a.api.get(a.panel + '/caller').expect(200);
     expect(list.body).toEqual([{ id: deviceId, name: 'Sipariş telefonu', pairedAt: expect.any(String), lastSeenAt: null, expiresAt: null }]);
     await b.save('/caller/' + deviceId + '/revoke', {}, 404);
     await device(token, 'revoke').send({}).expect(201);
+    await status(token).expect(401);
     await device(token).send(event()).expect(401);
   });
 
   it('aynı olayı tekrar gönderince tek şifreli çağrı, başka hesapta görünmez, yanıt sonrası yeniden açılmaz', async () => {
     const invite = (await a.save('/caller/code', {})).body;
     const { token, deviceId } = (await pair(invite.code).expect(201)).body;
-    const body = event();
+    // Pilot phones emit a stable UUIDv8 for repeated callbacks.
+    const body = { ...event(), eventId: '846c2c26-d4cb-883f-9b03-f35f33574400' };
     await device(a.terminal.deviceToken).send(body).expect(401);
     await device(token).send({ ...body, branchId: b.branchId }).expect(400);
     await device(token).send({ ...body, phone: '0000000000' }).expect(400);
     await device(token).send({ ...body, occurredAt: new Date(0).toISOString() }).expect(400);
-    await device(token).send(body).expect(201, { ok: true, duplicate: false });
-    await device(token).send(body).expect(201, { ok: true, duplicate: true });
+    const replies = await Promise.all([device(token).send(body).expect(201), device(token).send(body).expect(201)]);
+    expect(replies.map(r => r.body)).toEqual(expect.arrayContaining([
+      { ok: true, duplicate: false }, { ok: true, duplicate: true },
+    ]));
     expect((await b.get('/inbox')).body.calls).toEqual([]);
     const calls = (await a.get('/inbox')).body.calls;
     expect(calls).toEqual([expect.objectContaining({ phone: '905000000000', kind: 'PHONE' })]);
@@ -56,6 +64,7 @@ describe('Android arayan numara bağlantısı', () => {
     await device(token).send(body).expect(201, { ok: true, duplicate: true });
     expect((await a.get('/inbox')).body.calls).toEqual([]);
     await a.save('/settings', { ...defaults.branch, phone: false });
+    await status(token).expect(403);
     await device(token).send(event()).expect(403);
     await a.save('/caller/code', {}, 403);
     await a.save('/caller/' + deviceId + '/revoke', {});

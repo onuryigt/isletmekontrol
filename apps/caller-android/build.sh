@@ -15,6 +15,6 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 11 -target
 if [[ ! -f build/debug.jks ]]; then
   keytool -genkeypair -alias androiddebugkey -keystore build/debug.jks -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Kasa Telefonu RC Test"
 fi
-"$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --out build/Kasa-Telefonu-RC9.apk "$OUT/aligned.apk"
-"$BT/apksigner" verify --verbose build/Kasa-Telefonu-RC9.apk
-"$BT/aapt2" dump permissions build/Kasa-Telefonu-RC9.apk
+"$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --out build/Kasa-Telefonu-Pilot.apk "$OUT/aligned.apk"
+"$BT/apksigner" verify --verbose build/Kasa-Telefonu-Pilot.apk
+"$BT/aapt2" dump permissions build/Kasa-Telefonu-Pilot.apk

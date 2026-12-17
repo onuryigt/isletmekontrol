@@ -9,7 +9,7 @@ import { CallerDevices } from './CallerDevices';
 import { AddressBook } from './AddressBook';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
-import { panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
+import { bridgeChannels, panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
 import './delivery-admin.css';
 
 const sections = { siparisler: 'Paket siparişler', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
@@ -68,13 +68,17 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
       </div>
       <section className="card stack p7-admin__connections" aria-labelledby="channel-heading">
         <div className="p7-admin__section-head"><div><p className="p7-admin__eyebrow">ENTEGRASYONLAR</p><h2 id="channel-heading">Kanal ve kurye bağlantıları</h2><p className="hint">Bağlantı durumunu görüntüleyin, ürün eşleştirmelerini yönetin ve kurulumu sınayın.</p></div></div>
-        <div className="p7-admin__connection-group"><h3>Sipariş platformları</h3><p className="hint">Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.</p>
-          <div className="p7-admin__connection-grid">{p.platforms.filter(c => !carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
+        <div className="p7-admin__connection-group"><h3>Sipariş platformları</h3>{p.bridgeMode
+            ? <p className="hint">Test ortamında önce şube kodunu, aracı servis anahtarını ve ürün kodlarını kaydedin. Bağlantıyı sınadıktan sonra sipariş alımını açın. Paket servis ekranı açıkken siparişler alınır.</p>
+            : <p className="hint">Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.</p>}
+          <div className="p7-admin__connection-grid">{p.platforms.filter(c => !carriers[c.platform] && (!p.bridgeMode || bridgeChannels.includes(c.platform))).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>
-        <div className="p7-admin__connection-group"><h3>Kurye servisleri</h3><p className="hint">Kendi kuryeniz olmasa da her servisi ayrı açabilirsiniz.</p>
+        {!p.bridgeMode && <div className="p7-admin__connection-group"><h3>Kurye servisleri</h3><p className="hint">Kendi kuryeniz olmasa da her servisi ayrı açabilirsiniz.</p>
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
-        </div>
-        <small className="p7-admin__notice">Deneme sürücüsü kullanılır. Gerçek erişim anahtarlarını bu ortamda kaydetmeyin.</small>
+        </div>}
+        <small className="p7-admin__notice">{p.bridgeMode
+          ? 'Yalnızca test şubesi ve test anahtarı kullanın. Mali fiş ve dış kurye bağlantıları hazır değil.'
+          : 'Deneme sürücüsü kullanılır. Gerçek erişim anahtarlarını bu ortamda kaydetmeyin.'}</small>
       </section>
     </div>}
 

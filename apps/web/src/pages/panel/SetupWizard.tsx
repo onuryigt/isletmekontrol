@@ -43,7 +43,10 @@ import type { CreatedInvitation, OnboardingSavedStep, OnboardingState } from '..
 import { EmailVerifyDialog, EmailVerifyForm } from '../../components/EmailVerification';
 import { errorText } from '../../components/common';
 import { useOnboarding, useRoles } from '../../lib/queries';
-import { useSession } from '../../lib/session';
+import { Link } from 'react-router-dom';
+import { can } from '../../lib/permissions';
+import { POS_PATHS } from '../../lib/posPanel';
+import { useAccess, useSession } from '../../lib/session';
 import { inviteLink } from './PeoplePage';
 
 export const WIZARD_STEPS: { key: OnboardingSavedStep; label: string }[] = [
@@ -222,6 +225,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const onboarding = useOnboarding(open);
+  const { data: access } = useAccess();
   const [step, setStep] = useState<OnboardingSavedStep | 'DONE'>(start ?? 'BUSINESS');
   useEffect(() => {
     if (open) setStep(start ?? onboarding.data?.nextStep ?? 'BUSINESS');
@@ -275,6 +279,11 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
                 ? 'Temel kurulum bitti. Atladığınız adımlara panelden istediğiniz zaman dönebilirsiniz.'
                 : 'Kurulum tamamlandı. İşletmeniz kullanıma hazır.'}
             </Alert>
+            {access?.modules?.POS && can(access, 'POS_MANAGE') && (
+              <Button variant="outlined" component={Link} to={POS_PATHS.catalog + '?kurulum=1'} onClick={onClose}>
+                Fotoğraf veya QR menüyle satış kataloğunu kur
+              </Button>
+            )}
             {!state.emailVerified && (
               <Typography variant="body2" color="text.secondary">
                 E-posta adresinizi doğrulamayı unutmayın; panelin üstündeki uyarıdan kodu girebilirsiniz.

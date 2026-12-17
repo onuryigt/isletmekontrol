@@ -239,3 +239,31 @@ it('yatay iPad’de ürün araması ve müşteri telefonu yalnız bir kasa klavy
     expect(post).not.toHaveBeenCalledWith('/customer', expect.anything());
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('köprü açıkken kasadan yapay sipariş eklenemez ve kurye sipariş çekmez', async () => {
+  const { api, post } = setup(undefined, { ...board, bridgeMode: true, bridgePlatforms: ['GETIR'] });
+  post.mockResolvedValue({ imported: 0 });
+  const view = render(<DeliveryScreen {...props} api={api} courier />);
+  expect(await screen.findByText('Teslimatlarım')).toBeVisible();
+  await screen.findByText('Kurye vardiyaları');
+  expect(post).not.toHaveBeenCalled();
+  view.unmount();
+  render(<DeliveryScreen {...props} api={api} />);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/sync/GETIR', {}));
+  expect(screen.queryByText('Platform siparişi dene')).not.toBeInTheDocument();
+  post.mockResolvedValue([]);
+  fireEvent.click(screen.getByText('Telefon siparişi'));
+  await screen.findByText('Uygun ürün bulunamadı.');
+  expect(screen.queryByLabelText('Kaynak')).not.toBeInTheDocument();
+});
+
+it('deneme anahtarını yeni platform bağlantısında geçerli göstermez', () => {
+  const p = { bridgeMode: true, labels: { GETIR: 'Getir' }, items: [] } as unknown as Panel;
+  const c = { configured: true, platform: 'GETIR', enabled: true, autoAccept: true } as Panel['platforms'][number];
+  render(<Connection p={p} c={c} api={{ get: vi.fn(), post: vi.fn() }} save={vi.fn()} />);
+  expect(screen.getByText('Kurulum gerekli')).toBeVisible();
+  expect(screen.getByText('Bağlantıyı sına')).toBeDisabled();
+  expect(screen.getByLabelText('Aracı servis test anahtarı')).toBeRequired();
+  expect(screen.getByLabelText('Otomatik kabul')).not.toBeChecked();
+  expect(screen.getByLabelText('Bu kanaldan sipariş al')).not.toBeChecked();
+});

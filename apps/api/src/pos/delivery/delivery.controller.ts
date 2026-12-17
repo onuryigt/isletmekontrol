@@ -112,6 +112,10 @@ export class DeliveryTerminalController {
   inbox(@Headers() h: Head) { return this.run(h, inbox, false); }
   @Post('orders')
   create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
+  @Post('sync/:platform')
+  sync(@Headers() h: Head, @Param('platform') platform: string) {
+    return this.run(h, (tx, c) => this.orders.sync(tx, c, platform));
+  }
   @Post('pull')
   pull(@Headers() h: Head, @Body() dto: PullDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
   @Post('switch')

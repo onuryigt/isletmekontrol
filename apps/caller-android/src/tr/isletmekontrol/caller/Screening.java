@@ -25,8 +25,11 @@ public final class Screening extends CallScreeningService {
             if (phone == null) return;
             String epoch = Store.prefs(this).getString("epoch", "");
             if (epoch.isEmpty()) return;
-            UUID id = UUID.randomUUID();
-            long at = System.currentTimeMillis();
+            long createdAt = call.getCreationTimeMillis();
+            long now = System.currentTimeMillis();
+            long at = createdAt > 0 ? createdAt : now;
+            if (!Policy.fresh(now, at)) return;
+            UUID id = Policy.eventId(epoch, phone, createdAt);
             JSONObject event = new JSONObject().put("phone", phone).put("eventId", id.toString())
                 .put("occurredAt", Instant.ofEpochMilli(at).toString());
             Bundle payload = new Bundle();

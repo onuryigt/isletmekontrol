@@ -6,11 +6,12 @@ import { terminalSettings } from '../profiles.service';
 import { CARRIERS, PAYMENTS, PlatformDto, PROVIDERS, PullDto } from './delivery.dto';
 import type { CourierRequest, CourierReceipt, CourierService } from './courier';
 export type { CourierService } from './courier';
+import { MarketplaceBridge, bridgeMode } from './bridge';
 import { LABELS } from './workflow';
 
 export type Scope = { accountId: string; branchId: string };
-export type Connection = Omit<PlatformDto, 'key'> & { secret: string };
-type RemoteOrder = { externalId: string; courier: string; paymentChannel: string; raw: object; order: PullDto };
+export type Connection = Omit<PlatformDto, 'key'> & { secret: string; driver?: 'bridge' };
+export type RemoteOrder = { total?: number; externalId: string; courier: string; paymentChannel: string; raw: object; order: PullDto };
 export interface DeliveryPlatform {
   test(): Promise<boolean>;
   pullOrders(sample?: PullDto): Promise<RemoteOrder[]>;
@@ -130,7 +131,14 @@ export class DeliveryDrivers {
   };
 
   // Gerçek sürücüler yalnız kendi sözleşmesini uygular. Anahtar şube bağlamında açılır.
-  platform(s: Scope, c: Connection): DeliveryPlatform { return this.fake(s, c); }
+  platform(s: Scope, c: Connection): DeliveryPlatform {
+    if (bridgeMode() && c.driver === 'bridge') {
+      const key = openConnectionSecret<string>(connectionId(s, c.platform) + ':bridge', c.secret);
+      return new MarketplaceBridge(c, key);
+    }
+    if (c.driver || bridgeMode()) throw new BadRequestException('Bağlantı sürücüsü değişti. Platform anahtarını yeniden kaydedin.');
+    return this.fake(s, c);
+  }
   courier(s: Scope, c: Connection): CourierService { return this.fake(s, c); }
   provider(s: Scope, c: Connection): DeliveryPlatform | CourierService {
     return CARRIERS.includes(c.platform) ? this.courier(s, c) : this.platform(s, c);

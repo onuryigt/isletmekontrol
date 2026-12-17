@@ -574,3 +574,31 @@ describe('E09 katalog işlemleri', () => {
     await waitFor(() => expect(api.find('PATCH', '/pos/menu/categories/' + CAT)[0].body).toEqual({ parentId: EMPTY }));
   });
 });
+
+it('kurulumda elle fiyat, vergi ve açık onay olmadan ürün kaydetmez', async () => {
+  const user = userEvent.setup();
+  const base = '/pos/onboarding/' + BRANCH_ID;
+  const { api } = renderApp(PATH+'?kurulum=1', { ...signedIn, routes: routes({
+    ['GET '+base+'/ai']: {enabled:false},
+    ['POST '+base+'/apply']: {items:[{id:'p1',name:'Pide',category:'Fırın'}]},
+  })});
+  await user.click(await screen.findByText('Ürünleri elle gir'));
+  const wizard = within(await screen.findByRole('dialog'));
+  const save = wizard.getByRole('button',{name:'1 ürünü kaydet'});
+  expect(save).toBeDisabled();
+  await user.type(wizard.getByLabelText('Ürün adı'), 'Pide');
+  await user.type(wizard.getByLabelText('Kategori'), 'Fırın');
+  await user.type(wizard.getByLabelText('Fiyat (TL)'), '215,50');
+  await user.click(wizard.getByRole('combobox',{name:'KDV'}));
+  await user.click(await screen.findByRole('option',{name:'%10'}));
+  await user.click(wizard.getByRole('checkbox'));
+  expect(save).toBeEnabled();
+  await user.type(wizard.getByLabelText('QR menü açıklaması'), 'Kaşarlı');
+  expect(save).toBeDisabled();
+  await user.click(wizard.getByRole('checkbox'));
+  await user.click(save);
+  expect(await wizard.findByText('Ürün fotoğrafları')).toBeInTheDocument();
+  expect(api.find('POST',base+'/apply')[0].body).toEqual({confirmed:true,items:[{
+    category:'Fırın',name:'Pide',price:21550,description:'Kaşarlı',taxRateBp:1000,
+  }]});
+});

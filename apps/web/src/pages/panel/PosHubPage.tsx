@@ -265,7 +265,11 @@ function SourceCard({
               : ''}
           </Typography>
         )}
-        {s.paused && (
+        {s.adapter === 'GOPOS' && s.sync?.config && (
+          <Typography variant="body2">Geçmiş satışlar · {String(s.sync.config.startDate)} – {String(s.sync.config.endDate)} · {s.salesCount} fiş</Typography>
+        )}
+        {s.paused && s.adapter === 'GOPOS' && <Alert severity="info">{s.pauseReason || 'Aktarım duraklatıldı'}</Alert>}
+        {s.paused && s.adapter !== 'GOPOS' && (
           <Alert severity="info" sx={{ mt: 1.5 }}>
             Kaynak {s.pausedAt ? `${ago(s.pausedAt)} ` : ''}duraklatıldı{s.pauseReason ? `: ${s.pauseReason}` : ''}. Bu sürede gelen gönderimler reddedilir ve olay günlüğüne yazılır;
             yerel ajan veriyi kuyrukta bekletir.
@@ -500,6 +504,9 @@ function ConnectDialog({ adapters, businesses, branches, onClose }: { adapters: 
   const [clientSecret, setClientSecret] = useState('');
   const [restaurantId, setRestaurantId] = useState('');
   const [startFrom, setStartFrom] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [storeGoId, setStoreGoId] = useState('');
+  const history = adapter === 'GOPOS';
   const [every, setEvery] = useState(15);
   const info = adapters.find((a) => a.key === adapter);
 
@@ -510,8 +517,8 @@ function ConnectDialog({ adapters, businesses, branches, onClose }: { adapters: 
   }, [businessId]);
 
   const secret = mode === 'KEY' ? { apiKey: apiKey.trim() } : { clientId: clientId.trim(), clientSecret: clientSecret.trim() };
-  const config = { ...(restaurantId.trim() ? { restaurantId: restaurantId.trim() } : {}), ...(startFrom ? { startFrom } : {}) };
-  const ready = !!adapter && !!businessId && !!branchId && (mode === 'KEY' ? apiKey.trim().length > 0 : clientId.trim().length > 0 && clientSecret.trim().length > 0);
+  const config = history ? { storeGoId: storeGoId.trim(), startDate: startFrom, endDate } : { ...(restaurantId.trim() ? { restaurantId: restaurantId.trim() } : {}), ...(startFrom ? { startFrom } : {}) };
+  const ready = (!history || (!!storeGoId.trim() && !!startFrom && endDate >= startFrom)) && !!adapter && !!businessId && !!branchId && (mode === 'KEY' ? apiKey.trim().length > 0 : clientId.trim().length > 0 && clientSecret.trim().length > 0);
   const test = useAccountMutation<void, { message: string; branches: { id: string; name: string }[] | null }>(
     (a) => a.post('/pos-hub/connections/test', { businessId, branchId, adapter, config, secret }),
     [],
@@ -544,7 +551,10 @@ function ConnectDialog({ adapters, businesses, branches, onClose }: { adapters: 
             </Alert>
           )}
           {adapters.length > 1 && (
-            <TextField select label="Kasa" value={adapter} onChange={(e) => setAdapter(e.target.value)}>
+            <TextField select label="Kasa" value={adapter} disabled={test.isPending || create.isPending} onChange={(e) => {
+              test.reset(); create.reset(); setApiKey(''); setClientId(''); setClientSecret('');
+              setMode('KEY'); setStartFrom(''); setAdapter(e.target.value);
+            }}>
               {adapters.map((a) => (
                 <MenuItem key={a.key} value={a.key}>
                   {a.label}
@@ -552,14 +562,14 @@ function ConnectDialog({ adapters, businesses, branches, onClose }: { adapters: 
               ))}
             </TextField>
           )}
-          <TextField select label="İşletme" value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
+          <TextField select label="İşletme" value={businessId} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setBusinessId(e.target.value); }}>
             {businesses.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={!businessId} helperText="Bu bağlantıdan gelen bütün satışlar bu şubeye yazılır.">
+          <TextField select label="Şube" value={branchId} disabled={!businessId || test.isPending || create.isPending} onChange={(e) => { test.reset(); setBranchId(e.target.value); }} helperText="Bu bağlantıdan gelen bütün satışlar bu şubeye yazılır.">
             {open.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -567,24 +577,35 @@ function ConnectDialog({ adapters, businesses, branches, onClose }: { adapters: 
             ))}
           </TextField>
           <TextField label="Ad (isteğe bağlı)" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
-          <RadioGroup row value={mode} onChange={(e) => setMode(e.target.value as 'KEY' | 'CLIENT')}>
+          {!history && <RadioGroup row value={mode} onChange={(e) => setMode(e.target.value as 'KEY' | 'CLIENT')}>
             <FormControlLabel value="KEY" control={<Radio />} label="Anahtarla bağlan" />
             <FormControlLabel value="CLIENT" control={<Radio />} label="İstemci kimliğiyle bağlan" />
-          </RadioGroup>
+          </RadioGroup>}
           {mode === 'KEY' ? (
-            <TextField label="API anahtarı" value={apiKey} onChange={(e) => setApiKey(e.target.value)} type="password" autoComplete="off" helperText="Kasa panelinizdeki API bölümünden alınır. Şifreli saklanır, bir daha gösterilmez." />
+            <TextField label="API anahtarı" value={apiKey} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setApiKey(e.target.value); }} type="password" autoComplete="off" helperText="Kasa panelinizdeki API bölümünden alınır. Şifreli saklanır, bir daha gösterilmez." />
           ) : (
             <>
               <TextField label="İstemci kimliği" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
               <TextField label="İstemci sırrı" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} type="password" autoComplete="off" />
             </>
           )}
+          {history ? (
+            <>
+              <TextField label="GoPOS şube kimliği (storeGoId)" value={storeGoId} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStoreGoId(e.target.value.trim()); }}
+                helperText="Anahtarın bağlı olduğu şube kontrol edilir. Eşleşmezse satışlar alınmaz." />
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField fullWidth label="İlk gün" type="date" value={startFrom} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStartFrom(e.target.value); }} InputLabelProps={{ shrink: true }} />
+                <TextField fullWidth label="Son gün" type="date" value={endDate} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setEndDate(e.target.value); }} InputLabelProps={{ shrink: true }} inputProps={{ min: startFrom }} />
+              </Stack>
+              <Alert severity="warning">Önce kapanmış tek bir günü aktarın ve gün sonuyla karşılaştırın. İki tarih de dahildir. Satışlar raporlara girer. Yeni sipariş, tahsilat veya mutfak fişi oluşmaz.</Alert>
+            </>
+          ) : <>
           <TextField label="Kasadaki şube kimliği (isteğe bağlı)" value={restaurantId} onChange={(e) => setRestaurantId(e.target.value)} helperText="Kasa hesabınızda birden çok şube varsa bu şubenin kimliği. Bağlantıyı denediğinizde liste görünür." />
           <TextField
             label="Şu tarihten itibaren al (isteğe bağlı)"
             type="date"
             value={startFrom}
-            onChange={(e) => setStartFrom(e.target.value)}
+            disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStartFrom(e.target.value); }}
             InputLabelProps={{ shrink: true }}
             helperText="Boş bırakırsanız son 24 saatten başlar. Geçmişi almak daha çok istek harcar."
           />
@@ -595,15 +616,16 @@ function ConnectDialog({ adapters, businesses, branches, onClose }: { adapters: 
               </MenuItem>
             ))}
           </TextField>
+          </>}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="outlined" onClick={() => test.mutate()} disabled={!ready || test.isPending}>
+        <Button variant="outlined" onClick={() => test.mutate()} disabled={!ready || test.isPending || create.isPending}>
           {test.isPending ? 'Deneniyor…' : 'Bağlantıyı dene'}
         </Button>
-        <Button variant="contained" onClick={() => create.mutate(undefined, { onSuccess: onClose })} disabled={!ready || create.isPending}>
-          Bağla
+        <Button variant="contained" onClick={() => create.mutate(undefined, { onSuccess: onClose })} disabled={!ready || create.isPending || test.isPending || (history && !test.isSuccess)}>
+          {history ? 'Aktarımı başlat' : 'Bağla'}
         </Button>
       </DialogActions>
     </Dialog>

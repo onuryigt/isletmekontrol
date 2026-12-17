@@ -16,6 +16,7 @@ import { currentRequestMeta } from '../db/request-context';
 
 /** Kaydedilen işlemler. Yeni bir hassas işlem eklenince buraya da eklenir. */
 export const AUDIT_ACTIONS = {
+  'pos.customers_imported': 'Önceki kasadan müşteri ve adres kayıtları alındı',
   'account.created': 'Hesap açıldı',
   'demo.seeded': 'Demo verisi yüklendi',
   'account.updated': 'Hesap bilgileri değişti',

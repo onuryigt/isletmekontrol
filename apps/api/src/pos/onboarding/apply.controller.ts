@@ -1,0 +1,104 @@
+import { Body, ConflictException, Controller, ForbiddenException, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsInt, IsObject, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { randomUUID } from 'node:crypto';
+import type { Access } from '../../access/access';
+import { audit } from '../../audit/audit';
+import { CurrentAccess, RequirePermission } from '../../common/decorators';
+import { PrismaService, Tx } from '../../db/prisma.service';
+import { productKeyOf } from '../../sales/normalized';
+import { normKey } from '../../sales/parse';
+import { actorName } from '../../stock/stock-common';
+import { adminScope, saveSettings, settings } from '../delivery/settings';
+
+class ApplyItemDto {
+  @IsString() @Matches(/\S/) @Matches(/^[^\0]*$/) @MaxLength(120) name!: string;
+  @IsString() @Matches(/\S/) @Matches(/^[^\0]*$/) @MaxLength(60) category!: string;
+  @IsString() @Matches(/^[^\0]*$/) @MaxLength(300) description!: string;
+  @IsInt() @Min(0) @Max(100_000_000) price!: number;
+  @IsInt() @Min(0) @Max(10_000) taxRateBp!: number;
+}
+export class ApplyMenuDto {
+  @Equals(true) confirmed!: true;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @IsObject({ each: true })
+  @ValidateNested({ each: true }) @Type(() => ApplyItemDto) items!: ApplyItemDto[];
+}
+
+@Controller('pos/onboarding/:branchId')
+@RequirePermission('POS_MANAGE')
+export class OnboardingApplyController {
+  constructor(private db: PrismaService) {}
+
+  @Post('apply')
+  apply(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string, @Body() dto: ApplyMenuDto) {
+    return this.db.run(access, tx => applyMenu(tx, access, branchId, dto), { timeoutMs: 30000 });
+  }
+}
+
+const key = (s: string) => normKey(s.normalize('NFC'));
+export async function applyMenu(tx: Tx, access: Access, branchId: string, dto: ApplyMenuDto) {
+  const scope = await adminScope(tx, access, branchId);
+  const { accountId, businessId } = scope;
+  if (!access.coversBusiness('POS_MANAGE', businessId)) {
+    throw new ForbiddenException('Menü tüm işletmeye aittir. İşletme düzeyinde katalog yetkisi gerekli.');
+  }
+
+  // A second onboarding wizard in another branch shares this catalog.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-onboarding:' + businessId},0))`;
+  const cfg = await settings(tx, scope, true);
+  const where = { accountId, businessId };
+  const categories = await tx.posMenuCategory.findMany({
+    where, select: { id: true, name: true, archivedAt: true, kind: true, showOnPos: true, productCategoryId: true, sortOrder: true },
+  });
+  const products = await tx.posMenuItem.findMany({ where, select: { productKey: true, name: true, sortOrder: true } });
+  const used = new Set(products.flatMap(p => [p.productKey, productKeyOf(p.name.normalize('NFC'), null)]));
+  const available = new Map<string, { id: string; name: string; productCategoryId: string | null } | null>();
+  let catOrder = 0;
+  for (const category of categories) {
+    catOrder = Math.max(catOrder, category.sortOrder + 1);
+    const k = key(category.name);
+    const blocked = available.has(k) || category.archivedAt || category.kind !== 'MAIN' || !category.showOnPos;
+    available.set(k, blocked ? null : category);
+  }
+
+  const updatedByName = await actorName(tx, access);
+  const newCategories: Prisma.PosMenuCategoryCreateManyInput[] = [];
+  const newItems: Prisma.PosMenuItemCreateManyInput[] = [];
+  const items: { id: string; name: string; category: string }[] = [];
+  let order = products.reduce((max, p) => Math.max(max, p.sortOrder + 1), 0);
+  const previousQrCount = cfg.qr.products.length;
+  for (const [idx, row] of dto.items.entries()) {
+    const name = row.name.trim().normalize('NFC');
+    const productKey = productKeyOf(name, null);
+    if (used.has(productKey)) {
+      throw new ConflictException(`${idx + 1}. satırdaki ürün dosyada, katalogda veya arşivde zaten var. Hiçbir ürün eklenmedi.`);
+    }
+    used.add(productKey);
+    const categoryName = row.category.trim().normalize('NFC');
+    const k = key(categoryName);
+    let category = available.get(k);
+    if (category === null) {
+      throw new ConflictException(`${idx + 1}. satırdaki kategori belirsiz veya satışa uygun değil. Farklı bir kategori seçin.`);
+    }
+    if (!category) {
+      category = { id: randomUUID(), name: categoryName, productCategoryId: null };
+      available.set(k, category);
+      newCategories.push({ ...where, ...category, sortOrder: catOrder++ });
+    }
+    const id = randomUUID();
+    const sortOrder = order++;
+    newItems.push({ ...where, id, name, productKey, menuCategoryId: category.id, productCategoryId: category.productCategoryId,
+      price: row.price, taxRateBp: row.taxRateBp, sortOrder, updatedByName });
+    items.push({ id, name, category: category.name });
+    const description = row.description.trim();
+    if (description) cfg.qr.products.push({ itemId: id, description, rank: Math.min(sortOrder, 10000), hidden: false, allergens: '' });
+  }
+  if (cfg.qr.products.length > 1000) throw new ConflictException('QR menü açıklama sınırı aşıldı. Hiçbir ürün eklenmedi.');
+  if (newCategories.length) await tx.posMenuCategory.createMany({ data: newCategories });
+  await tx.posMenuItem.createMany({ data: newItems });
+  if (cfg.qr.products.length > previousQrCount) await saveSettings(tx, scope, cfg);
+  await audit(tx, access, { action: 'pos.items_imported', entityType: 'Business', entityId: businessId,
+    meta: { source: 'onboarding', branchId, created: items.length, categories: newCategories.length, skipped: 0 } });
+  return { items };
+}

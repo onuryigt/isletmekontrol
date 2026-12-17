@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="tr.isletmekontrol.caller" android:versionCode="9" android:versionName="0.9.0-rc9">
+    package="tr.isletmekontrol.caller" android:versionCode="10" android:versionName="0.10.0-pilot">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:allowBackup="false" android:usesCleartextTraffic="false"

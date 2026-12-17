@@ -205,3 +205,27 @@ describe('kasa bağlantı merkezi ekranı', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Kasa bağlantı merkezi' })).toBeNull());
   });
 });
+
+it('GoPOS geçmişinde ilk gün kontrolü gerekir, şube değişince onay sıfırlanır', async () => {
+  const user = userEvent.setup();
+  const { api } = renderApp('/panel/kasa-merkezi', { ...signedIn, routes: {
+    ...signedInRoutes(hubAccess()),
+    'GET /pos-hub': {sources:[],adapters:[{key:'GOPOS',label:'GoPOS',note:'Geçmiş aktarımı'}]},
+    'POST /pos-hub/connections/test': {message:'İlk gün doğrulandı',branches:null},
+  }});
+  await screen.findByText('Henüz bağlı kasa yok');
+  await user.click(screen.getAllByRole('button',{name:'Kasa bağla'})[0]);
+  const d = within(await screen.findByRole('dialog'));
+  const submit = d.getByText('Aktarımı başlat');
+  await user.type(d.getByLabelText('GoPOS şube kimliği (storeGoId)'),'branch1');
+  await user.type(d.getByLabelText('İlk gün'),'2025-01-01');
+  await user.type(d.getByLabelText('Son gün'),'2025-01-02');
+  await user.type(d.getByLabelText('API anahtarı'),'demo_key_for_tests');
+  expect(submit).toBeDisabled();
+  await user.click(d.getByText('Bağlantıyı dene'));
+  await d.findByText('İlk gün doğrulandı');
+  expect(submit).toBeEnabled();
+  expect(api.find('POST','/pos-hub/connections/test')[0].body).toMatchObject({adapter:'GOPOS',config:{storeGoId:'branch1',startDate:'2025-01-01',endDate:'2025-01-02'}});
+  await user.type(d.getByLabelText('GoPOS şube kimliği (storeGoId)'),'2');
+  expect(submit).toBeDisabled();
+});

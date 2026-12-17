@@ -183,7 +183,7 @@ export class PosSyncService {
           const written = res.sales.length
             ? await upsert(tx, { accountId, businessId: source.businessId, sourceId, currency: loaded!.source.business.currency }, res.sales)
             : { created: 0, updated: 0, watch: { createdIds: [], cancelledIds: [] } };
-          await notifySuspicious(tx, this.notifications, accountId, written.watch, now);
+          if (adapter.key !== 'GOPOS') await notifySuspicious(tx, this.notifications, accountId, written.watch, now);
           // Fiyat değişiklikleri (38. aşama): kasa veriyorsa.
           if (res.priceChanges?.length) {
             await insertPriceChanges(tx, { accountId, businessId: source.businessId, branchId: loaded!.branchId, sourceId }, res.priceChanges);
@@ -212,17 +212,19 @@ export class PosSyncService {
             requests: res.requests,
             done: res.done,
           };
+          const completed = adapter.key === 'GOPOS' && res.done;
           const next = new Date(now.getTime() + (res.done ? source.syncEveryMinutes : 1) * 60_000);
           await tx.salesSource.update({
             where: { id: sourceId },
             data: {
-              syncState: { ...st, adapter: res.state, lastRun } as unknown as Prisma.InputJsonValue,
+              syncState: { ...st, paused: completed || st.paused, adapter: res.state, lastRun } as unknown as Prisma.InputJsonValue,
               ...(res.secret ? { secretEnc: sealConnectionSecret(sourceId, res.secret) } : {}),
               lastSyncAt: now,
               lastSyncOkAt: now,
               lastSyncError: null,
               syncFailures: 0,
-              nextSyncAt: next,
+              nextSyncAt: completed ? null : next,
+              ...(completed ? { pausedAt: now, pauseReason: 'Geçmiş satış aktarımı tamamlandı' } : {}),
             },
           });
           await recordSourceEvent(tx, {

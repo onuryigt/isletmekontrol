@@ -32,7 +32,7 @@ const owner = key('owner');
 const app = key('app');
 const database = '@127.0.0.1:34192/postgres';
 const env = {
-  ...process.env, NODE_ENV:'development', PORT:'34191', APP_URL:site,
+  ...process.env, DELIVERY_PLATFORM_DRIVER:'fake', DELIVERY_BRIDGE_ORIGIN:'', POS_ONBOARDING_AI_BRANCHES:'', POS_ONBOARDING_OPENAI_KEY:'', NODE_ENV:'development', PORT:'34191', APP_URL:site,
   DATABASE_URL:'postgresql://postgres:'+owner+database,
   APP_DATABASE_URL:'postgresql://pos_demo_user:'+app+database, APP_DB_ROLE:'pos_demo_user',
   JWT_SECRET:key('jwt'), MAIL_DRIVER:'log', LOG_FORMAT:'text', PHONE_VERIFY_DRIVER:'none',
@@ -109,6 +109,10 @@ async function main() {
   if (hosted) return;
   console.log('\nDeneme Kasa Sorumlusu    PIN  '+account.pin+'\n'+site+'/\n\nKasa açıkken bu pencereyi açık tutun. Bitince Control + C ile kapatın.');
   if(account.waiterPin) console.log('Deneme Garsonu    PIN  '+account.waiterPin);
+  if(process.platform==='darwin' && process.stdout.isTTY && account.email?.endsWith('@example.invalid')) {
+    console.log('\nYerel deneme paneli   '+site+'/giris\nÖrnek kullanıcı   '+account.email+'\nÖrnek parola   '+account.password);
+    console.log('Menü asistanı   '+site+'/panel/satis-ekrani/katalog?kurulum=1\nBu pencereyi ve deneme parolasını paylaşmayın.');
+  }
   if(process.platform==='darwin') execFileSync('/usr/bin/open',[site+'/']);
 }
 main().catch(error=>{
