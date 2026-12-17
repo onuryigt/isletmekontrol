@@ -56,6 +56,7 @@ function binding(scope:Scope, env:NodeJS.ProcessEnv) {
 
 const stageErrors = {
   TGO_WINDOW: 'Liste eksik veya tek sayfaya sığmıyor. Paket kimliğiyle sorgulayın.',
+  TGO_STAGE_IP: 'Test sunucusunun ağ çıkış IP adresi için sağlayıcı yetkisini kontrol edin.',
   TGO_AUTH: 'Test mağazası erişimini ve çıkış IP yetkisini kontrol edin.',
   TGO_NOT_FOUND: 'Test paketi bulunamadı. Paket kimliğini ve seçili mağazayı kontrol edin.',
   TGO_LIMIT: 'Sorgu sınırına ulaşıldı. Bir süre bekleyip tekrar deneyin.',
@@ -115,6 +116,7 @@ export async function readTgoStage(scope:Scope,dto:TgoRead,env=process.env,trans
     if (res.status === 401 || res.status === 403) throw stageFailure('TGO_AUTH');
     if (res.status === 404) throw stageFailure('TGO_NOT_FOUND');
     if (res.status === 429) throw stageFailure('TGO_LIMIT');
+    if (res.status === 503) throw stageFailure('TGO_STAGE_IP');
     if (res.status === 408 || res.status >= 500) throw stageFailure('TGO_UNAVAILABLE');
     throw stageFailure('TGO_MISMATCH');
   }

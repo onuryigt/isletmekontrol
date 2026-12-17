@@ -2,8 +2,8 @@
 
 ## İşletme ve destek ekibi
 
-1. [Test ortamı talebi](https://developers.tgoapps.com/docs/canli-test-ortam-bilgileri/index.html) için 0850 210 75 55 üzerinden satıcı bildirimi açın. Yalnızca test mağazası ve test sunucusunun sabit çıkış IP yetkisini isteyin. Mevcut GoPOS bağlantısının korunacağını teyit edin.
-2. Satıcının test hesabından alınan [yetkilendirme bilgilerini](https://developers.tgoapps.com/docs/authorization/index.html) yalnızca test sunucusunun gizli ayarlarına girin. Gerçek mağaza anahtarlarını, müşteri bilgilerini ve şifreleri destek kaydına veya sohbete eklemeyin.
+1. [Test ortamı talebi](https://developers.tgoapps.com/docs/canli-test-ortam-bilgileri/index.html) için 0850 210 75 55 üzerinden satıcı bildirimi açın. Test sunucusunun ağ çıkış IP adresinin yetkilendirilmesini isteyin. Sağlayıcı statik IP adreslerini yetkilendiremediğini belirtiyor. Adres türünün uygunluğunu temsilciyle teyit edin. Mevcut GoPOS bağlantısının korunacağını teyit edin.
+2. [Test panelinde](https://stagepartner.tgoyemek.com/account/login) ortak test hesabı veya ayrı test mağazası kullanılabilir. Karaali için ayrı test mağazası tercih edin. Test hesabından alınan [yetkilendirme bilgilerini](https://developers.tgoapps.com/docs/authorization/index.html) yalnızca test sunucusunun gizli ayarlarına girin. Gerçek mağaza anahtarlarını, müşteri bilgilerini ve şifreleri destek kaydına veya sohbete eklemeyin.
 3. **Kurulum ve test → Paket ve kurye → Entegrasyon test merkezi** ekranından ilgili şubeyi ve kanalı seçin. Yerel testi çalıştırın. İki kanalda da ayrı ayrı 12 kontrol geçmeli. Eski sürümdeki sekiz kontrol yeni paket denetimini içermez.
 4. Seçili test kanalında **Paket kimliği** veya **Sipariş numarası** seçin. GetirYemek için Galaxy, Trendyol Yemek için TrendyolGo veya Trendyol uygulamasına ait test siparişlerini kullanın.
    - **Sipariş numarası** seçeneğinde [test siparişi oluşturma](https://developers.tgoapps.com/docs/trendyol-go-yemek-entegrasyonu/siparis-entegrasyonu/ymk-test-siparisi-olusturma/index.html) yanıtındaki `orderNumber` değerini girin. Panel 1–20 rakam kabul eder. Baştaki sıfırlar korunur. Bu sınır uygulamaya aittir.
@@ -26,7 +26,7 @@ Bir test mağazasını iki şubeye bağlamayın. Üretimde ve yerel demo paketle
 
 Panel sunucuya kanal, test sürümü ve yalnızca seçilen sorgu kimliğini iletir. Sağlayıcının belgelenmiş sorgu filtreleri arasında sipariş numarası yok. Bu nedenle numarayla aramada sunucu yalnız bağlı test mağazasının son 15 dakikada güncellenen paketlerini tek GET isteğiyle alır. İlk sayfanın tüm sonuçları kapsaması gerekir. Eksik veya çok sayfalı yanıt, çakışan numara, yinelenen paket kimliği, farklı şube veya tarih aralığı sonucu engeller. Sipariş numarası URL'ye eklenmez. Liste kaydedilmez ve tarayıcıya iletilmez. Eşleşen tek test paketinde kanal, durum ve tutar kontrolleri uygulanır.
 
- Sunucu şube yöneticisi yetkisini ve sürümü dış istek öncesi ve sonrasında kontrol eder. Yalnızca stageapi.tgoapis.com üzerinde sabit HTTPS GET çağrısı yapılır. Yönlendirme izlenmez. Yanıt sınırı 512 KiB, süre sınırı 5 saniye. Yanıtın testPackage alanı true olmalı. Satıcı, mağaza, uygulama ve paket kimliği birebir eşleşmeli. Kısmi iptal, belirsiz yemek kartı ve tutarsız toplamlar reddedilir. Başarısız okuma satış veya saha kaydı açmaz.
+Sunucu şube yöneticisi yetkisini ve sürümü dış istek öncesi ve sonrasında kontrol eder. Yalnızca stageapi.tgoapis.com üzerinde sabit HTTPS GET çağrısı yapılır. Yönlendirme izlenmez. Yanıt sınırı 512 KiB, süre sınırı 5 saniye. Yanıtın testPackage alanı true olmalı. Satıcı, mağaza, uygulama ve paket kimliği birebir eşleşmeli. Kısmi iptal, belirsiz yemek kartı ve tutarsız toplamlar reddedilir. Başarısız okuma satış veya saha kaydı açmaz.
 
 ## Test bağlantısını kontrol etme
 
@@ -41,7 +41,7 @@ Panel sunucuya kanal, test sürümü ve yalnızca seçilen sorgu kimliğini ilet
 | Eşleştirmeler çakışıyor | Aynı şubenin iki kaydı veya aynı satıcı ve mağazaya bağlı iki şube olup olmadığını kontrol edin. |
 | Yapılandırıldı | Yerel kontrollerden sonra ilgili kanalın test paketini sorgulayın. |
 
-Erişim reddinde test hesabı ile çıkış IP yetkisini, bulunamayan pakette seçili mağazayı ve paket kimliğini kontrol edin. Sorgu sınırında veya geçici kesintide bekleyin. Uyuşmayan paketi başarılı işaretlemeyin. Destek için kanal, şube, saat ve ekrandaki açıklama yeterlidir. Ham sağlayıcı yanıtını ve gizli bilgileri paylaşmayın.
+Sağlayıcının test API’sinden 503 dönerse önce test sunucusunun ağ çıkış IP yetkisini teyit edin. Uygulamanın kendi 503 hatası bu anlamı taşımaz. Erişim reddinde test hesabı ile çıkış IP yetkisini, bulunamayan pakette seçili mağazayı ve paket kimliğini kontrol edin. Sorgu sınırında veya geçici kesintide bekleyin. Uyuşmayan paketi başarılı işaretlemeyin. Destek için kanal, şube, saat ve ekrandaki açıklama yeterlidir. Ham sağlayıcı yanıtını ve gizli bilgileri paylaşmayın.
 
 ## Açık doğrulamalar
 
@@ -51,8 +51,8 @@ Sağlayıcı test hesabıyla henüz erişim yapılmadı. Tek paket yanıtının 
 
 > Karaali Pidecisi için Trendyol Yemek ve GetirYemek POS entegrasyonunu ayrı bir test ortamında denemek istiyoruz. Canlı şubemizde kullanılan GoPOS bağlantısının ve sipariş yönlendirmesinin aynı kalmasını istiyoruz. Lütfen canlı mağazaya işlem uygulamayın.
 >
-> TrendyolGo ve Galaxy için test satıcısı ve restoran tanımlama sürecini, her iki kanalın aynı test mağazasında denenip denenemediğini, sabit çıkış IP adresini yetkilendirme adımlarını ve entegratör kaydı koşullarını paylaşabilir misiniz? Test hesabı bilgilerini yetkili panelden güvenli şekilde almak istiyoruz.
+> TrendyolGo ve Galaxy için test satıcısı ve restoran tanımlama sürecini, her iki kanalın aynı test mağazasında denenip denenemediğini, test sunucusunun ağ çıkış IP adresi için uygunluk koşullarını ve yetkilendirme adımlarını ve entegratör kaydı koşullarını paylaşabilir misiniz? Test hesabı bilgilerini yetkili panelden güvenli şekilde almak istiyoruz.
 >
 > İlk aşamada yalnız test paketini okumayı planlıyoruz. Sonraki aşama için kabul, ret, iptal, teslim, kısmi iade ve hakediş doğrulamasında kullanılabilen test senaryolarını, desteklenmeyen işlemleri ve onay ölçütlerinizi paylaşmanızı rica ederiz.
 
-Bu taslak gönderilmedi. Başvuruda işletme kimliğini yalnız sağlayıcının resmî satıcı kanalında doğrulayın. Test sunucusunun sabit çıkış IP adresini altyapı sorumlusu teyit ettikten sonra yetkilendirin.
+Bu taslak gönderilmedi. Başvuruda işletme kimliğini yalnız sağlayıcının resmî satıcı kanalında doğrulayın. Ağ çıkış IP adresini test API sunucusunun işletmecisiyle doğrulayın. Mağazanın internet adresini veya web sitesinin DNS kaydını varsaymayın.

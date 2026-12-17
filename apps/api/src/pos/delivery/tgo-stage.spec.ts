@@ -36,7 +36,7 @@ describe('TGO test mağazası',()=>{
   });
   it.each([
     [401, 'TGO_AUTH'], [403, 'TGO_AUTH'], [404, 'TGO_NOT_FOUND'], [429, 'TGO_LIMIT'],
-    [408, 'TGO_UNAVAILABLE'], [500, 'TGO_UNAVAILABLE'], [503, 'TGO_UNAVAILABLE'],
+    [408, 'TGO_UNAVAILABLE'], [500, 'TGO_UNAVAILABLE'], [503, 'TGO_STAGE_IP'],
     [504, 'TGO_UNAVAILABLE'], [400, 'TGO_MISMATCH'], [302, 'TGO_MISMATCH'],
   ] as const)('HTTP %i için güvenli %s hatası döndürür', async (status, code) => {
     const request = jest.fn(async () => Response.json({ error: 'private-error', token: config.secret }, { status }));

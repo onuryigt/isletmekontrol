@@ -18,6 +18,7 @@ type Props = {
 };
 const readErrors = {
   TGO_WINDOW: 'Son 15 dakikanın sonuçları eksik veya 50 kayıt sınırı aşıldı. Paket kimliğiyle tekrar deneyin.',
+  TGO_STAGE_IP: 'Trendyol Go test servisi 503 yanıtı verdi. Teknik destekten test sunucusunun ağ çıkış IP adresi için sağlayıcı yetkisini doğrulamasını isteyin.',
   TGO_AUTH: 'Test mağazası erişimi reddedildi. Teknik destekten test hesabının yetkilerini ve IP iznini kontrol etmesini isteyin.',
   TGO_NOT_FOUND: 'Test paketi bulunamadı. Seçili mağazayı, kanalı ve girdiğiniz bilgiyi kontrol edin.',
   TGO_LIMIT: 'Sorgu sınırına ulaşıldı. Bir süre bekleyip yeniden deneyin.',

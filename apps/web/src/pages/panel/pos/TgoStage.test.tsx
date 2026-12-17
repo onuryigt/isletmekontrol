@@ -123,6 +123,7 @@ describe('Test mağazası erişim tanısı', () => {
   });
 
   it.each([
+    ['TGO_STAGE_IP', 'ağ çıkış IP adresi'],
     ['TGO_AUTH', 'IP iznini'],
     ['TGO_NOT_FOUND', 'Test paketi bulunamadı'],
     ['TGO_LIMIT', 'Sorgu sınırına ulaşıldı'],
