@@ -200,6 +200,40 @@ async function run() {
           assert(await pos.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Mutabakat sayfası taşıyor ' + width);
         }
         console.log('Sipariş karşılaştırma panelinde bir eşleşme ve bir eksik sipariş doğrulandı');
+        // The desktop demo never contacts a bridge. Exercise the history UI
+        // against a local fixture only after the real CSV round trip above.
+        const root = origin + '/api/pos/delivery/' + demo.branchId;
+        await pos.route(root, async route => {
+          const response = await route.fetch();
+          const json = await response.json();
+          const channel = json.platforms.find(p => p.platform === 'GETIR');
+          await route.fulfill({ response, json: { ...json, bridgeMode: true,
+            platforms: [{ ...channel, driver: 'bridge', enabled: true }] } });
+        });
+        const day = '2025-02-01';
+        let broken = false;
+        await pos.route(root + '/history/GETIR', async route => {
+          const { remoteBranch } = route.request().postDataJSON();
+          await route.fulfill({ json: { day, remoteBranch, platform: 'GETIR', timezone: 'Europe/Istanbul',
+            count: broken ? 2 : 1, localOnly: ['KASA-ORNEK-01'], rows: [
+              { externalId: 'RAPOR-ORNEK-02', total: 12500, cancelled: false, localTotal: null, issues: ['MISSING'] }
+            ] } });
+        });
+        await pos.reload();
+        await press('Günlük rapor');
+        await pos.locator('input[type=date]').fill(day);
+        await press('Günü karşılaştır');
+        await pos.getByText('KASA-ORNEK-01', { exact: true }).waitFor();
+        for (const width of [390, 1024, 1366]) {
+          await pos.setViewportSize({ width, height: 820 });
+          await pos.waitForTimeout(200);
+          assert(await pos.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Günlük rapor taşması ' + width);
+        }
+        broken = true;
+        await press('Günü karşılaştır');
+        await pos.getByText(/Günlük rapor doğrulanamadı/).waitFor();
+        assert.equal(await pos.getByText('KASA-ORNEK-01', { exact: true }).count(), 0);
+        console.log('Örnek günlük rapor üç genişlikte açıldı, eksik yanıtta eski sonuç temizlendi');
         await pos.close();
       }
     } catch (error) {

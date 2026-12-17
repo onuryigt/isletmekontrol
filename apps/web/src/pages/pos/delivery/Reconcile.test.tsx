@@ -9,7 +9,7 @@ const match = { ...source, localTotal: 12050, issues: [] };
 const panel = {
   labels: { GETIR: 'Getir', YEMEKSEPETI: 'Yemeksepeti', MIGROS: 'Migros', TRENDYOL: 'Trendyol' },
   platforms: ['GETIR', 'MIGROS', 'TRENDYOL', 'YEMEKSEPETI', 'MAXIJETT', 'FUUDY'].map(platform =>
-    ({ platform, configured: true, enabled: false, remoteBranch: 'shop-' + platform })),
+    ({ platform, configured: true, enabled: platform !== 'TRENDYOL', driver: platform === 'MIGROS' ? undefined : 'bridge', remoteBranch: 'shop-' + platform })),
 };
 const setup = async (bridgeMode = true) => {
   const api = { get: vi.fn().mockResolvedValue({ ...panel, bridgeMode }), post: vi.fn().mockResolvedValue({ rows: [match] }) };
@@ -100,5 +100,97 @@ describe('Paket sipariş karşılaştırması', () => {
     compare();
     expect(await screen.findByRole('alert')).toHaveTextContent('Karşılaştırma doğrulanamadı');
     expect(screen.queryByText('Karşılaştırma sonucu')).toBeNull();
+  });
+});
+
+const history = {
+  day: '2026-01-01', timezone: 'Europe/Istanbul', platform: 'GETIR', remoteBranch: 'shop-GETIR',
+  count: 1, rows: [match], localOnly: ['LOCAL-1'],
+};
+const changeDay = (day: string) => fireEvent.change(screen.getByLabelText('Şube günü'), { target: { value: day } });
+const compareDay = () => fireEvent.click(screen.getByRole('button', { name: 'Günü karşılaştır' }));
+async function daily() {
+  const view = await setup();
+  fireEvent.click(screen.getByText('Günlük rapor'));
+  expect(screen.getByText('Günü karşılaştır')).toBeDisabled();
+  expect(screen.queryByText(/Listede olmayan/)).toBeNull();
+  changeDay(history.day);
+  view.api.post.mockResolvedValue(history);
+  return view;
+}
+
+describe('Şubenin günlük test raporu', () => {
+  it('demo modunda günlük sorgu sunmaz', async () => {
+    await setup(false);
+    expect(screen.queryByText('Günlük rapor')).toBeNull();
+  });
+  it('sürücü yoksa günlük sorguyu gizler, kapalı kanalda etkinleştirme yolunu gösterir', async () => {
+    const { api } = await setup();
+    const platform = screen.getByLabelText('Yemek platformu');
+    fireEvent.change(platform, { target: { value: 'MIGROS' } });
+    expect(screen.queryByText('Günlük rapor')).toBeNull();
+    fireEvent.change(platform, { target: { value: 'TRENDYOL' } });
+    expect(screen.getByText('Günlük rapor')).toBeDisabled();
+    expect(screen.getByText(/bu kanalı etkinleştirin/)).toBeVisible();
+    expect(screen.getByLabelText('Platform raporu (CSV)')).toBeVisible();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+  it('yerel günü dönüştürmeden iletir ve yalnız kasadaki kayıtları ayrı incelemeye ayırır', async () => {
+    const { api } = await daily();
+    compareDay();
+    expect(await screen.findByText('1 eşleşti')).toBeVisible();
+    expect(api.post.mock.calls).toEqual([['/history/GETIR', { remoteBranch: 'shop-GETIR', day: history.day }]]);
+    expect(screen.getByText(/2026-01-01 · Europe\/Istanbul/)).toBeVisible();
+    const local = within(screen.getByRole('region', { name: 'Yalnız kasada görünenler' }));
+    expect(local.getByText('LOCAL-1')).toBeVisible();
+    expect(local.getByText(/komşu günleri/)).toBeVisible();
+    expect(local.queryByRole('button')).toBeNull();
+    changeDay('2026-01-02');
+    expect(screen.queryByText('LOCAL-1')).toBeNull();
+    expect(screen.queryByText('1 eşleşti')).toBeNull();
+  });
+  it('platform boşsa kasadaki kaydı gizlemez, eşleşme iddiasında bulunmaz', async () => {
+    const { api } = await daily();
+    api.post.mockResolvedValue({ ...history, count: 0, rows: [] });
+    compareDay();
+    expect(await screen.findByText(/Platform bu gün için sipariş döndürmedi/)).toBeVisible();
+    expect(screen.getByText('LOCAL-1')).toBeVisible();
+    expect(screen.queryByText(/eşleşti/i)).toBeNull();
+  });
+  it.each(['date', 'mode', 'platform', 'branch'])('%s değişince geç gelen raporu göstermez', async change => {
+    const { api, switchBranch } = await daily();
+    let complete!: () => void;
+    api.post.mockReturnValueOnce(new Promise(resolve => { complete = () => resolve(history); }));
+    compareDay();
+    expect(screen.getByText(/Gün sorgulanıyor/)).toBeDisabled();
+    if (change === 'date') changeDay('2026-01-02');
+    if (change === 'mode') fireEvent.click(screen.getByText('CSV ile karşılaştır'));
+    if (change === 'platform') fireEvent.change(screen.getByLabelText('Yemek platformu'), { target: { value: 'MIGROS' } });
+    if (change === 'branch') switchBranch();
+    await act(async () => complete());
+    expect(screen.queryByText('LOCAL-1')).toBeNull();
+    expect(screen.queryByText('1 eşleşti')).toBeNull();
+  });
+  it.each([
+    { count: 2 }, { platform: 'MIGROS' }, { day: '2026-01-02' }, { timezone: 'invalid' }, { remoteBranch: 'another' },
+    { localOnly: undefined }, { localOnly: ['ABC-1'] }, { localOnly: ['A', 'A'] }, { rows: [{ ...match, issues: ['UNKNOWN'] }] },
+    { localOnly: Array.from({ length: 501 }, (_, i) => String(i)) },
+    { count: 501, rows: Array.from({ length: 501 }, (_, i) => ({ ...match, externalId: String(i) })) },
+  ])('eksik, yanlış veya aşırı uzun yanıtı reddeder %#', async patch => {
+    const { api } = await daily();
+    api.post.mockResolvedValue({ ...history, ...patch });
+    compareDay();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Günlük rapor doğrulanamadı');
+    expect(screen.queryByText(/eşleşti/i)).toBeNull();
+    expect(screen.queryByText('LOCAL-1')).toBeNull();
+  });
+  it('geçersiz tarihte sunucu hatasını yansıtmaz, önceki sonucu temizler', async () => {
+    const { api } = await daily();
+    compareDay();
+    await screen.findByText('1 eşleşti');
+    api.post.mockRejectedValue(new Error('SECRET'));
+    compareDay();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/gelecek günler sorgulanamaz/);
+    expect(screen.queryByText(/SECRET|eşleşti/i)).toBeNull();
   });
 });

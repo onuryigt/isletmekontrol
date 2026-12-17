@@ -19,7 +19,9 @@ export function serverWatchEnabled(c: Connection | undefined | null, platform: s
 }
 
 export type RemoteOrder = { total?: number; externalId: string; courier: string; paymentChannel: string; raw: object; order: PullDto };
+export type HistoryRow = { externalId: string; total: number; cancelled: boolean };
 export interface DeliveryPlatform {
+  history?(from: string, until: string): Promise<HistoryRow[]>;
   test(): Promise<boolean>;
   pullOrders(sample?: PullDto): Promise<RemoteOrder[]>;
   pullBatch?(): Promise<{ orders: RemoteOrder[]; cancellations: string[] }>;

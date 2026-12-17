@@ -81,3 +81,36 @@ Köprü bir siparişin tümüyle iptal edildiğini doğruladıysa `GET /orders` 
 3. Kasadaki kapatma platforma ikinci bir ret veya iptal göndermez. Banka iadesi ve kurye geri çağırma sonucunu ayrıca kontrol edin. Tamamlanmış satışlar geri alınmaz. Sonradan gelen iptallerde kurumun iade ve mutabakat sürecini izleyin.
 
 Köprüde `cancellations` desteği sağlayıcı başına doğrulanmalıdır. Bu sözleşme tek başına bir sağlayıcının iptallerini aktardığını kanıtlamaz.
+
+## Şube günü için geçmiş sorgusu
+
+Yetkili yönetici **Sipariş karşılaştırma → Günlük rapor** ekranında açık bir test kanalı ve tarih seçer. Sunucudaki `POST /pos/delivery/:branchId/history/:platform` çağrısı yalnız `day` (YYYY-MM-DD) ve `remoteBranch` alır. Zaman dilimi şube ayarından gelir. Takvim günü yerel gece yarısından sonraki gece yarısına kadardır. Başlangıç dahil, bitiş hariçtir. İşletmenin Z raporu saati bu aralığı değiştirmez.
+
+Köprü bu işlevi destekliyorsa aşağıdaki gibi salt okunur istekleri yanıtlar. Örnek İstanbul'da 1 Şubat 2025 içindir.
+
+```http
+GET /v1/GETIR/A1/history?from=2025-01-31T21%3A00%3A00.000Z&until=2025-02-01T21%3A00%3A00.000Z&page=1
+```
+
+```json
+{
+  "ok": true,
+  "platform": "GETIR",
+  "remoteBranch": "A1",
+  "from": "2025-01-31T21:00:00.000Z",
+  "until": "2025-02-01T21:00:00.000Z",
+  "page": 1,
+  "pages": 1,
+  "count": 1,
+  "snapshot": "example-1",
+  "rows": [
+    {"externalId":"ABC-1","total":12050,"cancelled":false,"createdAt":"2025-02-01T12:10:00.000Z"}
+  ]
+}
+```
+
+- `createdAt` platformdaki ilk sipariş zamanı, `total` iptalden önceki brüt tutar (kuruş), `cancelled` tam iptal bilgisidir. Fazladan müşteri veya ödeme alanı göndermeyin.
+- `count` günün tüm sipariş sayısıdır. Sayfa numarası 1'den başlar. Sayfa başına 100, gün başına 500 satır ve 5 sayfa sınırı vardır. Boş gün için tek sayfa, sıfır kayıt ve boş dizi gönderin. Daha büyük günleri kırparak göndermeyin.
+- `snapshot` 1–128 karakterlik sürüm kimliğidir. Aynı raporun tüm sayfalarında aynı veri kümesini ve sırayı koruyun. Veri değişirse sürüm de değişmelidir. Eksik sayfa, mükerrer numara, değişen sürüm, farklı mağaza, tarih dışı satır veya hatalı sayım raporun tamamını geçersiz kılar. Servisin kendi eksik beyanı bağımsız doğrulanamaz.
+- `localOnly` aynı mağaza ve kanalın o takvim gününde kasaya giren, platformun o günkü listesinde bulunmayan sipariş numaralarını içerir. Gecikmiş siparişleri komşu günlerde de araştırın. Platformdan gelen numaralar ise kasada tarihle kısıtlanmadan aranır. İki listenin zamanları farklı olabileceği için sayı farkını kayıp satış saymayın.
+- Rapor sipariş açmaz, kabul veya iptal göndermez, iade ya da hakediş kanıtı oluşturmaz. Kısmi iptaller için ayrı sağlayıcı doğrulaması gerekir. Bağlantının değişmesi veya sayfa hatasında kullanıcı raporu yeniden başlatır.

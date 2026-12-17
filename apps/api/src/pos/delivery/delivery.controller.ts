@@ -1,3 +1,4 @@
+import { HistoryDto, prepareHistory, compareHistory } from './marketplace-history';
 import { reconcile, StatementDto } from './reconcile';
 import { detectImage } from '../../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
@@ -64,6 +65,15 @@ export class DeliveryAdminController {
     const selected = card ? cards.filter(c => (c.id ?? 'branch') === card) : cards;
     if (!selected.length) throw new NotFoundException('Masa bulunamadı.');
     return new StreamableFile(await menuPdf(selected), { type: 'application/pdf', disposition: card ? 'attachment; filename="menu-kodu.pdf"' : 'attachment; filename="masa-kodlari.pdf"' });
+  }
+  @Post('history/:platform')
+  @HttpCode(200)
+  async history(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: HistoryDto) {
+    const request = await this.run(a, id, (tx, s) => prepareHistory(tx, s, platform, dto));
+    const provider = this.drivers.platform(request.scope, request.config);
+    if (!provider.history) throw new BadRequestException('Kanalda geçmiş sorgusu desteklenmiyor.');
+    const rows = await provider.history(request.from.toISOString(), request.until.toISOString());
+    return this.run(a, id, (tx, s) => compareHistory(tx, s, dto, request, rows));
   }
   @Post('reconcile/:platform')
   @HttpCode(200)

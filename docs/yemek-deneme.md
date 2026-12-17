@@ -45,7 +45,16 @@ Beklenen sonuç **1 eşleşme, 3 inceleme**. İkinci kayıtta bir kuruş tutar f
 
 Liste tek kanala ve tek mağazaya ait olmalı. Bir seferde 1–500 sipariş ve 256 KiB kabul edilir. Excel'den sekmeyle ayrılmış üç sütun da yapıştırılabilir. Başında sıfır olan sipariş numaralarını metin olarak koruyun. İptal için de ilk tutarı yazın. Durum alanındaki Aktif, iptal edilmemiş siparişleri kapsar. Müşteri bilgisi, adres veya iletişim alanı eklemeyin. Hatalı satırda liste gönderilmez.
 
-Bu araç yalnız verilen sipariş numaralarını kontrol eder. Sağlayıcıdan tarihçe çekmez. Listede hiç yer almayan kasadaki siparişleri, komisyonu, hakedişi ve banka iadesinin gerçekleşip gerçekleşmediğini doğrulamaz. Fark gördüğünüzde siparişi tekrar açmadan önce ilgili mağazada sipariş numarasıyla kontrol edin. İptal ve iade için normal yetki ve onay süreci devam eder.
+CSV seçeneği yalnız verilen sipariş numaralarını kontrol eder. Sağlayıcıdan tarihçe çekmez. Listede hiç yer almayan kasadaki siparişleri, komisyonu, hakedişi ve banka iadesinin gerçekleşip gerçekleşmediğini doğrulamaz. Fark gördüğünüzde siparişi tekrar açmadan önce ilgili mağazada sipariş numarasıyla kontrol edin. İptal ve iade için normal yetki ve onay süreci devam eder.
+
+## Günlük sipariş geçmişi
+
+Ayrı test sunucusunda [geçmiş sorgusu](../apps/api/src/pos/delivery/BRIDGE.md#şube-günü-için-geçmiş-sorgusu) destekleyen köprü gerekir. Yerel Mac ve Windows paketlerinde CSV seçeneği bulunur. Gerçek platform anahtarlarını bu paketlere girmeyin.
+
+1. **Paket ve QR → Sipariş karşılaştırma** bölümünde şube, kanal ve mağaza kodunu doğrulayın. **Günlük rapor** için etkin test bağlantısı gerekir.
+2. **Şube günü** alanına tek bir takvim günü girin. İlk denemede bitmiş bir gün seçin. **Günü karşılaştır** ile sorguyu başlatın. Şubenin saat dilimi kullanılır. Bugünün sonuçlarına gün içinde yeni siparişler eklenebilir.
+3. Platformdan gelen satırlarda önce iptalleri, ödeme kontrolü gerekenleri ve eksik siparişleri inceleyin. **Yalnız kasada görünenler** listesi varsa numaraları komşu günlerde de arayın. Platformdaki sipariş günüyle kasaya varış günü farklı olabilir.
+4. Boş yanıtı eşleşme onayı olarak kullanmayın. Günlük sorgu 500 platform siparişiyle sınırlıdır. Eksik sayfa veya değişen liste halinde işlemi yeniden başlatın. Büyük raporlarda CSV ile parça parça kontrol yapılabilir. Bu yöntem ters yöndeki farkları tespit etmez.
 
 ## Resmî test erişimi
 

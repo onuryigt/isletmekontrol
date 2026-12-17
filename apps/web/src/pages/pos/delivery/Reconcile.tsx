@@ -19,19 +19,45 @@ const issues = {
 };
 type StatementRow = ReturnType<typeof parseStatement>[number];
 type ResultRow = StatementRow & { localTotal: number | null; issues: (keyof typeof issues)[] };
+type HistoryReport = {
+  day: string; timezone: string; remoteBranch: string; platform: string;
+  count: number; rows: ResultRow[]; localOnly: string[];
+};
 type Props = { api: Client; branchId: string };
 const needsReview = (row: ResultRow) => row.issues.some(code => code !== 'STOP_ONLY');
 
 // Only show a complete, one-to-one response to this exact comparison.
+function validId(id: unknown): id is string {
+  return typeof id === 'string' && !!id && id.trim() === id && [...id].length <= 100 &&
+    !/[;"\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]/u.test(id);
+}
+function validRow(row: ResultRow) {
+  return row && validId(row.externalId) && Number.isSafeInteger(row.total) && row.total >= 0 && row.total <= 2147483647 &&
+    typeof row.cancelled === 'boolean' && Array.isArray(row.issues) &&
+    row.issues.every(code => typeof code === 'string' && Object.hasOwn(issues, code)) &&
+    new Set(row.issues).size === row.issues.length &&
+    (row.localTotal === null ? row.issues.length > 0 : Number.isSafeInteger(row.localTotal) && row.localTotal >= 0 &&
+      (row.localTotal === row.total || row.issues.includes('TOTAL'))) &&
+    (!row.issues.includes('STOP_ONLY') || (row.cancelled && row.localTotal === null));
+}
+
+function validHistory(data: HistoryReport, day: string, channel: Platform) {
+  if (!data || data.day !== day || data.platform !== channel.platform || data.remoteBranch !== channel.remoteBranch ||
+      typeof data.timezone !== 'string' || !data.timezone.trim() ||
+      !Array.isArray(data.rows) || data.rows.length !== data.count || data.count > 500 || !data.rows.every(validRow) ||
+      !Array.isArray(data.localOnly) || data.localOnly.length > 500 || !data.localOnly.every(validId)) return false;
+  const ids = [...data.rows.map(row => row.externalId), ...data.localOnly];
+  if (new Set(ids).size !== ids.length) return false;
+  try { new Intl.DateTimeFormat('tr-TR', { timeZone: data.timezone }); } catch { return false; }
+  return true;
+}
+
 function verified(rows: ResultRow[], submitted: StatementRow[]) {
   if (!Array.isArray(rows) || rows.length !== submitted.length) return false;
   const input = new Map(submitted.map(row => [row.externalId, row]));
   for (const row of rows) {
     const original = input.get(row?.externalId);
-    if (!original || original.total !== row.total || original.cancelled !== row.cancelled ||
-        !Array.isArray(row.issues) || !row.issues.every(code => typeof code === 'string' && Object.hasOwn(issues, code)) ||
-        (row.localTotal === null ? !row.issues.length : !Number.isSafeInteger(row.localTotal) || row.localTotal < 0) ||
-        (row.issues.includes('STOP_ONLY') && (!row.cancelled || row.localTotal !== null))) return false;
+    if (!original || !validRow(row) || original.total !== row.total || original.cancelled !== row.cancelled) return false;
     input.delete(row.externalId);
   }
   return !input.size;
@@ -52,8 +78,7 @@ function ReportInput({ api }: { api: Client }) {
   return <section className="stack" aria-labelledby="reconcile-title">
     <div>
       <h2 id="reconcile-title">Sipariş karşılaştırma</h2>
-      <p className="hint">Yalnızca yapıştırdığınız satırlar kontrol edilir. Listede olmayan siparişler taranmaz.
-        Bu işlem siparişleri, tahsilatları veya iadeleri değiştirmez.</p>
+      <p className="hint">Bu işlem siparişleri, tahsilatları veya iadeleri değiştirmez.</p>
     </div>
     {!selected ? <p className="card">Bu şubede yapılandırılmış yemek platformu yok. Teslimat ayarlarını kontrol edin.</p> :
       <div className="stack card">
@@ -65,9 +90,82 @@ function ReportInput({ api }: { api: Client }) {
           </label>
           <div>Platform şube kodu<br /><strong>{selected.remoteBranch}</strong></div>
         </div>
-        <Comparison key={JSON.stringify([selected.platform, selected.remoteBranch])} api={api} channel={selected} />
+        <CompareMode key={JSON.stringify([selected.platform, selected.remoteBranch])} api={api} channel={selected}
+          historyEnabled={data.bridgeMode === true && selected.driver === 'bridge'} />
       </div>}
   </section>;
+}
+
+function CompareMode({ api, channel, historyEnabled }: { api: Client; channel: Platform; historyEnabled: boolean }) {
+  const [daily, setDaily] = useState(false);
+  return <>
+    {historyEnabled && <div role="group" aria-label="Karşılaştırma yöntemi" className="row">
+      <button type="button" aria-pressed={!daily} onClick={() => setDaily(false)}>CSV ile karşılaştır</button>
+      <button type="button" aria-pressed={daily} disabled={!channel.enabled} onClick={() => setDaily(true)}>Günlük rapor</button>
+    </div>}
+    {historyEnabled && !channel.enabled && <p className="hint">Günlük rapor için teslimat ayarlarından bu kanalı etkinleştirin.</p>}
+    {daily && historyEnabled && channel.enabled ? <DailyReport api={api} channel={channel} /> : <Comparison api={api} channel={channel} />}
+  </>;
+}
+
+function DailyReport({ api, channel }: { api: Client; channel: Platform }) {
+  const [day, setDay] = useState('');
+  const [result, setResult] = useState<HistoryReport>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const generation = useRef(0);
+  const validDay = /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) &&
+    new Date(day).toISOString().slice(0, 10) === day;
+  async function compareDay() {
+    if (!validDay || busy) return;
+    setResult(undefined);
+    setError(false);
+    setBusy(true);
+    const current = ++generation.current;
+    try {
+      const data = await api.post<HistoryReport>('/history/' + channel.platform, { remoteBranch: channel.remoteBranch, day });
+      if (current !== generation.current) return;
+      if (!validHistory(data, day, channel)) throw Error();
+      setResult(data);
+    } catch {
+      if (current === generation.current) setError(true);
+    } finally {
+      if (current === generation.current) setBusy(false);
+    }
+  }
+  return <>
+    <p className="p7-admin__notice">Test bağlantısı üzerinden şubenin yerel saatine göre tek gün sorgulanır. Bugünü veya geçmiş bir günü seçin.
+      En fazla 500 platform siparişi karşılaştırılabilir. Sonuçlar ödeme veya iade kanıtı değildir.</p>
+    <div className="row" style={{ alignItems: 'end' }}>
+      <label>Şube günü
+        <input type="date" value={day} onChange={event => {
+          generation.current++;
+          setDay(event.target.value);
+          setResult(undefined);
+          setBusy(false);
+          setError(false);
+        }} />
+      </label>
+      <button type="button" className="go" disabled={!validDay || busy} onClick={() => void compareDay()}>
+        {busy ? 'Gün sorgulanıyor…' : 'Günü karşılaştır'}
+      </button>
+    </div>
+    {error && <p className="card warn" role="alert">Günlük rapor doğrulanamadı. Test bağlantısını, mağazayı ve tarihi kontrol edin. Şubenin yerel saatine göre gelecek günler sorgulanamaz.
+      Rapor 500 siparişi aşıyorsa CSV ile bölümler halinde karşılaştırın.</p>}
+    {result && <>
+      <p>Şube günü · {result.day} · {result.timezone}</p>
+      {!result.count && <p className="card warn" role="status">Platform bu gün için sipariş döndürmedi. Şube ve tarihi kontrol edin.</p>}
+      {!!result.localOnly.length && <section className="stack card warn" aria-label="Yalnız kasada görünenler">
+        <h3>Yalnız kasada görünenler · {result.localOnly.length}</h3>
+        <p>Bu siparişleri ayrıca inceleyin. Kasaya geç ulaşan bir sipariş platformda önceki veya sonraki gün görünebilir.
+          Eksik saymadan önce komşu günleri kontrol edin.</p>
+        <ul className="scroll" style={{ margin: 0, maxHeight: '30dvh', overflowWrap: 'anywhere' }}>
+          {result.localOnly.map(id => <li key={id}><bdi>{id}</bdi></li>)}
+        </ul>
+      </section>}
+      {!!result.count && <Results rows={result.rows} daily />}
+    </>}
+  </>;
 }
 
 function Comparison({ api, channel }: { api: Client; channel: Platform }) {
@@ -108,6 +206,7 @@ function Comparison({ api, channel }: { api: Client; channel: Platform }) {
     }
   }
   return <>
+    <p className="hint">Yalnızca yapıştırdığınız satırlar kontrol edilir. Listede olmayan siparişler taranmaz.</p>
     <div className="grid">
       <label>Platform raporu (CSV)
         <textarea rows={6} aria-describedby="csv-hint" autoComplete="off" spellCheck={false}
@@ -133,13 +232,13 @@ function Comparison({ api, channel }: { api: Client; channel: Platform }) {
   </>;
 }
 
-function Results({ rows }: { rows: ResultRow[] }) {
+function Results({ rows, daily }: { rows: ResultRow[]; daily?: boolean }) {
   const [reviewOnly, setReviewOnly] = useState(false);
   const review = rows.filter(needsReview);
   const matched = rows.filter(r => !r.issues.length).length;
   const stopped = rows.length - review.length - matched;
   return <div className="stack rule">
-    <h3>Karşılaştırma sonucu</h3>
+    <h3>{daily ? 'Platform satırlarının karşılaştırması' : 'Karşılaştırma sonucu'}</h3>
     <div className="row" role="status">
       <strong>{rows.length} satır kontrol edildi</strong>
       <span>{matched} eşleşti</span>

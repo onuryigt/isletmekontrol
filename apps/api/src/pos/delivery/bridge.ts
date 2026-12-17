@@ -3,7 +3,7 @@ import { BadGatewayException, BadRequestException, ConflictException } from '@ne
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { PullDto } from './delivery.dto';
-import type { Connection, DeliveryPlatform, RemoteOrder } from './drivers';
+import type { Connection, DeliveryPlatform, HistoryRow, RemoteOrder } from './drivers';
 import { transitions } from './workflow';
 
 export const marketplaces = ['GETIR', 'YEMEKSEPETI', 'TRENDYOL', 'MIGROS'];
@@ -17,6 +17,20 @@ const object = (v: unknown): v is Data => v !== null && typeof v === 'object' &&
 // the same canonical form and the same character limit as PullDto.
 const validExternalId = (value: unknown): value is string => typeof value === 'string' &&
   value.length > 0 && value === value.trim() && [...value].length <= 100 && !/\p{Cc}/u.test(value);
+
+// Compare real UTC instants. Date.parse alone normalizes invalid dates (e.g. 30 February).
+function historyTime(value: unknown): number {
+  if (typeof value !== 'string') throw malformed();
+  const parts = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/.exec(value);
+  if (!parts) throw malformed();
+  const iso = parts[1] + '.' + (parts[2] ?? '').padEnd(3, '0') + 'Z';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms) || new Date(ms).toISOString() !== iso) throw malformed();
+  return ms;
+}
+
+const historyKeys = new Set(['ok', 'platform', 'remoteBranch', 'from', 'until', 'page', 'pages', 'count', 'snapshot', 'rows']);
+const historyRowKeys = new Set(['externalId', 'total', 'cancelled', 'createdAt']);
 
 // Sort object fields so differently ordered JSON is a retry. Array order, notes,
 // options and tender still matter. Store a digest rather than the source payload.
@@ -107,6 +121,48 @@ export class MarketplaceBridge implements DeliveryPlatform {
   }
 
   async test() { await this.request('/health'); return true; }
+
+  async history(from: string, until: string): Promise<HistoryRow[]> {
+    if (!this.cfg.enabled) throw new ConflictException('Geçmiş siparişler için kanal açık olmalı.');
+    const start = historyTime(from), end = historyTime(until);
+    if (start >= end) throw malformed();
+
+    const result: HistoryRow[] = [];
+    const ids = new Set<string>();
+    let expected: { snapshot: string; pages: number; count: number } | undefined;
+    for (let page = 1; page <= 5; page++) {
+      const params = new URLSearchParams({ from, until, page: String(page) });
+      const data = await this.request('/history?' + params);
+      const { snapshot, pages, count, rows } = data;
+      if (Object.keys(data).some(key => !historyKeys.has(key)) ||
+          data.from !== from || data.until !== until || data.page !== page ||
+          typeof snapshot !== 'string' || !snapshot || snapshot.trim() !== snapshot ||
+          [...snapshot].length > 128 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(snapshot) ||
+          typeof pages !== 'number' || !Number.isInteger(pages) || pages < page || pages > 5 ||
+          typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 500 ||
+          !Array.isArray(rows) || rows.length > 100 || (!rows.length && (count !== 0 || pages !== 1))) throw malformed();
+
+      expected ??= { snapshot, pages, count };
+      if (snapshot !== expected.snapshot || pages !== expected.pages || count !== expected.count) throw malformed();
+      // Each remaining page must contribute 1–100 rows. Do not request more
+      // data when the declared total can no longer be reached.
+      const seen = result.length + rows.length;
+      if (seen + pages - page > count || seen + (pages - page) * 100 < count) throw malformed();
+      for (const row of rows) {
+        if (!object(row) || Object.keys(row).some(key => !historyRowKeys.has(key))) throw malformed();
+        const { externalId, total, cancelled, createdAt } = row;
+        const created = historyTime(createdAt);
+        if (created < start || created >= end ||
+            !validExternalId(externalId) || /[;"\p{Cf}\p{Zl}\p{Zp}\uFFFD]/u.test(externalId) || ids.has(externalId) ||
+            typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0 || total > 2147483647 ||
+            typeof cancelled !== 'boolean') throw malformed();
+        ids.add(externalId);
+        result.push({ externalId, total, cancelled });
+      }
+      if (page === pages) return result;
+    }
+    throw malformed();
+  }
 
   async pullOrders(sample?: PullDto): Promise<RemoteOrder[]> {
     if (sample) throw new ConflictException('Yalnız açık platformdan sipariş alınabilir.');
