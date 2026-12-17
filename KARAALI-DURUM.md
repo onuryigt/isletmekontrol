@@ -4,10 +4,28 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [244ff4a değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/244ff4a) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 244ff4a sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [712d058 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/712d058) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 712d058 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
+
+## Devam eden aşama · Yemek entegrasyonları
+
+**GoPOS veri aktarımı beklemede.** Şu anki hedef her kullanılan yemek kanalında önce yerel prova, ardından sağlayıcının resmî test ortamı, en son şubede kontrollü doğrulama. Bu aşama açıkken veri aktarımına geçilmeyecek. Resmî hesap erişimi olmadan ileri adımlar tamamlandı sayılmaz.
+
+| Kanal | Yerel örnek | Resmî ortam | Karaali saha | Açık iş |
+|---|---|---|---|---|
+| Trendyol Yemek | 8/8 geçti | Bekliyor | Bekliyor | Öncelikli. Ayrı test hesabı, çıkış IP yetkisi ve sipariş entegrasyonu |
+| GetirYemek | 8/8 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
+| Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
+| Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+[Kurulum ve test adımları](docs/yemek-deneme.md) · [Kaynak kodu](https://github.com/onuryigt/isletmekontrol/commit/712d058)
+
+- **Sipariş akışı** · checkout_lab yerel senaryoları kurdu. Her kanal aynı uygulama kurallarını örnek veriyle çalıştırır. 32 kontrol dört farklı sağlayıcıyla iletişim kurulduğu anlamına gelmez.
+- **Şube paneli** · service_lab üç aşamayı ayrı gösteren ekranı hazırladı. Resmî sonuç elle bildirilir. Şube ayarları değişince önceki onay geçersiz olur.
+- **Firma desteği** · card_lab yetkili hesapta kanal ve şube özetlerini, başarısız deneme filtresini ekledi.
+- **Kalite ve sürüm** · split_lab hesap izolasyonu, eşzamanlı kayıt ve onay sırasını sınadı. Proje genelinde bu değişikliğe yönelik 92 API birim testi, 39 PostgreSQL testi ve 50 panel testi geçti. İki uygulamanın tip denetimleri geçti.
 
 ## Yemek platformları · 244ff4a
 

@@ -1,5 +1,16 @@
 # Yemek platformlarını deneme
 
+## Entegrasyon test merkezi
+
+**Firma denemesi** açıldıktan sonra aynı tarayıcıdan [Kasa provası](http://127.0.0.1:35190/panel/satis-ekrani/kurulum?adim=prova) sayfasına gidin. Adres yalnız kendi bilgisayarınızdaki Firma uygulaması açıkken çalışır. Panelde **Kurulum ve test → Paket ve kurye** bölümünde de aynı merkez var. Şubeyi kontrol edin.
+
+1. Yemek kanalını seçin. Kapalı kanalda da **Yerel testi çalıştır** kullanılabilir. Kanal kendiliğinden açılmaz. Örnek ürün kodu ve not, eksik eşleme, kabul, ret, iptal, teslim, tekrar ve çakışan bildirim kontrollerini inceleyin. Bu adım gerçek mağazanın ürünlerini veya bağlantısını sınamaz.
+2. **Test erişimi ve kontrol adımları** bölümünü açın. Sağlayıcının test mağazası ve gerekli erişimleri olmadan resmî sonucu beklemede bırakın. Temsilciyle yapılan denemeden sonra başarılı veya sorunlu sonucu elle kaydedin. Bu kayıt operatör beyanıdır. Uygulama sağlayıcıdan otomatik sertifika almaz.
+3. **Şube saha testlerine git** ile o şubedeki denemeyi kaydedin. Kapalı kanal veya resmî denemesi eksik kanal başarılı işaretlenemez. Kapsam dışında kalan kapalı kanalı kullanılmıyor seçebilirsiniz. Gerçek siparişleri yönlendirmeyin.
+4. Firma desteğinde **Hesaplar → ilgili hesap → Kasa raporunu getir → Yemek kanalı testleri** bölümünde her şubenin sonuçlarını karşılaştırın. Yeniden test, bağlantı değişikliği ve sonuç sıfırlama eski onayları kaldırır. Açık saha arızası kaybolmaz.
+
+Yerel sonuçlar aynı kurulumdaki şube veritabanında kalır. Başka bir bilgisayarda boş paketi açmak yeni bir deneme oluşturur. İki ayrı deneme arasında otomatik eşitleme yapılmaz.
+
 ## Kasada beş dakikalık prova
 
 Yeni yerel Kasa paketini boş bir klasöre açın. Kasa sorumlusu olarak girin. Bu deneme örnek işletmeye özeldir. Gerçek müşteri bilgisi veya API anahtarı girmeyin.
