@@ -13,7 +13,7 @@ import { RegisterTextField } from '../RegisterTextField';
 import { PaidOpenWarning } from '../PaidOpenWarning';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -90,6 +90,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const [nOpen, setNOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const narrow = useMediaQuery('(max-width:719px)');
+  const [details, setDetails] = useState(false);
+  const showDetails = narrow && details;
+  useEffect(() => { setDetails(false); }, [p.open, narrow, t?.id]);
   const [moreEl, setMoreEl] = useState<HTMLElement | null>(null);
   const [splitBusy, setSplitBusy] = useState(false);
 
@@ -123,6 +127,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
       keepText.current = false;
       setSelection(new Map());
       setNotice(null);
+      setMoreEl(null);
       setTipPct(null);
       setTipText('');
     }
@@ -201,17 +206,19 @@ export function PaymentScreen(p: PaymentScreenProps) {
     [payable, p, intent, tip],
   );
 
-  const enabled = p.methods.filter((s) => !s.disabled);
+  const primaryMethod = p.methods[0];
   const { direct, more } = splitDirect(p.methods);
 
   // Klavye: rakamlar, Backspace, Delete, Enter (ilk yöntem), Esc, F-kısayolları.
-  const keyRef = useRef({ press, choose, enabled, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended, nOpen });
-  keyRef.current = { press, choose, enabled, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended, nOpen };
+  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl, nOpen });
+  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl, nOpen };
   useEffect(() => {
     if (!p.open) return;
     const onKey = (e: KeyboardEvent) => {
       const s = keyRef.current;
-      if (s.suspended || s.nOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || s.suspended || s.nOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Menü seçimi aynı tuş olayında menüyü kapatabilir.
+      if (e.target instanceof Element && e.target.closest('[role="menu"]')) return;
       if (/^F([1-9]|1[0-2])$/.test(e.key)) {
         const m = s.fKeys.get(e.key);
         const st = m && s.methods.find((x) => x.method.id === m.id);
@@ -230,7 +237,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
       if (e.key === 'Enter') {
         if (e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
-        if (s.enabled[0]) s.choose(s.enabled[0]);
+        if (s.primaryMethod && !s.primaryMethod.disabled) s.choose(s.primaryMethod);
         return;
       }
       const k = keyFromEvent(e.key);
@@ -268,7 +275,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         aria-keyshortcuts={[primary ? 'Enter' : null, key].filter(Boolean).join(' ') || undefined}
         title={s.disabled ?? undefined}
         sx={{
-          minHeight: 52, borderRadius: '4px', fontSize: 15, fontWeight: 700, justifyContent: 'space-between', borderColor: ds.line2,
+          minHeight: 52, px: 1, overflowWrap: 'anywhere', borderRadius: '4px', fontSize: 15, fontWeight: 700, justifyContent: 'space-between', borderColor: ds.line2,
           ...(fill && { '&:enabled': { bgcolor: fill, color: tint ? registerActions.ink : ds.buttonText, borderColor: fill, '&:hover': { filter: 'brightness(0.94)' } } }),
         }}
         endIcon={key || primary ? <Kbd sx={fill ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key ?? 'Enter'}</Kbd> : undefined}
@@ -282,8 +289,8 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const shown = selection.size ? sel : typed ?? (split ? split.share : null);
   return (
     <Dialog open={p.open} fullScreen onClose={p.onClose} aria-labelledby={titleId} slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
-      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
-        <Typography id={titleId} component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1, minWidth: 0 }} noWrap>
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ px: 2, minHeight: 60, '@media (max-height: 480px)': { minHeight: 46 }, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
+        <Typography id={titleId} component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, sm: 20 }, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           Ödeme{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}
         </Typography>
         {a.pending > 0 && p.onPending && (
@@ -295,6 +302,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
         </Button>
       </Stack>
 
+      {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
+      {narrow && t && (
+        <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}
+          onClick={() => setDetails(!showDetails)} sx={{ minHeight: 44, flexShrink: 0 }}>
+          {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? fmtMoney(sel) : fmtMoney(a.remaining)}
+        </Button>
+      )}
       {!t ? (
         <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
           <Stack alignItems="center" spacing={1}>
@@ -308,13 +322,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
             flex: 1,
             minHeight: 0,
             display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) minmax(0,1fr)', lg: 'minmax(0,1.1fr) minmax(0,1fr)' },
-            gridTemplateRows: { xs: 'auto auto', md: 'minmax(0,1fr)' },
-            overflow: { xs: 'auto', md: 'hidden' },
+            gridTemplateColumns: narrow ? 'minmax(0,1fr)' : { xs: 'minmax(0,1fr) minmax(0,1fr)', lg: 'minmax(0,1.1fr) minmax(0,1fr)' },
+            gridTemplateRows: 'minmax(0,1fr)',
+            overflow: 'hidden',
           }}
         >
           {/* Sol: kalemler ve geçmiş */}
-          <Box sx={{ minHeight: 0, display: 'grid', gridTemplateRows: { md: 'minmax(0,3fr) minmax(0,2fr)' }, borderRight: { md: `1px solid ${ds.line}` }, order: { xs: 2, md: 1 } }}>
+          <Box sx={{ minHeight: 0, display: narrow && !showDetails ? 'none' : 'grid', gridTemplateRows: 'minmax(142px,3fr) minmax(76px,2fr)', overflow: 'auto', borderRight: `1px solid ${ds.line}` }}>
             <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: ds.surface }}>
               <SplitPanel
                 lines={lines}
@@ -337,7 +351,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   setSplitBusy(true);
                   void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.')).finally(() => setSplitBusy(false));
                 }}
-                onPayGroup={(ls) => setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])))}
+                onPayGroup={(ls) => { setSelection(new Map(ls.map((x) => [x.lineId, x.quantity]))); setDetails(false); }}
                 disabled={t.status !== 'OPEN' || p.busy || splitBusy}
               />
               <TicketAdjustments t={t} />
@@ -351,11 +365,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
           </Box>
 
           {/* Sağ: özet, tutar, tuş takımı, yöntemler */}
-          <Box sx={{ minHeight: 0, overflow: 'auto', p: 2, order: { xs: 1, md: 2 } }}>
-            <Stack spacing={1.5} sx={{ maxWidth: 560, mx: 'auto' }}>
+          <Box sx={{ display: showDetails ? 'none' : 'block', minHeight: 0, overflow: 'auto', px: { xs: 1, md: 2 }, scrollPaddingBlock: '116px 140px' }}>
+            <Stack spacing={1.5} sx={{ maxWidth: 560, mx: 'auto', '@media (max-height: 480px)': { '& > :not(style) ~ :not(style)': { mt: 0.5 } } }}>
               {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
               <Box component="dl" aria-label="Ödeme özeti" sx={{
-                m: 0, position: 'sticky', top: -16, zIndex: 2, bgcolor: ds.surface, display: 'grid',
+                m: 0, position: 'sticky', top: 0, zIndex: 2, bgcolor: ds.surface, display: 'grid',
                 gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', sm: 'repeat(4, minmax(0,1fr))' },
                 borderBlock: `1px solid ${ds.line}`,
                 '& > div': { py: 0.75, px: 1, minWidth: 0 },
@@ -418,14 +432,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 </Box>
               ) : (
                 <>
-                  <Box sx={{ p: 1.5, bgcolor: ds.surface, borderBottom: `2px solid ${over || invalid ? ds.crit : ds.accent}` }}>
+                  <Box sx={{ p: 1.5, '@media (max-height: 480px)': { py: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }, bgcolor: ds.surface, borderBottom: `2px solid ${over || invalid ? ds.crit : ds.accent}` }}>
                     <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
                       {group ? group.label : selection.size ? 'Seçilen kalemler' : split ? `Kişi ${split.person} payı` : 'Ödenecek tutar'}
                     </Typography>
                     <Typography
                       aria-label="Ödenecek tutar"
                       aria-live="polite"
-                      sx={{ ...displayNumberSx, fontSize: { xs: 36, md: 44 }, '@media (max-height: 820px)': { fontSize: 36 }, lineHeight: 1.1, color: ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', display: 'inline-block', px: 0.5 }}
+                      sx={{ ...displayNumberSx, fontSize: { xs: 36, md: 44 }, '@media (max-height: 820px)': { fontSize: 36 }, '@media (max-height: 480px)': { fontSize: 29 }, overflowWrap: 'anywhere', lineHeight: 1.1, color: ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', display: 'inline-block', px: 0.5 }}
                     >
                       {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
                     </Typography>
@@ -478,14 +492,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     </Box>
                   )}
 
-                  {error && <Alert severity="error">{error}</Alert>}
 
                   {p.methods.length ? (
-                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 1 }}>
+                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{ position: 'sticky', bottom: 0, bgcolor: ds.bg, zIndex: 1, py: 1, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 1 }}>
                       {direct.map((s, i) => methodButton(s, i))}
                       {more.length > 0 && (
                         <>
-                          <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 52, borderRadius: '4px', fontWeight: 700, borderColor: ds.line2 }}>
+                          <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 52, px: 1, borderRadius: '4px', fontWeight: 700, borderColor: ds.line2 }}>
                             Diğer ödemeler
                           </Button>
                           <Menu anchorEl={moreEl} open={!!moreEl} onClose={() => setMoreEl(null)}>

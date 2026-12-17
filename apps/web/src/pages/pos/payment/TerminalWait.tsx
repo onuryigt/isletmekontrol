@@ -41,7 +41,7 @@ export function TerminalWait({
   onDone(t: Ticket): void;
   /** Kapat: ödeme bekleyende kalır. */
   onClose(): void;
-  onRetry(): void;
+  onRetry?(): void;
   onOther(): void;
 }) {
   const ds = useDs();
@@ -130,13 +130,16 @@ export function TerminalWait({
           )}
         </Stack>
         {failed ? (
-          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-            <Button onClick={onOther} sx={{ flex: 1, minHeight: 52 }}>
-              Başka yöntem
-            </Button>
-            <Button variant="contained" onClick={onRetry} sx={{ flex: 1, minHeight: 52, fontWeight: 700 }} autoFocus>
-              Yeniden dene
-            </Button>
+          <Stack spacing={1} sx={{ mt: 2 }}>
+            {!onRetry && <Typography variant="body2">Tutarı ve ödeme yöntemini yeniden kontrol edin.</Typography>}
+            <Stack direction="row" spacing={1}>
+              <Button onClick={onOther} variant={onRetry ? 'text' : 'contained'} sx={{ flex: 1, minHeight: 52 }}>
+                {onRetry ? 'Başka yöntem' : 'Ödeme ekranına dön'}
+              </Button>
+              {onRetry && <Button variant="contained" onClick={onRetry} sx={{ flex: 1, minHeight: 52, fontWeight: 700 }} autoFocus>
+                Yeniden dene
+              </Button>}
+            </Stack>
           </Stack>
         ) : (
           <Stack spacing={1} sx={{ mt: 2 }}>

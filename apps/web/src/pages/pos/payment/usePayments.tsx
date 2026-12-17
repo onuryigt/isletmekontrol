@@ -110,7 +110,7 @@ type Special =
 
 interface Wait {
   paymentId: string;
-  retry: { method: Method; intent: PayIntent; tip: number };
+  retry: { method: Method; intent: PayIntent; tip: number } | null;
 }
 
 const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
@@ -176,7 +176,7 @@ export function usePayments(d: PaymentDeps) {
 
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
-    (res: Ticket, before: Set<string>, retry: Wait['retry'] | null, amount: number) => {
+    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number) => {
       const dd = ref.current;
       const fresh = res.payments.find((p) => !before.has(p.id));
       const st = fresh ? paymentStatus(fresh) : 'SUCCESS';
@@ -432,6 +432,18 @@ export function usePayments(d: PaymentDeps) {
   const waitPayment = t && wait ? t.payments.find((p) => p.id === wait.paymentId) : null;
   // Adisyon değiştiyse (başka adisyona geçildi) bekleme penceresi kendiliğinden düşer.
   const waitOn = !!waitPayment;
+  // A payment name can change or be reused. Never infer a card retry from
+  // display order, and never convert a split or item payment into an amount.
+  const retry = wait?.retry;
+  const retryMethod = retry && states.find(({ method, disabled }) =>
+    !disabled && method.id === retry.method.id && method.kind === waitPayment?.kind &&
+    method.terminalType === retry.method.terminalType && isTerminalMethod(method) &&
+    (!retry.tip || method.allowTip) && (!waitPayment.paymentMethodId || method.id === waitPayment.paymentMethodId)
+  )?.method;
+  const canRetry = retry && retryMethod && !blocked && !d.busy && !paying && d.online && !queued &&
+    waitPayment?.status === 'FAILED' && retry.intent.amount === waitPayment.amount &&
+    retry.intent.amount > 0 && retry.intent.amount <= amounts.remaining &&
+    (retry.intent.mode !== 'FULL' || retry.intent.amount === amounts.remaining);
 
   let specialLayer: ReactNode = null;
   const sp = special;
@@ -565,7 +577,13 @@ export function usePayments(d: PaymentDeps) {
         onCloseTicket={closeTicket}
         onVoid={(p) => setSpecial({ kind: 'void', payment: p })}
         onEdit={(p) => setSpecial({ kind: 'edit', payment: p })}
-        onWait={(p) => setWait({ paymentId: p.id, retry: { method: d.methods.find((m) => m.name === p.name) ?? d.methods[0], intent: { mode: 'AMOUNT', amount: p.amount }, tip: p.tip ?? 0 } })}
+        onWait={(p) => {
+          const method = d.methods.find(m => m.id === p.paymentMethodId && m.kind === p.kind);
+          const mode = p.mode;
+          setWait({ paymentId: p.id, retry: method && (mode === 'FULL' || mode === 'AMOUNT')
+            ? { method, intent: { mode, amount: p.amount }, tip: p.tip ?? 0 }
+            : null });
+        }}
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
@@ -589,11 +607,10 @@ export function usePayments(d: PaymentDeps) {
             setWait(null);
             ref.current.notify({ severity: 'warning', text: 'Ödeme terminalde bekliyor. ⋮ › Bekleyen ödemeler\'den izleyebilirsiniz.' });
           }}
-          onRetry={() => {
-            const r = wait.retry;
+          onRetry={canRetry ? () => {
             setWait(null);
-            void pay(r.method, { ...r.intent, amount: Math.min(r.intent.amount, amountsOf(ref.current.server).remaining) }, r.tip ? { tip: r.tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
-          }}
+            void pay(retryMethod, retry.intent, retry.tip ? { tip: retry.tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
+          } : undefined}
           onOther={() => {
             setWait(null);
             setScreen(true);

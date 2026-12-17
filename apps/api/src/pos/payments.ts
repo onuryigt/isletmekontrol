@@ -124,7 +124,20 @@ export function shareLines(t: Pick<TicketRowLike, 'lines'>, pricing: Pricing): S
 
 // ---- Bölme ----
 
-export type SplitState = { mode: 'EQUAL'; parts: number; since: string } | { mode: 'ITEMS'; groups: { label: string; lines: { lineId: string; quantity: number }[] }[]; since: string };
+type SplitBoundary = { since: string; priorPaymentIds?: string[] };
+export type SplitState = SplitBoundary & (
+  { mode: 'EQUAL'; parts: number } |
+  { mode: 'ITEMS'; groups: { label: string; lines: { lineId: string; quantity: number }[] }[] }
+);
+
+// Ad ve kişi sayısı aynı milisaniyede bile tekrarlanabilir. Adisyon kilidi
+// altında önceki ödeme kimliklerini saklarız. Eski kayıtlarda yalnız tarih var.
+function currentSplitPayments(payments: PaymentRow[], split: SplitBoundary) {
+  const previous = split.priorPaymentIds ? new Set(split.priorPaymentIds) : null;
+  const since = Date.parse(split.since);
+  return livePayments({ payments }).filter(p => p.mode === 'SPLIT' &&
+    (previous ? !previous.has(p.id) : p.createdAt.getTime() >= since));
+}
 
 function splitOf(t: { split: Prisma.JsonValue | null }): SplitState | null {
   const s = t.split as SplitState | null;
@@ -132,9 +145,8 @@ function splitOf(t: { split: Prisma.JsonValue | null }): SplitState | null {
 }
 
 /** 1/n bölmede ödenen pay sayısı: bölme başladıktan sonra bu bölmeyle alınan (geçerli) ödemeler. */
-function equalPaidParts(payments: PaymentRow[], s: { parts: number; since: string }) {
-  const since = new Date(s.since).getTime();
-  return livePayments({ payments }).filter((p) => p.mode === 'SPLIT' && p.splitOf === s.parts && p.createdAt.getTime() >= since).length;
+function equalPaidParts(payments: PaymentRow[], s: Extract<SplitState, { mode: 'EQUAL' }>) {
+  return currentSplitPayments(payments, s).filter(p => p.splitOf === s.parts).length;
 }
 
 /** Ekrandaki bölme özeti (TicketView.split). */
@@ -145,7 +157,7 @@ export function splitView(t: { split: Prisma.JsonValue | null; payments: Payment
     const paidParts = Math.min(s.parts, equalPaidParts(t.payments, s));
     return { mode: 'EQUAL' as const, parts: s.parts, paidParts, nextShare: equalShare(remaining, Math.max(1, s.parts - paidParts)) };
   }
-  const live = livePayments(t);
+  const live = currentSplitPayments(t.payments, s);
   const shares = shareLines(t, pricing);
   return {
     mode: 'ITEMS' as const,
@@ -363,9 +375,16 @@ async function pay(env: PayEnv) {
         splitPart = paidParts + 1;
         splitOfN = split.parts;
       } else {
-        const paidLabels = new Set(live.filter((p) => p.mode === 'SPLIT' && p.splitLabel).map((p) => p.splitLabel));
-        const wanted = dto.lines?.length ? new Set(dto.lines.map((l) => l.lineId)) : null;
-        const group = split.groups.find((g) => !paidLabels.has(g.label) && (!wanted || (g.lines.length === wanted.size && g.lines.every((l) => wanted.has(l.lineId)))));
+        const paidLabels = new Set(currentSplitPayments(t.payments, split).map(p => p.splitLabel));
+        const wanted = dto.lines?.length ? new Map(dto.lines.map(l => [l.lineId, l.quantity])) : null;
+        if (wanted && wanted.size !== dto.lines?.length) throw bad('POS_SPLIT_INVALID', 'Aynı kalem iki kez seçilemez.');
+        const candidates = split.groups.filter(g => !paidLabels.has(g.label) && (!wanted ||
+          (g.lines.length === wanted.size && g.lines.every(l => wanted.has(l.lineId) &&
+            (wanted.get(l.lineId) == null || wanted.get(l.lineId) === l.quantity)))));
+        const group = candidates[0];
+        if (wanted && group && candidates.slice(1).some(other => other.lines.some(line =>
+          group.lines.find(l => l.lineId === line.lineId)?.quantity !== line.quantity)))
+          throw bad('POS_SPLIT_INVALID', 'Birden fazla pay eşleşti. Ürün adedini seçin.');
         if (!group) throw bad('POS_SPLIT_DONE', wanted ? 'Bu parça bulunamadı ya da ödendi.' : 'Bölmenin bütün parçaları ödendi.');
         lineShares = itemShares(shares, group.lines);
         amount = lineShares.reduce((a, s) => a + s.amount, 0);
@@ -535,25 +554,35 @@ async function setSplit(env: PayEnv) {
     env.ticketData.split = Prisma.DbNull;
     return { cleared: true };
   }
+  const boundary = {
+    since: env.now.toISOString(),
+    priorPaymentIds: env.t.payments.filter(p => p.mode === 'SPLIT').map(p => p.id),
+  };
   if (s.mode === 'EQUAL') {
     if (!isValidSplitParts(s.parts)) throw bad('POS_SPLIT_INVALID', 'Kişi sayısı 2 ile 999 arasında olmalı.');
-    env.ticketData.split = { mode: 'EQUAL', parts: s.parts, since: env.now.toISOString() };
+
     const p = priceOf(env.t);
     const sums = paymentSums(livePayments(env.t));
-    return { mode: 'EQUAL', parts: s.parts, remaining: p.total - sums.paid - sums.pending };
+    const remaining = p.total - sums.paid - sums.pending;
+    if (remaining < s.parts) throw bad('POS_SPLIT_INVALID', 'Her pay en az bir kuruş olmalı.');
+    env.ticketData.split = { mode: 'EQUAL', parts: s.parts, ...boundary };
+    return { mode: 'EQUAL', parts: s.parts, remaining };
   }
   const groups = s.groups ?? [];
   if (!groups.length) throw bad('POS_SPLIT_INVALID', 'En az bir parça tanımlayın.');
+  const shares = shareLines(env.t, priceOf(env.t));
   const labels = new Set<string>();
   const used = new Map<string, number>();
   const top = new Map(env.top.map((l) => [l.id, l]));
   const out: { label: string; lines: { lineId: string; quantity: number }[] }[] = [];
   for (const g of groups) {
+    if (!g?.label || !Array.isArray(g.lines)) throw bad('POS_SPLIT_INVALID', 'Parça adı ve kalemleri gerekli.');
     if (labels.has(g.label)) throw bad('POS_SPLIT_INVALID', `"${g.label}" adı iki kez kullanıldı.`);
     labels.add(g.label);
     if (!g.lines.length) throw bad('POS_SPLIT_INVALID', `"${g.label}" parçasında ürün yok.`);
     const lines: { lineId: string; quantity: number }[] = [];
     for (const x of g.lines) {
+      if (lines.some(line => line.lineId === x.lineId)) throw bad('POS_SPLIT_INVALID', 'Aynı kalem aynı kişiye iki kez atanamaz.');
       const l = top.get(x.lineId);
       if (!l) throw bad('POS_SPLIT_INVALID', 'Parçadaki kalem bulunamadı.', { lineId: x.lineId });
       const open = round3(Number(l.quantity) - Number(l.paidQuantity));
@@ -563,9 +592,11 @@ async function setSplit(env: PayEnv) {
       used.set(l.id, total);
       lines.push({ lineId: l.id, quantity: q });
     }
+    if (!itemShares(shares, lines).some(row => row.amount > 0))
+      throw bad('POS_SPLIT_INVALID', 'Her kişi için ödenecek en az bir kuruş olmalı.');
     out.push({ label: g.label, lines });
   }
-  env.ticketData.split = { mode: 'ITEMS', groups: out, since: env.now.toISOString() } as unknown as Prisma.InputJsonValue;
+  env.ticketData.split = { mode: 'ITEMS', groups: out, ...boundary } as unknown as Prisma.InputJsonValue;
   return { mode: 'ITEMS', groups: out };
 }
 

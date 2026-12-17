@@ -55,7 +55,16 @@ export function Keypad({
     </ButtonBase>
   );
   return (
-    <Box role="group" aria-label="Tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1 }}>
+    <Box
+      role="group"
+      aria-label="Tuş takımı"
+      tabIndex={-1}
+      onClickCapture={(event) => {
+        // Dokunuş sonrası Enter son rakamı tekrarlamasın. Tab ile seçilen tuş odağı korur.
+        if (event.detail > 0) event.currentTarget.focus({ preventScroll: true });
+      }}
+      sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1 }}
+    >
       {KEYS.slice(0, 3).map((k) => key(k, () => onKey(k), k))}
       {key('1/2', () => onSplit(2), 'Yarıya böl (1/2)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
       {KEYS.slice(3, 6).map((k) => key(k, () => onKey(k), k))}

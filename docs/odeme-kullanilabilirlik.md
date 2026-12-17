@@ -2,7 +2,13 @@
 
 **Karar** — Gerçek kart ve şube pilotu beklemede. Örnek verilerle çalışmaya devam edilebilir.
 
-## Korumamız gerekenler
+## Düzeltme sonrası
+
+[Sonuçlar ve ekranlar](Kasa-Sonuclar.pdf) · [İlk ölçümler](Kasa-Raporu.pdf)
+
+İlk 12 hata için normal başarı koşullarına geçen testler eklendi. 10 turda 6 düzenin her birinde 170 ödeme adımında görünmeyen hedef kalmadı. 180 kapanış ve 360 ödeme onayı simüle edildi. 24 ürünle 7 görünüm denendi. Yatay telefonda liste yüksekliği 6 pikselden 137 piksele çıktı. Küçük ekranlarda bazı rakamlar ve bahşiş alanı kaydırma gerektirebilir.
+
+## İlk ölçümde korumamız gerekenler
 
 35 TL’lik çayla kasa denemesinde 6 ayrı ekran ve giriş düzeninin her birinde nakit, kart, ikiye ve üçe bölme fişleri doğrulandı. PostgreSQL’de 24 kapanmış adisyon, 42 başarılı parça ve 840 TL eşleşti. Üçlü paylaşım 11,66 + 11,67 + 11,67 TL. Hızlı bölme tuşlarını, kalan tutarı, çift dokunma korumasını ve masa birleştirmede özet ile geri almayı koruyalım.
 
@@ -16,13 +22,13 @@
 
 Telefonlarda ilk işlem adisyonu açıyor. Kaydırma sayılmadı. Tek kartta hızlı demo ayarı kullanıldı. Gerçek terminal onayı ölçülmedi.
 
-## Tekrarlı kullanım
+## Düzeltmeden önce tekrarlı kullanım
 
 Ayrı Chromium denemesinde 6 düzen × 10 tur × 3 akışta 180 kapanış ve 360 ödeme onayı simüle edildi. Tutarlar ve kapanış sayıları doğru çıktı. Her düzende 170 işlemin 320×568 ekranda 70, 390×844 ekranda 35 tanesinde hedef tam görünür veya doğrudan erişilebilir değildi. Diğer dört düzende bu sayı sıfırdı. Otomasyon gerektiğinde kaydırdı. Bu sayılar başarısız ödeme sayısı değildir.
 
 Masa ve notlarla ilgili 17 seçili senaryo iki kez geçti. Masa birleştirme 6 dokunuş, geri alma 1 ek dokunuş, ürün notunu değiştirme 5 dokunuş aldı.
 
-## Düzeltme sırası ve kabul koşulları
+## İlk bulgular ve kabul koşulları
 
 1. **Ödeme ekibi · yöntem güvenliği.** 60 TL kart reddinden sonra yöntem kaldırılınca yeniden deneme nakit isteği üretti. Yöntemi kalıcı kimlikle izle. Bulunamazsa açık seçim olmadan istek gönderme. Reddedilen işlem yeşil görünmesin.
 2. **Kasa ekibi · giriş ve kapanış.** Ekranda 1 ve 2, ardından fiziksel Enter ile tutar 122 oldu. Diğer yöntemler menüsünde Enter iki seçim tetikledi. F9 ve rakamlar arkaya geçti. Yalnız odaktaki alan işlem yapsın. Bakiye sıfırken kapatma hatası görünür kalsın ve tekrar kapatmak ödeme oluşturmasın.
@@ -33,12 +39,12 @@ Masa ve notlarla ilgili 17 seçili senaryo iki kez geçti. Masa birleştirme 6 d
 
 ## Pilot öncesi kontrol
 
-12 bilinen hata testi beklenen başarısızlık olarak kayıtlı. İlgili düzeltmede it.fails veya it.failing işaretini kaldırıp normal test olarak geçir. Ardından ağ kesilmesi, banka yanıtının gecikmesi, aynı masada iki terminal ve kapanışta yeniden başlatma denemelerinde fiş, adisyon ve ödeme kayıtlarını tek tek eşleştir.
+Ağ kesilmesi, banka yanıtının gecikmesi, aynı masada iki terminal ve kapanışta yeniden başlatma denemelerinde fiş, adisyon ve ödeme kayıtlarını tek tek eşleştir.
 
 Dokunmatik Windows kasa, iPad ve telefonda garsonlarla yönlendirmesiz deneme yap. İlk denemede tamamlama, süre, yanlış dokunma ve yardım ihtiyacını ölç. Yanlış yöntem, kayıp not, mükerrer ödeme veya kuruş farkı varsa pilotu durdur.
 
 ## Tekrar çalıştırma
 
-Depo kökünde Playwright Chromium ile `ROUNDS=10 node scripts/checkout-usability.cjs` ödeme bileşenlerini sahte yanıtlarla çalıştırır. Gerekirse CHROMIUM_PATH ver. 275 TL için ödeme ekranından elle kapatmaya kadar tek, ikili ve üçlü akışlarda 3, 6 ve 8 işlem ölçülür.
+Depo kökünde Playwright Chromium ile `STRICT_LAYOUT=1 ROUNDS=10 node scripts/checkout-usability.cjs` ödeme bileşenlerini sahte yanıtlarla çalıştırır. Gerekirse CHROMIUM_PATH ver. 275 TL için ödeme ekranından elle kapatmaya kadar tek, ikili ve üçlü akışlarda 3, 6 ve 8 işlem ölçülür.
 
 `POS_DEMO=local POS_MAC_DEMO=1 FIELD_DISPOSABLE=1 node scripts/pos-checkout-lab.cjs` yalnız 34190 portunda çalışan atılabilir yerel kasa ve ona bağlı deneme veritabanında kullanılmalı. Örnek işletmeler ve satışlar oluşturur. Ölçülen sürüm def31cf paketinin Linux üzerinde yerel çalıştırmasıdır. Gerçek banka, saha donanımı ve çalışan katılımı yoktur.

@@ -35,12 +35,14 @@ export function NoteField({
   onChange,
   presets,
   autoFocus,
+  disabled = false,
   onSubmit,
 }: {
   value: string;
   onChange(v: string): void;
   presets: { id: string; text: string }[];
   autoFocus?: boolean;
+  disabled?: boolean;
   /** Metin kutusunda Enter. */
   onSubmit?(): void;
 }) {
@@ -62,7 +64,7 @@ export function NoteField({
               <ButtonBase
                 key={p.id}
                 aria-pressed={on}
-                disabled={blocked}
+                disabled={disabled || blocked}
                 onClick={() => onChange(next)}
                 sx={{
                   minHeight: 44,
@@ -83,18 +85,24 @@ export function NoteField({
         </Box>
       )}
       {choices.some(p => p.blocked) && <NoteLimitHint />}
-      <NoteKeyboard value={value} onChange={onChange} label="Kalem notu" maxLength={NOTE_MAX}>
+      <NoteKeyboard value={value} onChange={onChange} label="Kalem notu" maxLength={NOTE_MAX} disabled={disabled}>
         <TextField
           fullWidth
+          disabled={disabled}
           value={value}
           autoFocus={autoFocus && !touchKeyboardDevice()}
           onChange={(e) => onChange(e.target.value.slice(0, NOTE_MAX))}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && onSubmit) {
-              e.preventDefault();
+            if (e.key !== 'Enter') return;
+            // Accept the IME candidate without also confirming an order or note.
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
               e.stopPropagation();
-              onSubmit();
+              return;
             }
+            if (!onSubmit) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!disabled) onSubmit();
           }}
           placeholder="Mutfağa not (ör. az tuzlu)"
           autoComplete="off"
@@ -126,17 +134,20 @@ export function NoteDialog({
 }) {
   const [note, setNote] = useState(initial ?? '');
   const titleId = useId();
+  const normalized = note.trim() || null;
+  const unchanged = normalized === (initial?.trim() || null);
   const save = () => {
     if (busy) return;
-    onSave(note.trim() || null);
+    if (unchanged) return onClose();
+    onSave(normalized);
   };
   return (
-    <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
+    <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} fontWeight={700}>
         {lineName} · not
       </DialogTitle>
       <DialogContent>
-        <NoteField value={note} onChange={setNote} presets={presets} autoFocus onSubmit={save} />
+        <NoteField value={note} onChange={setNote} presets={presets} autoFocus disabled={busy} onSubmit={save} />
         {error && (
           <Alert severity="error" role="alert" sx={{ mt: 1 }}>
             {error}
@@ -149,11 +160,11 @@ export function NoteDialog({
             Notu sil
           </Button>
         )}
-        <Button onClick={onClose} sx={{ minHeight: 48 }}>
+        <Button disabled={busy} onClick={onClose} sx={{ minHeight: 48 }}>
           Vazgeç
         </Button>
-        <Button variant="contained" onClick={save} disabled={busy || (note.trim() || null) === (initial ?? null)} sx={{ minHeight: 48, minWidth: 120 }}>
-          Kaydet
+        <Button variant="contained" onClick={save} disabled={busy || unchanged} sx={{ minHeight: 48, minWidth: 120 }}>
+          {busy ? 'Kaydediliyor…' : 'Kaydet'}
         </Button>
       </DialogActions>
     </Dialog>

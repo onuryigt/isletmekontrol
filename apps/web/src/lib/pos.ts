@@ -720,6 +720,7 @@ export interface UnitSelection {
 
 export interface TicketPayment {
   id: string;
+  paymentMethodId?: string | null;
   kind: PaymentKind;
   name: string;
   amount: number;

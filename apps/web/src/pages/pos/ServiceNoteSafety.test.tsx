@@ -51,34 +51,40 @@ it('kayıt sürerken enter, sil ve kaydet ile yinelenen kayıt gönderilmez', ()
   const {onSave,input}=note('Acısız',true);
   fireEvent.keyDown(input,{key:'Enter'});
   fireEvent.click(button('Notu sil'));
-  fireEvent.click(button('Kaydet'));
+  fireEvent.click(button('Kaydediliyor…'));
   expect(onSave).not.toHaveBeenCalled();
 });
 
-// Sorun giderildiğinde it.fails beklenmeyen başarıyla durur. O zaman ilgili
-// testi normal it yapıp gerçek kullanıcı davranışını tekrar doğrulayın.
-it.fails('AÇIK HATA · Kaydet pasifken Enter değişmemiş kalem notunu yeniden göndermemeli', () => {
-  const {input,onSave}=note('Acısız');
+it('Kaydet pasifken Enter değişmemiş kalem notunu yeniden göndermemeli', () => {
+  const {input,onSave,onClose}=note('Acısız');
   expect(button('Kaydet')).toBeDisabled();
   fireEvent.keyDown(input,{key:'Enter'});
   expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
-it.fails('AÇIK HATA · yazım yöntemi sözcüğü tamamlamadan Enter kısmi talimatı kaydetmemeli', () => {
+it('yazım yöntemi sözcüğü tamamlamadan Enter kısmi talimatı kaydetmemeli', () => {
   const {input,onSave}=note(null);
   fireEvent.change(input,{target:{value:'Acı'}});
   fireEvent.keyDown(input,{key:'Enter',isComposing:true});
+  fireEvent.keyDown(input,{key:'Enter',keyCode:229});
   expect(onSave).not.toHaveBeenCalled();
+  fireEvent.change(input,{target:{value:'Acısız'}});
+  fireEvent.keyDown(input,{key:'Enter'});
+  expect(onSave.mock.calls).toEqual([['Acısız']]);
 });
 
-it.fails('AÇIK HATA · sunucu yanıtı beklenirken Escape kayıt penceresini kapatmamalı', () => {
+it('sunucu yanıtı beklenirken Escape kayıt penceresini kapatmamalı', () => {
   const {input,onClose}=note('Acısız',true);
   fireEvent.keyDown(input,{key:'Escape'});
+  fireEvent.click(button('Vazgeç'));
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it.fails('AÇIK HATA · sunucu yanıtı beklenirken hazır not kayda girmeyecek bir talimatı ekranda göstermemeli', () => {
+it('sunucu yanıtı beklenirken hazır not kayda girmeyecek bir talimatı ekranda göstermemeli', () => {
   const {input}=note('Acısız',true);
+  expect(input).toBeDisabled();
+  expect(button('Soğansız')).toBeDisabled();
   fireEvent.click(button('Soğansız'));
   expect(input).toHaveValue('Acısız');
 });

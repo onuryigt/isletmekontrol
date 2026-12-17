@@ -75,7 +75,7 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
       const result = kind === 'check' ? await api.checkPayment(r.ticketId, pid) : await api.cancelPayment(r.ticketId, pid);
       const payment = ticketOf(result)?.payments?.find(p => p.id === pid);
       if (payment?.status === 'SUCCESS') setMsg({ ok: true, text: 'Ödeme cihazda onaylandı.' });
-      else if (payment?.status === 'FAILED') setMsg({ ok: true, text: payment.failureMessage ?? 'Ödeme gerçekleşmedi.' });
+      else if (payment?.status === 'FAILED') setMsg({ ok: false, text: payment.failureMessage ?? 'Ödeme gerçekleşmedi.' });
       else setMsg({ ok: false, text: 'Ödeme sonucu henüz doğrulanmadı.' });
       await load();
     } catch (err) {

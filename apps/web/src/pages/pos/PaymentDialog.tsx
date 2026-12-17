@@ -129,10 +129,10 @@ export function PaymentDialog({
       aria-labelledby="pos-pay-title"
       // Ödeme ekranının (tam ekran pencere) üstünde açılınca autoFocus kaybolabiliyor: odak geçişten sonra
       // nakitte alınan tutar alanına, diğerlerinde onay düğmesine verilir (Enter ile ödeme).
-      slotProps={{ transition: { onEntered: () => { if (!cash || !touchKeyboardDevice()) (cashRef.current ?? confirmRef.current)?.focus(); } } }}
+      slotProps={{ paper: { sx: { m: { xs: 1, sm: 3 }, width: 'calc(100% - 16px)', maxHeight: 'calc(100% - 16px)' } }, transition: { onEntered: () => { if (!cash || !touchKeyboardDevice()) (cashRef.current ?? confirmRef.current)?.focus(); } } }}
     >
       {s && method && (
-        <Box component="form" onSubmit={submit} noValidate>
+        <Box component="form" onSubmit={submit} noValidate sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <DialogTitle id="pos-pay-title" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
             {method.name} ile ödeme
           </DialogTitle>
@@ -248,7 +248,8 @@ export function PaymentDialog({
               </Alert>
             )}
 
-            <Stack direction="row" spacing={1} sx={{ mt: 3 }}>
+          </DialogContent>
+          <Stack direction="row" spacing={1} sx={{ flexShrink: 0, p: 1.5, borderTop: `1px solid ${ds.line}` }}>
               <Button onClick={onClose} disabled={submitting} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
                 Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
               </Button>
@@ -265,8 +266,7 @@ export function PaymentDialog({
                 {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.matchLater ? 'Kart çekildi, sonra eşle' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
-            </Stack>
-          </DialogContent>
+          </Stack>
         </Box>
       )}
     </Dialog>

@@ -282,6 +282,7 @@ export function ticketView(t: TicketRow) {
       .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, kind: l.removeKind, reason: l.removeReason, note: l.removeNote, byName: l.removedByName, at: l.removedAt })),
     payments: t.payments.map((p) => ({
       id: p.id,
+      paymentMethodId: p.paymentMethodId,
       kind: p.kind,
       name: p.name,
       amount: p.amount,

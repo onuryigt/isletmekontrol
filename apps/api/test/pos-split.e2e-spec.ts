@@ -107,17 +107,49 @@ describe('POS-5 hesap bölme', () => {
     expect(t).toMatchObject({ status: 'PAID', paidTotal: 46_000 });
   });
 
-  it.failing('AÇIK HATA · yeniden gruplamada önceki Kişi 1 yeni payı ödenmiş göstermez', async () => {
+  it('yeniden gruplamada önceki Kişi 1 yeni payı ödenmiş göstermez', async () => {
     let t = await k.ticketWith(k.W(), [[k.items.cay, 1], [k.items.kebap, 1], [k.items.tatli, 1]]);
     const group = (label: string, ...items: string[]) => ({
-      label, lines: items.map(item => ({lineId:t.lines.find((l:any)=>l.menuItemId===item).id,quantity:1})),
+      label, lines: items.map(item => ({ lineId: t.lines.find((l: any) => l.menuItemId === item).id, quantity: 1 })),
     });
     const divide = async (...groups: ReturnType<typeof group>[]) =>
-      (await cmd(k.W(),t,{type:'SET_SPLIT',split:{mode:'ITEMS',groups}})).ticket;
-    t = await divide(group('Kişi 1',k.items.cay),group('Kişi 2',k.items.tatli,k.items.kebap));
-    t = (await cmd(k.W(),t,{type:'PAY',paymentMethodId:k.methods.cash.id,mode:'SPLIT'})).ticket;
-    expect(t).toMatchObject({paidTotal:2000,remaining:40000});
-    t = await divide(group('Kişi 1',k.items.kebap),group('Kişi 2',k.items.tatli));
-    expect(t.split.groups[0]).toMatchObject({label:'Kişi 1',amount:30000,paid:false});
+      (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'ITEMS', groups } })).ticket;
+    t = await divide(group('Kişi 1', k.items.cay), group('Kişi 2', k.items.tatli, k.items.kebap));
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'SPLIT' })).ticket;
+    expect(t).toMatchObject({ paidTotal: 2000, remaining: 40000 });
+    t = await divide(group('Kişi 1', k.items.kebap), group('Kişi 2', k.items.tatli));
+    expect(t.split.groups[0]).toMatchObject({ label: 'Kişi 1', amount: 30000, paid: false });
+    const pay = (lines: { lineId: string; quantity: number }[]) => cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'SPLIT', lines });
+    t = (await pay(t.split.groups[0].lines)).ticket;
+    expect(t).toMatchObject({ paidTotal: 32000, remaining: 10000 });
+    expect(t.split.groups[0]).toMatchObject({ label: 'Kişi 1', amount: 30000, paid: true });
+    t = (await pay(t.split.groups[1].lines)).ticket;
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 42000, remaining: 0 });
+  });
+
+  it('aynı ürünün farklı adetlerinde seçilen grubu kullanır ve geçersiz adedi reddeder', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.cay, 3]]);
+    const lineId = t.lines[0].id;
+    const groups = [1, 2].map(quantity => ({ label: 'Kişi ' + quantity, lines: [{ lineId, quantity }] }));
+    const duplicate = { label: 'Kişi 1', lines: [{ lineId, quantity: 1 }, { lineId, quantity: 1 }] };
+    expect((await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'ITEMS', groups: [duplicate] } }, 400)).code).toBe('POS_SPLIT_INVALID');
+    t = (await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'ITEMS', groups } })).ticket;
+    const pay = { type: 'PAY', mode: 'SPLIT', paymentMethodId: k.methods.cash.id };
+    expect((await cmd(k.W(), t, { ...pay, lines: [{ lineId }] }, 400)).code).toBe('POS_SPLIT_INVALID');
+    expect((await cmd(k.W(), t, { ...pay, lines: [{ lineId, quantity: 3 }] }, 400)).code).toBe('POS_SPLIT_DONE');
+    expect((await cmd(k.W(), t, { ...pay, lines: [{ lineId }, { lineId }] }, 400)).code).toBe('POS_SPLIT_INVALID');
+    t = (await cmd(k.W(), t, { ...pay, lines: groups[1].lines })).ticket;
+    expect(t.payments[0]).toMatchObject({ amount: 4000, splitLabel: 'Kişi 2' });
+    t = (await cmd(k.W(), t, { ...pay, lines: groups[0].lines })).ticket;
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 6000, remaining: 0 });
+  });
+
+  it('bir kuruş kalınca sıfır tutarlı ilk pay oluşturmaz', async () => {
+    let t = await k.ticketWith(k.W(), [[k.items.cay, 1]]);
+    t = (await cmd(k.W(), t, { type: 'PAY', mode: 'AMOUNT', amount: 1999, paymentMethodId: k.methods.cash.id })).ticket;
+    const result = await cmd(k.W(), t, { type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 2 } }, 400);
+    expect(result.code).toBe('POS_SPLIT_INVALID');
+    t = (await cmd(k.W(), t, { type: 'PAY', mode: 'FULL', paymentMethodId: k.methods.cash.id })).ticket;
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 2000, remaining: 0 });
   });
 });

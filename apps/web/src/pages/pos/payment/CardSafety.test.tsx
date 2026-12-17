@@ -10,7 +10,7 @@ import { type PaymentDeps, usePayments } from './usePayments';
 
 const theme = makeTheme('dark');
 const payment = {
-  id: 'p', name: 'Eski banka', kind: 'CARD', status: 'PENDING', amount: 6000, tip: 0, source: 'TERMINAL',
+  id: 'p', name: 'Eski banka', kind: 'CARD', status: 'PENDING', mode: 'FULL', paymentMethodId: 'bank', amount: 6000, tip: 0, source: 'TERMINAL',
   createdAt: '2026-10-01T12:00:00Z', takenByName: 'Kasiyer',
 };
 const pending = {
@@ -54,8 +54,7 @@ describe('Kart güvenliği · sahte cihaz', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  // Her kusur giderildiğinde ilgili it.fails çağrısını it olarak değiştirin.
-  it.fails('AÇIK HATA · bekleyen işlemde banka reddini başarı olarak işaretlemez', async () => {
+  it('bekleyen işlemde banka reddini başarı olarak işaretlemez', async () => {
     const api = {
       pendingPayments: vi.fn().mockResolvedValue({ payments: [{ ...payment, ticketId: 't' }] }),
       checkPayment: vi.fn().mockResolvedValue({ ticket: failed }),
@@ -67,10 +66,16 @@ describe('Kart güvenliği · sahte cihaz', () => {
     expect(alert).not.toHaveClass('MuiAlert-colorSuccess');
   });
 
-  it.fails('AÇIK HATA · geçmişte bekleyen kartın yöntemi kaldırıldığında Yeniden dene nakit kaydı açmaz', async () => {
+  it.each([
+    { label: 'kaldırılan yöntem', methodId: 'other', canRetry: false },
+    { label: 'aynı kimlik, yeni ad', methodId: 'bank', canRetry: true },
+  ])('geçmişte bekleyen kartta yeniden deneme · $label', async ({ methodId, canRetry }) => {
     const run = vi.fn().mockResolvedValue(failed);
     const deps = {
-      api: {}, methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops: null, staff: { name: 'Kasiyer' },
+      api: {}, methods: [
+        { id: 'cash', kind: 'CASH', name: 'Nakit' },
+        { id: methodId, kind: 'CARD', name: 'Yeni banka', terminalType: 'CARD' },
+      ], ops: null, staff: { name: 'Kasiyer' },
       online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false,
       run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(), onReopened: vi.fn(),
     } as unknown as PaymentDeps;
@@ -85,7 +90,16 @@ describe('Kart güvenliği · sahte cihaz', () => {
     rerender(view(failed));
     const dialog = await screen.findByRole('dialog', { name: 'Ödeme geçmedi' });
     const retry = within(dialog).queryByRole('button', { name: 'Yeniden dene' });
-    if (retry) await act(async () => { fireEvent.click(retry); });
+    if (canRetry) {
+      expect(retry).toBeEnabled();
+      await act(async () => { fireEvent.click(retry!); });
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', paymentMethodId: 'bank', amount: 6000, mode: 'FULL' }));
+    } else {
+      expect(retry).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Ödeme ekranına dön' }));
+      expect(run).not.toHaveBeenCalled();
+    }
     expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', paymentMethodId: 'cash' }));
   });
 });
