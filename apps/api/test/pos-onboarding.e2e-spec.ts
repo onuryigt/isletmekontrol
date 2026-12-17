@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { MARKET_INTEGRATIONS } from '../src/modules/market';
 import { createTestApp } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
 import { PrismaService } from '../src/db/prisma.service';
@@ -51,5 +52,40 @@ describe('İlk kurulum ve eski kasa aktarımı', () => {
     await a.save('/legacy/commit',commit,409);
     expect((await a.post('/customers',query)).body).toHaveLength(1);
     expect((await b.post('/customers',query)).body).toHaveLength(0);
+  });
+
+  it('Market duraklaması şubeye özeldir, eski önizleme tekrar kullanılamaz ve çakışan dosya yazılmaz', async () => {
+    const key = 'GOPOS_CUSTOMERS';
+    const version = MARKET_INTEGRATIONS.find(m => m.key === key)!.version;
+    const market = '/modules/branches/' + a.branchId + '/market/installations/' + key;
+    await a.api.put(market).send({ action: 'install', revision: 0, version }).expect(200);
+    const row = { name: 'Deneme', phone: '05000000012', address: 'Sınama Sokak 7', note: 'Kapı 1' };
+    const data = { source: 'GOPOS', rows: [row, { ...row, phone: '+90 500 000 00 12' }] };
+    const preview = '/legacy/preview', commit = '/legacy/commit';
+    const draft = (await a.save(preview, data)).body;
+    expect(draft).toMatchObject({ newCustomers: 1, newAddresses: 1, duplicates: 1, issues: [] });
+    await a.api.put(market).send({ action: 'pause', revision: 1 }).expect(200);
+    await a.save(preview, data, 403);
+    await a.save(commit, { ...data, token: draft.token }, 403);
+    await b.api.post(a.panel + preview).send(data).expect(404);
+    const sibling = (await a.api.post('/branches').send({ businessId: a.businessId, name: 'Sınama şubesi' }).expect(201)).body;
+    await a.api.post('/pos/delivery/' + sibling.id + preview).send(data).expect(201);
+    await a.api.put(market).send({ action: 'resume', revision: 2 }).expect(200);
+    await a.save(commit, { ...data, token: draft.token }, 409);
+    const conflict = (await a.save(preview, { ...data, rows: [
+      row, { ...row, note: 'Farklı' }, { ...row, name: 'Başka' },
+    ] })).body;
+    expect(conflict.token).toBeNull();
+    expect(conflict.issues.map((x: { row: number }) => x.row)).toEqual([2, 3]);
+    const query = { query: row.phone };
+    expect((await a.post('/customers', query)).body).toHaveLength(0);
+    const approval = (await a.save(preview, data)).body.token;
+    const writes = await Promise.all([a.panel, '/pos/delivery/' + a.branchId.toUpperCase()].map(path =>
+      a.api.post(path + commit).send({ ...data, token: approval })));
+    expect(writes.map(r => r.status).sort()).toEqual([201, 409]);
+    const customers = (await a.post('/customers', query)).body;
+    expect(customers).toHaveLength(1);
+    expect(customers[0].addresses).toHaveLength(1);
+    expect((await a.save(preview, data)).body).toMatchObject({ duplicates: 2, newCustomers: 0, token: null });
   });
 });

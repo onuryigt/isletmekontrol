@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeText, detectDelimiter, guessDecimal, guessMapping, parseCsv, readSheetFile, readXlsx, trimTable } from './sheet';
+import { decodeText, detectDelimiter, guessDecimal, guessMapping, parseCsv, readCustomerFile, readSheetFile, readXlsx, trimTable } from './sheet';
 
 const enc = new TextEncoder();
 
@@ -96,6 +96,13 @@ describe('Excel', () => {
       [1001, 46367.5, 150.5, 'Nakit'],
       ['X-2', null, -20],
     ]);
+  });
+
+  it('müşteri aktarımı boş Excel satırlarından sonraki hücrelerin kaynak satırını korur', async () => {
+    const path = 'xl/worksheets/sheet1.xml';
+    const bytes = await makeZip({ ...xlsxFiles, [path]: xlsxFiles[path].replace('<row r="3">', '<row r="3"></row><row r="7">').replace('A3', 'A7').replace('C3', 'C7') });
+    const input = { name: 'musteri.xlsx', size: bytes.length, arrayBuffer: async () => bytes.slice().buffer };
+    expect((await readCustomerFile(input)).lines).toEqual([1, 2, 7]);
   });
 
   it('dosya türünü içeriğe göre seçer, eski .xls için yol gösterir', async () => {

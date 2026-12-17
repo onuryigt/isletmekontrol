@@ -50,8 +50,9 @@ describe('GoPOS history', () => {
       payments: [{ method: 'CASH', amount: 20000 }, { method: 'CARD', amount: 3530 }],
     });
     expect(result.done).toBe(false);
-    const nextCtx = context(response([]));
+    const nextCtx = context(response([{ ...sale, id: 121, closedAt: '2025-10-01T21:00:00Z' }]));
     const last = await adapter.pull({ ...nextCtx, state: result.state });
+    expect(last.sales.map(s => s.externalId)).toEqual(['gopos:branch-A:121']);
     expect(last.state).toMatchObject({ complete: true, nextDay: '2025-10-03' });
     expect((await adapter.pull({ ...nextCtx, state: last.state })).requests).toBe(0);
     expect(nextCtx.fetch).toHaveBeenCalledTimes(1);
@@ -112,6 +113,66 @@ describe('GoPOS history', () => {
     const ctx = context();
     await expect(adapter.pull({ ...ctx, now: new Date('2025-10-02') })).rejects.toMatchObject({ code: 'CONFIG' });
     expect(ctx.fetch).not.toHaveBeenCalled();
+  });
+
+  test('rejects duplicated order, item or payment IDs even when amounts balance', async () => {
+    const item = { ...sale.items[0], quantity: 0.5, total: '117.65', orderItemId: 12 };
+    const payment = { paymentId: 9, paymentTypeId: 2, amount: 117.65 };
+    const boundary = { ...sale, closedAt: '2025-10-01T21:00:00Z' };
+    for (const orders of [
+      [sale, boundary], [boundary, boundary],
+      [{ ...sale, items: [item, { ...item, orderItemId: '12' }] }],
+      [{ ...sale, payments: [payment, payment] }],
+    ]) await expect(adapter.pull(context(response(orders)))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+    const split = { ...sale, items: [item, { ...item, orderItemId: 13 }], payments: [payment, { ...payment, paymentId: 10 }] };
+    expect((await adapter.pull(context(response([split])))).sales[0].items).toHaveLength(2);
+  });
+
+  test('will not overwrite any earlier day on a repeated source identifier', async () => {
+    const known = jest.fn(async () => new Map([['gopos:branch-A:120', new Date()]]));
+    await expect(adapter.pull({ ...context(), known })).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+    expect(known).toHaveBeenCalledWith(['gopos:branch-A:120']);
+  });
+
+  test('halts if a deferred receipt is missing from the next day or the saved cursor is inconsistent', async () => {
+    const boundary = { ...sale, id: 121, closedAt: '2025-10-01T21:00:00Z' };
+    const { state } = await adapter.pull(context(response([sale, boundary])));
+    expect(state.boundaryHash).toMatch(/^[0-9a-f]{64}$/);
+    for (const orders of [[], [{ ...boundary, id: 122 }], [{ ...boundary, closedAt: '2025-10-01T21:00:01Z' }]])
+      await expect(adapter.pull({ ...context(response(orders)), state })).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+    const ctx = context();
+    for (const patch of [{ nextDay: '2025-09-29' }, { nextDay: '2025-10-03' }, { nextDay: '2025-10-17', complete: true },
+      { startDate: '2025-09-30' }, { complete: true }, { storeGoId: null }])
+      await expect(adapter.pull({ ...ctx, state: { ...state, ...patch } })).rejects.toMatchObject({ code: 'CONFIG' });
+    expect(ctx.fetch).not.toHaveBeenCalled();
+  });
+
+  test('uses exact half-up rounding in kuruş before line discounts, service charge and receipt discount', async () => {
+    const line = { name: 'Pide', unitPrice: '1.00', quantity: '1.005', discountTotal: '0.02', total: '0.99' };
+    const order = { ...sale, items: [line], total: '1.01', discountTotal: '0.01', serviceCharge: '0.03',
+      payments: [{ paymentTypeId: 2, amount: '1.01' }] };
+    const { sales } = await adapter.pull(context(response([order])));
+    expect(sales[0]).toMatchObject({ total: 101, items: [{ grossTotal: 101, total: 99, discountTotal: 2 }] });
+    for (const patch of [{ quantity: 1 }, { unitPrice: '0.99' }, { discountTotal: 0 }, { totalAmount: 1.01 }]) {
+      const invalid = { ...order, items: [{ ...line, ...patch }] };
+      await expect(adapter.pull(context(response([invalid])))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+    }
+  });
+
+  test('fails the entire day on contradictory shop, business day, line ownership or totals', async () => {
+    for (const patch of [
+      { storeGoId: 'branch-B' }, { businessDate: '2025-10-02' }, { closedAt: '2025-09-30T23:59:59+03:00' },
+      { closedAt: '2025-10-02T00:00:00.001+03:00' }, { closedAt: '2025-10-01T24:00:00+03:00' },
+      { items: [{ ...sale.items[0], orderId: 999 }] }, { orderItems: [] }, { totalAmount: 235.31 },
+      { payments: sale.payments.map(p => ({ ...p, storeGoId: 'branch-B' })) },
+    ]) await expect(adapter.pull(context(response([sale, { ...sale, id: 121, ...patch }])))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+  });
+
+  test('does not advance the day on partial or paginated data', async () => {
+    for (const patch of [{ nextCursor: 'next' }, { partial: true }, { hasMore: true }, { truncated: true }]) {
+      await expect(adapter.pull(context({ ...response(), ...patch }))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+    }
+    await expect(adapter.pull(context(response(), 206))).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
   });
 
   test.each([[401, 'AUTH'], [402, 'PACKAGE'], [429, 'RATE_LIMIT'], [500, 'NETWORK']] as const)(

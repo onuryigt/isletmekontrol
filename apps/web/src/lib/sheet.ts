@@ -49,29 +49,39 @@ export function detectDelimiter(text: string): string {
 }
 
 /** RFC 4180 CSV: tırnaklı alanlar, alan içinde satır sonu, "" kaçışı. */
-export function parseCsv(text: string, delimiter = detectDelimiter(text)): Table {
+type SourceRows = { lines: number[] };
+export function parseCsv(text: string, delimiter = detectDelimiter(text), source?: SourceRows): Table {
   const rows: Table = [];
   let row: Cell[] = [];
   let field = '';
   let quoted = false;
   let i = 0;
+  let line = 1;
+  let start = 1;
+  let closed = false;
   const endField = () => {
+    closed = false;
+    if (source && row.length >= 200) throw new SheetError('Satır ' + start + ' · En fazla 200 sütun yükleyebilirsiniz.');
     row.push(field.trim() === '' ? null : field);
     field = '';
   };
   const endRow = () => {
     endField();
-    if (row.some((c) => c !== null)) rows.push(row);
+    if (row.some((c) => c !== null)) {
+      rows.push(row);
+      source?.lines.push(start);
+    }
     row = [];
   };
   while (i < text.length) {
     const ch = text[i];
+    if (ch === '\r' || (ch === '\n' && text[i - 1] !== '\r')) line++;
     if (quoted) {
       if (ch === '"') {
         if (text[i + 1] === '"') {
           field += '"';
           i++;
-        } else quoted = false;
+        } else { quoted = false; closed = true; }
       } else field += ch;
     } else if (ch === '"' && field.trim() === '') {
       quoted = true;
@@ -80,9 +90,13 @@ export function parseCsv(text: string, delimiter = detectDelimiter(text)): Table
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
       endRow();
+      start = line;
+    } else if (source && (ch === '"' || (closed && ch.trim()))) {
+      throw new SheetError('Satır ' + start + ' · CSV alanındaki çift tırnakları kontrol edin.');
     } else field += ch;
     i++;
   }
+  if (source && quoted) throw new SheetError('Satır ' + start + ' · CSV alanının kapanış tırnağı eksik.');
   if (field !== '' || row.length) endRow();
   return rows;
 }
@@ -161,7 +175,7 @@ function textOf(el: Element): string {
 }
 
 /** XLSX'in ilk sayfasını tabloya çevirir. */
-export async function readXlsx(buf: Uint8Array): Promise<{ table: Table; sheetName: string }> {
+export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ table: Table; sheetName: string }> {
   const files = zipEntries(buf);
   const read = async (path: string) => {
     const f = files.get(path);
@@ -187,13 +201,16 @@ export async function readXlsx(buf: Uint8Array): Promise<{ table: Table; sheetNa
   const shared = sstText ? tags(xml(sstText), 'si').map(textOf) : [];
 
   const table: Table = [];
+  let rowNumber = 0;
   for (const rowEl of tags(xml(sheetText), 'row')) {
+    rowNumber = Number(rowEl.getAttribute('r')) || rowNumber + 1;
     const r: Cell[] = [];
     let next = 0;
     for (const c of tags(rowEl, 'c')) {
       const ref = c.getAttribute('r');
       const col = ref ? colIndex(ref) : next;
       next = col + 1;
+      if (source && col >= 200) throw new SheetError('Satır ' + rowNumber + ' · En fazla 200 sütun yükleyebilirsiniz.');
       if (col > 200) continue;
       const type = c.getAttribute('t');
       const v = tags(c, 'v')[0]?.textContent ?? null;
@@ -211,7 +228,10 @@ export async function readXlsx(buf: Uint8Array): Promise<{ table: Table; sheetNa
       while (r.length < col) r.push(null);
       r[col] = value;
     }
-    if (r.some((x) => x !== null)) table.push(r);
+    if (r.some((x) => x !== null)) {
+      table.push(r);
+      source?.lines.push(rowNumber);
+    }
   }
   return { table, sheetName };
 }
@@ -227,6 +247,24 @@ function fileBytes(file: FileLike): Promise<ArrayBuffer> {
     r.onerror = () => reject(new SheetError('Dosya okunamadı.'));
     r.readAsArrayBuffer(file as unknown as Blob);
   });
+}
+
+/** Keep physical row numbers and avoid silent cell truncation in customer files. */
+export async function readCustomerFile(file: FileLike) {
+  if (file.size > MAX_FILE_BYTES) throw new SheetError('Müşteri dosyası 15 MB’tan büyük. Dosyayı bölerek tekrar deneyin.');
+  const bytes = new Uint8Array(await fileBytes(file));
+  const source: SourceRows = { lines: [] };
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    const { table } = await readXlsx(bytes, source);
+    return { table, lines: source.lines };
+  }
+  if (!file.name.toLowerCase().endsWith('.csv')) throw new SheetError('CSV veya Excel (.xlsx) dosyası seçin.');
+  const text = decodeText(bytes);
+  const header = text.trimStart().split(/[\r\n]/, 1)[0];
+  const table = parseCsv(text, detectDelimiter(header), source);
+  const wrong = table.findIndex(row => row.length !== table[0].length);
+  if (wrong >= 0) throw new SheetError('Satır ' + source.lines[wrong] + ' · Sütun sayısı başlıkla uyuşmuyor. Ayraç içeren alanları çift tırnak içine alın.');
+  return { table, lines: source.lines };
 }
 
 /** Dosyayı türüne göre okur. */

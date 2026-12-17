@@ -112,7 +112,7 @@ describe('Market', () => {
     await actor.click(await screen.findByText('Android Caller ID'));
     for (const label of ['Sürümü güncelle', 'Duraklat', 'Önceki sürüme dön', 'Devam ettir']) {
       await actor.click(await screen.findByText(label));
-      if (label === 'Duraklat') expect(await screen.findByText(/Android cihazdan gelen çağrı bildirimlerinin alınması durur/)).toBeVisible();
+      if (label === 'Duraklat') expect(await screen.findByText(/Android Caller ID .*Android cihazdan gelen çağrı bildirimlerinin alınması durur/)).toBeVisible();
       await actor.click(await screen.findByText('İşlemi onayla'));
       await screen.findByText('Şube kurulum kaydı güncellendi.');
     }
@@ -120,6 +120,18 @@ describe('Market', () => {
       { action: 'upgrade', revision: 3, version: '2.0.0' }, { action: 'pause', revision: 4 },
       { action: 'rollback', revision: 5 }, { action: 'resume', revision: 6 },
     ]);
+  });
+
+  it('GoPOS duraklatma etkisini müşteri dosyası önizlemesi ve aktarımı için açıklar', async () => {
+    const actor = userEvent.setup();
+    const customer = { ...caller, key: 'GOPOS_CUSTOMERS', label: 'GoPOS müşteri aktarımı' };
+    mount({
+      'GET /modules/market': { ...catalog, integrations: [customer] },
+      ['GET ' + path]: record({ key: customer.key }),
+    });
+    await actor.click(await screen.findByText(customer.label));
+    await actor.click(await screen.findByText('Duraklat'));
+    expect(await screen.findByText(/GoPOS müşteri aktarımı .*önizlemesi ve aktarımı durur. Mevcut müşteri kayıtları korunur/)).toBeVisible();
   });
 
   it('çakışmada otomatik tekrar yapmaz, öncesinde yeni sürümü getirir', async () => {

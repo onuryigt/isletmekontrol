@@ -3,6 +3,7 @@
  * Katalog ve zarf belgeli. Satır şeması yayımlanmadığı için aşağıdaki TL sözleşmesi
  * anonim bir ihracatla doğrulanmalı. Eşleşmeyen gün hiçbir kısmi sonuç üretmez.
  */
+import { createHash } from 'node:crypto';
 import { addDays, formatHm, zonedInstant } from '../../common/clock';
 import { normalizeMobile } from '../../sales/customer-ref';
 import { NormalizedSale, orderTypeOf, paymentMethodOf } from '../../sales/normalized';
@@ -53,9 +54,40 @@ function day(v: unknown) {
 function money(v: unknown) {
   const s = typeof v === 'number' ? String(v) : text(v);
   if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(s)) invalid();
-  const amount = Math.round(Number(s) * 100);
+  const [tl, fraction = ''] = s.split('.');
+  const amount = Number(tl) * 100 + Number(fraction.padEnd(2, '0'));
   if (amount > 2_147_483_647) invalid();
   return amount;
+}
+
+function amount(row: Json) {
+  const value = money(row.total ?? row.totalAmount);
+  if (row.totalAmount != null && money(row.totalAmount) !== value) invalid();
+  return value;
+}
+
+// Aynı ürün veya ödeme yöntemi birden fazla satırda bulunabilir. Yalnız kayıt
+// kimlikleri tekildir. Sipariş ve mağaza kimliği varsa üst kayıtla uyuşmalı.
+function children(input: unknown, key: string, order: string, store: string) {
+  const result = rows(input);
+  const seen = new Set<string>();
+  for (const child of result) {
+    if ((child.storeGoId != null && id(child.storeGoId) !== store) ||
+        (child.orderId != null && id(child.orderId) !== order)) invalid();
+    const ref = child[key] ?? child.id;
+    if (ref == null) continue;
+    const value = id(ref);
+    if (seen.has(value)) invalid('GoPOS aynı satır veya ödeme kimliğini yineledi. Gün aktarılmadı.');
+    seen.add(value);
+  }
+  return result;
+}
+
+function checkComplete(data: Json) {
+  if (data.hasMore === true || data.truncated === true || data.partial === true ||
+      (data.nextCursor != null && data.nextCursor !== '')) {
+    invalid('GoPOS eksik veya sayfalanmış sonuç döndürdü. Gün aktarılmadı.');
+  }
 }
 
 async function read(ctx: Context, body: unknown[]): Promise<Json> {
@@ -73,7 +105,9 @@ async function read(ctx: Context, body: unknown[]): Promise<Json> {
   if (res.status === 402) throw new AdapterError('GoPOS API Entegrasyon modülü etkin değil.', 'PACKAGE');
   if (res.status === 429) throw new AdapterError('GoPOS istek sınırına ulaşıldı.', 'RATE_LIMIT', 60);
   if (!res.ok) throw new AdapterError('GoPOS Veri API isteği başarısız.', res.status >= 500 ? 'NETWORK' : 'BAD_RESPONSE');
+  if (res.status === 206) invalid('GoPOS kısmi yanıt döndürdü. Gün aktarılmadı.');
   const data = object(await res.json().catch(() => invalid()));
+  checkComplete(data);
   if (data.success !== true || (data.errors != null && Object.keys(object(data.errors)).length))
     invalid('GoPOS eksik sonuç döndürdü. Satış, ödeme ve vergi izinlerini kontrol edin.');
   return data;
@@ -92,19 +126,21 @@ function catalog(data: unknown) {
 function sale(row: Json, branchId: string, store: string, methods: Map<string, Json>, rates: Map<string, Json>): NormalizedSale {
   if (row.storeGoId != null && id(row.storeGoId) !== store) invalid();
   if (row.currency != null && row.currency !== 'TRY') invalid();
+  const order = id(row.orderId ?? row.id);
   const status = text(row.status).toUpperCase();
   const kind = text(row.type).toUpperCase();
   if (!['CLOSED', 'COMPLETED', 'PAID', 'CANCELLED', 'CANCELED', 'REFUNDED', 'RETURNED'].includes(status) ||
       !['', 'SALE', 'RETURN', 'REFUND'].includes(kind) || row.isDeleted || row.isCancelled || row.isRefunded) invalid();
   const when = text(row.closedAt ?? row.soldAt);
   const soldAt = new Date(when);
-  if (!/^\d{4}-\d{2}-\d{2}T.+(Z|[+-]\d\d:\d\d)$/.test(when) || !Number.isFinite(+soldAt) ||
+  if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(when) || !Number.isFinite(+soldAt) ||
       addDays(when.slice(0, 10), 0) !== when.slice(0, 10)) invalid();
   const cancelled = status.startsWith('CANCEL');
-  const total = money(row.total ?? row.totalAmount);
+  const total = amount(row);
   const discountTotal = money(row.discountTotal ?? 0);
   const serviceCharge = money(row.serviceCharge ?? 0);
-  const items = rows(row.items ?? row.orderItems).map(item => {
+  if (row.items != null && row.orderItems != null) invalid('GoPOS iki ürün listesi döndürdü. Alan eşlemesini kontrol edin.');
+  const items = children(row.items ?? row.orderItems, 'orderItemId', order, store).map(item => {
     const name = text(item.productName ?? item.name);
     const raw = typeof item.quantity === 'number' ? String(item.quantity) : text(item.quantity);
     if (!/^\d{1,9}(?:\.\d{1,3})?$/.test(raw)) invalid();
@@ -115,13 +151,23 @@ function sale(row: Json, branchId: string, store: string, methods: Map<string, J
     const rate = item.taxRatePercent ?? tax?.ratePercent;
     const taxRateBp = rate == null ? null : money(rate);
     if (taxRateBp != null && taxRateBp > 10_000) invalid();
+    const unitPrice = money(item.unitPrice);
+    const line = amount(item);
+    const discount = money(item.discountTotal ?? 0);
+    // Binde miktarı tam sayıya çevirip yarım kuruşu yukarı yuvarla.
+    const [whole, fraction = ''] = raw.split('.');
+    const milli = BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0'));
+    const gross = (BigInt(unitPrice) * milli + 500n) / 1000n;
+    if (!cancelled && (gross > 2_147_483_647n || gross !== BigInt(line + discount)))
+      invalid('GoPOS ürün miktarı, birim fiyatı ve satır indirimi toplamla uyuşmuyor. Gün aktarılmadı.');
     return {
-      name, quantity, unitPrice: money(item.unitPrice), total: money(item.total ?? item.totalAmount),
+      name, quantity, unitPrice, total: line,
+      ...(discount ? { discountTotal: discount, grossTotal: line + discount } : {}),
       category: text(item.categoryName) || null, productCode: text(item.productCode) || null,
       taxRateBp, taxLabel: text(tax?.name) || null,
     };
   });
-  const payments = rows(row.payments).map(p => {
+  const payments = children(row.payments, 'paymentId', order, store).map(p => {
     if (p.isDeleted || p.isCancelled || (p.status != null && !['SUCCESS', 'PAID', 'COMPLETED'].includes(text(p.status).toUpperCase()))) invalid();
     const label = text(p.paymentTypeName) || text(methods.get(id(p.paymentTypeId))?.name);
     if (!label) invalid();
@@ -132,7 +178,7 @@ function sale(row: Json, branchId: string, store: string, methods: Map<string, J
     payments.reduce((sum, p) => sum + p.amount, 0) !== total))
     invalid('GoPOS satırları, indirimler ve tahsilatlar uyuşmuyor. Gün aktarılmadı.');
   return {
-    branchId, externalId: 'gopos:' + store + ':' + id(row.orderId ?? row.id),
+    branchId, externalId: 'gopos:' + store + ':' + order,
     receiptNo: Number.isSafeInteger(row.receiptNo) ? String(row.receiptNo) : text(row.receiptNo) || null,
     soldAt, closedAt: soldAt, status: cancelled ? 'CANCELLED' : 'COMPLETED',
     type: ['RETURN', 'REFUND'].includes(kind) || ['REFUNDED', 'RETURNED'].includes(status) ? 'RETURN' : 'SALE',
@@ -197,7 +243,12 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
       throw new AdapterError('Yalnızca kapanmış iş günlerini seçin.', 'CONFIG');
     if (ctx.state?.storeGoId && ctx.state.storeGoId !== ctx.config.storeGoId)
       throw new AdapterError('Kayıtlı GoPOS şubesi değiştirilemez.', 'CONFIG');
-    const cursor = ctx.state?.startDate === startDate && ctx.state.endDate === endDate ? day(ctx.state.nextDay) : startDate;
+    const resuming = ctx.state && ['startDate', 'endDate', 'nextDay', 'complete'].some(key => key in ctx.state!);
+    const cursor = resuming ? day(ctx.state?.nextDay) : startDate;
+    if (resuming && (ctx.state?.startDate !== startDate || ctx.state.endDate !== endDate ||
+        ctx.state.storeGoId !== ctx.config.storeGoId || cursor < startDate || cursor > addDays(endDate, 1) ||
+        ctx.state.complete !== (cursor > endDate)))
+      throw new AdapterError('GoPOS aktarım günü ile kayıtlı tarih aralığı uyuşmuyor.', 'CONFIG');
     if (cursor > endDate)
       return { sales: [], dayCloses: [], state: { ...ctx.state, complete: true }, requests: 0, done: true };
     const next = addDays(cursor, 1);
@@ -211,18 +262,35 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
     if (ctx.config.storeGoId !== storeGoId)
       throw new AdapterError('GoPOS anahtarı başka şubeye ait. Aktarım durduruldu.', 'CONFIG');
     const results = object(data.results);
+    checkComplete(results);
     const methods = catalog(results[paymentTypes]);
     const rates = catalog(results[taxes]);
     const sales: NormalizedSale[] = [];
     const seen = new Set<string>();
+    const boundary: string[] = [];
     for (const row of rows(results[orders])) {
       const mapped = sale(row, ctx.branchId, storeGoId, methods, rates);
-      if (+mapped.soldAt === +end) continue; // Bitiş dahil dönen sınır kaydı ertesi gün alınır.
       if (mapped.soldAt < start || mapped.soldAt > end || seen.has(mapped.externalId)) invalid();
       seen.add(mapped.externalId);
-      sales.push(mapped);
+      const atEnd = +mapped.soldAt === +end;
+      if (row.businessDate != null && text(row.businessDate) !== (atEnd ? next : cursor)) invalid();
+      if (atEnd) boundary.push(mapped.externalId);
+      else sales.push(mapped);
+    }
+    // Bitiş anı dahil geldiyse ertelenen fişleri ertesi gün doğrula. Ham veriyi saklama.
+    const digest = (ids: string[]) => createHash('sha256').update(JSON.stringify(ids.sort())).digest('hex');
+    if (ctx.state?.boundaryHash != null &&
+        digest(sales.filter(s => +s.soldAt === +start).map(s => s.externalId)) !== ctx.state.boundaryHash)
+      invalid('GoPOS iş günü sınırındaki adisyonlar ertesi günle uyuşmuyor. Gün aktarılmadı.');
+    // Geçmiş aktarımı her günü tek seferde kaydeder. Aynı kaynağın önceki bir
+    // günündeki fişi güncellemek eski günün raporundan sessizce düşürürdü.
+    for (let i = 0; i < sales.length; i += 1000) {
+      if ((await ctx.known(sales.slice(i, i + 1000).map(s => s.externalId))).size)
+        invalid('GoPOS daha önce aktarılan bir adisyon kimliği döndürdü. Önceki kayıt korunuyor.');
     }
     const complete = cursor === endDate;
-    return { sales, dayCloses: [], state: { startDate, endDate, nextDay: next, storeGoId, complete, dayShift, timeZone }, requests: 1, done: complete };
+    const state = { startDate, endDate, nextDay: next, storeGoId, complete, dayShift, timeZone,
+      ...(!complete && boundary.length ? { boundaryHash: digest(boundary) } : {}) };
+    return { sales, dayCloses: [], state, requests: 1, done: complete };
   },
 };

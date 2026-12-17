@@ -18,6 +18,7 @@ const pauses: Record<string, string> = {
   QR_MENU: 'Müşterilerin QR menüye erişimi durur. Yönetim ekranı ve fiş takibi açık kalır.',
   ANDROID_CALLER_ID: 'Android cihazdan gelen çağrı bildirimlerinin alınması durur.',
   GOPOS: 'GoPOS üzerinden satış verisi alma durur.',
+  GOPOS_CUSTOMERS: 'GoPOS müşteri dosyası önizlemesi ve aktarımı durur. Mevcut müşteri kayıtları korunur.',
   KARDO: 'Kardo üzerinden satış verisi alma durur.',
 };
 type Action = keyof typeof actions;
@@ -155,7 +156,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
             <Typography variant="body2">
               Market kaydı sağlayıcı bağlantısını doğrulamaz. Sürüm değişikliği cihazlara yazılım yüklemez.
             </Typography>
-            {record && <Typography variant="body2">{pause ? 'Duraklatınca ' + pause[0].toLocaleLowerCase('tr') + pause.slice(1)
+            {record && <Typography variant="body2">{pause ? 'Duraklatmanın etkisi · ' + pause
               : 'Duraklatma yalnızca Market kaydını etkiler.'}</Typography>}
             {notice && <Alert severity="success">{notice}</Alert>}
             {stale && <Alert severity="warning" action={<Button onClick={() => void refresh()}>Yenile</Button>}>

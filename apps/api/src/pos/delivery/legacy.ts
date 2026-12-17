@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from '../../audit/audit';
@@ -19,8 +19,19 @@ type Person = { id: string; name: string; kind: string; addresses: Map<string, s
 type Address = { note: string; label: string; location: string; contact: string };
 const fields = (a: Address) => JSON.stringify([a.label, a.note, a.location, a.contact]);
 
-export async function importCustomers(tx: Tx, scope: Scope, userId: string, dto: LegacyPreviewDto, token?: string) {
-  const { accountId, branchId } = scope;
+export async function importCustomers(tx: Tx, requestScope: Scope, userId: string, dto: LegacyPreviewDto, token?: string) {
+  // Normalize before deriving encryption contexts and the customer-edit lock.
+  const accountId = requestScope.accountId.toLowerCase();
+  const branchId = requestScope.branchId.toLowerCase();
+  const scope = { accountId, branchId };
+  // A Market pause must serialize with the whole import. Existing branches
+  // without a declaration retain access until explicitly restricted.
+  const [installation] = await tx.$queryRaw<{ enabled: boolean; revision: number }[]>`
+    SELECT enabled, revision FROM market_installations
+    WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid
+      AND integration_key='GOPOS_CUSTOMERS' FOR SHARE`;
+  if (installation?.enabled === false)
+    throw new ForbiddenException('GoPOS müşteri aktarımı bu şubede Market üzerinden duraklatıldı.');
   const committing = token !== undefined;
   const context = JSON.stringify(['customer-import-v1', accountId, branchId, userId, dto.source]);
   let ticket: Ticket | undefined;
@@ -105,13 +116,13 @@ export async function importCustomers(tx: Tx, scope: Scope, userId: string, dto:
   // Bind approval to the exact normalized batch, current matching identities and retention policy.
   const snapshot = existing.map(c => [c.id, c.phoneHash, c.name, c.kind, c.addresses.map(a => [a.id, a.address, a.contactCipher, a.note, a.location, a.label, a.expiresAt]).sort()])
     .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-  const digest = createHash('sha256').update(JSON.stringify([rows, retention, snapshot, counts])).digest('hex');
+  const digest = createHash('sha256').update(JSON.stringify([rows, retention, snapshot, counts, installation?.revision ?? 0])).digest('hex');
   if (!ticket) {
     const token = issues.length || duplicates === rows.length ? null :
       sealConnectionSecret(context, { digest, expires: now + 15 * 60000 });
     return { ...counts, issues, token, committed: false };
   }
-  if (issues.length || ticket.digest !== digest) throw stale();
+  if (issues.length || ticket.expires <= Date.now() || ticket.digest !== digest) throw stale();
   if (customers.length) await tx.posCustomer.createMany({ data: customers });
   if (addresses.length) await tx.posAddress.createMany({ data: addresses });
   await audit(tx, { accountId, userId }, {

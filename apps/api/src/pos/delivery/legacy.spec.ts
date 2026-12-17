@@ -15,6 +15,7 @@ const batch: LegacyPreviewDto = { source: 'GOPOS', rows: [row] };
 function fixture() {
   const db = {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     posDeliverySettings: { findFirst: jest.fn().mockResolvedValue(null) },
     posCustomer: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
     posAddress: { createMany: jest.fn() },
@@ -84,6 +85,31 @@ describe('GoPOS müşteri dosyası', () => {
     expect(plan.token).toBeNull();
     db.posCustomer.findMany.mockResolvedValue([{ name: 'Başka', kind: 'Bireysel', id: 'c', addresses: [], phoneHash: phoneRefHash('905000000000') }]);
     expect((await importCustomers(tx, scope, 'u', batch)).issues).toHaveLength(1);
+  });
+
+  it('Market duraklatıldığında dosyayı açmaz ve onaydan sonra bile müşteri sorgulamaz', async () => {
+    const { tx, db } = fixture();
+    db.$queryRaw.mockResolvedValueOnce([{ enabled: true, revision: 1 }]);
+    const token = (await importCustomers(tx, scope, 'u', batch)).token!;
+    db.posCustomer.findMany.mockClear();
+    db.$queryRaw.mockResolvedValue([{ enabled: false, revision: 2 }]);
+    for (const approval of [undefined, token]) {
+      await expect(importCustomers(tx, scope, 'u', batch, approval)).rejects.toMatchObject({ status: 403 });
+    }
+    expect(db.posCustomer.findMany).not.toHaveBeenCalled();
+    expect(db.posCustomer.createMany).not.toHaveBeenCalled();
+    expect(db.posAddress.createMany).not.toHaveBeenCalled();
+  });
+
+  it('kilit beklerken süresi dolan aktarım onayını kullanmaz', async () => {
+    const { tx, db } = fixture();
+    const token = (await importCustomers(tx, scope, 'u', batch)).token!;
+    db.$executeRaw.mockImplementationOnce(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60000);
+    });
+    await expect(importCustomers(tx, scope, 'u', batch, token)).rejects.toThrow(ConflictException);
+    expect(db.posCustomer.createMany).not.toHaveBeenCalled();
+    expect(db.posAddress.createMany).not.toHaveBeenCalled();
   });
 
   it('şube, hesap, kullanıcı, dosya ve süre değişikliklerinde onayı reddeder', async () => {
