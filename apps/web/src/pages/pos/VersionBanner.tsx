@@ -15,31 +15,12 @@ export function VersionBanner({ occupied, minimum = 1, refresh = reload }: { occ
     const update = () => setAvailable(true);
     const sw = navigator.serviceWorker;
     const hadController = !!sw?.controller;
-    let stopped = false;
-    let reg: ServiceWorkerRegistration | undefined;
-    let worker: ServiceWorker | null = null;
-    const installed = () => { if (worker?.state === 'installed' && hadController) update(); };
-    const found = () => {
-      worker?.removeEventListener('statechange', installed);
-      worker = reg?.installing ?? null;
-      worker?.addEventListener('statechange', installed);
-      installed();
-    };
+    // A waiting worker cannot serve the next navigation. Reload only after takeover.
     window.addEventListener('pos-update-required', mandatory);
     if (hadController) sw.addEventListener('controllerchange', update);
-    void sw?.getRegistration?.().then(r => {
-      if (stopped || !r) return;
-      reg = r;
-      if (r.waiting && hadController) update();
-      found();
-      r.addEventListener('updatefound', found);
-    }).catch(() => undefined);
     return () => {
-      stopped = true;
       window.removeEventListener('pos-update-required', mandatory);
       sw?.removeEventListener('controllerchange', update);
-      reg?.removeEventListener('updatefound', found);
-      worker?.removeEventListener('statechange', installed);
     };
   }, []);
   useEffect(() => {

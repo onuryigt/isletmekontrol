@@ -21,7 +21,8 @@ test('İnternetsiz açılış için tüm kaynaklar var, POST ve API önbellek d�
     addAll:async requests=>{for(const req of requests)files.set(new URL(req.url).pathname,read(new URL(req.url).pathname))},
     match:async path=>files.get(path),
   }
-  const self={location:{origin},addEventListener:(name,fn)=>events[name]=fn,clients:{claim:async()=>{}}}
+  let takeover=false
+  const self={skipWaiting(){assert.ok(files.has("/")); takeover=true},location:{origin},addEventListener:(name,fn)=>events[name]=fn,clients:{claim:async()=>{}}}
   const caches={open:async()=>cache,keys:async()=>['rc6-demo-old','other'],delete:async name=>removed.push(name)}
   runInNewContext(read('/kasa-sw.js').toString(),{self,caches,URL,Request:class extends Request{constructor(path,opts){super(origin+path,opts)}},fetch(){throw Error('offline')}})
   for(const kind of ['install','activate']){
@@ -29,6 +30,7 @@ test('İnternetsiz açılış için tüm kaynaklar var, POST ve API önbellek d�
     events[kind]({waitUntil(p){job=p}})
     await job
   }
+  assert.ok(takeover)
   assert.deepEqual(removed,['rc6-demo-old'])
   const get=(path,method='GET')=>{
     let result

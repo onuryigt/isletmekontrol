@@ -294,7 +294,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Görevler 1' }));
     expect(await screen.findByText(task.title)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Yapıldı' })).toBeDisabled();
-    await userEvent.type(screen.getByLabelText(/^Yanıt/), 'Hazır');
+    await userEvent.type(screen.getByRole('textbox', { name: /^Yanıt/ }), 'Hazır');
     await userEvent.click(screen.getByRole('button', { name: 'Yapıldı' }));
     await waitFor(() => expect(api.find('POST', '/pos/terminal/tasks/g/complete')[0].body).toEqual({ done: true, note: 'Hazır' }));
     await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
@@ -336,6 +336,26 @@ describe('Garson telefonu ve yönetici onayı', () => {
     expect(screen.getByText(/İndirim %15/)).toBeVisible();
     expect(screen.getByLabelText('Karar süresi (dk)')).toHaveValue(5);
     expect(screen.getByText('Son 30 günde eşiğe ulaşan 1 işlem')).toBeVisible();
+  });
+
+  it('bekleyen sürüm kontrolü devralmadan yenileme başlatmaz', async () => {
+    vi.useFakeTimers();
+    const registration = Object.assign(new EventTarget(), { waiting: {} });
+    const worker = Object.assign(new EventTarget(), { controller: {}, getRegistration: async () => registration });
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
+    try {
+      const reload = vi.fn();
+      render(<VersionBanner occupied={false} refresh={reload} />);
+      await act(async () => { await Promise.resolve(); });
+      act(() => vi.advanceTimersByTime(15000));
+      expect(reload).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Yeni sürüm hazır/)).toBeNull();
+    } finally {
+      if (descriptor) Object.defineProperty(navigator, 'serviceWorker', descriptor);
+      else Reflect.deleteProperty(navigator, 'serviceWorker');
+      vi.useRealTimers();
+    }
   });
 
   it('sürüm bandı dolu adisyonda bekler, boşalınca yeniler; 426 zorunlu uyarı verir', () => {

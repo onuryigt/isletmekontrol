@@ -5,7 +5,7 @@ const screens = new Set(['/','/satis','/satis/paket','/m/kurye'])
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(
     FILES.map(path=>new Request(path,{cache:'reload',credentials:'omit'}))
-  )))
+  )).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', event => {
   event.waitUntil((async()=>{
