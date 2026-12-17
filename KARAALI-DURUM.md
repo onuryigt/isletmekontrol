@@ -4,8 +4,8 @@
 
 | Aşama | Kanıt | Durum |
 |---|---|---|
-| Kod ve otomasyon | [2354d3c değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/2354d3c) | Dört yerel yemek kanalı ve mutfak testleri geçti |
-| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | 2354d3c sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
+| Kod ve otomasyon | [a996586 değişiklikleri](https://github.com/onuryigt/isletmekontrol/commit/a996586) | Dört yerel yemek kanalı ve mutfak testleri geçti |
+| Deneme paketi | Yerel örnek işletme, Windows ve Mac arşivlerinden çıkarılan ortak uygulama | a996586 sürümünde Linux üzerinde açılış, kasa, firma paneli ve yeniden başlatma geçti. Fiziksel cihazlar açık. |
 | Karaali donanımı, mağaza ve personel | [Paneldeki 17 saha maddesi](apps/api/src/pos/onboarding/field-report.ts) | Bu çalışmada şubeden kanıt alınan madde sayısı 0. Hangi isteğe bağlı maddelerin kullanılacağı henüz kesinleşmedi |
 | Gerçek satış | Kapsamdaki saha kontrolleri, karşılaştırılmış gün sonu ve geri dönüş provası | Onay yok |
 
@@ -19,6 +19,16 @@
 | GetirYemek | 12/12 geçti | Bekliyor | Bekliyor | Trendyol Go test mağazası ve Getir kanal eşlemesi |
 | Yemeksepeti | 8/8 geçti | Bekliyor | Bekliyor | Türkiye restoran erişimi ve POS kabul/ret yetkisi |
 | Migros Yemek | 8/8 geçti | Bekliyor | Bekliyor | Temsilciden test restoranı ve onay koşulları |
+
+### Platform iptali ve kesintiden dönüş · a996586
+
+[İptal akışı](apps/api/src/pos/delivery/BRIDGE.md) · [Veritabanı senaryoları](apps/api/test/pos-marketplace-cancel.e2e-spec.ts) · [Kod](https://github.com/onuryigt/isletmekontrol/commit/a996586)
+
+- **Köprü ve kasa** · checkout_lab iptal bildirimi doğrulamasını, service_lab kasa uyarılarını ve bağlantı geri geldiğinde yenilemeyi ekledi. Siparişten önce alınan iptal daha sonra gelen siparişin hazırlanmasını önlüyor. Açık iptaller için paket panosunda ayrı filtre var.
+- **Mutfak** · card_lab iptalli kartı hazırlama toplamından çıkardı. Sunucu tekli ve toplu güncellemeyi engelliyor. Zamanlı siparişin mutfağa iletilmesi durduruluyor.
+- **Kalite** · split_lab iki kasadan eşzamanlı işlem, ağ kesintisi, iptal sonrası teslim engeli, mağaza ayrımı ve gerekçeli yerel kapatma akışlarını sınadı. Yoldaki paketi yetkili yönetici teslim edilemedi olarak kapatabiliyor. Kiosk açılırken dil ayarı eksikse oluşan hata da düzeltildi.
+- **Kapsam** · 172 birim, 57 PostgreSQL ve 81 web testi geçti. Aynı testin tekrarı sayılmadı. Otomasyon, örnek köprü ve izole veritabanı kullanıyor. Yerel Mac ve Windows paketleri gerçek platformlara bağlanmıyor.
+- **Açık** · İptal bildirimi için sağlayıcının kendi bağlantısının köprüye doğrulanmış tam iptal iletmesi gerekiyor. Gerçek cihaz ve resmî ortam testi, kısmi iptal, ödeme iadesi, kesinti sonrası sağlayıcı mutabakatı ve paket ekranı kapalıyken sipariş takibi bekliyor. Satışa geçiş onayı yok.
 
 ### Test mağazası · 2354d3c
 

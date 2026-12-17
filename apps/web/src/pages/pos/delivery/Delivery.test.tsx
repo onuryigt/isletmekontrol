@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import type { PosApi } from '../posApi';
@@ -144,8 +144,8 @@ describe('Paket panosu', () => {
     expect(await screen.findAllByText('Su')).toHaveLength(1);
     fireEvent.click(await screen.findByText('Müşteriyi ara'));
     await waitFor(() => expect(onPhone).toHaveBeenCalledWith('905000000000'));
-    fireEvent.click(screen.getByText('Yanıtla'));
-    fireEvent.click(screen.getByText('Onayla ve gönder'));
+    await act(async () => { fireEvent.click(screen.getByText('Yanıtla')); });
+    await act(async () => { fireEvent.click(screen.getByText('Onayla ve gönder')); });
     expect(post).toHaveBeenCalledWith('/answer/2', {});
     expect(post).toHaveBeenCalledWith('/qr/q', { approve: true });
   });

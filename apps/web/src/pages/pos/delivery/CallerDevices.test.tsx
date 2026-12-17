@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { PosApi } from '../posApi';
 import { CallerDevices } from './CallerDevices';
@@ -27,7 +27,7 @@ it('kod yalnız üretildikten sonra görüntülenir, şube ayarı kapatıldığ�
   fireEvent.click(screen.getByText('Eşleştirme kodu oluştur'));
   expect(await screen.findByText('01234567')).toBeVisible();
   expect(api.post).toHaveBeenCalledWith('/caller/code', {});
-  view.rerender(<CallerDevices api={api} enabled={false} />);
+  await act(async () => { view.rerender(<CallerDevices api={api} enabled={false} />); });
   expect(screen.queryByText('01234567')).toBeNull();
 });
 
