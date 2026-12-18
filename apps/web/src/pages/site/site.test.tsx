@@ -59,6 +59,36 @@ describe('tanıtım sayfası', () => {
     await actor.click(register.getByRole('button',{name:'Çay azalt'}));
     expect(register.getByRole('status')).toHaveTextContent('₺275');
   });
+  it('örnek siparişi mutfağa taşır, bölüşmede kalan kuruşları korur ve sıfırlar', async () => {
+    const actor = userEvent.setup();
+    renderApp('/', { routes: publicRoutes });
+    const demo = within(await screen.findByRole('group', { name: 'Örnek kasa' }));
+    const press = (name: string) => actor.click(demo.getByRole('button', { name }));
+    await press('Mutfağa gönder');
+    expect(demo.getByText('1 × Latte')).toBeVisible();
+    await press('Ödemeye geç');
+    await press('3 kişi');
+    expect(demo.getAllByText('₺91,67')).toHaveLength(2);
+    expect(demo.getByText('₺91,66')).toBeVisible();
+    await press('Örnek hesabı kapat');
+    await press('Tekrar dene');
+    expect(demo.getByRole('status')).toHaveTextContent('₺275');
+  });
+
+  it('örnek menüde geçersiz fiyatı engeller ve düzeltilen fiyatı önizler', async () => {
+    const actor = userEvent.setup();
+    renderApp('/', { routes: publicRoutes });
+    const demo = within(await screen.findByRole('group', { name: 'Örnek menü kurulumu' }));
+    await actor.click(demo.getByText('Örnek menüyü tara'));
+    const input = demo.getByLabelText('Latte fiyatı (TL)');
+    await actor.clear(input);
+    await actor.click(demo.getByText('Taslağı onayla'));
+    expect(demo.getByRole('alert')).toBeVisible();
+    await actor.type(input, '112,25');
+    await actor.click(demo.getByText('Taslağı onayla'));
+    expect(demo.getByText('112,25')).toBeVisible();
+  });
+
   it('işletme türüne dokunulduğunda ilgili kullanım örneği açılıp kapanır', async () => {
     const actor = userEvent.setup();
     renderApp('/', { routes: publicRoutes });

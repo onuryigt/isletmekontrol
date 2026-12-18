@@ -1,158 +1,217 @@
-import MenuIcon from '@mui/icons-material/Menu';
+import TvOutlined from '@mui/icons-material/TvOutlined';
+import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
+import AppsRounded from '@mui/icons-material/AppsRounded';
+import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import CloseRounded from '@mui/icons-material/CloseRounded';
+import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
+import HubOutlined from '@mui/icons-material/HubOutlined';
+import MenuRounded from '@mui/icons-material/MenuRounded';
+import PhoneIphoneOutlined from '@mui/icons-material/PhoneIphoneOutlined';
+import PointOfSaleOutlined from '@mui/icons-material/PointOfSaleOutlined';
+import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined';
 import {
-  alpha,
-  AppBar,
-  Box,
-  Button,
-  Container,
-  Divider,
-  Drawer,
-  IconButton,
-  Link,
-  List,
-  ListItemButton,
-  ListItemText,
-  Stack,
-  Toolbar,
-  Typography,
+  alpha, Box, Button, ClickAwayListener, Container, IconButton, Link, Stack, Typography, useMediaQuery,
 } from '@mui/material';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
-import { brandColors } from '../../design/tokens';
 import { BRAND } from '../../config';
+import { brandColors, darkTokens } from '../../design/tokens';
 import { useSession } from '../../lib/session';
 import { Logo } from '../auth/AuthShell';
 import { PRIVACY_NOTICE, TERMS } from '../legal/texts';
 
-const NAV = [
-  { label: 'Özellikler', to: '/#ozellikler' },
-  { label: 'Kimler için', to: '/#kimler-icin' },
-  { label: 'Fiyatlar', to: '/fiyatlar' },
-  { label: 'Sorular', to: '/#sss' },
+const PRODUCTS = [
+  { label: 'Tüm ürünler', to: '/#urunler', icon: StorefrontOutlined, detail: 'İşletmeniz için araçları keşfedin.' },
+  { label: 'Kasa', to: '/#kasa', icon: PointOfSaleOutlined, detail: 'Örnek bir adisyon oluşturun.' },
+  { label: 'Mobil POS', to: '/#mobil', icon: PhoneIphoneOutlined, detail: 'Masadan sipariş alın.' },
+  { label: 'Yapay zekâ', to: '/#yapay-zeka', icon: AutoAwesomeOutlined, detail: 'Örnek menüyü tarayın.' },
+  { label: 'İşletme ekranları', to: '/#ekranlar', icon: TvOutlined, detail: 'Mutfak, müşteri ve sıra ekranları.' },
+  { label: 'Ek modüller', to: '/fiyatlar#moduller', icon: ExtensionOutlined, detail: 'Modül ücretlerini karşılaştırın.' },
+  { label: 'Entegrasyonlar', to: '/#entegrasyonlar', icon: HubOutlined, detail: 'Kasa bağlantılarını inceleyin.' },
+  { label: 'Tüm özellikler', to: '/#ozellikler', icon: AppsRounded, detail: 'Yönetim araçlarını tanıyın.' },
 ];
 
-/** Herkese açık tanıtım sayfalarının üst menüsü ve alt bilgisi. */
+const NAV = [
+  { label: 'Kimler için?', to: '/#kimler-icin' },
+  { label: 'Fiyatlar', to: '/fiyatlar' },
+  { label: 'Sıkça sorulan sorular', to: '/#sss' },
+];
+
+function Wordmark() {
+  return (
+    <Stack direction="row" spacing={1.25} alignItems="center" component={RouterLink} to="/"
+      sx={{ color: 'inherit', textDecoration: 'none', width: 'fit-content' }} aria-label={`${BRAND} ana sayfa`}>
+      <Logo size={32} />
+      <Typography variant="h6" component="span" sx={{ fontSize: { xs: 17, sm: 20 }, letterSpacing: '-.035em', lineHeight: 1.1 }}>
+        {BRAND}
+      </Typography>
+    </Stack>
+  );
+}
+
+function AccountLinks({ signedIn }: { signedIn: boolean }) {
+  return (
+    <Stack direction="row" gap={1} sx={{ justifySelf: 'end' }}>
+      {!signedIn && <Button component={RouterLink} to="/giris" color="inherit">Giriş yap</Button>}
+      <Button component={RouterLink} to={signedIn ? '/panel' : '/kayit'} variant="contained"
+        sx={{ bgcolor: brandColors.mint, color: brandColors.ink, px: 2.5, '&:hover': { bgcolor: 'white' } }}>
+        {signedIn ? 'Panele git' : 'Ücretsiz deneyin'}
+      </Button>
+    </Stack>
+  );
+}
+
+function Navigation({ signedIn }: { signedIn: boolean }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const desktop = useMediaQuery((theme) => theme.breakpoints.up('md'));
+  const close = () => setOpen(false);
+  const links = NAV.map(({ label, to }) => (
+    <Button key={to} component={RouterLink} to={to} color="inherit">
+      {desktop && to === '/#sss' ? 'Sorular' : label}
+    </Button>
+  ));
+
+  return (
+    <ClickAwayListener onClickAway={close}>
+      <Container component="header" maxWidth="lg"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && open) {
+            close();
+            trigger.current?.focus();
+          }
+        }}
+        onClick={(event) => { if ((event.target as Element).closest('a')) close(); }}
+        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
+        sx={{
+          position: 'fixed', insetInline: 0, top: { xs: 12, md: 22 }, zIndex: 'appBar', color: 'white',
+          '& .MuiButton-root, & .MuiIconButton-root': { borderRadius: 99, minHeight: 44 },
+          '& .MuiButton-text:hover, & .MuiIconButton-root:hover': { bgcolor: alpha(darkTokens.ink, .12) },
+          '& :focus-visible': { outlineColor: brandColors.mint },
+        }}>
+        <Box sx={{
+          position: 'relative', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          pl: { xs: 1.75, md: 2.5 }, pr: { xs: 1, md: 1.5 }, py: { xs: .75, md: 1.25 },
+          borderRadius: '40px', border: 1, borderColor: alpha(darkTokens.ink, .2),
+          isolation: 'isolate',
+          '&::before': {
+            content: '""', position: 'absolute', inset: 0, zIndex: -1, borderRadius: 'inherit',
+            bgcolor: alpha(brandColors.graphite, .76), backdropFilter: 'blur(22px)',
+          },
+          boxShadow: `0 6px 30px ${alpha(brandColors.graphite, .10)}`,
+        }}>
+          <Wordmark />
+          <Stack component="nav" aria-label={desktop ? 'Ana menü' : 'Mobil menü'} direction="row">
+            {desktop ? (
+              <Button ref={trigger} color="inherit" aria-expanded={open} aria-controls={open ? 'site-links' : undefined}
+                endIcon={<ExpandMoreRounded sx={{ transform: open ? 'rotate(180deg)' : undefined }} />}
+                onClick={() => setOpen(!open)}>
+                Ürünler
+              </Button>
+            ) : (
+              <IconButton ref={trigger} color="inherit" aria-label={open ? 'Menüyü kapat' : 'Menüyü aç'}
+                aria-expanded={open} aria-controls={open ? 'site-links' : undefined} onClick={() => setOpen(!open)}>
+                {open ? <CloseRounded /> : <MenuRounded />}
+              </IconButton>
+            )}
+            {open && (
+              <Stack id="site-links" sx={{
+                position: 'absolute', top: 'calc(100% + 10px)', insetInline: 0, mx: 'auto', width: '100%', maxWidth: 680,
+                maxHeight: 'calc(100dvh - 120px)', overflow: 'auto', overscrollBehavior: 'contain',
+                p: { xs: 1.25, md: 2 }, borderRadius: '24px', bgcolor: alpha(darkTokens.bg, .88),
+                backdropFilter: 'blur(28px) saturate(140%)',
+                border: 1, borderColor: darkTokens.line2, boxShadow: `0 18px 54px ${alpha(brandColors.graphite, .24)}`,
+              }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 1 }}>
+                  {PRODUCTS.map(({ label, to, icon: Icon, detail }) => (
+                    <Link component={RouterLink} key={to} to={to} underline="none" color="inherit"
+                      sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.75, md: 1.75 }, p: { xs: 1, md: 2 }, minHeight: 60,
+                        flexDirection: { xs: 'column', sm: 'row' }, justifyContent: { xs: 'center', sm: 'flex-start' },
+                        textAlign: { xs: 'center', sm: 'left' }, bgcolor: alpha(darkTokens.ink, .06),
+                        borderRadius: '14px', '&:hover': { bgcolor: darkTokens.surface2 } }}>
+                      <Icon sx={{ color: brandColors.mint }} />
+                      <Box component="span">
+                        <Typography component="span" fontWeight={600} sx={{ fontSize: { xs: 13, md: 15 } }}>{label}</Typography>
+                        {desktop && <Typography component="span" display="block" variant="body2" color={darkTokens.ink2}>{detail}</Typography>}
+                      </Box>
+                    </Link>
+                  ))}
+                </Box>
+                {!desktop && (
+                  <Stack alignItems="flex-start" sx={{ pt: 1, mt: 1, borderTop: 1, borderColor: darkTokens.line2 }}>
+                    {links}
+                    <Box sx={{ mt: 1 }}><AccountLinks signedIn={signedIn} /></Box>
+                  </Stack>
+                )}
+              </Stack>
+            )}
+            {desktop && links}
+          </Stack>
+          {desktop && <AccountLinks signedIn={signedIn} />}
+        </Box>
+      </Container>
+    </ClickAwayListener>
+  );
+}
+
+function Footer() {
+  const groups = [
+    { title: 'Ürünler', links: PRODUCTS },
+    { title: 'Keşfedin', links: NAV },
+    { title: 'Hesap', links: [{ label: 'Giriş yap', to: '/giris' }, { label: 'Ücretsiz deneyin', to: '/kayit' }] },
+  ];
+  return (
+    <Box component="footer" sx={{ bgcolor: brandColors.graphite, color: 'white', pt: { xs: 5, md: 9 }, pb: 3 }}>
+      <Container component="nav" aria-label="Alt menü" maxWidth="lg"
+        sx={{ '& .MuiLink-root': { color: darkTokens.ink2, '&:hover': { color: brandColors.mint } } }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: '2fr repeat(3, 1fr)' }, gap: 4, pb: 5 }}>
+          <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}><Wordmark /></Box>
+          {groups.map(({ title, links }) => (
+            <Stack key={title} gap={1.25} alignItems="flex-start" sx={{ gridRow: { xs: links === PRODUCTS ? 'span 2' : 'auto', md: 'auto' } }}>
+              <Typography fontWeight={600} mb={.75}>{title}</Typography>
+              {links.map(({ to, label }) => (
+                <Link key={to} component={RouterLink} to={to} variant="body2" underline="hover">{label}</Link>
+              ))}
+            </Stack>
+          ))}
+        </Box>
+        <Stack direction="row" gap={2} alignItems="center" flexWrap="wrap" sx={{ pt: 3, borderTop: 1, borderColor: darkTokens.line }}>
+          <Typography variant="body2" color={darkTokens.ink3} mr="auto">© {new Date().getFullYear()} {BRAND}</Typography>
+          {[TERMS, PRIVACY_NOTICE].map(({ title, path }) => (
+            <Link key={path} component={RouterLink} to={path} variant="body2" underline="hover">{title}</Link>
+          ))}
+          <IconButton component={RouterLink} to="#" aria-label="Sayfa başına dön" color="inherit"
+            sx={{ border: 1, borderColor: darkTokens.line2, borderRadius: '50%', '&:hover': { color: brandColors.mint } }}>
+            <ArrowUpwardRounded fontSize="small" />
+          </IconButton>
+        </Stack>
+      </Container>
+    </Box>
+  );
+}
+
 export function SiteLayout({ children }: { children: ReactNode }) {
   const { token } = useSession();
-  const [open, setOpen] = useState(false);
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, key } = useLocation();
 
-  const home = pathname === '/';
-
-  // Menüdeki "/#ozellikler" gibi bağlantılar ilgili bölüme kaydırır; çapasız sayfa başından açılır.
   useEffect(() => {
-    const id = decodeURIComponent(hash.replace(/^#/, ''));
     const frame = requestAnimationFrame(() => {
-      const el = id ? document.getElementById(id) : null;
-      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
-      else if (!id && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+      const el = document.getElementById(hash.slice(1));
+      if (el) el.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+      else if (!hash) window.scrollTo?.(0, 0);
     });
     return () => cancelAnimationFrame(frame);
-  }, [pathname, hash]);
+  }, [pathname, hash, key]);
 
   return (
     <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
-      <AppBar position={home ? 'absolute' : 'sticky'} sx={home ? {
-        top: { xs: 10, md: 24 }, color: 'white', bgcolor: 'transparent', boxShadow: 'none', border: 'none',
-        '& .MuiButton-root': { borderRadius: 99, px: 2, minHeight: 44 },
-        '& .MuiButton-contained': { bgcolor: 'white', color: brandColors.graphite, '&:hover': { bgcolor: brandColors.mint } },
-        '& .MuiButton-text:hover, & .MuiIconButton-root:hover': { bgcolor: 'rgba(255,255,255,.14)' },
-      } : { borderBottom: 1, borderColor: 'divider', bgcolor: (t) => alpha(t.palette.background.paper, 0.92), backdropFilter: 'blur(8px)' }}>
-        <Container maxWidth="lg">
-          <Toolbar disableGutters sx={{ gap: 2, ...(home && {
-            px: { xs: 1, sm: 2 }, display: { lg: 'grid' }, gridTemplateColumns: '1fr auto 1fr',
-          }) }}>
-            <Stack direction="row" spacing={1.25} alignItems="center" component={RouterLink} to="/" sx={{ color: 'inherit', textDecoration: 'none', flexGrow: 1 }} aria-label={`${BRAND} ana sayfa`}>
-              <Logo size={32} />
-              <Typography variant="h6" component="span" sx={{ fontSize: home ? 20 : 16, lineHeight: 1.1 }}>
-                {BRAND}
-              </Typography>
-            </Stack>
-            <Stack component="nav" aria-label="Ana menü" direction="row" spacing={0.5} sx={{ display: { xs: 'none', md: 'flex' } }}>
-              {NAV.map((n) => (
-                <Button key={n.to} component={RouterLink} to={n.to} color="inherit">
-                  {n.label}
-                </Button>
-              ))}
-            </Stack>
-            <Stack direction="row" spacing={1} sx={{ justifySelf: 'end', display: { xs: 'none', sm: 'flex' } }}>
-              {token ? (
-                <Button component={RouterLink} to="/panel" variant="contained">
-                  Panele git
-                </Button>
-              ) : (
-                <>
-                  <Button component={RouterLink} to="/giris" color="inherit">
-                    Giriş yap
-                  </Button>
-                  <Button component={RouterLink} to="/kayit" variant="contained">
-                    Ücretsiz deneyin
-                  </Button>
-                </>
-              )}
-            </Stack>
-            <IconButton color="inherit" aria-label="Menüyü aç" onClick={() => setOpen(true)} sx={{ display: { md: 'none' } }}>
-              <MenuIcon />
-            </IconButton>
-          </Toolbar>
-        </Container>
-      </AppBar>
-
-      <Drawer anchor="right" open={open} onClose={() => setOpen(false)}>
-        <Box sx={{ width: 260 }} role="presentation" onClick={() => setOpen(false)}>
-          <List component="nav" aria-label="Mobil menü">
-            {NAV.map((n) => (
-              <ListItemButton key={n.to} component={RouterLink} to={n.to}>
-                <ListItemText primary={n.label} />
-              </ListItemButton>
-            ))}
-            <Divider sx={{ my: 1 }} />
-            {token ? (
-              <ListItemButton component={RouterLink} to="/panel">
-                <ListItemText primary="Panele git" />
-              </ListItemButton>
-            ) : (
-              <>
-                <ListItemButton component={RouterLink} to="/giris">
-                  <ListItemText primary="Giriş yap" />
-                </ListItemButton>
-                <ListItemButton component={RouterLink} to="/kayit">
-                  <ListItemText primary="Ücretsiz deneyin" primaryTypographyProps={{ color: 'primary', fontWeight: 600 }} />
-                </ListItemButton>
-              </>
-            )}
-          </List>
-        </Box>
-      </Drawer>
-
-      <Box component="main" sx={{ flexGrow: 1 }}>
+      <Navigation signedIn={!!token} />
+      <Box component="main" sx={{ flexGrow: 1, '& section[id]': { scrollMarginTop: { xs: 84, md: 108 } }, pt: pathname === '/' ? 0 : { xs: 10, md: 13 } }}>
         {children}
       </Box>
-
-      <Box component="footer" sx={{ borderTop: 1, borderColor: 'divider', bgcolor: 'background.default', py: 4, mt: 6 }}>
-        <Container maxWidth="lg">
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'center' }}>
-            <Typography color="text.secondary" variant="body2">
-              © {new Date().getFullYear()} {BRAND}
-            </Typography>
-            <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap component="nav" aria-label="Alt menü">
-              <Link component={RouterLink} to="/fiyatlar" color="text.secondary" variant="body2">
-                Fiyatlar
-              </Link>
-              <Link component={RouterLink} to={TERMS.path} color="text.secondary" variant="body2">
-                {TERMS.title}
-              </Link>
-              <Link component={RouterLink} to={PRIVACY_NOTICE.path} color="text.secondary" variant="body2">
-                {PRIVACY_NOTICE.title}
-              </Link>
-              <Link component={RouterLink} to="/giris" color="text.secondary" variant="body2">
-                Giriş yap
-              </Link>
-            </Stack>
-          </Stack>
-        </Container>
-      </Box>
+      <Footer />
     </Box>
   );
 }
@@ -160,7 +219,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
 /** Sayfa bölümü: başlık, kısa açıklama ve içerik. `id` menüdeki çapalar için. */
 export function Section({ id, title, subtitle, children, tinted }: { id?: string; title: string; subtitle?: string; children: ReactNode; tinted?: boolean }) {
   return (
-    <Box component="section" id={id} aria-labelledby={id ? `${id}-baslik` : undefined} sx={{ py: { xs: 6, md: 9 }, bgcolor: tinted ? 'background.default' : undefined, scrollMarginTop: 64 }}>
+    <Box component="section" id={id} aria-labelledby={id ? `${id}-baslik` : undefined} sx={{ py: { xs: 6, md: 9 }, bgcolor: tinted ? 'background.default' : undefined, scrollMarginTop: 108 }}>
       <Container maxWidth="lg">
         <Box sx={{ textAlign: 'center', maxWidth: 720, mx: 'auto', mb: { xs: 4, md: 6 } }}>
           <Typography variant="h4" component="h2" id={id ? `${id}-baslik` : undefined} sx={{ fontSize: { xs: '2rem', md: '3rem' }, letterSpacing: '-.04em', lineHeight: 1.05 }}>

@@ -168,4 +168,4 @@ export const customerDisplayColors = {
 } as const;
 
 /** Fotoğraf üzerindeki beyaz menü ve başlık için koyu örtü. */
-export const storefrontShade = 'linear-gradient(180deg,rgba(7,12,9,.60),rgba(7,12,9,.20) 54%,transparent)';
+export const storefrontShade = `linear-gradient(180deg, ${brandColors.graphite}, transparent 28%)`;

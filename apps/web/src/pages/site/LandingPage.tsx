@@ -1,13 +1,4 @@
-import ArrowForwardIcon from '@mui/icons-material/ArrowForwardRounded';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import GroupsIcon from '@mui/icons-material/GroupsOutlined';
-import InsightsIcon from '@mui/icons-material/InsightsOutlined';
-import LockIcon from '@mui/icons-material/LockOutlined';
-import ManageAccountsIcon from '@mui/icons-material/ManageAccountsOutlined';
-import NotificationsActiveIcon from '@mui/icons-material/NotificationsActiveOutlined';
-import PhoneIphoneIcon from '@mui/icons-material/PhoneIphoneOutlined';
-import PointOfSaleIcon from '@mui/icons-material/PointOfSaleOutlined';
-import StorefrontIcon from '@mui/icons-material/StorefrontOutlined';
 import {
   Accordion,
   AccordionDetails,
@@ -20,28 +11,24 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import type { ReactElement } from 'react';
+
 import { Link as RouterLink } from 'react-router-dom';
 
 import type { Plans } from '../../api/types';
 import { BRAND } from '../../config';
 import { usePageMeta } from '../../lib/pageMeta';
-import { AUDIENCES, faq, FEATURES, type FaqItem, type FeatureIcon, STEPS } from './content';
+import { AUDIENCES, faq, type FaqItem, STEPS } from './content';
 import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
 import { RegisterSample } from './RegisterSample';
-import { brandColors, darkTokens, storefrontShade } from '../../design/tokens';
+import { brandColors } from '../../design/tokens';
 import { Section, SiteLayout } from './SiteLayout';
 
-const ICONS: Record<FeatureIcon, ReactElement> = {
-  branches: <StorefrontIcon />,
-  staff: <GroupsIcon />,
-  sales: <PointOfSaleIcon />,
-  cost: <InsightsIcon />,
-  target: <NotificationsActiveIcon />,
-  mobile: <PhoneIphoneIcon />,
-  roles: <ManageAccountsIcon />,
-  privacy: <LockIcon />,
-};
+import { StorefrontHero } from './StorefrontHero';
+import { AiStory } from './AiStory';
+import { DisplayShowcase } from './DisplayShowcase';
+import { IntegrationGallery } from './IntegrationGallery';
+import { MobileShowcase } from './MobileShowcase';
+import { ProductDirectory } from './ProductDirectory';
 
 export const LANDING_DESCRIPTION =
   'Kafe ve restoranınızda sipariş alın, adisyon bölün ve ödemeleri takip edin. Vardiyaları ve şubelerinizi tek yerden yönetin.';
@@ -58,27 +45,17 @@ export function LandingPage() {
 
   return (
     <SiteLayout>
-      <Hero p={p} />
-
-      <Section id="ozellikler" title="Bugün şubelerde neler oluyor?" subtitle="Satışları karşılaştırın, vardiyaları planlayın ve günün maliyetini izleyin.">
-        <Grid container spacing={2.5}>
-          {FEATURES.map((f) => (
-            <Grid key={f.title} size={{ xs: 12, sm: 6, md: 3 }}>
-              <Box sx={{ pt: 2.5, borderTop: 1, borderColor: 'divider' }}>
-                <Avatar sx={{ bgcolor: 'transparent', color: 'primary.main', mb: 2, width: 28, height: 32 }} aria-hidden>
-                  {ICONS[f.icon]}
-                </Avatar>
-                <Typography variant="h6" component="h3" sx={{ fontSize: '1.2rem', mb: 1 }}>
-                  {f.title}
-                </Typography>
-                <Typography color="text.secondary" fontSize={15}>
-                  {f.text}
-                </Typography>
-              </Box>
-            </Grid>
-          ))}
-        </Grid>
+      <StorefrontHero trial={trialLine(p)} />
+      <Section id="kasa" title="Bir masayı siz yönetin." subtitle="Menüden ürün seçin, adisyondan çıkarın veya hesabı bölün. Bu örnek kasada gerçek sipariş ve ödeme oluşmaz.">
+        <Box sx={{ maxWidth: 920, mx: 'auto' }}>
+          <RegisterSample />
+        </Box>
       </Section>
+      <MobileShowcase />
+      <AiStory />
+      <DisplayShowcase />
+      <ProductDirectory />
+      <IntegrationGallery />
 
       <Box component="section" aria-labelledby="sektorler" id="kimler-icin" sx={{ py: { xs: 5, md: 10 }, bgcolor: 'background.default' }}>
         <Container maxWidth="lg" sx={{ display: 'grid', gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 4, md: 9 }, alignItems: 'center' }}>
@@ -133,7 +110,7 @@ export function LandingPage() {
         <Faq items={faq(p)} />
       </Section>
 
-      <Container maxWidth="md">
+      <Container maxWidth="md" sx={{ mb: 6 }}>
         <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: '32px', bgcolor: brandColors.graphite, color: 'white' }}>
           <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.5rem', md: '2rem' } }}>
             Bugün başlayın
@@ -145,55 +122,6 @@ export function LandingPage() {
         </Box>
       </Container>
     </SiteLayout>
-  );
-}
-
-function Hero({ p }: { p: Plans | undefined }) {
-  return (
-    <Box component="section" sx={{ p: { xs: 0.75, md: 1.5 }, pb: 0, textAlign: 'center' }}>
-      <Box sx={{
-        position: 'relative', isolation: 'isolate', pt: { xs: 12, sm: 16, lg: 18 }, px: { xs: 1.5, sm: 4 },
-        '&::before': {
-          content: '""', position: 'absolute', inset: 0, bottom: { xs: 95, sm: 78 }, zIndex: -1,
-          borderRadius: { xs: '20px', md: '32px' }, backgroundColor: brandColors.graphite,
-          backgroundImage: storefrontShade + ', url(/kafe.webp)',
-          backgroundSize: 'cover', backgroundPosition: { xs: '78% bottom', md: 'center bottom' },
-        },
-      }}>
-        <Typography variant="h1" sx={{
-          color: 'white', fontSize: { xs: 'clamp(41px, 12vw, 62px)', sm: 'clamp(48px, 8.7vw, 98px)' }, textWrap: 'balance', fontWeight: 530, letterSpacing: '-.055em', lineHeight: 1.02,
-        }}>
-          Siparişten<Box component="br" sx={{ display: { xs: 'block', sm: 'none' } }} /> gün sonuna,<br />
-          <Box component="em" sx={{ color: brandColors.mint, fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 400 }}>
-            tek ekranda.
-          </Box>
-        </Typography>
-        <Typography sx={{ mt: 2.5, fontSize: { xs: 16, md: 19 }, fontWeight: 450, color: 'white', textWrap: 'balance' }}>
-          Kafe ve restoranınız için sipariş, ödeme ve şube yönetimi.
-        </Typography>
-        <Stack direction="row" useFlexGap flexWrap="wrap" justifyContent="center" gap={1.25} sx={{
-          mt: 3.5, '& .MuiButton-root': { borderRadius: 99, minHeight: 50, px: { xs: 1.5, sm: 3 }, fontSize: { xs: 14, sm: 16 }, '@media(max-width: 360px)': { width: '100%' } },
-        }}>
-          <Button component={RouterLink} to="/kayit" variant="contained" endIcon={<ArrowForwardIcon />}
-            sx={{ bgcolor: brandColors.mint, color: brandColors.ink, '&:hover': { bgcolor: 'white' } }}>Ücretsiz deneyin</Button>
-          <Button component={RouterLink} to="/fiyatlar" variant="outlined"
-            sx={{ color: 'white', bgcolor: 'rgba(0,0,0,.22)', borderColor: 'rgba(255,255,255,.6)', '&:hover': { color: 'white', bgcolor: 'rgba(255,255,255,.12)', borderColor: 'white' } }}>
-            Fiyatları görün
-          </Button>
-        </Stack>
-        <Typography variant="body2" sx={{ mt: 1.5, color: 'white' }}>{trialLine(p)}</Typography>
-        <Box sx={{
-          maxWidth: 830, mx: 'auto', mt: { xs: 4, md: 6 }, p: { xs: '5px', sm: '12px' },
-          bgcolor: 'common.black', borderRadius: { xs: '28px', sm: '36px' }, border: '2px solid ' + darkTokens.line2,
-          boxShadow: '0 22px 42px -15px rgba(0,0,0,.36)',
-        }}>
-          <RegisterSample />
-        </Box>
-      </Box>
-      <Typography color="text.secondary" sx={{ mt: 4, px: 2, textWrap: 'balance' }}>
-        Örnek kasayı deneyin. Ürüne dokunarak ekleyin, adisyondan azaltın. Gerçek sipariş oluşmaz.
-      </Typography>
-    </Box>
   );
 }
 
@@ -221,7 +149,7 @@ function PriceTeaser({ p }: { p: Plans | undefined }) {
         <Typography color="text.secondary">Güncel fiyatlar fiyat sayfasında.</Typography>
       )}
       <Button component={RouterLink} to="/fiyatlar" variant="contained" size="large" sx={{ mt: 3, borderRadius: 99 }}>
-        Kendi fiyatınızı hesaplayın
+        Fiyatları görün
       </Button>
     </Box>
   );
