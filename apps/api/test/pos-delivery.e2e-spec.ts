@@ -97,8 +97,33 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
       expect(report.closing.payments).toContainEqual({ paymentChannel: 'CARD', total: 10000 });
     } finally { spy.mockRestore(); }
   });
+  it('telefonla alınan siparişe önceki veya farklı tutardaki çevrimiçi ödeme taşınamaz', async () => {
+    const input = a.order({ paymentChannel: 'ONLINE' });
+    for (const confirmedOnlineKurus of [undefined, 9999, 10001]) {
+      const result = await a.post('/orders', { ...input, confirmedOnlineKurus }, 409);
+      expect(result.body.code).toBe('DELIVERY_ONLINE_CONFIRMATION');
+    }
+    const confirmed = { ...input, confirmedOnlineKurus: 10000 };
+    const results = await Promise.all([
+      a.post('/orders', confirmed),
+      a.post('/orders', { ...confirmed, items: [{ quantity: 1, menuItemId: a.line.menuItemId }] }),
+    ]);
+    expect(results.map(r => r.body.duplicate).sort()).toEqual([false, true]);
+    const created = results.find(r => !r.body.duplicate)!.body;
+    expect(results.every(r => r.body.id === created.id)).toBe(true);
+    for (const changes of [
+      { paymentChannel: 'CASH', confirmedOnlineKurus: undefined }, { confirmedOnlineKurus: 9999 },
+      { note: 'Yeni not' }, { items: [{ ...a.line, quantity: 2 }] }, { customerId: a.line.menuItemId },
+    ]) {
+      const conflict = await a.post('/orders', { ...confirmed, ...changes }, 409);
+      expect(conflict.body).toMatchObject({ code: 'DELIVERY_ORDER_CONFLICT', deliveryId: created.id });
+    }
+    expect(created).toMatchObject({ duplicate: false, total: 10000 });
+    expect((await a.post('/orders', confirmed)).body).toMatchObject({ duplicate: true, id: created.id });
+    await a.act(created.id, 'reject', { reason: 'Müşteri vazgeçti' });
+  });
   it.each(['CASH', 'CARD', 'ONLINE'])('%s tesliminde POS ödemesi tekildir ve diğer hesaba görünmez', async paymentChannel => {
-    const { id, ticketId } = (await a.post('/orders', a.order({ paymentChannel }))).body;
+    const { id, ticketId } = (await a.post('/orders', a.order({ paymentChannel, confirmedOnlineKurus: paymentChannel === 'ONLINE' ? 10000 : undefined }))).body;
     await a.act(id, 'approve', { minutes: 10 });
     await a.act(id, 'prepared');
     await b.act(id, 'deliver', {}, 404);

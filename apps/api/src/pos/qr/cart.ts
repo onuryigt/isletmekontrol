@@ -5,7 +5,7 @@ import type { Tx } from '../../db/prisma.service';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
 import type { CartLineDto, MenuDto, RequestDto } from '../delivery/delivery.dto';
-import { lineTotal } from '../money';
+import { lineTotal, toMilli } from '../money';
 import { loadMenuDefs } from '../option-defs';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { priceTicket } from '../pricing';
@@ -50,11 +50,11 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
   return lines.map((line, i) => {
     const { menuItemId, quantity } = line;
     const item = defs.items.get(menuItemId), row = defs.rows.get(menuItemId);
-    // Kasadaki stok sayacı her tartımı ayrı satır olarak yukarı yuvarlar.
-    const n = (used.get(menuItemId) ?? 0) + Math.ceil(quantity);
+    // Kasa ile aynı sayaç biriminde topla. Fiyat yuvarlaması her satıra özeldir.
+    const n = (used.get(menuItemId) ?? 0) + toMilli(quantity);
     used.set(menuItemId, n);
     if (!item || !row || !effectivePrice(row, row.prices[0]).available || defs.soldOutItems.has(menuItemId) ||
-        n > (defs.remaining.get(menuItemId) ?? Infinity)) throw unavailable();
+        n > toMilli(defs.remaining.get(menuItemId) ?? Infinity)) throw unavailable();
     if (row.saleUnit !== 'KG' && !Number.isInteger(quantity)) {
       throw new BadRequestException('Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.');
     }

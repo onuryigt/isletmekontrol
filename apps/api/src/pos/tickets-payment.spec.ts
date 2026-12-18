@@ -96,6 +96,42 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
 afterEach(() => jest.restoreAllMocks());
 
 describe('ödeme ile adisyon komutlarının birleşimi', () => {
+  it('bekleyen yalnız bahşiş tutarı dahi adisyonu açık tutar', async () => {
+    const { send } = setup([payment('SUCCESS', 799), { ...payment('PENDING', 0), tip: 100, id: 'tip' }]);
+    await expect(send({ type: 'CLOSE' })).rejects.toMatchObject({ response: { code: 'PAYMENT_PENDING' } });
+  });
+
+  it.each(['NONE', 'CASH'])('zorunlu cihaz onayı %s kanalıyla atlanamaz', async terminalType => {
+    const { send, terminal, tx } = setup();
+    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, allowCloseWithoutIntegration: false });
+    await expect(send({ type: 'PAY', paymentMethodId: 'kart', mode: 'FULL', amount: 799, externalCardConfirmed: true }))
+      .rejects.toMatchObject({ response: { code: 'TERMINAL_UNAVAILABLE' } });
+    expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
+    expect(terminal.calls).toEqual([]);
+  });
+
+  it.each(['CARD', 'NONE', 'CASH'])('bağlı cihaz yoksa kasiyer ayrı cihazdaki tahsilatı açıkça doğrular (%s)', async terminalType => {
+    const { send, terminal, tx } = setup();
+    Object.defineProperty(terminal, 'available', { value: terminalType !== 'CARD' });
+    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, allowCloseWithoutIntegration: true });
+    const pay = { type: 'PAY' as const, paymentMethodId: 'kart', mode: 'AMOUNT' as const, amount: 500 };
+    await expect(send(pay)).rejects.toMatchObject({ response: { code: 'EXTERNAL_CARD_CONFIRM_REQUIRED' } });
+    await expect(send({ ...pay, externalCardConfirmed: true, mode: 'FULL' })).rejects.toMatchObject({ response: { code: 'POS_CARD_AMOUNT_CHANGED' } });
+    expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
+    const result = await send({ ...pay, externalCardConfirmed: true });
+    expect(result.ticket).toMatchObject({ remaining: 299, paidTotal: 500, payments: [{ status: 'SUCCESS', source: 'MANUAL' }] });
+    expect(terminal.calls).toEqual([]);
+  });
+
+  it('cihaz bağlanınca elle alınmış işlem tekrar çekilmez, farklı bakiye sessizce kabul edilmez', async () => {
+    const { send, terminal, tx } = setup();
+    const pay = { type: 'PAY' as const, paymentMethodId: 'kart', mode: 'FULL' as const, amount: 500 };
+    await expect(send({ ...pay, externalCardConfirmed: true })).rejects.toMatchObject({ response: { code: 'POS_CARD_ROUTE_CHANGED' } });
+    await expect(send(pay)).rejects.toMatchObject({ response: { code: 'POS_CARD_AMOUNT_CHANGED' } });
+    expect(terminal.calls).toEqual([]);
+    expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
+  });
+
   it.each(['CARD', 'MOBILE', 'BANK_QR', 'MEAL_CARD_APP'])('cihaz yokken onay gerektiren %s yöntemine düzeltme yapılamaz', async terminalType => {
     const cash = { ...payment('SUCCESS', 500), id: 'nakit', name: 'Nakit', kind: 'CASH', source: 'MANUAL' };
     const { send, terminal, tx } = setup([cash]);

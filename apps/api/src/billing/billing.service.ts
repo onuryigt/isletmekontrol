@@ -42,6 +42,7 @@ const DAY = 86_400_000;
 const RENEWAL_RETRY_MS = 12 * 60 * 60 * 1000;
 /** Sahibin "Şimdi tekrar dene" düğmesi en sık bu aralıkla çalışır. */
 const MANUAL_RETRY_MS = 60_000;
+const CARD_PAGE_MS = 30 * 60_000;
 
 /**
  * Ödeme sağlayıcısının sonucu POST ettiği API adresi. Varsayılan: web
@@ -195,6 +196,7 @@ export class BillingService {
       const activeBranches = await countActiveBranches(tx);
       const branchLimit = await branchLimitOf(tx, access.accountId, this.pricing);
       const state = effectiveAccountState(account, now);
+      const usableCard = subscription?.provider === this.provider.key && !!subscription?.paymentMethodRef;
       let renewal: ReturnType<typeof quote> | null = null;
       let renewalError: string | undefined;
       if (subscription && !subscription.cancelAtPeriodEnd) {
@@ -230,8 +232,8 @@ export class BillingService {
           currentPeriodStart: subscription.currentPeriodStart,
           currentPeriodEnd: subscription.currentPeriodEnd,
           cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-          paymentMethodLabel: subscription.paymentMethodLabel,
-          paymentMethodExpiresAt: subscription.paymentMethodExpiresAt,
+          paymentMethodLabel: usableCard ? subscription.paymentMethodLabel || 'Kayıtlı kart' : null,
+          paymentMethodExpiresAt: usableCard ? subscription.paymentMethodExpiresAt : null,
         },
         renewal,
         renewalError,
@@ -354,7 +356,7 @@ export class BillingService {
       if ((code || tariff.revision > 0 || expectedTotalKurus !== undefined) && expectedTotalKurus !== q.totalKurus) {
         throw new ConflictException('Ödeme tutarı değişti. Tutarı yeniden kontrol edin.');
       }
-      const previous = await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { paymentMethodRef: true } });
+      const previous = await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { paymentMethodRef: true, provider: true } });
       const id = randomUUID();
       await tx.payment.create({
         data: {
@@ -377,7 +379,7 @@ export class BillingService {
           createdById: access.userId,
         },
       });
-      return { pending: null, paymentId: id, total: q.totalKurus, buyer: toBuyer(profile), methodRef: previous?.paymentMethodRef ?? null };
+      return { pending: null, paymentId: id, total: q.totalKurus, buyer: toBuyer(profile), methodRef: previous?.provider === this.provider.key ? previous.paymentMethodRef : null };
     });
 
     if (prepared.pending !== null) {
@@ -558,7 +560,7 @@ export class BillingService {
       if (!payment) throw new NotFoundException('Ödeme bulunamadı.');
       const kind = payment.kind as PaymentKindKey;
       if (payment.status !== 'PENDING') {
-        return payment.status === 'SUCCEEDED'
+        return payment.status === 'SUCCEEDED' && !(kind === 'CARD_UPDATE' && payment.failureReason)
           ? { ok: true as const, kind, newly: false }
           : { ok: false as const, kind, newly: false, reason: payment.failureReason ?? 'Ödeme alınamadı.' };
       }
@@ -581,6 +583,14 @@ export class BillingService {
       }
       await tx.payment.update({ where: { id: paymentId }, data: { status: 'SUCCEEDED', providerRef: result.providerRef, failureReason: null } });
       if (kind === 'CARD_UPDATE') {
+        // Once a replacement page can be issued, the previous page must never
+        // replace a more recent card or trigger an automatic past-due charge.
+        // Keep the successful verification payment so afterPayment refunds it.
+        if (payment.createdAt.getTime() <= now.getTime() - CARD_PAGE_MS) {
+          const reason = 'Kart doğrulama süresi doldu. Kart değiştirilmedi. Doğrulama tutarı için iade talep edilir.';
+          await tx.payment.update({ where: { id: paymentId }, data: { failureReason: reason } });
+          return { ok: false as const, kind, newly: true, reason };
+        }
         if (!result.paymentMethodRef) {
           await tx.payment.update({ where: { id: paymentId }, data: { failureReason: 'Kart kaydedilmedi; tutar iade edilir.' } });
           return {
@@ -602,6 +612,20 @@ export class BillingService {
         return { ok: true as const, kind, newly: true };
       }
       if (payment.kind === 'NEW') {
+        // A checkout can complete long after the account was suspended or closed.
+        // Record the paid period without reversing the intervening access decision.
+        const account = await tx.account.findUniqueOrThrow({ where: { id: accountId },
+          select: { status: true, deletionScheduledFor: true, closureRequestedAt: true } });
+        const closing = !!account.deletionScheduledFor;
+        const renewal = {
+          status: closing ? 'CANCELED' as const : 'ACTIVE' as const,
+          cancelAtPeriodEnd: closing,
+          canceledAt: closing ? account.closureRequestedAt ?? now : null,
+          // A new checkout without a saved token does not authorize the old card.
+          paymentMethodRef: result.paymentMethodRef ?? null,
+          paymentMethodLabel: result.paymentMethodRef ? result.paymentMethodLabel ?? null : null,
+          paymentMethodExpiresAt: result.paymentMethodRef ? result.paymentMethodExpiresAt ?? null : null,
+        };
         // Ödeme sırasında dönem başlangıcı geçmişte kaldıysa (ör. sağlayıcı sayfasında beklendi) şimdiden başlat.
         let start = payment.periodStart;
         let end = payment.periodEnd;
@@ -613,19 +637,16 @@ export class BillingService {
           where: { accountId },
           create: {
             accountId,
-            status: 'ACTIVE',
+            ...renewal,
             period: payment.period,
             branchLimit: payment.branchCount,
             modules: storedModules(payment.modules),
             currentPeriodStart: start,
             currentPeriodEnd: end,
             provider: payment.provider,
-            paymentMethodRef: result.paymentMethodRef ?? null,
-            paymentMethodLabel: result.paymentMethodLabel ?? null,
-            paymentMethodExpiresAt: result.paymentMethodExpiresAt ?? null,
           },
           update: {
-            status: 'ACTIVE',
+            ...renewal,
             period: payment.period,
             branchLimit: payment.branchCount,
             nextBranchLimit: null,
@@ -635,22 +656,16 @@ export class BillingService {
             nextModulesSet: false,
             currentPeriodStart: start,
             currentPeriodEnd: end,
-            cancelAtPeriodEnd: false,
-            canceledAt: null,
             lastRenewalAttemptAt: null,
             provider: payment.provider,
-            ...(result.paymentMethodRef
-              ? {
-                  paymentMethodRef: result.paymentMethodRef,
-                  paymentMethodLabel: result.paymentMethodLabel ?? null,
-                  paymentMethodExpiresAt: result.paymentMethodExpiresAt ?? null,
-                }
-              : {}),
           },
         });
         await tx.account.update({
           where: { id: accountId },
-          data: { status: 'ACTIVE', accessEndsAt: accessEndsAt(end, { graceDays: this.pricing.graceDays, canceled: false }) },
+          data: {
+            status: account.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE',
+            accessEndsAt: accessEndsAt(end, { graceDays: this.pricing.graceDays, canceled: closing }),
+          },
         });
         await switchOnModules(tx, accountId, storedModules(payment.modules), payment.createdById);
       }
@@ -772,7 +787,7 @@ export class BillingService {
           createdById: access.userId,
         },
       });
-      return { paymentId: id, buyer: toBuyer(profile), methodRef: subscription.paymentMethodRef };
+      return { paymentId: id, buyer: toBuyer(profile), methodRef: subscription.provider === this.provider.key ? subscription.paymentMethodRef : null };
     });
     const res = await this.runCheckout(access.accountId, prepared.paymentId, {
       description: 'Kart doğrulama (tutar hemen iade edilir)',
@@ -865,7 +880,7 @@ export class BillingService {
         await tx.subscription.update({ where: { accountId: access.accountId }, data: { branchLimit: branches, nextBranchLimit: null } });
         return { done: true as const, scheduled: false };
       }
-      if (!subscription.paymentMethodRef) throw new BadRequestException('Kayıtlı ödeme yöntemi yok.');
+      if (!subscription.paymentMethodRef || subscription.provider !== this.provider.key) throw new BadRequestException('Kayıtlı ödeme yöntemi yok.');
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
       const tax = vatOf(tariff.pricing, net);
@@ -938,6 +953,7 @@ export class BillingService {
     const prep = await this.db.run(access, async (tx) => {
       await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       assertConsent(consent, subscription);
       const current = storedModules(subscription.modules);
       const added = target.filter((m) => !current.includes(m));
@@ -977,10 +993,9 @@ export class BillingService {
         await switchOnModules(tx, access.accountId, added, access.userId);
         return { done: true as const, scheduled: removed.length > 0, removed, added };
       }
-      if (!subscription.paymentMethodRef) throw new BadRequestException('Kayıtlı ödeme yöntemi yok.');
+      if (!subscription.paymentMethodRef || subscription.provider !== this.provider.key) throw new BadRequestException('Kayıtlı ödeme yöntemi yok.');
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
-      if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const tax = vatOf(tariff.pricing, net);
       const id = randomUUID();
       await tx.payment.create({
@@ -1050,6 +1065,7 @@ export class BillingService {
     return this.db.run(access, async (tx) => {
       await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const nextPeriod = period === subscription.period ? null : period;
       const nextBranches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
       quote((await purchaseTariff(tx, this.pricing)).pricing, nextBranches, nextPeriod ?? subscription.period, renewalModules(subscription));
@@ -1133,7 +1149,7 @@ export class BillingService {
       await lockAccount(tx, accountId);
       const account = await tx.account.findUnique({ where: { id: accountId } });
       const sub = await tx.subscription.findUnique({ where: { accountId } });
-      if (!account || !sub || sub.cancelAtPeriodEnd || account.status !== 'ACTIVE') return null;
+      if (!account || !sub || account.deletionScheduledFor || sub.cancelAtPeriodEnd || account.status !== 'ACTIVE') return null;
       if (sub.currentPeriodEnd.getTime() > now.getTime()) return null;
       if (account.accessEndsAt && account.accessEndsAt.getTime() <= now.getTime()) return null;
       if (sub.lastRenewalAttemptAt && now.getTime() - sub.lastRenewalAttemptAt.getTime() < retryGap) return null;
@@ -1166,7 +1182,7 @@ export class BillingService {
           periodEnd: end,
         },
       });
-      return { id, q, start, end, branches, period, modules, methodRef: sub.paymentMethodRef, profile, previousStatus: sub.status };
+      return { id, q, start, end, branches, period, modules, methodRef: sub.provider === this.provider.key ? sub.paymentMethodRef : null, profile, previousStatus: sub.status };
     });
     if (!prep) return 'SKIPPED';
 
@@ -1184,8 +1200,12 @@ export class BillingService {
 
     const outcome = await this.db.run({ accountId }, async (tx) => {
       await lockAccount(tx, accountId);
+      // Do not lose a cancellation made while the provider was processing.
+      // If a charge already succeeded, credit exactly that period, with no grace.
+      const latest = await tx.subscription.findUniqueOrThrow({ where: { accountId }, select: { cancelAtPeriodEnd: true } });
       if (!result.ok) {
         await tx.payment.update({ where: { id: prep.id }, data: { status: 'FAILED', providerRef: result.providerRef, failureReason: result.reason } });
+        if (latest.cancelAtPeriodEnd) return 'FAILED' as const;
         await tx.subscription.update({ where: { accountId }, data: { status: 'PAST_DUE' } });
         if (prep.previousStatus !== 'PAST_DUE') {
           // İlk başarısız denemede bir kez haber verilir; tekrar denemeler sessizdir.
@@ -1212,7 +1232,7 @@ export class BillingService {
       await tx.subscription.update({
         where: { accountId },
         data: {
-          status: 'ACTIVE',
+          status: latest.cancelAtPeriodEnd ? 'CANCELED' : 'ACTIVE',
           period: prep.period,
           branchLimit: prep.branches,
           nextBranchLimit: null,
@@ -1227,7 +1247,7 @@ export class BillingService {
       });
       await tx.account.update({
         where: { id: accountId },
-        data: { accessEndsAt: accessEndsAt(prep.end, { graceDays: this.pricing.graceDays, canceled: false }) },
+        data: { accessEndsAt: accessEndsAt(prep.end, { graceDays: this.pricing.graceDays, canceled: latest.cancelAtPeriodEnd }) },
       });
       return 'RENEWED' as const;
     });
@@ -1264,7 +1284,7 @@ function pendingPayment(tx: Tx, now: Date) {
   return tx.payment.findFirst({
     where: { status: 'PENDING', OR: [
       { kind: { not: 'CARD_UPDATE' } },
-      { createdAt: { gt: new Date(now.getTime() - 30 * 60_000) } },
+      { createdAt: { gt: new Date(now.getTime() - CARD_PAGE_MS) } },
     ] },
     select: { id: true, kind: true, createdAt: true, provider: true, providerRef: true, totalKurus: true },
     orderBy: { createdAt: 'asc' },

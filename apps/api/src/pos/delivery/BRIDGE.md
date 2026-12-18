@@ -36,7 +36,7 @@ Her istekte `Authorization: Bearer <köprü anahtarı>` kullanılır. Ana yol `/
 {"ok":true,"platform":"GETIR","remoteBranch":"A1"}
 ```
 
-**GET /orders** teslim alındı işareti koymadan açık, henüz kabul edilmeyen siparişleri döndürür. Tek çağrıda en fazla 20 sipariş. Otomatik kabul açıksa sunucu bir çağrıda bir yeni sipariş işler. Servis onaylanmamış siparişleri tekrar sunmalı, yoğunlukta bekleyenleri sırayla döndürmelidir. Şube, platform ve dış kimlik birlikte tekilleştirilir. Dış kimlikleri yeniden kullanmayın. Bir siparişte eşlenmemiş ürün veya farklı toplam varsa işlem geri alınır. Hatalı kayıtları sağlayıcıda doğrulayın.
+**GET /orders** teslim alındı işareti koymadan açık, henüz kabul edilmeyen siparişleri döndürür. Tek çağrıda en fazla 20 sipariş. Otomatik kabul açıksa sunucu bir çağrıda bir yeni sipariş işler. Servis onaylanmamış siparişleri tekrar sunmalı, yoğunlukta bekleyenleri sırayla döndürmelidir. Şube, platform ve dış kimlik birlikte tekilleştirilir. Dış kimlikleri yeniden kullanmayın. Yeni siparişlerde kimlik 1–100 karakter olmalı. Başta ve sonda boşluk, noktalı virgül, çift tırnak, denetim ve görünmez biçimlendirme karakterleri, satır ve paragraf ayırıcıları ile U+FFFD kabul edilmez. Toplam 0–2147483647 aralığında tam kuruş olmalı. Eski siparişler için iptal kodları aynen karşılaştırılır. Bir siparişte eşlenmemiş ürün veya farklı toplam varsa işlem geri alınır. Hatalı kayıtları sağlayıcıda doğrulayın.
 
 ```json
 {"ok":true,"platform":"GETIR","remoteBranch":"A1","orders":[{"externalId":"S1","total":12000,"orderType":"DELIVERY","courier":"PLATFORM","paymentChannel":"ONLINE","items":[{"code":"pide","quantity":1,"note":"Az pişmiş"}]}]}
@@ -134,3 +134,9 @@ GET /v1/GETIR/A1/history?from=2025-01-31T21%3A00%3A00.000Z&until=2025-02-01T21%3
 Her sorgu tek siparişin tam, güncel dökümünü döndürür. Her iade için bir satır ve benzersiz sabit referans gerekir. Durum geçmişi gönderilmez. Tutar pozitif tam kuruştur. En çok 100 satır kabul edilir. Eksik döküm, yinelenen referans, fazladan alan veya uyuşmayan kapsam raporu engeller. Başarılı ve bekleyen satırların toplamı kasa sipariş tutarını aşamaz. Boş liste yalnız tam dökümde anlamlıdır. Desteklenmeyen uç nokta için boş liste taklit edilmemelidir.
 
 Bu sorgu ödeme, iade veya mali belge oluşturmaz. Banka ve mali cihaz hakkında kanıt içermez. Sağlayıcının iş ortağı ortamında ayrı doğrulama gerekir.
+
+## Telefon ve gel-al siparişlerinde manuel ödeme
+
+Kasa personeli yeni bir manuel siparişte **Çevrimiçi ödendi** seçtiğinde o sipariş için gerçekten tahsil edilen tutarı kontrol eder. Önceki siparişin ödeme onayı taşınmaz. Sepet, kanal veya müşteri değişirse yeniden onay gerekir. Bu adım bir banka sorgusu yapmaz.
+
+`POST /pos/terminal/delivery/orders` isteğinde `paymentChannel` değeri `ONLINE` ise `confirmedOnlineKurus` alanına personelin kontrol ettiği tam kuruş tutarı gönderilir. Sunucuda hesaplanan toplam uyuşmuyorsa veya tutar eksikse yeni sipariş kaydedilmez ve `409 DELIVERY_ONLINE_CONFIRMATION` döner. Eski kasa sürümünde bu durumda önce uygulamayı güncelleyin. Nakit ve kart siparişleri ile köprüden alınan siparişlerde bu alan gerekmez.

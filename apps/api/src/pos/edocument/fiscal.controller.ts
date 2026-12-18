@@ -4,6 +4,7 @@ import { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { sealConnectionSecret } from '../../pos-hub/secret';
+import { reopenDeviceChecks } from '../onboarding/device-check';
 import { terminalSettings } from '../profiles.service';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
@@ -73,12 +74,16 @@ export class FiscalPanel {
       const {pin,id,terminalId,...fields} = dto;
       if (fields.connection === 'ETHERNET' && (!fields.host || !fields.port)) throw new BadRequestException('IP ve port girin.');
       if (terminalId && !await tx.posTerminal.count({where:{branchId,id:terminalId,revokedAt:null}})) throw hidden();
-      if (id && !await tx.posFiscalDevice.count({where:{id,branchId}})) throw hidden();
+      const previous = id ? await tx.posFiscalDevice.findFirst({where:{id,branchId}}) : null;
+      if (id && !previous) throw hidden();
       const deviceId = id ?? randomUUID();
       const data = {...fields,terminalId:terminalId ?? null,host:dto.host ?? null,port:dto.port ?? null,
         pinSealed:pin ? sealConnectionSecret(accountId+':'+deviceId,pin):undefined, error:dto.mode === 'PAPER' || dto.mode === 'OFFLINE' ? errors[dto.mode]:null};
-      if (id) await tx.posFiscalDevice.update({where:{id,branchId},data});
-      else await tx.posFiscalDevice.create({data:{...data,accountId,branchId,id:deviceId}});
+      const saved = id ? await tx.posFiscalDevice.update({where:{id,branchId},data})
+        : await tx.posFiscalDevice.create({data:{...data,accountId,branchId,id:deviceId}});
+      const identity = ['terminalId','brand','deviceModel','serial','registration','connection','host','port','protocol','pinSealed','mode'] as const;
+      if (!previous || identity.some(key => previous[key] !== saved[key]))
+        await reopenDeviceChecks(tx,accountId,branchId,['fiscal']);
       await tx.posFiscalConfig.upsert({where:{branchId},create:{accountId,branchId,integration:'AUTO'},update:{}});
       return {id:deviceId};
     });

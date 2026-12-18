@@ -69,10 +69,21 @@ export function openStream(url, { headers = {}, onOpen = () => {}, onEvent = () 
       idle = setTimeout(() => req.destroy(Object.assign(new Error('Akışta uzun süre veri gelmedi.'), { code: 'STREAM_IDLE' })), idleMs);
     };
     req = lib.request(u, { method: 'GET', headers: { Accept: 'text/event-stream', 'Cache-Control': 'no-cache', ...headers } }, (res) => {
+      // Yarım kalan 4xx/5xx gövdeleri de yeniden bağlantı döngüsünü uyandırmalı.
+      res.on('error', (e) => {
+        clearTimeout(idle);
+        if (closed) resolve();
+        else reject(e);
+      });
+      res.on('close', () => {
+        clearTimeout(idle);
+        if (closed || res.complete) resolve();
+        else reject(Object.assign(new Error('Akış bağlantısı koptu.'), { code: 'STREAM_CLOSED' }));
+      });
       if (res.statusCode !== 200) {
         let body = '';
         res.setEncoding('utf8');
-        res.on('data', (c) => (body += c.slice(0, 500)));
+        res.on('data', (c) => (body += c.slice(0, 500 - body.length)));
         res.on('end', () => {
           clearTimeout(idle);
           let msg = body;
@@ -106,23 +117,16 @@ export function openStream(url, { headers = {}, onOpen = () => {}, onEvent = () 
         clearTimeout(idle);
         resolve();
       });
-      res.on('error', (e) => {
-        clearTimeout(idle);
-        if (closed) resolve();
-        else reject(e);
-      });
-      res.on('close', () => {
-        clearTimeout(idle);
-        if (closed || res.complete) resolve();
-        else reject(Object.assign(new Error('Akış bağlantısı koptu.'), { code: 'STREAM_CLOSED' }));
-      });
     });
     req.on('error', (e) => {
       clearTimeout(idle);
       if (closed) resolve();
       else reject(e);
     });
-    req.on('close', () => clearTimeout(idle));
+    req.on('close', () => {
+      clearTimeout(idle);
+      if (closed) resolve();
+    });
     bump();
     req.end();
   });

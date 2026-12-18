@@ -5,6 +5,7 @@
  * şubede satışa kapalı bileşen menüde seçilemez.
  */
 import type { Tx } from '../db/prisma.service';
+import { counterState } from './stock-counter';
 import { effectivePrice } from './catalog.service';
 import type { CatalogComponent, CatalogGroup, CatalogItem, CatalogSlot } from './selection';
 
@@ -52,9 +53,11 @@ export interface MenuDefs {
 
 /** POS-3: şubenin tükendi işaretleri. */
 export async function loadStockOuts(tx: Tx, branchId: string) {
-  const rows = await tx.posStockOut.findMany({ where: { branchId }, select: { menuItemId: true, optionId: true, remaining: true } });
+  const rows = (await tx.posStockOut.findMany({
+    where: { branchId }, select: { menuItemId: true, optionId: true, remaining: true, remainingMilli: true },
+  })).map(r => ({ menuItemId: r.menuItemId, optionId: r.optionId, ...counterState(r) }));
   // Sayaçlı ürün sayaç 0'a inince tükendi sayılır.
-  const out = rows.filter((r) => r.remaining === null || r.remaining <= 0);
+  const out = rows.filter((r) => r.soldOut);
   return {
     items: new Set(out.map((r) => r.menuItemId).filter((x): x is string => !!x)),
     options: new Set(out.map((r) => r.optionId).filter((x): x is string => !!x)),

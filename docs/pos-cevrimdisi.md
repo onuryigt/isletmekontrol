@@ -318,7 +318,9 @@ değişmiyor, katalog boş, çakışma ekranı yok, masa açılamıyor.
 
 Kesikken yalnız **nakit** alınır (ayar `offline.allowCash`, varsayılan açık).
 Kart ve yemek kartı yalnız işletme "sonra eşle"yi açtıysa (`offline.cardLater`,
-varsayılan kapalı) ve bağımsız ödeme cihazından çekildiyse alınır. Diğer
+varsayılan kapalı), yöntem elle onaya izin veriyorsa ve bağımsız ödeme cihazından çekildiyse alınır.
+Kuyruk sunucuya ulaşmadan bu izinlerden biri kapatılırsa `POS_CARD_LATER_DISABLED`
+döner. Kartı tekrar çekmeden cihaz kaydıyla yöneticiye başvurun. Diğer
 yöntemler, ödeme silme, iade, yeniden açma, bölme ve kalem bazlı ödeme
 "İnternet gerekli: …" ile kapalıdır.
 

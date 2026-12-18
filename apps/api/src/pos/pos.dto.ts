@@ -619,6 +619,8 @@ export class TicketCommandDto {
   // ---- POS-10b: çevrimdışı ödeme ----
   /** PAY: cihazın ödeme anında gördüğü kalan (kuruş). Sunucudaki kalan farklıysa 409 POS_OFFLINE_PAY_STALE: başka tutar sessizce alınmaz. */
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) expectedRemaining?: number;
+  /** Kasa, ayrı cihazdan onaylı tutarı kaydeder. Bu bayrak asla entegre çekimi atlayamaz. */
+  @IsOptional() @IsBoolean() externalCardConfirmed?: boolean;
   /** PAY (yalnız kuyruktan, `offline: true`): kart bağımsız cihazdan çekildi; ödeme "sonra eşle" (UNMATCHED) yazılır, terminale gitmez. */
   @IsOptional() @IsBoolean() matchLater?: boolean;
   // ---- POS-4b ----

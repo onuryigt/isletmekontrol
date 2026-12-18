@@ -72,10 +72,17 @@ yetki ve tükendi sayfaları için yeniden okundu (aşağıda).
   varsayılan seçili gelmez, menü bileşeni seçilemez. Sunucu `ADD_ITEM`'ı 400
   `POS_ITEM_UNAVAILABLE` (`soldOut: true`) ya da `POS_OPTION_UNAVAILABLE` ile
   reddeder. İşaret kaldırılana kadar kalır (kim, ne zaman listede).
-  **Kalan adet sayacı** (yalnız ürün): "5 kaldı" yazılır; her satışta koşullu
-  düşer (son adedi iki terminal aynı anda satamaz), yetmezse 400 "yalnız N
-  adet kaldı", sıfırda ürün tükendi olur; kalem çıkarılınca ya da adet
-  azaltılınca geri artar. Ürün kartında "N kaldı" (3 ve altı sarı).
+  **Kalan miktar sayacı** yalnız ürünlerde kullanılır. Adetli ürünler için
+  tam sayı, kilogramlı ürünler için en fazla üç ondalık girilir. Örneğin
+  1,001 kg ile başlayan sayaç, iki ayrı 500 gramlık satıştan sonra
+  0,001 kg gösterir. QR sepeti, telefon siparişi ve kasa aynı sayacı kullanır.
+  Satış sırasında satır kilidi son miktarın iki kez satılmasını önler.
+  Sayaç sıfırda ürünü kapatır. Kalem azaltma veya zayi dışındaki iptal
+  çıkarılan miktarı geri koyar. İptali geri almak miktarı tekrar düşürür.
+  Gün kapanışı 1 kg altında kalan pozitif miktarları da korur.
+  Güncelleme mevcut tam sayaçları korur. Eski sürümde her tartım ayrı
+  yuvarlandığından, geçişte tartılı ürünleri tekrar sayıp miktarı güncelleyin.
+  Bu sayaç fiziksel depo stok hareketlerinden ayrıdır.
 - **Anomali uyarısı.** Eşiği aşan (varsayılan 12 saat), toplamı eksi ya da kalemli ama
   sıfır toplamlı adisyon masa kartında ve açık adisyonlar listesinde uyarı
   rozetiyle görünür; listede "Uyarılı" süzgeci (Kardo'da 19 saatlik eksi

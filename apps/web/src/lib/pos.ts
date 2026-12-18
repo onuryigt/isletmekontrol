@@ -510,7 +510,7 @@ export interface SaleItem {
 }
 
 /** Paketteki ödeme yöntemi. Bayraklar POS-1b; eski pakette yoksa varsayılanlar geçer. */
-export type SalePaymentMethod = { id: string; kind: PaymentKind; name: string } & Partial<PaymentMethodFlags> & Partial<PaymentMethodPos5>;
+export type SalePaymentMethod = { terminalAvailable?: boolean; id: string; kind: PaymentKind; name: string } & Partial<PaymentMethodFlags> & Partial<PaymentMethodPos5>;
 
 /** POS-5 yöntem alanları (eski pakette yok). */
 export interface PaymentMethodPos5 {
@@ -950,6 +950,7 @@ export type TicketCommand =
 
 /** POS-5: PAY ek alanları. */
 export interface PayFields {
+  externalCardConfirmed?: boolean;
   splitLabel?: string;
   mode?: PayMode;
   /** POS-10b: çevrimdışı ödemede cihazın gördüğü kalan; sunucudaki kalan farklıysa 409 POS_OFFLINE_PAY_STALE (sessizce başka tutar alınmaz). */

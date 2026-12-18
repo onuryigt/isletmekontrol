@@ -42,7 +42,8 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
 import { checkChangedQuantity, checkNights } from './catalog-settings';
-import { changeFor, matchingWeight, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
+import { counterFields, counterState } from './stock-counter';
+import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
 import { LoyaltyRefusal } from './loyalty-pay';
 import { settleProductEarn } from './loyalty-products';
@@ -214,7 +215,7 @@ export function ticketView(t: TicketRow) {
     partyName: t.partyId ? (names[t.partyId] ?? null) : null,
     /** Adisyon kapatılabilir: açık, ürünü var, kalan 0 ve bekleyen ödeme yok. */
     canClose: t.status === 'OPEN' && active.length > 0 && sums.pending === 0 && sums.paid === pricing.total &&
-      !t.payments.some(p => p.status === 'PENDING_DEVICE_VOID'),
+      !t.payments.some(p => p.status === 'PENDING_DEVICE_VOID' || p.status === 'PENDING'),
     refundAttempts: t.refunds.filter(r => !r.saleId && refundParts(r).some(p => p.status !== 'SUCCESS')).map(r => ({
       id: r.id, seq: r.seq, amount: r.amount, status: refundInProgress(r) ? 'PENDING' : 'FAILED', payments: r.payments,
     })),
@@ -400,7 +401,7 @@ export class PosTicketsService {
    * Terminalin geçerli rolü ve ayarı. Panel bağlamında (`terminalId` boş)
    * işletme katmanının ayarı ve kasa rolü geçerlidir.
    */
-  private async settingsFor(tx: Tx, ctx: StaffCtx): Promise<{ role: TerminalRole; settings: ReturnType<typeof effectiveSettings>['values'] }> {
+  private async settingsFor(tx: Tx, ctx: StaffCtx): Promise<{ role: TerminalRole; offline?: Awaited<ReturnType<typeof terminalSettings>>['offline']; settings: ReturnType<typeof effectiveSettings>['values'] }> {
     if (ctx.terminalId) return terminalSettings(tx, ctx.terminalId);
     const business = await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } });
     return { role: 'CASHIER', settings: effectiveSettings({ business: business?.settings }).values };
@@ -1384,7 +1385,7 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, terminal: this.terminal, notifications: this.notifications, after };
+      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
@@ -1785,20 +1786,20 @@ export class PosTicketsService {
   private async consume(tx: Tx, ctx: StaffCtx, menuItemId: string, name: string, delta: number, effects: { menu: boolean }, createdAt?: Date) {
     if (!delta) return;
     const limitStart = await checkDailyLimit(tx, ctx, menuItemId, name, delta, effects, createdAt);
-    const row = await tx.posStockOut.findFirst({ where: { branchId: ctx.branchId, menuItemId }, select: { id: true, remaining: true } });
+    // Read both fields under the same lock. Concurrent terminals must see the last committed gram.
+    const [row] = await tx.$queryRaw<{ id: string; remaining: number | null; remainingMilli: number }[]>`
+      SELECT id, remaining, remaining_milli AS "remainingMilli" FROM pos_stock_outs
+      WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid
+        AND menu_item_id = ${menuItemId}::uuid FOR UPDATE`;
     if (!row) return limitStart;
-    const units = Math.ceil(Math.abs(delta));
-    // D3-8: adisyonda zaten olan kalemin adedini artırmak 409 (kalem durur, yalnız artış reddedilir); yeni ekleme 400.
+    const { remaining, soldOut } = counterState(row);
     const existingLine = createdAt !== undefined;
     const refuse = existingLine ? conflictError : bad;
-    if (delta > 0) {
-      if (row.remaining === null || row.remaining <= 0) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? `${name} tükendi; adedi artırılamaz.` : `${name} tükendi.`, { soldOut: true, menuItemId });
-      // Koşullu düşüm: iki terminal son adedi aynı anda satamaz.
-      const done = await tx.posStockOut.updateMany({ where: { id: row.id, remaining: { gte: units } }, data: { remaining: { decrement: units } } });
-      if (!done.count) throw refuse('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${row.remaining} adet kaldı.`, { soldOut: false, remaining: row.remaining, menuItemId });
-    } else if (row.remaining !== null) {
-      await tx.posStockOut.update({ where: { id: row.id }, data: { remaining: { increment: units } } });
-    } else return;
+    if (delta > 0 && soldOut) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? `${name} tükendi; adedi artırılamaz.` : `${name} tükendi.`, { soldOut: true, menuItemId });
+    if (remaining === null) return limitStart;
+    const next = toMilli(remaining) - toMilli(delta);
+    if (next < 0) throw refuse('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${remaining.toLocaleString('tr-TR')} kaldı.`, { soldOut: false, remaining, menuItemId });
+    await tx.posStockOut.update({ where: { id: row.id }, data: counterFields(next / QTY_SCALE) });
     effects.menu = true;
     return limitStart;
   }

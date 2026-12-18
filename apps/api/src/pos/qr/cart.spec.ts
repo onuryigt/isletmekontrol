@@ -87,17 +87,18 @@ it('X-08/15 · bir kuruş eksik sepet reddedilir, sınırdaki sepet ve sıfır e
   expect(() => checkMinimum(0, 0)).not.toThrow();
 });
 
-it('her tartım sayacı ayrı düşürür, yarım kg yalnız kg biriminde kabul edilir', async () => {
+it('gramlar birleşir, sınır bir gram aşılamaz, yarım kg yalnız kg biriminde kabul edilir', async () => {
   const row = { id: line.menuItemId, price: 10001, saleUnit: 'KG', active: true, prices: [], kind: 'ITEM', taxRateBp: 1000 };
   const empty = { findMany: async () => [] };
   const tx = {
     posMenuItem: { count: async () => 1, findMany: async () => [row] },
     posMenuItemOptionGroup: empty, posChannelPrice: empty,
-    posStockOut: { findMany: async () => [{ menuItemId: line.menuItemId, remaining: 1 }] },
+    posStockOut: { findMany: async () => [{ menuItemId: line.menuItemId, remaining: 1, remainingMilli: 0 }] },
   } as unknown as Tx;
   const half = { ...line, quantity: 0.5 };
   await expect(validateCart(tx, term, defaults.qr, [half])).resolves.toMatchObject([{ gross: 5001 }]);
-  await expect(validateCart(tx, term, defaults.qr, [half, half])).rejects.toThrow('tükendi');
+  await expect(validateCart(tx, term, defaults.qr, [half, half])).resolves.toMatchObject([{ gross: 5001 }, { gross: 5001 }]);
+  await expect(validateCart(tx, term, defaults.qr, [half, half, { ...line, quantity: 0.001 }])).rejects.toThrow('tükendi');
   row.saleUnit = 'PIECE';
   await expect(validateCart(tx, term, defaults.qr, [half])).rejects.toThrow('kilogram');
 });

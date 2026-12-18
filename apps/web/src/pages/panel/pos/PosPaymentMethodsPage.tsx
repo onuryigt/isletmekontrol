@@ -388,7 +388,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
               />
               <FlagSwitch
                 label="Entegrasyon olmadan kapatılabilsin"
-                hint="POS cihazı bağlı değilse ya da yanıt vermezse kasiyer adisyonu yine de kapatabilir. Kapalıysa cihaz onayı beklenir."
+                hint="Bağlı cihaz yoksa ayrı cihazda onaylanan ödeme elle kaydedilebilir. Bağlı cihazın cevabı belirsizse ödeme beklemede kalır."
                 checked={flags.allowCloseWithoutIntegration}
                 onChange={(v) => setFlag('allowCloseWithoutIntegration', v)}
               />

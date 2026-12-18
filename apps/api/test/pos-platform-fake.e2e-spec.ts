@@ -16,6 +16,9 @@ describe('POS-7 · platform gelen kutusu', () => {
     const [one, two] = await Promise.all([a.post('/pull', dto), a.post('/pull', { ...dto, clientOpId: randomUUID() })]);
     expect(one.body.id).toBe(two.body.id);
     expect(one.body.duplicate).not.toBe(two.body.duplicate);
+    const changed = await a.post('/pull', { ...dto, paymentChannel: 'ONLINE' }, 409);
+    expect(changed.body).toMatchObject({ code: 'DELIVERY_ORDER_CONFLICT', deliveryId: one.body.id });
+    expect(JSON.stringify((await a.get()).body)).not.toContain('orderIntentHash');
     const panel = await a.api.get(a.panel).expect(200);
     expect(JSON.stringify(panel.body)).not.toContain('deneme-anahtarı');
     expect((await a.get()).body.orders[0].courier).toBe('PLATFORM');

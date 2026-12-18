@@ -11,6 +11,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { branchTimeZone, loadBranch } from '../workforce/workplace';
+import { counterState } from './stock-counter';
 import { PosEventsService } from './events.service';
 
 const PERM = 'POS_MANAGE';
@@ -40,8 +41,7 @@ export class PosStockOutAdminService {
           menuItemId: s.menuItemId,
           optionId: s.optionId,
           name: s.name,
-          remaining: s.remaining,
-          soldOut: s.remaining === null || s.remaining <= 0,
+          ...counterState(s),
           setByName: s.setByName,
           createdAt: s.createdAt,
         })),

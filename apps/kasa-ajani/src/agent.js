@@ -119,7 +119,19 @@ export class Agent {
       }
       const path = `${item.endpoint ? `/${item.endpoint}` : ''}${item.dryRun ? '?dryRun=1' : ''}`;
       try {
-        await this.request('POST', path, item.body);
+        const result = await this.request('POST', path, item.body);
+        const rows = item.body?.sales ?? item.body?.priceChanges ?? item.body?.zReports;
+        const confirmed = item.endpoint === 'rows'
+          ? Number.isInteger(result?.rowCount) && result.rowCount === item.body?.rows?.length - 1 && result.fileName === item.body?.fileName
+          : Array.isArray(rows) && result?.received === rows.length;
+        if (!confirmed || result?.ok === false || Boolean(item.dryRun) !== Boolean(result?.dryRun))
+          throw new SendError('Satış gönderiminin teslimi doğrulanamadı.', { code: 'INVALID_RESPONSE' });
+        if (item.endpoint === 'rows' && result.errors?.length) {
+          // Panel geçerli fişleri kaydetti. Tam dosyayı otomatik tekrar gönderme.
+          const rowsWithErrors = result.errors.map(error => Number(error.row)).filter(Number.isSafeInteger);
+          throw new SendError(`CSV kısmen işlendi. Paneldeki satır hatalarını inceleyin (${rowsWithErrors.join(', ')}).`,
+            { code: 'ROW_ERRORS', retryable: false });
+        }
         this.queue.remove(name);
         sent++;
         this.state.data.lastSentAt = new Date(this.now()).toISOString();

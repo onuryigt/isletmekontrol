@@ -146,4 +146,53 @@ describe('Şube kurulum kontrolü', () => {
       expect(await statuses(branchId)).toEqual(before);
     }
   });
+
+  it('cihaz eklenince atlanan veya eski test açılır, arıza korunur', async () => {
+    const kit=await deliveryKit(app,'Donanım');
+    const { accountId,branchId,businessId }=kit;
+    const url='/pos/onboarding/'+branchId+'/field';
+    const put = (status:string,revision:number) => kit.api.put(url).send({key:'printer',status,revision});
+    const printer = async () => (await kit.api.get(url).expect(200)).body.items.find((r:any)=>r.key==='printer');
+    const add = (name:string) => app.get(PrismaService).run(kit.owner,tx=>tx.posPrinter.create({
+      data:{accountId,branchId,businessId,name},
+    }));
+    await put('unused',0).expect(200);
+    await add('İlk');
+    expect(await printer()).toMatchObject({status:'pending',required:true,revision:1});
+    await put('unused',1).expect(400);
+    await put('passed',1).expect(200);
+    expect(await printer()).toMatchObject({status:'passed',revision:2});
+    await add('İkinci');
+    expect(await printer()).toMatchObject({status:'pending',revision:2,checkedAt:null});
+    await put('failed',2).expect(200);
+    await add('Üçüncü');
+    expect(await printer()).toMatchObject({status:'failed',revision:3});
+  });
+
+  it('ÖKC ve yazıcı değişikliği eski onayı açar, ad değişikliği ve hata kaydı korunur', async () => {
+    const {api,branchId}=await deliveryKit(app,'Cihaz değişimi');
+    const url='/pos/onboarding/'+branchId+'/field';
+    const put=(key:string,status:string,revision:number)=>api.put(url).send({key,status,revision});
+    const read=async(key:string)=>(await api.get(url).expect(200)).body.items.find((r:any)=>r.key===key);
+    const save='/pos/fiscal/'+branchId+'/device';
+    const device={name:'Deneme',brand:'Pavo',deviceModel:'Test',serial:'TEST-S',registration:'TEST',mode:'OK',connection:'CLOUD',protocol:'GMP-3'};
+    await put('fiscal','passed',0).expect(200);
+    const {id}=(await api.put(save).send(device).expect(200)).body;
+    expect(await read('fiscal')).toMatchObject({status:'pending',revision:2,required:true,checkedAt:null});
+    await put('fiscal','passed',1).expect(409);
+    await put('fiscal','passed',2).expect(200);
+    await api.put(save).send({...device,id,serial:'TEST-S2'}).expect(200);
+    expect(await read('fiscal')).toMatchObject({status:'pending',revision:4});
+
+    const printer=(await api.post('/pos/printers').send({branchId,name:'Fiş',connection:'NETWORK',host:'192.168.1.50'}).expect(201)).body;
+    const edit=(fields:object)=>api.patch('/pos/printers/'+printer.id).send(fields).expect(200);
+    await put('printer','passed',0).expect(200);
+    await edit({name:'Ön kasa'});
+    expect(await read('printer')).toMatchObject({status:'passed',revision:1});
+    await edit({host:'192.168.1.51'});
+    expect(await read('printer')).toMatchObject({status:'pending',revision:2,checkedAt:null});
+    await put('printer','failed',2).expect(200);
+    await edit({host:'192.168.1.52'});
+    expect(await read('printer')).toMatchObject({status:'failed',revision:3});
+  });
 });

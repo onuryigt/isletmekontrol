@@ -2,13 +2,13 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsObject, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 import type { Tx } from '../../db/prisma.service';
-import { bridgeMode, marketplaces } from './bridge';
+import { bridgeMode, marketplaces, orderReferencePattern } from './bridge';
 import { deliveryDemoEnabled } from './drivers';
 import { type BranchScope, settings } from './settings';
 import { GROUPS } from './workflow';
 
 export class OrderReference {
-  @IsString() @Length(1, 100) @Matches(/^[^;"\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]+$/u) externalId!: string;
+  @IsString() @Length(1, 100) @Matches(orderReferencePattern) externalId!: string;
 }
 class StatementLine extends OrderReference {
   @IsInt() @Min(0) @Max(2147483647) total!: number;

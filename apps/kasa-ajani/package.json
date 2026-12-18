@@ -1,6 +1,6 @@
 {
   "name": "kasa-ajani",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "İşletme paneli için yerel kasa ajanı: kasa bilgisayarındaki satış dosyalarını okuyup panele gönderir.",
   "type": "module",

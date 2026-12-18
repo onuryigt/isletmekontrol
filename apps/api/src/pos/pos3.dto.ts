@@ -1,6 +1,6 @@
 /** POS-3 istek gövdeleri: bölüm, masa yerleşimi, ayarlar, terminal profili, kilit, tükendi. */
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { OFFLINE_MINUTES_MAX, OFFLINE_MINUTES_MIN } from './settings';
 
@@ -162,5 +162,5 @@ export class StockOutDto {
   /** true: tükendi işaretle (ya da sayaç koy); false: kaldır. */
   @IsBoolean() out!: boolean;
   /** Yalnız ürün: kalan adet sayacı (satıldıkça azalır, 0'da tükendi). Boş: hemen tükendi. */
-  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(99_999) remaining?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0) @Max(99_999) remaining?: number | null;
 }

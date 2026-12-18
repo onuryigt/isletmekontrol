@@ -78,7 +78,8 @@ function Title({ children, action }: { children: ReactNode; action?: ReactNode }
 const statusOf = (p: AdminTicketPayment): AdminPaymentStatus => p.status ?? 'SUCCESS';
 
 /** İşletmenin ödeme yöntemleri: şubenin işletmesi `/me/branches` ile bulunur. */
-function usePanelMethods(branchId: string, given: { id: string; name: string; kind: string; archived?: boolean }[] | undefined, enabled: boolean) {
+type PanelMethod = { id: string; name: string; kind: string; archived?: boolean; terminalType?: string; allowCloseWithoutIntegration?: boolean };
+function usePanelMethods(branchId: string, given: PanelMethod[] | undefined, enabled: boolean) {
   const { api, accountId } = useSession();
   const branches = useQuery({
     queryKey: ['pos-admin-branches', accountId],
@@ -88,10 +89,11 @@ function usePanelMethods(branchId: string, given: { id: string; name: string; ki
   const businessId = branches.data?.find((b) => b.id === branchId)?.businessId;
   const methods = useQuery({
     queryKey: ['pos-payment-methods', accountId, `/pos/payment-methods${financeQs({ businessId })}`],
-    queryFn: () => api.get<{ methods: { id: string; name: string; kind: string; archived: boolean }[] }>(`/pos/payment-methods${financeQs({ businessId })}`),
+    queryFn: () => api.get<{ methods: PanelMethod[] }>(`/pos/payment-methods${financeQs({ businessId })}`),
     enabled: !!accountId && enabled && !given && !!businessId,
   });
-  const list = (given ?? methods.data?.methods ?? []).filter((m) => !m.archived && PANEL_PAY_KINDS.includes(m.kind));
+  const list = (given ?? methods.data?.methods ?? []).filter((m) => !m.archived && PANEL_PAY_KINDS.includes(m.kind)
+    && !(m.allowCloseWithoutIntegration === false && (['CARD','MEAL_CARD_APP','MOBILE','BANK_QR'].includes(m.terminalType ?? '') || ['CARD','MEAL_CARD','MOBILE'].includes(m.kind))));
   return { list, pending: !given && (branches.isPending || (!!businessId && methods.isPending)), error: branches.error ?? methods.error };
 }
 

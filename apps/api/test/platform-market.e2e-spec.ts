@@ -146,6 +146,7 @@ describe('Firma marketi ve abonelik tarifesi', () => {
     const url = '/platform/market/billing';
     await request(server).get(url).set(ops).expect(403);
     const status = (await request(server).get(url).set(admin).expect(200)).body;
+    expect(status.readiness).toMatchObject({ legalDraft: true, terminal: expect.stringMatching(/^(fake|none)$/), fiscal: expect.stringMatching(/^(fake|none)$/) });
     expect(status).toMatchObject({ checkoutOpen: true, payments: { testMode: true }, invoices: { testMode: true } });
     const seller = {
       name: 'Satıcı Ltd.', taxId: uniqueVkn(), taxOffice: 'Konak', district: 'Konak',

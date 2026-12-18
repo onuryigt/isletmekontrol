@@ -441,7 +441,7 @@ describe('ödeme yöntemleri', () => {
     await user.click(within(dialog).getByRole('switch', { name: 'Para üstü hesaplayıcı' }));
     await user.click(within(dialog).getByRole('switch', { name: 'Fiş çıktısı' }));
     const integ = within(dialog).getByRole('switch', { name: 'Entegrasyon olmadan kapatılabilsin' });
-    expect(integ).toHaveAccessibleDescription(/POS cihazı bağlı değilse/);
+    expect(integ).toHaveAccessibleDescription(/ayrı cihazda onaylanan ödeme elle kaydedilebilir.*cevabı belirsizse ödeme beklemede kalır/);
     await user.click(integ);
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')).toHaveLength(1));

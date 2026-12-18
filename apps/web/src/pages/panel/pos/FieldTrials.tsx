@@ -13,6 +13,7 @@ type Status=keyof typeof labels;
 type Item={key:string;title:string;status:Status;stagePassed?:boolean;required:boolean;revision:number;checkedAt:string|null};
 type Report={branchId:string;items:Item[]};
 
+const marketplaceKeys = new Set(['YEMEKSEPETI','GETIR','TRENDYOL','MIGROS']);
 function validReport(report:Report|undefined,branchId:string):report is Report {
   if (!report || report.branchId!==branchId || !Array.isArray(report.items) || !report.items.length) return false;
   const seen=new Set<string>();
@@ -21,6 +22,9 @@ function validReport(report:Report|undefined,branchId:string):report is Report {
       typeof item.title!=='string' || !item.title.trim() || typeof item.required!=='boolean' ||
       typeof item.status!=='string' || !Object.hasOwn(labels,item.status) || (item.required && item.status==='unused') ||
       !Number.isSafeInteger(item.revision) || item.revision<0 ||
+      (item.status!=='pending' && (!item.revision || !item.checkedAt)) ||
+      ((marketplaceKeys.has(item.key) || item.stagePassed!==undefined) &&
+        (typeof item.stagePassed!=='boolean' || (item.status==='passed' && !item.stagePassed))) ||
       (item.checkedAt!==null && (typeof item.checkedAt!=='string' || !Number.isFinite(Date.parse(item.checkedAt))))) return false;
     seen.add(item.key);
     return true;
@@ -42,6 +46,9 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
   if(query.isError||!validReport(data,branch.id))
     return <Alert severity="warning">Şube saha sonuçları okunamadı. {refresh}</Alert>;
   const items=data.items;
+  const required=items.filter(item=>item.required);
+  const requiredOpen=required.filter(item=>item.status!=='passed');
+  const summary='Zorunlu testler · '+(required.length-requiredOpen.length)+'/'+required.length+' başarılı';
   const count=(s:Status)=>items.filter(r=>r.status===s).length;
   async function change(row:Item,status:Status){
     if(busy||view||query.isFetching||row.status===status)return;
@@ -71,13 +78,14 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
   }
   function download(){
     const rows=[branch.businessName+' · '+branch.name, 'Saha gözlemleri · '+fmtDateTime(new Date(query.dataUpdatedAt)),
-      'Bu belge canlıya geçiş onayı vermez.',...items.map(r=>[labels[r.status],r.title,r.checkedAt?fmtDateTime(r.checkedAt):''].join(' — '))];
+      'Bu belge canlıya geçiş onayı vermez.',summary,...items.map(r=>[r.required?'Zorunlu':'Kullanılıyorsa',labels[r.status],r.title,r.checkedAt?fmtDateTime(r.checkedAt):''].join(' — '))];
     saveBlob(new Blob(['\ufeff',rows.join('\n')],{type:'text/plain;charset=utf-8'}),'sube-saha-sonuclari.txt');
   }
   return <Card sx={{p:2}}>
     <Typography variant="h6" component="h3">Şube saha testleri</Typography>
     <Typography variant="body2" color="text.secondary">Yalnızca deneme ortamında gözlemlediğiniz sonucu seçin. Seçimler şubeye kaydedilir ve destek ekibine görünür. Açık paket kanalları ve kurye ataması için test zorunludur. Ayar değişince ilgili testi tekrarlayın.</Typography>
     <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{my:1.5}} aria-live="polite">
+      <Chip label={summary} color={requiredOpen.length?'warning':'default'} />
       <Chip label={count('pending')+' bekliyor'}/>
       <Chip label={count('failed')+' sorun'} color={count('failed')?'error':'default'}/>
       <Chip label={count('passed')+' başarılı'}/>

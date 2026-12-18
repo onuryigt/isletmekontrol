@@ -35,6 +35,11 @@ const refundRowKeys = new Set(['reference', 'amount', 'state']);
 const validRefundId = (value: unknown): value is string => validExternalId(value) &&
   !/[\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]/u.test(value);
 
+// A new order must be addressable by the history, reconciliation and refund APIs.
+// Keep cancellation matching backward-compatible for already imported legacy IDs.
+export const orderReferencePattern = /^[^;"\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]+$/u;
+const reconcilableId = (value: unknown): value is string => validExternalId(value) && orderReferencePattern.test(value);
+
 const historyKeys = new Set(['ok', 'platform', 'remoteBranch', 'from', 'until', 'page', 'pages', 'count', 'snapshot', 'rows']);
 const historyRowKeys = new Set(['externalId', 'total', 'cancelled', 'createdAt']);
 
@@ -130,7 +135,7 @@ export class MarketplaceBridge implements DeliveryPlatform {
 
   async refunds(externalId: string): Promise<BridgeRefund[]> {
     if (!this.cfg.enabled) throw new ConflictException('İade sorgusu için kanal açık olmalı.');
-    if (!validRefundId(externalId)) throw new BadRequestException('Sipariş numarası geçersiz.');
+    if (!reconcilableId(externalId)) throw new BadRequestException('Sipariş numarası geçersiz.');
     const data = await this.request('/refunds?' + new URLSearchParams({ externalId }));
     const { refunds, count } = data;
     if (Object.keys(data).some(key => !refundKeys.has(key)) ||
@@ -180,7 +185,7 @@ export class MarketplaceBridge implements DeliveryPlatform {
         const { externalId, total, cancelled, createdAt } = row;
         const created = historyTime(createdAt);
         if (created < start || created >= end ||
-            !validExternalId(externalId) || /[;"\p{Cf}\p{Zl}\p{Zp}\uFFFD]/u.test(externalId) || ids.has(externalId) ||
+            !reconcilableId(externalId) || ids.has(externalId) ||
             typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0 || total > 2147483647 ||
             typeof cancelled !== 'boolean') throw malformed();
         ids.add(externalId);
@@ -228,7 +233,7 @@ export class MarketplaceBridge implements DeliveryPlatform {
       ids.add(externalId);
       // A stale, no-longer-mapped product must not block its own cancellation.
       if (cancelled.has(externalId)) continue;
-      if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0 ||
+      if (!reconcilableId(externalId) || typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0 || total > 2147483647 ||
           !Array.isArray(items) || !items.length || items.length > 40 ||
           (fields.courier !== 'OWN' && fields.courier !== 'PLATFORM') ||
           (fields.addressId != null && !fields.customerId) ||

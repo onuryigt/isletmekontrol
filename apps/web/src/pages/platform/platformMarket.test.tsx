@@ -22,6 +22,7 @@ const billing = {
   revision: 3, updatedAt: null, source: 'missing', seller: null, checkoutOpen: true,
   payments: { provider: 'mock', enabled: true, testMode: true },
   invoices: { provider: 'mock', enabled: true, testMode: true },
+  readiness: { legalDraft:true, terminal:'none', fiscal:'fake' },
   renewalMinutes: 5, jobsMinutes: 15,
 };
 
@@ -148,4 +149,12 @@ it('satıcı bilgileri eksik olduğunda yayımlamaz, tam bilgileri önizlemeden 
     address: 'Örnek Sokak', website: 'https://example.com', email: 'test@example.com',
     phone: null, postalCode: null, mersisNo: null, tradeRegistryNo: null,
   });
+});
+
+it('abonelik satış iznini canlı doğrulamadan ve şube donanımından ayırır', async () => {
+  mount('ADMIN');
+  fireEvent.click(await screen.findByText(/Satış öncesi kontroller/));
+  expect(screen.getByText(/KVKK aydınlatma metni taslak/)).toBeVisible();
+  expect(screen.getByText(/Gerçek abonelik tahsilatı bağlı değil/)).toBeVisible();
+  expect(screen.getByText(/Kart terminali · Entegre sürücü yok/)).toHaveTextContent('ÖKC · Simülasyon');
 });

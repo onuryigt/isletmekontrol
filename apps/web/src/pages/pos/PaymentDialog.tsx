@@ -17,7 +17,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { cashButtons, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
-import { cashChange, lastChange, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
+import { cashChange, lastChange, isExternalCard, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
 import { ticketLabel } from './offline/labels';
@@ -101,6 +101,7 @@ export function PaymentDialog({
   const blockedShort = cash && short > 0 && !partial;
   const canPay = !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
+  const external = !!method && isExternalCard(method);
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -237,6 +238,8 @@ export function PaymentDialog({
                   ? `${fmtMoney(need)} tutarını nakit alın.`
                   : s.matchLater
                     ? `Çekilecek: ${fmtMoney(need)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
+                    : external
+                    ? `Bağlı ödeme cihazı yok. Bu kasa karttan para çekmez. Ayrı cihazda ${fmtMoney(need)} tutarı onaylandıysa işlemi kaydedin.`
                     : terminal
                     ? `Çekilecek: ${fmtMoney(need)}${tip ? ` (${fmtMoney(due)} + bahşiş ${fmtMoney(tip)})` : ''}. Tutar terminale gönderilir; müşteri kartını cihaza okutur.`
                     : `Çekilecek: ${fmtMoney(need)}${tip ? ` (${fmtMoney(due)} + bahşiş ${fmtMoney(tip)})` : ''}. ${method.kind === 'MEAL_CARD' ? 'Yemek kartı' : 'Kart'} cihazından çekin; cihaz onayladıktan sonra onaylayın.`}
@@ -264,7 +267,7 @@ export function PaymentDialog({
                 aria-keyshortcuts="Enter"
                 autoFocus={!cash}
               >
-                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.matchLater ? 'Kart çekildi, sonra eşle' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
+                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
           </Stack>

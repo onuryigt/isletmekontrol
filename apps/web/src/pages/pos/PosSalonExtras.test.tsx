@@ -558,3 +558,16 @@ it('onay rozeti yalnız bekleyen talebin masasında görünür ve kararla kalkar
   act(() => { window.dispatchEvent(new Event('pos-approval')); });
   await waitFor(() => expect(screen.getByRole('button', { name: /^Masa 2, / })).not.toHaveAccessibleName(/Onay bekliyor/));
 });
+
+it('kg sayacında virgüllü gram kabul eder, fazla ondalığı yuvarlamaz', async () => {
+  const toggle = vi.fn().mockResolvedValue(undefined);
+  const menu: SalePackage = { ...pkg, items: [{ ...pkg.items[0], name: 'Peynir', saleUnit: 'KG' }] };
+  render(<CacheProvider value={freshEmotionCache()}><ThemeProvider theme={makeTheme('light')}>
+    <StockOutDialog open pkg={menu} onClose={() => undefined} onToggle={toggle} />
+  </ThemeProvider></CacheProvider>);
+  const input = await screen.findByRole('textbox', { name: 'Peynir kalan kg' });
+  await userEvent.type(input, '0,1234{Enter}');
+  expect(toggle).not.toHaveBeenCalled();
+  await userEvent.type(input, '{Backspace}{Enter}');
+  expect(toggle).toHaveBeenCalledWith({ menuItemId: menu.items[0].id }, true, 0.123);
+});

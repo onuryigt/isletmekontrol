@@ -1,3 +1,4 @@
+import { ApiError } from '../../../api/client';
 import { RegisterInput } from '../RegisterInput';
 import { noteChoice, NoteLimitHint } from '../NoteEditor';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -28,12 +29,14 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const [courier, setCourier] = useState(platform ? 'PLATFORM' : 'OWN');
   const [pay, setPay] = useState('CASH');
   const [cart, setCart] = useState<Line[]>([]);
+  const [confirmedOnline, setConfirmedOnline] = useState(false);
   const [pkg, setPkg] = useState<SalePackage>();
   const [editor, setEditor] = useState<{ item: SaleItem; index?: number }>();
   const [note, setNote] = useState('');
   const noteChoices = deliveryPresets.map(text => ({ text, ...noteChoice(note, text, DELIVERY_NOTE_MAX) }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [existing, setExisting] = useState<{ id?: string; conflict: boolean }>();
   const channel = platform || type;
   useEffect(() => {
     let current = true;
@@ -54,6 +57,9 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   });
   const unavailable = prices.includes(null);
   const subtotal = prices.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
+  const manualOnline = !platform && pay === 'ONLINE';
+  // An earlier payment cannot be carried to another customer or basket, even at the same total.
+  useEffect(() => { setConfirmedOnline(false); }, [cart, subtotal, channel, customer, pay]);
   function add(product: SaleItem) {
     if (product.saleUnit === 'KG' || needsDialog(product)) {
       setEditor({ item: product });
@@ -81,9 +87,16 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const choices = ['OWN', ...(platform ? ['PLATFORM'] : []), ...active.filter(p => carriers[p])];
   const sourceAvailable = platform ? sources.includes(platform) : b.branch.phone;
   const courierAvailable = type !== 'DELIVERY' || choices.includes(courier);
-  return <section className="stack card order-entry">
-    <div className="row spread"><h2>Yeni sipariş</h2><button onClick={() => done()}>Vazgeç</button></div>
-    <div className="dispatch-grid">
+  const canSubmit = sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
+    !unavailable && !!pay && (!manualOnline || confirmedOnline);
+  if (existing) return <section className="stack card order-entry">
+    <h2>Sipariş daha önce kaydedildi</h2>
+    <p role="alert">{existing.conflict && 'Değişiklikler uygulanmadı. '}İkinci bir sipariş oluşturulmadı. Tahsilat yapmadan önce kayıtlı siparişi kontrol edin.</p>
+    <button type="button" className="go" onClick={() => done(existing.id)}>{existing.id ? 'Kayıtlı siparişi aç' : 'Siparişlere dön'}</button>
+  </section>;
+  return <section className="stack card order-entry" aria-busy={busy}>
+    <div className="row spread"><h2>Yeni sipariş</h2><button disabled={busy} onClick={() => done()}>Vazgeç</button></div>
+    <div className="dispatch-grid" inert={busy}>
     <section className="dispatch-menu stack">
       <RegisterInput label="Ürün ara" type="search" aria-label="Ürün ara" placeholder="Ürün ara" value={query}
         autoComplete="off" enterKeyHint="search" onValue={setQuery}
@@ -128,20 +141,40 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     <div className="order-entry__section stack"><h3>Müşteri ve teslimat</h3>
     {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || 'Adres seçilmedi' : 'Gel-al'}</p></div><button onClick={() => setCustomer(undefined)}>Müşteri değiştir</button></div> :
       <AddressBook api={api} phone={phone} onPick={(c, a) => { setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
-        onRepeat={c => { const last = c.last!; setCustomer({ id: c.id, name: c.name, addressId: last.addressId, address: c.addresses.find(a => a.id === last.addressId)?.address }); setType(last.ticket.orderType); setCart(last.items); setPay(last.paymentChannel); setNote(last.note ?? ""); }} />}</div>
+        onRepeat={c => {
+          const last = c.last!;
+          setCustomer({ id: c.id, name: c.name, addressId: last.addressId,
+            address: c.addresses.find(a => a.id === last.addressId)?.address });
+          setType(last.ticket.orderType);
+          setCart(last.items);
+          setPay(last.paymentChannel === 'ONLINE' ? '' : last.paymentChannel);
+          setNote(last.note ?? '');
+        }} />}</div>
     <form className="stack" autoComplete="off" onSubmit={async e => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
-      if (!sourceAvailable || !courierAvailable) return;
+      if (!canSubmit) return;
+      setError('');
       setBusy(true);
       try {
         const result = await api.post<{ id: string; duplicate: boolean }>(platform ? '/pull' : '/orders', {
           clientOpId: op, orderType: type, items: cart, paymentChannel: pay, customerId: customer?.id,
+          ...(manualOnline ? { confirmedOnlineKurus: subtotal } : {}),
           addressId: type === 'DELIVERY' ? customer?.addressId : undefined, courier: type === 'DELIVERY' ? courier : undefined,
           note, promisedLocal: f.get('time') || undefined, ...(platform ? { platform, externalId: f.get('external'), productCode: f.get('code') || undefined } : {}),
         });
-        done(result.id);
-      } catch (e) { setError(errorText(e)); setBusy(false); }
+        if (result.duplicate) setExisting({ id: result.id, conflict: false });
+        else done(result.id);
+      } catch (e) {
+        setConfirmedOnline(false);
+        setBusy(false);
+        if (e instanceof ApiError && e.code === 'DELIVERY_ORDER_CONFLICT') {
+          const id = (e.details as { deliveryId?: unknown } | undefined)?.deliveryId;
+          setExisting({ id: typeof id === 'string' ? id : undefined, conflict: true });
+        } else if (!(e instanceof ApiError) || e.status >= 500 || e.status === 408) {
+          setError('Siparişin kaydedildiği doğrulanamadı. Bu ekrandan tekrar deneyin veya yeni sipariş açmadan önce panoyu kontrol edin.');
+        } else setError(errorText(e));
+      }
     }}>
       {platform && <div className="grid"><label>Dış sipariş no<RegisterInput label="Dış sipariş no" name="external" required /></label><label>İlk ürünün platform kodu<RegisterInput label="İlk ürünün platform kodu" name="code" /></label></div>}
       <div className="order-entry__section stack order-entry__basket"><h3>Sepet</h3>
@@ -158,10 +191,18 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
         </div>;
       })}
       </div>
-      <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid dispatch-payment"><label>Ödeme<select value={pay} onChange={e => setPay(e.target.value)}>{Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+      <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid dispatch-payment"><label>Ödeme<select disabled={busy} required value={pay} onChange={e => setPay(e.target.value)}>
+          {!pay && <option disabled value="">Ödeme yöntemi seçin</option>}
+          {Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
         {platform ? <label key={platform}>Teslim saati<input name="time" type="datetime-local" /></label>
           : b.branch.scheduledOrders !== false && <OptionalDeliveryTime busy={busy} />}
       </div>
+      {!pay && <small role="status">Önceki ödeme aktarılmadı. Yeni sipariş için ödeme yöntemini seçin.</small>}
+      {manualOnline && !!cart.length && pkg && !unavailable &&
+        <label><input type="checkbox" disabled={busy} checked={confirmedOnline}
+          onChange={e => setConfirmedOnline(e.target.checked)} />
+          Bu sipariş için {fmtMoney(subtotal)} tahsil edildiğini kontrol ettim.
+        </label>}
       <div className="row">{noteChoices.map(({ text, on, blocked, next }) =>
         <button type="button" key={text} aria-pressed={on} disabled={blocked || busy} onClick={() => setNote(next)}>{text}</button>
       )}</div>
@@ -177,7 +218,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       {!courierAvailable && <p role="alert">Teslimat bağlantısı kapatıldı. Başka bir teslimat yöntemi seçin.</p>}
       {pkg && unavailable && <p role="alert">Bu kanalda bulunmayan ürünleri sepetten çıkarın.</p>}
       {error && <p role="alert">{error}</p>}
-      <button className="go order-entry__submit" disabled={!sourceAvailable || !courierAvailable || !cart.length || busy || !pkg || unavailable}>{platform ? 'Deneme siparişini al' : 'Siparişi aç'}{!!cart.length && !unavailable && ' · ' + fmtMoney(subtotal)}</button>
+      <button className="go order-entry__submit" disabled={!canSubmit}>{platform ? 'Deneme siparişini al' : 'Siparişi aç'}{!!cart.length && !unavailable && ' · ' + fmtMoney(subtotal)}</button>
     </form>
     </div></div>
     {select && (select.item.kind === 'SET'

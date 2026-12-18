@@ -417,7 +417,8 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 **Kart terminali** (`card-terminal.ts`, `tickets.service.ts` `afterCommand`, `settle`):
 - Yöntemin `terminalType`'ı CARD, MEAL_CARD_APP, MOBILE ya da BANK_QR ise ve sürücü varsa ödeme PENDING yazılır, işlem kaydedilir; terminal **işlem dışında** çağrılır, sonuç ikinci işlemde uygulanır.
 - APPROVED → SUCCESS + banka, onay kodu, referans, son 4 hane. DECLINED/CANCELLED → FAILED + `failureCode`, kalem payları geri. TIMEOUT/PENDING → bekler.
-- Sürücü yoksa yöntemin `allowCloseWithoutIntegration` bayrağı açıksa elle onayla SUCCESS (kaynak MANUAL), değilse 409 `TERMINAL_UNAVAILABLE`.
+- Bağlı cihaz yoksa kart, yemek kartı ve mobil ödeme için `allowCloseWithoutIntegration` kapalıyken sunucu 409 `TERMINAL_UNAVAILABLE` döndürür. `NONE` ve `CASH` kanalı da bu kontrolü atlayamaz.
+- Elle tahsilat açıksa kasiyer ayrı cihazdaki onayı kontrol eder. Kasadan gönderilen `PAY` komutu `externalCardConfirmed: true` ve bahşiş hariç `amount` içerir. Bu işlem `MANUAL` kaydı oluşturur. Kasa karttan para çekmez. Cihaz sonradan bağlandıysa veya tutar değiştiyse kayıt engellenir. Yeniden tahsilat öncesi cihaz kaydını doğrulayın.
 - Banka QR: terminal QR içeriğini verir (`qrPayload`, ekranda `qrSvg`); 60 sn içinde sonuç gelmezse yoklamada FAILED (`QR_TIMEOUT`).
 - Terminal çağrısı ödeme kimliğiyle tekildir.
 

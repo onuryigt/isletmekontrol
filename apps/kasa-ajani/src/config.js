@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { KopruConfigError, normalizeKopru } from './yazdirma/ayarlar.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.0.2';
 export const ADAPTERS = ['klasor', 'ornek'];
 /** Yalnız yazdırma köprüsü çalışan kurulumda satış okunmaz: "adaptor": "yok". */
 export const NO_ADAPTER = 'yok';

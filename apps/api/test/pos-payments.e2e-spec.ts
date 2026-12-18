@@ -71,7 +71,8 @@ describe('POS-5 ödeme', () => {
     expect(pkg.paymentMethods.find((m: any) => m.name === 'Kredi kartı')).toMatchObject({ terminal: true, allowTip: true, fastPayment: true, shortcutKey: 'F9' });
     expect(pkg.paymentMethods.find((m: any) => m.name === 'Ödenmez')).toMatchObject({ kind: 'UNPAID', permission: 'POS_UNPAID' });
     let t = await k.ticketWith(k.W(), [[k.items.kebap, 1], [k.items.tatli, 1]]);
-    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.meal.id, mode: 'AMOUNT', amount: 25_000 })).ticket;
+    expect((await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.meal.id, mode: 'AMOUNT', amount: 25_000 }, 409)).code).toBe('EXTERNAL_CARD_CONFIRM_REQUIRED');
+    t = (await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.meal.id, externalCardConfirmed: true, mode: 'AMOUNT', amount: 25_000 })).ticket;
     expect(t.payments[0]).toMatchObject({ kind: 'MEAL_CARD', name: 'Multinet', provider: 'MULTINET', source: 'MANUAL', amount: 25_000 });
     const r = await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.mobile.id });
     expect(r.ticket.status).toBe('PAID');
@@ -262,7 +263,7 @@ describe('POS-5 ödeme', () => {
     k.fake.queue('DECLINED');
     t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.card.id })).ticket;
     expect(t).toMatchObject({ status: 'OPEN', paidTotal: 0, remaining: 30_000 });
-    t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.meal.id, mode: 'AMOUNT', amount: 5_000 })).ticket;
+    t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.meal.id, externalCardConfirmed: true, mode: 'AMOUNT', amount: 5_000 })).ticket;
     const meal = t.payments.find((p: any) => p.kind === 'MEAL_CARD');
     t = (await cmd(k.M(), t, { type: 'PAYMENT_VOID', paymentId: meal.id, reason: 'Yanlış yöntem' })).ticket;
     expect(t.payments.find((p: any) => p.id === meal.id)).toMatchObject({ status: 'VOIDED', voidedByName: 'Mine Müdür', voidReason: 'Yanlış yöntem' });

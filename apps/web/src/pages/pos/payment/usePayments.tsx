@@ -30,6 +30,7 @@ import {
   amountsOf,
   fastMethods,
   fKeyMap,
+  isExternalCard,
   isTerminalMethod,
   type Method,
   methodStates,
@@ -165,7 +166,7 @@ export function usePayments(d: PaymentDeps) {
     const q = ref.current.queue;
     if (!q?.active || !m) return false;
     if (m.kind === 'CASH') return q.allowCash;
-    return q.cardLater && CARD_LATER_KINDS.has(m.kind);
+    return q.cardLater && m.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(m.kind);
   };
 
   const closeAll = useCallback(() => {
@@ -221,6 +222,9 @@ export function usePayments(d: PaymentDeps) {
     async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }): Promise<Ticket | null> => {
       const dd = ref.current;
       const viaQueue = !!dd.queue?.active && !!dd.runPay;
+      // Bir bağlantı değişikliği, haricen tahsil edilmiş bir kartı yeniden cihaza göndermemeli.
+      if (CARD_LATER_KINDS.has(method.kind) && viaQueue !== !!extra.matchLater)
+        throw new ApiError(409, 'Bağlantı değişti. Kartı yeniden çekmeyin. Ödeme cihazı kaydını kontrol edin.', 'POS_CARD_ROUTE_CHANGED');
       // Pencere açıldıktan sonra bağlantı kopabilir. Sadakat ödemesi kart gibi kuyruğa girmesin.
       if (viaQueue && method.kind === 'LOYALTY' && !dd.online) {
         throw new ApiError(0, 'Bağlantı yok. Puan kullanmak için bağlantı gelince yeniden deneyin.', 'OFFLINE');
@@ -332,7 +336,7 @@ export function usePayments(d: PaymentDeps) {
       const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
       const proceed = () => {
         if (usesCashStep(m)) return setStep(base);
-        if (s.confirmPayment || !opts.oneTouch) return setStep({ ...base, confirm: s.confirmPayment });
+        if (isExternalCard(m) || s.confirmPayment || !opts.oneTouch) return setStep({ ...base, confirm: s.confirmPayment });
         void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
       };
       if (m.kind === 'CASH' && onDrawer && ref.current.api.drawer) {
@@ -412,7 +416,9 @@ export function usePayments(d: PaymentDeps) {
   const confirmStep = useCallback(
     async (r: PayConfirm) => {
       if (!step) return;
-      await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}) });
+      await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}),
+        ...(step.matchLater ? { matchLater: true } : isExternalCard(step.method) ? { externalCardConfirmed: true } : {}),
+      });
     },
     [step, pay],
   );
@@ -463,7 +469,7 @@ export function usePayments(d: PaymentDeps) {
   const retry = wait?.retry;
   const retryMethod = retry && states.find(({ method, disabled }) =>
     !disabled && method.id === retry.method.id && method.kind === waitPayment?.kind &&
-    method.terminalType === retry.method.terminalType && isTerminalMethod(method) &&
+    method.terminalType === retry.method.terminalType && method.terminalAvailable !== false && isTerminalMethod(method) &&
     (!retry.tip || method.allowTip) && (!waitPayment.paymentMethodId || method.id === waitPayment.paymentMethodId)
   )?.method;
   const canRetry = retry && retryMethod && !blocked && !d.busy && !paying && d.online && !queued &&

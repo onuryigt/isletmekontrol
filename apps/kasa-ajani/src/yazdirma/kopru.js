@@ -92,8 +92,11 @@ export class Bridge {
   }
 
   /** Panele istek (terminal anahtarıyla). */
-  api(method, path, body, opts = {}) {
-    return call({ sunucu: this.cfg.sunucu, anahtar: this.token ?? '' }, method, `${BASE}${path}`, body, { fetch: this.fetch, attempts: 1, timeoutMs: 10_000, ...opts });
+  async api(method, path, body, opts = {}) {
+    const response = await call({ sunucu: this.cfg.sunucu, anahtar: this.token ?? '' }, method, `${BASE}${path}`, body, { fetch: this.fetch, attempts: 1, timeoutMs: 10_000, ...opts });
+    if (path.endsWith('/ack') && response?.ok !== true)
+      throw new SendError('Panel baskı onayını doğrulamadı.', { code: 'INVALID_RESPONSE' });
+    return response;
   }
 
   // --- Eşleme ve el sıkışma ---------------------------------------------------------
@@ -162,14 +165,25 @@ export class Bridge {
   }
 
   /** Bekleyen ve gönderilmiş işleri çeker (bağlanınca, yeniden bağlanınca). */
-  async pullJobs() {
+  async pullJobs(stream = this.stream, delay = this.minBackoffMs) {
     try {
       const res = await this.api('GET', '/jobs');
-      const jobs = Array.isArray(res) ? res : (res?.jobs ?? res?.items ?? []);
+      if (stream && (stream !== this.stream || !this.connected || !this.running)) return;
+      const jobs = Array.isArray(res) ? res : (res?.jobs ?? res?.items);
+      if (!Array.isArray(jobs)) throw new Error('Panel geçerli bir iş listesi vermedi.');
       for (const job of jobs) this.receiveJob(job);
       if (jobs.length) this.log(`${jobs.length} bekleyen yazdırma işi çekildi.`);
     } catch (e) {
       this.log(`Bekleyen işler çekilemedi: ${e.message}`);
+      // Akış açık kalırken ilk liste isteği kaybolursa yeni bağlantıyı bekleme.
+      if (stream && stream === this.stream && this.connected && this.running && !this.pullRetry) {
+        this.pullRetry = setTimeout(() => {
+          this.pullRetry = null;
+          if (stream === this.stream && this.running && this.connected)
+            void this.pullJobs(stream, Math.min(MAX_BACKOFF_MS, delay * 2));
+        }, delay);
+        this.pullRetry.unref();
+      }
     }
   }
 
@@ -204,6 +218,7 @@ export class Bridge {
       }
       try {
         await this.hello();
+        if (!this.running) break;
         this.stream = openStream(`${this.cfg.sunucu}${BASE}/stream`, {
           headers: { Authorization: `Bearer ${this.token}`, 'User-Agent': 'kasa-ajani' },
           idleMs: this.cfg.kopru.akisZamanAsimiSaniye * 1000,
@@ -221,6 +236,8 @@ export class Bridge {
       } catch (e) {
         if (this.running) this.log(`Köprü bağlantısı: ${e.message}`);
       }
+      clearTimeout(this.pullRetry);
+      this.pullRetry = null;
       this.connected = false;
       this.lastScaleSent = null;
       this.pendingScale = null;
@@ -243,6 +260,8 @@ export class Bridge {
   stop() {
     this.running = false;
     this.stream?.close();
+    clearTimeout(this.pullRetry);
+    this.pullRetry = null;
     clearTimeout(this.ackRetry);
     clearTimeout(this.sleepTimer);
     this.wake?.();
@@ -404,12 +423,17 @@ export class Bridge {
           await this.api('POST', `/jobs/${encodeURIComponent(item.jobId)}/ack`, item.body);
           if (item.body.status === 'PRINTED') this.pendingPrinted.delete(item.jobId);
         } catch (e) {
-          // Anahtar sorunu geçicidir (yeniden eşleme): onay atılmaz.
-          if (e instanceof SendError && (e.status === 401 || e.status === 403)) e.retryable = true;
+          // Anahtar sorunu geçicidir. Yeniden eşlemeden önceki denemenin onayı ise
+          // bu köprüden artık kabul edilmez; diğer yazıcıların onaylarını kilitlemesin.
+          if (e instanceof SendError && (e.status === 401 || (e.status === 403 && e.code !== 'POS_BRIDGE_NOT_ASSIGNED')))
+            e.retryable = true;
           throw e;
         }
       },
-      (item, e) => this.log(`Onay panelce reddedildi (${item.jobId} ${item.body.status}): ${e.message}`),
+      (item, e) => {
+        if (item.body.status === 'PRINTED') this.pendingPrinted.delete(item.jobId);
+        this.log(`Onay panelce reddedildi (${item.jobId} ${item.body.status}): ${e.message}`);
+      },
     );
     // Tek hızlı tekrar, sonra normal yoklama ve yeniden bağlantı.
     if (result.error && fastRetry && !this.ackRetry) {

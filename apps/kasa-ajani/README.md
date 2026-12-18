@@ -62,6 +62,17 @@ Ajan, yapılandırma dosyasının yanında `kasa-ajani-veri` klasörünü kullan
 - `gunluk.log`: çalışma günlüğü
 - Yazdırma köprüsünün klasörleri aşağıda ("Yazdırma köprüsü > Klasörler").
 
+### Teslim kontrolü (1.0.2)
+
+Ajan, satış sayısı veya CSV dosyasının adı ve satır sayısı doğrulanmadan kuyruk
+kaydını silmez. Bakım sayfası, boş yanıt ve zaman aşımında kayıt bekler.
+CSV aktarımında bazı satırlar reddedilirse geçerli fişler işlenmiş olabilir.
+Dosyanın gönderilen bölümü ile ilk hatalı satırların numaraları `hatali` klasöründe
+saklanır. Paneldeki kayıtları kontrol edin ve yalnız eksik verileri düzeltip gönderin.
+
+Sürüm değiştirirken çalışan ajanı durdurun. `kasa-ajani.json` ve `kasa-ajani-veri`
+klasörünü koruyun. Aynı veri klasörünü iki ajanla eşzamanlı kullanmayın.
+
 ## Panelden duraklatma
 
 Kaynak panelden duraklatılırsa ajan çalışmayı ve kalp atışını sürdürür, veri
@@ -167,7 +178,8 @@ kısmi kesimdir (GS V 66). Logo için işletme logosu, etkin Logo bloğu, “Fi�
 ### Yazdırma nasıl işler
 
 1. İş panelden canlı akışla (SSE) ya da bağlanınca/yeniden bağlanınca bekleyen işler
-   çekilerek gelir.
+   çekilerek gelir. Liste alınamazsa akış açıkken 1 saniyeden 30 saniyeye
+   kadar artan aralıklarla yeniden istenir.
 2. İş önce `yazdirma-kuyrugu` klasörüne yazılır, **sonra** panele "alındı"
    (`RECEIVED`) onayı gider.
 3. İş yazıcıya gönderilir; yazıcı başına geliş sırasıyla, farklı yazıcılar aynı anda.
@@ -179,7 +191,9 @@ kısmi kesimdir (GS V 66). Logo için işletme logosu, etkin Logo bloğu, “Fi�
    gelirse (bağlantı koptu, ajan yeniden başladı) basılmaz, yalnız `PRINTED` onayı
    gider.
 6. Panele ulaşılamazsa onaylar `yazdirma-onay` klasöründe bekler ve bağlantı gelince
-   sırayla gönderilir.
+   sırayla gönderilir. Yeniden eşleme nedeniyle panelin artık bu köprüye
+   ait olmadığını bildirdiği işin onayı atlanır. Bu durum günlükte görünür.
+   Eski işin çıktısını fiziksel olarak kontrol edin.
 7. Yazma sırasında işlem kapanırsa ya da sürücü aktarımın tamamlandığını doğrulayamazsa
    köprü `DELIVERY_UNKNOWN` bildirir. Aynı iş numarasını sonraki denemelerde de basmaz.
    Önce fiziksel çıktıyı kontrol edin. Gerekiyorsa panelden yeni bir kopya isteyin.

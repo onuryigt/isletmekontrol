@@ -136,7 +136,10 @@ function TerminalReport({ terminal: t, index, checkedAt }: { terminal: Terminal;
 
 const needsCheck = (item: Observation) => item.required && item.status === 'pending' && item.revision > 0;
 
+const needsFirstCheck = (item: Observation) => item.required && item.status === 'pending' && item.revision === 0;
+
 function FieldReport({ items }: { items?: Observation[] }) {
+  const first = items?.filter(needsFirstCheck) ?? [];
   const pending = items?.filter(needsCheck) ?? [];
   const failures = items?.filter(item => item.status === 'failed') ?? [];
   return (
@@ -152,6 +155,12 @@ function FieldReport({ items }: { items?: Observation[] }) {
           })}
         </Stack>
       )}
+      {first.length > 0 && <Alert severity="info" sx={{ mt: 1 }}>
+        Şube ekibi bu zorunlu kontrollerin sonucunu henüz bildirmedi.
+        <Box component="ul" sx={{ my: 0.5, pl: 2 }}>
+          {first.map(item => <li key={item.key}>{item.title}</li>)}
+        </Box>
+      </Alert>}
       {pending.length > 0 && <Alert severity="info" sx={{ mt: 1 }}>
         Şubeden güncel sonuç bekleniyor. Bu kontrolleri yeniden doğrulayın.
         <Box component="ul" sx={{ my: 0.5, pl: 2 }}>
@@ -346,6 +355,7 @@ const filters = {
   print: 'Başarısız baskı',
   field: 'Başarısız saha testi',
   channel: 'Başarısız yemek kanalı testi',
+  initial: 'İlk sonucu beklenen zorunlu saha testi',
   retest: 'Yeniden doğrulanacak saha testi',
   backlog: 'Baskı kuyruğu',
   release: 'Sürüm raporunda hata',
@@ -366,6 +376,7 @@ function summarize(branches: Branch[], checkedAt: string) {
       print: branch.printFailed,
       channel: branch.channelLabs?.filter(labFailed).length ?? 0,
       field: branch.field?.filter(item => item.status === 'failed').length ?? 0,
+      initial: branch.field?.filter(needsFirstCheck).length ?? 0,
       retest: branch.field?.filter(needsCheck).length ?? 0,
       backlog: branch.printBacklog,
       release: branch.terminals.filter(t => t.releaseHealth === 'error').length,

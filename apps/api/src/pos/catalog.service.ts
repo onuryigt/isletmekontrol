@@ -11,7 +11,8 @@
  * Terminal için `terminalPackage`: şubede satıştaki ürünler, geçerli
  * fiyatlarıyla, ödeme yöntemleriyle birlikte tek pakette (ETag'li).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { CARD_TERMINAL, type CardTerminal } from './card-terminal';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
@@ -67,7 +68,7 @@ const jsonOrNull = (v: object | null) => (v === null ? Prisma.DbNull : (v as Pri
 
 @Injectable()
 export class PosCatalogService {
-  constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}
+  constructor(private readonly db: PrismaService, private readonly events: PosEventsService, @Inject(CARD_TERMINAL) private readonly cardTerminal: CardTerminal) {}
 
   async publish(access: Access, businessId: string) {
     this.assertBusiness(access, businessId);
@@ -750,7 +751,7 @@ export class PosCatalogService {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey) })),
         items: sellable,
-        paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m) })),
+        paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
         optionGroups: [...optionGroups.values()],
         notePresets: notes,
       };

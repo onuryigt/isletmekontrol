@@ -67,6 +67,7 @@ describe('Hesaba özel kasa sağlık bilgisi', () => {
     expect(response.body.branches).toHaveLength(1);
     const branch = response.body.branches[0];
     expect(branch).toMatchObject({ branchId, printBacklog: 2, printFailed: 1, paymentPending: 1, voidPending: 1, refundPending: 1 });
+    expect(branch.field.find((r: any) => r.key === 'printer')).toMatchObject({ required: true, status: 'pending' });
     expect(branch.field.find((r: any) => r.key === 'login')).toMatchObject({ status: 'failed', revision: 1, checkedAt: expect.any(String) });
     expect(branch.printers).toEqual([{ id: printer, backlog: 2, failed: 1, lastPrintedAt: null, lastErrorAt: expect.any(String) }]);
     expect(branch.callers).toEqual([{ id: expect.any(String), pairedAt: expect.any(String), lastSeenAt: expect.any(String) }]);

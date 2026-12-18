@@ -3,6 +3,8 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { MyAccess } from '../../../api/types';
+import { VIEW_KEY } from '../../../lib/session';
+import { POS_TERMINAL_KEY } from '../../../lib/posTerminal';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -27,10 +29,10 @@ function app(step:string, hub:boolean, wrong=false, branchQuery='&sube='+BRANCH_
     ...signedInRoutes(access),
     ['GET /pos/onboarding/'+BRANCH_ID+'/field']:{branchId:BRANCH_ID,items:[trial]},
     ['GET /pos/onboarding/'+other+'/field']:{branchId:other,items:[trial]},
-    ['PUT /pos/onboarding/'+BRANCH_ID+'/field']:{branchId:BRANCH_ID,items:[{...trial,status:'passed',revision:1}]},
+    ['PUT /pos/onboarding/'+BRANCH_ID+'/field']:{branchId:BRANCH_ID,items:[{...trial,status:'passed',revision:1,checkedAt:'2026-01-01T12:01:00Z'}]},
     'GET /me/branches':single?[branch]:[branch,{...branch,id:other,name:'Bahçe'}],
     ['GET '+path(BRANCH_ID)]:{...report,branchId:wrong?other:BRANCH_ID},
-    ['GET '+path(other)]:{...report,branchId:other,readyForTrial:true,checks:report.checks.filter(c=>c.key!=='catalog')},
+    ['GET '+path(other)]:{...report,branchId:other,readyForTrial:true,checks:report.checks.map(c=>c.key==='catalog'?{...c,status:'configured'}:c).concat(['staff','terminals','payments'].map(key=>({key,title:key,status:'configured',required:true,detail:'Tamam'})))},
   }});
 }
 describe('Kasa kurulum merkezi',()=>{
@@ -136,5 +138,89 @@ describe('Kasa kurulum merkezi',()=>{
     app('isletme',true,true);
     expect(await screen.findByText(/Şube bilgileri doğrulanamadı/)).toBeVisible();
     expect(screen.queryByText('Şube açık')).toBeNull();
+  });
+});
+
+describe('Kurulumdan kasa açma', () => {
+  const checks = ['business','catalog','staff','terminals','payments'].map(key => ({
+    key,title:key,status:'configured',required:true,detail:'Tamam',
+  }));
+  const ready = {branchId:BRANCH_ID,businessId:BUSINESS_ID,readyForTrial:true,readyForLive:false,checkedAt:'2026-01-01T12:00:00Z',checks};
+  const paired = {id:'terminal',businessId:BUSINESS_ID,branchId:BRANCH_ID,status:'PAIRED'};
+  const home = {terminal:{...paired,name:'Deneme terminali',businessName:'Deneme',branchName:'Merkez',timezone:'Europe/Istanbul',currency:'TRY'},staff:[{membershipId:'test',name:'Deneme çalışanı',locked:false,initials:'DÇ'}],settings:{role:'CASHIER',settings:{quickSales:true}}};
+  function launch(overrides: Record<string,unknown> = {}) {
+    const owner = ownerAccess();
+    const access:MyAccess = {...owner, permissions:{...owner.permissions,POS_SELL:'ACCOUNT',POS_MANAGE:'ACCOUNT'},modules:{POS:true}};
+    return renderApp(POS_PATHS.setup+'?adim=prova&sube='+BRANCH_ID, {token:'panel',accountId:ACCOUNT_ID,routes:{
+      ...signedInRoutes(access),
+      'GET /me/branches':[{id:BRANCH_ID,name:'Merkez',businessId:BUSINESS_ID,businessName:'Deneme'}],
+      ['GET '+path(BRANCH_ID)]:ready,
+      'GET /pos/terminals':[paired],
+      'GET /pos/terminal':home,
+      ...overrides,
+    }});
+  }
+  it.each([
+    {checks:checks.slice(0,-1)}, {readyForTrial:false}, {checks:[]},
+  ])('eksik ayarlarla provayı onaylamaz, kasayı açmaz ($checks)', async patch => {
+    launch({['GET '+path(BRANCH_ID)]:{...ready,...patch}});
+    expect(await screen.findByText(/Temel ayarların tümü doğrulanamadı/)).toBeVisible();
+    expect(screen.queryByText('Provaya geç')).toBeNull();
+    expect(screen.queryByText('Kasayı aç')).toBeNull();
+    expect(screen.queryByText(/Temel kasa ayarları tamam/)).toBeNull();
+  });
+  it('aynı kontrolü iki kez saymaz', async () => {
+    launch({['GET '+path(BRANCH_ID)]:{...ready,checks:[...checks,checks[0]]}});
+    expect(await screen.findByText(/Şube bilgileri doğrulanamadı/)).toBeVisible();
+    expect(screen.queryByText('Kasayı aç')).toBeNull();
+  });
+  it('eşlenmemiş tarayıcıda şubeye özel eşleme sayfasına yönlendirir', async () => {
+    const {api}=launch();
+    await userEvent.click(await screen.findByRole('button',{name:'Kasayı aç'}));
+    expect(await screen.findByRole('link',{name:'Terminal ve PIN'})).toHaveAttribute('href',POS_PATHS.terminals+'?sube='+BRANCH_ID);
+    expect(api.find('GET','/pos/terminal')).toHaveLength(0);
+  });
+  it('başka şubeye ait terminalde provayı açmaz, cihaz ve panel kimliklerini ayrı tutar', async () => {
+    localStorage.setItem(POS_TERMINAL_KEY,'ipt_test');
+    const {api}=launch({'GET /pos/terminals':[{...paired,branchId:other}]});
+    await userEvent.click(await screen.findByRole('button',{name:'Kasayı aç'}));
+    expect(await screen.findByText(/Bu cihaz seçili şubeyle eşleşmiyor/)).toBeVisible();
+    const device=api.find('GET','/pos/terminal')[0];
+    const panel=api.find('GET','/pos/terminals')[0];
+    expect(device.headers.Authorization).toBe('Bearer ipt_test');
+    expect(device.headers['X-Account-Id']).toBeUndefined();
+    expect(panel.headers.Authorization).toBe('Bearer panel');
+    expect(panel.query.get('branchId')).toEqual(BRANCH_ID);
+    expect(localStorage.getItem(POS_TERMINAL_KEY)).toBe('ipt_test');
+  });
+  it('açmadan hemen önce güncel ayarları kontrol eder', async () => {
+    localStorage.setItem(POS_TERMINAL_KEY,'ipt_test');
+    let reads=0;
+    launch({['GET '+path(BRANCH_ID)]:()=>reads++ ? {...ready,readyForTrial:false} : ready});
+    await userEvent.click(await screen.findByRole('button',{name:'Kasayı aç'}));
+    expect(await screen.findByText(/Temel ayarların tümü doğrulanamadı/)).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent(POS_PATHS.setup);
+  });
+  it('PIN olmadan kasaya geçmez',async()=>{
+    localStorage.setItem(POS_TERMINAL_KEY,'ipt_test');
+    launch({'GET /pos/terminal':{...home,staff:[]}});
+    await userEvent.click(await screen.findByRole('button',{name:'Kasayı aç'}));
+    expect(await screen.findByText(/giriş yapabilen personel yok/)).toBeVisible();
+  });
+  it('eşleme ve satış rolü doğruysa kasaya geçer',async()=>{
+    localStorage.setItem(POS_TERMINAL_KEY,'ipt_test');
+    launch();
+    await userEvent.click(await screen.findByRole('button',{name:'Kasayı aç'}));
+    expect(await screen.findByText(/Merkez · Deneme terminali/,{}, {timeout:12000})).toBeVisible();
+    expect(screen.getByTestId('location').textContent).toBe(POS_PATHS.screen);
+  });
+  it('salt okunur görünümden cihaz açma veya prova raporunu indirme sunmaz',async()=>{
+    sessionStorage.setItem(VIEW_KEY,JSON.stringify({token:'view',accountId:ACCOUNT_ID,accountName:'Örnek',expiresAt:new Date(Date.now()+60000).toISOString(),sessionId:'v'}));
+    try{
+      launch();
+      expect(await screen.findByRole('heading',{name:'Kasa provası'})).toBeVisible();
+      expect(screen.queryByText('Kasayı aç')).toBeNull();
+      expect(screen.queryByText('Kontrol raporunu indir')).toBeNull();
+    }finally{sessionStorage.removeItem(VIEW_KEY);}
   });
 });

@@ -34,12 +34,41 @@ export class FieldDecision {
   @IsInt() @Min(0) @Max(2147483646) revision!:number;
 }
 
+// Device replacement invalidates the old operator's pass. Never discard a failure
+// or its revision. Batch the same scope for the branch and the support console.
+async function hardwareScope(tx: Tx, accountId: string, branchIds: string[]) {
+  const data = await tx.$queryRaw<{ branchId: string; task: string; since: Date | null }[]>`
+    SELECT branch_id AS "branchId", task, max(since) AS since FROM (
+      SELECT branch_id, 'printer' AS task, created_at AS since FROM pos_printers
+      WHERE account_id=${accountId}::uuid AND branch_id=ANY(${branchIds}::uuid[]) AND archived_at IS NULL AND kind='PRINTER'
+      UNION ALL
+      SELECT branch_id, 'kitchen', created_at FROM pos_printers
+      WHERE account_id=${accountId}::uuid AND branch_id=ANY(${branchIds}::uuid[]) AND archived_at IS NULL
+        AND (kind='KDS' OR station_id IS NOT NULL)
+      UNION ALL
+      SELECT branch_id, 'caller', paired_at FROM pos_caller_devices
+      WHERE account_id=${accountId}::uuid AND branch_id=ANY(${branchIds}::uuid[]) AND revoked_at IS NULL
+        AND token_hash IS NOT NULL AND paired_at IS NOT NULL
+      UNION ALL
+      SELECT branch_id, 'fiscal', NULL FROM pos_fiscal_devices
+      WHERE account_id=${accountId}::uuid AND branch_id=ANY(${branchIds}::uuid[])
+      UNION ALL
+      SELECT branch_id, 'login', paired_at FROM pos_terminals
+      WHERE account_id=${accountId}::uuid AND branch_id=ANY(${branchIds}::uuid[]) AND revoked_at IS NULL
+        AND token_hash IS NOT NULL AND paired_at IS NOT NULL
+    ) equipment GROUP BY branch_id,task`;
+  const result = new Map<string,Map<string,Date|null>>();
+  for (const { branchId,task,since } of data) {
+    const group = result.get(branchId) ?? new Map<string,Date|null>();
+    group.set(task,since);
+    result.set(branchId,group);
+  }
+  return result;
+}
+
 export async function fieldReport(tx:Tx,accountId:string,branchId:string) {
-  const rows=await tx.$queryRaw<Result[]>`
-    SELECT f.task AS key,f.status,f.revision,f.checked_at AS "checkedAt",l.stage FROM pos_field_checks f
-    LEFT JOIN pos_channel_labs l ON (l.account_id,l.branch_id,l.platform)=(f.account_id,f.branch_id,f.task)
-    WHERE f.account_id=${accountId}::uuid AND f.branch_id=${branchId}::uuid`;
-  return applyFieldScope(renderReport(rows), await settings(tx, {accountId,branchId}));
+  const reports = await fieldReports(tx,accountId,[branchId]);
+  return applyFieldScope(reports.get(branchId) ?? [], await settings(tx,{accountId,branchId}));
 }
 
 export async function fieldReports(tx:Tx,accountId:string,branchIds:string[]) {
@@ -53,15 +82,20 @@ export async function fieldReports(tx:Tx,accountId:string,branchIds:string[]) {
     group.push(row);
     grouped.set(row.branchId, group);
   }
-  return new Map(branchIds.map(id => [id, renderReport(grouped.get(id) ?? [])]));
+  const hardware = await hardwareScope(tx,accountId,branchIds);
+  return new Map(branchIds.map(id => [id, renderReport(grouped.get(id) ?? [], hardware.get(id))]));
 }
 
-function renderReport(rows:Result[]) {
+function renderReport(rows:Result[], hardware?: Map<string,Date|null>) {
   return tasks.map(([key,title,required])=>{
     const r=rows.find(row=>row.key===key);
     const channel=marketplaces.includes(key);
-    const status=channel && r?.status==='passed' && !acceptsStagePass(r.stage) ? 'pending' as const : r?.status??'pending';
-    return {key,title,required,status,revision:r?.revision??0,checkedAt:status==='pending'?null:r?.checkedAt??null,
+    const since = hardware?.get(key);
+    const replaced = since && r?.status==='passed' && (!r.checkedAt || r.checkedAt < since);
+    const skipped = hardware?.has(key) && r?.status==='unused';
+    const unverified = channel && r?.status==='passed' && !acceptsStagePass(r.stage);
+    const status = replaced || skipped || unverified ? 'pending' as const : r?.status??'pending';
+    return {key,title,required:required || !!hardware?.has(key),status,revision:r?.revision??0,checkedAt:status==='pending'?null:r?.checkedAt??null,
       ...(channel?{stagePassed:acceptsStagePass(r?.stage)}:{})};
   });
 }
@@ -94,6 +128,8 @@ export async function recordField(tx:Tx,access:Access,id:string,dto:FieldDecisio
   }
   if(status==='unused'&&tasks.some(([k,,required])=>k===key&&required))
     throw new BadRequestException('Temel kontroller kapsam dışında bırakılamaz.');
+  if (status==='unused' && (await hardwareScope(tx,accountId,[branchId])).get(branchId)?.has(key))
+    throw new BadRequestException('Şubede tanımlı cihazın saha testi kapsam dışında bırakılamaz.');
   if (status==='unused' && activeTask(key,await settings(tx,{accountId,branchId},true)))
     throw new BadRequestException('Etkin kanal veya kurye ataması kapsam dışında bırakılamaz.');
   // A delayed first write must never overwrite a newer observation from another station.

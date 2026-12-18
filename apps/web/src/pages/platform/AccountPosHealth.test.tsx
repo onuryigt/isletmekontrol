@@ -175,6 +175,11 @@ describe('Destek · şube tarama', () => {
     const task = { key: 'GETIR', title: 'Yeni mağaza kontrolü', status: 'pending', required: true, revision: 2 };
     const actor = mount([{ ...base, field: [task] }, { ...branches[5], field: [{...task,revision:0}] }]);
     await actor.click(screen.getByText('Kasa raporunu getir'));
+    const first = filter(/İlk sonucu beklenen zorunlu saha testi/);
+    expect(first).toHaveTextContent('1 şube · 1 kayıt');
+    await actor.click(first);
+    expect(options()).toEqual(['f']);
+    expect(screen.getByText(/zorunlu kontrollerin sonucunu henüz/)).toBeVisible();
     const button = filter(/Yeniden doğrulanacak saha testi/);
     expect(button).toHaveTextContent('1 şube · 1 kayıt');
     await actor.click(button);

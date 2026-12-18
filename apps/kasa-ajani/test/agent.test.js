@@ -175,7 +175,7 @@ describe('ajan ve panel', () => {
     // Devam: ilk gönderim reddedilir (400), ikincisi gider.
     a.paused = false;
     let n = 0;
-    panel.set(() => (++n === 1 ? { status: 400, body: { code: 'VALIDATION', message: ['total sayı olmalı'] } } : { status: 200, body: {} }));
+    panel.set(() => (++n === 1 ? { status: 400, body: { code: 'VALIDATION', message: ['total sayı olmalı'] } } : { status: 200, body: { received: 1 } }));
     r = await a.flush();
     assert.deepEqual(r, { sent: 1, rejected: 1, left: 0 });
     const reasons = readdirSync(join(dir, 'kasa-ajani-veri', 'hatali')).filter((f) => f.endsWith('.txt'));
@@ -203,7 +203,7 @@ describe('ajan ve panel', () => {
   it('örnek adaptör varsayılan olarak kuru deneme gönderir', async () => {
     const dir = tmp();
     panel.calls.length = 0;
-    panel.set(() => ({ status: 200, body: { dryRun: true } }));
+    panel.set(() => ({ status: 200, body: { dryRun: true, received: 1 } }));
     const a = new Agent(normalizeConfig({ sunucu: url, anahtar: 'ikp_x', adaptor: 'ornek', ornek: { fisPerTur: 1 } }, dir), { quiet: true });
     await a.read();
     const r = await a.flush();
@@ -222,4 +222,56 @@ describe('ajan ve panel', () => {
     assert.match(first.body.sales[0].soldAt, /^2026-11-01T/);
     assert.equal(a.state.data.gecmis.baslangic, '2026-11-01');
   });
+});
+
+it('kasa saati geri alındığında eski kayıt ezilmez ve gönderim sırası korunur', () => {
+  const dir = tmp();
+  const old = '009999999999999-999999.json';
+  writeFileSync(join(dir, old), JSON.stringify({ n: 1 }));
+  new FileQueue(dir).push({ n: 2 });
+  const q = new FileQueue(dir);
+  q.push({ n: 3 });
+  assert.deepEqual(q.list().map(name => q.read(name).n), [1, 2, 3]);
+});
+
+it('satışa ait geçerli teslim bilgisi gelmeden kuyruk kaydı silinmez', async () => {
+  const dir = tmp();
+  let reply;
+  const a = new Agent(config('http://localhost', dir), { quiet: true, fetch: async () => reply });
+  a.queue.push({ endpoint:'', body: { sales: [{ externalId: 'K1' }] } });
+  for (const response of [
+    new Response('Bakım'),
+    new Response(null, {status: 204}),
+    new Response('{}', {status: 408}),
+    Response.json({ ok:false, received:1 }),
+    Response.json({ received:0 }),
+    Response.json({ received:1, dryRun:true }),
+    Response.json({}),
+  ]) {
+    reply = response;
+    assert.deepEqual(await a.flush(), {sent:0,rejected:0,left:1});
+  }
+  reply = Response.json({received:1});
+  assert.deepEqual(await a.flush(), {sent:1,rejected:0,left:0});
+});
+
+it('CSV, fiyat ve Z raporlarının kendi teslim yanıtları kabul edilir', async () => {
+  const replies = [{ fileName: 's.csv', rowCount: 0 }, { fileName: 's.csv', rowCount: 1 }, { received: 1 }, { received: 1 }];
+  const a = new Agent(config('http://localhost', tmp()), {quiet:true, fetch: async () => Response.json(replies.shift())});
+  a.queue.push({endpoint:'rows',body:{fileName:'s.csv',rows:[['id'],['1']]}});
+  a.queue.push({endpoint:'price-changes',body:{priceChanges:[{}]}});
+  a.queue.push({endpoint:'z-reports',body:{zReports:[{}]}});
+  assert.deepEqual(await a.flush(), {sent:0,rejected:0,left:3});
+  assert.deepEqual(await a.flush(), {sent:3,rejected:0,left:0});
+});
+
+it('kısmen reddedilen CSV satırları inceleme için saklanır ve kendiliğinden tekrar gönderilmez', async () => {
+  const a = new Agent(config('http://localhost', tmp()), {quiet:true, fetch: async () =>
+    Response.json({fileName:'s.csv',rowCount:2,receipts:1,errors:[{row:3,message:'geçersiz tutar'}]})});
+  a.queue.push({endpoint:'rows',body:{fileName:'s.csv',rows:[['id'],['1'],['2']]}});
+  assert.deepEqual(await a.flush(), {sent:0,rejected:1,left:0});
+  assert.equal(a.queue.rejectedCount(),1);
+  assert.equal(a.state.data.lastErrorCode,'ROW_ERRORS');
+  const reason = readdirSync(a.queue.rejectedDir).find(name => name.endsWith('.neden.txt'));
+  assert.match(readFileSync(join(a.queue.rejectedDir,reason),'utf8'), /\(3\)/);
 });

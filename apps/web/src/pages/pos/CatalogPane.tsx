@@ -411,7 +411,7 @@ export function CatalogPane({
                     : undefined
                 }
                 disabled={readOnly || soldOut}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining} adet kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
+                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
                 aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
                 sx={{
                   position: 'relative',
@@ -478,7 +478,7 @@ export function CatalogPane({
                   </Typography>
                   {(soldOut || remaining !== undefined) && (
                     <Typography aria-hidden variant="caption" fontWeight={700} sx={{ color: soldOut ? ds.crit : lowStock ? ds.warn : ds.ink2 }}>
-                      {soldOut ? 'Tükendi' : `${remaining} kaldı`}
+                      {soldOut ? 'Tükendi' : `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''} kaldı`}
                     </Typography>
                   )}
                   {(isSet || hasOptions) && (

@@ -56,6 +56,9 @@ const SPECIAL_KINDS = ['ACCOUNT', 'LOYALTY', 'STAFF_POINTS', 'UNPAID'];
 /** Tahsil edilmeyen ödemeler: iade edilmez, ciroya girmez. */
 const NOT_COLLECTED = ['UNPAID', 'STAFF_POINTS'];
 const TERMINAL_SOURCES = ['TERMINAL', 'QR'];
+const requiresCardApproval = (m: { kind: string; terminalType: string }) =>
+  TERMINAL_CHANNELS.includes(m.terminalType) || ['CARD', 'MEAL_CARD', 'MOBILE'].includes(m.kind);
+
 /** POS-10b: kesikken "sonra eşle" ile alınabilen kart türleri (bağımsız cihazdan çekilir). */
 export const CARD_LATER_KINDS = ['CARD', 'MEAL_CARD'];
 
@@ -80,6 +83,7 @@ export const emptyAfter = (): AfterOps => ({ charges: [], voids: [], refunds: []
 export interface PayEnv extends OpsEnv {
   role: TerminalRole;
   terminal: CardTerminal;
+  cardLaterAllowed?: boolean;
   notifications: NotificationsService | null;
   after: AfterOps;
 }
@@ -237,7 +241,7 @@ export async function finishTotals(env: TotalsEnv, total: number, closeAt?: Date
   const status = (env.ticketData.status as string | undefined) ?? env.t.status;
   let closed = false;
   if (status === 'OPEN' && env.settings.autoCloseOnPaid && s.pending === 0 && s.paid === total &&
-      rows.some((p) => p.status === 'SUCCESS') && !rows.some((p) => p.status === 'PENDING_DEVICE_VOID')) {
+      rows.some((p) => p.status === 'SUCCESS') && !rows.some((p) => p.status === 'PENDING_DEVICE_VOID' || p.status === 'PENDING')) {
     await close(env, closeAt);
     closed = true;
   }
@@ -336,7 +340,10 @@ async function pay(env: PayEnv) {
   if (fromQueue) {
     // Kesikken yalnız nakit (ve ayarla, bağımsız cihazdan çekilmiş kart "sonra eşle") alınır. Kuyruğa yazılmış
     // nakit, ayar sonradan kapatılsa da reddedilmez: para kasaya girmiştir (bkz. docs/pos-cevrimdisi.md §14).
-    const allowed = method.kind === 'CASH' || (matchLater && CARD_LATER_KINDS.includes(method.kind));
+    const allowed = matchLater ? CARD_LATER_KINDS.includes(method.kind) : method.kind === 'CASH';
+    if (matchLater && (!env.cardLaterAllowed || !method.allowCloseWithoutIntegration)) {
+      throw conflict('POS_CARD_LATER_DISABLED', 'Kartı sonra eşleme bu yöntem için kapalı. Kartı tekrar çekmeden cihaz kaydıyla birlikte yöneticinize başvurun.');
+    }
     if (!allowed) throw bad('POS_OFFLINE_PAYMENT_KIND', `Çevrimdışı yalnız nakit alınır; ${method.name} internet ister.`, { kind: method.kind });
     if (mode !== 'AMOUNT' && mode !== 'FULL') throw bad('POS_OFFLINE_PAYMENT_MODE', 'Çevrimdışı ödeme tutarla alınır; kalem ve kişi bölme internet ister.');
   }
@@ -438,6 +445,19 @@ async function pay(env: PayEnv) {
     reason = await takeReason(env, 'UNPAID');
   }
 
+  const terminalMethod = !special && requiresCardApproval(method);
+  const integrated = terminalMethod && TERMINAL_CHANNELS.includes(method.terminalType) && !!ctx.terminalId && env.terminal.available;
+  if (dto.externalCardConfirmed && (!terminalMethod || integrated || matchLater || !ctx.terminalId)) {
+    throw conflict('POS_CARD_ROUTE_CHANGED', 'Kart işlem yolu değişti. Tekrar çekim yapmadan cihaz kaydını kontrol edin.');
+  }
+  if (terminalMethod && amount + tip > 0 && !integrated && !matchLater) {
+    if (!method.allowCloseWithoutIntegration)
+      throw conflict('TERMINAL_UNAVAILABLE', method.name + ' için bağlı cihaz onayı zorunlu. Ödemeyi bağlı kasadan alın.');
+    if (ctx.terminalId && !dto.externalCardConfirmed)
+      throw conflict('EXTERNAL_CARD_CONFIRM_REQUIRED', 'Bağlı cihaz yok. Menüyü yenileyin ve yalnızca ayrı cihazda onaylanmış ödemeyi kaydedin.');
+  }
+  if ((dto.externalCardConfirmed || matchLater || (integrated && dto.amount !== undefined)) && dto.amount !== amount)
+    throw conflict('POS_CARD_AMOUNT_CHANGED', 'Adisyon tutarı değişti. Kartı yeniden çekmeden önce cihaz kaydını kontrol edin.');
   const paymentId = randomUUID();
   const clientAt = clientTime(dto.clientAt, now.getTime());
   const topById = new Map(env.top.map((l) => [l.id, l]));
@@ -477,16 +497,12 @@ async function pay(env: PayEnv) {
   if (matchLater) {
     // POS-10b: bağımsız cihazdan çekildi; terminale gitmez, yönetici panelde eşler.
     source = 'MANUAL';
-  } else if (!special && ctx.terminalId && TERMINAL_CHANNELS.includes(method.terminalType) && amount + tip > 0) {
-    if (env.terminal.available) {
-      status = 'PENDING';
-      source = method.terminalType === 'BANK_QR' ? 'QR' : 'TERMINAL';
-      requestedAt = now;
-      settledAt = null;
-      env.after.charges.push({ paymentId, amount, tip, channel: method.terminalType, provider: method.provider });
-    } else if (!method.allowCloseWithoutIntegration) {
-      throw conflict('TERMINAL_UNAVAILABLE', `${method.name} için ödeme cihazına ulaşılamıyor; başka bir yöntem seçin.`);
-    }
+  } else if (integrated && amount + tip > 0) {
+    status = 'PENDING';
+    source = method.terminalType === 'BANK_QR' ? 'QR' : 'TERMINAL';
+    requestedAt = now;
+    settledAt = null;
+    env.after.charges.push({ paymentId, amount, tip, channel: method.terminalType, provider: method.provider });
   }
 
   await tx.posTicketPayment.create({
@@ -615,7 +631,7 @@ async function closeCommand(env: PayEnv) {
   if (!env.top.length) throw bad('POS_TICKET_EMPTY', 'Adisyonda ürün yok.');
   const total = priceOf(env.t).total;
   const s = paymentSums(livePayments(env.t));
-  if (s.pending > 0) throw conflict('PAYMENT_PENDING', 'Bekleyen kart ödemesi var; sonucu gelmeden adisyon kapanmaz.', { pendingTotal: s.pending });
+  if (env.t.payments.some(p => p.status === 'PENDING')) throw conflict('PAYMENT_PENDING', 'Bekleyen kart ödemesi var; sonucu gelmeden adisyon kapanmaz.', { pendingTotal: s.pending });
   if (s.paid > total) throw conflict('TICKET_OVERPAID', `Ödenen (${tl(s.paid)}) adisyon toplamından (${tl(total)}) fazla; önce ödemeyi silin.`, { total, paidTotal: s.paid });
   if (s.paid !== total) throw conflict('TICKET_UNBALANCED', `Ödemeler adisyon toplamını tutmuyor: kalan ${tl(total - s.paid)}.`, { total, paidTotal: s.paid, remaining: total - s.paid });
   await settleDrafts(env);
@@ -657,8 +673,8 @@ async function paymentEdit(env: PayEnv) {
   if (SPECIAL_KINDS.includes(p.kind) || SPECIAL_KINDS.includes(method.kind)) throw conflict('PAYMENT_EDIT_KIND', 'Cari, sadakat, personel puanı ve ödenmez ödemeleri düzeltilmez; silip yeniden alın.');
   // Yöntem düzeltme cihazdan provizyon alamaz. Onay zorunluysa bağlantı
   // yokluğu veya işlemin panelden gelmesi bu şartı ortadan kaldırmaz.
-  const newTerminal = TERMINAL_CHANNELS.includes(method.terminalType) &&
-    (!method.allowCloseWithoutIntegration || (env.terminal.available && !!ctx.terminalId));
+  const newTerminal = requiresCardApproval(method) &&
+    (!method.allowCloseWithoutIntegration || (TERMINAL_CHANNELS.includes(method.terminalType) && env.terminal.available && !!ctx.terminalId));
   if (TERMINAL_SOURCES.includes(p.source) || newTerminal) throw conflict('PAYMENT_EDIT_TERMINAL', 'Ödeme cihazından geçen (ya da geçecek) ödemenin yöntemi değiştirilemez; önce ödemeyi silin, sonra yeniden alın.');
   if (p.tip > 0 && !method.allowTip) throw bad('POS_TIP_NOT_ALLOWED', `${method.name} ile bahşiş alınmaz.`);
   const r = await takeReason(env, 'PAYMENT_VOID', { optional: true });

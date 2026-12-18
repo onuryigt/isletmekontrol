@@ -31,6 +31,8 @@ function mount(items:typeof before, initial:unknown=before) {
 
 describe('Şube saha testleri',()=>{
   it.each([
+    [{...saved,revision:0}], [{...saved,checkedAt:null}], [{...saved,key:'GETIR'}],
+    [{...saved,key:'GETIR',stagePassed:false}], [{...saved,key:'TRENDYOL',stagePassed:'false'}],
     [before[0],before[0]], [{...before[0],status:'unused'}], [{...saved,checkedAt:'geçersiz tarih'}],
   ].map(items=>({items})))('tutarsız saha raporunu indirme ve düzenlemeye kapatır ($items)',async ({items})=>{
     const {api}=mount(before,items);
@@ -39,6 +41,11 @@ describe('Şube saha testleri',()=>{
     await userEvent.setup().click(screen.getByText('Sonuçları yenile'));
     expect(await screen.findByText('1 sorun')).toBeVisible();
     expect(api.find('PUT',path+'/field')).toHaveLength(0);
+  });
+  it('isteğe bağlı başarılı kontrol eksik zorunlu saha testini kapatmaz',async()=>{
+    mount(before,[before[0],{...saved,key:'printer',required:false,title:'Fiş kontrolü'}]);
+    expect(await screen.findByText('Zorunlu testler · 0/1 başarılı')).toBeVisible();
+    expect(screen.getByText('1 başarılı')).toBeVisible();
   });
   it.each([
     {cause:'eksik madde',items:[saved]},

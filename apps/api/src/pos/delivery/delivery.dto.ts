@@ -16,6 +16,8 @@ export class OrderDto {
   @IsUUID() clientOpId!: string;
   @IsIn(['DELIVERY', 'TAKEAWAY']) orderType!: string;
   @IsIn(PAYMENTS) paymentChannel!: string;
+  // Staff attestation for this manual order only, never a gateway authorization.
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647) confirmedOnlineKurus?: number;
   @IsOptional() @IsUUID() customerId?: string;
   @IsOptional() @IsUUID() addressId?: string;
   @IsOptional() @IsString() @MaxLength(300) note?: string;

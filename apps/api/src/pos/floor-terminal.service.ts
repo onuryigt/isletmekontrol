@@ -16,6 +16,7 @@ import { discardEmptyTickets } from './empty-ticket';
 import { readColorBase, readFixtures, readRules } from './floor-admin.service';
 import { minutesOpen, tableState } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
+import { counterFields, counterState } from './stock-counter';
 import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
 import { lockView } from './tickets.service';
@@ -147,8 +148,10 @@ export class PosFloorTerminalService {
     const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       let name: string;
       if (dto.menuItemId) {
-        const item = await tx.posMenuItem.findUnique({ where: { id: dto.menuItemId }, select: { businessId: true, name: true } });
+        const item = await tx.posMenuItem.findUnique({ where: { id: dto.menuItemId }, select: { businessId: true, name: true, saleUnit: true } });
         if (!item || item.businessId !== ctx.businessId) throw bad('POS_ITEM_NOT_FOUND', 'Ürün bulunamadı.');
+        if (item.saleUnit !== 'KG' && dto.remaining != null && !Number.isInteger(dto.remaining))
+          throw bad('POS_COMMAND_INVALID', 'Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.');
         name = item.name;
       } else {
         const opt = await tx.posOption.findUnique({ where: { id: dto.optionId! }, select: { name: true, group: { select: { name: true, businessId: true } } } });
@@ -161,9 +164,9 @@ export class PosFloorTerminalService {
       const remaining = dto.out && dto.menuItemId ? (dto.remaining ?? null) : null;
       const existing = await tx.posStockOut.findFirst({ where });
       // Aynı işaret iki terminalden aynı anda gelirse tekil dizin çakışması 500 olmasın: ON CONFLICT DO NOTHING.
-      const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, remaining, setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
+      const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, ...counterFields(remaining), setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
       // Elle yeniden işaretlemede kişi ve saat aynı işleme ait olsun. Satışla azalan sayaç bu bilgiyi değiştirmez.
-      const updated = dto.out && existing && existing.remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: ctx.branchId }, data: { remaining, createdAt: new Date(), setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
+      const updated = dto.out && existing && counterState(existing).remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: ctx.branchId }, data: { ...counterFields(remaining), createdAt: new Date(), setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
       const removed = !dto.out && existing ? await tx.posStockOut.deleteMany({ where: { id: existing.id } }) : null;
       if (!created?.count && !removed?.count && !updated?.count) return { changed: false, name };
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName, ...(remaining !== null ? { remaining } : {}) } });
@@ -176,7 +179,7 @@ export class PosFloorTerminalService {
   /** Şubenin tükendi listesi (kim, ne zaman). */
   stockOuts(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) =>
-      (await tx.posStockOut.findMany({ where: { branchId: ctx.branchId }, orderBy: { createdAt: 'desc' } })).map((s) => ({ id: s.id, menuItemId: s.menuItemId, optionId: s.optionId, name: s.name, remaining: s.remaining, soldOut: s.remaining === null || s.remaining <= 0, setByName: s.setByName, createdAt: s.createdAt })),
+      (await tx.posStockOut.findMany({ where: { branchId: ctx.branchId }, orderBy: { createdAt: 'desc' } })).map((s) => ({ id: s.id, menuItemId: s.menuItemId, optionId: s.optionId, name: s.name, ...counterState(s), setByName: s.setByName, createdAt: s.createdAt })),
     );
   }
 }

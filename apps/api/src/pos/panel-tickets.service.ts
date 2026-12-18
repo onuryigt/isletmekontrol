@@ -277,7 +277,7 @@ export class PosPanelTicketsService {
       tx.posPaymentMethod.findMany({
         where: { businessId: head.businessId, archivedAt: null },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        select: { id: true, kind: true, name: true, provider: true, terminalType: true },
+        select: { id: true, kind: true, name: true, provider: true, terminalType: true, allowCloseWithoutIntegration: true },
       }),
     ]);
     const terminalIds = [...new Set(events.map((e) => e.terminalId).filter((x): x is string => !!x))];

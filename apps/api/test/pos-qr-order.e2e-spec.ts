@@ -145,9 +145,10 @@ describe('POS-7 · sahte QR istemcisi', () => {
       { menuItemId: set, quantity: 1, components: [{ slotId, menuItemId: tea, quantity: 2 }] }];
     await a.t.put('/pos/stock-outs').send({ menuItemId: kg, out: true, remaining: 1 }).expect(200);
     const twoWeighings = { ticketToken, requestId: randomUUID(), lines: [lines[0], lines[0]] };
-    await guest('quote', twoWeighings, 400);
-    await guest('order', twoWeighings, 400);
-    await a.t.put('/pos/stock-outs').send({ menuItemId: kg, out: false }).expect(200);
+    expect((await guest('quote', twoWeighings)).body).toMatchObject({ total: 10002, amounts: [5001, 5001] });
+    const tooMuch = { ...twoWeighings, requestId: randomUUID(), lines: [lines[0], { menuItemId: kg, quantity: 0.501 }] };
+    await guest('quote', tooMuch, 400);
+    await guest('order', tooMuch, 400);
     const invalid = [{ menuItemId: tea, quantity: 0.5 }];
     await guest('quote', { ticketToken, requestId: randomUUID(), lines: invalid }, 400);
     await a.post('/orders', a.order({ items: invalid }), 400);
@@ -158,6 +159,9 @@ describe('POS-7 · sahte QR istemcisi', () => {
     const ticketId = a.drivers.kitchenJobs.get(pending.id)?.ticketId;
     const ticket = (await a.t.get('/pos/tickets/' + ticketId).expect(200)).body;
     expect(ticket.lines).toContainEqual(expect.objectContaining({ menuItemId: kg, quantity: 0.5, total: 5001 }));
+    const counter = async () => (await a.t.get('/pos/stock-outs').expect(200)).body.find((s: {menuItemId:string}) => s.menuItemId === kg);
+    expect(await counter()).toMatchObject({ remaining: 0.5, soldOut: false });
     expect((await a.post('/orders', a.order({ items: lines }))).body.total).toBe(7701);
+    expect(await counter()).toMatchObject({ remaining: 0, soldOut: true });
   });
 });

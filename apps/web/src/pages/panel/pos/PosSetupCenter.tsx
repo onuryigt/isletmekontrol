@@ -16,6 +16,7 @@ import { POS_PATHS, type PosUnitBranch, usePosUnits } from '../../../lib/posPane
 import { useAccess, useSession } from '../../../lib/session';
 import { POS6_PATHS } from '../../pos/pos6Routes';
 import { BranchPicker, NoUnits } from './common';
+import { RehearsalLauncher } from './RehearsalLauncher';
 import { SetupGuide } from './SetupGuide';
 import { DeliveryGrant } from './DeliveryGrant';
 import { LegacyCustomers } from './LegacyCustomers';
@@ -37,6 +38,24 @@ type Readiness = {
   checks: Check[];
 };
 const statuses = { configured: 'Tanımlı', missing: 'Eksik', blocked: 'Engel var', optional: 'İsteğe bağlı' };
+const core = ['business', 'catalog', 'staff', 'terminals', 'payments'];
+function validReadiness(r: Readiness | undefined, branch: PosUnitBranch): r is Readiness {
+  if (!r || r.branchId !== branch.id || r.businessId !== branch.businessId || r.readyForLive !== false ||
+    typeof r.readyForTrial !== 'boolean' || typeof r.checkedAt !== 'string' || !Number.isFinite(Date.parse(r.checkedAt)) ||
+    !Array.isArray(r.checks)) return false;
+  const seen = new Set<string>();
+  return r.checks.every(c => {
+    if (!c || typeof c.key !== 'string' || !c.key.trim() || seen.has(c.key) || typeof c.title !== 'string' ||
+      typeof c.detail !== 'string' || typeof c.required !== 'boolean' || typeof c.status !== 'string' ||
+      !Object.hasOwn(statuses, c.status) || (c.marketPaused && c.status !== 'blocked')) return false;
+    seen.add(c.key);
+    return true;
+  });
+}
+function ready(r: Readiness) {
+  return r.readyForTrial && core.every(key => r.checks.some(c => c.key === key && c.required)) &&
+    r.checks.every(c => !c.required || c.status === 'configured');
+}
 const tests = [
   'Ürün fiyatı, KDV ve QR menü açıklamasını karşılaştırdım.',
   'Deneme kasasında personel PIN’i ile oturum açtım.',
@@ -92,7 +111,7 @@ function steps(b: PosUnitBranch): Step[] {
     {
       slug: 'prova', title: 'Kasa provası', keys: [],
       help: 'Yalnızca izole deneme hesabı ve örnek verilerle çalışın. Kasa bağlantısı cihazdaki eşlemeyi kullanır. Şube adını doğrulamadan sipariş veya ödeme girmeyin.',
-      links: [['Satış ekranını önizle', POS_PATHS.catalog+unit+'&gorunum=onizleme'], ['Kasayı aç', POS_PATHS.screen, 'POS_SELL'],
+      links: [['Satış ekranını önizle', POS_PATHS.catalog+unit+'&gorunum=onizleme'],
         ['Kasa ve gün sonu', '/panel/satis-ekrani/kasa'+branch, 'POS_REPORTS_VIEW'], ['İşlem günlüğü', POS_PATHS.opsLog+branch]],
     },
   ];
@@ -136,11 +155,11 @@ export default function PosSetupCenter() {
 }
 
 function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slug:string)=>void}) {
-  const {api,accountId,user} = useSession();
+  const {api,accountId,user,view} = useSession();
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const {data:access} = useAccess();
   const query = useQuery({
-    queryKey:['pos-readiness',accountId,branch.id],
+    queryKey:['pos-readiness',accountId,branch.id,user?.id,!!view],
     queryFn:() => api.get<Readiness>('/pos/onboarding/'+branch.id+'/readiness'),
     retry:false, staleTime:0, refetchOnWindowFocus:true,
   });
@@ -164,12 +183,18 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
   const r = query.data;
   const refresh = <Button startIcon={<RefreshIcon />} onClick={() => void query.refetch()} disabled={query.isFetching}>
     {query.isFetching ? 'Kontrol ediliyor' : 'Yeniden kontrol et'}</Button>;
-  if (query.isError || !r || r.branchId !== branch.id || r.businessId !== branch.businessId)
+  if (query.isError || !validReadiness(r,branch))
     return <Stack spacing={1}><ErrorAlert error={query.error}/><Alert severity="warning">Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.</Alert>{refresh}</Stack>;
   const required = r.checks.filter(c => c.required);
   const done = required.filter(c => c.status === 'configured').length;
   const blocked = r.checks.filter(c => c.status === 'blocked');
-  const trial = r.readyForTrial && done === required.length && done > 0;
+  const complete = core.every(key => required.some(c => c.key === key));
+  const trial = ready(r);
+  const refreshTrial = async () => {
+    const { data, isError } = await query.refetch();
+    if (isError || !validReadiness(data, branch)) return { ready:false, tables:false };
+    return { ready:ready(data), tables:data.checks.some(c=>c.key==='floor' && c.status==='configured') };
+  };
   const list = steps(branch);
   const current = list.find(s => s.slug === slug) ?? list[0];
   const index = list.indexOf(current);
@@ -198,15 +223,17 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
     <Card sx={{p:2}}>
       <Stack direction={{xs:'column',sm:'row'}} alignItems={{sm:'center'}} justifyContent="space-between" gap={1}>
         <Box aria-live="polite">
-          <Typography variant="h6">{trial ? 'Temel kasa ayarları tamam' : 'Temel kasa ayarları'} · {done}/{required.length}</Typography>
+          <Typography variant="h6">{trial ? 'Temel kasa ayarları tamam' : 'Temel kasa ayarları'}{complete && ' · '+done+'/'+required.length}</Typography>
           <Typography color="text.secondary" variant="body2">Son kontrol {time} · Yalnızca kayıtlı ayarlar okunur.</Typography>
         </Box>
         <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
           {refresh}
-          <Button variant="contained" onClick={() => go(nextProblem?.slug ?? 'prova')}>{nextProblem ? 'İlk eksiğe git' : 'Provaya geç'}</Button>
+          {(nextProblem || trial) && <Button variant="contained" disabled={query.isFetching} onClick={() => go(nextProblem?.slug ?? 'prova')}>{nextProblem ? 'İlk eksiğe git' : 'Provaya geç'}</Button>}
         </Stack>
       </Stack>
-      <LinearProgress aria-label="Temel kasa ayarları" variant="determinate" value={required.length ? done/required.length*100 : 0} sx={{mt:2,height:6,borderRadius:5}} />
+      {!trial && (!complete || done === required.length)
+        ? <Alert severity="warning" sx={{mt:1}}>Temel ayarların tümü doğrulanamadı. Provadan önce yeniden kontrol edin.</Alert>
+        : <LinearProgress aria-label="Temel kasa ayarları" variant="determinate" value={done/required.length*100} sx={{mt:2,height:6,borderRadius:5}} />}
     </Card>
     <Alert severity={blocked.length?'warning':'info'}>
       Canlı satış onayı yok. Bu kontrol cihaz veya sağlayıcı testi yapmaz.
@@ -244,13 +271,15 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
           <Stack direction="row" flexWrap="wrap" gap={1} useFlexGap sx={{mt:2}}>
             {links.map(([name,url])=><Button key={url} component={Link} to={url} variant="outlined">{name}</Button>)}
           </Stack>
+          {current.slug==='prova' && !trial && <Alert severity="info" sx={{ mt: 2 }}>Kasa provası için önce temel ayarları tamamlayın. Saha testlerini aşağıdan inceleyebilirsiniz.</Alert>}
+          {current.slug==='prova' && trial && can(access,'POS_SELL') && !view && <RehearsalLauncher branch={branch} refresh={refreshTrial} />}
           {!links.length && <Typography variant="body2">Düzenleme için ilgili panel yetkileri gerekiyor.</Typography>}
         </Card>
         {current.slug==='paket' && <DeliveryGrant branch={branch} />}
         {current.slug==='aktarim' && !customersPaused && <LegacyCustomers branches={[branch]} />}
         {(current.slug==='paket'||current.slug==='prova') && <ChannelLab key={branch.id} branch={branch}/>}
         {current.slug==='prova' && <div id="sube-saha-testleri"><FieldTrials branch={branch}/></div>}
-        {current.slug==='prova' && <Card sx={{p:2}}>
+        {current.slug==='prova' && !view && <Card sx={{p:2}}>
           <Typography variant="h6" component="h3">Hızlı prova notları</Typography>
           <Typography variant="body2">İşaretler bu sekmede tutulur. Sekmeyi kapatmadan önce raporu indirin.</Typography>
           <Stack spacing={1} sx={{my:2}}>

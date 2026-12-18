@@ -14,6 +14,7 @@ type Seller = {
 type Provider = { provider: string; enabled: boolean; testMode: boolean };
 type Settings = {
   revision: number; updatedAt: string | null; source: 'panel' | 'environment' | 'missing'; seller: Seller | null;
+  readiness?: { legalDraft: boolean; terminal: 'none' | 'fake'; fiscal: 'none' | 'fake' };
   payments: Provider; invoices: Provider; renewalMinutes: number; jobsMinutes: number; checkoutOpen: boolean;
 };
 const path = marketPath + '/billing';
@@ -34,8 +35,39 @@ const fields: { key: keyof Seller; label: string; min?: number; max: number; pat
 ];
 
 function channel(label: string, p: Provider) {
-  return <Chip size="small" variant="outlined" color={!p.enabled ? 'warning' : p.testMode ? 'info' : 'success'}
-    label={label + ' · ' + p.provider + ' · ' + (!p.enabled ? 'Kapalı' : p.testMode ? 'Test' : 'Canlı')} />;
+  return <Chip size="small" variant="outlined" color={!p.enabled ? 'warning' : p.testMode ? 'info' : 'default'}
+    label={label + ' · ' + p.provider + ' · ' + (!p.enabled ? 'Kapalı' : p.testMode ? 'Test' : 'Canlı ayar · işlem doğrulanmadı')} />;
+}
+
+function ReleaseChecks({ data }: { data: Settings }) {
+  const checks = data.readiness;
+  if (!checks) return <Alert severity="warning">Satış kontrolleri alınamadı. Raporu yenileyin.</Alert>;
+  const tasks = [
+    !data.checkoutOpen && 'Yeni abonelik kabulü kapalı.',
+    checks.legalDraft && 'Kullanım koşulları ve KVKK aydınlatma metni taslak. Yayımdan önce hukuk incelemesi gerekiyor.',
+    (!data.payments.enabled || data.payments.testMode) && 'Gerçek abonelik tahsilatı bağlı değil.',
+    !data.seller && 'Fatura kesmeden önce satıcı bilgilerini tamamlayın.',
+    (!data.invoices.enabled || data.invoices.testMode) && 'Otomatik resmî fatura gönderimi yok. Manuel düzenleme sürecini doğrulayın.',
+    !data.renewalMinutes && 'Otomatik yenileme kontrolü kapalı.',
+    !data.jobsMinutes && 'Fatura ve bildirim işlerinin zamanlayıcısını kontrol edin.',
+  ].filter((task): task is string => typeof task === 'string');
+  return <Box component="details" sx={{ bgcolor:'action.hover', borderRadius:2, px:2, py:1 }}>
+    <Typography component="summary" sx={{ cursor:'pointer', fontWeight:700, py:1 }}>
+      Satış öncesi kontroller · {tasks.length ? tasks.length + ' abonelik konusu açık' : 'İşlem doğrulaması gerekli'}
+    </Typography>
+    {tasks.length > 0 && <Box component="ul" sx={{ mt:1, pl:2.5 }}>
+      {tasks.map(task => <Typography key={task} component="li" variant="body2" sx={{ mb:0.75 }}>{task}</Typography>)}
+    </Box>}
+    <Typography variant="body2" fontWeight={700}>Şube kasası</Typography>
+    <Typography variant="body2" sx={{ mt:0.5, mb:1 }}>
+      Kart terminali · {checks.terminal === 'fake' ? 'Simülasyon' : 'Entegre sürücü yok'}.
+      {' '}ÖKC · {checks.fiscal === 'fake' ? 'Simülasyon' : 'Entegre sürücü yok'}.
+      {' '}Hesaplar bölümünde şubenin kasa raporunu açın. Fiziksel çıktıyı, iade ve banka sonuçlarını gün sonuyla karşılaştırın.
+    </Typography>
+    <Typography variant="caption" color="text.secondary">
+      Ayarlar canlı işlem kanıtı sağlamaz. Bu kontrol para çekmez ve cihazlara komut göndermez.
+    </Typography>
+  </Box>;
 }
 
 export function MarketBilling() {
@@ -54,7 +86,10 @@ export function MarketBilling() {
             {data.seller?.name ?? 'Satıcı bilgileri tanımlanmamış'} · {sources[data.source]}
           </Typography>
         </Box>
-        <Button variant="outlined" onClick={() => { edit(data); setNotice(''); }}>Fatura ve satış ayarları</Button>
+        <Stack direction="row" flexWrap="wrap" gap={1}>
+          <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Durumu yenile</Button>
+          <Button variant="outlined" disabled={query.isError || query.isPaused || query.isFetching} onClick={() => { edit(data); setNotice(''); }}>Fatura ve satış ayarları</Button>
+        </Stack>
       </Stack>
       <Stack direction="row" flexWrap="wrap" gap={1}>
         <Chip size="small" color={data.checkoutOpen ? 'default' : 'warning'}
@@ -64,7 +99,9 @@ export function MarketBilling() {
       <Typography variant="caption" color="text.secondary">
         Yenileme kontrolü {data.renewalMinutes ? data.renewalMinutes + " dk" : "kapalı"} · İşlem kuyruğu {data.jobsMinutes ? data.jobsMinutes + " dk" : "kapalı"} · Sağlayıcı bağlantıları sunucudan yönetilir.
       </Typography>
-      {!data.seller && <Alert severity="warning">Fatura kesmeden önce satıcı bilgilerini tamamlayın.</Alert>}
+      {query.isError || query.isPaused
+        ? <Alert severity="warning">Güncel durum doğrulanamadı. Yeniden kontrol edin.</Alert>
+        : <ReleaseChecks data={data} />}
       {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
       <ErrorAlert error={query.error} />
     </Stack>

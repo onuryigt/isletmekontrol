@@ -12,7 +12,7 @@ import { barcode, cmd, encodeCp857, encodeDocument, ean13Check, qr, renderText, 
 import { AckOutbox, PrintedSet, PrintQueue } from '../src/yazdirma/kuyruk.js';
 import { PrintError } from '../src/yazdirma/hata.js';
 import { Bridge } from '../src/yazdirma/kopru.js';
-import { SseParser } from '../src/yazdirma/sse.js';
+import { openStream, SseParser } from '../src/yazdirma/sse.js';
 import { createAgDriver, readStatus } from '../src/yazdirma/suruculer/ag.js';
 import { resolvePrinter } from '../src/yazdirma/suruculer/index.js';
 import { createUsbDriver } from '../src/yazdirma/suruculer/usb.js';
@@ -613,7 +613,7 @@ describe('yazdırma köprüsü', () => {
       customerDisplay: false,
       ecr: [],
     });
-    assert.equal(hello.body.version, '1.0.1');
+    assert.equal(hello.body.version, '1.0.2');
   });
 
   /** Eşlenmiş köprü (durum.json'a anahtar yazılı). */
@@ -887,4 +887,81 @@ it('terazi teslimi HTTP 200 içinde reddedilirse başarılı sayılmaz', async (
   bridge.api = async () => ({ ok: ++calls > 1 });
   for (let i = 0; i < 3; i++) await bridge.scaleEvent({ weightKg: 1.25, stable: true });
   assert.equal(calls, 2);
+});
+
+it('eski eşlemenin 403 onayı yalnız ilgili işi düşürür, yetki hatasında yeni onayı saklar', async () => {
+  const replies = [
+    Response.json({ code: 'POS_BRIDGE_NOT_ASSIGNED' }, { status: 403 }),
+    Response.json({ code: 'POS_TERMINAL_INVALID' }, { status: 403 }),
+    Response.json({ ok: true }),
+  ];
+  const b = new Bridge(bridgeConfig('http://localhost', tmp()), { log: () => {}, fetch: async () => replies.shift() });
+  b.ack('eski', { attempt: 1, status: 'PRINTED' });
+  b.ack('yeni', { attempt: 1, status: 'PRINTED' });
+  const first = await b.flushAcks();
+  assert.equal(first.dropped, 1);
+  assert.equal(first.left, 1);
+  assert.deepEqual([...b.pendingPrinted], ['yeni']);
+  assert.equal((await b.flushAcks()).sent, 1);
+  assert.equal(b.pendingPrinted.size, 0);
+  b.stop();
+});
+
+it('baskı onayına boş veya geçersiz 200 gelirse yeniden başlatmada yalnız onay gönderilir', async () => {
+  const cfg = bridgeConfig('http://localhost', tmp());
+  const b = new Bridge(cfg, { log: () => {}, fetch: async () => Response.json({ok:false}) });
+  b.ack('is', { attempt: 1, status: 'PRINTED' });
+  assert.equal((await b.flushAcks()).left, 1);
+  b.stop();
+  const replies = [new Response('Bakım'), Response.json({}), Response.json({ok:true})];
+  const restarted = new Bridge(cfg, {log: () => {}, fetch: async () => replies.shift()});
+  assert.equal(restarted.pendingPrinted.has('is'), true);
+  assert.equal((await restarted.flushAcks()).left, 1);
+  assert.equal((await restarted.flushAcks()).left, 1);
+  assert.equal((await restarted.flushAcks()).left, 0);
+  restarted.stop();
+});
+
+it('ilk iş sorgusu başarısız olursa açık akışta yeniden istenir, aynı iş bir kez yazdırılır', async () => {
+  const srv = fakePanel();
+  const url = await srv.start();
+  const b = new Bridge(bridgeConfig(url, tmp(), {kopru:{token:srv.st.token}}), {log: () => {}, minBackoffMs:20});
+  const data = job('tekrar', { id:'p1' });
+  let pulls = 0, prints = 0;
+  const api = b.api.bind(b);
+  b.api = async (m,path,...args) => {
+    if (path !== '/jobs') return api(m,path,...args);
+    if (++pulls === 1) throw new Error('Ağ kesildi');
+    if (pulls === 2) return {};
+    return { jobs:[data] };
+  };
+  b.driverFor = () => ({ send:async () => { prints++; } });
+  const running = b.run();
+  try {
+    await until(() => pulls === 1);
+    srv.send('job',data);
+    await until(() => pulls === 3 && srv.acks().filter(a=>a.status==='PRINTED').length === 2);
+    assert.equal(srv.streams.length, 1);
+    assert.equal(prints, 1);
+  } finally {
+    b.stop();
+    await running;
+    await srv.stop();
+  }
+});
+
+it('yarım kalan 503 akış yanıtı bağlantı döngüsünü kilitlemez', {timeout:3000}, async () => {
+  const server = createServer((_req,res) => {
+    res.writeHead(503);
+    res.write('geçici');
+    setTimeout(() => res.destroy(), 10);
+  });
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  const stream = openStream('http://127.0.0.1:' + server.address().port);
+  try {
+    await assert.rejects(stream.done);
+  } finally {
+    stream.close();
+    server.close();
+  }
 });

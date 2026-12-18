@@ -3,8 +3,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-let seq = 0;
-
 /** Önce geçici dosyaya yazar, sonra adını değiştirir (yarım dosya kalmaz). */
 export function writeAtomic(file, data) {
   const tmp = `${file}.${process.pid}.tmp`;
@@ -33,14 +31,27 @@ export class FileQueue {
 
   /** @param {{ endpoint: string, body: unknown, kaynak?: string }} item */
   push(item) {
-    if (this.length >= this.max) {
+    const files = this.list();
+    if (files.length >= this.max) {
       const e = new Error(`Kuyruk dolu (${this.max} gönderim). Panel bağlantısını kontrol edin.`);
       e.code = 'QUEUE_FULL';
       throw e;
     }
-    seq = (seq + 1) % 1_000_000;
-    const name = `${String(Date.now()).padStart(15, '0')}-${String(seq).padStart(6, '0')}.json`;
+    // Saat geri alınsa veya ajan aynı milisaniyede yeniden başlasa da yeni
+    // kayıt, diskteki son kayıtla çakışmamalı ve onun önüne geçmemeli.
+    const format = /^(\d{15})-(\d{6})\.json$/;
+    const disk = files.findLast(f => format.test(f)) ?? '';
+    const last = format.exec(this.lastWritten > disk ? this.lastWritten : disk);
+    let stamp = Date.now();
+    let seq = 1;
+    if (last && Number(last[1]) >= stamp) {
+      stamp = Number(last[1]);
+      seq = Number(last[2]) + 1;
+      if (seq >= 1_000_000) { stamp++; seq = 0; }
+    }
+    const name = `${String(stamp).padStart(15, '0')}-${String(seq).padStart(6, '0')}.json`;
     writeAtomic(join(this.dir, name), JSON.stringify({ ...item, olusturma: new Date().toISOString() }));
+    this.lastWritten = name;
     return name;
   }
 

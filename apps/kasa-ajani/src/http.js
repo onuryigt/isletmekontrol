@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * İstek gönderir. 2xx: gövdeyi döner. Diğer durumlar SendError fırlatır:
- * ağ hatası ve 5xx `retryable`, 4xx değil (429 hariç).
+ * ağ hatası ve 5xx `retryable`, 4xx değil (408 ve 429 hariç).
  */
 export async function call(cfg, method, path, body, opts = {}) {
   const fetchImpl = opts.fetch ?? globalThis.fetch;
@@ -30,6 +30,7 @@ export async function call(cfg, method, path, body, opts = {}) {
     try {
       const res = await fetchImpl(`${cfg.sunucu}${path}`, {
         method,
+        redirect: 'error',
         headers: { Authorization: `Bearer ${cfg.anahtar}`, 'Content-Type': 'application/json', 'User-Agent': 'kasa-ajani' },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
@@ -39,11 +40,16 @@ export async function call(cfg, method, path, body, opts = {}) {
       try {
         data = text ? JSON.parse(text) : null;
       } catch {
-        data = { message: text.slice(0, 300) };
+        if (!res.ok) data = { message: text.slice(0, 300) };
       }
-      if (res.ok) return data;
+      // Bakım sayfası, otel Wi-Fi giriş ekranı veya boş yanıt teslim onayı değildir.
+      if (res.ok) {
+        if (!data || typeof data !== 'object')
+          throw new SendError('Panel geçerli bir JSON yanıtı vermedi.', { code: 'INVALID_RESPONSE' });
+        return data;
+      }
       const message = Array.isArray(data?.message) ? data.message.join('; ') : (data?.message ?? `Sunucu ${res.status} döndü.`);
-      const retryable = res.status >= 500 || res.status === 429;
+      const retryable = res.status >= 500 || res.status === 429 || res.status === 408;
       last = new SendError(String(message), { status: res.status, code: data?.code ?? (res.status === 429 ? 'RATE_LIMIT' : res.status >= 500 ? 'SERVER_ERROR' : `HTTP_${res.status}`), retryable, body: data });
       if (!retryable) throw last;
     } catch (e) {

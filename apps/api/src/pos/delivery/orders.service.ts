@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { clearReceipts, verifyReceipts } from './marketplace-receipts';
 import { cancellationReason, cancelledIds, rememberCancellations, wasCancelled, afterCancellation } from './marketplace-cancellations';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -24,6 +25,23 @@ export type PollResult = {
   approvalId?: string;
   skipped?: true;
 };
+
+// Preserve line order, but ignore JSON object key order. Persist no extra customer data.
+// A manual retry keeps its operation ID. A repeated platform pull can have a new
+// operation ID and must be compared after the platform's product mapping.
+function intentHash(branchId: string, dto: OrderDto, externalId?: string) {
+  const payload = { branchId, ...dto, ...(externalId ? { clientOpId: undefined, externalId } : {}) };
+  const canonical = JSON.stringify(payload, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value);
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+function orderConflict(deliveryId: string) {
+  return new ConflictException({ statusCode: 409, code: 'DELIVERY_ORDER_CONFLICT', deliveryId,
+    message: 'Bu işlem için kayıtlı bir sipariş var. Değişiklikler uygulanmadı. Yeni sipariş açmadan önce kaydı kontrol edin.' });
+}
 
 const missing = () => new NotFoundException('Sipariş bulunamadı.');
 export const event = (ctx: StaffCtx, action: string, at: Date) => ({ action, at: at.toISOString(), by: ctx.staffName });
@@ -129,19 +147,26 @@ export class OrdersService {
       if (!connection?.enabled) throw new ConflictException('Platform bu şubede kapalı.');
       const remote = received ?? (await this.drivers.platform(ctx, connection).pullOrders(input))[0];
       if (!remote?.externalId) throw new BadRequestException('Dış sipariş numarası gerekli.');
-      const prev = await tx.posExternalOrder.findFirst({ where: { branchId, platform: input.platform, externalId: remote.externalId } });
+      dto = { ...remote.order, courier: remote.courier, paymentChannel: remote.paymentChannel };
+      const prev = await tx.posExternalOrder.findFirst({
+        where: { branchId, platform: input.platform, externalId: remote.externalId },
+        select: { deliveryId: true, raw: true, delivery: { select: { orderIntentHash: true } } },
+      });
       if (prev) {
         if (received) assertSameOrder(prev.raw, received.raw);
+        else if (prev.delivery.orderIntentHash !== intentHash(branchId, dto, remote.externalId)) throw orderConflict(prev.deliveryId);
         return { id: prev.deliveryId, duplicate: true };
       }
-      dto = { ...remote.order, courier: remote.courier, paymentChannel: remote.paymentChannel };
       external = { platform: input.platform, externalId: remote.externalId, raw: json(remote.raw) };
     } else {
       if (!cfg.branch.phone) throw new ForbiddenException('Telefon siparişi kapalı.');
       if (input.courier === 'PLATFORM') throw new BadRequestException('Platform kuryesi seçilemez.');
     }
-    const prev = await tx.posDelivery.findFirst({ where: { branchId, clientOpId: dto.clientOpId } });
+    const orderIntentHash = received ? null : intentHash(branchId, dto, external?.externalId);
+    const prev = await tx.posDelivery.findFirst({ where: { branchId, clientOpId: dto.clientOpId }, select: { id: true, orderIntentHash: true } });
     if (prev && received) throw new ConflictException('Platform siparişi işlem kimliği başka bir siparişte kullanılmış.');
+    // A null digest predates this check. Ask the cashier to reconcile instead of guessing.
+    if (prev && (external || !prev.orderIntentHash || prev.orderIntentHash !== orderIntentHash)) throw orderConflict(prev.id);
     if (prev) return { id: prev.id, duplicate: true };
     const customer = dto.customerId ? await tx.posCustomer.findFirst({ where: { id: dto.customerId, branchId } }) : null;
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');
@@ -153,12 +178,16 @@ export class OrdersService {
     if (!platform && dto.promisedLocal && !cfg.branch.scheduledOrders) throw new ForbiddenException('İleri tarihli sipariş kapalı.');
     const promised = promisedAt(dto.promisedLocal, ctx.timezone, now);
     const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null);
+    if (!platform && dto.paymentChannel === 'ONLINE' && dto.confirmedOnlineKurus !== ticket.total) {
+      throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ONLINE_CONFIRMATION',
+        message: 'Bu siparişin çevrimiçi tahsilatı doğrulanmadı. Güncel sepet tutarını ve ödemeyi kontrol edin.' });
+    }
     if (received && ticket.total !== received.total) throw new ConflictException('Platform ile kasa toplamı farklı. Kanal fiyatlarını ve indirimleri kontrol edin.');
     if (ticket.total < cfg.branch.minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında.');
     const cost = await this.catalog.deliveryCost(tx, businessId, ticket.id);
     const d = await tx.posDelivery.create({
       data: {
-        accountId, branchId, channel, courier, ticketId: ticket.id, clientOpId: dto.clientOpId, customerId: customer?.id, addressId: dto.addressId,
+        accountId, branchId, channel, courier, ticketId: ticket.id, clientOpId: dto.clientOpId, orderIntentHash, customerId: customer?.id, addressId: dto.addressId,
         paymentChannel: dto.paymentChannel, collected: dto.paymentChannel === 'ONLINE', items: json(dto.items), note: dto.note ?? '',
         timeline: json([event(ctx, 'create', now)]), commissionBp: connection?.commissionBp ?? 0, cost, promisedAt: promised, createdAt: now,
       }

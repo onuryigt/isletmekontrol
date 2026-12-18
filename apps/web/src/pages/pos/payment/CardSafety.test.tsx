@@ -27,6 +27,28 @@ const failed = {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Kart güvenliği · sahte cihaz', () => {
+  it.each(['NONE','CARD','CASH'] as const)('ayrı cihazda tahsilat hızlı tuşta bile açık onay ister (%s)', async terminalType => {
+    const method = { id:'bank', name:'Banka', kind:'CARD' as const, terminalType, fastPayment:true, allowCloseWithoutIntegration:true, terminalAvailable:terminalType !== 'CARD' };
+    const run = vi.fn().mockResolvedValue({ ...failed, status:'PAID', paidTotal:6000, remaining:0,
+      payments:[{...payment, id:'external', status:'SUCCESS', source:'MANUAL'}] });
+    const deps = {
+      api: {}, methods:[method], ops:null, staff:{name:'Kasiyer'}, server:failed, settings:{confirmPayment:false},
+      online:true, busy:false, readOnly:false, payAllowed:true, isDraft:()=>false,
+      run, adopt:vi.fn(), notify:vi.fn(), onFatal:()=>false, onPaid:vi.fn(), onReopened:vi.fn(),
+    } as unknown as PaymentDeps;
+    function App() {
+      const p = usePayments(deps);
+      return <><button onClick={()=>p.quick(method,true)}>Kart</button>{p.layer}</>;
+    }
+    render(<ThemeProvider theme={theme}><App /></ThemeProvider>);
+    fireEvent.click(screen.getByText('Kart'));
+    expect(await screen.findByText(/Bu kasa karttan para çekmez/)).toBeInTheDocument();
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.queryByText('Terminale gönder')).toBeNull();
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:/Cihazda onaylandı, kaydet/}));});
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({type:'PAY',amount:6000,externalCardConfirmed:true}));
+  });
+
   it('ikinci kontrol dokunuşunu engeller, sorgu sürerken 90. saniyede kapatma ve iptal düğmelerini kilitler', () => {
     vi.useFakeTimers();
     const checkPayment = vi.fn(() => new Promise(() => {}));

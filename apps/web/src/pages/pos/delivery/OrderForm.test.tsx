@@ -1,11 +1,12 @@
+import { ApiError } from '../../../api/client';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { PosApi } from '../posApi';
 import { OrderForm } from './OrderForm';
 import type { Board } from './types';
 
-function mount() {
-  const post = vi.fn(async (path: string) => path === '/customers' ? [] : { id: 'order' });
+function mount(customers: unknown[] = [], done = vi.fn()) {
+  const post = vi.fn(async (path: string, _data?: { clientOpId?: string }) => path === '/customers' ? customers : { id: 'order', duplicate: false });
   const menu = {
     items: [{ id: 'tea', name: 'Çay', price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' },
       { id: 'coffee', name: 'Kahve', price: 10000, groupIds: ['size'], kind: 'ITEM', saleUnit: 'PIECE' }],
@@ -15,7 +16,7 @@ function mount() {
   };
   const api = { menu: async () => menu, post, get: async () => [] } as unknown as PosApi['delivery'];
   const b = { platforms: [], branch: { phone: true } } as unknown as Board;
-  render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
+  render(<OrderForm api={api} b={b} phone="" remote={false} done={done} />);
   return post;
 }
 
@@ -114,4 +115,65 @@ it('telefon siparişinde kilogramı zorunlu alır, düzenleyince kuruşa yuvarla
   await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({
     items: [expect.objectContaining({ menuItemId: 'kg', quantity: 0.5 })],
   })));
+});
+
+it('tekrarda eski çevrimiçi tahsilat yeni siparişe taşınmaz', async () => {
+  const post = mount([{ id: 'customer', name: 'Örnek', addresses: [], last: {
+    paymentChannel: 'ONLINE', ticket: { orderType: 'TAKEAWAY', total: 3000 },
+    items: [{ menuItemId: 'tea', quantity: 1 }],
+  } }]);
+  fireEvent.click(await screen.findByText('Aynısını tekrarla'));
+  const submit = await screen.findByRole('button', { name: /Siparişi aç.*30,00/ });
+  expect(submit).toBeDisabled();
+  expect(screen.getByText(/Önceki ödeme aktarılmadı/)).toBeVisible();
+  fireEvent.submit(submit.closest('form')!);
+  expect(post).not.toHaveBeenCalledWith('/orders', expect.anything());
+  fireEvent.change(screen.getByRole('combobox', { name: 'Ödeme' }), { target: { value: 'CARD' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ paymentChannel: 'CARD' })));
+});
+
+it('çevrimiçi tahsilat onayı sepet değişince silinir ve yalnız yeni tutarı iletir', async () => {
+  const post = mount();
+  const add = await screen.findByRole('button', { name: /Çay/ });
+  fireEvent.click(add);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Ödeme' }), { target: { value: 'ONLINE' } });
+  const submit = screen.getByRole('button', { name: /Siparişi aç/ });
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /30,00/ }));
+  expect(submit).toBeEnabled();
+  fireEvent.click(add);
+  expect(submit).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: /60,00/ })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox', { name: /60,00/ }));
+  fireEvent.click(submit);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders',
+    expect.objectContaining({ paymentChannel: 'ONLINE', confirmedOnlineKurus: 6000 })));
+});
+
+
+it.each([false, true])('yanıt kaybında tek işlem kimliği ile kayıtlı siparişi gösterir, değişiklik %s', async changed => {
+  const done = vi.fn();
+  const post = mount([], done);
+  const tea = await screen.findByRole('button', { name: /Çay/ });
+  fireEvent.click(tea);
+  const submit = screen.getByRole('button', { name: /Siparişi aç/ });
+  post.mockRejectedValueOnce(new TypeError('network'));
+  fireEvent.click(submit);
+  expect(await screen.findByRole('alert')).toHaveTextContent('doğrulanamadı');
+  if (changed) {
+    fireEvent.click(tea);
+    post.mockRejectedValueOnce(new ApiError(409, 'Çakışma', 'DELIVERY_ORDER_CONFLICT', { deliveryId: 'original' }));
+  } else post.mockResolvedValueOnce({ id: 'original', duplicate: true });
+  fireEvent.click(submit);
+  const review = await screen.findByRole('button', { name: 'Kayıtlı siparişi aç' });
+  expect(done).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Siparişi aç/ })).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent(changed ? 'Değişiklikler uygulanmadı' : 'İkinci bir sipariş oluşturulmadı');
+  const requests = post.mock.calls.filter(([path]) => path === '/orders');
+  expect(requests).toHaveLength(2);
+  expect(requests[0][1]?.clientOpId).toBeTruthy();
+  expect(requests[1]).toEqual(['/orders', expect.objectContaining({ clientOpId: requests[0][1]?.clientOpId })]);
+  fireEvent.click(review);
+  expect(done).toHaveBeenCalledWith('original');
 });

@@ -8404,6 +8404,8 @@ model PosStockOut {
   name              String
   /// Kalan adet sayacı (yalnız ürün): satıldıkça azalır, 0'da tükendi olur. Boş: doğrudan tükendi.
   remaining         Int?
+  /// Tam adet veya kilograma eklenen binde birlik kısım (KG için gram).
+  remainingMilli    Int      @default(0) @map("remaining_milli")
   setByMembershipId String?  @map("set_by_membership_id") @db.Uuid
   setByName         String   @map("set_by_name")
   createdAt         DateTime @default(now()) @map("created_at")
@@ -9360,6 +9362,7 @@ model PosDelivery {
   shiftId        String?            @map("shift_id") @db.Uuid
   shift          PosCourierShift?   @relation(fields: [accountId, branchId, shiftId], references: [accountId, branchId, id], onDelete: NoAction)
   clientOpId     String             @map("client_op_id") @db.Uuid
+  orderIntentHash String?           @map("order_intent_hash")
   channel        String
   courier        String
   status         String             @default("PENDING")

@@ -9,6 +9,9 @@ import { openSeller, sealSeller } from '../billing/market-billing';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../billing/payment-provider';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
+import { legalInfo } from '../legal/legal';
+import { CARD_TERMINAL, type CardTerminal } from '../pos/card-terminal';
+import { fiscalEnabled } from '../pos/edocument/drivers';
 import { platformAudit } from './platform-audit';
 
 const trim = ({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value;
@@ -71,6 +74,7 @@ export class PlatformBillingController {
   constructor(
     private readonly db: PrismaService,
     @Inject(PAYMENT_PROVIDER) private readonly payment: PaymentProvider,
+    @Inject(CARD_TERMINAL) private readonly terminal: CardTerminal,
     @Inject(INVOICE_PROVIDER) private readonly invoice: InvoiceProvider,
   ) {}
 
@@ -85,6 +89,11 @@ export class PlatformBillingController {
         address: seller.address, district: seller.district, city: seller.city,
         postalCode: seller.postalCode, email: seller.email, phone: seller.phone,
         website: seller.website, mersisNo: seller.mersisNo, tradeRegistryNo: seller.tradeRegistryNo,
+      },
+      readiness: {
+        legalDraft: legalInfo().draft,
+        terminal: this.terminal.driver,
+        fiscal: fiscalEnabled() ? 'fake' : 'none',
       },
       payments: driver(this.payment), invoices: driver(this.invoice),
       renewalMinutes: interval(process.env.BILLING_RENEWAL_INTERVAL_MINUTES),

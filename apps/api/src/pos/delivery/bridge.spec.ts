@@ -63,6 +63,12 @@ describe('Pazaryeri bağlantısı', () => {
   });
 
   it.each([
+    { externalId:'S;1' },
+    { externalId:'S"1' },
+    { externalId:'S\u200b1' },
+    { externalId:'S\u20281' },
+    { externalId:'S\uFFFD1' },
+    { total:2147483648 },
     { externalId:'S\u00001' },
     { externalId:'S\ud800' },
     { note:'Köfte\u0000' },
@@ -89,6 +95,16 @@ describe('Pazaryeri bağlantısı', () => {
     expect(batch.orders).toBe(batch.orders);
     expect(transport).toHaveBeenCalledTimes(1);
     expect(transport).toHaveBeenCalledWith('https://partner.example/v1/GETIR/A1/orders', expect.objectContaining({ method: 'GET' }));
+  });
+
+  it('eski kayıttaki mutabakata uygun olmayan kimliğin iptalini yine de işler', async () => {
+    const legacy = { ...order, externalId: 'S;1' };
+    const client = new MarketplaceBridge(config(), 'key', async () => response({
+      orders: [legacy, order], cancellations: [legacy.externalId],
+    }));
+    const batch = await client.pullBatch();
+    expect(batch.cancellations).toEqual(['S;1']);
+    expect(batch.orders.map(o => o.externalId)).toEqual(['S1']);
   });
 
   it('iptal alanı olmayan yanıtı destekler, eski çağrıda iptal kaybına izin vermez', async () => {

@@ -26,6 +26,7 @@ async function app(enabled: boolean, steps = ['GETIR', 'MIGROS', 'catalog'], con
   if (ready) {
     report.readyForTrial = true;
     report.checks = [
+      ...['business','staff','terminals','payments'].map(key => ({key, title:key, status:'configured', required:true, detail:'Tamam'})),
       { key:'catalog', title:'Katalog',status:'configured',required:true,detail:'Ürünler hazır.' },
       { key:'fiscal',title:'ÖKC',status:'blocked',required:false,detail:'Mali cihaz doğrulanmadı.' },
     ];

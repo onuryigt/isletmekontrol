@@ -144,6 +144,7 @@ export function StockOutDialog({
                     onChange={(v) => void toggle(i.id, { menuItemId: i.id }, v)}
                     line={ds.line}
                     crit={ds.crit}
+                    kg={i.saleUnit === 'KG'}
                     remaining={i.remaining ?? null}
                     onRemaining={(n) => void toggle(i.id, { menuItemId: i.id }, n !== null, n)}
                     mark={markText(i.id)}
@@ -186,6 +187,7 @@ function Row({
   onChange,
   line,
   crit,
+  kg,
   remaining,
   onRemaining,
   mark,
@@ -198,19 +200,21 @@ function Row({
   line: string;
   crit: string;
   /** Yalnız ürün: kalan adet sayacı. */
+  kg?: boolean;
   remaining?: number | null;
   onRemaining?(n: number | null): void;
   /** D3-8: işareti koyan ve zamanı. */
   mark?: string;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState(remaining === null || remaining === undefined ? '' : String(remaining));
-  useEffect(() => setDraft(remaining === null || remaining === undefined ? '' : String(remaining)), [remaining]);
+  const saved = remaining == null ? '' : String(remaining).replace('.', ',');
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+  const raw = draft.trim().replace(',', '.');
+  const n = raw === '' ? null : Number(raw);
+  const invalid = n !== null && (!(kg ? /^\d{1,5}(?:\.\d{0,3})?$/ : /^\d{1,5}$/).test(raw) || n > 99_999);
   const commit = () => {
-    if (!onRemaining) return;
-    const t = draft.trim();
-    const n = t === '' ? null : Number(t);
-    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 99_999)) return setDraft(remaining == null ? '' : String(remaining));
+    if (!onRemaining || invalid) return;
     if (n === (remaining ?? null)) return;
     // 0 yazmak hemen tükendi; boşaltmak sayacı kaldırır.
     onRemaining(n);
@@ -232,14 +236,15 @@ function Row({
         <TextField
           size="small"
           value={draft}
-          onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 5))}
+          onChange={(e) => setDraft(e.target.value)}
+          error={invalid}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
           placeholder="Sınırsız"
           disabled={busy}
-          slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': `${name} kalan adet` } }}
+          slotProps={{ htmlInput: { inputMode: kg ? 'decimal' : 'numeric', 'aria-label': `${name} kalan ${kg ? 'kg' : 'adet'}` } }}
           sx={{ width: 104 }}
-          helperText={remaining ? 'kaldı' : undefined}
+          helperText={invalid ? (kg ? 'Ör. 1,250' : 'Tam sayı girin') : kg ? 'kg' : remaining ? 'kaldı' : undefined}
         />
       )}
       {out && <Chip size="small" label="Tükendi" sx={{ color: crit, fontWeight: 700 }} variant="outlined" />}

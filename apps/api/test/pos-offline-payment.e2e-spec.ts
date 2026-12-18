@@ -192,6 +192,12 @@ describe('POS-10b çevrimdışı ödeme', () => {
     const items = await replay([payOp(sale.id, sale.nextVersion, { mode: 'ITEMS', lines: [{ lineId: (await get(sale.id)).lines[0].id, quantity: 1 }] })]);
     expect(items[0]).toMatchObject({ status: 'error', error: { code: 'POS_OFFLINE_PAYMENT_MODE' } });
 
+    const blocked = await replay([payOp(sale.id, sale.nextVersion, { paymentMethodId: card.id, amount: 2_000, expectedRemaining: 2_000, matchLater: true })]);
+    expect(blocked[0]).toMatchObject({ status: 'error', error: { code: 'POS_CARD_LATER_DISABLED' } });
+    expect(await paymentsOf(sale.id)).toEqual([]);
+    await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { cardLater: true } }).expect(200);
+    const wrongKind = await replay([payOp(sale.id, sale.nextVersion, {amount: 2_000, matchLater: true})]);
+    expect(wrongKind[0]).toMatchObject({status:'error',error:{code:'POS_OFFLINE_PAYMENT_KIND'}});
     const later = await replay([payOp(sale.id, sale.nextVersion, { paymentMethodId: card.id, amount: 2_000, expectedRemaining: 2_000, matchLater: true })]);
     expect(later[0].status).toBe('ok');
     expect(later[0].ticket).toMatchObject({ status: 'PAID' });

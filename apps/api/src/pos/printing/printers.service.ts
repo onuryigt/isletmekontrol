@@ -8,6 +8,8 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosPrinter } from '@prisma/client';
 
+import { isDeepStrictEqual } from 'node:util';
+import { reopenDeviceChecks } from '../onboarding/device-check';
 import { Access } from '../../access/access';
 import { audit, AUDIT_ACTIONS, type AuditAction } from '../../audit/audit';
 import { PrismaService, type Tx } from '../../db/prisma.service';
@@ -19,6 +21,14 @@ import { testDocument } from './print-queue-docs';
 import { TerminalPrintDto, CreatePrinterDto, PRINTER_COLUMNS, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
 
 const PERM = 'POS_MANAGE';
+
+function reopenPrinter(tx: Tx, p: PosPrinter, previous?: PosPrinter) {
+  const devices = previous ? [p, previous] : [p];
+  return reopenDeviceChecks(tx, p.accountId, p.branchId, [
+    ...(devices.some(d => d.kind === 'PRINTER') ? ['printer' as const] : []),
+    ...(devices.some(d => d.kind === 'KDS' || d.stationId) ? ['kitchen' as const] : []),
+  ]);
+}
 
 /**
  * İşlem kaydı: `pos.printer_*` eylemleri audit.ts'deki listeye eklenince
@@ -351,6 +361,7 @@ export class PosPrintersService {
         },
       });
       if (f.isDefault) await this.clearDefault(tx, b.id, p.id);
+      await reopenPrinter(tx, p);
       await auditPrinter(tx, access, {
         action: 'pos.printer_created',
         entityType: 'PosPrinter',
@@ -403,6 +414,14 @@ export class PosPrintersService {
           where: { backupPrinterId: id },
           data: { backupPrinterId: null },
         });
+      if (prev.branchId !== branchId) {
+        await reopenPrinter(tx, prev);
+        await reopenPrinter(tx, p);
+      } else {
+        const fields = ['kind', 'connection', 'deviceType', 'host', 'port', 'usbName', 'bridgeTerminalId',
+          'stationId', 'backupPrinterId', 'isDefault', 'copies', 'columns', 'settings'] as const;
+        if (fields.some(key => !isDeepStrictEqual(prev[key], p[key]))) await reopenPrinter(tx, p, prev);
+      }
       await auditPrinter(tx, access, {
         action: 'pos.printer_updated',
         entityType: 'PosPrinter',
@@ -490,6 +509,7 @@ export class PosPrintersService {
             where: { id },
             data: { archivedAt: new Date(), isDefault: false },
           });
+      if (!p0.archivedAt) await reopenPrinter(tx, p0);
       if (!p0.archivedAt)
         await auditPrinter(tx, access, {
           action: 'pos.printer_archived',
@@ -529,6 +549,7 @@ export class PosPrintersService {
         where: { id },
         data: { archivedAt: null },
       });
+      await reopenPrinter(tx, p);
       await auditPrinter(tx, access, {
         action: 'pos.printer_restored',
         entityType: 'PosPrinter',
@@ -570,6 +591,8 @@ export class PosPrintersService {
         });
         stationMoved = true;
       }
+      if (stationMoved || routes.count || backups.count)
+        await reopenPrinter(tx, to, from);
       await auditPrinter(tx, access, {
         action: 'pos.printer_routes_moved',
         entityType: 'PosPrinter',
@@ -604,6 +627,7 @@ export class PosPrintersService {
         data: { isDefault: true },
       });
       await this.clearDefault(tx, p.branchId, p.id);
+      if (!p0.isDefault) await reopenPrinter(tx, p);
       await auditPrinter(tx, access, {
         action: 'pos.printer_default',
         entityType: 'PosPrinter',

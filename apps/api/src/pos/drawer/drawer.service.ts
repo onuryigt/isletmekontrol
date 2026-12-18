@@ -261,7 +261,7 @@ export class DrawerService {
       const saved = await saveClosing(tx, ctx, s, stats, system, count, input.carryOver, fiscalZ, now);
       await log(tx, ctx, s, 'Z', stats.receiptTotal, count.note, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id, ...(queued.length ? { offlineQueue: queued } : {}), offline: offline.payments });
       if ((await tx.posDrawer.findUnique({ where: { branchId } }))?.resetStock) {
-        await tx.posStockOut.deleteMany({ where: { branchId, OR: [{ remaining: null }, { remaining: 0 }] } });
+        await tx.posStockOut.deleteMany({ where: { branchId, OR: [{ remaining: null }, { remaining: 0, remainingMilli: 0 }] } });
       }
       await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, kind: 'SESSION', membershipId: ctx.membershipId } });
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { staffSessionsValidAfter: now } });

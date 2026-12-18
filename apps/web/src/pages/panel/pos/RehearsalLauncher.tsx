@@ -1,0 +1,73 @@
+import { Alert, Button, Stack } from '@mui/material';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+
+import type { PosTerminal } from '../../../lib/pos';
+import { canTakePayment } from '../../../lib/posFloor';
+import { POS_PATHS, type PosUnitBranch } from '../../../lib/posPanel';
+import { readTerminalToken } from '../../../lib/posTerminal';
+import { useSession } from '../../../lib/session';
+import { createPosApi, POS_VERSION } from '../../pos/posApi';
+
+type Props = {
+  branch: PosUnitBranch;
+  refresh: () => Promise<{ ready: boolean; tables: boolean }>;
+};
+
+// /satis uses this browser's device token, independently of the branch selected
+// in the panel. Check the exact terminal id; branch names need not be unique.
+export function RehearsalLauncher({ branch, refresh }: Props) {
+  const { api, view, fetchImpl } = useSession();
+  const navigate = useNavigate();
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const generation = useRef(0);
+  useLayoutEffect(() => () => { generation.current++; }, []);
+  if (view) return null;
+  const terminalPath = POS_PATHS.terminals + '?sube=' + encodeURIComponent(branch.id);
+  const open = async () => {
+    if (busy) return;
+    const run = ++generation.current;
+    const token = readTerminalToken();
+    if (!token) {
+      setMessage('Bu tarayıcı eşleşmemiş. Terminal ve PIN ekranında bu cihazı seçin veya eşleme kodunu deneme kasasına girin.');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      const device = createPosApi({ fetchImpl, getDeviceToken: () => token, getSessionToken: () => null });
+      const [home, terminals, setup] = await Promise.all([
+        device.home(),
+        api.get<PosTerminal[]>('/pos/terminals?branchId=' + encodeURIComponent(branch.id)),
+        refresh(),
+      ]);
+      if (run !== generation.current) return;
+      if (!setup.ready || token !== readTerminalToken()) {
+        setMessage('Kasa ayarları veya eşleme değişti. Şubeyi yeniden kontrol edin.');
+      } else if (!home.terminal?.id || home.terminal.businessId !== branch.businessId || !terminals.some(t =>
+        t.id === home.terminal.id && t.businessId === branch.businessId && t.branchId === branch.id && t.status === 'PAIRED')) {
+        setMessage('Bu cihaz seçili şubeyle eşleşmiyor. Çalışan kasayı değiştirmeden doğru şubenin deneme cihazını kullanın.');
+      } else if (!Array.isArray(home.staff) || !home.staff.some(member => member.locked === false)) {
+        setMessage('Bu terminalde giriş yapabilen personel yok. PIN ve personel yetkilerini kontrol edin.');
+      } else if ((home.minimumVersion ?? 1) > POS_VERSION) {
+        setMessage('Kasa sürümü eski. Provadan önce uygulamayı güncelleyin.');
+      } else if (!home.settings || !canTakePayment(home.settings.role) ||
+        !(home.settings.settings.quickSales || (home.settings.settings.tableSales && setup.tables))) {
+        setMessage('Bu terminalde satış ve tahsilat provası yapılamıyor. Kasa rolünü ve satış ayarlarını kontrol edin.');
+      } else {
+        navigate(POS_PATHS.screen);
+      }
+    } catch {
+      if (run === generation.current) setMessage('Terminal doğrulanamadı. İnternet bağlantısını ve eşleme durumunu kontrol edip tekrar deneyin.');
+    } finally {
+      if (run === generation.current) setBusy(false);
+    }
+  };
+  return <Stack gap={1} sx={{ mt: 2 }}>
+    <Button sx={{ minHeight: 44, alignSelf: 'flex-start' }} variant="contained" disabled={busy} onClick={() => void open()}>
+      {busy ? 'Şube ve cihaz doğrulanıyor…' : 'Kasayı aç'}
+    </Button>
+    {message && <Alert severity="warning">{message} <Button component={Link} to={terminalPath}>Terminal ve PIN</Button></Alert>}
+  </Stack>;
+}

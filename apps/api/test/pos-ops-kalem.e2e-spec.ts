@@ -116,6 +116,30 @@ describe('POS-4b kalem işlemleri', () => {
     await app?.close();
   });
 
+  it('tartılı sayaç gram hassasiyetinde azalır, silme ve geri almayla aynı miktar döner', async () => {
+    const kg = (await api(A).post('/pos/menu/items').send({
+      businessId: A.businessId, name: 'Tartılı tatlı', price: 10000, taxRateBp: 1000, saleUnit: 'KG',
+    }).expect(201)).body.id;
+    const set = (menuItemId: string, remaining: number) => M().put('/pos/stock-outs').send({ menuItemId, out: true, remaining });
+    const read = async () => (await M().get('/pos/stock-outs').expect(200)).body.find((s: {menuItemId:string}) => s.menuItemId === kg);
+    await set(cayId, 0.5).expect(400);
+    await set(kg, 0.1234).expect(400);
+    await set(kg, 1.001).expect(200);
+    let t = await quick(W(), [[kg, 0.5], [kg, 0.5]], false);
+    expect(await read()).toMatchObject({ remaining: 0.001, soldOut: false });
+    const change = (quantity: number) => ({ type: 'SET_QUANTITY', lineId: t.lines[0].id, quantity });
+    await cmd(W(), t, change(0.502), 409);
+    t = (await cmd(W(), t, change(0.501))).ticket;
+    expect(await read()).toMatchObject({ remaining: 0, soldOut: true });
+    const removed = await cmd(W(), t, { type: 'REMOVE_LINE', lineId: t.lines[0].id });
+    expect(await read()).toMatchObject({ remaining: 0.501, soldOut: false });
+    const pkg = (await M().get('/pos/menu/terminal').expect(200)).body;
+    expect(pkg.items.find((i: {id:string}) => i.id === kg)).toMatchObject({remaining: 0.501});
+    await cmd(W(), removed.ticket, { type: 'UNDO_REMOVE', eventId: removed.eventId });
+    expect(await read()).toMatchObject({ remaining: 0, soldOut: true });
+    await M().put('/pos/stock-outs').send({ menuItemId: kg, out: false }).expect(200);
+  });
+
   // ---- 1. Silmede geri al ----
 
   it('taslak çıkarma geri alınır: kalem adediyle, alt satırları ve kalan adet sayacıyla döner; ikinci kez geri alınmaz', async () => {

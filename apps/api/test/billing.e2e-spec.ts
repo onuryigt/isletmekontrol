@@ -457,6 +457,91 @@ describe('abonelik', () => {
       return u;
     }
 
+    it('geç gelen eski kart sayfası yeni kartı değiştirmez, iki bildirimde tek iade yapar', async () => {
+      const u = await subscribed();
+      payments.nextOutcomes.push('redirect');
+      const first = await api(u).post('/billing/card').expect(200);
+      const ref = new URL(first.body.redirectUrl).searchParams.get('test_odeme')!;
+      await db.query(`UPDATE payments SET created_at = now() - interval '31 minutes'
+        WHERE account_id = $1 AND kind = 'CARD_UPDATE'`, [u.accountId]);
+      await api(u).post('/billing/card').expect(200);
+      const currentCard = async () => (await db.query('SELECT payment_method_ref FROM subscriptions WHERE account_id=$1', [u.accountId])).rows[0].payment_method_ref;
+      const saved = await currentCard();
+      expect(saved).toBeTruthy();
+      for (const _ of [1, 2]) {
+        const r = await request(server()).post('/billing/return/fake')
+          .send({ accountId: u.accountId, providerRef: ref, ok: true, signature: 'test-bildirim-sirri' }).expect(303);
+        expect(r.headers.location).toMatch(/odeme=basarisiz&islem=kart$/);
+      }
+      expect(await currentCard()).toBe(saved);
+      expect(payments.cancels.filter(x => x === ref)).toHaveLength(1);
+    });
+
+    it('eski aboneliğin kayıtlı kartını yeni kart saklama izni olmadan kullanmaz', async () => {
+      const u = await subscribed();
+      await db.query(`UPDATE accounts SET access_ends_at=now() - interval '1 hour' WHERE id=$1`, [u.accountId]);
+      const checkout = jest.spyOn(payments, 'startCheckout').mockImplementationOnce(async req =>
+        ({ kind: 'completed' as const, result: { ok: true as const, providerRef: 'new-' + req.reference } }));
+      try {
+        await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
+      } finally { checkout.mockRestore(); }
+      const card = await db.query('SELECT payment_method_ref, payment_method_label, payment_method_expires_at FROM subscriptions WHERE account_id=$1', [u.accountId]);
+      expect(card.rows[0]).toEqual({ payment_method_ref: null, payment_method_label: null, payment_method_expires_at: null });
+    });
+
+    it('başka sağlayıcının kayıtlı kartıyla şube farkı veya yenileme tahsil etmez', async () => {
+      const u = await subscribed();
+      await db.query("UPDATE subscriptions SET provider='old-provider' WHERE account_id=$1", [u.accountId]);
+      const charge = jest.spyOn(payments, 'chargeSaved');
+      try {
+        await api(u).post('/billing/branches').send({ branches: 2 }).expect(400);
+        const { subscription } = (await api(u).get('/billing').expect(200)).body;
+        expect(subscription).toMatchObject({ paymentMethodLabel: null, paymentMethodExpiresAt: null });
+        expect(await billing.renewAccount(u.accountId, new Date(subscription.currentPeriodEnd))).toBe('FAILED');
+        expect(charge).not.toHaveBeenCalled();
+      } finally { charge.mockRestore(); }
+    });
+
+    it.each(['succeed','fail'] as const)('yenileme devam ederken iptal kaybolmaz ve dönem değişikliği bekler (%s)', async outcome => {
+      const u = await subscribed();
+      await db.query(`UPDATE subscriptions SET current_period_start=now() - interval '31 days',
+        current_period_end=now() - interval '1 hour' WHERE account_id=$1`, [u.accountId]);
+      const send = payments.chargeSaved.bind(payments);
+      payments.nextOutcomes.push(outcome);
+      const charge = jest.spyOn(payments, 'chargeSaved').mockImplementationOnce(async (method, req) => {
+        await api(u).post('/billing/period').send({ period: 'YEARLY' }).expect(409);
+        await api(u).post('/billing/modules').send({ modules: [] }).expect(409);
+        await api(u).post('/billing/cancel').expect(200);
+        return send(method, req);
+      });
+      try {
+        expect(await billing.renewAccount(u.accountId)).toBe(outcome === 'succeed' ? 'RENEWED' : 'FAILED');
+        const state = (await api(u).get('/billing').expect(200)).body;
+        expect(state.subscription).toMatchObject({ status:'CANCELED', cancelAtPeriodEnd:true });
+        expect(state.account.accessEndsAt).toBe(state.subscription.currentPeriodEnd);
+        expect(await billing.renewAccount(u.accountId, new Date(state.subscription.currentPeriodEnd))).toBe('SKIPPED');
+        expect(charge).toHaveBeenCalledTimes(1);
+      } finally { charge.mockRestore(); }
+    });
+
+    it.each(['suspended','closing'])('geciken ödeme bildirimi askıyı veya hesap kapatma talebini kaldırmaz (%s)', async state => {
+      const u = await signup(app);
+      await endTrial(u);
+      await api(u).put('/billing/profile').send({ ...PROFILE, taxId: uniqueVkn() }).expect(200);
+      payments.nextOutcomes.push('redirect');
+      const page = await api(u).post('/billing/checkout').send({ branches: 1, period: 'MONTHLY' }).expect(200);
+      const providerRef = new URL(page.body.redirectUrl).searchParams.get('test_odeme')!;
+      if (state === 'suspended') await db.query("UPDATE accounts SET status='SUSPENDED' WHERE id=$1", [u.accountId]);
+      else await db.query(`UPDATE accounts SET closure_requested_at=now(), deletion_scheduled_for=now() + interval '30 days' WHERE id=$1`, [u.accountId]);
+      await request(server()).post('/billing/webhooks/fake').set('x-fake-signature', 'test-bildirim-sirri')
+        .send({accountId:u.accountId,providerRef,ok:true}).expect(200);
+      const result = (await db.query(`SELECT a.status AS account_status, s.status AS sub_status, s.cancel_at_period_end, s.current_period_end
+        FROM accounts a JOIN subscriptions s ON s.account_id=a.id WHERE a.id=$1`, [u.accountId])).rows[0];
+      if (state === 'suspended') expect(result.account_status).toBe('SUSPENDED');
+      else expect(result).toMatchObject({sub_status:'CANCELED',cancel_at_period_end:true});
+      expect(await billing.renewAccount(u.accountId, result.current_period_end)).toBe('SKIPPED');
+    });
+
     it('kart doğrulama tutarı çekilir, kart değişir, tutar iade edilir; faturası kesilmez', async () => {
       const u = await subscribed();
       const before = (await api(u).get('/billing').expect(200)).body.subscription.paymentMethodLabel;

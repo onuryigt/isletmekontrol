@@ -72,7 +72,7 @@ describe('POS-5 ödeme raporları', () => {
     paidTicket = (await cmd(W(), paidTicket, { type: 'PAY', mode: 'FULL', paymentMethodId: cash.id })).ticket;
     // 2) Kartla ödeme + 50 TL bahşiş (garson).
     cardTicket = await ticketWith(W(), [[kebapId, 1], [cayId, 1]]);
-    cardTicket = (await cmd(W(), cardTicket, { type: 'PAY', mode: 'FULL', paymentMethodId: card.id, tip: 5_000 })).ticket;
+    cardTicket = (await cmd(W(), cardTicket, { type: 'PAY', mode: 'FULL', paymentMethodId: card.id, amount: cardTicket.total, externalCardConfirmed: true, tip: 5_000 })).ticket;
     // 3) Müdür: nakit kısmi + silinen ödeme, sonra kalan.
     let t3 = await ticketWith(M(), [[cayId, 3]]);
     t3 = (await cmd(M(), t3, { type: 'PAY', mode: 'AMOUNT', amount: 2_000, paymentMethodId: cash.id })).ticket;
