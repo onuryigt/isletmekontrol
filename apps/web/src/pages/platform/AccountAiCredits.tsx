@@ -13,12 +13,87 @@ interface Wallet {
   reserved: number;
   period: string;
   grants: { amount: number; createdAt: string }[];
-  usage: { feature: string; model: string; credits: number; operations: number }[];
+  usage: Usage[];
+}
+
+interface Usage {
+  feature: string;
+  model: string;
+  credits: number;
+  operations: number;
+  branchId?: string | null;
+  branchName?: string | null;
+  provider?: string | null;
+  providerName?: string | null;
+  providerRevision?: number | null;
 }
 
 interface Pending { requestId: string; amount: number }
 const featureLabel = new Map([['guide', 'Kurulum rehberi'], ['extract', 'Menü okuma'], ['style', 'Ürün görselleri']]);
 const format = (count: number) => count.toLocaleString('tr-TR');
+
+const builtins = new Map([['openai', 'OpenAI'], ['claude', 'Claude'], ['gemini', 'Gemini']]);
+const branchKey = (row: Usage) => row.branchId || 'unknown';
+// Slots can be reconfigured. Group by the saved name as well as the slot, never the current catalog.
+const providerKey = (row: Usage) => JSON.stringify([row.provider, row.providerName]);
+
+function UsageReport({ rows }: { rows: Usage[] }) {
+  const [branch, setBranch] = useState('');
+  const [provider, setProvider] = useState('');
+  const [limit, setLimit] = useState(10);
+  // A branch may have traded under different names during one billing period.
+  const aliases = new Map<string, Set<string>>();
+  const owners = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const id = branchKey(row);
+    const name = row.branchName || 'Şube bilgisi yok';
+    if (!aliases.has(id)) aliases.set(id, new Set());
+    if (!owners.has(name)) owners.set(name, new Set());
+    aliases.get(id)!.add(name);
+    owners.get(name)!.add(id);
+  }
+  const branchLabel = (id: string, name: string) =>
+    (owners.get(name)?.size ?? 0) > 1 && id !== 'unknown' ? name + ' · ' + id.slice(-8) : name;
+  const branches = new Map([...aliases].map(([id, names]) => [id, [...names].map(name => branchLabel(id, name)).join(' / ')]));
+  const providers = new Map(rows.map(row => [providerKey(row),
+    row.providerName || builtins.get(row.provider ?? '') || 'Sağlayıcı bilgisi yok']));
+  const filtered = rows.filter(row => (!branch || branchKey(row) === branch) && (!provider || providerKey(row) === provider));
+  const credits = filtered.reduce((sum, row) => sum + row.credits, 0);
+  const operations = filtered.reduce((sum, row) => sum + row.operations, 0);
+  const select = (items: Map<string, string>, label: string, all: string, value: string, change: (v: string) => void) =>
+    items.size > 1 && <TextField select size="small" label={label} value={value}
+      onChange={e => { change(e.target.value); setLimit(10); }} sx={{ minWidth: 0, flex: '1 1 150px' }}
+      slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
+      <option value="">{all}</option>
+      {[...items].sort((a, b) => a[1].localeCompare(b[1], 'tr')).map(([id, name]) =>
+        <option key={id} value={id}>{name}</option>)}
+    </TextField>;
+
+  return <Stack spacing={1.25} sx={{ minWidth: 0 }}>
+    <Typography component="h3" fontWeight={700}>Kurulum asistanı kullanımı</Typography>
+    {!rows.length ? <Typography variant="body2">Kullanım kaydı yok.</Typography> : <>
+      {(branches.size > 1 || providers.size > 1) && <Stack direction="row" flexWrap="wrap" gap={1.5}>
+        {select(branches, 'Kullanım şubesi', 'Tüm şubeler', branch, setBranch)}
+        {select(providers, 'Kullanım sağlayıcısı', 'Tüm sağlayıcılar', provider, setProvider)}
+      </Stack>}
+      <Typography variant="body2" role="status" fontWeight={600}>
+        {branch || provider ? 'Seçilen kayıtlar' : 'Dönem toplamı'} · {format(credits)} kredi · {format(operations)} işlem
+      </Typography>
+      {!filtered.length && <Typography variant="body2">Bu seçim için kullanım kaydı yok.</Typography>}
+      {filtered.slice(0, limit).map(row => (
+        <Box key={JSON.stringify([branchKey(row), row.branchName, providerKey(row), row.providerRevision, row.feature, row.model])}
+          sx={{ pt: 1, borderTop: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
+          <Typography variant="body2" fontWeight={600}>{branchLabel(branchKey(row), row.branchName || 'Şube bilgisi yok')} · {providers.get(providerKey(row))}
+            {row.providerRevision != null && ' · Ayar sürümü ' + row.providerRevision}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">{featureLabel.get(row.feature) ?? row.feature} · {row.model}</Typography>
+          <Typography variant="body2">{format(row.operations)} işlem · {format(row.credits)} kredi</Typography>
+        </Box>
+      ))}
+      {limit < filtered.length && <Button onClick={() => setLimit(limit + 10)}>Daha fazla göster</Button>}
+    </>}
+  </Stack>;
+}
 
 function readPending(key: string): Pending | null {
   try {
@@ -103,17 +178,8 @@ export function AccountAiCredits({ accountId, accountName }: { accountId: string
             </Box>
           ))}
         </Box>}
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(2,minmax(0,1fr))' } }}>
-          <Stack spacing={1}>
-            <Typography component="h3" fontWeight={700}>Kurulum asistanı kullanımı</Typography>
-            {!wallet.usage.length && <Typography variant="body2">Kullanım kaydı yok.</Typography>}
-            {wallet.usage.map((row, index) => (
-              <Typography variant="body2" key={index} sx={{ overflowWrap: 'anywhere' }}>
-                {featureLabel.get(row.feature) ?? row.feature} · {row.model}<br />
-                {format(row.operations)} işlem · {format(row.credits)} kredi
-              </Typography>
-            ))}
-          </Stack>
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,2fr) minmax(0,1fr)' } }}>
+          <UsageReport key={accountId + wallet.period} rows={wallet.usage} />
           <Stack spacing={1} sx={{ maxHeight: 200, overflowY: 'auto' }}>
             <Typography component="h3" fontWeight={700}>Son kredi eklemeleri</Typography>
             {!wallet.grants.length && <Typography variant="body2">Kredi ekleme kaydı yok.</Typography>}

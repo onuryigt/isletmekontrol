@@ -553,6 +553,49 @@ describe('hesap bazında yapay zekâ kredisi', () => {
     expect(screen.queryByText('Kredi ekle')).toBeNull();
   });
 
+  it('aynı modelin farklı şube ve sağlayıcılardaki kullanımını ayırır, yalnızca listelenen kapsamı toplar', async () => {
+    const model = { ...wallet.usage[0], model: 'vendor/menu:v1', provider: 'custom1' };
+    const usage = [
+      { ...model, branchId: 'a', branchName: 'Moda', providerName: 'Eski servis', providerRevision: 1 },
+      { ...model, branchId: 'b', branchName: 'Balat', providerName: 'Yeni servis', providerRevision: 2, credits: 10, operations: 2 },
+      { ...model, branchId: 'a', branchName: 'Moda', providerName: 'Yeni servis', providerRevision: 2, credits: 15, operations: 3 },
+      ...wallet.usage,
+    ];
+    show('ADMIN', wallet, { ...wallet, usage });
+    const actor = userEvent.setup();
+    await actor.click(await screen.findByText('Bakiye ve kullanımı göster'));
+    expect(await screen.findByText('Dönem toplamı · 75 kredi · 15 işlem')).toBeVisible();
+    expect(screen.getByText('Şube bilgisi yok · Sağlayıcı bilgisi yok')).toBeVisible();
+    expect(screen.getByText('Moda · Eski servis · Ayar sürümü 1')).toBeVisible();
+    const branch = screen.getByLabelText('Kullanım şubesi');
+    const service = screen.getByLabelText('Kullanım sağlayıcısı');
+    await actor.selectOptions(branch, 'Moda');
+    expect(screen.getByText('Seçilen kayıtlar · 40 kredi · 8 işlem')).toBeVisible();
+    await actor.selectOptions(service, 'Eski servis');
+    expect(screen.getByText('Seçilen kayıtlar · 25 kredi · 5 işlem')).toBeVisible();
+    expect(screen.getAllByText('Kurulum rehberi · vendor/menu:v1')).toHaveLength(1);
+    await actor.selectOptions(branch, 'Balat');
+    expect(screen.getByText('Bu seçim için kullanım kaydı yok.')).toBeVisible();
+    await actor.selectOptions(service, 'Tüm sağlayıcılar');
+    expect(screen.getByText('Seçilen kayıtlar · 10 kredi · 2 işlem')).toBeVisible();
+  });
+
+  it('adı değişen şubenin iki kayıt adını da korur ve aynı şube kimliği altında toplar', async () => {
+    const item = { ...wallet.usage[0], provider: 'openai', branchId: 'a' };
+    const usage = [
+      { ...item, branchName: 'Rıhtım' }, { ...item, branchName: 'İskele' },
+      { ...item, branchId: 'b', branchName: 'Sahil' },
+    ];
+    show('ADMIN', wallet, { ...wallet, usage });
+    const actor = userEvent.setup();
+    await actor.click(await screen.findByText('Bakiye ve kullanımı göster'));
+    await actor.selectOptions(await screen.findByLabelText('Kullanım şubesi'), 'a');
+    expect(screen.getByText('Rıhtım · OpenAI')).toBeVisible();
+    expect(screen.getByText('İskele · OpenAI')).toBeVisible();
+    expect(screen.queryByText('Sahil · OpenAI')).toBeNull();
+    expect(screen.getByText('Seçilen kayıtlar · 50 kredi · 10 işlem')).toBeVisible();
+  });
+
   it('gerekçeli onay ister ve kesilen yanıt sonrası aynı işlem numarasını kullanır', async () => {
     const actor = userEvent.setup();
     let attempt = 0;

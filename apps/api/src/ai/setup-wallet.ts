@@ -1,4 +1,4 @@
-import { modelCode } from '../platform/ai-model';
+import { modelCode, type AiProvider } from '../platform/ai-model';
 import type { NotificationsService } from '../notifications/notifications.service';
 import { warnIfLow } from './credit-alert';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
@@ -10,6 +10,7 @@ import { creditPeriod } from './credits';
 type Member = { accountId: string; membershipId: string };
 type SetupRequest = {
   requestId: string; branchId: string; credits: number; model: string;
+  origin?: { provider: AiProvider | 'practice'; name: string; revision?: number };
   feature: 'guide' | 'extract' | 'style';
 };
 
@@ -53,7 +54,7 @@ export async function reserveSetup(tx: Tx, access: Member, monthlyCredits: numbe
   const [duplicate] = await tx.$queryRaw<{ present: boolean }[]>`
     SELECT true AS present FROM ai_setup_holds WHERE account_id=${accountId}::uuid AND request_id=${requestId}::uuid`;
   if (duplicate) throw new ConflictException('Bu istek daha önce işlendi. Yeni işlem için yeni bir kimlik kullanın.');
-  const branch = await tx.branch.findFirst({ where: { id: branchId, accountId, archivedAt: null, business: { archivedAt: null } }, select: { id: true } });
+  const branch = await tx.branch.findFirst({ where: { id: branchId, accountId, archivedAt: null, business: { archivedAt: null } }, select: { id: true, name: true } });
   const member = await tx.membership.findFirst({ where: { id: membershipId, accountId, status: 'ACTIVE' }, select: { id: true } });
   if (!branch || !member) throw new NotFoundException('Şube veya üyelik bulunamadı.');
   const wallet = await setupBalance(tx, access, monthlyCredits, now);
@@ -61,9 +62,11 @@ export async function reserveSetup(tx: Tx, access: Member, monthlyCredits: numbe
   if (wallet.memberRemaining !== null && credits > wallet.memberRemaining) memberLimit();
   const expires = new Date(now.getTime() + 10 * 60_000);
   await tx.$executeRaw`
-    INSERT INTO ai_setup_holds (account_id, request_id, membership_id, branch_id, model, feature, credits, period, created_at, expires_at)
+    INSERT INTO ai_setup_holds (account_id, request_id, membership_id, branch_id, model, feature, credits, period, created_at, expires_at,
+      branch_name, provider, provider_name, provider_revision)
     VALUES (${accountId}::uuid, ${requestId}::uuid, ${membershipId}::uuid, ${branchId}::uuid, ${model}, ${feature},
-            ${credits}, ${wallet.period}, ${now}, ${expires})`;
+            ${credits}, ${wallet.period}, ${now}, ${expires}, ${branch.name}, ${request.origin?.provider ?? null},
+            ${request.origin?.name ?? null}, ${request.origin?.revision ?? null})`;
 }
 
 export async function finishSetup(tx: Tx, access: Member, requestId: string, success: boolean, notifications: NotificationsService, clock?: Date) {

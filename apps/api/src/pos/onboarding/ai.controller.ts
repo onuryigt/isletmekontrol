@@ -14,7 +14,7 @@ import { BILLING_PRICING } from '../../billing/branch-limit';
 import type { PricingConfig } from '../../billing/pricing';
 import { aiAccessReason } from './ai-access';
 import { PrismaService, type Tx } from '../../db/prisma.service';
-import { textModelCode } from '../../platform/ai-model';
+import { textModelCode, isCustom } from '../../platform/ai-model';
 import { platformAiConnection, platformAiKey, platformAiOffers, type AiProvider } from '../../platform/ai-settings.controller';
 import { adminScope } from '../delivery/settings';
 import { isPracticeAi, practiceMenu, extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
@@ -84,7 +84,7 @@ export class OnboardingAiController {
       if (feature === 'style' && provider !== 'openai') throw new BadRequestException('Görsel modeli desteklenmiyor.');
       if (offer.providerRevision !== dto.providerRevision || (provider.startsWith('custom') && !offer.providerRevision))
         throw new ConflictException('Sağlayıcı ayarları değişti. Modeli yeniden kontrol edip onaylayın.');
-      const custom = provider.startsWith('custom');
+      const custom = isCustom(provider);
       const route = !demo && custom ? await platformAiConnection(tx,branchId,provider) : undefined;
       const key = demo ? null : custom ? route?.key : await platformAiKey(tx, branchId, provider);
       if (!demo && !key) throw new ServiceUnavailableException('Seçilen yapay zekâ sağlayıcısı etkin değil.');
@@ -93,7 +93,12 @@ export class OnboardingAiController {
       const bucket = 'onboarding:' + access.accountId + ':' + branchId + ':' + feature;
       const quota = this.limits.hit(bucket, { extract: 12, style: 30, guide: 20 }[feature], 3600000);
       if (!quota.allowed) throw new HttpException({ message: 'Şubenin saatlik işlem sınırına ulaşıldı.', retryAfterSec: quota.retryAfterSec }, 429);
-      await reserveSetup(tx, access, this.pricing.aiMonthlyCredits, { branchId, requestId, feature, model: dto.model, credits });
+      const name = custom ? offer.providerName : {openai:'OpenAI',claude:'Claude',gemini:'Gemini'}[provider];
+      if (!name) throw new ConflictException('Sağlayıcı adı eksik. Ayarları yeniden kontrol edin.');
+      await reserveSetup(tx, access, this.pricing.aiMonthlyCredits, {
+        branchId, requestId, feature, model: dto.model, credits,
+        origin: demo ? {provider:'practice',name:'Yerel deneme'} : {provider,name,revision:offer.providerRevision},
+      });
       return key ? {key,provider,baseUrl:route?.baseUrl} : null;
     });
     // Commit the hold before external work. A settlement failure cannot safely be treated as a provider failure.

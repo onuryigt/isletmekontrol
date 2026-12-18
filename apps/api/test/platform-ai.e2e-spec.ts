@@ -203,6 +203,15 @@ describe('Kurulum asistanı erişimi', () => {
     expect(before.models).toHaveLength(1);
     expect(before.models[0]).toMatchObject({...model,providerName:second.name,providerRevision:revision});
     for(const hidden of [first.baseUrl,second.baseUrl,key,other]) expect(JSON.stringify(before)).not.toContain(hidden);
+    const usage=async(accountId:string)=>{
+      const result=await api.get('/platform/accounts/'+accountId+'/ai-credits').expect(200);
+      for(const hidden of [first.baseUrl,second.baseUrl,key,other]) expect(result.text).not.toContain(hidden);
+      return result.body.usage;
+    };
+    const charged={branchId:a.branchId,branchName:'Merkez',feature:model.feature,model:model.id,
+      credits:model.credits,operations:1};
+    const original={...charged,provider:second.id,providerName:second.name,providerRevision:revision};
+    const switched={...charged,provider:first.id,providerName:first.name,providerRevision:revision+1};
     const call=jest.spyOn(compatible,'compatibleRequest').mockResolvedValue({status:200,data:null});
     try{
       const test={revision,provider:second.id,model:model.id};
@@ -218,27 +227,43 @@ describe('Kurulum asistanı erişimi', () => {
       const guide=(dto:object)=>a.api.post(path+'/guide').send(dto);
       await guide({...body,providerRevision:state.revision}).expect(409);
       expect(call).toHaveBeenCalledTimes(1);
-      let held=0;
+      let held=0, during:unknown;
+      const success={status:200,data:{choices:[{finish_reason:'stop',message:{role:'assistant',content:'{"steps":["catalog"]}'}}]}};
       call.mockImplementationOnce(async()=>{
         held=(await wallet()).reserved;
-        return {status:200,data:{choices:[{finish_reason:'stop',message:{role:'assistant',content:'{"steps":["catalog"]}'}}]}};
+        during=await usage(a.accountId);
+        return success;
       });
       const answer=await guide(body).expect(200);
       expect(answer.body.steps).toEqual(['catalog']);
       expect(held).toBe(model.credits);
+      expect(during).toEqual([]);
       expect(call).toHaveBeenLastCalledWith(second.baseUrl,other,'/chat/completions',expect.objectContaining({model:model.id}));
       await guide(body).expect(409);
       expect(call).toHaveBeenCalledTimes(2);
       await guide({...body,requestId:randomUUID()}).expect(502);
       expect(call).toHaveBeenCalledTimes(3);
       expect(await wallet()).toMatchObject({reserved:0,balance:before.balance-model.credits});
+      expect(await usage(a.accountId)).toMatchObject([original]);
+      // Same model and price under another connection must not rewrite past charges.
+      const rerouted=await api.put().send({...config,revision,providers:[...builtins,first,second],
+        models:[...state.models,{...model,provider:first.id}]}).expect(200);
+      expect(rerouted.body.revision).toBe(switched.providerRevision);
+      call.mockResolvedValueOnce(success);
+      await guide({...body,requestId:randomUUID(),providerRevision:switched.providerRevision}).expect(200);
+      expect(call).toHaveBeenLastCalledWith(first.baseUrl,key,'/chat/completions',expect.objectContaining({model:model.id}));
+      expect(await usage(b.accountId)).toEqual([]);
+      await pf(b.owner).get('/platform/accounts/'+a.accountId+'/ai-credits').expect(403);
     }finally{call.mockRestore()}
-    const cleared=await api.put().send({...remove,models:state.models}).expect(200);
+    const cleared=await api.put().send({...remove,revision:switched.providerRevision,models:state.models}).expect(200);
     expect(cleared.body.providers).toHaveLength(3);
     await api.put().send({...config,revision:cleared.body.revision}).expect(200);
     const deleted=await api.del().expect(200);
     expect(deleted.body.providers).toHaveLength(3);
     expect(deleted.body.models).not.toContainEqual(expect.objectContaining({provider:second.id}));
     expect((await wallet()).models).toEqual([]);
+    const history=await usage(a.accountId);
+    expect(history).toHaveLength(2);
+    expect(history).toEqual(expect.arrayContaining([expect.objectContaining(original),expect.objectContaining(switched)]));
   });
 });

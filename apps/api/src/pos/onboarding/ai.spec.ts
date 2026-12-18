@@ -312,6 +312,7 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     await api.extract(access, id, request);
     expect(reserveSetup).toHaveBeenCalledWith(expect.anything(), access, 100, {
       feature: 'extract', branchId: id, requestId: request.requestId, model: request.model, credits: 20,
+      origin: {provider:'openai',name:'OpenAI'},
     });
     expect(JSON.parse(mock.mock.calls[0][1].body).model).toBe('gpt-4.1');
     expect(finishSetup).toHaveBeenCalledWith(expect.anything(), access, request.requestId, true, notifications);

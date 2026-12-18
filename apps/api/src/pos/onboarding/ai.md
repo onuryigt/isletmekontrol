@@ -49,3 +49,9 @@ Rehber sunucudaki güncel kurulum listesinden yalnızca izinli kontrol kodların
 Her işlemden önce işletmenin aktarım iznini doğrulayın. Onaylı menü metni, görsel ve ürün adı ilgili işleme göre seçilen sağlayıcıya gönderilir. Kişisel veri, konum içeren fotoğraf üstverisi, hesap bilgisi ve sır göndermeyin. Görselleri göndermeden önce üstverisiz olarak yeniden kaydedin. OpenAI Responses saklama seçeneği kapalıdır. Sağlayıcının veri işleme ve saklama koşullarını ayrıca inceleyin. İstek gövdelerini vekil sunucu kayıtlarına dahil etmeyin. Testler sağlayıcı ve veritabanını taklit eder.
 
 [Responses](https://platform.openai.com/docs/api-reference/responses/create) · [Görsel düzenleme](https://platform.openai.com/docs/api-reference/images/createEdit)
+
+## Dönem kullanımını inceleme
+
+Firma panelinde ilgili hesabın yapay zekâ kredilerini açın. Kurulum asistanı kullanımı bölümünde şube ve sağlayıcı seçerek işlem adedini ve kesinleşen kredi toplamını inceleyin. Bekleyen ve başarısız istekler bu toplama katılmaz. Tutarlar uygulama içi kredi cinsindendir. Sağlayıcıdan gelen para birimli faturalar ayrıca mutabakat gerektirir.
+
+Yeni işlemlerde kredi ayrılırken şube ve sağlayıcı adları ile özel bağlantının ayar sürümü kaydedilir. Bağlantı silinse veya değişse bile geçmiş satırlar korunur. Eski kayıtlarda bulunmayan adlar için bugünkü ayarlar üzerinden tahmin yapılmaz. Bağlantı adresleri, API anahtarları ve gönderilen içerik kullanım raporunda saklanmaz.

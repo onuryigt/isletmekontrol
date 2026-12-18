@@ -390,10 +390,16 @@ export class PlatformAiController {
       const wallet=active?await setupBalance(tx,{accountId},monthlyCredits):{balance:0,reserved:0,period:creditPeriod(new Date())};
       const grants=await tx.aiCreditEntry.findMany({where:{accountId,kind:'ADJUSTMENT',amount:{gt:0}},
         orderBy:{createdAt:'desc'},take:15,select:{amount:true,createdAt:true}});
-      const usage=await tx.$queryRaw<{feature:string;model:string;credits:number;operations:number}[]>`
-        SELECT feature,model,SUM(credits)::float8 AS credits,count(*)::int AS operations
+      const usage=await tx.$queryRaw<{
+        branchId:string;branchName:string|null;provider:string|null;providerName:string|null;providerRevision:number|null;
+        feature:string;model:string;credits:number;operations:number
+      }[]>`
+        SELECT branch_id AS "branchId",branch_name AS "branchName",provider,
+          provider_name AS "providerName",provider_revision AS "providerRevision",
+          feature,model,SUM(credits)::float8 AS credits,count(*)::int AS operations
         FROM ai_setup_holds WHERE account_id=${accountId}::uuid AND period=${wallet.period} AND state='charged'
-        GROUP BY feature,model ORDER BY credits DESC`;
+        GROUP BY branch_id,branch_name,provider,provider_name,provider_revision,feature,model
+        ORDER BY credits DESC,branch_id,feature,model,provider,provider_revision,branch_name,provider_name`;
       return {active,monthlyCredits,balance:wallet.balance,period:wallet.period,reserved:wallet.reserved,usage,grants};
     });
   }
