@@ -53,12 +53,12 @@ export class PosLabelsService {
           name: m.name, price: m.price, barcode: m.barcode, code: m.code, saleUnit: m.saleUnit,
           unitPrice: m.saleUnit === 'KG' ? m.price : null, printedAt: new Date().toISOString(), timezone, currency,
         }, { columns: printer.columns });
+        doc.document.labelBatch = { businessId, menuItemId: m.id, price: m.price, copies: item.copies ?? 1 };
         for (let n = item.copies ?? 1; n > 0; n -= 9) {
           const job = await this.queue.enqueue(tx, {
             ...doc, accountId: access.accountId, branchId, printerId: printer.id, kind: 'LABEL', copies: Math.min(9, n),
             dedupeKey: ['label', branchId, input.clientRequestId, index, n].join(':'), createdByName: by,
           });
-          if (!job.duplicate && n <= 9) await tx.posLabelPrint.create({ data: { ...scope, menuItemId: m.id, price: m.price, printedByName: by } });
           jobs.push(job);
         }
       }
@@ -113,15 +113,17 @@ export class PosLabelsService {
         for (let i = 0; i < (it.copies ?? 1); i++) labels.push({ name: m.name, price: m.price, saleUnit: m.saleUnit, barcode: m.barcode, code: m.code });
       }
       const by = await actorName(tx, access);
-      await tx.posLabelPrint.createMany({ data: ids.map((id) => ({ accountId: access.accountId, businessId: sc.businessId, branchId: sc.branchId, menuItemId: id, price: byId.get(id)!.price, printedByName: by })) });
+      const history = ids.map(id => ({ accountId: access.accountId, businessId: sc.businessId, branchId: sc.branchId, menuItemId: id, price: byId.get(id)!.price, printedByName: by }));
       // Son kullanılan ölçü işletmede hatırlanır.
       if (values.labelSize !== size) {
         const stored = diffFromDefaults({ ...values, labelSize: size }) as Prisma.InputJsonValue;
         await tx.posPrintSettings.upsert({ where: { businessId: sc.businessId }, create: { accountId: access.accountId, businessId: sc.businessId, settings: stored }, update: { settings: stored } });
       }
-      return { labels, size };
+      return { labels, size, history };
     });
     const body = await labelsPdf(prepared.labels, prepared.size, { ...DEFAULT_LABEL_FIELDS, ...(input.fields ?? {}) });
+    // PDF oluşturma hatasında değişen fiyatlar listeden düşmemeli.
+    await this.db.run(access, tx => tx.posLabelPrint.createMany({ data: prepared.history }));
     return { body, size: prepared.size, count: prepared.labels.length, pages: pageCount(prepared.size, prepared.labels.length), filename: `etiketler-${prepared.size.toLowerCase()}.pdf` };
   }
 

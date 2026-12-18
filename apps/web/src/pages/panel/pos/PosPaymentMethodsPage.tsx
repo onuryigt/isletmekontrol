@@ -68,7 +68,7 @@ export function defaultFlags(kind: string): MethodFlags {
   const special = kind === 'ACCOUNT' || kind === 'LOYALTY' || kind === 'UNPAID' || kind === 'STAFF_POINTS';
   return {
     terminalType: kind === 'CASH' ? 'CASH' : kind === 'CARD' ? 'CARD' : kind === 'MOBILE' ? 'MOBILE' : 'NONE',
-    printReceipt: kind === 'CARD',
+    printReceipt: true,
     openDrawer: kind === 'CASH',
     showChangeCalculator: kind === 'CASH',
     allowCloseWithoutIntegration: true,
@@ -90,7 +90,8 @@ function FlagBadges({ m }: { m: MethodRow }) {
   if (key === 'F7') badges.push({ key: 'k', label: 'F7 ödeme ekranına ayrıldı', status: 'behind' });
   else if (key) badges.push({ key: 'k', label: m.shortcutKey ? `Kısayol ${key}` : `Tuş ${key}`, status: 'info' });
   if (m.fastPayment) badges.push({ key: 'f', label: 'Hızlı ödeme', status: 'ontrack' });
-  if (m.printReceipt) badges.push({ key: 'p', label: 'Fiş', status: 'ontrack' });
+  if (m.receiptConfigured === false) badges.push({ key: 'p', label: 'Fiş: genel ayar', status: 'info' });
+  else if (m.printReceipt) badges.push({ key: 'p', label: 'Fiş', status: 'ontrack' });
   if (m.openDrawer) badges.push({ key: 'd', label: 'Çekmece', status: 'ontrack' });
   if (m.showChangeCalculator) badges.push({ key: 'c', label: 'Para üstü', status: 'ontrack' });
   if (m.allowTip) badges.push({ key: 'tip', label: 'Bahşiş', status: 'ontrack' });
@@ -263,7 +264,7 @@ function flagsOf(m: MethodRow): MethodFlags {
   const key = m.shortcutKey ?? m.shortcut;
   return {
     terminalType: m.terminalType ?? 'NONE',
-    printReceipt: !!m.printReceipt,
+    printReceipt: m.receiptConfigured === false || !!m.printReceipt,
     openDrawer: !!m.openDrawer,
     showChangeCalculator: !!m.showChangeCalculator,
     allowCloseWithoutIntegration: m.allowCloseWithoutIntegration !== false,
@@ -297,8 +298,11 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
     e.preventDefault();
     if (keyOwner || !name.trim()) return;
     const changed = flags.shortcutKey !== (method?.shortcutKey ?? method?.shortcut ?? null);
+    const { printReceipt, ...otherFlags } = flags;
+    const initialPrint = method ? flagsOf(method).printReceipt : true;
     save.mutate({
-      kind, name: name.trim(), closingLineId: lineId || null, ...flags,
+      kind, name: name.trim(), closingLineId: lineId || null, ...otherFlags,
+      ...(printReceipt !== initialPrint ? { printReceipt } : {}),
       ...(changed ? { shortcut: flags.shortcutKey } : {}),
       provider: mealish ? flags.provider?.trim() || null : null,
     }, { onSuccess: onClose });
@@ -374,7 +378,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
               ))}
             </TextField>
             <Box role="group" aria-label="Ödeme davranışı">
-              <FlagSwitch label="Fiş çıktısı" hint="Ödemeden sonra fiş yazdırılsın." checked={flags.printReceipt} onChange={(v) => setFlag('printReceipt', v)} />
+              <FlagSwitch label="Fiş çıktısı" hint="Yazdırma ayarlarında kapanış baskısı açıksa fiş basılır. Birden fazla yöntemle ödemede en az birinin açık olması yeterlidir. Kısmi ödemeler ayrı fiş üretmez." checked={flags.printReceipt} onChange={(v) => setFlag('printReceipt', v)} />
               <FlagSwitch label="Çekmeceyi aç" hint="Ödemeden sonra para çekmecesi açılsın." checked={flags.openDrawer} onChange={(v) => setFlag('openDrawer', v)} />
               <FlagSwitch
                 label="Para üstü hesaplayıcı"
@@ -423,7 +427,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
               </TextField>
             </Box>
             <Alert severity="info" icon={false}>
-              Fiş çıktısı ve çekmece, cihaz bağlantıları geldiğinde çalışmaya başlar; ayarlarınız şimdiden kaydedilir. Para üstü hesaplayıcı, hızlı ödeme, kısayol ve bahşiş satış ekranında hemen geçerlidir.
+              Fiş için yazıcı ve kapanış kuralı, çekmece için bağlı bir cihaz gerekir. Para üstü hesaplayıcı, hızlı ödeme, kısayol ve bahşiş satış ekranında geçerlidir.
             </Alert>
             <ErrorAlert error={save.error} />
           </Stack>

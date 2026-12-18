@@ -18,7 +18,7 @@ import { audit } from '../audit/audit';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { memberAccesses } from '../notifications/recipients';
+import { warnIfLow } from './credit-alert';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CsvColumn } from '../reports/csv';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
@@ -27,7 +27,7 @@ import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, chargeCredits, ensureMonthlyGrant, FEATURE_LABEL, KIND_LABEL, memberUsage, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
 import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
-import { completionCredits, shouldWarn } from './credits';
+import { completionCredits } from './credits';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, ToolResult } from './tools';
 
@@ -149,29 +149,6 @@ export class AiService {
     return bal;
   }
 
-  /** Harcamadan sonra: bakiye eşiğin altına indiyse ayda bir kez uyarı. */
-  private async warnIfLow(tx: Tx, accountId: string, settings: AiSettingsValue, now: Date) {
-    const bal = await balanceOf(tx, now, settings.warnPercent);
-    if (!shouldWarn(bal, bal.monthly.granted, settings.warnPercent, settings.warnedPeriod, bal.period)) return;
-    await tx.aiSettings.upsert({
-      where: { accountId },
-      create: { accountId, warnedPeriod: bal.period },
-      update: { warnedPeriod: bal.period },
-    });
-    const managers = (await memberAccesses(tx, accountId)).filter((a) => a.has('AI_MANAGE')).map((a) => a.membershipId);
-    await this.notifications.notify(tx, accountId, {
-      kind: bal.exhausted ? 'AI_CREDITS_EXHAUSTED' : 'AI_CREDITS_LOW',
-      title: bal.exhausted ? 'Yapay zekâ kredisi bitti' : 'Yapay zekâ kredisi azaldı',
-      body: bal.exhausted
-        ? 'Bu ayın kredisi bitti. Hazır sorular çalışmaya devam eder; serbest soru ve belge okuma ay başında açılır.'
-        : `Bu ay ${bal.balance} kredi kaldı (aylık ${bal.monthly.granted}). Kişi başı sınırı Yapay zekâ > Ayarlar sayfasından düzenleyebilirsiniz.`,
-      entityType: 'ACCOUNT',
-      entityId: accountId,
-      link: '/panel/yapay-zeka?sekme=kredi',
-      recipients: managers,
-    });
-  }
-
   /**
    * Fatura okuma bu hesapta kullanılabilir mi (55. aşamanın okuyucu durumu
    * için). Kredi bitmişse de kapalı sayılır; neden metni ekranda gösterilir.
@@ -217,7 +194,7 @@ export class AiService {
         now,
         balance: bal.balance,
       });
-      await this.warnIfLow(tx, access.accountId, settings, now);
+      await warnIfLow(tx, access.accountId, now, this.notifications);
       return spent;
     });
     return { result: out.result, credits };
@@ -455,7 +432,7 @@ export class AiService {
         where: { id: conv.id },
         data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, ...(reply.model ? { model: reply.model } : {}) },
       });
-      if (spent > 0) await this.warnIfLow(tx, access.accountId, settings, now);
+      if (spent > 0) await warnIfLow(tx, access.accountId, now, this.notifications);
       const balance = await balanceOf(tx, now, settings.warnPercent);
       return { conversation: { id: conv.id, title: conv.title }, messages: [messageView(userMsg), messageView(answer)], credits: spent, balance };
     });

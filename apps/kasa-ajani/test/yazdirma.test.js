@@ -161,7 +161,7 @@ describe('ESC/POS kodlayıcı', () => {
       ['1d286b0400314132' + '00', '1d286b0300314306', '1d286b0300314531', '1d286b0600315030', '616263', '1d286b0300315130'].join(''),
     );
     assert.equal(ean13Check('869000000001'), '2');
-    assert.equal(hex(barcode('869000000001')), `1d6850` + `1d7702` + `1d4802` + `1d6b430d` + Buffer.from('8690000000012').toString('hex'));
+    assert.equal(hex(barcode('8690000000012')), `1d6850` + `1d7702` + `1d4802` + `1d6b430d` + Buffer.from('8690000000012').toString('hex'));
     assert.equal(hex(barcode('AB-12')), `1d68501d77021d4802` + `1d6b4907` + Buffer.from('{BAB-12').toString('hex'));
   });
 
@@ -834,4 +834,57 @@ it('logo GS v 0 ile ortalı basılır, satırlar ve kopyalar korunur', () => {
     assert.ok(!safe.includes(Buffer.from([29,118,48])));
     assert.ok(safe.includes('TOPLAM'));
   }
+});
+
+it('barkod metni tarandığında ürün kodu değişmez', () => {
+  for (const code of ['869000000001', '8690000000017', '000012345678', 'AB{12']) {
+    const data = Buffer.from('{B' + code.replaceAll('{', '{{'), 'ascii');
+    const bytes = encodeDocument({ lines: [{ kind: 'barcode', value: code }] });
+    assert.ok(bytes.includes(Buffer.concat([Buffer.from([0x1d, 0x6b, 0x49, data.length]), data])));
+  }
+  for (const invalid of ['ŞEKER', 'x'.repeat(41), 'a\nb']) assert.throws(() => barcode(invalid), /Barkod/);
+});
+
+it('terazi bildirimi başarısızsa aynı ölçüm yeniden gönderilir, başarıdan sonra yinelenmez', async () => {
+  const bridge = new Bridge(bridgeConfig('http://localhost', tmp()), { log: () => {} });
+  bridge.connected = true;
+  const weights = [];
+  bridge.api = async (_, path, body) => {
+    assert.equal(path, '/events');
+    weights.push(body.payload.weightKg);
+    if (weights.length === 1) throw new Error('offline');
+  };
+  const stable = { weightKg: 1.25, stable: true };
+  await bridge.scaleEvent(stable);
+  await bridge.scaleEvent(stable);
+  await bridge.scaleEvent(stable);
+  assert.deepEqual(weights, [1.25, 1.25]);
+});
+
+it('eski bağlantıdan dönen terazi yanıtı yeni okumayı engellemez, ara ölçümler elenir', async () => {
+  const bridge = new Bridge(bridgeConfig('http://localhost', tmp()), { log: () => {} });
+  bridge.connected = true;
+  const weights = [];
+  let finish;
+  bridge.api = async (_, __, body) => {
+    weights.push(body.payload.weightKg);
+    if (weights.length === 1) await new Promise(resolve => { finish = resolve; });
+  };
+  const stable = { weightKg: 1.25, stable: true };
+  const first = bridge.scaleEvent(stable);
+  bridge.stream = {};
+  await bridge.scaleEvent({ ...stable, weightKg: 2 });
+  await bridge.scaleEvent(stable);
+  finish();
+  await first;
+  assert.deepEqual(weights, [1.25, 1.25]);
+});
+
+it('terazi teslimi HTTP 200 içinde reddedilirse başarılı sayılmaz', async () => {
+  const bridge = new Bridge(bridgeConfig('http://localhost', tmp()), { log: () => {} });
+  bridge.connected = true;
+  let calls = 0;
+  bridge.api = async () => ({ ok: ++calls > 1 });
+  for (let i = 0; i < 3; i++) await bridge.scaleEvent({ weightKg: 1.25, stable: true });
+  assert.equal(calls, 2);
 });

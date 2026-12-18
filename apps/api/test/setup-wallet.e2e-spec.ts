@@ -1,3 +1,4 @@
+import { NotificationsService } from '../src/notifications/notifications.service';
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { grantExtra, reserveSetup, finishSetup, setupBalance } from '../src/ai/setup-wallet';
@@ -22,12 +23,43 @@ describe('Kurulum kredileri', () => {
     const balance = (now?: Date) => run(tx => setupBalance(tx, access, monthly, now));
     const reserve = (requestId: string, credits: number, now?: Date) => run(tx => reserveSetup(tx, access, monthly,
       { requestId, branchId, credits, model: 'gpt-image-1.5:low', feature: 'style' }, now));
-    const finish = (key: string, success: boolean, now?: Date) => run(tx => finishSetup(tx, access, key, success, now));
+    const finish = (key: string, success: boolean, now?: Date) => run(tx => finishSetup(tx, access, key, success, app.get(NotificationsService), now));
     const extra = (id: string, credits: number) => run(tx => grantExtra(tx, accountId, credits, id));
     const charge = (credits: number) => run(tx => chargeCredits(tx,
       { ...access, credits, feature: 'ASSISTANT', balance: 999, now: new Date() }));
     return { run, access, accountId, branchId, membershipId, balance, reserve, finish, extra, charge };
   }
+
+  it('kurulum kredisi eşiğe inince yöneticiyi ayda bir kez uyarır, ayrılan veya iade edilen kredi bildirim üretmez', async () => {
+    const w = await wallet();
+    const warnings = () => w.run(tx => tx.notification.findMany({
+      where: { accountId: w.accountId, membershipId: w.membershipId, kind: { in: ['AI_CREDITS_LOW', 'AI_CREDITS_EXHAUSTED'] } },
+    }));
+    const canceled = randomUUID(), charged = randomUUID(), next = randomUUID();
+    const first = randomUUID();
+    await w.reserve(canceled, 9);
+    await w.reserve(first, 1);
+    await w.finish(first, true);
+    expect(await warnings()).toHaveLength(0);
+    await w.finish(canceled, false);
+    await w.reserve(charged, 7);
+    expect(await warnings()).toHaveLength(0);
+    await Promise.all([w.finish(charged, true), w.finish(charged, true)]);
+    expect(await warnings()).toMatchObject([{ kind: 'AI_CREDITS_LOW' }]);
+    await w.reserve(next, 2);
+    await w.finish(next, true);
+    expect(await warnings()).toHaveLength(1);
+  });
+
+  it('kurulumda uyarı eşiği sıfırsa kredi bitse bile bildirim göndermez', async () => {
+    const w = await wallet();
+    await w.run(tx => tx.aiSettings.upsert({ where: { accountId: w.accountId },
+      create: { accountId: w.accountId, warnPercent: 0 }, update: { warnPercent: 0 } }));
+    const key = randomUUID();
+    await w.reserve(key, 10);
+    await w.finish(key, true);
+    expect(await w.run(tx => tx.notification.count({ where: { accountId: w.accountId, kind: 'AI_CREDITS_EXHAUSTED' } }))).toBe(0);
+  });
 
   it('iki rezervasyon, başka özellik ve aynı işlemin tekrarları tek bakiyeyi paylaşır', async () => {
     const w = await wallet();

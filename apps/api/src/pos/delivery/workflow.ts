@@ -51,6 +51,20 @@ export function promisedAt(value: string | undefined, tz: string, now: Date) {
   if (at <= now || clock.day !== day || formatHm(clock.minute) !== hm) throw new BadRequestException('Şube saatine göre ileri bir tarih seçin.');
   return at;
 }
+/** Older approved orders have no provenance. Do not infer a promise from the time alone. */
+export function deliveryTimeSource(d: Pick<PosDelivery, 'promisedAt' | 'acceptedAt' | 'timeline'>) {
+  if (!d.promisedAt) return null;
+  if (!d.acceptedAt) return 'CHOSEN';
+  if (Array.isArray(d.timeline)) {
+    for (const step of d.timeline) {
+      if (step && typeof step === 'object' && !Array.isArray(step) && step.action === 'approve') {
+        if (step.timeSource === 'CHOSEN' || step.timeSource === 'ESTIMATED') return step.timeSource;
+      }
+    }
+  }
+  return 'UNKNOWN';
+}
+
 export function timing(d: { createdAt: Date; promisedAt: Date | null; status: string; acceptedAt: Date | null; kitchenDue: Date | null }, now: Date, threshold: number) {
   const group = GROUPS[d.status];
   const scheduled = !!d.promisedAt && (d.kitchenDue ?? d.promisedAt) > now && !['DONE', 'CANCELLED'].includes(group);

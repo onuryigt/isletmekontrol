@@ -167,6 +167,7 @@ export class PosPaymentMethodsService {
           sortOrder: m.sortOrder,
           archived: !!m.archivedAt,
           ...methodFlags(m),
+          receiptConfigured: m.receiptConfigured,
           closingLine: m.closingLine && !m.closingLine.archivedAt ? { id: m.closingLine.id, name: m.closingLine.name, kind: m.closingLine.kind } : null,
         })),
         closingLines: lines.map((l) => ({ id: l.id, name: l.name, kind: l.kind, matchesAll: l.labelMatch.length === 0 })),
@@ -232,7 +233,7 @@ export class PosPaymentMethodsService {
       await this.linkClosingLine(tx, dto.businessId, dto.kind, dto.name, dto.closingLineId);
       const max = await tx.posPaymentMethod.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const m = await tx.posPaymentMethod.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, name: dto.name, closingLineId: dto.closingLineId ?? null, ...defaultFlags(dto.kind), ...flagData(dto), sortOrder: (max._max.sortOrder ?? -1) + 1 },
+        data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, name: dto.name, closingLineId: dto.closingLineId ?? null, ...defaultFlags(dto.kind), ...flagData(dto), receiptConfigured: typeof dto.printReceipt === 'boolean', sortOrder: (max._max.sortOrder ?? -1) + 1 },
       });
       await audit(tx, access, { action: 'pos.payment_method_created', entityType: 'PosPaymentMethod', entityId: m.id, meta: { kind: m.kind, name: m.name } });
       return { ...m, shortcutKey: m.shortcut };
@@ -267,6 +268,7 @@ export class PosPaymentMethodsService {
           name,
           closingLineId: lineId ?? null,
           ...flagData(dto),
+          ...(typeof dto.printReceipt === 'boolean' ? { receiptConfigured: true } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (m.archivedAt ?? new Date()) : null } : {}),
         },
       });

@@ -49,6 +49,7 @@ const TICKET_SELECT = {
   status: true,
   tableId: true,
   orderType: true,
+  channel: true,
   callNumber: true,
   waiterName: true,
   guestCount: true,
@@ -159,8 +160,14 @@ export class PosKitchenService implements OnModuleInit {
     return { tx, ctx, now: new Date(), ticket, values, rules, opKey: opKey ?? randomUUID(), prints: [], orders: new Set(), stations: new Set(), reasons: new Set() };
   }
 
+  // Phone and marketplace pickup tickets share TAKEAWAY with counter sales.
+  // Preserve QUICK for a walk-in or QR kiosk and use PICKUP for kitchen routing and KDS snapshots.
+  private kitchenType(t: TicketHead) {
+    return t.orderType === 'TAKEAWAY' && t.channel && t.channel !== 'QR_ORDER' ? 'PICKUP' : t.orderType;
+  }
+
   private channel(env: Env): PrintChannel {
-    return channelOf(env.ticket.orderType, !!env.ticket.tableId);
+    return channelOf(this.kitchenType(env.ticket), !!env.ticket.tableId);
   }
 
   /** Hızlı satışta mutfak ayarı kapalıysa kalemler mutfağa gitmez (KDS ve numaratör de). */
@@ -228,7 +235,7 @@ export class PosKitchenService implements OnModuleInit {
       ticketId: t.id,
       ticketNumber: t.number,
       tableName: t.table?.name ?? null,
-      orderType: t.orderType,
+      orderType: this.kitchenType(t),
       callNumber: t.callNumber,
       waiterName: t.waiterName,
       guestCount: t.guestCount,
@@ -411,7 +418,11 @@ export class PosKitchenService implements OnModuleInit {
    */
   private async reconcile(env: Env, restoredLineId?: string) {
     const { tx, now } = env;
-    const lines = await tx.posTicketLine.findMany({ where: { ticketId: env.ticket.id, sentAt: { not: null } } });
+    // Older UPDATE_LINE calls could rebind a live kitchen card to a replacement
+    // component with no sentAt. Include those rows when matching existing cards.
+    const lines = await tx.posTicketLine.findMany({
+      where: { ticketId: env.ticket.id, OR: [{ sentAt: { not: null } }, { kind: 'COMPONENT', parentLineId: { not: null } }] },
+    });
     if (!lines.length) return;
     const items = await tx.posKitchenItem.findMany({
       where: {
@@ -427,10 +438,16 @@ export class PosKitchenService implements OnModuleInit {
     });
     if (!items.length) return;
     const byId = new Map(lines.map((l) => [l.id, l]));
+    // A course can leave the kitchen before its parent set has been fully sent.
+    const missingParents = [...new Set(items.flatMap(i => i.parentLineId && !byId.has(i.parentLineId) ? [i.parentLineId] : []))];
+    if (missingParents.length) {
+      const parents = await tx.posTicketLine.findMany({ where: { ticketId: env.ticket.id, id: { in: missingParents } } });
+      for (const parent of parents) byId.set(parent.id, parent);
+    }
     const voids: { kind: 'VOID' | 'WASTE'; reason: string | null; items: ItemRow[] }[] = [];
     const changes: { item: ItemRow; delta: number | null }[] = [];
     for (const it of items) {
-      const line = byId.get(it.lineId)!;
+      let line = byId.get(it.lineId)!;
       if (it.status === 'VOIDED') {
         // Tam iptal geri alındı. Aynı istasyon kartını ve hazırlık aşamasını koru.
         // Kısmi iptalde ayrılan satır silinik kalır, eski kalemin adedi aşağıda düzelir.
@@ -454,10 +471,13 @@ export class PosKitchenService implements OnModuleInit {
             const twin = await tx.posTicketLine.findFirst({ where: { parentLineId: parent.id, removedAt: null, kind: line.kind, name: line.name, menuItemId: line.menuItemId, id: { notIn: [...taken] } } });
             if (twin) {
               await tx.posKitchenItem.update({ where: { id: it.id }, data: { lineId: twin.id } });
-              continue;
+              it.lineId = twin.id;
+              line = twin;
             }
           }
         }
+      }
+      if (line.removedAt) {
         const kind = line.removeKind === 'WASTE' ? 'WASTE' : 'VOID';
         const reason = [line.removeReason, line.removeNote].filter(Boolean).join(' · ') || null;
         const g = voids.find((v) => v.kind === kind && v.reason === reason) ?? (voids.push({ kind, reason, items: [] }), voids[voids.length - 1]);
@@ -466,11 +486,15 @@ export class PosKitchenService implements OnModuleInit {
       }
       const qty = num(line.quantity);
       const was = num(it.quantity);
-      const noteChanged = !it.parentLineId && (it.note ?? null) !== (line.note ?? null);
-      if (Math.abs(qty - was) > 0.0005 || noteChanged) {
-        const notes = [qty !== was ? `Adet ${fmtQty(was)} → ${fmtQty(qty)}` : null, noteChanged ? `Not: ${line.note ?? '—'}` : null].filter(Boolean).join(' · ');
-        await tx.posKitchenItem.update({ where: { id: it.id }, data: { quantity: line.quantity, note: it.parentLineId ? it.note : line.note, changeNote: notes, changedAt: now, version: { increment: 1 } } });
-        changes.push({ item: { ...it, quantity: line.quantity, note: it.parentLineId ? it.note : line.note }, delta: qty !== was ? Math.round((qty - was) * 1000) / 1000 : null });
+      // Match kitchenUnits: a split component always carries the note of its set.
+      const owner = it.parentLineId ? byId.get(it.parentLineId) : line;
+      const note = owner ? owner.note : it.note;
+      const noteChanged = it.note !== note;
+      const quantityChanged = Math.abs(qty - was) > 0.0005;
+      if (quantityChanged || noteChanged) {
+        const notes = [quantityChanged ? `Adet ${fmtQty(was)} → ${fmtQty(qty)}` : null, noteChanged ? `Not: ${note ?? '—'}` : null].filter(Boolean).join(' · ');
+        const updated = await tx.posKitchenItem.update({ where: { id: it.id }, data: { quantity: line.quantity, note, changeNote: notes, changedAt: now, version: { increment: 1 } } });
+        changes.push({ item: noteChanged && !note ? { ...updated, note: 'Not kaldırıldı' } : updated, delta: quantityChanged ? Math.round((qty - was) * 1000) / 1000 : null });
       }
     }
     for (const v of voids) await this.voidItems(env, v.items, v.kind, v.reason);
@@ -631,7 +655,7 @@ export class PosKitchenService implements OnModuleInit {
     }
     if (a.type !== 'MERGE') await this.reconcile(env, a.type === 'UNDO_REMOVE' ? p.lineId : undefined);
     // Paket baskısı kapalı olsa da istasyon kartları ve canlı bildirimler güncellenir.
-    if ((a.type === 'DELIVERY_CONFIRM' || a.type === 'CANCEL_TICKET') && p.print === false) env.prints = [];
+    if (a.type === 'DELIVERY_CONFIRM' && p.print === false) env.prints = [];
     await this.finish(env);
   }
 
@@ -889,6 +913,21 @@ export class PosKitchenService implements OnModuleInit {
     if (!on) return;
     const rules = targetsFor(env.rules, event, channel);
     if (!rules.length) return;
+    // Kapanışta tek fiş. Yalnız bütün başarılı ödeme yöntemleri açıkça
+    // kapatıldıysa baskıyı atla. Eski yöntemler ve sıfır tutarlı kapanışlar
+    // genel kuralı devralır. İptaller, başarısız ve bekleyen ödemeler sayılmaz.
+    const paid = await tx.posTicketPayment.findMany({
+      where: { accountId: ctx.accountId, ticketId: env.ticket.id, status: 'SUCCESS', amount: { gt: 0 } },
+      select: { paymentMethodId: true },
+    });
+    const ids = new Set(paid.map(p => p.paymentMethodId));
+    if (ids.size && !ids.has(null)) {
+      const optedOut = await tx.posPaymentMethod.count({
+        where: { accountId: ctx.accountId, businessId: ctx.businessId, id: { in: [...ids] as string[] },
+          receiptConfigured: true, printReceipt: false },
+      });
+      if (optedOut === ids.size) return;
+    }
     let data: Awaited<ReturnType<PosReceiptsService['billData']>> | null = null;
     for (const rule of rules) {
       const printer = rule.target === 'PRINTER' && rule.printerId ? await tx.posPrinter.findFirst({ where: { id: rule.printerId, branchId: ctx.branchId, archivedAt: null, kind: 'PRINTER' } }) : await this.billPrinter(env, null);

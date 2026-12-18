@@ -8,7 +8,7 @@ import { GuestMenu, type Menu } from './MobileMenu';
 import { CallBadge } from './CallBadge';
 import { AddressBook } from './AddressBook';
 import { OrdersPanel } from './DeliveryPanel';
-import { ChannelPrices, Connection } from './Settings';
+import { BranchSettings, ChannelPrices, Connection } from './Settings';
 import type { Client, Panel } from './types';
 
 const at = '2027-01-10T16:30:00Z';
@@ -369,4 +369,35 @@ it('açık platform iptallerini tek dokunuşla süzer',async()=>{
   render(<DeliveryScreen {...props} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Platform iptali bekliyor · 1'}));
   await waitFor(()=>expect(get).toHaveBeenCalledWith('?filter=REMOTE_STOP&page=0'));
+});
+
+it.each([['ESTIMATED', 'Tahmini teslim'], ['CHOSEN', 'Seçilen teslim saati'], ['UNKNOWN', 'Kayıtlı saat']])(
+  'kart ve ayrıntı ekranında saat kaynağı %s', async (timeSource, label) => {
+    const { api } = setup(undefined, { ...board, orders: [{ ...row, timeSource }] });
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText(new RegExp(label)));
+    expect(screen.getAllByText(new RegExp(label))).toHaveLength(2);
+  });
+
+it('şubede onay fişi kapalıyken iptal kuralını ayrı gösterir', () => {
+  const p = { ...board, branch: { ...board.branch, printOnAccept: false, couriers: [] },
+    printPolicy: { delivery: 'OFF', takeaway: 'NO_RULE', cancelDelivery: 'ON', cancelTakeaway: 'OFF' } } as unknown as Panel;
+  render(<BranchSettings p={p} save={vi.fn()} />);
+  const status = screen.getByRole('status');
+  expect(status).toHaveTextContent('Onay fişi · Paket şubede kapalı');
+  expect(status).toHaveTextContent('İptal fişi · Paket kural etkin');
+  fireEvent.click(screen.getByLabelText('Onaydan sonra paket çıktısı'));
+  expect(status).toHaveTextContent('Onay fişi · Paket işletmede kapalı · Gel-al eşleşen yazdırma kuralı yok');
+  expect(status).toHaveTextContent('İptal fişi · Paket kural etkin');
+});
+
+it('kurye servisi için etkisiz fiyat ve süre ayarlarını göstermez, mevcut değerleri korur', () => {
+  const save = vi.fn();
+  const p = { labels: { MAXIJETT: 'MaxiJett' } } as unknown as Panel;
+  const c = { platform: 'MAXIJETT', configured: true, remoteBranch: 's', minutes: 25, alertMinutes: 2, commissionBp: 1000 } as Panel['platforms'][number];
+  render(<Connection p={p} c={c} api={{ get: vi.fn(), post: vi.fn() }} save={save} />);
+  fireEvent.click(screen.getByText('MaxiJett'));
+  expect(screen.queryByLabelText(/Yanıt uyarısı|Varsayılan hazırlık|Komisyon/)).toBeNull();
+  fireEvent.click(screen.getByText('Ayarları kaydet'));
+  expect(save).toHaveBeenCalledWith('/platform', expect.objectContaining({ minutes: 25, alertMinutes: 2, commissionBp: 1000 }));
 });

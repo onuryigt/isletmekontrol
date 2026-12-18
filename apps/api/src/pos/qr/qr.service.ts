@@ -120,7 +120,7 @@ export class QrService {
           { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term ? 'TAKEAWAY' : 'DINE_IN' });
         const discount = (promo.lines.get(row.id)?.amount ?? 0) + promo.ticket.amount;
         return [{
-          id: row.id, name: row.name, names: row.nameI18n, category: row.menuCategory?.name, imageUrl: imageUrlOf(row.imageKey),
+          id: row.id, saleUnit: row.saleUnit, name: row.name, names: row.nameI18n, category: row.menuCategory?.name, imageUrl: imageUrlOf(row.imageKey),
           tag: meta?.tag, rank: meta?.rank ?? row.sortOrder, description: meta?.description, allergens: meta?.allergens, calories: meta?.calories,
           soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
           groups: groups(def.groups), slots: visibleSlots(def.slots).map(slot => ({

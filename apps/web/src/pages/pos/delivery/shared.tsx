@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
+import { kgText } from '../../../lib/posCatalog';
 import { fmtMoney } from '../../../lib/format';
 import { carriers, payments, statuses, timelineActions, when, type Board, type Client, type Order } from './types';
 import './delivery.css';
@@ -26,6 +27,12 @@ export function useRead<T>(api: Client, path: string, interval = 0, onFatal?: (e
   }, [refresh, interval]);
   return { data, refresh, tryRefresh, error, setError };
 }
+function deliveryTime(order: Order, zone: string) {
+  if (!order.promisedAt) return '';
+  const label = order.timeSource === 'ESTIMATED' ? 'Tahmini teslim' : order.timeSource === 'CHOSEN' ? 'Seçilen teslim saati' : 'Kayıtlı saat';
+  return label + ' ' + when(order.promisedAt, zone);
+}
+
 export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown) => boolean, mine = false, period?: { from: string; to: string }) {
   const [filter, setFilter] = useState('ALL');
   const [page, setPage] = useState(0);
@@ -47,7 +54,7 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
           : o.scheduled && <span className="band scheduled">İleri tarihli</span>}
         <span className="row spread"><strong>#{o.number} · {data.labels[o.channel]}</strong>{fmtMoney(o.total)}</span>
         <span>{o.name ?? o.externalId ?? (o.courier === 'OWN' && !data.branch.assign ? 'Paket' : carriers[o.courier])} · {statuses[o.status]}</span>
-        <span>{o.urgent ? 'Acil · ' : ''}{o.late ? 'Gecikti · ' : ''}{o.age} dk {o.promisedAt && ' · ' + when(o.promisedAt, data.timezone)}</span>
+        <span>{o.urgent ? 'Acil · ' : ''}{o.late ? 'Gecikti · ' : ''}{o.age} dk {o.promisedAt && ' · ' + deliveryTime(o, data.timezone)}</span>
       </button>)}
     </div>
     {pagination}
@@ -65,9 +72,9 @@ export function Detail({ o, b }: { o: Order; b: Board }) {
     {o.contact && <a href={'tel:+' + o.contact}>Adres irtibatı · {o.contact}</a>}
     {o.address && <p><b>{o.addressLabel}</b> {o.address} {o.location} · {o.addressNote}</p>}
     {o.note && <strong>{o.note}</strong>}
-    <div>{o.lines.map((l, i) => <div key={i} className="row spread rule"><span>{l.quantity} × {l.name} {l.note}</span>{fmtMoney(l.total)}</div>)}</div>
+    <div>{o.lines.map((l, i) => <div key={i} className="row spread rule"><span>{l.saleUnit === 'KG' ? kgText(l.quantity) + ' kg' : l.quantity} × {l.name} {l.note}</span>{fmtMoney(l.total)}</div>)}</div>
     <div className="row spread"><span>{payments[o.paymentChannel]} · {o.collected ? 'Tahsil edildi' : o.remoteCancelled ? 'Yeni tahsilat yapmayın' : 'Tahsilat bekliyor'}</span><span className="amount">{fmtMoney(o.total)}</span></div>
-    {!o.remoteCancelled && o.promisedAt && <p>Teslim {when(o.promisedAt, b.timezone)} · {o.kitchenAt ? 'Mutfağa iletildi' : o.kitchenDue ? 'Mutfağa gönderim ' + when(o.kitchenDue, b.timezone) : 'Onay bekliyor'}</p>}
+    {!o.remoteCancelled && o.promisedAt && <p>{deliveryTime(o, b.timezone)} · {o.kitchenAt ? 'Mutfağa iletildi' : o.kitchenDue ? 'Mutfağa gönderim ' + when(o.kitchenDue, b.timezone) : 'Onay bekliyor'}</p>}
     {o.reason && <p>{statuses[o.status]} · {o.reason}</p>}
     <details><summary>İşlem geçmişi</summary>{o.timeline.map(t => <p key={t.action}>{when(t.at, b.timezone)} · {timelineActions[t.action] ?? t.action} · {t.by}</p>)}</details>
   </>;

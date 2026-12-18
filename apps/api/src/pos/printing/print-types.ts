@@ -38,6 +38,8 @@ export interface PrintDocument {
   /** Satır genişliği (karakter): 32, 42, 48. */
   columns: number;
   lines: PrintLine[];
+  /** Fiyat geçmişine yalnız tüm parçaların onayı geldikten sonra işlenir. */
+  labelBatch?: { businessId: string; menuItemId: string; price: number; copies: number };
   /** Belge sonunda kağıt kes. */
   cut?: boolean;
   /** Baskıdan sonra çekmeceyi aç (ödeme yöntemi bayrağı). */

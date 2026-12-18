@@ -73,7 +73,7 @@ describe('Dört yemek kanalında yerel örnek sipariş', () => {
       expect(await kitchenItems(db, ticketId)).toHaveLength(0);
       await a.act(id, 'approve');
       await a.act(id, 'approve', {}, 409);
-      expect(await row(id)).toMatchObject({ status: 'ACCEPTED', kitchenAt: expect.any(String) });
+      expect(await row(id)).toMatchObject({ status: 'ACCEPTED', kitchenAt: expect.any(String), timeSource: 'ESTIMATED' });
       expect(kitchen).toHaveBeenCalledTimes(1);
       expect(await kitchenItems(db, ticketId)).toMatchObject([{ status: 'SENT', quantity: 1, name: 'Örnek ürün' }]);
       expect(kitchen).toHaveBeenCalledWith(expect.objectContaining({ id, ticketId }));
@@ -126,7 +126,7 @@ describe('Dört yemek kanalında yerel örnek sipariş', () => {
     expect(network).not.toHaveBeenCalled();
   });
 
-  it('zamanlanan gel-al siparişi iki taramada bir kez istasyona gider, baskı kapalı kalır', async () => {
+  it('zamanlanan gel-al siparişi iki taramada bir kez istasyona gider, kapalı onay fişi iptal fişini engellemez', async () => {
     const { businessId, branchId } = a;
     const stationId = (await a.api.post('/pos/stations').send({ businessId, name: 'Pide fırını' }).expect(201)).body.id;
     await a.api.put('/pos/routes').send({ businessId, items: [{ menuItemId: a.item, stationIds: [stationId] }] }).expect(200);
@@ -137,13 +137,16 @@ describe('Dört yemek kanalında yerel örnek sipariş', () => {
     const due = zonedInstant(day, 19 * 60, zone);
     const { id, ticketId } = (await a.post('/orders', a.order({ promisedLocal: day + 'T19:30' }))).body;
     await a.act(id, 'approve', { minutes: 30 });
+    expect(await row(id)).toMatchObject({ timeSource: 'CHOSEN' });
     const clock = app.get(DeliveryClock);
     await clock.run(a.accountId, new Date(+due - 1));
     expect(await kitchenItems(db, ticketId)).toHaveLength(0);
     await Promise.all([clock.run(a.accountId, due), clock.run(a.accountId, due)]);
     expect(await kitchenItems(db, ticketId)).toMatchObject([{ status: 'SENT', station_id: stationId }]);
+    expect(await printJobs(db, ticketId)).toHaveLength(0);
+    expect((await db.query('SELECT order_type FROM pos_kitchen_orders WHERE ticket_id=$1', [ticketId])).rows).toEqual([{ order_type: 'PICKUP' }]);
     await a.act(id, 'cancel', { reason });
     expect(await kitchenItems(db, ticketId)).toMatchObject([{ status: 'VOIDED', station_id: stationId }]);
-    expect(await printJobs(db, ticketId)).toHaveLength(0);
+    expect(await printJobs(db, ticketId)).toMatchObject([{ kind: 'VOID', printer: 'Örnek fırın' }]);
   });
 });

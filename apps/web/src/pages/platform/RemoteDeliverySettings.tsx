@@ -39,6 +39,7 @@ export function RemoteDeliverySettings({ accountId }: { accountId: string }) {
       <Typography variant="body2" color="text.secondary">
         Müşteri, kurulum ekranındaki Paket ve kurye adımında Uzaktan teslimat ayarları bölümünden şubeye süreli izin verebilir.
         Bu izin yalnızca paket servis seçeneklerini kapsar. Entegrasyonlar ve kurye listesi değişmez.
+        Onay fişi için işletmede de yazdırma açık olmalıdır. İptal fişleri ayrı yönetilir.
       </Typography>
       <Button sx={{ alignSelf: 'flex-start' }} variant="outlined" disabled={query.isFetching} onClick={() => {
         setSaved('');

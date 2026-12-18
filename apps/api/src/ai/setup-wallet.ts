@@ -1,3 +1,5 @@
+import type { NotificationsService } from '../notifications/notifications.service';
+import { warnIfLow } from './credit-alert';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import type { Tx } from '../db/prisma.service';
@@ -63,7 +65,7 @@ export async function reserveSetup(tx: Tx, access: Member, monthlyCredits: numbe
             ${credits}, ${wallet.period}, ${now}, ${expires})`;
 }
 
-export async function finishSetup(tx: Tx, access: Member, requestId: string, success: boolean, clock?: Date) {
+export async function finishSetup(tx: Tx, access: Member, requestId: string, success: boolean, notifications: NotificationsService, clock?: Date) {
   const { accountId, membershipId } = access;
   if (!isUUID(requestId)) throw new BadRequestException('İşlem kimliği geçersiz.');
   const now = await lockedNow(tx, accountId, clock);
@@ -90,6 +92,7 @@ export async function finishSetup(tx: Tx, access: Member, requestId: string, suc
     } });
   }
   if (hold.period !== creditPeriod(now)) await ensureMonthlyGrant(tx, accountId, 0, now);
+  else if (success) await warnIfLow(tx, accountId, now, notifications);
 }
 
 export async function grantExtra(tx: Tx, accountId: string, amount: number, requestId: string) {

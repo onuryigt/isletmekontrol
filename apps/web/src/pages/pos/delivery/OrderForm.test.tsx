@@ -89,3 +89,29 @@ it.each(['gizli', 'boş', 'seçili', 'kaldırıldı'])('telefon siparişi teslim
     promisedLocal: state === 'seçili' ? time : undefined,
   })));
 });
+
+it('telefon siparişinde kilogramı zorunlu alır, düzenleyince kuruşa yuvarlar', async () => {
+  const post = vi.fn(async (path: string) => path === '/customers' ? [] : { id: 'order' });
+  const api = { post, menu: async () => ({
+    items: [{ id: 'kg', name: 'Baklava', price: 10001, groupIds: [], kind: 'ITEM', saleUnit: 'KG' }],
+    optionGroups: [], notePresets: [],
+  }) } as unknown as PosApi['delivery'];
+  const b = { platforms: [], branch: { phone: true } } as unknown as Board;
+  render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Baklava/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByRole('button', { name: /^Ekle/ })).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Miktar (kg)'), { target: { value: '0,250' } });
+  fireEvent.click(dialog.getByRole('button', { name: /^Ekle/ }));
+  const row = await screen.findByRole('button', { name: /0,250 kg × Baklava/ });
+  fireEvent.click(row);
+  const edit = within(await screen.findByRole('dialog'));
+  fireEvent.change(edit.getByLabelText('Miktar (kg)'), { target: { value: '500 g' } });
+  fireEvent.click(edit.getByRole('button', { name: /Kaydet/ }));
+  const submit = await screen.findByRole('button', { name: /Siparişi aç/ });
+  expect(submit).toHaveTextContent('50,01');
+  fireEvent.click(submit);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({
+    items: [expect.objectContaining({ menuItemId: 'kg', quantity: 0.5 })],
+  })));
+});

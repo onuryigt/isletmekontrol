@@ -5,6 +5,7 @@ import { device } from './deviceScreen';
 import { ScreenLogo } from './ScreenLogo';
 
 afterEach(() => {
+  vi.useRealTimers();
   writeTerminalToken(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -38,4 +39,27 @@ it('eski cihazın geciken logosunu göstermez, bozuk görselde PIN simgesine dö
   expect(screen.getByText('Kasa')).toBeVisible();
   unmount();
   expect(revokeObjectURL).toHaveBeenCalledWith('blob:logo');
+});
+
+it('odak değişmeden bağlantı geri gelince logoyu alır ve kioskta günceller', async () => {
+  vi.useFakeTimers();
+  writeTerminalToken('first');
+  const createObjectURL = vi.fn().mockReturnValueOnce('blob:logo').mockReturnValueOnce('blob:next');
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }));
+  const image = { blob: new Blob(['x'], { type: 'image/png' }), filename: 'logo' };
+  const download = vi.spyOn(device, 'download').mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(image);
+  const { unmount } = render(<ScreenLogo />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.getByAltText('İşletme logosu')).toHaveAttribute('src', 'blob:logo');
+  download.mockRejectedValueOnce(new TypeError('temporary'));
+  await act(async () => { fireEvent(window, new Event('online')); });
+  expect(screen.getByAltText('İşletme logosu')).toHaveAttribute('src', 'blob:logo');
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.getByAltText('İşletme logosu')).toHaveAttribute('src', 'blob:next');
+  download.mockResolvedValue({ blob: new Blob(), filename: 'logo' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+  expect(screen.queryByAltText('İşletme logosu')).toBeNull();
+  unmount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+  expect(download).toHaveBeenCalledTimes(5);
 });

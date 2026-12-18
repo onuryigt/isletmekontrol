@@ -91,18 +91,18 @@ export function ean13Check(d12) {
 }
 
 /**
- * Barkod (GS k, B biçimi). 12-13 basamak: EAN-13; diğerleri CODE128 (B kümesi).
+ * Barkod (GS k, B biçimi). Yalnız denetim basamağı geçerli EAN-13. Diğer kodlar Code 128 B.
  * Önce yükseklik (GS h 80), genişlik (GS w 2), okunur yazı altta (GS H 2).
  */
 export function barcode(value) {
   const v = String(value ?? '');
   const head = Buffer.from([GS, 0x68, 80, GS, 0x77, 2, GS, 0x48, 2]);
-  if (/^\d{12,13}$/.test(v)) {
-    const d = v.length === 12 ? v + ean13Check(v) : v;
-    return Buffer.concat([head, Buffer.from([GS, 0x6b, 0x43, 13]), Buffer.from(d, 'ascii')]);
+  if (/^\d{13}$/.test(v) && ean13Check(v.slice(0, 12)) === v[12]) {
+    return Buffer.concat([head, Buffer.from([GS, 0x6b, 0x43, 13]), Buffer.from(v, 'ascii')]);
   }
-  const ascii = [...v].filter((c) => c.charCodeAt(0) >= 0x20 && c.charCodeAt(0) < 0x7f).join('').slice(0, 250);
-  const data = Buffer.from(`{B${ascii}`, 'ascii');
+  // PDF ile aynı kodu bas. Karakter silme, rakam ekleme ve kırpma ürün kimliğini değiştirir.
+  if (!/^[\x20-\x7e]{1,40}$/.test(v)) throw new Error('Barkod 1–40 yazdırılabilir ASCII karakteri olmalı.');
+  const data = Buffer.from(`{B${v.replaceAll('{', '{{')}`, 'ascii');
   return Buffer.concat([head, Buffer.from([GS, 0x6b, 0x49, data.length]), data]);
 }
 

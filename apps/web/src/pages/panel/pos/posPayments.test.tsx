@@ -60,6 +60,25 @@ describe('yardımcılar', () => {
 });
 
 describe('ödeme yöntemleri (POS-5)', () => {
+  it.each([false, true])('eski nakit yöntemi genel baskıyı devralır, fiş ayarını değiştir: %s', async change => {
+    const user = userEvent.setup();
+    const legacy = { ...methods, methods: [{ ...methods.methods[0], receiptConfigured: false }] };
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': legacy, 'PATCH /pos/payment-methods/pm1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const receipt = dialog.getByRole('switch', { name: 'Fiş çıktısı' });
+    expect(receipt).toBeChecked();
+    await user.click(dialog.getByRole('switch', { name: 'Para üstü hesaplayıcı' }));
+    if (change) await user.click(receipt);
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')).toHaveLength(1));
+    const body = api.find('PATCH', '/pos/payment-methods/pm1')[0].body;
+    if (change) expect(body.printReceipt).toBe(false);
+    else expect(body).not.toHaveProperty('printReceipt');
+  });
+
   it('yeni bayraklar gönderilir; kullanılan kısayolun sahibini gösterir ve seçimi engeller', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'POST /pos/payment-methods': reply(201, { id: 'pm3' }) }) });

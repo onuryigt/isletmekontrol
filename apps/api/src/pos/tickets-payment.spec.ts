@@ -96,6 +96,17 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
 afterEach(() => jest.restoreAllMocks());
 
 describe('ödeme ile adisyon komutlarının birleşimi', () => {
+  it.each(['CARD', 'MOBILE', 'BANK_QR', 'MEAL_CARD_APP'])('cihaz yokken onay gerektiren %s yöntemine düzeltme yapılamaz', async terminalType => {
+    const cash = { ...payment('SUCCESS', 500), id: 'nakit', name: 'Nakit', kind: 'CASH', source: 'MANUAL' };
+    const { send, terminal, tx } = setup([cash]);
+    Object.defineProperty(terminal, 'available', { value: false });
+    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, allowCloseWithoutIntegration: false });
+    await expect(send({ type: 'PAYMENT_EDIT', paymentId: cash.id, paymentMethodId: 'kart' }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'PAYMENT_EDIT_TERMINAL' } });
+    expect(tx.posTicketPayment.update).not.toHaveBeenCalled();
+    expect(terminal.calls).toEqual([]);
+  });
+
   it('ilk kart çekimi iki işlem arasında yapılır, beklerken ve onaylanınca kampanya ve indirim tavanı korunur', async () => {
     const { send, terminal, trace, evaluate } = setup();
     const charge = terminal.charge.bind(terminal);

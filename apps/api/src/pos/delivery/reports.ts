@@ -18,7 +18,8 @@ import { PAYMENTS, PROVIDERS } from './delivery.dto';
 import { connectionId, DeliveryDrivers, deliveryDemoEnabled, type Connection } from './drivers';
 import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
-import { LABELS, nextActions, timing } from './workflow';
+import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
+import { deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 
 function compatible(c: Connection) {
   return c.driver === 'bridge' ? bridgeMode() && marketplaces.includes(c.platform) : deliveryDemoEnabled();
@@ -64,7 +65,11 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const slice = filtered.slice(page * 25, page * 25 + 25);
   const addresses = await tx.posAddress.findMany({ where: { branchId, id: { in: slice.flatMap(d => d.addressId ? [d.addressId] : []) } } });
   const clients = await tx.posCustomer.findMany({ where: { branchId, id: { in: slice.flatMap(d => d.customerId ? [d.customerId] : []) } } });
-  const lines = await tx.posTicketLine.findMany({ where: { ticketId: { in: slice.map(d => d.ticketId) }, removedAt: null }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, name: true, quantity: true, total: true, note: true, kind: true } });
+  const lines = await tx.posTicketLine.findMany({ where: { ticketId: { in: slice.map(d => d.ticketId) }, removedAt: null }, orderBy: { sortOrder: 'asc' }, select: { ticketId: true, menuItemId: true, name: true, quantity: true, total: true, note: true, kind: true } });
+  const lineItemIds = [...new Set(lines.flatMap(l => l.menuItemId ? [l.menuItemId] : []))];
+  const weighed = new Set(lineItemIds.length ? (await tx.posMenuItem.findMany({
+    where: { businessId: s.businessId, id: { in: lineItemIds }, saleUnit: 'KG' }, select: { id: true },
+  })).map(i => i.id) : []);
   const orders = slice.map(d => {
     const remoteCancelled = d.externalOrders.some(row=>wasCancelled(row.raw));
     const actions = nextActions(d, cfg.branch.assign);
@@ -75,9 +80,9 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       channel: d.channel, status: d.status, group: d.group, paymentChannel: d.paymentChannel, collected: d.collected,
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
-      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
+      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
-      lines: lines.filter(l => l.ticketId === d.ticketId).map(l => ({ ...l, quantity: Number(l.quantity) })),
+      lines: lines.filter(l => l.ticketId === d.ticketId).map(({ menuItemId, ...l }) => ({ ...l, quantity: Number(l.quantity), ...(menuItemId && weighed.has(menuItemId) ? { saleUnit: 'KG' } : {}) })),
       ...(remoteCancelled ? {remoteCancelled:true}:{}), nextActions: remoteCancelled ? afterCancellation(actions,!ctx || manager(ctx)) : actions,
       reasons: remoteCancelled ? [cancellationReason,...bridgeReasons] : allowedReasons(drivers, s, cfg, d)
     };
@@ -186,7 +191,10 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
     orderBy: { createdAt: 'asc' },
   });
   const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'PENDING', ticket: { status: 'OPEN' } }, include: { ticket: { select: { tableId: true, number: true } } } });
-  const names = await tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, id: { in: requests.flatMap(r => storedCart(r.selection).map(l => l.menuItemId)) } }, select: { name: true, id: true } });
+  const ids = requests.flatMap(r => storedCart(r.selection).flatMap(l => [l.menuItemId, ...(l.components ?? []).map(c => c.menuItemId)]));
+  const names = new Map((await tx.posMenuItem.findMany({
+    where: { businessId: ctx.businessId, id: { in: ids } }, select: { name: true, id: true, saleUnit: true },
+  })).map(i => [i.id, i]));
   const list = await tables(tx, ctx);
   const name = (id: string | null) => list.find(t => t.id === id)?.name;
   return {
@@ -198,7 +206,27 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
       phone: c.phoneCipher ? openConnectionSecret<string>(connectionId(ctx, c.id), c.phoneCipher) : null
     })),
     requests: requests.map(r => ({ id: r.id, selection: storedCart(r.selection)[0],
-      lines: storedCart(r.selection).map(l => ({ ...l, name: names.find(n => n.id === l.menuItemId)?.name })), number: r.ticket.number, table: name(r.ticket.tableId), name: names.find(n => n.id === r.itemId)?.name }))
+      lines: storedCart(r.selection).map(l => {
+        const item = names.get(l.menuItemId);
+        return { ...l, name: item?.name, saleUnit: item?.saleUnit,
+          componentText: l.components?.map(c => (c.quantity ?? 1) + ' × ' + (names.get(c.menuItemId)?.name ?? 'Ürün')).join(' · ') };
+      }), number: r.ticket.number, table: name(r.ticket.tableId), name: names.get(r.itemId)?.name }))
+  };
+}
+
+/** Show the same business switches and event/channel rule matches as KitchenService.flushPrints. */
+export function deliveryPrintPolicy(row: { settings: unknown; rules: unknown } | null) {
+  const v = effectivePrintSettings(row?.settings);
+  const { rules } = effectiveRules(row?.rules, v);
+  function status(enabled: boolean, event: 'DELIVERY_CONFIRM' | 'TAKEAWAY' | 'VOID', channel: 'DELIVERY' | 'TAKEAWAY') {
+    if (!enabled) return 'OFF';
+    return targetsFor(rules, event, channel).length ? 'ON' : 'NO_RULE';
+  }
+  return {
+    delivery: status(v.printOnDeliveryConfirm, 'DELIVERY_CONFIRM', 'DELIVERY'),
+    takeaway: status(v.printOnTakeaway, 'TAKEAWAY', 'TAKEAWAY'),
+    cancelDelivery: status(v.printOnVoid, 'VOID', 'DELIVERY'),
+    cancelTakeaway: status(v.printOnVoid, 'VOID', 'TAKEAWAY'),
   };
 }
 
@@ -236,6 +264,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   const receivers = [];
   for (const t of terminals) if ((await terminalSettings(tx, t.id)).settings.waiterCalls) receivers.push(t.name);
   return {
+    printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
     bridgeMode: bridgeMode(), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))

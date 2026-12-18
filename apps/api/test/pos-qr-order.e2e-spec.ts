@@ -123,4 +123,41 @@ describe('POS-7 · sahte QR istemcisi', () => {
     await guest('order', { line: a.line, requestId: randomUUID(), ticketToken: '' }, 400);
     await a.api.get(a.panel + '/codes').expect(200).expect('Content-Type', /pdf/);
   });
+
+  it('QR tekrarlı seti ve 500 gramı sunucu fiyatıyla hesaplar, adisyon ve telefon satışı aynı tutarı kaydeder', async () => {
+    await a.save('/menu', menu);
+    const { businessId } = a;
+    const item = async (name: string, price: number, extra = {}) => (await a.api.post('/pos/menu/items')
+      .send({ businessId, name, price, taxRateBp: 1000, ...extra }).expect(201)).body.id as string;
+    const kg = await item('Tartılı ürün', 10001, { saleUnit: 'KG' });
+    const tea = await item('Bardak çay', 1500);
+    const set = await item('İki çay', 2700, { kind: 'SET' });
+    const slotId = (await a.api.post('/pos/set-slots').send({
+      businessId, name: 'İçecek', minSelect: 2, maxSelect: 2, allowRepeat: true, items: [{ menuItemId: tea }],
+    }).expect(201)).body.id;
+    await a.api.put('/pos/menu/items/' + set + '/set-slots').send({ slots: [{ slotId }] }).expect(200);
+    const page = async () => (await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', token).expect(200)).body;
+    if (!(await page()).ticketToken) await a.t.post('/pos/tickets').send({ tableId, clientOpId: randomUUID() }).expect(200);
+    const { items, ticketToken } = await page();
+    expect(items).toContainEqual(expect.objectContaining({ id: kg, saleUnit: 'KG' }));
+    expect(items).toContainEqual(expect.objectContaining({ id: set, slots: [expect.objectContaining({ allowRepeat: true })] }));
+    const lines = [{ menuItemId: kg, quantity: 0.5 },
+      { menuItemId: set, quantity: 1, components: [{ slotId, menuItemId: tea, quantity: 2 }] }];
+    await a.t.put('/pos/stock-outs').send({ menuItemId: kg, out: true, remaining: 1 }).expect(200);
+    const twoWeighings = { ticketToken, requestId: randomUUID(), lines: [lines[0], lines[0]] };
+    await guest('quote', twoWeighings, 400);
+    await guest('order', twoWeighings, 400);
+    await a.t.put('/pos/stock-outs').send({ menuItemId: kg, out: false }).expect(200);
+    const invalid = [{ menuItemId: tea, quantity: 0.5 }];
+    await guest('quote', { ticketToken, requestId: randomUUID(), lines: invalid }, 400);
+    await a.post('/orders', a.order({ items: invalid }), 400);
+    const dto = { ticketToken, requestId: randomUUID(), lines };
+    expect((await guest('quote', dto)).body).toMatchObject({ total: 7701, amounts: [5001, 2700] });
+    const pending = (await guest('order', dto)).body;
+    await a.post('/qr/' + pending.id, { approve: true });
+    const ticketId = a.drivers.kitchenJobs.get(pending.id)?.ticketId;
+    const ticket = (await a.t.get('/pos/tickets/' + ticketId).expect(200)).body;
+    expect(ticket.lines).toContainEqual(expect.objectContaining({ menuItemId: kg, quantity: 0.5, total: 5001 }));
+    expect((await a.post('/orders', a.order({ items: lines }))).body.total).toBe(7701);
+  });
 });

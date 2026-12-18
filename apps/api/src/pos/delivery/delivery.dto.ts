@@ -10,7 +10,7 @@ export const PAYMENTS = ['ONLINE', 'CASH', 'CARD'];
 
 export class CartLineDto extends UnitSelectionDto {
   @IsUUID() menuItemId!: string;
-  @IsInt() @Min(1) @Max(100) quantity!: number;
+  @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(100) quantity!: number;
 }
 export class OrderDto {
   @IsUUID() clientOpId!: string;

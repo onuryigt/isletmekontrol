@@ -161,6 +161,48 @@ describe('POS-6 mutfak: yönlendirme, gönderim, iptal ve fişler', () => {
     expect(items).toHaveLength(4);
   });
 
+  it('gönderilmiş menünün notu değişince her bileşenin kartı ve iki istasyon fişi güncellenir', async () => {
+    let t = await S.ticket(S.M(), [{ menuItemId: id.menu, note: 'İlk not', components: [
+      { slotId: id.sAna, menuItemId: id.kebap }, { slotId: id.sIc, menuItemId: id.ayran },
+    ] }]);
+    t = await S.relock(S.M(), t.id);
+    const lineId = t.lines[0].id;
+    const cards = async () => (await db.query('SELECT note, change_note FROM pos_kitchen_items WHERE ticket_id=$1 AND parent_line_id=$2', [t.id, lineId])).rows;
+    const changes = async () => (await printJobs(db, t.id)).filter(j => j.dedupe_key.endsWith(':CHANGE'));
+    t = (await S.cmd(S.M(), t, { type: 'SET_NOTE', lineId, note: 'Tuzsuz' })).ticket;
+    expect(await cards()).toEqual(Array(2).fill({ note: 'Tuzsuz', change_note: 'Not: Tuzsuz' }));
+    const jobs = await changes();
+    expect(jobs.map(j => j.printer).sort()).toEqual(['Bar yazıcı', 'Sıcak yazıcı']);
+    for (const j of jobs) expect(slipWords(j.content)).toContain('TUZSUZ');
+    t = (await S.cmd(S.M(), t, { type: 'SET_NOTE', lineId, note: '' })).ticket;
+    expect(await cards()).toEqual(Array(2).fill({ note: null, change_note: 'Not: —' }));
+    const cleared = (await changes()).filter(j => !jobs.some(prev => prev.id === j.id));
+    expect(cleared).toHaveLength(2);
+    for (const j of cleared) expect(slipWords(j.content)).toContain('NOTKALDIRILDI');
+  });
+
+  it('UPDATE_LINE sonrası menü bileşenleri yeni notları aynı istasyon kartları ve yazıcılarla izler', async () => {
+    let t = await S.ticket(S.M(), [{ menuItemId: id.menu, components: [
+      { slotId: id.sAna, menuItemId: id.kebap }, { slotId: id.sIc, menuItemId: id.ayran },
+    ] }]);
+    t = await S.relock(S.M(), t.id);
+    const lineId = t.lines[0].id;
+    const before = await kitchenItems(db, t.id);
+    expect(before).toHaveLength(2);
+    t = (await S.cmd(S.M(), t, { type: 'UPDATE_LINE', lineId, quantity: 1, note: 'Az tuzlu' })).ticket;
+    const initial = await kitchenItems(db, t.id);
+    expect(initial.map(i => [i.id, i.line_id])).toEqual(before.map(i => [i.id, i.line_id]));
+    expect(initial.every(i => i.change_note === 'Not: Az tuzlu')).toBe(true);
+    // Simulate a previously rewritten component with a missing sent timestamp.
+    await db.query('UPDATE pos_ticket_lines SET sent_at=NULL WHERE id=$1', [before[0].line_id]);
+    t = (await S.cmd(S.M(), t, { type: 'SET_NOTE', lineId, note: 'Tuzsuz' })).ticket;
+    const changed = await kitchenItems(db, t.id);
+    expect(changed).toHaveLength(2);
+    expect(changed.every(i => i.change_note === 'Not: Tuzsuz')).toBe(true);
+    const jobs = (await printJobs(db, t.id)).filter(j => j.dedupe_key.endsWith(':CHANGE') && slipWords(j.content).includes('TUZSUZ'));
+    expect(jobs.map(j => j.printer).sort()).toEqual(['Bar yazıcı', 'Sıcak yazıcı']);
+  });
+
   it('SEND: aynı clientOpId ikinci kez uygulanmaz, kalemler bir kez gider; sonra kayda geçirmek çoğaltmaz', async () => {
     let t = await S.ticket(S.W(), [id.kebap, id.ayran], { table: 'M1', save: false });
     const body = { clientOpId: randomUUID(), version: t.version, type: 'SEND' };

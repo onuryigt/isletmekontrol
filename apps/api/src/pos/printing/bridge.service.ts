@@ -334,7 +334,9 @@ export class PosBridgeService {
       const pool = online.filter(c => (!preferred || preferred === c.terminalId)
         && active.some(t => t.id === c.terminalId && t.pairedAt?.getTime() === c.pairedAtMs));
       const able = pool.filter((c) => (cap ? c.capabilities[cap] === true : true));
-      const target = able[0] ?? null;
+      // Eşleme yokken çok kasalı şubede bağlantı sırası çekmeceyi belirlememeli.
+      const ambiguousDrawer = input.type === 'DRAWER_OPEN' && able.length > 1;
+      const target = ambiguousDrawer ? null : able[0] ?? null;
       let status = 'PENDING';
       let errorCode: string | null = null;
       let error: string | null = null;
@@ -342,6 +344,10 @@ export class PosBridgeService {
         status = 'NO_BRIDGE';
         errorCode = 'NO_BRIDGE';
         error = preferred ? 'Bu terminalin köprüsü bağlı değil.' : 'Şubede bağlı köprü yok.';
+      } else if (ambiguousDrawer) {
+        status = 'FAILED';
+        errorCode = 'AMBIGUOUS_DRAWER';
+        error = 'Birden fazla para çekmecesi bağlı. Terminal ayarlarından kullanılacak kasa köprüsünü seçin.';
       } else if (!target) {
         status = 'UNSUPPORTED';
         errorCode = 'UNSUPPORTED';

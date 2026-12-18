@@ -124,8 +124,13 @@ export class PosCustomerDisplayService {
       if (!showTicket || mode === 'IDLE') return idle;
       const data = (row.data ?? {}) as { qr?: { value: string; expiresAt: string } | null; changeDue?: number | null };
       const cart = row.ticketId ? await this.cart(tx, row.ticketId, ctx.branchId) : null;
-      if ((mode === 'CART' || mode === 'PAYING') && (!cart || cart.status !== 'OPEN')) mode = cart && mode === 'PAYING' ? 'DONE' : 'IDLE';
-      if (mode === 'IDLE') return idle;
+      // A stale PAYING push may outlive cancellation or a merge. Only a settled
+      // ticket authorizes a success message, even when the caller requested DONE.
+      if (!cart) return idle;
+      if (mode === 'DONE' || cart.status !== 'OPEN') {
+        if (cart.status !== 'PAID' || mode === 'CART') return idle;
+        mode = 'DONE';
+      }
       let qr = mode === 'PAYING' && data.qr && new Date(data.qr.expiresAt).getTime() > now.getTime() ? data.qr : null;
       if (mode === 'PAYING' && cart) {
         // Ekran yeniden açılsa da süre, bankaya ilk istekten başlar.

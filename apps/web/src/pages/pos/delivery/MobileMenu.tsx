@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
+import { parseKg, kgText } from '../../../lib/posCatalog';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
 import { newOpId } from '../posApi';
@@ -12,9 +13,9 @@ import type { Client, Line, Style } from './types';
 
 type Group = Omit<SaleOptionGroup, 'options'> & { options: { id: string; active: boolean; name: string; priceDelta: number; isDefault: boolean }[] };
 type Item = {
-  id: string; name: string; names?: Record<string, string>; category?: string; description?: string; imageUrl?: string; calories?: number;
+  id: string; name: string; saleUnit?: string; names?: Record<string, string>; category?: string; description?: string; imageUrl?: string; calories?: number;
   tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
-  slots: { id: string; name: string; components: { menuItemId: string; name: string; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
+  slots: { id: string; name: string; minSelect?: number; maxSelect?: number; allowRepeat?: boolean; alternativeGroup?: string; components: { menuItemId: string; name: string; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
 export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style };
 
@@ -25,49 +26,103 @@ function locationOf(): Promise<{ latitude: number; longitude: number }> {
       () => reject(new Error('Sipariş ve çağrı için konum izni verin.')), { timeout: 10000 });
   });
 }
+function RepeatCount({ label, name, max }: { label: string; name: string; max: number }) {
+  const [count, setCount] = useState(1);
+  return <div className="row">
+    <button type="button" aria-label={label + ' azalt'} disabled={count <= 1} onClick={() => setCount(count - 1)}>−</button>
+    <span>{count} adet</span>
+    <input type="hidden" name={name} value={count} />
+    <button type="button" aria-label={label + ' artır'} disabled={count >= Math.min(20, max)} onClick={() => setCount(count + 1)}>+</button>
+  </div>;
+}
 function Choices({ groups, prefix, show }: { groups: Group[]; prefix: string; show: boolean }) {
   const [chosen, set] = useState(() => groups.flatMap(g => g.options.filter(o => o.isDefault).map(o => o.id)));
   return <>{groups.filter(g => !g.showWhen?.length || g.showWhen.some(id => chosen.includes(id))).map(g => <fieldset className="card" key={g.id}>
     <legend>{g.name} · {g.minSelect}–{g.maxSelect ?? 'çok'}</legend>
-    {g.options.filter(o => o.active).map(o => <label key={o.id}><input type="checkbox" name={prefix} value={o.id} checked={chosen.includes(o.id)}
+    {g.options.filter(o => o.active).map(o => <div key={o.id}><label><input type="checkbox" name={prefix} value={o.id} checked={chosen.includes(o.id)}
       onChange={e => set(e.target.checked ? [...chosen.filter(id => g.maxSelect !== 1 || !g.options.some(x => x.id === id)), o.id] : chosen.filter(id => id !== o.id))} />
-      {o.name} {show && o.priceDelta !== 0 && fmtMoney(o.priceDelta)}</label>)}
+      {o.name} {show && o.priceDelta !== 0 && fmtMoney(o.priceDelta)}</label>
+      {g.allowRepeat && g.maxSelect !== 1 && chosen.includes(o.id) &&
+        <RepeatCount name={prefix + ':' + o.id} label={o.name} max={g.maxSelect ?? 20} />}
+    </div>)}
   </fieldset>)}</>;
 }
 function choicesOf(item: Item | undefined, line: Line) {
   if (!item) return '';
+  const counted = (name: string, count = 1) => count > 1 ? count + ' × ' + name : name;
   const labels = (groups: Group[], picks?: OptionPick[]) => groups.flatMap(g =>
-    g.options.filter(o => picks?.some(p => p.optionId === o.id)).map(o => o.name));
+    g.options.filter(o => picks?.some(p => p.optionId === o.id)).map(o => counted(o.name, picks?.find(p => p.optionId === o.id)?.quantity)));
   return [...labels(item.groups, line.options), ...(line.components ?? []).flatMap(p => {
     const part = item.slots.find(s => s.id === p.slotId)?.components.find(c => c.menuItemId === p.menuItemId);
-    return part ? [part.name, ...labels(part.groups, p.options)] : [];
+    return part ? [counted(part.name, p.quantity), ...labels(part.groups, p.options)] : [];
   })].join(' · ');
 }
+function invalidChoices(groups: Group[], picks: OptionPick[]) {
+  const chosen = new Map(picks.map(p => [p.optionId, p.quantity ?? 1]));
+  for (const g of groups) {
+    if (g.showWhen?.length && !g.showWhen.some(id => chosen.has(id))) continue;
+    const count = g.options.reduce((n, o) => n + (chosen.get(o.id) ?? 0), 0);
+    const min = g.kind === 'PORTION' ? 1 : g.minSelect;
+    const max = g.kind === 'PORTION' ? 1 : g.maxSelect;
+    if (count < min) return g.name + ': en az ' + min + ' adet seçin.';
+    if (max != null && count > max) return g.name + ': en fazla ' + max + ' adet seçin.';
+  }
+  return '';
+}
+
 function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; send: (line: Line, quick: boolean) => void; busy: boolean }) {
   const [note, setNote] = useState('');
+  const weighted = item.saleUnit === 'KG';
+  const [weight, setWeight] = useState('');
+  const kg = parseKg(weight);
+  const invalidWeight = weighted && (!kg || kg > 100);
+  const [error, setError] = useState('');
   const [selected, set] = useState(() => item.slots.flatMap(s => s.components.filter(c => c.isDefault).map(c => s.id + c.menuItemId)));
   return <form className="stack" onSubmit={e => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const picks = (key: string): OptionPick[] => f.getAll(key).map(id => ({ optionId: String(id) }));
+    if (invalidWeight) return;
+    const repeat = (name: string) => Number(f.get(name)) > 1 ? { quantity: Number(f.get(name)) } : {};
+    const picks = (key: string): OptionPick[] => f.getAll(key).map(id => ({ optionId: String(id), ...repeat(key + ':' + id) }));
     const components = item.slots.flatMap(s => s.components.filter(c => selected.includes(s.id + c.menuItemId)).map(c => ({
-      slotId: s.id, menuItemId: c.menuItemId, options: picks(s.id + c.menuItemId),
+      slotId: s.id, menuItemId: c.menuItemId, options: picks(s.id + c.menuItemId), ...repeat(s.id + c.menuItemId + ':count'),
     })));
-    send({ menuItemId: item.id, quantity: Number(f.get('qty')), note: String(f.get('note')), options: picks('options'), components }, (e.nativeEvent as SubmitEvent).submitter?.id === 'quick-order');
+    const options = picks('options');
+    const invalid = invalidChoices(item.groups, options);
+    if (invalid) return setError(invalid);
+    for (const slot of item.slots) {
+      for (const part of slot.components) {
+        const picked = components.find(c => c.slotId === slot.id && c.menuItemId === part.menuItemId);
+        if (!picked) continue;
+        const warning = invalidChoices(part.groups, picked.options);
+        if (warning) return setError(part.name + ' · ' + warning);
+      }
+      const count = components.filter(c => c.slotId === slot.id).reduce((n, c) => n + (c.quantity ?? 1), 0);
+      if (count < (slot.minSelect ?? 0) && (!slot.alternativeGroup || count)) return setError(slot.name + ': en az ' + slot.minSelect + ' adet seçin.');
+      if (count > (slot.maxSelect ?? Infinity)) return setError(slot.name + ': en fazla ' + slot.maxSelect + ' adet seçin.');
+    }
+    setError('');
+    send({ menuItemId: item.id, quantity: weighted ? kg! : Number(f.get('qty')), note: String(f.get('note')), options, components }, (e.nativeEvent as SubmitEvent).submitter?.id === 'quick-order');
   }}>
     <Choices groups={item.groups} prefix="options" show={item.price !== null} />
-    {item.slots.map(s => <fieldset className="card" key={s.id}><legend>{s.name}</legend>
+    {item.slots.map(s => <fieldset className="card" key={s.id}><legend>{s.name}{s.minSelect != null && ' · ' + s.minSelect + '–' + s.maxSelect}</legend>
       {s.components.map(c => {
         const key = s.id + c.menuItemId;
         return <div key={key}><label><input type="checkbox" checked={selected.includes(key)} onChange={e => set(e.target.checked ? [...selected, key] : selected.filter(v => v !== key))} />
           {c.name} {item.price !== null && !!c.priceDelta && fmtMoney(c.priceDelta)}</label>
+          {s.allowRepeat && s.maxSelect !== 1 && selected.includes(key) &&
+            <RepeatCount label={c.name} name={key + ':count'} max={s.maxSelect ?? 20} />}
           {selected.includes(key) && <Choices groups={c.groups} prefix={key} show={item.price !== null} />}</div>;
       })}
     </fieldset>)}
-    <div className="grid"><label>Adet<input name="qty" type="number" min={1} max={100} defaultValue={1} required /></label>
+    <div className="grid">{weighted
+      ? <label>Miktar (kg)<input inputMode="decimal" value={weight} onChange={e => setWeight(e.target.value)} placeholder="0,500" required /></label>
+      : <label>Adet<input name="qty" type="number" min={1} max={100} defaultValue={1} required /></label>}
       <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={140}><label>Not<input name="note" maxLength={140} value={note} onChange={e => setNote(e.target.value)} /></label></NoteKeyboard></div>
-    <div className="row"><button className="go" disabled={busy}>Sepete ekle</button>
-      {quick && <button id="quick-order" disabled={busy}>Garson onayına gönder</button>}</div>
+    {invalidWeight && weight && <p role="alert">0,001 ile 100 kg arasında bir miktar girin.</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="row"><button className="go" disabled={busy || invalidWeight}>Sepete ekle</button>
+      {quick && <button id="quick-order" disabled={busy || invalidWeight}>Garson onayına gönder</button>}</div>
   </form>;
 }
 type BranchMenu = { name: string; branches: { name: string; token: string }[] };
@@ -154,6 +209,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   }
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
   const canOrder = m.open && (m.table || reset) && m.ticketToken && q.orders;
+  const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
   const itemName = (id: string) => {
     const item = m.items.find(i => i.id === id);
     return item?.names?.[lang] || item?.name;
@@ -175,15 +231,18 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 4 }}>{notice}</p>}
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
       {!!cart.length && <section className="card stack basket">
-        <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + l.quantity, 0)} ürün</h2>
+        <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
           <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts && fmtMoney(price.amounts[i])}</span>
-          <div className="row">
+          {weighted(l.menuItemId) ? <div className="row">
+            <span>{kgText(l.quantity)} kg</span>
+            <button disabled={busy} onClick={() => change(cart.filter((_, n) => n !== i))}>Çıkar</button>
+          </div> : <div className="row">
             <button aria-label={itemName(l.menuItemId) + ' azalt'} disabled={busy} onClick={() => change(cart.flatMap((r, n) => i !== n ? [r] : r.quantity === 1 ? [] : [{ ...r, quantity: r.quantity - 1 }]))}>−</button>
             {l.quantity}
             <button aria-label={itemName(l.menuItemId) + ' artır'} disabled={busy || l.quantity >= 100} onClick={() => change(cart.map((r, n) => i === n ? { ...r, quantity: r.quantity + 1 } : r))}>+</button>
-          </div>
+          </div>}
         </div>)}</div>
         {quoteError && <p role="alert">{quoteError} <button onClick={() => { setQuoteError(''); retry(n => n + 1); }}>Yeniden hesapla</button></p>}
         {price?.total != null && <div className="row spread">
@@ -203,7 +262,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         return <article className="card stack" key={i.id}>
           <div className="row spread">
             <div>{i.category && <small>{i.category}</small>}<h2 lang={lang}>{name}</h2>{i.tag && <span className="tag">{i.tag}</span>}
-              {i.price !== null && <span className="amount">{fmtMoney(i.price)} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
+              {i.price !== null && <span className="amount">{fmtMoney(i.price)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
             </div>
             {i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
@@ -213,8 +272,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
             if (current === i.id) return setCurrent('');
             setCurrent(i.id);
             if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
-          }}>{i.soldOut ? 'Tükendi' : current === i.id ? 'Kapat' : name + ' · Ayrıntılar'}</button>
-          {canOrder && !i.soldOut && current !== i.id && !i.groups.length && !i.slots.length &&
+          }}>{i.soldOut ? 'Tükendi' : current === i.id ? 'Kapat' : name + (canOrder && i.saleUnit === 'KG' ? ' · Miktar gir' : ' · Ayrıntılar')}</button>
+          {canOrder && !i.soldOut && current !== i.id && i.saleUnit !== 'KG' && !i.groups.length && !i.slots.length &&
             <button className="go" disabled={busy || cart.length >= 40} onClick={() => {
               change([...cart, { menuItemId: i.id, quantity: 1 }]);
               if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);

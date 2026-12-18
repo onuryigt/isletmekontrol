@@ -451,7 +451,7 @@ export class PosTicketsService {
       const entry = await this.addItem(tx, ctx, { ...cur, lockSince: null }, {
         type: 'ADD_ITEM', clientOpId: randomUUID(), version: t.version, menuItemId: line.menuItemId,
         quantity: line.quantity, options: line.options, components: line.components, note: line.note,
-      }, effects, channel);
+      }, effects, channel, true);
       lines.push(entry);
     }
     const now = new Date();
@@ -1163,7 +1163,7 @@ export class PosTicketsService {
   }
 
   /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
-  private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }, channel = t.orderType): Promise<Record<string, unknown>> {
+  private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }, channel = t.orderType, fromCart = false): Promise<Record<string, unknown>> {
     // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
     if (dto.barcode && !dto.menuItemId) {
       const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode);
@@ -1199,6 +1199,9 @@ export class PosTicketsService {
       }
     }
     if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
+    if (fromCart && item.saleUnit !== 'KG' && !Number.isInteger(qty)) {
+      throw bad('POS_QUANTITY_INVALID', 'Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.');
+    }
     if (dto.measuredKg != null && (item.saleUnit !== 'KG' || !matchingWeight(dto.measuredKg, qty))) {
       throw bad('POS_QUANTITY_INVALID', 'Ölçüm satış miktarıyla uyuşmuyor.');
     }
@@ -1418,8 +1421,19 @@ export class PosTicketsService {
         const qty = dto.quantity ?? Number(line.quantity);
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
-        const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
+        // An already sent set can only change quantity or note here. Keep its
+        // chosen components, prices, courses and kitchen line identities intact.
+        if (line.kind === 'SET' && line.sentAt) {
+          if (qty !== Number(line.quantity)) {
+            await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
+            await this.setLineQuantity(tx, line, live, qty);
+          }
+          if (note !== line.note) await tx.posTicketLine.update({ where: { id: line.id }, data: { note } });
+          payload = { lineId: line.id, name: line.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, note };
+          break;
+        }
+        const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });

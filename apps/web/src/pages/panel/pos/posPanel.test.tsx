@@ -408,7 +408,7 @@ describe('ödeme yöntemleri', () => {
       name: 'Multinet',
       closingLineId: 'cl2',
       terminalType: 'NONE',
-      printReceipt: false,
+      // Varsayılan fiş ayarı değişmediyse genel kural devralınır.
       openDrawer: false,
       showChangeCalculator: false,
       allowCloseWithoutIntegration: true,
@@ -433,7 +433,7 @@ describe('ödeme yöntemleri', () => {
 
     await user.click(screen.getByRole('button', { name: 'Nakit yöntemini düzenle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ödeme yöntemini düzenle' });
-    expect(within(dialog).getByText(/cihaz bağlantıları geldiğinde çalışmaya başlar/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Fiş için yazıcı ve kapanış kuralı/)).toBeInTheDocument();
     await user.click(within(dialog).getByLabelText('POS ödeme tipi'));
     const mobile = await screen.findByRole('option', { name: /Mobil/ });
     expect(within(mobile).getByText(/QR ya da cüzdanla/)).toBeInTheDocument();

@@ -43,6 +43,9 @@ import {
   toggleOption,
   validateOptions,
 } from '../../lib/posOptions';
+import { RegisterTextField } from './RegisterTextField';
+import { parseKg } from '../../lib/posCatalog';
+import { weighedTotal } from '../../lib/posOptions';
 import { NoteField } from './NoteEditor';
 import { OptionGroupSection } from './OptionGroupSection';
 import { isEditableTarget } from './useBarcode';
@@ -57,6 +60,7 @@ export interface OptionDialogResult {
 }
 
 export interface OptionDialogProps {
+  deliveryWeight?: boolean;
   item: SaleItem;
   groups: GroupMap;
   notePresets: { id: string; text: string }[];
@@ -136,7 +140,7 @@ interface UnitDraft {
   note: string;
 }
 
-export function OptionDialog({ item, groups, notePresets, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
+export function OptionDialog({ deliveryWeight, item, groups, notePresets, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
   const ds = useDs();
   const ring = useFocusRing();
   const theme = useTheme();
@@ -152,7 +156,10 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
     return canSplit ? resizeUnits([first], Math.min(initial?.quantity ?? 1, 50), () => ({ ...first })) : [first];
   });
   const [cur, setCur] = useState(0);
-  const [qty, setQty] = useState(initial?.quantity ?? 1);
+  const [count, setQty] = useState(initial?.quantity ?? 1);
+  const [weight, setWeight] = useState(() => String(initial?.quantity ?? '').replace('.', ','));
+  const qty = deliveryWeight ? parseKg(weight) ?? 0 : count;
+  const weightInvalid = deliveryWeight && (!qty || qty > 100);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const sections = useRef(new Map<string, HTMLElement>());
@@ -172,25 +179,25 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   const vs = useMemo(() => shown.map((u) => validateOptions(gs, u.sel)), [gs, shown]);
   const v = vs[idx];
   const badUnit = vs.findIndex((x) => !x.valid);
-  const valid = !overLimit && badUnit < 0;
+  const valid = !weightInvalid && !overLimit && badUnit < 0;
   const active = useMemo(() => activeGroupIds(gs, sel), [gs, sel]);
   const visibleGroups = gs.filter((g) => active.has(g.id));
   const announce = useConditionAnnouncer(gs, active);
   const unit = itemUnitPrice(item, gs, sel);
-  const total = split ? shown.reduce((a, u) => a + itemUnitPrice(item, gs, u.sel), 0) : lineTotal(unit, qty);
+  const total = deliveryWeight ? weighedTotal(item, gs, sel, qty) : split ? shown.reduce((a, u) => a + itemUnitPrice(item, gs, u.sel), 0) : lineTotal(unit, qty);
   const name = itemDisplayName(item.name, gs, sel);
   const picks = useMemo(() => optionPicks(gs, sel), [gs, sel]);
   const lastUsable = lastChoice?.options ? lastChoice : null;
   const lastSame = !!lastUsable && selectionKey(lastUsable) === selectionKey({ options: picks });
   const unitLabel = (k: number) => `${k + 1}. adet`;
-  const missingText = overLimit ? 'Adetlere dağıtırken tek seferde en çok 50 adet ekleyebilirsiniz.' : !valid ? `${split ? `${unitLabel(badUnit)}: ` : ''}${vs[badUnit].firstMissing?.message ?? ''}` : null;
+  const missingText = weightInvalid ? '0,001 ile 100 kg arasında bir miktar girin.' : overLimit ? 'Adetlere dağıtırken tek seferde en çok 50 adet ekleyebilirsiniz.' : !valid ? `${split ? `${unitLabel(badUnit)}: ` : ''}${vs[badUnit].firstMissing?.message ?? ''}` : null;
 
   // Açılış: eksik grup varsa ona, yoksa Ekle'ye odak (Enter hemen ekler).
   useEffect(() => {
     const t = setTimeout(() => {
       const first = v.firstMissing?.groupId;
       if (first) focusFirstOption(sections.current.get(first));
-      else addRef.current?.focus();
+      else if (!deliveryWeight) addRef.current?.focus();
     }, 0);
     return () => clearTimeout(t);
     // Yalnız açılışta.
@@ -249,7 +256,7 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
   };
 
   const submit = () => {
-    if (busy || overLimit) return;
+    if (busy || overLimit || weightInvalid) return;
     if (!valid) {
       setTried(true);
       if (split && badUnit !== idx) setCur(badUnit);
@@ -413,7 +420,10 @@ export function OptionDialog({ item, groups, notePresets, mode, initial, lastCho
         error={error}
         helper={missingText}
         emphasizeHelper={tried}
-        quantity={qty}
+        quantity={deliveryWeight ? undefined : qty}
+        extra={deliveryWeight && <RegisterTextField label="Miktar (kg)" mode="decimal" autoFocus
+          value={weight} onValue={setWeight} placeholder="0,500" error={!!weight && weightInvalid}
+          sx={{ width: 156 }} />}
         onQuantity={changeQty}
         unitPrice={unit}
         primaryLabel={primary}

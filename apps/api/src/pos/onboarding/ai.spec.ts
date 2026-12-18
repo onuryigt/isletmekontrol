@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import type { NotificationsService } from '../../notifications/notifications.service';
 import { ValidationPipe } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { finishSetup, reserveSetup, setupBalance } from '../../ai/setup-wallet';
@@ -44,6 +45,7 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
   const env = process.env;
   const guide = { consent: true, model: 'gpt-4.1-mini', expectedCredits: 1, requestId: '00000000-1111-4222-a333-444444444444' };
   const input = { ...guide, expectedCredits: 4, text: 'Kuşbaşılı 125,50₺', images: [png] };
+  const notifications = { notify: jest.fn() } as unknown as NotificationsService;
   let api: OnboardingAiController;
   beforeEach(() => {
     process.env = { ...env, NODE_ENV: 'test' };
@@ -52,7 +54,7 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     jest.mocked(platformAiKey).mockResolvedValue('mock-secret');
     jest.mocked(setupBalance).mockResolvedValue({ balance: 42, period: '2026-06', low: false, reserved: 2, memberRemaining: 30 });
     jest.spyOn(global, 'fetch').mockImplementation(mock);
-    api = new OnboardingAiController(db, new MemoryRateLimiter(), { aiMonthlyCredits: 100 });
+    api = new OnboardingAiController(db, new MemoryRateLimiter(), { aiMonthlyCredits: 100 }, notifications);
   });
   afterEach(() => {
     jest.restoreAllMocks();
@@ -246,13 +248,13 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
       feature: 'extract', branchId: id, requestId: request.requestId, model: request.model, credits: 20,
     });
     expect(JSON.parse(mock.mock.calls[0][1].body).model).toBe('gpt-4.1');
-    expect(finishSetup).toHaveBeenCalledWith(expect.anything(), access, request.requestId, true);
+    expect(finishSetup).toHaveBeenCalledWith(expect.anything(), access, request.requestId, true, notifications);
     expect(jest.mocked(reserveSetup).mock.invocationCallOrder[0]).toBeLessThan(mock.mock.invocationCallOrder[0]);
     expect(mock.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(finishSetup).mock.invocationCallOrder[0]);
     mock.mockResolvedValueOnce(Response.json({ status: 'incomplete' }));
     const second = { ...input, requestId: id };
     await expect(api.extract(access, id, second)).rejects.toMatchObject({ status: 502 });
-    expect(finishSetup).toHaveBeenLastCalledWith(expect.anything(), access, second.requestId, false);
+    expect(finishSetup).toHaveBeenLastCalledWith(expect.anything(), access, second.requestId, false, notifications);
   });
 
   it('bakiye veya mükerrer istek engeli sağlayıcıya iletilmez', async () => {

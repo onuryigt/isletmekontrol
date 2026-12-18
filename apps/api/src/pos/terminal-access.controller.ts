@@ -62,8 +62,9 @@ export class TerminalAccessController {
     const key = business?.logoKey;
     if (!key?.startsWith(`${accountId}/settings/logo/${businessId}/`)) return res.status(204).end();
     const data = await this.logoFiles.read(key).catch(() => null);
-    const image = data && data.length <= LOGO_MAX_BYTES && detectImage(data);
-    if (!data || !image || image.mime !== business?.logoMime) return res.status(204).end();
+    if (!data) return res.status(503).end(); // Geçici okuma hatası, logo silinmedi.
+    const image = data.length <= LOGO_MAX_BYTES && detectImage(data);
+    if (!image || image.mime !== business?.logoMime) return res.status(204).end();
     sendStoredFile(res, { data, mime: image.mime, name: `logo.${image.ext}` });
   }
 

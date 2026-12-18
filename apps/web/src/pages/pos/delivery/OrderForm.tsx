@@ -2,7 +2,8 @@ import { RegisterInput } from '../RegisterInput';
 import { noteChoice, NoteLimitHint } from '../NoteEditor';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { lineTotal } from '../../../lib/pos';
-import { needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
+import { kgText } from '../../../lib/posCatalog';
+import { weighedTotal, needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
 import { demoImagePosition, imageSrc } from '../CatalogPane';
 import './order-entry.css';
 import { useEffect, useState } from 'react';
@@ -45,6 +46,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     const product = pkg?.items.find(i => i.id === line.menuItemId);
     if (!product || product.openPrice || product.soldOut) return null;
     const options = itemGroups(product, groups);
+    if (product.saleUnit === 'KG') return weighedTotal(product, options, optionSelectionFromPicks(options, line.options), line.quantity);
     const unit = product.kind === 'SET'
       ? setUnitPrice(product, setSelectionFromPicks(product, line.components, groups), groups)
       : itemUnitPrice(product, options, optionSelectionFromPicks(options, line.options));
@@ -53,7 +55,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const unavailable = prices.includes(null);
   const subtotal = prices.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
   function add(product: SaleItem) {
-    if (needsDialog(product)) {
+    if (product.saleUnit === 'KG' || needsDialog(product)) {
       setEditor({ item: product });
       return;
     }
@@ -94,10 +96,10 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
         {pkg?.items.filter(i => !i.openPrice && i.name.toLocaleLowerCase('tr-TR').includes(query.trim().toLocaleLowerCase('tr-TR'))).map(i => {
           const pos = !i.imageUrl && demoImagePosition(i.name);
           return <button key={i.id} type="button" disabled={busy || i.soldOut} onClick={() => add(i)}>
-            {counts.has(i.id) && <span className="dispatch-count" aria-label={`Sepette ${counts.get(i.id)} adet`}>{counts.get(i.id)}</span>}
+            {counts.has(i.id) && <span className="dispatch-count" aria-label={`Sepette ${i.saleUnit === 'KG' ? kgText(counts.get(i.id)!) + ' kg' : counts.get(i.id) + ' adet'}`}>{i.saleUnit === 'KG' ? kgText(counts.get(i.id)!) : counts.get(i.id)}</span>}
             {i.imageUrl ? <img loading="lazy" alt="" src={imageSrc(i.imageUrl)} /> : pos ? <span className="dispatch-shot" style={{ backgroundPosition: pos }} /> : null}
             <span className="dispatch-name">{i.name}</span>
-            <strong>{i.soldOut ? 'Tükendi' : fmtMoney(i.price)}</strong>
+            <strong>{i.soldOut ? 'Tükendi' : fmtMoney(i.price) + (i.saleUnit === 'KG' ? ' / kg' : '')}</strong>
           </button>;
         })}
       </div>
@@ -149,7 +151,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
         return <div key={i} className="order-entry__line">
           <button type="button" className="order-entry__edit" aria-haspopup="dialog" title="Not ve adet düzenle"
             disabled={busy || !product || prices[i] === null} onClick={() => product && setEditor({ item: product, index: i })}>
-            <span>{line.quantity} × {product?.name ?? 'Ürün bulunamadı'}{line.note && <small>{line.note}</small>}</span>
+            <span>{product?.saleUnit === 'KG' ? kgText(line.quantity) + ' kg' : line.quantity} × {product?.name ?? 'Ürün bulunamadı'}{line.note && <small>{line.note}</small>}</span>
             <strong>{prices[i] === null ? (pkg ? 'Mevcut değil' : '…') : fmtMoney(prices[i]!)}</strong>
           </button>
           <button type="button" disabled={busy} onClick={() => setCart(prev => prev.filter((_, n) => n !== i))}>Çıkar</button>
@@ -181,7 +183,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     {select && (select.item.kind === 'SET'
       ? <SetMenuDialog {...select} initial={editing && { quantity: editing.quantity, note: editing.note,
           selection: setSelectionFromPicks(select.item, editing.components, groups) }} />
-      : <OptionDialog {...select} initial={editing && { quantity: editing.quantity, note: editing.note,
+      : <OptionDialog {...select} deliveryWeight={select.item.saleUnit === 'KG'} initial={editing && { quantity: editing.quantity, note: editing.note,
           selection: optionSelectionFromPicks(itemGroups(select.item, groups), editing.options) }} />)}
   </section>;
 }

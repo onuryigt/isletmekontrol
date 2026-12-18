@@ -392,7 +392,7 @@ const PAY_ERRORS: Record<string, string> = {
   METHOD_NOT_LOYALTY: 'Sadakat müşterili adisyonda bu yöntem kullanılamaz.',
   LOYALTY_NO_MEMBER: 'Adisyonda sadakat üyesi yok: önce müşteri ekleyin.',
   TERMINAL_UNAVAILABLE: 'Kart terminali bağlı değil ve bu yöntem entegrasyonsuz kapatılamaz.',
-  PAYMENT_EDIT_TERMINAL: 'Terminal ödemesi nakde çevrilemez: önce ödemeyi silin, sonra yeniden alın.',
+  PAYMENT_EDIT_TERMINAL: 'Cihaz onayı gereken ödemenin yöntemi değiştirilemez. Önce ödemeyi silin, sonra yeniden alın.',
   POS_SPLIT_INVALID: `Kişi sayısı ${MIN_SPLIT} ile ${MAX_SPLIT} arasında olmalı.`,
   CLOSING_LOCKED: 'Bu günün kasa kapanışı onaylanmış; ödeme eklenemez.',
   POS_TICKET_PAID: 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır.',

@@ -5,6 +5,7 @@ import type { Tx } from '../../db/prisma.service';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
 import type { CartLineDto, MenuDto, RequestDto } from '../delivery/delivery.dto';
+import { lineTotal } from '../money';
 import { loadMenuDefs } from '../option-defs';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { priceTicket } from '../pricing';
@@ -49,13 +50,21 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
   return lines.map((line, i) => {
     const { menuItemId, quantity } = line;
     const item = defs.items.get(menuItemId), row = defs.rows.get(menuItemId);
-    const n = (used.get(menuItemId) ?? 0) + quantity;
+    // Kasadaki stok sayacı her tartımı ayrı satır olarak yukarı yuvarlar.
+    const n = (used.get(menuItemId) ?? 0) + Math.ceil(quantity);
     used.set(menuItemId, n);
     if (!item || !row || !effectivePrice(row, row.prices[0]).available || defs.soldOutItems.has(menuItemId) ||
         n > (defs.remaining.get(menuItemId) ?? Infinity)) throw unavailable();
+    if (row.saleUnit !== 'KG' && !Number.isInteger(quantity)) {
+      throw new BadRequestException('Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.');
+    }
     try {
-      const unitGross = resolveSelection(item, line).unitTotal;
-      return { id: 'sepet-' + i, menuItemId, categoryId: row.menuCategoryId, unitGross, quantity, gross: unitGross * quantity, at, excluded: false };
+      const resolved = resolveSelection(item, line);
+      // Tartılı ürün ve ekleri adisyonda ayrı ayrı kuruşa yuvarlanır.
+      const gross = row.saleUnit === 'KG'
+        ? resolved.children.reduce((sum, c) => sum + lineTotal(c.unitPrice, c.unitQuantity * quantity), lineTotal(resolved.unitPrice, quantity))
+        : resolved.unitTotal * quantity;
+      return { id: 'sepet-' + i, menuItemId, categoryId: row.menuCategoryId, unitGross: Math.round(gross / quantity), quantity, gross, at, excluded: false };
     } catch (e) {
       if (e instanceof SelectionError) throw new BadRequestException(e.message);
       throw e;
@@ -83,7 +92,7 @@ export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<t
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([
     ...rows.map(r => ({ ...r, quantity: Number(r.quantity), promoAmount: frozen ? r.promoDiscount : promo.lines.get(r.id)?.amount })),
-    ...cart.map(c => ({ id: c.id, parentLineId: null, unitPrice: c.unitGross, quantity: c.quantity, taxRateBp: 0, promoAmount: promo.lines.get(c.id)?.amount })),
+    ...cart.map(c => ({ id: c.id, parentLineId: null, unitPrice: c.gross, quantity: 1, taxRateBp: 0, promoAmount: promo.lines.get(c.id)?.amount })),
   ], { ...(ticket ?? autoServiceCharge(await opsPolicy(tx, businessId), 'TAKEAWAY')), promoAmount: frozen ? ticket.promoDiscount : promo.ticket.amount });
   const lines = cart.map(c => pricing.tops.get(c.id)!);
   const sum = (key: 'gross' | 'promo' | 'net') => lines.reduce((n, l) => n + l[key], 0);

@@ -655,7 +655,10 @@ async function paymentEdit(env: PayEnv) {
   const method = await findMethod(env, dto.paymentMethodId);
   if (method.id === p.paymentMethodId) throw bad('POS_PAYMENT_SAME', 'Ödeme zaten bu yöntemle.');
   if (SPECIAL_KINDS.includes(p.kind) || SPECIAL_KINDS.includes(method.kind)) throw conflict('PAYMENT_EDIT_KIND', 'Cari, sadakat, personel puanı ve ödenmez ödemeleri düzeltilmez; silip yeniden alın.');
-  const newTerminal = TERMINAL_CHANNELS.includes(method.terminalType) && env.terminal.available && !!ctx.terminalId;
+  // Yöntem düzeltme cihazdan provizyon alamaz. Onay zorunluysa bağlantı
+  // yokluğu veya işlemin panelden gelmesi bu şartı ortadan kaldırmaz.
+  const newTerminal = TERMINAL_CHANNELS.includes(method.terminalType) &&
+    (!method.allowCloseWithoutIntegration || (env.terminal.available && !!ctx.terminalId));
   if (TERMINAL_SOURCES.includes(p.source) || newTerminal) throw conflict('PAYMENT_EDIT_TERMINAL', 'Ödeme cihazından geçen (ya da geçecek) ödemenin yöntemi değiştirilemez; önce ödemeyi silin, sonra yeniden alın.');
   if (p.tip > 0 && !method.allowTip) throw bad('POS_TIP_NOT_ALLOWED', `${method.name} ile bahşiş alınmaz.`);
   const r = await takeReason(env, 'PAYMENT_VOID', { optional: true });

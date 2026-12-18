@@ -19,6 +19,10 @@ function Check({ label, name, value }: { label: string; name: string; value: boo
 export function BranchSettings({ p, save }: SettingsProps) {
   const b = p.branch;
   const [assign, setAssign] = useState(b.assign);
+  const [print, setPrint] = useState(b.printOnAccept);
+  const policy = p.printPolicy;
+  const state = (value: 'ON' | 'OFF' | 'NO_RULE', enabled = true) =>
+    !enabled ? 'şubede kapalı' : value === 'OFF' ? 'işletmede kapalı' : value === 'NO_RULE' ? 'eşleşen yazdırma kuralı yok' : 'kural etkin';
   return <form className="stack card" onSubmit={submit(f => save('/settings', {
     phone: checked(f, 'phone'), assign, scheduledOrders: checked(f, 'scheduledOrders'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
     minimum: number(f, 'min'), alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
@@ -28,8 +32,16 @@ export function BranchSettings({ p, save }: SettingsProps) {
       <Check name="phone" label="Telefon siparişi" value={b.phone} />
       <Check name="scheduledOrders" label="Teslim saati seçimi" value={b.scheduledOrders ?? true} />
       <Check name="require" label="Onayda hazırlama süresini sor" value={b.requireMinutes} />
-      <Check name="print" label="Onaydan sonra paket çıktısı" value={b.printOnAccept} />
+      <label><input type="checkbox" name="print" checked={print} onChange={e => setPrint(e.target.checked)} />Onaydan sonra paket çıktısı</label>
       <label><input type="checkbox" name="assign" checked={assign} onChange={e => setAssign(e.target.checked)} />Kendi kuryeme ata</label>
+    </div>
+    <div role="status" className={print && policy && (policy.delivery !== 'ON' || policy.takeaway !== 'ON') ? 'card warn' : 'hint'}>
+      {policy ? <>
+        <div>Onay fişi · Paket {state(policy.delivery, print)} · Gel-al {state(policy.takeaway, print)}</div>
+        <div>İptal fişi · Paket {state(policy.cancelDelivery)} · Gel-al {state(policy.cancelTakeaway)}</div>
+      </> : <div>İşletmenin yazdırma kuralları doğrulanamadı.</div>}
+      <small>Onay fişi için şube ve işletme ayarları birlikte açık olmalı. İptal fişi ayrı yönetilir.
+        İşletme kurallarını ve yazıcı bağlantısını Yazdırma ayarlarından kontrol edin.</small>
     </div>
     <p className="hint">{assign ? 'Vardiya açabilecek kuryeleri seçin.' : 'Kurye seçmeden teslimatı tamamlayabilirsiniz. Dış kurye servislerini bağlantılardan ayrıca açabilirsiniz.'}</p>
     {/* Keep the checkboxes mounted so turning off dispatch preserves the roster. */}
@@ -118,7 +130,10 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
     <form className="stack" onSubmit={submit(f => save('/platform', {
       platform: c.platform, remoteBranch: field(f, 'branch'), key: field(f, 'key') || undefined, enabled: checked(f, 'enabled'),
       ...(usesBridge ? { serverWatch: checked(f, 'enabled') && checked(f, 'serverWatch') } : {}),
-      autoAccept: checked(f, 'auto'), minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp'), mappings,
+      autoAccept: checked(f, 'auto'), mappings,
+      // Legacy API requires numeric platform fields even for courier-only connections.
+      ...(carrier ? { minutes: c.minutes ?? 15, alertMinutes: c.alertMinutes ?? 10, commissionBp: c.commissionBp ?? 0 }
+        : { minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp') }),
     }))}>
       {usesBridge && <p className="hint">Her ürünü platform koduyla eşleştirin. Otomatik kabul açıksa siparişler siz onaylamadan aracı servise bildirilir.</p>}
       <p className="hint">{carrier ? (configured ? 'Şubenizin kurye bağlantısını yönetin.' : 'Kurye çağırabilmek için bağlantı bilgilerini kaydedin.') : configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
@@ -131,9 +146,11 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
       <div className="grid">
         <label>Platform şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
         <label>{usesBridge ? 'Aracı servis test anahtarı' : 'Erişim anahtarı'}<input type="password" autoComplete="new-password" name="key" required={!configured} placeholder={configured ? 'Kayıtlı anahtar korunur' : 'Bağlantı anahtarını girin'} /></label>
-        <label>Varsayılan hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{(c.platform === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(m => <option key={m}>{m}</option>)}</select></label>
+        {carrier ? <p className="hint">Kurye bağlantısı siparişin hazırlık süresini ve uyarı ayarlarını değiştirmez. Kurye bedeli platform komisyonuna dahil edilmez.</p> : <>
+        <label>Varsayılan hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{[10, 15, 20, 30].map(m => <option key={m}>{m}</option>)}</select></label>
         <label>Yanıt uyarısı (dk)<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
         <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
+        </>}
       </div>
       {!carrier && <details className="p7-admin__mapping"><summary>Ürün eşleştirmeleri · {mappings.length} tanımlı · {c.unmatched} eksik</summary>
         <p className="hint">Dış platformdaki ürün kodunu şube kataloğundaki ürüne bağlayın. Eşleşmeyen sipariş kalemlerini kontrol edin.</p>

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { CARD_TERMINAL } from '../src/pos/card-terminal';
 import { FakeCardTerminal } from '../src/pos/card-terminal-drivers';
+import { PosPrintQueueService } from '../src/pos/printing/print-queue.service';
 import { PosDrawerService } from '../src/pos/printing/drawer.service';
 import { kitchenApp, kitchenItems, kitchenSetup, printJobs, until } from './pos6-kit';
 
@@ -140,6 +141,49 @@ describe('POS-6 hesap sınırı ve deneme çıktıları', () => {
     } finally {
       opened.mockRestore();
     }
+  });
+
+  it('kapanış fişinde genel kural, eski yöntem, yöntem seçimi ve karma tahsilat', async () => {
+    const businessId = first.A.businessId;
+    await first.printer('Otomatik kapanış', { isDefault: true });
+    await first.printSettings({ printOnCloseQuick: true });
+    const create = async (name: string, printReceipt?: boolean) =>
+      (await first.admin().post('/pos/payment-methods').send({ businessId, kind: 'CASH', name, printReceipt, openDrawer: false }).expect(201)).body.id;
+    const legacy = await create('Genel kural');
+    const silent = await create('Fişsiz', false);
+    const enabled = await create('Fişli', true);
+    const jobs = async (method: string, partial?: string) => {
+      let t = await first.ticket(first.M(), [menuItemId], { save: false });
+      if (partial) t = (await first.cmd(first.M(), t, { type: 'PAY', mode: 'AMOUNT', amount: 500, paymentMethodId: partial })).ticket;
+      await first.cmd(first.M(), t, { type: 'PAY', paymentMethodId: method });
+      return (await printJobs(env.db, t.id)).filter(j => j.kind === 'RECEIPT');
+    };
+    expect(await jobs(legacy)).toHaveLength(1);
+    expect(await jobs(silent)).toHaveLength(0);
+    expect(await jobs(silent, enabled)).toHaveLength(1);
+    expect(await jobs(silent, silent)).toHaveLength(0);
+    await first.admin().patch('/pos/payment-methods/' + silent).send({ printReceipt: true }).expect(200);
+    expect(await jobs(silent)).toHaveLength(1);
+    await first.printSettings({ printOnCloseQuick: false });
+    expect(await jobs(enabled)).toHaveLength(0);
+  });
+
+  it('etiket fiyat geçmişi kuyruğa değil tüm baskı onaylarına bağlıdır', async () => {
+    const id = await first.item({ name: 'Baskı onayı', price: 5300 });
+    const printerId = await first.printer('Çevrimdışı etiket', { deviceType: 'LABEL', connection: 'NETWORK', host: '192.0.2.7' });
+    const { jobs } = (await first.admin().post('/pos/labels/print').send({
+      branchId: first.A.branchId, printerId, clientRequestId: randomUUID(), items: [{ menuItemId: id, copies: 10 }],
+    }).expect(200)).body;
+    const history = async () => (await env.db.query('SELECT price FROM pos_label_prints WHERE menu_item_id = $1', [id])).rows;
+    expect(await history()).toEqual([]);
+    const queue = env.app.get(PosPrintQueueService);
+    const confirm = (index: number) => queue.ack(first.A.accountId, jobs[index].id, { status: 'PRINTED', attempt: 1 });
+    await env.db.query("UPDATE pos_print_jobs SET attempts = 1, status = 'DISPATCHED' WHERE id = ANY($1::uuid[])", [jobs.map((j: { id: string }) => j.id)]);
+    await confirm(1);
+    expect(await history()).toEqual([]);
+    await confirm(0);
+    await confirm(0);
+    expect(await history()).toEqual([{ price: 5300 }]);
   });
 
   it('etiket kopyalarını böler ve aynı isteğin her bölümünü tek kez işler', async () => {

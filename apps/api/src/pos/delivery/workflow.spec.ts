@@ -5,7 +5,7 @@ import { resolveSelection, type CatalogItem } from '../selection';
 import { channelPrices } from './channels';
 import { CARRIERS, PAYMENTS, PLATFORMS } from './delivery.dto';
 import { DeliveryDrivers, FakeProvider, MemoryPush, type Connection } from './drivers';
-import { kitchenTime, nextActions, preparation, promisedAt, timing } from './workflow';
+import { deliveryTimeSource, kitchenTime, nextActions, preparation, promisedAt, timing } from './workflow';
 
 const start = new Date('2027-01-10T12:00:00Z');
 const minute = (n: number) => new Date(+start + n * 60000);
@@ -106,4 +106,14 @@ describe('POS-7 · sürücü sözleşmeleri ve hesap sınırı', () => {
     expect(() => applyTenantFilter(model, 'create', { data: { accountId: 'başka' } }, scope)).toThrow(TenantContextError);
     expect(() => applyTenantFilter(model, 'findMany', {}, undefined)).toThrow(TenantContextError);
   });
+});
+
+it('aynı saatteki tahmin ve müşteri seçimini ayırır, eski bilgiye kaynak atamaz', () => {
+  const row = { promisedAt: minute(15), acceptedAt: start, timeline: [{ action: 'approve' }] };
+  expect(deliveryTimeSource(row)).toBe('UNKNOWN');
+  expect(deliveryTimeSource({ ...row, acceptedAt: null })).toBe('CHOSEN');
+  expect(deliveryTimeSource({ ...row, promisedAt: null })).toBeNull();
+  for (const timeSource of ['CHOSEN', 'ESTIMATED']) {
+    expect(deliveryTimeSource({ ...row, timeline: [{ action: 'approve', timeSource }, { action: 'deliver' }] })).toBe(timeSource);
+  }
 });

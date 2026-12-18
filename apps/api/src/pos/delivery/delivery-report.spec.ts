@@ -3,7 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { Tx } from '../../db/prisma.service';
 import type { StaffCtx } from '../pos-auth.service';
 import * as bridge from './bridge';
-import { board, deliveryChannelCsv, deliveryReportRange, inbox } from './reports';
+import { board, deliveryPrintPolicy, deliveryChannelCsv, deliveryReportRange, inbox } from './reports';
 
 describe('delivery channel reporting range/export', () => {
   it('defaults to branch-local day and returns an end-exclusive timezone range', () => {
@@ -121,5 +121,15 @@ describe('Pazaryeri gelen kutusu', () => {
   it('yeni sipariş olmasa da izlenecek kanalları bildirir', async () => {
     const { tx } = setup(true, true, { GETIR: connection });
     expect((await inbox(tx, ctx)).marketplace).toEqual({ channels: ['GETIR'], pending: 0, cancelled: 0 });
+  });
+});
+
+describe('delivery print switches and routing', () => {
+  it('keeps cancellation rules distinct from acceptance and checks the selected channel', () => {
+    expect(deliveryPrintPolicy(null)).toEqual({ delivery: 'ON', takeaway: 'ON', cancelDelivery: 'ON', cancelTakeaway: 'ON' });
+    expect(deliveryPrintPolicy({
+      settings: { printOnDeliveryConfirm: false },
+      rules: [{ event: 'VOID', channels: ['TAKEAWAY'], target: 'STATIONS' }],
+    })).toEqual({ delivery: 'OFF', takeaway: 'NO_RULE', cancelDelivery: 'NO_RULE', cancelTakeaway: 'ON' });
   });
 });

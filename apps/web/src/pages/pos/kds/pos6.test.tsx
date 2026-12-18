@@ -10,7 +10,7 @@ import { device } from '../deviceScreen';
 import { KgDialog } from '../QuantityDialogs';
 import { PinScreen } from '../PinScreen';
 import type { PosSettingsValues } from '../../../lib/posFloor';
-import { CallBadge, useKitchenTicket, KitchenEvents, DrawerShortcut, KitchenTools, type Summary } from './TerminalKitchen';
+import { CallBadge, useStationEvents, useKitchenTicket, KitchenEvents, DrawerShortcut, KitchenTools, type Summary } from './TerminalKitchen';
 import type { PosApi } from '../posApi';
 import type { TerminalHome, Ticket } from '../../../lib/pos';
 import { KdsPage } from './KdsPage';
@@ -430,4 +430,38 @@ it('köprü yoksa sürümlü tekrar ve yedek yazıcı seçeneklerini korur', asy
   fireEvent.click(screen.getByText('Yeniden dene'));
   await tick();
   expect(kitchenPost).toHaveBeenCalledWith('print/jobs/job/retry', { expectedRevision: 'r1' });
+});
+
+
+it('ikinci pencere masalara dönünce sepeti temizler ve slaytları bağlı tutar', async () => {
+  const sent = vi.fn();
+  vi.stubGlobal('BroadcastChannel', class { postMessage = sent; close = vi.fn(); });
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  const background = { showTicket: true, slides: [{ id: 'kampanya' }], business: { name: 'Kafe' }, wifi: [] };
+  const api = {
+    kitchenGet: async (path: string) => path === 'customer-display/local' ? background : {},
+    kitchenPost: async () => ({}), streamHeaders: () => ({}),
+  } as unknown as PosApi;
+  const ticket = { id: 't', number: 7, lines: [] } as unknown as Ticket;
+  function Sale() {
+    useKitchenTicket(api, ticket, false, null);
+    return <button onClick={useStationEvents().second}>İkinci pencere</button>;
+  }
+  const page = (sale: boolean) => <KitchenEvents api={api} settings={{} as PosSettingsValues}>{sale ? <Sale /> : 'Masalar'}</KitchenEvents>;
+  const view = render(page(true));
+  fireEvent.click(screen.getByText('İkinci pencere'));
+  await tick(2200);
+  expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'CART' }));
+  sent.mockClear();
+  view.rerender(page(false));
+  await tick(8500);
+  expect(sent.mock.calls.length).toBeGreaterThanOrEqual(4);
+  for (const [message] of sent.mock.calls) {
+    expect(message).toMatchObject({ mode: 'IDLE', slides: background.slides });
+    expect(message).not.toHaveProperty('cart');
+  }
+  view.rerender(page(true));
+  sent.mockClear();
+  await tick(6500);
+  expect(sent.mock.calls.map(([message]) => message.mode)).toEqual(['CART', 'CART', 'CART']);
 });

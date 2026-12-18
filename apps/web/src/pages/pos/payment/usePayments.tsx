@@ -766,7 +766,7 @@ function EditPaymentDialog({
   return (
     <ReasonPrompt
       title={`Yöntemi düzelt: ${payment.name} · ${fmtMoney(payment.amount)}`}
-      subtitle="Tutar aynı kalır. Kart ödemesini nakde çevirmek için önce ödemeyi silin."
+      subtitle="Tutar aynı kalır. Cihaz onayı gereken işlemlerde önce ödemeyi silin, sonra yeniden alın."
       reasons={reasons}
       confirmLabel="Yöntemi düzelt"
       hint={hint}

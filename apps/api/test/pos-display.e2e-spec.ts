@@ -202,6 +202,22 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       await w.kit.terminal(deviceToken, session).post('/pos/customer-display/push').send({ ticketId: t.id, mode: 'DONE' }).expect(404);
     });
 
+    it('ödenmemiş adisyon, iptal ve birleşme sonrası yanlış ödeme onayı göstermez', async () => {
+      const t = await ticketWith(w, kasa.client, [{ item: 'Latte' }]);
+      const blank = { mode: 'IDLE', cart: null, qr: null, changeDue: null };
+      await push({ ticketId: t.id, mode: 'DONE' }).expect(200);
+      expect((await D().expect(200)).body).toMatchObject(blank);
+      for (const status of ['CANCELLED', 'MERGED'] as const) {
+        await push({ ticketId: t.id, mode: 'PAYING', qr: 'https://odeme.example/old' }).expect(200);
+        await app.get(PrismaService).run({ accountId: w.A.accountId }, tx =>
+          tx.posTicket.update({ where: { id: t.id }, data: { status, closedAt: new Date() } }));
+        expect((await D().expect(200)).body).toMatchObject(blank);
+        await push({ ticketId: t.id, mode: 'DONE' }).expect(200);
+        expect((await D().expect(200)).body).toMatchObject(blank);
+      }
+      await push({ mode: 'IDLE' }).expect(200);
+    });
+
     it('push → durum: CART, PAYING (QR 60 sn), DONE (para üstü); canlı akış', async () => {
       const stream = await openStream(port, display.deviceToken);
       await waitFor(() => app.get(PosCustomerDisplayEvents).listeners(display.id) === 1);

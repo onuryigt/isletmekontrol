@@ -28,6 +28,8 @@ describe('Misafir sepeti ve hesap sınırı', () => {
   it('fiyat, eksi adet, kırkı aşan kalem ve eksik ürün kabul edilmez', () => {
     const check = (lines: unknown[]) => validateSync(plainToInstance(RequestDto, { ...request, lines }), { whitelist: true, forbidNonWhitelisted: true });
     expect(check([line])).toHaveLength(0);
+    for (const quantity of [0.001, 0.5, 1.125, 100]) expect(check([{ ...line, quantity }])).toHaveLength(0);
+    for (const quantity of [0, 0.0001, 2.0001, 100.001]) expect(check([{ ...line, quantity }]).length).toBeGreaterThan(0);
     for (const bad of [[{ ...line, price: 0 }], [{ ...line, quantity: -1 }], Array(41).fill(line), [{}], []]) expect(check(bad).length).toBeGreaterThan(0);
   });
   it('sepetin bir ürünü bile hesaba ait değilse kalem eklemez', async () => {
@@ -83,4 +85,19 @@ it('X-08/15 · bir kuruş eksik sepet reddedilir, sınırdaki sepet ve sıfır e
   expect(() => checkMinimum(9999, 10000)).toThrow('alt sınır');
   expect(() => checkMinimum(10000, 10000)).not.toThrow();
   expect(() => checkMinimum(0, 0)).not.toThrow();
+});
+
+it('her tartım sayacı ayrı düşürür, yarım kg yalnız kg biriminde kabul edilir', async () => {
+  const row = { id: line.menuItemId, price: 10001, saleUnit: 'KG', active: true, prices: [], kind: 'ITEM', taxRateBp: 1000 };
+  const empty = { findMany: async () => [] };
+  const tx = {
+    posMenuItem: { count: async () => 1, findMany: async () => [row] },
+    posMenuItemOptionGroup: empty, posChannelPrice: empty,
+    posStockOut: { findMany: async () => [{ menuItemId: line.menuItemId, remaining: 1 }] },
+  } as unknown as Tx;
+  const half = { ...line, quantity: 0.5 };
+  await expect(validateCart(tx, term, defaults.qr, [half])).resolves.toMatchObject([{ gross: 5001 }]);
+  await expect(validateCart(tx, term, defaults.qr, [half, half])).rejects.toThrow('tükendi');
+  row.saleUnit = 'PIECE';
+  await expect(validateCart(tx, term, defaults.qr, [half])).rejects.toThrow('kilogram');
 });

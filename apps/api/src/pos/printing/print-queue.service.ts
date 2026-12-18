@@ -39,7 +39,7 @@ import { documentToText } from './receipt-render';
 import { printDriverFromEnv, type DriverResult, type PrintDriver } from './print-driver';
 import { errorText, isReprint, type FailContext, type JobState, type PrintHistoryEntry, PRINT_TIMEOUT_MS, type QueueEvent, RECEIVE_TIMEOUT_MS, transition } from './print-queue-machine';
 import { DEFAULT_PRINT_SETTINGS } from './print-settings';
-import type { EnqueueInput, PrintJobStatus } from './print-types';
+import type { EnqueueInput, PrintDocument, PrintJobStatus } from './print-types';
 import { PosReceiptsService } from './receipts.service';
 
 export interface TicketPrintSummary {
@@ -684,6 +684,23 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       const t = transition(before, ev);
       if (!t.changed) return { job, applied: false, ignored: t.ignored, again: false };
       const saved = await this.save(tx, jobId, t.state);
+      if (saved.status === 'PRINTED' && saved.kind === 'LABEL' && saved.dedupeKey?.startsWith('label:')) {
+        const batch = (saved.document as unknown as PrintDocument | null)?.labelBatch;
+        if (batch && Number.isInteger(batch.copies) && batch.copies > 0 && batch.copies <= 1000) {
+          // Aynı ürünün farklı yazıcılardan eşzamanlı gelen son onaylarını sırala.
+          const prefix = saved.dedupeKey.slice(0, saved.dedupeKey.lastIndexOf(':') + 1);
+          await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${prefix}, 0))::text`);
+          const keys: string[] = [];
+          for (let n = batch.copies; n > 0; n -= 9) keys.push(prefix + n);
+          const printed = await tx.posPrintJob.count({ where: {
+            accountId, branchId: saved.branchId, kind: 'LABEL', status: 'PRINTED', dedupeKey: { in: keys },
+          } });
+          if (printed === keys.length) await tx.posLabelPrint.create({ data: {
+            accountId, branchId: saved.branchId, businessId: batch.businessId,
+            menuItemId: batch.menuItemId, price: batch.price, printedByName: saved.createdByName,
+          } });
+        }
+      }
       if (a.status !== 'RECEIVED') await this.markPrinter(tx, before.printerId, t.state, now);
       return {
         job: saved,

@@ -55,9 +55,16 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
   type Background = Pick<Display, 'business' | 'slides' | 'wifi' | 'design'> & { showTicket: boolean };
   const background = useRef<Background | undefined>(undefined);
   const [windowKey, opened] = useState('');
+  // The second window remains paired while the cashier returns to the floor.
+  // Never retain or replay a cart after its SaleScreen has unmounted.
+  const saleMounted = useRef(false);
+  const idle = () => channel.current?.postMessage(background.current && navigator.onLine
+    ? { ...background.current, mode: 'IDLE', serverNow: new Date().toISOString() } : null);
   const project = (data: Display | null) => {
+    saleMounted.current = !!data;
+    if (!data) return idle();
     const options = background.current;
-    if (!options || !data) return channel.current?.postMessage(null);
+    if (!options || !navigator.onLine) return channel.current?.postMessage(null);
     const state = options.showTicket ? data : { mode: 'IDLE', serverNow: data.serverNow };
     channel.current?.postMessage({ ...state, ...options });
   };
@@ -65,13 +72,17 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
     if (!windowKey) return;
     let active = true;
     const load = () => api.kitchenGet<Background>('customer-display/local').then(result => {
-      if (active) background.current = result;
+      if (active) {
+        background.current = result;
+        if (!saleMounted.current) idle();
+      }
     }, () => {
-      if (active) { background.current = undefined; project(null); }
+      if (active) { background.current = undefined; channel.current?.postMessage(null); }
     });
     void load();
     const timer = setInterval(load, 15000);
-    return () => { active = false; clearInterval(timer); };
+    const heartbeat = setInterval(() => { if (!saleMounted.current) idle(); }, 2000);
+    return () => { active = false; clearInterval(timer); clearInterval(heartbeat); };
   }, [windowKey, api]);
   const second = () => {
     channel.current?.postMessage(null);
@@ -82,7 +93,7 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
     channel.current = new BroadcastChannel('pos-display-' + key);
     window.open('/satis/musteri-ekrani#' + key, '_blank', 'noopener,noreferrer');
   };
-  useEffect(() => () => { project(null); channel.current?.close(); }, []);
+  useEffect(() => () => { channel.current?.postMessage(null); channel.current?.close(); channel.current = null; }, []);
   useEffect(() => {
     let live = true;
     const load = () => {
@@ -155,11 +166,11 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   const project = useRef(events.project);
   project.current = events.project;
   useEffect(() => {
-    const update = () => project.current?.(navigator.onLine ? {
+    const update = () => project.current?.({
       mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
       qr: paymentQr(qrPayment, Date.now()),
       cart: t ? { number: t.number, total: t.total, treatTotal: t.treatTotal, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
-    } : null);
+    });
     update();
     const timer = setInterval(update, 2000);
     return () => clearInterval(timer);

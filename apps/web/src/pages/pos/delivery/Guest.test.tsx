@@ -169,12 +169,15 @@ it('C·P3-18/05 · kiosk açılınca eski personel oturumu kapanır, yalnız cih
 });
 
 it('E·P-10/22 · garson bütün kalemleri görür ve birlikte onaylar', async () => {
-  const lines = [{ quantity: 1, name: 'Su' }, { quantity: 2, name: 'Çay', note: 'Açık' }];
+  const lines = [{ quantity: 1, name: 'Su' }, { quantity: 2, name: 'Çay', note: 'Açık' },
+    { quantity: 0.5, name: 'Baklava', saleUnit: 'KG' }, { quantity: 1, name: 'Menü', componentText: '2 × Süt' }];
   const post = vi.fn().mockResolvedValue({});
   const delivery = { post, get: async () => ({ calls: [], requests: [{ lines, table: 'M1', number: 8, id: 'r' }] }) };
   render(<ServiceNotices api={{ delivery } as unknown as PosApi} onFatal={() => false} />);
   expect(await screen.findByText('1 × Su')).toBeVisible();
   expect(screen.getByText('2 × Çay Açık')).toBeVisible();
+  expect(screen.getByText('0,500 kg × Baklava')).toBeVisible();
+  expect(screen.getByText(/2 × Süt/)).toBeVisible();
   await act(async () => { click('Onayla ve gönder'); });
   expect(post).toHaveBeenCalledWith('/qr/r', { approve: true });
 });
@@ -221,4 +224,68 @@ it('X-08/15 · fiyatlar gösterilirken şubenin asgari sipariş tutarı görün�
   render(<GuestMenu menu={{ ...menu, minimum: 10000, style: { ...menu.style, showRequestPrice: true } }}
     api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
   expect(screen.getByText(/En az sepet tutarı/)).toHaveTextContent('100,00');
+});
+
+it('tekrarlı menü bileşeni için iki aynı içeceği tek seçimde fiyatlar ve siparişe taşır', async () => {
+  const { api, post } = guest();
+  const set = { ...item, name: 'Çift menü', slots: [{ id: 's', name: 'İçecek', minSelect: 2, maxSelect: 2, allowRepeat: true,
+    components: [{ menuItemId: 'c', name: 'Çay', isDefault: false, priceDelta: 0, groups: [] }] }] };
+  render(<GuestMenu menu={{ ...menu, items: [set] }} api={api} />);
+  click('Çift menü · Ayrıntılar');
+  fireEvent.click(screen.getByLabelText('Çay'));
+  click('Sepete ekle');
+  expect(screen.getByRole('alert')).toHaveTextContent('en az 2');
+  fireEvent.click(screen.getByLabelText('Çay artır'));
+  expect(screen.getByLabelText('Çay artır')).toBeDisabled();
+  click('Sepete ekle');
+  expect(screen.getByText('2 × Çay')).toBeVisible();
+  const body = expect.objectContaining({ lines: [expect.objectContaining({
+    components: [{ slotId: 's', menuItemId: 'c', quantity: 2, options: [] }],
+  })] });
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/quote', body));
+  click('Garson onayına gönder');
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/order', body));
+});
+
+it('kilogramda adedi varsaymaz, virgüllü miktarı aynı değerle fiyatlar ve gönderir', async () => {
+  const { api, post } = guest();
+  render(<GuestMenu menu={{ ...menu, items: [{ ...item, name: 'Baklava', saleUnit: 'KG' }] }} api={api} />);
+  expect(screen.queryByText('Baklava · Sepete ekle')).toBeNull();
+  click('Baklava · Miktar gir');
+  const field = screen.getByLabelText('Miktar (kg)');
+  fireEvent.change(field, { target: { value: '0,1234' } });
+  expect(screen.getByText('Sepete ekle')).toBeDisabled();
+  fireEvent.change(field, { target: { value: '0,500' } });
+  click('Sepete ekle');
+  expect(screen.getByText('0,500 kg')).toBeVisible();
+  expect(screen.queryByLabelText('Baklava azalt')).toBeNull();
+  const body = expect.objectContaining({ lines: [expect.objectContaining({ menuItemId: 'a', quantity: 0.5 })] });
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/quote', body));
+  click('Garson onayına gönder');
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/order', body));
+});
+
+it.each([true, false])('QR tekrarlı seçeneklerde grup sınırı, menü bileşeni %s', async child => {
+  const { api, post } = guest();
+  const groups = [{ id: 'sos', name: 'Sos', kind: 'OPTION' as const, minSelect: 2, maxSelect: 2, prompt: null, allowRepeat: true,
+    options: ['Acı', 'Tatlı'].map(name => ({ id: name, name, isDefault: false, active: true, priceDelta: 0 })) }];
+  const product = { ...item, name: 'Dürüm', groups: child ? [] : groups, slots: !child ? [] : [{
+    id: 's', name: 'Ana', components: [{ menuItemId: 'c', name: 'Tavuk', isDefault: true, priceDelta: 0, groups }],
+  }] };
+  render(<GuestMenu menu={{ ...menu, items: [product] }} api={api} />);
+  click('Dürüm · Ayrıntılar');
+  fireEvent.click(screen.getByLabelText('Acı'));
+  click('Sepete ekle');
+  expect(screen.getByRole('alert')).toHaveTextContent('Sos: en az 2');
+  fireEvent.click(screen.getByLabelText('Acı artır'));
+  fireEvent.click(screen.getByLabelText('Tatlı'));
+  click('Garson onayına gönder');
+  expect(screen.getByRole('alert')).toHaveTextContent('Sos: en fazla 2');
+  expect(post.mock.calls.some(([path]) => path === '/order' || path === '/quote')).toBe(false);
+  fireEvent.click(screen.getByLabelText('Tatlı'));
+  click('Sepete ekle');
+  const options = [{ optionId: 'Acı', quantity: 2 }];
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/quote', expect.objectContaining({
+    lines: [expect.objectContaining(child ? { components: [expect.objectContaining({ options })] } : { options })],
+  })));
 });

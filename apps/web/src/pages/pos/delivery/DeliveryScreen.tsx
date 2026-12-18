@@ -6,6 +6,7 @@ import { useDs } from '../../../design/ds';
 import { OpenDeliveryCount, useRegister } from '../RegisterWorkspace';
 import './delivery-workspace.css';
 import { errorText } from '../../../components/common';
+import { kgText } from '../../../lib/posCatalog';
 import { fmtMoney } from '../../../lib/format';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { errorCode, approvalRequest, type ApprovalRequest } from '../../../lib/posTicketOps';
@@ -78,7 +79,10 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
       </div>)}
       {data?.requests?.map(r => <div key={r.id} className="row card">
         <strong>QR · {r.table} #{r.number}</strong>
-        {(r.lines ?? [{ ...r.selection, name: r.name }]).map((l, i) => <span key={i}>{l.quantity} × {l.name} {l.note}</span>)} · Onay bekliyor
+        {(r.lines ?? [{ ...r.selection, name: r.name, saleUnit: undefined, componentText: undefined }]).map((l, i) => <span key={i}>
+          {l.saleUnit === 'KG' ? kgText(l.quantity) + ' kg' : l.quantity} × {l.name} {l.note}
+          {l.componentText && <small> · {l.componentText}</small>}
+        </span>)} · Onay bekliyor
         <button onClick={() => answer('/qr/' + r.id, { approve: true })}>Onayla ve gönder</button>
         <button onClick={() => answer('/qr/' + r.id, { approve: false })}>Reddet</button>
       </div>)}

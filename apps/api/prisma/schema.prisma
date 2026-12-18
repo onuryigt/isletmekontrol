@@ -7457,6 +7457,8 @@ model PosPaymentMethod {
   terminalType                 String            @default("NONE") @map("terminal_type")
   /// Ödemeden sonra fiş/POS çıktısı alınır.
   printReceipt                 Boolean           @default(false) @map("print_receipt")
+  /// false: genel kapanış kuralını devralır. true: printReceipt seçimi uygulanır.
+  receiptConfigured            Boolean           @default(false) @map("receipt_configured")
   /// Ödemeden sonra para çekmecesi açılır.
   openDrawer                   Boolean           @default(false) @map("open_drawer")
   /// Satış ekranında "alınan / para üstü" hesaplayıcısı gösterilir.

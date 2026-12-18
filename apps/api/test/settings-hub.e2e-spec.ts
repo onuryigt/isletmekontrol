@@ -1,3 +1,4 @@
+import { AccountFileStorage } from '../src/account/account-files';
 import { posKit } from './pos-helpers';
 /**
  * 54. aşama: ayarlar merkezi ve işletme bilgileri (logo, adres, şirket türü,
@@ -71,6 +72,12 @@ describe('Ayarlar merkezi ve işletme bilgileri', () => {
     const first = await pairedTerminal(A, A.branchId);
     const other = await pairedTerminal(B, B.branchId);
     await api(A).post(`/businesses/${A.businessId}/logo`).attach('file', PNG, 'logo.png').expect(200);
+    const read = jest.spyOn(app.get(AccountFileStorage), 'read').mockRejectedValueOnce(new Error('temporary'));
+    try {
+      await terminal(first.deviceToken).get(path).expect(503);
+    } finally {
+      read.mockRestore();
+    }
     const image = await terminal(first.deviceToken).get(path).expect(200);
     expect(image.headers['cache-control']).toContain('no-store');
     expect(image.body).toEqual(PNG);

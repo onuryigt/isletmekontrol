@@ -43,6 +43,7 @@ function SettingsForm({ branchId, businessId }: BranchProps) {
         if (window.confirm('Mevcut kurallar bu setle değiştirilsin mi?')) void save.run(async a => { await a.post(path + '/preset', { businessId, preset: p.key }); set({}); edit(undefined); show({}); });
       }}>{p.label}</Button>)}</Row></Section>
       <Section title="İşletme tercihleri">
+        <Alert severity="info">Paket ve gel-al onay fişleri için şubenin paket servis ayarlarında “Onaydan sonra paket çıktısı” da açık olmalı. İptal fişleri bu şube seçeneğinden bağımsızdır.</Alert>
         <Row>{Object.entries(flags).map(([k, label]) => <Check key={k} label={label} value={!!v[k]} onChange={x => set({ ...draft, [k]: x })} />)}</Row>
         <Row>
           <Pick label="Zil numarası" value={String(v.callNumberMode)} options={{ OFF: 'Kapalı', TICKET: 'Adisyon no', MANUAL: 'Elle' }} onChange={callNumberMode => set({ ...draft, callNumberMode })} />

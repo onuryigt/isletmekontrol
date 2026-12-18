@@ -20,6 +20,7 @@ export type QrProduct = { tag?: string; itemId: string; hidden: boolean; rank: n
 export type Style = { kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; social: string; reviews: string; logo: string; cover: string };
 export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
+  printPolicy?: Record<'delivery' | 'takeaway' | 'cancelDelivery' | 'cancelTakeaway', 'ON' | 'OFF' | 'NO_RULE'>;
   bridgeMode?: boolean;
   labels: Record<string, string>; branch: Branch; qr: Style & { products: QrProduct[] }; receivers: string[]; staff: Staff[];
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
@@ -32,9 +33,9 @@ export type Order = {
   courierReceipt?: { requestId: string; status: 'ACCEPTED' | 'REJECTED' | 'PENDING' | 'CANCELLED'; reference?: string };
   id: string; number: number; total: number; orderType: string; channel: string; paymentChannel: string; status: string; externalId?: string;
   collected: boolean; name?: string; phone?: string; address?: string; location?: string; addressLabel?: string; contact?: string; addressNote?: string; note?: string;
-  group?: string; scheduled: boolean; age: number; late: boolean; urgent: boolean; promisedAt?: string; kitchenAt?: string; kitchenDue?: string;
+  group?: string; scheduled: boolean; age: number; late: boolean; urgent: boolean; promisedAt?: string; timeSource?: 'CHOSEN' | 'ESTIMATED' | 'UNKNOWN' | null; kitchenAt?: string; kitchenDue?: string;
   courier: string; shiftId?: string; reason?: string; nextActions: string[]; reasons: string[];
-  lines: { name: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
+  lines: { name: string; saleUnit?: string; quantity: number; total: number; note?: string }[]; timeline: { action: string; at: string; by: string }[];
 };
 export interface Board {
   bridgeMode?: boolean;
@@ -51,7 +52,7 @@ export interface Inbox {
   orderBellIds?: string[];
   bell: boolean; tables: { id: string; name: string }[];
   calls: { id: string; kind: string; table?: string; tableId: string; phone?: string }[];
-  requests: { id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string })[] }[];
+  requests: { id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string; saleUnit?: string; componentText?: string })[] }[];
 }
 export interface QrReport {
   timezone: string;

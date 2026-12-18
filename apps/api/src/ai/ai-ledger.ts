@@ -79,10 +79,13 @@ export async function ensureMonthlyGrant(tx: Tx, accountId: string, monthlyCredi
   if (data.length) await tx.aiCreditEntry.createMany({ data, skipDuplicates: true });
 }
 
-export async function balanceOf(tx: Tx, now: Date, warnPercent: number): Promise<BalanceView & { period: string; reserved: number }> {
+// Spending checks and the UI include pending holds. Notifications must not
+// announce exhausted credit while a concurrent request can still release it.
+export async function balanceOf(tx: Tx, now: Date, warnPercent: number, mode: 'available' | 'settled' = 'available'): Promise<BalanceView & { period: string; reserved: number }> {
   const period = creditPeriod(now);
   const [all, totals, held, stale] = await Promise.all([
-    tx.aiCreditEntry.aggregate({ _sum: { amount: true } }), periodTotals(tx, period), heldByPeriod(tx, now),
+    tx.aiCreditEntry.aggregate({ _sum: { amount: true } }), periodTotals(tx, period),
+    mode === 'settled' ? new Map<string, number>() : heldByPeriod(tx, now),
     tx.$queryRaw<{ period: string; free: bigint }[]>`
       SELECT period, sum(amount) AS free FROM ai_credit_entries
       WHERE account_id = app_current_account_id() AND period < ${period} AND kind IN ('MONTHLY_GRANT','USAGE','EXPIRY')

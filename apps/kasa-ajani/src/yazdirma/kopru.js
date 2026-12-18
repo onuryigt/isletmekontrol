@@ -69,6 +69,8 @@ export class Bridge {
     this.connected = false;
     this.running = false;
     this.lastScaleSent = null;
+    this.scaleSending = false;
+    this.pendingScale = null;
     this.stdin = deps.stdin;
     this.scale = null;
   }
@@ -220,6 +222,8 @@ export class Bridge {
         if (this.running) this.log(`Köprü bağlantısı: ${e.message}`);
       }
       this.connected = false;
+      this.lastScaleSent = null;
+      this.pendingScale = null;
       this.stream = null;
       if (!this.running) break;
       await this.sleep(backoff);
@@ -516,18 +520,33 @@ export class Bridge {
 
   async sendEvent(type, payload) {
     try {
-      await this.api('POST', '/events', { type, payload });
+      const response = await this.api('POST', '/events', { type, payload });
+      if (response?.ok === false) return false;
+      return true;
     } catch (e) {
       this.log(`Olay gönderilemedi (${type}): ${e.message}`);
+      return false;
     }
   }
 
   /** Kararlı ve değişmiş terazi okumasını panele bildirir. */
-  scaleEvent(r) {
-    if (!r?.stable || !this.connected) return;
-    if (this.lastScaleSent === r.weightKg) return;
-    this.lastScaleSent = r.weightKg;
-    this.sendEvent('SCALE', r);
+  async scaleEvent(r) {
+    this.pendingScale = r?.stable && this.connected ? r : null;
+    if (this.scaleSending) return;
+    this.scaleSending = true;
+    try {
+      // Yalnız en güncel kararlı ölçümü sıraya al. Eski bağlantının yanıtı yeni ölçümü bastırmasın.
+      while (this.pendingScale && this.connected) {
+        const reading = this.pendingScale;
+        this.pendingScale = null;
+        if (this.lastScaleSent === reading.weightKg) continue;
+        const stream = this.stream;
+        const sent = await this.sendEvent('SCALE', reading);
+        this.lastScaleSent = sent && this.connected && stream === this.stream ? reading.weightKg : null;
+      }
+    } finally {
+      this.scaleSending = false;
+    }
   }
 
   // --- Deneme sayfası --------------------------------------------------------------

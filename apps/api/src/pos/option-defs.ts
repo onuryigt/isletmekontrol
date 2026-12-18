@@ -18,6 +18,7 @@ type ItemRow = {
   active: boolean;
   archivedAt: Date | null;
   kind: string;
+  saleUnit: string;
   menuCategoryId: string | null;
   menuCategory: { name: string } | null;
   prices: { price: number | null; available: boolean }[];
@@ -33,6 +34,7 @@ const ITEM_SELECT = {
   active: true,
   archivedAt: true,
   kind: true,
+  saleUnit: true,
   menuCategoryId: true,
   menuCategory: { select: { name: true } },
 } as const;

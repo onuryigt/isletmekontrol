@@ -1,3 +1,4 @@
+import { NotificationsService } from '../../notifications/notifications.service';
 import {
   BadRequestException, ConflictException, ForbiddenException, Body, Controller, Get, Header, HttpCode, HttpException,
   Inject, Param, ParseUUIDPipe, Post, ServiceUnavailableException,
@@ -52,6 +53,7 @@ export class OnboardingAiController {
     private db: PrismaService,
     @Inject(RATE_LIMITER) private limits: RateLimiter,
     @Inject(BILLING_PRICING) private pricing: Pick<PricingConfig, 'aiMonthlyCredits'>,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async accessReason(tx: Tx, access: Access, id: string) {
@@ -94,10 +96,10 @@ export class OnboardingAiController {
       else if (practice) result = await practice();
       else throw new ServiceUnavailableException();
     } catch (err) {
-      await this.db.run(access, tx => finishSetup(tx, access, requestId, false));
+      await this.db.run(access, tx => finishSetup(tx, access, requestId, false, this.notifications));
       throw err;
     }
-    await this.db.run(access, tx => finishSetup(tx, access, requestId, true));
+    await this.db.run(access, tx => finishSetup(tx, access, requestId, true, this.notifications));
     return result;
   }
 

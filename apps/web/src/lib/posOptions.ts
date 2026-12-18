@@ -8,6 +8,7 @@
  * Saf fonksiyonlar; React'e ve depolamaya bağlı değildir ("son seçim"
  * depolaması hariç, o da try/catch ile sarılı).
  */
+import { lineTotal } from './pos';
 import type { ComponentPick, OptionPick, SaleItem, SaleOptionGroup, SalePackage, SaleSlot, TicketChildLine, TicketLine, UnitSelection } from './pos';
 
 /** Seçenek kimliği → adet (tekrar kapalı grupta 1). */
@@ -307,6 +308,21 @@ export function optionsDelta(groups: readonly SaleOptionGroup[], sel: OptionSele
 /** Ürünün bir adedinin fiyatı: ürün + porsiyon farkı + seçenek farkları. */
 export function itemUnitPrice(item: Pick<SaleItem, 'price'>, groups: readonly SaleOptionGroup[], sel: OptionSelection): number {
   return Math.max(0, item.price + optionsDelta(groups, sel));
+}
+
+/** Tartılı kalemin eklerini sunucudaki gibi ayrı ayrı kuruşa yuvarla. */
+export function weighedTotal(item: Pick<SaleItem, 'price'>, groups: readonly SaleOptionGroup[], sel: OptionSelection, kg: number) {
+  let base = item.price, extras = 0;
+  const active = activeGroupIds(groups, sel);
+  for (const g of groups) {
+    if (!active.has(g.id)) continue;
+    for (const o of g.options) {
+      const n = sel[g.id]?.[o.id] ?? 0;
+      if (g.kind === 'PORTION') base += o.priceDelta * n;
+      else extras += lineTotal(o.priceDelta, kg * n);
+    }
+  }
+  return lineTotal(Math.max(0, base), kg) + extras;
 }
 
 /** Porsiyon adıyla kalem adı: "Latte (Büyük)". */

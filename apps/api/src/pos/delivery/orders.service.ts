@@ -199,7 +199,11 @@ export class OrdersService {
     const courier = carrierConfig ? this.drivers.courier(ctx, carrierConfig) : null;
     if (carrier(d.courier) && !courier) throw new ConflictException('Kurye bağlantısı bulunamadı.');
     let courierReceipt: CourierReceipt | undefined;
-    const timeline = (step: string) => json([...(d.timeline as Prisma.JsonArray), { ...event(ctx, step, now), courierReceipt }]);
+    const timeline = (step: string) => json([...(d.timeline as Prisma.JsonArray), {
+      ...event(ctx, step, now), courierReceipt,
+      // Keep explicit delivery times distinct from the operational deadline, even when they coincide.
+      ...(step === 'approve' ? { timeSource: d.promisedAt ? 'CHOSEN' : 'ESTIMATED' } : {}),
+    }]);
     if (action === 'call' && courier) {
       const result = await requestCourier(d, courier, !!carrierConfig?.enabled, dto.retryOf);
       courierReceipt = result.receipt;
@@ -221,7 +225,8 @@ export class OrdersService {
       await this.tickets.finishDelivery(tx, ctx, d.ticketId, action, reason, approver);
       if (d.kitchenAt) await runKitchenHook({
         tx, ctx, ticketId: d.ticketId, type: 'CANCEL_TICKET',
-        dto: { clientOpId: id + ':cancel' }, payload: { print: cfg.branch.printOnAccept },
+        // Cancellation follows the VOID switch and routing, independent of acceptance printing.
+        dto: { clientOpId: id + ':cancel' },
       });
       if (action === 'cancel' && courier && previous?.status === 'ACCEPTED') {
         courierReceipt = await cancelCourier(d, courier, previous.reference);
