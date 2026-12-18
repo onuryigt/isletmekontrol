@@ -158,6 +158,7 @@ export const POS_TILE_COLORS = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D
 export const registerTokens = (mode: ColorMode): DesignTokens => tokensFor(mode);
 
 export const registerActions = {
+  ticketDark: '#142D29', ticketLight: '#E1F5ED',
   panel: '#1C2529', ink: '#13242D', cash: '#BCEACA', card: '#B9D9FF', payment: '#FFC483',
 } as const;
 

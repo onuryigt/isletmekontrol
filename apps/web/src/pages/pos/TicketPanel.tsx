@@ -1,6 +1,6 @@
 import CallSplitIcon from '@mui/icons-material/CallSplit';
 import { imageSrc, demoImagePosition } from './CatalogPane';
-import { registerTokens } from '../../design/tokens';
+import { registerActions, registerTokens } from '../../design/tokens';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { PaidOpenWarning } from './PaidOpenWarning';
@@ -246,7 +246,7 @@ export function TicketPanel({
         overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',
-        bgcolor: ds.bg === registerTokens('dark').bg ? '#142D29' : '#E1F5ED',
+        bgcolor: ds.bg === registerTokens('dark').bg ? registerActions.ticketDark : registerActions.ticketLight,
         border: '1px solid '+ds.line, borderRadius: { xs: 0, md: '24px' },
       }}
     >

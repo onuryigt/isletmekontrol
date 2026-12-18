@@ -491,7 +491,9 @@ describe('ayrıntıyla ekleme ve başlık (D1-8)', () => {
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(s.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 2, note: 'Demli' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çay' })).not.toBeInTheDocument());
-    expect(await screen.findByText(/Açılış 14:05 · 2 ürün/)).toBeInTheDocument();
+    const panel = within(screen.getByRole('complementary', { name: 'Adisyon' }));
+    expect(await panel.findByText('Adisyon · 2 ürün')).toBeVisible();
+    expect(panel.getByText('Açılış saati').parentElement).toHaveTextContent('14:05');
 
     // Uzun basma: ekleme yapılmaz, pencere açılır.
     const tile = screen.getByRole('button', { name: /^Çay, ₺15,00/ });
