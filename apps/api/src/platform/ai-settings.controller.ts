@@ -61,6 +61,7 @@ class Settings {
   providers?:ProviderInput[];
 }
 class TestProvider {
+  @ValidateIf((_,v)=>v!==undefined) @IsInt() @Min(0) revision?:number;
   @ValidateIf((_,v)=>v!==undefined) @IsIn(providers) provider?: AiProvider;
   @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,64) model?: string;
 }
@@ -162,10 +163,17 @@ async function describe(tx:Tx){
     return {id,configured:!!item,enabled:!!item?.enabled,hint:secretHint(item?.key),
       source:item?(row.managed?'panel':'environment'):'none'};
   });
+  const checks=await tx.platformAuditLog.findMany({
+    where:{action:'ai.probe_result'},take:60,orderBy:{createdAt:'desc'},select:{meta:true,createdAt:true},
+  });
+  const recentChecks=checks.map(({meta,createdAt})=>{
+    const {model,provider,revision,code}=meta as Record<string,unknown>;
+    return {model,provider,revision,code,createdAt};
+  });
   const primary=details.find(p=>p.enabled)??details.find(p=>p.configured);
   return {configured:!!primary,enabled:!!primary?.enabled&&(row.managed?row.enabled:process.env.POS_ONBOARDING_AI_ENABLED==='true'),
     source:primary?.source??'none',hint:primary?.hint??null,models:catalog(row.offers).map(({providerEnabled:_,...m})=>m),
-    providers:details,revision:row.revision};
+    providers:details,revision:row.revision,recentChecks};
 }
 
 function updateKeys(body: Settings, previous: Credentials): Credentials {
@@ -209,9 +217,30 @@ async function checkProvider(id:AiProvider,key:string,model:string) {
   }
   try {
     const res=await fetch(url,{headers,signal:AbortSignal.timeout(6000),redirect:'error'});
-    await res.body?.cancel();
-    return {ok:res.ok};
-  } catch {return {ok:false}}
+    if (!res.ok) {
+      await res.body?.cancel();
+      if (res.status===401 || res.status===403) return 'AUTH';
+      if (res.status===404) return 'NOT_FOUND';
+      return res.status===429 ? 'RATE_LIMIT' : 'PROVIDER';
+    }
+    // Never count an empty 200, proxy login page or another model as verified.
+    const reader=res.body?.getReader();
+    if (!reader) return 'INVALID_RESPONSE';
+    const parts:Buffer[]=[];
+    let size=0;
+    for (;;) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      size+=value.byteLength;
+      if(size>131072) {await reader.cancel();return 'INVALID_RESPONSE';}
+      parts.push(Buffer.from(value));
+    }
+    let data;
+    try {data=JSON.parse(Buffer.concat(parts).toString('utf8'));} catch {return 'INVALID_RESPONSE';}
+    const expected=model.split(':')[0];
+    const matches=id==='gemini'? data?.name==='models/'+expected : data?.id===expected;
+    return matches?'OK':'INVALID_RESPONSE';
+  } catch {return 'NETWORK'}
 }
 @Controller('platform')
 export class PlatformAiController {
@@ -258,13 +287,26 @@ export class PlatformAiController {
     const id=body.provider??'openai';
     const result=await this.db.run(actor,async tx=>{
       const {row,values}=await current(tx);
+      if(body.revision!==undefined && body.revision!==row.revision)
+        throw new ConflictException('Bağlantı değişti. Ayarları yenileyin.');
       const models=catalog(row.offers).filter(m=>m.provider===id);
       const model=body.model===undefined ? (models.find(m=>m.enabled)??models[0]) : models.find(m=>m.id===body.model);
       if(!model) throw new BadRequestException('Bu sağlayıcı için kayıtlı bir model seçin.');
       await platformAudit(tx,actor.userId,{action:'ai.tested',meta:{provider:id,model:model.id,revision:row.revision}});
-      return {key:values[id]?.key,model:model.id};
+      return {key:values[id]?.key,model:model.id,revision:row.revision};
     });
-    return result.key ? checkProvider(id,result.key,result.model) : {ok:false};
+    const code=result.key ? await checkProvider(id,result.key,result.model) : 'MISSING_KEY';
+    const revision=result.revision;
+    const changed=await this.db.run(actor,async tx=>{
+      const {row,values}=await current(tx,true);
+      const stale=row.revision!==revision || values[id]?.key!==result.key;
+      await platformAudit(tx,actor.userId,{action:'ai.probe_result',meta:{
+        provider:id,model:result.model,revision,code:stale?'STALE':code,
+      }});
+      return stale;
+    });
+    if(changed) throw new ConflictException('Test sırasında bağlantı değişti. Ayarları yenileyin.');
+    return {ok:code==='OK',code};
   }
   @Get('accounts/:id/ai-credits') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   credits(@CurrentPlatformAdmin() actor:PlatformActor,@Param('id',ParseUUIDPipe) id:string){

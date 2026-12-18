@@ -1,3 +1,4 @@
+import { guardPosOpening } from '../modules/pos-operation-lock';
 /**
  * Adisyon ve komutları (POS-1: masasız hızlı satış).
  *
@@ -432,6 +433,7 @@ export class PosTicketsService {
     if (!id) {
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${branchId}`}, 0))`);
       const max = await tx.posTicket.aggregate({ where: { branchId }, _max: { number: true } });
+      await guardPosOpening(tx,ctx);
       const created = await tx.posTicket.create({ data: {
         accountId, branchId, businessId, terminalId, number: (max._max.number ?? 0) + 1,
         orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef,
@@ -542,6 +544,7 @@ export class PosTicketsService {
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${ctx.branchId}`}, 0))`);
         const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
         const clientAt = clientTime(dto.clientAt);
+        await guardPosOpening(tx,ctx);
         const t = await tx.posTicket.create({
           data: {
             // POS-10a: kuyruktan gelen adisyon istemcinin kimliğiyle açılır (komutlar o kimliği hedefler).
@@ -1756,6 +1759,7 @@ export class PosTicketsService {
     const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
     const now = new Date();
     const policy = await opsPolicy(tx, ctx.businessId);
+    await guardPosOpening(tx,ctx);
     const t = await tx.posTicket.create({
       data: {
         accountId: ctx.accountId,

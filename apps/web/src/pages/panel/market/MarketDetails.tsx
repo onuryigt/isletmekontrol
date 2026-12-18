@@ -17,6 +17,7 @@ const actions = {
 const pauses: Record<string, string> = {
   QR_MENU: 'Müşterilerin QR menüye erişimi durur. Yönetim ekranı ve fiş takibi açık kalır.',
   ANDROID_CALLER_ID: 'Android cihazdan gelen çağrı bildirimlerinin alınması durur.',
+  LOCAL_AGENT: 'Bu şubedeki yerel ajanların veri gönderimi durur. Ajan kayıtları sırada saklar ve bağlantı durumu bildirmeye devam eder. Ayrı API anahtarları etkilenmez.',
   GOPOS: 'GoPOS üzerinden satış verisi alma durur.',
   GOPOS_CUSTOMERS: 'GoPOS müşteri dosyası önizlemesi ve aktarımı durur. Mevcut müşteri kayıtları korunur.',
   KARDO: 'Kardo üzerinden satış verisi alma durur.',
@@ -106,7 +107,10 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
           <Typography color="text.secondary" variant="body2">
             {item.category} · {labels[item.status]} · Katalog sürümü {item.version}
           </Typography>
-          <Typography sx={{ mt: 1 }}>{item.description}</Typography>
+          {item.descriptionRevision != null && branch && <Typography variant="caption" color="text.secondary">
+            {branchLabel(branch)} · Açıklama sürümü {item.descriptionRevision}
+          </Typography>}
+          <Typography sx={{ mt: 1, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.description}</Typography>
         </Box>
         <Typography fontWeight={600}>
           {item.monthlyKurus === null ? 'Gerekli modüllere dahil. Sağlayıcı ücretleri ayrıca uygulanabilir.'

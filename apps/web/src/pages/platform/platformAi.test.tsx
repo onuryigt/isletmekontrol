@@ -115,7 +115,7 @@ describe('Platform yapay zekâ yönetimi', () => {
     const { api } = show('ADMIN');
     await actor.click(await screen.findByText('Model erişimini test et'));
     expect(await screen.findByText(/model bilgilerine erişim doğrulandı/)).toBeVisible();
-    expect(api.find('POST', path + '/test')[0].body).toEqual({ provider: 'openai', model: 'gpt-4.1-mini' });
+    expect(api.find('POST', path + '/test')[0].body).toEqual({ provider: 'openai', model: 'gpt-4.1-mini',revision:4 });
     await actor.click(screen.getByText('Anahtarı kaldır'));
     expect(api.find('PUT', path)).toHaveLength(0);
     await actor.click(screen.getByText('Ayarları kaydet'));
@@ -171,4 +171,16 @@ describe('Platform yapay zekâ yönetimi', () => {
     expect(api.find('PUT', path)[0].body).toMatchObject({ models:[...modelBody,
       {id:'gemini-test', feature:'extract', label:'Hızlı', credits:8, provider:'gemini', enabled:false}] });
   });
+});
+
+it('önceki ayarın doğrulamasını ayırır ve model kimliği uyuşmazlığını gösterir',async()=>{
+  const actor=userEvent.setup();
+  show('ADMIN',{
+    ['GET '+path]:{...settings,recentChecks:[{provider:'openai',model:'gpt-4.1-mini',revision:3,createdAt:'2026-06-01T10:20:00Z',code:'OK'}]},
+    ['POST '+path+'/test']:{ok:false,code:'INVALID_RESPONSE'},
+  });
+  await actor.click(await screen.findByText(/Son kontroller/));
+  expect(screen.getByText(/Eski ayar · Model bilgisi/)).toBeVisible();
+  await actor.click(screen.getByText('Model erişimini test et'));
+  expect(await screen.findByText('Beklenen model kimliği doğrulanamadı')).toBeVisible();
 });

@@ -25,6 +25,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_operating_settings" FROM ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_market_tariff" FROM ${r}`,
+      `REVOKE DELETE, TRUNCATE, UPDATE ON TABLE "platform_product_rollouts" FROM ${r}`,
+      `GRANT UPDATE (revision,active_revision,previous_revision,description,previous_description,updated_at) ON TABLE "platform_product_rollouts" TO ${r}`,
       `REVOKE DELETE, TRUNCATE, UPDATE ON TABLE "platform_product_snapshots", "platform_product_runs" FROM ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_billing_config" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION market_billing_defaults() TO ${r}`,

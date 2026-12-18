@@ -172,6 +172,27 @@ function bearer(req: Request): string | null {
 
 const PAUSED_MESSAGE = 'Bu satış kaynağı panelden duraklatıldı; gönderim kabul edilmiyor. Veriyi saklayın, kaynak yeniden açılınca gönderin.';
 
+const MARKET_PAUSE = 'Bu şubede yerel kasa ajanı Market üzerinden duraklatıldı. Kayıtları kuyrukta saklayın.';
+
+// An agent may share its source with independent API keys. For a paused branch
+// match only keys issued by agent setup (including before the first heartbeat)
+// or enrolled by a heartbeat. CSV rows always use the local-agent protocol.
+// Keep the installation locked through the write so a successful pause waits
+// for an earlier batch and no new one slips through after it.
+async function agentPaused(tx: Tx, key: ResolvedKey, agentProtocol = false) {
+  const [install] = await tx.$queryRaw<{enabled:boolean}[]>`SELECT enabled FROM market_installations
+    WHERE account_id=${key.account_id}::uuid AND branch_id=${key.branch_id}::uuid
+      AND integration_key='LOCAL_AGENT' FOR SHARE`;
+  if (install?.enabled !== false) return false;
+  if (agentProtocol) return true;
+  const [issuer] = await tx.$queryRaw<{agent:boolean}[]>`SELECT
+    EXISTS (SELECT FROM pos_agents WHERE account_id=${key.account_id}::uuid
+      AND branch_id=${key.branch_id}::uuid AND key_id=${key.key_id}::uuid)
+    OR EXISTS (SELECT FROM audit_logs WHERE account_id=${key.account_id}::uuid
+      AND entity_id=${key.key_id} AND action='sales.api_key_created' AND meta->>'via'='agent_setup') AS agent`;
+  return issuer.agent;
+}
+
 interface GuardOpts {
   kind: SalesSourceEventKind;
   /** Gelen kayıt sayısı (ret satırı için, doğrulanmamış gövdeden). */
@@ -251,7 +272,7 @@ export class SalesIngestService {
   }
 
   /** Yazmadan önceki ortak denetimler: hesap yazılabilir, modüller açık, şube açık. */
-  private async assertWritable(tx: Tx, key: ResolvedKey, modules: ModuleKey[], what: string) {
+  private async assertWritable(tx: Tx, key: ResolvedKey, modules: ModuleKey[], what: string, write?: SalesSourceEventKind) {
     const account = await tx.account.findUnique({ where: { id: key.account_id } });
     if (!account) throw new UnauthorizedException('Geçersiz kasa anahtarı.');
     const state = effectiveAccountState(account);
@@ -262,6 +283,9 @@ export class SalesIngestService {
     // Şube istisnası hem POS_HUB hem de bağımlılığı SALES kapatıldığında geçerli.
     // Sadece SALES aboneliğiyle kullanılan mevcut API bağlantıları çalışmaya devam eder.
     if (!(await branchModuleEnabled(tx, key.account_id, key.branch_id, 'POS_HUB'))) throw moduleDisabled('POS_HUB');
+    if (write && await agentPaused(tx, key, write === 'ROWS')) {
+      throw new HttpException({ statusCode: 423, code: 'SOURCE_PAUSED', message: MARKET_PAUSE }, 423);
+    }
     const branch = await tx.branch.findUnique({
       where: { id: key.branch_id },
       select: { businessId: true, archivedAt: true, timezone: true, business: { select: { currency: true, timezone: true } } },
@@ -323,10 +347,11 @@ export class SalesIngestService {
       const branch = await tx.branch.findUnique({ where: { id: key.branch_id }, select: { id: true, name: true, timezone: true, business: { select: { id: true, name: true, timezone: true } } } });
       if (!branch) throw new UnauthorizedException('Geçersiz kasa anahtarı.');
       const source = await tx.salesSource.findUnique({ where: { id: key.source_id }, select: { id: true, name: true, pausedAt: true, pauseReason: true, mapping: true } });
+      const marketPause = await agentPaused(tx, key);
       return {
         branch: { id: branch.id, name: branch.name, timezone: branch.timezone ?? branch.business.timezone },
         business: { id: branch.business.id, name: branch.business.name },
-        source: { id: key.source_id, name: source?.name ?? '', paused: !!source?.pausedAt, pauseReason: source?.pauseReason ?? null, hasMapping: !!source?.mapping },
+        source: { id: key.source_id, name: source?.name ?? '', paused: marketPause || !!source?.pausedAt, pauseReason: marketPause ? MARKET_PAUSE : source?.pauseReason ?? null, hasMapping: !!source?.mapping },
         heartbeatSeconds: AGENT_HEARTBEAT_SECONDS,
         serverTime: new Date().toISOString(),
       };
@@ -340,7 +365,7 @@ export class SalesIngestService {
       return this.db.run(
         { accountId: key.account_id },
         async (tx) => {
-          const branch = await this.assertWritable(tx, key, ['SALES'], 'satış');
+          const branch = await this.assertWritable(tx, key, ['SALES'], 'satış', dryRun ? undefined : 'PUSH');
           const sales = dto.sales.map((s) => normalizePush(s, key.branch_id));
           if (dryRun) {
             const existing = await existingIds(tx, key.source_id, sales.map((s) => s.externalId));
@@ -367,7 +392,7 @@ export class SalesIngestService {
     return this.guarded(rawKey, { kind: 'PRICE_CHANGES', rows: countOf(body, 'priceChanges'), pausable: !dryRun }, async (key, started) => {
       const dto = await validateBody(PushPriceChangesDto, body);
       return this.db.run({ accountId: key.account_id }, async (tx) => {
-        const branch = await this.assertWritable(tx, key, ['SALES'], 'kayıt');
+        const branch = await this.assertWritable(tx, key, ['SALES'], 'kayıt', dryRun ? undefined : 'PRICE_CHANGES');
         if (dryRun) {
           await this.accepted(tx, key, 'PRICE_CHANGES', started, { rows: dto.priceChanges.length, dryRun: true });
           return { received: dto.priceChanges.length, dryRun: true, saved: 0 };
@@ -401,7 +426,7 @@ export class SalesIngestService {
     return this.guarded(rawKey, { kind: 'Z_REPORTS', rows: countOf(body, 'zReports'), pausable: !dryRun }, async (key, started) => {
       const dto = await validateBody(PushZReportsDto, body);
       return this.db.run({ accountId: key.account_id }, async (tx) => {
-        const branch = await this.assertWritable(tx, key, ['SALES', 'POS_HUB'], 'rapor');
+        const branch = await this.assertWritable(tx, key, ['SALES', 'POS_HUB'], 'rapor', dryRun ? undefined : 'Z_REPORTS');
         const today = new Date().toISOString().slice(0, 10);
         for (const z of dto.zReports) {
           const d = new Date(`${z.businessDate}T00:00:00.000Z`);
@@ -452,7 +477,7 @@ export class SalesIngestService {
       return this.db.run(
         { accountId: key.account_id },
         async (tx) => {
-          const branch = await this.assertWritable(tx, key, ['SALES'], 'satış');
+          const branch = await this.assertWritable(tx, key, ['SALES'], 'satış', dryRun ? undefined : 'ROWS');
           const source = await tx.salesSource.findUnique({ where: { id: key.source_id }, select: { mapping: true } });
           const mapping = parseMapping(source?.mapping);
           if (!mapping) throw new BadRequestException({ statusCode: 400, code: 'MAPPING_MISSING', message: 'Bu kaynak için sütun eşlemesi kaydedilmemiş.' });
@@ -533,10 +558,11 @@ export class SalesIngestService {
         }
         await this.touchKey(tx, key);
         const source = await tx.salesSource.findUnique({ where: { id: key.source_id }, select: { name: true, pausedAt: true, pauseReason: true } });
+        const marketPause = await agentPaused(tx, key, true);
         return {
           agentId: agent.id,
-          paused: !!source?.pausedAt,
-          pauseReason: source?.pauseReason ?? null,
+          paused: marketPause || !!source?.pausedAt,
+          pauseReason: marketPause ? MARKET_PAUSE : source?.pauseReason ?? null,
           sourceName: source?.name ?? '',
           heartbeatSeconds: AGENT_HEARTBEAT_SECONDS,
           serverTime: now.toISOString(),

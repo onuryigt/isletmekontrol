@@ -43,7 +43,7 @@ const ENTRIES: ErrorGuideEntry[] = [
     code: 'SOURCE_PAUSED',
     title: 'Kaynak duraklatılmış',
     cause: 'Kaynak panelden duraklatıldı. Bu sürede gelen gönderimler reddedilir ve günlüğe yazılır; yerel ajan veriyi kuyrukta bekletir.',
-    steps: ['Duraklatma nedenini kaynak kartında okuyun.', 'Sorun giderildiyse kaynağı "Yeniden aç" ile açın; ajan kuyruktaki veriyi kendiliğinden gönderir.'],
+    steps: ['Kaynak kartını ve şubenin Market bölümündeki Yerel kasa ajanı durumunu kontrol edin.', 'Market üzerinden duraklatıldıysa aynı şubede ajanı yeniden etkinleştirin.', 'Sorun giderildiyse kaynağı "Yeniden aç" ile açın; ajan kuyruktaki veriyi kendiliğinden gönderir.'],
     retryable: true,
   },
   {

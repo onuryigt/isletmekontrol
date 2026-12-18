@@ -132,16 +132,23 @@ describe('Kurulum asistanı erişimi', () => {
       expect(await platformAiKey(tx,a.branchId,'gemini')).toBe(gemini);
       expect(await platformAiKey(tx,b.branchId,'gemini')).toBeUndefined();
     });
-    const probe=jest.spyOn(globalThis,'fetch').mockImplementation(async()=>new Response('{}'));
+    const probe=jest.spyOn(globalThis,'fetch').mockImplementation(async input=>Response.json(String(input).includes('gemini') ?
+      {name:'models/gemini-2.5-flash'} : {id:'claude-sonnet-4-6'}));
     try {
       await admin.api.post(url+'/test').send({provider:'gemini',model:custom[0].id}).expect(400);
       expect(probe).not.toHaveBeenCalled();
-      await admin.api.post(url+'/test').send({provider:'gemini',model:custom[1].id}).expect(200,{ok:true});
+      await admin.api.post(url+'/test').send({provider:'gemini',model:custom[1].id}).expect(200,{ok:true,code:'OK'});
       expect(probe).toHaveBeenCalledWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash',
         expect.objectContaining({headers:{'x-goog-api-key':gemini},redirect:'error'}));
-      await admin.api.post(url+'/test').send({provider:'claude',model:custom[0].id}).expect(200,{ok:true});
+      await admin.api.post(url+'/test').send({provider:'claude',model:custom[0].id}).expect(200,{ok:true,code:'OK'});
       expect(probe).toHaveBeenCalledWith('https://api.anthropic.com/v1/models/claude-sonnet-4-6',
         expect.objectContaining({headers:{'x-api-key':claude,'anthropic-version':'2023-06-01'},redirect:'error'}));
+      probe.mockResolvedValueOnce(Response.json({id:'wrong-model'}));
+      await admin.api.post(url+'/test').send({provider:'claude',model:custom[0].id})
+        .expect(200,{ok:false,code:'INVALID_RESPONSE'});
+      const observed=(await admin.api.get().expect(200)).body;
+      expect(observed.recentChecks[0]).toMatchObject({code:'INVALID_RESPONSE',provider:'claude',revision:saved.body.revision});
+      expect(JSON.stringify(observed)).not.toContain('wrong-model');
     }finally{probe.mockRestore()}
     const update={
       revision:saved.body.revision,enabled:true,models:saved.body.models,

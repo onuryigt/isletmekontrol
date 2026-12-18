@@ -18,7 +18,14 @@ type Feature = keyof typeof features;
 type ProviderId = keyof typeof services;
 type Model = { id: string; label: string; feature: Feature; enabled: boolean; credits: number; provider: ProviderId };
 type Provider = { id: ProviderId; configured: boolean; hint: string | null; enabled: boolean; source: keyof typeof sources };
-type Settings = { enabled: boolean; revision: number; models: Model[]; providers: Provider[] };
+const probeLabels:Record<string,string>={
+  OK:'Model bilgisi doğrulandı', AUTH:'Anahtar veya model izni reddedildi', NOT_FOUND:'Model bulunamadı',
+  INVALID_RESPONSE:'Beklenen model kimliği doğrulanamadı', RATE_LIMIT:'Sağlayıcı istek sınırı doldu',
+  STALE:'Test sırasında bağlantı değişti', NETWORK:'Bağlantı kurulamadı', MISSING_KEY:'Kayıtlı anahtar yok',
+  PROVIDER:'Sağlayıcı isteği reddetti',
+};
+type Probe = {provider:ProviderId; model:string; code:string; createdAt:string; revision:number};
+type Settings = { recentChecks?:Probe[]; enabled: boolean; revision: number; models: Model[]; providers: Provider[] };
 type Notice = { severity: 'success' | 'warning' | 'error'; text: string };
 type KeyStatus = 'empty' | 'valid' | 'invalid' | 'remove';
 type Draft = Provider & { keyStatus: KeyStatus };
@@ -173,12 +180,13 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
     tell();
     let result: Notice;
     try {
-      const { ok } = await platform.post<{ ok: boolean }>(path + '/test', { provider, model });
+      const { ok,code } = await platform.post<{ ok: boolean;code?:string }>(path + '/test', { provider, model,revision:saved.revision });
       result = ok ? { severity: 'success', text: model + ' model bilgilerine erişim doğrulandı.' }
-        : { severity: 'warning', text: 'Erişim doğrulanamadı. Anahtarı ve model izinlerini kontrol edin.' };
+        : { severity: 'warning', text: (code && probeLabels[code]) || 'Erişim doğrulanamadı. Anahtarı ve model izinlerini kontrol edin.' };
     } catch {
       result = { severity: 'error', text: 'Model erişimi kontrol edilemedi.' };
     }
+    void cache.invalidateQueries({queryKey});
     setResults(prev => ({ ...prev, [provider]: result }));
     setWorking(undefined);
   }
@@ -241,6 +249,7 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
         const options = [...new Set(saved.models.filter(m => m.provider === id).map(m => m.id))];
         const model = choices[id] ?? options[0] ?? '';
         const result = results[id];
+        const checks = saved.recentChecks?.filter(c=>c.provider===id && c.model===model).slice(0,5) ?? [];
         return <Card key={id} variant="outlined" sx={{ p: 2 }} component="section" aria-label={name + ' bağlantısı'}>
           <Stack spacing={1.5}>
             <Box sx={flex}>
@@ -274,6 +283,15 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
                 {working === id ? 'Kontrol ediliyor…' : 'Model erişimini test et'}
               </Button>
               {result && !dirty && <Alert severity={result.severity} sx={{ overflowWrap: 'anywhere' }}>{result.text}</Alert>}
+              {!!checks.length && <Box component="details">
+                <Typography component="summary" sx={{cursor:'pointer'}} variant="body2">Son kontroller · {checks.length}</Typography>
+                {checks.map((c,n)=><Box key={n} sx={{pt:1}}>
+                  <Typography variant="caption" component="div">{new Date(c.createdAt).toLocaleString('tr-TR')} · {c.code}</Typography>
+                  <Typography variant="body2" color={c.revision!==saved.revision?'text.secondary':c.code==='OK'?'success.main':'warning.main'}>
+                    {c.revision!==saved.revision?'Eski ayar · ':''}{probeLabels[c.code] ?? 'Bilinmeyen yanıt'}
+                  </Typography>
+                </Box>)}
+              </Box>}
             </> : <Typography variant="body2" color="text.secondary">Test için önce bu sağlayıcıya ait bir model ekleyip kaydedin.</Typography>}
           </Stack>
         </Card>;

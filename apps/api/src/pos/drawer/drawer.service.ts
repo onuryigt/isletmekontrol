@@ -1,3 +1,4 @@
+import { guardPosOpening } from '../../modules/pos-operation-lock';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PosDrawerSession } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -117,6 +118,7 @@ export class DrawerService {
       if (await active(tx, branchId)) conflict('ALREADY_OPEN', 'Şubede açık bir kasa var.');
       if (await tx.posDrawerSession.findFirst({ where: { branchId, businessDate: new Date(day) } })) conflict('DAY_CLOSED', 'Bu iş günü kapandı.');
       await ensureCategories(tx, accountId, businessId);
+      await guardPosOpening(tx,ctx);
       const s = await tx.posDrawerSession.create({ data: { ...scope(ctx), drawerId: id, terminalId, cashierId: ctx.membershipId,
         cashier: ctx.staffName, openedBy: ctx.staffName, businessDate: new Date(day), opening: body.opening } });
       await log(tx, ctx, s, 'OPEN', s.opening);

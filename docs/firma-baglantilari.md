@@ -15,6 +15,13 @@
 4. Gerekçeyle kaydedip testi çalıştırın. Terminaldeki satırlarda ürün, tarife, hesaplanan tutar, uyarılar ve hata kodlarını inceleyin. Fiyat değişikliğini yakalamak için beklediğiniz toplamı kuruş cinsinden expectedTotalKurus alanına yazıp tekrar deneyin. YEARLY yıllık hesaplar.
 5. Dosya, tarife veya uygulama sürümü değişince eski test onaya yetmez. Önceki sürümü geri yüklemek yeni taslak açar. Onay merkezi kaydı sabitler. Şube yazılımı dağıtımı, haricî bağlantı ve gerçek tahsilat ayrı işlemlerdir. Terminal yalnız izinli kontrollerin çıktılarını gösterir.
 
+### Tek şubede açıklama denemesi
+
+1. Son taslağı test edin ve onaylayın. **Şube dağıtımı** içinde bir deneme hesabını seçin. Dağıtım yalnızca product.json içindeki description metnini değiştirir. Notlar, test dosyaları ve gerekçeler müşteriye gönderilmez.
+2. Şubeyi seçin. Önizlemeyi okuyup **Onaylı metni uygula** ile gerekçenizi kaydedin. Deneme müşterisinin Market ekranında ilgili şubeyi seçip sürümü doğrulayın. İkinci şubede katalog açıklaması korunmalı.
+3. Geri alma provası için yeni bir açıklamayı kaydedin, test edin ve onaylayın. Aynı şubeye uyguladıktan sonra **Önceki metne dön** ile önceki şube sürümünü veya **Katalog metnine dön** ile standart açıklamayı geri getirin. **Dağıtım geçmişi** ilgili ürünün bu hesaptaki son 50 değişikliğini gösterir.
+4. Tarife veya uygulama sürümü değişince onaylı metni yeni bir şubeye uygulamadan önce testi tekrarlayın. Dağıtım lisans satın almaz, entegrasyon açmaz, fiyatı değiştirmez ve cihazlara yazılım kurmaz.
+
 ## İletişim
 
 - /yonetim/iletisim bölümünde etkin panel ayarlarını değişim öncesi **Bağlantı profilleri** ile adlandırıp saklayın. Kanal başına 20 şifreli profil ve tek etkin bağlantı bulunur. Kopyayı silmek sağlayıcıdaki erişim anahtarını iptal etmez.
@@ -26,4 +33,4 @@
 
 /yonetim/yapay-zeka bölümünde sağlayıcı anahtarını, modeli, desteklediği görevi ve krediyi ayrı ayrı belirleyin. Kurulum rehberi ve menü okuma OpenAI, Claude ve Gemini destekler. Fotoğraftan menü okumak için görsel girdiyi destekleyen model gerekir. Ürün görseli düzenleme GPT Image 1.5 ile sınırlıdır.
 
-Model erişimi testi sağlayıcının model bilgisini sorgular. Örnek bir menüyle aktarım onayını, çıkan fiyatları, içeriği ve kredi hareketini ayrıca denetleyin. Şube kurulum asistanı ayarları personel belgelerini ve genel rapor asistanını otomatik olarak dış sağlayıcıya açmaz.
+Model erişimi testi sağlayıcının model bilgisini sorgular ve dönen kimliği kontrol eder. Son kontroller altında ayarın sürümüne bakın. AUTH anahtar veya yetki, NOT_FOUND model kimliği, RATE_LIMIT kota, INVALID_RESPONSE yanıt içeriği, NETWORK bağlantı sorunu anlamına gelir. Model takma adı sağlayıcı tarafından farklı bir kimliğe çevriliyorsa tam kimlikle tekrar kontrol edin. Örnek bir menüyle aktarım onayını, çıkan fiyatları, içeriği ve kredi hareketini ayrıca denetleyin. Şube kurulum asistanı ayarları personel belgelerini ve genel rapor asistanını otomatik olarak dış sağlayıcıya açmaz.

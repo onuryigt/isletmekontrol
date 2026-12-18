@@ -156,3 +156,73 @@ it('yeni kuruluma kapalı entegrasyonu gösterir ama kurma işlemi sunmaz', asyn
   expect(dialog.queryByText('Şubeye kur')).toBeNull();
   expect(api.find('PUT', endpoint)).toHaveLength(0);
 });
+
+describe('Şubeye dağıtılan açıklamalar', () => {
+  const custom = { key: caller.key, revision: 7, description: 'Teslimat masası için telefon eşleştirin.' };
+  const active = { ...record({}), descriptions: [custom, { key: sales.key, revision: 0, description: 'Şube cirosu ve raporları' }] };
+
+  it('hesap kataloğunu değiştirmeden şubede arama, kart ve ayrıntıda onaylı sürümü gösterir', async () => {
+    const actor = userEvent.setup();
+    mount({
+      'GET /me/branches': [first, { ...first, id: 'other', name: 'Moda' }],
+      ['GET ' + path]: active,
+      ['GET ' + installPath('other')]: { branchId: 'other', items: [] },
+      'GET /modules/branches/other/policy': { branchId: 'other', modules: [sales] },
+    });
+    const select = await screen.findByLabelText('Market şubesi');
+    expect(screen.queryByText(custom.description)).toBeNull();
+    await actor.selectOptions(select, BRANCH_ID);
+    expect(await screen.findByText(custom.description)).toBeVisible();
+    expect(screen.getByText('Şube açıklaması · Sürüm 0')).toBeVisible();
+    const search = screen.getByLabelText('Markette ara');
+    await actor.type(search, 'teslimat');
+    expect(screen.queryByText(sales.label)).toBeNull();
+    await actor.click(screen.getByText(caller.label));
+    const detail = within(await screen.findByRole('dialog'));
+    expect(detail.getByText(custom.description)).toBeVisible();
+    expect(detail.getByText(/Açıklama sürümü 7/)).toBeVisible();
+    expect(detail.getByText(/Katalog sürümü 2.0.0/)).toBeVisible();
+    expect(detail.getByText(/Kurulu · 1.0.0/)).toBeVisible();
+    await actor.click(detail.getByText('Kapat'));
+    await actor.clear(search);
+    await actor.selectOptions(select, 'other');
+    expect(screen.queryByText(custom.description)).toBeNull();
+    expect(screen.getByRole('button', { name: caller.label + ' ayrıntıları' })).toHaveTextContent(caller.description);
+  });
+
+  it('dağıtım geri çekildiğinde market yenilemesiyle varsayılana döner', async () => {
+    let published = true;
+    mount({ ['GET ' + path]: () => published ? active : record({}) });
+    await screen.findByText(custom.description);
+    published = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Marketi yenile' }));
+    await waitFor(() => expect(screen.queryByText(custom.description)).toBeNull());
+    expect(screen.getByRole('button', { name: caller.label + ' ayrıntıları' })).toHaveTextContent(caller.description);
+  });
+
+  it.each(['wrong-branch','restricted','unverified'])('geçersiz açıklamayı göstermez (%s)', async mode => {
+    mount({
+      ['GET ' + path]: { ...record({}), branchId: mode === 'wrong-branch' ? 'other' : BRANCH_ID,
+        descriptions: [{ ...custom, key: mode === 'unverified' ? 'GETIR' : caller.key }] },
+      ['GET ' + policy]: { branchId: BRANCH_ID, modules: [{ ...sales, enabled: mode !== 'restricted' }] },
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Marketi yenile' })).toBeEnabled());
+    expect(screen.queryByText(custom.description)).toBeNull();
+    expect(screen.getByRole('button', { name: caller.label + ' ayrıntıları' })).toHaveTextContent(caller.description);
+  });
+});
+
+it.each([true, false])('gerekli modül satışa kapalıyken mevcut kurulumu korur ve yeni kurulumu engeller (kurulu %s)', async installed => {
+  const api = mount({
+    'GET /modules/market': { ...catalog, modules: [{ ...sales, open: false }] },
+    ['GET ' + path]: installed ? record({}) : { branchId: BRANCH_ID, items: [] },
+  });
+  await userEvent.click(await screen.findByText(caller.label));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.queryByText('Şubeye kur')).toBeNull();
+  if (installed) {
+    expect(await dialog.findByText('Duraklat')).toBeEnabled();
+    expect(dialog.getByText('Sürümü güncelle')).toBeEnabled();
+  } else expect(dialog.getByText('Yeni kurulumlara kapalı.')).toBeVisible();
+  expect(api.find('PUT', endpoint)).toHaveLength(0);
+});

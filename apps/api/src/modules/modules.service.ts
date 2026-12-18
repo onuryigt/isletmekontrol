@@ -1,5 +1,6 @@
+import { lockPosPolicy } from './pos-operation-lock';
 import { marketTariff } from '../billing/market-tariff';
-import { Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -28,9 +29,22 @@ export class ModulesService {
    */
   async set(access: Access, key: ModuleKey, enabled: boolean) {
     return this.db.run(access, async (tx) => {
+      if (key === 'POS' || key === 'SALES') await lockPosPolicy(tx,access.accountId);
       const state = await loadModuleState(tx, access.accountId);
       if (enabled && !state.entitlement.keys.includes(key)) throw moduleNotPurchased(key);
       if (state.switchedOn.includes(key) !== enabled) {
+        // Hesap anahtarı tüm şubeleri etkiler. Şube ayarındaki kapanış
+        // koruması burada da geçerli olmalı, SALES kapanınca POS da durur.
+        if (!enabled && (key === 'POS' || key === 'SALES') &&
+            state.active.includes('POS') && state.active.includes('SALES')) {
+          const [row] = await tx.$queryRaw<{ busy: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pos_tickets WHERE account_id=${access.accountId}::uuid AND status='OPEN')
+              OR EXISTS (SELECT 1 FROM pos_deliveries WHERE account_id=${access.accountId}::uuid
+                AND status NOT IN ('DELIVERED','FAILED','CANCELLED','REJECTED'))
+              OR EXISTS (SELECT 1 FROM pos_drawer_sessions WHERE account_id=${access.accountId}::uuid AND closed_at IS NULL)
+              AS busy`;
+          if (row.busy) throw new ConflictException('Önce tüm şubelerde açık adisyon, paket siparişi ve kasa oturumlarını tamamlayın.');
+        }
         await tx.accountModule.upsert({
           where: { accountId_module: { accountId: access.accountId, module: key } },
           create: { accountId: access.accountId, module: key, enabled, updatedById: access.userId },

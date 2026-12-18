@@ -1,3 +1,4 @@
+import { guardPosOpening } from '../modules/pos-operation-lock';
 /**
  * POS-5: ödeme motoru (docs/pos-5.md). `PosTicketsService.apply` komutu
  * sürüm, kira ve terminal rolü denetiminden geçirdikten sonra POS-5
@@ -703,6 +704,7 @@ async function reopen(env: PayEnv) {
     const open = await tx.posTicket.findFirst({ where: { tableId: t.tableId, status: 'OPEN', id: { not: t.id } }, select: { number: true } });
     if (open) throw conflict('TABLE_OCCUPIED', `Masada açık adisyon var (#${open.number}); yeniden açılamaz.`);
   }
+  await guardPosOpening(tx,ctx);
   Object.assign(env.ticketData, { loyaltySnapshot: Prisma.DbNull, status: 'OPEN', closedAt: null, closedByName: null, reopenCount: t.reopenCount + 1, reopenedAt: now });
   if (t.tableId) {
     await tx.posTable.update({ where: { id: t.tableId }, data: { dirtyAt: null } });

@@ -8,6 +8,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { MARKET_INTEGRATIONS } from '../src/modules/market';
 import { PosSyncService } from '../src/pos-hub/pos-sync.service';
 import { readZip } from '../src/pos-hub/zip';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
@@ -280,6 +281,41 @@ describe('yerel kasa ajanı ve olay günlüğü', () => {
       .send({ token: inv.body.token, fullName: 'Personel Bir', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
       .expect(200);
     await api({ token: acc.body.accessToken }).get('/pos-hub/events').expect(403);
+  });
+
+  it('Market duraklatması ilk bağlantıdan itibaren yalnız bu şubenin ajanını durdurur, kuyruk yeniden açılır', async () => {
+    const u = await signup(app, 'Ajan Market');
+    const panel = api(u, u);
+    for (const module of ['SALES', 'POS_HUB'])
+      await panel.put('/modules/' + module).send({ enabled: true }).expect(200);
+    const sibling = (await panel.post('/branches').send({ businessId: u.businessId, name: 'Diğer' }).expect(201)).body.id;
+    const setup = async (branchId: string) => (await panel.post('/pos-hub/agents/setup')
+      .send({ businessId: u.businessId, branchId, adapter: 'ornek' }).expect(201)).body;
+    const local = await setup(u.branchId);
+    const k = local.config.anahtar;
+    const other = await setup(sibling);
+    const ordinary = (await panel.post(`/sales-sources/${local.sourceId}/keys`)
+      .send({ branchId: u.branchId, name: 'Diğer API' }).expect(201)).body.key;
+    const path = '/modules/branches/' + u.branchId + '/market/installations/LOCAL_AGENT';
+    const version = MARKET_INTEGRATIONS.find(i => i.key === 'LOCAL_AGENT')!.version;
+    await panel.put(path).send({ action: 'install', version, revision: 0 }).expect(200);
+    await panel.put(path).send({ action: 'pause', revision: 1 }).expect(200);
+    const send = (sub: string, body: object) => http().post('/integrations/sales/' + sub).set('Authorization', 'Bearer ' + k).send(body);
+    const pending = sale();
+    const me = await http().get('/integrations/sales/me').set('Authorization', 'Bearer ' + k).expect(200);
+    expect(me.body.source).toMatchObject({ paused: true, pauseReason: expect.stringContaining('Market') });
+    expect((await push(k, { sales: [pending] }).expect(423)).body.code).toBe('SOURCE_PAUSED');
+    await push(k, { sales: [pending] }, '?dryRun=1').expect(200);
+    await send('rows', { fileName: 'satis.csv', rows: [['Fiş No', 'Tutar'], ['1','10']] }).expect(423);
+    const hb = { instanceId: 'agent-pause-01', queueLength: 1 };
+    expect((await send('heartbeat', hb).expect(200)).body.paused).toBe(true);
+    await push(k, { sales: [pending] }).expect(423);
+    expect((await db.query('SELECT count(*)::int AS n FROM sales WHERE source_id=$1', [local.sourceId])).rows[0].n).toBe(0);
+    await push(ordinary, { sales: [sale()] }).expect(200);
+    await push(other.config.anahtar, { sales: [sale()] }).expect(200);
+    await panel.put(path).send({ action: 'resume', revision: 2 }).expect(200);
+    expect((await send('heartbeat', hb).expect(200)).body.paused).toBe(false);
+    expect((await push(k, { sales: [pending] }).expect(200)).body.created).toBe(1);
   });
 
   it('modül kapalıyken uçlar MODULE_DISABLED döner', async () => {

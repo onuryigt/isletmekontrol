@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { PrismaService } from '../src/db/prisma.service';
+import { guardPosOpening } from '../src/modules/pos-operation-lock';
 
 import { as, createTestApp, signup, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
@@ -14,6 +16,33 @@ describe('Şube modülleri ve cihaz yetkileri', () => {
   let app: INestApplication;
   beforeAll(async () => { app = await createTestApp(); });
   afterAll(async () => app.close());
+
+  it('kapanışla yarışan kasa, kilit açıldığında yeni durumu okur', async () => {
+    const o = await signup(app);
+    const api=as(app,o.token,o.accountId);
+    await api.put('/modules/POS').send({enabled:true}).expect(200);
+    const db = new Client({connectionString:testEnv().ownerUrl});
+    await db.connect();
+    const open=()=>app.get(PrismaService).run({accountId:o.accountId},tx=>guardPosOpening(tx,o));
+    try {
+      await open();
+      await db.query('BEGIN');
+      await db.query('SELECT pg_advisory_xact_lock(110728,hashtext($1))',[o.accountId]);
+      await db.query("UPDATE account_modules SET enabled=false WHERE account_id=$1 AND module='POS'",[o.accountId]);
+      const inFlight=open().then(()=>null,e=>e);
+      let waiting=false;
+      for (let i=0;i<100 && !waiting;i++) {
+        const locks=await db.query("SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=110728 AND NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))");
+        waiting=!!locks.rowCount;
+        if(!waiting) await new Promise(r=>setTimeout(r,15));
+      }
+      await db.query('COMMIT');
+      expect(await inFlight).toMatchObject({response:{code:'MODULE_DISABLED'}});
+      expect(waiting).toBe(true);
+      await api.put('/modules/POS').send({enabled:true}).expect(200);
+      await open();
+    } finally { await db.end(); }
+  });
 
   it('satış kapatılınca bağımlılıklar da kapanır, diğer şube ve hesap ayarları korunur', async () => {
     const owner = await signup(app);
@@ -126,13 +155,47 @@ describe('Şube modülleri ve cihaz yetkileri', () => {
     const session = await kit.login(deviceToken, membershipId, '8642');
     const terminal = kit.terminal(deviceToken, session);
     await api.put(path).send({ revision: 2, blocked: ['POS'] }).expect(409);
+    // Yalnız açık kasa oturumu bile hesap düzeyinde kapatmayı engeller.
+    await api.put('/modules/POS').send({ enabled: false }).expect(409);
     const ticket = (await terminal.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
     await kit.cmd(terminal, ticket, { type: 'ADD_ITEM', menuItemId: item, quantity: 1 });
     for (const key of ['POS', 'SALES']) {
       await api.put(path).send({ revision: 2, blocked: [key] }).expect(409);
+      await api.put('/modules/' + key).send({ enabled: false }).expect(409);
     }
     expect((await api.get(path).expect(200)).body.revision).toBe(2);
     expect((await api.get(runtime(branchId)).expect(200)).body.modules).toMatchObject({ POS: true, SALES: true });
+  });
+
+  it('hesap anahtarı ikinci şubedeki adisyon ve paket tamamlanıncaya kadar korunur', async () => {
+    const o = await signup(app);
+    const api = as(app, o.token, o.accountId);
+    const branchId = (await api.post('/branches').send({ businessId: o.businessId, name: 'Sahil' }).expect(201)).body.id;
+    await api.put('/modules/POS').send({ enabled: true }).expect(200);
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      const ticket = randomUUID();
+      await db.query(`INSERT INTO pos_tickets(id,account_id,business_id,branch_id,number,opened_by_name,updated_at)
+        VALUES($1,$2,$3,$4,1,'Test',now())`, [ticket, o.accountId, o.businessId, branchId]);
+      await api.put('/modules/POS').send({ enabled: false }).expect(409);
+      await api.put('/modules/SALES').send({ enabled: false }).expect(409);
+      await api.put('/modules/AI').send({ enabled: true }).expect(200);
+      await api.put('/modules/AI').send({ enabled: false }).expect(200);
+      await db.query("UPDATE pos_tickets SET status='PAID' WHERE id=$1", [ticket]);
+      await db.query(`INSERT INTO pos_deliveries(id,account_id,branch_id,ticket_id,client_op_id,channel,courier,
+        payment_channel,items,note,timeline,commission_bp)
+        VALUES(gen_random_uuid(),$1,$2,$3,gen_random_uuid(),'PHONE','OWN','ONLINE','[]','','[]',0)`,
+        [o.accountId, branchId, ticket]);
+      await api.put('/modules/POS').send({ enabled: false }).expect(409);
+      await api.put('/modules/SALES').send({ enabled: false }).expect(409);
+      expect((await api.get(runtime(branchId)).expect(200)).body.modules).toMatchObject({ POS: true, SALES: true });
+      await db.query("UPDATE pos_deliveries SET status='DELIVERED' WHERE ticket_id=$1", [ticket]);
+      await api.put('/modules/SALES').send({ enabled: false }).expect(200);
+      await api.put('/modules/POS').send({ enabled: false }).expect(200);
+    } finally {
+      await db.end();
+    }
   });
 
   it('toplu önizleme yazmaz, yalnız seçili anahtarı değiştirir, bağımlılıklar ve eski sürüm denetlenir', async () => {

@@ -9,6 +9,7 @@ import LoyaltyOutlined from '@mui/icons-material/LoyaltyOutlined';
 import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined';
 import PointOfSaleOutlined from '@mui/icons-material/PointOfSaleOutlined';
 import QrCode2Outlined from '@mui/icons-material/QrCode2Outlined';
+import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import RestaurantOutlined from '@mui/icons-material/RestaurantOutlined';
 import Search from '@mui/icons-material/Search';
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined';
@@ -62,12 +63,22 @@ function Market() {
   if (catalog.isPending) return <Loading />;
   if (!catalog.isSuccess) return <ErrorAlert error={catalog.error} />;
   const data = catalog.data;
-  const items: Entry[] = [
+  const base: Entry[] = [
     ...data.modules.map(item => ({ ...item, kind: 'module' as const })),
-    ...data.integrations.map(item => ({ ...item, kind: 'integration' as const })),
+    ...data.integrations.map(item => ({ ...item, kind: 'integration' as const,
+      open: item.open !== false && !item.requires.some(key => data.modules.some(m => m.key === key && m.open === false)) })),
   ];
   const current = policy.isSuccess && policy.data.branchId === id ? policy.data : undefined;
   const snapshot = installs.isSuccess && installs.data.branchId === id ? installs.data : undefined;
+  // Keep the account-wide catalog cache untouched when moving between branches.
+  const descriptions = new Map(snapshot?.descriptions?.map(row => [row.key, row]));
+  const items: Entry[] = base.map(item => {
+    const row = descriptions.get(item.key);
+    if (!current || !row?.description.trim() || !item.enabled || !item.entitled || item.status === 'unverified') return item;
+    const required = item.kind === 'module' ? [...item.requires, item.key] : item.requires;
+    if (!required.every(key => enabledHere(current, key))) return item;
+    return { ...item, description: row.description, descriptionRevision: row.revision };
+  });
   const installed = new Map(snapshot?.items.map(row => [row.key, row]));
   const updates = items.filter(item => item.kind === 'integration' && item.status !== 'unverified' &&
     installed.has(item.key) && newer(item.version, installed.get(item.key)!.version));
@@ -109,6 +120,11 @@ function Market() {
         </Typography>
       </Box>
       <Stack direction="row" gap={1} flexWrap="wrap">
+        <Button startIcon={<RefreshOutlined />} disabled={loading || catalog.isFetching}
+          onClick={() => {
+            void catalog.refetch();
+            if (id) { void policy.refetch(); void installs.refetch(); }
+          }}>Marketi yenile</Button>
         <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button>
         <Button component={Link} to="/panel/market/talepler">Modül talepleri</Button>
         {can(access, 'API_MANAGE') && <Button component={Link} to="/panel/market/api" startIcon={<ApiOutlined />}>Şube API anahtarları</Button>}
@@ -176,7 +192,11 @@ function Market() {
             <Box sx={{ flexGrow: 1 }}>
               <Typography variant="caption" color="text.secondary">{item.category}</Typography>
               <Typography component="h2" variant="h6" fontWeight={700}>{item.label}</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{item.description}</Typography>
+              {item.descriptionRevision != null && <Typography variant="caption" color="text.secondary">
+                Şube açıklaması · Sürüm {item.descriptionRevision}
+              </Typography>}
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, display: '-webkit-box', WebkitLineClamp: 4,
+                WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.description}</Typography>
             </Box>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
               <Typography variant="body2" fontWeight={600}>

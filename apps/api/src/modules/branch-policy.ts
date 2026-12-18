@@ -1,3 +1,4 @@
+import { lockPosPolicy } from './pos-operation-lock';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, Max, Min } from 'class-validator';
 import { createHash } from 'node:crypto';
@@ -50,6 +51,7 @@ async function load(tx:Tx,accountId:string,id:string){
 export async function branchPolicy(tx:Tx,access:Access,id:string,body?:SetBranchPolicy){
   const accountId=access.accountId;
   if(!access.has('ACCOUNT_MANAGE'))throw new ForbiddenException();
+  if (body) await lockPosPolicy(tx,accountId);
   const before=await load(tx,accountId,id);
   if(!body)return before;
   const conflict=()=>new ConflictException('Ayarlar değişti. Şubeyi yenileyip tekrar deneyin.');

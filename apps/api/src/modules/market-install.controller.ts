@@ -9,7 +9,7 @@ import { audit } from '../audit/audit';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { branchPolicy } from './branch-policy';
-import { MARKET_INTEGRATIONS } from './market';
+import { MARKET_INTEGRATIONS, marketRequirements } from './market';
 
 const actions = ['install', 'pause', 'resume', 'upgrade', 'rollback'] as const;
 const release = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
@@ -60,12 +60,28 @@ export function transition(change: InstallationChange, current: State | undefine
   }
 }
 
-async function list(tx: Tx, accountId: string, branchId: string) {
-  const items = await tx.$queryRaw<Installation[]>`SELECT integration_key AS "key", version,
+function installations(tx: Tx, accountId: string, branchId: string) {
+  return tx.$queryRaw<Installation[]>`SELECT integration_key AS "key", version,
     previous_version AS "previousVersion", enabled, revision, updated_at AS "updatedAt"
     FROM market_installations WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid
     ORDER BY integration_key`;
-  return { branchId, items };
+}
+
+// Only the active description is customer-facing. Never expose product files,
+// history or platform test output, even when the installation has been paused.
+async function list(tx: Tx, accountId: string, policy: Awaited<ReturnType<typeof branchPolicy>>) {
+  const { branchId, modules } = policy;
+  const items = await installations(tx, accountId, branchId);
+  const active = new Set(modules.filter(m => m.enabled).map(m => m.key));
+  const rows = await tx.$queryRaw<{ key: string; revision: number; description: string }[]>`
+    SELECT product_key AS "key", active_revision AS revision, description
+    FROM platform_product_rollouts
+    WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid AND active_revision IS NOT NULL
+    ORDER BY product_key`;
+  const descriptions = rows.filter(row =>
+    MARKET_INTEGRATIONS.find(i => i.key === row.key)?.status !== 'unverified' &&
+    marketRequirements(row.key)?.every(key => active.has(key)));
+  return descriptions.length ? { branchId, items, descriptions } : { branchId, items };
 }
 
 @Controller('modules/branches/:branchId/market/installations')
@@ -77,8 +93,8 @@ export class MarketInstallController {
   @Header('Cache-Control', 'no-store')
   read(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) id: string) {
     return this.db.run(access, async tx => {
-      const { branchId } = await branchPolicy(tx, access, id.toLowerCase());
-      return list(tx, access.accountId, branchId);
+      const policy = await branchPolicy(tx, access, id.toLowerCase());
+      return list(tx, access.accountId, policy);
     });
   }
 
@@ -89,17 +105,24 @@ export class MarketInstallController {
     if (!catalog) throw new NotFoundException('Entegrasyon katalogda bulunamadı.');
     const { accountId } = access;
     return this.db.run(access, async tx => {
-      const { branchId, modules } = await branchPolicy(tx, access, id.toLowerCase());
+      // Serialize new installations with tariff publication. Previously installed
+      // connections keep their pause, resume, upgrade and rollback rights.
+      if (body.action === 'install')
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(110723, 1)::text`;
+      const policy = await branchPolicy(tx, access, id.toLowerCase());
+      const { branchId, modules } = policy;
       if (body.action !== 'pause') {
+        const required = marketRequirements(key)!;
         if (body.action === 'install') {
           const [tariff] = await tx.$queryRaw<{ closed: string[] }[]>`SELECT closed FROM platform_market_tariff WHERE singleton`;
-          if (!tariff || tariff.closed.includes(key)) throw new ForbiddenException('Bu entegrasyon yeni kurulumlara kapalı.');
+          if (!tariff || [key, ...required].some(k => tariff.closed.includes(k)))
+            throw new ForbiddenException('Entegrasyon veya gerekli modüllerden biri yeni kurulumlara kapalı.');
         }
         if (catalog.status === 'unverified') throw new ForbiddenException('Bu entegrasyon henüz doğrulanmadı.');
-        if (!catalog.requires.every(k => modules.some(m => m.key === k && m.enabled)))
+        if (!required.every(k => modules.some(m => m.key === k && m.enabled)))
           throw new ForbiddenException('Gerekli modülleri önce hesapta ve şubede açın.');
       }
-      const current = (await list(tx, accountId, branchId)).items.find(i => i.key === key);
+      const current = (await installations(tx, accountId, branchId)).find(i => i.key === key);
       const next = transition(body, current, catalog.version);
       const affected = current
         ? await tx.$executeRaw`UPDATE market_installations SET version=${next.version}, previous_version=${next.previousVersion},
@@ -112,7 +135,7 @@ export class MarketInstallController {
         action: 'module.market_install', entityType: 'branch', entityId: branchId,
         meta: { key, operation: body.action, fromVersion: current?.version ?? null, ...next },
       });
-      return list(tx, accountId, branchId);
+      return list(tx, accountId, policy);
     });
   }
 }

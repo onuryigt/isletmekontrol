@@ -11,6 +11,8 @@ import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 
 export const PLATFORM_ACTIONS = {
+  'market.rollout.view': 'Ürün açıklamasının şube dağıtımı görüntülendi',
+  'market.rollout.change': 'Şubedeki ürün açıklamasının sürümü değiştirildi',
   'channels.profiles': 'Gönderim profilleri görüntülendi',
   'channels.snapshot': 'Gönderim profili kaydedildi',
   'channels.activate': 'Gönderim profili etkinleştirildi',
@@ -58,7 +60,8 @@ export const PLATFORM_ACTIONS = {
   'ai.viewed': 'Kurulum asistanı ayarları görüntülendi',
   'ai.saved': 'Kurulum asistanı ayarları değişti',
   'ai.removed': 'Kurulum asistanı devre dışı bırakıldı',
-  'ai.tested': 'Model erişimi kontrol edildi',
+  'ai.tested': 'Model erişimi denemesi başlatıldı',
+  'ai.probe_result': 'Model erişimi denemesi sonuçlandı',
   'overview.viewed': 'Özet görüntülendi',
   'accounts.listed': 'Hesap listesi görüntülendi',
   'account.viewed': 'Hesap ayrıntısı görüntülendi',

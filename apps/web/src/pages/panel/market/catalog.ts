@@ -25,7 +25,7 @@ export interface Catalog {
   modules: MarketItem[];
   integrations: MarketItem[];
 }
-export type Entry = MarketItem & { kind: 'module' | 'integration' };
+export type Entry = MarketItem & { kind: 'module' | 'integration'; descriptionRevision?: number };
 export interface Branch { id: string; businessName: string; name: string }
 export interface Policy { branchId: string; modules: { key: string; enabled: boolean }[] }
 export interface Installation {
@@ -36,7 +36,11 @@ export interface Installation {
   revision: number;
   updatedAt: string;
 }
-export interface Installs { branchId: string; items: Installation[] }
+export interface Installs {
+  branchId: string;
+  items: Installation[];
+  descriptions?: {key: string; revision: number; description: string}[];
+}
 export const installPath = (id: string) => '/modules/branches/' + encodeURIComponent(id) + '/market/installations';
 export const branchLabel = (branch: Branch) => branch.businessName + ' · ' + branch.name;
 export const labels = { available: 'Katalogda', pilot: 'Pilot', unverified: 'Doğrulama bekliyor' };

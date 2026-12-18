@@ -18,6 +18,7 @@ import { useDs } from '../../design/ds';
 import { fmtDateTime } from '../../lib/format';
 import type { MarketPricing } from './marketPricing';
 import { usePlatform } from './platformApi';
+import { ProductRollout } from './ProductRollout';
 import { ProductEditor } from './ProductEditor';
 import { ProductTerminal, type StudioEntry, type StudioRun } from './ProductTerminal';
 import './ProductStudio.css';
@@ -260,6 +261,7 @@ function Workspace({ item, onChange, onClose }: Props) {
             {run && <Chip size="small" color={stale ? 'warning' : run.ok ? 'success' : 'error'}
               label={'Son test · ' + (stale ? 'Güncel değil' : run.ok ? 'Geçti' : 'Başarısız') + ' · ' + fmtDateTime(run.createdAt)} />}
             <Typography variant="body2" color={tooLarge ? ds.crit : ds.ink2} role="status">{blockedReason}</Typography>
+            <ProductRollout item={item} publishedRevision={data.publishedRevision} disabled={!!busy || dirty || conflict} />
           </Stack>
           <div className="product-studio__grid">
             <Box component="aside" aria-label="Ürün dosyaları" className="product-studio__explorer"
