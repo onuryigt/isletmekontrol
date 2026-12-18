@@ -1229,7 +1229,9 @@ export function SaleScreen({
     if (view?.customerLabel) quickPay(loyalty);
     else setCustomerOpen(true);
   }
-  const showPayment = () => (!payGate() ? undefined : held ? setWaiting(true) : payments.openScreen());
+  const showPayment = (split = false) => (!payGate() ? undefined : held ? setWaiting(true) : split ? payments.openSplit() : payments.openScreen());
+  const activeTables = tableMode && !phone ? openTickets.filter(t => t.tableId) : [];
+  const showRail = activeTables.length > 1;
   const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
   keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
   useEffect(() => {
@@ -1325,10 +1327,12 @@ export function SaleScreen({
         '& > main': {
           gridTemplateColumns: settings.layout === 'TABLET' ? 'minmax(0,1fr) min(42vw, 360px)' : 'minmax(0,1fr) clamp(310px, 31vw, 418px)',
           gridTemplateRows: 'auto minmax(0,1fr)',
+          p: { xs: 0, md: 1, lg: 2 }, gap: { xs: 0, md: 1 },
+          ...(showRail && { '@media (min-width:1200px)': { gridTemplateColumns: 'minmax(0,1fr) 74px clamp(350px, 30vw, 418px)' } }),
         },
         '& > main > nav': { gridColumn: 1, gridRow: 1, minWidth: 0 },
         '& > main > section': { gridColumn: 1, gridRow: 2, minWidth: 0 },
-        '& > main > aside': { gridColumn: 2, gridRow: '1 / 3', minWidth: 0 },
+        '& > main > aside': { gridColumn: showRail ? { xs: 2, lg: 3 } : 2, gridRow: '1 / 3', minWidth: 0 },
       }),
       ...(phone && {
         '& button': { minHeight: 48, minWidth: 48 },
@@ -1408,14 +1412,32 @@ export function SaleScreen({
           onOpenMultiplier={() => setMultDialog(true)}
           onDetail={openDetail}
         />
+        {showRail && <Box aria-label={tr('Açık masalar', 'Open tables')} component="div" role="group" sx={{
+          display: { xs: 'none', lg: 'flex' }, gridColumn: 2, gridRow: '1 / 3', flexDirection: 'column',
+          gap: 1, p: 0.75, mx: 0.5, overflowY: 'auto', bgcolor: ds.surface, borderRadius: '22px', border: '1px solid '+ds.line,
+        }}>
+          {activeTables.map(t => <Button key={t.id} aria-current={t.id === activeId ? 'page' : undefined}
+            title={[t.areaName, t.tableName, ticketLabel(t)].filter(Boolean).join(' · ')}
+            aria-label={[t.areaName, t.tableName, ticketLabel(t)].filter(Boolean).join(' · ')}
+            disabled={ticket.busy} onClick={() => { if (t.id !== activeId) requestLeave(() => void resume(t)); }}
+            sx={{ minHeight: 54, flexShrink: 0, minWidth: 0, p: 0.5, borderRadius: '16px', fontWeight: 700,
+              overflowWrap: 'anywhere', lineHeight: 1.2, color: t.id === activeId ? ds.buttonText : ds.ink,
+              bgcolor: t.id === activeId ? ds.button : ds.surface2, '&:hover': { bgcolor: ds.accentSoft, color: ds.ink } }}>
+            {t.tableName?.replace(/^Masa\s+/i, '') || ticketLabel(t)}
+          </Button>)}
+        </Box>}
         <TicketPanel
+          orderType={tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale')}
+          lineImage={settings.showImages === false ? undefined : id => itemMap.get(id)?.imageUrl}
+          showImages={settings.showImages !== false}
+          onSplit={payAllowed ? () => showPayment(true) : undefined}
           timeZone={pkg?.terminal?.timezone}
           pendingLines={pendingLines}
           ticket={language !== 'tr' && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view}
           methods={payments.fast}
           confirmPayment={settings.confirmPayment}
           fKeys={payments.fKeys}
-          onPayScreen={payAllowed ? showPayment : undefined}
+          onPayScreen={payAllowed ? () => showPayment() : undefined}
           payBlocked={ticket.server?.status === 'OPEN' && lines.length && !payHint ? payments.blocked : null}
           onCloseTicket={held ? () => setWaiting(true) : () => payGate() && payments.closeTicket()}
           selectedLineId={selectedLineId}
@@ -1446,6 +1468,20 @@ export function SaleScreen({
           onLineActions={opsCtl.available ? (l) => lineActions(l) : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
+          quickActions={<>
+            {tableMode && ticket.server && <Button color="inherit" disabled={readOnly} aria-label={tr('Kişi sayısı', 'Guest count')}
+              onClick={() => { setGuestError(null); setGuestOpen(true); }}
+              sx={{ bgcolor: ds.surface, minHeight: 44, minWidth: 44, borderRadius: '14px' }}>
+              {ticket.server.guestCount || '+'} {tr('kişi', 'guests')}
+            </Button>}
+            {opsOn && (
+                <IconButton aria-label={ticket.server?.ticketNote ? tr('Adisyon notunu düzenle', 'Edit ticket note') : tr('Adisyon notu ekle', 'Add ticket note')} aria-haspopup="dialog"
+                  onClick={opsCtl.openTicketNote} disabled={!!opsCtl.blocked || ticket.busy}
+                  color={ticket.server?.ticketNote ? 'primary' : 'default'} sx={{ width: 44, height: 44 }}>
+                  <StickyNote2OutlinedIcon />
+                </IconButton>
+            )}
+          </>}
           headerAction={<>
             {ticket.server?.status === 'OPEN' && (
               <IconButton aria-label={tr('Yazdır', 'Print')} aria-haspopup="dialog" disabled={!online || ticket.server.localOnly || readOnly || ticket.busy} onClick={() => setKitchenOpen(true)} sx={{ width: 44, height: 44 }}>
@@ -1454,11 +1490,6 @@ export function SaleScreen({
             )}
             {opsOn && (
               <>
-                <IconButton aria-label={ticket.server?.ticketNote ? tr('Adisyon notunu düzenle', 'Edit ticket note') : tr('Adisyon notu ekle', 'Add ticket note')} aria-haspopup="dialog"
-                  onClick={opsCtl.openTicketNote} disabled={!!opsCtl.blocked || ticket.busy}
-                  color={ticket.server?.ticketNote ? 'primary' : 'default'} sx={{ width: 44, height: 44 }}>
-                  <StickyNote2OutlinedIcon />
-                </IconButton>
               <Tooltip title={tr('Adisyon işlemleri', 'Ticket actions') + ' (F6)'}>
                 <span>
                   <IconButton aria-label={tr('Adisyon işlemleri', 'Ticket actions')} aria-haspopup="dialog" aria-keyshortcuts="F6" onClick={ticketMenu} disabled={readOnly} sx={{ width: 44, height: 44 }}>

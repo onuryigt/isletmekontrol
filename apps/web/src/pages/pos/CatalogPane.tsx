@@ -201,8 +201,8 @@ export function CategoryRail({
   };
   const all = [{ id: ALL, name: t('Tümü', 'All'), color: null }, ...categories];
   return (
-    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}`, minHeight: 0, display: 'flex', alignItems: 'center' }}>
-      <Box ref={rail} onScroll={measure} sx={{ minWidth: 0, flex: 1, display: 'flex', px: 1, overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: ds.bg, py: 0.75, minHeight: 0, display: 'flex', alignItems: 'center' }}>
+      <Box ref={rail} onScroll={measure} sx={{ minWidth: 0, flex: 1, display: 'flex', gap: 1, px: 1, overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
         {all.map((c) => {
           const active = c.id === value;
           return (
@@ -211,11 +211,10 @@ export function CategoryRail({
               onClick={() => onChange(c.id)}
               aria-pressed={active}
               sx={{
-                flex: 'none', minHeight: 52, px: 1.5, gap: 0.75, fontWeight: active ? 700 : 500,
-                fontSize: 15, color: active ? ds.ink : ds.ink2, whiteSpace: 'nowrap',
-                '&::after': { content: '""', position: 'absolute', bottom: 0, insetInline: 10,
-                  height: 3, bgcolor: active ? ds.button : 'transparent', borderRadius: '2px 2px 0 0' },
-                '&:hover': { bgcolor: ds.surface2 },
+                flex: 'none', minHeight: 46, px: 2, gap: 0.75, fontWeight: 650,
+                borderRadius: '30px', border: '1px solid ' + (active ? ds.button : ds.line),
+                bgcolor: active ? ds.button : ds.surface, color: active ? ds.buttonText : ds.ink,
+                fontSize: 15, whiteSpace: 'nowrap', '&:hover': { filter: 'brightness(.96)' },
                 '&:focus-visible': { ...ring['&:focus-visible'], outlineOffset: -3 },
               }}
             >
@@ -424,9 +423,10 @@ export function CatalogPane({
                   justifyContent: 'space-between',
                   textAlign: 'left',
                   gap: 0,
-                  p: 0,
+                  p: 0.625,
                   overflow: 'hidden',
-                  borderRadius: '10px',
+                  '& img, & > div > [aria-hidden=true]': { borderRadius: '13px' },
+                  borderRadius: '18px',
                   bgcolor: ds.surface,
                   border: `1px solid ${count > 0 ? ds.button : ds.line}`,
                   transition: 'transform .08s, border-color .15s',

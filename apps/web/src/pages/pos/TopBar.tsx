@@ -1,3 +1,5 @@
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { useContext } from 'react';
 import { registerActions, registerTokens } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
@@ -116,8 +118,8 @@ export function TopBar({
       sx={{
         display: 'flex',
         alignItems: 'center',
-        gap: { xs: 0.5, md: 1.25 },
-        px: { xs: 1, md: 2.5 },
+        gap: { xs: 0.5, xl: 1.25 },
+        px: { xs: 1, xl: 2.5 },
         minHeight: { xs: 56, md: 68 },
         bgcolor: ds.bg === registerTokens('dark').bg ? registerActions.panel : ds.surface,
         borderBottom: `1px solid ${ds.line}`,
@@ -132,8 +134,11 @@ export function TopBar({
       }}
     >
       {onFloor ? (
-        <TopButton onClick={onFloor} color="inherit" icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} sx={{ border: '1px solid '+ds.line2, borderRadius: '12px', mr: 0.5 }} />
+        <TopButton onClick={onFloor} color="inherit" icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} sx={{ bgcolor: ds.accentSoft, color: ds.accent, borderRadius: '14px', mr: 0.5 }} />
       ) : <Box aria-hidden sx={{ display: { xs: 'none', sm: 'grid' }, placeItems: 'center', width: 40, height: 40, borderRadius: '12px', bgcolor: ds.accentSoft, color: ds.accent }}><StorefrontRoundedIcon /></Box>}
+      {register && !hideTicketButtons && <TopButton color="inherit" icon={<ReceiptLongIcon />}
+        label={t('Adisyonlar', 'Tickets') + (openCount ? ' · '+openCount : '')} onClick={onOpenTickets}
+        aria-keyshortcuts="Alt+B" sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />}
       <Box className="pos-title" sx={{ minWidth: 0, mr: 'auto', flex: '1 1 auto' }}>
         <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, lineHeight: 1.2 }}>
           {trail?.[1] || terminalName}
@@ -199,9 +204,13 @@ export function TopBar({
         </>
       )}
       {register && !hideTicketButtons && openCount > 0 && (
-        <TopButton color="inherit" icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
+        <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
       )}
       {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
+      {register && <Button color="inherit" onClick={register.toggle} aria-label={register.mode === 'light' ? t('Koyu mod', 'Dark mode') : t('Açık mod', 'Light mode')}
+        sx={{ minWidth: 44, height: 44, p: 0, borderRadius: '50%', border: '1px solid '+ds.line, display: { xs: 'none', md: 'flex' } }}>
+        {register.mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
+      </Button>}
       <Button className="pos-user"  color="inherit" onClick={onLock} aria-label={t('Kullanıcı değiştir', 'Switch user')} title={t('Kullanıcı değiştir', 'Switch user')} sx={{ minHeight: 48, gap: 1, px: 0.5 }}>
         <Initials text={staffInitials} size={34} />
         <Box sx={{ display: { xs: 'none', sm: 'block' } }}>

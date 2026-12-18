@@ -125,6 +125,7 @@ export function usePayments(d: PaymentDeps) {
   const fKeys = useMemo(() => fKeyMap(d.methods), [d.methods]);
   const fast = useMemo(() => fastMethods(d.methods, s), [d.methods, s]);
 
+  const [startSplit, setStartSplit] = useState(false);
   const [screen, setScreen] = useState(false);
   const [step, setStep] = useState<PayStep | null>(null);
   const [special, setSpecial] = useState<Special | null>(null);
@@ -383,10 +384,11 @@ export function usePayments(d: PaymentDeps) {
     [paying, blocked, states, choose, s.confirmPayment],
   );
 
-  const openScreen = useCallback(() => {
+  const openScreen = useCallback((split = false) => {
     const dd = ref.current;
     if (!dd.server || !dd.payAllowed) return;
     if (blocked && dd.server.status === 'OPEN' && dd.server.lines.length) return dd.notify({ severity: 'warning', text: blocked });
+    setStartSplit(split);
     setScreen(true);
     if (dd.server.tableId && dd.server.status === 'OPEN' && !dd.server.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
   }, [blocked]);
@@ -587,6 +589,7 @@ export function usePayments(d: PaymentDeps) {
     <>
       <PaymentScreen
         open={screen}
+        startSplit={startSplit}
         ticket={t}
         methods={states}
         settings={s}
@@ -637,6 +640,7 @@ export function usePayments(d: PaymentDeps) {
           } : undefined}
           onOther={() => {
             setWait(null);
+            setStartSplit(false);
             setScreen(true);
           }}
         />
@@ -656,7 +660,8 @@ export function usePayments(d: PaymentDeps) {
     amounts,
     /** Hızlı ödeme (düğme, F-tuşu). */
     quick,
-    openScreen,
+    openScreen: () => openScreen(),
+    openSplit: () => openScreen(true),
     screenOpen: screen,
     paying: screen || !!step || waitOn || paying,
     dialogOpen: screen || !!step || !!special || waitOn || approval.open || pendingOpen || accountsOpen,

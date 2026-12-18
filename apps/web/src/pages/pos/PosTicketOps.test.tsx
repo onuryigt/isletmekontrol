@@ -405,6 +405,18 @@ async function openTable1(api: ReturnType<typeof fakeApi>) {
 }
 
 describe('adisyon işlemleri (POS-4)', () => {
+  it('açık masalar şeridinden diğer adisyona geçerken güncel fişi yükler', async () => {
+    const srv = opsServer({});
+    const api = renderPos({ ...srv.routes, 'GET /pos/tickets': () => Object.values(srv.tickets) });
+    await openTable1(api);
+    const rail = await screen.findByLabelText('Açık masalar');
+    const before = api.find('GET', '/pos/tickets/tk-2').length;
+    await userEvent.click(within(rail).getByText('2'));
+    expect(await screen.findByRole('heading', { name: 'Masa 2 · #40' })).toBeInTheDocument();
+    expect(api.find('GET', '/pos/tickets/tk-2').length).toBeGreaterThan(before);
+    expect(srv.cmds.some(c => ['PAY', 'SET_SPLIT', 'MOVE_TABLE'].includes(c.body.type))).toBe(false);
+  });
+
   it('ödenmiş adedi iptal ve zayi seçimine katmaz', async () => {
     const srv = opsServer({ lines: [line({ quantity: 2, paidQuantity: 1, paidAmount: 1500 })] });
     await openTable1(renderPos(srv.routes));

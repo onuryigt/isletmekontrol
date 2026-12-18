@@ -351,6 +351,17 @@ describe('ödeme ekranı (POS-5)', () => {
     })]));
   }, 30000);
 
+  it('adisyon üzerinden Böl kişi sayısını sorar, vazgeçince ödeme veya bölme kaydetmez', async () => {
+    const srv = payServer();
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Böl' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kaç kişiye bölünsün?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(srv.cmds.some(c => ['PAY', 'SET_SPLIT'].includes(c.body.type))).toBe(false);
+  });
+
   it('1/2 bölme en çok 4 dokunuşla: Ödeme ekranı → 1/2 → Nakit → Enter; sıradaki pay alana gelir', async () => {
     const srv = payServer();
     renderPos(srv.routes);

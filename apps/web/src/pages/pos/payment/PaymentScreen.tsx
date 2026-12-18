@@ -53,6 +53,7 @@ import { SplitPanel } from './SplitPanel';
 
 export interface PaymentScreenProps {
   open: boolean;
+  startSplit?: boolean;
   ticket: Ticket | null;
   methods: MethodState[];
   settings: PaySettings;
@@ -103,6 +104,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   } | null>(null);
   const tipConfirmed = useRef(false);
   const [nOpen, setNOpen] = useState(false);
+  useEffect(() => { setNOpen(p.open && !!p.startSplit); }, [p.open, p.startSplit]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const narrow = useMediaQuery('(max-width:719px)');
@@ -595,7 +597,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           </DialogContent>
         </Dialog>
       )}
-      {nOpen && (
+      {p.open && nOpen && t?.status === 'OPEN' && (
         <SplitCountDialog
           onClose={() => setNOpen(false)}
           onSubmit={(n) => {
