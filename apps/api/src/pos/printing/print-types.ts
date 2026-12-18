@@ -21,6 +21,7 @@ export interface PrintLine {
   text?: string;
   /** qr/barcode/image içeriği (bağlantı, barkod numarası, görsel adresi). */
   value?: string;
+  raster?: { stride: number; height: number; bits: string };
   align?: 'left' | 'center' | 'right';
   bold?: boolean;
   /** 1 normal, 2 iki kat, 3 üç kat (ESC/POS karakter büyütme). */

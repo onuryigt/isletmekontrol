@@ -613,7 +613,7 @@ describe('yazdırma köprüsü', () => {
       customerDisplay: false,
       ecr: [],
     });
-    assert.equal(hello.body.version, '1.0.0');
+    assert.equal(hello.body.version, '1.0.1');
   });
 
   /** Eşlenmiş köprü (durum.json'a anahtar yazılı). */
@@ -820,4 +820,18 @@ describe('terazi ve yapılandırma', () => {
     // Satış ajanıyla birlikte: adaptör korunur.
     assert.equal(normalizeConfig({ sunucu: 'https://x/api', anahtar: 'ikp_a', adaptor: 'ornek', kopru: { etkin: true } }, '/tmp').adaptor, 'ornek');
   });
+});
+
+it('logo GS v 0 ile ortalı basılır, satırlar ve kopyalar korunur', () => {
+  const img = { kind: 'image', align: 'center', raster: { stride: 2, height: 1, bits: 'gAE=' } };
+  const bytes = encodeDocument({ lines: [img, { text: 'TOPLAM' }] }, { copies: 2 });
+  const raster = Buffer.from([27,97,1,29,118,48,0,2,0,1,0,128,1,10]);
+  assert.ok(bytes.indexOf(raster) >= 0);
+  assert.ok(bytes.indexOf('TOPLAM') > bytes.indexOf(raster));
+  assert.ok(bytes.lastIndexOf(raster) > bytes.indexOf('TOPLAM'));
+  for (const bad of [{ ...img.raster, height: 2 }, { ...img.raster, bits: '!!!!' }, { stride: -1 }]) {
+    const safe = encodeDocument({ lines: [{ ...img, raster: bad }, { text: 'TOPLAM' }] });
+    assert.ok(!safe.includes(Buffer.from([29,118,48])));
+    assert.ok(safe.includes('TOPLAM'));
+  }
 });

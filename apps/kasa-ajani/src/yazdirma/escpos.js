@@ -1,6 +1,5 @@
 // ESC/POS kodlayıcı: panelin gönderdiği belgeyi (satırlar) yazıcı baytlarına çevirir.
-// Türkçe karakterler CP857 kod sayfasıyla basılır (ESC t 13). Görsel (logo) bu
-// sürümde basılmaz; satırın metni varsa metin basılır.
+// Türkçe karakterler CP857 kod sayfasıyla basılır (ESC t 13). Logo, belgedeki tek renkli nokta verisinden basılır.
 //
 // Belge biçimi (apps/api/src/pos/printing/print-types.ts PrintDocument):
 //   { columns, lines: [{ kind, text, value, align, bold, size, invert, char, font }], cut, openDrawer, beep }
@@ -148,7 +147,7 @@ const columnsOf = (doc, columns) => Math.min(80, Math.max(16, Number(columns ?? 
 /**
  * Belgeyi ESC/POS baytlarına çevirir.
  * @param {{ columns?: number, lines?: object[], cut?: boolean, openDrawer?: boolean, beep?: boolean }} doc
- * @param {{ columns?: number, copies?: number, codePage?: number }} o
+ * @param {{ columns?: number, copies?: number, codePage?: number, onImageError?: () => void }} o
  */
 export function encodeDocument(doc, o = {}) {
   const cols = columnsOf(doc, o.columns);
@@ -169,14 +168,29 @@ export function encodeDocument(doc, o = {}) {
     if (kind === 'divider') {
       const ch = String(l.char || '-').slice(0, 1);
       one.push(encodeCp857(ch.repeat(cols)), Buffer.from([LF]));
+    } else if (kind === 'image' && l.raster) {
+      const { stride, height, bits } = l.raster;
+      // Only accept complete bounded rows. Never fetch a URL or emit unframed bytes.
+      if (!Number.isInteger(stride) || stride < 1 || stride > 40 ||
+          !Number.isInteger(height) || height < 1 || height > 160 ||
+          typeof bits !== 'string' || bits.length !== 4 * Math.ceil(stride * height / 3)) {
+        o.onImageError?.();
+        continue;
+      }
+      const pixels = Buffer.from(bits, 'base64');
+      if (pixels.length !== stride * height || pixels.toString('base64') !== bits) {
+        o.onImageError?.();
+        continue;
+      }
+      one.push(Buffer.from([GS, 0x76, 0x30, 0, stride, 0, height, 0]), pixels, Buffer.from([LF]));
     } else if (kind === 'qr') {
       if (l.value) one.push(qr(l.value), Buffer.from([LF]));
       if (l.text) one.push(encodeCp857(l.text), Buffer.from([LF]));
     } else if (kind === 'barcode') {
       if (l.value) one.push(barcode(l.value), Buffer.from([LF]));
     } else {
-      // text ve image (görsel basılmaz; metni varsa basılır)
-      if (kind === 'image' && !l.text) continue;
+      // Eski belgelerde yalnız adres varsa metinle devam et.
+      if (kind === 'image' && !l.text) { o.onImageError?.(); continue; }
       const size = Number(l.size) || 1;
       const small = l.font === 'B';
       if (small) one.push(cmd.font('B'));

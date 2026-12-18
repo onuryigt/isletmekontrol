@@ -7,6 +7,7 @@
  * ayarları (14 anahtar ↔ kural tablosu, hazır setler, kural ön izlemesi,
  * numaratör uyarısı, işlem geçmişi); `PosReceiptsService.document` seçimi.
  */
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 
 import { PrismaService } from '../src/db/prisma.service';
@@ -248,5 +249,20 @@ describe('POS-6 fiş şablonları ve yazdırma ayarları', () => {
     expect(close.slips[0]).toMatchObject({ receipt: 'BILL', copies: 3, printers: [{ name: 'Kasa yazıcısı', copies: 3 }] });
     expect(close.totalCopies).toBe(3);
     await api().post(`${P}/preview-rule`).send({ businessId: w.A.businessId, branchId: w.B.branchId, event: 'ORDER', channel: 'DINE_IN' }).expect(400);
+  });
+
+  it('işletmeye yüklenen logo örnek fişte ve son adisyonda basılabilir veri üretir', async () => {
+    const businessId = w.A.businessId;
+    const png = await sharp({ create: { width: 60, height: 20, channels: 3, background: 'black' } }).png().toBuffer();
+    await api().post(`/businesses/${businessId}/logo`).attach('file', png, 'mark.png').expect(200);
+    await api().put('/pos/print-settings').send({ businessId, values: { logoOnReceipt: true } }).expect(200);
+    for (const source of ['SAMPLE', 'LAST_TICKET']) {
+      const { body } = await api().post(T('/preview')).send({
+        businessId, kind: 'BILL', branchId: w.A.branchId, source, blocks: [{ type: 'LOGO' }],
+      }).expect(200);
+      expect(body.logoPreview).toMatch(/^data:image\/png;base64,/);
+      expect(body.document.lines[0]).toMatchObject({ kind: 'image', raster: { bits: expect.any(String) } });
+    }
+    await api().delete(`/businesses/${businessId}/logo`).expect(200);
   });
 });

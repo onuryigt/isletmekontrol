@@ -11,7 +11,7 @@
  *    (kurallar saklanmamışsa ayarlardan türetilmiş tablo).
  *  - `billData(tx, scope, ticketId, kind)` → adisyondan hesap/kapanış fişi verisi.
  */
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
@@ -21,6 +21,8 @@ import { priceOf } from '../pricing';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintRule, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { effectivePrintSettings, effectiveRules, type PrintSettingsValues } from './print-settings';
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
+import { AccountFileStorage } from '../../account/account-files';
+import { receiptLogo } from './receipt-logo';
 import { renderReceipt } from './receipt-render';
 
 export interface ReceiptScope {
@@ -59,6 +61,33 @@ export async function activeTemplate(tx: Tx, scope: { businessId: string; branch
 
 @Injectable()
 export class PosReceiptsService {
+  constructor(private readonly files: AccountFileStorage = new AccountFileStorage()) {}
+
+  async render(tx: Tx, scope: Pick<ReceiptScope, 'accountId' | 'businessId'>,
+    args: Parameters<typeof renderReceipt>, preview = false) {
+    const [kind, blocks, data, columns, settings] = args;
+    const plain = () => renderReceipt(kind, blocks, data, columns, { ...settings, logoOnReceipt: false });
+    if (kind !== 'BILL' || !blocks.some(b => b.type === 'LOGO' && b.enabled)) return { document: plain() };
+    if (!settings?.logoOnReceipt) return { document: plain(), logoWarning: 'Yazdırma ayarlarında “Fişte logo” kapalı.' };
+    const { accountId, businessId } = scope;
+    const business = await tx.business.findFirst({ where: { id: businessId, accountId }, select: { logoKey: true } });
+    const key = business?.logoKey;
+    if (!key?.startsWith(`${accountId}/settings/logo/${businessId}/`)) {
+      return { document: plain(), logoWarning: 'İşletme ayarlarından bir logo yükleyin.' };
+    }
+    try {
+      const { raster, logoPreview } = await receiptLogo(await this.files.read(key), columns, preview);
+      const bill = data as BillReceiptData;
+      const document = renderReceipt(kind, blocks, {
+        ...bill, business: { ...bill.business, logoUrl: `/businesses/${businessId}/logo` },
+      }, columns, settings);
+      for (const line of document.lines) if (line.kind === 'image') line.raster = raster;
+      return { document, logoPreview };
+    } catch {
+      return { document: plain(), logoWarning: 'Logo baskıya hazırlanamadı. Görseli kontrol edip yeniden yükleyin.' };
+    }
+  }
+
   async document(
     tx: Tx,
     scope: ReceiptScope,
@@ -81,7 +110,8 @@ export class PosReceiptsService {
       });
       data = { ...data, noSaleOpened };
     }
-    const document = renderReceipt(effKind, blocks, data, opts.columns, settings.values);
+    const { document, logoWarning } = await this.render(tx, scope, [effKind, blocks, data, opts.columns, settings.values]);
+    if (settings.values.logoOnReceipt && logoWarning) Logger.warn(logoWarning, 'PosReceiptsService');
     return { document, templateId: tpl?.id ?? null, templateVersion: tpl?.version ?? null };
   }
 

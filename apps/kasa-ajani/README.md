@@ -162,7 +162,7 @@ terminali** olarak eşlenir; satış anahtarından ayrı, terminal anahtarıyla 
   `gecikmeMs` ile yavaş yazıcı denenir.
 
 Türkçe harfler CP857 kod sayfasıyla basılır (ESC t 13; Epson ve uyumluları). Kesim
-kısmi kesimdir (GS V 66). Logo (görsel) bu sürümde basılmaz.
+kısmi kesimdir (GS V 66). Logo için işletme logosu, etkin Logo bloğu, “Fişte logo” ayarı, güncel ajan ve GS v 0 destekli ESC/POS yazıcı gerekir. Metin çıktısı görsel içermez.
 
 ### Yazdırma nasıl işler
 

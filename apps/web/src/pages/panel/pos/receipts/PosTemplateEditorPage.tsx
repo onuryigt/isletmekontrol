@@ -11,7 +11,7 @@ interface Block { type: string; enabled: boolean; align: string; bold: boolean; 
 interface Field { key: string; label: string; type: string; help?: string }
 interface Spec { type: string; label: string; help?: string; options: Field[] }
 interface Template { id: string; businessId: string; kind: string; name: string; version: number; stationIds: string[]; blocks: Block[] }
-interface Preview { document?: { lines: { family?: string }[] }; text: string; fallback?: string }
+interface Preview { logoWarning?: string; logoPreview?: string; document?: { lines: { kind?: string; align?: 'left' | 'center' | 'right'; family?: string }[] }; text: string; fallback?: string }
 export function PosTemplateEditorPage() {
   const { id } = useParams();
   return <KitchenPanel key={id} title="Fiş düzenleyici">{p => <Editor {...p} />}</KitchenPanel>;
@@ -105,8 +105,16 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
               <Check label="Son adisyon" value={last} onChange={sample} /></Row>
             <ErrorAlert error={error || printers.error} />
             {preview?.fallback && <Alert severity="info">{preview.fallback}</Alert>}
+            {preview?.logoWarning && <Alert severity="warning">{preview.logoWarning} <Link to={POS6_PATHS.printSettings}>Yazdırma ayarları</Link></Alert>}
+            {preview?.logoPreview && <Alert severity="info">Logo baskısı için kasa ajanının 1.0.1 veya daha yeni sürümü ve GS v 0 destekli termal yazıcı gerekir.</Alert>}
             <Box component="pre" sx={{ overflow: 'auto', maxHeight: '52vh', p: 1.5, bgcolor: 'white', color: 'black', fontSize: 13 }}>{preview?.text.split('\n').map((line, i) => {
-              const family = preview.document?.lines[i]?.family;
+              const row = preview.document?.lines[i];
+              if (row?.kind === 'image' && preview.logoPreview) {
+                return <span key={i} style={{ display: 'block', textAlign: row.align ?? 'center' }}>
+                  <img alt="İşletme logosu" src={preview.logoPreview} style={{ maxWidth: '100%', maxHeight: 96 }} />
+                </span>;
+              }
+              const family = row?.family;
               return <span key={i} style={{ fontFamily: family ? '"' + family + '", monospace' : undefined }}>{line}{'\n'}</span>;
             })}</Box>
             {blocks.some(b => b.font.length > 1) && <small>Ön izleme cihazda kurulu yazı tiplerini kullanır. Termal baskı yazıcının yerleşik yazı tipiyle çıkar.</small>}

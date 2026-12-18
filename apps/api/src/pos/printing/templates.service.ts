@@ -23,7 +23,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
 import type { BillReceiptData, ReceiptBlock, ReceiptKind } from './print-types';
 import { BlockError, defaultBlocks, DEFAULT_TEMPLATE_NAME, KIND_LABEL, normalizeBlocks, RECEIPT_KINDS, safeBlocks, sampleData, templateSchema } from './receipt-blocks';
-import { documentToText, renderReceipt, type ReceiptData } from './receipt-render';
+import { documentToText, type ReceiptData } from './receipt-render';
 import { activeTemplate, kitchenFromBill, PosReceiptsService } from './receipts.service';
 import { PosPrintQueueService } from './print-queue.service';
 import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
@@ -340,8 +340,9 @@ export class PosTemplatesService {
         }
       }
       const { values } = await this.receipts.printSettings(tx, dto.businessId);
-      const document = renderReceipt(kind, blocks, data, columns, values);
-      return { kind, columns, source, ticketId, fallback, templateId, blocks, document, text: documentToText(document) };
+      const rendered = await this.receipts.render(tx, { accountId: access.accountId, businessId: dto.businessId },
+        [kind, blocks, data, columns, values], true);
+      return { kind, columns, source, ticketId, fallback, templateId, blocks, ...rendered, text: documentToText(rendered.document) };
     });
   }
 }

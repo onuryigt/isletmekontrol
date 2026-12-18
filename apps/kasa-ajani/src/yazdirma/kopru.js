@@ -335,7 +335,9 @@ export class Bridge {
         const columns = spec?.sutun ?? job.printer?.columns;
         const doc = job.document?.lines ? job.document : documentFromText(job.content ?? '', columns ?? 42);
         const copies = Math.min(30, Math.max(1, Number(job.copies) || 1));
-        const bytes = encodeDocument(doc, { columns, copies });
+        const bytes = encodeDocument(doc, { columns, copies,
+          onImageError: () => this.log(`İş ${job.id}: Logo verisi eksik veya geçersiz. Fiş logosuz yazdırılıyor.`),
+        });
         const text = Array.from({ length: copies }, () => job.content ?? renderText(doc, { columns })).join('\n');
         // İşlem bu noktadan sonra kesilirse yeniden açılışta yazıcıya ikinci kez gönderme.
         this.queue.save(name, { ...item, writing: true });

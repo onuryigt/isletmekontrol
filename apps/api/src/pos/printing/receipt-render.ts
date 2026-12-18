@@ -247,7 +247,7 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (cfg.receiptNumber) out.text(`#${d.callNumber || d.ticketNumber}`, s);
       return;
     case 'LOGO':
-      if (cfg.logoOnReceipt && d.business.logoUrl) out.lines.push({ kind: 'image', value: d.business.logoUrl, align: b.align === 'left' ? undefined : b.align });
+      if (cfg.logoOnReceipt && d.business.logoUrl) out.lines.push({ kind: 'image', value: d.business.logoUrl, align: b.align });
       if (opt(b, 'showName')) out.text(d.business.name, s);
       return;
     case 'HEADER': {
