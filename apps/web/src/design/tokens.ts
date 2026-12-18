@@ -2,6 +2,7 @@
  * seçilir. Neon mint üzerinde yalnızca koyu yazı kullanılır. */
 export const brandColors = {
   mint: '#00F5B8',
+  mintHover: '#62FFD8',
   ink: '#062A20',
   graphite: '#111314',
   deepMint: '#006E51',

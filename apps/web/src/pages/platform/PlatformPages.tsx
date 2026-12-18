@@ -171,7 +171,7 @@ export function PlatformOverviewPage() {
           </Button>
         </Stack>
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{
-          '& .MuiButton-contained': { bgcolor: brandColors.mint, color:brandColors.ink, '&:hover':{bgcolor:'#62ffd8'} },
+          '& .MuiButton-contained': { bgcolor: brandColors.mint, color:brandColors.ink, '&:hover':{bgcolor:brandColors.mintHover} },
           '& .MuiButton-outlined': { bgcolor:darkTokens.surface2, color:darkTokens.ink, '&:hover':{ bgcolor:brandColors.ink, borderColor:brandColors.mint } },
           '& .MuiButton-root': { minHeight:44, borderColor:darkTokens.line2, flex:{ xs:'1 1 44%',sm:'0 0 auto' } },
         }}>
