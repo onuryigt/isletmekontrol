@@ -50,7 +50,7 @@ export function configureApp(app: INestApplication) {
     .map((o) => o.trim())
     .filter(Boolean);
   if (origins.length) {
-    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Menu-Token'] });
+    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token'] });
   }
   return app;
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { requireVersion } from './remote-policy';
 import type { Request, Response } from 'express';
 
@@ -488,10 +488,21 @@ export class PosTerminalController {
 
   /** Terminal bilgisi ve PIN ile girebilecek personel. */
   @Get('terminal')
-  async terminal(@Headers('authorization') authorization: string | undefined) {
+  async terminal(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-pos-account-id') expectedAccountId?: string,
+  ) {
     const ctx = await this.auth.terminal(authorization);
+    // The device credential remains authoritative. A panel may only narrow the
+    // expected context, never select a different tenant or transfer the device.
+    if (expectedAccountId !== undefined && expectedAccountId.toLowerCase() !== ctx.accountId) {
+      throw new ConflictException({
+        statusCode: 409, code: 'POS_ACCOUNT_MISMATCH',
+        message: 'Bu cihaz farklı bir hesaba eşlenmiş. Panelde seçili hesabı kontrol edin.',
+      });
+    }
     return {
-      terminal: { id: ctx.terminalId, businessId: ctx.businessId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
+      terminal: { id: ctx.terminalId, accountId: ctx.accountId, businessId: ctx.businessId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
       minimumVersion: Number(process.env.POS_MIN_CLIENT_VERSION || 1),
       staff: await this.staff.terminalStaff(ctx),
       // POS-3: rol ve geçerli ayar (PIN ekranı rolü, hareketsizlik süresini bilsin).

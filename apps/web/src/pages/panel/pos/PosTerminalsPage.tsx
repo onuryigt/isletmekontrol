@@ -38,6 +38,7 @@ import { fmtDateTime } from '../../../lib/format';
 import type { PosPairHereResponse, PosPairingResponse, PosStaffRow, PosTerminal, TerminalStatus } from '../../../lib/pos';
 import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL } from '../../../lib/posFloor';
 import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosSettings, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
+import { readTerminalToken } from '../../../lib/posTerminal';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
 import { TerminalSummary } from './TerminalSummary';
@@ -68,6 +69,7 @@ export function PosTerminalsPage() {
   const [replacing, setReplacing] = useState<PosTerminal | null>(null);
   const [revoking, setRevoking] = useState<PosTerminal | null>(null);
   const [attached, setAttached] = useState('');
+  const [pairConflict, setPairConflict] = useState<'existing' | 'created' | null>(null);
   const [storageFailed, setStorageFailed] = useState(false);
   const newCode = useAccountMutation((api, t: PosTerminal) => api.post<PosPairingResponse>(`/pos/terminals/${t.id}/pairing-code`, {
     expectedPairedAt:t.pairedAt, expectedExpiresAt:t.pairingExpiresAt,
@@ -91,7 +93,7 @@ export function PosTerminalsPage() {
         action={
           branch && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Button variant="outlined" onClick={() => setCreating('here')}>
+              <Button variant="outlined" onClick={() => readTerminalToken() ? setPairConflict('existing') : setCreating('here')}>
                 Bu cihazı terminal yap
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating('code')}>
@@ -109,6 +111,13 @@ export function PosTerminalsPage() {
             <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />
           </Stack>
           {attached === branch.id && <Alert severity="success" onClose={() => setAttached('')} sx={{ mb: 2 }}>Cihazda işletme ve şubeyi kontrol edip eşlemeyi tamamlayın.</Alert>}
+          {pairConflict && (
+            <Alert severity="warning" onClose={() => setPairConflict(null)} sx={{ mb: 2 }}>
+              Bu tarayıcı zaten bir terminale bağlı. Mevcut eşleme ve bekleyen işlemler korundu.
+              {pairConflict === 'created' && ' Kayıt sırasında başka bir sekme eşleme yaptı. Yeni terminali kullanmak için listeden yeni kod alın.'}
+              {' '}Bu şubeyi ayrı bir tarayıcıda veya farklı bir tarayıcı profilinde açın. Aynı tarayıcıdaki sekmeler cihaz bağlantısını paylaşır.
+            </Alert>
+          )}
           {storageFailed && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               Tarayıcı cihaz anahtarını saklamaya izin vermedi (gizli pencere ya da site verisi kapalı olabilir). Terminal oluştu; bu cihazda {posScreenAddress()} adresini normal pencerede açıp "Yeni kod" ile eşleyin.
@@ -185,8 +194,11 @@ export function PosTerminalsPage() {
             setCreating(null);
             setPairing(p);
           }}
+          onPairConflict={() => { setCreating(null); setPairConflict('existing'); }}
           onPairedHere={(r) => {
             setCreating(null);
+            // A second tab may have paired the device while the server was responding.
+            if (readTerminalToken()) { setPairConflict('created'); return; }
             if (saveTerminalToken(r.deviceToken)) navigate(POS_PATHS.screen);
             else setStorageFailed(true);
           }}
@@ -228,6 +240,7 @@ function CreateDialog(props: {
   onClose(): void;
   onAttached(): void;
   onPairing(p: PosPairingResponse): void;
+  onPairConflict(): void;
   onPairedHere(r: PosPairHereResponse): void;
 }) {
   const [name, setName] = useState(props.mode === 'here' ? 'Kasa bilgisayarı' : 'Kasa tableti');
@@ -241,6 +254,7 @@ function CreateDialog(props: {
     e.preventDefault();
     if (busy || !name.trim()) return;
     const body = { branchId: props.branchId, name: name.trim() };
+    if (props.mode === 'here' && readTerminalToken()) return props.onPairConflict();
     if (props.mode === 'here') here.mutate(body, { onSuccess: props.onPairedHere });
     else if (code.length === 6) attach.mutate({ ...body, code }, { onSuccess: props.onAttached });
     else if (activation.length === 6) confirm.mutate({ ...body, code: activation }, { onSuccess: props.onClose });

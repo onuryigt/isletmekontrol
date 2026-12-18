@@ -1,3 +1,5 @@
+import { Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { ApiError } from '../../api/client';
 import { TerminalRollout } from './TerminalRollout';
 import { RegisterWorkspace } from './RegisterWorkspace';
 /**
@@ -43,14 +45,50 @@ import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreen
 /** Rota bileşeni (/satis). */
 export function PosScreenPage() {
   useSalesManifest();
-  const { fetchImpl, token } = useSession();
+  const { fetchImpl, token, accountId, accounts, loading } = useSession();
+  const expected = token ? accountId : null;
+  const [changed, setChanged] = useState(false);
+  useEffect(() => {
+    const guard = (event: StorageEvent) => {
+      if (event.key === null || ['ik.account','ik.token','ik.pos.terminal'].includes(event.key)) setChanged(true);
+    };
+    window.addEventListener('storage', guard);
+    return () => window.removeEventListener('storage', guard);
+  }, []);
   const { data: access } = useAccess();
   return <PanelMember.Provider value={token ? access?.membershipId : null}>
-    <RegisterWorkspace><PosScreen fetchImpl={fetchImpl} /></RegisterWorkspace>
+    <RegisterWorkspace>
+      {changed ? <AccountNotice changed /> : token && !expected
+        ? loading ? <LoadingScreen /> : <AccountNotice select />
+        : <PosScreen key={expected ?? 'standalone'} panelAccountId={expected ?? undefined}
+            panelName={accounts.find(a => a.id === expected)?.name} fetchImpl={fetchImpl} />}
+    </RegisterWorkspace>
   </PanelMember.Provider>;
 }
 
+function AccountNotice({name,changed,select,unknown}: {name?:string;changed?:boolean;select?:boolean;unknown?:boolean}) {
+  return <Box component="main" sx={{minHeight:'100dvh', display:'grid', placeItems:'center', p:2}}>
+    <Paper role="alert" variant="outlined" sx={{maxWidth:460, p:3, borderRadius:3}}>
+      <Stack spacing={2}>
+        <Typography variant="h5" component="h1">{changed ? 'Cihaz oturumu değişti' : select ? 'Önce hesap seçin' :
+          unknown ? 'Kasa hesabı doğrulanamadı' : 'Bu kasa başka bir hesaba bağlı'}</Typography>
+        {name && <Typography sx={{overflowWrap:'anywhere'}}>Seçili hesap · {name}</Typography>}
+        <Typography>{changed ? 'Başka bir sekmede hesap veya kasa bağlantısı değişti. Devam etmek için yeniden kontrol edin.' :
+          select ? 'Kasayı açmak için panelde kullanacağınız hesabı seçin.' :
+          unknown ? 'İnternet bağlantısını kontrol edip yeniden deneyin.' :
+          'Bu hesaba ait kasayı farklı bir tarayıcıda veya ayrı bir tarayıcı profilinde eşleyin. Mevcut eşleştirme ve bekleyen işlemler korunuyor.'}</Typography>
+        {select ? <Button variant="contained" href="/hesaplar">Hesap seç</Button> :
+          changed || unknown ? <Button variant="contained" onClick={()=>window.location.reload()}>Yeniden kontrol et</Button> :
+          <Button variant="contained" href="/panel/satis-ekrani/terminaller">Seçili hesabın terminalleri</Button>}
+        <Button href="/panel">Panele dön</Button>
+      </Stack>
+    </Paper>
+  </Box>;
+}
+
 export interface PosScreenProps {
+  panelAccountId?: string;
+  panelName?: string;
   fetchImpl?: typeof fetch;
   /** Hareketsizlikte kilit süresi (ms); verilmezse terminal ayarı (POS-3, varsayılan 5 dk). */
   idleMs?: number;
@@ -65,7 +103,7 @@ export interface PosScreenProps {
   connectivity?: Partial<Omit<ConnectivityOptions, 'probe'>>;
 }
 
-export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFactory, pinIterations, connectivity }: PosScreenProps & { liveBackoffMs?: number[] }) {
+export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFactory, pinIterations, connectivity }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
   const [closing, setClosing] = useState<Count | 'pending'>();
   const dayEndRequest = useRef<Promise<Count> | null>(null);
@@ -76,6 +114,8 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   const [destination, setDestination] = useState<Destination>();
   const [session, setSession] = useState<StaffSession | null>(() => (readTerminalToken() ? readStaffSession() : null));
   const [home, setHome] = useState<TerminalHome | null>(null);
+  const [blocked, setBlocked] = useState<'unknown'|'mismatch'>();
+  const verified = !panelAccountId || (!!home && !blocked && home.terminal.accountId === panelAccountId);
   const [homeError, setHomeError] = useState<unknown>(null);
   /** Açılış son bilinen halle yapıldı (sunucuya ulaşılamadı). */
   const [homeOffline, setHomeOffline] = useState(false);
@@ -104,9 +144,10 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     [],
   );
   useEffect(() => {
+    if (!verified) return;
     rt.start();
     return () => rt.stop();
-  }, [rt]);
+  }, [rt, verified]);
   const conn = useSyncExternalStore(
     useCallback((fn: () => void) => rt.conn.subscribe(fn), [rt]),
     () => rt.conn.snapshot(),
@@ -117,10 +158,10 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
 
   // Sekmede açık oturum (sayfa yenilendi): kuyruğun jetonu ve personeli.
   useEffect(() => {
-    if (session) rt.registerSession(session);
-    // yalnız açılışta
+    if (verified && session) rt.registerSession(session);
+    // Yalnız açılışta ve hesap doğrulandığında.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [verified]);
 
   const lock = useCallback((userInitiated = false) => {
     // D1-13: oturum sunucuda da biter. POS-10a: kişinin kuyrukta gönderilmemiş işi varsa iptal ertelenir
@@ -173,7 +214,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   }, [api, lock, rt, dismissClosing]);
   const flushing = useRef<Promise<unknown> | null>(null);
   useEffect(() => {
-    if (!deviceToken) return;
+    if (!deviceToken || !verified) return;
     // Tek uçuş: tarayıcının "online" olayı ve bağlantı izleyicisi aynı anda tetikleyebilir.
     const flush = () => {
       if (flushing.current) return;
@@ -193,7 +234,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
       window.removeEventListener('online', flush);
       off();
     };
-  }, [api, deviceToken, isNetwork, rt]);
+  }, [api, deviceToken, isNetwork, rt, verified]);
 
   const unpair = useCallback(() => {
     dismissClosing();
@@ -238,9 +279,16 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     if (!deviceToken) return;
     let stopped = false;
     setHomeError(null);
-    api.home().then(
+    const accepts = (data: TerminalHome) => {
+      if (!panelAccountId || data.terminal.accountId === panelAccountId) return true;
+      setHome(null);
+      setBlocked(data.terminal.accountId ? 'mismatch' : 'unknown');
+      return false;
+    };
+    api.home(panelAccountId).then(
       (h) => {
-        if (stopped) return;
+        if (stopped || !accepts(h)) return;
+        setBlocked(undefined);
         setHome(h);
         setHomeOffline(false);
         setModuleError(null);
@@ -249,12 +297,18 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
       },
       async (err) => {
         if (stopped) return;
+        if (err instanceof ApiError && err.code === 'POS_ACCOUNT_MISMATCH') {
+          setHome(null);
+          setBlocked('mismatch');
+          return;
+        }
         if (onFatal(err)) return;
         if (classifyPosError(err) === 'network') {
           // POS-10a: son bilinen halle çevrimdışı açılış.
           const [snap, settings] = await Promise.all([rt.snapshots.load('home'), rt.snapshots.load('settings')]);
           if (stopped) return;
           if (snap) {
+            if (!accepts(snap)) return;
             rt.setTerminal(snap.terminal.id);
             setHome((cur) => cur ?? (settings ? { ...snap, settings } : snap));
             setHomeOffline(true);
@@ -267,7 +321,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
     return () => {
       stopped = true;
     };
-  }, [api, deviceToken, reload, onFatal, rt]);
+  }, [api, deviceToken, reload, onFatal, rt, panelAccountId]);
 
   useEffect(() => {
     if (home?.settings?.role === 'KIOSK' && sessionRef.current) userLock();
@@ -353,6 +407,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
   );
 
   let screen: ReactNode;
+  if (blocked) return <AccountNotice name={panelName} unknown={blocked === 'unknown'} />;
   if (moduleError) {
     screen = (
       <ModuleDisabledScreen
@@ -383,7 +438,7 @@ export function PosScreen({ fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFa
         : queued
           ? `Kuyrukta gönderilmemiş ${queued} işlem var; gönderilene kadar eşleme kaldırılamaz.`
           : null;
-      screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={network || queued ? undefined : unpair} note={note} />;
+      screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={!verified || network || queued ? undefined : unpair} note={note} />;
     } else screen = <LoadingScreen />;
   } else if (home.settings?.role === 'KIOSK') {
     screen = <SalesKiosk api={api.kiosk} />;

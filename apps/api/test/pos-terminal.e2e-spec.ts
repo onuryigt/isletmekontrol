@@ -138,6 +138,7 @@ describe('POS-1 terminal ve PIN', () => {
 
     const t = await pairedTerminal(A, A.branchId, 'Kasa PIN');
     const home = await terminal(t.deviceToken).get('/pos/terminal').expect(200);
+    expect(home.body.terminal.accountId).toBe(A.accountId);
     const listed = home.body.staff.map((s: any) => s.name);
     expect(listed).toEqual(expect.arrayContaining(['Ayşe Kasa', 'Mehmet Müdür']));
     expect(listed).not.toContain('Kemal Kadıköy');
@@ -185,6 +186,24 @@ describe('POS-1 terminal ve PIN', () => {
     expect(res.body.code).toBe('POS_NOT_ALLOWED');
     await api(A).delete(`/members/${cashier.membershipId}/permission-overrides/POS_SELL`).expect(200);
     await terminal(t.deviceToken, session).get('/pos/menu/terminal').expect(200);
+  });
+
+  it('panel hesabı başka bir kasaya aitse personel ve ayarlar dönmez, eşleme korunur', async () => {
+    const device = await pairedTerminal(A, A.branchId, 'Telefondaki kasa');
+    const get = (expected: string) => terminal(device.deviceToken).get('/pos/terminal').set('X-Pos-Account-Id', expected);
+    await terminal('ipt_uydurma').get('/pos/terminal').set('X-Pos-Account-Id', B.accountId).expect(401);
+    for (const expected of [B.accountId, 'bozuk', A.accountId + ', ' + B.accountId]) {
+      const blocked = await get(expected).expect(409);
+      expect(blocked.body.code).toBe('POS_ACCOUNT_MISMATCH');
+      for (const field of ['terminal', 'staff', 'settings']) expect(blocked.body).not.toHaveProperty(field);
+      for (const value of [A.accountId, B.accountId, 'Telefondaki kasa', 'POS Kafe', 'Ayşe Kasa']) {
+        expect(blocked.text).not.toContain(value);
+      }
+    }
+    const resumed = await get(A.accountId.toUpperCase()).expect(200);
+    expect(resumed.body.terminal).toMatchObject({ accountId: A.accountId, name: 'Telefondaki kasa' });
+    expect(resumed.body.staff).toContainEqual(expect.objectContaining({ name: 'Ayşe Kasa' }));
+    await terminal(device.deviceToken).get('/pos/terminal').expect(200);
   });
 
   it('hesap ayrımı: başka hesabın terminali, personeli ve kataloğu görünmez', async () => {

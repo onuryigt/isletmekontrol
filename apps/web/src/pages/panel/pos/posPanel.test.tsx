@@ -492,6 +492,30 @@ describe('terminaller ve PIN', () => {
     expect(within(pairing).getByText(/\/satis/)).toBeInTheDocument();
   });
 
+  it.each(['önceden', 'formda', 'yanıtta'])('%s eşlenen başka terminalin anahtarını korur', async (stage) => {
+    const user = userEvent.setup();
+    const preserve = () => localStorage.setItem(POS_TERMINAL_STORAGE_KEY, 'ipt_previous');
+    if (stage === 'önceden') preserve();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn,
+      routes: routes(posAccess(), { 'POST /pos/terminals/pair-here': () => {
+        preserve();
+        return reply(201, { terminal: terminal({ id: 't3' }), deviceToken: 'ipt_new' });
+      } }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Bu cihazı terminal yap' }));
+    if (stage !== 'önceden') {
+      const dialog = await screen.findByRole('dialog', { name: 'Bu cihazı terminal yap' });
+      if (stage === 'formda') preserve();
+      await user.click(within(dialog).getByRole('button', { name: 'Terminal yap ve satış ekranını aç' }));
+    }
+    expect(await screen.findByText(/ayrı bir tarayıcıda/)).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent('/panel/satis-ekrani/terminaller');
+    expect(localStorage.getItem(POS_TERMINAL_STORAGE_KEY)).toBe('ipt_previous');
+    expect(api.find('POST', '/pos/terminals/pair-here')).toHaveLength(stage === 'yanıtta' ? 1 : 0);
+    expect(document.body).not.toHaveTextContent('ipt_previous');
+  });
+
   it('"Bu cihazı terminal yap" cihaz anahtarını saklar ve satış ekranını açar', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/terminaller', {

@@ -106,7 +106,8 @@ export function createPosApi(deps: PosApiDeps) {
     startActivation: (code: string) => api.post<{ deviceToken: string; expiresAt: string }>('/pos/terminal/activation', { code }, NO_ACCOUNT),
     activationStatus: (deviceToken: string) => api.post<{ status: 'paired' | 'expired' | 'pending' }>('/pos/terminal/activation/status', { deviceToken }, NO_ACCOUNT),
     pair: (code: string) => api.post<{ deviceToken: string; terminal: { id: string; name: string; branchName: string; businessName: string } }>('/pos/terminal/pair', { code }, NO_ACCOUNT),
-    home: () => api.get<TerminalHome>('/pos/terminal', NO_ACCOUNT),
+    home: (accountId?: string) => api.get<TerminalHome>('/pos/terminal', accountId
+      ? { ...NO_ACCOUNT, headers: { 'X-Pos-Account-Id': accountId } } : NO_ACCOUNT),
     login: (membershipId: string, pin: string) => api.post<StaffSession>('/pos/session', { membershipId, pin }, NO_ACCOUNT),
     checkSession: () => api.get<unknown>('/pos/session', staff()),
     menu: () => api.get<SalePackage>('/pos/menu/terminal', staff()),

@@ -429,6 +429,7 @@ export interface PosPaymentMethodsResponse {
 // ---- Terminal (/satis) ----
 
 export interface TerminalInfo {
+  accountId?: string;
   businessId?: string;
   id: string;
   name: string;
