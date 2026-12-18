@@ -3,7 +3,7 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Body, Controller, Get, Header, HttpCode, HttpException,
   Inject, Param, ParseUUIDPipe, Post, ServiceUnavailableException,
 } from '@nestjs/common';
-import { ArrayMaxSize, Equals, IsArray, IsIn, IsInt, IsUUID, Min, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsIn, IsInt, IsUUID, Min, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { RATE_LIMITER, RateLimit, type RateLimiter } from '../../common/rate-limit';
@@ -14,14 +14,14 @@ import { BILLING_PRICING } from '../../billing/branch-limit';
 import type { PricingConfig } from '../../billing/pricing';
 import { aiAccessReason } from './ai-access';
 import { PrismaService, type Tx } from '../../db/prisma.service';
-import { platformAiKey, platformAiOffers } from '../../platform/ai-settings.controller';
+import { platformAiKey, platformAiOffers, type AiProvider } from '../../platform/ai-settings.controller';
 import { adminScope } from '../delivery/settings';
 import { isPracticeAi, practiceMenu, extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
 import { practiceGuide, guideBranch, safeQuestion } from './ai-guide';
 import { readiness } from './readiness.controller';
 
-const textModels = ['gpt-4.1-mini', 'gpt-4.1'];
 const imageModels = ['gpt-image-1.5:low', 'gpt-image-1.5:medium', 'gpt-image-1.5:high'];
+const textModel = /^(?:gpt-(?!image-)[a-zA-Z0-9]|o[1-9]|claude-[a-zA-Z0-9]|gemini-[a-zA-Z0-9])[a-zA-Z0-9_.-]*$/;
 type Feature = 'guide' | 'extract' | 'style';
 
 class RequestDto {
@@ -30,11 +30,11 @@ class RequestDto {
   @IsInt() @Min(1) expectedCredits!: number;
 }
 class GuideDto extends RequestDto {
-  @IsIn(textModels) model!: string;
+  @IsString() @MaxLength(64) @Matches(textModel) model!: string;
   @IsOptional() @IsString() @MaxLength(400) question?: string;
 }
 class ExtractDto extends RequestDto {
-  @IsIn(textModels) model!: string;
+  @IsString() @MaxLength(64) @Matches(textModel) model!: string;
   @IsOptional() @IsString() @MaxLength(30000) text?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) @MaxLength(maxDataUrl, { each: true }) images?: string[];
 }
@@ -67,32 +67,34 @@ export class OnboardingAiController {
   }
 
   private async execute<T>(access: Access, id: string, feature: Feature, dto: GuideDto | ExtractDto | StyleDto,
-    pages: number, work: (key: string) => Promise<T>, practice?: () => Promise<T>) {
+    pages: number, work: (key: string, provider: AiProvider) => Promise<T>, practice?: () => Promise<T>) {
     const branchId = id.toLowerCase();
     const requestId = dto.requestId.toLowerCase();
-    const key = await this.db.run(access, async tx => {
+    const connection = await this.db.run(access, async tx => {
       const reason = await this.accessReason(tx, access, branchId);
       if (reason) throw new ForbiddenException(reason);
       const demo = isPracticeAi();
       if (demo && !practice) throw new ForbiddenException('Yerel denemede bu özellik kapalı.');
-      const provider = demo ? null : await platformAiKey(tx, branchId);
-      if (!demo && !provider) throw new ServiceUnavailableException('Yapay zekâ sağlayıcısı etkin değil.');
       const offer = (await platformAiOffers(tx)).find(o => o.feature === feature && o.id === dto.model);
-      if (!offer || !(feature === 'style' ? imageModels : textModels).includes(dto.model)) {
+      if (!offer || (feature==='style' && !imageModels.includes(dto.model))) {
         throw new BadRequestException('Geçerli bir model seçin.');
       }
+      const provider = offer.provider ?? 'openai';
+      if (feature === 'style' && provider !== 'openai') throw new BadRequestException('Görsel modeli desteklenmiyor.');
+      const key = demo ? null : await platformAiKey(tx, branchId, provider);
+      if (!demo && !key) throw new ServiceUnavailableException('Seçilen yapay zekâ sağlayıcısı etkin değil.');
       const credits = offer.credits * pages;
       if (credits !== dto.expectedCredits) throw new ConflictException('Kredi tutarı değişti. Güncel tutarı kontrol edin.');
       const bucket = 'onboarding:' + access.accountId + ':' + branchId + ':' + feature;
       const quota = this.limits.hit(bucket, { extract: 12, style: 30, guide: 20 }[feature], 3600000);
       if (!quota.allowed) throw new HttpException({ message: 'Şubenin saatlik işlem sınırına ulaşıldı.', retryAfterSec: quota.retryAfterSec }, 429);
       await reserveSetup(tx, access, this.pricing.aiMonthlyCredits, { branchId, requestId, feature, model: dto.model, credits });
-      return provider;
+      return key ? {key,provider} : null;
     });
     // Commit the hold before external work. A settlement failure cannot safely be treated as a provider failure.
     let result: T;
     try {
-      if (key) result = await work(key);
+      if (connection) result = await work(connection.key,connection.provider);
       else if (practice) result = await practice();
       else throw new ServiceUnavailableException();
     } catch (err) {
@@ -126,7 +128,7 @@ export class OnboardingAiController {
     const question = safeQuestion(dto.question);
     const checks = async () => (await this.db.run(access, tx => readiness(tx, access, id))).checks;
     return this.execute(access, id, 'guide', dto, 1,
-      async key => guideBranch(key, await checks(), question, dto.model),
+      async (key,provider) => guideBranch(key, await checks(), question, dto.model,provider),
       async () => practiceGuide(await checks()));
   }
 
@@ -139,7 +141,7 @@ export class OnboardingAiController {
     const images = dto.images ?? [];
     if (!text && !images.length) throw new BadRequestException('Menü metni veya fotoğrafı ekleyin.');
     images.forEach(readPhoto);
-    return this.execute(access, id, 'extract', dto, Math.max(1, images.length), key => extractMenu(key, text, images, dto.model), async () => practiceMenu());
+    return this.execute(access, id, 'extract', dto, Math.max(1, images.length), (key,provider) => extractMenu(key, text, images, dto.model,provider), async () => practiceMenu());
   }
 
   @Post('style')

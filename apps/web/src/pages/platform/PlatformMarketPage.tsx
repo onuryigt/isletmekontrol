@@ -1,3 +1,5 @@
+import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
+import { ProductStudio } from './ProductStudio';
 import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
 import HubOutlined from '@mui/icons-material/HubOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
@@ -37,6 +39,12 @@ function MarketEditor({ current, editable, refresh, loading }: {
   current: MarketPricing; editable: boolean; refresh(): void; loading: boolean;
 }) {
   const ds = useDs();
+  const [studio,setStudio] = useState<string | null>(null);
+  const item = current.items.find(i=>i.key===studio);
+  const studioList = usePlatformQuery<{items:Array<{key:string;revision:number;publishedRevision:number|null;
+    lastRun:null|{createdAt:string;ok:boolean;stale:boolean;revision:number}}>}>(
+      ['product-studio',current.revision],'/platform/product-studio',editable);
+  const states = new Map(studioList.data?.items.map(i=>[i.key,i]));
   const client = usePlatform();
   const cache = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -105,8 +113,10 @@ function MarketEditor({ current, editable, refresh, loading }: {
     (filter === 'closed' && (!open[i.key] || i.status === 'unverified')) || (filter === 'invalid' && invalid.has(i.key))) &&
     searchKey([i.label, i.description, i.key, i.category].join(' ')).includes(searchKey(term.trim())));
   return <>
+    {editable && item && <ProductStudio key={item.key} item={item} onClose={()=>setStudio(null)}
+      onChange={()=>void studioList.refetch()} />}
     <PageHeader title="Market ve fiyatlar" subtitle={'Sürüm ' + current.revision + (current.updatedAt ? ' • ' + fmtDateTime(current.updatedAt) : ' • Başlangıç tarifesi')}
-      action={<Button onClick={refresh} disabled={loading || save.isPending} startIcon={<RefreshOutlined />}>Yenile</Button>} />
+      action={<Button onClick={()=>{refresh(); if(editable) void studioList.refetch();}} disabled={loading || save.isPending} startIcon={<RefreshOutlined />}>Yenile</Button>} />
     <Stack gap={2}>
       {editable && <MarketBilling />}
       {!editable && <Alert severity="info">Fiyatları ve satış durumunu yalnızca yöneticiler değiştirebilir.</Alert>}
@@ -143,6 +153,8 @@ function MarketEditor({ current, editable, refresh, loading }: {
         {!visible.length && <EmptyState title="Ürün bulunamadı" action={<Button onClick={() => { setTerm(''); setFilter('all'); }}>Filtreleri temizle</Button>} />}
         {visible.map(i => {
           const Icon = i.kind === 'module' ? ExtensionOutlined : HubOutlined;
+          const status = states.get(i.key);
+          const run = status?.lastRun;
           const verified = i.status !== 'unverified';
           const available = verified && open[i.key];
           return <Box key={i.key} component="article" aria-label={i.label}
@@ -155,6 +167,14 @@ function MarketEditor({ current, editable, refresh, loading }: {
                 <Typography variant="caption" color="text.secondary">{i.category} · v{i.version}</Typography>
                 <Typography component="h3" fontWeight={700}>{i.label}</Typography>
                 <Typography variant="body2" color="text.secondary">{i.description}</Typography>
+                {editable && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{my:1}}>
+                  <Button variant="outlined" size="small" startIcon={<FolderOpenOutlined />} aria-label={i.label+' dosyalarını aç'}
+                    onClick={()=>setStudio(i.key)}>Ürün dosyaları</Button>
+                  {status && <Typography variant="caption">Taslak {status.revision} · {status.publishedRevision===null?'Onay bekliyor':'Onaylı '+status.publishedRevision}</Typography>}
+                  <Chip size="small" variant="outlined" color={!run?'default':run.stale?'warning':run.ok?'success':'error'}
+                    label={run?(run.stale?'Tekrar test gerekli':run.ok?'Test geçti':'Test başarısız')+' · '+fmtDateTime(run.createdAt)
+                      :studioList.isError?'Durum alınamadı':status?'Test yapılmadı':'Durum okunuyor…'}/>
+                </Stack>}
                 {!!i.requires.length && <Typography variant="caption">
                   Gerekenler · {i.requires.map(key => (source.items.find(m => m.key === key)?.label ?? key) + (open[key] === false ? ' (satışa kapalı)' : '')).join(', ')}
                 </Typography>}

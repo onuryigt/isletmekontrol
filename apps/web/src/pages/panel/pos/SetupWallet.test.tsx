@@ -34,3 +34,20 @@ it('ikinci harcamayı kilitler, işlem bitince tüm ortak bakiye önbelleklerini
   expect(next?.charge.requestId).not.toBe(order?.charge.requestId);
   await next?.finish();
 });
+
+it('aynı maliyetli başka sağlayıcıya geçişte önceki veri aktarım onayını kullanmaz', () => {
+  const client = new QueryClient();
+  const wrapper = ({children}:{children:ReactNode}) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const choice={...wallet,models:[
+    {id:'claude-sonnet',label:'Sonnet',provider:'claude' as const,feature:'extract' as const,credits:3},
+    {id:'gemini-flash',label:'Flash',provider:'gemini' as const,feature:'extract' as const,credits:3},
+  ]};
+  const {result}=renderHook(()=>useQuote(choice,'extract',2),{wrapper});
+  expect(result.current.recipient).toContain('Anthropic');
+  act(()=>result.current.setConsent(true));
+  expect(result.current.consent).toBe(true);
+  act(()=>result.current.select('gemini-flash'));
+  expect(result.current.recipient).toContain('Google Gemini');
+  expect(result.current.consent).toBe(false);
+  expect(result.current.begin()).toBeNull();
+});

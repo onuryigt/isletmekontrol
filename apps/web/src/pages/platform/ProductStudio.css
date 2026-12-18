@@ -1,0 +1,78 @@
+.product-studio__bar {
+  flex: none;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+}
+.product-studio__row, .product-studio__body {
+  width: 100%;
+  max-width: 1480px;
+  margin-inline: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.product-studio__row, .product-studio__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.product-studio__actions button { min-height: 44px; }
+.product-studio__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  padding: 18px max(18px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+}
+.product-studio__grid {
+  display: grid;
+  grid-template-columns: minmax(268px, 22%) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.product-studio__explorer {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.product-studio__explorer, .product-studio__editor, .product-studio__terminal { min-width: 0; }
+.product-studio__files {
+  display: flex;
+  flex-direction: column;
+  max-height: clamp(168px, 32dvh, 384px);
+  overflow: auto;
+  padding: 3px;
+  margin: -3px;
+  gap: 3px;
+}
+.product-studio__files button.product-studio__file {
+  display: flex;
+  flex: none;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 9px;
+  min-height: 44px;
+  font: 500 13px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-align: start;
+}
+.product-studio__file > span:first-of-type { flex: 1; overflow-wrap: anywhere; }
+@media (max-width: 920px) {
+  .product-studio__actions { width: 100%; }
+  .product-studio__actions button { flex: 1; }
+}
+@media (max-width: 800px) {
+  .product-studio__grid { grid-template-columns: minmax(0, 1fr); }
+  .product-studio__files { max-height: 165px; }
+  .product-studio__explorer { padding: 12px; gap: 10px; }
+  .product-studio__body { padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
+  .product-studio__bar { padding-inline: 8px; }
+  .product-studio__bar h1 { font-size: 1rem; }
+  .product-studio__actions { gap: 6px; }
+  .product-studio__actions button { padding-inline: 4px; font-size: .825rem; }
+}
+@media (max-width: 560px) {
+  .product-studio__actions .MuiButton-startIcon { display: none; }
+}
+@media (max-height: 470px) {
+  .product-studio__bar { max-height: 36dvh; overflow-y: auto; }
+}

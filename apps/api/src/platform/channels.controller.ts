@@ -2,7 +2,9 @@ import {
   BadGatewayException, BadRequestException, Body, ConflictException, Controller, Get, Header,
   HttpCode, Injectable, Logger, OnModuleDestroy, OnModuleInit, Param, Post, Put,
 } from '@nestjs/common';
-import { IsBoolean, IsIn, IsInt, IsString, Length, Matches, Max, Min, ValidateIf, isEmail } from 'class-validator';
+import { Type } from 'class-transformer';
+import { CustomFields, customFields, smtpSender, httpSmsSender } from './custom-channels';
+import { IsObject, ValidateNested, IsBoolean, IsIn, IsInt, IsString, Length, Matches, Max, Min, ValidateIf, isEmail } from 'class-validator';
 import { RateLimit } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { MailSender, mailSenderFromEnv, sendsRealMail } from '../mail/mail';
@@ -13,28 +15,30 @@ import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { CurrentPlatformAdmin, PlatformActor, PlatformOnly } from './decorators';
 import { platformAudit } from './platform-audit';
 
-type Kind = 'mail' | 'sms';
-class Settings {
+export type Kind = 'mail' | 'sms';
+export class Settings extends CustomFields {
   @ValidateIf((_,v)=>v!==undefined) @IsInt() @Min(1) @Max(100000) dailyLimit?: number;
   @IsInt() @Min(0) revision!: number;
-  @IsIn(['none','netgsm','brevo','postmark','resend']) driver!: string;
+  @IsIn(['none','netgsm','smtp','http_sms','brevo','postmark','resend']) driver!: string;
   @IsString() @Length(0,254) from!: string;
   @IsString() @Length(0,254) replyTo!: string;
-  @IsString() @Length(0,60) user!: string;
+  @IsString() @Length(0,254) user!: string;
   @IsBoolean() notifications!: boolean;
   @ValidateIf((_,v) => v !== undefined) @IsString() @Length(1,512) @Matches(/^[^\r\n\0]+$/) secret?: string;
   @IsString() @Length(8,200) reason!: string;
 }
 class TestRecipient {
+  @ValidateIf((_,v)=>v!==undefined) @IsInt() @Min(0) revision?: number;
+  @ValidateIf((_,v)=>v!==undefined) @IsObject() @ValidateNested() @Type(()=>Settings) draft?: Settings;
   @IsString() @Length(5,254) to!: string;
 }
-type Config = Omit<Settings,'revision'|'reason'>;
-type Row = { kind: Kind; revision: number; sealed: string | null };
-function checked(value: string): Kind {
+export type Config = Omit<Settings,'revision'|'reason'>;
+export type Row = { kind: Kind; revision: number; sealed: string | null };
+export function checked(value: string): Kind {
   if (value !== 'mail' && value !== 'sms') throw new BadRequestException('Geçersiz kanal.');
   return value;
 }
-function decode(row: Row) {
+export function decode(row: Row) {
   return row.sealed ? openConnectionSecret<Config>('channel:'+row.kind,row.sealed) : null;
 }
 function email(value: string) {
@@ -42,42 +46,52 @@ function email(value: string) {
 }
 export function validateChannel(kind: Kind, dto: Settings, old: Config | null): Config {
   if (dto.reason.trim().length < 8) throw new BadRequestException('Değişiklik nedenini girin.');
-  if ([old?.secret,dto.secret].some(key=>key && dto.reason.includes(key)))
-    throw new BadRequestException('Nedene parola ya da anahtar yazmayın.');
+  // The endpoint and field mapping are shown again in the panel. A URL path
+  // must not become an accidental second, unmasked location for the key.
+  const visible = [dto.endpoint,dto.smtpHost,dto.user,dto.from,dto.replyTo,dto.toField,dto.fromField,
+    dto.textField,dto.successField,dto.successValue];
+  if ([old?.secret,dto.secret].some(key=>key && (dto.reason.includes(key) ||
+    visible.some(value => value === key || (key.length >= 8 && value?.includes(key))))))
+    throw new BadRequestException('Parola veya anahtarı yalnızca gizli erişim alanına yazın.');
   const { driver, from, user, replyTo, notifications } = dto;
+  const custom = customFields(dto,old);
   if (driver === 'none') return { driver, from:'', user:'', replyTo:'', notifications:false };
   const secret = dto.secret ?? (old?.driver === driver ? old.secret : undefined);
-  if (kind==='mail' && secret && /[^!-~]/.test(secret)) throw new BadRequestException('Geçersiz API anahtarı.');
+  if (kind==='mail' && driver !== 'smtp' && secret && /[^!-~]/.test(secret)) throw new BadRequestException('Geçersiz API anahtarı.');
   if (!secret?.trim()) throw new BadRequestException('Yeni sağlayıcı için erişim bilgisi gerekli.');
   if (kind === 'mail') {
-    if (!['resend','brevo','postmark'].includes(driver) || !email(from) || (replyTo && !email(replyTo)) || user)
+    if (!['resend','brevo','postmark','smtp'].includes(driver) || !email(from) || (replyTo && !email(replyTo)) || (driver !== 'smtp' && user))
       throw new BadRequestException('Gönderici ve yanıt adreslerini kontrol edin.');
-  } else if (driver !== 'netgsm' || !/^[a-zA-Z0-9 ]{3,11}$/.test(from) || from.trim().length < 3 ||
-    !/^[a-zA-Z0-9._-]{3,60}$/.test(user) || replyTo || notifications || (user !== old?.user && !dto.secret))
-    throw new BadRequestException('Netgsm kullanıcı kodu, parola ve onaylı başlığı kontrol edin.');
-  return { driver, from, replyTo, user, notifications, secret, dailyLimit: kind==='sms' ? dto.dailyLimit ?? old?.dailyLimit ?? smsDailyLimit() : undefined };
+  } else if (!['netgsm','http_sms'].includes(driver) || !/^[a-zA-Z0-9 ]{3,11}$/.test(from) || from.trim().length < 3 ||
+    replyTo || notifications || (driver==='netgsm' && (!/^[a-zA-Z0-9._-]{3,60}$/.test(user) || (user !== old?.user && !dto.secret))))
+    throw new BadRequestException('SMS sağlayıcısını, kullanıcı kodunu ve onaylı başlığı kontrol edin.');
+  return { ...custom, driver, from, replyTo, user, notifications, secret, dailyLimit: kind==='sms' ? dto.dailyLimit ?? old?.dailyLimit ?? smsDailyLimit() : undefined };
 }
-function mailer(c: Config | null) {
+export function mailer(c: Config | null) {
   if (!c) return mailSenderFromEnv();
+  if (c.driver==='smtp') return smtpSender(c);
   return mailSenderFromEnv({ MAIL_DRIVER:c.driver, MAIL_FROM:c.from, MAIL_REPLY_TO:c.replyTo,
     RESEND_API_KEY:c.secret, POSTMARK_SERVER_TOKEN:c.secret, BREVO_API_KEY:c.secret });
 }
-function messenger(c: Config | null) {
+export function messenger(c: Config | null) {
   if (!c) return smsSenderFromEnv();
+  if (c.driver==='http_sms') return httpSmsSender(c);
   return smsSenderFromEnv({ SMS_DRIVER:c.driver, NETGSM_HEADER:c.from, NETGSM_USERCODE:c.user, NETGSM_PASSWORD:c.secret });
 }
-function describe(row: Row) {
+export function describe(row: Row) {
   let c: Config | null;
   try { c = decode(row); } catch {
     return {revision:row.revision,source:'panel',unreadable:true,driver:'none',configured:false,
       from:'',replyTo:'',user:'',notifications:false,secretSet:false};
   }
   const driver = c?.driver ?? (row.kind === 'mail' ? mailer(null).driver : messenger(null).driver);
-  return { dailyLimit:row.kind==='sms' ? c?.dailyLimit ?? smsDailyLimit() : undefined, revision:row.revision, source:c?'panel':'server', driver, configured:!!driver && !['none','log','memory'].includes(driver),
+  return { smtpHost:c?.smtpHost, smtpPort:c?.smtpPort, endpoint:c?.endpoint, auth:c?.auth,
+    numberFormat:c?.numberFormat, toField:c?.toField, textField:c?.textField, fromField:c?.fromField,
+    successField:c?.successField, successValue:c?.successValue, dailyLimit:row.kind==='sms' ? c?.dailyLimit ?? smsDailyLimit() : undefined, revision:row.revision, source:c?'panel':'server', driver, configured:!!driver && !['none','log','memory'].includes(driver),
     from:c?.from ?? '', replyTo:c?.replyTo ?? '', user:c?.user ?? '', secretSet:!!c?.secret,
     notifications:c?.notifications ?? (row.kind === 'mail' && !!process.env.NOTIFICATION_CHANNELS?.split(',').some(x=>x.trim()==='email')) };
 }
-async function read(tx: Tx, kind: Kind, lock=false) {
+export async function read(tx: Tx, kind: Kind, lock=false) {
   const [row] = lock ? await tx.$queryRaw<Row[]>`SELECT * FROM platform_channels WHERE kind=${kind} FOR UPDATE`
     : await tx.$queryRaw<Row[]>`SELECT * FROM platform_channels WHERE kind=${kind}`;
   if (!row) throw new ConflictException('Kanal bulunamadı.');
@@ -173,15 +187,25 @@ export class PlatformChannelsController {
   async test(@CurrentPlatformAdmin() actor:PlatformActor,@Param('kind') key:string,@Body() body:TestRecipient) {
     const kind=checked(key);
     if (kind === 'mail' ? !email(body.to) : !/^905\d{9}$/.test(body.to)) throw new BadRequestException('Alıcı geçersiz.');
-    const row=await this.db.run(actor,async tx=>{
+    const {row, draft}=await this.db.run(actor,async tx=>{
       const current=await read(tx,kind);
-      if (!describe(current).configured) throw new BadRequestException('Önce sağlayıcıyı etkinleştirin.');
-      await platformAudit(tx,actor.userId,{action:'channels.test',targetType:kind,meta:{revision:current.revision}});
-      return current;
+      if ((body.revision !== undefined && body.revision !== current.revision) ||
+          (body.draft && body.draft.revision !== current.revision))
+        throw new ConflictException('Bu ayar değişti. Yenileyin.');
+      let draft: Config | undefined;
+      if (body.draft) {
+        let prior: Config | null;
+        try { prior=decode(current); } catch { prior=null; }
+        draft=validateChannel(kind,body.draft,prior);
+      }
+      if (draft ? draft.driver==='none' : !describe(current).configured)
+        throw new BadRequestException('Önce sağlayıcıyı etkinleştirin.');
+      await platformAudit(tx,actor.userId,{action:'channels.test',targetType:kind,meta:{revision:current.revision,draft:!!draft}});
+      return {row:current,draft};
     });
     let ok=false;
     try {
-      const c=decode(row);
+      const c=draft ?? decode(row);
       if (kind==='mail') {
         const mail=mailer(c);
         if (!sendsRealMail(mail)) throw new Error();
@@ -189,7 +213,7 @@ export class PlatformChannelsController {
       } else await messenger(c).send({to:body.to,text:'Firma yonetimi SMS denemesi.'});
       ok=true;
     } catch { /* Never surface a provider payload or credential. */ }
-    await this.db.run(actor,tx=>platformAudit(tx,actor.userId,{action:'channels.result',targetType:kind,meta:{ok,revision:row.revision}}));
+    await this.db.run(actor,tx=>platformAudit(tx,actor.userId,{action:'channels.result',targetType:kind,meta:{ok,revision:row.revision,draft:!!draft}}));
     if (!ok) throw new BadGatewayException('Gönderim doğrulanamadı. Sağlayıcı kayıtlarını kontrol edin.');
     return {ok};
   }

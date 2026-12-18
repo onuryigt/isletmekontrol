@@ -6,7 +6,7 @@ import { can } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
 
 type Feature = 'guide' | 'extract' | 'style';
-type Model = { id: string; label: string; feature: Feature; credits: number };
+type Model = { provider?: 'openai'|'claude'|'gemini'; id: string; label: string; feature: Feature; credits: number };
 export type SetupWallet = {
   demo?: boolean; enabled: boolean; reason: string | null; balance: number; low: boolean; period: string;
   memberRemaining: number | null; reserved: number; models: Model[];
@@ -79,12 +79,14 @@ export function useQuote(wallet: SetupWallet | undefined, feature: Feature, unit
   const [busyElsewhere, setBusyElsewhere] = useState(false);
   const models = (wallet?.models ?? []).filter(m => m.feature === feature && m.id && Number.isSafeInteger(m.credits) && m.credits > 0);
   const model = models.find(m => m.id === preferred) ?? models[0];
+  const recipient = model?.provider==='claude' ? 'Anthropic Claude hizmetine' :
+    model?.provider==='gemini' ? 'Google Gemini hizmetine' : 'OpenAI’a';
   const cost = (model?.credits ?? 0) * units;
   const problem = !wallet?.enabled || !model ? 'Bu işlem için model kullanılamıyor.'
     : !Number.isFinite(wallet.balance) || wallet.balance < cost ? 'Ortak bakiye bu işlem için yetersiz.'
     : wallet.memberRemaining != null && wallet.memberRemaining < cost ? 'Kalan kişisel limitiniz bu işlem için yetersiz.'
     : '';
-  const id = JSON.stringify([feature, wallet?.demo, wallet?.period, model?.id, cost, units]);
+  const id = JSON.stringify([feature, wallet?.demo, wallet?.period, model?.provider, model?.id, cost, units]);
   const consent = !problem && approved === id;
   const setConsent = (value: boolean) => approve(value ? id : '');
   function select(value: string) {
@@ -107,7 +109,7 @@ export function useQuote(wallet: SetupWallet | undefined, feature: Feature, unit
       } finally { pending.delete(key); }
     } };
   }
-  return { busyElsewhere, model, models, units, cost, problem, select, consent, setConsent, begin };
+  return { recipient, busyElsewhere, model, models, units, cost, problem, select, consent, setConsent, begin };
 }
 
 export function ModelQuote({ quote, busy, onChange }: {

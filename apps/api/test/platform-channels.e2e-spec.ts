@@ -1,5 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
+import nodemailer from 'nodemailer';
+import * as network from '../src/platform/public-address';
 import { PrismaService } from '../src/db/prisma.service';
 import { ChannelRuntime } from '../src/platform/channels.controller';
 import { totpCode } from '../src/platform/totp';
@@ -28,7 +30,7 @@ describe('Firma gönderim kanalları',()=>{
     const headers={'X-Platform-Session':login.body.platformSession};
     return {api,user, get:()=>api.get(path).set(headers),
       put:(kind:string,dto:object)=>api.put(path+'/'+kind).set(headers).send(dto),
-      test:(kind:string,to:string)=>api.post(path+'/'+kind+'/test').set(headers).send({to})};
+      test:(kind:string,to:string,opts:object={})=>api.post(path+'/'+kind+'/test').set(headers).send({to,...opts})};
   }
   let owner: Awaited<ReturnType<typeof staff>>;
   beforeAll(async()=>{
@@ -109,7 +111,7 @@ describe('Firma gönderim kanalları',()=>{
     fake.mockRejectedValueOnce(new Error('provider-private-info'));
     const failed=await owner.test('sms',phone).expect(502);
     const audit=await db.query("SELECT action,meta,reason FROM platform_audit_logs WHERE actor_user_id=$1 AND action LIKE 'channels.%'",[owner.user.userId]);
-    expect(audit.rows).toContainEqual(expect.objectContaining({action:'channels.result',meta:{ok:false,revision:1}}));
+    expect(audit.rows).toContainEqual(expect.objectContaining({action:'channels.result',meta:{ok:false,revision:1,draft:false}}));
     expect(audit.rows.filter(r=>r.action==='channels.test')).toHaveLength(3);
     expect(audit.rows.filter(r=>r.action==='channels.saved')).toHaveLength(3);
     for(const secret of [mail.secret,sms.secret,'provider-private-info',to,phone]) {
@@ -152,5 +154,45 @@ describe('Firma gönderim kanalları',()=>{
     expect(runtime.sms.dailyLimit).toBe(25);
     expect(runtime.mail.driver).toBe('resend');
     expect(fake).not.toHaveBeenCalled();
+  });
+
+  it('SMTP taslağı kanal değiştirmeden sınanır, güncel olmayan deneme engellenir ve parola sunucu değiştirilince taşınmaz',async()=>{
+    const admin=await staff('yonetici');
+    const before=(await admin.get().expect(200)).body;
+    const revision=before.mail.revision;
+    const draft={...mail,driver:'smtp',smtpHost:'smtp.example.org',smtpPort:587,user:'example',revision,secret:'draft-mail-password'};
+    const to='recipient@example.org';
+    const dns=jest.spyOn(network,'publicAddress').mockResolvedValue({address:'1.1.1.1',family:4});
+    const sendMail=jest.fn().mockResolvedValue({accepted:[to],rejected:[]});
+    const transport=jest.spyOn(nodemailer,'createTransport').mockReturnValue({sendMail,close:jest.fn()} as never);
+    await admin.test('mail',to,{revision,draft:{...draft,revision:revision+1}}).expect(409);
+    await admin.test('mail',to,{revision,draft}).expect(200,{ok:true});
+    expect((await admin.get().expect(200)).body).toEqual(before);
+    expect(app.get(ChannelRuntime).mail.driver).toBe(before.mail.driver);
+    expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({to,from:mail.from}));
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(dns).toHaveBeenCalledWith(draft.smtpHost);
+    const saved=await admin.put('mail',draft).expect(200);
+    expect(saved.body).toMatchObject({revision:revision+1,driver:'smtp',smtpHost:draft.smtpHost,smtpPort:587,secretSet:true});
+    expect(app.get(ChannelRuntime).mail.driver).toBe('smtp');
+    await admin.test('mail',to,{revision}).expect(409);
+    await admin.put('mail',{...draft,revision:revision+1,smtpHost:'other.example.org',secret:undefined}).expect(400);
+    expect(transport).toHaveBeenCalledTimes(1);
+    const audit=await db.query("SELECT action,meta,reason FROM platform_audit_logs WHERE actor_user_id=$1 AND action LIKE 'channels.%'",[admin.user.userId]);
+    expect(audit.rows).toContainEqual(expect.objectContaining({action:'channels.result',meta:{ok:true,revision,draft:true}}));
+    expect(saved.text+JSON.stringify(audit.rows)).not.toContain(draft.secret);
+    expect(JSON.stringify(audit.rows)).not.toContain(to);
+  });
+
+  it('özel SMS yapılandırması saklanır, adres değişikliği anahtarsız reddedilir',async()=>{
+    const revision=(await owner.get().expect(200)).body.sms.revision;
+    const draft={...sms,revision, driver:'http_sms', user:'', endpoint:'https://sms.example.org/send',auth:'api-key',
+      fromField:'sender',textField:'message',toField:'phone',numberFormat:'local',successField:'status',successValue:'00'};
+    await owner.put('sms',{...draft,endpoint:'https://localhost/'}).expect(400);
+    const saved=await owner.put('sms',draft).expect(200);
+    expect(saved.body).toMatchObject({driver:'http_sms',endpoint:draft.endpoint,secretSet:true,successValue:'00'});
+    expect(saved.text).not.toContain(sms.secret);
+    expect(app.get(ChannelRuntime).sms.driver).toBe('http_sms');
+    await owner.put('sms',{...draft,revision:revision+1,secret:undefined,endpoint:draft.endpoint+'2'}).expect(400);
   });
 });

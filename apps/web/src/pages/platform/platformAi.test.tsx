@@ -8,13 +8,19 @@ import { PLATFORM_SESSION_KEY } from './platformApi';
 const path = '/platform/ai-settings';
 const settings = {
   configured: true, hint: '••••abcd', enabled: false, revision: 4, source: 'environment',
+  providers: [
+    { id: 'openai', configured: true, hint: '••••abcd', enabled: true, source: 'environment' },
+    { id: 'claude', configured: false, hint: null, enabled: false, source: 'none' },
+    { id: 'gemini', configured: false, hint: null, enabled: false, source: 'none' },
+  ],
   models: [
-    { id: 'gpt-4.1-mini', label: 'Mini', feature: 'guide', credits: 1, enabled: false },
-    { id: 'gpt-4.1-mini', label: 'Mini', feature: 'extract', credits: 3, enabled: false },
-    { id: 'gpt-image-1', label: 'Image', feature: 'style', credits: 7, enabled: false },
+    { provider: 'openai', id: 'gpt-4.1-mini', label: 'Mini', feature: 'guide', credits: 1, enabled: false },
+    { provider: 'openai', id: 'gpt-4.1-mini', label: 'Mini', feature: 'extract', credits: 3, enabled: false },
+    { provider: 'openai', id: 'gpt-image-1.5:medium', label: 'Image', feature: 'style', credits: 7, enabled: false },
   ],
 };
-const modelBody = settings.models.map(({ id, feature, enabled, credits }) => ({ id, feature, enabled, credits }));
+const modelBody = settings.models;
+const providers = settings.providers.map(({ id, enabled }) => ({ id, enabled }));
 const demoKey = 'sk-' + 'A'.repeat(24);
 const show = (role: 'ADMIN' | 'SUPPORT' | 'OPERATIONS', routes: Record<string, Route> = {}) =>
   renderApp('/yonetim/yapay-zeka', { token: 'tok', routes: {
@@ -59,17 +65,19 @@ describe('Platform yapay zekâ yönetimi', () => {
     const req = api.find('PUT', path)[0];
     expect(req.headers['X-Platform-Session']).toBe('psess');
     expect(req.body).toEqual({ enabled: true, revision: 4,
-      models: [modelBody[0], { ...modelBody[1], enabled: true, credits: 9 }, modelBody[2]] });
+      providers, models: [modelBody[0], { ...modelBody[1], enabled: true, credits: 9 }, modelBody[2]] });
   });
 
   it('anahtar olmadan kapalı hizmetin kataloğunu düzenler, hizmeti açmak için anahtar ister', async () => {
     const actor = userEvent.setup();
-    show('ADMIN', { ['GET ' + path]: { ...settings, source: 'none', configured: false, hint: null } });
+    show('ADMIN', { ['GET ' + path]: { ...settings, providers: settings.providers.map(p => ({ ...p, enabled: false, configured: false, source: 'none', hint: null })) } });
     await actor.click(await screen.findByLabelText('Menü okuma · Mini'));
     expect(screen.getByText('Ayarları kaydet')).toBeEnabled();
     await actor.click(screen.getByLabelText(/Kurulum asistanında yapay zekâyı/));
     expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
-    expect(screen.getByText(/Hizmeti açmak için API anahtarı/)).toBeVisible();
+    expect(screen.getByText(/Hizmeti açmak için kayıtlı/)).toBeVisible();
+    await actor.click(screen.getByLabelText('OpenAI bağlantısını etkinleştir'));
+    expect(screen.getByText(/OpenAI bağlantısı için API anahtarı/)).toBeVisible();
   });
 
   it('anahtarı doğrular, sunucu hatasında bile temizler ve yansıtmaz', async () => {
@@ -85,7 +93,7 @@ describe('Platform yapay zekâ yönetimi', () => {
     await actor.click(screen.getByText('Ayarları kaydet'));
     await actor.click(within(await screen.findByRole('dialog')).getByText('Onayla ve kaydet'));
     expect(await screen.findByText(/İşlem doğrulanamadı/)).toBeVisible();
-    expect(api.find('PUT', path)[0].body).toEqual({ enabled: false, revision: 4, models: modelBody, apiKey: demoKey });
+    expect(api.find('PUT', path)[0].body).toEqual({ enabled: false, revision: 4, models: modelBody, providers: [{ ...providers[0], apiKey: demoKey }, ...providers.slice(1)] });
     expect(field).toHaveValue('');
     expect(document.body.textContent).not.toContain(demoKey);
     expect(JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).not.toContain(demoKey);
@@ -106,13 +114,61 @@ describe('Platform yapay zekâ yönetimi', () => {
     const actor = userEvent.setup();
     const { api } = show('ADMIN');
     await actor.click(await screen.findByText('Model erişimini test et'));
-    expect(await screen.findByText(/model erişimi doğrulandı/)).toBeVisible();
-    expect(api.find('POST', path + '/test')[0].body).toEqual({});
+    expect(await screen.findByText(/model bilgilerine erişim doğrulandı/)).toBeVisible();
+    expect(api.find('POST', path + '/test')[0].body).toEqual({ provider: 'openai', model: 'gpt-4.1-mini' });
     await actor.click(screen.getByText('Anahtarı kaldır'));
+    expect(api.find('PUT', path)).toHaveLength(0);
+    await actor.click(screen.getByText('Ayarları kaydet'));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/Anahtar kaldırılır/)).toBeVisible();
+    await actor.click(dialog.getByText('Onayla ve kaydet'));
+    await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+    expect(api.find('PUT', path)[0].body).toMatchObject({
+      providers: [{ id:'openai', enabled:false, remove:true }, ...providers.slice(1)],
+    });
     expect(api.find('DELETE', path)).toHaveLength(0);
-    await actor.click(within(await screen.findByRole('dialog')).getByText('Erişimi kapat ve kaldır'));
-    expect(await screen.findByText(/Anahtar kaldırıldı/)).toBeVisible();
-    await waitFor(() => expect(screen.getByText('Model erişimini test et')).toBeDisabled());
-    expect(api.find('DELETE', path)[0].headers['X-Platform-Session']).toBe('psess');
+  });
+
+  it('sağlayıcı anahtarını doğru alana bağlar ve diğer bağlantıların anahtarlarını göndermez', async () => {
+    const actor = userEvent.setup();
+    const { api } = show('ADMIN');
+    const key = 'sk-ant-' + 'A'.repeat(34);
+    const claude = await screen.findByLabelText('Claude API anahtarı');
+    fireEvent.change(screen.getByLabelText('OpenAI API anahtarı'), { target: { value:key } });
+    expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('OpenAI API anahtarı'), { target: { value:'' } });
+    fireEvent.change(claude, { target: { value:key } });
+    await actor.click(screen.getByLabelText('Claude bağlantısını etkinleştir'));
+    await actor.click(screen.getByText('Ayarları kaydet'));
+    expect(document.body.textContent).not.toContain(key);
+    await actor.click(within(await screen.findByRole('dialog')).getByText('Onayla ve kaydet'));
+    await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+    expect(api.find('PUT', path)[0].body).toEqual({ enabled:false, revision:4, models:modelBody,
+      providers:[providers[0], {id:'claude', enabled:true, apiKey:key}, providers[2]] });
+    expect(claude).toHaveValue('');
+    expect(JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).not.toContain(key);
+  });
+
+  it('yeni Gemini modelini menü okuma kataloğuna kapalı ekler, seçilen krediyi kaydeder', async () => {
+    const actor = userEvent.setup();
+    const { api } = show('ADMIN');
+    await actor.click(await screen.findByText('Model ekle'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await actor.click(dialog.getByLabelText('Sağlayıcı'));
+    await actor.click(await screen.findByRole('option', { name:'Gemini' }));
+    await actor.click(dialog.getByLabelText('Kullanım alanı'));
+    await actor.click(await screen.findByRole('option', { name:'Menü okuma' }));
+    fireEvent.change(dialog.getByLabelText('Model kimliği'), { target: { value:'claude-test' } });
+    fireEvent.change(dialog.getByLabelText('Müşteriye görünen ad'), { target: { value:'Hızlı' } });
+    expect(dialog.getByText('Kataloğa ekle')).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('Model kimliği'), { target: { value:'gemini-test' } });
+    fireEvent.change(dialog.getByLabelText('Yeni model kredi tutarı'), { target: { value:'8' } });
+    await actor.click(dialog.getByText('Kataloğa ekle'));
+    expect(screen.getByLabelText('Menü okuma · Hızlı')).not.toBeChecked();
+    await actor.click(screen.getByText('Ayarları kaydet'));
+    await actor.click(await screen.findByText('Onayla ve kaydet'));
+    await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+    expect(api.find('PUT', path)[0].body).toMatchObject({ models:[...modelBody,
+      {id:'gemini-test', feature:'extract', label:'Hızlı', credits:8, provider:'gemini', enabled:false}] });
   });
 });

@@ -4,7 +4,7 @@ Bu pilot şube yöneticisine taslak döndürür. Menüyü kaydetmez, fiş ve sip
 
 ## Firma paneli
 
-Firma sahibi iki adımlı doğrulamayla `/yonetim/yapay-zeka` ekranına girer. Anahtarı yalnızca özel kurulumunuzda HTTPS üzerinden girin. Sağlayıcıyı etkinleştirin ve ayarları kaydedin. Ayrı bir şube listesi gerekmez. Kayıt sonrasında yalnızca son dört karakter görünür. Bağlantı testi yalnızca gpt-4.1-mini model bilgisini sorgular. Görsel üretimini veya faturalandırmayı sınamaz.
+Firma sahibi iki adımlı doğrulamayla `/yonetim/yapay-zeka` ekranına girer. Anahtarı yalnızca özel kurulumunuzda HTTPS üzerinden girin. Sağlayıcıyı etkinleştirin ve ayarları kaydedin. Ayrı bir şube listesi gerekmez. Kayıt sonrasında yalnızca son dört karakter görünür. Her sağlayıcı için ayrı anahtar kaydedilir. Bağlantı testi seçilen modelin bilgisini sorgular. Görsel üretimini veya faturalandırmayı sınamaz.
 
 Anahtar AES-256-GCM ile saklanır. İlk kayıttan önce sunucuda ayrı, en az 32 karakterlik `POS_SECRET_KEY` tanımlayın ve güvenli yedekleyin. Aksi durumda şifreleme anahtarı `JWT_SECRET` üzerinden türetilir. Şifreleme sırrını değiştirirken kayıtlı bağlantıları yeniden şifreleyin. Sağlayıcı anahtarını tamamen iptal etmek için sağlayıcı panelinde de kaldırın.
 
@@ -14,7 +14,7 @@ Anahtar AES-256-GCM ile saklanır. İlk kayıttan önce sunucuda ayrı, en az 32
 - İlk panel kaydından önce ortam anahtarı için `POS_ONBOARDING_AI_ENABLED=true` gerekir. İlk panel kaydından sonra anahtar panelden yönetilir. Panelde silme veya kapatma eski ortam anahtarını yeniden etkinleştirmez.
 - Hesabın deneme veya abonelik erişimi sürmeli ve yapay zekâ modülü açık olmalıdır. İlgili şubede `POS_MANAGE` ve ayrıca `AI_USE` veya `AI_MANAGE` gerekir.
 - Asistanın ortak kredi bakiyesi ve kişi başı aylık sınırı kullanılır. Her şubede saatte 20 rehber, 12 menü ve 30 görsel isteği, kullanıcı başına dakikada 4 rehber, 4 menü ve 6 görsel isteği sınırı vardır. Başarısız sağlayıcı istekleri de hız sınırına dahildir. Bellek sayacı süreç yeniden başlayınca sıfırlanır. Birden çok sunucuda paylaşılan sayaç gerekir.
-- Metin ve menü işlemlerinde `gpt-4.1-mini` veya `gpt-4.1`, görsel düzenlemede `gpt-image-1.5:low`, `gpt-image-1.5:medium` veya `gpt-image-1.5:high` seçilir. Projenin seçilen modele erişimi olmalıdır. Ağ geçidinin gövde ve zaman sınırlarını kontrol edin. Uygulama istekleri 75 ve 120 saniyede sonlandırır. Zaman aşımı sağlayıcı ücreti oluşmadığını göstermez. Otomatik tekrar yoktur.
+- Metin ve menü işlemlerinde firma panelinde açılmış OpenAI, Claude veya Gemini modelleri, görsel düzenlemede `gpt-image-1.5:low`, `gpt-image-1.5:medium` veya `gpt-image-1.5:high` seçilir. Projenin seçilen modele erişimi olmalıdır. Ağ geçidinin gövde ve zaman sınırlarını kontrol edin. Uygulama istekleri 75 ve 120 saniyede sonlandırır. Zaman aşımı sağlayıcı ücreti oluşmadığını göstermez. Otomatik tekrar yoktur.
 
 ## İstekler
 
@@ -34,8 +34,8 @@ Yalnızca `NODE_ENV=development`, `POS_DEMO=local` ve `POS_FIRMA_DEMO=1` birlikt
 
 ## Bilgi güvenliği
 
-Rehber sunucudaki güncel kurulum listesinden yalnızca izinli kontrol kodlarını ve durumlarını seçer. Bu özet ve varsa soru OpenAI’a iletilir. Şube kimliği, başlıklar, sayılar ve ayrıntılar özete dahil edilmez. Her soru bağımsızdır. Soruda kişisel bilgi veya sır paylaşmayın. Filtreler sık rastlanan telefon, bağlantı ve kod biçimlerini engeller ancak her türlü hassas içeriği tanıyamaz. Model yalnızca adımları sıralar. Sistem geçerli kontrol kodlarını doğrular ve yönergeleri onaylı yerel metinlerden seçer. Soru yoksa eksik zorunlu adımlar önce gelir. Öneriler cihaz kontrolü yapmaz ve canlıya geçiş onayı vermez.
+Rehber sunucudaki güncel kurulum listesinden yalnızca izinli kontrol kodlarını ve durumlarını seçer. Bu özet ve varsa soru seçilen sağlayıcıya iletilir. Şube kimliği, başlıklar, sayılar ve ayrıntılar özete dahil edilmez. Her soru bağımsızdır. Soruda kişisel bilgi veya sır paylaşmayın. Filtreler sık rastlanan telefon, bağlantı ve kod biçimlerini engeller ancak her türlü hassas içeriği tanıyamaz. Model yalnızca adımları sıralar. Sistem geçerli kontrol kodlarını doğrular ve yönergeleri onaylı yerel metinlerden seçer. Soru yoksa eksik zorunlu adımlar önce gelir. Öneriler cihaz kontrolü yapmaz ve canlıya geçiş onayı vermez.
 
-Her işlemden önce işletmenin aktarım iznini doğrulayın. Onaylı menü metni, görsel ve ürün adı ilgili işleme göre OpenAI’a gönderilir. Kişisel veri, konum içeren fotoğraf üstverisi, hesap bilgisi ve sır göndermeyin. Görselleri göndermeden önce üstverisiz olarak yeniden kaydedin. Responses saklama seçeneği kapalıdır. Sağlayıcının veri işleme ve saklama koşullarını ayrıca inceleyin. İstek gövdelerini vekil sunucu kayıtlarına dahil etmeyin. Testler sağlayıcı ve veritabanını taklit eder.
+Her işlemden önce işletmenin aktarım iznini doğrulayın. Onaylı menü metni, görsel ve ürün adı ilgili işleme göre seçilen sağlayıcıya gönderilir. Kişisel veri, konum içeren fotoğraf üstverisi, hesap bilgisi ve sır göndermeyin. Görselleri göndermeden önce üstverisiz olarak yeniden kaydedin. OpenAI Responses saklama seçeneği kapalıdır. Sağlayıcının veri işleme ve saklama koşullarını ayrıca inceleyin. İstek gövdelerini vekil sunucu kayıtlarına dahil etmeyin. Testler sağlayıcı ve veritabanını taklit eder.
 
 [Responses](https://platform.openai.com/docs/api-reference/responses/create) · [Görsel düzenleme](https://platform.openai.com/docs/api-reference/images/createEdit)

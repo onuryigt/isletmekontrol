@@ -166,7 +166,7 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
       <ModelQuote quote={quote} busy={busy} />
       <FormControlLabel control={<Checkbox checked={consent} disabled={!valid || busy || !!quote.problem} onChange={e => setConsent(e.target.checked)} />}
         label={wallet?.demo ? 'Örnek taslak için deneme kredisi kullanımını onaylıyorum.' :
-          'Menü içeriğinin OpenAI’a gönderilmesini ve gösterilen kredi tutarını onaylıyorum.'} />
+          `Menü içeriğinin ${quote.recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.`} />
       {error && <Alert severity="error">{error}</Alert>}
       {busy && <Typography role="status">{progress}</Typography>}
     </>}

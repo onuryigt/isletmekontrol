@@ -31,6 +31,7 @@ function mount(role: PlatformRole, result: Route = { ...catalog, revision: 5 }) 
     'GET /me': { user, accounts: [accountSummary(ownerAccess())] },
     'GET /platform/me': { isPlatformAdmin: true, role, twoFactorEnabled: true, sessionMinutes: 120 },
     ['GET ' + marketPath]: catalog,
+    'GET /platform/product-studio': { items:catalog.items.map(i=>({key:i.key,revision:0,publishedRevision:null,lastRun:null})) },
     ['GET ' + marketPath + '/billing']: billing,
     ['PUT ' + marketPath + '/billing']: { ...billing, checkoutOpen: false, revision: 4 },
     ['PUT ' + marketPath]: result,
@@ -157,4 +158,11 @@ it('abonelik satış iznini canlı doğrulamadan ve şube donanımından ayırı
   expect(screen.getByText(/KVKK aydınlatma metni taslak/)).toBeVisible();
   expect(screen.getByText(/Gerçek abonelik tahsilatı bağlı değil/)).toBeVisible();
   expect(screen.getByText(/Kart terminali · Entegre sürücü yok/)).toHaveTextContent('ÖKC · Simülasyon');
+});
+
+it('dosyalar her ürün için ayrıdır ve denememiş ürün onaylı görünmez', async ()=>{
+  mount('ADMIN');
+  expect(await screen.findAllByText('Test yapılmadı')).toHaveLength(3);
+  for (const item of catalog.items)
+    expect(screen.getByRole('button',{name:item.label+' dosyalarını aç'})).toBeEnabled();
 });

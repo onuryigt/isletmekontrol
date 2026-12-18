@@ -1,0 +1,71 @@
+.product-editor {
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.product-editor__body,
+.product-editor__diff {
+  height: clamp(240px, 34vh, 480px);
+  min-width: 0;
+  border-block: 1px solid var(--pos-line);
+  color: var(--pos-ink);
+}
+.product-editor__body { display: flex; }
+.product-editor__body:focus-within,
+.product-editor__diff:focus-visible {
+  outline: 2px solid var(--pos-accent);
+  outline-offset: -2px;
+}
+.product-editor__body textarea,
+.product-editor__gutter,
+.product-editor__diff pre {
+  box-sizing: border-box;
+  font: 14px/24px ui-monospace, "Cascadia Code", Consolas, monospace;
+  white-space: pre;
+  tab-size: 2;
+  margin: 0;
+  padding: 0 12px;
+}
+.product-editor__body textarea,
+.product-editor__gutter {
+  padding-top: 12px;
+  height: 100%;
+}
+.product-editor__gutter {
+  overflow: hidden;
+  flex-shrink: 0;
+  text-align: right;
+  padding-bottom: 48px;
+  color: var(--pos-sub);
+  background: var(--pos-surface2);
+  user-select: none;
+  pointer-events: none;
+}
+.product-editor__body textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-bottom: 12px;
+  border: 0;
+  outline: none;
+  color: inherit;
+  caret-color: var(--pos-accent);
+  background: transparent;
+  resize: none;
+  overflow: auto;
+}
+.product-editor__diff { overflow: auto; }
+.product-editor__diff pre { width: max-content; min-width: 100%; }
+.product-editor input {
+  flex: 1;
+  min-width: 105px;
+  border: 1px solid var(--pos-sub);
+  border-radius: 6px;
+  padding: 7px;
+  background: var(--pos-paper);
+  color: var(--pos-ink);
+  font: inherit;
+}
+@media (any-pointer: coarse) {
+  .product-editor__body textarea, .product-editor input { font-size: 16px; }
+  .product-editor__gutter { padding-inline: 6px; }
+}

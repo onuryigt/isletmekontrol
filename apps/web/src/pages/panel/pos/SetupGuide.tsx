@@ -131,7 +131,7 @@ function Guide({ branchId, checks, steps, trial, go }: GuideProps) {
         <ModelQuote quote={quote} busy={busy} onChange={() => { setAnswer(undefined); setError(''); }} />
         <FormControlLabel control={<Checkbox disabled={busy || blocked || !!quote.problem} checked={consent} onChange={e => setConsent(e.target.checked)} />}
           label={wallet?.demo ? 'Yerel öneri için gösterilen deneme kredisinin kullanımını onaylıyorum.' :
-            'Sorumun ve şubenin kurulum durumunun OpenAI’a gönderilmesini ve gösterilen kredi tutarını onaylıyorum.'} />
+            `Sorumun ve şubenin kurulum durumunun ${quote.recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.`} />
         <Button variant="contained" sx={{ minHeight: 44, alignSelf: 'flex-start' }} onClick={() => void ask()}
           disabled={!consent || blocked || busy}>{busy ? 'Öneri hazırlanıyor…' : 'Öneri al'}</Button>
         {error && <Alert severity="warning">{error}</Alert>}

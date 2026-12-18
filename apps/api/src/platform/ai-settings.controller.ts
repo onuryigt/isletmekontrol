@@ -1,6 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Header, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsObject, IsArray, IsBoolean, IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { grantExtra, setupBalance } from '../ai/setup-wallet';
 import { creditPeriod } from '../ai/credits';
 import { BILLING_PRICING } from '../billing/branch-limit';
@@ -22,55 +22,196 @@ const defaults = [
   ['style','gpt-image-1.5:medium','GPT Image 1.5 · Standart',24],
   ['style','gpt-image-1.5:high','GPT Image 1.5 · Yüksek kalite',60],
 ] as const;
+const providers = ['openai', 'claude', 'gemini'] as const;
+export type AiProvider = typeof providers[number];
+const keyPatterns: Record<AiProvider, RegExp> = {
+  openai: /^sk-(?!ant-)[a-zA-Z0-9_-]{20,240}$/,
+  claude: /^sk-ant-[a-zA-Z0-9_-]{20,240}$/,
+  gemini: /^(?:AIza|AQ\.)[a-zA-Z0-9_-]{20,240}$/,
+};
+const names: Record<AiProvider, RegExp> = {
+  openai: /^(?:gpt-(?!image-)[a-zA-Z0-9]|o[1-9])[a-zA-Z0-9_.-]*$/,
+  claude: /^claude-[a-zA-Z0-9][a-zA-Z0-9_.-]*$/,
+  gemini: /^gemini-[a-zA-Z0-9][a-zA-Z0-9_.-]*$/,
+};
+const looksSecret = /(?:sk-|AIza|AQ\.)[\w-]{15,}/i;
 class Price {
-  @IsString() id!:string;
+  @IsString() @Length(1,64) id!:string;
   @IsIn(['guide','extract','style']) feature!:Feature;
   @IsInt() @Min(1) @Max(10000) credits!:number;
   @IsBoolean() enabled!:boolean;
+  @ValidateIf((_,v)=>v!==undefined) @IsIn(providers) provider?:AiProvider;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,80) @Matches(/^[^<>\p{Cc}\p{Cf}]+$/u) label?:string;
 }
-type Row = { managed:boolean; sealed:string|null; enabled:boolean; offers:Price[]; revision:number };
+type StoredPrice = Price & {providerEnabled?:boolean};
+type Row = { managed:boolean; sealed:string|null; enabled:boolean; offers:StoredPrice[]; revision:number };
+class ProviderInput {
+  @IsIn(providers) id!: AiProvider;
+  @IsBoolean() enabled!: boolean;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(20,260) apiKey?: string;
+  @ValidateIf((_,v)=>v!==undefined) @IsBoolean() remove?: boolean;
+}
 class Settings {
   @IsBoolean() enabled!:boolean;
   @IsInt() @Min(0) revision!:number;
-  @IsArray() @ArrayMaxSize(defaults.length) @ValidateNested({each:true}) @Type(()=>Price) models!:Price[];
-  @ValidateIf((_,v)=>v!==undefined) @IsString() @Matches(/^sk-[a-zA-Z0-9_-]{20,240}$/) apiKey?:string;
+  @IsArray() @ArrayMaxSize(50) @IsObject({each:true}) @ValidateNested({each:true}) @Type(()=>Price) models!:Price[];
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @Matches(keyPatterns.openai) apiKey?:string;
+  @ValidateIf((_,v)=>v!==undefined)
+  @IsArray() @ArrayMinSize(3) @ArrayMaxSize(3) @IsObject({each:true}) @ValidateNested({each:true}) @Type(()=>ProviderInput)
+  providers?:ProviderInput[];
+}
+class TestProvider {
+  @ValidateIf((_,v)=>v!==undefined) @IsIn(providers) provider?: AiProvider;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,64) model?: string;
 }
 class Grant {
   @IsUUID() requestId!:string;
   @IsInt() @Min(1) @Max(100000) amount!:number;
   @IsString() @Length(10,200) reason!:string;
 }
-function catalog(prices:Price[]) {
-  return defaults.map(([feature,id,label,cost])=>{
-    const saved=prices.find(p=>p.feature===feature&&p.id===id);
-    return {id,label,feature,credits:saved?.credits??cost,enabled:saved?.enabled??!prices.length};
-  });
+
+function catalog(prices:StoredPrice[]) {
+  const list: StoredPrice[] = prices.length ? prices : defaults.map(([feature,id,label,credits]) =>
+    ({feature,id,label,credits,enabled:true}));
+  return list.map(({id,feature,credits,enabled,provider='openai',label,providerEnabled=true}) => ({
+    id,feature,credits,enabled,provider,providerEnabled,
+    label:label?.trim() ?? defaults.find(d => d[0]===feature && d[1]===id)?.[2] ?? id,
+  }));
 }
-function unpack(sealed:string|null){
-  if(!sealed) return;
-  try {return openConnectionSecret<string>(context,sealed)} catch {return}
+
+function validateModels(models:Price[]) {
+  const offers = catalog(models);
+  const seen = new Set<string>();
+  if(!models.length || defaults.some(([feature,id])=>!offers.some(m=>m.feature===feature && m.id===id && m.provider==='openai')))
+    throw new BadRequestException('Varsayılan modelleri koruyun. Kullanmadıklarınızı kapatabilirsiniz.');
+  for(const m of offers) {
+    const valid = m.feature==='style'
+      ? m.provider==='openai' && defaults.some(d=>d[0]==='style' && d[1]===m.id)
+      : names[m.provider].test(m.id);
+    const identity=m.feature+':'+m.id.toLowerCase();
+    if (!valid || seen.has(identity) || !m.label || looksSecret.test(m.label) || looksSecret.test(m.id))
+      throw new BadRequestException('Model kodu, adı veya sağlayıcısı geçersiz ya da aynı işlemde tekrarlanıyor.');
+    seen.add(identity);
+  }
+  return offers;
 }
+
+type Credentials = Partial<Record<AiProvider,{key:string;enabled:boolean}>>;
+type Envelope = {version:2; keys:Partial<Record<AiProvider,string>>};
+function pack(values:Credentials) {
+  const keys:Envelope['keys']={};
+  for(const id of providers) {
+    if(values[id]) keys[id]=sealConnectionSecret(context+':'+id,values[id]);
+  }
+  return Object.keys(keys).length ? sealConnectionSecret(context,{version:2,keys}) : null;
+}
+function unpack(sealed:string|null): Credentials {
+  if(!sealed) return {};
+  const raw=openConnectionSecret<string|Envelope>(context,sealed);
+  // Earlier rows held one encrypted OpenAI key. Never route it to other providers.
+  if(typeof raw==='string') return {openai:{key:raw,enabled:true}};
+  if(raw.version!==2) throw new Error('Yapay zekâ bağlantı biçimi geçersiz.');
+  const result:Credentials={};
+  for(const id of providers) {
+    const token=raw.keys[id];
+    if(token) result[id]=openConnectionSecret(context+':'+id,token);
+  }
+  return result;
+}
+
+// Keep the quoted credits and provider routing coherent through reservation.
+// The lock ends at transaction commit, before the external model request.
 export async function platformAiOffers(tx:Tx){
-  const [row]=await tx.$queryRaw<{prices:Price[]|null}[]>`SELECT onboarding_ai_prices() AS prices`;
-  return row?.prices ? catalog(row.prices).filter(p=>p.enabled) : [];
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(110725, 1)::text`;
+  const [row]=await tx.$queryRaw<{prices:StoredPrice[]|null}[]>`SELECT onboarding_ai_prices() AS prices`;
+  return row?.prices ? catalog(row.prices).filter(p=>p.enabled&&p.providerEnabled)
+    .map(({providerEnabled:_,...offer})=>offer) : [];
 }
-// Called exclusively after checking the subscription, POS management and AI permission.
-export async function platformAiKey(tx:Tx,branchId:string){
+// Omit provider only for readiness checks. A request for an explicit provider
+// must never fall back to another provider's API credential.
+export async function platformAiKey(tx:Tx,branchId:string,provider?:AiProvider){
   const [row]=await tx.$queryRaw<Pick<Row,'managed'|'sealed'>[]>`SELECT * FROM onboarding_ai_config(${branchId}::uuid)`;
   if(!row) return;
-  if(row.managed) return unpack(row.sealed);
-  if(process.env.POS_ONBOARDING_AI_ENABLED==='true') return process.env.POS_ONBOARDING_OPENAI_KEY?.trim() || undefined;
+  if(row.managed) {
+    let values:Credentials;
+    try {values=unpack(row.sealed)} catch {return}
+    const id=provider ?? providers.find(p=>values[p]?.enabled);
+    if(id && values[id]?.enabled) return values[id]?.key;
+    return;
+  }
+  if((!provider || provider==='openai') && process.env.POS_ONBOARDING_AI_ENABLED==='true')
+    return process.env.POS_ONBOARDING_OPENAI_KEY?.trim() || undefined;
 }
 async function current(tx:Tx,lock=false){
+  if(lock) await tx.$queryRaw`SELECT pg_advisory_xact_lock(110725, 1)::text`;
   const [row]=lock?await tx.$queryRaw<Row[]>`SELECT * FROM platform_ai_settings WHERE id=1 FOR UPDATE`
                   :await tx.$queryRaw<Row[]>`SELECT * FROM platform_ai_settings WHERE id=1`;
-  const key=row.managed ? unpack(row.sealed) : process.env.POS_ONBOARDING_OPENAI_KEY?.trim();
-  return {row,key};
+  const legacy=process.env.POS_ONBOARDING_OPENAI_KEY?.trim();
+  let values:Credentials;
+  try {
+    values=row.managed ? unpack(row.sealed) : legacy ? {openai:{key:legacy,enabled:true}} : {};
+  } catch {
+    throw new ConflictException('Kayıtlı anahtarlar açılamadı. Sunucunun şifreleme anahtarını kontrol edin.');
+  }
+  return {row,values};
 }
 async function describe(tx:Tx){
-  const {row,key}=await current(tx);
-  return {configured:!!key,enabled:!!key&&(row.managed?row.enabled:process.env.POS_ONBOARDING_AI_ENABLED==='true'),
-    source:key?(row.managed?'panel':'environment'):'none',hint:secretHint(key),models:catalog(row.offers),revision:row.revision};
+  const {row,values}=await current(tx);
+  const details=providers.map(id=>{
+    const item=values[id];
+    return {id,configured:!!item,enabled:!!item?.enabled,hint:secretHint(item?.key),
+      source:item?(row.managed?'panel':'environment'):'none'};
+  });
+  const primary=details.find(p=>p.enabled)??details.find(p=>p.configured);
+  return {configured:!!primary,enabled:!!primary?.enabled&&(row.managed?row.enabled:process.env.POS_ONBOARDING_AI_ENABLED==='true'),
+    source:primary?.source??'none',hint:primary?.hint??null,models:catalog(row.offers).map(({providerEnabled:_,...m})=>m),
+    providers:details,revision:row.revision};
+}
+
+function updateKeys(body: Settings, previous: Credentials): Credentials {
+  if (!body.providers) {
+    // A pre-upgrade editor must not remove other configured keys on save.
+    if(previous.claude || previous.gemini || body.models.some(m=>m.provider && m.provider!=='openai'))
+      throw new ConflictException('Sağlayıcı listesi değişti. Ayarları yenileyin.');
+    const key=body.apiKey || previous.openai?.key;
+    return key ? {openai:{key,enabled:true}} : {};
+  }
+  if(body.apiKey || new Set(body.providers.map(p=>p.id)).size!==providers.length)
+    throw new BadRequestException('Her sağlayıcı için bir ayar gönderin.');
+  const result:Credentials={};
+  for(const p of body.providers){
+    if(p.remove){
+      if(p.enabled || p.apiKey) throw new BadRequestException('Anahtarı kaldırmadan önce sağlayıcıyı kapatın.');
+      continue;
+    }
+    if(p.apiKey && !keyPatterns[p.id].test(p.apiKey)) throw new BadRequestException('Anahtar biçimi sağlayıcıyla uyuşmuyor.');
+    const key=p.apiKey ?? previous[p.id]?.key;
+    if(!key && p.enabled) throw new BadRequestException('Etkin sağlayıcı için anahtar gerekiyor.');
+    if(key) result[p.id]={key,enabled:p.enabled};
+  }
+  return result;
+}
+
+async function checkProvider(id:AiProvider,key:string,model:string) {
+  const code=encodeURIComponent(model.split(':')[0]);
+  const headers: Record<string,string> = {};
+  let url:string;
+  if(id==='claude'){
+    headers['x-api-key']=key;
+    headers['anthropic-version']='2023-06-01';
+    url='https://api.anthropic.com/v1/models/'+code;
+  } else if(id==='gemini'){
+    headers['x-goog-api-key']=key;
+    url='https://generativelanguage.googleapis.com/v1beta/models/'+code;
+  } else {
+    headers.Authorization='Bearer '+key;
+    url='https://api.openai.com/v1/models/'+code;
+  }
+  try {
+    const res=await fetch(url,{headers,signal:AbortSignal.timeout(6000),redirect:'error'});
+    await res.body?.cancel();
+    return {ok:res.ok};
+  } catch {return {ok:false}}
 }
 @Controller('platform')
 export class PlatformAiController {
@@ -85,24 +226,27 @@ export class PlatformAiController {
   @Put('ai-settings') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   save(@CurrentPlatformAdmin() actor:PlatformActor,@Body() body:Settings){
     return this.db.run(actor,async tx=>{
-      const {row,key}=await current(tx,true);
+      const {row,values}=await current(tx,true);
       if(row.revision!==body.revision)throw new ConflictException('Ayarlar değişti. Sayfayı yenileyin.');
-      const value=body.apiKey||key;
-      if(body.enabled&&(!value||!body.models.some(m=>m.enabled)))
+      const next:Credentials=updateKeys(body,values);
+      const prices=validateModels(body.models).map(m=>({...m,providerEnabled:!!next[m.provider]?.enabled}));
+      if(body.enabled&&!prices.some(m=>m.enabled&&m.providerEnabled))
         throw new BadRequestException('Etkinleştirmek için anahtar ve açık bir model gerekiyor.');
-      if(body.models.length!==defaults.length||defaults.some(([feature,id])=>!body.models.some(p=>p.feature===feature&&p.id===id)))
-        throw new BadRequestException('Model listesini yenileyin.');
-      const sealed=value?(row.managed&&!body.apiKey?row.sealed:sealConnectionSecret(context,value)):null;
-      const prices=body.models.map(({id,feature,credits,enabled})=>({id,feature,credits,enabled}));
+      const sealed=pack(next);
+      const hint=secretHint(next.openai?.key);
       await tx.$executeRaw`UPDATE platform_ai_settings SET managed=true, enabled=${body.enabled},
-        sealed=${sealed},hint=${secretHint(value)},offers=${JSON.stringify(prices)}::jsonb,revision=revision+1 WHERE id=1`;
-      await platformAudit(tx,actor.userId,{action:'ai.saved',meta:{enabled:body.enabled,prices,keyChanged:!!body.apiKey,revision:row.revision+1}});
+        sealed=${sealed},hint=${hint},offers=${JSON.stringify(prices)}::jsonb,revision=revision+1 WHERE id=1`;
+      await platformAudit(tx,actor.userId,{action:'ai.saved',meta:{
+        enabled:body.enabled, prices,revision:row.revision+1,
+        providers:providers.map(id=>({id,enabled:!!next[id]?.enabled,configured:!!next[id],keyChanged:values[id]?.key!==next[id]?.key})),
+      }});
       return describe(tx);
     });
   }
   @Delete('ai-settings') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   remove(@CurrentPlatformAdmin() actor:PlatformActor){
     return this.db.run(actor,async tx=>{
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(110725, 1)::text`;
       await tx.$executeRaw`UPDATE platform_ai_settings SET managed=true,enabled=false,sealed=NULL,hint=NULL,revision=revision+1 WHERE id=1`;
       await platformAudit(tx,actor.userId,{action:'ai.removed'});
       return describe(tx);
@@ -110,18 +254,17 @@ export class PlatformAiController {
   }
   @Post('ai-settings/test') @HttpCode(200) @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   @RateLimit({name:'platform-ai-test',limit:4,windowSec:60,by:['user']})
-  async test(@CurrentPlatformAdmin() actor:PlatformActor){
-    const key=await this.db.run(actor,async tx=>{
-      await platformAudit(tx,actor.userId,{action:'ai.tested'});
-      return (await current(tx)).key;
+  async test(@CurrentPlatformAdmin() actor:PlatformActor,@Body() body:TestProvider){
+    const id=body.provider??'openai';
+    const result=await this.db.run(actor,async tx=>{
+      const {row,values}=await current(tx);
+      const models=catalog(row.offers).filter(m=>m.provider===id);
+      const model=body.model===undefined ? (models.find(m=>m.enabled)??models[0]) : models.find(m=>m.id===body.model);
+      if(!model) throw new BadRequestException('Bu sağlayıcı için kayıtlı bir model seçin.');
+      await platformAudit(tx,actor.userId,{action:'ai.tested',meta:{provider:id,model:model.id,revision:row.revision}});
+      return {key:values[id]?.key,model:model.id};
     });
-    if(!key) return {ok:false};
-    try {
-      const res=await fetch('https://api.openai.com/v1/models/gpt-4.1-mini',{
-        headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(6000),redirect:'error'});
-      await res.body?.cancel();
-      return {ok:res.ok};
-    } catch {return {ok:false}}
+    return result.key ? checkProvider(id,result.key,result.model) : {ok:false};
   }
   @Get('accounts/:id/ai-credits') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   credits(@CurrentPlatformAdmin() actor:PlatformActor,@Param('id',ParseUUIDPipe) id:string){
@@ -129,7 +272,7 @@ export class PlatformAiController {
   }
   @Post('accounts/:id/ai-credits') @HttpCode(200) @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   grant(@CurrentPlatformAdmin() actor:PlatformActor,@Param('id',ParseUUIDPipe) id:string,@Body() body:Grant){
-    if(body.reason.trim().length<10 || /sk-[\w-]{15}/i.test(body.reason)) throw new BadRequestException('Geçerli bir açıklama girin.');
+    if(body.reason.trim().length<10 || looksSecret.test(body.reason)) throw new BadRequestException('Geçerli bir açıklama girin.');
     return this.summary(actor,id,body);
   }
   private summary(actor:PlatformActor,accountId:string,grant?:Grant){

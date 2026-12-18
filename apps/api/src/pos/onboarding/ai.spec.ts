@@ -7,7 +7,7 @@ import { platformAiKey } from '../../platform/ai-settings.controller';
 import { MemoryRateLimiter } from '../../common/rate-limit';
 import { type PrismaService } from '../../db/prisma.service';
 import { OnboardingAiController } from './ai.controller';
-import { parseMenu, readPhoto } from './ai';
+import { extractMenu, parseMenu, readPhoto } from './ai';
 import { readiness } from './readiness.controller';
 
 jest.mock('../../platform/ai-settings.controller', () => ({
@@ -16,7 +16,11 @@ jest.mock('../../platform/ai-settings.controller', () => ({
     { feature: 'guide', id: 'gpt-4.1-mini', credits: 1 },
     { feature: 'extract', id: 'gpt-4.1-mini', credits: 4 },
     { feature: 'extract', id: 'gpt-4.1', credits: 10 },
-    { feature: 'style', id: 'gpt-image-1.5:medium', credits: 24 },
+    { feature: 'style', id: 'gpt-image-1.5:medium', credits: 24, provider: 'openai' },
+    ...['guide', 'extract'].flatMap(feature => [
+      { feature, provider: 'claude', id: 'claude-sonnet-4-6', credits: 6 },
+      { feature, provider: 'gemini', id: 'gemini-2.5-flash', credits: 6 },
+    ]),
   ],
 }));
 jest.mock('../../ai/setup-wallet', () => ({
@@ -180,6 +184,68 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     });
     expect(options.body).not.toContain(id);
     expect(options.body).not.toContain('mock-secret');
+  });
+
+  it.each([
+    ['claude', 'claude-sonnet-4-6', 'x-api-key', 'https://api.anthropic.com/v1/messages'],
+    ['gemini', 'gemini-2.5-flash', 'x-goog-api-key', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'],
+  ] as const)('%s menü ve rehber isteklerini doğru sağlayıcıyla sınırlar', async (provider, model, header, endpoint) => {
+    const response = (name: string, data: object) => Response.json(provider === 'claude'
+      ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', name, input: data }] }
+      : { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(data) }] } }] });
+    const dto = { ...input, expectedCredits: 6, model };
+    mock.mockResolvedValueOnce(response('menu', { items: [product], warnings: [] }));
+    await expect(api.extract(access, id, await validate(dto))).resolves.toEqual({ items: [product], warnings: [] });
+    expect(platformAiKey).toHaveBeenCalledWith(expect.anything(), id, provider);
+    const [url, options] = mock.mock.calls[0];
+    expect(url).toBe(endpoint);
+    expect(options.headers[header]).toBe('mock-secret');
+    expect(options.headers.Authorization).toBeUndefined();
+    expect(options.redirect).toBe('error');
+    expect(options.body).toContain(png.split(',')[1]);
+    expect(options.body).not.toContain('data:image');
+    const payload = JSON.parse(options.body);
+    if (provider === 'claude') {
+      expect(payload.tool_choice).toEqual({ type: 'tool', name: 'menu', disable_parallel_tool_use: true });
+      expect(payload.model).toBe(model);
+    } else expect(payload.generationConfig.responseMimeType).toBe('application/json');
+
+    jest.mocked(readiness).mockResolvedValue(snapshot);
+    mock.mockResolvedValueOnce(response('branch_guide', { steps: ['caller'] }));
+    const ask = { ...guide, model, expectedCredits: 6, question: 'Arayan kimliği?' };
+    await expect(api.guide(access, id, await validate(ask, 'guide'))).resolves.toMatchObject({ steps: ['caller'] });
+    expect(mock.mock.calls[1][0]).toBe(endpoint);
+    expect(mock.mock.calls[1][1].body).not.toContain('kişisel bilgi');
+    for (const [, opts] of mock.mock.calls) {
+      for (const secret of ['Özel başlık', 'mock-secret', 'şube adı', id]) expect(opts.body).not.toContain(secret);
+    }
+    mock.mockResolvedValueOnce(response('menu', { items: [{ ...product, price: -1 }], warnings: [] }));
+    await expect(api.extract(access, id, dto)).rejects.toMatchObject({ status: 502 });
+    expect(finishSetup).toHaveBeenLastCalledWith(expect.anything(), access, dto.requestId, false, notifications);
+  });
+
+  it('bozuk sağlayıcı yanıtında başka bir modele yönlendirmez veya hata içeriği göstermez', async () => {
+    for (const body of [
+      { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{}' }] } }] },
+      { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'mock-secret' }] } }] },
+      { candidates: [{ finishReason: 'STOP', content: { parts: [{ functionCall: {} }] } }] },
+    ]) {
+      mock.mockResolvedValueOnce(Response.json(body));
+      await expect(extractMenu('key', 'text', [], 'gemini-2.5-flash', 'gemini')).rejects.toMatchObject({ status: 502 });
+    }
+    mock.mockResolvedValueOnce(Response.json({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'unexpected', input: {} }] }));
+    await expect(extractMenu('key', 'text', [], 'claude-sonnet-4-6', 'claude')).rejects.toMatchObject({ status: 502 });
+    mock.mockResolvedValueOnce(new Response('mock-secret', { status: 429 }));
+    await expect(extractMenu('key', 'text', [], 'gemini-2.5-flash', 'gemini')).rejects.toMatchObject({ status: 503 });
+    expect(mock).toHaveBeenCalledTimes(5);
+  });
+
+  it('sağlayıcı veya model uyumsuzluğunda ve dış görsel adresinde ağ isteği başlatmaz', async () => {
+    for (const model of ['gemini-2.5-flash?key=oops', 'gemini-../models', 'gpt-4.1', 'claude-sonnet-4-6']) {
+      await expect(extractMenu('key', 'text', [], model, 'gemini')).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(extractMenu('key', '', ['https://example.invalid'], 'claude-sonnet-4-6', 'claude')).rejects.toMatchObject({ status: 400 });
+    expect(mock).not.toHaveBeenCalled();
   });
 
   it('fiyatı tahmin etmez, eksik veya bozuk model yanıtlarını reddeder', () => {

@@ -11,6 +11,15 @@ import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 
 export const PLATFORM_ACTIONS = {
+  'channels.profiles': 'Gönderim profilleri görüntülendi',
+  'channels.snapshot': 'Gönderim profili kaydedildi',
+  'channels.activate': 'Gönderim profili etkinleştirildi',
+  'channels.remove': 'Gönderim profili silindi',
+  'market.studio.view': 'Ürün dosyaları görüntülendi',
+  'market.studio.save': 'Ürün taslağı kaydedildi',
+  'market.studio.test': 'Ürün dosyaları sınandı',
+  'market.studio.publish': 'Ürün dosya sürümü onaylandı',
+  'market.studio.restore': 'Geçmiş sürümden taslak oluşturuldu',
   'settings.viewed': 'Platform çalışma ayarları görüntülendi',
   'settings.updated': 'Platform çalışma ayarları değiştirildi',
   'support.mail_viewed': 'Destek postası ayarları görüntülendi',

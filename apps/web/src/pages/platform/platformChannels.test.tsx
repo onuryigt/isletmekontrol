@@ -94,7 +94,7 @@ describe('iletişim kanalları', () => {
     expect(api.find('POST', '/platform/channels/sms/test')).toHaveLength(0);
     await userEvent.click(dialog.getByText('Onayla ve gönder'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(api.find('POST', '/platform/channels/sms/test').map((r) => r.body)).toEqual([{ to: '905551002030' }]);
+    expect(api.find('POST', '/platform/channels/sms/test').map((r) => r.body)).toEqual([{ to: '905551002030', revision: 4 }]);
   });
 
   it('okunamayan SMS ayarını kapalı açar ve doğrulama sınırını yeni anahtarla birlikte kaydeder', async () => {
@@ -133,4 +133,93 @@ describe('iletişim kanalları', () => {
     expect(reopened.getByLabelText('Değişiklik nedeni')).toHaveValue('');
     expect(api.find('PUT', '/platform/channels/mail')).toHaveLength(0);
   });
+
+  it('SMTP taslağı onayla test edilir, gönderici değişmeden parola onayda görünmez', async () => {
+    const api = renderChannels({ 'POST /platform/channels/mail/test': { ok: true },
+      'PUT /platform/channels/mail': { ...mail, driver: 'smtp', smtpHost: 'smtp.firma.com', smtpPort: 465, revision: 5 } });
+    const dialog = await open('E-posta');
+    const set = (name: string, value: string) => fireEvent.change(dialog.getByLabelText(name), { target: { value } });
+    set('Sağlayıcı', 'smtp');
+    set('SMTP sunucusu', '127.0.0.1');
+    set('Bağlantı noktası ve güvenlik', '465');
+    set('SMTP kullanıcı adı', 'posta@firma.com');
+    set('SMTP parolası', 'sifre1');
+    expect(dialog.getByText('Kaydetmeden test et')).toBeDisabled();
+    set('SMTP sunucusu', 'smtp.firma.com');
+    expect(dialog.getByLabelText('SMTP parolası')).toHaveValue('');
+    set('SMTP parolası', 'sifre2');
+    await userEvent.click(dialog.getByText('Kaydetmeden test et'));
+    set('Alıcı e-postası', 'test@firma.com');
+    await userEvent.click(dialog.getByText('Gözden geçir'));
+    expect(dialog.getByText(/ücret alabilir/)).toBeVisible();
+    expect(dialog.queryByText(/sifre2/)).toBeNull();
+    expect(api.find('POST', '/platform/channels/mail/test')).toHaveLength(0);
+    await userEvent.click(dialog.getByText('Onayla ve gönder'));
+    expect(await dialog.findByText(/Ayarlar henüz kaydedilmedi/)).toBeVisible();
+    const body = { revision: 4, driver: 'smtp', smtpHost: 'smtp.firma.com', smtpPort: 465, user: 'posta@firma.com',
+      from: mail.from, replyTo: '', secret: 'sifre2', notifications: false };
+    expect(api.find('POST', '/platform/channels/mail/test')[0].body).toEqual({
+      to: 'test@firma.com', revision: 4, draft: { ...body, reason: 'Taslak testi' },
+    });
+    expect(api.find('PUT', '/platform/channels/mail')).toHaveLength(0);
+    set('Değişiklik nedeni', 'Kurumsal e-posta');
+    await userEvent.click(dialog.getByText('Gözden geçir'));
+    expect(dialog.queryByText(/sifre2/)).toBeNull();
+    await userEvent.click(dialog.getByText('Onayla ve kaydet'));
+    await screen.findByText('E-posta ayarları kaydedildi.');
+    expect(api.find('PUT', '/platform/channels/mail')[0].body).toEqual({ ...body, reason: 'Kurumsal e-posta' });
+  });
+
+  it('HTTPS SMS yolunu, başlık ve yanıt eşleşmesini denetler, Basic dışında eski kullanıcı bilgisini temizler', async () => {
+    const api = renderChannels({ 'PUT /platform/channels/sms': { ...sms, user: '', driver: 'http_sms', revision: 5 } });
+    const dialog = await open('SMS');
+    const set = (name: string, value: string) => fireEvent.change(dialog.getByLabelText(name), { target: { value } });
+    set('Sağlayıcı', 'http_sms');
+    set('Değişiklik nedeni', 'SMS altyapısı');
+    set('Kimlik doğrulama', 'basic');
+    set('API kullanıcı adı', 'testuser');
+    set('API parolası', 'test-password');
+    set('Kimlik doğrulama', 'api-key');
+    expect(dialog.queryByLabelText('API kullanıcı adı')).toBeNull();
+    expect(dialog.getByLabelText('API anahtarı')).toHaveValue('');
+    for (const url of ['http://sms.firma.com', 'https://localhost', 'https://sms.firma.com?token=test', 'https://x:pwd@sms.firma.com']) {
+      set('HTTPS adresi', url);
+      set('API anahtarı', 'secret');
+      expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    }
+    set('HTTPS adresi', 'https://sms.firma.com/send');
+    set('API anahtarı', 'secret');
+    set('Numara biçimi', '+');
+    set('Mesaj alanı', 'to');
+    expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    set('Mesaj alanı', 'body');
+    set('Yanıttaki durum alanı', 'status');
+    set('Başarı değeri', 'accepted');
+    await userEvent.click(dialog.getByText('Gözden geçir'));
+    expect(dialog.queryByText(/secret/)).toBeNull();
+    await userEvent.click(dialog.getByText('Onayla ve kaydet'));
+    await screen.findByText('SMS ayarları kaydedildi.');
+    expect(api.find('PUT', '/platform/channels/sms')[0].body).toEqual({
+      revision: 4, driver: 'http_sms', endpoint: 'https://sms.firma.com/send', auth: 'api-key', user: '', secret: 'secret',
+      from: 'FIRMA', toField: 'to', textField: 'body', fromField: 'from', successField: 'status', successValue: 'accepted',
+      numberFormat: '+', dailyLimit: 500, notifications: false, replyTo: '', reason: 'SMS altyapısı',
+    });
+  });
+});
+
+it('kayıtlı sunucuya geçişte onay, gerekçe ve geçerli kanal sürümü gerekir', async ()=>{
+  const path='/platform/channel-profiles/mail';
+  const profile={id:'c89f2b76-79d8-4574-893f-ef8320bc9486',name:'Yedek posta',driver:'smtp',from:'a@example.org',createdAt:'2026-12-10T13:00:00Z'};
+  const action=path+'/'+profile.id+'/activate';
+  const api=renderChannels({['GET '+path]:{items:[profile]},['POST '+action]:{...mail,revision:5}});
+  fireEvent.click(await screen.findByRole('button',{name:'E-posta bağlantı profilleri'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Etkinleştir'}));
+  const confirm=screen.getByRole('button',{name:'Geçişi onayla'});
+  expect(confirm).toBeDisabled();
+  expect(api.find('POST',action)).toHaveLength(0);
+  const reason='Yedek posta sunucusuna geçiş';
+  fireEvent.change(screen.getByLabelText('İşlem gerekçesi'),{target:{value:reason}});
+  fireEvent.click(confirm);
+  await screen.findByText(/Profil etkinleştirildi/);
+  expect(api.find('POST',action)[0].body).toEqual({revision:4,reason});
 });
