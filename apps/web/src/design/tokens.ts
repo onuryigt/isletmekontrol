@@ -166,3 +166,6 @@ export const customerDisplayColors = {
   header: 'linear-gradient(#000d, #0009 65%, transparent)',
   caption: 'linear-gradient(transparent, #000b 40%, #000e)',
 } as const;
+
+/** Fotoğraf üzerindeki beyaz menü ve başlık için koyu örtü. */
+export const storefrontShade = 'linear-gradient(180deg,rgba(7,12,9,.60),rgba(7,12,9,.20) 54%,transparent)';

@@ -29,7 +29,7 @@ import { usePageMeta } from '../../lib/pageMeta';
 import { AUDIENCES, faq, FEATURES, type FaqItem, type FeatureIcon, STEPS } from './content';
 import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
 import { RegisterSample } from './RegisterSample';
-import { brandColors } from '../../design/tokens';
+import { brandColors, darkTokens, storefrontShade } from '../../design/tokens';
 import { Section, SiteLayout } from './SiteLayout';
 
 const ICONS: Record<FeatureIcon, ReactElement> = {
@@ -156,7 +156,7 @@ function Hero({ p }: { p: Plans | undefined }) {
         '&::before': {
           content: '""', position: 'absolute', inset: 0, bottom: { xs: 95, sm: 78 }, zIndex: -1,
           borderRadius: { xs: '20px', md: '32px' }, backgroundColor: brandColors.graphite,
-          backgroundImage: 'linear-gradient(180deg,rgba(7,12,9,.60),rgba(7,12,9,.20) 54%,transparent),url(/kafe.webp)',
+          backgroundImage: storefrontShade + ', url(/kafe.webp)',
           backgroundSize: 'cover', backgroundPosition: { xs: '78% bottom', md: 'center bottom' },
         },
       }}>
@@ -184,7 +184,7 @@ function Hero({ p }: { p: Plans | undefined }) {
         <Typography variant="body2" sx={{ mt: 1.5, color: 'white' }}>{trialLine(p)}</Typography>
         <Box sx={{
           maxWidth: 830, mx: 'auto', mt: { xs: 4, md: 6 }, p: { xs: '5px', sm: '12px' },
-          bgcolor: '#090a09', borderRadius: { xs: '28px', sm: '36px' }, border: '2px solid #626460',
+          bgcolor: 'common.black', borderRadius: { xs: '28px', sm: '36px' }, border: '2px solid ' + darkTokens.line2,
           boxShadow: '0 22px 42px -15px rgba(0,0,0,.36)',
         }}>
           <RegisterSample />
