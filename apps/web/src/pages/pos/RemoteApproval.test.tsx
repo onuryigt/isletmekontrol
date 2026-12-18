@@ -254,7 +254,14 @@ describe('Garson telefonu ve yönetici onayı', () => {
 
   it('yinelenen canlı karar ve adisyon olayı yalnız birer kez okunur', async () => {
     let controller!: ReadableStreamDefaultController<Uint8Array>;
-    const api = mount({}, new ReadableStream<Uint8Array>({ start(c) { controller = c; } }));
+    const api = mount({}, new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c;
+        // Sunucu bağlantıyı hello ile açar. Aksi halde iki saniyelik bağlantı
+        // yoklaması da yinelenen olayların istek sayısına karışır.
+        c.enqueue(new TextEncoder().encode('event: hello\ndata: {}\n\n'));
+      },
+    }));
     await order();
     const count = api.find('GET', '/pos/terminal/approvals').length;
     const push = (event: string, data: object) => controller.enqueue(new TextEncoder().encode('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'));

@@ -162,7 +162,9 @@ describe('abonelik e-postaları ve fatura', () => {
 
   it('denemenin bitmesine 3 gün kala hatırlatır, deneme bitince salt okunur olduğunu söyler', async () => {
     const u = await signup(app);
-    await db.query(`UPDATE accounts SET trial_ends_at = now() + interval '2 days' WHERE id = $1`, [u.accountId]);
+    // Tam 48 saat sınırını sabit saatli notices.spec.ts sınar. PostgreSQL ve
+    // uygulama saatleri arasındaki milisaniye farkı burada günü değiştirmesin.
+    await db.query(`UPDATE accounts SET trial_ends_at = now() + interval '47 hours' WHERE id = $1`, [u.accountId]);
     await notices.runAll();
     await notices.runAll();
     let m = mailsTo(u.email);
