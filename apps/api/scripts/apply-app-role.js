@@ -92,7 +92,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION release_note_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_accounts(text, text, timestamp, int, int) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_payments(text, int, int), platform_invoices(text, int, int), platform_failed_notices(text, int, int) TO ${r}`,
-      `GRANT EXECUTE ON FUNCTION pos_rollout_for_account(), platform_pos_reports(), platform_pos_pilots_valid(uuid[]) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION pos_rollout_for_account(), platform_pos_reports(), platform_pos_readiness(integer), platform_pos_pilots_valid(uuid[]) TO ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_pos_rollout" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_overview(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION support_access_owner(), support_access_resolve(text), support_access_consume(text), support_access_sessions(boolean) TO ${r}`,

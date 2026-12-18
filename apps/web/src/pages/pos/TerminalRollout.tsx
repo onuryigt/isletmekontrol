@@ -14,8 +14,9 @@ const Scope = createContext<Release | null>(null);
 
 function enabledRelease(data: unknown): Release | null {
   const row = data as (Release & { enabled: boolean }) | null;
-  if (row?.enabled !== true || !Number.isSafeInteger(row.revision) || row.revision < 0 || !row.flags) return null;
+  if (row?.enabled !== true || !Number.isSafeInteger(row.revision) || row.revision < 0 || row.revision > 2147483647 || !row.flags) return null;
   if (row.targetVersion !== null && (typeof row.targetVersion !== 'string' || !versionPattern.test(row.targetVersion))) return null;
+  if ([row.flags.setupHints, row.flags.queueStatus, row.flags.releaseBanner].some(flag => typeof flag !== 'boolean')) return null;
   return {
     revision: row.revision, targetVersion: row.targetVersion,
     flags: {
@@ -38,14 +39,20 @@ export function TerminalRollout({ terminalId, token, fetchImpl, children }: Prop
   const off = useOffline();
   const health = off.conflicts.length || off.prints.some(p => p.status === 'failed') ? 'error' : 'ok';
   const paused = off.offline || off.conn.testMode || !off.conn.browserOnline;
-  const [current, setCurrent] = useState<{ id: string; release: Release } | null>(null);
-  const last = useRef<{ id: string; health: string; at: number } | null>(null);
+  const [current, setCurrent] = useState<{ id: string; token: string; release: Release } | null>(null);
+  const release = current && current.id === terminalId && current.token === token ? current.release : null;
+  const last = useRef<{ id: string; token: string; health: string; at: number } | null>(null);
+  // Acknowledge only after React committed a valid enabled policy for this pairing.
+  const applied = useRef<number | undefined>(undefined);
+  useEffect(() => { applied.current = release?.revision; }, [release]);
   useEffect(() => {
     if (import.meta.env.VITE_POS_DEMO === '1' || !terminalId || !token) {
       last.current = null;
       setCurrent(null);
       return;
     }
+    let priorRevision = applied.current;
+    setCurrent(prev => health === 'ok' && prev?.id === terminalId && prev?.token === token ? prev : null);
     if (paused) return;
     let stopped = false;
     let timer: number;
@@ -55,22 +62,24 @@ export function TerminalRollout({ terminalId, token, fetchImpl, children }: Prop
       clearTimeout(timer);
       if (document.hidden) return;
       const prev = last.current;
-      const due = prev && prev.id === terminalId && prev.health === health ? prev.at + interval - Date.now() : 0;
+      const due = prev && prev.id === terminalId && prev.token === token && prev.health === health ? prev.at + interval - Date.now() : 0;
       timer = window.setTimeout(() => void report(terminalId, token), Math.max(0, Math.min(interval, due)));
     };
     async function report(id: string, key: string) {
       if (stopped || document.hidden) return;
-      last.current = { id, health, at: Date.now() };
+      last.current = { id, token: key, health, at: Date.now() };
+      const appliedRevision = health === 'error' ? priorRevision : applied.current;
+      priorRevision = undefined;
       request = new AbortController();
       const timeout = window.setTimeout(() => request?.abort(), 12_000);
       try {
         const response = await (fetchImpl ?? fetch)(API_BASE + '/pos/terminal/rollout', {
           method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
           credentials: 'omit', cache: 'no-store', redirect: 'error', signal: request.signal,
-          body: JSON.stringify({ version: terminalBuild, health }),
+          body: JSON.stringify({ version: terminalBuild, health, appliedRevision }),
         });
-        const release = response.ok ? enabledRelease(await response.json()) : null;
-        if (!stopped) setCurrent(release ? { id, release } : null);
+        const release = response.ok && health === 'ok' ? enabledRelease(await response.json()) : null;
+        if (!stopped) setCurrent(release ? { id, token: key, release } : null);
       } catch {
         if (!stopped) setCurrent(null);
       } finally {
@@ -89,7 +98,7 @@ export function TerminalRollout({ terminalId, token, fetchImpl, children }: Prop
     };
   }, [terminalId, token, health, paused, fetchImpl]);
 
-  return <Scope.Provider value={token && current && current.id === terminalId ? current.release : null}>{children}</Scope.Provider>;
+  return <Scope.Provider value={health === 'ok' && release ? release : null}>{children}</Scope.Provider>;
 }
 
 export function RolloutHints() {
@@ -110,14 +119,12 @@ export function QueueReminder() {
   const off = useOfflineOptional();
   const { t } = useLanguage();
   if (!off || !release?.flags.queueStatus) return null;
-  const failed = off.prints.filter(p => p.status === 'failed').length;
-  if (!off.pending && !failed && !off.kitchen.length) return null;
+  if (!off.pending && !off.kitchen.length) return null;
   const description = [
     off.pending && t('Bekleyen işlem', 'Pending operations') + ' ' + off.pending,
-    failed && t('Yazıcı hatası', 'Print failures') + ' ' + failed,
     off.kitchen.length && t('Mutfağa gönderilecek', 'Awaiting kitchen') + ' ' + off.kitchen.length,
   ].filter(Boolean).join(' · ');
-  return <Button aria-haspopup="dialog" onClick={off.openPanel} color={failed || off.conflicts.length ? 'error' : 'warning'}
+  return <Button aria-haspopup="dialog" onClick={off.openPanel} color="warning"
     variant="outlined" sx={{ minHeight: 44, gridColumn: '1 / -1', whiteSpace: 'normal' }}>
     {description} · {t('Kontrol et', 'Review')}
   </Button>;

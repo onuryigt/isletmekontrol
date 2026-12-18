@@ -7150,6 +7150,7 @@ model HrScoreSettings {
 model PosTerminal {
   releaseVersion String?   @map("release_version") @db.VarChar(40)
   releaseHealth  String?   @map("release_health")
+  releaseAppliedRevision Int? @map("release_applied_revision")
   releaseSeenAt  DateTime? @map("release_seen_at")
   id               String    @id @default(uuid()) @db.Uuid
   accountId        String    @map("account_id") @db.Uuid

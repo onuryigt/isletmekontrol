@@ -33,7 +33,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('cihaz kimliğiyle yalnız sürüm ve sağlık gönderir, kuyruk düğmesini açar ve geri almayı uygular', async () => {
+it('uyguladığı revizyonu sonraki bildirimde doğrular, kuyruk düğmesini açar ve geri almayı uygular', async () => {
   const fetchImpl = vi.fn().mockResolvedValueOnce(response(release)).mockResolvedValue(response({ ...release, enabled: false }));
   render(renderApp(fetchImpl));
   await tick();
@@ -51,6 +51,9 @@ it('cihaz kimliğiyle yalnız sürüm ve sağlık gönderir, kuyruk düğmesini 
   expect(fetchImpl).toHaveBeenCalledTimes(1);
   await tick(1);
   expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ version: terminalBuild, health: 'ok', appliedRevision: 3 });
+  await tick(300000);
+  expect(JSON.parse(fetchImpl.mock.calls[2][1].body)).not.toHaveProperty('appliedRevision');
   expect(screen.queryByRole('button')).toBeNull();
   expect(screen.queryByText(/Planlanan sürüm/)).toBeNull();
   expect(screen.getByText('Masalar')).toBeVisible();
@@ -88,7 +91,8 @@ it('yazıcı hatasını dönem beklemeden bildirir, yanıt hatasında satış ve
   view.rerender(renderApp(fetchImpl));
   await tick();
   expect(JSON.parse(fetchImpl.mock.calls[1][1].body).health).toBe('error');
-  expect(screen.getByText(/Yazıcı hatası 1/)).toBeVisible();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByText(/Vardiya başında/)).toBeNull();
   view.rerender(renderApp(fetchImpl, null));
   expect(screen.queryByRole('button')).toBeNull();
 });
@@ -109,7 +113,7 @@ it('önceki cihazın geç yanıtını ve biçimsiz hedef sürümünü yoksayar',
 
 it('arka planda bekler, görünür olduğunda bir kez bildirir ve sadece açık özellikleri uygular', async () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-  const fetchImpl = vi.fn().mockResolvedValue(response({ ...release, flags: { setupHints: true, queueStatus: 'true', releaseBanner: false } }));
+  const fetchImpl = vi.fn().mockResolvedValue(response({ ...release, flags: { setupHints: true, queueStatus: false, releaseBanner: false } }));
   render(renderApp(fetchImpl));
   await tick(600000);
   expect(fetchImpl).not.toHaveBeenCalled();
@@ -122,4 +126,49 @@ it('arka planda bekler, görünür olduğunda bir kez bildirir ve sadece açık 
   expect(screen.getByText(/Vardiya başında/)).toBeVisible();
   expect(screen.queryByRole('button')).toBeNull();
   expect(screen.queryByText(/Planlanan sürüm/)).toBeNull();
+});
+
+it('hata sırasında seçenekleri kapatır ve düzelince yeni yanıtı bekler', async () => {
+  const fetchImpl = vi.fn().mockResolvedValueOnce(response(release)).mockResolvedValue(response({ ...release, revision: 4 }));
+  const view = render(renderApp(fetchImpl));
+  await tick();
+  expect(screen.getByText(/Vardiya başında/)).toBeVisible();
+  off.prints = [{ status: 'failed' }];
+  view.rerender(renderApp(fetchImpl));
+  expect(screen.queryByText(/Vardiya başında/)).toBeNull();
+  await tick();
+  expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ version: terminalBuild, health: 'error', appliedRevision: 3 });
+  await tick(300000);
+  expect(JSON.parse(fetchImpl.mock.calls[2][1].body)).toEqual({ version: terminalBuild, health: 'error' });
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByText('Masalar')).toBeVisible();
+  off.prints = [];
+  view.rerender(renderApp(fetchImpl));
+  expect(screen.queryByText(/Vardiya başında/)).toBeNull();
+  await tick();
+  expect(JSON.parse(fetchImpl.mock.calls[3][1].body)).toEqual({ version: terminalBuild, health: 'ok' });
+  expect(screen.getByText(/Vardiya başında/)).toBeVisible();
+  await tick(300000);
+  expect(JSON.parse(fetchImpl.mock.calls[4][1].body).appliedRevision).toBe(4);
+});
+
+it('eşleme değişirse, yanıt biçimsizse veya bağlantı koparsa eski revizyonu onaylamaz', async () => {
+  const fetchImpl = vi.fn().mockResolvedValueOnce(response(release))
+    .mockResolvedValueOnce(response({ ...release, flags: { ...flags, queueStatus: 'true' } }))
+    .mockResolvedValueOnce(response(release)).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(response(release));
+  const view = render(renderApp(fetchImpl));
+  await tick();
+  view.rerender(renderApp(fetchImpl, 'ipt-replaced'));
+  expect(screen.queryByText(/Vardiya başında/)).toBeNull();
+  await tick();
+  expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).not.toHaveProperty('appliedRevision');
+  expect(screen.queryByText(/Vardiya başında/)).toBeNull();
+  await tick(300000);
+  expect(JSON.parse(fetchImpl.mock.calls[2][1].body)).not.toHaveProperty('appliedRevision');
+  await tick(300000);
+  expect(JSON.parse(fetchImpl.mock.calls[3][1].body).appliedRevision).toBe(3);
+  expect(screen.queryByText(/Vardiya başında/)).toBeNull();
+  await tick(300000);
+  expect(JSON.parse(fetchImpl.mock.calls[4][1].body)).not.toHaveProperty('appliedRevision');
+  expect(screen.getByText(/Vardiya başında/)).toBeVisible();
 });

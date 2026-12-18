@@ -84,6 +84,45 @@ describe('Kasa güncellemeleri',()=>{
     await waitFor(()=>expect(api.find('PUT',apiPath)).toHaveLength(1));
     expect(api.find('PUT',apiPath)[0].body).toEqual({...policy,flags:{...policy.flags,queueStatus:true}});
   });
+  it('güncel pilot onayı yokken kapsamı kilitler, yenilendikten sonra yalnızca sınanan ayarı genişletir',async()=>{
+    const actor=userEvent.setup();
+    let ready=false;
+    const {api}=show('ADMIN',{['GET '+apiPath]:()=>({...state,readiness:{ready,pilotsReady:Number(ready),pilotsTotal:1,errors:0}})});
+    await actor.click(await screen.findByText('Dağıtımı düzenle'));
+    expect(screen.getByText(/Sağlıklı pilot hesaplar 0\/1/)).toBeVisible();
+    const stages=()=>screen.getByRole('combobox',{name:'Dağıtım aşaması'});
+    const next=()=>screen.getByRole('option',{name:/%10/});
+    await actor.click(stages());
+    expect(next()).toHaveAttribute('aria-disabled','true');
+    await actor.keyboard('{Escape}');
+    ready=true;
+    await actor.click(screen.getByText('Yenile'));
+    await screen.findByText('Kapsam genişletilebilir');
+    await actor.click(screen.getByLabelText('Kuyruk durumu'));
+    await actor.click(stages());
+    expect(next()).toHaveAttribute('aria-disabled','true');
+    await actor.keyboard('{Escape}');
+    await actor.click(screen.getByLabelText('Kuyruk durumu'));
+    await actor.click(stages());
+    await actor.click(next());
+    expect(screen.getByLabelText('Kuyruk durumu')).toBeDisabled();
+    expect(screen.getByLabelText('Hedef sürüm')).toBeDisabled();
+    expect(screen.queryByLabelText('Hesap veya işletme adı')).toBeNull();
+    await actor.click(screen.getByText('Değişiklikleri incele'));
+    await actor.click(within(await screen.findByRole('dialog')).getByText('Ayarı kaydet'));
+    await waitFor(()=>expect(api.find('PUT',apiPath)[0].body).toEqual({...policy,stage:'10'}));
+  });
+  it('kapsamdaki hata tüm hesaplara geçişi engeller, duraklatma açık kalır',async()=>{
+    const actor=userEvent.setup();
+    show('ADMIN',{['GET '+apiPath]:{...state,stage:'10',readiness:{ready:false,pilotsReady:1,pilotsTotal:1,errors:1}}});
+    await actor.click(await screen.findByText('Dağıtımı düzenle'));
+    expect(screen.getByText(/Kapsamdaki hatalı cihazlar 1/)).toBeVisible();
+    expect(screen.getByText('Dağıtımı duraklat')).toBeEnabled();
+    await actor.click(screen.getByRole('combobox',{name:'Dağıtım aşaması'}));
+    expect(screen.getByRole('option',{name:'Tüm hesaplar'})).toHaveAttribute('aria-disabled','true');
+    await actor.click(screen.getByRole('option',{name:'Pilot hesaplar'}));
+    expect(screen.getByLabelText('Hedef sürüm')).toBeEnabled();
+  });
   it('eşzamanlı değişiklikte yeni ayarın üzerine yazmaz',async()=>{
     const actor=userEvent.setup();
     let revision=3;

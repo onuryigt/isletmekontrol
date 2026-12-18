@@ -31,7 +31,8 @@ type Policy = {
   targetVersion: string;
 };
 type Counts = { total: number; recent: number; errors: number };
-type State = Policy & { updatedAt: string | null; summary: Counts; versions: (Counts & {version:string})[] };
+type Readiness = { ready: boolean; pilotsReady: number; pilotsTotal: number; errors: number };
+type State = Policy & { readiness?: Readiness; updatedAt: string | null; summary: Counts; versions: (Counts & {version:string})[] };
 type Terminal = { terminalId: string; accountId: string; branchId: string; version: string;
   health: 'ok' | 'error'; lastSeenAt: string; enabled: boolean };
 type Fleet = { items: Terminal[]; total: number; page: number; pageSize: number };
@@ -98,15 +99,25 @@ function PolicyEditor({state, admin}: {state: State; admin: boolean}) {
     },
     onError: async error => {
       confirm(null);
-      if (error instanceof ApiError && error.status === 409)
+      if (error instanceof ApiError && (error.status === 409 || error.status === 400))
         await cache.invalidateQueries({ queryKey: ['platform','pos-rollout'] });
     },
   });
   const busy = save.isPending;
+  const { readiness } = state;
+  const locked = draft?.stage === '10' || draft?.stage === '100';
+  const settingsChanged = draft && (draft.targetVersion !== state.targetVersion ||
+    flagKeys.some(k => draft.flags[k] !== state.flags[k]) ||
+    draft.pilotAccountIds.length !== state.pilotAccountIds.length ||
+    draft.pilotAccountIds.some(id => !state.pilotAccountIds.includes(id)));
+  function blocked(stage: Stage) {
+    const step = stages.indexOf(stage) - stages.indexOf(state.stage);
+    return step > 1 || (step > 0 && stage !== 'pilot' && (!readiness?.ready || !!settingsChanged));
+  }
   const invalid = draft && (
     !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$/.test(draft.targetVersion) ? 'Sürümü Latin harfi veya rakamla başlatın. En fazla 40 karakter kullanın. Nokta, alt çizgi ve tire eklenebilir.'
     : draft.stage === 'pilot' && !draft.pilotAccountIds.length ? 'Pilot aşaması için bir hesap seçin.'
-    : draft.targetVersion !== state.targetVersion && (draft.stage === '100' || draft.stage === '10') ? 'Yeni hedef sürümü önce pilot veya duraklatılmış aşamada kaydedin.'
+    : blocked(draft.stage) ? 'Kapsamı genişletmek için güncel raporları kontrol edin.'
     : null
   );
   function change(patch: Partial<Policy>) {
@@ -121,9 +132,21 @@ function PolicyEditor({state, admin}: {state: State; admin: boolean}) {
       <Box sx={{overflowWrap:'anywhere'}}>
         <Typography fontWeight={600}>Hedef {state.targetVersion} · {state.pilotAccountIds.length} pilot hesap</Typography>
         <Typography>{describe(state)}</Typography>
+        {!!state.pilotAccountIds.length && <details>
+          <summary>Pilot hesapları göster</summary>
+          <Stack>{state.pilotAccountIds.map(id => <Link key={id} to={'/yonetim/hesaplar/'+id}>{id}</Link>)}</Stack>
+        </details>}
         <Typography variant="body2" color="text.secondary">Kayıt {state.revision}{state.updatedAt && ' · '+fmtDateTime(state.updatedAt)}</Typography>
       </Box>
       <Typography variant="body2">Bu ayar, destekleyen kasalarda seçilen özelliklerin görünürlüğünü değiştirir. Hedef sürüm bilgi amaçlıdır. Uygulama kurulmaz, oturum kapanmaz. Çevrimdışı cihazlar değişikliği yeniden bağlanınca alır.</Typography>
+      {(state.stage === 'pilot' || state.stage === '10') && (
+        <Alert severity={readiness?.ready ? 'success' : 'warning'}>
+          <Typography fontWeight={600}>{readiness?.ready ? 'Kapsam genişletilebilir' : 'Kapsam genişletilemiyor'}</Typography>
+          {readiness && <Typography variant="body2">Sağlıklı pilot hesaplar {readiness.pilotsReady}/{readiness.pilotsTotal} · Kapsamdaki hatalı cihazlar {readiness.errors}</Typography>}
+          Son 15 dakikada her pilot hesaptan en az bir kasa güncel ayarı uygulayıp sağlıklı çalıştığını bildirmeli. Kapsamda güncel hata kalmamalı.
+          {!readiness?.ready && ' Son durumu görmek için Yenile’ye basın.'}
+        </Alert>
+      )}
       {!admin ? <Typography variant="body2">Destek hesabı yalnızca görüntüleyebilir.</Typography> : <>
         <ErrorAlert error={save.error} />
         {save.isSuccess && !draft && <Alert severity="success">Dağıtım ayarı kaydedildi. Cihazlardan yeni rapor bekleniyor.</Alert>}
@@ -136,16 +159,19 @@ function PolicyEditor({state, admin}: {state: State; admin: boolean}) {
         </Stack>
         {draft && <>
           {conflict && <Alert severity="warning">Başka bir yönetici ayarı değiştirdi. Taslağı kapatıp güncel ayarı yeniden açın.</Alert>}
-          <TextField label="Hedef sürüm" helperText="Sürüm duyurusu açıksa hedef sürüm, farklı bir sürüm kullanan kasalara gösterilir." value={draft.targetVersion} disabled={busy}
+          <TextField label="Hedef sürüm" helperText="Sürüm duyurusu açıksa hedef sürüm, farklı bir sürüm kullanan kasalara gösterilir." value={draft.targetVersion} disabled={busy || locked}
             onChange={e => change({targetVersion:e.target.value})} inputProps={{maxLength:40}} />
           <TextField select label="Dağıtım aşaması" value={draft.stage} disabled={busy}
             onChange={e => change({stage:e.target.value as Stage})}>
-            {stages.map((v,i) => <MenuItem key={v} value={v} disabled={i > stages.indexOf(state.stage)+1}>{labels[v]}</MenuItem>)}
+            {stages.map(v => <MenuItem key={v} value={v} disabled={blocked(v)}>{labels[v]}</MenuItem>)}
           </TextField>
           <Typography variant="body2">Önce pilot hesaplarda kontrol edin. Sonra %10 ve tüm hesaplar adımlarını ayrı ayrı onaylayın.</Typography>
-          <AccountPicker ids={draft.pilotAccountIds} change={ids => change({pilotAccountIds:ids})} />
+          {locked ? <Typography variant="body2">Hedefi, pilotları veya özellikleri değiştirmek için pilot aşamasına dönün veya dağıtımı duraklatın.</Typography> : <>
+            {settingsChanged && draft.stage === 'pilot' && <Alert severity="info">Kapsamı genişletmeden önce pilot ayarlarını kaydedin ve yeni raporları bekleyin.</Alert>}
+            <AccountPicker ids={draft.pilotAccountIds} change={ids => change({pilotAccountIds:ids})} />
+          </>}
           <Box>
-            {flagKeys.map(k => <FormControlLabel key={k} label={features[k]} control={<Switch checked={draft.flags[k]} disabled={busy}
+            {flagKeys.map(k => <FormControlLabel key={k} label={features[k]} control={<Switch checked={draft.flags[k]} disabled={busy || locked}
               onChange={e => change({flags:{...draft.flags,[k]:e.target.checked}})} />} />)}
           </Box>
           {invalid && <Alert severity="warning">{invalid}</Alert>}
@@ -158,10 +184,10 @@ function PolicyEditor({state, admin}: {state: State; admin: boolean}) {
         {pending && <ConfirmDialog open title={pending.stage === 'paused' ? 'Dağıtım duraklatılsın mı?' : 'Dağıtım ayarını onaylayın'}
           text={labels[pending.stage]+' · '+pending.targetVersion+' · '+pending.pilotAccountIds.length+' pilot hesap. '+describe(pending)+'. '+
             (pending.stage === 'paused' ? 'Seçili özellikler sonraki bağlantıda kapanır. Yüklü sürüm korunur.' : 'Uygulama dosyalarını değiştirmez.')}
-          busy={busy || pending.revision !== state.revision}
+          busy={busy || pending.revision !== state.revision || blocked(pending.stage)}
           danger={pending.stage === '100'} confirmLabel={pending.stage === 'paused'?'Duraklat':'Ayarı kaydet'}
           onClose={() => {if (!busy) confirm(null);}}
-          onConfirm={() => {if (!busy && pending.revision === state.revision) save.mutate(pending);}} />}
+          onConfirm={() => {if (!busy && pending.revision === state.revision && !blocked(pending.stage)) save.mutate(pending);}} />}
       </>}
     </Stack>
   </Card>;
@@ -186,7 +212,7 @@ function VersionSummary({state, admin}: {state: State; admin: boolean}) {
         </Table>
       </TableContainer>
       {!state.versions.length && <Typography>Henüz sürüm bildiren kasa yok.</Typography>}
-      <Typography variant="body2" color="text.secondary">Yalnızca sürüm bildiren cihazlar listelenir. Hata sayısı son 15 dakikadaki raporlara dayanır. Kapsam, dağıtım kuralına göre belirlenir. Cihazın ayarı aldığını göstermez.</Typography>
+      <Typography variant="body2" color="text.secondary">Yalnızca sürüm bildiren cihazlar listelenir. Hata sayısı son 15 dakikadaki raporlara dayanır. Hata bildiren kasalarda dağıtılan özellikler sağlıklı bildirim gelene kadar kapanır. Dahil görünen cihazlar ayarı henüz almamış olabilir.</Typography>
       {admin && <Button component={Link} to="/yonetim/kayit" sx={{alignSelf:'flex-start'}}>İşlem kaydını aç</Button>}
     </Stack>
   </Card>;

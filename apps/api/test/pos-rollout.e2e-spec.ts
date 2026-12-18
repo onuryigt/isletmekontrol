@@ -67,10 +67,69 @@ describe('Kasa yayın kontrolü', () => {
       recent: baseline.recent + 2,
       errors: baseline.errors + 1,
     });
-    for (const [i,stage] of ['10','100','paused'].entries()) {
-      await admin.api.put().send({...next,revision:next.revision+i+1,stage}).expect(200);
-      expect((await post(a.terminal.deviceToken).send(report).expect(200)).body.enabled).toBe(stage !== 'paused');
+    const ten = {...next,revision:active.revision,stage:'10'};
+    expect(overview.readiness).toMatchObject({ready:false,pilotsReady:0,pilotsTotal:1,errors:0});
+    await admin.api.put().send(ten).expect(400);
+    await post(a.terminal.deviceToken).send({...report,appliedRevision:-1}).expect(400);
+    await post(a.terminal.deviceToken).send({...report,appliedRevision:active.revision}).expect(200);
+    // The other account is outside the pilot. Its error must not block promotion.
+    expect((await support.api.get().expect(200)).body.readiness)
+      .toMatchObject({ready:true,pilotsReady:1,pilotsTotal:1,errors:0});
+    await admin.api.put().send({...ten,pilotAccountIds:[b.accountId]}).expect(400);
+    await admin.api.put().send({...ten,flags:{...flags,setupHints:false}}).expect(400);
+    await admin.api.put().send({...ten,targetVersion:'pilot-3'}).expect(400);
+    // b may belong to the deterministic 10% bucket. Clear its error before entering that stage.
+    await post(b.terminal.deviceToken).send(report).expect(200);
+    const expanded = (await admin.api.put().send(ten).expect(200)).body;
+    const all = {...next,revision:expanded.revision,stage:'100'};
+    expect(expanded.readiness.ready).toBe(false);
+    await post(a.terminal.deviceToken).send({...report,appliedRevision:active.revision}).expect(200);
+    await admin.api.put().send(all).expect(400);
+    await post(a.terminal.deviceToken).send({...report,appliedRevision:expanded.revision}).expect(200);
+    await admin.api.put().send({...all,pilotAccountIds:[]}).expect(400);
+    await admin.api.put().send({...all,flags:{...flags,queueStatus:false}}).expect(400);
+    const full = (await admin.api.put().send(all).expect(200)).body;
+    await admin.api.put().send({...all,revision:full.revision,flags:{...flags,releaseBanner:false}}).expect(400);
+    await admin.api.put().send({...all,revision:full.revision,stage:'paused'}).expect(200);
+    expect((await post(a.terminal.deviceToken).send(report).expect(200)).body.enabled).toBe(false);
+  });
+
+  it('her pilottan güncel onay ister, hatalı cihazın seçeneklerini kapatır ve durdurmaya izin verir', async () => {
+    const {api} = await enroll('yonetici');
+    const initial = (await api.get().expect(200)).body;
+    const next = {revision:initial.revision,stage:'pilot',pilotAccountIds:[a.accountId,b.accountId],targetVersion:'pilot-3',flags};
+    const {revision} = (await api.put().send(next).expect(200)).body;
+    const ten = {...next,revision,stage:'10'};
+    const ack = {...report,appliedRevision:revision};
+    const readiness = async () => (await api.get().expect(200)).body.readiness;
+    await post(a.terminal.deviceToken).send(ack).expect(200);
+    expect(await readiness()).toMatchObject({ready:false,pilotsReady:1,pilotsTotal:2});
+    await api.put().send(ten).expect(400);
+    await post(b.terminal.deviceToken).send(ack).expect(200);
+    expect((await readiness()).ready).toBe(true);
+    const db = new Client({connectionString:testEnv().ownerUrl});
+    await db.connect();
+    try {
+      await db.query("UPDATE pos_terminals SET paired_at=now()-interval '20 minutes',release_seen_at=now()-interval '16 minutes' WHERE id=$1",[b.terminal.id]);
+    } finally {
+      await db.end();
     }
+    expect(await readiness()).toMatchObject({ready:false,pilotsReady:1,pilotsTotal:2});
+    await api.put().send(ten).expect(400);
+    await post(b.terminal.deviceToken).send(ack).expect(200);
+    // Even with two healthy pilots, an additional unhealthy device in scope must block promotion.
+    const extra = await a.kit.pairedTerminal(a.owner,a.branchId,'Kasa 2');
+    await post(extra.deviceToken).send(report).expect(200);
+    const error = {...ack,health:'error'};
+    const fallback = (await post(extra.deviceToken).send(error).expect(200)).body;
+    expect(fallback).toMatchObject({enabled:false,flags:{setupHints:false,queueStatus:false,releaseBanner:false}});
+    expect(await readiness()).toMatchObject({ready:false,errors:1});
+    await api.put().send(ten).expect(400);
+    expect((await post(extra.deviceToken).send(ack).expect(200)).body).toMatchObject({enabled:true,flags});
+    expect(await readiness()).toMatchObject({ready:true,errors:0,pilotsReady:2});
+    await post(extra.deviceToken).send(error).expect(200);
+    await api.put().send({...ten,stage:'paused'}).expect(200);
+    await post(extra.deviceToken).send(report).expect(200);
   });
 
   it('tenant cannot list pilot IDs or read other accounts’ reports with application DB role', async () => {
@@ -81,6 +140,12 @@ describe('Kasa yayın kontrolü', () => {
       await db.query("SELECT set_config('app.user_id',$1,true),set_config('app.account_id',$2,true)",[b.owner.userId,b.accountId]);
       expect((await db.query('SELECT * FROM platform_pos_rollout')).rowCount).toBe(0);
       expect((await db.query('SELECT id FROM pos_terminals WHERE id=$1',[a.terminal.id])).rowCount).toBe(0);
+      await db.query('SAVEPOINT readiness_check');
+      await expect(db.query('SELECT * FROM platform_pos_readiness(1)')).rejects.toThrow('platform_admin_required');
+      await db.query('ROLLBACK TO SAVEPOINT readiness_check');
+      await db.query('SAVEPOINT restricted');
+      await expect(db.query('SELECT * FROM platform_pos_readiness(1)')).rejects.toThrow('platform_admin_required');
+      await db.query('ROLLBACK TO SAVEPOINT restricted');
       await expect(db.query('SELECT * FROM platform_pos_reports()')).rejects.toThrow('platform_admin_required');
     } finally {
       await db.query('ROLLBACK');
