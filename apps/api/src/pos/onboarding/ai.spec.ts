@@ -298,7 +298,7 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
   });
 
   it('fiyat, model, onay ve kimlik doğrulanmadan kredi ayırmaz', async () => {
-    for (const patch of [{ model: 'gpt-image-1.5:low' }, { model: 'custom' }, { requestId: 'x' }, { consent: false }, { expectedCredits: 0 }]) {
+    for (const patch of [{ model: 'gpt-image-1.5:low' }, { model: 'vendor/../model' }, { requestId: 'x' }, { consent: false }, { expectedCredits: 0 }]) {
       await expect(validate({ ...input, ...patch })).rejects.toMatchObject({ status: 400 });
     }
     await expect(api.extract(access, id, { ...input, images: [png, png] })).rejects.toMatchObject({ status: 409 });

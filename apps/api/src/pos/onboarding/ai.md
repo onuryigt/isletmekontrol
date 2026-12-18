@@ -8,13 +8,23 @@ Firma sahibi iki adımlı doğrulamayla `/yonetim/yapay-zeka` ekranına girer. A
 
 Anahtar AES-256-GCM ile saklanır. İlk kayıttan önce sunucuda ayrı, en az 32 karakterlik `POS_SECRET_KEY` tanımlayın ve güvenli yedekleyin. Aksi durumda şifreleme anahtarı `JWT_SECRET` üzerinden türetilir. Şifreleme sırrını değiştirirken kayıtlı bağlantıları yeniden şifreleyin. Sağlayıcı anahtarını tamamen iptal etmek için sağlayıcı panelinde de kaldırın.
 
+## Özel sağlayıcılar
+
+Platform yöneticisi **Sağlayıcı bağlantıları → Özel sağlayıcı ekle** ile en fazla beş ayrı hizmet tanımlar. Yerleşik bağlantılar bu sınıra dahil değildir. Her hizmet için benzersiz ad, sağlayıcının verdiği HTTPS temel adresi (örneğin `https://api.example.com/v1`) ve o hizmete özel 20–260 karakterlik Bearer anahtarı girilir. Anahtarı adrese eklemeyin. Adres değişince farklı bir anahtar gerekir.
+
+1. Model eklerken hizmeti ve kurulum rehberi veya menü okuma işlemini seçin. Sağlayıcının verdiği model kimliğini, görünen adını ve kredi tutarını girin. Aynı işlemde bir kimlik bir kez kullanılabilir.
+2. Önce bağlantı ve modeli kapalı kaydedip model bilgisini sınayın. Test, `GET /models/{model}` yanıtındaki kimliği denetler. Bu yolu sunmayan bir hizmette doğrulama yapılamaz. Modelin ücretini, görsel kabul ettiğini veya çıktı kalitesini doğrulamaz.
+3. Hizmetin veri işleme koşullarını inceleyin. Kurulum rehberi ve menü okuma için `POST /chat/completions`, Bearer yetkilendirme, JSON nesnesi yanıtı ve fotoğraf okumak için ayrıca görsel girdi desteği gerekir. Modeli, bağlantıyı ve asistanı etkinleştirin. Önce örnek içerikle deneyin. Ürün görseli üretimi özel bağlantılarda desteklenmez.
+4. Şube, sağlayıcı adını ve kredi tutarını görür. Özel tekliflerde GET ile dönen `providerRevision` POST gövdesine aynen eklenir. Ayar değiştiyse 409 ile işlem durur, yeniden onay alınır. İstek başka hizmete kendiliğinden aktarılmaz.
+5. Kaldırma sırasında ilgili model seçenekleri de silinir. Önceden kesilen krediler ve kullanım kaydı korunur. Anahtarı sağlayıcı tarafında ayrıca iptal edin.
+
 ## Sunucu
 
 - `POS_ONBOARDING_OPENAI_KEY` yalnız API sunucusunun gizli değişkeninde tutulur. Ayrı proje anahtarı ve sağlayıcı tarafında harcama sınırı kullanın.
 - İlk panel kaydından önce ortam anahtarı için `POS_ONBOARDING_AI_ENABLED=true` gerekir. İlk panel kaydından sonra anahtar panelden yönetilir. Panelde silme veya kapatma eski ortam anahtarını yeniden etkinleştirmez.
 - Hesabın deneme veya abonelik erişimi sürmeli ve yapay zekâ modülü açık olmalıdır. İlgili şubede `POS_MANAGE` ve ayrıca `AI_USE` veya `AI_MANAGE` gerekir.
 - Asistanın ortak kredi bakiyesi ve kişi başı aylık sınırı kullanılır. Her şubede saatte 20 rehber, 12 menü ve 30 görsel isteği, kullanıcı başına dakikada 4 rehber, 4 menü ve 6 görsel isteği sınırı vardır. Başarısız sağlayıcı istekleri de hız sınırına dahildir. Bellek sayacı süreç yeniden başlayınca sıfırlanır. Birden çok sunucuda paylaşılan sayaç gerekir.
-- Metin ve menü işlemlerinde firma panelinde açılmış OpenAI, Claude veya Gemini modelleri, görsel düzenlemede `gpt-image-1.5:low`, `gpt-image-1.5:medium` veya `gpt-image-1.5:high` seçilir. Projenin seçilen modele erişimi olmalıdır. Ağ geçidinin gövde ve zaman sınırlarını kontrol edin. Uygulama istekleri 75 ve 120 saniyede sonlandırır. Zaman aşımı sağlayıcı ücreti oluşmadığını göstermez. Otomatik tekrar yoktur.
+- Metin ve menü işlemlerinde firma panelinde açılmış OpenAI, Claude, Gemini veya uyumlu özel sağlayıcı modelleri, görsel düzenlemede `gpt-image-1.5:low`, `gpt-image-1.5:medium` veya `gpt-image-1.5:high` seçilir. Projenin seçilen modele erişimi olmalıdır. Ağ geçidinin gövde ve zaman sınırlarını kontrol edin. Uygulama istekleri 75 ve 120 saniyede sonlandırır. Zaman aşımı sağlayıcı ücreti oluşmadığını göstermez. Otomatik tekrar yoktur.
 
 ## İstekler
 

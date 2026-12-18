@@ -52,7 +52,7 @@ export function safeQuestion(raw?: string) {
   return text;
 }
 
-export async function guideBranch(key: string, checks: State[], question: string, model: string, provider: AiProvider = 'openai') {
+export async function guideBranch(key: string, checks: State[], question: string, model: string, provider: AiProvider = 'openai', baseUrl?: string) {
   // Explicit projection prevents accidental disclosure when readiness gains more properties.
   const states = checks.filter(c => Object.hasOwn(hints, c.key) &&
     ['configured', 'missing', 'blocked', 'optional'].includes(c.status)).map(({ key, status }) => ({ key, status }));
@@ -72,7 +72,7 @@ export async function guideBranch(key: string, checks: State[], question: string
       type: 'object', additionalProperties: false, required: ['steps'],
       properties: { steps: { type: 'array', items: { type: 'string', enum: ids }, minItems: 1, maxItems: 3 } },
     },
-  });
+  }, baseUrl);
   try {
     const { steps }: { steps: string[] } = response;
     if (!Array.isArray(steps) || !steps.length || steps.length > 3 || new Set(steps).size !== steps.length ||

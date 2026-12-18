@@ -1,4 +1,6 @@
+import { type AiProvider, isCustom, textModelCode } from '../../platform/ai-model';
 import { BadGatewayException, BadRequestException, GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
+import { compatibleRequest } from '../../platform/ai-compatible';
 
 export function isPracticeAi() {
   return process.env.POS_FIRMA_DEMO === '1' && process.env.POS_DEMO === 'local' && process.env.NODE_ENV === 'development';
@@ -122,7 +124,7 @@ function validateMenu(result: { items: unknown; warnings: unknown }) {
   }
 }
 
-export type AiProvider = 'openai' | 'claude' | 'gemini';
+export type {AiProvider} from '../../platform/ai-model';
 type JsonTask = {
   name: 'branch_guide' | 'menu';
   schema: object;
@@ -133,14 +135,17 @@ type JsonTask = {
 
 // Only provider-specific URLs and authentication headers. No automatic fallback:
 // even a failed request must not send a branch's content to another processor.
-export async function structuredOutput(key: string, provider: AiProvider, model: string, task: JsonTask) {
+export async function structuredOutput(key: string, provider: AiProvider, model: string, task: JsonTask, baseUrl?: string) {
   const { name, instructions, text, images, schema } = task;
   const prefixes = {
     openai: /^(?:gpt-(?!image-)[a-zA-Z0-9]|o[1-9])/,
     claude: /^claude-[a-zA-Z0-9]/,
     gemini: /^gemini-[a-zA-Z0-9]/,
   };
-  if (!Object.hasOwn(prefixes, provider) || !/^[a-zA-Z0-9_.-]{1,64}$/.test(model) || !prefixes[provider].test(model))
+  const custom = isCustom(provider);
+  if (custom
+    ? !baseUrl || !key || model.length > 64 || !textModelCode.test(model)
+    : baseUrl !== undefined || !Object.hasOwn(prefixes, provider) || !/^[a-zA-Z0-9_.-]{1,64}$/.test(model) || !prefixes[provider].test(model))
     throw new BadRequestException('Model ve sağlayıcı eşleşmiyor.');
   if (images.length > 4 || text.length > 30000 || (!images.length && !text.trim()))
     throw new BadRequestException('İçerik boyutunu kontrol edin.');
@@ -148,6 +153,31 @@ export async function structuredOutput(key: string, provider: AiProvider, model:
   const maxTokens = name === 'menu' ? 12000 : 1024;
   const invalid = () => new BadGatewayException('Sağlayıcı eksik veya geçersiz bir sonuç döndürdü.');
 
+  if (custom && baseUrl) {
+    const { status, data } = await compatibleRequest(baseUrl, key, '/chat/completions', {
+      model, max_tokens: maxTokens, response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: instructions + ' Yalnızca şu şemaya uygun bir JSON nesnesi döndür. ' + JSON.stringify(schema) },
+        { role: 'user', content: images.length ? [
+          ...(text ? [{ type: 'text', text }] : []),
+          ...images.map(url => ({ type: 'image_url', image_url: { url } })),
+        ] : text },
+      ],
+    }).catch(() => { throw new BadGatewayException('Yapay zekâ hizmetine erişilemedi. Sağlayıcı ayarlarını kontrol edin.'); });
+    if (status === 429) throw new ServiceUnavailableException('Sağlayıcı kotası doldu. Daha sonra tekrar deneyin.');
+    const result = data as { error?: unknown; choices?: unknown } | null;
+    const choices = result?.choices;
+    if (status !== 200 || result?.error || !Array.isArray(choices) || choices.length !== 1) throw invalid();
+    const message = choices[0]?.message;
+    if (choices[0]?.finish_reason !== 'stop' || message?.role !== 'assistant' || message.refusal ||
+        (message.tool_calls != null && (!Array.isArray(message.tool_calls) || message.tool_calls.length > 0)) ||
+        message.function_call != null || typeof message.content !== 'string') throw invalid();
+    try {
+      const parsed = JSON.parse(message.content);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      return parsed;
+    } catch { throw invalid(); }
+  }
   if (provider === 'claude') {
     // A single forced schema supplies the result. We never dispatch a tool.
     const result = await send('https://api.anthropic.com/v1/messages', {
@@ -195,7 +225,7 @@ export async function structuredOutput(key: string, provider: AiProvider, model:
   try { return responseJson(result); } catch { throw invalid(); }
 }
 
-export async function extractMenu(key: string, text: string, images: string[], model: string, provider: AiProvider = 'openai') {
+export async function extractMenu(key: string, text: string, images: string[], model: string, provider: AiProvider = 'openai', baseUrl?: string) {
   return validateMenu(await structuredOutput(key, provider, model, {
     name: 'menu', schema, text, images,
     instructions: [
@@ -206,7 +236,7 @@ export async function extractMenu(key: string, text: string, images: string[], m
       'İletişim ve kişisel bilgileri aktarma. En fazla 200 ürün, ad 100, kategori 60, açıklama 300 karakter.',
       'Belirsiz veya atlanan bilgileri Türkçe uyarılarda belirt. En fazla 30 uyarı, her biri 300 karakter.',
     ].join(' '),
-  }));
+  }, baseUrl));
 }
 
 export const styles = {

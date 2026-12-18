@@ -11,13 +11,17 @@ import { usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
 
 const path = '/platform/ai-settings';
 const features = { guide: 'Kurulum rehberi', extract: 'Menü okuma', style: 'Ürün görselleri' };
-const services = { openai: 'OpenAI', claude: 'Claude', gemini: 'Gemini' };
-const ids = Object.keys(services) as ProviderId[];
+const builtins = { openai: 'OpenAI', claude: 'Claude', gemini: 'Gemini' };
+const ids = Object.keys(builtins) as BuiltinId[];
+const slots = ['custom1', 'custom2', 'custom3', 'custom4', 'custom5'] as const;
+type CustomId = typeof slots[number];
+const custom = (id: ProviderId): id is CustomId => slots.some(slot => slot === id);
 const sources = { panel: 'Yönetici paneli', environment: 'Sunucu ayarı', none: 'Anahtar yok' };
 type Feature = keyof typeof features;
-type ProviderId = keyof typeof services;
+type BuiltinId = keyof typeof builtins;
+type ProviderId = BuiltinId | CustomId;
 type Model = { id: string; label: string; feature: Feature; enabled: boolean; credits: number; provider: ProviderId };
-type Provider = { id: ProviderId; configured: boolean; hint: string | null; enabled: boolean; source: keyof typeof sources };
+type Provider = { id: ProviderId; name?: string; baseUrl?: string; configured: boolean; hint: string | null; enabled: boolean; source: keyof typeof sources };
 const probeLabels:Record<string,string>={
   OK:'Model bilgisi doğrulandı', AUTH:'Anahtar veya model izni reddedildi', NOT_FOUND:'Model bulunamadı',
   INVALID_RESPONSE:'Beklenen model kimliği doğrulanamadı', RATE_LIMIT:'Sağlayıcı istek sınırı doldu',
@@ -37,6 +41,20 @@ const keyFormat = {
   claude: /^sk-ant-[A-Za-z0-9_-]{20,240}$/,
   gemini: /^(?:AIza|AQ\.)[A-Za-z0-9_-]{20,240}$/,
 };
+const keyMatches = (id: ProviderId, key: string) =>
+  custom(id) ? /^[\x21-\x7e]{20,260}$/.test(key) : keyFormat[id].test(key);
+const displayName = (p: Provider) => custom(p.id) ? p.name?.trim() || 'Özel sağlayıcı ' + p.id.slice(-1) : builtins[p.id];
+const secretPattern = /(?:sk-|AIza|AQ\.)[\w-]{15,}/i;
+function customIssue(p: Draft) {
+  if (!custom(p.id) || p.keyStatus === 'remove') return '';
+  if (!p.name?.trim() || /[<>\p{Cc}\p{Cf}]/u.test(p.name) || secretPattern.test(p.name))
+    return 'Özel sağlayıcıya geçerli bir ad verin.';
+  const url = p.baseUrl?.trim() ?? '';
+  if (!/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::443)?(?:\/[a-z0-9_~-][a-z0-9_.~-]*)*\/?$/i.test(url) ||
+      /\.(?:localhost|local|internal|home|lan|invalid|onion|arpa)(?::443)?(?:\/|$)/i.test(url) || secretPattern.test(url))
+    return 'Sorgu parametresi veya anahtar içermeyen bir HTTPS API adresi girin.';
+  return '';
+}
 const ready = (p: Draft) => p.keyStatus === 'valid' || (p.configured && p.keyStatus === 'empty');
 const initial = (saved: Settings): Draft[] => saved.providers.map(p => ({ ...p, keyStatus: 'empty' }));
 const flex = { display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' };
@@ -59,7 +77,10 @@ function SettingsPage() {
   </Alert>;
   const state = query.data;
   if (!Array.isArray(state.models) || !Number.isInteger(state.revision) || !Array.isArray(state.providers)
-    || state.providers.length !== ids.length || ids.some(id => !state.providers.some(p => p.id === id))) {
+    || state.providers.length !== new Set(state.providers.map(p => p.id)).size
+    || state.providers.some(p => !custom(p.id) && !ids.includes(p.id))
+    || state.models.some(m => !state.providers.some(p => p.id === m.provider))
+    || ids.some(id => !state.providers.some(p => p.id === id))) {
     return <Alert severity="warning" action={<Button onClick={() => void query.refetch()}>Yenile</Button>}>
       Model kataloğu alınamadı. Sunucu sürümünü kontrol edin.
     </Alert>;
@@ -81,7 +102,7 @@ function Cost({ value, change, label, disabled }: {
     }} />;
 }
 
-function AddModel({ models, close, add }: { models: Model[]; close(): void; add(model: Model): void }) {
+function AddModel({ providers, models, close, add }: { providers: Draft[]; models: Model[]; close(): void; add(model: Model): void }) {
   const [provider, setProvider] = useState<ProviderId>('openai');
   const [feature, setFeature] = useState<Feature>('guide');
   const [modelId, setModelId] = useState('');
@@ -90,7 +111,9 @@ function AddModel({ models, close, add }: { models: Model[]; close(): void; add(
   const id = modelId.trim();
   const label = name.trim();
   const prefixes = { openai: /^(?:gpt-[a-zA-Z0-9]|o[1-9])/, claude: /^claude-[a-zA-Z0-9]/, gemini: /^gemini-[a-zA-Z0-9]/ };
-  const invalid = !prefixes[provider].test(id) || !/^[a-zA-Z0-9._-]{1,64}$/.test(id) || id.startsWith('gpt-image-');
+  const invalid = custom(provider)
+    ? id.length > 64 || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*(\/[a-zA-Z0-9][a-zA-Z0-9_.:-]*)*$/.test(id)
+    : !prefixes[provider].test(id) || !/^[a-zA-Z0-9._-]{1,64}$/.test(id) || id.startsWith('gpt-image-');
   const issue = /(?:sk-|AIza|AQ\.)[\w-]{15,}/i.test(id + ' ' + label) ? 'Anahtarı yalnızca sağlayıcı bağlantısına girin.'
     : /[<>\p{Cc}\p{Cf}]/u.test(label) ? 'Ad içinde açı parantezi kullanmayın.'
     : id && invalid ? 'Sağlayıcının model kimliğini kontrol edin.'
@@ -101,7 +124,8 @@ function AddModel({ models, close, add }: { models: Model[]; close(): void; add(
     <DialogContent>
       <Stack spacing={2} pt={1}>
         <TextField select label="Sağlayıcı" value={provider} onChange={e => setProvider(e.target.value as ProviderId)}>
-          {ids.map(v => <MenuItem key={v} value={v}>{services[v]}</MenuItem>)}
+          {providers.filter(p => !custom(p.id) || (p.keyStatus !== 'remove' && !customIssue(p)))
+            .map(p => <MenuItem key={p.id} value={p.id}>{displayName(p)}</MenuItem>)}
         </TextField>
         <TextField select label="Kullanım alanı" value={feature} onChange={e => setFeature(e.target.value as Feature)}>
           <MenuItem value="guide">{features.guide}</MenuItem>
@@ -132,7 +156,12 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
   const inputs = useRef<Partial<Record<ProviderId, HTMLInputElement | null>>>({});
   const [providers, setProviders] = useState(() => initial(saved));
   const [enabled, setEnabled] = useState(saved.enabled);
-  const [models, setModels] = useState(saved.models);
+  const [draftModels, setModels] = useState(saved.models);
+  // Keep pending removals reversible until the administrator confirms the full change.
+  const models = draftModels.filter(m => !providers.some(p => p.id === m.provider && custom(p.id) && p.keyStatus === 'remove'));
+  const freeSlot = slots.find(slot => !providers.some(p => p.id === slot));
+  const previous = (id: ProviderId) => saved.providers.find(p => p.id === id);
+  const addressChanged = (p: Draft) => custom(p.id) && p.baseUrl?.trim() !== previous(p.id)?.baseUrl;
   const [conflict, setConflict] = useState(false);
   const [working, setWorking] = useState<'save' | ProviderId>();
   const [dialog, setDialog] = useState<'add' | 'save'>();
@@ -143,24 +172,41 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
   const active = models.filter(live);
   const changed = models.filter(m => {
     const prev = saved.models.find(row => modelKey(row) === modelKey(m));
-    return !prev || m.enabled !== prev.enabled || m.credits !== prev.credits || m.label !== prev.label;
+    return !prev || m.provider !== prev.provider || m.enabled !== prev.enabled || m.credits !== prev.credits || m.label !== prev.label;
   });
   const removed = saved.models.filter(m => !models.some(row => modelKey(row) === modelKey(m)));
-  const touched = providers.filter((p, i) => p.enabled !== saved.providers[i].enabled || p.keyStatus !== 'empty');
+  const touched = providers.filter(p => {
+    const old = previous(p.id);
+    return !old || p.enabled !== old.enabled || p.keyStatus !== 'empty' || addressChanged(p) || p.name !== old.name;
+  });
   const dirty = enabled !== saved.enabled || !!(changed.length || touched.length || removed.length);
   const invalid = providers.find(p => p.keyStatus === 'invalid');
   const missing = providers.find(p => p.enabled && !ready(p));
-  const problem = invalid ? services[invalid.id] + ' anahtarının biçimini kontrol edin.'
-    : missing ? services[missing.id] + ' bağlantısı için API anahtarı girin veya sağlayıcıyı kapatın.'
+  const needsKey = providers.find(p => custom(p.id) && p.keyStatus === 'empty' && (!p.configured || addressChanged(p)));
+  const visible = [...providers.flatMap(p => [p.name, p.baseUrl]), ...models.flatMap(m => [m.id, m.label])];
+  const exposesKey = providers.some(p => {
+    const key = p.keyStatus === 'valid' && inputs.current[p.id]?.value.trim();
+    return key && visible.some(field => field?.toLowerCase().includes(key.toLowerCase()));
+  });
+  const duplicateKey = providers.some(p => custom(p.id) && p.keyStatus === 'valid' && providers.some(other =>
+    other.id !== p.id && other.keyStatus === 'valid' && inputs.current[p.id]?.value.trim() === inputs.current[other.id]?.value.trim()));
+  const duplicateName = providers.some(p => custom(p.id) && p.keyStatus !== 'remove' && providers.some(other =>
+    other.id !== p.id && other.keyStatus !== 'remove' && displayName(other).toLowerCase() === displayName(p).toLowerCase()));
+  const problem = providers.map(customIssue).find(Boolean) || (exposesKey ? 'API anahtarını görünen alanlardan kaldırın.'
+    : duplicateKey ? 'Her özel bağlantı için ayrı bir anahtar kullanın.'
+    : duplicateName ? 'Her bağlantıya farklı bir ad verin.'
+    : needsKey ? displayName(needsKey) + ' için yeni bir anahtar girin.'
+    : invalid ? displayName(invalid) + ' anahtarının biçimini kontrol edin.'
+    : missing ? displayName(missing) + ' bağlantısı için API anahtarı girin veya sağlayıcıyı kapatın.'
     : models.some(m => !validCost(m.credits)) ? 'İşlem başına kredi 1 ile 10.000 arasında bir tam sayı olmalı.'
-    : enabled && !active.length ? 'Hizmeti açmak için kayıtlı bir sağlayıcıyı ve en az bir modelini etkinleştirin.' : '';
+    : enabled && !active.length ? 'Hizmeti açmak için kayıtlı bir sağlayıcıyı ve en az bir modelini etkinleştirin.' : '');
 
-  function update(id: ProviderId, changes: Partial<Pick<Draft, 'keyStatus' | 'enabled'>>) {
+  function update(id: ProviderId, changes: Partial<Pick<Draft, 'keyStatus' | 'enabled' | 'name' | 'baseUrl'>>) {
     setProviders(items => items.map(item => item.id === id ? { ...item, ...changes } : item));
     tell();
   }
-  function edit(index: number, changes: Partial<Pick<Model, 'enabled' | 'credits'>>) {
-    setModels(items => items.map((m, i) => i === index ? { ...m, ...changes } : m));
+  function edit(model: Model, changes: Partial<Pick<Model, 'enabled' | 'credits'>>) {
+    setModels(items => items.map(m => m === model ? { ...m, ...changes } : m));
     tell();
   }
   function clearKeys() {
@@ -192,11 +238,12 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
   }
   async function save() {
     if (locked || problem || !dirty) return;
-    const connections = providers.map(({ id, enabled, keyStatus }) => ({
+    const connections = providers.map(({ id, enabled, keyStatus, name, baseUrl }) => ({
+      ...(custom(id) && keyStatus !== 'remove' ? { name: name?.trim(), baseUrl: baseUrl?.trim() } : {}),
       id, enabled, ...(keyStatus === 'valid' ? { apiKey: inputs.current[id]?.value.trim() ?? '' } : {}),
       ...(keyStatus === 'remove' ? { remove: true } : {}),
     }));
-    if (connections.some(p => p.apiKey !== undefined && !keyFormat[p.id].test(p.apiKey))) {
+    if (connections.some(p => p.apiKey !== undefined && (!keyMatches(p.id, p.apiKey) || visible.some(field => field?.includes(p.apiKey!))))) {
       clearKeys();
       setDialog(undefined);
       tell({ severity: 'error', text: 'Anahtarı yeniden girin.' });
@@ -217,6 +264,8 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
       tell({ severity: 'success', text: 'Yapay zekâ ayarları kaydedildi.' });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setConflict(true);
+      else if (error instanceof ApiError && error.status === 400 && touched.some(p => custom(p.id)))
+        tell({ severity:'error', text:'Ayarlar kabul edilmedi. HTTPS adresini ve model kimliğini kontrol edin. Yeni adres için başka bir bağlantıda kullanılmayan farklı bir anahtar girin.' });
       else tell({ severity: 'error', text: 'İşlem doğrulanamadı. Sayfayı yenileyip kayıtlı ayarı kontrol edin. Varsa yeni anahtarı tekrar girin.' });
     } finally {
       setWorking(undefined);
@@ -240,11 +289,25 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
         Başarılı yanıt, görsel işleme veya üretim yeteneğini garanti etmez.
       </Typography>
     </Card>
+    <Box sx={flex}>
+      <Typography variant="h6" component="h2" sx={{ mr: 'auto' }}>Sağlayıcı bağlantıları</Typography>
+      <Typography variant="body2" color="text.secondary">{providers.length - ids.length} / {slots.length} özel bağlantı</Typography>
+      <Button variant="outlined" disabled={locked || !freeSlot} onClick={() => {
+        if (!freeSlot) return;
+        setProviders(items => [...items, { id: freeSlot, name: '', baseUrl: '', keyStatus: 'empty', configured: false, enabled: false, hint: null, source: 'none' }]);
+        tell();
+      }}>Özel sağlayıcı ekle</Button>
+    </Box>
+    {providers.some(p => custom(p.id)) && <Alert severity="info">
+      Özel bağlantılarda OpenAI uyumlu Chat Completions ve JSON nesnesi desteği gerekir. Model testi yalnızca /models üzerinden kimliği kontrol eder.
+      Kullanım sırasında kurulum soruları, menü metinleri ve seçilen fotoğraflar ilgili sağlayıcıya gönderilir. Veri işleme koşullarını kontrol edin.
+    </Alert>}
     <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 265px), 1fr))' }}>
       {providers.map(p => {
         const { id, configured, keyStatus } = p;
-        const name = services[id];
+        const name = displayName(p);
         const removing = keyStatus === 'remove';
+        const removeCount = draftModels.filter(m => m.provider === id).length;
         const suffix = p.hint?.match(/[A-Za-z0-9_-]{4}$/)?.[0];
         const options = [...new Set(saved.models.filter(m => m.provider === id).map(m => m.id))];
         const model = choices[id] ?? options[0] ?? '';
@@ -253,27 +316,45 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
         return <Card key={id} variant="outlined" sx={{ p: 2 }} component="section" aria-label={name + ' bağlantısı'}>
           <Stack spacing={1.5}>
             <Box sx={flex}>
-              <Typography variant="h6" component="h2" sx={{ mr: 'auto' }}>{name}</Typography>
+              <Typography variant="h6" component="h2" sx={{ mr: 'auto', overflowWrap: 'anywhere' }}>{name}</Typography>
               <FormControlLabel sx={{ m: 0 }} control={<Switch disabled={locked || removing} checked={p.enabled}
                 slotProps={{ input: { 'aria-label': name + ' bağlantısını etkinleştir' } }}
                 onChange={(_, checked) => update(id, { enabled: checked })} />} label={p.enabled ? 'Açık' : 'Kapalı'} />
             </Box>
             <Typography variant="body2">{sources[p.source]}{configured && suffix ? ' · ••••' + suffix : ''}</Typography>
             {p.source === 'environment' && <Alert severity="info">İlk kayıttan sonra bu bağlantıyı yalnızca panelden yöneteceksiniz.</Alert>}
+            {custom(id) && <>
+              <TextField label="Sağlayıcı adı" value={p.name ?? ''} disabled={locked || removing}
+                slotProps={{htmlInput:{maxLength:48}}} onChange={e => update(id, {name:e.target.value})} />
+              <TextField label="API temel adresi" placeholder="https://api.example.com/v1" value={p.baseUrl ?? ''}
+                disabled={locked || removing} helperText="Sürüm yolunu ekleyin. /chat/completions otomatik eklenir."
+                slotProps={{htmlInput:{maxLength:256, spellCheck:false, autoCapitalize:'none', inputMode:'url'}}}
+                onChange={e => {
+                  const input = inputs.current[id];
+                  if (input) input.value = '';
+                  update(id, {baseUrl:e.target.value, keyStatus:'empty'});
+                }} />
+              {removing && <Alert severity="warning">Kaydedince bağlantı ve {removeCount} model seçeneği kaldırılır.</Alert>}
+            </>}
             <TextField label={name + ' API anahtarı'} type="password" autoComplete="new-password"
               inputRef={(element: HTMLInputElement | null) => { inputs.current[id] = element; }}
               disabled={locked || removing} error={keyStatus === 'invalid'}
               slotProps={{ htmlInput: { autoCapitalize: 'none', spellCheck: false, autoCorrect: 'off' } }}
-              helperText={removing ? 'Kaydedince anahtar kaldırılır.' : configured ? 'Korumak için boş bırakın.' : 'Kaydedince yalnızca son dört karakter görünür.'}
+              helperText={removing ? 'Kaydedince anahtar kaldırılır.' : configured && addressChanged(p) ? 'Adres değişti. Bu sunucu için farklı bir anahtar girin.' : configured ? 'Korumak için boş bırakın.' : 'Kaydedince yalnızca son dört karakter görünür.'}
               onChange={e => {
                 const value = e.target.value.trim();
-                update(id, { keyStatus: !value ? 'empty' : keyFormat[id].test(value) ? 'valid' : 'invalid' });
+                update(id, { keyStatus: !value ? 'empty' : keyMatches(id, value) ? 'valid' : 'invalid' });
               }} />
+            {custom(id) && !configured && <Button disabled={locked} onClick={() => {
+              setProviders(items => items.filter(item => item.id !== id));
+              setModels(items => items.filter(item => item.provider !== id));
+              tell();
+            }}>Taslağı kaldır</Button>}
             {configured && <Button color={removing ? 'primary' : 'error'} disabled={locked} onClick={() => {
               const input = inputs.current[id];
               if (input) input.value = '';
               update(id, { enabled: removing && saved.providers.some(row => row.id === id && row.enabled), keyStatus: removing ? 'empty' : 'remove' });
-            }}>{removing ? 'Kaldırmayı geri al' : 'Anahtarı kaldır'}</Button>}
+            }}>{removing ? 'Kaldırmayı geri al' : custom(id) ? 'Bağlantıyı kaldır' : 'Anahtarı kaldır'}</Button>}
             {options.length ? <>
               <TextField select label="Test edilecek model" value={model} size="small" disabled={locked || dirty || !configured}
                 onChange={e => { setChoices(prev => ({ ...prev, [id]: e.target.value })); setResults(prev => ({ ...prev, [id]: undefined })); }}>
@@ -301,36 +382,36 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
       <Stack spacing={2}>
         <Box sx={flex}>
           <Typography variant="h6" component="h2" sx={{ mr: 'auto' }}>Model kataloğu</Typography>
-          <Typography variant="body2" color="text.secondary">{models.length} / 50</Typography>
-          <Button variant="outlined" disabled={locked || models.length >= 50} onClick={() => setDialog('add')}>Model ekle</Button>
+          <Typography variant="body2" color="text.secondary">{draftModels.length} / 50{draftModels.length > models.length && ` · ${draftModels.length - models.length} kaldırılacak`}</Typography>
+          <Button variant="outlined" disabled={locked || draftModels.length >= 50} onClick={() => setDialog('add')}>Model ekle</Button>
         </Box>
         <Typography variant="body2" color="text.secondary">
           Her kullanımdaki kredi hesabın ortak bakiyesinden düşer. Sağlayıcı ücretleri ayrıca faturalandırılır.
           Ürün görselleri için OpenAI görüntü modellerinin hazır kalite seçenekleri kullanılır.
         </Typography>
         {(Object.keys(features) as Feature[]).map(feature => {
-          const group = models.map((model, index) => ({ model, index })).filter(row => row.model.feature === feature);
+          const group = models.filter(model => model.feature === feature);
           return <Stack key={feature} spacing={1.25} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
             <Box sx={flex}>
               <Typography component="h3" fontWeight={700}>{features[feature]}</Typography>
               <Chip label={enabled ? active.filter(m => m.feature === feature).length + ' kullanılabilir' : 'Hizmet kapalı'} size="small" />
             </Box>
-            {group.map(({ model, index }) => {
+            {group.map(model => {
               const builtIn = model.feature === 'style' || (model.provider === 'openai' && ['gpt-4.1-mini', 'gpt-4.1'].includes(model.id));
               const title = features[feature] + ' · ' + model.label;
               return <Stack key={modelKey(model)} direction={{ xs: 'column', sm: 'row' }} gap={1.25} alignItems={{ sm: 'center' }}>
                 <FormControlLabel sx={{ flexGrow: 1, m: 0, minWidth: 0, overflowWrap: 'anywhere' }}
                   control={<Switch checked={model.enabled} disabled={locked} slotProps={{ input: { 'aria-label': title } }}
-                    onChange={(_, value) => edit(index, { enabled: value })} />}
+                    onChange={(_, value) => edit(model, { enabled: value })} />}
                   label={<Box component="span">{model.label}
                     <Typography component="span" display="block" variant="caption" color="text.secondary">
-                      {services[model.provider]} · {model.id}
+                      {displayName(providers.find(p => p.id === model.provider)!)} · {model.id}
                     </Typography>
                   </Box>} />
                 {model.enabled && !live(model) && <Chip size="small" color="warning" label="Bağlantı kapalı" />}
                 {!builtIn && <Button size="small" color="error" disabled={locked} aria-label={title + ' modelini kaldır'}
-                  onClick={() => { setModels(items => items.filter((_, i) => i !== index)); tell(); }}>Kaldır</Button>}
-                <Cost value={model.credits} disabled={locked} label={title + ' kredi tutarı'} change={credits => edit(index, { credits })} />
+                  onClick={() => { setModels(items => items.filter(item => item !== model)); tell(); }}>Kaldır</Button>}
+                <Cost value={model.credits} disabled={locked} label={title + ' kredi tutarı'} change={credits => edit(model, { credits })} />
               </Stack>;
             })}
           </Stack>;
@@ -346,11 +427,12 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
       <Button disabled={locked || !dirty} onClick={reset}>Değişiklikleri geri al</Button>
       <Button variant="contained" disabled={locked || !dirty || !!problem} onClick={() => setDialog('save')}>Ayarları kaydet</Button>
     </Box>
-    {dialog === 'add' && <AddModel models={models} close={() => setDialog(undefined)}
+    {dialog === 'add' && <AddModel providers={providers} models={draftModels} close={() => setDialog(undefined)}
       add={m => { setModels(items => [...items, m]); setDialog(undefined); tell(); }} />}
     <ConfirmDialog open={dialog === 'save'} title="Yapay zekâ ayarları kaydedilsin mi?"
       text={(enabled ? 'Hizmet ' + active.length + ' model seçeneğiyle açılır. Kullanım ücret oluşturabilir.' : 'Kurulum asistanında yapay zekâ devre dışı olacak.')
-        + touched.map(p => ' ' + services[p.id] + (p.enabled ? ' açılır.' : ' kapanır.')
+        + touched.map(p => ' ' + displayName(p)
+          + (custom(p.id) && p.keyStatus !== 'remove' ? ' (' + p.baseUrl?.trim() + ')' : '') + (p.enabled ? ' açılır.' : ' kapanır.')
           + (p.keyStatus === 'remove' ? ' Anahtar kaldırılır. Sağlayıcı tarafında ayrıca iptal edin.' : p.keyStatus === 'valid' ? ' Yeni anahtar kaydedilir.' : '')).join('')
         + changed.map(m => ' ' + features[m.feature] + ' · ' + m.label + ' (' + (m.enabled ? 'açık' : 'kapalı') + ', ' + m.credits + ' kredi).').join('')
         + removed.map(m => ' ' + features[m.feature] + ' · ' + m.label + ' kaldırılır.').join('')}

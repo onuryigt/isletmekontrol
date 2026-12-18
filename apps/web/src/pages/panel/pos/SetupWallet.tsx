@@ -6,12 +6,27 @@ import { can } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
 
 type Feature = 'guide' | 'extract' | 'style';
-type Model = { provider?: 'openai'|'claude'|'gemini'; id: string; label: string; feature: Feature; credits: number };
+type Provider = 'openai' | 'claude' | 'gemini' | `custom${1|2|3|4|5}`;
+type Model = {
+  provider?: Provider; providerName?: string; providerRevision?: number;
+  id: string; label: string; feature: Feature; credits: number;
+};
+
+function recipientFor(model?: Model): string {
+  if (!model) return '';
+  if (model.provider === 'openai' || model.provider === undefined) return 'OpenAI’a';
+  if (model.feature === 'style') return '';
+  if (model.provider === 'claude') return 'Anthropic Claude hizmetine';
+  if (model.provider === 'gemini') return 'Google Gemini hizmetine';
+  if (!/^custom[1-5]$/.test(model.provider) || typeof model.providerName !== 'string' || !model.providerName.trim()
+    || !Number.isSafeInteger(model.providerRevision) || (model.providerRevision ?? -1) < 0) return '';
+  return '«' + model.providerName.trim() + '» hizmetine';
+}
 export type SetupWallet = {
   demo?: boolean; enabled: boolean; reason: string | null; balance: number; low: boolean; period: string;
   memberRemaining: number | null; reserved: number; models: Model[];
 };
-type Charge = { requestId: string; model: string; expectedCredits: number; consent: true };
+type Charge = { providerRevision?: number; requestId: string; model: string; expectedCredits: number; consent: true };
 const credits = (n: number) => n.toLocaleString('tr-TR') + ' kredi';
 
 export function useSetupWallet(branchId: string) {
@@ -79,14 +94,14 @@ export function useQuote(wallet: SetupWallet | undefined, feature: Feature, unit
   const [busyElsewhere, setBusyElsewhere] = useState(false);
   const models = (wallet?.models ?? []).filter(m => m.feature === feature && m.id && Number.isSafeInteger(m.credits) && m.credits > 0);
   const model = models.find(m => m.id === preferred) ?? models[0];
-  const recipient = model?.provider==='claude' ? 'Anthropic Claude hizmetine' :
-    model?.provider==='gemini' ? 'Google Gemini hizmetine' : 'OpenAI’a';
+  const recipient = recipientFor(model);
   const cost = (model?.credits ?? 0) * units;
   const problem = !wallet?.enabled || !model ? 'Bu işlem için model kullanılamıyor.'
+    : !recipient ? 'Sağlayıcı bilgileri eksik. Model listesini yenileyin.'
     : !Number.isFinite(wallet.balance) || wallet.balance < cost ? 'Ortak bakiye bu işlem için yetersiz.'
     : wallet.memberRemaining != null && wallet.memberRemaining < cost ? 'Kalan kişisel limitiniz bu işlem için yetersiz.'
     : '';
-  const id = JSON.stringify([feature, wallet?.demo, wallet?.period, model?.provider, model?.id, cost, units]);
+  const id = JSON.stringify([feature, wallet?.demo, wallet?.period, model?.provider, recipient, model?.providerRevision, model?.id, cost, units]);
   const consent = !problem && approved === id;
   const setConsent = (value: boolean) => approve(value ? id : '');
   function select(value: string) {
@@ -99,6 +114,7 @@ export function useQuote(wallet: SetupWallet | undefined, feature: Feature, unit
     setBusyElsewhere(pending.has(key));
     if (pending.has(key)) return null;
     const charge: Charge = { requestId: requestId(), model: model.id, expectedCredits: cost, consent: true };
+    if (model.provider?.startsWith('custom')) charge.providerRevision = model.providerRevision;
     pending.add(key);
     setConsent(false);
     return { charge, async finish() {
@@ -121,7 +137,7 @@ export function ModelQuote({ quote, busy, onChange }: {
       <TextField select size="small" label="Yapay zekâ modeli" disabled={busy} sx={{ flex: 1, minWidth: 0 }}
         slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} value={model.id}
         onChange={e => { quote.select(e.target.value); onChange?.(); }}>
-        {models.map(m => <option key={m.id} value={m.id}>{m.label} · {credits(m.credits * units)}</option>)}
+        {models.map(m => <option key={m.id} value={m.id}>{m.provider?.startsWith('custom') && m.providerName ? m.providerName + ' · ' : ''}{m.label} · {credits(m.credits * units)}</option>)}
       </TextField>
       <Box aria-live="polite">
         <Typography color="text.secondary" variant="body2">

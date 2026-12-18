@@ -1,3 +1,4 @@
+import * as compatible from '../src/platform/ai-compatible';
 import { Client } from 'pg';
 import { PrismaService } from '../src/db/prisma.service';
 import { platformAiKey } from '../src/platform/ai-settings.controller';
@@ -163,5 +164,81 @@ describe('Kurulum asistanı erişimi', () => {
     });
     await admin.api.put().send({revision:changed.body.revision,enabled:false,models:state.models,
       providers:providers.map(p=>({id:p.id,enabled:false,remove:true}))}).expect(200);
+  });
+
+  it('özel bağlantıda anahtar, şube onayı, kredi rezervasyonu ve model kaldırmayı birbirinden ayırır', async()=>{
+    const {api}=await enroll('yonetici');
+    const state=(await api.get().expect(200)).body;
+    const builtins=['openai','claude','gemini'].map(id=>({id,enabled:false,remove:true}));
+    const first={id:'custom1',name:'Birinci servis',baseUrl:'https://one.example.com/v1',enabled:true};
+    const second={id:'custom5',name:'İkinci servis',baseUrl:'https://two.example.com/api/v1',enabled:true};
+    const key='test-one-'+randomUUID(), other='test-two-'+randomUUID();
+    const model={feature:'guide',provider:second.id,id:'vendor/model:v1',label:'Kurulum',credits:3,enabled:true};
+    const models=[...state.models,model];
+    const config={revision:state.revision,enabled:true,models,
+      providers:[...builtins,{...first,apiKey:key},{...second,apiKey:other}]};
+    const replace=(p:object)=>[...builtins,{...first,apiKey:key},p];
+    await api.put().send({...config,providers:replace(second)}).expect(400);
+    await api.put().send({...config,providers:replace({...second,apiKey:other,baseUrl:'http://two.example.com'})}).expect(400);
+    await api.put().send({...config,models:[...state.models,{...model,label:other}]}).expect(400);
+    const saved=await api.put().send(config).expect(200);
+    const revision=saved.body.revision;
+    await api.put().send(config).expect(409);
+    const current=await api.get().expect(200);
+    expect(current.body.providers).toHaveLength(5);
+    expect(current.body.providers).toContainEqual(expect.objectContaining({...second,configured:true}));
+    for(const secret of [key,other]){
+      expect(saved.text).not.toContain(secret);
+      expect(current.text).not.toContain(secret);
+    }
+    const changed={...config,revision,providers:[...builtins,first,{...second,baseUrl:'https://new.example.com/v1'}]};
+    await api.put().send(changed).expect(400);
+    const remove={...config,enabled:false,revision,providers:[...builtins,...[first,second].map(({id})=>({id,remove:true,enabled:false}))]};
+    await api.put().send(remove).expect(400);
+    const path='/pos/onboarding/'+a.branchId+'/ai';
+    await a.api.put('/modules/AI').send({enabled:true}).expect(200);
+    await b.api.get(path).expect(404);
+    const wallet=async()=> (await a.api.get(path).expect(200)).body;
+    const before=await wallet();
+    expect(before.models).toHaveLength(1);
+    expect(before.models[0]).toMatchObject({...model,providerName:second.name,providerRevision:revision});
+    for(const hidden of [first.baseUrl,second.baseUrl,key,other]) expect(JSON.stringify(before)).not.toContain(hidden);
+    const call=jest.spyOn(compatible,'compatibleRequest').mockResolvedValue({status:200,data:null});
+    try{
+      const test={revision,provider:second.id,model:model.id};
+      await api.post(url+'/test').send({...test,provider:first.id}).expect(400);
+      await api.post(url+'/test').send({...test,revision:state.revision}).expect(409);
+      expect(call).not.toHaveBeenCalled();
+      call.mockResolvedValueOnce({status:200,data:{id:model.id}});
+      await api.post(url+'/test').send(test).expect(200,{ok:true,code:'OK'});
+      const [destination,auth,route]=call.mock.calls[0];
+      expect([destination,auth,decodeURIComponent(route)]).toEqual([second.baseUrl,other,'/models/'+model.id]);
+      const body={model:model.id,consent:true,expectedCredits:model.credits,requestId:randomUUID(),
+        providerRevision:revision,question:'Menü nasıl eklenir?'};
+      const guide=(dto:object)=>a.api.post(path+'/guide').send(dto);
+      await guide({...body,providerRevision:state.revision}).expect(409);
+      expect(call).toHaveBeenCalledTimes(1);
+      let held=0;
+      call.mockImplementationOnce(async()=>{
+        held=(await wallet()).reserved;
+        return {status:200,data:{choices:[{finish_reason:'stop',message:{role:'assistant',content:'{"steps":["catalog"]}'}}]}};
+      });
+      const answer=await guide(body).expect(200);
+      expect(answer.body.steps).toEqual(['catalog']);
+      expect(held).toBe(model.credits);
+      expect(call).toHaveBeenLastCalledWith(second.baseUrl,other,'/chat/completions',expect.objectContaining({model:model.id}));
+      await guide(body).expect(409);
+      expect(call).toHaveBeenCalledTimes(2);
+      await guide({...body,requestId:randomUUID()}).expect(502);
+      expect(call).toHaveBeenCalledTimes(3);
+      expect(await wallet()).toMatchObject({reserved:0,balance:before.balance-model.credits});
+    }finally{call.mockRestore()}
+    const cleared=await api.put().send({...remove,models:state.models}).expect(200);
+    expect(cleared.body.providers).toHaveLength(3);
+    await api.put().send({...config,revision:cleared.body.revision}).expect(200);
+    const deleted=await api.del().expect(200);
+    expect(deleted.body.providers).toHaveLength(3);
+    expect(deleted.body.models).not.toContainEqual(expect.objectContaining({provider:second.id}));
+    expect((await wallet()).models).toEqual([]);
   });
 });

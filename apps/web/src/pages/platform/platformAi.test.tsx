@@ -184,3 +184,86 @@ it('önceki ayarın doğrulamasını ayırır ve model kimliği uyuşmazlığın
   await actor.click(screen.getByText('Model erişimini test et'));
   expect(await screen.findByText('Beklenen model kimliği doğrulanamadı')).toBeVisible();
 });
+
+const connection = { id:'custom2', name:'Özel Bulut', baseUrl:'https://ai.example.com/v1', enabled:true };
+const model = { provider:connection.id, id:'firma/model:7', feature:'guide', label:'Özel Asistan', credits:4, enabled:true };
+const linked = { ...settings, providers:[...settings.providers, { ...connection, configured:true, source:'panel', hint:'••••8888' }], models:[...modelBody, model] };
+const customKey = 'test-token-' + '8'.repeat(20);
+const change = (label:string, value:string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+it('özel bağlantı ve sağlayıcıya özgü model ekler, protokolü, anahtarı ve hedefi doğrular', async () => {
+  const actor = userEvent.setup();
+  const { api } = show('ADMIN');
+  await actor.click(await screen.findByText('Özel sağlayıcı ekle'));
+  change('Sağlayıcı adı', connection.name);
+  change('API temel adresi','https://ai.example.com/v1?key=test');
+  change('Özel Bulut API anahtarı',customKey);
+  expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
+  change('API temel adresi',connection.baseUrl);
+  expect(screen.getByLabelText('Özel Bulut API anahtarı')).toHaveValue('');
+  expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
+  change('Özel Bulut API anahtarı',customKey);
+  await actor.click(screen.getByText('Model ekle'));
+  const dialog = within(await screen.findByRole('dialog'));
+  await actor.click(dialog.getByLabelText('Sağlayıcı'));
+  await actor.click(await screen.findByRole('option',{name:connection.name}));
+  change('Müşteriye görünen ad',model.label);
+  change('Model kimliği','firma/../model');
+  expect(dialog.getByText('Kataloğa ekle')).toBeDisabled();
+  change('Model kimliği',model.id);
+  change('Yeni model kredi tutarı','4');
+  await actor.click(dialog.getByText('Kataloğa ekle'));
+  await actor.click(screen.getByText('Ayarları kaydet'));
+  expect(await screen.findByText(/Özel Bulut \(https/)).toBeVisible();
+  expect(document.body.textContent).not.toContain(customKey);
+  await actor.click(await screen.findByText('Onayla ve kaydet'));
+  await waitFor(() => expect(api.find('PUT',path)).toHaveLength(1));
+  expect(api.find('PUT',path)[0].body).toEqual({enabled:false, revision:4, providers:[...providers,
+    {...connection,id:'custom1',enabled:false,apiKey:customKey}], models:[...modelBody,{...model,provider:'custom1',enabled:false}]});
+});
+
+it('özel bağlantıyı kayıtlı modelle sınar, adres değişikliğinde yeni anahtar gerektirir', async () => {
+  const actor = userEvent.setup();
+  const { api } = show('ADMIN', { ['GET ' + path]:linked });
+  const card = within(await screen.findByRole('region', {name:'Özel Bulut bağlantısı'}));
+  await actor.click(card.getByText('Model erişimini test et'));
+  expect(await card.findByText(/model bilgilerine erişim doğrulandı/)).toBeVisible();
+  expect(api.find('POST',path+'/test')[0].body).toEqual({provider:connection.id,model:model.id,revision:4});
+  change('API temel adresi','https://new.example.com/v1');
+  expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
+  expect(card.getByText('Model erişimini test et')).toBeDisabled();
+  change('Özel Bulut API anahtarı',customKey);
+  expect(screen.getByText('Ayarları kaydet')).toBeEnabled();
+  change('Sağlayıcı adı',customKey);
+  expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
+});
+
+it('özel bağlantı kaldırmayı geri alır, onaylandığında modellerini de kaldırır', async () => {
+  const actor = userEvent.setup();
+  const { api } = show('ADMIN', { ['GET ' + path]:linked });
+  await actor.click(await screen.findByText('Bağlantıyı kaldır'));
+  expect(screen.queryByLabelText('Kurulum rehberi · Özel Asistan')).toBeNull();
+  await actor.click(screen.getByText('Kaldırmayı geri al'));
+  expect(screen.getByLabelText('Kurulum rehberi · Özel Asistan')).toBeChecked();
+  expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
+  await actor.click(screen.getByText('Bağlantıyı kaldır'));
+  await actor.click(screen.getByText('Ayarları kaydet'));
+  expect(await screen.findByText(/Özel Asistan kaldırılır/)).toBeVisible();
+  await actor.click(await screen.findByText('Onayla ve kaydet'));
+  await waitFor(() => expect(api.find('PUT',path)).toHaveLength(1));
+  expect(api.find('PUT',path)[0].body).toEqual({enabled:false,revision:4,providers:[...providers,
+    {id:connection.id,enabled:false,remove:true}], models:modelBody});
+});
+
+it('beş özel bağlantı sınırını uygular, taslağı kaldırınca alanı yeniden açar', async () => {
+  const { api } = show('ADMIN');
+  const add = await screen.findByText('Özel sağlayıcı ekle');
+  for (let i = 0; i < 5; i++) fireEvent.click(add);
+  expect(add).toBeDisabled();
+  expect(screen.getAllByLabelText('Sağlayıcı adı')).toHaveLength(5);
+  fireEvent.click(screen.getAllByText('Taslağı kaldır')[2]);
+  expect(add).toBeEnabled();
+  fireEvent.click(screen.getByText('Değişiklikleri geri al'));
+  expect(screen.queryByLabelText('Sağlayıcı adı')).toBeNull();
+  expect(api.find('PUT', path)).toHaveLength(0);
+});

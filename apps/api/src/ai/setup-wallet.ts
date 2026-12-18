@@ -1,3 +1,4 @@
+import { modelCode } from '../platform/ai-model';
 import type { NotificationsService } from '../notifications/notifications.service';
 import { warnIfLow } from './credit-alert';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
@@ -45,7 +46,7 @@ export async function reserveSetup(tx: Tx, access: Member, monthlyCredits: numbe
   const { accountId, membershipId } = access;
   const { branchId, requestId, credits, model, feature } = request;
   validate(requestId, credits);
-  if (!isUUID(branchId) || !/^[a-zA-Z0-9._:-]{1,120}$/.test(model) || !Object.hasOwn(labels, feature)) {
+  if (!isUUID(branchId) || model.length > 120 || !modelCode.test(model) || !Object.hasOwn(labels, feature)) {
     throw new BadRequestException('Kurulum işlemi geçersiz.');
   }
   const now = await lockedNow(tx, accountId, clock);

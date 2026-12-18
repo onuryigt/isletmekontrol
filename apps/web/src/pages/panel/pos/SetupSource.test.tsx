@@ -61,6 +61,39 @@ describe('Menü kurulumu', () => {
     expect(screen.getByRole('checkbox')).not.toBeChecked();
   });
 
+  it('özel hizmeti gösterir, hedef değiştiğinde yeni onay ve geçerli sürüm ister', async () => {
+    const user = userEvent.setup();
+    const custom = {
+      id: 'vendor/model:v1', label: 'Menü okuyucu', feature: 'extract' as const, credits: 3,
+      provider: 'custom5' as const, providerName: 'Mutfak AI', providerRevision: 12,
+    };
+    const form = (providerRevision?: number, providerName = custom.providerName) =>
+      <SetupSource wallet={{ ...wallet, models: [{...custom, providerRevision, providerName}] }} branchId="b" enabled onDraft={vi.fn()} />;
+    const view = mount(form(12));
+    await user.click(screen.getByText('Metin'));
+    await user.type(screen.getByLabelText('Menü metni'), 'Pide 270');
+    expect(screen.getByRole('option')).toHaveTextContent('Mutfak AI · Menü okuyucu · 3 kredi');
+    await user.click(screen.getByRole('checkbox', { name: /Mutfak AI/ }));
+    view.rerender(form(13));
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox'));
+    view.rerender(form(13, 'Diğer AI'));
+    expect(screen.getByRole('checkbox', { name: /Diğer AI/ })).not.toBeChecked();
+    view.rerender(form());
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(screen.getByText(/Sağlayıcı bilgileri eksik/)).toBeVisible();
+    view.rerender(form(14, ''));
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(post).not.toHaveBeenCalled();
+    view.rerender(form(14));
+    post.mockResolvedValueOnce(draft);
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByText('Taslak oluştur'));
+    expect(post).toHaveBeenCalledWith('/pos/onboarding/b/ai/extract', {
+      requestId: expect.any(String), model: custom.id, providerRevision: 14, expectedCredits: 3, consent: true, text: 'Pide 270',
+    });
+  });
+
   it('QR yalnız cihazda çözülür, onaylanınca bağlantı üzerinden metin alınır', async () => {
     prepare();
     const user = userEvent.setup();

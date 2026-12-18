@@ -1,3 +1,5 @@
+import { normalizeBaseUrl, compatibleRequest } from './ai-compatible';
+import { builtins, customIds, providers, isCustom, type AiProvider, textModelCode } from './ai-model';
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Header, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsObject, IsArray, IsBoolean, IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
@@ -22,14 +24,13 @@ const defaults = [
   ['style','gpt-image-1.5:medium','GPT Image 1.5 · Standart',24],
   ['style','gpt-image-1.5:high','GPT Image 1.5 · Yüksek kalite',60],
 ] as const;
-const providers = ['openai', 'claude', 'gemini'] as const;
-export type AiProvider = typeof providers[number];
-const keyPatterns: Record<AiProvider, RegExp> = {
+export type {AiProvider} from './ai-model';
+const keyPatterns: Record<typeof builtins[number], RegExp> = {
   openai: /^sk-(?!ant-)[a-zA-Z0-9_-]{20,240}$/,
   claude: /^sk-ant-[a-zA-Z0-9_-]{20,240}$/,
   gemini: /^(?:AIza|AQ\.)[a-zA-Z0-9_-]{20,240}$/,
 };
-const names: Record<AiProvider, RegExp> = {
+const names: Record<typeof builtins[number], RegExp> = {
   openai: /^(?:gpt-(?!image-)[a-zA-Z0-9]|o[1-9])[a-zA-Z0-9_.-]*$/,
   claude: /^claude-[a-zA-Z0-9][a-zA-Z0-9_.-]*$/,
   gemini: /^gemini-[a-zA-Z0-9][a-zA-Z0-9_.-]*$/,
@@ -43,9 +44,11 @@ class Price {
   @ValidateIf((_,v)=>v!==undefined) @IsIn(providers) provider?:AiProvider;
   @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,80) @Matches(/^[^<>\p{Cc}\p{Cf}]+$/u) label?:string;
 }
-type StoredPrice = Price & {providerEnabled?:boolean};
+type StoredPrice = Price & {providerEnabled?:boolean;providerName?:string;providerRevision?:number};
 type Row = { managed:boolean; sealed:string|null; enabled:boolean; offers:StoredPrice[]; revision:number };
 class ProviderInput {
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,48) name?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,256) baseUrl?:string;
   @IsIn(providers) id!: AiProvider;
   @IsBoolean() enabled!: boolean;
   @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(20,260) apiKey?: string;
@@ -57,7 +60,7 @@ class Settings {
   @IsArray() @ArrayMaxSize(50) @IsObject({each:true}) @ValidateNested({each:true}) @Type(()=>Price) models!:Price[];
   @ValidateIf((_,v)=>v!==undefined) @IsString() @Matches(keyPatterns.openai) apiKey?:string;
   @ValidateIf((_,v)=>v!==undefined)
-  @IsArray() @ArrayMinSize(3) @ArrayMaxSize(3) @IsObject({each:true}) @ValidateNested({each:true}) @Type(()=>ProviderInput)
+  @IsArray() @ArrayMinSize(3) @ArrayMaxSize(providers.length) @IsObject({each:true}) @ValidateNested({each:true}) @Type(()=>ProviderInput)
   providers?:ProviderInput[];
 }
 class TestProvider {
@@ -74,7 +77,8 @@ class Grant {
 function catalog(prices:StoredPrice[]) {
   const list: StoredPrice[] = prices.length ? prices : defaults.map(([feature,id,label,credits]) =>
     ({feature,id,label,credits,enabled:true}));
-  return list.map(({id,feature,credits,enabled,provider='openai',label,providerEnabled=true}) => ({
+  return list.map(({id,feature,credits,enabled,provider='openai',label,providerEnabled=true,providerName,providerRevision}) => ({
+    ...(providerName ? {providerName,providerRevision} : {}),
     id,feature,credits,enabled,provider,providerEnabled,
     label:label?.trim() ?? defaults.find(d => d[0]===feature && d[1]===id)?.[2] ?? id,
   }));
@@ -88,7 +92,7 @@ function validateModels(models:Price[]) {
   for(const m of offers) {
     const valid = m.feature==='style'
       ? m.provider==='openai' && defaults.some(d=>d[0]==='style' && d[1]===m.id)
-      : names[m.provider].test(m.id);
+      : isCustom(m.provider) ? textModelCode.test(m.id) : names[m.provider].test(m.id);
     const identity=m.feature+':'+m.id.toLowerCase();
     if (!valid || seen.has(identity) || !m.label || looksSecret.test(m.label) || looksSecret.test(m.id))
       throw new BadRequestException('Model kodu, adı veya sağlayıcısı geçersiz ya da aynı işlemde tekrarlanıyor.');
@@ -97,7 +101,7 @@ function validateModels(models:Price[]) {
   return offers;
 }
 
-type Credentials = Partial<Record<AiProvider,{key:string;enabled:boolean}>>;
+type Credentials = Partial<Record<AiProvider,{key:string;enabled:boolean;name?:string;baseUrl?:string}>>;
 type Envelope = {version:2; keys:Partial<Record<AiProvider,string>>};
 function pack(values:Credentials) {
   const keys:Envelope['keys']={};
@@ -130,18 +134,21 @@ export async function platformAiOffers(tx:Tx){
 }
 // Omit provider only for readiness checks. A request for an explicit provider
 // must never fall back to another provider's API credential.
-export async function platformAiKey(tx:Tx,branchId:string,provider?:AiProvider){
+export async function platformAiConnection(tx:Tx,branchId:string,provider?:AiProvider){
   const [row]=await tx.$queryRaw<Pick<Row,'managed'|'sealed'>[]>`SELECT * FROM onboarding_ai_config(${branchId}::uuid)`;
   if(!row) return;
   if(row.managed) {
     let values:Credentials;
     try {values=unpack(row.sealed)} catch {return}
     const id=provider ?? providers.find(p=>values[p]?.enabled);
-    if(id && values[id]?.enabled) return values[id]?.key;
+    if(id && values[id]?.enabled) return values[id];
     return;
   }
   if((!provider || provider==='openai') && process.env.POS_ONBOARDING_AI_ENABLED==='true')
-    return process.env.POS_ONBOARDING_OPENAI_KEY?.trim() || undefined;
+    return process.env.POS_ONBOARDING_OPENAI_KEY?.trim() ? {key:process.env.POS_ONBOARDING_OPENAI_KEY.trim(),enabled:true} : undefined;
+}
+export async function platformAiKey(tx:Tx,branchId:string,provider?:AiProvider){
+  return (await platformAiConnection(tx,branchId,provider))?.key;
 }
 async function current(tx:Tx,lock=false){
   if(lock) await tx.$queryRaw`SELECT pg_advisory_xact_lock(110725, 1)::text`;
@@ -158,9 +165,9 @@ async function current(tx:Tx,lock=false){
 }
 async function describe(tx:Tx){
   const {row,values}=await current(tx);
-  const details=providers.map(id=>{
+  const details=providers.filter(id=>!isCustom(id)||values[id]).map(id=>{
     const item=values[id];
-    return {id,configured:!!item,enabled:!!item?.enabled,hint:secretHint(item?.key),
+    return {id,...(isCustom(id)?{name:item?.name,baseUrl:item?.baseUrl}:{}),configured:!!item,enabled:!!item?.enabled,hint:secretHint(item?.key),
       source:item?(row.managed?'panel':'environment'):'none'};
   });
   const checks=await tx.platformAuditLog.findMany({
@@ -172,19 +179,22 @@ async function describe(tx:Tx){
   });
   const primary=details.find(p=>p.enabled)??details.find(p=>p.configured);
   return {configured:!!primary,enabled:!!primary?.enabled&&(row.managed?row.enabled:process.env.POS_ONBOARDING_AI_ENABLED==='true'),
-    source:primary?.source??'none',hint:primary?.hint??null,models:catalog(row.offers).map(({providerEnabled:_,...m})=>m),
+    source:primary?.source??'none',hint:primary?.hint??null,models:catalog(row.offers).map(({providerEnabled:_,providerName,providerRevision,...m})=>m),
     providers:details,revision:row.revision,recentChecks};
 }
 
 function updateKeys(body: Settings, previous: Credentials): Credentials {
   if (!body.providers) {
     // A pre-upgrade editor must not remove other configured keys on save.
-    if(previous.claude || previous.gemini || body.models.some(m=>m.provider && m.provider!=='openai'))
+    if(customIds.some(id=>previous[id]) || previous.claude || previous.gemini || body.models.some(m=>m.provider && m.provider!=='openai'))
       throw new ConflictException('Sağlayıcı listesi değişti. Ayarları yenileyin.');
     const key=body.apiKey || previous.openai?.key;
     return key ? {openai:{key,enabled:true}} : {};
   }
-  if(body.apiKey || new Set(body.providers.map(p=>p.id)).size!==providers.length)
+  const ids=new Set(body.providers.map(p=>p.id));
+  if(customIds.some(id=>previous[id]&&!ids.has(id)))
+    throw new ConflictException('Özel bağlantılar değişti. Ayarları yenileyin.');
+  if(body.apiKey || ids.size!==body.providers.length || builtins.some(id=>!ids.has(id)))
     throw new BadRequestException('Her sağlayıcı için bir ayar gönderin.');
   const result:Credentials={};
   for(const p of body.providers){
@@ -192,15 +202,55 @@ function updateKeys(body: Settings, previous: Credentials): Credentials {
       if(p.enabled || p.apiKey) throw new BadRequestException('Anahtarı kaldırmadan önce sağlayıcıyı kapatın.');
       continue;
     }
+    if(isCustom(p.id)){
+      const name=p.name?.trim();
+      if(!name || /[\x00-\x1f\x7f]/.test(name) || looksSecret.test(name) || !p.baseUrl || looksSecret.test(p.baseUrl))
+        throw new BadRequestException('Özel sağlayıcının adı ve HTTPS adresi gerekli.');
+      const baseUrl=normalizeBaseUrl(p.baseUrl);
+      const prior=previous[p.id];
+      const key=p.apiKey ?? prior?.key;
+      if(!key || !/^[!-~]{20,260}$/.test(key))
+        throw new BadRequestException('Özel sağlayıcı için geçerli bir anahtar girin.');
+      if(prior && prior.baseUrl!==baseUrl && key===prior.key)
+        throw new BadRequestException('Adres değişti. Yeni sağlayıcı için farklı bir anahtar girin.');
+      result[p.id]={name,baseUrl,key,enabled:p.enabled};
+      continue;
+    }
+    if(p.name!==undefined || p.baseUrl!==undefined) throw new BadRequestException('Yerleşik sağlayıcının adresi değiştirilemez.');
     if(p.apiKey && !keyPatterns[p.id].test(p.apiKey)) throw new BadRequestException('Anahtar biçimi sağlayıcıyla uyuşmuyor.');
     const key=p.apiKey ?? previous[p.id]?.key;
     if(!key && p.enabled) throw new BadRequestException('Etkin sağlayıcı için anahtar gerekiyor.');
     if(key) result[p.id]={key,enabled:p.enabled};
   }
+  const namesUsed=new Set<string>(builtins);
+  for(const id of customIds){
+    const name=result[id]?.name?.normalize('NFKC').toLowerCase();
+    if(!name) continue;
+    if(namesUsed.has(name)) throw new BadRequestException('Her bağlantıya ayrı bir ad verin.');
+    namesUsed.add(name);
+  }
+  const visible=[...body.models.flatMap(m=>[m.id,m.label??'']),...Object.values(result).flatMap(p=>[p.name??'',p.baseUrl??''])];
+  for(const [id,item] of Object.entries(result)){
+    if(isCustom(id as AiProvider) && providers.some(other=>other!==id && (previous[other]?.key===item.key || result[other]?.key===item.key)))
+      throw new BadRequestException('Her özel bağlantı için ayrı bir anahtar kullanın.');
+  }
+  if([...Object.values(previous),...Object.values(result)].some(item=>visible.some(v=>v.toLowerCase().includes(item.key.toLowerCase()))))
+    throw new BadRequestException('Görünür alanlara anahtar yazmayın.');
   return result;
 }
 
-async function checkProvider(id:AiProvider,key:string,model:string) {
+async function checkProvider(id:AiProvider,key:string,model:string,baseUrl?:string) {
+  if(isCustom(id)){
+    if(!baseUrl) return 'MISSING_KEY';
+    try{
+      const {status,data}=await compatibleRequest(baseUrl,key,'/models/'+encodeURIComponent(model));
+      if(status===401||status===403) return 'AUTH';
+      if(status===404) return 'NOT_FOUND';
+      if(status===429) return 'RATE_LIMIT';
+      if(status!==200) return 'PROVIDER';
+      return (data as {id?:string}|null)?.id===model?'OK':'INVALID_RESPONSE';
+    } catch {return 'NETWORK';}
+  }
   const code=encodeURIComponent(model.split(':')[0]);
   const headers: Record<string,string> = {};
   let url:string;
@@ -258,7 +308,12 @@ export class PlatformAiController {
       const {row,values}=await current(tx,true);
       if(row.revision!==body.revision)throw new ConflictException('Ayarlar değişti. Sayfayı yenileyin.');
       const next:Credentials=updateKeys(body,values);
-      const prices=validateModels(body.models).map(m=>({...m,providerEnabled:!!next[m.provider]?.enabled}));
+      const prices=validateModels(body.models).map(m=>{
+        const item=next[m.provider];
+        if(isCustom(m.provider) && !item) throw new BadRequestException('Kaldırılan bağlantının modellerini de kaldırın.');
+        return {...m,providerEnabled:!!item?.enabled,
+          ...(isCustom(m.provider)?{providerName:item?.name,providerRevision:row.revision+1}:{})};
+      });
       if(body.enabled&&!prices.some(m=>m.enabled&&m.providerEnabled))
         throw new BadRequestException('Etkinleştirmek için anahtar ve açık bir model gerekiyor.');
       const sealed=pack(next);
@@ -276,7 +331,9 @@ export class PlatformAiController {
   remove(@CurrentPlatformAdmin() actor:PlatformActor){
     return this.db.run(actor,async tx=>{
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(110725, 1)::text`;
-      await tx.$executeRaw`UPDATE platform_ai_settings SET managed=true,enabled=false,sealed=NULL,hint=NULL,revision=revision+1 WHERE id=1`;
+      await tx.$executeRaw`UPDATE platform_ai_settings SET managed=true,enabled=false,sealed=NULL,hint=NULL,
+        offers=COALESCE((SELECT jsonb_agg(m) FROM jsonb_array_elements(offers) AS m
+          WHERE coalesce(m->>'provider','openai') NOT LIKE 'custom%'),'[]'::jsonb),revision=revision+1 WHERE id=1`;
       await platformAudit(tx,actor.userId,{action:'ai.removed'});
       return describe(tx);
     });
@@ -293,9 +350,9 @@ export class PlatformAiController {
       const model=body.model===undefined ? (models.find(m=>m.enabled)??models[0]) : models.find(m=>m.id===body.model);
       if(!model) throw new BadRequestException('Bu sağlayıcı için kayıtlı bir model seçin.');
       await platformAudit(tx,actor.userId,{action:'ai.tested',meta:{provider:id,model:model.id,revision:row.revision}});
-      return {key:values[id]?.key,model:model.id,revision:row.revision};
+      return {key:values[id]?.key,baseUrl:values[id]?.baseUrl,model:model.id,revision:row.revision};
     });
-    const code=result.key ? await checkProvider(id,result.key,result.model) : 'MISSING_KEY';
+    const code=result.key ? await checkProvider(id,result.key,result.model,result.baseUrl) : 'MISSING_KEY';
     const revision=result.revision;
     const changed=await this.db.run(actor,async tx=>{
       const {row,values}=await current(tx,true);
