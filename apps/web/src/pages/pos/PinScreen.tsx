@@ -30,6 +30,9 @@ import { MoreMenu, PANEL_HELP, shellNav } from './PosShell';
 import { SUPPORT_PHONE } from '../../config';
 import { displayNumberSx, Initials, srOnly, useFocusRing } from './ui';
 
+const landscapePad = '@media (min-width: 540px) and (max-height: 540px)';
+const compactPad = '@media (max-height: 640px)';
+
 export const PIN_MIN = 4;
 export const PIN_MAX = 6;
 
@@ -116,15 +119,21 @@ export function PinScreen({
     if (Array.isArray(saved)) recent = [...new Set(saved.filter((id): id is string => typeof id === 'string'))];
   } catch { /* İlk kullanım. */ }
   const [selected, setSelected] = useState<Staff | null>(() => (home.staff.length === 1 ? home.staff[0] : null));
+  const selectedCard = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Personel listesinde aşağı kaydırılmışsa yeni kartın ilk satırı kesilmesin.
+    if (selected && home.staff.length > 1) selectedCard.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [selected, home.staff.length]);
   const direct = !!directLogin && home.staff.length > 1;
-  const padCard = { width: '100%', maxWidth: 440, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '14px', p: { xs: 2, sm: 3 }, display: 'grid', justifyItems: 'center' };
+  const padCard = { width: '100%', maxWidth: 440, bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '14px', p: { xs: 2, sm: 3 }, display: 'grid', justifyItems: 'center',
+    [compactPad]: { p: 1 }, [landscapePad]: { maxWidth: 700 } };
   const staffPicker = <StaffPicker staff={home.staff} recent={recent} onPick={setSelected} offline={offline} />;
 
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: ds.bg, color: ds.ink }}>
       {import.meta.env.VITE_POS_DEMO === '1' && <PreviewPin />}
       <VersionBanner occupied={false} minimum={home.minimumVersion} />
-      <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 1.5, sm: 4 }, py: { xs: 1, sm: 1.75 }, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
+      <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 1.5, sm: 4 }, py: { xs: 1, sm: 1.75 }, [compactPad]: { py: 0.5 }, borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface }}>
         <ScreenLogo size={44} fallback={<Box component="img" src="/icons/icon.svg" alt={t('Satış terminali', 'Sales terminal')} width={40} height={40} />} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }} noWrap>
@@ -155,10 +164,10 @@ export function PinScreen({
       )}
       {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
       {api && target === 'shift' && <AttendanceCode api={api} />}
-      <Stack sx={{ flex: 1, alignItems: 'center', justifyContent: 'safe center', gap: { xs: 2, md: 3 }, px: { xs: 1.5, sm: 3 }, py: { xs: 2, md: 4 } }}>
+      <Stack sx={{ flex: 1, alignItems: 'center', justifyContent: 'safe center', gap: { xs: 2, md: 3 }, px: { xs: 1.5, sm: 3 }, py: { xs: 2, md: 4 }, [compactPad]: { py: 1 } }}>
         {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
         {selected ? (
-          <Box component="section" aria-label={t('Personel PIN girişi', 'Staff PIN sign-in')} sx={padCard}>
+          <Box component="section" ref={selectedCard} aria-label={t('Personel PIN girişi', 'Staff PIN sign-in')} sx={padCard}>
             <PinPad
               staff={selected}
               onBack={home.staff.length > 1 ? () => setSelected(null) : undefined}
@@ -170,7 +179,8 @@ export function PinScreen({
             />
           </Box>
         ) : direct && !offline?.active ? (
-          <Box sx={{ width: '100%', maxWidth: 960, display: 'grid', gap: { xs: 2, md: 3 }, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) minmax(340px, 420px)' }, alignItems: 'start', justifyItems: 'center' }}>
+          <Box sx={{ width: '100%', maxWidth: 960, display: 'grid', gap: { xs: 2, md: 3 }, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) minmax(340px, 420px)' }, alignItems: 'start', justifyItems: 'center',
+            [landscapePad]: { gridTemplateColumns: '1fr', '& > :last-child': { gridRow: 1 } } }}>
             {staffPicker}
             <Box component="section" aria-label={t('PIN ile doğrudan giriş', 'Direct PIN sign-in')} sx={padCard}>
               <PinPad subtitle={t('Adınızı seçmeden girebilirsiniz.', 'You can sign in without choosing your name.')} submitPin={directLogin!} autoLength={commonPinLength(home.staff)} onSession={enter} onFatal={onFatal} />
@@ -180,7 +190,7 @@ export function PinScreen({
         {api && target !== 'shift' && <TerminalQr api={api} onSession={enter} />}
       </Stack>
       <HelpFooter />
-      <Box component="nav" aria-label="Terminal" sx={{ position: 'sticky', bottom: 0, bgcolor: ds.surface, display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', borderTop: '1px solid ' + ds.line }}>
+      <Box component="nav" aria-label="Terminal" sx={{ position: 'sticky', [compactPad]: { position: 'static' }, bottom: 0, bgcolor: ds.surface, display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', borderTop: '1px solid ' + ds.line }}>
         {(['floor', 'tasks', 'shift', 'delivery'] as const).map(key =>
           <Button key={key} disabled={key === 'delivery' && offline?.active} aria-pressed={target === key} variant={target === key ? 'contained' : 'text'} sx={{ minHeight: 48, minWidth: 0, lineHeight: 1.15, overflowWrap: 'anywhere' }} onClick={() => choose(key)}>{destinations[key]}</Button>)}
       </Box>
@@ -373,7 +383,13 @@ function PinPad({
 
   return (
     // Kısa ekranda (768 px tablet + çevrimdışı şeridi) tuş takımı katlanmanın altına düşmesin: aralık ve tuş boyu küçülür.
-    <Stack alignItems="center" spacing={short ? 1 : 1.75} sx={{ width: '100%', maxWidth: 380 }}>
+    <Stack alignItems="center" spacing={short ? 1 : 1.75} useFlexGap sx={{
+      width: '100%', maxWidth: 380,
+      [landscapePad]: {
+        maxWidth: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 52%',
+        justifyItems: 'center', alignContent: 'center', columnGap: 2,
+      },
+    }}>
       {onBack && (
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ alignSelf: 'stretch' }}>
           <Button onClick={onBack} startIcon={<ArrowBackIcon />} aria-label={t('Personel seçimine dön', 'Select your name')} sx={{ minHeight: 44, px: 1, color: ds.ink2, ...ring }}>
@@ -420,7 +436,8 @@ function PinPad({
           </Alert>
         )}
       </Box>}
-      <Box role="group" aria-label={t('PIN tuş takımı', 'PIN keypad')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25, width: '100%' }}>
+      <Box role="group" aria-label={t('PIN tuş takımı', 'PIN keypad')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25, width: '100%',
+        [landscapePad]: { gridColumn: 2, gridRow: '1 / span 6', gap: 0.75 } }}>
         {KEYS.map((k) => {
           const isOk = k === 'ok';
           const isBack = k === 'back';
@@ -434,6 +451,7 @@ function PinPad({
               sx={{
                 height: 66,
                 '@media (max-height: 860px)': { height: 54 },
+                [landscapePad]: { height: 'clamp(44px, 14dvh, 54px)' },
                 borderRadius: '9px',
                 fontFamily: FONT_DISPLAY,
                 fontSize: isOk ? 18 : 28,
