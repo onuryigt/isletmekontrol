@@ -157,7 +157,8 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       })}
       </div>
       <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid dispatch-payment"><label>Ödeme<select value={pay} onChange={e => setPay(e.target.value)}>{Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-        {(platform || b.branch.scheduledOrders !== false) && <label>Teslim saati<input name="time" type="datetime-local" /></label>}
+        {platform ? <label key={platform}>Teslim saati<input name="time" type="datetime-local" /></label>
+          : b.branch.scheduledOrders !== false && <OptionalDeliveryTime busy={busy} />}
       </div>
       <div className="row">{noteChoices.map(({ text, on, blocked, next }) =>
         <button type="button" key={text} aria-pressed={on} disabled={blocked || busy} onClick={() => setNote(next)}>{text}</button>
@@ -183,4 +184,14 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       : <OptionDialog {...select} initial={editing && { quantity: editing.quantity, note: editing.note,
           selection: optionSelectionFromPicks(itemGroups(select.item, groups), editing.options) }} />)}
   </section>;
+}
+
+function OptionalDeliveryTime({ busy }: { busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <div className="stack">
+    {open && <label>Teslim saati<input name="time" type="datetime-local" /></label>}
+    <button type="button" disabled={busy} aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? 'Teslim saatini kaldır' : 'Teslim saati ekle'}
+    </button>
+  </div>;
 }

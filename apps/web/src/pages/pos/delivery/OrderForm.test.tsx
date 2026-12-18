@@ -65,8 +65,27 @@ it('kendi kurye ataması kapalıyken bağlı dış servisi bağımsız seçer', 
   const b = { platforms: [{ platform: 'MAXIJETT', state: 'OPEN' }], branch: { phone: true, assign: false, scheduledOrders: false } } as unknown as Board;
   render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
   expect(screen.queryByLabelText('Teslim saati')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Teslim saati ekle' })).toBeNull();
   fireEvent.change(screen.getByLabelText(/Teslimatı yapan/), { target: { value: 'MAXIJETT' } });
   fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
   fireEvent.click(screen.getByRole('button', { name: /Siparişi aç/ }));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({ courier: 'MAXIJETT' })));
+});
+
+it.each(['gizli', 'boş', 'seçili', 'kaldırıldı'])('telefon siparişi teslim saati %s', async state => {
+  const post = mount();
+  fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
+  expect(screen.queryByLabelText('Teslim saati')).toBeNull();
+  const time = '2030-05-14T18:30';
+  if (state !== 'gizli') {
+    fireEvent.click(screen.getByRole('button', { name: 'Teslim saati ekle' }));
+    const field = screen.getByLabelText('Teslim saati');
+    expect(field).not.toBeRequired();
+    if (state !== 'boş') fireEvent.change(field, { target: { value: time } });
+    if (state === 'kaldırıldı') fireEvent.click(screen.getByRole('button', { name: 'Teslim saatini kaldır' }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: /Siparişi aç/ }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({
+    promisedLocal: state === 'seçili' ? time : undefined,
+  })));
 });
