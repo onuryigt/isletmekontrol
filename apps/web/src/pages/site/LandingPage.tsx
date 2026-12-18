@@ -1,4 +1,4 @@
-import CheckCircleIcon from '@mui/icons-material/CheckCircleOutline';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForwardRounded';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import GroupsIcon from '@mui/icons-material/GroupsOutlined';
 import InsightsIcon from '@mui/icons-material/InsightsOutlined';
@@ -15,8 +15,6 @@ import {
   Avatar,
   Box,
   Button,
-  Card,
-  CardContent,
   Container,
   Grid,
   Stack,
@@ -31,7 +29,7 @@ import { usePageMeta } from '../../lib/pageMeta';
 import { AUDIENCES, faq, FEATURES, type FaqItem, type FeatureIcon, STEPS } from './content';
 import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
 import { RegisterSample } from './RegisterSample';
-import {brandColors} from '../../design/tokens';
+import { brandColors } from '../../design/tokens';
 import { Section, SiteLayout } from './SiteLayout';
 
 const ICONS: Record<FeatureIcon, ReactElement> = {
@@ -46,7 +44,7 @@ const ICONS: Record<FeatureIcon, ReactElement> = {
 };
 
 export const LANDING_DESCRIPTION =
-  'İşletmelerinizi ve şubelerinizi tek yerden yönetin: vardiya, giriş-çıkış, görev ve izin; her kasadan satış, günlük ciro ve personel maliyeti, hedefler ve uyarılar.';
+  'Kafe ve restoranınızda sipariş alın, adisyon bölün ve ödemeleri takip edin. Vardiyaları ve şubelerinizi tek yerden yönetin.';
 
 export function trialLine(p: Plans | undefined): string {
   return p ? `${p.trialDays} gün ücretsiz, kart bilgisi istemiyoruz.` : 'Ücretsiz deneyin, kart bilgisi istemiyoruz.';
@@ -62,44 +60,48 @@ export function LandingPage() {
     <SiteLayout>
       <Hero p={p} />
 
-      <Section id="ozellikler" title="Şubelerinizde bugün neler oluyor?" subtitle="Satışları karşılaştırın, vardiyaları planlayın ve günün maliyetini izleyin.">
+      <Section id="ozellikler" title="Bugün şubelerde neler oluyor?" subtitle="Satışları karşılaştırın, vardiyaları planlayın ve günün maliyetini izleyin.">
         <Grid container spacing={2.5}>
           {FEATURES.map((f) => (
             <Grid key={f.title} size={{ xs: 12, sm: 6, md: 3 }}>
-              <Card sx={{ height: '100%', borderRadius: 3 }}>
-                <CardContent>
-                  <Avatar sx={{ bgcolor: t=>t.palette.ds.accentSoft, color:'primary.main', mb: 2, width: 44, height: 44, borderRadius:'12px' }} aria-hidden>
-                    {ICONS[f.icon]}
-                  </Avatar>
-                  <Typography variant="h6" component="h3" sx={{ fontSize: '1.05rem', mb: 1 }}>
-                    {f.title}
-                  </Typography>
-                  <Typography color="text.secondary" variant="body2">
-                    {f.text}
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
-      </Section>
-
-      <Section id="kimler-icin" title="Kimler için?" subtitle="Personeli ve birden çok noktası olan, işini telefondan da takip etmek isteyen işletmeler için." tinted>
-        <Grid container spacing={2.5}>
-          {AUDIENCES.map((a) => (
-            <Grid key={a.title} size={{ xs: 12, sm: 6, md: 3 }}>
-              <Box sx={{ p: 3, height: '100%', borderRadius: 3, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
-                <Typography variant="h6" component="h3" sx={{ fontSize: '1.05rem', mb: 1 }}>
-                  {a.title}
+              <Box sx={{ pt: 2.5, borderTop: 1, borderColor: 'divider' }}>
+                <Avatar sx={{ bgcolor: 'transparent', color: 'primary.main', mb: 2, width: 28, height: 32 }} aria-hidden>
+                  {ICONS[f.icon]}
+                </Avatar>
+                <Typography variant="h6" component="h3" sx={{ fontSize: '1.2rem', mb: 1 }}>
+                  {f.title}
                 </Typography>
-                <Typography color="text.secondary" variant="body2">
-                  {a.text}
+                <Typography color="text.secondary" fontSize={15}>
+                  {f.text}
                 </Typography>
               </Box>
             </Grid>
           ))}
         </Grid>
       </Section>
+
+      <Box component="section" aria-labelledby="sektorler" id="kimler-icin" sx={{ py: { xs: 5, md: 10 }, bgcolor: 'background.default' }}>
+        <Container maxWidth="lg" sx={{ display: 'grid', gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 4, md: 9 }, alignItems: 'center' }}>
+          <Box component="img" loading="lazy" src="/servis.webp" alt="Kafede kahve servisi"
+            sx={{ width: '100%', aspectRatio: { xs: '3/2', md: '1' }, objectFit: 'cover', borderRadius: '28px' }} />
+          <Box>
+            <Typography variant="h2" id="sektorler" sx={{ fontSize: { xs: 36, md: 54 }, letterSpacing: '-.04em', mb: 3 }}>
+              Kimler için?
+            </Typography>
+            {AUDIENCES.map((a, index) => (
+              <Accordion key={a.title} defaultExpanded={index === 0} disableGutters elevation={0}
+                sx={{ bgcolor: 'transparent', borderTop: 1, borderColor: 'divider', '&::before': { display: 'none' } }}>
+                <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minHeight: 66, px: 0 }}>
+                  <Typography variant="h6" component="span" sx={{ fontSize: { xs: 18, md: 22 } }}>{a.title}</Typography>
+                </AccordionSummary>
+                <AccordionDetails sx={{ px: 0, pb: 3 }}>
+                  <Typography color="text.secondary" fontSize={16}>{a.text}</Typography>
+                </AccordionDetails>
+              </Accordion>
+            ))}
+          </Box>
+        </Container>
+      </Box>
 
       <Section id="nasil-baslanir" title="Üç adımda başlayın">
         <Grid container spacing={3}>
@@ -110,10 +112,10 @@ export function LandingPage() {
                   {i + 1}
                 </Avatar>
                 <Box>
-                  <Typography variant="h6" component="h3" sx={{ fontSize: '1.05rem' }}>
+                  <Typography variant="h6" component="h3" sx={{ fontSize: '1.2rem' }}>
                     {s.title}
                   </Typography>
-                  <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
+                  <Typography color="text.secondary" fontSize={15} sx={{ mt: 0.5 }}>
                     {s.text}
                   </Typography>
                 </Box>
@@ -123,7 +125,7 @@ export function LandingPage() {
         </Grid>
       </Section>
 
-      <Section id="fiyat" title="Şube başına, açık fiyat" subtitle="Gizli ücret ya da kurulum bedeli yok. Şube sayısı arttıkça şube başı ücret düşer." tinted>
+      <Section id="fiyat" title="Şubenize göre fiyatlandırma" subtitle="Şube sayınızı seçin, aylık ve yıllık ücretleri karşılaştırın." tinted>
         <PriceTeaser p={p} />
       </Section>
 
@@ -132,12 +134,12 @@ export function LandingPage() {
       </Section>
 
       <Container maxWidth="md">
-        <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: 4, bgcolor: 'primary.main', color: 'primary.contrastText' }}>
+        <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: '32px', bgcolor: brandColors.graphite, color: 'white' }}>
           <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.5rem', md: '2rem' } }}>
             Bugün başlayın
           </Typography>
           <Typography sx={{ mt: 1.5, opacity: 0.9 }}>{trialLine(p)}</Typography>
-          <Button component={RouterLink} to="/kayit" variant="contained" color="inherit" size="large" sx={{ mt: 3, color: 'text.primary', bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.default' } }}>
+          <Button component={RouterLink} to="/kayit" variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.mint, '&:hover': { bgcolor: 'white' } }}>
             Ücretsiz hesap açın
           </Button>
         </Box>
@@ -147,31 +149,52 @@ export function LandingPage() {
 }
 
 function Hero({ p }: { p: Plans | undefined }) {
-  return <Box component="section" sx={{pt:{xs:5,md:10},pb:{xs:6,md:11},bgcolor:'background.default',borderBottom:1,borderColor:'divider'}}>
-    <Container maxWidth="lg" sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'minmax(0, 0.82fr) minmax(0,1.18fr)'},gap:{xs:4,md:5},alignItems:'center'}}>
-      <Box>
-        <Typography variant="h1" component="h1" sx={{fontWeight:650,fontSize:{xs:'clamp(40px,10vw,60px)',md:'clamp(48px,4.6vw,68px)'},lineHeight:1.02,letterSpacing:'-.045em'}}>
-          Siparişten<br/>gün sonuna,<br/><Box component="span" sx={{color:'primary.main'}}>tek ekranda.</Box>
+  return (
+    <Box component="section" sx={{ p: { xs: 0.75, md: 1.5 }, pb: 0, textAlign: 'center' }}>
+      <Box sx={{
+        position: 'relative', isolation: 'isolate', pt: { xs: 12, sm: 16, lg: 18 }, px: { xs: 1.5, sm: 4 },
+        '&::before': {
+          content: '""', position: 'absolute', inset: 0, bottom: { xs: 95, sm: 78 }, zIndex: -1,
+          borderRadius: { xs: '20px', md: '32px' }, backgroundColor: brandColors.graphite,
+          backgroundImage: 'linear-gradient(180deg,rgba(7,12,9,.60),rgba(7,12,9,.20) 54%,transparent),url(/kafe.webp)',
+          backgroundSize: 'cover', backgroundPosition: { xs: '78% bottom', md: 'center bottom' },
+        },
+      }}>
+        <Typography variant="h1" sx={{
+          color: 'white', fontSize: { xs: 'clamp(41px, 12vw, 62px)', sm: 'clamp(48px, 8.7vw, 98px)' }, textWrap: 'balance', fontWeight: 530, letterSpacing: '-.055em', lineHeight: 1.02,
+        }}>
+          Siparişten<Box component="br" sx={{ display: { xs: 'block', sm: 'none' } }} /> gün sonuna,<br />
+          <Box component="em" sx={{ color: brandColors.mint, fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 400 }}>
+            tek ekranda.
+          </Box>
         </Typography>
-        <Typography color="text.secondary" sx={{mt:2.5,fontSize:{xs:16,md:18},maxWidth:425}}>
-          Masadan sipariş alın, adisyonu bölün, kasayı kapatın. Tüm şubelerinizin satışlarını ve vardiyalarını aynı panelden takip edin.
+        <Typography sx={{ mt: 2.5, fontSize: { xs: 16, md: 19 }, fontWeight: 450, color: 'white', textWrap: 'balance' }}>
+          Kafe ve restoranınız için sipariş, ödeme ve şube yönetimi.
         </Typography>
-        <Stack direction="row" useFlexGap flexWrap="wrap" gap={1} sx={{mt:3}}>
-          <Button component={RouterLink} to="/kayit" variant="contained" size="large"
-            sx={{bgcolor:brandColors.mint,color:brandColors.ink,'&:hover':{bgcolor:brandColors.ink,color:brandColors.mint}}}>Ücretsiz deneyin</Button>
-          <Button component={RouterLink} to="/fiyatlar" variant="outlined" size="large">Fiyatları görün</Button>
+        <Stack direction="row" useFlexGap flexWrap="wrap" justifyContent="center" gap={1.25} sx={{
+          mt: 3.5, '& .MuiButton-root': { borderRadius: 99, minHeight: 50, px: { xs: 1.5, sm: 3 }, fontSize: { xs: 14, sm: 16 }, '@media(max-width: 360px)': { width: '100%' } },
+        }}>
+          <Button component={RouterLink} to="/kayit" variant="contained" endIcon={<ArrowForwardIcon />}
+            sx={{ bgcolor: brandColors.mint, color: brandColors.ink, '&:hover': { bgcolor: 'white' } }}>Ücretsiz deneyin</Button>
+          <Button component={RouterLink} to="/fiyatlar" variant="outlined"
+            sx={{ color: 'white', bgcolor: 'rgba(0,0,0,.22)', borderColor: 'rgba(255,255,255,.6)', '&:hover': { color: 'white', bgcolor: 'rgba(255,255,255,.12)', borderColor: 'white' } }}>
+            Fiyatları görün
+          </Button>
         </Stack>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{mt:2,color:'text.secondary'}}>
-          <CheckCircleIcon fontSize="small" color="success" aria-hidden />
-          <Typography variant="body2">{trialLine(p)}</Typography>
-        </Stack>
+        <Typography variant="body2" sx={{ mt: 1.5, color: 'white' }}>{trialLine(p)}</Typography>
+        <Box sx={{
+          maxWidth: 830, mx: 'auto', mt: { xs: 4, md: 6 }, p: { xs: '5px', sm: '12px' },
+          bgcolor: '#090a09', borderRadius: { xs: '28px', sm: '36px' }, border: '2px solid #626460',
+          boxShadow: '0 22px 42px -15px rgba(0,0,0,.36)',
+        }}>
+          <RegisterSample />
+        </Box>
       </Box>
-      <Box>
-        <RegisterSample/>
-        <Typography align="center" variant="body2" color="text.secondary" sx={{mt:2}}>Ürüne dokunarak ekleyin, adisyondan azaltın. Gerçek sipariş oluşmaz.</Typography>
-      </Box>
-    </Container>
-  </Box>;
+      <Typography color="text.secondary" sx={{ mt: 4, px: 2, textWrap: 'balance' }}>
+        Örnek kasayı deneyin. Ürüne dokunarak ekleyin, adisyondan azaltın. Gerçek sipariş oluşmaz.
+      </Typography>
+    </Box>
+  );
 }
 
 function cheapestTier(p: Plans): string {
@@ -197,7 +220,7 @@ function PriceTeaser({ p }: { p: Plans | undefined }) {
       ) : (
         <Typography color="text.secondary">Güncel fiyatlar fiyat sayfasında.</Typography>
       )}
-      <Button component={RouterLink} to="/fiyatlar" variant="contained" size="large" sx={{ mt: 3 }}>
+      <Button component={RouterLink} to="/fiyatlar" variant="contained" size="large" sx={{ mt: 3, borderRadius: 99 }}>
         Kendi fiyatınızı hesaplayın
       </Button>
     </Box>
@@ -208,9 +231,9 @@ export function Faq({ items }: { items: FaqItem[] }) {
   return (
     <Box sx={{ maxWidth: 820, mx: 'auto' }}>
       {items.map((f) => (
-        <Accordion key={f.q} disableGutters variant="outlined" sx={{ '&:not(:last-of-type)': { borderBottom: 0 }, '&::before': { display: 'none' } }}>
+        <Accordion key={f.q} disableGutters elevation={0} sx={{ borderTop: 1, borderColor: 'divider', '& .MuiAccordionSummary-root': { minHeight: 64 }, '&::before': { display: 'none' } }}>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-            <Typography component="h3" fontWeight={600}>
+            <Typography component="span" fontSize={17} fontWeight={550}>
               {f.q}
             </Typography>
           </AccordionSummary>

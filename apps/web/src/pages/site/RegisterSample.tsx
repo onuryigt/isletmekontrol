@@ -40,7 +40,7 @@ export function RegisterSample(){
           </ButtonBase>)}
           {!total&&<Typography variant="body2" sx={{py:1,color:colors.ink2}}>Menüden bir ürün seçin.</Typography>}
         </Box>
-        <Box role="status" aria-live="polite" aria-atomic="true" sx={{mt:'auto',pt:1,color:brand.mint,fontFamily:FONT_DISPLAY,fontWeight:650,fontSize:26}}>
+        <Box role="status" aria-live="polite" aria-atomic="true" sx={{order:{xs:-1,sm:0},display:{xs:'flex',sm:'block'},alignItems:'center',justifyContent:'space-between',mt:'auto',pt:1,color:brand.mint,fontFamily:FONT_DISPLAY,fontWeight:650,fontSize:26}}>
           <Typography component="span" sx={{display:'block',color:colors.ink2,fontSize:13}}>Toplam</Typography>{money(total)}
         </Box>
       </Box>

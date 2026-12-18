@@ -57,10 +57,10 @@ export const FEATURES: Feature[] = [
 ];
 
 export const AUDIENCES: { title: string; text: string }[] = [
-  { title: 'Kafe ve restoranlar', text: 'Vardiyalı ekip, yoğun saatler ve günlük ciro takibi.' },
-  { title: 'Pastane, fırın ve market', text: 'Birden çok şube, erken açılış ve sabit görev listeleri.' },
-  { title: 'Mağaza zincirleri', text: 'Şubeleri aynı ölçüyle karşılaştırmak isteyen işletmeler.' },
-  { title: 'Hizmet işletmeleri', text: 'Kuaför, güzellik merkezi, spor salonu ve otel gibi personeli olan her işletme.' },
+  { title: 'Kafe ve restoranlar', text: 'Masadan sipariş alın, adisyonu kişi sayısına göre bölün. Servis bittiğinde günlük cironuzu kontrol edin.' },
+  { title: 'Pastane, fırın ve market', text: 'Açılış vardiyasını planlayın, hazırlık görevlerini ekibe dağıtın. Gün içinde her şubenin satışını ayrı izleyin.' },
+  { title: 'Mağaza zincirleri', text: 'Mağazalarınızın satışlarını karşılaştırın. Hedefin gerisinde kalan şubeler için bildirim alın.' },
+  { title: 'Hizmet işletmeleri', text: 'Ekibiniz telefondan vardiyasını görsün ve izin talebini iletsin. Personel maliyetini günlük cironuzla karşılaştırın.' },
 ];
 
 export const STEPS: { title: string; text: string }[] = [

@@ -59,6 +59,17 @@ describe('tanıtım sayfası', () => {
     await actor.click(register.getByRole('button',{name:'Çay azalt'}));
     expect(register.getByRole('status')).toHaveTextContent('₺275');
   });
+  it('işletme türüne dokunulduğunda ilgili kullanım örneği açılıp kapanır', async () => {
+    const actor = userEvent.setup();
+    renderApp('/', { routes: publicRoutes });
+    const bakery = await screen.findByRole('button', { name: 'Pastane, fırın ve market' });
+    expect(bakery).toHaveAttribute('aria-expanded', 'false');
+    await actor.click(bakery);
+    expect(bakery).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Açılış vardiyasını planlayın/)).toBeVisible();
+    await actor.click(bakery);
+    expect(bakery).toHaveAttribute('aria-expanded', 'false');
+  });
   it('oturumu olmayan ziyaretçi ana sayfada ürünü, özellikleri ve API fiyatını görür', async () => {
     renderApp('/', { routes: publicRoutes });
     expect(await screen.findByRole('heading', { level: 1, name: /Siparişten\s*gün sonuna,\s*tek ekranda/ })).toBeInTheDocument();
