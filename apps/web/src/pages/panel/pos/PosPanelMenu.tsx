@@ -17,7 +17,7 @@ const sections: { title: string; en: string; paths: string[] }[] = [
     POS_PATHS.catalog, POS_PATHS.options, POS_PATHS.stockOuts, POS_PATHS.promotions, '/panel/satis-ekrani/paket/menu', POS6_PATHS.labels,
   ] },
   { title: 'Paket servis', en: 'Delivery', paths: [
-    '/panel/satis-ekrani/paket/siparisler', '/panel/satis-ekrani/paket/ayarlar', '/panel/satis-ekrani/paket/fiyatlar',
+    '/panel/satis-ekrani/paket/siparisler', '/panel/satis-ekrani/paket/mutabakat', '/panel/satis-ekrani/paket/ayarlar', '/panel/satis-ekrani/paket/fiyatlar',
   ] },
   { title: 'Mutfak ve yazıcılar', en: 'Kitchen and printing', paths: [
     POS6_PATHS.stations, POS6_PATHS.printers, POS6_PATHS.printSettings, POS6_PATHS.templates, POS6_PATHS.printQueue,

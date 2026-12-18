@@ -221,6 +221,9 @@ export function usePayments(d: PaymentDeps) {
       const dd = ref.current;
       const viaQueue = !!dd.queue?.active && !!dd.runPay;
       // Pencere açıldıktan sonra bağlantı kopabilir. Sadakat ödemesi kart gibi kuyruğa girmesin.
+      if (viaQueue && method.kind === 'LOYALTY' && !dd.online) {
+        throw new ApiError(0, 'Bağlantı yok. Puan kullanmak için bağlantı gelince yeniden deneyin.', 'OFFLINE');
+      }
       if (viaQueue && (intent.mode === 'SPLIT' || intent.mode === 'ITEMS')) {
         throw new ApiError(409, 'Kalem ve kişi ödemesi için bağlantı ve eşitleme gerekli.', 'POS_QUEUE_PENDING');
       }

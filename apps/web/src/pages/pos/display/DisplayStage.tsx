@@ -1,7 +1,7 @@
 import { Box } from '@mui/material';
 import { type ReactNode, useState } from 'react';
 import { API_BASE } from '../../../config';
-import { contrastRatio } from '../../../design/tokens';
+import { contrastRatio, customerDisplayColors as colors } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 
 export interface DisplayDesign {
@@ -12,7 +12,7 @@ export interface DisplayDesign {
   fit: 'cover' | 'contain';
 }
 export const DEFAULT_DESIGN: DisplayDesign = {
-  layout: 'SLIDES', showLogo: true, background: '#101918', welcome: '', fit: 'contain',
+  layout: 'SLIDES', showLogo: true, background: colors.background, welcome: '', fit: 'contain',
 };
 export interface Slide {
   id: string; kind: string; url?: string | null; title?: string | null; durationSec: number;
@@ -22,7 +22,7 @@ export interface Slide {
 
 export function displayColors(background: string) {
   const bg = /^#[0-9a-f]{6}$/i.test(background) ? background : DEFAULT_DESIGN.background;
-  return { backgroundColor: bg, color: contrastRatio(bg, '#ffffff') >= 4.5 ? '#ffffff' : '#000000' };
+  return { backgroundColor: bg, color: contrastRatio(bg, colors.light) >= 4.5 ? colors.light : colors.dark };
 }
 
 function mediaUrl(path?: string | null) {
@@ -59,7 +59,7 @@ export function DisplayStage({ design, name, logo, slide, onFailure }: {
         gap: '2cqh', textAlign: overlay ? 'left' : 'center', minWidth: 0, p: '4cqmin', zIndex: 1,
         ...(overlay && {
           position: 'absolute', top: 0, left: 0, right: 0, justifyContent: 'flex-start',
-          background: 'linear-gradient(#000d, #0009 65%, transparent)', color: '#fff', pb: '7cqh',
+          background: colors.header, color: colors.light, pb: '7cqh',
         }),
       }}>
         {badge && <Box sx={{
@@ -82,7 +82,7 @@ export function DisplayStage({ design, name, logo, slide, onFailure }: {
           : <img key={src} alt={selected?.title || product?.name || ''} src={src} onError={fail} />)}
         {(selected?.title || product) && <Box sx={{
           alignSelf: 'end', justifySelf: 'stretch', zIndex: 1, p: '4cqmin', pt: '9cqmin',
-          background: 'linear-gradient(transparent, #000b 40%, #000e)', color: '#fff', fontSize: product ? '3cqmin' : '5cqmin', fontWeight: 600,
+          background: colors.caption, color: colors.light, fontSize: product ? '3cqmin' : '5cqmin', fontWeight: 600,
         }}>
           {selected?.title && <div>{selected.title}</div>}
           {product && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '2cqmin', justifyContent: 'space-between', fontSize: '5cqmin' }}>

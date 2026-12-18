@@ -481,7 +481,7 @@ describe('şube bazında kasa tanılama', () => {
   });
   it('şube değişikliğinde yalnızca seçili şubeyi gösterir ve yenilemede hata olursa eski raporu kaldırır', async () => {
     let count = 0;
-    const second = { ...base, branchId: 'br2', name: 'Merkez', terminals: [{ ...terminal, releaseSeenAt: '2026-05-01T11:45:00Z' }] };
+    const second = { ...base, branchId: 'br2', name: 'Merkez', terminals: [{ ...terminal, releaseSeenAt: '2026-05-01T11:46:00Z' }] };
     const api = show('ADMIN', () => ++count === 1 ? { checkedAt, branches: [busy, second] } : reply(403, { message: 'gizli-kod' }));
     await userEvent.click(await screen.findByText('Kasa raporunu getir'));
     const select = await screen.findByLabelText('Tanılama şubesi');

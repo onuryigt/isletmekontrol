@@ -160,3 +160,9 @@ export const registerTokens = (mode: ColorMode): DesignTokens => tokensFor(mode)
 export const registerActions = {
   panel: '#1C2529', ink: '#13242D', cash: '#BCEACA', card: '#B9D9FF', payment: '#FFC483',
 } as const;
+
+export const customerDisplayColors = {
+  background: '#101918', light: '#ffffff', dark: '#000000',
+  header: 'linear-gradient(#000d, #0009 65%, transparent)',
+  caption: 'linear-gradient(transparent, #000b 40%, #000e)',
+} as const;
