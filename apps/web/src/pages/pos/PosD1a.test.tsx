@@ -435,7 +435,7 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     expect(s.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
   });
 
-  it('hızlı yöntem tek dokunuşla tam tutarı kapatır; diğer hızlı yöntem araçlarda; kısayol tuşu yönteme gider', async () => {
+  it('araçlardaki hızlı yemek kartı yalnız cihaz onayından sonra tam tutarı kapatır', async () => {
     const s = server();
     renderPos(s.routes);
     await addTea();
@@ -447,18 +447,24 @@ describe('hızlı ödeme ve kısayollar (D1-10)', () => {
     expect(buttons[0]).toHaveAttribute('aria-keyshortcuts', 'F3');
     expect(buttons[1]).toHaveAttribute('aria-keyshortcuts', 'F8');
     await userEvent.click(buttons[0]);
-    await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500 }));
-    expect(screen.queryByRole('dialog', { name: /ile ödeme/ })).not.toBeInTheDocument();
+    const confirmation = await screen.findByRole('dialog', { name: 'Örnek kart ile ödeme' });
+    expect(s.commands).toHaveLength(1);
+    await userEvent.click(within(confirmation).getByRole('button', { name: /Cihazda onaylandı, kaydet/ }));
+    await waitFor(() => expect(s.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500, externalCardConfirmed: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /ile ödeme/ })).not.toBeInTheDocument());
     expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
   });
 
-  it('onay sorulmuyorsa kart tek dokunuşla; soruluyorsa pencere; F9 kartı açar', async () => {
+  it('genel onay kapalı olsa da F9 harici kart işlemini onaysız kaydetmez', async () => {
     const off = server({ cfg: cfgOf({ confirmPayment: false }), methods: [{ id: PM_CASH, kind: 'CASH', name: 'Nakit' }, { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı' }] });
     renderPos(off.routes);
     await addTea();
     await userEvent.keyboard('{F9}');
-    await waitFor(() => expect(off.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, mode: 'FULL', amount: 1500 }));
-    expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).not.toBeInTheDocument();
+    const confirmation = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
+    expect(off.commands).toHaveLength(1);
+    await userEvent.click(within(confirmation).getByRole('button', { name: /Cihazda onaylandı, kaydet/ }));
+    await waitFor(() => expect(off.commands.at(-1)!.body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, mode: 'FULL', amount: 1500, externalCardConfirmed: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).not.toBeInTheDocument());
   });
 
   it('onay açıkken kartta pencere açılır; nakitte ekran tuş takımı tutarı yazar', async () => {
@@ -706,7 +712,7 @@ describe('D1a ve ana dal birlikte', () => {
     await waitFor(() => expect(s.commands[0]?.body).toMatchObject({ type: 'ADD_ITEM', unitPrice: 1850, quantity: 3, note: 'Demli' }));
   });
 
-  it('D1-10/14: geçmiş açıkken barkod ve kısayol işlemez, kapanınca F3 tam öder ve yeni satış PIN ister', async () => {
+  it('D1-10/14: geçmiş açıkken barkod ve kısayol işlemez, kapanınca F3 onayla tam öder ve yeni satış PIN ister', async () => {
     const s = server({ cfg: cfgOf({ afterPayment: 'PIN' }) });
     s.routes['GET /pos/receipts'] = { total: 0, pages: 1, rows: [], summary: { paidCount: 0, paidTotal: 0 } };
     const api = renderPos(s.routes);
@@ -721,10 +727,13 @@ describe('D1a ve ana dal birlikte', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.keyboard('{F3}');
+    const confirmation = await screen.findByRole('dialog', { name: 'Örnek kart ile ödeme' });
+    expect(s.commands).toHaveLength(1);
+    await userEvent.click(within(confirmation).getByRole('button', { name: /Cihazda onaylandı, kaydet/ }));
     await userEvent.click(await screen.findByRole('button', { name: /Yeni satış/ }));
     const pays = s.commands.filter(req => req.body.type === 'PAY');
     expect(pays).toHaveLength(1);
-    expect(pays[0].body).toMatchObject({ paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500 });
+    expect(pays[0].body).toMatchObject({ paymentMethodId: PM_MEAL, mode: 'FULL', amount: 1500, externalCardConfirmed: true });
     expect(pays[0].body).not.toHaveProperty('lines');
     expect(await screen.findByRole('heading', { name: 'Kim satış yapıyor?' })).toBeInTheDocument();
     expect(api.find('DELETE', '/pos/session')).toHaveLength(1);

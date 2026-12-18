@@ -57,7 +57,7 @@ const pkg: SalePackage = {
   paymentMethods: [
     { id: PM_CASH, kind: 'CASH', name: 'Nakit', ...flags, terminalType: 'NONE', showChangeCalculator: true, fastPayment: true, shortcutKey: null, allowTip: false },
     { id: PM_CARD, kind: 'CARD', name: 'Kredi kartı', ...flags, terminalType: 'CARD', showChangeCalculator: false, fastPayment: true, shortcutKey: null, allowTip: true },
-    { id: PM_MEAL, kind: 'MEAL_CARD', name: 'Multinet', ...flags, terminalType: 'NONE', showChangeCalculator: false, fastPayment: false, shortcutKey: 'F5', allowTip: false },
+    { id: PM_MEAL, kind: 'MEAL_CARD', name: 'Multinet', ...flags, allowCloseWithoutIntegration: true, terminalType: 'NONE', showChangeCalculator: false, fastPayment: false, shortcutKey: 'F5', allowTip: false },
     { id: PM_UNPAID, kind: 'UNPAID', name: 'Ödenmez', ...flags, terminalType: 'NONE', showChangeCalculator: false, fastPayment: false, shortcutKey: null, allowTip: false },
     { id: PM_ACCOUNT, kind: 'ACCOUNT', name: 'Cari hesap', ...flags, terminalType: 'NONE', showChangeCalculator: false, fastPayment: false, shortcutKey: null, allowTip: false },
   ],
@@ -554,7 +554,7 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_UNPAID, amount: 1500, reason: 'Personel yemeği' });
   });
 
-  it('F-tuşu: yöntemin kısayolu (F5) kalanın tamamını tek tuşla öder; adisyon yüklenmeden tetiklenmez', async () => {
+  it('F-tuşu: yöntemin kısayolu (F5) yemek kartı için cihaz onayını bekler; adisyon yüklenmeden tetiklenmez', async () => {
     const srv = payServer();
     renderPos(srv.routes);
     await screen.findByRole('button', { name: /^Tost,/ });
@@ -563,8 +563,10 @@ describe('ödeme ekranı (POS-5)', () => {
     await addItems(srv, ['Tost']);
     expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toHaveAttribute('aria-keyshortcuts', 'F8');
     await userEvent.keyboard('{F5}');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(await screen.findByRole('button', { name: /Cihazda onaylandı, kaydet/ }));
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
-    expect(srv.pays()).toEqual([expect.objectContaining({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 6000 })]);
+    expect(srv.pays()).toEqual([expect.objectContaining({ type: 'PAY', paymentMethodId: PM_MEAL, amount: 6000, externalCardConfirmed: true })]);
     expect(srv.pays()[0].mode).toBe('FULL');
   });
 

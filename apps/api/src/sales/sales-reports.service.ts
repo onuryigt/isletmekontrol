@@ -29,7 +29,6 @@ import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
 
 const LIST_INCLUDE = {
   payments: { select: { method: true, label: true, amount: true } },
-  _count: { select: { items: true } },
   review: { select: { status: true } },
   staffMember: { select: { user: { select: { fullName: true } } } },
 } satisfies Prisma.SaleInclude;
@@ -716,9 +715,20 @@ export class SalesReportsService {
   }
 
   private async listPage(tx: Tx, where: Prisma.SaleWhereInput, q: SalesListQueryDto, take: number, skip = 0) {
-    if (q.sort !== 'receipt') {
-      return tx.sale.findMany({ where, orderBy: this.listOrder(q), take, skip, include: LIST_INCLUDE });
-    }
+    // İlişki _count'u LIMIT öncesi tüm hesapta kalem gruplamasına yol açabilir.
+    // Önce sayfayı seç, sonra yalnız o fişler için kalemleri tek sorguda say.
+    const rows = q.sort === 'receipt'
+      ? await this.receiptPage(tx, where, q, take, skip)
+      : await tx.sale.findMany({ where, orderBy: this.listOrder(q), take, skip, include: LIST_INCLUDE });
+    if (!rows.length) return [];
+    const counts = await tx.saleItem.groupBy({
+      by: ['saleId'], where: { saleId: { in: rows.map(r => r.id) } }, _count: { _all: true },
+    });
+    const countById = new Map(counts.map(r => [r.saleId, r._count._all]));
+    return rows.map(r => ({ ...r, itemCount: countById.get(r.id) ?? 0 }));
+  }
+
+  private async receiptPage(tx: Tx, where: Prisma.SaleWhereInput, q: SalesListQueryDto, take: number, skip: number) {
     // Fiş no metin olabilir (8-İ1). Sayfayı seçmeden önce yalnız anahtarları sırala.
     const keys = await tx.sale.findMany({
       where, select: { id: true, receiptNo: true },
@@ -737,7 +747,7 @@ export class SalesReportsService {
   }
 
   private listRow(
-    s: Prisma.SaleGetPayload<{ include: typeof LIST_INCLUDE }>,
+    s: Prisma.SaleGetPayload<{ include: typeof LIST_INCLUDE }> & { itemCount: number },
     names: Map<string, string>,
     ruleOf: Map<string, Parameters<typeof flagsOf>[1]>,
   ) {
@@ -769,7 +779,7 @@ export class SalesReportsService {
       closedAt: closed,
       /** Açık kalma süresi (dakika); açılış saati yoksa null. */
       openMinutes: opened && closed && closed >= opened ? Math.round((closed.getTime() - opened.getTime()) / 60_000) : null,
-      itemCount: s._count.items,
+      itemCount: s.itemCount,
       flags: flagsOf(s, ruleOf.get(s.branchId) ?? DEFAULT_RULES),
       reviewStatus: s.review?.status ?? null,
       payments: s.payments.map((p) => ({ method: p.method, label: p.label ?? PAYMENT_LABEL[p.method], amount: p.amount })),
@@ -780,9 +790,8 @@ export class SalesReportsService {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
       const where = this.listWhere(scope, q);
-      const [total, sums, rows, rules] = await Promise.all([
-        tx.sale.count({ where }),
-        tx.sale.aggregate({ where, _sum: { total: true, discountTotal: true, guestCount: true } }),
+      const [sums, rows, rules] = await Promise.all([
+        tx.sale.aggregate({ where, _count: { _all: true }, _sum: { total: true, discountTotal: true, guestCount: true } }),
         this.listPage(tx, where, q, q.limit ?? 50, q.offset),
         tx.saleAlertSettings.findMany({ where: { branchId: { in: scope.branchIds } } }),
       ]);
@@ -790,7 +799,7 @@ export class SalesReportsService {
       const ruleOf = new Map(rules.map((r) => [r.branchId, r]));
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
-        total,
+        total: sums._count._all,
         /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız). */
         sums: { total: sums._sum.total ?? 0, discountTotal: sums._sum.discountTotal ?? 0, guests: sums._sum.guestCount ?? 0 },
         sort: { by: q.sort ?? 'soldAt', dir: listDir(q) },

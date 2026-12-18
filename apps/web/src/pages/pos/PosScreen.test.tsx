@@ -621,9 +621,10 @@ describe('satış ekranı (/satis)', () => {
     act(() => search.blur());
     await userEvent.keyboard('{F9}');
     const dialog = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
-    await userEvent.click(within(dialog).getByRole('button', { name: /Onaylandı, kapat/ }));
+    expect(server.commands).toHaveLength(1);
+    await userEvent.click(within(dialog).getByRole('button', { name: /Cihazda onaylandı, kaydet/ }));
     expect(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).toBeInTheDocument();
-    expect(server.commands[1].body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, amount: 6000 });
+    expect(server.commands[1].body).toMatchObject({ type: 'PAY', paymentMethodId: PM_CARD, amount: 6000, externalCardConfirmed: true });
     expect(server.commands[1].body.tendered).toBeUndefined();
   });
 

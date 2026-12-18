@@ -83,7 +83,11 @@ describe('büyük hacim', () => {
     const summary = await api.get(`/sales/summary?from=${day(0)}&to=${day(6)}`).expect(200);
     expect(JSON.stringify(summary.body)).toMatch(/\d{4,}/);
     const list = await api.get(`/sales?from=${day(0)}&to=${day(6)}&limit=50`);
-    expect(list.status).toBeLessThan(500);
+    expect(list.status).toBe(200);
+    expect(list.body.total).toBe(SALES);
+    expect(list.body.sums.total).toBe(25_000 * 100 * SALES); // Entegrasyon TL alır, rapor kuruş döner.
+    expect(list.body.rows).toHaveLength(50);
+    expect(list.body.rows.map((r: { itemCount: number }) => r.itemCount)).toEqual(Array(50).fill(2));
     await api.get(`/reports/labor-cost?from=${day(0)}&to=${day(6)}`).then((r) => expect(r.status).toBeLessThan(500));
   }, 120_000);
 });

@@ -39,7 +39,7 @@ describe('D1a satış ekranı', () => {
     const T = terminal(deviceToken, session);
     let t = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
     t = (await cmd(T, t, { type: 'ADD_ITEM', menuItemId: itemId, ...(qty > 1 ? { quantity: qty } : {}) })).ticket;
-    return (await cmd(T, t, { type: 'PAY', paymentMethodId: method.id, ...(method === cash ? { tendered: t.total } : {}) })).ticket;
+    return (await cmd(T, t, { type: 'PAY', paymentMethodId: method.id, ...(method === cash ? { tendered: t.total } : method === meal ? { externalCardConfirmed: true, amount: t.total } : {}) })).ticket;
   }
 
   beforeAll(async () => {
