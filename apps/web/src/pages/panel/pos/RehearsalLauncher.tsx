@@ -2,6 +2,7 @@ import { Alert, Button, Stack } from '@mui/material';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import type { PosTerminal } from '../../../lib/pos';
 import { canTakePayment } from '../../../lib/posFloor';
 import { POS_PATHS, type PosUnitBranch } from '../../../lib/posPanel';
@@ -17,13 +18,13 @@ type Props = {
 // /satis uses this browser's device token, independently of the branch selected
 // in the panel. Check the exact terminal id; branch names need not be unique.
 export function RehearsalLauncher({ branch, refresh }: Props) {
-  const { api, view, fetchImpl } = useSession();
+  const { api, view, fetchImpl, accountId } = useSession();
   const navigate = useNavigate();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   useLayoutEffect(() => () => { generation.current++; }, []);
-  if (view) return null;
+  if (view || !accountId) return null;
   const terminalPath = POS_PATHS.terminals + '?sube=' + encodeURIComponent(branch.id);
   const open = async () => {
     if (busy) return;
@@ -38,14 +39,14 @@ export function RehearsalLauncher({ branch, refresh }: Props) {
     try {
       const device = createPosApi({ fetchImpl, getDeviceToken: () => token, getSessionToken: () => null });
       const [home, terminals, setup] = await Promise.all([
-        device.home(),
+        device.home(accountId),
         api.get<PosTerminal[]>('/pos/terminals?branchId=' + encodeURIComponent(branch.id)),
         refresh(),
       ]);
       if (run !== generation.current) return;
       if (!setup.ready || token !== readTerminalToken()) {
         setMessage('Kasa ayarları veya eşleme değişti. Şubeyi yeniden kontrol edin.');
-      } else if (!home.terminal?.id || home.terminal.businessId !== branch.businessId || !terminals.some(t =>
+      } else if (!home.terminal?.id || home.terminal.accountId !== accountId || home.terminal.businessId !== branch.businessId || !terminals.some(t =>
         t.id === home.terminal.id && t.businessId === branch.businessId && t.branchId === branch.id && t.status === 'PAIRED')) {
         setMessage('Bu cihaz seçili şubeyle eşleşmiyor. Çalışan kasayı değiştirmeden doğru şubenin deneme cihazını kullanın.');
       } else if (!Array.isArray(home.staff) || !home.staff.some(member => member.locked === false)) {
@@ -58,8 +59,10 @@ export function RehearsalLauncher({ branch, refresh }: Props) {
       } else {
         navigate(POS_PATHS.screen);
       }
-    } catch {
-      if (run === generation.current) setMessage('Terminal doğrulanamadı. İnternet bağlantısını ve eşleme durumunu kontrol edip tekrar deneyin.');
+    } catch (err) {
+      if (run === generation.current) setMessage(err instanceof ApiError && err.code === 'POS_ACCOUNT_MISMATCH'
+        ? 'Bu kasa başka bir hesaba bağlı. Seçili hesap için ayrı bir tarayıcı veya profil kullanın.'
+        : 'Terminal doğrulanamadı. İnternet bağlantısını ve eşleme durumunu kontrol edip tekrar deneyin.');
     } finally {
       if (run === generation.current) setBusy(false);
     }

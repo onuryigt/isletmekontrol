@@ -147,7 +147,7 @@ describe('Kurulumdan kasa açma', () => {
   }));
   const ready = {branchId:BRANCH_ID,businessId:BUSINESS_ID,readyForTrial:true,readyForLive:false,checkedAt:'2026-01-01T12:00:00Z',checks};
   const paired = {id:'terminal',businessId:BUSINESS_ID,branchId:BRANCH_ID,status:'PAIRED'};
-  const home = {terminal:{...paired,name:'Deneme terminali',businessName:'Deneme',branchName:'Merkez',timezone:'Europe/Istanbul',currency:'TRY'},staff:[{membershipId:'test',name:'Deneme çalışanı',locked:false,initials:'DÇ'}],settings:{role:'CASHIER',settings:{quickSales:true}}};
+  const home = {terminal:{...paired,accountId:ACCOUNT_ID,name:'Deneme terminali',businessName:'Deneme',branchName:'Merkez',timezone:'Europe/Istanbul',currency:'TRY'},staff:[{membershipId:'test',name:'Deneme çalışanı',locked:false,initials:'DÇ'}],settings:{role:'CASHIER',settings:{quickSales:true}}};
   function launch(overrides: Record<string,unknown> = {}) {
     const owner = ownerAccess();
     const access:MyAccess = {...owner, permissions:{...owner.permissions,POS_SELL:'ACCOUNT',POS_MANAGE:'ACCOUNT'},modules:{POS:true}};
@@ -189,6 +189,7 @@ describe('Kurulumdan kasa açma', () => {
     const panel=api.find('GET','/pos/terminals')[0];
     expect(device.headers.Authorization).toBe('Bearer ipt_test');
     expect(device.headers['X-Account-Id']).toBeUndefined();
+    expect(device.headers['X-Pos-Account-Id']).toBe(ACCOUNT_ID);
     expect(panel.headers.Authorization).toBe('Bearer panel');
     expect(panel.query.get('branchId')).toEqual(BRANCH_ID);
     expect(localStorage.getItem(POS_TERMINAL_KEY)).toBe('ipt_test');
@@ -199,6 +200,13 @@ describe('Kurulumdan kasa açma', () => {
     launch({['GET '+path(BRANCH_ID)]:()=>reads++ ? {...ready,readyForTrial:false} : ready});
     await userEvent.click(await screen.findByRole('button',{name:'Kasayı aç'}));
     expect(await screen.findByText(/Temel ayarların tümü doğrulanamadı/)).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent(POS_PATHS.setup);
+  });
+  it('şube ve cihaz bilgileri aynı görünse bile farklı hesaptaki personeli açmaz', async()=>{
+    localStorage.setItem(POS_TERMINAL_KEY,'ipt_test');
+    launch({'GET /pos/terminal':{...home,terminal:{...home.terminal,accountId:'different'}}});
+    await userEvent.click(await screen.findByRole('button',{name:'Kasayı aç'}));
+    expect(await screen.findByText(/Bu cihaz seçili şubeyle eşleşmiyor/)).toBeVisible();
     expect(screen.getByTestId('location')).toHaveTextContent(POS_PATHS.setup);
   });
   it('PIN olmadan kasaya geçmez',async()=>{
