@@ -65,9 +65,9 @@ it('aynı kullanıcının panelden kaldırdığı açık kalem geri alınabilir 
 
 it.each(['asc', 'desc'] as const)('fiş numaraları sayfalamadan önce sayısal sıralanır (%s)', async dir => {
   const numbers = ['1', '10', '2', '22', '8', '8-İ1', null];
-  const rows = numbers.map(number => ({ id: number ?? 'eksik', externalId: '0', receiptNo: number, payments: [], _count: { items: 0 }, soldAt: tarih }));
+  const rows = numbers.map(number => ({ id: number ?? 'eksik', externalId: '0', receiptNo: number, payments: [], soldAt: tarih }));
   const sale = {
-    count: () => numbers.length, aggregate: () => ({ _sum: {} }),
+    aggregate: () => ({ _sum: {}, _count: { _all: numbers.length } }),
     findMany: ({ where, take, skip }: { where: { branchId: unknown; id?: { in: string[] } }; take?: number; skip?: number }) => {
       expect(where.branchId).toEqual({ in: ['şube'] });
       const result = rows.filter(r => !where.id || where.id.in.includes(r.id));
@@ -76,9 +76,17 @@ it.each(['asc', 'desc'] as const)('fiş numaraları sayfalamadan önce sayısal 
   };
   const service = new SalesReportsService({ run: (scope: { accountId: string }, fn: (tx: unknown) => unknown) => {
     expect(scope.accountId).toBe('hesap');
-    return fn({ sale, saleAlertSettings: { findMany: () => [] } });
+    const saleItem = {
+      groupBy: ({ where }: { where: { saleId: { in: string[] } } }) => {
+        expect([...where.saleId.in].sort()).toEqual(['10', '2', '8', '8-İ1']);
+        return [{ saleId: '8', _count: { _all: 3 } }];
+      },
+    };
+    return fn({ sale, saleItem, saleAlertSettings: { findMany: () => [] } });
   } } as never);
   jest.spyOn(service, 'scope').mockResolvedValue({ period: {}, branches: [], branchIds: ['şube'] } as never);
   const r = await service.list({ accountId: 'hesap' } as never, { sort: 'receipt', dir, limit: 4, offset: 1 }, tarih);
+  expect(r.total).toBe(numbers.length);
+  expect(r.rows.map(row => row.itemCount)).toEqual(dir === 'asc' ? [0, 3, 0, 0] : [0, 0, 3, 0]);
   expect(r.rows.map(row => row.receiptNo)).toEqual(dir === 'asc' ? ['2', '8', '8-İ1', '10'] : ['10', '8-İ1', '8', '2']);
 });
