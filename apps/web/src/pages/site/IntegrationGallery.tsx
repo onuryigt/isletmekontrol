@@ -1,6 +1,5 @@
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import CodeRounded from '@mui/icons-material/CodeRounded';
-import ContactPhoneOutlined from '@mui/icons-material/ContactPhoneOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import PhoneInTalkOutlined from '@mui/icons-material/PhoneInTalkOutlined';
 import QrCodeRounded from '@mui/icons-material/QrCodeRounded';
@@ -8,7 +7,7 @@ import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
 import {
   Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
 } from '@mui/material';
-import { blue, deepOrange, green, indigo, orange, pink, purple, teal } from '@mui/material/colors';
+import { deepOrange, green, indigo, orange, pink, purple, teal } from '@mui/material/colors';
 import { useState, type ReactNode } from 'react';
 
 import { Section } from './SiteLayout';
@@ -64,16 +63,6 @@ const integrations: Integration[] = [
     detail: 'Şubenizin kataloğunda menüye ekleyeceğiniz ürünleri görünür yapın. Müşterileriniz QR kodu okutarak menüyü açabilir.',
   },
   {
-    category: 'Kasa', name: 'GoPOS', mark: 'Go', color: blue[800], status: 'pilot',
-    summary: 'Geçmiş satışları aktarın ve gün sonu toplamlarını karşılaştırın.',
-    detail: 'GoPOS şube anahtarı ve mağaza kimliğiyle kapanmış bir günü önizleyin. Aktarım sonrasında tutarları gün sonu raporuyla kontrol edin.',
-  },
-  {
-    category: 'Kasa', name: 'Kardo POS', mark: 'K', color: indigo[600], status: 'pilot',
-    summary: 'Kasa satışlarını belirlediğiniz aralıklarla alın.',
-    detail: 'Kardo API paketi ve şube bağlantı bilgileri gerekir. Her sorgu Kardo kredisi harcayabilir.',
-  },
-  {
     category: 'Kasa', name: 'Yerel kasa', mark: <FolderOpenOutlined />, color: indigo[800], status: 'available',
     summary: 'Kasanın kaydettiği satış dosyalarını şubeye gönderin.',
     detail: 'Kasa bilgisayarına aktarım uygulamasını kurup şube anahtarını tanımlayın. Kasanın uyumlu biçimde dosya kaydettiği klasörü seçin.',
@@ -82,11 +71,6 @@ const integrations: Integration[] = [
     category: 'Veri aktarımı', name: 'Excel ve CSV', mark: <TableChartOutlined />, color: green[800], status: 'available',
     summary: 'Ürün fiyatlarını ve KDV oranlarını toplu güncelleyin.',
     detail: 'Katalogdan fiyat listesini indirin. Kimlik sütununu koruyarak fiyatları düzenleyin ve dosyayı yükleyip değişiklikleri kontrol edin.',
-  },
-  {
-    category: 'Veri aktarımı', name: 'GoPOS müşterileri', mark: <ContactPhoneOutlined />, color: blue[800], status: 'pilot',
-    summary: 'Müşteri ve adres kayıtlarını dosyadan içe aktarın.',
-    detail: 'Yetkili olduğunuz müşteri dosyasında ad ve cep telefonu alanlarını kontrol edin. Önizlemeyi onayladığınızda yalnızca yeni kayıtlar eklenir.',
   },
   {
     category: 'Veri aktarımı', name: 'Veri API’si', mark: <CodeRounded />, color: teal[800], status: 'available',
@@ -122,7 +106,7 @@ export function IntegrationGallery() {
           </Button>
         ))}
       </Box>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', lg: 'repeat(4, 1fr)' } }}>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' } }}>
         {visible.map((item) => (
           <ButtonBase key={item.name} onClick={() => setSelected(item)} aria-haspopup="dialog"
             sx={{

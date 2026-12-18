@@ -107,6 +107,8 @@ describe('tanıtım sayfası', () => {
     expect(screen.getByRole('heading', { name: 'Birden çok işletme ve şube' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Her kasadan satış' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kimler için?' })).toBeInTheDocument();
+    expect(screen.getByText('Yemeksepeti')).toBeVisible();
+    expect(screen.getByRole('main')).not.toHaveTextContent(/go\s*pos|kardo|simpra|mahalle\s*pos/i);
     // Deneme süresi ve en düşük fiyat API'den gelir
     expect((await screen.findAllByText('14 gün ücretsiz, kart bilgisi istemiyoruz.')).length).toBeGreaterThan(0);
     expect(screen.getByText('₺590')).toBeInTheDocument();
