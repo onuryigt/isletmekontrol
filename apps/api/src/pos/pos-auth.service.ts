@@ -1,3 +1,4 @@
+import { currentRequestMeta } from '../db/request-context';
 /**
  * Satış terminalinin kimliği (POS-1). Terminal uçlarında kişi oturumu yoktur:
  *
@@ -95,6 +96,7 @@ export class PosAuthService {
         loadModuleState(tx, hit.account_id, new Date(now)),
       ]);
       if (!account || !t || t.branchId !== hit.branch_id || t.revokedAt || t.tokenHash !== sha256(raw)) throw notPaired();
+      currentRequestMeta().diagnosticTerminalAccount = hit.account_id;
       const state = effectiveAccountState(account, new Date(now));
       if (state.status === 'SUSPENDED') throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_SUSPENDED', message: 'Hesap askıya alınmış; satış yapılamıyor.' });
       if (opts.write && state.status !== 'TRIAL' && state.status !== 'ACTIVE') {

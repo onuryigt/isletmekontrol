@@ -18,6 +18,7 @@ import { useSession } from '../../lib/session';
 import { STATUS_COLOR } from '../panel/support/SupportPage';
 import { ContextFacts, MessageList, ReplyBox, saveDownload } from '../panel/support/SupportThread';
 import { QuickAssistGuide } from './QuickAssistGuide';
+import { SupportConnect } from './SupportConnect';
 import { usePlatform, usePlatformQuery } from './platformApi';
 
 const PAGE_SIZE = 100;
@@ -48,7 +49,7 @@ export function PlatformSupportPage() {
   };
   return (
     <>
-      <PageHeader title="Destek talepleri" subtitle="Hesapların açtığı talepler. Acil ve yanıt bekleyenler üstte." />
+      <PageHeader action={<SupportConnect />} title="Destek talepleri" subtitle="Hesapların açtığı talepler. Acil ve yanıt bekleyenler üstte." />
       {list.data && (
         <Stack role="group" aria-label="Tüm hesaplardaki açık talepler" direction="row" flexWrap="wrap" alignItems="center" spacing={1} useFlexGap sx={{ mb: 2 }}>
           <Typography variant="body2" color="text.secondary">Tüm hesaplar</Typography>
@@ -136,6 +137,7 @@ export function PlatformSupportTicketPage() {
 }
 
 function Ticket({ id }: { id: string }) {
+  const limits = usePlatformQuery<{ supportFileMb: number }>(['support-limits'], '/platform/support/limits', !!id);
   const { state } = useLocation();
   const inbox = typeof state?.inbox === 'string' ? state.inbox : '';
   const p = usePlatform();
@@ -195,6 +197,9 @@ function Ticket({ id }: { id: string }) {
                     Yanıt gönderildi.
                   </Alert>
                 )}
+                {limits.data && <Typography variant="caption" color="text.secondary">
+                  Müşteri en fazla {limits.data.supportFileMb} MB dosya ekleyebilir.
+                </Typography>}
                 <ReplyBox
                   label="Yanıt"
                   submitLabel="Yanıtla"
@@ -239,6 +244,7 @@ function Ticket({ id }: { id: string }) {
                   )}
                 </Box>
               </Card>
+              {!locked && t.account && t.status !== "CLOSED" && <Box sx={{ mt: 2 }}><SupportConnect account={t.account} ticketNumber={t.number} /></Box>}
               {!locked && <QuickAssistGuide key={t.id} ticket={t} />}
             </Grid>
           </Grid>

@@ -259,4 +259,68 @@ describe('Destek talebi', () => {
       await db.end();
     }
   });
+
+  it('yalnız yönetici destek postasını değiştirir, gizli bilgiler korunur ve etkin ayarlar hemen uygulanır', async () => {
+    const url = '/platform/support-mail-settings';
+    const cfg = { revision: 0, teamEmail: 'teknik@ornek.test', replyAddress: 'yanit@ornek.test',
+      driver: 'webhook', secret: 'abcDK_45'.repeat(5), reason: 'Ekip adresi değişti' };
+    await pf(helperSession).get(url).expect(403);
+    const admin = await signup(app, 'Posta Merkezi');
+    await platformAdminCli.run(testEnv().ownerUrl, { command: 'ekle', email: admin.email, role: 'yonetici' }, () => undefined);
+    const server = app.getHttpServer();
+    const auth = (r: request.Test) => r.set('Authorization', 'Bearer ' + admin.token);
+    const setup = await auth(request(server).post('/platform/2fa/setup')).send({ password: 'parola-12345' }).expect(200);
+    const confirmed = await auth(request(server).post('/platform/2fa/confirm')).send({ code: totpCode(setup.body.secret, new Date()) }).expect(200);
+    const session = (r: request.Test) => auth(r).set('X-Platform-Session', confirmed.body.platformSession);
+    const save = (value: object) => session(request(server).put(url)).send(value);
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      await save({ ...cfg, replyAddress: 'too-long-mailbox@ornek.test' }).expect(400);
+      await save({ ...cfg, reason: cfg.secret }).expect(400);
+      await save({ ...cfg, teamEmail: 'a@x.test,b@x.test' }).expect(400);
+      const saved = await save(cfg).expect(200);
+      expect(saved.body).toMatchObject({ revision: 1, managed: true, secretConfigured: true });
+      expect(saved.text).not.toContain(cfg.secret);
+      await save(cfg).expect(409);
+      const settings = await session(request(server).get(url)).expect(200);
+      expect(settings.body).toEqual(saved.body);
+      const raw = await db.query('SELECT sealed FROM platform_support_mail');
+      expect(raw.rows[0].sealed).toMatch(/^p1\./);
+      expect(raw.rows[0].sealed).not.toContain(cfg.secret);
+      const audit = await db.query("SELECT * FROM platform_audit_logs WHERE action = 'support.mail_saved'");
+      expect(audit.rows.length).toBeGreaterThan(0);
+      expect(JSON.stringify(audit.rows)).not.toContain(cfg.secret);
+      const { secret, ...preserve } = cfg;
+      await save({ ...preserve, revision: 1 }).expect(200);
+      mail.sent.length = 0;
+      const ticket = await api(branchMgr).post('/support/tickets').send({
+        category: 'TECHNICAL', subject: 'Yazıcı', body: 'Yazıcıyı açamıyorum.',
+      }).expect(201);
+      await pf(helperSession).post('/platform/support/tickets/' + ticket.body.id + '/reply').send({ body: 'Kabloyu kontrol edin.' }).expect(200);
+      await new Promise(r => setTimeout(r, 50));
+      expect(mail.sent.some(m => m.to === cfg.teamEmail)).toBe(true);
+      const to = mail.sent.find(m => m.replyTo)?.replyTo!;
+      expect(to).toMatch(/^yanit\+.+@ornek\.test$/);
+      const from = (await api(branchMgr).get('/me')).body.user.email;
+      const inbound = (target: string) => request(server).post('/support/inbound-email')
+        .set('X-Support-Inbound-Secret', secret).send({ to: target, from, text: 'Teşekkür ederim' });
+      expect((await inbound(to.replace('@ornek.test', '@other.test')).expect(200)).body.accepted).toBe(false);
+      expect((await inbound(to).expect(200)).body.accepted).toBe(true);
+      await db.query("UPDATE platform_support_mail SET sealed = 'bozuk'");
+      const recovery = await session(request(server).get(url)).expect(200);
+      expect(recovery.body).toMatchObject({ unreadable: true, teamEmail: '', replyAddress: '', secretConfigured: false, driver: 'none' });
+      await inbound(to).expect(404);
+      await save({ ...preserve, revision: 2 }).expect(400);
+      const replaced = await save({ ...cfg, secret: 'REPLACED_'.repeat(5), revision: 2 }).expect(200);
+      expect(replaced.body).toMatchObject({ unreadable: false, secretConfigured: true });
+      await inbound(to).expect(403);
+      const off = await save({ ...preserve, revision: 3, driver: 'none', teamEmail: '' }).expect(200);
+      expect(off.body.secretConfigured).toBe(false);
+      await inbound(to).expect(404);
+    } finally {
+      await db.query('UPDATE platform_support_mail SET revision = 0, sealed = NULL');
+      await db.end();
+    }
+  });
 });

@@ -8,6 +8,7 @@
  * ya da parola yoktur: ADMIN rolü yalnızca sunucuda
  * `scripts/platform-admin.js` ile verilir.
  */
+import { operatingSettings } from './operating-settings';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 import { verifyPassword } from '../auth/password';
@@ -18,7 +19,10 @@ import { PlatformTokens, platformSessionMinutes } from './platform-tokens';
 import { generateTotpSecret, openSecret, otpauthUri, sealSecret, verifyTotp } from './totp';
 
 
-export function platformIssuer(env: NodeJS.ProcessEnv = process.env) {
+export function platformIssuer(env?: NodeJS.ProcessEnv) {
+  const value = operatingSettings()?.issuer;
+  if (env === undefined && value !== undefined) return value;
+  env ??= process.env;
   return (env.PLATFORM_2FA_ISSUER || env.PRODUCT_NAME || 'İşletme Kontrol').slice(0, 60);
 }
 
@@ -134,9 +138,10 @@ export class PlatformAuthService {
   }
 
   private async sessionResponse(userId: string, now: Date, version: number) {
+    const minutes = platformSessionMinutes();
     return {
-      platformSession: await this.tokens.signSession(userId, version),
-      expiresAt: new Date(now.getTime() + platformSessionMinutes() * 60_000),
+      platformSession: await this.tokens.signSession(userId, version, minutes),
+      expiresAt: new Date(now.getTime() + minutes * 60_000),
     };
   }
 }

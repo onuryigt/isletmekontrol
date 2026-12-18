@@ -90,7 +90,7 @@ export function marketRequirements(key: string): ModuleKey[] | null {
   return MODULES.filter((m) => required.has(m.key)).map((m) => m.key);
 }
 
-export function marketCatalog(state: ModuleState, pricing: PricingConfig, isOwner: boolean) {
+export function marketCatalog(state: ModuleState, pricing: PricingConfig, isOwner: boolean, closed: readonly string[] = []) {
   const { entitlement, active } = state;
   return {
     version: MARKET_VERSION, purchasePath: '/panel/abonelik', canPurchase: isOwner,
@@ -102,13 +102,13 @@ export function marketCatalog(state: ModuleState, pricing: PricingConfig, isOwne
         key: m.key, label: m.label, description: m.description, category: moduleCategoryLabel(m.category),
         version: MARKET_VERSION, status: 'available' as const, requires: [...m.requires],
         entitled, basis: entitled ? entitlement.basis : null, enabled: active.includes(m.key),
-        monthlyKurus: pricing.modulePricesKurus[m.key], actionPath, actionPermission, prerequisites: [],
+        open: !closed.includes(m.key), monthlyKurus: pricing.modulePricesKurus[m.key], actionPath, actionPermission, prerequisites: [],
       };
     }),
     integrations: MARKET_INTEGRATIONS.map((item) => {
       const requires = marketRequirements(item.key)!;
       // Bu alanlar sadece hesap modüllerini gösterir. Şube izni ve sağlayıcı bağlantısı ayrı denetlenir.
-      return { ...item, requires, monthlyKurus: null,
+      return { ...item, requires, open: !closed.includes(item.key), monthlyKurus: null,
         entitled: requires.every((key) => entitlement.keys.includes(key)),
         enabled: requires.every((key) => active.includes(key)),
       };

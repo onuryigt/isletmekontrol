@@ -1,8 +1,8 @@
 /**
  * Salt okunur hesap görüntüleme ("müşterinin gözünden bak").
  *
- * Destek ekibi bir neden yazarak en çok 60 dakikalık bir görüntüleme
- * oturumu açar. Oturum, hesabın ilk sahibi adına salt okunur çalışır:
+ * Destek ekibi sahipten aldığı tek kullanımlık kod ve gerekçeyle en çok 60 dakikalık bir görüntüleme
+ * oturumu açar. Oturum, izin veren hesap sahibi adına salt okunur çalışır:
  *  - yalnızca GET istekleri geçer, dışa aktarma (CSV, KVKK dosyası) kapalı;
  *  - bu istekteki bütün veritabanı işlemleri `READ ONLY` açılır;
  *  - her istek platform işlem kaydına yazılır (yol ve yöntem);
@@ -10,16 +10,27 @@
  *  - süresi dolunca ya da bitirilince jeton geçersizdir; yöneticilik
  *    kaldırılınca da hemen geçersiz olur.
  */
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+
+import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, Tx } from '../db/prisma.service';
 import { PlatformActor, PlatformViewContext } from './decorators';
 import { platformAudit } from './platform-audit';
-import { PlatformTokens, VIEW_DEFAULT_MINUTES, VIEW_MAX_MINUTES, ViewClaims } from './platform-tokens';
+import { PlatformTokens, ViewClaims } from './platform-tokens';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const digest = (code: string) => createHash('sha256').update(code).digest('hex');
+const invalidCode = () => new ForbiddenException('Destek kodu geçersiz, süresi dolmuş veya hesabınızla eşleşmiyor.');
+
+// İptalle eşzamanlı kullanılan bir kod açık bir oturum bırakamaz.
+async function lockAccess(tx: Tx, accountId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('support:' || ${accountId}::uuid::text, 0))`;
+}
 
 @Injectable()
 export class PlatformViewService {
@@ -31,54 +42,108 @@ export class PlatformViewService {
     private readonly tokens: PlatformTokens,
   ) {}
 
-  async start(actor: PlatformActor, accountId: string, reason: string, minutes = VIEW_DEFAULT_MINUTES) {
-    if (!UUID.test(accountId)) throw new NotFoundException('Hesap bulunamadı.');
-    const mins = Math.min(Math.max(Math.floor(minutes), 5), VIEW_MAX_MINUTES);
-    const now = this.now();
-    const expiresAt = new Date(now.getTime() + mins * 60_000);
+  async issue(access: Access, minutes: number) {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const code = Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join('');
+    const id = randomUUID();
+    const { accountId, userId } = access;
+    return this.db.run({ accountId, userId }, async (tx) => {
+      await lockAccess(tx, accountId);
+      const expiresAt = new Date(this.now().getTime() + 10 * 60_000);
+      await tx.$executeRaw`
+        INSERT INTO support_access_codes (id, account_id, issuer_id, digest, minutes, expires_at)
+        VALUES (${id}::uuid, ${accountId}::uuid, ${userId}::uuid, ${digest(code)}, ${minutes}, ${expiresAt})
+        ON CONFLICT (account_id) DO UPDATE SET id = excluded.id, issuer_id = excluded.issuer_id,
+          digest = excluded.digest, minutes = excluded.minutes, expires_at = excluded.expires_at`;
+      await audit(tx, { accountId, userId }, {
+        action: 'support.code_created', entityType: 'account', entityId: accountId,
+        meta: { permissionId: id, minutes, expiresAt: expiresAt.toISOString() },
+      });
+      return { id, code, expiresAt, minutes };
+    });
+  }
+
+  async status({ accountId, userId }: Access) {
+    return this.db.run({ accountId, userId }, async (tx) => {
+      await lockAccess(tx, accountId);
+      const [pending] = await tx.$queryRaw<{ id: string; expiresAt: Date; minutes: number }[]>`
+        SELECT id, expires_at AS "expiresAt", minutes FROM support_access_codes
+        WHERE account_id = ${accountId}::uuid AND expires_at > now()`;
+      const sessions = await tx.$queryRaw<{
+        id: string; startedAt: Date; expiresAt: Date; reason: string; staffName: string;
+      }[]>`SELECT * FROM support_access_sessions(false)`;
+      return { pending: pending ?? null, sessions };
+    });
+  }
+
+  async revoke({ accountId, userId }: Access) {
+    return this.db.run({ accountId, userId }, async (tx) => {
+      await lockAccess(tx, accountId);
+      const codes = await tx.$executeRaw`DELETE FROM support_access_codes WHERE account_id = ${accountId}::uuid`;
+      const sessions = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM support_access_sessions(true)`;
+      if (codes || sessions.length) {
+        await audit(tx, { accountId, userId }, {
+          action: 'support.access_revoked', entityType: 'account', entityId: accountId,
+          meta: { codes, sessions: sessions.map(s => s.id) },
+        });
+      }
+      return { ok: true };
+    });
+  }
+
+  async start(actor: PlatformActor, code: string, reason: string, expectedAccountId?: string) {
+    if (reason.toUpperCase().replace(/[\s-]/g, '').includes(code)) {
+      throw new BadRequestException('Bağlantı nedenine destek kodu yazmayın.');
+    }
+    const hash = digest(code);
+    const [{ accountId }] = await this.db.run({ userId: actor.userId }, tx =>
+      tx.$queryRaw<{ accountId: string | null }[]>`SELECT support_access_resolve(${hash}) AS "accountId"`,
+    );
+    if (!accountId || (expectedAccountId && expectedAccountId.toLowerCase() !== accountId)) {
+      await this.db.run({ userId: actor.userId }, tx => platformAudit(tx, actor.userId, { action: 'view.denied' }));
+      throw invalidCode();
+    }
     const session = await this.db.run({ accountId, userId: actor.userId }, async (tx) => {
-      // Yetki iptali ile eşzamanlı bir istek, iptalden sonra açık bir görüntüleme bırakamaz.
-      const [allowed] = await tx.$queryRaw<{ ok: boolean }[]>(Prisma.sql`
+      await lockAccess(tx, accountId);
+      const [allowed] = await tx.$queryRaw<{ ok: boolean }[]>`
         SELECT true AS ok FROM platform_admins WHERE user_id = ${actor.userId}::uuid
-          AND disabled_at IS NULL AND role IN ('ADMIN','SUPPORT')
-          AND session_version = ${actor.sessionVersion ?? -1}::int FOR SHARE
-      `);
+          AND disabled_at IS NULL AND role IN ('ADMIN','SUPPORT') AND totp_enabled_at IS NOT NULL
+          AND session_version = ${actor.sessionVersion ?? -1}::int FOR SHARE`;
       if (!allowed) throw new ForbiddenException('Görüntüleme yetkisi yok.');
-      const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true, name: true } });
-      if (!account) throw new NotFoundException('Hesap bulunamadı.');
+      const [grant] = await tx.$queryRaw<{ id: string; issuer_id: string; minutes: number }[]>`
+        SELECT * FROM support_access_consume(${hash})`;
+      if (!grant) {
+        await platformAudit(tx, actor.userId, { action: 'view.denied' });
+        return null;
+      }
+      const account = await tx.account.findUnique({ where: { id: accountId }, select: { name: true, status: true } });
       const owner = await tx.membership.findFirst({
-        where: { status: 'ACTIVE', role: { isOwner: true } },
-        orderBy: { createdAt: 'asc' },
+        where: { userId: grant.issuer_id, status: 'ACTIVE', role: { isOwner: true } },
         select: { userId: true },
       });
-      if (!owner) throw new ConflictException('Hesabın etkin bir sahibi yok; görüntülenemez.');
+      if (!account || account.status === 'SUSPENDED' || !owner) {
+        await platformAudit(tx, actor.userId, { action: 'view.denied' });
+        return null;
+      }
+      const now = this.now();
+      const expiresAt = new Date(now.getTime() + grant.minutes * 60_000);
       const row = await tx.platformViewSession.create({
         data: { adminUserId: actor.userId, accountId, viewedUserId: owner.userId, reason, startedAt: now, expiresAt },
       });
       await platformAudit(tx, actor.userId, {
-        action: 'view.started',
-        accountId,
-        targetType: 'view_session',
-        targetId: row.id,
-        reason,
-        meta: { minutes: mins, expiresAt: expiresAt.toISOString() },
+        action: 'view.started', accountId, targetType: 'view_session', targetId: row.id, reason,
+        meta: { permissionId: grant.id, minutes: grant.minutes, expiresAt: expiresAt.toISOString() },
       });
       await audit(tx, { accountId, userId: null }, {
-        action: 'platform.view_started',
-        entityType: 'account',
-        entityId: accountId,
-        meta: { platform: true, minutes: mins },
+        action: 'platform.view_started', entityType: 'account', entityId: accountId,
+        meta: { platform: true, permissionId: grant.id, sessionId: row.id, minutes: grant.minutes },
       });
       return { row, accountName: account.name };
     });
-    const token = await this.tokens.signView({ sub: session.row.viewedUserId, vid: session.row.id, acc: accountId }, expiresAt, now);
-    return {
-      viewToken: token,
-      viewSessionId: session.row.id,
-      accountId,
-      accountName: session.accountName,
-      expiresAt,
-    };
+    if (!session) throw invalidCode();
+    const { id, viewedUserId, startedAt, expiresAt } = session.row;
+    const viewToken = await this.tokens.signView({ sub: viewedUserId, vid: id, acc: accountId, consent: true }, expiresAt, startedAt);
+    return { viewToken, viewSessionId: id, accountId, accountName: session.accountName, expiresAt };
   }
 
   /** Görüntülemeyi bitirir. Yönetici panelinden ya da görüntüleme jetonuyla çağrılır. */

@@ -8,7 +8,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { BranchModulePolicy, matchesModule } from './BranchModulePolicy';
 import type { AccountModule } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { fmtMoneyWhole } from '../../lib/format';
+import { fmtMoney, fmtMoneyWhole } from '../../lib/format';
 import { categoryOfSlug, MODULE_CATEGORIES, MODULE_LABEL, type ModuleKey } from '../../lib/modules';
 import { can } from '../../lib/permissions';
 import { useModules } from '../../lib/queries';
@@ -198,7 +198,7 @@ function AccountModules() {
                         </Typography>
                         {typeof m.monthlyPerBranchKurus === 'number' && (
                           <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }}>
-                            Şube başına aylık {fmtMoneyWhole(m.monthlyPerBranchKurus)} + KDV
+                            Şube başına aylık {(m.monthlyPerBranchKurus % 100 ? fmtMoney : fmtMoneyWhole)(m.monthlyPerBranchKurus)} + KDV
                           </Typography>
                         )}
                         {!!m.requires?.length && (
@@ -233,6 +233,8 @@ function AccountModules() {
                         />
                         <Typography aria-hidden>{m.enabled ? 'Açık' : 'Kapalı'}</Typography>
                       </Stack>
+                    ) : m.open === false ? (
+                      <Typography variant="body2">Yeni satışlara kapalı</Typography>
                     ) : isOwner ? (
                       <Button variant="contained" component={RouterLink} to={`${BILLING_PATH}?modul=${m.key}`} sx={{ flexShrink: 0 }}>
                         Aboneliğe ekle

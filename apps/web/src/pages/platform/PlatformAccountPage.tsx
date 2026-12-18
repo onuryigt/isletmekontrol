@@ -24,7 +24,7 @@ import {
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtDateTime, fmtDay, fmtMoney } from '../../lib/format';
@@ -34,13 +34,14 @@ import { AccountCoupons } from './AccountCoupons';
 import { AccountFranchise } from './AccountFranchise';
 import { AccountPosHealth } from './AccountPosHealth';
 import { RemoteDeliverySettings } from './RemoteDeliverySettings';
-import { AccountDetail, openViewTab, StartedView, usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
+import { AccountNavigator, BranchDirectory } from './AccountNavigator';
+import { SupportConnect } from './SupportConnect';
+import { AccountDetail, usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
 
 type Action =
   | { kind: 'extend' }
   | { kind: 'suspend' }
   | { kind: 'restore' }
-  | { kind: 'view' }
   | { kind: 'retry'; invoiceId: string }
   | { kind: 'mark'; invoiceId: string }
   | { kind: 'resend'; noticeId: string };
@@ -49,7 +50,6 @@ const TITLES: Record<Action['kind'], string> = {
   extend: 'Deneme süresini uzat',
   suspend: 'Hesabı askıya al',
   restore: 'Hesabı geri aç',
-  view: 'Hesabı salt okunur görüntüle',
   retry: 'Faturayı yeniden dene',
   mark: 'Faturayı kesildi olarak işaretle',
   resend: 'E-postayı yeniden gönder',
@@ -59,7 +59,6 @@ const HELP: Record<Action['kind'], string> = {
   extend: 'Deneme, bugünden ya da şimdiki bitiş tarihinden (hangisi sonraysa) bu kadar gün uzar. Deneme hakkı engeli de kalkar.',
   suspend: 'Hesaptaki herkesin erişimi hemen kapanır. Veriler silinmez; geri açılınca her şey yerinde olur.',
   restore: 'Hesap, aboneliği varsa aktif, yoksa deneme durumuna döner.',
-  view: 'Hesabı sahibinin gözünden, hiçbir şeyi değiştiremeden ve dışa aktaramadan görürsünüz. Yeni sekmede açılır, süre dolunca kapanır. Hesabın işlem kaydında görünür.',
   retry: 'Fatura entegratöre hemen yeniden gönderilir.',
   mark: 'Faturayı entegratörün ekranından elle kestiyseniz numarasını buraya girin.',
   resend: 'E-posta, sessiz saatlere bakılmadan hemen yeniden gönderilir.',
@@ -70,7 +69,6 @@ function ActionDialog({ accountId, action, onClose }: { accountId: string; actio
   const qc = useQueryClient();
   const [reason, setReason] = useState('');
   const [days, setDays] = useState(7);
-  const [minutes, setMinutes] = useState(30);
   const [number, setNumber] = useState('');
   const [documentType, setDocumentType] = useState<'E_ARSIV' | 'E_FATURA'>('E_ARSIV');
   const [done, setDone] = useState<string | null>(null);
@@ -89,11 +87,6 @@ function ActionDialog({ accountId, action, onClose }: { accountId: string; actio
         case 'restore':
           await p.post(`${base}/restore`, { reason });
           return 'Hesap geri açıldı.';
-        case 'view': {
-          const v = await p.post<StartedView>(`${base}/view`, { reason, minutes });
-          openViewTab(v);
-          return `Görüntüleme yeni sekmede açıldı; ${fmtDateTime(v.expiresAt)} saatinde kendiliğinden kapanır.`;
-        }
         case 'retry': {
           const r = await p.post<{ result: string }>(`${base}/invoices/${action.invoiceId}/retry`, { reason });
           if (r.result === 'issued') return 'Fatura kesildi.';
@@ -141,15 +134,6 @@ function ActionDialog({ accountId, action, onClose }: { accountId: string; actio
                 helperText="En çok 30 gün"
               />
             )}
-            {action.kind === 'view' && (
-              <TextField select label="Süre" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
-                {[15, 30, 60].map((m) => (
-                  <MenuItem key={m} value={m}>
-                    {m} dakika
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
             {action.kind === 'mark' && (
               <>
                 <TextField label="Fatura numarası" placeholder="ABC2026000000001" value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} />
@@ -189,9 +173,9 @@ function ActionDialog({ accountId, action, onClose }: { accountId: string; actio
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <Card variant="outlined" sx={{ mb: 2 }}>
+    <Card id={id} tabIndex={-1} variant="outlined" sx={{ mb: 2, scrollMarginTop: 100, overflowWrap: 'anywhere' }}>
       <CardContent>
         <Typography variant="h6" component="h2" gutterBottom>
           {title}
@@ -233,7 +217,15 @@ function Rows({ head, children, empty }: { head: string[]; children: ReactNode[]
 
 export function PlatformAccountPage() {
   const { id = '' } = useParams();
+  return <AccountWorkspace key={id} id={id} />;
+}
+
+function AccountWorkspace({ id }: { id: string }) {
   const me = usePlatformMe();
+  const { state } = useLocation();
+  const list = typeof state?.list === 'string' && state.list.startsWith('?') ? state.list : '';
+  const back = { accountQuery: state?.accountQuery };
+
   const role = me.data?.isPlatformAdmin ? me.data.role : null;
   const billing = role === 'ADMIN' || role === 'OPERATIONS';
   const technical = role === 'ADMIN' || role === 'SUPPORT';
@@ -246,7 +238,7 @@ export function PlatformAccountPage() {
     return (
       <>
         <ErrorAlert error={q.error} />
-        <Button component={RouterLink} to="/yonetim/hesaplar">
+        <Button component={RouterLink} to={'/yonetim/hesaplar' + list} state={back}>
           Hesaplara dön
         </Button>
       </>
@@ -260,7 +252,7 @@ export function PlatformAccountPage() {
 
   return (
     <>
-      <Link component={RouterLink} to="/yonetim/hesaplar" sx={{ mb: 1, display: 'inline-block' }}>
+      <Link component={RouterLink} to={'/yonetim/hesaplar' + list} state={back} sx={{ mb: 1, display: 'inline-block' }}>
         ← Hesaplar
       </Link>
       <PageHeader
@@ -270,11 +262,8 @@ export function PlatformAccountPage() {
       />
 
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        {technical && (<>
-          <Button variant="contained" onClick={() => setAction({ kind: 'view' })}>
-            Salt okunur görüntüle
-          </Button>
-        </>)}
+        {technical && <SupportConnect account={{ id: a.id, name: a.name }} />}
+        <Button variant="outlined" onClick={() => void q.refetch()} disabled={q.isFetching}>Hesabı yenile</Button>
         {canExtend && (
           <Button variant="outlined" onClick={() => setAction({ kind: 'extend' })}>
             Denemeyi uzat
@@ -298,14 +287,17 @@ export function PlatformAccountPage() {
         </Alert>
       )}
 
+      <AccountNavigator data={d} role={role} />
+
       {technical && (
-        <Section title="Kasa tanılama">
+        <Section id="kasa" title="Kasa tanılama">
           <AccountPosHealth key={a.id} accountId={a.id} />
         </Section>
       )}
 
-      <Section title="Hesap">
+      <Section id="bilgiler" title="Hesap">
         <Grid container spacing={2}>
+          <Fact k="Hesap kimliği" v={<Box sx={{ userSelect: 'all', fontSize: 13 }}>{a.id}</Box>} />
           <Fact k="Açılış" v={fmtDay(a.createdAt)} />
           <Fact k="Deneme bitişi" v={a.trialEndsAt ? fmtDay(a.trialEndsAt) : '—'} />
           <Fact k="Erişim bitişi" v={a.accessEndsAt ? fmtDay(a.accessEndsAt) : '—'} />
@@ -329,22 +321,22 @@ export function PlatformAccountPage() {
       </Section>
 
       {isAdmin && (
-        <Section title="Franchise kuralları">
+        <Section id="franchise" title="Franchise kuralları">
           <AccountFranchise key={a.id} accountId={a.id} accountName={a.name} />
         </Section>
       )}
       {isAdmin && (
-        <Section title="İndirim kodları">
+        <Section id="kupon" title="İndirim kodları">
           <AccountCoupons key={a.id} accountId={a.id} accountName={a.name} />
         </Section>
       )}
       {isAdmin && (
-        <Section title="Yapay zekâ kredileri">
+        <Section id="kredi" title="Yapay zekâ kredileri">
           <AccountAiCredits key={a.id} accountId={a.id} accountName={a.name} />
         </Section>
       )}
 
-      <Section title="Kişiler">
+      <Section id="kisiler" title="Kişiler">
         <Rows head={['Ad', 'E-posta', 'Rol', 'Doğrulandı']} empty="Kişi yok.">
           {d.members.map((m) => (
             <TableRow key={m.id}>
@@ -357,35 +349,18 @@ export function PlatformAccountPage() {
         </Rows>
       </Section>
 
-      <Section title="İşletmeler ve şubeler">
-        {d.businesses.length === 0 ? (
-          <Typography color="text.secondary">Henüz işletme yok.</Typography>
-        ) : (
-          d.businesses.map((b) => (
-            <Box key={b.id} sx={{ mb: 1 }}>
-              <Typography fontWeight={600}>
-                {b.name}
-                {b.archivedAt ? ' (arşivde)' : ''}
-              </Typography>
-              <Typography color="text.secondary" variant="body2">
-                {d.branches
-                  .filter((br) => br.businessId === b.id)
-                  .map((br) => br.name + (br.archivedAt ? ' (arşivde)' : ''))
-                  .join(', ') || 'Şube yok'}
-              </Typography>
-            </Box>
-          ))
-        )}
+      <Section id="subeler" title="İşletmeler ve şubeler">
+        <BranchDirectory businesses={d.businesses} branches={d.branches} />
       </Section>
 
       {billing && (a.effective.status === 'TRIAL' || a.effective.status === 'ACTIVE') && (
-        <Section title="Paket servis ayarları">
+        <Section id="teslimat" title="Paket servis ayarları">
           <RemoteDeliverySettings key={a.id} accountId={a.id} />
         </Section>
       )}
 
       {billing && (<>
-        <Section title="Son ödemeler">
+        <Section id="odemeler" title="Son ödemeler">
           <Rows head={['Tarih', 'Tür', 'Tutar', 'Durum', 'Neden']} empty="Ödeme yok.">
             {d.payments.map((r) => {
               const s = PAYMENT_STATUS[r.status] ?? { label: r.status, color: 'default' as const };
@@ -404,8 +379,8 @@ export function PlatformAccountPage() {
           </Rows>
         </Section>
 
-        <Section title="Faturalar">
-          <Rows head={['Tarih', 'Tutar', 'Durum', 'Son hata', '']} empty="Fatura yok.">
+        <Section id="faturalar" title="Faturalar">
+          <Rows head={['Tarih', 'Tutar', 'Durum', 'Deneme', 'Son hata', '']} empty="Fatura yok.">
             {d.invoices.map((r) => {
               const s = INVOICE_STATUS[r.status] ?? { label: r.status, color: 'default' as const };
               const open = r.status === 'FAILED' || r.status === 'MANUAL';
@@ -421,6 +396,7 @@ export function PlatformAccountPage() {
                       </Typography>
                     )}
                   </TableCell>
+                  <TableCell>{r.attempts}{r.nextAttemptAt && <Typography variant="caption" display="block">Sıradaki · {fmtDateTime(r.nextAttemptAt)}</Typography>}</TableCell>
                   <TableCell>{r.lastError ?? '—'}</TableCell>
                   <TableCell align="right">
                     {open && d.providerEnabled && (
@@ -440,7 +416,7 @@ export function PlatformAccountPage() {
           </Rows>
         </Section>
 
-        <Section title="Abonelik e-postaları">
+        <Section id="iletiler" title="Abonelik e-postaları">
           <Rows head={['Tarih', 'E-posta', 'Durum', 'Son hata', '']} empty="E-posta yok.">
             {d.notices.map((r) => {
               const delivered = !!r.sentAt && (r.recipientCount ?? 0) > 0;
@@ -465,7 +441,7 @@ export function PlatformAccountPage() {
       </>)}
 
       {technical && (<>
-        <Section title="Görüntülemeler">
+        <Section id="oturumlar" title="Görüntülemeler">
           <Rows head={['Başlangıç', 'Bitiş', 'Neden']} empty="Bu hesap hiç görüntülenmedi.">
             {d.views.map((v) => (
               <TableRow key={v.id}>
@@ -479,7 +455,7 @@ export function PlatformAccountPage() {
       </>)}
 
       {isAdmin && (<>
-        <Section title="Bu hesapta yönetici işlemleri">
+        <Section id="kayit" title="Bu hesapta yönetici işlemleri">
           <Rows head={['Zaman', 'İşlem', 'Neden']} empty="Kayıt yok.">
             {d.audits.map((r) => (
               <TableRow key={r.id}>

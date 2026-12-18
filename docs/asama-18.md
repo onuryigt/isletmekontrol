@@ -30,7 +30,8 @@ Yerelde: `cd apps/api && node scripts/platform-admin.js liste` (`.env`'deki
 | Rol | Yapabildikleri |
 | --- | --- |
 | `yonetici` (ADMIN) | Her şey, hesabı askıya alma ve geri açma dahil. |
-| `destek` (SUPPORT) | Listeler ve hesap ayrıntısı, deneme uzatma, e-postayı ve faturayı yeniden deneme, faturayı elle kesildi olarak işaretleme, salt okunur görüntüleme. Askıya alamaz. |
+| `destek` (SUPPORT) | Teknik hesap bilgileri, destek talepleri ve müşteri onayıyla salt okunur görüntüleme. |
+| `operasyon` (OPERATIONS) | Deneme, ödeme, fatura ve e-posta işlemleri. Müşteri paneline bağlanamaz. |
 
 `kaldir` yöneticiliği kapatır, açık yönetici oturumlarını ve görüntülemeleri
 hemen geçersiz kılar. Kayıt silinmez (işlem kaydındaki adı kalsın diye).
@@ -84,16 +85,23 @@ IP'si müşteriye gösterilmez, platform kaydında durur).
 | E-postayı yeniden gönder | Gönderilmemiş abonelik e-postasını sessiz saatlere bakmadan hemen dener. |
 | Faturayı yeniden dene | Entegratör bağlıysa faturayı hemen yeniden gönderir. |
 | Kesildi olarak işaretle | Entegratörün ekranından elle kesilen faturanın numarası (ör. `ABC2026000000001`) ve türü (e-Arşiv / e-Fatura). Aynı numara iki kez girilemez. |
-| Salt okunur görüntüle | Aşağıda. |
+| Destek koduyla bağlan | Müşterinin tek kullanımlık kodu ve işlem gerekçesi gerekir. |
 
 ## Salt okunur görüntüleme
 
-Destek ekibi, müşterinin ne gördüğünü anlamak için hesabı **sahibinin
-gözünden** açabilir:
+1. E-postası doğrulanmış hesap sahibi `/panel/destek` sayfasında
+   **Destek kodu oluştur** düğmesine basar, 15, 30 veya 60 dakika seçer
+   ve erişime izin verir. Bu kapsam hesaptaki tüm şubeleri içerir.
+2. Hesap sahibi, 10 dakika geçerli olan tek kullanımlık 12 karakterli kodu
+   yetkili görevliye görüşme sırasında iletir. Kod talep metnine yazılmaz.
+3. Teknik destek görevlisi veya yönetici `/yonetim/destek` sayfasından,
+   açık talepten ya da hesabın ayrıntısından **Destek koduyla bağlan**
+   seçeneğini açar. Kodu ve müşteriye de görünen gerekçeyi girer.
+4. **Paneli görüntüle** yeni bir sekme açar. Oturum jetonu yalnızca o
+   sekmenin geçici deposunda saklanır. Oturum süresi bağlantıyla başlar.
+5. Hesap sahibi aynı sayfada görevlinin adını ve gerekçeyi görebilir,
+   bekleyen kodu iptal edebilir veya erişimi sonlandırabilir.
 
-- Neden ve süre (15, 30 ya da 60 dakika) sorulur; yeni sekmede açılır.
-- Görüntüleme jetonu adres çubuğuna yazılmaz: yönetici sekmesi tek
-  kullanımlık bir anahtar bırakır, yeni sekme okuyup hemen siler.
 - Ekranın altında hep turuncu bir şerit durur: hangi hesap, ne zaman kapanır,
   "Görüntülemeyi bitir".
 - **Hiçbir şey değiştirilemez.** Sunucu yalnızca okuma isteklerini kabul eder;

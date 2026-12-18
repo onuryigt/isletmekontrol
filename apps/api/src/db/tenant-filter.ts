@@ -15,6 +15,7 @@ import type { DbContext } from './request-context';
 /** Hesaba ait modeller ve hesap kimliğini taşıyan alan. */
 export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   Account: 'id',
+  SupportAccessCode: 'accountId',
   Business: 'accountId',
   Branch: 'accountId',
   Role: 'accountId',

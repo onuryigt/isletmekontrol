@@ -1,9 +1,10 @@
+import { MemoryRateLimiter } from '../common/rate-limit';
 import { PosAgentsController } from '../pos-hub/agents.controller';
 import { PosAgentsService } from '../pos-hub/agents.service';
 import { ApiAccessController } from './api-access.controller';
 import { ApiAccessScheduler } from './api-access.scheduler';
 import { ApiAccessService } from './api-access.service';
-import { API_RATE_LIMITER, apiRateLimiterFromEnv, ApiKeyGuard, ApiReasonInterceptor, ApiUsageRecorder } from './api-key.guard';
+import { API_RATE_LIMITER, ApiKeyGuard, ApiReasonInterceptor, ApiUsageRecorder } from './api-key.guard';
 import { PosReadController } from './pos-read.controller';
 import { DataApiController } from './v1.controller';
 import { DataApiService } from './v1.service';
@@ -18,5 +19,7 @@ export const API_ACCESS_PROVIDERS = [
   ApiUsageRecorder,
   ApiKeyGuard,
   ApiReasonInterceptor,
-  { provide: API_RATE_LIMITER, useFactory: () => apiRateLimiterFromEnv() },
+  // The guard skips zero limits at request time. Keep a real counter ready
+  // so an operator can enable limits without restarting the application.
+  { provide: API_RATE_LIMITER, useFactory: () => new MemoryRateLimiter() },
 ];

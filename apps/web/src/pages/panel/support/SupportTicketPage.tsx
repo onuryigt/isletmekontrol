@@ -8,7 +8,7 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 import type { SupportTicketDetail } from '../../../api/phase54';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDateTime } from '../../../lib/format';
-import { SUPPORT_KEYS, SUPPORT_STATUS_LABEL, useSupportTicket } from '../../../lib/phase54';
+import { SUPPORT_KEYS, SUPPORT_STATUS_LABEL, useSupportLimitMb, useSupportTicket } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
 import { STATUS_COLOR } from './SupportPage';
 import { ContextFacts, MessageList, ReplyBox, saveDownload } from './SupportThread';
@@ -16,6 +16,7 @@ import { ContextFacts, MessageList, ReplyBox, saveDownload } from './SupportThre
 export function SupportTicketPage() {
   const { id } = useParams();
   const ticket = useSupportTicket(id);
+  const maxMb = useSupportLimitMb();
   const { api } = useSession();
   const qc = useQueryClient();
   const [closing, setClosing] = useState(false);
@@ -63,7 +64,7 @@ export function SupportTicketPage() {
                     Bu talep kapandı. Yazarsanız yeniden açılır.
                   </Alert>
                 )}
-                <ReplyBox label="Mesajınız" submitLabel={t.status === 'CLOSED' ? 'Yaz ve yeniden aç' : 'Gönder'} send={send} />
+                <ReplyBox maxMb={maxMb} label="Mesajınız" submitLabel={t.status === 'CLOSED' ? 'Yaz ve yeniden aç' : 'Gönder'} send={send} />
               </Box>
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>

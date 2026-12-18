@@ -53,6 +53,7 @@ function routes(extra: Record<string, Route> = {}): Record<string, Route> {
     'GET /me': { user, accounts: [accountSummary(ownerAccess())] },
     'GET /platform/me': me(),
     'GET /platform/overview': overview,
+    'GET /platform/support/tickets': {items:[],openCount:0,urgentOpenCount:0},
     'GET /platform/accounts': { items: [accountRow], total: 1, limit: 25, offset: 0 },
     [`GET /platform/accounts/${ACCOUNT_ID}`]: detail(),
     ...extra,
@@ -164,7 +165,7 @@ describe('hesaplar', () => {
   it('askıya alma yalnızca yöneticiye görünür', async () => {
     withPlatformSession();
     renderApp(`/yonetim/hesaplar/${ACCOUNT_ID}`, { ...signedIn, routes: routes({ 'GET /platform/me': me('SUPPORT') }) });
-    expect(await screen.findByRole('button', { name: 'Salt okunur görüntüle' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Destek koduyla bağlan' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Askıya al' })).toBeNull();
   });
 
@@ -208,26 +209,38 @@ describe('hesaplar', () => {
     expect(api.find('POST', `/platform/accounts/${ACCOUNT_ID}/suspend`)[0].headers['X-Platform-Session']).toBe('psess');
   });
 
-  it('salt okunur görüntülemeyi yeni sekmede açar; jeton adrese yazılmaz', async () => {
+  it('kodla açılan panelin jetonu yalnızca yeni sekmede tutulur, doğru hesaba bağlanır', async () => {
     withPlatformSession();
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const tab = {
+      opener: window, document: { body: { textContent: '' } }, sessionStorage: { clear: vi.fn(), setItem: vi.fn() },
+      location: { href: 'about:blank', replace: vi.fn() }, close: vi.fn(),
+    };
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
     const { api } = renderApp(`/yonetim/hesaplar/${ACCOUNT_ID}`, {
       ...signedIn,
       routes: routes({
-        [`POST /platform/accounts/${ACCOUNT_ID}/view`]: { viewToken: 'view-jwt', viewSessionId: 'vs1', accountId: ACCOUNT_ID, accountName: 'Yılmaz Gıda', expiresAt: future(30) },
+        'POST /platform/support/access': { viewToken: 'view-jwt', viewSessionId: 'vs1', accountId: ACCOUNT_ID, accountName: 'Yılmaz Gıda', expiresAt: future(30) },
       }),
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Salt okunur görüntüle' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/Neden/), 'Müşteri vardiya ekranını soruyor');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Hesabı salt okunur görüntüle' }));
-    await within(dialog).findByText(/yeni sekmede açıldı/);
-    expect(api.find('POST', `/platform/accounts/${ACCOUNT_ID}/view`)[0].body).toEqual({ reason: 'Müşteri vardiya ekranını soruyor', minutes: 30 });
-    const url = open.mock.calls[0][0] as string;
-    expect(url).toMatch(/^\/goruntule\?k=[a-z0-9]+$/);
-    expect(url).not.toContain('view-jwt');
-    const key = new URLSearchParams(url.split('?')[1]).get('k')!;
-    expect(JSON.parse(localStorage.getItem(VIEW_HANDOFF_PREFIX + key)!).token).toBe('view-jwt');
+    await userEvent.click(await screen.findByRole('button', { name: 'Destek koduyla bağlan' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const submit = dialog.getByRole('button', { name: 'Paneli görüntüle' });
+    expect(submit).toBeDisabled();
+    await userEvent.type(dialog.getByLabelText('Destek kodu'), 'abcd-efgh 2345');
+    expect(submit).toBeDisabled();
+    await userEvent.type(dialog.getByLabelText('Bağlantı nedeni'), 'Müşteri vardiya ekranını soruyor');
+    await userEvent.click(submit);
+    await dialog.findByText(/görüntüleme başladı/);
+    const call = api.find('POST', '/platform/support/access')[0];
+    expect(call.body).toEqual({ code: 'ABCDEFGH2345', reason: 'Müşteri vardiya ekranını soruyor', expectedAccountId: ACCOUNT_ID });
+    expect(call.headers['X-Platform-Session']).toBe('psess');
+    expect(open).toHaveBeenCalledWith('about:blank', '_blank');
+    expect(tab.opener).toBeNull();
+    expect(tab.location.replace).toHaveBeenCalledWith('/panel');
+    expect(tab.sessionStorage.clear).toHaveBeenCalled();
+    expect(tab.sessionStorage.setItem).toHaveBeenCalledWith(VIEW_KEY, expect.stringContaining('view-jwt'));
+    expect(JSON.stringify(localStorage)).not.toContain('view-jwt');
+    expect(sessionStorage.getItem(VIEW_KEY)).toBeNull();
   });
 });
 
@@ -270,6 +283,7 @@ describe('görüntüleme sekmesi', () => {
     expect(banner).toHaveTextContent('Yılmaz Gıda hesabını salt okunur görüntülüyorsunuz');
     await waitFor(() => expect(api.find('GET', '/me').length).toBeGreaterThan(0));
     expect(api.find('GET', '/me')[0].headers.Authorization).toBe('Bearer view-jwt');
+    expect(api.find('GET', '/me')[0].headers['X-Account-Id']).toBe(ACCOUNT_ID);
     await userEvent.click(within(banner).getByRole('button', { name: 'Görüntülemeyi bitir' }));
     await waitFor(() => expect(api.find('POST', '/platform-view/end')).toHaveLength(1));
     expect(sessionStorage.getItem(VIEW_KEY)).toBeNull();
@@ -318,6 +332,15 @@ describe('yönetim çalışma alanları', () => {
     expect(api.find('GET', '/platform/staff')).toHaveLength(0);
   });
 
+  it('hızlı arama müşteri bilgisini adres çubuğuna yazmadan arar', async () => {
+    withPlatformSession();
+    const { api } = renderApp('/yonetim', { ...signedIn, routes: routes() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı ara' }));
+    await userEvent.type(screen.getByLabelText('Sayfa, müşteri veya talep'), 'ornek@firma.test{Enter}');
+    await waitFor(() => expect(api.calls.some(c => c.path === '/platform/accounts' && c.query.get('q') === 'ornek@firma.test')).toBe(true));
+    expect(screen.getByTestId('location')).toHaveAttribute('data-search', '');
+  });
+
   it.each([
     ['ADMIN', 'Platform özeti', true, true],
     ['OPERATIONS', 'Müşteri takibi', true, false],
@@ -329,7 +352,7 @@ describe('yönetim çalışma alanları', () => {
     await screen.findByText('Askıda');
     const menu = within(screen.getByRole('navigation', { name: 'Yönetici menüsü' }));
     expect(menu.getByRole('link', { current: 'page' })).toHaveAttribute('href', '/yonetim');
-    for (const name of ['Yapay zekâ', 'Ekip', 'İşlem kaydı', 'Yenilikler']) {
+    for (const name of ['Yapay zekâ', 'Ekip', 'İşlem kaydı', 'Yenilikler', 'SMS ve e-posta', 'Genel ayarlar']) {
       expect(!!menu.queryByRole('link', { name })).toBe(role === 'ADMIN');
     }
     expect(!!menu.queryByRole('link', { name: 'Faturalar' })).toBe(billing);
@@ -339,6 +362,10 @@ describe('yönetim çalışma alanları', () => {
   });
 
   it.each([
+    ['SUPPORT', 'market', '/platform/market'],
+    ['SUPPORT', 'iletisim', '/platform/channels'],
+    ['OPERATIONS', 'ayarlar', '/platform/settings'],
+    ['OPERATIONS', 'tanilama', '/platform/diagnostics'],
     ['OPERATIONS', 'ekip', '/platform/staff'],
     ['SUPPORT', 'yapay-zeka', '/platform/ai-settings'],
     ['SUPPORT', 'yenilikler', '/platform/release-notes'],
@@ -356,7 +383,7 @@ describe('yönetim çalışma alanları', () => {
     withPlatformSession();
     renderApp('/yonetim/hesaplar/' + ACCOUNT_ID, { ...signedIn, routes: routes({ 'GET /platform/me': me(role) }) });
     await screen.findByText('Yılmaz Gıda');
-    expect(!!screen.queryByRole('button', { name: 'Salt okunur görüntüle' })).toBe(role === 'SUPPORT');
+    expect(!!screen.queryByRole('button', { name: 'Destek koduyla bağlan' })).toBe(role === 'SUPPORT');
     expect(!!screen.queryByRole('button', { name: 'Denemeyi uzat' })).toBe(role === 'OPERATIONS');
     expect(!!screen.queryByText('Son ödemeler')).toBe(role === 'OPERATIONS');
     expect(screen.queryByText('Bu hesapta yönetici işlemleri')).toBeNull();
@@ -624,5 +651,45 @@ describe('indirim kodları', () => {
     await u.click(dialog.getByText('Devre dışı bırak'));
     await screen.findByText('GENEL devre dışı bırakıldı.');
     expect(api.find('DELETE', path + '/c1')).toHaveLength(1);
+  });
+});
+
+describe('müşteri portföyü', () => {
+  it('süre filtresini sunucuya gönderir, hesap dönüşünde arama ve filtre korunur', async () => {
+    withPlatformSession();
+    const { api } = renderApp('/yonetim/hesaplar?filtre=trial_ending_3d', { ...signedIn, routes: routes() });
+    await screen.findByText('Yılmaz Gıda');
+    expect(api.find('GET', '/platform/accounts')[0].query.get('filter')).toBe('trial_ending_3d');
+    await userEvent.type(screen.getByLabelText('Ara'), 'ayse{Enter}');
+    await waitFor(() => expect(api.find('GET', '/platform/accounts').at(-1)?.query.get('q')).toBe('ayse'));
+    expect(screen.getByTestId('location').dataset.search).not.toContain('ayse');
+    await userEvent.click(await screen.findByRole('link', { name: 'Yılmaz Gıda' }));
+    await userEvent.click(await screen.findByRole('button', { name: '1 açık fatura' }));
+    expect(document.activeElement?.id).toBe('faturalar');
+    expect(screen.getByRole('link', { name: 'Tüm yönetici işlemleri' })).toHaveAttribute('href', '/yonetim/kayit?accountId=' + ACCOUNT_ID);
+    await userEvent.click(screen.getByText('← Hesaplar'));
+    expect(await screen.findByLabelText('Ara')).toHaveValue('ayse');
+    expect(screen.getByTestId('location').dataset.search).toBe('?filtre=trial_ending_3d');
+    await userEvent.click(await screen.findByRole('button', { name: /Yeni · 7 gün/ }));
+    await waitFor(() => expect(api.find('GET', '/platform/accounts').at(-1)?.query.get('filter')).toBe('new_7d'));
+    expect(screen.getByLabelText('Ara')).toHaveValue('');
+  });
+
+  it('teknik destek mali listeyi seçemez, şube arşivini ve tanılamayı açabilir', async () => {
+    withPlatformSession();
+    const { api } = renderApp('/yonetim/hesaplar?filtre=at_capacity', { ...signedIn, routes: routes({
+      'GET /platform/me': me('SUPPORT'),
+      ['GET /platform/accounts/' + ACCOUNT_ID]: detail({
+        branches: [{ id: 'br1', name: 'Yazlık', businessId: 'b1', archivedAt: future(-10) }],
+      }),
+    }) });
+    await userEvent.click(await screen.findByText('Yılmaz Gıda'));
+    expect(api.find('GET', '/platform/accounts')[0].query.get('filter')).toBe('all');
+    await userEvent.click(await screen.findByRole('button', { name: 'Açık' }));
+    expect(screen.queryByText('Yazlık')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Arşiv' }));
+    expect(screen.getByText('Yazlık')).toBeVisible();
+    expect(screen.queryByText('1 açık fatura')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Hata kayıtlarını aç' })).toHaveAttribute('href', '/yonetim/tanilama?hesap=' + ACCOUNT_ID);
   });
 });

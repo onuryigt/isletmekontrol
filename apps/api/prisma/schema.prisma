@@ -42,6 +42,7 @@ enum PermissionScope {
 
 /// Kişi kimliği. Hesaplar arası ortak, RLS dışında.
 model User {
+  supportAccessCodes SupportAccessCode[]
   id                String    @id @default(uuid()) @db.Uuid
   email             String    @unique
   phone             String?   @unique
@@ -76,6 +77,7 @@ model User {
 
 /// Hesap (abone): ürünü satın alan taraf. Plan ve şube sayısı burada sayılır.
 model Account {
+  supportAccessCode SupportAccessCode?
   posBalanceRequests PosBalanceRequest[]
   id                   String             @id @default(uuid()) @db.Uuid
   name                 String
@@ -2446,6 +2448,8 @@ model Invoice {
   currency      String               @default("TRY")
   /// Kesim anındaki alıcı bilgileri (fatura bilgisi sonradan değişse de fatura bununla kesilir).
   buyer         Json?
+  /// Kesim anındaki satıcı bilgisi. Eski kayıtlarda boş, sonraki denemelerde ilk kimlik korunur.
+  sellerSealed  String?              @map("seller_sealed")
   attempts      Int                  @default(0)
   nextAttemptAt DateTime?            @map("next_attempt_at")
   lastError     String?              @map("last_error")
@@ -9848,4 +9852,18 @@ model PlatformPosRollout {
   releaseBanner Boolean @default(false) @map("release_banner")
   updatedAt DateTime? @map("updated_at")
   @@map("platform_pos_rollout")
+}
+
+/// Hesap sahibinin süreli, tek kullanımlık salt okunur destek izni.
+model SupportAccessCode {
+  accountId String   @id @map("account_id") @db.Uuid
+  id        String   @unique @db.Uuid
+  issuerId  String   @map("issuer_id") @db.Uuid
+  digest    String   @unique
+  minutes   Int
+  expiresAt DateTime @map("expires_at")
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  issuer    User     @relation(fields: [issuerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("support_access_codes")
 }

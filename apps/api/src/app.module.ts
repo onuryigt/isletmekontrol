@@ -14,7 +14,10 @@ import { BillingNoticeService } from './billing/billing-notice.service';
 import { BillingJobsScheduler } from './billing/billing-jobs.scheduler';
 import { PAYMENT_PROVIDER, paymentProviderFromEnv } from './billing/payment-provider';
 import { PhoneVerificationService } from './phone/phone-verification.service';
-import { SMS_SENDER, smsSenderFromEnv } from './phone/sms';
+import { PlatformSupportMailController } from './platform/support-mail.controller';
+import { PlatformSettingsController, SettingsRuntime } from './platform/settings.controller';
+import { PlatformChannelsController, ChannelRuntime } from './platform/channels.controller';
+import { SMS_SENDER } from './phone/sms';
 import { pricingFromEnv } from './billing/pricing';
 import { RenewalScheduler } from './billing/renewal.scheduler';
 import { AuthService } from './auth/auth.service';
@@ -44,7 +47,7 @@ import { LOYALTY_CONTROLLERS, LOYALTY_PROVIDERS } from './loyalty/loyalty.parts'
 import { INSPECTION_CONTROLLERS, INSPECTION_PROVIDERS } from './inspections/inspections.parts';
 import { AI_CONTROLLERS, AI_PROVIDERS } from './ai/ai.parts';
 import { PHASE56_PLANNING_CONTROLLERS, PHASE56_PLANNING_PROVIDERS } from './workforce/phase56.parts';
-import { MAIL_SENDER, mailSenderFromEnv } from './mail/mail';
+import { MAIL_SENDER } from './mail/mail';
 import { PERSONNEL_CONTROLLERS, PERSONNEL_PROVIDERS } from './personnel/personnel.providers';
 import { WORKFORCE_CONTROLLERS, WORKFORCE_PROVIDERS } from './workforce/workforce.controller';
 import { LEAVE_TERMS_CONTROLLERS, LEAVE_TERMS_PROVIDERS } from './workforce/leave-terms.controller';
@@ -53,7 +56,7 @@ import { BranchKeysController, ExternalReadController } from './api-access/branc
 import { API_ACCESS_CONTROLLERS, API_ACCESS_PROVIDERS } from './api-access/api-access.parts';
 import { PHASE41_CONTROLLERS, PHASE41_PROVIDERS } from './workforce/phase41.parts';
 import { AuditService } from './audit/audit.service';
-import { NOTIFICATION_CHANNELS, channelsFromEnv } from './notifications/channels';
+import { NOTIFICATION_CHANNELS } from './notifications/channels';
 import { NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
 import { NotificationOutboxScheduler } from './notifications/outbox.scheduler';
@@ -110,6 +113,8 @@ import { SalesTargetsService } from './sales/targets.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
+import { PlatformBillingController } from './platform/billing.controller';
+import { PlatformMarketController } from './platform/market.controller';
 import { FranchiseAdminController } from './platform/franchise-admin.controller';
 import { FranchiseRequestsController } from './modules/franchise-requests.controller';
 import { FranchiseController } from './modules/franchise.controller';
@@ -141,7 +146,7 @@ function jwtSecret() {
       }),
     }),
   ],
-  controllers: [HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS],
+  controllers: [PlatformSupportMailController, PlatformChannelsController, PlatformSettingsController, HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformMarketController, PlatformBillingController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS],
   providers: [
     PrismaService,
     AccessService,
@@ -213,7 +218,7 @@ function jwtSecret() {
     ...PHASE51_PROVIDERS,
     ...PHASE56_PLANNING_PROVIDERS,
     ...AI_PROVIDERS,
-    { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender) => channelsFromEnv(mail), inject: [MAIL_SENDER] },
+    { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender, c: ChannelRuntime) => c.bindNotifications(mail), inject: [MAIL_SENDER, ChannelRuntime] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
     { provide: INVOICE_PROVIDER, useFactory: () => invoiceProviderFromEnv() },
@@ -227,8 +232,9 @@ function jwtSecret() {
     BillingNoticeService,
     BillingJobsScheduler,
     PhoneVerificationService,
-    { provide: SMS_SENDER, useFactory: () => smsSenderFromEnv() },
-    { provide: MAIL_SENDER, useFactory: () => mailSenderFromEnv() },
+    ChannelRuntime, SettingsRuntime,
+    { provide: SMS_SENDER, useFactory: (c: ChannelRuntime) => c.sms, inject: [ChannelRuntime] },
+    { provide: MAIL_SENDER, useFactory: (c: ChannelRuntime) => c.mail, inject: [ChannelRuntime] },
     { provide: APP_GUARD, useClass: AuthGuard },
     // Kimlik kontrolünden sonra: kullanıcıya bağlı kurallar için kimlik bilinir.
     { provide: APP_GUARD, useClass: RateLimitGuard },

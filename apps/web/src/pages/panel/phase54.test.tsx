@@ -146,10 +146,13 @@ describe('destek talebi', () => {
   it('başka bir ekrandan açılan talep sayfayı ve dosyayı birlikte gönderir', async () => {
     const { api } = renderApp(supportLink('/panel/puantaj'), {
       ...signedIn,
-      routes: { ...signedInRoutes(owner()), 'GET /support/tickets': { items: [], seesAll: true }, 'POST /support/tickets': ticket(), [`GET /support/tickets/${TICKET}`]: ticket() },
+      routes: { ...signedInRoutes(owner()), 'GET /support/limits': { supportFileMb: 2 }, 'GET /support/tickets': { items: [], seesAll: true }, 'POST /support/tickets': ticket(), [`GET /support/tickets/${TICKET}`]: ticket() },
     });
     const dialog = await screen.findByRole('dialog', { name: 'Yeni destek talebi' });
     expect(dialog).toHaveTextContent('açık olan sayfa (/panel/puantaj)');
+    await waitFor(() => expect(dialog).toHaveTextContent('en fazla 2 MB'));
+    fireEvent.change(within(dialog).getByTestId('support-file'), { target: { files: [{ size: 3 * 1024 ** 2 }] } });
+    expect(dialog).toHaveTextContent('Dosya en fazla 2 MB olabilir.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Talebi gönder' }));
     expect(within(dialog).getByText('Konu 3 ile 150 karakter arasında olmalı.')).toBeInTheDocument();
     expect(api.find('POST', '/support/tickets')).toHaveLength(0);
@@ -218,6 +221,7 @@ describe('platform destek kutusu', () => {
       token: 'tok',
       routes: {
         ...platformRoutes,
+        'GET /platform/support/limits': { supportFileMb: 2 },
         'GET /platform/support/tickets': { items: [row], total: 1, limit: 25, offset: 0, openCount: 1, urgentOpenCount: 1 },
         [`GET /platform/support/tickets/${TICKET}`]: ticket({ category: 'URGENT', account: { id: ACCOUNT_ID, name: 'Yılmaz Gıda', status: 'ACTIVE' } }),
         [`POST /platform/support/tickets/${TICKET}/reply`]: {},
@@ -230,6 +234,7 @@ describe('platform destek kutusu', () => {
     await userEvent.click(screen.getByRole('link', { name: /Puantaj açılmıyor/ }));
 
     expect(await screen.findByText('Puantaj ekranı boş geliyor.')).toBeInTheDocument();
+    expect(await screen.findByText(/Müşteri en fazla 2 MB/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Dosya ekle' })).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Yanıt'), 'Önbelleği temizleyip tekrar dener misiniz?');
     await userEvent.click(screen.getByRole('button', { name: 'Yanıtla' }));

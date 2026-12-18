@@ -17,6 +17,8 @@ function quoteFor(branches: number, period: 'MONTHLY' | 'YEARLY'): Quote {
   return {
     branches,
     period,
+    yearlyFreeMonths: 2,
+    marketRevision: 7,
     perBranchMonthlyKurus: perBranch,
     monthlyNetKurus: monthly,
     netKurus: net,
@@ -198,7 +200,7 @@ describe('abonelik ekranı', () => {
     expect(within(dialog).getByText(/Test ödemesi: para çekilmez/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Öde ve başlat' }));
     await waitFor(() => expect(api.find('POST', '/billing/checkout')).toHaveLength(1));
-    expect(api.find('POST', '/billing/checkout')[0].body).toEqual({ branches: 3, period: 'YEARLY', modules: [] });
+    expect(api.find('POST', '/billing/checkout')[0].body).toEqual({ branches: 3, period: 'YEARLY', modules: [], expectedTotalKurus: 2_844_000 });
   }, 20_000);
 
   it('ödeme altyapısı bağlı değilse abone olma düğmesi kapalıdır', async () => {
@@ -230,6 +232,27 @@ describe('abonelik ekranı', () => {
     expect(await screen.findByText('Ödeme alınamadı: kart reddedildi.')).toBeInTheDocument();
   });
 
+  it('şube farkı doğrulanamazsa karttan çekim tuşunu açmaz', async () => {
+    const { api } = renderApp('/panel/abonelik', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /billing': activeOverview(),
+        'GET /billing/quote': quoteRoute,
+        'POST /billing/branches/preview': reply(409, { message: 'Tarife değişti.' }),
+      },
+    });
+    const count = await screen.findByLabelText('Şube sayısı');
+    await userEvent.clear(count);
+    await userEvent.type(count, '3');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Değiştir' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Değiştir' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Tarife değişti.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Öde ve artır' })).toBeDisabled();
+    expect(api.find('POST', '/billing/branches')).toHaveLength(0);
+  });
+
   it('etkin abonelikte ödemeleri gösterir, şube artırır ve iptal eder', async () => {
     const { api } = renderApp('/panel/abonelik', {
       ...signedIn,
@@ -237,6 +260,7 @@ describe('abonelik ekranı', () => {
         ...signedInRoutes(ownerAccess()),
         'GET /billing': activeOverview(),
         'GET /billing/quote': quoteRoute,
+        'POST /billing/branches/preview': { maximumChargeKurus: 94_800, subscriptionRevision: 123, marketRevision: 7 },
         'POST /billing/branches': { status: 'UPDATED', chargedKurus: 94_800 },
         'POST /billing/cancel': {},
       },
@@ -254,10 +278,12 @@ describe('abonelik ekranı', () => {
     await userEvent.type(count, '3');
     await userEvent.click(screen.getByRole('button', { name: 'Değiştir' }));
     let dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/en fazla ₺948,00/)).toBeInTheDocument();
+    expect(api.find('POST','/billing/branches')).toHaveLength(0);
     expect(within(dialog).getByText(/fark kayıtlı karttan hemen çekilir/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Öde ve artır' }));
     expect(await screen.findByText(/Şube sayısı 3 oldu\./)).toBeInTheDocument();
-    expect(api.find('POST', '/billing/branches')[0].body).toEqual({ branches: 3 });
+    expect(api.find('POST', '/billing/branches')[0].body).toEqual({ branches: 3, marketRevision: 7, maximumChargeKurus: 94_800, subscriptionRevision: 123 });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Aboneliği iptal et' }));
     dialog = await screen.findByRole('dialog', { name: 'Aboneliği iptal et' });

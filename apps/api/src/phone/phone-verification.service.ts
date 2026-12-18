@@ -59,7 +59,7 @@ export interface CheckedPhone {
 @Injectable()
 export class PhoneVerificationService {
   private readonly logger = new Logger('PhoneVerification');
-  private readonly dailyLimit = smsDailyLimit();
+  private get dailyLimit() { return this.sms.dailyLimit ?? smsDailyLimit(); }
 
   constructor(
     private readonly db: PrismaService,

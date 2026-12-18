@@ -19,6 +19,7 @@ import type { PlatformActor } from '../platform/decorators';
 import { platformAudit } from '../platform/platform-audit';
 import { PlatformTicketQueryDto } from './support.dto';
 import { replyAddress, supportReplyMail } from './support-mail';
+import { supportMailConfig } from './support-mail-config';
 import { newReplySecret, storeSupportFile, ticketThread, ticketView, UploadedSupportFile } from './support.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -118,6 +119,10 @@ export class PlatformSupportService {
 
   async reply(actor: PlatformActor, ticketId: string, body: string, file: UploadedSupportFile | undefined) {
     const accountId = await this.accountOf(actor, ticketId);
+    const config = await supportMailConfig(this.db).catch(() => {
+      this.logger.error('Destek postası okunamadı. Yanıtlar panel üzerinden alınacak.');
+      return null;
+    });
     const stored = await storeSupportFile(this.files, accountId, ticketId, file);
     try {
       return await this.db.run({ accountId, userId: actor.userId }, async (tx) => {
@@ -153,7 +158,7 @@ export class PlatformSupportService {
           });
         }
         if (t.createdByEmail) {
-          const replyTo = replyAddress(ticketId, secret.secret);
+          const replyTo = config?.secret ? replyAddress(ticketId, secret.secret, config) : null;
           const mail = supportReplyMail({ name: t.createdByName, number: t.number, subject: t.subject, reply: body, link: `${appUrl()}${link}`, canReplyByEmail: !!replyTo });
           const to = t.createdByEmail;
           onCommit(() => this.send({ to, ...mail, ...(replyTo ? { replyTo } : {}) }));

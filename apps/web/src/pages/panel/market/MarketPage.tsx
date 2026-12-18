@@ -84,13 +84,14 @@ function Market() {
   const loading = !!id && (policy.isFetching || installs.isFetching);
   function status(item: Entry) {
     if (item.kind === 'module') {
-      if (!item.entitled) return 'Paket dışı';
+      if (!item.entitled) return item.open === false ? 'Satışa kapalı' : 'Paket dışı';
       if (!item.enabled) return 'Hesapta kapalı';
       if (current && !enabledHere(current, item.key)) return 'Şubede kapalı';
       return item.basis ? plans[item.basis] : 'Hesapta açık';
     }
     const record = installed.get(item.key);
     if (item.status === 'unverified') return labels.unverified;
+    if (!record && item.open === false) return 'Kuruluma kapalı';
     if (updates.includes(item)) return 'Güncelleme var';
     if (record) return record.enabled ? 'Kurulu' : 'Duraklatıldı';
     return item.status === 'pilot' ? labels.pilot : 'Entegrasyon';

@@ -91,6 +91,10 @@ export class MarketInstallController {
     return this.db.run(access, async tx => {
       const { branchId, modules } = await branchPolicy(tx, access, id.toLowerCase());
       if (body.action !== 'pause') {
+        if (body.action === 'install') {
+          const [tariff] = await tx.$queryRaw<{ closed: string[] }[]>`SELECT closed FROM platform_market_tariff WHERE singleton`;
+          if (!tariff || tariff.closed.includes(key)) throw new ForbiddenException('Bu entegrasyon yeni kurulumlara kapalı.');
+        }
         if (catalog.status === 'unverified') throw new ForbiddenException('Bu entegrasyon henüz doğrulanmadı.');
         if (!catalog.requires.every(k => modules.some(m => m.key === k && m.enabled)))
           throw new ForbiddenException('Gerekli modülleri önce hesapta ve şubede açın.');

@@ -6,6 +6,7 @@
  * anahtarla imzalanır. Bu yüzden bir platform jetonu normal oturum jetonu
  * yerine geçemez (ya da tersi); jeton türü (`typ`) de ayrıca denetlenir.
  */
+import { operatingSettings } from './operating-settings';
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hkdfSync } from 'node:crypto';
@@ -22,6 +23,8 @@ export interface PlatformSessionClaims {
 export interface ViewClaims {
   sub: string;
   typ: 'view';
+  /** Önceki, kod gerektirmeyen görüntüleme jetonları kabul edilmez. */
+  consent: true;
   /** Görüntüleme oturumunun kimliği. */
   vid: string;
   /** Görüntülenen hesap. */
@@ -29,7 +32,10 @@ export interface ViewClaims {
 }
 
 /** Yönetici oturumunun süresi (dakika). Varsayılan 120, en çok 720. */
-export function platformSessionMinutes(env: NodeJS.ProcessEnv = process.env): number {
+export function platformSessionMinutes(env?: NodeJS.ProcessEnv): number {
+  const value = operatingSettings()?.sessionMinutes;
+  if (env === undefined && value !== undefined) return value;
+  env ??= process.env;
   const n = Number(env.PLATFORM_SESSION_MINUTES ?? 120);
   return Number.isFinite(n) && n >= 5 ? Math.min(Math.floor(n), 720) : 120;
 }
@@ -48,8 +54,8 @@ function derivedSecret(): string {
 export class PlatformTokens {
   constructor(private readonly jwt: JwtService) {}
 
-  signSession(userId: string, version = 0): Promise<string> {
-    return this.jwt.signAsync({ sub: userId, version, typ: 'platform' }, { secret: derivedSecret(), expiresIn: platformSessionMinutes() * 60 });
+  signSession(userId: string, version = 0, minutes = platformSessionMinutes()): Promise<string> {
+    return this.jwt.signAsync({ sub: userId, version, typ: 'platform' }, { secret: derivedSecret(), expiresIn: minutes * 60 });
   }
 
   async verifySession(token: unknown): Promise<PlatformSessionClaims | null> {
@@ -68,7 +74,7 @@ export class PlatformTokens {
   async verifyViewHeader(header: unknown): Promise<ViewClaims | null> {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
     const p = await this.jwt.verifyAsync<ViewClaims>(header.slice(7), { secret: derivedSecret() }).catch(() => null);
-    if (!p || p.typ !== 'view' || !UUID.test(p.sub) || !UUID.test(p.vid) || !UUID.test(p.acc)) return null;
+    if (!p || p.typ !== 'view' || p.consent !== true || !UUID.test(p.sub) || !UUID.test(p.vid) || !UUID.test(p.acc)) return null;
     return p;
   }
 }

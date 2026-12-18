@@ -20,7 +20,7 @@ import { effectiveAccountState } from '../billing/account-state';
 import { BillingNoticeService } from '../billing/billing-notice.service';
 import { InvoiceService } from '../billing/invoice.service';
 import { PrismaService, Tx } from '../db/prisma.service';
-import type { UpdateStaffDto } from './dto';
+import type { PlatformAuditQuery, UpdateStaffDto } from './dto';
 import { PlatformActor } from './decorators';
 import { PLATFORM_ACTIONS, PlatformAction, platformAudit } from './platform-audit';
 
@@ -130,7 +130,11 @@ export class PlatformService {
     const { lim, off } = page(q.limit, q.offset);
     const search = q.q?.trim() ? q.q.trim() : null;
     const filter = q.filter ?? 'all';
-    return this.read(actor, 'accounts.listed', { q: search, filter, offset: off }, async (tx) => {
+    if (actor.role === 'SUPPORT' && ['past_due', 'active', 'at_capacity'].includes(filter)) {
+      throw new ForbiddenException('Bu filtre için müşteri operasyon yetkisi gerekir.');
+    }
+    // Arama terimi TCKN, VKN ya da e-posta içerebilir. İşlem kaydına ham değer yazılmaz.
+    return this.read(actor, 'accounts.listed', { searched: !!search, filter, offset: off }, async (tx) => {
       const rows = await tx.$queryRaw<Record<string, unknown>[]>(
         Prisma.sql`SELECT * FROM platform_accounts(${search}::text, ${filter}::text, ${now}::timestamp, ${lim}::int, ${off}::int)`,
       );
@@ -192,18 +196,28 @@ export class PlatformService {
   }
 
   /** Platform işlem kaydı (yeniden eskiye). */
-  listAudit(actor: PlatformActor, q: { accountId?: string; action?: string; before?: string; limit?: number }) {
+  listAudit(actor: PlatformActor, q: PlatformAuditQuery) {
+    if ((q.beforeId && !q.before) || (q.since && q.until && Date.parse(q.since) >= Date.parse(q.until)))
+      throw new BadRequestException('Kayıt tarih aralığı veya sayfa bilgisi geçersiz.');
     const limit = Math.min(Math.max(q.limit ?? 50, 1), 200);
     return this.read(actor, 'audit.listed', { accountId: q.accountId ?? null }, async (tx) => {
       const rows = await tx.platformAuditLog.findMany({
         where: {
           ...(q.accountId ? { accountId: q.accountId } : {}),
           ...(q.action ? { action: q.action } : {}),
-          ...(q.before ? { createdAt: { lt: new Date(q.before) } } : {}),
+          ...(q.actorId ? { actorUserId: q.actorId } : {}),
+          ...(q.targetId ? { targetId: q.targetId } : {}),
+          createdAt: { gte: q.since ? new Date(q.since) : undefined, lt: q.until ? new Date(q.until) : undefined },
+          ...(q.before ? { OR: [
+            { createdAt: { lt: new Date(q.before) } },
+            ...(q.beforeId ? [{ createdAt: new Date(q.before), id: { lt: q.beforeId } }] : []),
+          ] } : {}),
         },
-        orderBy: { createdAt: 'desc' },
-        take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
       });
+      const more = rows.length > limit;
+      if (more) rows.pop();
       const ids = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
       const users = ids.length ? await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } }) : [];
       const byId = new Map(users.map((u) => [u.id, u]));
@@ -218,10 +232,12 @@ export class PlatformService {
           reason: r.reason,
           meta: r.meta,
           ip: r.ip,
-          actor: (r.actorUserId && byId.get(r.actorUserId)) || { id: r.actorUserId, fullName: 'Silinmiş kişi', email: null },
+          actor: (r.actorUserId && byId.get(r.actorUserId)) || { id: r.actorUserId, fullName: r.actorUserId ? 'Silinmiş kişi' : 'Sunucu', email: null },
           createdAt: r.createdAt,
         })),
-        nextBefore: rows.length === limit ? rows[rows.length - 1].createdAt : null,
+        nextBefore: more ? rows[limit - 1].createdAt : null,
+        nextBeforeId: more ? rows[limit - 1].id : null,
+        actions: q.before ? undefined : PLATFORM_ACTIONS,
       };
     });
   }

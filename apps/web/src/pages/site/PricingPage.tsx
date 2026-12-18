@@ -46,7 +46,11 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
   usePageMeta({ title: modulesOnly ? 'Ek modüller' : 'Fiyatlar', description: PRICING_DESCRIPTION, path: modulesOnly ? '/ek-moduller' : '/fiyatlar' });
   const plans = usePlans();
   const [period, setPeriod] = useState<BillingPeriod>('MONTHLY');
-  const p = plans.data;
+  const p = plans.data && {
+    ...plans.data,
+    modules: plans.data.modules?.filter(m => m.open !== false && !m.requires.some(key =>
+      plans.data?.modules?.some(dep => dep.key === key && dep.open === false))),
+  };
 
   if (modulesOnly) return (
     <SiteLayout>

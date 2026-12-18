@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -24,12 +24,14 @@ export class BillingController {
 
   @Public()
   @Get('billing/plans')
+  @Header('Cache-Control', 'no-store')
   plans() {
     return this.billing.plans();
   }
 
   @Public()
   @Get('billing/quote')
+  @Header('Cache-Control', 'no-store')
   quote(@Query() q: QuoteQuery) {
     return this.billing.quote(q.branches, q.period, q.modules ?? []);
   }
@@ -80,10 +82,28 @@ export class BillingController {
 
   @OwnerOnly()
   @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequireVerifiedEmail()
+  @Post('billing/branches/preview')
+  previewBranches(@CurrentAccess() access: Access, @Body() dto: ChangeBranchesDto) {
+    return this.billing.previewUpgrade(access, dto.branches, dto.marketRevision);
+  }
+
+  @OwnerOnly()
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequireVerifiedEmail()
+  @Post('billing/modules/preview')
+  previewModules(@CurrentAccess() access: Access, @Body() dto: ChangeModulesDto) {
+    return this.billing.previewUpgrade(access, dto.modules, dto.marketRevision);
+  }
+
+  @OwnerOnly()
+  @HttpCode(200)
   @RequireVerifiedEmail()
   @Post('billing/modules')
   changeModules(@CurrentAccess() access: Access, @Body() dto: ChangeModulesDto) {
-    return this.logged(access, 'billing.modules_changed', this.billing.changeModules(access, dto.modules), { modules: dto.modules });
+    return this.logged(access, 'billing.modules_changed', this.billing.changeModules(access, dto.modules, undefined, dto.marketRevision, dto), { modules: dto.modules });
   }
 
   @OwnerOnly()
@@ -91,7 +111,7 @@ export class BillingController {
   @RequireVerifiedEmail()
   @Post('billing/branches')
   changeBranches(@CurrentAccess() access: Access, @Body() dto: ChangeBranchesDto) {
-    return this.logged(access, 'billing.branches_changed', this.billing.changeBranches(access, dto.branches), { branches: dto.branches });
+    return this.logged(access, 'billing.branches_changed', this.billing.changeBranches(access, dto.branches, undefined, dto.marketRevision, dto), { branches: dto.branches });
   }
 
   @OwnerOnly()

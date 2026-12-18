@@ -128,6 +128,7 @@ export interface MyAccess {
 
 /** Ayarlar > Modüller listesindeki bir modül. */
 export interface AccountModule {
+  open?: boolean;
   key: string;
   label: string;
   /** Ek paketler sayfasındaki kategori (57. aşama): sales, staff, finance, connections. */
@@ -1254,6 +1255,8 @@ export interface QuoteModuleLine {
 }
 
 export interface Quote {
+  marketRevision?: number;
+  yearlyFreeMonths?: number;
   discountKurus?: number;
   branches: number;
   period: BillingPeriod;
@@ -1287,6 +1290,7 @@ export interface Plans {
 }
 
 export interface PlanModule {
+  open?: boolean;
   key: string;
   label: string;
   description: string;
@@ -1337,6 +1341,7 @@ export interface PaymentInvoice {
 }
 
 export interface BillingOverview {
+  checkoutOpen?: boolean;
   account: {
     id: string;
     name: string;

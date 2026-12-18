@@ -8,7 +8,7 @@ import type { SupportMessage, SupportTicketDetail } from '../../../api/phase54';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
-import { fileSizeText, SUPPORT_FILE_ACCEPT, SUPPORT_FILE_MAX } from '../../../lib/phase54';
+import { fileSizeText, SUPPORT_FILE_ACCEPT } from '../../../lib/phase54';
 
 /** Bağlamın okunur satırları (sunucunun eklediği tarayıcı ve hesap dahil). */
 const CONTEXT_LABEL: Record<string, string> = {
@@ -88,8 +88,10 @@ export function ReplyBox({
   disabled,
   note,
   allowFile = true,
+  maxMb = 10,
 }: {
   allowFile?: boolean;
+  maxMb?: number;
   label: string;
   submitLabel: string;
   send(body: string, file: File | null): Promise<unknown>;
@@ -112,7 +114,10 @@ export function ReplyBox({
     const f = e.target.files?.[0] ?? null;
     e.target.value = '';
     if (!f) return;
-    if (f.size > SUPPORT_FILE_MAX) return setFileError('Dosya en fazla 10 MB olabilir.');
+    if (f.size > maxMb * 1024 ** 2) {
+      setFile(null);
+      return setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+    }
     setFileError(null);
     setFile(f);
   }
@@ -120,6 +125,10 @@ export function ReplyBox({
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!body.trim()) return;
+    if (file && file.size > maxMb * 1024 ** 2) {
+      setFile(null);
+      return setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+    }
     m.mutate();
   }
 
@@ -146,6 +155,7 @@ export function ReplyBox({
             {file ? 'Dosyayı değiştir' : 'Dosya ekle'}
           </Button>
         )}
+        {allowFile && <Typography variant="caption" color="text.secondary">En fazla {maxMb} MB</Typography>}
         {file && <Chip label={`${file.name} (${fileSizeText(file.size)})`} onDelete={() => setFile(null)} />}
         <input ref={input} type="file" accept={SUPPORT_FILE_ACCEPT} hidden onChange={pick} />
       </Stack>

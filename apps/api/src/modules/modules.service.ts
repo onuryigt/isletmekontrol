@@ -1,3 +1,4 @@
+import { marketTariff } from '../billing/market-tariff';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -47,6 +48,7 @@ export class ModulesService {
 
   private async read(tx: Tx, accountId: string) {
     const state = await loadModuleState(tx, accountId);
+    const { pricing, closed } = await marketTariff(tx, this.pricing);
     const rows = await tx.accountModule.findMany({ select: { module: true, updatedAt: true } });
     const saved = new Map(rows.map((r) => [r.module, r]));
     const entitled = new Set<string>(state.entitlement.keys);
@@ -68,7 +70,8 @@ export class ModulesService {
       basis: entitled.has(m.key) ? state.entitlement.basis : null,
       purchased: state.entitlement.basis === 'SUBSCRIPTION' && entitled.has(m.key),
       requires: [...m.requires],
-      monthlyPerBranchKurus: this.pricing.modulePricesKurus[m.key],
+      open: !closed.includes(m.key),
+      monthlyPerBranchKurus: pricing.modulePricesKurus[m.key],
       defaultEnabled: m.defaultEnabled,
       updatedAt: saved.get(m.key)?.updatedAt ?? null,
     }));

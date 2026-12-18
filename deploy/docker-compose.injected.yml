@@ -1,0 +1,18 @@
+# Used by compose-injected.sh. Only explicitly named process secrets reach the API.
+services:
+  api:
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET gerekli}
+      PLATFORM_2FA_KEY: ${PLATFORM_2FA_KEY:?PLATFORM_2FA_KEY gerekli}
+      POS_SECRET_KEY: ${POS_SECRET_KEY:?POS_SECRET_KEY gerekli}
+      PERSONNEL_DATA_KEY: ${PERSONNEL_DATA_KEY:?PERSONNEL_DATA_KEY gerekli}
+      POS_SESSION_SECRET: ${POS_SESSION_SECRET:?POS_SESSION_SECRET gerekli}
+      MAIL_DRIVER: none
+      SMS_DRIVER: none
+      BILLING_JOBS_INTERVAL_MINUTES: ${BILLING_JOBS_INTERVAL_MINUTES:-15}
+      PAYMENT_DRIVER: ${PAYMENT_DRIVER:-none}
+      IYZICO_API_KEY: ${IYZICO_API_KEY:-}
+      IYZICO_SECRET_KEY: ${IYZICO_SECRET_KEY:-}
+      IYZICO_ENV: ${IYZICO_ENV:-sandbox}
+      IYZICO_SERVER_IP: ${IYZICO_SERVER_IP:-}
+      IYZICO_ALLOW_SANDBOX: ${IYZICO_ALLOW_SANDBOX:-false}

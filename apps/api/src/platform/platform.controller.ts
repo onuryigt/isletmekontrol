@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { CurrentUserId, UserOnly } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
@@ -161,10 +161,12 @@ export class PlatformController {
   }
 
   @PlatformOnly('SUPPORT')
-  @Post('accounts/:id/view')
+  @Post('support/access')
+  @RateLimit({ name: 'support-code', limit: 15, windowSec: 300, by: ['user'] })
   @HttpCode(200)
-  startView(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StartViewDto) {
-    return this.views.start(actor, id, dto.reason, dto.minutes);
+  @Header('Cache-Control', 'no-store')
+  startView(@CurrentPlatformAdmin() actor: PlatformActor, @Body() dto: StartViewDto) {
+    return this.views.start(actor, dto.code, dto.reason, dto.expectedAccountId);
   }
 
   @PlatformOnly('SUPPORT')

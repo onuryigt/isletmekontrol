@@ -79,6 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -B deploy/pos-test/test_update.py
+      - run: deploy/test-injected.sh
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh
   pos-ready:

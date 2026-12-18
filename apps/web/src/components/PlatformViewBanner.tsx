@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { timeOf } from '../lib/format';
 import { useSession } from '../lib/session';
+import { SupportAccessBanner } from '../pages/panel/support/SupportAccess';
 
 export function PlatformViewBanner() {
   const { view, endView, logout } = useSession();
@@ -17,7 +18,7 @@ export function PlatformViewBanner() {
     return () => clearTimeout(t);
   }, [view, logout]);
 
-  if (!view) return null;
+  if (!view) return <SupportAccessBanner />;
   return (
     <>
       <Box sx={{ height: 56 }} />
@@ -41,7 +42,7 @@ export function PlatformViewBanner() {
         }}
       >
         <Typography sx={{ flexGrow: 1 }} fontWeight={600}>
-          {view.accountName} hesabını salt okunur görüntülüyorsunuz. Hiçbir şey değiştirilemez; {timeOf(view.expiresAt)} saatinde kapanır.
+          {view.accountName} hesabını salt okunur görüntülüyorsunuz. Oturum {timeOf(view.expiresAt)} saatinde kapanır.
         </Typography>
         <Button
           variant="contained"

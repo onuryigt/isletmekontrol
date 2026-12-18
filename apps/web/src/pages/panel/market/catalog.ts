@@ -1,6 +1,7 @@
 import type { PermissionKey } from '../../../lib/permissions';
 
 export interface MarketItem {
+  open?: boolean;
   key: string;
   label: string;
   description: string;

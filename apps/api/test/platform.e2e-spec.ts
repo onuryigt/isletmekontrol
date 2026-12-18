@@ -163,6 +163,34 @@ describe('platform yöneticisi paneli', () => {
     await pf(support, supportSession).get('/platform/accounts/00000000-0000-4000-8000-000000000000').expect(404);
   });
 
+  it('portföyde şube arar, süreyi ve kapasiteyi tüm listeye uygular, destekten mali filtreleri gizler', async () => {
+    const root = pf(admin, adminSession);
+    const tech = pf(support, supportSession);
+    const portfolio = (filter: string, q = other.accountId) =>
+      root.get('/platform/accounts').query({ filter, q, limit: 1 }).expect(200);
+    const row = await owner.query('SELECT trial_ends_at, created_at FROM accounts WHERE id = $1', [other.accountId]);
+    const branch = await owner.query('SELECT id, name FROM branches WHERE account_id = $1 LIMIT 1', [other.accountId]);
+    try {
+      await owner.query("UPDATE accounts SET trial_ends_at = now() + interval '1 day', created_at = now() - interval '8 days' WHERE id = $1", [other.accountId]);
+      await owner.query("UPDATE branches SET name = 'PortfoyGunes' WHERE id = $1", [branch.rows[0].id]);
+      expect((await portfolio('trial_ending_3d', 'gunes')).body.items[0].id).toBe(other.accountId);
+      expect((await portfolio('new_7d')).body.total).toBe(0);
+      expect((await portfolio('new_7d', tenant.accountId)).body.total).toBe(1);
+      for (const key of ['no_branch', 'multi_branch', 'at_capacity']) expect((await portfolio(key)).body.total).toBe(0);
+      for (const filter of ['active', 'past_due', 'at_capacity']) await tech.get('/platform/accounts').query({ filter }).expect(403);
+      await owner.query("UPDATE accounts SET trial_ends_at = now() + interval '4 days' WHERE id = $1", [other.accountId]);
+      expect((await portfolio('trial_ending_3d')).body.total).toBe(0);
+      await owner.query("UPDATE accounts SET trial_ends_at = now() - interval '1 day' WHERE id = $1", [other.accountId]);
+      expect((await portfolio('trial_ending_3d')).body.total).toBe(0);
+      const logs = await owner.query("SELECT meta FROM platform_audit_logs WHERE action = 'accounts.listed' AND actor_user_id = $1 ORDER BY created_at DESC LIMIT 1", [admin.userId]);
+      expect(logs.rows[0].meta).toMatchObject({ searched: true, filter: 'trial_ending_3d' });
+      expect(logs.rows[0].meta).not.toHaveProperty('q');
+    } finally {
+      await owner.query('UPDATE accounts SET trial_ends_at = $2, created_at = $3 WHERE id = $1', [other.accountId, row.rows[0].trial_ends_at, row.rows[0].created_at]);
+      await owner.query('UPDATE branches SET name = $2 WHERE id = $1', [branch.rows[0].id, branch.rows[0].name]);
+    }
+  });
+
   it('yalnız şirket sahibi, doğrulanmış kullanıcıyı kısıtlı rolle ekleyebilir', async () => {
     const root = pf(admin, adminSession);
     const pending = await signup(app, 'Onaysız', undefined, { verified: false, salesModule: false });
@@ -188,7 +216,7 @@ describe('platform yöneticisi paneli', () => {
     for (const path of ['payments', 'invoices', 'notices']) await technical.get('/platform/' + path).expect(403);
     const accountPath = '/platform/accounts/' + tenant.accountId;
     await technical.post(accountPath + '/extend-trial').send({ days: 5, reason: 'Müşteri talebi' }).expect(403);
-    await customer.post(accountPath + '/view').send({ reason: 'Yetkisiz görüntüleme' }).expect(403);
+    await customer.post('/platform/support/access').send({ reason: 'Yetkisiz görüntüleme' }).expect(403);
     await customer.get('/platform/pos-rollout').expect(403);
     await customer.get('/platform/support/tickets').expect(403);
     expect((await technical.get(accountPath).expect(200)).body).toMatchObject({ billingProfile: null, subscription: null, payments: [], invoices: [], notices: [], audits: [] });
@@ -291,17 +319,66 @@ describe('platform yöneticisi paneli', () => {
       .expect(409);
   });
 
+  async function issue(who: SignedUp) {
+    const result = await as(app, who.token, who.accountId).post('/support/access').send({ minutes: 15 }).expect(200);
+    expect(result.body.code).toMatch(/^[A-Z2-9]{12}$/);
+    return result.body.code as string;
+  }
+
   describe('salt okunur görüntüleme', () => {
     let viewToken: string;
     let viewSessionId: string;
     const v = (accountId = tenant.accountId) => as(app, viewToken, accountId);
 
+    it('kod tek kullanımlık, süreli, rol ve hesaba bağlı; sahip iptali anında işler', async () => {
+      const ownerApi = as(app, tenant.token, tenant.accountId);
+      const agent = pf(support, supportSession);
+      const route = '/platform/support/access';
+      const reason = 'Kurulum kontrolü';
+      await ownerApi.post('/support/access').send({ minutes: 120 }).expect(400);
+      await as(app, other.token, tenant.accountId).post('/support/access').send({ minutes: 15 }).expect(403);
+      const stale = await issue(tenant);
+      const code = await issue(tenant);
+      const pending = (await ownerApi.get('/support/access').expect(200)).body.pending;
+      expect(pending.minutes).toBe(15);
+      expect(pending.code).toBeUndefined();
+      const stored = await owner.query('SELECT * FROM support_access_codes WHERE account_id = $1', [tenant.accountId]);
+      expect(stored.rows[0].id).toBe(pending.id);
+      expect(JSON.stringify(stored.rows)).not.toContain(code);
+      await agent.post(route).send({ reason: 'Sorun ' + code, code }).expect(400);
+      await agent.post(route).send({ reason, code: stale }).expect(403);
+      await agent.post(route).send({ reason, code, expectedAccountId: other.accountId }).expect(403);
+      await pf(ops, opsSession).post(route).send({ reason, code }).expect(403);
+      await pf(support).post(route).send({ reason, code }).expect(401);
+      const attempts = await Promise.all([1, 2].map(() =>
+        agent.post(route).send({ reason, code: code.toLowerCase(), expectedAccountId: tenant.accountId })));
+      expect(attempts.map(r => r.status).sort()).toEqual([200, 403]);
+      const active = attempts.find(r => r.status === 200)!.body;
+      const status = (await ownerApi.get('/support/access').expect(200)).body;
+      expect(status.pending).toBeNull();
+      expect(status.sessions).toEqual([expect.objectContaining({ reason, id: active.viewSessionId, staffName: 'Hesap Sahibi' })]);
+      const read = as(app, active.viewToken, tenant.accountId);
+      await read.get('/businesses').expect(200);
+      await read.post('/support/access/revoke').expect(403);
+      await as(app, other.token, other.accountId).post('/support/access/revoke').expect(200);
+      await read.get('/businesses').expect(200);
+      const pendingCode = await issue(tenant);
+      await ownerApi.post('/support/access/revoke').expect(200);
+      await read.get('/businesses').expect(401);
+      await agent.post(route).send({ reason, code: pendingCode }).expect(403);
+      expect((await ownerApi.get('/support/access').expect(200)).body).toEqual({ pending: null, sessions: [] });
+      const expired = await issue(tenant);
+      await owner.query("UPDATE support_access_codes SET expires_at = now() - interval '1 minute' WHERE account_id = $1", [tenant.accountId]);
+      await agent.post(route).send({ reason, code: expired }).expect(403);
+    });
+
     it('neden ister, süreli jeton verir', async () => {
-      await pf(support, supportSession).post(`/platform/accounts/${tenant.accountId}/view`).send({}).expect(400);
-      await pf(support, supportSession).post(`/platform/accounts/${tenant.accountId}/view`).send({ reason: 'Müşteri ekran sorunu bildirdi', minutes: 90 }).expect(400);
+      await pf(support, supportSession).post(`/platform/accounts/${tenant.accountId}/view`).send({ reason: 'Kod olmadan' }).expect(404);
+      await pf(support, supportSession).post('/platform/support/access').send({ reason: 'Kod olmadan' }).expect(400);
+      await pf(support, supportSession).post('/platform/support/access').send({ reason: 'Müşteri ekran sorunu bildirdi', minutes: 90 }).expect(400);
       const r = await pf(support, supportSession)
-        .post(`/platform/accounts/${tenant.accountId}/view`)
-        .send({ reason: 'Müşteri ekran sorunu bildirdi', minutes: 15 })
+        .post('/platform/support/access')
+        .send({ reason: 'Müşteri ekran sorunu bildirdi', code: await issue(tenant) })
         .expect(200);
       viewToken = r.body.viewToken;
       viewSessionId = r.body.viewSessionId;
@@ -320,7 +397,19 @@ describe('platform yöneticisi paneli', () => {
       const w = await v().post('/businesses').send({ name: 'Yeni İşletme' }).expect(403);
       expect(w.body.code).toBe('PLATFORM_VIEW_READ_ONLY');
       await v().get('/account/export').expect(403);
+      await v().get('/account/EXPORT').expect(403);
       await v().get('/me/export').expect(403);
+      const id = tenant.businessId;
+      for (const path of [
+        '/announcements/' + id + '/receipts.csv', '/personnel/documents/' + id + '/file',
+        '/support/attachments/' + id, '/finance/documents/' + id, '/staff-payments/documents/' + id,
+        '/finance/e-belge/incoming/' + id + '/xml', '/pos/approvals/stream',
+        '/timesheet?format=csv-grid', '/hr-score?format=pdf', '/timesheet?format=xlsx',
+        '/pos/delivery/' + id + '/codes', '/pos-hub/agents/package', '/pos/menu/price-list',
+      ]) {
+        const blocked = await v().get(path);
+        expect({path,status:blocked.status,code:blocked.body.code}).toEqual({path,status:403,code:'PLATFORM_VIEW_READ_ONLY'});
+      }
       await v(other.accountId).get('/businesses').expect(403);
       await v().get('/platform/overview').expect(403);
       // Görüntüleme jetonu hesap seçmeden de kullanılamaz.
@@ -350,8 +439,8 @@ describe('platform yöneticisi paneli', () => {
 
     it('görüntüleme sekmesi kendi oturumunu bitirebilir', async () => {
       const r = await pf(admin, adminSession)
-        .post(`/platform/accounts/${other.accountId}/view`)
-        .send({ reason: 'Kısa bakış' })
+        .post('/platform/support/access')
+        .send({ reason: 'Kısa bakış', code: await issue(other) })
         .expect(200);
       const t = as(app, r.body.viewToken, other.accountId);
       await t.get('/businesses').expect(200);
@@ -370,8 +459,8 @@ describe('platform yöneticisi paneli', () => {
 
     it('yöneticilik kaldırılınca açık görüntüleme ve oturum hemen geçersiz', async () => {
       const r = await pf(support, supportSession)
-        .post(`/platform/accounts/${tenant.accountId}/view`)
-        .send({ reason: 'İkinci inceleme' })
+        .post('/platform/support/access')
+        .send({ reason: 'İkinci inceleme', code: await issue(tenant) })
         .expect(200);
       await as(app, r.body.viewToken, tenant.accountId).get('/businesses').expect(200);
       await cli('kaldir', support.email);
@@ -386,7 +475,7 @@ describe('platform yöneticisi paneli', () => {
     const path = '/platform/staff/' + member.userId;
     await root.post('/platform/staff').send({ email: member.email, role: 'SUPPORT' }).expect(200);
     const { session, secret } = await enroll(member);
-    const view = await pf(member, session).post('/platform/accounts/' + tenant.accountId + '/view').send({ reason: 'Teknik yardım' }).expect(200);
+    const view = await pf(member, session).post('/platform/support/access').send({ reason: 'Teknik yardım', code: await issue(tenant) }).expect(200);
     await root.patch(path).send({ revokeSessions: true }).expect(200);
     await pf(member, session).get('/platform/overview').expect(401);
     await as(app, view.body.viewToken, tenant.accountId).get('/businesses').expect(401);
@@ -418,6 +507,35 @@ describe('platform yöneticisi paneli', () => {
     } finally {
       await appDb.end();
     }
+  });
+
+  it('denetimde birleşik süzgeçler ve aynı anda yazılmış olayların devam imleci çalışır', async () => {
+    const client = pf(admin, adminSession);
+    const route = '/platform/audit';
+    const { rows } = await owner.query(`
+      INSERT INTO platform_audit_logs (id, actor_user_id, account_id, action, target_id, created_at)
+      SELECT gen_random_uuid(), $1, $2, 'view.request', $3, '2025-01-15 15:17:08' FROM generate_series(1, 3)
+      RETURNING id`, [admin.userId, tenant.accountId, tenant.businessId]);
+    const ids = rows.map(r => r.id).sort().reverse();
+    const filters = {
+      actorId: admin.userId, accountId: tenant.accountId, action: 'view.request', targetId: tenant.businessId,
+      since: '2025-01-15T15:17:08Z', until: '2025-01-16T00:00:00Z', limit: 2,
+    };
+    const first = (await client.get(route).query(filters).expect(200)).body;
+    expect(first.actions['view.request']).toBeDefined();
+    expect(first.items.map((r: { id: string }) => r.id)).toEqual(ids.slice(0, 2));
+    expect(first.nextBeforeId).toBe(ids[1]);
+    const next = (await client.get(route).query({ ...filters, before: first.nextBefore, beforeId: first.nextBeforeId }).expect(200)).body;
+    expect(next.items.map((r: { id: string }) => r.id)).toEqual(ids.slice(2));
+    expect(next.nextBefore).toBeNull();
+    for (const patch of [{ actorId: support.userId }, { accountId: other.accountId }, { action: 'view.denied' },
+      { targetId: other.businessId }, { since: '2025-01-15T15:17:09Z' }, { since: '2025-01-01', until: filters.since }]) {
+      expect((await client.get(route).query({ ...filters, ...patch }).expect(200)).body.items).toEqual([]);
+    }
+    await client.get(route).query({ ...filters, until: filters.since }).expect(400);
+    await client.get(route).query({ beforeId: ids[0] }).expect(400);
+    await client.get(route).query({ targetId: 'x' }).expect(400);
+    await pf(ops, opsSession).get(route).expect(403);
   });
 
   it('2FA sıfırlanınca eski yönetici oturumu geçersiz olur', async () => {

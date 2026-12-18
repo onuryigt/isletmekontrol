@@ -175,7 +175,7 @@ Plan sorulmadan şu varsayılanlarla uygulandı:
   gizli parça her yanıtta yenilenir. Gelen posta sağlayıcıdan bağımsız uca
   paylaşılan gizli anahtarla gelir; gönderen talebi açan kişiyle eşleşmezse
   alınmaz.
-- `SUPPORT_TEAM_EMAIL` doluysa yeni talep bu adrese de bildirilir.
+- Ekip e-postası tanımlıysa yeni talep bu adrese de bildirilir.
 - Yönetici panelinde yanıt yalnız metin olarak yazılır (uç dosyayı da kabul
   eder).
 
@@ -205,7 +205,30 @@ Plan sorulmadan şu varsayılanlarla uygulandı:
 - `AUDIT_VIEW` yönetim izinleri arasına alındı: yalnız bu izni (istisnayla)
   alan kişi de paneli açar.
 
+## Destek postasını firma panelinden yönetme
+
+Yönetici `/yonetim/iletisim` sayfasındaki **Destek postası** bölümünü açar.
+Gönderim için önce e-posta kanalını yapılandırın. Ekip adresine tüm
+müşterilerin yeni talep metni ve açan kişinin adı gideceği için adresi
+doğrulayın. Bu bildirimi durdurmak için adresi boş bırakın.
+
+E-postayla yanıtları almak için sağlayıcıda `+` sonrasındaki talep kodunu
+koruyan bir adres tanımlayın. Adreste `@` öncesi en çok 11 karakter olabilir.
+Sağlayıcı, doğrulanmış gönderenden aldığı mesajları HTTPS üzerinden
+`POST /api/support/inbound-email` yoluna JSON olarak iletmelidir. Alanlar
+`to` (talebe özel tam adres), `from` (gönderen) ve `text` (düz metin).
+`X-Support-Inbound-Secret` başlığında paneldeki 32–256 karakterlik gizli
+anahtarı kullanın. Bu anahtarı işlem gerekçesine veya talep mesajına yazmayın.
+
+Kaydederken değişiklik nedenini girip onaylayın. Ayarlar tüm hesaplar için
+geçerlidir. Yeni anahtar hemen etkinleşir. Sağlayıcıdaki anahtarı da değiştirin.
+Panel ayarları şifreli tutulur. Şifre çözülemezse ekip bildirimleri ve gelen
+posta durur. Yönetici adresleri ve yeni anahtarı panelden yeniden girebilir.
+
 ## Ortam değişkenleri
+
+Aşağıdaki ayarlar yalnızca ilk panel kaydından önce kullanılır. Panelde
+yanıtları kapatmak eski sunucu anahtarını yeniden etkinleştirmez.
 
 `apps/api/.env.example` içinde:
 

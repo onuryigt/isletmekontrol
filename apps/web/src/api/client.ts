@@ -81,6 +81,10 @@ export async function toApiError(res: Response): Promise<ApiError> {
   if (res.status === 401 && message !== FALLBACK[401] && !/hatalı/.test(message)) {
     message = FALLBACK[401];
   }
+  const trace = res.headers?.get?.('X-Diagnostic-Id');
+  if (res.status >= 500 && trace && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(trace)) {
+    message += ' Destek no. ' + trace.slice(0, 8).toUpperCase();
+  }
   return new ApiError(res.status, message, code, details);
 }
 

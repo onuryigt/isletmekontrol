@@ -33,6 +33,8 @@ export function onCommit(fn: () => unknown) {
 
 /** İsteğin kaynağı: işlem kaydına yazılır. */
 export interface RequestMeta {
+  diagnosticTerminalAccount?: string;
+  diagnosticCode?: string;
   ip?: string;
   userAgent?: string;
   /** Günlük kayıtlarını ve hata olaylarını aynı isteğe bağlar. */

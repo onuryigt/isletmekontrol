@@ -13,6 +13,8 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import { RESPONSE_PASSTHROUGH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { Reflector } from '@nestjs/core';
 
 import { Access } from '../access/access';
@@ -28,6 +30,19 @@ import { TokenVerifier } from './token-verifier';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+// Salt okunur destekte doğrudan dosya/akış yazan @Res() uçlarına izin yok.
+// @Res({ passthrough:true }) ile aynı uçtan JSON ve rapor sunanlar yalnızca
+// JSON döndürebilir. Her zaman dosya döndüren diğer uçlar da kapalıdır.
+function viewDownload(context: ExecutionContext, route: string, format: unknown): boolean {
+  if (format !== undefined && format !== 'json') return true;
+  if (/\/export(?:\/|$)|\.(?:csv|xlsx|pdf|zip|xml)$|\/(?:agents\/package|delivery\/[^/]+\/codes|stream)$/i.test(route)) return true;
+  const controller = context.getClass();
+  const method = context.getHandler().name;
+  const args = Reflect.getMetadata(ROUTE_ARGS_METADATA, controller, method) ?? {};
+  return Object.keys(args).some(key => key.startsWith(RouteParamtypes.RESPONSE + ':')) &&
+    !Reflect.getMetadata(RESPONSE_PASSTHROUGH_METADATA, controller, method);
+}
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -48,7 +63,7 @@ export class AuthGuard implements CanActivate {
 
     // Platform destek ekibinin salt okunur görüntüleme jetonu.
     const view = await this.platformTokens.verifyViewHeader(req.headers['authorization']);
-    if (view) return this.viewRequest(req, view, targets);
+    if (view) return this.viewRequest(req, view, context);
 
     const { userId, emailVerified, sessionId } = await this.tokens.verify(req.headers['authorization']);
     req.userId = userId;
@@ -110,19 +125,22 @@ export class AuthGuard implements CanActivate {
    * uçları yok. Oturum her istekte veritabanından denetlenir ve istek kayda
    * geçer; ardından isteğin bütün veritabanı işlemleri READ ONLY açılır.
    */
-  private async viewRequest(req: any, claims: ViewClaims, targets: Parameters<Reflector['getAllAndOverride']>[1]): Promise<boolean> {
+  private async viewRequest(req: any, claims: ViewClaims, context: ExecutionContext): Promise<boolean> {
+    const targets = [context.getHandler(), context.getClass()];
     const deny = (message: string) => new ForbiddenException({ statusCode: 403, code: 'PLATFORM_VIEW_READ_ONLY', message });
     if (this.reflector.getAllAndOverride<PlatformRule | undefined>(PLATFORM_KEY, targets)) {
       throw deny('Görüntüleme sırasında yönetici uçları kullanılamaz.');
     }
-    const path = String(req.path ?? req.url ?? '');
+    // İşlem kaydına yalnızca sunucudaki yol kalıbı girer, müşteri verisi girmez.
+    const path = req.route?.path;
+    if (typeof path !== 'string' || !path) throw deny('Görüntüleme şu an kullanılamıyor.');
     if (this.reflector.getAllAndOverride<boolean>(VIEW_END_KEY, targets)) {
       // Görüntülemeyi bitirme: yalnızca oturumu kapatır, hesaba yazmaz.
       req.platformView = await this.platformViews.validate(claims, req.headers['x-account-id'], { method: req.method, path });
       return true;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw deny('Salt okunur görüntüleme: değişiklik yapılamaz.');
-    if (/\/export(\/|$)/.test(path) || String(req.query?.format ?? '').toLowerCase() === 'csv') {
+    if (viewDownload(context, path, req.query?.format)) {
       throw deny('Salt okunur görüntüleme: dışa aktarma ve indirme kapalı.');
     }
     const userOnly = !!this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets);

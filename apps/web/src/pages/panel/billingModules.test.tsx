@@ -44,6 +44,7 @@ function quoteRoute(req: FakeRequest): Quote {
   return {
     branches,
     period,
+    marketRevision: 8,
     modules,
     perBranchMonthlyKurus: Math.round(monthly / branches),
     baseMonthlyNetKurus: base,
@@ -234,7 +235,7 @@ describe('abonelik: modül seçerek abone olma', () => {
     expect(within(dialog).getByText(/Modüller: Satış ve kasa, Prim ve hedef/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Öde ve başlat' }));
     await waitFor(() => expect(api.find('POST', '/billing/checkout')).toHaveLength(1));
-    expect(api.find('POST', '/billing/checkout')[0].body).toEqual({ branches: 1, period: 'MONTHLY', modules: ['SALES', 'BONUS'] });
+    expect(api.find('POST', '/billing/checkout')[0].body).toEqual({ branches: 1, period: 'MONTHLY', modules: ['SALES', 'BONUS'], expectedTotalKurus: 176_400 });
   }, 20_000);
 });
 
@@ -252,6 +253,7 @@ describe('abonelik: modül ekleme ve çıkarma', () => {
         'GET /billing': activeOverview(['SALES']),
         'GET /modules': owned(['SALES']),
         'GET /billing/quote': quoteRoute,
+        'POST /billing/modules/preview': { maximumChargeKurus: 22_800, subscriptionRevision: 321, marketRevision: 8 },
         'POST /billing/modules': { status: 'UPDATED', chargedKurus: 22_800, added: ['BONUS'], removedAtRenewal: [] },
       },
     });
@@ -265,9 +267,11 @@ describe('abonelik: modül ekleme ve çıkarma', () => {
     expect(screen.getByText(/Eklenecek: Prim ve hedef\. Hemen açılır/)).toBeInTheDocument();
     await userEvent.click(update);
     const dialog = await screen.findByRole('dialog', { name: 'Modülleri güncelle' });
+    expect(await within(dialog).findByText(/en fazla ₺228,00/)).toBeInTheDocument();
+    expect(api.find('POST','/billing/modules')).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Öde ve ekle' }));
     expect(await screen.findByText(/Prim ve hedef açıldı\. ₺228,00 çekildi\./)).toBeInTheDocument();
-    expect(api.find('POST', '/billing/modules')[0].body).toEqual({ modules: ['SALES', 'BONUS'] });
+    expect(api.find('POST', '/billing/modules')[0].body).toEqual({ modules: ['SALES', 'BONUS'], marketRevision: 8, maximumChargeKurus: 22_800, subscriptionRevision: 321 });
   });
 
   it('modül çıkarma dönem sonuna planlanır; planlanan liste durumda görünür', async () => {
@@ -288,7 +292,7 @@ describe('abonelik: modül ekleme ve çıkarma', () => {
     expect(within(dialog).getByText(/sonraki dönemde ücretlendirilmez/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     expect(await screen.findByText(/Prim ve hedef .* sonrasında kapanacak\./)).toBeInTheDocument();
-    expect(api.find('POST', '/billing/modules')[0].body).toEqual({ modules: ['SALES'] });
+    expect(api.find('POST', '/billing/modules')[0].body).toEqual({ modules: ['SALES'], maximumChargeKurus: 0 });
   });
 
   it('planlanmış çıkarma durum kartında ve seçimde görünür', async () => {
@@ -305,4 +309,11 @@ describe('abonelik: modül ekleme ve çıkarma', () => {
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /Prim ve hedef/ })).not.toBeChecked());
     expect(screen.getByRole('checkbox', { name: /^Satış ve kasa/ })).toBeChecked();
   });
+});
+
+it('kapalı modülü denemedeki durumdan veya bağlantıdan seçmez, bağımlı yeni satışı da durdurur', () => {
+  const items = [mod('SALES', { open: false, switchedOn: true }), mod('POS_HUB')];
+  expect(initialModules(items, 'POS_HUB')).toEqual([]);
+  expect(toggleModule([], 'SALES', true, items)).toEqual([]);
+  expect(toggleModule(['SALES'], 'POS_HUB', true, items)).toEqual(['SALES', 'POS_HUB']);
 });

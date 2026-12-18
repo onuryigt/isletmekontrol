@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { operatingSettings } from '../platform/operating-settings';
 import { AccountFileStorage, detectSupportFile, SUPPORT_FILE_MAX_BYTES } from '../account/account-files';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
@@ -21,7 +22,8 @@ import { onCommit } from '../db/request-context';
 import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { hashSecret } from '../members/invitation-token';
 import { CreateTicketDto, SUPPORT_CATEGORY_LABELS, TicketListQueryDto } from './support.dto';
-import { bareAddress, inboundDriver, parseReplyAddress, stripQuoted, supportTeamNoticeMail } from './support-mail';
+import { bareAddress, replyAddress, parseReplyAddress, stripQuoted, supportTeamNoticeMail } from './support-mail';
+import { supportMailConfig } from './support-mail-config';
 
 /** Bir hesap saatte en çok bu kadar talep açar. */
 export const SUPPORT_TICKETS_PER_HOUR = 10;
@@ -87,7 +89,10 @@ export async function ticketThread(tx: Tx, ticketId: string) {
 /** Eki doğrular ve diske yazar; satırı çağıran ekler. */
 export async function storeSupportFile(files: AccountFileStorage, accountId: string, ticketId: string, file: UploadedSupportFile | undefined) {
   if (!file?.buffer?.length) return null;
-  if (file.size > SUPPORT_FILE_MAX_BYTES) throw new BadRequestException('Dosya en fazla 10 MB olabilir.');
+  const max = Math.min(SUPPORT_FILE_MAX_BYTES, (operatingSettings()?.supportFileMb ?? 10) * 1024 * 1024);
+  if (Math.max(file.size, file.buffer.length) > max) {
+    throw new BadRequestException('Dosya en fazla ' + max / 1024 / 1024 + ' MB olabilir.');
+  }
   const kind = detectSupportFile(file.buffer);
   if (!kind) throw new BadRequestException('Dosya JPG, PNG, GIF, WebP ya da PDF olmalı.');
   const id = randomUUID();
@@ -143,6 +148,10 @@ export class SupportService {
 
   async create(access: Access, dto: CreateTicketDto, file: UploadedSupportFile | undefined, userAgent: string | undefined) {
     this.assertCanUse(access);
+    const team = await supportMailConfig(this.db).then(c => c.teamEmail).catch(() => {
+      this.logger.error('Destek postası okunamadı. Ekip bildirimi atlandı.');
+      return null;
+    });
     const ticketId = randomUUID();
     const stored = await storeSupportFile(this.files, access.accountId, ticketId, file);
     try {
@@ -194,7 +203,6 @@ export class SupportService {
           });
         }
         await audit(tx, access, { action: 'support.ticket_created', entityType: 'SUPPORT_TICKET', entityId: ticketId, meta: { number, category: dto.category, title: dto.subject } });
-        const team = process.env.SUPPORT_TEAM_EMAIL?.trim();
         if (team) {
           const mail = supportTeamNoticeMail({
             accountName: account?.name ?? '',
@@ -279,14 +287,15 @@ export class SupportService {
    * talebi açan kişinin adresiyle eşleşmeli.
    */
   async inbound(headerSecret: string | undefined, dto: { to: string; from: string; text: string }) {
-    if (inboundDriver() === 'none') throw new NotFoundException();
-    const expected = process.env.SUPPORT_INBOUND_SECRET ?? '';
+    const config = await supportMailConfig(this.db);
+    if (config.driver === 'none') throw new NotFoundException();
+    const expected = config.secret;
     const a = createHash('sha256').update(headerSecret ?? '').digest();
     const b = createHash('sha256').update(expected).digest();
     if (!expected || !timingSafeEqual(a, b)) throw new ForbiddenException('Gelen posta anahtarı geçersiz.');
     const parsed = parseReplyAddress(dto.to);
     const rejected = { accepted: false as const };
-    if (!parsed) return rejected;
+    if (!parsed || bareAddress(dto.to) !== replyAddress(parsed.ticketId, parsed.secret, config)?.toLowerCase()) return rejected;
     const accountId = await this.db.run({}, async (tx) => {
       const rows = await tx.$queryRaw<{ id: string | null }[]>`SELECT support_ticket_account(${parsed.ticketId}::uuid) AS id`;
       return rows[0]?.id ?? null;

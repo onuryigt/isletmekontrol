@@ -15,7 +15,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
   };
   const account = { status: 'ACTIVE', id: 'a', name: 'Zincir işletme', subscription: sub };
   const tx = {
-    $queryRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([{ pricing: {}, closed: [], revision: 0 }]),
     branch: { count: jest.fn().mockResolvedValue(400) },
     account: { findUnique: async () => account, findUniqueOrThrow: async () => account },
     subscription: { findUnique: async () => sub, update: jest.fn() },

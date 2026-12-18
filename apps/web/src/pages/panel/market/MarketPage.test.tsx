@@ -147,3 +147,12 @@ describe('Market', () => {
     expect(api.find('PUT', endpoint)).toHaveLength(1);
   });
 });
+
+it('yeni kuruluma kapalı entegrasyonu gösterir ama kurma işlemi sunmaz', async () => {
+  const api = mount({ 'GET /modules/market': { ...catalog, integrations: [{ ...caller, open: false }] } });
+  await userEvent.click(await screen.findByText('Android Caller ID'));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('Yeni kurulumlara kapalı.')).toBeVisible();
+  expect(dialog.queryByText('Şubeye kur')).toBeNull();
+  expect(api.find('PUT', endpoint)).toHaveLength(0);
+});

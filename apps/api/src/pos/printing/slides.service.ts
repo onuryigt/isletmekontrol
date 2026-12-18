@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 
+import { operatingSettings } from '../../platform/operating-settings';
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { detectImage, uploadRoot } from '../../workforce/task-photo-storage';
@@ -25,6 +26,7 @@ import { effectivePrice } from '../catalog.service';
 const PERM = 'POS_MANAGE';
 export const MAX_SLIDE_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_SLIDE_VIDEO_BYTES = 25 * 1024 * 1024;
+const videoLimit = () => Math.min(MAX_SLIDE_VIDEO_BYTES, (operatingSettings()?.slideVideoMb ?? 25) * 1024 * 1024);
 export const SLIDE_DURATION = { min: 1, max: 300, default: 5 };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^pos-slides\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/i;
@@ -178,7 +180,7 @@ export class PosSlidesService {
       const rows = await tx.posSlide.findMany({ where: { businessId, ...(archived ? {} : { archivedAt: null }) }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }] });
       const products = await productsOf(tx, rows, null);
       const now = new Date();
-      return { slides: rows.map((r) => slideView(r, products, now)), limits: { imageBytes: MAX_SLIDE_IMAGE_BYTES, videoBytes: MAX_SLIDE_VIDEO_BYTES, durationSec: SLIDE_DURATION } };
+      return { slides: rows.map((r) => slideView(r, products, now)), limits: { imageBytes: MAX_SLIDE_IMAGE_BYTES, videoBytes: videoLimit(), durationSec: SLIDE_DURATION } };
     });
   }
 
@@ -203,7 +205,10 @@ export class PosSlidesService {
     if (!type) throw bad('POS_SLIDE_TYPE', 'Yalnızca JPEG, PNG, WebP görsel ya da MP4, WebM video yüklenebilir.');
     const size = Math.max(file.size, file.buffer.length);
     if (type.kind === 'IMAGE' && size > MAX_SLIDE_IMAGE_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Görsel en fazla 2 MB olabilir.' });
-    if (size > MAX_SLIDE_VIDEO_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Video en fazla 25 MB olabilir.' });
+    const max = videoLimit();
+    if (type.kind === 'VIDEO' && size > max) throw new PayloadTooLargeException({
+      statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Video en fazla ' + max / 1024 / 1024 + ' MB olabilir.',
+    });
     const t = await this.db.run(access, async (tx) => {
       await this.scope(tx, access, dto.businessId, dto.branchId);
       return this.times(dto.startsAt, dto.endsAt);

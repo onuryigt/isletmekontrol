@@ -340,3 +340,11 @@ it('geçersiz slaytı engeller, geçerli videoyu doğru şubeye bir defa ekler',
   expect(req.query.get('durationSec')).toBe('30');
   expect(req.body.get('file').name).toBe('file.webm');
 });
+
+it('müşteri ekranı videosunda genel ayarlardaki dosya sınırını uygular', async () => {
+  panel(POS6_PATHS.displays, { ...displayRoutes, 'GET /pos/slides': { slides: [], limits: { videoBytes: 3 * 1024 ** 2 } } });
+  const input = await screen.findByLabelText(/veya video \(3 MB\)/);
+  fireEvent.change(input, { target: { files: [{ size: 4 * 1024 ** 2, type: 'video/mp4' }] } });
+  expect(screen.getByText('Video en fazla 3 MB olabilir.')).toBeVisible();
+  expect(screen.getByText('Slayt ekle')).toBeDisabled();
+});

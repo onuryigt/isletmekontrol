@@ -51,6 +51,8 @@ interface CommonOptions {
 async function postJson(fetchImpl: typeof fetch, provider: string, url: string, headers: Record<string, string>, body: unknown) {
   const res = await fetchImpl(url, {
     method: 'POST',
+    signal: AbortSignal.timeout(10_000),
+    redirect: 'error',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });

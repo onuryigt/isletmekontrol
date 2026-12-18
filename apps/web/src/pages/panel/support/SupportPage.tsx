@@ -37,7 +37,7 @@ import {
   fileSizeText,
   SUPPORT_CATEGORY_OPTIONS,
   SUPPORT_FILE_ACCEPT,
-  SUPPORT_FILE_MAX,
+  useSupportLimitMb,
   SUPPORT_KEYS,
   SUPPORT_STATUS_LABEL,
   supportContext,
@@ -45,6 +45,7 @@ import {
 } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
 import { supportLink } from '../../../lib/phase54';
+import { SupportAccess } from './SupportAccess';
 
 export { supportLink };
 
@@ -82,6 +83,7 @@ export function SupportPage() {
           </Button>
         }
       />
+      <SupportAccess />
       <Tabs value={status} onChange={(_, v: string) => setParam('durum', v === 'active' ? null : v)} sx={{ mb: 2 }}>
         {FILTERS.map((f) => (
           <Tab key={f.key} value={f.key} label={f.label} />
@@ -132,6 +134,7 @@ export function SupportPage() {
 
 export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: string; onClose(): void; onCreated(t: SupportTicketDetail): void }) {
   const { api, user } = useSession();
+  const maxMb = useSupportLimitMb();
   const qc = useQueryClient();
   const [category, setCategory] = useState('TECHNICAL');
   const [subject, setSubject] = useState('');
@@ -166,8 +169,9 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
     const f = e.target.files?.[0] ?? null;
     e.target.value = '';
     if (!f) return;
-    if (f.size > SUPPORT_FILE_MAX) {
-      setFileError('Dosya en fazla 10 MB olabilir.');
+    if (f.size > maxMb * 1024 ** 2) {
+      setFile(null);
+      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
       return;
     }
     setFileError(null);
@@ -178,6 +182,11 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
     e.preventDefault();
     setTouched(true);
     if (!subjectOk || !bodyOk || !phoneOk) return;
+    if (file && file.size > maxMb * 1024 ** 2) {
+      setFile(null);
+      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      return;
+    }
     create.mutate();
   }
 
@@ -236,7 +245,7 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
             </Stack>
             {fileError && <Alert severity="error">{fileError}</Alert>}
             <Typography variant="body2" color="text.secondary">
-              Ekran görüntüsü ya da PDF ekleyebilirsiniz (en fazla 10 MB). Talebe kendiliğinden eklenecekler: açık olan sayfa ({context.page}), hesap ve rolünüz,
+              Ekran görüntüsü ya da PDF ekleyebilirsiniz (en fazla {maxMb} MB). Talebe kendiliğinden eklenecekler: açık olan sayfa ({context.page}), hesap ve rolünüz,
               tarayıcı ve ekran bilgisi.
             </Typography>
           </Stack>

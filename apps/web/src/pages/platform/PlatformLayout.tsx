@@ -1,3 +1,11 @@
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
+import SendOutlined from '@mui/icons-material/SendOutlined';
+import StoreMallDirectoryOutlined from '@mui/icons-material/StoreMallDirectoryOutlined';
+import MonitorHeartOutlined from '@mui/icons-material/MonitorHeartOutlined';
+import SearchOutlined from '@mui/icons-material/SearchOutlined';
+import { Dialog, DialogContent, DialogTitle, TextField, Typography } from '@mui/material';
+import { Fragment, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import CampaignOutlined from '@mui/icons-material/CampaignOutlined';
 import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
@@ -28,16 +36,64 @@ const NAV: {
 }[] = [
   { to: '/yonetim', label: 'Özet', icon: DashboardOutlined, roles: ['ADMIN', 'OPERATIONS', 'SUPPORT'] },
   { to: '/yonetim/hesaplar', label: 'Hesaplar', icon: StorefrontOutlined, roles: ['ADMIN', 'OPERATIONS', 'SUPPORT'], detail: true },
+  { to: '/yonetim/market', label: 'Market ve fiyatlar', icon: StoreMallDirectoryOutlined, roles: ['ADMIN', 'OPERATIONS'] },
   { to: '/yonetim/odemeler', label: 'Ödemeler', icon: PaymentsOutlined, roles: ['ADMIN', 'OPERATIONS'] },
   { to: '/yonetim/faturalar', label: 'Faturalar', icon: ReceiptLongOutlined, roles: ['ADMIN', 'OPERATIONS'] },
   { to: '/yonetim/epostalar', label: 'E-postalar', icon: MailOutline, roles: ['ADMIN', 'OPERATIONS'] },
   { to: '/yonetim/destek', label: 'Destek', icon: SupportAgentOutlined, roles: ['ADMIN', 'SUPPORT'], detail: true },
+  { to: '/yonetim/tanilama', label: 'Sistem ve hatalar', icon: MonitorHeartOutlined, roles: ['ADMIN', 'SUPPORT'] },
   { to: '/yonetim/guncellemeler', label: 'Kasa güncellemeleri', icon: PointOfSaleOutlined, roles: ['ADMIN', 'SUPPORT'] },
+  { to: '/yonetim/ayarlar', label: 'Genel ayarlar', icon: TuneOutlined, roles: ['ADMIN'] },
   { to: '/yonetim/yenilikler', label: 'Yenilikler', icon: CampaignOutlined, roles: ['ADMIN'] },
+  { to: '/yonetim/iletisim', label: 'SMS ve e-posta', icon: SendOutlined, roles: ['ADMIN'] },
   { to: '/yonetim/yapay-zeka', label: 'Yapay zekâ', icon: AutoAwesomeOutlined, roles: ['ADMIN'] },
   { to: '/yonetim/ekip', label: 'Ekip', icon: GroupsOutlined, roles: ['ADMIN'] },
   { to: '/yonetim/kayit', label: 'İşlem kaydı', icon: HistoryOutlined, roles: ['ADMIN'] },
 ];
+
+const GROUPS: Record<string, string> = {
+  '/yonetim': 'Operasyon', '/yonetim/market': 'Ticaret', '/yonetim/destek': 'Teknik hizmetler',
+  '/yonetim/ayarlar': 'Platform',
+};
+function QuickFind({ menu }: { menu: typeof NAV }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const navigate = useNavigate();
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setOpen(true);
+      }
+    };
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, []);
+  const close = () => { setOpen(false); setQuery(''); };
+  const term = query.trim();
+  const matches = menu.filter(item => item.label.toLocaleLowerCase('tr').includes(term.toLocaleLowerCase('tr')));
+  const results = [
+    ...matches,
+    ...(term && !matches.some(m => m.to === '/yonetim/hesaplar') ? [{ to: '/yonetim/hesaplar', label: 'Müşterilerde ara · ' + term, icon: StorefrontOutlined }] : []),
+    ...(term && menu.some(item => item.to === '/yonetim/destek') ? [{ to: '/yonetim/destek?ara=' + encodeURIComponent(term), label: 'Taleplerde ara · ' + term, icon: SupportAgentOutlined }] : []),
+  ];
+  const searchState = (path: string) => path === '/yonetim/hesaplar' && term && !matches.some(m => m.to === path) ? { accountQuery: term } : undefined;
+  return <>
+    <Button startIcon={<SearchOutlined />} color="inherit" onClick={() => setOpen(true)} aria-keyshortcuts="Control+k Meta+k">Hızlı ara</Button>
+    <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="quick-title">
+      <DialogTitle id="quick-title">Firma yönetiminde ara</DialogTitle>
+      <DialogContent>
+        <TextField autoFocus label="Sayfa, müşteri veya talep" fullWidth sx={{ my: 1.5 }} value={query} slotProps={{ htmlInput: { maxLength: 100 } }}
+          onChange={e => setQuery(e.target.value)} onKeyDown={e => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && results.length) { close(); navigate(results[0].to, { state: searchState(results[0].to) }); }
+          }} />
+        <Stack>{results.map(({ to, label, icon: Icon }) => <Button key={to} component={RouterLink} to={to} state={searchState(to)} startIcon={<Icon />} onClick={close}
+          sx={{ justifyContent: 'flex-start', minHeight: 46, overflowWrap: 'anywhere' }}>{label}</Button>)}</Stack>
+        <Button onClick={close}>Kapat</Button>
+      </DialogContent>
+    </Dialog>
+  </>;
+}
 
 export function PlatformLayout() {
   const { pathname } = useLocation();
@@ -68,9 +124,10 @@ export function PlatformLayout() {
         <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{ maxWidth: 1550, mx: 'auto', px: { xs: 2, md: 3 }, py: 1.5,
           '& .MuiButton-root': { minHeight: 44, px: 1.25, fontSize: { xs: 13, sm: 14 },
             '&:hover': { bgcolor: darkTokens.surface2 }, '&:focus-visible': { outlineColor: brandColors.mint } } }}>
-          <Box sx={{ flex: { xs: '1 1 100%', sm: '1 1 220px' }, minWidth: 0 }}>
+          <Box sx={{ flex: { xs: '1 1 150px', sm: '1 1 220px' }, minWidth: 0 }}>
             <PanelIdentity context={ROLE_LABEL[role]} />
           </Box>
+          <QuickFind menu={menu} />
           <Button color="inherit" component={RouterLink} to="/">Panele dön</Button>
           <Button color="inherit" sx={{ border: 1, borderColor: darkTokens.line2 }} onClick={() => {
             p.setSession(null);
@@ -82,12 +139,15 @@ export function PlatformLayout() {
         <Stack component="nav" ref={nav} aria-label="Yönetici menüsü" direction={{ xs: 'row', lg: 'column' }} gap={0.5}
           sx={{ p: { xs: 1, lg: 1.5 }, overflow: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'thin', borderRight: theme => ({ lg: '1px solid ' + theme.palette.divider }), bgcolor: 'background.paper', position: 'sticky', top: 0, zIndex: 2, maxHeight: '100vh', borderBottom: 1, borderColor: 'divider' }}>
           {menu.map(({ to, label, icon: Icon }) => (
-            <Button key={to} color="inherit" component={RouterLink} to={to} startIcon={<Icon />}
+            <Fragment key={to}>
+            {GROUPS[to] && <Typography variant="overline" sx={{ display: { xs: 'none', lg: 'block' }, px: 1.5, mt: 1, color: 'text.secondary', fontWeight: 700 }}>{GROUPS[to]}</Typography>}
+            <Button color="inherit" component={RouterLink} to={to} startIcon={<Icon />}
               aria-current={active?.to === to ? 'page' : undefined}
               sx={{ flexShrink: 0, minHeight: 44, justifyContent: 'flex-start', whiteSpace: 'nowrap', px: 1.5,
                 ...navigationSelection }}>
               {label}
             </Button>
+            </Fragment>
           ))}
         </Stack>
         <Stack component="main" sx={{ p: { xs: 2, md: 3 }, minWidth: 0 }}>

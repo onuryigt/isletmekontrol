@@ -20,6 +20,7 @@
  * Yeni bir servis eklemek: `MailSender` uygulayan bir sınıf yazıp
  * `mailSenderFromEnv` içine bağlamak yeterli (bkz. providers.ts).
  */
+import { operatingSettings } from '../platform/operating-settings';
 import { Logger } from '@nestjs/common';
 
 import { BrevoMailSender, parseAddress, PostmarkMailSender, ResendMailSender, SmtpMailSender } from './providers';
@@ -126,6 +127,9 @@ export function appUrl(env: NodeJS.ProcessEnv = process.env) {
 }
 
 /** E-postalarda görünen ürün adı (ürün adı kesinleşince `APP_NAME` ile verilir). */
-export function appName(env: NodeJS.ProcessEnv = process.env) {
+export function appName(env?: NodeJS.ProcessEnv) {
+  const value = operatingSettings()?.appName;
+  if (env === undefined && value !== undefined) return value;
+  env ??= process.env;
   return env.APP_NAME?.trim() || 'İşletme Paneli';
 }

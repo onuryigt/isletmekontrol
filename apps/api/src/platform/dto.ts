@@ -3,7 +3,7 @@ import { IsBoolean, IsEmail, IsDateString, IsIn, IsInt, IsOptional, IsString, Is
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
-export const ACCOUNT_FILTERS = ['all', 'trial', 'trial_ended', 'active', 'past_due', 'read_only', 'suspended', 'closing'] as const;
+export const ACCOUNT_FILTERS = ['all', 'new_7d', 'trial', 'trial_ending_3d', 'trial_ended', 'multi_branch', 'no_branch', 'at_capacity', 'active', 'past_due', 'read_only', 'suspended', 'closing'] as const;
 export const INVOICE_FILTERS = ['attention', 'retrying', 'all'] as const;
 export const NOTICE_FILTERS = ['failed', 'retrying', 'all'] as const;
 export const PAYMENT_FILTERS = ['failed', 'succeeded', 'pending', 'all'] as const;
@@ -31,6 +31,11 @@ export class PaymentsQuery extends PageQuery {
 }
 
 export class PlatformAuditQuery {
+  @IsOptional() @IsUUID() actorId?: string;
+  @IsOptional() @IsUUID() targetId?: string;
+  @IsOptional() @IsUUID() beforeId?: string;
+  @IsOptional() @IsDateString({ strict: true }) since?: string;
+  @IsOptional() @IsDateString({ strict: true }) until?: string;
   @IsOptional() @IsUUID() accountId?: string;
   @IsOptional() @IsString() @MaxLength(60) action?: string;
   @IsOptional() @IsDateString() before?: string;
@@ -55,8 +60,18 @@ export class MarkInvoiceIssuedDto extends ReasonDto {
   @IsOptional() @IsDateString() issuedAt?: string;
 }
 
-export class StartViewDto extends ReasonDto {
-  @IsOptional() @IsInt() @Min(5) @Max(60) minutes?: number;
+export class IssueSupportCodeDto {
+  @IsIn([15, 30, 60]) minutes: number;
+}
+
+export class StartViewDto {
+  @Transform(trim) @IsString() @Length(5, 300) reason: string;
+
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase().replace(/[\s-]/g, '') : value)
+  @Matches(/^[A-Z2-9]{12}$/, { message: '12 karakterli destek kodunu girin.' })
+  code: string;
+
+  @IsOptional() @IsUUID() expectedAccountId?: string;
 }
 
 export class PasswordDto {

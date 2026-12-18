@@ -27,6 +27,7 @@ export interface SmsMessage {
 }
 
 export interface SmsSender {
+  readonly dailyLimit?: number;
   /** Sürücü adı: none, log, netgsm, memory. */
   readonly driver: string;
   /** Telefon doğrulaması açık mı (`none` dışındaki her sürücüde açık). */

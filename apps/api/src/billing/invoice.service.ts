@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 
 import { PrismaService } from '../db/prisma.service';
 import { BILLING_PRICING } from './branch-limit';
+import { billingDefaults, openSeller } from './market-billing';
+import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { buildInvoiceDraft, InvoiceDataError } from './invoice-draft';
 import { InvoiceIssuer, PaidInvoice } from './invoice-issuer';
 import { INVOICE_PROVIDER, INVOICE_SELLER, InvoiceProvider, InvoiceProviderError, InvoiceSeller } from './invoice-provider';
@@ -60,6 +62,8 @@ export class InvoiceService implements InvoiceIssuer {
       this.db.run({ accountId: paid.accountId }, async (tx) => {
         const existing = await tx.invoice.findUnique({ where: { paymentId: paid.paymentId } });
         if (existing) return existing;
+        const { sellerSealed } = await billingDefaults(tx);
+        const seller = sellerSealed ? openSeller(sellerSealed) : this.seller;
         return tx.invoice.create({
           data: {
             accountId: paid.accountId,
@@ -73,6 +77,7 @@ export class InvoiceService implements InvoiceIssuer {
             totalKurus: paid.totalKurus,
             currency: paid.currency,
             buyer: paid.buyer ?? Prisma.JsonNull,
+            sellerSealed: sealConnectionSecret('invoice:seller:' + paid.paymentId, seller),
             nextAttemptAt: this.provider.enabled ? now : null,
           },
         });
@@ -162,7 +167,10 @@ export class InvoiceService implements InvoiceIssuer {
     try {
       if (!buyer) throw new InvoiceDataError('Fatura bilgisi yok.');
       const taxpayer = await this.provider.checkTaxpayer(buyer.taxId.trim());
-      const draft = buildInvoiceDraft(paid, { ettn: claimed.ettn, seller: this.seller, taxpayer, vatPercent: this.pricing.vatPercent, now });
+      const seller = claimed.sellerSealed
+        ? openConnectionSecret<InvoiceSeller>('invoice:seller:' + p.id, claimed.sellerSealed)
+        : this.seller;
+      const draft = buildInvoiceDraft(paid, { ettn: claimed.ettn, seller, taxpayer, vatPercent: this.pricing.vatPercent, now });
       const issued = await this.provider.issue(draft);
       await this.db.run({ accountId }, (tx) =>
         tx.invoice.update({

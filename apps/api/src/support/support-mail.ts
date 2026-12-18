@@ -18,9 +18,9 @@ export function inboundDriver(): InboundDriver {
 }
 
 /** Talebe özel yanıt adresi; e-postayla yanıt kapalıysa ya da adres yoksa null. */
-export function replyAddress(ticketId: string, secret: string): string | null {
-  if (inboundDriver() === 'none') return null;
-  const base = process.env.SUPPORT_REPLY_ADDRESS?.trim();
+export function replyAddress(ticketId: string, secret: string, config?: { driver: InboundDriver; replyAddress: string }): string | null {
+  if ((config?.driver ?? inboundDriver()) === 'none') return null;
+  const base = config?.replyAddress ?? process.env.SUPPORT_REPLY_ADDRESS?.trim();
   const m = base ? /^([^@+\s]+)@([^@\s]+)$/.exec(base) : null;
   if (!m) return null;
   return `${m[1]}+${ticketId.replace(/-/g, '').toLowerCase()}${secret}@${m[2]}`;

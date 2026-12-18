@@ -389,6 +389,8 @@ export const AUDIT_ACTIONS = {
   'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
   'platform.suspended': 'Destek ekibi hesabı askıya aldı',
   'platform.restored': 'Destek ekibi hesabı yeniden açtı',
+  'support.code_created': 'Tek kullanımlık destek kodu oluşturuldu',
+  'support.access_revoked': 'Destek kodu ve açık destek oturumları iptal edildi',
   'platform.view_started': 'Destek ekibi hesabı salt okunur görüntülemeye başladı',
   'platform.view_ended': 'Destek ekibi salt okunur görüntülemeyi bitirdi',
   'platform.invoice_retried': 'Destek ekibi faturayı yeniden denedi',

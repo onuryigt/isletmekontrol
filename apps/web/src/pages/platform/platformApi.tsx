@@ -225,6 +225,8 @@ export interface NoticeRow {
 }
 
 export interface PlatformAuditResponse {
+  actions?: Record<string, string>;
+  nextBeforeId: string | null;
   items: PlatformAuditItem[];
   nextBefore: string | null;
 }

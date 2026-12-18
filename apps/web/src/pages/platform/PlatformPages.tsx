@@ -1,3 +1,7 @@
+import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import { brandColors, darkTokens } from '../../design/tokens';
+import type { PlatformSupportList } from '../../api/phase54';
+import { SupportConnect } from './SupportConnect';
 /** Yönetici panelinin liste sayfaları: özet, hesaplar, ödemeler, faturalar, e-postalar, işlem kaydı. */
 import {
   Box,
@@ -20,23 +24,19 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { fmtDateTime, fmtDay, fmtMoney } from '../../lib/format';
-import { INVOICE_STATUS, label, NOTICE_KIND, PAYMENT_KIND, PAYMENT_STATUS, stateLabel, SUB_STATUS } from './labels';
+import { fmtDateTime, fmtMoney } from '../../lib/format';
+import { INVOICE_STATUS, label, NOTICE_KIND, PAYMENT_KIND, PAYMENT_STATUS } from './labels';
 import {
-  AccountRow,
   InvoiceRow,
   NoticeRow,
   Overview,
   Paged,
   PaymentRow,
-  PlatformAuditResponse,
   PlatformRole,
-  usePlatform,
   usePlatformMe,
   usePlatformQuery,
 } from './platformApi';
@@ -107,11 +107,11 @@ function FilterSelect<T extends string>({ value, onChange, options, label: text 
 
 const OVERVIEW_CARDS: { key: keyof Overview; label: string; to?: string; warn?: boolean }[] = [
   { key: 'accounts', label: 'Hesap', to: '/yonetim/hesaplar' },
-  { key: 'new_7d', label: 'Son 7 günde yeni hesap' },
+  { key: 'new_7d', label: 'Son 7 günde yeni hesap', to: '/yonetim/hesaplar?filtre=new_7d' },
   { key: 'branches', label: 'Açık şube' },
   { key: 'trials', label: 'Denemede', to: '/yonetim/hesaplar?filtre=trial' },
   { key: 'trials_ended', label: 'Denemesi bitmiş', to: '/yonetim/hesaplar?filtre=trial_ended' },
-  { key: 'trials_ending_3d', label: '3 gün içinde denemesi biten', to: '/yonetim/hesaplar?filtre=trial' },
+  { key: 'trials_ending_3d', label: '3 gün içinde denemesi biten', to: '/yonetim/hesaplar?filtre=trial_ending_3d' },
   { key: 'active', label: 'Ücretli aktif', to: '/yonetim/hesaplar?filtre=active' },
   { key: 'past_due', label: 'Ödemesi gecikmiş', to: '/yonetim/hesaplar?filtre=past_due', warn: true },
   { key: 'read_only', label: 'Salt okunur', to: '/yonetim/hesaplar?filtre=read_only' },
@@ -128,7 +128,7 @@ const WORKSPACES: Record<PlatformRole, { title: string; subtitle: string; stats:
     title: 'Platform özeti',
     subtitle: 'İşletmelerin durumunu takip edin ve platform ayarlarını yönetin.',
     stats: ['accounts', 'branches', 'active', 'new_7d'],
-    links: [['Ekip yetkileri', 'ekip'], ['Yapay zekâ ayarları', 'yapay-zeka'], ['Kasa sürümleri', 'guncellemeler'], ['Destek talepleri', 'destek']],
+    links: [['Fiyatları yönet', 'market'], ['İletişim ayarları', 'iletisim'], ['Hata incele', 'tanilama'], ['Ekip yetkileri', 'ekip']],
   },
   OPERATIONS: {
     title: 'Müşteri takibi',
@@ -148,6 +148,8 @@ export function PlatformOverviewPage() {
   const me = usePlatformMe();
   const role = me.data?.isPlatformAdmin ? me.data.role : null;
   const q = usePlatformQuery<Overview>(['overview', role], '/platform/overview', !!role);
+  const inbox = usePlatformQuery<PlatformSupportList>(['support', 'overview', role],
+    '/platform/support/tickets?status=open&limit=3&offset=0', role === 'ADMIN' || role === 'SUPPORT');
   if (!role) return null;
   const space = WORKSPACES[role];
   const rows = OVERVIEW_CARDS.filter(({ key }) =>
@@ -157,12 +159,43 @@ export function PlatformOverviewPage() {
   );
   return (
     <>
-      <PageHeader title={space.title} subtitle={space.subtitle} />
-      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 3 }}>
-        {space.links.map(([label, path], i) => (
-          <Button component={RouterLink} to={'/yonetim/' + path} variant={i ? 'outlined' : 'contained'} key={path}>{label}</Button>
-        ))}
+      <Stack gap={2} sx={{ bgcolor: brandColors.graphite, color: darkTokens.ink, p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
+          <Box>
+            <Typography variant="overline" sx={{ color: brandColors.mint }}>Firma yönetimi</Typography>
+            <Typography variant="h4" component="h1" fontWeight={750} sx={{fontSize:{xs:22,sm:28}}}>{space.title}</Typography>
+          </Box>
+          <Button color="inherit" startIcon={<RefreshRounded />} disabled={q.isFetching || inbox.isFetching}
+            onClick={() => { void q.refetch(); if (role !== 'OPERATIONS') void inbox.refetch(); }}>
+            {q.dataUpdatedAt ? new Date(q.dataUpdatedAt).toLocaleTimeString('tr-TR', {hour:'2-digit',minute:'2-digit'}) + ' · ' : ''}Yenile
+          </Button>
+        </Stack>
+        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{
+          '& .MuiButton-contained': { bgcolor: brandColors.mint, color:brandColors.ink, '&:hover':{bgcolor:'#62ffd8'} },
+          '& .MuiButton-outlined': { bgcolor:darkTokens.surface2, color:darkTokens.ink, '&:hover':{ bgcolor:brandColors.ink, borderColor:brandColors.mint } },
+          '& .MuiButton-root': { minHeight:44, borderColor:darkTokens.line2, flex:{ xs:'1 1 44%',sm:'0 0 auto' } },
+        }}>
+          {role !== 'OPERATIONS' && <SupportConnect />}
+          {space.links.map(([label, path], i) => (
+            <Button component={RouterLink} to={'/yonetim/' + path} variant={!i && role === 'OPERATIONS' ? 'contained' : 'outlined'} key={path}>{label}</Button>
+          ))}
+        </Stack>
       </Stack>
+      {role !== 'OPERATIONS' && <ErrorAlert error={inbox.error} />}
+      {inbox.data && <Card variant="outlined" sx={{ mb:2, p:2 }}>
+        <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
+          <Typography variant="h6" component="h2" sx={{ flexGrow:1 }}>Destek kuyruğu</Typography>
+          <Chip label={inbox.data.openCount + ' yanıt bekliyor'} />
+          {!!inbox.data.urgentOpenCount && <Chip color="error" label={inbox.data.urgentOpenCount + ' acil'} />}
+          <Button component={RouterLink} to="/yonetim/destek?durum=open">Tüm talepler</Button>
+        </Stack>
+        {inbox.data.items.map(t => <Stack component={RouterLink} to={'/yonetim/destek/' + t.id} key={t.id}
+          direction={{xs:'column',sm:'row'}} gap={1} sx={{ borderTop:1, borderColor:'divider', mt:1, pt:1, color:'inherit', textDecoration:'none', '&:hover':{ textDecoration:'underline' } }}>
+          <Typography fontWeight={650} sx={{ overflowWrap:'anywhere' }}>#{t.number} · {t.account_name}</Typography>
+          <Typography sx={{ flexGrow:1, overflowWrap:'anywhere' }}>{t.subject}</Typography>
+          <Typography color="text.secondary">{fmtDateTime(t.last_message_at)}</Typography>
+        </Stack>)}
+      </Card>}
       <ErrorAlert error={q.error} />
       {q.isPending ? <Loading /> : q.data ? (
         <Grid container spacing={2}>
@@ -208,112 +241,7 @@ export function PlatformOverviewPage() {
   );
 }
 
-// ---- Hesaplar ----
-
-type AccountFilter = 'all' | 'trial' | 'trial_ended' | 'active' | 'past_due' | 'read_only' | 'suspended' | 'closing';
-const ACCOUNT_FILTERS: [AccountFilter, string][] = [
-  ['all', 'Tümü'],
-  ['trial', 'Denemede'],
-  ['trial_ended', 'Denemesi bitmiş'],
-  ['active', 'Ücretli aktif'],
-  ['past_due', 'Ödemesi gecikmiş'],
-  ['read_only', 'Salt okunur'],
-  ['suspended', 'Askıda'],
-  ['closing', 'Kapatılıyor'],
-];
-
-function initialFilter(): AccountFilter {
-  const f = new URLSearchParams(window.location.search).get('filtre');
-  return (ACCOUNT_FILTERS.find(([v]) => v === f)?.[0] ?? 'all') as AccountFilter;
-}
-
-export function PlatformAccountsPage() {
-  const me = usePlatformMe();
-  const billing = me.data?.isPlatformAdmin && me.data.role !== 'SUPPORT';
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
-  const filters = billing ? ACCOUNT_FILTERS : ACCOUNT_FILTERS.filter(([value]) => !['active', 'past_due'].includes(value));
-  const [filter, setFilter] = useState<AccountFilter>(() => {
-    const initial = initialFilter();
-    return filters.some(([value]) => value === initial) ? initial : 'all';
-  });
-  const [page, setPage] = useState(0);
-
-  // Yazarken her harfte istek atmasın.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setQ(search.trim());
-      setPage(0);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [search]);
-
-  const path = `/platform/accounts${qs({ q, filter, limit: PAGE, offset: page * PAGE })}`;
-  const list = usePlatformQuery<Paged<AccountRow>>(['accounts', q, filter, page, billing], path);
-
-  return (
-    <>
-      <PageHeader title="Hesaplar" subtitle={list.data ? `${list.data.total} hesap` : undefined} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-        <TextField
-          size="small"
-          label="Ara"
-          placeholder={billing ? "Hesap, işletme, sahip adı ya da e-postası, VKN/TCKN" : "Hesap, işletme, sahip adı ya da e-postası"}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          sx={{ flexGrow: 1 }}
-        />
-        <FilterSelect
-          label="Durum"
-          value={filter}
-          options={filters}
-          onChange={(v) => {
-            setFilter(v);
-            setPage(0);
-          }}
-        />
-      </Stack>
-      <ErrorAlert error={list.error} />
-      {list.isPending ? (
-        <Loading />
-      ) : list.data ? (
-        <>
-          <ListTable head={['Hesap', 'Sahip', 'Durum', ...(billing ? ['Abonelik'] : []), 'Şube', 'Kişi', 'Açılış']} empty="Bu ölçütlere uyan hesap yok.">
-            {list.data.items.map((a) => {
-              const st = stateLabel(a.effective);
-              return (
-                <TableRow key={a.id} hover>
-                  <TableCell>
-                    <AccountLink id={a.id} name={a.name} />
-                  </TableCell>
-                  <TableCell>
-                    <Typography variant="body2">{a.owner_name ?? '—'}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {a.owner_email}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>
-                    <Chip size="small" color={st.color} label={st.label} />
-                    {a.effective.status === 'TRIAL' && a.trial_ends_at && (
-                      <Typography variant="caption" display="block" color="text.secondary">
-                        {fmtDay(a.trial_ends_at)} tarihine kadar
-                      </Typography>
-                    )}
-                  </TableCell>
-                  {billing && <TableCell>{a.subscription_status ? `${label(SUB_STATUS, a.subscription_status)} · ${a.branch_limit} şube` : '—'}</TableCell>}
-                  <TableCell>{a.branch_count}</TableCell>
-                  <TableCell>{a.member_count}</TableCell>
-                  <TableCell>{fmtDay(a.created_at)}</TableCell>
-                </TableRow>
-              );
-            })}
-          </ListTable>
-          <Pager total={list.data.total} page={page} onPage={setPage} />
-        </>
-      ) : null}
-    </>
-  );
-}
+export { PlatformAccountsPage } from './PlatformAccountsPage';
 
 // ---- Ödemeler ----
 
@@ -499,58 +427,6 @@ export function PlatformNoticesPage() {
           <Pager total={list.data.total} page={page} onPage={setPage} />
         </>
       ) : null}
-    </>
-  );
-}
-
-// ---- İşlem kaydı ----
-
-export function PlatformAuditPage() {
-  const p = usePlatform();
-  const q = useInfiniteQuery({
-    queryKey: ['platform', 'audit'],
-    queryFn: ({ pageParam }) => p.get<PlatformAuditResponse>(`/platform/audit${qs({ before: pageParam ?? undefined, limit: 50 })}`),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.nextBefore,
-    enabled: !!p.session,
-  });
-  const items = q.data?.pages.flatMap((pg) => pg.items) ?? [];
-  return (
-    <>
-      <PageHeader title="İşlem kaydı" subtitle="Yönetici panelinde yapılan her görüntüleme ve işlem. Kayıtlar silinemez." />
-      <ErrorAlert error={q.error} />
-      {q.isPending ? (
-        <Loading />
-      ) : (
-        <>
-          <ListTable head={['Zaman', 'Kim', 'İşlem', 'Hesap', 'Neden', 'IP']} empty="Henüz kayıt yok.">
-            {items.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-                <TableCell>
-                  <Typography variant="body2">{r.actor.fullName}</Typography>
-                  {r.actor.email && (
-                    <Typography variant="caption" color="text.secondary">
-                      {r.actor.email}
-                    </Typography>
-                  )}
-                </TableCell>
-                <TableCell>{r.label}</TableCell>
-                <TableCell>{r.accountId ? <AccountLink id={r.accountId} name="Hesabı aç" /> : '—'}</TableCell>
-                <TableCell>{r.reason ?? '—'}</TableCell>
-                <TableCell>{r.ip ?? '—'}</TableCell>
-              </TableRow>
-            ))}
-          </ListTable>
-          {q.hasNextPage && (
-            <Box sx={{ mt: 2 }}>
-              <Button onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage}>
-                Daha eski kayıtlar
-              </Button>
-            </Box>
-          )}
-        </>
-      )}
     </>
   );
 }

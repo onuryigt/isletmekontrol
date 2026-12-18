@@ -73,7 +73,7 @@ export function moduleList(keys: string[] | null | undefined, list?: AccountModu
  * duyduğu modüller de eklenir; çıkarılınca ona bağlı olanlar da çıkar.
  * Sonuç sunucunun sırasıyla (liste sırası) döner.
  */
-export function toggleModule(selected: string[], key: string, on: boolean, list: Pick<AccountModule, 'key' | 'requires'>[]): string[] {
+export function toggleModule(selected: string[], key: string, on: boolean, list: Pick<AccountModule, 'key' | 'requires' | 'open' | 'purchased'>[]): string[] {
   const set = new Set(selected);
   if (on) {
     const add = (k: string) => {
@@ -82,6 +82,7 @@ export function toggleModule(selected: string[], key: string, on: boolean, list:
       for (const r of list.find((m) => m.key === k)?.requires ?? []) add(r);
     };
     add(key);
+    if (list.some(m => set.has(m.key) && !selected.includes(m.key) && m.open === false && !m.purchased)) return selected;
   } else {
     const remove = (k: string) => {
       if (!set.delete(k)) return;
@@ -392,11 +393,11 @@ function BranchCountField({ value, min, onChange }: { value: number; min: number
   );
 }
 
-function PeriodToggle({ value, onChange }: { value: BillingPeriod; onChange(p: BillingPeriod): void }) {
+function PeriodToggle({ value, onChange, free }: { value: BillingPeriod; free?: number; onChange(p: BillingPeriod): void }) {
   return (
     <ToggleButtonGroup exclusive value={value} onChange={(_, v) => v && onChange(v)} size="small" aria-label="Ödeme dönemi">
       <ToggleButton value="MONTHLY">Aylık</ToggleButton>
-      <ToggleButton value="YEARLY">Yıllık (2 ay bedava)</ToggleButton>
+      <ToggleButton value="YEARLY">Yıllık{free ? ' (' + free + ' ay bedava)' : ''}</ToggleButton>
     </ToggleButtonGroup>
   );
 }
@@ -425,6 +426,7 @@ function ModulePicker({
       <FormGroup>
         {list.map((m) => {
           const checked = value.includes(m.key);
+          const closed = !checked && !toggleModule(value, m.key, true, list).includes(m.key);
           const needs = (m.requires ?? []).filter((r) => !value.includes(r));
           return (
             <FormControlLabel
@@ -433,7 +435,7 @@ function ModulePicker({
               control={
                 <Checkbox
                   checked={checked}
-                  disabled={disabled}
+                  disabled={disabled || closed}
                   onChange={(e) => onChange(toggleModule(value, m.key, e.target.checked, list))}
                   sx={{ mt: -0.75 }}
                 />
@@ -451,7 +453,7 @@ function ModulePicker({
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {m.description}
-                    {!checked && needs.length ? ` ${needs.map((r) => moduleName(r, list)).join(', ')} de eklenir.` : ''}
+                    {closed ? ' Yeni satışlara kapalı.' : !checked && needs.length ? ` ${needs.map((r) => moduleName(r, list)).join(', ')} de eklenir.` : ''}
                   </Typography>
                 </Box>
               }
@@ -519,14 +521,14 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
     (api, body) => api.post('/billing/checkout', body),
     ['billing', 'me-access', 'branches', 'modules'],
   );
-  const ready = !!o.profile && o.provider.enabled && valid && quote.isSuccess && !quote.isFetching && !checkout.isPending;
+  const ready = o.checkoutOpen !== false && !!o.profile && o.provider.enabled && valid && quote.isSuccess && !quote.isFetching && !checkout.isPending;
   const total = quote.data?.totalKurus;
   const stale = confirm !== null && total !== confirm;
 
   function pay() {
     if (!ready || confirm === null || stale) return;
     checkout.mutate(
-      coupon ? { ...plan, expectedTotalKurus: confirm } : plan,
+      { ...plan, expectedTotalKurus: confirm },
       {
         onSuccess: (res) => {
           setConfirm(null);
@@ -546,7 +548,7 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
         <Stack spacing={2}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
             <BranchCountField value={branches} min={min} onChange={setBranches} />
-            <PeriodToggle value={period} onChange={setPeriod} />
+            <PeriodToggle value={period} onChange={setPeriod} free={quote.data?.yearlyFreeMonths ?? regular.data?.yearlyFreeMonths} />
           </Stack>
           <ModulePicker list={list} value={selected} onChange={setMods} />
           {!o.subscription && (
@@ -575,6 +577,7 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
               Şimdi abone olursanız ücretli dönem deneme bitince başlar; kalan deneme günleriniz kaybolmaz.
             </Typography>
           )}
+          {o.checkoutOpen === false && <Alert severity="warning">Yeni abonelikler geçici olarak kapalı.</Alert>}
           {!o.profile && <Alert severity="info">Abone olmadan önce aşağıdaki fatura bilgilerini doldurun.</Alert>}
           <Box>
             <Button variant="contained" size="large" disabled={!ready} onClick={() => { checkout.reset(); setConfirm(total ?? null); }}>
@@ -601,14 +604,22 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
   );
 }
 
+type UpgradeCap = { marketRevision: number; maximumChargeKurus: number; subscriptionRevision: number };
+
 function ManageCard({ o }: { o: BillingOverview }) {
   const s = o.subscription!;
   const min = Math.max(1, o.branches.active);
   const [branches, setBranches] = useState(s.nextBranchLimit ?? s.branchLimit);
   const [period, setPeriod] = useState<BillingPeriod>(s.nextPeriod ?? s.period);
   const [dialog, setDialog] = useState<'branches' | 'cancel' | 'modules' | null>(null);
+  const { accountId } = useSession();
+  const preview = useAccountMutation<{kind: 'branches' | 'modules'; selection: string; body: object}, UpgradeCap>(
+    (api, request) => api.post('/billing/' + request.kind + '/preview', request.body), []);
+  const cap = preview.data;
+  const consent = cap ? { maximumChargeKurus: cap.maximumChargeKurus, subscriptionRevision: cap.subscriptionRevision, marketRevision: cap.marketRevision }
+    : { maximumChargeKurus: 0 };
   const invalidate = ['billing', 'me-access', 'branches'];
-  const changeBranches = useAccountMutation<number, { status: string; chargedKurus?: number }>((api, n) => api.post('/billing/branches', { branches: n }), invalidate);
+  const changeBranches = useAccountMutation<number, { status: string; chargedKurus?: number }>((api, n) => api.post('/billing/branches', { branches: n, ...consent }), invalidate);
   const changePeriod = useAccountMutation<BillingPeriod>((api, p) => api.post('/billing/period', { period: p }), invalidate);
   const moduleQuery = useModules();
   const list = moduleQuery.data ?? [];
@@ -624,9 +635,9 @@ function ManageCard({ o }: { o: BillingOverview }) {
   const added = mods.filter((k) => !owned.includes(k));
   const removed = owned.filter((k) => !mods.includes(k));
   const modulesChanged = mods.join(',') !== planned.join(',');
-  const upgradeQuote = useQuote(s.branchLimit, s.period, mods);
+  const upgradeQuote = useQuote(Math.max(s.nextBranchLimit ?? s.branchLimit, min), s.nextPeriod ?? s.period, mods);
   const changeModules = useAccountMutation<string[], { status: 'UPDATED' | 'SCHEDULED'; chargedKurus?: number }>(
-    (api, m) => api.post('/billing/modules', { modules: m }),
+    (api, m) => api.post('/billing/modules', { modules: m, ...consent }),
     [...invalidate, 'modules'],
   );
   const cancel = useAccountMutation<void>((api) => api.post('/billing/cancel'), invalidate);
@@ -635,6 +646,25 @@ function ManageCard({ o }: { o: BillingOverview }) {
   const valid = Number.isInteger(branches) && branches >= min;
   const targetBranches = s.nextBranchLimit ?? s.branchLimit;
   const increase = branches > s.branchLimit;
+  const branchQuote = useQuote(branches, s.period, owned, valid && increase);
+  const selection = JSON.stringify([accountId, s.currentPeriodEnd, s.branchLimit, owned, branches, mods]);
+  const prepare = (kind: 'branches' | 'modules', marketRevision?: number) => {
+    changeBranches.reset();
+    changeModules.reset();
+    preview.reset();
+    if (kind === 'branches' ? increase : added.length > 0) {
+      preview.mutate({ kind, selection, body: kind === 'branches' ? { branches, marketRevision } : { modules: mods, marketRevision } });
+    }
+    setDialog(kind);
+  };
+  const changed = preview.variables && preview.variables.selection !== selection;
+  const validCap = cap && Number.isSafeInteger(cap.maximumChargeKurus) && cap.maximumChargeKurus >= 0
+    && Number.isSafeInteger(cap.subscriptionRevision) && Number.isSafeInteger(cap.marketRevision);
+  const previewError = changed ? new Error('Seçim değişti. Pencereyi kapatıp yeniden kontrol edin.')
+    : preview.error ?? (preview.isSuccess && !validCap ? new Error('Dönem farkı doğrulanamadı.') : null);
+  const limitText = preview.isPending ? 'Dönem farkı hesaplanıyor…'
+    : validCap && !changed ? 'Şimdi çekilecek tutar KDV dahil en fazla ' + tl(cap.maximumChargeKurus) + '.'
+    : '';
 
   useEffect(() => setPeriod(s.nextPeriod ?? s.period), [s.nextPeriod, s.period]);
 
@@ -665,17 +695,21 @@ function ManageCard({ o }: { o: BillingOverview }) {
               <Typography variant="subtitle2">Şube sayısı</Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
                 <BranchCountField value={branches} min={min} onChange={setBranches} />
-                <Button variant="outlined" disabled={!valid || branches === targetBranches} onClick={() => setDialog('branches')} sx={{ mt: { sm: 1 } }}>
+                <Button variant="outlined" disabled={changeBranches.isPending || !valid || branches === targetBranches || (increase && (!branchQuote.isSuccess || branchQuote.isFetching))}
+                  onClick={() => prepare('branches', branchQuote.data?.marketRevision)} sx={{ mt: { sm: 1 } }}>
                   Değiştir
                 </Button>
               </Stack>
               <Typography variant="caption" color="text.secondary">
+                {increase && branchQuote.data && 'Mevcut modüllerle tam dönem tutarı ' + tl(branchQuote.data.totalKurus) + ' (KDV dahil). '}
                 Artırma hemen geçerli olur; dönemin kalanı için fark kayıtlı karttan çekilir. Azaltma bir sonraki dönemde geçerli olur.
               </Typography>
             </Stack>
+            {increase && <ErrorAlert error={branchQuote.error} />}
             {list.length > 0 && (
               <Stack spacing={1}>
                 <ModulePicker list={list} value={mods} onChange={setMods} disabled={changeModules.isPending} />
+                {modulesChanged && <ErrorAlert error={upgradeQuote.error} />}
                 {modulesChanged && (
                   <Typography variant="body2" color="text.secondary">
                     {added.length ? `Eklenecek: ${moduleList(added, list)}. Hemen açılır; dönemin kalanı için fark kayıtlı karttan çekilir. ` : ''}
@@ -684,7 +718,8 @@ function ManageCard({ o }: { o: BillingOverview }) {
                   </Typography>
                 )}
                 <Box>
-                  <Button variant="outlined" disabled={!modulesChanged || changeModules.isPending} onClick={() => setDialog('modules')}>
+                  <Button variant="outlined" disabled={!modulesChanged || changeModules.isPending || (!!added.length && (!upgradeQuote.isSuccess || upgradeQuote.isFetching))}
+                    onClick={() => prepare('modules', added.length ? upgradeQuote.data?.marketRevision : undefined)}>
                     Modülleri güncelle
                   </Button>
                 </Box>
@@ -693,7 +728,7 @@ function ManageCard({ o }: { o: BillingOverview }) {
             <Stack spacing={1}>
               <Typography variant="subtitle2">Ödeme dönemi</Typography>
               <Stack direction="row" spacing={2} alignItems="center">
-                <PeriodToggle value={period} onChange={setPeriod} />
+                <PeriodToggle value={period} onChange={setPeriod} free={upgradeQuote.data?.yearlyFreeMonths} />
                 <Button
                   variant="outlined"
                   disabled={period === (s.nextPeriod ?? s.period) || changePeriod.isPending}
@@ -720,12 +755,12 @@ function ManageCard({ o }: { o: BillingOverview }) {
         title="Şube sayısını değiştir"
         text={
           increase
-            ? `Şube sayısı ${s.branchLimit} → ${branches}. Dönemin kalanı için fark kayıtlı karttan hemen çekilir.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`
+            ? `Şube sayısı ${s.branchLimit} → ${branches}. ${limitText} Dönemin kalanı için fark kayıtlı karttan hemen çekilir.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`
             : `Şube sayısı ${day(s.currentPeriodEnd)} tarihinden itibaren ${branches} olacak. Bu dönem ${s.branchLimit} şube kullanmaya devam edersiniz.`
         }
         confirmLabel={increase ? 'Öde ve artır' : 'Kaydet'}
-        busy={changeBranches.isPending}
-        error={changeBranches.error}
+        busy={changeBranches.isPending || !!changed || (increase && !validCap)}
+        error={previewError ?? changeBranches.error}
         onConfirm={() =>
           changeBranches.mutate(branches, {
             onSuccess: (res) => {
@@ -734,14 +769,14 @@ function ManageCard({ o }: { o: BillingOverview }) {
             },
           })
         }
-        onClose={() => setDialog(null)}
+        onClose={() => { if (!changeBranches.isPending) setDialog(null); }}
       />
       <ConfirmDialog
         open={dialog === 'modules'}
         title="Modülleri güncelle"
         text={[
           added.length
-            ? `${moduleList(added, list)} hemen açılır. Dönemin kalanı için fark kayıtlı karttan çekilir.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`
+            ? `${moduleList(added, list)} hemen açılır. ${limitText} Dönemin kalanı için fark kayıtlı karttan çekilir.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`
             : '',
           removed.length ? `${moduleList(removed, list)} ${day(s.currentPeriodEnd)} tarihine kadar çalışır, sonraki dönemde ücretlendirilmez. Verileri silinmez.` : '',
           !added.length && !removed.length ? 'Planlanan değişiklik geri alınır; modülleriniz olduğu gibi yenilenir.' : '',
@@ -749,8 +784,8 @@ function ManageCard({ o }: { o: BillingOverview }) {
           .filter(Boolean)
           .join(' ')}
         confirmLabel={added.length ? 'Öde ve ekle' : 'Kaydet'}
-        busy={changeModules.isPending}
-        error={changeModules.error}
+        busy={changeModules.isPending || !!changed || (!!added.length && !validCap)}
+        error={previewError ?? changeModules.error}
         onConfirm={() =>
           changeModules.mutate(mods, {
             onSuccess: (res) => {
@@ -766,7 +801,7 @@ function ManageCard({ o }: { o: BillingOverview }) {
             },
           })
         }
-        onClose={() => setDialog(null)}
+        onClose={() => { if (!changeModules.isPending) setDialog(null); }}
       />
       <ConfirmDialog
         open={dialog === 'cancel'}

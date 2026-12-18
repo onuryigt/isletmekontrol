@@ -109,14 +109,14 @@ const MyTasksPage = lazy(() => import('./pages/staff/MyTasksPage').then((m) => (
 const PlatformAccountPage = lazy(() => import('./pages/platform/PlatformAccountPage').then((m) => ({ default: m.PlatformAccountPage })));
 const PlatformGate = lazy(() => import('./pages/platform/PlatformGate').then((m) => ({ default: m.PlatformGate })));
 const PlatformLayout = lazy(() => import('./pages/platform/PlatformLayout').then((m) => ({ default: m.PlatformLayout })));
-const platformPage = <K extends 'PlatformOverviewPage' | 'PlatformAccountsPage' | 'PlatformPaymentsPage' | 'PlatformInvoicesPage' | 'PlatformNoticesPage' | 'PlatformAuditPage'>(name: K) =>
+const platformPage = <K extends 'PlatformOverviewPage' | 'PlatformAccountsPage' | 'PlatformPaymentsPage' | 'PlatformInvoicesPage' | 'PlatformNoticesPage'>(name: K) =>
   lazy(() => import('./pages/platform/PlatformPages').then((m) => ({ default: m[name] })));
 const PlatformOverviewPage = platformPage('PlatformOverviewPage');
 const PlatformAccountsPage = platformPage('PlatformAccountsPage');
 const PlatformPaymentsPage = platformPage('PlatformPaymentsPage');
 const PlatformInvoicesPage = platformPage('PlatformInvoicesPage');
 const PlatformNoticesPage = platformPage('PlatformNoticesPage');
-const PlatformAuditPage = platformPage('PlatformAuditPage');
+const PlatformAuditPage = lazy(() => import('./pages/platform/PlatformAuditPage').then((m) => ({ default: m.PlatformAuditPage })));
 // 51. aşama: durum akışı, rehberler, yenilikler, yardım ve panel içi "sayfa bulunamadı".
 const ActivityPage = lazy(() => import('./pages/panel/pano/ActivityPage').then((m) => ({ default: m.ActivityPage })));
 const GuidesPage = lazy(() => import('./pages/panel/help/GuidesPage').then((m) => ({ default: m.GuidesPage })));
@@ -125,6 +125,10 @@ const ReleaseNotesPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage'
 const ReleaseNoteDetailPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNoteDetailPage })));
 const PanelNotFound = lazy(() => import('./components/shell/PanelNotFound').then((m) => ({ default: m.PanelNotFound })));
 const PlatformAiPage = lazy(() => import('./pages/platform/PlatformAiPage').then((m) => ({ default: m.PlatformAiPage })));
+const PlatformMarketPage = lazy(() => import('./pages/platform/PlatformMarketPage').then((m) => ({ default: m.PlatformMarketPage })));
+const PlatformSettingsPage = lazy(() => import('./pages/platform/PlatformSettingsPage').then((m) => ({ default: m.PlatformSettingsPage })));
+const PlatformChannelsPage = lazy(() => import('./pages/platform/PlatformChannelsPage').then((m) => ({ default: m.PlatformChannelsPage })));
+const PlatformDiagnosticsPage = lazy(() => import('./pages/platform/PlatformDiagnosticsPage').then((m) => ({ default: m.PlatformDiagnosticsPage })));
 const PlatformStaffPage = lazy(() => import('./pages/platform/PlatformStaffPage').then((m) => ({ default: m.PlatformStaffPage })));
 const PlatformUpdatesPage = lazy(() => import('./pages/platform/PlatformUpdatesPage'));
 const PlatformReleaseNotesPage = lazy(() => import('./pages/platform/ReleaseNotesAdminPage').then((m) => ({ default: m.PlatformReleaseNotesPage })));
@@ -479,6 +483,10 @@ export function AppRoutes() {
           <Route path="odemeler" element={<PlatformPaymentsPage />} />
           <Route path="faturalar" element={<PlatformInvoicesPage />} />
           <Route path="epostalar" element={<PlatformNoticesPage />} />
+          <Route path="market" element={<PlatformMarketPage />} />
+          <Route path="ayarlar" element={<PlatformSettingsPage />} />
+          <Route path="iletisim" element={<PlatformChannelsPage />} />
+          <Route path="tanilama" element={<PlatformDiagnosticsPage />} />
           <Route path="kayit" element={<PlatformAuditPage />} />
           <Route path="destek" element={<PlatformSupportPage />} />
           <Route path="destek/:id" element={<PlatformSupportTicketPage />} />

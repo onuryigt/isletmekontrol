@@ -184,7 +184,10 @@ export const SUPPORT_CATEGORY_OPTIONS: { value: string; label: string; hint: str
 ];
 export const SUPPORT_STATUS_LABEL: Record<string, string> = { OPEN: 'Açık', ANSWERED: 'Yanıtlandı', CLOSED: 'Kapandı' };
 export const SUPPORT_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,application/pdf';
-export const SUPPORT_FILE_MAX = 10 * 1024 * 1024;
+export function useSupportLimitMb() {
+  const limits = useAccountQuery<{ supportFileMb: number }>('support-limits', '/support/limits');
+  return limits.data?.supportFileMb ?? 10;
+}
 
 export const useSupportTickets = (status: string, enabled = true) =>
   useAccountQuery<SupportTicketList>('support-tickets', `/support/tickets?status=${status}`, enabled, [status]);

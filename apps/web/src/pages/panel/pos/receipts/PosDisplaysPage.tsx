@@ -12,10 +12,10 @@ interface SavedSlide extends Slide { branchId: string | null; archived: boolean;
 
 const images = ['image/png', 'image/jpeg', 'image/webp'];
 const videos = ['video/mp4', 'video/webm'];
-function fileError(file: File) {
+function fileError(file: File, videoBytes: number) {
   if (!file.size) return 'Dosya boş.';
   if (images.includes(file.type)) return file.size > 2 * 1024 * 1024 ? 'Görsel en fazla 2 MB olabilir.' : '';
-  if (videos.includes(file.type)) return file.size > 25 * 1024 * 1024 ? 'Video en fazla 25 MB olabilir.' : '';
+  if (videos.includes(file.type)) return file.size > videoBytes ? 'Video en fazla ' + videoBytes / 1024 ** 2 + ' MB olabilir.' : '';
   return 'PNG, JPEG, WebP, MP4 veya WebM seçin.';
 }
 
@@ -25,7 +25,7 @@ export function PosDisplaysPage() {
 function Displays({ branchId, businessId, dirty }: BranchProps) {
   const [archive, setArchive] = useState(false);
   const q = useRead<{ displays: Terminal[]; sources: Terminal[]; design?: DisplayDesign; hasLogo: boolean; logoUpdatedAt?: string | null }>('customer-displays?businessId=' + businessId);
-  const slides = useRead<{ slides: SavedSlide[] }>('slides?businessId=' + businessId + '&archived=' + archive);
+  const slides = useRead<{ slides: SavedSlide[]; limits?: { videoBytes: number } }>('slides?businessId=' + businessId + '&archived=' + archive);
   const menu = usePosMenu(businessId);
   const save = useSave();
   const [title, name] = useState('');
@@ -38,7 +38,8 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
   const [designDirty, setDesignDirty] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  const mediaError = file ? fileError(file) : '';
+  const videoBytes = slides.data?.limits?.videoBytes ?? 25 * 1024 ** 2;
+  const mediaError = file ? fileError(file, videoBytes) : '';
   const error = mediaError || (!Number.isInteger(durationSec) || durationSec < 1 || durationSec > 300
     ? 'Süre 1 ile 300 saniye arasında tam sayı olmalı.'
     : from && to && new Date(from) >= new Date(to) ? 'Bitiş, başlangıçtan sonra olmalı.' : '');
@@ -93,7 +94,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
         </Row>
         <Row>
           <Pick label="Ürün kartı" value={menuItemId} empty="Dosya yükle" options={names([...products.values()])} onChange={id => { upload(undefined); pick(id); }} />
-          {!menuItemId && <label style={{ maxWidth: '100%' }}>Görsel (2 MB) veya video (25 MB) <input ref={input} style={{ maxWidth: '100%' }} type="file" accept={[...images, ...videos].join(',')} onChange={e => upload(e.target.files?.[0])} /></label>}
+          {!menuItemId && <label style={{ maxWidth: '100%' }}>Görsel (2 MB) veya video ({videoBytes / 1024 ** 2} MB) <input ref={input} style={{ maxWidth: '100%' }} type="file" accept={[...images, ...videos].join(',')} onChange={e => upload(e.target.files?.[0])} /></label>}
           {file && <Button disabled={save.busy} onClick={() => { upload(undefined); if (input.current) input.current.value = ''; }}>Dosyayı kaldır</Button>}
           {error && <Alert severity="error">{error}</Alert>}
           {!menuItemId && !file && <Alert severity="info">Slayt için dosya veya ürün kartı seçin.</Alert>}

@@ -169,7 +169,8 @@ function Gate({ children }: { children: ReactNode }) {
     return (
       <Shell title="Yönetici paneli">
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Bu alan yalnızca platform yöneticileri içindir.
+          <strong>Bu alan yalnızca platform yöneticileri içindir.</strong>
+          <div>İşletme sahibi hesabı otomatik olarak firma yönetimine erişemez. Firma yöneticinizden Ekip sayfasında bu e-posta adresine görev tanımlamasını isteyin. İlk yönetici sunucudan tanımlanır.</div>
         </Alert>
         <Button component={RouterLink} to="/">
           Ana sayfaya dön

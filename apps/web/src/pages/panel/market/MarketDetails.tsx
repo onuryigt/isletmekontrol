@@ -94,7 +94,8 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
     : request === 'rollback' ? 'Kurulum kaydı ' + record?.previousVersion + ' sürümüne döner. Önceki sürüm kaydı temizlenir.'
     : 'Kurulum kaydında ' + pending?.version + ' sürümü kullanılacak. Sağlayıcı anahtarları ve bağlantı ayarları değişmez.';
   const purchase = missing ?? item.key;
-  const canBuy = owner && catalog.purchasePath === '/panel/abonelik' &&
+  const closed = item.open === false || keys.some(k => module(k)?.open === false && !module(k)?.entitled);
+  const canBuy = !closed && owner && catalog.purchasePath === '/panel/abonelik' &&
     (missing || (!integration && item.basis === 'TRIAL'));
   const showSetup = actionPath && permission && item.enabled && !restricted && (!integration || !!branch);
   return <Dialog open fullWidth maxWidth="sm" onClose={() => { if (!update.isPending && !pending) close(); }}>
@@ -130,7 +131,8 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
           </Box>
         </Box>}
         {!supports && <Alert severity="warning">Bu entegrasyonun canlı bağlantısı doğrulanmadı. Market kurulumu kapalı.</Alert>}
-        {missing && !owner && <Alert severity="info">Gerekli modülü hesap sahibi aboneliğe ekleyebilir.</Alert>}
+        {closed && !record && <Alert severity="info">{integration ? 'Yeni kurulumlara kapalı.' : 'Yeni satışlara kapalı.'}</Alert>}
+        {!closed && missing && !owner && <Alert severity="info">Gerekli modülü hesap sahibi aboneliğe ekleyebilir.</Alert>}
         {canBuy && <Box>
           <Button component={Link} variant="contained" to={'/panel/abonelik?modul=' + encodeURIComponent(purchase)}>
             {integration ? (module(purchase)?.label ?? purchase) + ' modülünü aboneliğe ekle' : 'Aboneliğe ekle'}
@@ -170,7 +172,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
                 {supports && latest && command('upgrade')}
                 {supports && record.previousVersion && newer(record.version, record.previousVersion) && command('rollback')}
                 {record.enabled ? command('pause') : supports && command('resume')}
-              </> : supports && command('install')}
+              </> : supports && !closed && command('install')}
             </Stack>}
           </Stack>}
         </>}

@@ -12,6 +12,7 @@
  * ret nedeniyle yazılır; gövde saklanmaz. Günlük sayaçlar ayrı tabloda
  * süresiz tutulur, satır ayrıntısı 90 gün.
  */
+import { operatingSettings } from '../platform/operating-settings';
 import {
   CallHandler,
   CanActivate,
@@ -48,7 +49,10 @@ export function newDataApiKey(posRead = false): string {
 }
 
 /** Dakikada en çok istek (anahtar başına). `API_RATE_LIMIT_PER_MIN=0` sınırı kapatır. */
-export function apiRateLimitPerMinute(env: NodeJS.ProcessEnv = process.env): number {
+export function apiRateLimitPerMinute(env?: NodeJS.ProcessEnv): number {
+  const value = operatingSettings()?.apiPerMinute;
+  if (env === undefined && value !== undefined) return value;
+  env ??= process.env;
   const n = Number(env.API_RATE_LIMIT_PER_MIN ?? 120);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 120;
 }

@@ -35,12 +35,27 @@ export class CheckoutDto {
   couponCode?: string;
 }
 
-export class ChangeModulesDto {
+export class TariffRevision {
+  /** Optional for older clients. New clients always cap the charge including tax. */
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt() @Min(0) @Max(2147483647)
+  maximumChargeKurus?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER)
+  subscriptionRevision?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt() @Min(0) @Max(2147483647)
+  marketRevision?: number;
+}
+
+export class ChangeModulesDto extends TariffRevision {
   /** Abonelikte olması istenen modüllerin TAMAMI (eklenenler hemen, çıkarılanlar yenilemede). */
   @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) modules: string[];
 }
 
-export class ChangeBranchesDto {
+export class ChangeBranchesDto extends TariffRevision {
   @IsInt() @Min(1) @Max(10_000) branches: number;
 }
 

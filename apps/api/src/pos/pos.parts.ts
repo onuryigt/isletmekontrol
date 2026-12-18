@@ -107,3 +107,8 @@ import { LoyaltyJoinController } from './loyalty-join.controller';
 
 import { CallerAdminController, CallerController } from './delivery/caller.controller';
 (POS_CONTROLLERS as unknown[]).push(CallerAdminController, CallerController);
+
+import { Diagnostics, DiagnosticCodes } from '../observability/diagnostics';
+import { DiagnosticsController } from '../platform/diagnostics.controller';
+(POS_CONTROLLERS as unknown[]).push(DiagnosticsController);
+(POS_PROVIDERS as unknown[]).push(Diagnostics, { provide: APP_INTERCEPTOR, useClass: DiagnosticCodes });

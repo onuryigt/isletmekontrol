@@ -1,9 +1,13 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { operatingSettings } from '../platform/operating-settings';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { sendStoredFile, singleFileUpload, SUPPORT_FILE_MAX_BYTES } from '../account/account-files';
-import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
+import { RateLimit } from '../common/rate-limit';
+import { IssueSupportCodeDto } from '../platform/dto';
+import { PlatformViewService } from '../platform/view.service';
+import { AllowWhenReadOnly, CurrentAccess, OwnerOnly, Public, RequirePermission, RequireVerifiedEmail } from '../common/decorators';
 import { CurrentPlatformAdmin, PlatformActor, PlatformOnly } from '../platform/decorators';
 import { PlatformSupportService } from './platform-support.service';
 import { CreateTicketDto, InboundEmailDto, PlatformTicketQueryDto, PlatformTicketStatusDto, TicketListQueryDto, TicketMessageDto } from './support.dto';
@@ -14,7 +18,40 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 /** Destek talepleri: hesap tarafı (54. aşama). */
 @Controller('support')
 export class SupportController {
-  constructor(private readonly service: SupportService) {}
+  constructor(private readonly service: SupportService, private readonly views: PlatformViewService) {}
+
+  @OwnerOnly()
+  @Get('access')
+  @Header('Cache-Control', 'no-store')
+  accessStatus(@CurrentAccess() access: Access) {
+    return this.views.status(access);
+  }
+
+  @OwnerOnly()
+  @RequireVerifiedEmail()
+  @AllowWhenReadOnly()
+  @RateLimit({ name: 'issue-support-code', limit: 10, windowSec: 300, by: ['user'] })
+  @Post('access')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  issueCode(@CurrentAccess() access: Access, @Body() dto: IssueSupportCodeDto) {
+    return this.views.issue(access, dto.minutes);
+  }
+
+  @OwnerOnly()
+  @AllowWhenReadOnly()
+  @Post('access/revoke')
+  @HttpCode(200)
+  revokeAccess(@CurrentAccess() access: Access) {
+    return this.views.revoke(access);
+  }
+
+  @RequirePermission('SUPPORT_CREATE')
+  @Get('limits')
+  @Header('Cache-Control', 'no-store')
+  limits() {
+    return { supportFileMb: operatingSettings()?.supportFileMb ?? 10 };
+  }
 
   @RequirePermission('SUPPORT_CREATE')
   @Get('tickets')
@@ -64,6 +101,7 @@ export class SupportController {
   /** E-postayla gelen yanıt (sağlayıcıdan bağımsız). Varsayılan kapalı: 404. */
   @Public()
   @HttpCode(200)
+  @RateLimit({ name: 'support-inbound-mail', limit: 180, windowSec: 60, by: ['ip'] })
   @Post('inbound-email')
   inbound(@Headers('x-support-inbound-secret') secret: string | undefined, @Body() dto: InboundEmailDto) {
     return this.service.inbound(secret, dto);
@@ -74,6 +112,13 @@ export class SupportController {
 @Controller('platform/support')
 export class PlatformSupportController {
   constructor(private readonly service: PlatformSupportService) {}
+
+  @PlatformOnly('SUPPORT')
+  @Get('limits')
+  @Header('Cache-Control', 'no-store')
+  limits() {
+    return { supportFileMb: operatingSettings()?.supportFileMb ?? 10 };
+  }
 
   @PlatformOnly('SUPPORT')
   @Get('tickets')

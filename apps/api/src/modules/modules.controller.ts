@@ -1,3 +1,4 @@
+import { marketTariff } from '../billing/market-tariff';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { marketCatalog } from './market';
@@ -34,8 +35,10 @@ export class ModulesController {
   @Header('Cache-Control', 'no-store')
   @RequirePermission('ACCOUNT_MANAGE')
   market(@CurrentAccess() access: Access) {
-    return this.db.run(access, async (tx) =>
-      marketCatalog(await loadModuleState(tx, access.accountId), this.pricing, access.isOwner));
+    return this.db.run(access, async tx => {
+      const { pricing, closed } = await marketTariff(tx, this.pricing);
+      return marketCatalog(await loadModuleState(tx, access.accountId), pricing, access.isOwner, closed);
+    });
   }
 
   @Post('branch-batches/preview')

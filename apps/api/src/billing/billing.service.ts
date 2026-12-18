@@ -19,8 +19,10 @@ import { appUrl } from '../mail/mail';
 import { claimTrial, denyTrial, normalizeTaxId } from '../trial/trial';
 import { accessEndsAt, effectiveAccountState } from './account-state';
 import { BILLING_PRICING, branchLimitOf, countActiveBranches } from './branch-limit';
+import { assertCurrentTariff, assertOnSale, marketTariff, purchaseTariff } from './market-tariff';
+import { billingDefaults } from './market-billing';
 import { applyCoupon } from './coupons';
-import { BillingProfileDto, CheckoutDto } from './dto';
+import { BillingProfileDto, CheckoutDto, type TariffRevision } from './dto';
 import { BillingNoticeService, paymentDescription } from './billing-notice.service';
 import { INVOICE_ISSUER, InvoiceIssuer } from './invoice-issuer';
 import {
@@ -62,6 +64,13 @@ function storedModules(keys: readonly string[]): ModuleKey[] {
 /** Yenilemede geçerli olacak modüller. */
 function renewalModules(sub: { modules: string[]; nextModules: string[]; nextModulesSet: boolean }): ModuleKey[] {
   return storedModules(sub.nextModulesSet ? sub.nextModules : sub.modules);
+}
+
+function assertConsent(consent: TariffRevision, subscription: {updatedAt: Date}, total = 0) {
+  if ((consent.subscriptionRevision !== undefined && consent.subscriptionRevision !== subscription.updatedAt.getTime())
+    || (consent.maximumChargeKurus !== undefined && total > consent.maximumChargeKurus)) {
+    throw new ConflictException('Abonelik veya dönem farkı değişti. Yeni tutarı kontrol edip yeniden onaylayın.');
+  }
 }
 
 function moduleNames(keys: readonly string[]): string {
@@ -110,9 +119,10 @@ export class BillingService {
   ) {}
 
   /** Herkese açık fiyat bilgisi (fiyat sayfası ve abonelik ekranı). */
-  plans() {
-    const c = this.pricing;
+  async plans() {
+    const { pricing: c, revision, closed } = await this.db.run({}, tx => marketTariff(tx, this.pricing));
     return {
+      marketRevision: revision,
       currency: c.currency,
       vatPercent: c.vatPercent,
       trialDays: c.trialDays,
@@ -134,20 +144,30 @@ export class BillingService {
         description: m.description,
         requires: [...m.requires],
         monthlyPerBranchKurus: c.modulePricesKurus[m.key],
+        open: !closed.includes(m.key),
       })),
     };
   }
 
-  quote(branches: number, period: BillingPeriodKey, modules: readonly string[] = []) {
+  async quote(branches: number, period: BillingPeriodKey, modules: readonly string[] = []) {
     this.assertBranchRange(branches);
-    return quote(this.pricing, branches, period, this.assertModules(modules));
+    const selected = this.assertModules(modules);
+    const { pricing, revision } = await this.db.run({}, tx => marketTariff(tx, this.pricing));
+    // Also used to preview an existing subscription with grandfathered items.
+    return { ...quote(pricing, branches, period, selected), marketRevision: revision, yearlyFreeMonths: pricing.yearlyFreeMonths };
   }
 
   async discountQuote(access: Access, dto: CheckoutDto) {
-    const q = this.quote(dto.branches, dto.period, dto.modules);
+    this.assertBranchRange(dto.branches);
+    const modules = this.assertModules(dto.modules ?? []);
     if (!dto.couponCode) throw new BadRequestException('İndirim kodu gerekli.');
     const code = dto.couponCode.toUpperCase();
-    return this.db.run(access, tx => applyCoupon(tx, access.accountId, code, q, this.pricing));
+    return this.db.run(access, async tx => {
+      const tariff = await marketTariff(tx, this.pricing);
+      assertOnSale(tariff, modules);
+      const q = quote(tariff.pricing, dto.branches, dto.period, modules);
+      return applyCoupon(tx, access.accountId, code, q, tariff.pricing);
+    });
   }
 
   private assertModules(modules: readonly string[]): ModuleKey[] {
@@ -180,7 +200,7 @@ export class BillingService {
       if (subscription && !subscription.cancelAtPeriodEnd) {
         try {
           renewal = quote(
-            this.pricing,
+            (await marketTariff(tx, this.pricing)).pricing,
             Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, activeBranches, 1),
             subscription.nextPeriod ?? subscription.period,
             renewalModules(subscription),
@@ -193,6 +213,7 @@ export class BillingService {
         }
       }
       return {
+        checkoutOpen: (await billingDefaults(tx)).checkoutOpen,
         account: { ...account, status: state.status, reason: state.reason ?? null, storedStatus: account.status },
         trialDaysLeft:
           account.status === 'TRIAL' && account.trialEndsAt
@@ -312,6 +333,7 @@ export class BillingService {
       // A timeout is not proof of rejection, with or without a coupon.
       const pending = await pendingPayment(tx, now);
       if (pending) return { pending } as const;
+      if (!(await billingDefaults(tx)).checkoutOpen) throw new ConflictException('Yeni abonelik alımı geçici olarak kapalı.');
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
       const active = await countActiveBranches(tx);
@@ -323,11 +345,13 @@ export class BillingService {
           ? account.trialEndsAt
           : now;
       const end = addPeriod(start, period);
-      const original = quote(this.pricing, branches, period, modules);
+      const tariff = await purchaseTariff(tx, this.pricing);
+      assertOnSale(tariff, modules);
+      const original = quote(tariff.pricing, branches, period, modules);
       const code = couponCode?.toUpperCase();
-      const q = code ? await applyCoupon(tx, access.accountId, code, original, this.pricing)
+      const q = code ? await applyCoupon(tx, access.accountId, code, original, tariff.pricing)
         : { ...original, discountKurus: 0 };
-      if ((code || expectedTotalKurus !== undefined) && expectedTotalKurus !== q.totalKurus) {
+      if ((code || tariff.revision > 0 || expectedTotalKurus !== undefined) && expectedTotalKurus !== q.totalKurus) {
         throw new ConflictException('Ödeme tutarı değişti. Tutarı yeniden kontrol edin.');
       }
       const previous = await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { paymentMethodRef: true } });
@@ -777,31 +801,56 @@ export class BillingService {
     throw paymentRequired(last?.failureReason ?? 'Ödeme alınamadı.', { code: 'PAYMENT_FAILED' });
   }
 
+  /** A non-binding upper limit. Reprice under the account lock before charging.
+   * Modules being removed remain active until renewal and cannot reduce today's charge. */
+  async previewUpgrade(access: Access, selection: number | readonly string[], revision?: number, now = new Date()) {
+    if (typeof selection === 'number') this.assertBranchRange(selection);
+    return this.db.run(access, async tx => {
+      const { subscription: s } = await this.requirePaid(tx, access.accountId, now);
+      const tariff = await marketTariff(tx, this.pricing);
+      assertCurrentTariff(tariff, revision);
+      const current = storedModules(s.modules);
+      const added = typeof selection === 'number' ? [] : this.assertModules(selection).filter(k => !current.includes(k));
+      assertOnSale(tariff, added);
+      const net = upgradeNetKurus(tariff.pricing, {
+        fromBranches: s.branchLimit, toBranches: typeof selection === 'number' ? Math.max(s.branchLimit, selection) : s.branchLimit,
+        fromModules: current, toModules: [...current, ...added], period: s.period,
+        periodStart: s.currentPeriodStart, periodEnd: s.currentPeriodEnd, now,
+      });
+      return { marketRevision: tariff.revision, subscriptionRevision: s.updatedAt.getTime(),
+        maximumChargeKurus: net + vatOf(tariff.pricing, net) };
+    });
+  }
+
   /**
    * Şube sayısını değiştirir. Artırma hemen geçerli olur, dönemin kalanı
    * için fark kayıtlı ödeme yönteminden çekilir. Azaltma bir sonraki
    * yenilemede geçerli olur.
    */
-  async changeBranches(access: Access, branches: number, now = new Date()) {
+  async changeBranches(access: Access, branches: number, now = new Date(), marketRevision?: number, consent: TariffRevision = {}) {
     this.assertBranchRange(branches);
     const prep = await this.db.run(access, async (tx) => {
       await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      assertConsent(consent, subscription);
       if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const active = await countActiveBranches(tx);
       if (branches < active) {
         throw new BadRequestException(`Hesapta ${active} etkin şube var. Azaltmadan önce fazla şubeleri arşivleyin.`);
       }
       if (branches <= subscription.branchLimit) {
+        quote((await purchaseTariff(tx, this.pricing)).pricing, branches, subscription.nextPeriod ?? subscription.period, renewalModules(subscription));
         const next = branches === subscription.branchLimit ? null : branches;
         await tx.subscription.update({ where: { accountId: access.accountId }, data: { nextBranchLimit: next } });
         return { done: true as const, scheduled: next !== null };
       }
       const current = storedModules(subscription.modules);
+      const tariff = await purchaseTariff(tx, this.pricing);
+      assertCurrentTariff(tariff, marketRevision);
       if (subscription.nextPeriod || subscription.nextModulesSet) {
-        quote(this.pricing, branches, subscription.nextPeriod ?? subscription.period, renewalModules(subscription));
+        quote(tariff.pricing, branches, subscription.nextPeriod ?? subscription.period, renewalModules(subscription));
       }
-      const net = upgradeNetKurus(this.pricing, {
+      const net = upgradeNetKurus(tariff.pricing, {
         fromBranches: subscription.branchLimit,
         toBranches: branches,
         fromModules: current,
@@ -811,6 +860,7 @@ export class BillingService {
         periodEnd: subscription.currentPeriodEnd,
         now,
       });
+      assertConsent(consent, subscription, net + vatOf(tariff.pricing, net));
       if (net === 0) {
         await tx.subscription.update({ where: { accountId: access.accountId }, data: { branchLimit: branches, nextBranchLimit: null } });
         return { done: true as const, scheduled: false };
@@ -818,7 +868,7 @@ export class BillingService {
       if (!subscription.paymentMethodRef) throw new BadRequestException('Kayıtlı ödeme yöntemi yok.');
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
-      const tax = vatOf(this.pricing, net);
+      const tax = vatOf(tariff.pricing, net);
       const id = randomUUID();
       await tx.payment.create({
         data: {
@@ -883,11 +933,12 @@ export class BillingService {
    * Ekleme ve çıkarma birlikte istenirse önce ekleme yapılır, çıkarma
    * yenilemeye planlanır.
    */
-  async changeModules(access: Access, moduleKeys: readonly string[], now = new Date()) {
+  async changeModules(access: Access, moduleKeys: readonly string[], now = new Date(), marketRevision?: number, consent: TariffRevision = {}) {
     const target = this.assertModules(moduleKeys);
     const prep = await this.db.run(access, async (tx) => {
       await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
+      assertConsent(consent, subscription);
       const current = storedModules(subscription.modules);
       const added = target.filter((m) => !current.includes(m));
       const removed = current.filter((m) => !target.includes(m));
@@ -898,14 +949,19 @@ export class BillingService {
         nextModulesSet: removed.length > 0,
       };
       if (!added.length) {
+        const count = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
+        quote((await purchaseTariff(tx, this.pricing)).pricing, count, subscription.nextPeriod ?? subscription.period, target);
         await tx.subscription.update({ where: { accountId: access.accountId }, data: schedule });
         return { done: true as const, scheduled: removed.length > 0, removed, added };
       }
+      const tariff = await purchaseTariff(tx, this.pricing);
+      assertCurrentTariff(tariff, marketRevision);
+      assertOnSale(tariff, added);
       if (subscription.nextPeriod) {
         const nextBranches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
-        quote(this.pricing, nextBranches, subscription.nextPeriod, target);
+        quote(tariff.pricing, nextBranches, subscription.nextPeriod, target);
       }
-      const net = upgradeNetKurus(this.pricing, {
+      const net = upgradeNetKurus(tariff.pricing, {
         fromBranches: subscription.branchLimit,
         toBranches: subscription.branchLimit,
         fromModules: current,
@@ -915,6 +971,7 @@ export class BillingService {
         periodEnd: subscription.currentPeriodEnd,
         now,
       });
+      assertConsent(consent, subscription, net + vatOf(tariff.pricing, net));
       if (net === 0) {
         await tx.subscription.update({ where: { accountId: access.accountId }, data: { modules: nowModules, ...schedule } });
         await switchOnModules(tx, access.accountId, added, access.userId);
@@ -924,7 +981,7 @@ export class BillingService {
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
       if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
-      const tax = vatOf(this.pricing, net);
+      const tax = vatOf(tariff.pricing, net);
       const id = randomUUID();
       await tx.payment.create({
         data: {
@@ -994,10 +1051,8 @@ export class BillingService {
       await lockAccount(tx, access.accountId);
       const { subscription } = await this.requirePaid(tx, access.accountId, now);
       const nextPeriod = period === subscription.period ? null : period;
-      if (nextPeriod) {
-        const nextBranches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
-        quote(this.pricing, nextBranches, nextPeriod, renewalModules(subscription));
-      }
+      const nextBranches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
+      quote((await purchaseTariff(tx, this.pricing)).pricing, nextBranches, nextPeriod ?? subscription.period, renewalModules(subscription));
       await tx.subscription.update({ where: { accountId: access.accountId }, data: { nextPeriod } });
       return { status: nextPeriod ? ('SCHEDULED' as const) : ('UPDATED' as const) };
     });
@@ -1030,6 +1085,8 @@ export class BillingService {
       if (subscription.currentPeriodEnd.getTime() <= now.getTime()) {
         throw new ConflictException('Dönem bitti; yeniden abone olun.');
       }
+      const count = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
+      quote((await purchaseTariff(tx, this.pricing)).pricing, count, subscription.nextPeriod ?? subscription.period, renewalModules(subscription));
       await tx.subscription.update({
         where: { accountId: access.accountId },
         data: { cancelAtPeriodEnd: false, canceledAt: null, status: 'ACTIVE' },
@@ -1087,7 +1144,7 @@ export class BillingService {
       const branches = Math.max(sub.nextBranchLimit ?? sub.branchLimit, active, 1);
       const period = sub.nextPeriod ?? sub.period;
       const modules = renewalModules(sub);
-      const q = quote(this.pricing, branches, period, modules);
+      const q = quote((await purchaseTariff(tx, this.pricing)).pricing, branches, period, modules);
       const start = sub.currentPeriodEnd;
       const end = addPeriod(start, period);
       const id = randomUUID();

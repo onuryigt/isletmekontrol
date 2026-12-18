@@ -154,7 +154,10 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
   const me = useQuery({
     queryKey: ['me', token],
-    queryFn: () => api.get<{ user: User; accounts: AccountSummary[] }>('/me', { account: false }),
+    // Salt okunur destek oturumu müşteri tarafından geri çekildiğinde paneli kapat.
+    refetchInterval: view ? 15_000 : false,
+    refetchOnWindowFocus: view ? 'always' : false,
+    queryFn: () => api.get<{ user: User; accounts: AccountSummary[] }>('/me', { account: !!view }),
     enabled: !!token,
     staleTime: 60_000,
   });

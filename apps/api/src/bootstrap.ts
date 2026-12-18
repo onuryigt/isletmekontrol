@@ -1,3 +1,4 @@
+import { Diagnostics } from './observability/diagnostics';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
@@ -39,6 +40,8 @@ export function configureApp(app: INestApplication) {
       next,
     );
   });
+  const diagnostics = app.get(Diagnostics);
+  app.use(diagnostics.middleware.bind(diagnostics));
   if (accessLogEnabled()) app.use(accessLogMiddleware());
   // Web arayüzü başka bir adresten sunuluyorsa izin verilen adresler
   // virgülle verilir. Aynı alan adı altında (ters vekil) gerekmez.
@@ -47,7 +50,7 @@ export function configureApp(app: INestApplication) {
     .map((o) => o.trim())
     .filter(Boolean);
   if (origins.length) {
-    app.enableCors({ origin: origins, allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Menu-Token'] });
+    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Menu-Token'] });
   }
   return app;
 }
