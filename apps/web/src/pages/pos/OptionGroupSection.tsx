@@ -56,6 +56,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
         bgcolor: missing ? ds.warnSoft : ds.surface,
         p: 1.5,
         scrollMarginTop: 16,
+        containerType: 'inline-size',
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0.25, mb: 1 }}>
@@ -101,7 +102,16 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
         sx={{
           display: 'grid',
           gap: 1,
-          gridTemplateColumns: portion ? `repeat(${Math.min(group.options.length, 4)}, minmax(0, 1fr))` : 'repeat(auto-fill, minmax(150px, 1fr))',
+          gridTemplateColumns: portion
+            ? `repeat(${Math.max(1, Math.min(group.options.length, 4))}, minmax(0, 1fr))`
+            : 'repeat(auto-fill, minmax(min(150px, 100%), 1fr))',
+          // Boy seçici dar bir diyalog veya set menü içinde de açılabilir.
+          ...(portion && {
+            '@container (max-width: 519px)': {
+              gridTemplateColumns: group.options.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+            },
+            '@container (max-width: 227px)': { gridTemplateColumns: '1fr' },
+          }),
         }}
       >
         {group.options.map((o, i) => {
@@ -124,6 +134,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                 onClick={() => (blocked ? undefined : onToggle(o.id))}
                 sx={{
                   position: 'relative',
+                  flex: 1,
                   minHeight: portion ? 64 : 56,
                   px: 1.5,
                   py: 1,
@@ -141,7 +152,9 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                   ...ring,
                 }}
               >
-                <Box component="span" sx={{ fontWeight: on ? 700 : 600, fontSize: portion ? 17 : 15, lineHeight: 1.2, pr: active && i < 9 ? 2.5 : 0 }}>
+                <Box component="span" sx={{ fontWeight: on ? 700 : 600, fontSize: portion ? 17 : 15, lineHeight: 1.2,
+                  maxWidth: '100%', overflowWrap: 'anywhere', pr: active && i < 9 ? 2.5 : 0,
+                  '@media (pointer: coarse)': { pr: 0 } }}>
                   {repeat && qty > 1 ? `${qty}× ` : ''}
                   {o.name}
                 </Box>
@@ -156,7 +169,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                     </Box>
                   )
                 )}
-                {active && i < 9 && <Kbd sx={{ position: 'absolute', top: 6, right: 6 }}>{i + 1}</Kbd>}
+                {active && i < 9 && <Kbd sx={{ position: 'absolute', top: 6, right: 6, '@media (pointer: coarse)': { display: 'none' } }}>{i + 1}</Kbd>}
               </ButtonBase>
               {repeat && on && (
                 <Box sx={{ alignSelf: 'flex-start' }}>
