@@ -38,25 +38,44 @@ export function trialLine(p: Plans | undefined): string {
 }
 
 /** Herkese açık ana sayfa. Oturumu olmayan ziyaretçi "/" adresinde bunu görür. */
-export function LandingPage() {
+export const sitePages = {
+  '/urunler': 'Tüm ürünler',
+  '/ozellikler': 'Tüm özellikler',
+  '/entegrasyonlar': 'Entegrasyonlar',
+  '/ornek-kasa': 'Örnek kasa',
+  '/mobil-pos': 'Mobil POS',
+  '/yapay-zeka': 'Yapay zekâ ile kurulum',
+  '/ekranlar': 'İşletme ekranları',
+  '/kimler-icin': 'İşletme türleri',
+  '/sss': 'Sıkça sorulan sorular',
+} as const;
+
+type SitePath = keyof typeof sitePages;
+export const sitePaths = Object.keys(sitePages) as SitePath[];
+
+export function LandingPage({ page }: { page?: SitePath }) {
   const plans = usePlans();
   const p = plans.data;
-  usePageMeta({ title: `${BRAND}: işletme ve şube yönetimi`, description: LANDING_DESCRIPTION, path: '/' });
+  usePageMeta({
+    title: page ? sitePages[page] : `${BRAND}: işletme ve şube yönetimi`,
+    description: LANDING_DESCRIPTION, path: page ?? '/',
+  });
 
-  return (
-    <SiteLayout>
-      <StorefrontHero trial={trialLine(p)} />
+  const sections = {
+    '/urunler': <ProductDirectory />,
+    '/ozellikler': <ProductDirectory />,
+    '/entegrasyonlar': <IntegrationGallery />,
+    '/mobil-pos': <MobileShowcase />,
+    '/yapay-zeka': <AiStory />,
+    '/ekranlar': <DisplayShowcase />,
+    '/ornek-kasa': (
       <Section id="kasa" title="Bir masayı siz yönetin." subtitle="Menüden ürün seçin, adisyondan çıkarın veya hesabı bölün. Bu örnek kasada gerçek sipariş ve ödeme oluşmaz.">
         <Box sx={{ maxWidth: 920, mx: 'auto' }}>
           <RegisterSample />
         </Box>
       </Section>
-      <MobileShowcase />
-      <AiStory />
-      <DisplayShowcase />
-      <ProductDirectory />
-      <IntegrationGallery />
-
+    ),
+    '/kimler-icin': (
       <Box component="section" aria-labelledby="sektorler" id="kimler-icin" sx={{ py: { xs: 5, md: 10 }, bgcolor: 'background.default' }}>
         <Container maxWidth="lg" sx={{ display: 'grid', gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 4, md: 9 }, alignItems: 'center' }}>
           <Box component="img" loading="lazy" src="/servis.webp" alt="Kafede kahve servisi"
@@ -79,6 +98,37 @@ export function LandingPage() {
           </Box>
         </Container>
       </Box>
+    ),
+    '/sss': (
+      <Section id="sss" title="Sıkça sorulanlar">
+        <Faq items={faq(p)} />
+      </Section>
+    ),
+  };
+
+  if (page) return (
+    <SiteLayout>
+      <Container maxWidth="lg" sx={{ py: 2 }}>
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Button component={RouterLink} to="/">Ana sayfa</Button>
+          <Typography aria-hidden color="text.secondary">/</Typography>
+          <Typography component="h1" fontWeight={650}>{sitePages[page]}</Typography>
+        </Stack>
+      </Container>
+      {sections[page]}
+    </SiteLayout>
+  );
+
+  return (
+    <SiteLayout>
+      <StorefrontHero trial={trialLine(p)} />
+      {sections['/ornek-kasa']}
+      {sections['/mobil-pos']}
+      {sections['/yapay-zeka']}
+      {sections['/ekranlar']}
+      {sections['/urunler']}
+      {sections['/entegrasyonlar']}
+      {sections['/kimler-icin']}
 
       <Section id="nasil-baslanir" title="Üç adımda başlayın">
         <Grid container spacing={3}>
@@ -106,9 +156,7 @@ export function LandingPage() {
         <PriceTeaser p={p} />
       </Section>
 
-      <Section id="sss" title="Sıkça sorulanlar">
-        <Faq items={faq(p)} />
-      </Section>
+      {sections['/sss']}
 
       <Container maxWidth="md" sx={{ mb: 6 }}>
         <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: '32px', bgcolor: brandColors.graphite, color: 'white' }}>

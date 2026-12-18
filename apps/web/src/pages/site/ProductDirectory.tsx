@@ -163,15 +163,16 @@ function normalize(value: string) {
 }
 
 export function ProductDirectory() {
-  const { hash, key } = useLocation();
-  const [category, setCategory] = useState(hash === '#ozellikler' ? all : featured);
+  const { pathname, hash, key } = useLocation();
+  const showAll = pathname === '/ozellikler' || hash === '#ozellikler';
+  const [category, setCategory] = useState(showAll ? all : featured);
   const [query, setQuery] = useState('');
   useEffect(() => {
-    if (hash === '#ozellikler' || hash === '#urunler') {
-      setCategory(hash === '#ozellikler' ? all : featured);
+    if (showAll || hash === '#urunler' || pathname === '/urunler') {
+      setCategory(showAll ? all : featured);
       setQuery('');
     }
-  }, [hash, key]);
+  }, [hash, key, pathname, showAll]);
 
   const terms = normalize(query.trim()).split(/\s+/);
   const results = categories.flatMap(({ name, icon, items }) => {
@@ -184,8 +185,8 @@ export function ProductDirectory() {
   });
 
   return (
-    <Box component="section" id="urunler" aria-labelledby="urunler-baslik" sx={{ scrollMarginTop: 72 }}>
-      <Container id="ozellikler" maxWidth="lg" sx={{ py: { xs: 6, md: 10 }, scrollMarginTop: 72 }}>
+    <Box component="section" id="urunler" aria-labelledby="urunler-baslik" sx={{ scrollMarginTop: 108 }}>
+      <Container id="ozellikler" maxWidth="lg" sx={{ py: { xs: 6, md: 10 }, scrollMarginTop: 108 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" gap={3} alignItems={{ md: 'end' }}>
           <Box>
             <Typography variant="h2" id="urunler-baslik" sx={{ fontSize: { xs: 36, md: 52 }, letterSpacing: '-.04em' }}>
@@ -250,7 +251,7 @@ export function ProductDirectory() {
         </Box>
         <Stack direction={{ xs: 'column', sm: 'row' }} alignItems="center" justifyContent="center" gap={1} sx={{ mt: 3 }}>
           <Typography color="text.secondary" textAlign="center">Bazı özellikler ek modüllerle açılır.</Typography>
-          <Button component={RouterLink} to="/fiyatlar#moduller" endIcon={<ArrowIcon />}>
+          <Button component={RouterLink} to="/ek-moduller" endIcon={<ArrowIcon />}>
             Modül fiyatlarını inceleyin
           </Button>
         </Stack>

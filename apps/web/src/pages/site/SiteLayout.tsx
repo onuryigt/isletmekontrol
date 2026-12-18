@@ -23,20 +23,20 @@ import { Logo } from '../auth/AuthShell';
 import { PRIVACY_NOTICE, TERMS } from '../legal/texts';
 
 const PRODUCTS = [
-  { label: 'Tüm ürünler', to: '/#urunler', icon: StorefrontOutlined, detail: 'İşletmeniz için araçları keşfedin.' },
-  { label: 'Kasa', to: '/#kasa', icon: PointOfSaleOutlined, detail: 'Örnek bir adisyon oluşturun.' },
-  { label: 'Mobil POS', to: '/#mobil', icon: PhoneIphoneOutlined, detail: 'Masadan sipariş alın.' },
-  { label: 'Yapay zekâ', to: '/#yapay-zeka', icon: AutoAwesomeOutlined, detail: 'Örnek menüyü tarayın.' },
-  { label: 'İşletme ekranları', to: '/#ekranlar', icon: TvOutlined, detail: 'Mutfak, müşteri ve sıra ekranları.' },
-  { label: 'Ek modüller', to: '/fiyatlar#moduller', icon: ExtensionOutlined, detail: 'Modül ücretlerini karşılaştırın.' },
-  { label: 'Entegrasyonlar', to: '/#entegrasyonlar', icon: HubOutlined, detail: 'Kasa bağlantılarını inceleyin.' },
-  { label: 'Tüm özellikler', to: '/#ozellikler', icon: AppsRounded, detail: 'Yönetim araçlarını tanıyın.' },
+  { label: 'Tüm ürünler', to: '/urunler', icon: StorefrontOutlined, detail: 'İşletmeniz için araçları keşfedin.' },
+  { label: 'Kasa', to: '/ornek-kasa', icon: PointOfSaleOutlined, detail: 'Örnek bir adisyon oluşturun.' },
+  { label: 'Mobil POS', to: '/mobil-pos', icon: PhoneIphoneOutlined, detail: 'Masadan sipariş alın.' },
+  { label: 'Yapay zekâ', to: '/yapay-zeka', icon: AutoAwesomeOutlined, detail: 'Örnek menüyü tarayın.' },
+  { label: 'İşletme ekranları', to: '/ekranlar', icon: TvOutlined, detail: 'Mutfak, müşteri ve sıra ekranları.' },
+  { label: 'Ek modüller', to: '/ek-moduller', icon: ExtensionOutlined, detail: 'Modül ücretlerini karşılaştırın.' },
+  { label: 'Entegrasyonlar', to: '/entegrasyonlar', icon: HubOutlined, detail: 'Kasa bağlantılarını inceleyin.' },
+  { label: 'Tüm özellikler', to: '/ozellikler', icon: AppsRounded, detail: 'Yönetim araçlarını tanıyın.' },
 ];
 
 const NAV = [
-  { label: 'Kimler için?', to: '/#kimler-icin' },
+  { label: 'Kimler için?', to: '/kimler-icin' },
   { label: 'Fiyatlar', to: '/fiyatlar' },
-  { label: 'Sıkça sorulan sorular', to: '/#sss' },
+  { label: 'Sıkça sorulan sorular', to: '/sss' },
 ];
 
 function Wordmark() {
@@ -70,7 +70,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
   const close = () => setOpen(false);
   const links = NAV.map(({ label, to }) => (
     <Button key={to} component={RouterLink} to={to} color="inherit">
-      {desktop && to === '/#sss' ? 'Sorular' : label}
+      {desktop && to === '/sss' ? 'Sorular' : label}
     </Button>
   ));
 
@@ -84,7 +84,10 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
           }
         }}
         onClick={(event) => { if ((event.target as Element).closest('a')) close(); }}
-        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
+        onBlur={(event) => {
+          // Safari dokunma sırasında bağlantı etkinleşmeden önce odağı boşaltabilir.
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
+        }}
         sx={{
           position: 'fixed', insetInline: 0, top: { xs: 12, md: 22 }, zIndex: 'appBar', color: 'white',
           '& .MuiButton-root, & .MuiIconButton-root': { borderRadius: 99, minHeight: 44 },
@@ -199,15 +202,15 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const el = document.getElementById(hash.slice(1));
-      if (el) el.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
-      else if (!hash) window.scrollTo?.(0, 0);
+      if (el) el.scrollIntoView?.({ behavior: 'instant', block: 'start' });
+      else window.scrollTo?.(0, 0);
     });
     return () => cancelAnimationFrame(frame);
   }, [pathname, hash, key]);
 
   return (
     <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
-      <Navigation signedIn={!!token} />
+      <Navigation key={key} signedIn={!!token} />
       <Box component="main" sx={{ flexGrow: 1, '& section[id]': { scrollMarginTop: { xs: 84, md: 108 } }, pt: pathname === '/' ? 0 : { xs: 10, md: 13 } }}>
         {children}
       </Box>

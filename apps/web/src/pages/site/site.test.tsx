@@ -49,6 +49,25 @@ const publicRoutes = {
 };
 
 describe('tanıtım sayfası', () => {
+  it('menüden tüm özellikler ve entegrasyonlar kendi adreslerinde açılır', async () => {
+    const actor = userEvent.setup();
+    renderApp('/', { routes: publicRoutes });
+    const open = async (name: string) => {
+      const menu = within(await screen.findByRole('banner'));
+      await actor.click(menu.getByRole('button', { name: /Menüyü aç|Ürünler/ }));
+      await actor.click(menu.getByRole('link', { name: new RegExp('^' + name) }));
+      expect(await screen.findByRole('heading', { level: 1, name })).toBeVisible();
+      expect(screen.queryByRole('group', { name: 'Örnek kasa' })).not.toBeInTheDocument();
+    };
+    await open('Tüm özellikler');
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/ozellikler$/);
+    expect(screen.getAllByRole('article')).toHaveLength(24);
+    await open('Entegrasyonlar');
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/entegrasyonlar$/);
+    expect(screen.getByText('Yemeksepeti')).toBeVisible();
+    expect(screen.getByRole('main')).not.toHaveTextContent(/go\s*pos|kardo|simpra|mahalle\s*pos/i);
+  });
+
   it('örnek adisyon yalnızca tarayıcıda değişir',async()=>{
     const actor=userEvent.setup();
     renderApp('/',{routes:publicRoutes});

@@ -26,7 +26,7 @@ import { PRIVACY_NOTICE, TERMS } from './pages/legal/texts';
 import { deliveryRoutes } from './pages/pos/routes';
 import { posAppRoute, posPanelRoutes } from './pages/pos/routes';
 import { pos6AppRoutes, pos6PanelRoutes } from './pages/pos/pos6Routes';
-import { LandingPage } from './pages/site/LandingPage';
+import { LandingPage, sitePaths } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
 
 // Panel ve personel ekranları ayrı dosyalarda yüklenir: tanıtım sayfası ve giriş hızlı açılsın.
@@ -321,6 +321,8 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
+        {sitePaths.map(path => <Route key={path} path={path} element={<LandingPage key={path} page={path} />} />)}
+        <Route path="/ek-moduller" element={<PricingPage modulesOnly />} />
         <Route path="/fiyatlar" element={<PricingPage />} />
         <Route path="/giris" element={<GuestOnly><LoginPage /></GuestOnly>} />
         <Route path="/kayit" element={<GuestOnly><SignupPage /></GuestOnly>} />

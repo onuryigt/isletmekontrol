@@ -42,11 +42,29 @@ export const PRICING_DESCRIPTION =
   'Şube başına aylık, açık fiyat. Şube sayısı arttıkça şube başı ücret düşer; yıllık ödemede indirim. Ücretsiz deneme, kart bilgisi istenmez.';
 
 /** Herkese açık fiyat sayfası. Tutarların hepsi API'den gelir. */
-export function PricingPage() {
-  usePageMeta({ title: 'Fiyatlar', description: PRICING_DESCRIPTION, path: '/fiyatlar' });
+export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) {
+  usePageMeta({ title: modulesOnly ? 'Ek modüller' : 'Fiyatlar', description: PRICING_DESCRIPTION, path: modulesOnly ? '/ek-moduller' : '/fiyatlar' });
   const plans = usePlans();
   const [period, setPeriod] = useState<BillingPeriod>('MONTHLY');
   const p = plans.data;
+
+  if (modulesOnly) return (
+    <SiteLayout>
+      <Section title="Ek modüller" subtitle="Şube başına modül ücretlerini karşılaştırın.">
+        {plans.isPending && <Loading label="Modüller yükleniyor" />}
+        {plans.isError && <ErrorAlert error={plans.error} />}
+        {p && (p.modules?.length ? <>
+          <Stack alignItems="center" sx={{ mb: 4 }}>
+            <PeriodSwitch p={p} value={period} onChange={setPeriod} />
+          </Stack>
+          <ModuleCards p={p} period={period} />
+        </> : <Typography align="center">Şu anda listelenen ek modül yok.</Typography>)}
+        <Box textAlign="center" mt={4}>
+          <Button component={RouterLink} to="/fiyatlar" variant="contained">Tüm fiyatları görün</Button>
+        </Box>
+      </Section>
+    </SiteLayout>
+  );
 
   return (
     <SiteLayout>
