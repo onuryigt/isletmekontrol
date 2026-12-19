@@ -160,10 +160,11 @@ terminali** olarak eşlenir; satış anahtarından ayrı, terminal anahtarıyla 
   `COVER_OPEN`, kağıt bitmişse `PAPER_OUT`. Yanıt vermeyen yazıcıda sorgu atlanır.
   Sorgu baytlarını kağıda basan (ESC/POS olmayan) yazıcıda `"durumSor": false` yazın.
 - **usb**:
-  - Windows: yazıcıyı Windows'a kurun, **Yazıcı özellikleri > Paylaşım** ile paylaşın
-    (paylaşım adı ör. `KASA`) ve `usbAd` olarak paylaşım adını yazın. Baytlar
-    `copy /b <dosya> \\localhost\KASA` ile ham gönderilir. Paylaşım adı yalnız harf,
-    rakam, boşluk, nokta ve tire içerebilir.
+  - Windows: yazıcıyı Windows'a kurun ve `usbAd` olarak Windows'taki yazıcı adını yazın
+    (USB, ağ ya da Bluetooth fark etmez; paylaşım gerekmez). Adları `--yazicilari-bul`
+    listeler; `windows\yazici-kur.cmd` hepsini tek adımda kurar. Baytlar yazdırma kuyruğuna
+    ham gönderilir. Eski yol için `"yontem": "paylasim"` yazın: `usbAd` paylaşım adı olur
+    ve `copy /b` ile `\\localhost\<ad>` adresine gönderilir.
   - Linux: `usbAd` (ya da `yol`) aygıt yolu olmalı (ör. `/dev/usb/lp0`); kullanıcı
     `lp` grubunda olmalı.
   - Diğer sistemlerde `UNSUPPORTED`; ağ yazıcısı kullanın.
@@ -227,6 +228,6 @@ yanıt verilir; bilinmeyen türe hemen `UNSUPPORTED` döner.
   sayfası listesine bakın (ESC t 13).
 - **Kağıtta anlamsız karakterler en başta**: yazıcı durum sorgusunu desteklemiyor;
   `"durumSor": false`.
-- **Windows USB `NO_PRINTER`**: paylaşım adını ve paylaşımın açık olduğunu kontrol
-  edin (`\\localhost` altında görünmeli).
+- **Windows USB `NO_PRINTER`**: yazıcı adı Windows'takiyle aynı mı? `--yazicilari-bul` ile
+  kontrol edin. `"yontem": "paylasim"` kullanıyorsanız paylaşımın açık olduğuna bakın.
 - Ayrıntılar `gunluk.log` dosyasında.

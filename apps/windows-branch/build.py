@@ -44,7 +44,7 @@ def build(work, cache, output):
     run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs')
     shutil.copy(compiler / 'csc.runtimeconfig.json', work / 'tests.runtimeconfig.json')
     run('dotnet', tests)
-    slug = 'Karaali-Branch'
+    slug = 'Sube'
     archive = output / f'Kasa-Windows-x64-{slug}.zip'
     output.mkdir(parents=True, exist_ok=True)
     tmp = work / archive.name

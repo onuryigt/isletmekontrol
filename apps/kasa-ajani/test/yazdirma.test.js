@@ -17,6 +17,7 @@ import { createAgDriver, readStatus } from '../src/yazdirma/suruculer/ag.js';
 import { resolvePrinter } from '../src/yazdirma/suruculer/index.js';
 import { createUsbDriver } from '../src/yazdirma/suruculer/usb.js';
 import { parseScaleLine, createScale } from '../src/yazdirma/tarti.js';
+import { bridgeConfig as printerSetupConfig, describePrinters, findPrinters, parsePrinters } from '../src/yazdirma/yazici-bul.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'kasa-kopru-'));
 const hex = (b) => Buffer.from(b).toString('hex');
@@ -266,10 +267,49 @@ describe('ağ yazıcısı sürücüsü', () => {
       args = [file, ...a];
       cb(null, '1 dosya kopyalandı', '');
     };
-    await createUsbDriver({ usbAd: 'MUTFAK' }, { platform: 'win32', exec }).send(Buffer.from('x'));
+    await createUsbDriver({ usbAd: 'MUTFAK', yontem: 'paylasim' }, { platform: 'win32', exec }).send(Buffer.from('x'));
     assert.deepEqual([args[0], args[1], args[2], args[3]], ['cmd', '/c', 'copy', '/b']);
     assert.equal(args[5], '\\\\localhost\\MUTFAK');
-    await assert.rejects(() => createUsbDriver({ usbAd: 'a&b' }, { platform: 'win32', exec }).send(Buffer.from('x')), (e) => e.code === 'DRIVER_ERROR');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'a&b', yontem: 'paylasim' }, { platform: 'win32', exec }).send(Buffer.from('x')), (e) => e.code === 'DRIVER_ERROR');
+  });
+
+  it('Windows: varsayılan yol yazdırma kuyruğu; ad ve dosya ortam değişkeniyle gider', async () => {
+    let call;
+    const exec = (file, a, o, cb) => {
+      call = { file, a, env: o.env };
+      cb(null, '', '');
+    };
+    await createUsbDriver({ usbAd: 'POS-80 (Kopya 1)' }, { platform: 'win32', exec }).send(Buffer.from('x'));
+    assert.equal(call.file, 'powershell');
+    assert.equal(call.a.includes('POS-80 (Kopya 1)'), false);
+    assert.equal(call.env.KASA_YAZICI, 'POS-80 (Kopya 1)');
+    assert.match(call.env.KASA_DOSYA, /kasa-ajani-[0-9a-f]+\.bin$/);
+    const fail = (code) => (_f, _a, _o, cb) => cb(Object.assign(new Error('x'), { code }), '', '');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'Yok' }, { platform: 'win32', exec: fail(2) }).send(Buffer.from('x')), (e) => e.code === 'NO_PRINTER');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'Var' }, { platform: 'win32', exec: fail(4) }).send(Buffer.from('x')), (e) => e.code === 'DELIVERY_UNKNOWN');
+    await assert.rejects(() => createUsbDriver({ usbAd: 'a"b' }, { platform: 'win32', exec }).send(Buffer.from('x')), (e) => e.code === 'DRIVER_ERROR');
+  });
+
+  it('kurulu yazıcılar: ağ kapısı IP ile, ötekiler kuyruk adıyla önerilir; sanal yazıcılar ayrılır', async () => {
+    const out = JSON.stringify([
+      { Name: 'Mutfak', PortName: 'IP_192.168.1.50', DriverName: 'Generic / Text Only' },
+      { Name: 'EPSON TM-T20III', PortName: 'USB001', DriverName: 'EPSON TM-T20III Receipt' },
+      { Name: 'Microsoft Print to PDF', PortName: 'PORTPROMPT:', DriverName: 'Microsoft Print To PDF' },
+    ]);
+    const list = await findPrinters({ platform: 'win32', exec: (_f, _a, _o, cb) => cb(null, out) });
+    assert.deepEqual(list[0].oneri, { ad: 'Mutfak', baglanti: 'ag', host: '192.168.1.50', port: 9100 });
+    assert.deepEqual(list[1].oneri, { ad: 'EPSON TM-T20III', baglanti: 'usb', usbAd: 'EPSON TM-T20III' });
+    assert.equal(list[2].sanal, true);
+    assert.equal(parsePrinters('{"Name":"Tek","PortName":"USB002"}').length, 1);
+    assert.match(describePrinters(list), /EPSON TM-T20III/);
+    assert.doesNotMatch(describePrinters(list), /Print to PDF/);
+    assert.match(describePrinters([]), /bulunamadı/);
+    await assert.rejects(() => findPrinters({ platform: 'darwin' }), (e) => e.code === 'UNSUPPORTED');
+    const cfg = normalizeConfig(printerSetupConfig('https://kasa.ornek.com/', list), tmpdir(), { kopru: true });
+    assert.equal(cfg.sunucu, 'https://kasa.ornek.com/api');
+    assert.deepEqual(cfg.yazdirma.yazicilar.map((p) => p.ad), ['Mutfak', 'EPSON TM-T20III']);
+    assert.throws(() => printerSetupConfig('http://kasa.ornek.com', list), (e) => e.code === 'DRIVER_ERROR');
+    assert.throws(() => printerSetupConfig('https://kasa.ornek.com', []), (e) => e.code === 'NO_PRINTER');
   });
 
   it('işin yazıcısı yerel yapılandırmayla birleşir', () => {
@@ -418,7 +458,7 @@ describe('kalıcı yazdırma kuyruğu', () => {
 
   it('USB aktarımı başlamışken paylaşımın hata vermesi yeni baskı başlatmaz', async () => {
     const exec = (_file, _args, _options, cb) => cb(new Error('Kesinti'), '', '');
-    const driver = createUsbDriver({ usbAd: 'MUTFAK' }, { platform: 'win32', exec });
+    const driver = createUsbDriver({ usbAd: 'MUTFAK', yontem: 'paylasim' }, { platform: 'win32', exec });
     await assert.rejects(() => driver.send(Buffer.from('fiş')), e => e.code === 'DELIVERY_UNKNOWN');
   });
 

@@ -1,0 +1,34 @@
+İŞLETME KONTROL • KASA KURULUM PAKETİ • WINDOWS 10/11 x64
+
+Bu paket her işletmede aynı biçimde kurulur. İşletmeye özel hiçbir ayar içermez;
+sunucu adresi ve eşleme kodları kurulum sırasında girilir.
+
+Klasörler
+  KasaSube\      Satış ekranı (dokunmatik kasa). Ayrıntı: KasaSube\BASLA.txt
+  kasa-ajani\    Fiş ve mutfak yazıcıları, para çekmecesi. Ayrıntı: kasa-ajani\README.md
+  KasaDestek\    Uzaktan yardım (Microsoft Hızlı Yardım'ı açar). Ayrıntı: KasaDestek\BASLA.txt
+
+Gerekenler
+  - Windows 10 ya da 11, 64 bit; .NET Framework 4.8; Microsoft Edge WebView2 Runtime.
+  - Yazıcı için Node.js 20 ya da üstü (yazici-kur.cmd yoksa kurmayı önerir).
+  - Sunucunun https:// adresi ve panelde yönetici girişi olan ikinci bir cihaz.
+  - Uygulamalar imzasızdır. Paketi yalnız güvendiğiniz kaynaktan alın; Windows güvenlik
+    ayarlarını kapatmayın.
+
+Sıra
+  1. Paketi yönetici olarak C:\Program Files\IsletmeKontrol altına tamamen çıkarın.
+  2. Yazıcıları önce Windows'a ekleyin (Ayarlar > Bluetooth ve cihazlar > Yazıcılar).
+     USB ve ağ yazıcısı aynı biçimde çalışır; yazıcıyı paylaşıma açmak gerekmez.
+  3. KasaSube\KasaSube.exe dosyasını sağ tıklayıp "Yönetici olarak çalıştır" ile açın,
+     sunucu adresini kaydedin. Sonra normal açıp panelden alınan kodla terminali eşleyin.
+  4. Panelde Satış ekranı > Terminaller altında "Yazdırma köprüsü" rolünde ikinci bir
+     terminal açın. kasa-ajani\windows\yazici-kur.cmd dosyasını çalıştırın: sunucu adresini
+     ve eşleme kodunu sorar, kurulu yazıcıları kendisi bulur, deneme fişi basar.
+  5. Panelde yazıcıları kasa ve mutfak istasyonlarına atayın; kasadan bir deneme satışı yapın.
+  6. KasaDestek\KasaDestek.exe dosyasını Başlangıç menüsüne sabitleyin.
+
+Sorun olursa
+  - Yazıcı adı değiştiyse: node bin\kasa-ajani.js --yazicilari-bul
+  - Fiş çıkmıyorsa:        node bin\kasa-ajani.js --yazici-dene "<yazıcı adı>"
+  - Günlük:                kasa-ajani\kasa-ajani-veri\gunluk.log
+  - Kaldırma:              kasa-ajani\windows\kaldir.cmd, sonra klasörü silin.

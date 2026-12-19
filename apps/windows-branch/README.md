@@ -2,7 +2,7 @@
 
 Kurulum ve kesinti adımları [BASLA.txt](BASLA.txt) içinde. Bu başlatıcı yönetim panelinden ayrı bir satış cihazı olarak çalışır. Dağıtım için tam web uygulaması, aynı HTTPS kaynağında `/api`, geçerli TLS ve izole test veritabanı gerekir. Statik denemeden veri taşımaz. Sunucu kendi yetki ve oturum denetimlerini uygulamalıdır. Harici kaynaklar yerine yerel görseller ve sunucuda kısıtlayıcı CSP kullanın. WebView2 istek filtreleri ağ güvenlik duvarı işlevi görmez.
 
-Yönetici modu 64 bit `HKLM\SOFTWARE\IsletmeKontrol\KaraaliTest` altında `Origin` (REG_SZ) değerini kaydeder. Bu anahtarın ve uygulama dizininin yazma yetkisini yöneticilerle sınırlayın. Standart kullanıcı komut satırından adres belirleyemez. WebView2 verileri ve terminal yetkileri Windows kullanıcı profiline ve sunucuya özeldir. `%LOCALAPPDATA%\IsletmeKontrol\BranchTest\<SHA256>\WebView2` dizinini kopyalamayın. Sunucu değiştirmek eski profili silmez. Kaldırırken önce eşitlemeyi ve panelden terminal iptalini doğrulayın, uygulamayı kapatın, ardından yönetici olarak Origin değerini ve program klasörünü kaldırın.
+Yönetici modu 64 bit `HKLM\SOFTWARE\IsletmeKontrol\Kasa` altında `Origin` (REG_SZ) değerini kaydeder. Bu anahtarın ve uygulama dizininin yazma yetkisini yöneticilerle sınırlayın. Standart kullanıcı komut satırından adres belirleyemez. WebView2 verileri ve terminal yetkileri Windows kullanıcı profiline ve sunucuya özeldir. `%LOCALAPPDATA%\IsletmeKontrol\BranchTest\<SHA256>\WebView2` dizinini kopyalamayın. Sunucu değiştirmek eski profili silmez. Kaldırırken önce eşitlemeyi ve panelden terminal iptalini doğrulayın, uygulamayı kapatın, ardından yönetici olarak Origin değerini ve program klasörünü kaldırın.
 
 ## Derleme ve kontroller
 
