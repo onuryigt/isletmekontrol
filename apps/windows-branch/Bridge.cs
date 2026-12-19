@@ -35,6 +35,13 @@ internal interface IPrinterPorts
     IList<string> Installed();
     Task Network(string host, int port, byte[] bytes, CancellationToken stop);
     Task Queue(string printer, byte[] bytes, string title, CancellationToken stop);
+    Task<bool> Reachable(string host, int port, CancellationToken stop);
+    /// <summary>Hardware address of a device on the local network, or null.</summary>
+    string Mac(string host);
+    /// <summary>The local networks of this PC as "a.b.c".</summary>
+    IList<string> Networks();
+    /// <summary>Addresses on the local networks that answer on the printer port.</summary>
+    Task<List<string>> Discover(CancellationToken stop);
 }
 
 internal sealed class PanelPrinter
@@ -44,6 +51,12 @@ internal sealed class PanelPrinter
     public int? Columns;
     /// <summary>null when this till can print to it, otherwise why not.</summary>
     public string Problem;
+    /// <summary>Why the printer did not answer at the last check; null when it did.</summary>
+    public string Offline;
+    /// <summary>Where the printer was found after its address changed.</summary>
+    public string Moved;
+    public string Address { get { return Moved ?? Host; } }
+    public string State { get { return Problem ?? Offline ?? (Moved != null ? "Hazır. Adresi değişmiş: " + Moved + ". Panelde güncelleyin." : "Hazır"); } }
 
     public static PanelPrinter From(object raw)
     {
@@ -65,9 +78,42 @@ internal sealed class PanelPrinter
     public string Where
     {
         get {
-            if (Connection == "NETWORK") return Host.Length > 0 ? "Ağ " + Host + ":" + Port : "Ağ (adres girilmemiş)";
+            if (Connection == "NETWORK") return Host.Length > 0 ? "Ağ " + Host + ":" + Port + (Moved != null ? " → " + Moved : "") : "Ağ (adres girilmemiş)";
             if (Connection == "USB") return UsbName.Length > 0 ? "USB " + UsbName : "USB (ad girilmemiş)";
             return Connection;
+        }
+    }
+}
+
+/// <summary>Small "key TAB value" file, rewritten whole. Losing it only loses convenience.</summary>
+internal sealed class Notes
+{
+    private readonly string path;
+    private readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    public Notes(string path)
+    {
+        this.path = path;
+        try {
+            if (File.Exists(path))
+                foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) {
+                    var tab = line.IndexOf('\t');
+                    if (tab > 0) values[line.Substring(0, tab)] = line.Substring(tab + 1);
+                }
+        } catch (Exception) { }
+    }
+
+    public string Get(string key) { string value; lock (values) return values.TryGetValue(key, out value) ? value : null; }
+
+    public void Set(string key, string value)
+    {
+        lock (values) {
+            if (value == null ? !values.Remove(key) : (values.ContainsKey(key) && values[key] == value)) return;
+            if (value != null) values[key] = value;
+            try {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllLines(path, values.Select(v => v.Key + "\t" + v.Value), Encoding.UTF8);
+            } catch (Exception) { }
         }
     }
 }
@@ -140,7 +186,12 @@ internal sealed class Bridge
     private string reported = "";
     private bool flushing;
     /// <summary>Lets the till draw the text of a printer's receipts as an image (null: send characters).</summary>
-    public Func<PanelPrinter, EscPos.RowRenderer> Drawing { get; set; }
+    public Func<PanelPrinter, string, EscPos.RowRenderer> Drawing { get; set; }
+    // Where each network printer really is: its hardware address, a changed address, the last failed check.
+    private readonly Notes memory;
+    private readonly Dictionary<string, string> moved = new Dictionary<string, string>();
+    private readonly Dictionary<string, string> offline = new Dictionary<string, string>();
+    private readonly Dictionary<string, DateTime> remembered = new Dictionary<string, DateTime>();
     public int MinBackoffMs = 1000;
     public int HelloEveryMs = 60000;
 
@@ -158,6 +209,7 @@ internal sealed class Bridge
         this.bell = bell ?? (() => { });
         printed = new IdLog(Path.Combine(folder, "basildi.txt"));
         started = new IdLog(Path.Combine(folder, "baslandi.txt"));
+        memory = new Notes(Path.Combine(folder, "yazici-adres.txt"));
         if (printed.Unreadable || started.Unreadable) Block("Baskı geçmişi okunamadı. Çift baskıyı önlemek için yazdırma durduruldu.");
     }
 
@@ -196,6 +248,15 @@ internal sealed class Bridge
             if (p == null) continue;
             if (p.Connection == "NETWORK") {
                 if (p.Host.Length == 0) p.Problem = "Panelde yazıcının IP adresi girilmemiş.";
+                lock (moved) {
+                    string where;
+                    if (moved.TryGetValue(p.Id, out where)) {
+                        var cut = where.IndexOf('>');
+                        if (where.Substring(0, cut) == p.Host) p.Moved = where.Substring(cut + 1);
+                        else moved.Remove(p.Id);
+                    }
+                    offline.TryGetValue(p.Id + ">" + p.Host, out p.Offline);
+                }
             } else if (p.Connection == "USB") {
                 var match = installed.FirstOrDefault(n => Fold(n) == Fold(p.UsbName.Length > 0 ? p.UsbName : p.Name));
                 if (match == null) p.Problem = "Bu bilgisayarda \"" + (p.UsbName.Length > 0 ? p.UsbName : p.Name) + "\" adlı yazıcı kurulu değil.";
@@ -238,6 +299,80 @@ internal sealed class Bridge
         }
     }
 
+    /// <summary>Checks that every network printer answers, and says what is wrong when one does not.</summary>
+    public async Task Health(CancellationToken stop)
+    {
+        List<PanelPrinter> list;
+        lock (gate) list = printers.Where(p => p.Connection == "NETWORK" && p.Problem == null).ToList();
+        foreach (var printer in list) {
+            try { await Check(printer, stop).ConfigureAwait(false); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception e) { log("Yazıcı denetlenemedi (" + printer.Name + "): " + e.Message); }
+        }
+        if (list.Count > 0) Notify();
+    }
+
+    private void Remember(PanelPrinter printer)
+    {
+        lock (moved) {
+            DateTime last;
+            if (remembered.TryGetValue(printer.Id, out last) && DateTime.UtcNow - last < TimeSpan.FromMinutes(5)) return;
+            remembered[printer.Id] = DateTime.UtcNow;
+        }
+        var mac = ports.Mac(printer.Address);
+        if (mac != null) memory.Set(printer.Id, mac);
+    }
+
+    /// <summary>true when the printer answers, at its own address or at the one it moved to.</summary>
+    private async Task<bool> Check(PanelPrinter printer, CancellationToken stop)
+    {
+        var key = printer.Id + ">" + printer.Host;
+        if (await ports.Reachable(printer.Address, printer.Port, stop).ConfigureAwait(false)) {
+            Remember(printer);
+            lock (moved) offline.Remove(key);
+            printer.Offline = null;
+            return true;
+        }
+        string text;
+        var networks = ports.Networks();
+        var known = memory.Get(printer.Id);
+        if (networks.Count == 0) {
+            text = "Bu bilgisayar ağa bağlı değil. Kabloyu ya da Wi-Fi bağlantısını kontrol edin.";
+        } else {
+            if (known != null) {
+                // The same device under another address: the modem handed it a new one.
+                foreach (var address in await ports.Discover(stop).ConfigureAwait(false)) {
+                    if (address == printer.Address || ports.Mac(address) != known) continue;
+                    lock (moved) { moved[printer.Id] = printer.Host + ">" + address; offline.Remove(key); }
+                    printer.Moved = address;
+                    printer.Offline = null;
+                    log("\"" + printer.Name + "\" yazıcısının adresi değişmiş: " + printer.Host + " yerine " + address + ". Fişler yeni adrese gönderilecek; panelde adresi güncelleyin.");
+                    return true;
+                }
+            }
+            if (printer.Moved != null) {
+                lock (moved) moved.Remove(printer.Id);
+                printer.Moved = null;
+            }
+            var dot = printer.Host.LastIndexOf('.');
+            System.Net.IPAddress ip;
+            var numeric = System.Net.IPAddress.TryParse(printer.Host, out ip) && dot > 0;
+            var seen = numeric ? ports.Mac(printer.Host) : null;
+            if (numeric && !networks.Contains(printer.Host.Substring(0, dot)))
+                text = "Yazıcı adresi " + printer.Host + " bu ağda değil; bu bilgisayar " + string.Join(", ", networks.Select(n => n + ".x")) + " ağında. Modem değişmiş olabilir.";
+            else if (known != null && seen != null && seen != known)
+                text = "Bu adreste başka bir cihaz var. Yazıcının adresi değişmiş ya da çakışıyor; yazıcıya sabit IP verin.";
+            else if (seen != null)
+                text = "Yazıcı ağda görünüyor ama yazdırma kapısı (" + printer.Port + ") kapalı. Yazıcıyı kapatıp açın.";
+            else
+                text = "Yazıcı yanıt vermiyor. Güç, kablo ve ışıklarını kontrol edin.";
+        }
+        lock (moved) offline[key] = text;
+        if (printer.Offline != text) log("\"" + printer.Name + "\": " + text);
+        printer.Offline = text;
+        return false;
+    }
+
     private static string Problem(BridgeReply reply, string what)
     {
         var message = Json.Text(reply.Body, "message");
@@ -254,6 +389,7 @@ internal sealed class Bridge
                 try {
                     await Hello(session.Token).ConfigureAwait(false);
                     var refresh = Refresh(session.Token);
+                    var health = Task.Run(async () => { try { await Health(session.Token).ConfigureAwait(false); } catch (Exception) { } });
                     await link.Stream(() => {
                         backoff = MinBackoffMs;
                         Connected = true;
@@ -290,6 +426,7 @@ internal sealed class Bridge
             try {
                 await Hello(stop).ConfigureAwait(false);
                 Flush();
+                await Health(stop).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 throw;
             } catch (Exception e) {
@@ -411,9 +548,31 @@ internal sealed class Bridge
     {
         if (printer == null) throw new PrintException("NO_PRINTER", "Bu iş için yazıcı tanımlı değil.");
         if (printer.Problem != null) throw new PrintException("NO_PRINTER", printer.Problem);
+        try {
+            await Once(printer, bytes, title).ConfigureAwait(false);
+        } catch (PrintException e) {
+            // Nothing was printed. Find out why; if the printer only changed its address, print there.
+            if (e.Code != "OFFLINE" || printer.Connection != "NETWORK") throw;
+            bool found;
+            using (var limit = new CancellationTokenSource(20000)) {
+                try { found = await Check(printer, limit.Token).ConfigureAwait(false); }
+                catch (Exception) { found = false; }
+            }
+            Notify();
+            if (!found) throw new PrintException("OFFLINE", printer.Offline ?? e.Message);
+            await Once(printer, bytes, title).ConfigureAwait(false);
+        }
+        if (printer.Connection == "NETWORK") {
+            if (printer.Offline != null) { lock (moved) offline.Remove(printer.Id + ">" + printer.Host); printer.Offline = null; Notify(); }
+            var ignored = Task.Run(() => { try { Remember(printer); } catch (Exception) { } });
+        }
+    }
+
+    private async Task Once(PanelPrinter printer, byte[] bytes, string title)
+    {
         using (var limit = new CancellationTokenSource()) {
             var work = printer.Connection == "NETWORK"
-                ? ports.Network(printer.Host, printer.Port, bytes, limit.Token)
+                ? ports.Network(printer.Address, printer.Port, bytes, limit.Token)
                 : ports.Queue(printer.UsbName, bytes, title, limit.Token);
             if (await Task.WhenAny(work, Task.Delay(PrintTimeoutMs)).ConfigureAwait(false) != work) {
                 limit.Cancel();
@@ -438,7 +597,7 @@ internal sealed class Bridge
                 : EscPos.FromText(Json.Text(job, "content"), columns ?? 42);
             var copies = (int)Math.Min(30, Math.Max(1, Json.Number(job, "copies") ?? 1));
             var bytes = EscPos.Document(document, columns, copies, () => log("İş " + id + ": logo verisi geçersiz. Fiş logosuz yazdırılıyor."),
-                Drawing == null ? null : Drawing(printer));
+                Drawing == null ? null : Drawing(printer, Json.Text(job, "kind")));
             // From here a crash must not lead to a second copy.
             lock (gate) started.Add(id);
             begun = true;
@@ -477,7 +636,12 @@ internal sealed class Bridge
     public Task Test(PanelPrinter printer)
     {
         var document = EscPos.TestPage(printer.Name, printer.Columns ?? 42, DateTime.Now);
-        return Deliver(printer, EscPos.Document(document, printer.Columns, 1, null, Drawing == null ? null : Drawing(printer)), "Deneme fişi");
+        return Deliver(printer, EscPos.Document(document, printer.Columns, 1, null, Drawing == null ? null : Drawing(printer, "TEST")), "Deneme fişi");
+    }
+
+    public Task Ring(PanelPrinter printer)
+    {
+        return Deliver(printer, EscPos.Beep(3, 2), "Zil");
     }
 
     public Task OpenDrawer(PanelPrinter printer)

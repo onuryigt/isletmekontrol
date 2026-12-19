@@ -93,28 +93,32 @@ internal static class Raster
     }
 }
 
-/// <summary>Which printers get their receipts drawn as images. Kept on this PC.</summary>
-internal sealed class DrawnPrinters
+/// <summary>How each printer's receipts are made. Kept on this PC.</summary>
+internal sealed class PrintModes
 {
-    private readonly string path;
-    private readonly HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
+    public const string Auto = "auto", Image = "image", Text = "text";
+    private readonly Notes notes;
 
-    public DrawnPrinters(string folder)
+    public PrintModes(string folder) { notes = new Notes(Path.Combine(folder, "yazici-kip.txt")); }
+
+    public string Get(string id)
     {
-        path = Path.Combine(folder, "resimli-yazicilar.txt");
-        try { if (File.Exists(path)) foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) if (line.Length > 0) ids.Add(line); } catch (Exception) { }
+        var mode = notes.Get(id);
+        return mode == Image || mode == Text ? mode : Auto;
     }
 
-    public bool Has(string id) { lock (ids) return ids.Contains(id); }
+    public void Set(string id, string mode) { notes.Set(id, mode == Image || mode == Text ? mode : null); }
 
-    public void Set(string id, bool on)
+    /// <summary>Tickets for the kitchen stay text: they must come out fast and large.</summary>
+    public static bool Drawn(string mode, string kind)
     {
-        lock (ids) {
-            if (on ? !ids.Add(id) : !ids.Remove(id)) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllLines(path, ids, Encoding.UTF8);
-        }
+        if (mode == Image) return true;
+        if (mode == Text) return false;
+        return kind != "KITCHEN" && kind != "VOID" && kind != "MOVE" && kind != "MESSAGE" && kind != "LABEL";
     }
 
-    public EscPos.RowRenderer For(PanelPrinter printer) { return printer != null && Has(printer.Id) ? Raster.Row : (EscPos.RowRenderer)null; }
+    public EscPos.RowRenderer For(PanelPrinter printer, string kind)
+    {
+        return printer != null && Drawn(Get(printer.Id), kind) ? Raster.Row : (EscPos.RowRenderer)null;
+    }
 }

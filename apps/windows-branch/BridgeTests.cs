@@ -40,6 +40,13 @@ static class BridgeTests
         public Task Network(string host, int port, byte[] bytes, CancellationToken stop) { return Send("ag " + host + ":" + port, bytes); }
         public Task Queue(string printer, byte[] bytes, string title, CancellationToken stop) { return Send("usb " + printer, bytes); }
         public int Count { get { lock (Sent) return Sent.Count; } }
+        public readonly Dictionary<string, string> Macs = new Dictionary<string, string>();
+        public readonly HashSet<string> Down = new HashSet<string>();
+        public List<string> Nets = new List<string> { "192.168.1" };
+        public Task<bool> Reachable(string host, int port, CancellationToken stop) { return Task.FromResult(!Down.Contains(host) && Macs.ContainsKey(host)); }
+        public string Mac(string host) { string mac; return Macs.TryGetValue(host, out mac) ? mac : null; }
+        public IList<string> Networks() { return Nets; }
+        public Task<List<string>> Discover(CancellationToken stop) { return Task.FromResult(Macs.Keys.Where(h => !Down.Contains(h)).OrderBy(h => h).ToList()); }
     }
 
     sealed class FakeLink : IBridgeLink
@@ -132,6 +139,7 @@ static class BridgeTests
         try {
             var link = new FakeLink { Jobs = "[" + Job("j0", "p1", 1) + "]" };
             var ports = new FakePorts();
+            ports.Macs["192.168.1.50"] = "AA-AA-AA-AA-AA-01";
             var bells = 0;
             var bridge = new Bridge(link, ports, folder, null, () => bells++) { MinBackoffMs = 10 };
             var stop = new CancellationTokenSource();
@@ -184,10 +192,59 @@ static class BridgeTests
             Until(() => link.Matching("/jobs/j4/ack").Count == 3, "unknown delivery not retried");
             Check(link.Matching("/jobs/j4/ack")[2].Contains("DELIVERY_UNKNOWN") && ports.Count == 3, "no copy after unknown delivery");
 
+            // The modem gave the printer a new address: the till finds it by its hardware address and prints there.
+            Until(() => File.Exists(Path.Combine(folder, "yazici-adres.txt")), "printer hardware address remembered");
+            ports.Macs.Remove("192.168.1.50");
+            ports.Macs["192.168.1.77"] = "AA-AA-AA-AA-AA-01";
+            ports.Macs["192.168.1.60"] = "BB-BB-BB-BB-BB-02";
+            ports.Fail = where => where.StartsWith("ag 192.168.1.50:") ? new PrintException("OFFLINE", "yok") : null;
+            link.Push("job", Job("j6", "p1", 1));
+            Until(() => link.Matching("/jobs/j6/ack").Count == 2, "moved printer acknowledged");
+            Check(link.Matching("/jobs/j6/ack")[1].Contains("PRINTED") && ports.Sent[ports.Count - 1].StartsWith("ag 192.168.1.77:9100 "), "printed at the new address");
+            var moved = bridge.Printers.Single(p => p.Id == "p1");
+            Check(moved.Moved == "192.168.1.77" && moved.Offline == null && moved.State.Contains("192.168.1.77"), "new address shown");
+            // Gone altogether: the reason is spelled out and nothing is printed.
+            ports.Fail = where => new PrintException("OFFLINE", "yok");
+            ports.Down.Add("192.168.1.77");
+            link.Push("job", Job("j7", "p1", 1));
+            Until(() => link.Matching("/jobs/j7/ack").Count == 2, "missing printer diagnosed");
+            Check(link.Matching("/jobs/j7/ack")[1].Contains("OFFLINE") && link.Matching("/jobs/j7/ack")[1].Contains("yanıt vermiyor"), "diagnosis: " + link.Matching("/jobs/j7/ack")[1]);
+            ports.Nets = new List<string> { "10.0.0" };
+            link.Push("job", Job("j7", "p1", 2));
+            Until(() => link.Matching("/jobs/j7/ack").Count == 4, "other network diagnosed");
+            Check(link.Matching("/jobs/j7/ack")[3].Contains("bu ağda değil"), "diagnosis names the network");
+            ports.Nets = new List<string>();
+            link.Push("job", Job("j7", "p1", 3));
+            Until(() => link.Matching("/jobs/j7/ack").Count == 6, "no network diagnosed");
+            Check(link.Matching("/jobs/j7/ack")[5].Contains("ağa bağlı değil"), "diagnosis: no network");
+            ports.Nets = new List<string> { "192.168.1" };
+            ports.Macs["192.168.1.50"] = "CC-CC-CC-CC-CC-03";
+            ports.Down.Add("192.168.1.50");
+            link.Push("job", Job("j7", "p1", 4));
+            Until(() => link.Matching("/jobs/j7/ack").Count == 8, "address conflict diagnosed");
+            Check(link.Matching("/jobs/j7/ack")[7].Contains("başka bir cihaz"), "diagnosis: another device");
+            ports.Macs["192.168.1.50"] = "AA-AA-AA-AA-AA-01";
+            ports.Down.Clear();
+            ports.Macs.Remove("192.168.1.77");
+            ports.Fail = _ => null;
+            link.Push("job", Job("j7", "p1", 5));
+            Until(() => link.Matching("/jobs/j7/ack").Count == 10, "printer back");
+            Check(link.Matching("/jobs/j7/ack")[9].Contains("PRINTED") && bridge.Printers.Single(p => p.Id == "p1").State == "Hazır", "back to normal");
+            var sentBefore = ports.Count;
+
+            // Receipt modes: bills are drawn, kitchen tickets stay text, unless the operator chooses.
+            Check(PrintModes.Drawn(PrintModes.Auto, "BILL") && PrintModes.Drawn(PrintModes.Auto, "TEST") && !PrintModes.Drawn(PrintModes.Auto, "KITCHEN") &&
+                !PrintModes.Drawn(PrintModes.Auto, "VOID") && PrintModes.Drawn(PrintModes.Image, "KITCHEN") && !PrintModes.Drawn(PrintModes.Text, "BILL"), "receipt modes");
+            var modes = new PrintModes(folder);
+            modes.Set("p1", PrintModes.Image);
+            Check(new PrintModes(folder).Get("p1") == PrintModes.Image && modes.Get("p2") == PrintModes.Auto, "mode remembered");
+            modes.Set("p1", PrintModes.Auto);
+            Check(new PrintModes(folder).Get("p1") == PrintModes.Auto, "mode reset");
+
             // Commands always get an answer.
             link.Push("command", "{\"id\":\"c1\",\"type\":\"DRAWER_OPEN\",\"payload\":{}}");
             Until(() => link.Matching("/commands/c1/result").Count == 1, "drawer answered");
-            Check(link.Matching("/commands/c1/result")[0].Contains("\"ok\":true") && ports.Sent[3].EndsWith(" 1b700019fa"), "drawer pulse sent");
+            Check(link.Matching("/commands/c1/result")[0].Contains("\"ok\":true") && ports.Sent[sentBefore].EndsWith(" 1b700019fa"), "drawer pulse sent");
             link.Push("command", "{\"id\":\"c2\",\"type\":\"BELL\",\"payload\":{}}");
             Until(() => link.Matching("/commands/c2/result").Count == 1 && bells == 1, "bell rang");
             link.Push("command", "{\"id\":\"c3\",\"type\":\"SCALE_READ\"}");

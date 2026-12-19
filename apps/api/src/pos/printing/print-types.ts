@@ -9,7 +9,7 @@ export type ReceiptKind = 'BILL' | 'KITCHEN' | 'VOID' | 'MOVE' | 'REPORT' | 'LAB
 export type PrintJobKind = ReceiptKind | 'RECEIPT' | 'TEST' | 'MESSAGE';
 
 export type PrintJobStatus = 'PENDING' | 'DISPATCHED' | 'PRINTED' | 'FAILED' | 'CANCELLED';
-export const PRINT_ERROR_CODES = ['DELIVERY_UNKNOWN', 'PAPER_OUT', 'OFFLINE', 'TIMEOUT', 'COVER_OPEN', 'NO_BRIDGE', 'NO_PRINTER', 'UNSUPPORTED', 'DRIVER_ERROR'] as const;
+export const PRINT_ERROR_CODES = ['DELIVERY_UNKNOWN', 'PAPER_OUT', 'OFFLINE', 'TIMEOUT', 'COVER_OPEN', 'NO_BRIDGE', 'NO_PRINTER', 'UNSUPPORTED', 'DRIVER_ERROR', 'EXPIRED'] as const;
 export type PrintErrorCode = (typeof PRINT_ERROR_CODES)[number];
 
 /** Basılacak belgenin bir satırı. Köprü ESC/POS'u bundan üretir; metin çıktı da bundan. */

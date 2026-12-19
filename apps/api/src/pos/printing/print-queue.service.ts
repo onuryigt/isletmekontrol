@@ -37,7 +37,7 @@ import { PosBridgeRegistry } from './bridge-registry';
 import { documentToText as plainText } from './document-text';
 import { documentToText } from './receipt-render';
 import { printDriverFromEnv, type DriverResult, type PrintDriver } from './print-driver';
-import { errorText, isReprint, type FailContext, type JobState, type PrintHistoryEntry, PRINT_TIMEOUT_MS, type QueueEvent, RECEIVE_TIMEOUT_MS, transition } from './print-queue-machine';
+import { errorText, isReprint, maxWaitMs, type FailContext, type JobState, type PrintHistoryEntry, PRINT_TIMEOUT_MS, type QueueEvent, RECEIVE_TIMEOUT_MS, transition, waitingSince } from './print-queue-machine';
 import { DEFAULT_PRINT_SETTINGS } from './print-settings';
 import type { EnqueueInput, PrintDocument, PrintJobStatus } from './print-types';
 import { PosReceiptsService } from './receipts.service';
@@ -528,6 +528,12 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
     }
     if (s.status !== 'PENDING' || (s.nextAttemptAt && s.nextAttemptAt > now)) {
       return changed ? { mode: 'idle', job: await this.save(tx, jobId, s) } : { mode: 'idle' };
+    }
+    if (now.getTime() - waitingSince(job.createdAt, s.history).getTime() > maxWaitMs(job.kind)) {
+      s = transition(s, { type: 'ABORT', at: now, code: 'EXPIRED' }).state;
+      const saved = await this.save(tx, jobId, s);
+      await this.markPrinter(tx, s.printerId, s, now);
+      return { mode: 'idle', job: saved };
     }
     const printer = await tx.posPrinter.findUnique({
       where: { id: s.printerId },

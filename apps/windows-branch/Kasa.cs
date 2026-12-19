@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
@@ -56,6 +57,7 @@ internal sealed class Kasa : Form
             if (maximized) WindowState = FormWindowState.Maximized;
         }
         full = !full;
+        try { new Notes(Path.Combine(Path.GetDirectoryName(DataFolder), "pencere.txt")).Set("tam-ekran", full ? "1" : null); } catch (Exception) { }
         expand.Text = expand.AccessibleName = full ? "Pencereye dön" : "Tam ekran";
         ResumeLayout();
         view.Focus();
@@ -73,7 +75,13 @@ internal sealed class Kasa : Form
     private PanelLink link;
     private CancellationTokenSource bridgeStop;
     private string bridgeKey;
-    private DrawnPrinters drawn;
+    private PrintModes modes;
+
+    // Keeps the screen and the PC awake while the till is open. Applies to this program only.
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint state);
+    private const uint KeepAwake = 0x80000000 | 0x00000001 | 0x00000002;
+    private EventWaitHandle wake;
     private bool readingKey;
 
     private string DataFolder
@@ -129,7 +137,7 @@ internal sealed class Kasa : Form
                 bridgeStop = new CancellationTokenSource();
                 link = new PanelLink(site.Origin, key);
                 bridge = new Bridge(link, new WindowsPorts(), DataFolder, Log, () => System.Media.SystemSounds.Exclamation.Play());
-                bridge.Drawing = (drawn ?? (drawn = new DrawnPrinters(DataFolder))).For;
+                bridge.Drawing = (modes ?? (modes = new PrintModes(DataFolder))).For;
                 bridge.Changed += () => { try { if (!IsDisposed) BeginInvoke(new Action(ShowPrinters)); } catch (Exception) { } };
                 var running = bridge.Run(bridgeStop.Token);
                 Log("Kasa eşlendi; yazıcı köprüsü başlatıldı.");
@@ -144,8 +152,8 @@ internal sealed class Kasa : Form
     private void ShowPrinters()
     {
         var b = bridge;
-        var good = b != null && b.Connected && !b.Blocked && b.Printers.Count > 0 && b.Printers.All(p => p.Problem == null);
-        var bad = b != null && (b.Blocked || !b.Connected || b.Printers.Any(p => p.Problem != null));
+        var good = b != null && b.Connected && !b.Blocked && b.Printers.Count > 0 && b.Printers.All(p => p.Problem == null && p.Offline == null);
+        var bad = b != null && (b.Blocked || !b.Connected || b.Printers.Any(p => p.Problem != null || p.Offline != null));
         printers.ForeColor = good ? Color.FromArgb(0, 245, 184) : bad ? Color.FromArgb(255, 176, 64) : Color.White;
         printers.Text = printers.AccessibleName = bad ? "Yazıcılar !" : "Yazıcılar";
     }
@@ -185,7 +193,7 @@ internal sealed class Kasa : Form
         });
         controls.Controls.Add(printers);
         printers.ForeColor = Color.White;
-        printers.Click += (_, e) => { using (var window = new Printers(() => bridge, drawn ?? (drawn = new DrawnPrinters(DataFolder)))) window.ShowDialog(this); };
+        printers.Click += (_, e) => { using (var window = new Printers(() => bridge, modes ?? (modes = new PrintModes(DataFolder)), DataFolder, site.Origin)) window.ShowDialog(this); };
         keyTimer.Tick += ReadKey;
         controls.Controls.Add(retry);
         retry.Enabled = false;
@@ -196,7 +204,15 @@ internal sealed class Kasa : Form
         expand.Click += (_, e) => ToggleSize();
         minimize.Click += (_, e) => WindowState = FormWindowState.Minimized;
         close.Click += (_, e) => Close();
-        FormClosed += (_, e) => { keyTimer.Stop(); StopBridge(); };
+        FormClosed += (_, e) => {
+            keyTimer.Stop();
+            StopBridge();
+            try { SetThreadExecutionState(0x80000000); } catch (Exception) { }
+            try { File.Delete(Path.Combine(DataFolder, "acik.txt")); } catch (Exception) { }
+        };
+        KeyPreview = true;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; ToggleSize(); } };
+        view.KeyDown += (_, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; ToggleSize(); } };
         FormClosing += (_, e) => {
             if (ready && e.CloseReason == CloseReason.UserClosing)
                 e.Cancel = MessageBox.Show(this, "Ödeme ve eşitleme tamamlandıysa kasayı kapatabilirsiniz. Kapatılsın mı?",
@@ -211,10 +227,34 @@ internal sealed class Kasa : Form
         Shown += Start;
     }
 
+    /// <summary>A second start of the till brings this window to the front.</summary>
+    private void Listen(EventWaitHandle signal)
+    {
+        wake = signal;
+        ThreadPool.RegisterWaitForSingleObject(signal, (_, timedOut) => {
+            try {
+                if (IsDisposed) return;
+                BeginInvoke(new Action(() => {
+                    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                    Activate();
+                }));
+            } catch (Exception) { }
+        }, null, Timeout.Infinite, false);
+    }
+
     private async void Start(object sender, EventArgs args)
     {
         try
         {
+            try {
+                // The same preference as last time; a till normally runs full screen.
+                if (!full && new Notes(Path.Combine(Path.GetDirectoryName(DataFolder), "pencere.txt")).Get("tam-ekran") == "1") ToggleSize();
+                var open = Path.Combine(DataFolder, "acik.txt");
+                if (File.Exists(open)) Log("Önceki oturum düzgün kapanmamış (elektrik kesintisi ya da çökme olabilir).");
+                Directory.CreateDirectory(DataFolder);
+                File.WriteAllText(open, DateTime.Now.ToString("o"));
+                SetThreadExecutionState(KeepAwake);
+            } catch (Exception) { }
             await view.EnsureCoreWebView2Async();
             if (IsDisposed) return;
             var core = view.CoreWebView2;
@@ -229,6 +269,8 @@ internal sealed class Kasa : Form
             settings.IsPasswordAutosaveEnabled = false;
             settings.IsStatusBarEnabled = false;
             settings.IsSwipeNavigationEnabled = false;
+            settings.IsZoomControlEnabled = false;
+            settings.IsPinchZoomEnabled = false;
             core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
             core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             core.DownloadStarting += (_, e) => e.Cancel = true;
@@ -278,8 +320,16 @@ internal sealed class Kasa : Form
             core.ProcessFailed += (_, e) => {
                 if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited &&
                     e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
-                retry.Enabled = false;
-                message.Text = "Kasa durdu. Uygulamayı kapatıp açın. Son ödeme sonucunu kontrol etmeden tekrar işlem yapmayın.";
+                Log("Kasa ekranı durdu: " + e.ProcessFailedKind + ".");
+                // Only the page stopped: it can be opened again without restarting the till.
+                var page = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited;
+                ready = false;
+                navigating = false;
+                retry.Enabled = page;
+                retry.Text = "Tekrar dene";
+                message.Text = page
+                    ? "Kasa ekranı durdu. Tekrar dene’ye dokunun. Son ödeme sonucunu kontrol etmeden tekrar işlem yapmayın."
+                    : "Kasa durdu. Uygulamayı kapatıp açın. Son ödeme sonucunu kontrol etmeden tekrar işlem yapmayın.";
                 message.Show();
                 message.BringToFront();
             };
@@ -322,13 +372,17 @@ internal sealed class Kasa : Form
                 return;
             }
             bool created;
-            using (var single = new System.Threading.Mutex(false, @"Local\IsletmeKontrolKasa-" + site.Profile, out created)) {
+            using (var single = new System.Threading.Mutex(false, @"Local\IsletmeKontrolKasa-" + site.Profile, out created))
+            using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\IsletmeKontrolKasaOne-" + site.Profile)) {
                 if (!created) {
-                    MessageBox.Show("Bu kasanın penceresi zaten açık.");
+                    // Already open: show that window instead of a second one.
+                    signal.Set();
                     return;
                 }
                 CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory);
-                Application.Run(new Kasa(site));
+                var till = new Kasa(site);
+                till.Listen(signal);
+                Application.Run(till);
             }
         } catch (Exception) {
             MessageBox.Show("Başlatılamadı. Kurulum dosyalarını, WebView2 Runtime sürümünü ve Windows izinlerini kontrol edin.");

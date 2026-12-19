@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -162,6 +165,62 @@ internal sealed class WindowsPorts : IPrinterPorts
                 await Task.WhenAny(read, Task.Delay(400, stop)).ConfigureAwait(false);
             } catch (Exception) { }
         }
+    }
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    private static extern int SendARP(int destination, int source, byte[] mac, ref int length);
+
+    /// <summary>Hardware address of a device on the local network; null when it does not answer.</summary>
+    public string Mac(string host)
+    {
+        try {
+            IPAddress ip;
+            if (!IPAddress.TryParse(host, out ip) || ip.AddressFamily != AddressFamily.InterNetwork) return null;
+            var mac = new byte[6];
+            var length = mac.Length;
+            if (SendARP(BitConverter.ToInt32(ip.GetAddressBytes(), 0), 0, mac, ref length) != 0 || length != 6 || mac.All(b => b == 0)) return null;
+            return BitConverter.ToString(mac);
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    public async Task<bool> Reachable(string host, int port, CancellationToken stop)
+    {
+        try {
+            using (var client = new TcpClient()) {
+                var connect = client.ConnectAsync(host, port);
+                if (await Task.WhenAny(connect, Task.Delay(1500, stop)).ConfigureAwait(false) != connect) return false;
+                await connect.ConfigureAwait(false);
+                return client.Connected;
+            }
+        } catch (Exception) {
+            return false;
+        }
+    }
+
+    /// <summary>The /24 prefixes of this PC's private IPv4 addresses.</summary>
+    public IList<string> Networks()
+    {
+        var prefixes = new List<string>();
+        try {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces()) {
+                if (adapter.OperationalStatus != OperationalStatus.Up || adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var address in adapter.GetIPProperties().UnicastAddresses) {
+                    if (address.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var b = address.Address.GetAddressBytes();
+                    var local = b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
+                    var prefix = b[0] + "." + b[1] + "." + b[2];
+                    if (local && !prefixes.Contains(prefix) && prefixes.Count < 3) prefixes.Add(prefix);
+                }
+            }
+        } catch (Exception) { }
+        return prefixes;
+    }
+
+    public Task<List<string>> Discover(CancellationToken stop)
+    {
+        return Discover(Networks(), stop);
     }
 
     /// <summary>Looks for printers answering on port 9100 in the /24 networks this PC is on.</summary>
