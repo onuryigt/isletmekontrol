@@ -27,4 +27,6 @@ Kasa, fişleri kendisi basar; ayrı bir yazdırma programı yoktur. Kullanıcı 
 - ESC/POS üretimi `EscPos.cs` içindedir ve `apps/kasa-ajani/src/yazdirma/escpos.js` ile bayt bayt aynıdır; derleme bunu özet karşılaştırarak sınar.
 - Çift baskı koruması (`Bridge.cs`): iş, ilk bayt gitmeden önce diske "başlandı", panele bildirilmeden önce "basıldı" diye yazılır. Yarıda kalan iş yeniden basılmaz, "teslim belirsiz" bildirilir. Yazıcıya hiç ulaşılamadıysa yeni deneme basılır. Geçmiş okunamazsa yazdırma durur.
 - "Yazıcılar" penceresi (`Printers.cs`) durumu, deneme fişini, çekmeceyi, ağda yazıcı aramayı ve Windows'taki yazıcı adlarını gösterir.
-- Sınırlar: ağ yazıcısında kâğıt ve kapak durumu sorulmaz; terazi, müşteri ekranı ve ÖKC bu köprüde yoktur. Pencere ve dokunmatik kullanım yalnız gerçek Windows'ta görülebilir; CI yalnız kuyruğa ham gönderimi dosya kapılı bir yazıcıyla sınar.
+- Ağ yazıcısına basmadan önce kapak ve kâğıt sorulur (DLE EOT); yanıt vermeyen yazıcıya yine basılır. USB kuyruğunda bu sorgu yoktur.
+- Yazıcılar penceresinde yazıcı başına "fişi resim olarak bas" seçilebilir (`Raster.cs`): metin kasada çizilir, yazıcının kod sayfası ne olursa olsun Türkçe harfler doğru çıkar. Varsayılan kapalıdır; daha yavaş basar.
+- Sınırlar: terazi, müşteri ekranı ve ÖKC bu köprüde yoktur. Pencere ve dokunmatik kullanım yalnız gerçek Windows'ta görülebilir; CI yalnız kuyruğa ham gönderimi dosya kapılı bir yazıcıyla sınar.

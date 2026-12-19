@@ -47,6 +47,7 @@ Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.
    yazıcının durumunu gösterir. Oradan deneme fişi basabilir, çekmeceyi açabilir,
    ağdaki yazıcıları aratabilir ve Windows'taki yazıcı adlarını görebilirsiniz.
    Düğme turuncu ve ünlemli ise bir yazıcıya ulaşılamıyordur; pencere nedenini yazar.
+   Türkçe harfler bozuk çıkarsa yazıcıyı seçip "fişi resim olarak bas"ı işaretleyin.
    Fişler kasa açıkken basılır. Kasa kapalıyken gelenler açılınca basılır. Gönderimi
    yarıda kalan fiş kendiliğinden yeniden basılmaz; panelden yeniden bastırın.
 

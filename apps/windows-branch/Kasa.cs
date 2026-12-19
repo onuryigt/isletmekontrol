@@ -73,6 +73,7 @@ internal sealed class Kasa : Form
     private PanelLink link;
     private CancellationTokenSource bridgeStop;
     private string bridgeKey;
+    private DrawnPrinters drawn;
     private bool readingKey;
 
     private string DataFolder
@@ -128,6 +129,7 @@ internal sealed class Kasa : Form
                 bridgeStop = new CancellationTokenSource();
                 link = new PanelLink(site.Origin, key);
                 bridge = new Bridge(link, new WindowsPorts(), DataFolder, Log, () => System.Media.SystemSounds.Exclamation.Play());
+                bridge.Drawing = (drawn ?? (drawn = new DrawnPrinters(DataFolder))).For;
                 bridge.Changed += () => { try { if (!IsDisposed) BeginInvoke(new Action(ShowPrinters)); } catch (Exception) { } };
                 var running = bridge.Run(bridgeStop.Token);
                 Log("Kasa eşlendi; yazıcı köprüsü başlatıldı.");
@@ -183,7 +185,7 @@ internal sealed class Kasa : Form
         });
         controls.Controls.Add(printers);
         printers.ForeColor = Color.White;
-        printers.Click += (_, e) => { using (var window = new Printers(() => bridge)) window.ShowDialog(this); };
+        printers.Click += (_, e) => { using (var window = new Printers(() => bridge, drawn ?? (drawn = new DrawnPrinters(DataFolder)))) window.ShowDialog(this); };
         keyTimer.Tick += ReadKey;
         controls.Controls.Add(retry);
         retry.Enabled = false;

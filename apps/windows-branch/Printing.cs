@@ -125,6 +125,28 @@ internal sealed class WindowsPorts : IPrinterPorts
             client.NoDelay = true;
             client.SendTimeout = 10000;
             var stream = client.GetStream();
+            Task<int> waiting;
+            // Ask for cover and paper first. A printer that stays silent is printed to anyway.
+            try {
+                var query = new byte[] { 0x10, 0x04, 0x02, 0x10, 0x04, 0x04 };
+                await stream.WriteAsync(query, 0, query.Length, stop).ConfigureAwait(false);
+                var answer = new byte[2];
+                var got = 0;
+                waiting = null;
+                var until = DateTime.UtcNow.AddMilliseconds(800);
+                while (got < 2 && DateTime.UtcNow < until) {
+                    var read = stream.ReadAsync(answer, got, 2 - got, stop);
+                    var left = until - DateTime.UtcNow;
+                    if (await Task.WhenAny(read, Task.Delay(left > TimeSpan.Zero ? left : TimeSpan.Zero, stop)).ConfigureAwait(false) != read) { waiting = read; break; }
+                    var n = await read.ConfigureAwait(false);
+                    if (n <= 0) break;
+                    got += n;
+                }
+                var fault = EscPos.Status(answer, got);
+                if (fault != null) throw fault;
+            } catch (IOException e) {
+                throw new PrintException("OFFLINE", "Yazıcı bağlantıyı kapattı (" + where + "): " + e.Message);
+            }
             try {
                 await stream.WriteAsync(bytes, 0, bytes.Length, stop).ConfigureAwait(false);
                 await stream.FlushAsync(stop).ConfigureAwait(false);
@@ -135,7 +157,8 @@ internal sealed class WindowsPorts : IPrinterPorts
             client.Client.Shutdown(SocketShutdown.Send);
             var none = new byte[16];
             try {
-                var read = stream.ReadAsync(none, 0, none.Length, stop);
+                // Only one read may be outstanding on the socket.
+                var read = waiting ?? stream.ReadAsync(none, 0, none.Length, stop);
                 await Task.WhenAny(read, Task.Delay(400, stop)).ConfigureAwait(false);
             } catch (Exception) { }
         }

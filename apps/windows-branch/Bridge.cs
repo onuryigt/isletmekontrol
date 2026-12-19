@@ -139,6 +139,8 @@ internal sealed class Bridge
     private List<PanelPrinter> printers = new List<PanelPrinter>();
     private string reported = "";
     private bool flushing;
+    /// <summary>Lets the till draw the text of a printer's receipts as an image (null: send characters).</summary>
+    public Func<PanelPrinter, EscPos.RowRenderer> Drawing { get; set; }
     public int MinBackoffMs = 1000;
     public int HelloEveryMs = 60000;
 
@@ -435,7 +437,8 @@ internal sealed class Bridge
                 ? Json.Get(job, "document")
                 : EscPos.FromText(Json.Text(job, "content"), columns ?? 42);
             var copies = (int)Math.Min(30, Math.Max(1, Json.Number(job, "copies") ?? 1));
-            var bytes = EscPos.Document(document, columns, copies, () => log("İş " + id + ": logo verisi geçersiz. Fiş logosuz yazdırılıyor."));
+            var bytes = EscPos.Document(document, columns, copies, () => log("İş " + id + ": logo verisi geçersiz. Fiş logosuz yazdırılıyor."),
+                Drawing == null ? null : Drawing(printer));
             // From here a crash must not lead to a second copy.
             lock (gate) started.Add(id);
             begun = true;
@@ -474,7 +477,7 @@ internal sealed class Bridge
     public Task Test(PanelPrinter printer)
     {
         var document = EscPos.TestPage(printer.Name, printer.Columns ?? 42, DateTime.Now);
-        return Deliver(printer, EscPos.Document(document, printer.Columns, 1, null), "Deneme fişi");
+        return Deliver(printer, EscPos.Document(document, printer.Columns, 1, null, Drawing == null ? null : Drawing(printer)), "Deneme fişi");
     }
 
     public Task OpenDrawer(PanelPrinter printer)

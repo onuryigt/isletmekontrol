@@ -39,5 +39,8 @@ Bilinmesi gerekenler
     aynı yazıcılara bu kasa üzerinden basar.
 
 Sorun olursa
+  - Türkçe harfler bozuk çıkıyorsa: Yazıcılar penceresinde yazıcıyı seçip "fişi resim
+    olarak bas"ı işaretleyin, deneme fişini yeniden basın.
+  - Kâğıt bittiğinde ya da kapak açıkken ağ yazıcısına basılmaz; panel nedenini gösterir.
   - "Yazıcılar !" turuncu ise pencereyi açın; her yazıcının yanında nedeni yazar.
   - Günlük: %LOCALAPPDATA%\IsletmeKontrol\BranchTest\<profil>\Yazdirma\gunluk.log

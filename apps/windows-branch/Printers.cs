@@ -28,6 +28,11 @@ internal sealed class Printers : Form
     private readonly Button copy = Big("Adı kopyala");
     private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 2000 };
     private CancellationTokenSource scanning;
+    private readonly DrawnPrinters drawn;
+    private readonly CheckBox image = new CheckBox {
+        Text = "Seçili yazıcıda fişi resim olarak bas (Türkçe harfler bozuk çıkıyorsa işaretleyin)", AccessibleName = "Fişi resim olarak bas",
+        Dock = DockStyle.Bottom, Height = 40, Font = new Font("Segoe UI", 11), Padding = new Padding(14, 0, 0, 0)
+    };
     private string shown;
 
     private static Button Big(string text)
@@ -35,9 +40,10 @@ internal sealed class Printers : Form
         return new Button { Text = text, AccessibleName = text, Width = 190, Height = 52, Font = new Font("Segoe UI", 11, FontStyle.Bold), Margin = new Padding(6) };
     }
 
-    public Printers(Func<Bridge> bridge)
+    public Printers(Func<Bridge> bridge, DrawnPrinters drawn)
     {
         this.bridge = bridge;
+        this.drawn = drawn;
         Text = "Yazıcılar";
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -56,6 +62,7 @@ internal sealed class Printers : Form
         lower.Controls.Add(found);
         Controls.Add(list);
         Controls.Add(lower);
+        Controls.Add(image);
         Controls.Add(buttons);
         Controls.Add(hint);
         Controls.Add(status);
@@ -97,6 +104,15 @@ internal sealed class Printers : Form
             }
             scan.Text = "Ağda yazıcı ara";
             scanning = null;
+        };
+        list.SelectedIndexChanged += (_, e) => {
+            var printer = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as PanelPrinter : null;
+            image.Enabled = printer != null;
+            image.Checked = printer != null && drawn.Has(printer.Id);
+        };
+        image.Click += (_, e) => {
+            var printer = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as PanelPrinter : null;
+            if (printer != null) drawn.Set(printer.Id, image.Checked);
         };
         timer.Tick += (_, e) => Fill();
         Shown += (_, e) => { ShowFound(new List<string>()); Fill(); timer.Start(); };

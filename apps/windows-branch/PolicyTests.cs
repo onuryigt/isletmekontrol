@@ -12,6 +12,7 @@ static class Tests
     public static void Main(string[] args)
     {
         if (args.Length == 3 && args[0] == "--kuyruk") { BridgeTests.Queue(args[1], args[2]); return; }
+        if (args.Length == 2 && args[0] == "--resim") { BridgeTests.Drawn(args[1]); return; }
         const string root = "https://branch.test";
         var site = Policy.Parse(root);
         Check(site.Origin == root);

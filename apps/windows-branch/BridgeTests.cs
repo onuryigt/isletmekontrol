@@ -114,6 +114,19 @@ static class BridgeTests
         Check(string.Join("|", EscPos.Wrap("aaa bbbbbbbbbbbb  cc\n\ndd", 5)) == "aaa|bbbbb|bbbbb|bb cc||dd", "wrap");
         Check(Hex(EscPos.Text("ğİ€\u0001x\ty")) == "a798d5782079", "cp857");
 
+        Check(EscPos.Status(new byte[] { 0x12, 0x12 }, 2) == null && EscPos.Status(new byte[] { 0x16, 0x12 }, 2).Code == "COVER_OPEN" &&
+            EscPos.Status(new byte[] { 0x32, 0x12 }, 2).Code == "PAPER_OUT" && EscPos.Status(new byte[] { 0x12, 0x72 }, 2).Code == "PAPER_OUT" &&
+            EscPos.Status(new byte[] { 0xff, 0xff }, 2) == null && EscPos.Status(new byte[] { 0x16, 0 }, 1) == null, "printer status");
+        var rows = new List<string>();
+        var drawn = EscPos.Document(document, null, 1, null, (text, columns, align, bold, size, invert) => {
+            rows.Add(columns + ":" + align + ":" + (bold ? "b" : "") + size + (invert ? "i" : "") + ":" + text);
+            return new byte[] { 0xee };
+        });
+        Check(rows[0] == "42:center:b2:DENEME SAYFASI" && rows[1].StartsWith("42:left:1:Türkçe") && rows[2] == "42:left:1:" + new string('=', 42) &&
+            rows.Contains("56:left:1:Küçük yazı tipi B ile daha çok karakter sığar buraya") && rows.Contains("42:center:1:QR kod") &&
+            rows[rows.Count - 1] == "42:left:1:son", "drawn rows " + string.Join(" / ", rows));
+        Check(Hex(drawn).IndexOf(Hex(EscPos.Text("DENEME")), StringComparison.Ordinal) < 0 && Hex(drawn).Contains("1d286b"), "drawn document keeps native QR, sends no text");
+
         // --- Bridge
         var folder = Path.Combine(Path.GetTempPath(), "kasa-kopru-" + Guid.NewGuid().ToString("N"));
         try {
@@ -204,6 +217,28 @@ static class BridgeTests
             try { Directory.Delete(folder, true); } catch (Exception) { }
         }
         return count;
+    }
+
+    /// <summary>Windows only: draws the test receipt as images and saves a picture of it.</summary>
+    public static void Drawn(string folder)
+    {
+        foreach (var columns in new[] { 48, 42, 32 }) {
+            var page = EscPos.TestPage("Deneme", columns, new DateTime(2026, 12, 19, 21, 0, 0));
+            var bytes = EscPos.Document(page, columns, 1, null, Raster.Row);
+            var text = EscPos.Document(page, columns, 1, null);
+            Check(Hex(bytes).IndexOf(Hex(EscPos.Text("Türkçe")), StringComparison.Ordinal) < 0, "drawn receipt sends no characters");
+            using (var picture = Raster.Preview(bytes, Raster.Dots(columns))) {
+                var dark = 0;
+                for (var y = 0; y < picture.Height; y += 2)
+                    for (var x = 0; x < picture.Width; x += 2)
+                        if (picture.GetPixel(x, y).R == 0) dark++;
+                var share = dark * 400.0 / (picture.Width * picture.Height);
+                Check(picture.Height > 200 && share > 3 && share < 45, "drawn receipt has ink: " + picture.Height + " rows, " + share.ToString("0.0") + "% dark");
+                System.IO.Directory.CreateDirectory(folder);
+                picture.Save(Path.Combine(folder, "deneme-" + columns + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Console.WriteLine("Tamam: " + columns + " sütun, " + bytes.Length + " bayt resim (metin olarak " + text.Length + " bayt).");
+        }
     }
 
     /// <summary>Real Windows check: raw bytes through a print queue whose port is a file.</summary>
