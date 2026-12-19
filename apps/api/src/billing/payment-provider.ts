@@ -40,6 +40,9 @@ export interface ChargeRequest {
   buyer: Buyer;
 }
 
+/** Bir çekimin sonucunu sormak için gereken alanlar. */
+export type ChargeLookup = Pick<ChargeRequest, 'accountId' | 'reference' | 'totalKurus' | 'currency'>;
+
 export interface CheckoutRequest extends ChargeRequest {
   /** Ödemeden sonra kullanıcının döneceği panel sayfası. */
   returnUrl: string;
@@ -99,6 +102,11 @@ export interface PaymentProvider {
   completeReturn?(body: unknown): Promise<ReturnOutcome>;
   /** Yeni bir tahsilat başlatmadan bekleyen ödeme sayfasının kesin sonucunu sorgular. */
   retrieveCheckout?(token: string): Promise<ReturnOutcome>;
+  /**
+   * Kayıtlı karttan çekimin kesin sonucunu, yeni çekim başlatmadan sorar.
+   * Sağlayıcı kesin bir sonuç veremiyorsa `UNKNOWN` döner; kayıt beklemede kalır.
+   */
+  lookupCharge?(req: ChargeLookup): Promise<ChargeResult | 'UNKNOWN'>;
   /** Kart doğrulaması için çekilen tutarı iade eder. */
   cancelCharge?(providerRef: string, req: { accountId: string; reference: string; ip?: string }): Promise<boolean>;
   /** Kayıtlı kartı sağlayıcıdan siler. */
@@ -150,6 +158,8 @@ export class FakePaymentProvider implements PaymentProvider {
   readonly charges: { kind: 'checkout' | 'saved'; req: ChargeRequest }[] = [];
   readonly cancels: string[] = [];
   readonly deletedMethods: string[] = [];
+  /** Sonuç sorgusunun yanıtı, ödeme kimliğine göre (testler doldurur); yoksa `UNKNOWN`. */
+  readonly lookups = new Map<string, ChargeResult | 'UNKNOWN'>();
   readonly cardCheckKurus = 100;
   /** Kaydedilen test kartının son kullanma anı (testler değiştirir). */
   cardExpiresAt: Date | null = cardExpiryEnd(12, 2030);
@@ -229,6 +239,10 @@ export class FakePaymentProvider implements PaymentProvider {
       return 'PENDING';
     }
     return this.parseEvent({ 'x-fake-signature': typeof b.signature === 'string' ? b.signature : undefined }, body);
+  }
+
+  async lookupCharge(req: ChargeLookup): Promise<ChargeResult | 'UNKNOWN'> {
+    return this.lookups.get(req.reference) ?? 'UNKNOWN';
   }
 
   async cancelCharge(providerRef: string): Promise<boolean> {

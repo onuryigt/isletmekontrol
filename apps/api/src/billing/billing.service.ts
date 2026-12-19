@@ -43,6 +43,8 @@ const RENEWAL_RETRY_MS = 12 * 60 * 60 * 1000;
 /** Sahibin "Şimdi tekrar dene" düğmesi en sık bu aralıkla çalışır. */
 const MANUAL_RETRY_MS = 60_000;
 const CARD_PAGE_MS = 30 * 60_000;
+/** Bu süreden eski sonuçsuz çekim sağlayıcıya sorulur (çekim isteğinin kendisi bu sürede biter). */
+const STUCK_AFTER_MS = 10 * 60_000;
 
 /**
  * Ödeme sağlayıcısının sonucu POST ettiği API adresi. Varsayılan: web
@@ -1254,6 +1256,122 @@ export class BillingService {
     if (outcome === 'RENEWED') await this.afterSuccess(accountId, prep.id, { immediate: !!opts.force });
     else await this.notices.sendPending(accountId, now).catch((e) => this.logger.error(`Ödeme e-postası gönderilemedi (${accountId}): ${(e as Error).message}`));
     return outcome;
+  }
+
+  /**
+   * Kayıtlı karttan çekimi sonuçsuz kalmış ödemeyi (yenileme, yükseltme)
+   * kesin sonuçla kapatır. Sonuç sağlayıcı sorgusundan ya da destek ekibinin
+   * sağlayıcı panelinde yaptığı kontrolden gelir. `record` aynı işlemde
+   * işlem kaydı yazmak içindir.
+   */
+  async settleSavedCharge(
+    accountId: string,
+    paymentId: string,
+    result: ChargeResult,
+    now = new Date(),
+    opts: { actorUserId?: string; record?: (tx: Tx, payment: { kind: string; totalKurus: number; createdAt: Date }) => Promise<void> } = {},
+  ): Promise<'SUCCEEDED' | 'FAILED'> {
+    const { record } = opts;
+    const outcome = await this.db.run({ accountId, ...(opts.actorUserId ? { userId: opts.actorUserId } : {}) }, async (tx) => {
+      await lockAccount(tx, accountId);
+      const p = await tx.payment.findUnique({ where: { id: paymentId } });
+      if (!p || p.accountId !== accountId) throw new NotFoundException('Ödeme bulunamadı.');
+      if (p.status !== 'PENDING') throw new ConflictException('Bu ödeme zaten sonuçlandı.');
+      if ((p.kind !== 'RENEWAL' && p.kind !== 'UPGRADE') || p.providerRef !== `pending:${p.id}`) {
+        throw new ConflictException('Bu ödeme ödeme sayfasında yapıldı. Sonucunu sağlayıcı bildirir.');
+      }
+      const sub = await tx.subscription.findUnique({ where: { accountId } });
+      if (!sub) throw new ConflictException('Hesabın aboneliği yok.');
+      if (!result.ok) {
+        await tx.payment.update({ where: { id: p.id }, data: { status: 'FAILED', providerRef: result.providerRef, failureReason: result.reason } });
+        if (p.kind === 'RENEWAL') {
+          // Çekim yapılmadı: bir sonraki yenileme turu beklemeden yeniden dener.
+          await tx.subscription.update({
+            where: { accountId },
+            data: { lastRenewalAttemptAt: null, ...(sub.cancelAtPeriodEnd ? {} : { status: 'PAST_DUE' as const }) },
+          });
+        }
+        await record?.(tx, p);
+        return 'FAILED' as const;
+      }
+      if (p.kind === 'RENEWAL' && sub.currentPeriodEnd.getTime() !== p.periodStart.getTime()) {
+        throw new ConflictException('Abonelik dönemi bu ödemeden sonra değişti. Tutarı sağlayıcı panelinden iade edin ve ödemeyi çekilmedi olarak işaretleyin.');
+      }
+      try {
+        await tx.payment.update({ where: { id: p.id }, data: { status: 'SUCCEEDED', providerRef: result.providerRef, failureReason: null } });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Bu sağlayıcı ödeme numarası başka bir ödemede kayıtlı.');
+        throw e;
+      }
+      if (p.kind === 'RENEWAL') {
+        await tx.subscription.update({
+          where: { accountId },
+          data: {
+            status: sub.cancelAtPeriodEnd ? 'CANCELED' : 'ACTIVE',
+            period: p.period,
+            branchLimit: p.branchCount,
+            nextBranchLimit: null,
+            nextPeriod: null,
+            modules: storedModules(p.modules),
+            nextModules: [],
+            nextModulesSet: false,
+            currentPeriodStart: p.periodStart,
+            currentPeriodEnd: p.periodEnd,
+            lastRenewalAttemptAt: null,
+          },
+        });
+        await tx.account.update({
+          where: { id: accountId },
+          data: { accessEndsAt: accessEndsAt(p.periodEnd, { graceDays: this.pricing.graceDays, canceled: sub.cancelAtPeriodEnd }) },
+        });
+      } else {
+        // Yükseltme: ödenen şube sayısı ve modüller açılır. O sırada istenen
+        // modül çıkarma planı kayıtta tutulmadığı için uygulanmaz.
+        const current = storedModules(sub.modules);
+        const added = storedModules(p.modules).filter((m) => !current.includes(m));
+        await tx.subscription.update({
+          where: { accountId },
+          data: {
+            ...(p.branchCount > sub.branchLimit ? { branchLimit: p.branchCount, nextBranchLimit: null } : {}),
+            ...(added.length ? { modules: MODULES.map((m) => m.key).filter((k) => current.includes(k) || added.includes(k)) } : {}),
+          },
+        });
+        if (added.length) await switchOnModules(tx, accountId, added, p.createdById);
+      }
+      await record?.(tx, p);
+      return 'SUCCEEDED' as const;
+    });
+    if (outcome === 'SUCCEEDED') await this.afterSuccess(accountId, paymentId, { immediate: false });
+    else await this.notices.sendPending(accountId, now).catch((e) => this.logger.error(`Ödeme e-postası gönderilemedi (${accountId}): ${(e as Error).message}`));
+    return outcome;
+  }
+
+  /**
+   * Sonuçsuz kalan kayıtlı kart çekimlerini sağlayıcıya sorar. Kesin sonuç
+   * gelen ödeme kapatılır; sonuç bilinmiyorsa kayıt beklemede kalır ve destek
+   * ekibi elle sonuçlandırır. Yeni çekim başlatmaz.
+   */
+  async reconcileStuckPayments(now = new Date()) {
+    const results: Record<string, 'SUCCEEDED' | 'FAILED' | 'UNKNOWN' | 'ERROR'> = {};
+    if (!this.provider.lookupCharge) return results;
+    const rows = await this.db.run({}, (tx) =>
+      tx.$queryRaw<{ account_id: string; id: string }[]>(
+        Prisma.sql`SELECT account_id, id FROM billing_stuck_payments(${new Date(now.getTime() - STUCK_AFTER_MS).toISOString()}::timestamp)`,
+      ),
+    );
+    for (const { account_id: accountId, id } of rows) {
+      try {
+        const p = await this.db.run({ accountId }, (tx) => tx.payment.findUnique({ where: { id }, select: { status: true, provider: true, totalKurus: true } }));
+        if (!p || p.status !== 'PENDING' || p.provider !== this.provider.key) continue;
+        const result = await this.provider.lookupCharge({ accountId, reference: id, totalKurus: p.totalKurus, currency: 'TRY' });
+        results[id] = result === 'UNKNOWN' ? 'UNKNOWN' : await this.settleSavedCharge(accountId, id, result, now);
+        if (result !== 'UNKNOWN') this.logger.log(`Bekleyen ödeme ${id} sağlayıcı sonucuyla kapatıldı: ${results[id]}.`);
+      } catch (e) {
+        this.logger.error(`Bekleyen ödeme ${id} uzlaştırılamadı: ${(e as Error).message}`);
+        results[id] = 'ERROR';
+      }
+    }
+    return results;
   }
 
   /** Yenileme zamanı gelen bütün hesaplar. */

@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEmail, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -58,6 +58,15 @@ export class MarkInvoiceIssuedDto extends ReasonDto {
   number: string;
   @IsIn(['E_ARSIV', 'E_FATURA']) documentType: 'E_ARSIV' | 'E_FATURA';
   @IsOptional() @IsDateString() issuedAt?: string;
+}
+
+export class SettlePaymentDto extends ReasonDto {
+  /** Sağlayıcı panelinde görülen kesin sonuç. */
+  @IsIn(['SUCCEEDED', 'FAILED']) outcome: 'SUCCEEDED' | 'FAILED';
+  /** Sağlayıcının ödeme numarası. Çekildi olarak işaretlerken zorunludur (iade ve mutabakat için). */
+  @ValidateIf((o: SettlePaymentDto) => o.outcome === 'SUCCEEDED')
+  @Transform(trim) @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/, { message: 'Sağlayıcı ödeme numarası yalnızca harf, rakam, tire ve alt çizgi içerebilir.' })
+  providerPaymentId?: string;
 }
 
 export class IssueSupportCodeDto {

@@ -185,6 +185,17 @@ describe('KVKK ve güvenlik', () => {
       await api(C, C).post('/billing/checkout').send({ branches, period: 'MONTHLY' }).expect(200);
       await api(C, C).post('/billing/cancel').expect(200);
       await api(C, C).post('/account/closure').send({ password: PASSWORD, confirmName: 'Kapanacak Büfe' }).expect(200);
+      // Silme işi veritabanındaki bütün hesaplara bakar; başka testlerin süresi dolan
+      // hesapları da aynı turda silinebilir. Bu hesabın kartı kimliğiyle izlenir.
+      const owner = new Client({ connectionString: testEnv().ownerUrl });
+      await owner.connect();
+      let method: string;
+      try {
+        method = (await owner.query(`SELECT payment_method_ref FROM subscriptions WHERE account_id = $1`, [C.accountId])).rows[0].payment_method_ref;
+      } finally {
+        await owner.end();
+      }
+      expect(method).toMatch(/^fake_pm_/);
       const privacy = app.get(PrivacyService);
       // Süre dolmadan silinmez.
       expect(await privacy.purgeDueAccounts(new Date())).not.toContain(C.accountId);
@@ -192,8 +203,7 @@ describe('KVKK ve güvenlik', () => {
       expect(purged).toContain(C.accountId);
       expect(purged).not.toContain(A.accountId);
       const payments = app.get(PAYMENT_PROVIDER) as FakePaymentProvider;
-      expect(payments.deletedMethods).toHaveLength(1);
-      expect(payments.deletedMethods[0]).toMatch(/^fake_pm_/);
+      expect(payments.deletedMethods.filter((m) => m === method)).toHaveLength(1);
 
       const me = await api(C, null).get('/me').expect(200);
       expect(me.body.accounts).toEqual([]);

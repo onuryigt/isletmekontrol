@@ -75,6 +75,7 @@ export const PLATFORM_ACTIONS = {
   'notice.resent': 'E-posta yeniden gönderime alındı',
   'invoice.retried': 'Fatura yeniden denemeye alındı',
   'invoice.marked_issued': 'Fatura elle kesildi olarak işaretlendi',
+  'payment.settled': 'Bekleyen ödeme elle sonuçlandırıldı',
   'view.denied': 'Destek kodu kabul edilmedi',
   'view.started': 'Salt okunur görüntüleme başladı',
   'view.ended': 'Salt okunur görüntüleme bitti',
