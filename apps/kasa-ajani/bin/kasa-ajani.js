@@ -9,6 +9,7 @@
 //   node bin/kasa-ajani.js --kopru-esle AB12CD34                       yazdırma köprüsünü panele eşler
 //   node bin/kasa-ajani.js --kopru                                     yalnız yazdırma köprüsü çalışır
 //   node bin/kasa-ajani.js --yazici-dene Mutfak                        yazıcıya deneme sayfası basar
+import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { Agent } from '../src/agent.js';
@@ -16,6 +17,7 @@ import { ConfigError, dataPath, loadConfig, NO_ADAPTER, VERSION } from '../src/c
 import { discover } from '../src/discovery.js';
 import { createLog } from '../src/gunluk.js';
 import { Bridge } from '../src/yazdirma/kopru.js';
+import { bridgeConfig, describePrinters, findPrinters } from '../src/yazdirma/yazici-bul.js';
 
 function parseArgs(argv) {
   const a = { config: 'kasa-ajani.json', mode: 'run', from: null, to: null, code: null, printer: null };
@@ -34,7 +36,13 @@ function parseArgs(argv) {
       a.mode = 'pair';
       a.code = argv[++i];
       if (!a.code) throw new ConfigError('--kopru-esle için paneldeki eşleme kodunu yazın.');
-    } else if (x === '--yazici-dene') {
+    } else if (x === '--yazicilari-bul') a.mode = 'findPrinters';
+    else if (x === '--yazici-hazirla') {
+      a.mode = 'setupPrinters';
+      a.server = argv[++i];
+      if (!a.server) throw new ConfigError('--yazici-hazirla için sunucu adresini yazın (ör. https://kasa.ornek.com).');
+    }
+    else if (x === '--yazici-dene') {
       a.mode = 'printTest';
       a.printer = argv[++i];
       if (!a.printer) throw new ConfigError('--yazici-dene için yapılandırmadaki yazıcı adını yazın.');
@@ -54,6 +62,8 @@ const HELP = `Yerel kasa ajanı ${VERSION}
   --tek-tur                  Bir kez okuyup gönderir ve çıkar
   --kopru-esle <KOD>         Yazdırma köprüsünü panelde açılan terminal koduyla eşler
   --kopru                    Yalnız yazdırma köprüsünü çalıştırır (satış okumaz)
+  --yazicilari-bul           Windows'ta kurulu yazıcıları listeler, yapılandırma önerir
+  --yazici-hazirla <adres>   Kurulu yazıcılarla yalnız-köprü yapılandırması yazar (dosya varsa dokunmaz)
   --yazici-dene <ad>         Yapılandırmadaki yazıcıya deneme sayfası basar
   --surum                    Sürümü yazar`;
 
@@ -66,6 +76,15 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.mode === 'version') return console.log(VERSION);
   if (args.mode === 'help') return console.log(HELP);
+  if (args.mode === 'findPrinters') return console.log(describePrinters(await findPrinters()));
+  if (args.mode === 'setupPrinters') {
+    const file = resolve(args.config);
+    if (existsSync(file)) throw new ConfigError(`${file} zaten var; üzerine yazılmadı. Yazıcıları elle düzenleyin ya da dosyayı taşıyın.`);
+    const cfg = bridgeConfig(args.server, await findPrinters());
+    writeFileSync(file, `${JSON.stringify(cfg, null, 2)}\n`, { flag: 'wx' });
+    console.log(`${file} yazıldı. Yazıcılar: ${cfg.yazdirma.yazicilar.map((p) => p.ad).join(', ')}`);
+    return;
+  }
   const bridgeMode = ['bridge', 'pair', 'printTest'].includes(args.mode);
   const cfg = loadConfig(resolve(args.config), { kopru: bridgeMode });
   if (args.mode === 'discover') return console.log(JSON.stringify(discover(cfg), null, 2));

@@ -20,7 +20,7 @@ internal static class Setup
 
     public static void Configure()
     {
-        using (var form = new Form { Text = "Karaali · Test sunucusu", ClientSize = new Size(620, 310),
+        using (var form = new Form { Text = "İşletme Kontrol · Sunucu adresi", ClientSize = new Size(620, 310),
             FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
             BackColor = Color.FromArgb(243,246,245), ForeColor = Color.FromArgb(18,35,31),
             MaximizeBox = false, Font = new Font("Segoe UI", 11), AutoScaleMode = AutoScaleMode.Dpi }) {

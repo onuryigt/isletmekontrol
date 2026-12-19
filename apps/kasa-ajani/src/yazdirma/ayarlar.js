@@ -46,6 +46,7 @@ function printer(p, i) {
     usbAd: str(p.usbAd, 200),
     yol: str(p.yol, 200),
     kip: str(p.kip, 20),
+    yontem: p.yontem === 'paylasim' ? 'paylasim' : null,
     gecikmeMs: p.gecikmeMs ? num(p.gecikmeMs, 0, 0, 60_000) : null,
     durumSor: p.durumSor === false ? false : null,
     sutun: p.sutun ? num(p.sutun, 42, 16, 80) : null,

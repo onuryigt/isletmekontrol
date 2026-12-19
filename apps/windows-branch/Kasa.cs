@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("Karaali · Şube Testi")]
+[assembly: AssemblyTitle("İşletme Kontrol · Kasa")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 internal sealed class Kasa : Form
@@ -65,7 +65,7 @@ internal sealed class Kasa : Form
     private Kasa(Policy policy)
     {
         site = policy;
-        Text = "Karaali · Şube Testi · " + site.Origin;
+        Text = "İşletme Kontrol · Kasa · " + site.Origin;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -229,7 +229,7 @@ internal sealed class Kasa : Form
                 return;
             }
             bool created;
-            using (var single = new System.Threading.Mutex(false, @"Local\KaraaliBranch-" + site.Profile, out created)) {
+            using (var single = new System.Threading.Mutex(false, @"Local\IsletmeKontrolKasa-" + site.Profile, out created)) {
                 if (!created) {
                     MessageBox.Show("Bu kasanın penceresi zaten açık.");
                     return;

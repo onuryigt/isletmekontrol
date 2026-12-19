@@ -1,4 +1,4 @@
-KARAALİ • BAĞLANTILI ŞUBE TESTİ • WINDOWS x64
+İŞLETME KONTROL • KASA • WINDOWS x64
 
 Bu paket test sunucusuna bağlanır. Sunucu, hesap veya örnek kasa içermez.
 Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.

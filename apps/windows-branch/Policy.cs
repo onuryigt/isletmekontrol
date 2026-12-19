@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 // Only deployment administrators set Origin. The remote app owns authentication.
 internal sealed class Policy
 {
-    public const string Key = @"SOFTWARE\IsletmeKontrol\KaraaliTest";
+    public const string Key = @"SOFTWARE\IsletmeKontrol\Kasa";
     public readonly string Origin;
     public readonly string Profile;
     private Policy(string origin)

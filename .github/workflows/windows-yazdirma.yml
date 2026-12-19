@@ -1,0 +1,34 @@
+name: Windows yazdırma
+on:
+  pull_request:
+    paths:
+      - 'apps/kasa-ajani/**'
+      - '.github/workflows/windows-yazdirma.yml'
+permissions:
+  contents: read
+jobs:
+  kuyruk:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/kasa-ajani
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deneme yazıcısı kur
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'fis.prn'
+          Start-Service Spooler
+          Add-PrinterDriver -Name 'Generic / Text Only'
+          Add-PrinterPort -Name $out
+          Add-Printer -Name 'Deneme Fis (USB)' -DriverName 'Generic / Text Only' -PortName $out
+          "FIS=$out" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Yazıcıları bul
+        run: node bin/kasa-ajani.js --yazicilari-bul
+      - name: Kuyruğa ham gönderim
+        run: node windows/sina-kuyruk.mjs "Deneme Fis (USB)" "$env:FIS"
+        shell: pwsh
