@@ -117,7 +117,8 @@ function RecordRow({ r }: { r: AttendanceRecordRow }) {
 }
 
 function NewRecord({ membershipId, day, branches, onDone }: { membershipId: string; day: string; branches: { id: string; label: string }[]; onDone: () => void }) {
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
+  const [choice, setBranchId] = useState('');
+  const branchId = branches.length === 1 ? branches[0].id : branches.find(b => b.id === choice)?.id ?? '';
   const [inTime, setInTime] = useState('09:00');
   const [outTime, setOutTime] = useState('');
   const [reason, setReason] = useState('');
@@ -135,7 +136,7 @@ function NewRecord({ membershipId, day, branches, onDone }: { membershipId: stri
   return (
     <Card style={{ marginBottom: space(1.5) }}>
       <Text style={{ fontWeight: '700', color: colors.text, marginBottom: space(1) }}>Eksik kaydı ekle</Text>
-      {branches.length > 1 ? <ChoiceChips label="Şube" value={branchId} onChange={setBranchId} items={branches.map((b) => ({ key: b.id, label: b.label }))} /> : null}
+      {branches.length > 1 ? <ChoiceChips label="Şube" value={branchId} onChange={setBranchId} items={branches.map((b) => ({ key: b.id, label: b.label }))} /> : <Text style={{ color: colors.muted }}>{branches[0]?.label}</Text>}
       <View style={{ flexDirection: 'row' }}>
         <View style={{ flex: 1, marginRight: space(1) }}>
           <Field label="Giriş" value={inTime} onChangeText={setInTime} maxLength={5} keyboardType="numbers-and-punctuation" />
@@ -177,7 +178,7 @@ function CorrectionBody({ membershipId, initialDay }: { membershipId?: string; i
   const list = records.data ?? [];
   const p = person.data?.person;
   const all = branches.data ?? [];
-  const personBranches = p && !p.allBranches ? all.filter((b) => p.branches.some((x) => x.id === b.id)) : all;
+  const personBranches = !p ? [] : !p.allBranches ? all.filter((b) => p.branches.some((x) => x.id === b.id)) : all;
 
   return (
     <Screen refreshing={records.isRefetching} onRefresh={() => void records.refetch()}>
@@ -197,6 +198,9 @@ function CorrectionBody({ membershipId, initialDay }: { membershipId?: string; i
         list.map((r) => <RecordRow key={r.id} r={r} />)
       )}
       {membershipId ? (
+        person.isPending || branches.isPending ? <Loading /> :
+        person.error || branches.error ? <ErrorBanner error={person.error ?? branches.error} /> :
+        !personBranches.length ? <Banner tone="error">Bu çalışan için kayıt ekleyebileceğiniz bir şube yok.</Banner> :
         adding ? (
           <NewRecord
             membershipId={membershipId}

@@ -29,6 +29,19 @@ const check = { ok: true, blocked: false, needsConfirmation: false, issues: [], 
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
 describe('personel kartı vardiya sekmesi (57. aşama)', () => {
+  it('yeni mesai için şubeyi sorar, mevcut vardiyayı düzenlemeye açık tutar', async () => {
+    const person = card({ branches: [...card().person.branches, { id: 'b2', name: 'Moda', businessName: 'Yılmaz Kafe' }] });
+    renderApp(`/panel/kisiler/${ID}?sekme=vardiyalar&gorunum=takvim`, {
+      ...signedIn,
+      routes: { ...detailRoutes(ownerAccess(), person), 'GET /shifts': [shiftOfThisMonth()] },
+    });
+    expect(await screen.findByRole('button', { name: 'Yeni mesai' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /Kadıköy, düzenle/ })).toBeEnabled();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Yeni mesainin şubesi' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Moda' }));
+    expect(screen.getByRole('button', { name: 'Yeni mesai' })).toBeEnabled();
+  });
+
   it('ay takviminin haftaları pazartesiden başlar ve ayın bütün günlerini kapsar', () => {
     const grid = monthGrid(new Date(2026, 11, 1));
     expect(grid.length % 7).toBe(0);

@@ -309,6 +309,28 @@ describe('birleşik onay kutusu', () => {
 });
 
 describe('mesai düzeltme', () => {
+  it('birden çok şubede eksik kaydı ilk şubeye yazmaz', async () => {
+    await seedSession();
+    const post = jest.fn(() => ({ body: {} }));
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /me/access': access(MANAGER),
+      'GET /me/branches': [b1, { ...b1, id: 'b2', name: 'Alsancak' }],
+      'GET /personnel/people/m2': { person: { allBranches: true, user: { fullName: 'Mehmet Kaya' } } },
+      'GET /attendance': [],
+      'POST /attendance': post,
+    });
+    await renderWithSession(<CorrectionScreen day={recentDays()[1].key} membershipId="m2" />, f.impl);
+    await fireEvent.press(await screen.findByText('+ Eksik kaydı ekle'));
+    await fireEvent.changeText(screen.getByLabelText('Gerekçe (zorunlu)'), 'Giriş unutuldu');
+    await fireEvent.press(screen.getByText('Kaydı ekle'));
+    expect(await screen.findByText('Şube seçin.')).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText(/Alsancak/));
+    await fireEvent.press(screen.getByText('Kaydı ekle'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ branchId: 'b2' }) })));
+  });
+
   it('kaydı gerekçeyle düzeltir; gerekçesiz göndermez', async () => {
     await seedSession();
     const day = recentDays()[1].key;

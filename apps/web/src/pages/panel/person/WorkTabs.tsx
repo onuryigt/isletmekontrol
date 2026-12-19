@@ -230,7 +230,7 @@ export function ShiftsTab({ id, card }: PersonTabProps) {
     return p.branches.map((b) => ({ id: b.id, name: b.name, businessId: live.find((x) => x.id === b.id)?.businessId }));
   }, [allBranches.data, p.allBranches, p.branches]);
   const [branchId, setBranchId] = useState('');
-  const pickedBranch = branchOptions.find((b) => b.id === branchId) ?? branchOptions[0];
+  const pickedBranch = branchOptions.find((b) => b.id === branchId) ?? (branchOptions.length === 1 ? branchOptions[0] : undefined);
   const [editing, setEditing] = useState<(Editing & { branchId: string }) | null>(null);
   const people = useMemo(() => [{ membershipId: id, fullName: p.user.fullName, roleName: p.role.name, shiftEnabled: p.shiftEnabled }], [id, p]);
 
@@ -312,7 +312,7 @@ export function ShiftsTab({ id, card }: PersonTabProps) {
           </Stack>
         )}
         {canWrite && branchOptions.length > 1 && (
-          <TextField select size="small" label="Yeni mesainin şubesi" value={pickedBranch?.id ?? ''} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+          <TextField select size="small" label="Yeni mesainin şubesi" helperText={!pickedBranch ? "Mesai eklemek için şube seçin." : undefined} value={pickedBranch?.id ?? ''} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
             {branchOptions.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -336,7 +336,7 @@ export function ShiftsTab({ id, card }: PersonTabProps) {
         <Loading />
       ) : view === 'calendar' ? (
         <Stack spacing={2}>
-          <ShiftMonthCalendar month={month} grid={grid} shifts={list} today={today} canWrite={canWrite && !!pickedBranch} onAdd={openNew} onOpen={openEdit} />
+          <ShiftMonthCalendar month={month} grid={grid} shifts={list} today={today} canWrite={canWrite} canAdd={canWrite && !!pickedBranch} onAdd={openNew} onOpen={openEdit} />
           {byBranch.length > 0 && (
             <Card sx={{ p: 2 }} component="section" aria-label="Şubelere göre saatler">
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
@@ -435,6 +435,7 @@ function ShiftMonthCalendar({
   shifts,
   today,
   canWrite,
+  canAdd,
   onAdd,
   onOpen,
 }: {
@@ -443,6 +444,7 @@ function ShiftMonthCalendar({
   shifts: Shift[];
   today: string;
   canWrite: boolean;
+  canAdd: boolean;
   onAdd(day: string): void;
   onOpen(s: Shift): void;
 }) {
@@ -492,7 +494,7 @@ function ShiftMonthCalendar({
                     <Typography variant="caption" sx={{ fontWeight: key === today ? 700 : 500 }}>
                       {d.getDate()}
                     </Typography>
-                    {canWrite && (
+                    {canAdd && (
                       <Tooltip title="Bu güne mesai ekle">
                         <IconButton size="small" aria-label={`${DAY_MONTH.format(d)} için mesai ekle`} onClick={() => onAdd(key)} sx={{ p: 0.25 }}>
                           <AddIcon sx={{ fontSize: 16 }} />
