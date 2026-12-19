@@ -28,7 +28,7 @@ jobs:
           Expand-Archive "$env:RUNNER_TEMP\kasa\Kasa-Windows-x64-Sube.zip" "$env:RUNNER_TEMP\kasa-acik"
       - name: Pencereyi aç ve görüntüle
         shell: pwsh
-        run: ./apps/windows-branch/pencere-sina.ps1 "$env:RUNNER_TEMP\kasa-acik" "$env:RUNNER_TEMP\kasa-goruntu" "https://test.theroofoffice.com"
+        run: ./apps/windows-branch/pencere-sina.ps1 "$env:RUNNER_TEMP\kasa-acik\KasaSube" "$env:RUNNER_TEMP\kasa-goruntu" "https://test.theroofoffice.com"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
