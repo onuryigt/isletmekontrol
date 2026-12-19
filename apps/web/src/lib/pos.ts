@@ -905,7 +905,7 @@ export interface UndoOffer {
  * adisyonda 409 `TICKET_CLOSED`.
  */
 export type TicketCommand =
-  | { type: 'SEND' | 'RESEND' | 'MARK_SERVED'; lineIds?: string[]; holdCourses?: boolean }
+  | { type: 'SEND' | 'RESEND' | 'MARK_SERVED'; lineIds?: string[]; holdCourses?: boolean; /** Kesikte kasanın bastığı fişler (yalnız kuyruktan). */ localPrinted?: string[] }
   | { type: 'ASSIGN_COURSE'; lineIds: string[]; course: number }
   | { type: 'FIRE_COURSE' | 'SKIP_COURSE' | 'UNSKIP_COURSE'; course: number }
   | { type: 'PRINT_BILL'; printerId?: string }
@@ -958,6 +958,8 @@ export interface PayFields {
   expectedRemaining?: number;
   /** POS-10b: kart bağımsız cihazdan çekildi, panelde "sonra eşle" (yalnız çevrimdışı). */
   matchLater?: boolean;
+  /** Kesikte kasanın kendisinin bastığı fişler: `<yazıcı>:KITCHEN`, `<yazıcı>:RECEIPT`, `DRAWER` (sunucu yeniden basmaz). */
+  localPrinted?: string[];
   tip?: number;
   lines?: { lineId: string; quantity?: number }[];
   partyId?: string;

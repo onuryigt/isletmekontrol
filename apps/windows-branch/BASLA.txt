@@ -33,6 +33,9 @@ Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.
    İlk açılış ve eşleme internet gerektirir. Sonrasında çevrimdışı kullanım yalnız
    web uygulamasının önbelleği, yetkileri ve desteklediği işlemlerle sınırlıdır.
    Ağ kesilirse açık ekranı koruyun. Bağlantı gelince eşitlemeyi kontrol edin.
+   İnternet yokken bu kasada eklenen ürünlerin mutfak fişi "Mutfağa gönder (kasadan
+   basılır)" düğmesiyle, nakit ödemenin fişi kendiliğinden bu kasadan basılır.
+   Garson telefonundan gelen sipariş internet gelmeden basılmaz.
    İlk yükleme başarısızsa Tekrar dene'ye basın. Yenile * otomatik yenileme
    engellendiğinde görülebilir. Yenile satış ekranına döner. Ödeme sonucu belirsizse
    işlemi tekrarlamayın. Ödemeyi ve eşitlemeyi doğrulamadan yenilemeyin, kasayı

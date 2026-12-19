@@ -217,4 +217,6 @@ export interface EnqueueInput {
   dedupeKey?: string | null;
   createdByName?: string | null;
   createdTerminalId?: string | null;
+  /** Bağlantı yokken kasa bu fişi kendisi bastı: iş basılmış olarak yazılır, yazıcıya gönderilmez. */
+  printedLocally?: boolean;
 }

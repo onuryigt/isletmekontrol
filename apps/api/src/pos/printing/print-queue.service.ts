@@ -315,7 +315,10 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           maxAttempts: values.maxAttempts,
           createdByName: input.createdByName ?? null,
           createdTerminalId: input.createdTerminalId ?? null,
-          history: [] as unknown as Prisma.InputJsonValue,
+          ...(input.printedLocally ? { status: 'PRINTED', printedAt: new Date(), bridgeTerminalId: input.createdTerminalId ?? null } : {}),
+          history: (input.printedLocally
+            ? [{ at: new Date().toISOString(), attempt: 0, status: 'PRINTED', printerId: printer.id, bridgeTerminalId: input.createdTerminalId ?? null, note: 'Bağlantı yokken kasada basıldı.' }]
+            : []) as unknown as Prisma.InputJsonValue,
         },
       ],
       skipDuplicates: true,
@@ -328,6 +331,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       if (row && row.branchId !== input.branchId) throw new BadRequestException('İş anahtarı bu şubeye ait değil.');
       if (row && row.id !== id) return { id: row.id, status: row.status, duplicate: true };
     }
+    if (input.printedLocally) return { id, status: 'PRINTED', duplicate: false };
     const accountId = input.accountId;
     onCommit(() => this.dispatchSoon(accountId, id));
     return { id, status: 'PENDING', duplicate: false };

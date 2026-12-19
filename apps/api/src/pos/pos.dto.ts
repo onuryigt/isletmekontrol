@@ -4,6 +4,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+const LOCAL_PRINTED = /^(?:[0-9a-fA-F-]{36}:(?:KITCHEN:\d{1,9}|RECEIPT)|DRAWER)$/;
 const COLOR_MSG = { message: 'Renk #RRGGBB biçiminde olmalı.' };
 // POS-5: MOBILE, ACCOUNT (cari), LOYALTY (sadakat puanı), UNPAID (ödenmez), STAFF_POINTS (personel puanı).
 const PAYMENT_KINDS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER', 'MOBILE', 'ACCOUNT', 'LOYALTY', 'UNPAID', 'STAFF_POINTS'] as const;
@@ -592,6 +593,12 @@ export class TicketCommandDto {
   // ---- POS-10a ----
   /** İşlem terminal çevrimdışıyken yapıldı (kuyruktan geliyor). */
   @IsOptional() @IsBoolean() offline?: boolean;
+  /**
+   * Yalnız `offline: true` ile: bağlantı yokken kasanın kendisinin bastığı fişler.
+   * Öğe `<yazıcı kimliği>:KITCHEN`, `<yazıcı kimliği>:RECEIPT` ya da `DRAWER` (çekmece kasada açıldı).
+   * Bu işler kuyruğa "kasada basıldı" olarak yazılır, yeniden basılmaz.
+   */
+  @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) @Matches(LOCAL_PRINTED, { each: true }) localPrinted?: string[];
   /** Cihaz saatiyle işlem anı (ISO 8601). 5 dk'dan çok ilerideyse sunucu saati yazılır. */
   @IsOptional() @IsDateString({ strict: true }, { message: 'clientAt ISO 8601 tarih-saat olmalı.' }) clientAt?: string;
   // ---- POS-5: ödeme, bölme, iade ----

@@ -98,6 +98,9 @@ interface Env {
   orders: Set<string>;
   stations: Set<string | null>;
   reasons: Set<string>;
+  /** Bağlantı yokken kasanın kendisinin bastıkları: `<yazıcı>:KITCHEN:<adet×1000>`, `<yazıcı>:RECEIPT`, `DRAWER`.
+   * Mutfak işaretindeki adet sunucunun o yazıcıya göndereceği toplamla aynı değilse fiş yine basılır (eksik fiş çıkmasın). */
+  local: Set<string>;
   /** Yönlendirme bağlamı (tembel). */
   route?: { ctx: RouteContext; printers: PrinterRow[]; stations: StationRow[] };
 }
@@ -151,13 +154,15 @@ export class PosKitchenService implements OnModuleInit {
   // Ortam
   // ---------------------------------------------------------------------------
 
-  private async env(tx: Tx, ctx: KitchenActor, ticketId: string, opKey: string | undefined): Promise<Env> {
+  private async env(tx: Tx, ctx: KitchenActor, ticketId: string, opKey: string | undefined, dto?: Record<string, unknown>): Promise<Env> {
     const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id: ticketId }, select: TICKET_SELECT });
     const ps = await this.receipts.printSettings(tx, ctx.businessId);
     const values = { ...DEFAULT_PRINT_SETTINGS, ...ps.values };
     // Ayar kaydı yoksa printSettings varsayılan satırları üretir.
     const rules = ps.rules;
-    return { tx, ctx, now: new Date(), ticket, values, rules, opKey: opKey ?? randomUUID(), prints: [], orders: new Set(), stations: new Set(), reasons: new Set() };
+    // Yalnız kuyruktan gelen (çevrimdışı) işlemde ve işlemi yapan kasanın kendisi için geçerlidir.
+    const local = new Set<string>(dto?.offline === true && ctx.terminalId && Array.isArray(dto.localPrinted) ? dto.localPrinted.filter((x): x is string => typeof x === 'string') : []);
+    return { tx, ctx, now: new Date(), ticket, values, rules, opKey: opKey ?? randomUUID(), prints: [], orders: new Set(), stations: new Set(), reasons: new Set(), local };
   }
 
   // Phone and marketplace pickup tickets share TAKEAWAY with counter sales.
@@ -531,7 +536,7 @@ export class PosKitchenService implements OnModuleInit {
     const { tx, ctx } = a;
     const p = (a.payload ?? {}) as Record<string, any>;
     const dto = (a.dto ?? {}) as Record<string, any>;
-    const env = await this.env(tx, ctx, a.ticketId, typeof dto.clientOpId === 'string' ? dto.clientOpId : undefined);
+    const env = await this.env(tx, ctx, a.ticketId, typeof dto.clientOpId === 'string' ? dto.clientOpId : undefined, dto);
     switch (a.type) {
       case 'DELIVERY_CONFIRM':
       case 'UNLOCK': {
@@ -578,7 +583,7 @@ export class PosKitchenService implements OnModuleInit {
               payload: { path: ['paymentId'], equals: paymentId },
             },
           });
-          if (ownPayment && await paymentDrawerEnabled(tx, ctx)) onCommit(() => openDrawerForPayment(ctx, a.ticketId, paymentMethodId, { paymentId }));
+          if (ownPayment && !env.local.has('DRAWER') && await paymentDrawerEnabled(tx, ctx)) onCommit(() => openDrawerForPayment(ctx, a.ticketId, paymentMethodId, { paymentId }));
         }
         // POS-5 sentAt alanını doldurdu. Yalnız bu komutta kayda geçen taslakları gönder.
         if (this.kitchenOn(env) && p.lineIds?.length) {
@@ -673,7 +678,7 @@ export class PosKitchenService implements OnModuleInit {
 
   async command(a: KitchenCommandArgs): Promise<Record<string, unknown>> {
     const { tx, ctx, dto } = a;
-    const env = await this.env(tx, ctx, a.ticket.id, dto.clientOpId);
+    const env = await this.env(tx, ctx, a.ticket.id, dto.clientOpId, dto);
     env.now = a.now;
     try {
       const payload = await this.run(env, a);
@@ -947,6 +952,7 @@ export class PosKitchenService implements OnModuleInit {
         dedupeKey: `${env.opKey}:${printer.id}:RECEIPT`,
         createdByName: ctx.staffName,
         createdTerminalId: ctx.terminalId,
+        printedLocally: env.local.has(`${printer.id}:RECEIPT`),
       });
     }
   }
@@ -1045,6 +1051,7 @@ export class PosKitchenService implements OnModuleInit {
             dedupeKey: `${env.opKey}:${printerId}:${tag}` + (index ? ':' + index : ''),
             createdByName: ctx.staffName,
             createdTerminalId: ctx.terminalId,
+            printedLocally: tag === 'KITCHEN' && env.local.has(`${printerId}:KITCHEN:${Math.round(allItems.reduce((sum, x) => sum + x.quantity, 0) * 1000)}`),
           });
         }
       }

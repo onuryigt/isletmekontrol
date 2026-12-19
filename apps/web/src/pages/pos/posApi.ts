@@ -3,6 +3,7 @@
  * cihaz anahtarı `Authorization: Bearer ipt_...`, personel oturumu
  * `X-Pos-Session` başlığıyla gider.
  */
+import type { PrintKit } from './offline/localPrint';
 import { API_BASE } from '../../config';
 import type { RequestList } from './approvals';
 import { ApiError, createApi } from '../../api/client';
@@ -115,6 +116,8 @@ export function createPosApi(deps: PosApiDeps) {
     listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),
+    /** Kesikte kasanın kendi basabilmesi için yazıcılar, yönlendirme ve şablonlar. */
+    printKit: () => api.get<PrintKit>('/pos/print/kit', staff()),
     // ---- POS-10a: çevrimdışı ----
     /** İstemci kimlikli açılış (`id`, `offline`, `clientAt`, `tempNumber`). */
     openTicketRaw: (body: OpenBody) => api.post<TicketResult>('/pos/tickets', body, staff()),

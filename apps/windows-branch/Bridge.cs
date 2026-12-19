@@ -632,6 +632,59 @@ internal sealed class Bridge
         }
     }
 
+    /// <summary>Prints a receipt the sale screen built itself while the server was unreachable.
+    /// The job carries its printer, so it works even when the till started without a connection.
+    /// Returns ok, or the error code and message for the cashier.</summary>
+    public async Task<Dictionary<string, object>> PrintLocal(object job)
+    {
+        var id = Json.Text(job, "id") ?? "";
+        var key = "yerel:" + id;
+        var begun = false;
+        PrintException error = null;
+        try {
+            if (id.Length == 0 || id.Length > 200 || id.IndexOf('\n') >= 0 || id.IndexOf('\r') >= 0) throw new PrintException("DRIVER_ERROR", "Geçersiz iş.");
+            lock (gate) {
+                if (Blocked) throw new PrintException("DRIVER_ERROR", LastError ?? "Yazdırma durduruldu.");
+                if (printed.Has(key)) return LocalResult(null);
+                // An earlier try may have reached the printer: never print the same receipt twice.
+                if (started.Has(key)) throw new PrintException("DELIVERY_UNKNOWN", "Bu fiş daha önce yazıcıya gönderildi; sonucu bilinmiyor.");
+            }
+            var printer = Find(Json.Get(job, "printer"));
+            if (printer == null) throw new PrintException("NO_PRINTER", "Bu iş için yazıcı tanımlı değil.");
+            if (printer.Problem != null) throw new PrintException("NO_PRINTER", printer.Problem);
+            byte[] bytes;
+            if (Json.Text(job, "kind") == "DRAWER") {
+                bytes = EscPos.Drawer();
+            } else {
+                var document = Json.Get(job, "document");
+                if (Json.Get(document, "lines") == null) throw new PrintException("DRIVER_ERROR", "Fiş içeriği boş.");
+                var copies = (int)Math.Min(30, Math.Max(1, Json.Number(job, "copies") ?? 1));
+                bytes = EscPos.Document(document, printer.Columns, copies, null, Drawing == null ? null : Drawing(printer, Json.Text(job, "kind")));
+            }
+            lock (gate) started.Add(key);
+            begun = true;
+            await Deliver(printer, bytes, "Fiş " + id).ConfigureAwait(false);
+            lock (gate) { printed.Add(key); PrintedCount++; }
+            return LocalResult(null);
+        } catch (PrintException e) {
+            error = e;
+        } catch (Exception e) {
+            error = new PrintException(begun ? "DELIVERY_UNKNOWN" : "DRIVER_ERROR", e.Message);
+        }
+        var certain = !begun || error.Code == "OFFLINE" || error.Code == "NO_PRINTER" || error.Code == "PAPER_OUT" || error.Code == "COVER_OPEN";
+        if (certain && begun) lock (gate) { try { started.Remove(key); } catch (Exception) { } }
+        if (!certain) error = new PrintException("DELIVERY_UNKNOWN", error.Message);
+        log("Yerel fiş yazdırılamadı (" + id + ", " + error.Code + "): " + error.Message);
+        return LocalResult(error);
+    }
+
+    private static Dictionary<string, object> LocalResult(PrintException error)
+    {
+        var result = new Dictionary<string, object> { { "ok", error == null } };
+        if (error != null) { result["code"] = error.Code; result["error"] = error.Message; }
+        return result;
+    }
+
     /// <summary>Prints a test receipt on a panel printer, or on a Windows printer by name.</summary>
     public Task Test(PanelPrinter printer)
     {

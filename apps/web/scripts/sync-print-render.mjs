@@ -1,0 +1,11 @@
+// Fiş çiziminin sunucudaki kaynağını satış ekranına kopyalar (çevrimdışı basım aynı çıktıyı üretsin).
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const FILES = ['print-types', 'print-settings', 'receipt-blocks', 'receipt-render'];
+export const header = (name) => `// Sunucudaki apps/api/src/pos/printing/${name}.ts dosyasının birebir kopyası. Elle değiştirmeyin:\n// sunucudaki dosyayı değiştirip \`node apps/web/scripts/sync-print-render.mjs\` çalıştırın.\n`;
+for (const name of FILES) {
+  writeFileSync(join(root, 'web/src/lib/printRender', `${name}.ts`), header(name) + readFileSync(join(root, 'api/src/pos/printing', `${name}.ts`), 'utf8'));
+}
