@@ -40,5 +40,15 @@ Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.
    Profili silmek bekleyen kayıtları kaybettirebilir. Adres değiştirmeden veya
    cihazı devretmeden önce eşitlemeyi bitirin ve eski eşleşmeyi panelden iptal edin.
 
+5. Yazıcılar
+   Kasa fişleri kendisi basar; ayrı bir program kurulmaz. Yazıcıyı panelde
+   Satış ekranı › Yazıcılar altında ekleyin: ağ yazıcısı için IP adresini, USB
+   yazıcı için Windows'taki adını yazın. Kasada üstteki Yazıcılar düğmesi her
+   yazıcının durumunu gösterir. Oradan deneme fişi basabilir, çekmeceyi açabilir,
+   ağdaki yazıcıları aratabilir ve Windows'taki yazıcı adlarını görebilirsiniz.
+   Düğme turuncu ve ünlemli ise bir yazıcıya ulaşılamıyordur; pencere nedenini yazar.
+   Fişler kasa açıkken basılır. Kasa kapalıyken gelenler açılınca basılır. Gönderimi
+   yarıda kalan fiş kendiliğinden yeniden basılmaz; panelden yeniden bastırın.
+
 Tam ekran yalnızca bu pencereyi büyütür. Windows kilitlenmez. Panel ve harici
-bağlantıları yönetim cihazında açın. Bu paket yazıcı, ÖKC veya kurye sürücüsü içermez.
+bağlantıları yönetim cihazında açın. Bu paket ÖKC veya kurye sürücüsü içermez.

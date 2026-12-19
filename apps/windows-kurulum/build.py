@@ -13,7 +13,6 @@ import zipfile
 from pathlib import Path
 
 APPS = Path(__file__).resolve().parent.parent
-AGENT = ('bin', 'src', 'windows', 'package.json', 'README.md', 'ornek-yapilandirma.json')
 
 
 def run(*args):
@@ -43,13 +42,9 @@ def main():
                     for info in inner.infolist():
                         if not info.is_dir():
                             z.writestr(('KasaDestek/' if src.name == 'destek.zip' else '') + info.filename, inner.read(info))
-            for name in AGENT:
-                p = APPS / 'kasa-ajani' / name
-                for f in ([p] if p.is_file() else sorted(x for x in p.rglob('*') if x.is_file())):
-                    z.write(f, Path('kasa-ajani') / f.relative_to(APPS / 'kasa-ajani'))
         with zipfile.ZipFile(part) as z:
             names = z.namelist()
-            if z.testzip() or not {'KURULUM.txt', 'KasaSube/KasaSube.exe', 'kasa-ajani/bin/kasa-ajani.js', 'kasa-ajani/windows/yazici-kur.cmd'} <= set(names):
+            if z.testzip() or not {'KURULUM.txt', 'KasaSube/KasaSube.exe', 'KasaDestek/KasaDestek.exe'} <= set(names):
                 sys.exit('Paket eksik ya da bozuk.')
             if 'KasaDestek/KasaDestek.exe' not in names:
                 sys.exit('Destek uygulaması pakette yok.')

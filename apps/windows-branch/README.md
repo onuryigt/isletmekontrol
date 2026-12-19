@@ -18,3 +18,13 @@ Betik x64 EXE üretir, adres, profil, yeniden yükleme ve istek politikalarını
 2. Bir test terminali eşleyin. PIN ile giriş yapın. Masalar, paket, mutfak ve uygun terminal rolünde müşteri ekranını kontrol edin. Yeniden açılışta eşleşmenin kaldığını, ikinci pencerenin engellendiğini doğrulayın.
 3. Bağlantıyı önce ilk yüklemede, sonra işlem sırasında kesin. Geri geldiğinde açık işlem kendiliğinden yeniden başlamamalı. Yenile ve Kapat onaylarını iptal edin. Aynı işlemin yinelenmediğini sunucuda doğrulayın.
 4. Geçersiz TLS, dış yönlendirme, yetki iptali ve farklı Windows kullanıcısını sınayın. Yeni sunucuya geçildiğinde eski oturum ve kuyruk görünmemeli.
+
+## Yazdırma
+
+Kasa, fişleri kendisi basar; ayrı bir yazdırma programı yoktur. Kullanıcı kasayı sayfada eşleyince kabuk terminal anahtarını bu sitenin kendi deposundan okur (yalnız bellekte tutar) ve şubenin cihaz köprüsü olarak panele bağlanır (`docs/pos-6.md` §3-§4): yetenek bildirimi, canlı akış, bekleyen işler, her işe "alındı" ve fiziksel gönderimden sonra "basıldı" ya da hata kodu.
+
+- Yazıcılar panelde tanımlanır. Ağ yazıcısına 9100 kapısından, USB yazıcıya Windows yazdırma kuyruğundan ham bayt gider (`Printing.cs`). Kasa, bu bilgisayardan ulaşabildiği yazıcıları bildirir.
+- ESC/POS üretimi `EscPos.cs` içindedir ve `apps/kasa-ajani/src/yazdirma/escpos.js` ile bayt bayt aynıdır; derleme bunu özet karşılaştırarak sınar.
+- Çift baskı koruması (`Bridge.cs`): iş, ilk bayt gitmeden önce diske "başlandı", panele bildirilmeden önce "basıldı" diye yazılır. Yarıda kalan iş yeniden basılmaz, "teslim belirsiz" bildirilir. Yazıcıya hiç ulaşılamadıysa yeni deneme basılır. Geçmiş okunamazsa yazdırma durur.
+- "Yazıcılar" penceresi (`Printers.cs`) durumu, deneme fişini, çekmeceyi, ağda yazıcı aramayı ve Windows'taki yazıcı adlarını gösterir.
+- Sınırlar: ağ yazıcısında kâğıt ve kapak durumu sorulmaz; terazi, müşteri ekranı ve ÖKC bu köprüde yoktur. Pencere ve dokunmatik kullanım yalnız gerçek Windows'ta görülebilir; CI yalnız kuyruğa ham gönderimi dosya kapılı bir yazıcıyla sınar.

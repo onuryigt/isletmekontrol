@@ -9,8 +9,9 @@ static class Tests
         count++;
     }
 
-    public static void Main()
+    public static void Main(string[] args)
     {
+        if (args.Length == 3 && args[0] == "--kuyruk") { BridgeTests.Queue(args[1], args[2]); return; }
         const string root = "https://branch.test";
         var site = Policy.Parse(root);
         Check(site.Origin == root);
@@ -43,5 +44,6 @@ static class Tests
         Check(site.CanNavigate(root + "/satis/paket", sale, true, false));
         Check(!site.CanNavigate("https://external.test/satis", sale, true, true));
         Console.WriteLine("Passed {0} branch policy checks.", count);
+        Console.WriteLine("Passed {0} bridge checks.", BridgeTests.Run());
     }
 }

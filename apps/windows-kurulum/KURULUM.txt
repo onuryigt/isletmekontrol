@@ -1,34 +1,43 @@
 İŞLETME KONTROL • KASA KURULUM PAKETİ • WINDOWS 10/11 x64
 
 Bu paket her işletmede aynı biçimde kurulur. İşletmeye özel hiçbir ayar içermez;
-sunucu adresi ve eşleme kodları kurulum sırasında girilir.
+sunucu adresi ve eşleme kodu kurulum sırasında girilir.
 
 Klasörler
-  KasaSube\      Satış ekranı (dokunmatik kasa). Ayrıntı: KasaSube\BASLA.txt
-  kasa-ajani\    Fiş ve mutfak yazıcıları, para çekmecesi. Ayrıntı: kasa-ajani\README.md
+  KasaSube\      Kasa: satış ekranı ve yazıcılar tek uygulamada. Ayrıntı: KasaSube\BASLA.txt
   KasaDestek\    Uzaktan yardım (Microsoft Hızlı Yardım'ı açar). Ayrıntı: KasaDestek\BASLA.txt
 
 Gerekenler
   - Windows 10 ya da 11, 64 bit; .NET Framework 4.8; Microsoft Edge WebView2 Runtime.
-  - Yazıcı için Node.js 20 ya da üstü (yazici-kur.cmd yoksa kurmayı önerir).
+    Başka program kurmak gerekmez.
   - Sunucunun https:// adresi ve panelde yönetici girişi olan ikinci bir cihaz.
   - Uygulamalar imzasızdır. Paketi yalnız güvendiğiniz kaynaktan alın; Windows güvenlik
     ayarlarını kapatmayın.
 
 Sıra
   1. Paketi yönetici olarak C:\Program Files\IsletmeKontrol altına tamamen çıkarın.
-  2. Yazıcıları önce Windows'a ekleyin (Ayarlar > Bluetooth ve cihazlar > Yazıcılar).
-     USB ve ağ yazıcısı aynı biçimde çalışır; yazıcıyı paylaşıma açmak gerekmez.
-  3. KasaSube\KasaSube.exe dosyasını sağ tıklayıp "Yönetici olarak çalıştır" ile açın,
-     sunucu adresini kaydedin. Sonra normal açıp panelden alınan kodla terminali eşleyin.
-  4. Panelde Satış ekranı > Terminaller altında "Yazdırma köprüsü" rolünde ikinci bir
-     terminal açın. kasa-ajani\windows\yazici-kur.cmd dosyasını çalıştırın: sunucu adresini
-     ve eşleme kodunu sorar, kurulu yazıcıları kendisi bulur, deneme fişi basar.
-  5. Panelde yazıcıları kasa ve mutfak istasyonlarına atayın; kasadan bir deneme satışı yapın.
+  2. KasaSube\KasaSube.exe dosyasını sağ tıklayıp "Yönetici olarak çalıştır" ile açın,
+     sunucu adresini kaydedin. Sonra normal açıp panelden alınan kodla kasayı eşleyin.
+  3. Yazıcılar:
+     - Ağ yazıcısı: yazıcının IP adresini öğrenin. Kasada üstteki "Yazıcılar" düğmesine,
+       sonra "Ağda yazıcı ara"ya basın; bulunan adres listede görünür.
+     - USB yazıcı: önce Windows'a ekleyin (Ayarlar > Bluetooth ve cihazlar > Yazıcılar).
+       Adı "Yazıcılar" penceresinin alt listesinde görünür. Paylaşıma açmak gerekmez.
+     - Panelde Satış ekranı > Yazıcılar altında yazıcıyı ekleyin: ağ için IP adresini,
+       USB için Windows'taki adı yazın. Kasa bir dakika içinde yazıcıyı kendisi görür.
+  4. Kasada "Yazıcılar" penceresinde yazıcı "Hazır" görünmeli. "Deneme fişi bas"a basın;
+     kâğıt çıkmalı ve Türkçe harfler düzgün olmalı. "Çekmeceyi aç" ile çekmeceyi deneyin.
+  5. Panelde yazıcıları kasa ve mutfak istasyonlarına atayın; bir deneme satışı yapın.
   6. KasaDestek\KasaDestek.exe dosyasını Başlangıç menüsüne sabitleyin.
 
+Bilinmesi gerekenler
+  - Fişler kasa uygulaması açıkken basılır. Kasa kapalıyken gelen fişler panelde bekler,
+    kasa açılınca basılır. Aynı fiş iki kez basılmaz.
+  - Yazıcıya gönderimi yarıda kalan fiş kendiliğinden yeniden basılmaz; panelde
+    "teslim belirsiz" görünür. Çıktıyı kontrol edip gerekirse panelden yeniden bastırın.
+  - Bir şubede fişleri basan tek bir kasa olması yeterlidir; öteki kasalar ve tabletler
+    aynı yazıcılara bu kasa üzerinden basar.
+
 Sorun olursa
-  - Yazıcı adı değiştiyse: node bin\kasa-ajani.js --yazicilari-bul
-  - Fiş çıkmıyorsa:        node bin\kasa-ajani.js --yazici-dene "<yazıcı adı>"
-  - Günlük:                kasa-ajani\kasa-ajani-veri\gunluk.log
-  - Kaldırma:              kasa-ajani\windows\kaldir.cmd, sonra klasörü silin.
+  - "Yazıcılar !" turuncu ise pencereyi açın; her yazıcının yanında nedeni yazar.
+  - Günlük: %LOCALAPPDATA%\IsletmeKontrol\BranchTest\<profil>\Yazdirma\gunluk.log
