@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+static class BridgeTests
+{
+    private static int count;
+
+    static void Check(bool condition, string what)
+    {
+        if (!condition) throw new Exception("Bridge check failed: " + what);
+        count++;
+    }
+
+    static void Until(Func<bool> done, string what)
+    {
+        for (var i = 0; i < 400 && !done(); i++) Thread.Sleep(10);
+        Check(done(), what);
+    }
+
+    static string Hex(byte[] bytes) { return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant(); }
+
+    sealed class FakePorts : IPrinterPorts
+    {
+        public readonly List<string> Sent = new List<string>();
+        public Func<string, Exception> Fail = _ => null;
+        public IList<string> Installed() { return new List<string> { "POS-80", "Microsoft Print to PDF" }; }
+        private Task Send(string where, byte[] bytes)
+        {
+            var error = Fail(where);
+            if (error != null) throw error;
+            lock (Sent) Sent.Add(where + " " + Hex(bytes));
+            return Task.FromResult(0);
+        }
+        public Task Network(string host, int port, byte[] bytes, CancellationToken stop) { return Send("ag " + host + ":" + port, bytes); }
+        public Task Queue(string printer, byte[] bytes, string title, CancellationToken stop) { return Send("usb " + printer, bytes); }
+        public int Count { get { lock (Sent) return Sent.Count; } }
+    }
+
+    sealed class FakeLink : IBridgeLink
+    {
+        public readonly List<string> Calls = new List<string>();
+        public string Jobs = "[]";
+        public Action<string, string> Push;
+        public const string PrinterList =
+            "[{\"id\":\"p1\",\"name\":\"Kasa\",\"connection\":\"NETWORK\",\"host\":\"192.168.1.50\",\"port\":9100,\"columns\":32}," +
+            "{\"id\":\"p2\",\"name\":\"Mutfak\",\"connection\":\"USB\",\"usbName\":\"pos-80\"}," +
+            "{\"id\":\"p3\",\"name\":\"Bar\",\"connection\":\"USB\",\"usbName\":\"Yok\"}]";
+
+        public Task<BridgeReply> Send(string method, string path, object body, int timeoutMs, CancellationToken stop)
+        {
+            lock (Calls) Calls.Add(method + " " + path + " " + (body == null ? "" : Json.Write(body)));
+            var reply = "{\"ok\":true}";
+            if (path == "/hello") reply = "{\"bridgeId\":\"b\",\"printers\":" + PrinterList + "}";
+            if (path == "/jobs") reply = "{\"jobs\":" + Jobs + "}";
+            return Task.FromResult(new BridgeReply { Status = 200, Body = Json.Parse(reply) });
+        }
+
+        public async Task Stream(Action open, Action<string, string> message, CancellationToken stop)
+        {
+            Push = message;
+            open();
+            await Task.Delay(Timeout.Infinite, stop);
+        }
+
+        public List<string> Matching(string part) { lock (Calls) return Calls.Where(c => c.Contains(part)).ToList(); }
+    }
+
+    static string Job(string id, string printer, int attempt)
+    {
+        return "{\"id\":\"" + id + "\",\"attempt\":" + attempt + ",\"copies\":1,\"printer\":{\"id\":\"" + printer + "\"},\"content\":\"Merhaba\"}";
+    }
+
+    public static int Run()
+    {
+        // --- JSON
+        var parsed = Json.Parse("{\"a\":[1,2.5,true,null,\"x\\n\\u00e7\"],\"b\":{}}");
+        Check(Json.Write(parsed) == "{\"a\":[1,2.5,true,null,\"x\\nç\"],\"b\":{}}", "json round trip");
+        foreach (var bad in new[] { "", "{", "[1,]", "{\"a\":1}x", "nul" }) {
+            var threw = false;
+            try { Json.Parse(bad); } catch (FormatException) { threw = true; }
+            Check(threw, "json rejects " + bad);
+        }
+
+        // --- ESC/POS: byte-identical to apps/kasa-ajani/src/yazdirma/escpos.js
+        var document = Json.Parse("{\"columns\":42,\"lines\":[" +
+            "{\"kind\":\"text\",\"text\":\"DENEME SAYFASI\",\"align\":\"center\",\"bold\":true,\"size\":2}," +
+            "{\"kind\":\"text\",\"text\":\"Türkçe: ğĞ üÜ şŞ ıİ öÖ çÇ ₺ “x” …\"}," +
+            "{\"kind\":\"divider\",\"char\":\"=\"}," +
+            "{\"kind\":\"text\",\"text\":\"Sağa dayalı uzun bir satır kelimelere bölünmeli ve taşmamalı aynen böyle\",\"align\":\"right\",\"invert\":true}," +
+            "{\"kind\":\"text\",\"text\":\"Küçük yazı tipi B ile daha çok karakter sığar buraya bakalım nasıl\",\"font\":\"B\"}," +
+            "{\"kind\":\"text\",\"text\":\"Üç kat\",\"size\":3}," +
+            "{\"kind\":\"feed\"}," +
+            "{\"kind\":\"qr\",\"value\":\"https://ornek.com/deneme\",\"text\":\"QR kod\"}," +
+            "{\"kind\":\"barcode\",\"value\":\"8690000000012\"}," +
+            "{\"kind\":\"barcode\",\"value\":\"ABC-123{x}\"}," +
+            "{\"kind\":\"image\",\"raster\":{\"stride\":2,\"height\":3,\"bits\":\"/wCqVQGA\"}}," +
+            "{\"kind\":\"image\",\"raster\":{\"stride\":2,\"height\":3,\"bits\":\"AAAA\"}}," +
+            "{\"kind\":\"cut\"}," +
+            "{\"kind\":\"text\",\"text\":\"son\"}" +
+            "],\"cut\":true,\"openDrawer\":true,\"beep\":true}");
+        var imageErrors = 0;
+        var bytes = EscPos.Document(document, null, 2, () => imageErrors++);
+        using (var sha = SHA256.Create())
+            Check(bytes.Length == 1139 && Hex(sha.ComputeHash(bytes)) == "3b55476b9e1249bcc271c525a5b90724dc6bb64081f3b0fe4f909ced9117993b", "escpos digest " + bytes.Length);
+        Check(imageErrors == 1, "invalid logo reported once");
+        Check(Hex(EscPos.Document(Json.Parse("{\"lines\":[{\"text\":\"a\"}],\"cut\":false}"), 32, 1, null)) ==
+            "1b401b740d1b61001b45001d21001d4200610a1d42001d21001b45001b61001b6402", "escpos plain line");
+        Check(string.Join("|", EscPos.Wrap("aaa bbbbbbbbbbbb  cc\n\ndd", 5)) == "aaa|bbbbb|bbbbb|bb cc||dd", "wrap");
+        Check(Hex(EscPos.Text("ğİ€\u0001x\ty")) == "a798d5782079", "cp857");
+
+        // --- Bridge
+        var folder = Path.Combine(Path.GetTempPath(), "kasa-kopru-" + Guid.NewGuid().ToString("N"));
+        try {
+            var link = new FakeLink { Jobs = "[" + Job("j0", "p1", 1) + "]" };
+            var ports = new FakePorts();
+            var bells = 0;
+            var bridge = new Bridge(link, ports, folder, null, () => bells++) { MinBackoffMs = 10 };
+            var stop = new CancellationTokenSource();
+            var running = bridge.Run(stop.Token);
+            Until(() => bridge.Connected, "connects");
+            var hellos = link.Matching("POST /hello");
+            Check(hellos.Count == 2 && hellos[0].Contains("\"print\":[]") && hellos[1].Contains("\"id\":\"p1\"") &&
+                hellos[1].Contains("\"id\":\"p2\"") && !hellos[1].Contains("\"id\":\"p3\""), "hello reports reachable printers");
+            Check(bridge.Printers.Single(p => p.Id == "p2").UsbName == "POS-80" && bridge.Printers.Single(p => p.Id == "p3").Problem != null, "usb printer matched by name");
+
+            // A job waiting in the panel is pulled and printed once.
+            Until(() => link.Matching("/jobs/j0/ack").Count == 2, "pulled job acknowledged");
+            Check(link.Matching("/jobs/j0/ack")[0].Contains("RECEIVED") && link.Matching("/jobs/j0/ack")[1].Contains("PRINTED"), "received then printed");
+            Check(ports.Count == 1 && ports.Sent[0].StartsWith("ag 192.168.1.50:9100 1b401b740d"), "network bytes sent");
+
+            // The same job offered again is not printed again.
+            link.Push("job", Job("j0", "p1", 1));
+            Until(() => link.Matching("/jobs/j0/ack").Count == 3, "repeat acknowledged");
+            Check(ports.Count == 1 && link.Matching("/jobs/j0/ack")[2].Contains("PRINTED"), "no second copy");
+
+            // USB printer goes to the Windows queue under its installed name.
+            link.Push("job", Job("j1", "p2", 1));
+            Until(() => link.Matching("/jobs/j1/ack").Count == 2, "usb job acknowledged");
+            Check(ports.Sent[1].StartsWith("usb POS-80 "), "queue bytes sent");
+
+            // A printer this PC cannot reach fails with a clear code.
+            link.Push("job", Job("j2", "p3", 1));
+            Until(() => link.Matching("/jobs/j2/ack").Count == 2, "missing printer acknowledged");
+            Check(link.Matching("/jobs/j2/ack")[1].Contains("NO_PRINTER") && ports.Count == 2, "missing printer not printed");
+
+            // Printer offline: nothing was printed, so the next attempt prints.
+            ports.Fail = where => new PrintException("OFFLINE", "kapalı");
+            link.Push("job", Job("j3", "p1", 1));
+            Until(() => link.Matching("/jobs/j3/ack").Count == 2, "offline acknowledged");
+            Check(link.Matching("/jobs/j3/ack")[1].Contains("\"errorCode\":\"OFFLINE\""), "offline code");
+            link.Push("job", Job("j3", "p1", 1));
+            Until(() => link.Matching("/jobs/j3/ack").Count == 3, "same failed attempt repeated");
+            ports.Fail = _ => null;
+            link.Push("job", Job("j3", "p1", 2));
+            Until(() => link.Matching("/jobs/j3/ack").Count == 5, "retry acknowledged");
+            Check(link.Matching("/jobs/j3/ack")[4].Contains("PRINTED") && link.Matching("/jobs/j3/ack")[4].Contains("\"attempt\":2") && ports.Count == 3, "retry printed");
+
+            // Connection lost while sending: delivery is unknown and stays so.
+            ports.Fail = where => new IOException("koptu");
+            link.Push("job", Job("j4", "p1", 1));
+            Until(() => link.Matching("/jobs/j4/ack").Count == 2, "broken delivery acknowledged");
+            Check(link.Matching("/jobs/j4/ack")[1].Contains("DELIVERY_UNKNOWN"), "delivery unknown");
+            ports.Fail = _ => null;
+            link.Push("job", Job("j4", "p1", 2));
+            Until(() => link.Matching("/jobs/j4/ack").Count == 3, "unknown delivery not retried");
+            Check(link.Matching("/jobs/j4/ack")[2].Contains("DELIVERY_UNKNOWN") && ports.Count == 3, "no copy after unknown delivery");
+
+            // Commands always get an answer.
+            link.Push("command", "{\"id\":\"c1\",\"type\":\"DRAWER_OPEN\",\"payload\":{}}");
+            Until(() => link.Matching("/commands/c1/result").Count == 1, "drawer answered");
+            Check(link.Matching("/commands/c1/result")[0].Contains("\"ok\":true") && ports.Sent[3].EndsWith(" 1b700019fa"), "drawer pulse sent");
+            link.Push("command", "{\"id\":\"c2\",\"type\":\"BELL\",\"payload\":{}}");
+            Until(() => link.Matching("/commands/c2/result").Count == 1 && bells == 1, "bell rang");
+            link.Push("command", "{\"id\":\"c3\",\"type\":\"SCALE_READ\"}");
+            Until(() => link.Matching("/commands/c3/result").Count == 1, "unknown command answered");
+            Check(link.Matching("/commands/c3/result")[0].Contains("UNSUPPORTED"), "unsupported code");
+            link.Push("job", "{bozuk");
+            stop.Cancel();
+            running.Wait(2000);
+
+            // After a restart the disk log still prevents a second copy.
+            var link2 = new FakeLink { Jobs = "[" + Job("j0", "p1", 1) + "," + Job("j4", "p1", 3) + "," + Job("j5", "p1", 1) + "]" };
+            var ports2 = new FakePorts();
+            var bridge2 = new Bridge(link2, ports2, folder, null, null) { MinBackoffMs = 10 };
+            var stop2 = new CancellationTokenSource();
+            var running2 = bridge2.Run(stop2.Token);
+            Until(() => link2.Matching("/jobs/j5/ack").Count == 2 && link2.Matching("/jobs/j0/ack").Count == 1 && link2.Matching("/jobs/j4/ack").Count == 1, "restart acknowledgements");
+            Check(link2.Matching("/jobs/j0/ack")[0].Contains("PRINTED") && link2.Matching("/jobs/j4/ack")[0].Contains("DELIVERY_UNKNOWN") && ports2.Count == 1, "restart prints only the new job");
+            stop2.Cancel();
+            running2.Wait(2000);
+
+            // Unreadable history stops printing instead of risking a copy.
+            File.Delete(Path.Combine(folder, "basildi.txt"));
+            Directory.CreateDirectory(Path.Combine(folder, "basildi.txt"));
+            var blocked = new Bridge(new FakeLink(), new FakePorts(), folder, null, null);
+            Check(blocked.Blocked, "unreadable history blocks printing");
+        } finally {
+            try { Directory.Delete(folder, true); } catch (Exception) { }
+        }
+        return count;
+    }
+
+    /// <summary>Real Windows check: raw bytes through a print queue whose port is a file.</summary>
+    public static void Queue(string printer, string file)
+    {
+        var ports = new WindowsPorts();
+        var installed = ports.Installed();
+        Check(installed.Contains(printer), "printer listed: " + string.Join(", ", installed));
+        var link = new FakeLink();
+        var bridge = new Bridge(link, ports, Path.Combine(Path.GetTempPath(), "kasa-kuyruk-" + Guid.NewGuid().ToString("N")), Console.WriteLine, null);
+        var target = new PanelPrinter { Id = "t", Name = "Deneme", Connection = "USB", UsbName = printer, Columns = 42 };
+        bridge.Test(target).Wait(20000);
+        var expected = EscPos.Document(EscPos.TestPage("Deneme", 42, DateTime.Now), 42, 1, null);
+        byte[] got = new byte[0];
+        for (var i = 0; i < 60 && got.Length != expected.Length; i++) {
+            Thread.Sleep(500);
+            try { if (File.Exists(file)) got = File.ReadAllBytes(file); } catch (IOException) { }
+        }
+        // The timestamp line may differ by a second; compare everything else.
+        Check(got.Length == expected.Length, "queue delivered " + got.Length + " of " + expected.Length + " bytes");
+        var same = 0;
+        for (var i = 0; i < got.Length; i++) if (got[i] == expected[i]) same++;
+        Check(got.Length - same <= 2, "queue bytes unchanged (" + (got.Length - same) + " differ)");
+        Check(Hex(got).Contains(Hex(EscPos.Text("ğĞ üÜ şŞ ıİ öÖ çÇ"))), "Turkish letters intact");
+        var missing = false;
+        try { ports.Queue("Olmayan Yazici 123", new byte[] { 1 }, "x", CancellationToken.None).Wait(); }
+        catch (AggregateException e) { missing = e.InnerException is PrintException && ((PrintException)e.InnerException).Code == "NO_PRINTER"; }
+        Check(missing, "missing printer reports NO_PRINTER");
+        Console.WriteLine("Tamam: " + got.Length + " bayt \"" + printer + "\" kuyruğundan değişmeden geçti.");
+    }
+}

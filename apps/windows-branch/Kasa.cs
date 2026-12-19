@@ -1,7 +1,10 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -60,8 +63,90 @@ internal sealed class Kasa : Form
 
     private readonly Policy site;
     private readonly Button retry = ActionButton("Yenile", 120);
+    private readonly Button printers = ActionButton("Yazıcılar", 132);
+    private readonly System.Windows.Forms.Timer keyTimer = new System.Windows.Forms.Timer { Interval = 5000 };
     private bool ready;
     private bool navigating;
+
+    // The till prints by itself: it joins the panel as this terminal's device bridge.
+    private Bridge bridge;
+    private PanelLink link;
+    private CancellationTokenSource bridgeStop;
+    private string bridgeKey;
+    private bool readingKey;
+
+    private string DataFolder
+    {
+        get {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IsletmeKontrol", "BranchTest", site.Profile, "Yazdirma");
+        }
+    }
+
+    private void Log(string line)
+    {
+        try {
+            var path = Path.Combine(DataFolder, "gunluk.log");
+            Directory.CreateDirectory(DataFolder);
+            lock (keyTimer) {
+                var file = new FileInfo(path);
+                if (file.Exists && file.Length > 1000000) {
+                    File.Delete(path + ".eski");
+                    File.Move(path, path + ".eski");
+                }
+                File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + line + Environment.NewLine);
+            }
+        } catch (Exception) { }
+    }
+
+    private void StopBridge()
+    {
+        if (bridgeStop != null) bridgeStop.Cancel();
+        if (link != null) link.Dispose();
+        bridge = null;
+        link = null;
+        bridgeStop = null;
+        bridgeKey = null;
+    }
+
+    /// <summary>The terminal key is created when the operator pairs the till in the page.
+    /// It is read from this site's own storage and kept in memory only.</summary>
+    private async void ReadKey(object sender, EventArgs args)
+    {
+        if (readingKey || !ready || navigating || IsDisposed) return;
+        readingKey = true;
+        try {
+            var core = view.CoreWebView2;
+            if (core == null || !site.Screen(core.Source)) return;
+            var key = Json.Parse(await core.ExecuteScriptAsync("localStorage.getItem('ik.pos.terminal')")) as string;
+            if (IsDisposed || !site.Screen(core.Source)) return;
+            if (key != null && !Regex.IsMatch(key, @"\Aipt_[A-Za-z0-9._~+/=-]{16,400}\z")) key = null;
+            if (key == bridgeKey) return;
+            StopBridge();
+            if (key != null) {
+                bridgeKey = key;
+                bridgeStop = new CancellationTokenSource();
+                link = new PanelLink(site.Origin, key);
+                bridge = new Bridge(link, new WindowsPorts(), DataFolder, Log, () => System.Media.SystemSounds.Exclamation.Play());
+                bridge.Changed += () => { try { if (!IsDisposed) BeginInvoke(new Action(ShowPrinters)); } catch (Exception) { } };
+                var running = bridge.Run(bridgeStop.Token);
+                Log("Kasa eşlendi; yazıcı köprüsü başlatıldı.");
+            }
+            ShowPrinters();
+        } catch (Exception) {
+        } finally {
+            readingKey = false;
+        }
+    }
+
+    private void ShowPrinters()
+    {
+        var b = bridge;
+        var good = b != null && b.Connected && !b.Blocked && b.Printers.Count > 0 && b.Printers.All(p => p.Problem == null);
+        var bad = b != null && (b.Blocked || !b.Connected || b.Printers.Any(p => p.Problem != null));
+        printers.ForeColor = good ? Color.FromArgb(0, 245, 184) : bad ? Color.FromArgb(255, 176, 64) : Color.White;
+        printers.Text = printers.AccessibleName = bad ? "Yazıcılar !" : "Yazıcılar";
+    }
     private Kasa(Policy policy)
     {
         site = policy;
@@ -96,6 +181,10 @@ internal sealed class Kasa : Form
             Padding = new Padding(12, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft,
             Dock = DockStyle.Fill, ForeColor = Color.White, AutoEllipsis = true
         });
+        controls.Controls.Add(printers);
+        printers.ForeColor = Color.White;
+        printers.Click += (_, e) => { using (var window = new Printers(() => bridge)) window.ShowDialog(this); };
+        keyTimer.Tick += ReadKey;
         controls.Controls.Add(retry);
         retry.Enabled = false;
         retry.Click += (_, e) => Reconnect();
@@ -105,6 +194,7 @@ internal sealed class Kasa : Form
         expand.Click += (_, e) => ToggleSize();
         minimize.Click += (_, e) => WindowState = FormWindowState.Minimized;
         close.Click += (_, e) => Close();
+        FormClosed += (_, e) => { keyTimer.Stop(); StopBridge(); };
         FormClosing += (_, e) => {
             if (ready && e.CloseReason == CloseReason.UserClosing)
                 e.Cancel = MessageBox.Show(this, "Ödeme ve eşitleme tamamlandıysa kasayı kapatabilirsiniz. Kapatılsın mı?",
@@ -177,6 +267,7 @@ internal sealed class Kasa : Form
                 ready = e.IsSuccess && e.HttpStatusCode < 400 && site.Screen(core.Source);
                 retry.Text = ready ? "Yenile" : "Tekrar dene";
                 message.Visible = !ready;
+                if (ready) { keyTimer.Start(); ReadKey(null, EventArgs.Empty); }
                 if (!ready) {
                     message.Text = "Test kasası açılamadı. Ağı, sertifikayı ve sunucuyu kontrol edin.\nBağlantı geri gelince Tekrar dene’ye dokunun.";
                     message.BringToFront();

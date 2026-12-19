@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'apps/kasa-ajani/**'
+      - 'apps/windows-branch/**'
+      - 'apps/windows-pos/build.py'
       - '.github/workflows/windows-yazdirma.yml'
 permissions:
   contents: read
@@ -32,3 +34,27 @@ jobs:
       - name: Kuyruğa ham gönderim
         run: node windows/sina-kuyruk.mjs "Deneme Fis (USB)" "$env:FIS"
         shell: pwsh
+  kasa:
+    # Kasa uygulamasının kendi yazdırma katmanı: gerçek Windows yazdırma kuyruğu.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Kasayı derle ve denetimleri çalıştır
+        shell: pwsh
+        run: python -B apps/windows-branch/build.py --output "$env:RUNNER_TEMP\kasa" --keep-tests "$env:RUNNER_TEMP\kasa-test"
+      - name: Deneme yazıcısı kur
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'kasa-fis.prn'
+          Start-Service Spooler
+          Add-PrinterDriver -Name 'Generic / Text Only'
+          Add-PrinterPort -Name $out
+          Add-Printer -Name 'Kasa Deneme (USB)' -DriverName 'Generic / Text Only' -PortName $out
+          "FIS=$out" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Kuyruğa ham gönderim
+        shell: pwsh
+        run: dotnet "$env:RUNNER_TEMP\kasa-test\tests.dll" --kuyruk "Kasa Deneme (USB)" "$env:FIS"

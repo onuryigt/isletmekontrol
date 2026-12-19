@@ -15,7 +15,10 @@ sys.path.insert(0, str(HERE.parent / 'windows-pos'))
 from build import PACKAGES, package, run
 
 
-def build(work, cache, output):
+BRIDGE = [HERE / name for name in ['Json.cs', 'EscPos.cs', 'Bridge.cs', 'Printing.cs']]
+
+
+def build(work, cache, output, keep_tests=None):
     compiler, framework, sdk = [package(n, work, cache) for n in PACKAGES]
     compiler /= 'tasks/netcore/bincore'
     refs = framework / 'build/.NETFramework/v4.8'
@@ -37,13 +40,17 @@ def build(work, cache, output):
     csc += [f'-r:{refs / name}.dll' for name in ['mscorlib', 'System', 'System.Core', 'System.Net.Http']]
     exe = stage / 'KasaSube.exe'
     run(*csc, '-target:winexe', '-platform:x64', '-out:' + str(exe), '-win32icon:' + str(icon),
-        '-win32manifest:' + str(HERE / 'app.manifest'), HERE / 'Kasa.cs', HERE / 'Setup.cs',
+        '-win32manifest:' + str(HERE / 'app.manifest'), HERE / 'Kasa.cs', HERE / 'Setup.cs', *BRIDGE, HERE / 'Printers.cs',
         f'-r:{refs}/System.Drawing.dll', f'-r:{refs}/System.Windows.Forms.dll',
         *['-r:' + str(p) for p in sorted(stage.glob('Microsoft.*.dll'))])
     tests = work / 'tests.dll'
-    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs')
+    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs', HERE / 'BridgeTests.cs', *BRIDGE)
     shutil.copy(compiler / 'csc.runtimeconfig.json', work / 'tests.runtimeconfig.json')
     run('dotnet', tests)
+    if keep_tests:
+        keep_tests.mkdir(parents=True, exist_ok=True)
+        for name in ['tests.dll', 'tests.runtimeconfig.json']:
+            shutil.copy(work / name, keep_tests / name)
     slug = 'Sube'
     archive = output / f'Kasa-Windows-x64-{slug}.zip'
     output.mkdir(parents=True, exist_ok=True)
@@ -62,9 +69,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--cache', type=Path, help='Directory of pre-downloaded .nupkg files')
+    parser.add_argument('--keep-tests', type=Path, help='Copy the test program here (for the Windows print queue check)')
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(REPO):
         parser.error('Choose a location outside the repository')
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory).resolve()
-        build(work, args.cache or work, args.output.resolve())
+        build(work, args.cache or work, args.output.resolve(), args.keep_tests and args.keep_tests.resolve())
