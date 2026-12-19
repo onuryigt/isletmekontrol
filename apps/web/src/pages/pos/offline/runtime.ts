@@ -3,6 +3,7 @@
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
  * `OfflineContext` ile okur.
  */
+import { forgetSent, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
@@ -148,6 +149,8 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
       const q = cmd.units?.length ?? cmd.quantity ?? 1;
       return `${q !== 1 ? `${q} × ` : ''}${n} ekleme`;
     }
+    case 'SEND':
+      return 'mutfağa gönderme (kasadan basıldı)';
     case 'SET_QUANTITY':
       return `adet ${cmd.quantity}`;
     case 'UPDATE_LINE':
@@ -223,6 +226,8 @@ export class OfflineRuntime {
   private stops: (() => void)[] = [];
   private tempChain: Promise<unknown> = Promise.resolve();
   private itemNames = new Map<string, string>();
+  /** Yazdırma paketinin son istendiği an (10 dakikada bir tazelenir). */
+  private kitAt = 0;
   private pendingReports: SyncReport[] = [];
   /** Kilitte iptali ertelenen oturumlar (jeton → personel). */
   private revokes = new Map<string, string>();
@@ -380,7 +385,10 @@ export class OfflineRuntime {
     // Firma paneli on beş dakikadan eski raporu güncel kabul etmez.
     const heartbeat = setInterval(() => void this.reportQueue(true), 9 * 60_000);
     this.stops.push(() => clearInterval(heartbeat));
-    this.printTimer = setInterval(() => void this.refreshPrints(), 10_000);
+    this.printTimer = setInterval(() => {
+      void this.refreshPrints();
+      void this.refreshPrintKit();
+    }, 10_000);
     this.stops.push(() => {
       if (this.printTimer) clearInterval(this.printTimer);
       if (this.queueReportTimer) clearTimeout(this.queueReportTimer);
@@ -744,7 +752,9 @@ export class OfflineRuntime {
         if (this.log.currentOutage() || e.entry.offline) void this.log.add('sent', `${this.describe(e.entry)} gönderildi (${ticketLabel(e.ticket)}${e.duplicate ? ', sunucuda zaten vardı' : ''}).`);
         // POS-10b: kesikte eklenen ürün, adisyon açık kaldıysa bağlantı gelince mutfağa (ayara göre).
         if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN') this.kitchenWait.add(e.ticket.id);
-        if (e.entry.cmd?.type === 'PAY' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
+        // Kesikte kasadan basılıp kuyruğa yazılan gönderim de mutfağa gitmiş sayılır.
+        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
+        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') forgetSent(e.entry.ticketId);
         break;
       case 'retry':
         if (e.entry.attempts === 1) {
@@ -952,7 +962,20 @@ export class OfflineRuntime {
   }
 
   /** Bağlantı geldi ve kuyruk boşaldı: yazdırmalar yoklanır; kesikte eklenen ürünler mutfağa (AUTO) ya da sorulur (ASK). */
+  /** Kesikte kasanın fişi kendisi basabilmesi için gerekenleri tazeler (çevrimiçiyken). */
+  async refreshPrintKit() {
+    const token = this.o.getSessionToken();
+    if (this.conn.offline || !token || Date.now() - this.kitAt < 600_000) return;
+    this.kitAt = Date.now();
+    try {
+      saveKit(await this.api(token).printKit());
+    } catch {
+      /* eski paket kalır */
+    }
+  }
+
   private async afterDrain() {
+    void this.refreshPrintKit();
     void this.refreshPrints();
     void this.refreshDrawer();
     void this.checkLostOps();

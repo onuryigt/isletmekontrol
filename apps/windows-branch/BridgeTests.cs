@@ -268,6 +268,30 @@ static class BridgeTests
             // Unreadable history stops printing instead of risking a copy.
             File.Delete(Path.Combine(folder, "basildi.txt"));
             Directory.CreateDirectory(Path.Combine(folder, "basildi.txt"));
+            // Receipts the sale screen builds while the server is unreachable.
+            var localPorts = new FakePorts();
+            var local = new Bridge(new FakeLink(), localPorts, Path.Combine(folder, "yerel"), null, null);
+            var localJob = Json.Parse("{\"id\":\"op1:p9:KITCHEN\",\"kind\":\"KITCHEN\",\"copies\":2,\"printer\":{\"id\":\"p9\",\"name\":\"Mutfak\",\"connection\":\"NETWORK\",\"host\":\"10.0.0.9\",\"port\":9100,\"columns\":42},\"document\":{\"columns\":42,\"lines\":[{\"text\":\"2 x Çay\"}],\"cut\":true}}");
+            var first = local.PrintLocal(localJob).Result;
+            Check((bool)first["ok"] && localPorts.Count == 1 && localPorts.Sent[0].StartsWith("ag 10.0.0.9:9100 ") && localPorts.Sent[0].Contains(Hex(EscPos.Text("2 x Çay"))), "local receipt printed on the printer the job carries");
+            Check((bool)local.PrintLocal(localJob).Result["ok"] && localPorts.Count == 1, "local receipt is not printed twice");
+            var again = new Bridge(new FakeLink(), localPorts, Path.Combine(folder, "yerel"), null, null);
+            Check((bool)again.PrintLocal(localJob).Result["ok"] && localPorts.Count == 1, "local receipt stays printed after a restart");
+            var drawer = local.PrintLocal(Json.Parse("{\"id\":\"op1:DRAWER\",\"kind\":\"DRAWER\",\"printer\":{\"id\":\"u1\",\"name\":\"POS-80\",\"connection\":\"USB\",\"usbName\":\"pos-80\"}}")).Result;
+            Check((bool)drawer["ok"] && localPorts.Sent[1] == "usb POS-80 " + Hex(EscPos.Drawer()), "local drawer pulse goes to the USB printer");
+            localPorts.Fail = _ => new PrintException("PAPER_OUT", "Kağıt bitti.");
+            var paper = Json.Parse("{\"id\":\"op2:u1:RECEIPT\",\"kind\":\"RECEIPT\",\"printer\":{\"id\":\"u1\",\"name\":\"POS-80\",\"connection\":\"USB\",\"usbName\":\"POS-80\"},\"document\":{\"lines\":[{\"text\":\"x\"}]}}");
+            var failedLocal = local.PrintLocal(paper).Result;
+            Check(!(bool)failedLocal["ok"] && (string)failedLocal["code"] == "PAPER_OUT", "local receipt reports why it failed");
+            localPorts.Fail = _ => null;
+            Check((bool)local.PrintLocal(paper).Result["ok"] && localPorts.Count == 3, "a receipt that certainly did not print can be tried again");
+            localPorts.Fail = _ => new IOException("yarım");
+            var half = Json.Parse("{\"id\":\"op3:u1:RECEIPT\",\"kind\":\"RECEIPT\",\"printer\":{\"id\":\"u1\",\"name\":\"POS-80\",\"connection\":\"USB\",\"usbName\":\"POS-80\"},\"document\":{\"lines\":[{\"text\":\"x\"}]}}");
+            Check((string)local.PrintLocal(half).Result["code"] == "DELIVERY_UNKNOWN", "an interrupted local receipt is reported as unknown");
+            localPorts.Fail = _ => null;
+            Check((string)local.PrintLocal(half).Result["code"] == "DELIVERY_UNKNOWN" && localPorts.Count == 3, "an interrupted local receipt is never sent again");
+            Check((string)local.PrintLocal(Json.Parse("{\"id\":\"op4:x:RECEIPT\",\"printer\":{\"id\":\"x\",\"connection\":\"USB\",\"usbName\":\"Yok\"},\"document\":{\"lines\":[]}}")).Result["code"] == "NO_PRINTER", "local receipt for a missing printer is refused");
+
             var blocked = new Bridge(new FakeLink(), new FakePorts(), folder, null, null);
             Check(blocked.Blocked, "unreadable history blocks printing");
         } finally {

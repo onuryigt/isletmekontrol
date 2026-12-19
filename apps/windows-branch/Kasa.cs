@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -67,6 +68,8 @@ internal sealed class Kasa : Form
     private readonly Button retry = ActionButton("Yenile", 120);
     private readonly Button printers = ActionButton("Yazıcılar", 132);
     private readonly System.Windows.Forms.Timer keyTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+    private readonly System.Windows.Forms.Timer localTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+    private bool printingLocal;
     private bool ready;
     private bool navigating;
 
@@ -149,6 +152,48 @@ internal sealed class Kasa : Form
         }
     }
 
+    // The sale screen cannot reach a printer and this window accepts no messages from the page.
+    // So the page leaves receipts it built while the server was unreachable in its own storage;
+    // the till reads them here, prints, and writes the outcome back. The mark tells the page a till is present.
+    private const string LocalRead =
+        "(function(){try{localStorage.setItem('ik.pos.till',JSON.stringify({at:Date.now()}));" +
+        "var q=JSON.parse(localStorage.getItem('ik.pos.lp.q')||'[]');if(!q.length)return '';" +
+        "localStorage.setItem('ik.pos.lp.q','[]');return JSON.stringify({now:Date.now(),jobs:q});}catch(e){return '';}})()";
+
+    private async void PrintLocal(object sender, EventArgs args)
+    {
+        if (printingLocal || !ready || navigating || IsDisposed) return;
+        var b = bridge;
+        if (b == null) return;
+        printingLocal = true;
+        try {
+            var core = view.CoreWebView2;
+            if (core == null || !site.Screen(core.Source)) return;
+            var taken = Json.Parse(await core.ExecuteScriptAsync(LocalRead)) as string;
+            if (string.IsNullOrEmpty(taken) || taken.Length > 4000000) return;
+            var batch = Json.Parse(taken);
+            var now = Json.Number(batch, "now") ?? 0;
+            foreach (var job in Json.Array(Json.Get(batch, "jobs")) ?? new List<object>()) {
+                var id = Json.Text(job, "id");
+                if (string.IsNullOrEmpty(id)) continue;
+                Dictionary<string, object> result;
+                // A receipt left by a page that has since gone away is not printed late.
+                if (Math.Abs(now - (Json.Number(job, "at") ?? 0)) > 60000)
+                    result = new Dictionary<string, object> { { "ok", false }, { "code", "TIMEOUT" }, { "error", "Fiş zamanında alınamadı." } };
+                else
+                    result = await b.PrintLocal(job);
+                if (IsDisposed || view.CoreWebView2 == null || !site.Screen(view.CoreWebView2.Source)) return;
+                await view.CoreWebView2.ExecuteScriptAsync(
+                    "(function(id,res){try{res.at=Date.now();var r=JSON.parse(localStorage.getItem('ik.pos.lp.r')||'{}');r[id]=res;" +
+                    "localStorage.setItem('ik.pos.lp.r',JSON.stringify(r));}catch(e){}})(" + Json.Write(id) + "," + Json.Write(result) + ")");
+            }
+        } catch (Exception e) {
+            Log("Yerel fiş okunamadı: " + e.Message);
+        } finally {
+            printingLocal = false;
+        }
+    }
+
     private void ShowPrinters()
     {
         var b = bridge;
@@ -195,6 +240,7 @@ internal sealed class Kasa : Form
         printers.ForeColor = Color.White;
         printers.Click += (_, e) => { using (var window = new Printers(() => bridge, modes ?? (modes = new PrintModes(DataFolder)), DataFolder, site.Origin)) window.ShowDialog(this); };
         keyTimer.Tick += ReadKey;
+        localTimer.Tick += PrintLocal;
         controls.Controls.Add(retry);
         retry.Enabled = false;
         retry.Click += (_, e) => Reconnect();
@@ -206,6 +252,7 @@ internal sealed class Kasa : Form
         close.Click += (_, e) => Close();
         FormClosed += (_, e) => {
             keyTimer.Stop();
+            localTimer.Stop();
             StopBridge();
             try { SetThreadExecutionState(0x80000000); } catch (Exception) { }
             try { File.Delete(Path.Combine(DataFolder, "acik.txt")); } catch (Exception) { }
@@ -311,7 +358,7 @@ internal sealed class Kasa : Form
                 ready = e.IsSuccess && e.HttpStatusCode < 400 && site.Screen(core.Source);
                 retry.Text = ready ? "Yenile" : "Tekrar dene";
                 message.Visible = !ready;
-                if (ready) { keyTimer.Start(); ReadKey(null, EventArgs.Empty); }
+                if (ready) { keyTimer.Start(); localTimer.Start(); ReadKey(null, EventArgs.Empty); }
                 if (!ready) {
                     message.Text = "Test kasası açılamadı. Ağı, sertifikayı ve sunucuyu kontrol edin.\nBağlantı geri gelince Tekrar dene’ye dokunun.";
                     message.BringToFront();

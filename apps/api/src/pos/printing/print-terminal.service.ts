@@ -16,7 +16,9 @@ import { jobView, PosPrintQueueService, type JobView } from './print-queue.servi
 import { messageDocument, PRINTER_MESSAGE_MAX, testDocument } from './print-queue-docs';
 import type { PrintRequestDto } from './print-terminal.dto';
 import type { PrintDocument } from './print-types';
-import { PosReceiptsService } from './receipts.service';
+import { activeTemplate, parseWifi, PosReceiptsService } from './receipts.service';
+import { defaultBlocks, safeBlocks } from './receipt-blocks';
+import { destinationsFor, type RouteContext } from '../kitchen/kitchen-routing';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
@@ -46,6 +48,86 @@ export class PosPrintTerminalService {
     } catch {
       return DEFAULT_PRINT_SETTINGS.printerMessages;
     }
+  }
+
+  /**
+   * Bağlantı yokken kasanın fişi kendisi basabilmesi için gerekenler: yazıcılar,
+   * ürün → istasyon yazıcıları, şablon blokları, yazdırma ayarları ve fiş başlığı.
+   * Satış ekranı bunu çevrimiçiyken saklar (docs/pos-cevrimdisi.md §22).
+   */
+  async kit(ctx: StaffCtx) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const scope = { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId };
+      const [ps, stations, printers, routes, categories, items, business, info, terminal, bill, methods] = await Promise.all([
+        this.receipts.printSettings(tx, ctx.businessId),
+        tx.posStation.findMany({ where: { businessId: ctx.businessId, archivedAt: null, OR: [{ branchId: null }, { branchId: ctx.branchId }] }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
+        tx.posPrinter.findMany({ where: { branchId: ctx.branchId, archivedAt: null, deviceType: { not: 'LABEL' } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
+        tx.posStationRoute.findMany({ where: { businessId: ctx.businessId } }),
+        tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId }, select: { id: true, parentId: true } }),
+        tx.posMenuItem.findMany({ where: { businessId: ctx.businessId }, select: { id: true, menuCategoryId: true, printAsSingleLine: true } }),
+        tx.business.findFirst({ where: { id: ctx.businessId, accountId: ctx.accountId }, select: { name: true, legalName: true, address: true, district: true, city: true, phone: true, taxOffice: true, taxNumber: true } }),
+        tx.posBranchInfo.findUnique({ where: { branchId: ctx.branchId }, select: { wifi: true, receiptFooter: true, qrUrl: true } }),
+        tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { paymentDrawerEnabled: true } }),
+        billPrinter(tx, ctx),
+        tx.posPaymentMethod.findMany({ where: { accountId: ctx.accountId, businessId: ctx.businessId }, select: { id: true, name: true, openDrawer: true, printReceipt: true, receiptConfigured: true } }),
+      ]);
+      const values = { ...DEFAULT_PRINT_SETTINGS, ...ps.values };
+      const route: RouteContext = {
+        items: new Map(items.map((i) => [i.id, { menuCategoryId: i.menuCategoryId, printAsSingleLine: i.printAsSingleLine }])),
+        categories: new Map(categories.map((c) => [c.id, c.parentId])),
+        routes: routes.map((r) => ({ menuItemId: r.menuItemId, menuCategoryId: r.menuCategoryId, stationId: r.stationId, printerId: r.printerId })),
+        stations: stations.map((s) => ({ id: s.id, isDefault: s.isDefault })),
+        printers: printers.map((p) => ({ id: p.id, stationId: p.stationId, kind: p.kind })),
+        settings: { useOwnPrinters: values.useOwnPrinters, splitSetComponents: values.splitSetComponents, setMenuSingleLine: values.setMenuSingleLine },
+      };
+      const slim = (d: { stationId: string | null; printerIds: string[] }[]) => d.map((x) => ({ stationId: x.stationId, printerIds: x.printerIds }));
+      const fallback = slim(destinationsFor(null, route));
+      const same = JSON.stringify(fallback);
+      const destinations: Record<string, { stationId: string | null; printerIds: string[] }[]> = {};
+      for (const i of items) {
+        const d = slim(destinationsFor(i.id, route));
+        if (JSON.stringify(d) !== same) destinations[i.id] = d;
+      }
+      const blocks = async (kind: 'KITCHEN' | 'BILL', stationId?: string | null) => {
+        const tpl = await activeTemplate(tx, scope, kind, stationId);
+        return tpl ? safeBlocks(kind, tpl.blocks) : defaultBlocks(kind);
+      };
+      const kitchen: Record<string, unknown> = {};
+      for (const s of stations) kitchen[s.id] = await blocks('KITCHEN', s.id);
+      const place = [business?.district, business?.city].filter(Boolean).join('/');
+      // Kasa yalnız kendi basabileceği yazıcıları görür (ağ ve USB; başka kasaya bağlı olanlar hariç).
+      const local = printers.filter((p) => p.kind === 'PRINTER' && (p.connection === 'NETWORK' || p.connection === 'USB') && (!p.bridgeTerminalId || p.bridgeTerminalId === ctx.terminalId));
+      return {
+        version: 1,
+        at: new Date().toISOString(),
+        business: {
+          name: business?.name ?? ctx.businessName,
+          legalName: business?.legalName ?? null,
+          address: [business?.address, place].filter(Boolean).join(' ') || null,
+          phone: business?.phone ?? null,
+          taxOffice: business?.taxOffice ?? null,
+          taxNumber: business?.taxNumber ?? null,
+        },
+        branchName: ctx.branchName,
+        terminalName: ctx.terminalName,
+        timezone: ctx.timezone,
+        currency: ctx.currency,
+        wifi: parseWifi(info?.wifi),
+        footer: info?.receiptFooter ?? null,
+        qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,
+        settings: values,
+        rules: ps.rules,
+        printers: local.map((p) => ({ id: p.id, name: p.name, connection: p.connection, host: p.host, port: p.port, usbName: p.usbName, columns: p.columns, copies: p.copies, stationId: p.stationId })),
+        stations: stations.map((s) => ({ id: s.id, name: s.name })),
+        billPrinterId: bill && local.some((p) => p.id === bill.id) ? bill.id : null,
+        paymentDrawer: !!terminal?.paymentDrawerEnabled,
+        // Fiş tercihi hiç ayarlanmamış yöntem genel kuralı izler (kapanış fişiyle aynı).
+        methods: methods.map((m) => ({ id: m.id, name: m.name, openDrawer: m.openDrawer, printReceipt: !m.receiptConfigured || m.printReceipt })),
+        destinations,
+        fallback,
+        blocks: { kitchen: await blocks('KITCHEN'), kitchenByStation: kitchen, bill: await blocks('BILL') },
+      };
+    });
   }
 
   async status(ctx: StaffCtx) {

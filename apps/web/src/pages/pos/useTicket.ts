@@ -11,6 +11,7 @@
  * - Çevrimdışı ayarı kapalıysa (`settings.offline.enabled === false`) her
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
+import { printLocally } from './offline/localPrint';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -48,6 +49,11 @@ export interface UseTicket {
    * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
    */
   runPay(cmd: PayCommand, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  /**
+   * Kesikte mutfağa gönder: fiş kasadan basılır, gönderim kuyruğa yazılır ve
+   * bağlantı gelince sunucu aynı fişi yeniden bastırmaz. Basılamayan yazıcı varsa `warning` döner.
+   */
+  sendLocal(): Promise<{ warning: string | null }>;
   /** Başka bir adisyona geç (null: yeni boş satış). */
   switchTo(ticket: Ticket | null): void;
   /** POS-3: dışarıdan gelen güncel hal (canlı akış, kira); yalnız daha yeni sürüm alınır. */
@@ -59,7 +65,7 @@ const newer = (prev: LocalTicket | null, t: Ticket): LocalTicket => (!prev || pr
 export function useTicket(
   api: PosApi,
   items: ReadonlyMap<string, SaleItem>,
-  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'>,
+  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'> & { /** Kesikte kasadan basım sorunu (kasiyere gösterilir). */ onLocalPrint?: (text: string) => void },
   groups?: ReadonlyMap<string, SaleOptionGroup>,
   /** POS-3: masa planından açılan adisyonla başla. */
   initial: Ticket | null = null,
@@ -260,6 +266,12 @@ export function useTicket(
       const before = optimisticNow();
       const left = typeof before.remaining === 'number' ? before.remaining : Math.max(0, before.total - (before.paidTotal ?? 0) - (before.pendingTotal ?? 0));
       const closes = (cmd.amount ?? 0) >= left && rt.autoCloseOnPaid;
+      // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
+      if (rt.offline && !cmd.localPrinted) {
+        const local = await printLocally(opId, before, staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }).catch(() => null);
+        if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
+        if (local?.error) optsRef.current?.onLocalPrint?.(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
+      }
       const { stored, outcome } = await rt.submit({
         opId,
         terminalId: rt.terminalId,
@@ -279,6 +291,29 @@ export function useTicket(
     },
     [rt, optimisticNow],
   );
+
+  const sendLocal = useCallback(async (): Promise<{ warning: string | null }> => {
+    const staff = rt.staff;
+    const tid0 = idRef.current;
+    if (!staff || !tid0) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
+    if (!rt.offline || !rt.policy.enabled) throw new ApiError(0, ONLINE_ONLY_TEXT, 'OFFLINE');
+    const opId = newOpId();
+    const local = await printLocally(opId, optimisticNow(), staff.name, null);
+    if (!local.jobs) throw new ApiError(400, 'Mutfağa gönderilecek yeni ürün yok ya da bu ürünler için yazıcı tanımlı değil.', 'POS_NOTHING_TO_SEND');
+    if (!local.marks.length) throw new ApiError(0, `Mutfak fişi basılamadı (${local.error ?? 'kasa yanıt vermedi'}). Yazıcıyı kontrol edip yeniden deneyin.`, 'POS_LOCAL_PRINT_FAILED');
+    await rt.submit({
+      opId,
+      terminalId: rt.terminalId,
+      ticketId: rt.engine.ticketAlias(tid0),
+      kind: 'COMMAND',
+      cmd: { type: 'SEND', holdCourses: false, localPrinted: local.marks },
+      membershipId: staff.membershipId,
+      staffName: staff.name,
+      createdAt: new Date().toISOString(),
+      offline: true,
+    });
+    return { warning: local.error ? `Bir yazıcı basamadı (${local.error}). O fiş bağlantı gelince basılacak.` : null };
+  }, [rt, optimisticNow]);
 
   const runPay = useCallback(
     async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
@@ -381,5 +416,5 @@ export function useTicket(
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).
   const pendingCount = ticketEntries.length + direct.length;
-  return useMemo(() => ({ view, server: base, busy, queued, pendingCount, run, runPay, switchTo, adopt }), [view, base, busy, queued, pendingCount, run, runPay, switchTo, adopt]);
+  return useMemo(() => ({ view, server: base, busy, queued, pendingCount, run, runPay, sendLocal, switchTo, adopt }), [view, base, busy, queued, pendingCount, run, runPay, sendLocal, switchTo, adopt]);
 }

@@ -498,3 +498,41 @@ Sözleşme (`offline/printQueue.ts`, IndexedDB `meta` deposunda `printq`):
 - `CashRecovery.test.tsx` ilk denemede 65 TL kalan adisyonun başka cihazdan 40 TL'ye düştüğü durumda yeniden gönderim için 65 TL beklentisinin korunduğunu sınar. Kuyruğa yazılamayan ilk ödemenin işlem anahtarını saklar ve ikinci isteği engeller.
 - `LostPayment.test.ts` erken olumsuz sorgu, farklı işlem anahtarı ve kayıt deposu hatalarını kapsar.
 - API tarafında `pos-offline-payment.e2e-spec.ts` değişmiş kalan tutarın `POS_OFFLINE_PAY_STALE` ile reddedilmesini sınar. Gerçek banka cihazı ve mali yazıcı için ayrıca saha provası gerekir.
+
+## 22. Bağlantı yokken kasadan yazdırma
+
+Sunucuya ulaşılamadığında fişi sunucu bastıramaz. Windows kasa uygulaması açıksa satış ekranı mutfak fişini ve kapanış fişini kendisi üretir, kasa uygulaması yazıcıya gönderir.
+
+**Akış**
+
+1. Çevrimiçiyken satış ekranı `GET /pos/print/kit` ile yazdırma paketini alır ve tarayıcıda saklar (10 dakikada bir ve her eşitlemeden sonra tazelenir): bu kasanın basabildiği ağ ve USB yazıcıları, ürün → istasyon → yazıcı yönlendirmesi, yazdırma kuralları ve ayarları, fiş şablonları, adisyon yazıcısı, çekmece ayarı, ödeme yöntemlerinin fiş ve çekmece tercihleri.
+2. Kesikken kasiyer "Mutfağa gönder (kasadan basılır)" düğmesine basar ya da nakit ödeme alır. Fiş, sunucudaki çizim kodunun kopyasıyla (`apps/web/src/lib/printRender`, sapma testiyle korunur) üretilir.
+3. Sayfa işi `localStorage` içindeki `ik.pos.lp.q` listesine yazar. Kasa uygulaması saniyede bir okur, işi listeden alır, yazıcıya gönderir ve sonucu `ik.pos.lp.r` içine yazar. Kasa uygulaması açık olduğunu `ik.pos.till` kaydıyla bildirir; düz tarayıcıda bu kayıt yoktur ve yerel basım kapalı kalır. Kasa penceresi sayfadan mesaj kabul etmez; kanal yalnız bu depodur.
+4. Basılan fişler kuyruktaki `SEND` ya da `PAY` işlemine `localPrinted` alanıyla yazılır: `<yazıcı>:KITCHEN:<toplam adet × 1000>`, `<yazıcı>:RECEIPT`, `DRAWER`.
+5. Bağlantı gelince sunucu işlemi uygular. İşaretli yazıcının işi `PRINTED` olarak ve "Bağlantı yokken kasada basıldı." notuyla kaydedilir, yazıcıya yeniden gönderilmez. `DRAWER` işareti varsa çekmece yeniden açılmaz.
+
+**Güvenlik kuralları**
+
+- `localPrinted` yalnız kuyruktan gelen (`offline: true`) ve bir kasadan yapılan işlemde dikkate alınır.
+- Mutfak işaretindeki adet, sunucunun o yazıcıya göndereceği toplam adetle aynı değilse işaret yok sayılır ve fiş basılır. Yanlış taraf çift fiştir, eksik fiş değil.
+- Kasa aynı işi iki kez basmaz (`basildi.txt`, `baslandi.txt`). Yazıcıya ulaşıp ulaşmadığı bilinmeyen iş yeniden gönderilmez ve "basılmadı" sayılır; o fiş bağlantı gelince sunucudan çıkar.
+- 60 saniyeden eski iş basılmaz. Kasa işi 8 saniyede almazsa sayfa işi geri çeker.
+- Yazıcı ayrıntısı işin içindedir: kasa internetsiz açılmış olsa da basar.
+
+**Sınırlar**
+
+- Yalnız Windows kasa uygulamasında çalışır. Garson telefonu ve ikinci kasa kesikken basamaz (ikinci aşama).
+- Kesikte yalnız o kesintide eklenen ürünler mutfağa basılır; sunucudaki ürünlerin mutfak durumu bilinmediği için onlar bağlantı gelince gider.
+- Marş bekletme uygulanmaz: gönderilen her ürün hemen basılır. Set menü bileşenleri ayrı istasyonlara bölünmez; bu durumda adet tutmayacağı için fiş bağlantı gelince sunucudan da çıkar.
+- Yedek yazıcıya geçiş yoktur. Basamayan yazıcının fişi bağlantı gelince sunucudan basılır.
+- Fişte geçici numara (`Ç-n` sırası) yazar; sunucu numarası sonradan verilir. Yerel fişteki toplam, sunucunun hesapladığından (kampanya, servis ücreti) farklı çıkabilir. Logo basılmaz.
+- Paket hiç alınmadıysa (kasa ilk kez internetsiz açıldıysa) yerel basım yapılmaz.
+- Yanıtı kaybolan ödeme (§21) kuyruğa düşerse ve sunucu ödemeyi zaten uygulamışsa kapanış fişi iki kez çıkabilir.
+
+**Testler**
+
+- `apps/api/test/pos-local-print.e2e-spec.ts`: paket ucu; işaretli mutfak fişi ve kapanış fişinin `PRINTED` kaydı; adet tutmayınca, işaret yokken ve çevrimiçi komutta yeniden basım; geçersiz işaretin reddi; çekmece.
+- `apps/web/src/pages/pos/offline/localPrint.test.ts`: yönlendirme, kapanış fişi, çekmece, işaretler, ikinci basımın engeli, kasa kanalının zaman aşımı ve geri çekme.
+- `apps/windows-branch/BridgeTests.cs`: yerel fişin işteki yazıcıya gitmesi, çift baskı engeli (yeniden başlatmadan sonra da), kesin hatada yeniden deneme, belirsiz teslimde yeniden göndermeme.
+- Gerçek yazıcıda denenmedi.
+

@@ -53,6 +53,7 @@ import { DetailAddDialog } from './DetailAddDialog';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
 import { useOffline } from './offline/OfflineContext';
+import { localPrintReady } from './offline/localPrint';
 import { NoteDialog } from './NoteEditor';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
@@ -155,7 +156,7 @@ export function SaleScreen({
 
   // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
   const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
-  const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res) }), [retryDelays]);
+  const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays]);
   const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket);
   const view = ticket.view;
   const lines = view?.lines ?? [];
@@ -289,6 +290,27 @@ export function SaleScreen({
   const [drawerError, setDrawerError] = useState<unknown>(null);
   const [openTickets, setOpenTickets] = useState<Ticket[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // Kesikte mutfak fişi kasadan basılabilir mi (kasa uygulaması açık ve yazdırma paketi alınmış).
+  const [localKitchen, setLocalKitchen] = useState(false);
+  const [sendingLocal, setSendingLocal] = useState(false);
+  useEffect(() => {
+    if (online) return setLocalKitchen(false);
+    const check = () => setLocalKitchen(localPrintReady());
+    check();
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
+  }, [online]);
+  const sendLocal = async () => {
+    setSendingLocal(true);
+    try {
+      const { warning } = await ticket.sendLocal();
+      setNotice(warning ? { severity: 'warning', text: warning } : { severity: 'success', text: tr('Mutfak fişi kasadan basıldı. Bağlantı gelince sunucuya işlenecek.', 'Kitchen ticket printed at the till.') });
+    } catch (err) {
+      setNotice({ severity: 'error', text: err instanceof ApiError ? err.message : tr('Mutfak fişi basılamadı.', 'Kitchen ticket could not be printed.') });
+    } finally {
+      setSendingLocal(false);
+    }
+  };
   const [choice, setChoice] = useState<ChoiceDialog | null>(null);
   const [choiceBusy, setChoiceBusy] = useState(false);
   const [choiceError, setChoiceError] = useState<string | null>(null);
@@ -1514,6 +1536,13 @@ export function SaleScreen({
             <>
               {ticket.server && !ticket.server.localOnly && (
                 <Box sx={{ px: 2 }}><FiscalBadge id={ticket.server.id} /></Box>
+              )}
+              {!online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending) && (
+                <Box sx={{ px: 2, pb: 1 }}>
+                  <Button fullWidth variant="contained" size="large" disabled={ticket.busy || sendingLocal} onClick={() => void sendLocal()}>
+                    {tr('Mutfağa gönder (kasadan basılır)', 'Send to kitchen (prints at the till)')}
+                  </Button>
+                </Box>
               )}
               <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen}/>
               {closed && ticket.server && (

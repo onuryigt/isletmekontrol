@@ -34,6 +34,13 @@ export class PosPrintTerminalController {
     return this.print.status(ctx);
   }
 
+  /** Bağlantı yokken kasanın kendi basabilmesi için yazıcılar, yönlendirme, şablon ve ayarlar. */
+  @Get('print/kit')
+  async kit(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.print.kit(ctx);
+  }
+
   /** İdempotent yazdırma isteği (`clientRequestId`): hesap fişi, deneme, mesaj, mutfak fişini yeniden bas. */
   @Post('print/requests')
   @HttpCode(200)

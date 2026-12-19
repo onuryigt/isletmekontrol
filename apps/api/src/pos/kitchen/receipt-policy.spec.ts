@@ -25,7 +25,7 @@ describe('adisyon kapanışında ödeme yönteminin fiş seçimi', () => {
     };
     await kitchen['closeSlip']({
       tx, ctx: { accountId: 'a', businessId: 'b', branchId: 'şube' }, ticket: { id: 't', orderType: 'QUICK' },
-      opKey: 'k', values: { printOnCloseQuick: global },
+      opKey: 'k', values: { printOnCloseQuick: global }, local: new Set<string>(),
       rules: [{ event: 'CLOSE_QUICK', channels: ['QUICK'], enabled: true, target: 'PRINTER', printerId: 'p' }],
     } as never);
     if (global) expect(tx.posTicketPayment.findMany).toHaveBeenCalledWith(expect.objectContaining({

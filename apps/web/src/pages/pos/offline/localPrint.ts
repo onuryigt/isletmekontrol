@@ -1,0 +1,383 @@
+/**
+ * Bağlantı yokken mutfak fişini ve adisyonu kasada üretir (docs/pos-cevrimdisi.md §22).
+ *
+ * Çizim sunucudakiyle aynı koddur (`lib/printRender`); yönlendirme ve şablonlar
+ * çevrimiçiyken alınan "yazdırma paketi"nden (`GET /pos/print/kit`) gelir.
+ * Sınırlar: marş bekletme yok (kesikte gönderilen her ürün hemen basılır), set
+ * menü bileşenleri ayrı istasyona bölünmez, logo basılmaz.
+ */
+import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '../../../lib/printRender/print-settings';
+import type { BillReceiptData, KitchenReceiptData, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
+import { renderReceipt } from '../../../lib/printRender/receipt-render';
+import { printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter } from './tillPrint';
+
+export const KIT_KEY = 'ik.pos.printkit';
+export const SENT_KEY = 'ik.pos.lp.sent';
+
+interface Destination { stationId: string | null; printerIds: string[] }
+
+export interface PrintKit {
+  version: number;
+  at: string;
+  business: BillReceiptData['business'];
+  branchName: string;
+  terminalName: string;
+  timezone: string;
+  currency: string;
+  wifi: BillReceiptData['wifi'];
+  footer: string | null;
+  qr: BillReceiptData['qr'];
+  settings: Partial<PrintSettingsValues>;
+  rules: PrintRule[];
+  printers: (TillPrinter & { copies: number; stationId: string | null })[];
+  stations: { id: string; name: string }[];
+  billPrinterId: string | null;
+  paymentDrawer: boolean;
+  methods: { id: string; name: string; openDrawer: boolean; printReceipt: boolean }[];
+  destinations: Record<string, Destination[]>;
+  fallback: Destination[];
+  blocks: { kitchen: ReceiptBlock[]; kitchenByStation: Record<string, ReceiptBlock[]>; bill: ReceiptBlock[] };
+}
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export function saveKit(kit: PrintKit, store: Store = localStorage) {
+  try {
+    store.setItem(KIT_KEY, JSON.stringify(kit));
+  } catch {
+    /* depo doluysa eski paket kalır */
+  }
+}
+
+export function loadKit(store: Store = localStorage): PrintKit | null {
+  try {
+    const kit = JSON.parse(store.getItem(KIT_KEY) ?? 'null') as PrintKit | null;
+    return kit && kit.version === 1 && Array.isArray(kit.printers) ? kit : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Fişe girecek kalem (ekrandaki kalemden). */
+export interface LocalLine {
+  id: string;
+  menuItemId: string | null;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  taxRateBp: number;
+  note: string | null;
+  treat?: boolean;
+  discount?: number;
+  children: { kind: string; name: string; quantity: number; groupName: string | null }[];
+}
+
+export interface LocalTicket {
+  id: string;
+  number: number;
+  tempNumber?: number | null;
+  orderType: string;
+  tableId?: string | null;
+  tableName?: string | null;
+  areaName?: string | null;
+  guestCount?: number | null;
+  waiterName?: string | null;
+  customerName?: string | null;
+  ticketNote?: string | null;
+  openedAt: string;
+  subtotal?: number;
+  discountTotal?: number;
+  treatTotal?: number;
+  serviceChargeTotal?: number;
+  total: number;
+}
+
+const detail = (l: LocalLine): ReceiptDetail[] => l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, group: c.groupName }));
+
+export function channelOf(t: Pick<LocalTicket, 'orderType' | 'tableId'>): PrintChannel {
+  if (t.tableId || t.orderType === 'DINE_IN') return 'DINE_IN';
+  if (t.orderType === 'DELIVERY') return 'DELIVERY';
+  if (t.orderType === 'PICKUP') return 'TAKEAWAY';
+  return 'QUICK';
+}
+
+const values = (kit: PrintKit): PrintSettingsValues => ({ ...DEFAULT_PRINT_SETTINGS, ...kit.settings });
+/** Kesikte verilen geçici numara fişte de görünür (Ç-3 → 3); sunucu numarası sonra verilir. */
+const numberOf = (t: LocalTicket) => t.number || t.tempNumber || 0;
+const jobId = (opId: string, printerId: string, tag: string, index = 0) => `${opId}:${printerId}:${tag}${index ? ':' + index : ''}`;
+
+/** Mutfak fişleri: yazıcı başına bir iş (ayar tek fiş değilse ürün başına). */
+export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], staffName: string, now = new Date()): TillJob[] {
+  const v = values(kit);
+  const channel = channelOf(t);
+  if (!lines.length || (channel === 'QUICK' && !v.quickSaleKitchen)) return [];
+  const event: PrintEvent = channel === 'TAKEAWAY' ? 'TAKEAWAY' : 'ORDER';
+  if (!(event === 'TAKEAWAY' ? v.printOnTakeaway : v.printOnOrder)) return [];
+  const rules = targetsFor(kit.rules, event, channel);
+  const printers = new Map(kit.printers.map((p) => [p.id, p]));
+  const stationName = new Map(kit.stations.map((s) => [s.id, s.name]));
+  const per = new Map<string, { lines: LocalLine[]; copies: number; stationId: string | null }>();
+  const add = (printerId: string, line: LocalLine, copies: number, stationId: string | null) => {
+    if (!printers.has(printerId)) return;
+    const cur = per.get(printerId) ?? { lines: [], copies, stationId };
+    if (!cur.lines.includes(line)) cur.lines.push(line);
+    cur.copies = Math.max(cur.copies, copies);
+    cur.stationId ??= stationId;
+    per.set(printerId, cur);
+  };
+  for (const rule of rules) {
+    const copies = rule.copies || 1;
+    for (const line of lines) {
+      if (rule.target === 'STATIONS') {
+        for (const d of (line.menuItemId && kit.destinations[line.menuItemId]) || kit.fallback) for (const p of d.printerIds) add(p, line, copies, d.stationId);
+      } else if (rule.target === 'PRINTER' && rule.printerId) add(rule.printerId, line, copies, null);
+      else if (rule.target === 'BILL_PRINTER' && kit.billPrinterId) add(kit.billPrinterId, line, copies, null);
+    }
+  }
+  const jobs: TillJob[] = [];
+  for (const [printerId, g] of per) {
+    const printer = printers.get(printerId)!;
+    const stationId = g.stationId ?? printer.stationId ?? null;
+    const parts = v.singleTicket ? [g.lines] : g.lines.map((l) => [l]);
+    parts.forEach((items, index) => {
+      const data: KitchenReceiptData = {
+        kind: 'ORDER',
+        businessName: kit.business.name,
+        branchName: kit.branchName,
+        stationName: stationId ? (stationName.get(stationId) ?? null) : null,
+        ticketNumber: numberOf(t),
+        callNumber: null,
+        tableName: t.tableName ?? null,
+        areaName: t.areaName ?? null,
+        fromTableName: null,
+        orderType: t.orderType,
+        guestCount: t.guestCount ?? null,
+        waiterName: t.waiterName ?? null,
+        staffName,
+        terminalName: kit.terminalName,
+        at: now.toISOString(),
+        timezone: kit.timezone,
+        course: null,
+        courseName: null,
+        ticketNote: t.ticketNote ?? null,
+        reason: null,
+        items: items.map((l) => ({ name: l.name, quantity: l.quantity, detail: detail(l), note: l.note })),
+      };
+      const blocks = (stationId && kit.blocks.kitchenByStation[stationId]) || kit.blocks.kitchen;
+      jobs.push({
+        id: jobId(opId, printerId, 'KITCHEN', index),
+        kind: 'KITCHEN',
+        printer,
+        document: renderReceipt('KITCHEN', blocks, data, printer.columns ?? 42, v),
+        copies: Math.max(1, Math.min(30, g.copies * (printer.copies || 1))),
+        qty: items.reduce((sum, l) => sum + l.quantity, 0),
+        at: now.getTime(),
+      });
+    });
+  }
+  return jobs;
+}
+
+export interface LocalPayment { name: string; amount: number; tendered?: number | null; change?: number; printReceipt?: boolean; openDrawer?: boolean }
+
+/** Kapanış fişi (ve nakitte çekmece). Fiş kapalıysa ama çekmece açılacaksa yalnız çekmece işi döner. */
+export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], payments: LocalPayment[], staffName: string, closes: boolean, now = new Date()): TillJob[] {
+  const v = values(kit);
+  const channel = channelOf(t);
+  const drawer = kit.paymentDrawer && payments.some((p) => p.openDrawer && p.amount > 0);
+  const billPrinter = kit.printers.find((p) => p.id === kit.billPrinterId) ?? null;
+  const jobs: TillJob[] = [];
+  const on = closes && (channel === 'DINE_IN' ? v.printOnCloseTable : v.printOnCloseQuick) && payments.some((p) => p.printReceipt !== false);
+  if (on) {
+    const taxes = new Map<number, number>();
+    for (const l of lines) if (!l.treat) taxes.set(l.taxRateBp, (taxes.get(l.taxRateBp) ?? 0) + l.total - (l.discount ?? 0));
+    const paid = payments.reduce((s, p) => s + p.amount, 0);
+    const data: BillReceiptData = {
+      kind: 'RECEIPT',
+      business: kit.business,
+      branchName: kit.branchName,
+      ticketNumber: numberOf(t),
+      callNumber: null,
+      tableName: t.tableName ?? null,
+      areaName: t.areaName ?? null,
+      orderType: t.orderType,
+      openedAt: t.openedAt,
+      closedAt: now.toISOString(),
+      printedAt: now.toISOString(),
+      timezone: kit.timezone,
+      staffName,
+      waiterName: t.waiterName ?? null,
+      customerName: t.customerName ?? null,
+      customerLabel: null,
+      guestCount: t.guestCount ?? null,
+      ticketNote: t.ticketNote ?? null,
+      lines: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, total: l.total, detail: detail(l), note: l.note, treat: !!l.treat, discount: l.discount ?? 0 })),
+      subtotal: t.subtotal ?? lines.reduce((s, l) => s + l.total, 0),
+      discountTotal: t.discountTotal ?? 0,
+      serviceCharge: t.serviceChargeTotal ?? 0,
+      treatTotal: t.treatTotal ?? 0,
+      total: t.total,
+      taxes: [...taxes].sort((a, b) => a[0] - b[0]).map(([rateBp, gross]) => {
+        const tax = Math.round((gross * rateBp) / (10000 + rateBp));
+        return { rateBp, base: gross - tax, tax };
+      }),
+      payments: payments.map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0 })),
+      paidTotal: paid,
+      wifi: kit.wifi,
+      qr: kit.qr,
+      footer: kit.footer,
+      currency: kit.currency,
+    };
+    const event: PrintEvent = channel === 'DINE_IN' ? 'CLOSE_TABLE' : 'CLOSE_QUICK';
+    let drawerDone = false;
+    for (const rule of targetsFor(kit.rules, event, channel)) {
+      const printer = rule.target === 'PRINTER' && rule.printerId ? kit.printers.find((p) => p.id === rule.printerId) : billPrinter;
+      if (!printer || jobs.some((j) => j.printer.id === printer.id)) continue;
+      const document = renderReceipt('BILL', kit.blocks.bill, data, printer.columns ?? 42, { ...v, logoOnReceipt: false });
+      if (drawer && !drawerDone && printer.id === billPrinter?.id) {
+        document.openDrawer = true;
+        drawerDone = true;
+      }
+      jobs.push({ id: jobId(opId, printer.id, 'RECEIPT'), kind: 'RECEIPT', printer, document, copies: Math.max(1, Math.min(30, (rule.copies || 1) * (printer.copies || 1))), at: now.getTime() });
+    }
+    if (drawerDone || !drawer) return jobs;
+  }
+  if (drawer && billPrinter) jobs.push({ id: `${opId}:DRAWER`, kind: 'DRAWER', printer: billPrinter, copies: 1, at: now.getTime() });
+  return jobs;
+}
+
+/** Kasanın bastıklarını sunucunun anlayacağı işaretlere çevirir (`localPrinted`). */
+export function printedMarks(jobs: TillJob[], results: Record<string, { ok: boolean }>): string[] {
+  const out = new Set<string>();
+  // Aynı yazıcının parçalı fişlerinden biri bile basılamadıysa o yazıcı işaretlenmez: sunucu hepsini yeniden basar.
+  const failed = new Set(jobs.filter((j) => !results[j.id]?.ok).map((j) => `${j.printer.id}:${j.kind}`));
+  const qty = new Map<string, number>();
+  for (const j of jobs) {
+    if (!results[j.id]?.ok) continue;
+    if (j.kind === 'DRAWER') out.add('DRAWER');
+    else if (failed.has(`${j.printer.id}:${j.kind}`)) continue;
+    else if (j.kind === 'KITCHEN') qty.set(j.printer.id, (qty.get(j.printer.id) ?? 0) + (j.qty ?? 0));
+    else out.add(`${j.printer.id}:RECEIPT`);
+    if (j.kind === 'RECEIPT' && j.document?.openDrawer) out.add('DRAWER');
+  }
+  // Adet sunucunun o yazıcıya göndereceği toplamla aynıysa sunucu fişi yeniden basmaz.
+  for (const [printerId, n] of qty) out.add(`${printerId}:KITCHEN:${Math.round(n * 1000)}`);
+  return [...out];
+}
+
+// ---- Kesikte mutfağa basılan adetler (aynı ürün ikinci kez basılmasın) ----
+
+type SentMap = Record<string, Record<string, number>>;
+
+const readSent = (store: Store): SentMap => {
+  try {
+    return (JSON.parse(store.getItem(SENT_KEY) ?? '{}') as SentMap) ?? {};
+  } catch {
+    return {};
+  }
+};
+
+/** Kesikte eklenmiş ve henüz mutfağa basılmamış kalemler (artan adet kadar). */
+export function unsentLines(ticketId: string, lines: LocalLine[], store: Store = localStorage): LocalLine[] {
+  const done = readSent(store)[ticketId] ?? {};
+  return lines.flatMap((l) => {
+    const left = l.quantity - (done[l.id] ?? 0);
+    return left > 0 ? [{ ...l, quantity: left }] : [];
+  });
+}
+
+export function markSent(ticketId: string, lines: LocalLine[], store: Store = localStorage) {
+  const all = readSent(store);
+  const done = (all[ticketId] ??= {});
+  for (const l of lines) done[l.id] = (done[l.id] ?? 0) + l.quantity;
+  try {
+    store.setItem(SENT_KEY, JSON.stringify(all));
+  } catch {
+    /* yok say */
+  }
+}
+
+export function forgetSent(ticketId: string, store: Store = localStorage) {
+  const all = readSent(store);
+  if (!(ticketId in all)) return;
+  delete all[ticketId];
+  try {
+    store.setItem(SENT_KEY, JSON.stringify(all));
+  } catch {
+    /* yok say */
+  }
+}
+
+// ---- Ekrandaki adisyondan yerel basım ----
+
+interface ViewLike extends Omit<LocalTicket, 'ticketNote'> {
+  ticketNote?: string | null;
+  lines: {
+    id: string; menuItemId: string | null; name: string; quantity: number; unitPrice: number; total: number; taxRateBp: number; note: string | null;
+    displayUnitPrice?: number; displayTotal?: number; netTotal?: number; treat?: unknown; queued?: boolean; pending?: boolean;
+    children: { kind: string; name: string; quantity: number; groupName: string | null }[];
+  }[];
+}
+
+export function toLocalLines(lines: ViewLike['lines']): LocalLine[] {
+  return lines.map((l) => {
+    const total = l.displayTotal ?? l.total;
+    return {
+      id: l.id, menuItemId: l.menuItemId, name: l.name, quantity: l.quantity, unitPrice: l.displayUnitPrice ?? l.unitPrice, total, taxRateBp: l.taxRateBp, note: l.note,
+      treat: !!l.treat, discount: l.treat || l.netTotal === undefined ? 0 : Math.max(0, total - l.netTotal),
+      children: l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, groupName: c.groupName })),
+    };
+  });
+}
+
+/** Kesikte yerel basım yapılabilir mi: kasa uygulaması açık ve yazdırma paketi alınmış. */
+export function localPrintReady(store: Store = localStorage): boolean {
+  return tillAlive(store) && !!loadKit(store);
+}
+
+export interface LocalPrintOutcome {
+  /** Sunucuya gidecek işaretler (`localPrinted`). */
+  marks: string[];
+  /** Basılamayan fişlerin ilk hata metni (hepsi basıldıysa null). */
+  error: string | null;
+  /** Mutfağa basılan kalemler (adetleriyle). */
+  kitchen: LocalLine[];
+  jobs: number;
+}
+
+const none: LocalPrintOutcome = { marks: [], error: null, kitchen: [], jobs: 0 };
+
+/**
+ * Kesikte yapılan gönderim ya da ödeme için fişleri kasadan basar.
+ * `payment` yoksa yalnız mutfak fişi (mutfağa gönder); varsa önce mutfağa
+ * gitmemiş ürünler, sonra (adisyon kapanıyorsa) kapanış fişi ve çekmece.
+ */
+export async function printLocally(
+  opId: string,
+  view: ViewLike,
+  staffName: string,
+  payment: { methodId: string; amount: number; tendered?: number | null; closes: boolean } | null,
+  o: TillOptions & { kitStore?: Store } = {},
+): Promise<LocalPrintOutcome> {
+  const store = (o.kitStore ?? o.store ?? localStorage) as Store;
+  const kit = loadKit(store);
+  if (!kit || !tillAlive(o.store ?? store, o.now?.())) return none;
+  const now = new Date(o.now?.() ?? Date.now());
+  // Yalnız bu kesintide eklenen kalemler: sunucudaki kalemlerin mutfak durumu bilinmiyor.
+  const fresh = unsentLines(view.id, toLocalLines(view.lines.filter((l) => l.queued || l.pending)), store);
+  const jobs = kitchenJobs(kit, opId, view, fresh, staffName, now);
+  if (payment) {
+    const m = kit.methods.find((x) => x.id === payment.methodId);
+    const change = payment.tendered && payment.tendered > payment.amount ? payment.tendered - payment.amount : 0;
+    jobs.push(...receiptJobs(kit, opId, view, toLocalLines(view.lines), [{ name: m?.name ?? 'Ödeme', amount: payment.amount, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false }], staffName, payment.closes, now));
+  }
+  if (!jobs.length) return none;
+  const results = await printOnTill(jobs, o);
+  const marks = printedMarks(jobs, results);
+  const kitchenOk = jobs.some((j) => j.kind === 'KITCHEN' && results[j.id]?.ok);
+  // Bir yazıcı bile bastıysa kalemler basıldı sayılır; basamayan yazıcının fişini bağlantı gelince sunucu basar.
+  if (kitchenOk) markSent(view.id, fresh, store);
+  const bad = jobs.find((j) => !results[j.id]?.ok);
+  return { marks, error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
+}
