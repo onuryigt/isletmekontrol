@@ -21,6 +21,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type {
   Buyer,
+  ChargeLookup,
   ChargeRequest,
   ChargeResult,
   CheckoutRequest,
@@ -317,7 +318,7 @@ export class IyzicoPaymentProvider implements PaymentProvider {
       res = await this.call('POST', '/payment/auth', body);
     } catch (e) {
       // Yanıt gelmediyse çekim yapılmış olabilir: iyzico'ya bizim anahtarımızla sorulur.
-      if (e instanceof IyzicoError && e.unknownOutcome) return this.lookupCharge(req, e);
+      if (e instanceof IyzicoError && e.unknownOutcome) return this.lookupAfterTimeout(req, e);
       throw e;
     }
     return this.chargeResult(res, req);
@@ -328,7 +329,7 @@ export class IyzicoPaymentProvider implements PaymentProvider {
    * doğrulanır; `/payment/detail` sorgusu (imza alanları belgelenmemiş)
    * kendi imzalı isteğimizin yanıtı olduğu için imzasız kabul edilir.
    */
-  private chargeResult(res: Json, req: ChargeRequest, verify = true): ChargeResult {
+  private chargeResult(res: Json, req: ChargeLookup, verify = true): ChargeResult {
     const ref = typeof res.paymentId === 'string' || typeof res.paymentId === 'number' ? String(res.paymentId) : `error:${req.reference}`;
     if (res.status === 'failure' || res.paymentStatus === 'FAILURE') return { ok: false, providerRef: ref, reason: failureReason(res) };
     if (res.status !== 'success' || (res.paymentStatus !== undefined && res.paymentStatus !== 'SUCCESS') ||
@@ -343,7 +344,7 @@ export class IyzicoPaymentProvider implements PaymentProvider {
   }
 
   /** Sonucu bilinmeyen çekim: `/payment/detail` ile bizim anahtarımızdan sorulur. */
-  private async lookupCharge(req: ChargeRequest, original: IyzicoError): Promise<ChargeResult> {
+  private async lookupAfterTimeout(req: ChargeRequest, original: IyzicoError): Promise<ChargeResult> {
     let res: Json;
     try {
       res = await this.call('POST', '/payment/detail', {
@@ -357,6 +358,25 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     // A failed lookup after a timeout cannot establish that no charge occurred.
     if (res.status !== 'success') throw original;
     return this.chargeResult(res, req, false);
+  }
+
+  /**
+   * Beklemede kalan çekimin sonucu. Yalnızca iyzico ödemeyi bulup durumunu
+   * bildirirse kesin sonuç döner; sorgu yapılamadıysa ya da yanıt bu ödemeyle
+   * eşleşmiyorsa sonuç bilinmiyor sayılır.
+   */
+  async lookupCharge(req: ChargeLookup): Promise<ChargeResult | 'UNKNOWN'> {
+    try {
+      const res = await this.call('POST', '/payment/detail', {
+        locale: 'tr',
+        conversationId: conversationId(req.accountId, req.reference),
+        paymentConversationId: conversationId(req.accountId, req.reference),
+      });
+      if (res.status !== 'success') return 'UNKNOWN';
+      return this.chargeResult(res, req, false);
+    } catch {
+      return 'UNKNOWN';
+    }
   }
 
   /** Ödeme sayfasının sonucu: iyzico'ya token ile sorulur. */

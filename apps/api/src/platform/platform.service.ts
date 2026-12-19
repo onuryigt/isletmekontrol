@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 import { audit, AuditAction } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { BillingNoticeService } from '../billing/billing-notice.service';
+import { BillingService } from '../billing/billing.service';
 import { InvoiceService } from '../billing/invoice.service';
 import { PrismaService, Tx } from '../db/prisma.service';
 import type { PlatformAuditQuery, UpdateStaffDto } from './dto';
@@ -62,6 +63,7 @@ export class PlatformService {
     private readonly db: PrismaService,
     private readonly notices: BillingNoticeService,
     private readonly invoices: InvoiceService,
+    private readonly billing: BillingService,
   ) {}
 
   /** Yönetici bağlamında (hesap seçmeden) okuma; okuma da kayda geçer. */
@@ -463,6 +465,36 @@ export class PlatformService {
       tx.invoice.findUnique({ where: { id: invoiceId }, select: { status: true, number: true, lastError: true, nextAttemptAt: true, attempts: true } }),
     );
     return { result, invoice: after };
+  }
+
+  /**
+   * Kayıtlı karttan çekimi sonuçsuz kalan ödemeyi kapatır. Yönetici sonucu
+   * sağlayıcı panelinden doğrular; burada yeni çekim başlatılmaz.
+   */
+  async settlePayment(
+    actor: PlatformActor,
+    accountId: string,
+    paymentId: string,
+    body: { outcome: 'SUCCEEDED' | 'FAILED'; providerPaymentId?: string; reason: string },
+  ) {
+    if (!UUID.test(accountId)) throw new NotFoundException('Hesap bulunamadı.');
+    if (!UUID.test(paymentId)) throw new NotFoundException('Ödeme bulunamadı.');
+    if (body.outcome === 'SUCCEEDED' && !body.providerPaymentId) throw new BadRequestException('Sağlayıcı ödeme numarası gerekli.');
+    const result = body.outcome === 'SUCCEEDED'
+      ? { ok: true as const, providerRef: body.providerPaymentId! }
+      : { ok: false as const, providerRef: `manual:${paymentId}`, reason: 'Ödeme sağlayıcıda gerçekleşmedi.' };
+    const status = await this.billing.settleSavedCharge(accountId, paymentId, result, this.now(), { actorUserId: actor.userId, record: async (tx, payment) => {
+      await platformAudit(tx, actor.userId, {
+        action: 'payment.settled',
+        accountId,
+        targetType: 'payment',
+        targetId: paymentId,
+        reason: body.reason,
+        meta: { outcome: body.outcome, kind: payment.kind, totalKurus: payment.totalKurus, createdAt: payment.createdAt.toISOString(), providerPaymentId: body.providerPaymentId ?? null },
+      });
+      await this.tenantAudit(tx, accountId, 'platform.payment_settled', paymentId, { outcome: body.outcome, kind: payment.kind });
+    } });
+    return { status };
   }
 
   /** Entegratör panelinden elle kesilen faturayı "kesildi" olarak işaretler. */

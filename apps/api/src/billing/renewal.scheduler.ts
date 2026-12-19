@@ -32,6 +32,9 @@ export class RenewalScheduler implements OnApplicationBootstrap, OnApplicationSh
     if (this.running) return;
     this.running = true;
     try {
+      // Önce sonuçsuz çekimler: kapananlar aynı turda yenilemeyi serbest bırakır.
+      const settled = Object.values(await this.billing.reconcileStuckPayments()).filter((r) => r === 'SUCCEEDED' || r === 'FAILED').length;
+      if (settled) this.logger.log(`${settled} bekleyen ödeme sağlayıcı sonucuyla kapatıldı.`);
       const results = await this.billing.runDueRenewals();
       const n = Object.keys(results).length;
       if (n) this.logger.log(`${n} hesap için yenileme denendi.`);

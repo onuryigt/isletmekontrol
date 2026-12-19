@@ -15,6 +15,7 @@ import {
   PaymentsQuery,
   PlatformAuditQuery,
   ReasonDto,
+  SettlePaymentDto,
   StartViewDto,
 } from './dto';
 import { CurrentPlatformAdmin, CurrentPlatformView, PlatformActor, PlatformOnly, PlatformViewContext, PlatformViewEnd } from './decorators';
@@ -158,6 +159,19 @@ export class PlatformController {
     @Body() dto: MarkInvoiceIssuedDto,
   ) {
     return this.platform.markInvoiceIssued(actor, id, invoiceId, dto);
+  }
+
+  /** Sonuçsuz kalan kayıtlı kart çekimini, sağlayıcı panelindeki kesin sonuca göre kapatır. */
+  @PlatformOnly('ADMIN')
+  @Post('accounts/:id/payments/:paymentId/settle')
+  @HttpCode(200)
+  settlePayment(
+    @CurrentPlatformAdmin() actor: PlatformActor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+    @Body() dto: SettlePaymentDto,
+  ) {
+    return this.platform.settlePayment(actor, id, paymentId, dto);
   }
 
   @PlatformOnly('SUPPORT')

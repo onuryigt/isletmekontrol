@@ -395,6 +395,7 @@ export const AUDIT_ACTIONS = {
   'platform.view_ended': 'Destek ekibi salt okunur görüntülemeyi bitirdi',
   'platform.invoice_retried': 'Destek ekibi faturayı yeniden denedi',
   'platform.invoice_marked_issued': 'Destek ekibi faturayı elle kesildi olarak işaretledi',
+  'platform.payment_settled': 'Destek ekibi bekleyen ödemeyi sonuçlandırdı',
   'platform.notice_resent': 'Destek ekibi abonelik e-postasını yeniden gönderdi',
   // 54. aşama: kişiye özel izin, işletme bilgileri, çalışma saatleri, destek, İK karnesi, işlem geçmişi.
   'member.permission_override_set': 'Kişiye özel izin istisnası verildi ya da değişti',

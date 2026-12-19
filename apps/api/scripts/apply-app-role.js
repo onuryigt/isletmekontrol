@@ -49,6 +49,7 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE ALL ON TABLE "_prisma_migrations" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION app_current_account_id(), app_current_user_id() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_due_account_ids(timestamp, timestamp) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION billing_stuck_payments(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION account_deletion_due_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_api_key_resolve(text) TO ${r}`,
       // 52. aşama: kasa anahtarı ret kaydı, veri API'si anahtarı ve kayıt temizliği.
