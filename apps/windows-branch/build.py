@@ -40,17 +40,19 @@ def build(work, cache, output, keep_tests=None):
     csc += [f'-r:{refs / name}.dll' for name in ['mscorlib', 'System', 'System.Core', 'System.Net.Http']]
     exe = stage / 'KasaSube.exe'
     run(*csc, '-target:winexe', '-platform:x64', '-out:' + str(exe), '-win32icon:' + str(icon),
-        '-win32manifest:' + str(HERE / 'app.manifest'), HERE / 'Kasa.cs', HERE / 'Setup.cs', *BRIDGE, HERE / 'Printers.cs',
+        '-win32manifest:' + str(HERE / 'app.manifest'), HERE / 'Kasa.cs', HERE / 'Setup.cs', *BRIDGE, HERE / 'Printers.cs', HERE / 'Raster.cs',
         f'-r:{refs}/System.Drawing.dll', f'-r:{refs}/System.Windows.Forms.dll',
         *['-r:' + str(p) for p in sorted(stage.glob('Microsoft.*.dll'))])
     tests = work / 'tests.dll'
-    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs', HERE / 'BridgeTests.cs', *BRIDGE)
+    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs', HERE / 'BridgeTests.cs', HERE / 'Raster.cs', *BRIDGE, f'-r:{refs}/System.Drawing.dll')
     shutil.copy(compiler / 'csc.runtimeconfig.json', work / 'tests.runtimeconfig.json')
     run('dotnet', tests)
     if keep_tests:
         keep_tests.mkdir(parents=True, exist_ok=True)
         for name in ['tests.dll', 'tests.runtimeconfig.json']:
             shutil.copy(work / name, keep_tests / name)
+        # On Windows the same file runs on .NET Framework, where drawing is available.
+        shutil.copy(work / 'tests.dll', keep_tests / 'tests.exe')
     slug = 'Sube'
     archive = output / f'Kasa-Windows-x64-{slug}.zip'
     output.mkdir(parents=True, exist_ok=True)

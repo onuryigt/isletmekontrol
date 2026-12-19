@@ -27,6 +27,22 @@ export const RECEIVE_TIMEOUT_MS = 5_000;
 /** Köprü işi aldıktan sonra bu sürede basıldı/hata demezse zaman aşımı. */
 export const PRINT_TIMEOUT_MS = 60_000;
 
+/**
+ * Bir iş en çok bu kadar bekler; sonra kendiliğinden basılmaz (EXPIRED), elle
+ * yeniden bastırılabilir. Mutfağa giden fişler kısa bekler: kasa ya da yazıcı
+ * saatler sonra açıldığında eski siparişler mutfağa dökülmemeli.
+ */
+export const PRINT_MAX_WAIT_MS = { kitchen: 30 * 60_000, other: 2 * 60 * 60_000 } as const;
+export function maxWaitMs(kind: string): number {
+  return kind === 'KITCHEN' || kind === 'VOID' || kind === 'MOVE' || kind === 'MESSAGE' ? PRINT_MAX_WAIT_MS.kitchen : PRINT_MAX_WAIT_MS.other;
+}
+/** Bekleme, işin oluşturulmasından ya da son elle yeniden deneme/aktarmadan sayılır. */
+export function waitingSince(createdAt: Date, history: PrintHistoryEntry[]): Date {
+  let since = createdAt.getTime();
+  for (const h of history) if (h.status === 'RETRY' || h.status === 'REROUTE') since = Math.max(since, Date.parse(h.at) || 0);
+  return new Date(since);
+}
+
 export interface PrintHistoryEntry {
   at: string;
   attempt: number;
@@ -132,6 +148,7 @@ const ERROR_TEXT: Record<PrintErrorCode, string> = {
   NO_PRINTER: 'Yazıcı bulunamadı.',
   UNSUPPORTED: 'Bu yazıcı bu işi desteklemiyor.',
   DRIVER_ERROR: 'Yazıcı sürücüsü hata verdi.',
+  EXPIRED: 'Fiş çok bekledi; kendiliğinden basılmadı. Gerekirse yeniden bastırın.',
 };
 
 /** Hata kodunun Türkçe açıklaması (bilinmeyen kod DRIVER_ERROR sayılır). */

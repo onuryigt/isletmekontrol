@@ -134,7 +134,24 @@ internal static class EscPos
     }
 
     /// <summary>Encodes the document. `imageError` is called for a logo that cannot be printed.</summary>
+    /// <summary>Draws one row of text as printer bytes instead of sending characters.</summary>
+    public delegate byte[] RowRenderer(string text, int columns, string align, bool bold, int size, bool invert);
+
     public static byte[] Document(object document, int? columns, int copies, Action imageError)
+    {
+        return Document(document, columns, copies, imageError, null);
+    }
+
+    /// <summary>Two bytes answering DLE EOT 2 and DLE EOT 4. null: no fault, or the printer did not answer.</summary>
+    public static PrintException Status(byte[] answer, int count)
+    {
+        if (count < 2 || (answer[0] & 0x93) != 0x12 || (answer[1] & 0x93) != 0x12) return null;
+        if ((answer[0] & 0x04) != 0) return new PrintException("COVER_OPEN", "Yazıcının kapağı açık.");
+        if ((answer[0] & 0x20) != 0 || (answer[1] & 0x60) == 0x60) return new PrintException("PAPER_OUT", "Yazıcıda kâğıt bitti.");
+        return null;
+    }
+
+    public static byte[] Document(object document, int? columns, int copies, Action imageError, RowRenderer draw)
     {
         var cols = Columns(document, columns);
         var one = new MemoryStream();
@@ -149,20 +166,31 @@ internal static class EscPos
             var raster = Json.Object(Json.Get(line, "raster"));
             if (kind == "divider") {
                 var symbol = Json.Text(line, "char");
-                Add(one, Text(new string(string.IsNullOrEmpty(symbol) ? '-' : symbol[0], cols)), new[] { Lf });
+                var rule = new string(string.IsNullOrEmpty(symbol) ? '-' : symbol[0], cols);
+                if (draw != null) Add(one, draw(rule, cols, "left", false, 1, false));
+                else Add(one, Text(rule), new[] { Lf });
             } else if (kind == "image" && raster != null) {
                 var pixels = Raster(raster);
                 if (pixels == null) { if (imageError != null) imageError(); continue; }
                 Add(one, new byte[] { Gs, 0x76, 0x30, 0, (byte)Int(raster, "stride", 0), 0, (byte)Int(raster, "height", 0), 0 }, pixels, new[] { Lf });
             } else if (kind == "qr") {
                 if (!string.IsNullOrEmpty(value)) Add(one, Qr(value), new[] { Lf });
-                if (!string.IsNullOrEmpty(text)) Add(one, Text(text), new[] { Lf });
+                if (!string.IsNullOrEmpty(text)) {
+                    if (draw != null) Add(one, draw(text, cols, "center", false, 1, false));
+                    else Add(one, Text(text), new[] { Lf });
+                }
             } else if (kind == "barcode") {
                 if (!string.IsNullOrEmpty(value)) Add(one, Barcode(value), new[] { Lf });
             } else {
                 if (kind == "image" && string.IsNullOrEmpty(text)) { if (imageError != null) imageError(); continue; }
                 var size = Int(line, "size", 1);
                 var small = Json.Text(line, "font") == "B";
+                if (draw != null) {
+                    var wide = small ? cols * 4 / 3 : cols;
+                    foreach (var row in Wrap(text, Math.Max(1, wide / Clamp(size, 1, 3))))
+                        Add(one, draw(row, wide, Json.Text(line, "align") ?? "left", Json.True(line, "bold"), Clamp(size, 1, 3), Json.True(line, "invert")));
+                    continue;
+                }
                 if (small) Add(one, Font(true));
                 Add(one, Bold(Json.True(line, "bold")), Size(size), Invert(Json.True(line, "invert")));
                 var width = small ? cols * 4 / 3 : cols;

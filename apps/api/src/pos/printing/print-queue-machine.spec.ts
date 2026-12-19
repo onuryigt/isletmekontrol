@@ -1,4 +1,4 @@
-import { isReprint, backoffMs, errorText, isTerminal, JobState, PRINT_BACKOFF_MS, transition } from './print-queue-machine';
+import { maxWaitMs, waitingSince, isReprint, backoffMs, errorText, isTerminal, JobState, PRINT_BACKOFF_MS, transition } from './print-queue-machine';
 
 it('tekrar baskıyı ilk işten ve yazıcı testinden ayırır, bölünmüş fişleri de tanır', () => {
   expect(isReprint('KITCHEN', 'iş:yazıcı:RESEND:2')).toBe(true);
@@ -326,4 +326,15 @@ describe('yazdırma işi durum makinesi', () => {
     expect(s.error).toBe(errorText('DRIVER_ERROR'));
     expect(errorText('PAPER_OUT')).toMatch(/kağıt/);
   });
+});
+
+it('bekleme sınırı: mutfağa giden fişler 30 dakika, ötekiler 2 saat; elle yeniden deneme süreyi baştan başlatır', () => {
+  for (const kind of ['KITCHEN', 'VOID', 'MOVE', 'MESSAGE']) expect(maxWaitMs(kind)).toBe(30 * 60_000);
+  for (const kind of ['BILL', 'RECEIPT', 'REPORT', 'LABEL', 'TEST']) expect(maxWaitMs(kind)).toBe(120 * 60_000);
+  const created = new Date('2027-03-01T10:00:00.000Z');
+  const h = (status: string, at: string) => ({ at, attempt: 1, status, printerId: 'p' });
+  expect(waitingSince(created, [])).toEqual(created);
+  expect(waitingSince(created, [h('FAILED', '2027-03-01T11:00:00.000Z'), h('FAILOVER', '2027-03-01T11:30:00.000Z')])).toEqual(created);
+  expect(waitingSince(created, [h('RETRY', '2027-03-01T12:00:00.000Z'), h('FAILED', '2027-03-01T12:01:00.000Z')])).toEqual(new Date('2027-03-01T12:00:00.000Z'));
+  expect(errorText('EXPIRED')).toMatch(/çok bekledi/);
 });

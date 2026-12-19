@@ -47,6 +47,9 @@ Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.
    yazıcının durumunu gösterir. Oradan deneme fişi basabilir, çekmeceyi açabilir,
    ağdaki yazıcıları aratabilir ve Windows'taki yazıcı adlarını görebilirsiniz.
    Düğme turuncu ve ünlemli ise bir yazıcıya ulaşılamıyordur; pencere nedenini yazar.
+   Adisyon resim olarak basılır. Mutfak fişinde Türkçe harfler bozuksa yazıcıyı seçip
+   fiş biçimini "hep resim" yapın. Yazıcının IP adresi değişirse kasa onu kendisi bulur.
+   Destek için "Tanılama dosyası" düğmesi masaüstüne bir durum dosyası yazar.
    Fişler kasa açıkken basılır. Kasa kapalıyken gelenler açılınca basılır. Gönderimi
    yarıda kalan fiş kendiliğinden yeniden basılmaz; panelden yeniden bastırın.
 

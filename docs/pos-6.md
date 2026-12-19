@@ -172,6 +172,11 @@ Uygulamada kesinleşenler:
   sayılır. `PRINTED` ve `CANCELLED` son durumdur; sonraki onaylar etkisizdir.
   Bu denemenin geç gelen `PRINTED` onayı (zaman aşımına düşmüş ya da yedeğe
   aktarılmış iş) işi `PRINTED` yapar: fiş basılmıştır, yeniden basılmaz.
+- **Bekleme sınırı:** mutfağa giden fişler (mutfak, iptal, taşıma, mesaj) 30 dakikadan,
+  ötekiler 2 saatten uzun beklediyse gönderilmez: iş `EXPIRED` koduyla kalıcı hata olur,
+  elle yeniden denenebilir. Süre oluşturulmadan ya da son elle yeniden deneme/aktarmadan
+  sayılır (`maxWaitMs`, `waitingSince`). Kasa ya da yazıcı saatler sonra açıldığında eski
+  siparişler mutfağa dökülmez.
 - **Bekleme:** FAILED işte `nextAttemptAt` doluysa yeniden denenecek (terminalde
   "yeniden denenecek"), boşsa kalıcı hata. Deneme hakkı `PosPrintSettings.maxAttempts`
   (6), yedeğe aktarma eşiği `failoverAfter` (2). Yedeğe aktarma yalnız deneme

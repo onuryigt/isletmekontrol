@@ -31,6 +31,11 @@ Sıra
   6. KasaDestek\KasaDestek.exe dosyasını Başlangıç menüsüne sabitleyin.
 
 Bilinmesi gerekenler
+  - Kasa tam ekran tercihini hatırlar (F11) ve açıkken ekranı uyutmaz. Yazıcılar
+    penceresinden "Windows açılınca kasayı başlat" seçilebilir.
+  - Mutfak fişi 30 dakikadan, adisyon 2 saatten uzun beklediyse kendiliğinden basılmaz;
+    panelde "çok bekledi" görünür, gerekirse oradan yeniden bastırılır. Böylece sabah
+    kasa açıldığında dünün siparişleri mutfağa dökülmez.
   - Fişler kasa uygulaması açıkken basılır. Kasa kapalıyken gelen fişler panelde bekler,
     kasa açılınca basılır. Aynı fiş iki kez basılmaz.
   - Yazıcıya gönderimi yarıda kalan fiş kendiliğinden yeniden basılmaz; panelde
@@ -39,5 +44,14 @@ Bilinmesi gerekenler
     aynı yazıcılara bu kasa üzerinden basar.
 
 Sorun olursa
+  - Adisyon kasada resim olarak çizilir; Türkçe harfler her yazıcıda doğru çıkar. Mutfak
+    fişinde harfler bozuksa Yazıcılar penceresinde o yazıcı için "hep resim"i seçin.
+  - Yazıcının IP adresi değişirse kasa yazıcıyı kendisi bulur ve basmayı sürdürür;
+    pencerede yeni adresi gösterir. Paneldeki adresi bu yeni adresle güncelleyin.
+  - Yazıcı yanıt vermiyorsa pencere nedenini yazar (ağ yok, başka ağ, adres çakışması,
+    güç ya da kablo).
+  - Destek isterken Yazıcılar penceresindeki "Tanılama dosyası"na basın; masaüstüne
+    yazılan dosyayı gönderin.
+  - Kâğıt bittiğinde ya da kapak açıkken ağ yazıcısına basılmaz; panel nedenini gösterir.
   - "Yazıcılar !" turuncu ise pencereyi açın; her yazıcının yanında nedeni yazar.
   - Günlük: %LOCALAPPDATA%\IsletmeKontrol\BranchTest\<profil>\Yazdirma\gunluk.log

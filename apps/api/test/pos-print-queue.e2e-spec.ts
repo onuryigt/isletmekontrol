@@ -364,7 +364,8 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
     }
     expect(await job(id)).toMatchObject({ revision: j.revision, attempts: 7, history: j.history });
     for (let attempt = 8; attempt <= 12; attempt++) {
-      await env.queue.tick(later(10 * attempt));
+      // Elle yeniden denemeden sonraki iki saatlik bekleme sınırının içinde kalır.
+      await env.queue.tick(later(6 * attempt));
       j = await settled(id, x => x.attempts === attempt && x.status === 'FAILED');
     }
     expect(j.retrying).toBe(false);
@@ -386,6 +387,23 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
     expect(await terminalJob()).toMatchObject({ id, status: 'PRINTED', revision: j.revision, attempts: 13 });
     // Başka şubenin işi yok sayılır.
     await S.T().post(`/pos/print/jobs/${randomUUID()}/retry`).expect(404);
+  });
+
+  it('çok bekleyen fiş kendiliğinden basılmaz (EXPIRED); elle yeniden denenince süre baştan sayılır', async () => {
+    const p = await createPrinter(S.admin(), { branchId: S.A.branchId, name: 'Geç açılan', connection: 'CLOUD', settings: { fakeMode: 'offline' } });
+    const r = await request({ kind: 'TEST', printerId: p.id });
+    const id = r.jobs[0].id;
+    await settled(id, (x) => x.status === 'FAILED' && x.attempts === 1);
+    // Sıradaki deneme iki saatten sonra gelirse fiş kendiliğinden gönderilmez.
+    await env.queue.tick(later(121));
+    let j = await settled(id, (x) => x.errorCode === 'EXPIRED');
+    expect(j).toMatchObject({ status: 'FAILED', retrying: false, nextAttemptAt: null, attempts: 1 });
+    expect(j.error).toMatch(/çok bekledi/);
+    await env.queue.tick(later(300));
+    expect((await job(id)).attempts).toBe(1);
+    await S.T().post(`/pos/print/jobs/${id}/retry`).send({ expectedRevision: j.revision }).expect(200);
+    j = await settled(id, (x) => x.attempts === 2 && x.status === 'FAILED');
+    expect(j.errorCode).toBe('OFFLINE');
   });
 
   it('terminal istekleri clientRequestId ile idempotent; bilinmeyen istek 404', async () => {

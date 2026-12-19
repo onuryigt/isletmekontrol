@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -125,6 +128,28 @@ internal sealed class WindowsPorts : IPrinterPorts
             client.NoDelay = true;
             client.SendTimeout = 10000;
             var stream = client.GetStream();
+            Task<int> waiting;
+            // Ask for cover and paper first. A printer that stays silent is printed to anyway.
+            try {
+                var query = new byte[] { 0x10, 0x04, 0x02, 0x10, 0x04, 0x04 };
+                await stream.WriteAsync(query, 0, query.Length, stop).ConfigureAwait(false);
+                var answer = new byte[2];
+                var got = 0;
+                waiting = null;
+                var until = DateTime.UtcNow.AddMilliseconds(800);
+                while (got < 2 && DateTime.UtcNow < until) {
+                    var read = stream.ReadAsync(answer, got, 2 - got, stop);
+                    var left = until - DateTime.UtcNow;
+                    if (await Task.WhenAny(read, Task.Delay(left > TimeSpan.Zero ? left : TimeSpan.Zero, stop)).ConfigureAwait(false) != read) { waiting = read; break; }
+                    var n = await read.ConfigureAwait(false);
+                    if (n <= 0) break;
+                    got += n;
+                }
+                var fault = EscPos.Status(answer, got);
+                if (fault != null) throw fault;
+            } catch (IOException e) {
+                throw new PrintException("OFFLINE", "Yazıcı bağlantıyı kapattı (" + where + "): " + e.Message);
+            }
             try {
                 await stream.WriteAsync(bytes, 0, bytes.Length, stop).ConfigureAwait(false);
                 await stream.FlushAsync(stop).ConfigureAwait(false);
@@ -135,10 +160,67 @@ internal sealed class WindowsPorts : IPrinterPorts
             client.Client.Shutdown(SocketShutdown.Send);
             var none = new byte[16];
             try {
-                var read = stream.ReadAsync(none, 0, none.Length, stop);
+                // Only one read may be outstanding on the socket.
+                var read = waiting ?? stream.ReadAsync(none, 0, none.Length, stop);
                 await Task.WhenAny(read, Task.Delay(400, stop)).ConfigureAwait(false);
             } catch (Exception) { }
         }
+    }
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    private static extern int SendARP(int destination, int source, byte[] mac, ref int length);
+
+    /// <summary>Hardware address of a device on the local network; null when it does not answer.</summary>
+    public string Mac(string host)
+    {
+        try {
+            IPAddress ip;
+            if (!IPAddress.TryParse(host, out ip) || ip.AddressFamily != AddressFamily.InterNetwork) return null;
+            var mac = new byte[6];
+            var length = mac.Length;
+            if (SendARP(BitConverter.ToInt32(ip.GetAddressBytes(), 0), 0, mac, ref length) != 0 || length != 6 || mac.All(b => b == 0)) return null;
+            return BitConverter.ToString(mac);
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    public async Task<bool> Reachable(string host, int port, CancellationToken stop)
+    {
+        try {
+            using (var client = new TcpClient()) {
+                var connect = client.ConnectAsync(host, port);
+                if (await Task.WhenAny(connect, Task.Delay(1500, stop)).ConfigureAwait(false) != connect) return false;
+                await connect.ConfigureAwait(false);
+                return client.Connected;
+            }
+        } catch (Exception) {
+            return false;
+        }
+    }
+
+    /// <summary>The /24 prefixes of this PC's private IPv4 addresses.</summary>
+    public IList<string> Networks()
+    {
+        var prefixes = new List<string>();
+        try {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces()) {
+                if (adapter.OperationalStatus != OperationalStatus.Up || adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var address in adapter.GetIPProperties().UnicastAddresses) {
+                    if (address.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var b = address.Address.GetAddressBytes();
+                    var local = b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
+                    var prefix = b[0] + "." + b[1] + "." + b[2];
+                    if (local && !prefixes.Contains(prefix) && prefixes.Count < 3) prefixes.Add(prefix);
+                }
+            }
+        } catch (Exception) { }
+        return prefixes;
+    }
+
+    public Task<List<string>> Discover(CancellationToken stop)
+    {
+        return Discover(Networks(), stop);
     }
 
     /// <summary>Looks for printers answering on port 9100 in the /24 networks this PC is on.</summary>
