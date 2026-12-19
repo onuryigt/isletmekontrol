@@ -113,10 +113,56 @@ describe('giriş-çıkış', () => {
     });
     await renderWithSession(<AttendanceScreen />, f.impl);
     await fireEvent.press(await screen.findByText('Giriş yap'));
-    expect(await screen.findByText('Hangi şubede olduğunuzu seçin.')).toBeTruthy();
+    expect(screen.getByText('Giriş yapacağınız şubeyi seçin')).toBeTruthy();
+    expect(f.calls.filter(c => c.method === 'POST')).toHaveLength(0);
     await fireEvent.press(screen.getByLabelText('Deneme Kafe · Sahil'));
     await fireEvent.press(screen.getByText('Giriş yap'));
     await waitFor(() => expect(body).toEqual({ branchId: 'b2' }));
+  });
+
+  const coast = { ...branch, id: 'b2', name: 'Sahil', requiresLocation: false, radiusM: null };
+  const twoBranches = { branches: [branch, coast], suggestedBranchId: coast.id };
+
+  it('önerilen şubeyi gösterir ve sunucudan tekrar doğrulamasını ister', async () => {
+    await seedSession();
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /attendance/me': attendance(twoBranches),
+      'POST /attendance/clock-in': {},
+    });
+    await renderWithSession(<AttendanceScreen />, f.impl);
+    expect(await screen.findByText('Deneme Kafe · Sahil')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await fireEvent.press(screen.getByText('Giriş yap'));
+    await waitFor(() => expect(f.calls.find(c => c.method === 'POST')?.body).toEqual({ branchId: 'b2', automaticBranch: true }));
+  });
+
+  it('elle şube değiştirilince o şubenin konum kuralını uygular', async () => {
+    await seedSession();
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /attendance/me': attendance(twoBranches),
+      'POST /attendance/clock-in': {},
+    });
+    await renderWithSession(<AttendanceScreen />, f.impl);
+    await fireEvent.press(await screen.findByText('Şubeyi değiştir'));
+    await fireEvent.press(screen.getByLabelText('Deneme Kafe · Merkez'));
+    await fireEvent.press(screen.getByText('Giriş yap'));
+    await waitFor(() => expect(f.calls.find(c => c.method === 'POST')?.body).toEqual({ branchId: 'b1', latitude: 41, longitude: 29, accuracyM: 10 }));
+  });
+
+  it('öneri değişince ekranı yeniler ve habersiz tekrar giriş yapmaz', async () => {
+    await seedSession();
+    let calls = 0;
+    const f = fakeFetch({
+      'GET /me': me,
+      'GET /attendance/me': () => ({ body: attendance({ ...twoBranches, suggestedBranchId: calls++ ? branch.id : coast.id }) }),
+      'POST /attendance/clock-in': () => ({ status: 409, body: { code: 'ATTENDANCE_BRANCH_CHANGED', message: 'Vardiya değişti.' } }),
+    });
+    await renderWithSession(<AttendanceScreen />, f.impl);
+    await fireEvent.press(await screen.findByText('Giriş yap'));
+    expect(await screen.findByText('Deneme Kafe · Merkez')).toBeTruthy();
+    expect(f.calls.filter(c => c.method === 'POST')).toHaveLength(1);
   });
 
   it('içerideyken çıkış yapar', async () => {
@@ -125,7 +171,7 @@ describe('giriş-çıkış', () => {
     let called = false;
     const f = fakeFetch({
       'GET /me': me,
-      'GET /attendance/me': attendance({ open }),
+      'GET /attendance/me': attendance({ ...twoBranches, open }),
       'POST /attendance/clock-out': () => {
         called = true;
         return { body: {} };

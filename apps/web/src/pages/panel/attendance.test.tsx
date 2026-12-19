@@ -198,5 +198,9 @@ describe('Giriş-çıkış ekranı', () => {
     y.setHours(0, 0, 0, 0);
     await waitFor(() => expect(api.find('GET', '/attendance').some((c) => c.query.get('from') === y.toISOString())).toBe(true));
     expect(api.find('GET', '/attendance/missed').some((c) => c.query.get('from') === y.toISOString())).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Kayıt ekle' }));
+    const form = within(await screen.findByRole('dialog'));
+    expect(form.getByLabelText('Gün')).toHaveValue(dayKey(y));
+    expect(form.getByLabelText('Şube')).toHaveValue('Kadıköy');
   });
 });

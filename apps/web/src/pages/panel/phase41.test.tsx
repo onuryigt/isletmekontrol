@@ -103,6 +103,17 @@ describe('mola ve mesai kuralları', () => {
 });
 
 describe('fazla mesai sayfası', () => {
+  it('tek günlük rapordan açılan mesai formu seçili günü ve tek şubeyi korur', async () => {
+    renderApp('/panel/fazla-mesai?bas=2025-01-07&bit=2025-01-07', {
+      ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /overtime': otList([ot()]) },
+    });
+    await screen.findByRole('table', { name: 'Fazla mesai kayıtları' });
+    await userEvent.click(screen.getByRole('button', { name: 'Fazla mesai ekle' }));
+    const form = within(await screen.findByRole('dialog'));
+    expect(form.getByLabelText('Gün')).toHaveValue('2025-01-07');
+    expect(form.getByLabelText('Şube')).toHaveValue('Kadıköy');
+  });
+
   it('kayıtları ve özetini gösterir; süreyi düzelterek onaylar', async () => {
     const { api } = renderApp('/panel/fazla-mesai', {
       ...signedIn,

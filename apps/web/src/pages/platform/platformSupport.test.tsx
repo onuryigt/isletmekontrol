@@ -36,9 +36,14 @@ it('101. talebi açar, dönüşte süzgeç ve sayfayı korur, yeni arama ilk say
   fireEvent.click(await screen.findByRole('link', { name: 'Destek talepleri' }));
   expect(await screen.findByText('101–101 / 101')).toBeVisible();
   expect(screen.getByText('Sonraki')).toBeDisabled();
-  expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?durum=open&ara=kasa&sayfa=2');
+  expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?durum=open&sayfa=2');
+  expect(screen.getByLabelText('Ara (konu, hesap, kişi)')).toHaveValue('kasa');
+  fireEvent.change(screen.getByLabelText('Ara (konu, hesap, kişi)'), { target: { value: 'di' } });
   fireEvent.change(screen.getByLabelText('Ara (konu, hesap, kişi)'), { target: { value: 'diğer' } });
-  await waitFor(() => expect(api.find('GET', tickets).at(-1)?.query.get('offset')).toBe('0'));
+  await waitFor(() => expect(api.find('GET', tickets).at(-1)?.query.get('q')).toBe('diğer'));
+  expect(api.find('GET', tickets).at(-1)?.query.get('offset')).toBe('0');
+  expect(api.find('GET', tickets).some(r => r.query.get('q') === 'di')).toBe(false);
+  expect(screen.getByTestId('location')).toHaveAttribute('data-search','?durum=open');
 });
 
 it('yanıt tamamlanana kadar kapatmayı ve yeni taslağı kilitler, başarısız gönderimde metni korur', async () => {

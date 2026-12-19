@@ -204,3 +204,44 @@ describe('personel ana ekranı: onay kutusu kartı', () => {
     expect(visibleCards(lead).find((c) => c.key === 'approvals')?.to).toBe('/panel/onaylar');
   });
 });
+
+describe('vardiyaya göre şube', () => {
+  const other = {...branches[0], id:'b2', name:'Alsancak'};
+  const multi = {branches:[...branches,other], suggestedBranchId:'b2'};
+  it('tek dokunuşla vardiya şubesini kullanır, vardiya değişince tekrar onay bekler',async()=>{
+    let changed=false;
+    const {api}=renderApp('/m/giris-cikis',{...signedIn,routes:base(me(multi),{
+      'GET /attendance/me':()=>me({...multi, suggestedBranchId:changed?BRANCH_ID:'b2'}),
+      'POST /attendance/clock-in':()=>{
+        changed=true;
+        return reply(409,{code:'ATTENDANCE_BRANCH_CHANGED',message:'Vardiya değişti.'});
+      },
+    })});
+    expect(await screen.findByText('Yılmaz Kafe · Alsancak')).toBeVisible();
+    expect(screen.queryByRole('combobox',{name:'Şube'})).toBeNull();
+    await userEvent.click(screen.getByRole('button',{name:'Giriş yap'}));
+    expect(await screen.findByText('Yılmaz Kafe · Kadıköy')).toBeVisible();
+    const calls=api.find('POST','/attendance/clock-in');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toEqual({branchId:'b2',automaticBranch:true});
+  });
+  it('belirsiz vardiyada ilk şubeyi seçmez, yetkili şube seçimini kiosk koduna taşır',async()=>{
+    const {api}=renderApp('/m/giris-cikis',{...signedIn,routes:base(me({...multi,suggestedBranchId:null}),{
+      'POST /attendance/code':reply(400,{message:'Hatalı kod'}),
+    })});
+    expect(await screen.findByRole('button',{name:'Giriş yap'})).toBeDisabled();
+    await userEvent.click(screen.getByRole('combobox',{name:'Şube'}));
+    await userEvent.click(await screen.findByRole('option',{name:/Alsancak/}));
+    await userEvent.type(screen.getByLabelText('Kiosk kodu'),'1234');
+    await userEvent.click(screen.getByRole('button',{name:'Kodu gönder'}));
+    expect(api.find('POST','/attendance/code')[0].body).toEqual({code:'1234',branchId:'b2'});
+  });
+  it('öneri değiştirilebilir ve seçilen şubenin konum ve kiosk kuralı uygulanır', async()=>{
+    renderApp('/m/giris-cikis',{...signedIn,routes:base(me({...multi, branches:[{...branches[0],requiresLocation:true,radiusM:80,codeEntryEnabled:false},other]}))});
+    await userEvent.click(await screen.findByRole('button',{name:'Şubeyi değiştir'}));
+    await userEvent.click(screen.getByRole('combobox',{name:'Şube'}));
+    await userEvent.click(await screen.findByRole('option',{name:/Kadıköy/}));
+    expect(await screen.findByText(/80 m yakınında/)).toBeVisible();
+    expect(screen.queryByLabelText('Kiosk kodu')).toBeNull();
+  });
+});

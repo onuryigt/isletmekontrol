@@ -27,7 +27,7 @@ import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBusinesses, useKiosks } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
-import { BranchSelect } from './BranchFilter';
+import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { branchesWithoutKiosk, entryMethods, kioskHealth, silentText } from './kioskInsights';
 import { Row, SimpleTable } from './SalesInsights';
 
@@ -193,7 +193,7 @@ export function KiosksPage() {
       )}
       {creating && (
         <CreateDialog
-          defaultBranchId={branchId || branches.data?.[0]?.id || ''}
+          defaultBranchId={initialRecordBranch(branches.data, branchId)}
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
           onClose={() => setCreating(false)}
@@ -232,6 +232,7 @@ function CreateDialog(props: {
   const create = useAccountMutation((api, body: object) => api.post<KioskPairing>('/kiosks', body), ['kiosks']);
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (!props.branches.some(b => b.id === branchId)) return;
     create.mutate({ branchId, name: name.trim() }, { onSuccess: props.onCreated });
   }
   return (

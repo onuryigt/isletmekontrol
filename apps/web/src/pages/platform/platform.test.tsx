@@ -698,6 +698,25 @@ describe('indirim kodları', () => {
 });
 
 describe('müşteri portföyü', () => {
+  it('destek talebindeki müşteri hesabından aynı talebe ve süzülmüş listeye döner', async () => {
+    withPlatformSession();
+    const ticket = {
+      id:'abc', number:34, subject:'Kasa açılmıyor', status:'OPEN', category:'TECHNICAL', categoryLabel:'Teknik',
+      createdByName:'Test', createdAt:'2027-01-01T12:00:00.000Z', messages:[], context:null, account:{ id:ACCOUNT_ID, name:'Destek hesabı' },
+    };
+    renderApp('/yonetim/destek?durum=open&sayfa=2', { ...signedIn, routes: routes({
+      'GET /platform/support/tickets': { items:[{...ticket, account_name:'Destek hesabı', last_message_at:ticket.createdAt}], total:101, openCount:2 },
+      'GET /platform/support/tickets/abc': ticket,
+    }) });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('link',{name:ticket.subject}));
+    await u.click(await screen.findByRole('link',{name:'Destek hesabı'}));
+    await u.click(await screen.findByRole('link',{name:/Destek talebine dön/}));
+    expect(screen.getByTestId('location')).toHaveTextContent('/yonetim/destek/abc');
+    await u.click(await screen.findByRole('link',{name:'Destek talepleri'}));
+    expect(screen.getByTestId('location')).toHaveAttribute('data-search','?durum=open&sayfa=2');
+  });
+
   it('süre filtresini sunucuya gönderir, hesap dönüşünde arama ve filtre korunur', async () => {
     withPlatformSession();
     const { api } = renderApp('/yonetim/hesaplar?filtre=trial_ending_3d', { ...signedIn, routes: routes() });

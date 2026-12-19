@@ -4,6 +4,30 @@ import { DEFAULT_SETTINGS, type FloorView } from '../../lib/posFloor';
 import { FloorScreen } from './FloorScreen';
 
 describe('masa araması', () => {
+  it('arama bölüm değiştirince kapanır ve filtre yüzünden saklanan masayı geri getirir', () => {
+    const floor = { areas: ['Salon', 'Bahçe'].map((name,i) => ({
+      id: name, name, colorRules: [], fixtures: [], showPlan: false, tables: [{id:name,name:'Masa ' + (i+1),tickets:[], dirtyAt:null}],
+    })), quickTickets: [] } as unknown as FloorView;
+    const onTable = vi.fn();
+    render(<FloorScreen floor={floor} loading={false} error={null} now={Date.now} settings={DEFAULT_SETTINGS} membershipId="a" onRetry={vi.fn()} onTable={onTable} onTicket={vi.fn()} onClean={vi.fn()} />);
+    const search = screen.getByRole('textbox', { name: /Masa ara/ });
+    fireEvent.change(search, { target:{ value:'Masa 1' } });
+    fireEvent.click(screen.getByRole('tab',{name:/Bahçe/}));
+    expect(search).toHaveValue('');
+    fireEvent.keyDown(search,{key:'Enter'});
+    expect(onTable).not.toHaveBeenCalled();
+    fireEvent.change(search, { target:{ value:'Masa 1' } });
+    const tools = screen.getByRole('button',{name:'Görünüm ve filtreler'});
+    fireEvent.click(tools);
+    fireEvent.click(screen.getByRole('button',{name:'Dolu · 0'}));
+    expect(screen.getByText('Eşleşen masaları filtre gizliyor.')).toBeVisible();
+    fireEvent.click(tools);
+    fireEvent.click(screen.getByRole('button',{name:'Masa filtresini kaldır'}));
+    expect(screen.getByRole('button',{name:/^Salon, Masa 1,/})).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Masa aramasını temizle'}));
+    expect(search).toHaveValue('');
+  });
+
   it('Enter yalnız süzgeçte görünen tek masayı açar', () => {
     const ticket = { id: 'ticket', openedAt: new Date().toISOString(), total: 100, lock: null };
     const tables = [

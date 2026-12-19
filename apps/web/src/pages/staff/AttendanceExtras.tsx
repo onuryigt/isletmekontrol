@@ -99,9 +99,9 @@ export function scanResultText(r: QrScanResult): string {
 }
 
 /** Kamerası olmayan telefon için: kiosktaki dört haneli kodla giriş, çıkış ya da mola. */
-export function CodeEntry({ onResult }: { onResult?(r: QrScanResult): void }) {
+export function CodeEntry({ onResult, branchId }: { branchId?: string; onResult?(r: QrScanResult): void }) {
   const [code, setCode] = useState('');
-  const [need, setNeed] = useState<ConfirmRequired | null>(null);
+  const [need, setNeed] = useState<(ConfirmRequired & { branchId?: string }) | null>(null);
   const [done, setDone] = useState<QrScanResult | null>(null);
   const send = useAccountMutation((api, body: object) => api.post<QrScanResult>('/attendance/code', body), KEYS);
   const finish = (r: QrScanResult) => {
@@ -113,7 +113,11 @@ export function CodeEntry({ onResult }: { onResult?(r: QrScanResult): void }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setDone(null);
-    send.mutate({ code }, { onSuccess: finish, onError: (err) => setNeed(confirmRequired(err)) });
+    if (code.length !== 4 || send.isPending) return;
+    send.mutate({ code, branchId }, { onSuccess: finish, onError: (err) => {
+      const confirmation = confirmRequired(err);
+      setNeed(confirmation ? { ...confirmation, branchId } : null);
+    } });
   };
   const locked = send.error instanceof ApiError && send.error.code === 'CODE_LOCKED';
   return (
@@ -150,7 +154,7 @@ export function CodeEntry({ onResult }: { onResult?(r: QrScanResult): void }) {
           busy={send.isPending}
           error={send.error}
           onClose={() => setNeed(null)}
-          onConfirm={(a) => send.mutate({ ticket: need.ticket, ...a }, { onSuccess: finish, onError: (err) => setNeed(confirmRequired(err) ?? need) })}
+          onConfirm={(a) => send.mutate({ ticket: need.ticket, branchId: need.branchId, ...a }, { onSuccess: finish, onError: (err) => setNeed({ ...(confirmRequired(err) ?? need), branchId: need.branchId }) })}
         />
       )}
     </Box>
@@ -164,15 +168,17 @@ const OP_KINDS: { kind: OperationalKind; label: string; minutes: 'required' | 'o
   { kind: 'LATE_EXCUSE', label: 'Gecikeceğimi bildir', minutes: 'optional', noteRequired: true, needs: 'none', hint: 'Vardiyanıza geç kalacaksanız nedenini yöneticinize iletin.' },
 ];
 
-function OperationalDialog({ kind, branches, onClose }: { kind: OperationalKind; branches: AttendanceMe['branches']; onClose(): void }) {
+function OperationalDialog({ kind, branches, preferred, onClose }: { kind: OperationalKind; preferred?: string | null; branches: AttendanceMe['branches']; onClose(): void }) {
   const def = OP_KINDS.find((k) => k.kind === kind)!;
   const [minutes, setMinutes] = useState(def.minutes === 'required' ? '10' : '');
   const [note, setNote] = useState('');
-  const [branchId, setBranchId] = useState(branches.length === 1 ? branches[0].id : '');
+  const [chosen, setBranchId] = useState(() => branches.find(b => b.id === preferred)?.id ?? '');
+  const branchId = branches.length === 1 ? branches[0].id : branches.find(b => b.id === chosen)?.id ?? '';
+  const missingBranch = def.needs === 'none' && !branchId;
   const m = useAccountMutation((api) => api.post<OperationalRequest>('/operational-requests', { kind, minutes: minutes ? Number(minutes) : undefined, note: note.trim() || undefined, branchId: def.needs === 'none' && branchId ? branchId : undefined }), KEYS);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    m.mutate(undefined, { onSuccess: onClose });
+    if (!missingBranch && !m.isPending) m.mutate(undefined, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
@@ -197,7 +203,7 @@ function OperationalDialog({ kind, branches, onClose }: { kind: OperationalKind;
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={m.isPending || (def.noteRequired && note.trim().length < 3)}>
+          <Button type="submit" variant="contained" disabled={missingBranch || m.isPending || (def.noteRequired && note.trim().length < 3)}>
             Talebi gönder
           </Button>
         </DialogActions>
@@ -317,7 +323,7 @@ function CorrectionDialog({ records, branches, onClose }: { records: AttendanceR
 }
 
 /** Giriş-çıkış ekranının alt bölümü: talepler, fazla mesai ve düzeltme. */
-export function AttendanceExtras({ me }: { me: AttendanceMe }) {
+export function AttendanceExtras({ me, selectedBranchId }: { me: AttendanceMe; selectedBranchId?: string }) {
   const requests = useMyOperationalRequests();
   const overtime = useMyOvertime();
   const corrections = useCorrections({});
@@ -406,7 +412,7 @@ export function AttendanceExtras({ me }: { me: AttendanceMe }) {
           </List>
         )}
       </CardContent>
-      {op && <OperationalDialog kind={op} branches={me.branches} onClose={() => setOp(null)} />}
+      {op && <OperationalDialog preferred={me.open?.branchId ?? selectedBranchId ?? me.suggestedBranchId} kind={op} branches={me.open ? me.branches.filter(b => b.id === me.open?.branchId) : me.branches} onClose={() => setOp(null)} />}
       {declare && <DeclareOvertimeDialog records={closed} onClose={() => setDeclare(false)} />}
       {correct && <CorrectionDialog records={me.recent} branches={me.branches} onClose={() => setCorrect(false)} />}
     </Card>

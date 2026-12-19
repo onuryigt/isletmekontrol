@@ -55,6 +55,7 @@ export function ShiftRequestPage() {
   // null: kişi dokunmadı, vardiyanın şimdiki saati geçerli.
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
+  const [candidateSearch, setSearch] = useState('');
   const [target, setTarget] = useState('');
   const [targetShift, setTargetShift] = useState('');
   const [note, setNote] = useState('');
@@ -89,10 +90,10 @@ export function ShiftRequestPage() {
       body.startsAt = t.startsAt;
       body.endsAt = t.endsAt;
     } else if (type === 'SWAP') {
-      if (!targetShift) return setFormError('Takas edeceğiniz vardiyayı seçin.');
+      if (!swaps.some(s => s.id === targetShift)) return setFormError('Takas edeceğiniz vardiyayı seçin.');
       body.targetShiftId = targetShift;
     } else {
-      if (!target) return setFormError('Vardiyayı kime devredeceğinizi seçin.');
+      if (!colleagues.some(c => c.membershipId === target)) return setFormError('Vardiyayı kime devredeceğinizi seçin.');
       body.targetMembershipId = target;
     }
     create.mutate(body, { onSuccess: (r) => navigate(`/m/vardiya?talep=${encodeURIComponent(r.id)}`, { replace: true }) });
@@ -100,8 +101,12 @@ export function ShiftRequestPage() {
 
   const preview = type === 'CHANGE' && (start !== null || end !== null) ? changeTimes(shift, start ?? timeOf(shift.startsAt), end ?? timeOf(shift.endsAt)) : null;
   const effect = preview?.startsAt && preview.endsAt ? changeEffect(shift, { startsAt: preview.startsAt, endsAt: preview.endsAt }) : null;
-  const colleagues = options.data?.colleagues ?? [];
-  const swaps = options.data?.shifts ?? [];
+  const query = candidateSearch.trim().toLocaleLowerCase('tr');
+  const match = (name: string, branch?: string | null) => `${name} ${branch ?? shift.branchName}`.toLocaleLowerCase('tr').includes(query);
+  const colleagues = (options.data?.colleagues ?? []).filter(c => match(c.fullName, c.branchName));
+  const swaps = (options.data?.shifts ?? []).filter(s => match(s.personName, s.branchName));
+  const optionCount = type === 'SWAP' ? options.data?.shifts.length : options.data?.colleagues.length;
+  const noMatch = query && !(type === 'SWAP' ? swaps : colleagues).length;
   const crossPicked =
     (type === 'SWAP' && swaps.find((s) => s.id === targetShift)?.otherBranch) ||
     (type === 'HANDOVER' && colleagues.find((c) => c.membershipId === target)?.otherBranch);
@@ -131,6 +136,7 @@ export function ShiftRequestPage() {
           onChange={(_, v: ShiftRequestType | null) => {
             if (v) {
               setType(v);
+              setSearch('');
               setFormError(null);
             }
           }}
@@ -177,7 +183,16 @@ export function ShiftRequestPage() {
         ) : (
           <>
             <ErrorAlert error={options.error} />
-            {type === 'SWAP' ? (
+            {(candidateSearch || (optionCount ?? 0) > 6) && (
+              <TextField type="search" fullWidth label="İsim veya şube ara" value={candidateSearch} sx={{ mb: 2 }}
+                onChange={e => {
+                  setSearch(e.target.value);
+                  setTarget('');
+                  setTargetShift('');
+                  setFormError(null);
+                }} />
+            )}
+            {noMatch ? <Alert severity="info" sx={{ mb: 2 }}>Aramanızla eşleşen kayıt yok.</Alert> : type === 'SWAP' ? (
               swaps.length === 0 ? (
                 <Alert severity="info" sx={{ mb: 2 }}>
                   Bu işletmenin şubelerinde önümüzdeki günlerde takas edilebilecek başka vardiya yok.
@@ -227,7 +242,7 @@ export function ShiftRequestPage() {
           </Alert>
         )}
         <ErrorAlert error={create.error} />
-        <Button type="submit" variant="contained" size="large" fullWidth disabled={create.isPending}>
+        <Button type="submit" variant="contained" size="large" fullWidth disabled={create.isPending || (type !== 'CHANGE' && (options.isPending || !!options.error || !optionCount || !!noMatch))}>
           Talebi gönder
         </Button>
       </form>

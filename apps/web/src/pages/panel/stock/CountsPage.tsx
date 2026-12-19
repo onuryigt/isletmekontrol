@@ -44,13 +44,16 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts } from '../../../lib/stock2';
-import { BranchSelect, DayField, ExportButtons, Filters, Money, numCell, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, Money, numCell, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
 
-function NewCountDialog({ scope, onClose, onCreated }: { scope: StockScope; onClose(): void; onCreated(ids: string[]): void }) {
+function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { selectedWarehouse?: string; scope: StockScope; onClose(): void; onCreated(ids: string[]): void }) {
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
-  const [picked, setPicked] = useState<string[]>(() => (warehouses.length === 1 ? [warehouses[0].id] : warehouses.filter((w) => w.isSales).map((w) => w.id).slice(0, 1)));
+  const [picked, setPicked] = useState<string[]>(() => {
+    const id = initialWarehouse(scope, selectedWarehouse ?? '');
+    return id ? [id] : [];
+  });
   const [countDate, setCountDate] = useState(todayKey());
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
@@ -105,7 +108,7 @@ function NewCountDialog({ scope, onClose, onCreated }: { scope: StockScope; onCl
         {!skipped && (
           <Button
             variant="contained"
-            disabled={create.isPending || picked.length === 0 || !countDate}
+            disabled={create.isPending || picked.length === 0 || !countDate || picked.some(id => !warehouses.some(w => w.id === id))}
             onClick={() =>
               create.mutate(
                 { warehouseIds: picked, countDate, categoryIds: sameBusiness && categoryIds.length ? categoryIds : undefined, note: note.trim() || undefined },
@@ -252,6 +255,7 @@ export function StockCountsPage() {
       {adding && (
         <NewCountDialog
           scope={scope}
+          selectedWarehouse={validWarehouse}
           onClose={() => setAdding(false)}
           onCreated={(ids) => {
             setAdding(false);

@@ -89,14 +89,13 @@ import {
   taxBpOf,
   usePosLinkOptions,
   usePosMenu,
-  usePosUnits,
 } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
 import { srOnly } from '../srOnly';
 import { BulkPriceTab } from './BulkPriceTab';
 import { BarcodesField, barcodeTaken, I18nFields, ItemImageField, PriceHistory, ScheduledPrices } from './CatalogExtras';
-import { BusinessPicker, ColorDot, ColorField, NoUnits, useNarrow } from './common';
+import { BusinessPicker, ColorDot, ColorField, NoUnits, useNarrow, usePosBusiness } from './common';
 import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { SetupWizard } from './SetupWizard';
@@ -117,14 +116,14 @@ const VIEWS: { value: View; label: string; edit?: boolean }[] = [
 const KATEGORISIZ = 'kategorisiz';
 
 export function PosCatalogPage() {
-  const units = usePosUnits();
   const prefKey = useCatalogPrefKey();
   const [params, setParams] = useSearchParams();
-  const businessId = (units.businesses.find((b) => b.id === params.get('isletme')) ?? units.businesses[0])?.id;
+  const { units, businessId, branchId } = usePosBusiness(params.get('isletme') ?? '');
   const setBusinessId = (id: string) => {
     const next = new URLSearchParams(params);
     next.set('isletme', id);
     next.delete('kategori');
+    next.delete('sube');
     setParams(next);
   };
   const menu = usePosMenu(businessId);
@@ -180,6 +179,12 @@ export function PosCatalogPage() {
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
+  const catalogBranch = data?.branches.find(b => b.id === branchId);
+  if (data && params.has('sube') && (params.getAll('sube').length !== 1 || !catalogBranch)) {
+    return <Alert severity="warning" action={<Button onClick={() => setParam('sube', null)}>Kataloğa dön</Button>}>
+      Seçili şube bu işletme için doğrulanamadı. Katalogdan şubeyi yeniden seçin.
+    </Alert>;
+  }
   const selectedCategory = data?.categories.find((c) => c.id === categoryFilter);
   const items = (data?.items ?? []).filter((i) => {
     if (i.archived !== showArchived) return false;
@@ -266,6 +271,8 @@ export function PosCatalogPage() {
                   <PosPreviewTab
                     key={businessId}
                     menu={data}
+                    branchId={catalogBranch?.id ?? data.branches[0]?.id ?? ''}
+                    setBranchId={id => setParam('sube', id)}
                     canEdit={canEdit}
                     onEditItem={(id) => setEditing(data.items.find((i) => i.id === id) ?? null)}
                     onAddItem={addItem}
@@ -436,6 +443,7 @@ export function PosCatalogPage() {
         <ItemDialog
           menu={data}
           businessId={businessId}
+          initialBranch={catalogBranch?.id}
           item={editing === 'new' ? null : (data.items.find((i) => i.id === editing.id) ?? editing)}
           defaultCategory={editing === 'new' ? newIn : null}
           onCreated={() => setNotice('Ürün oluşturuldu.')}
@@ -476,7 +484,7 @@ export function PosCatalogPage() {
       )}
       {copyCategory && <CopyCategoryDialog category={copyCategory} onClose={() => setCopyCategory(null)} onCopied={(id) => setCategoryFilter(id)} />}
       {prices && data && <BranchPricesDialog menu={data} item={data.items.find((i) => i.id === prices.id) ?? prices} onClose={() => setPrices(null)} />}
-      {setup && canEdit && data && <SetupWizard key={businessId} menu={data} initialBranch={params.get('sube')} close={() => { setSetup(false); if (params.has('kurulum')) setParam('kurulum', null); }} />}
+      {setup && canEdit && data && <SetupWizard key={businessId} menu={data} initialBranch={catalogBranch?.id} close={() => { setSetup(false); if (params.has('kurulum')) setParam('kurulum', null); }} />}
       {importing && data && businessId && <ImportDialog menu={data} businessId={businessId} onClose={() => setImporting(false)} />}
       {excel && data && <ExcelPriceDialog menu={data} onClose={() => setExcel(false)} />}
     </>
@@ -1133,6 +1141,7 @@ function ItemList({
 type LinkChoice = { key: string; label: string; group: 'Reçeteler' | 'Kasadan gelen ürünler'; cost?: number | null; price?: number | null };
 
 export function ItemDialog({
+  initialBranch,
   menu,
   businessId,
   item,
@@ -1143,6 +1152,7 @@ export function ItemDialog({
 }: {
   menu: MenuAdmin;
   businessId: string;
+  initialBranch?: string;
   item: PosMenuItem | null;
   defaultCategory: string | null;
   onCreated?(): void;
@@ -1183,7 +1193,8 @@ export function ItemDialog({
   const [tried, setTried] = useState(false);
   // ---- POS-1b ----
   const deliveryBranches = menu.branches.filter((b) => b.editable);
-  const [deliveryBranch, setDeliveryBranch] = useState(deliveryBranches[0]?.id ?? '');
+  const [deliveryBranch, setDeliveryBranch] = useState(() =>
+    deliveryBranches.find(b => b.id === initialBranch)?.id ?? (initialBranch ? '' : deliveryBranches[0]?.id ?? ''));
   const [deliveryDraft, setDeliveryDraft] = useState<Record<string, string>>({});
   const deliveryOf = (id: string) => item?.deliveryPrices?.find((p) => p.branchId === id)?.price ?? null;
   const [saleUnit, setSaleUnit] = useState<SaleUnit>(item?.saleUnit ?? 'PIECE');

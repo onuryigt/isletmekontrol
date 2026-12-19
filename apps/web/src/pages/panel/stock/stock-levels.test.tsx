@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BRANCH_ID, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { WH_MAIN, baseRoutes, branchManagerAccess, levels, lookup, signedIn, stockAccess, wasteList, wasteOnlyAccess } from './fixtures';
+import { WH_MAIN, WH_BAR, baseRoutes, branchManagerAccess, levels, lookup, signedIn, stockAccess, wasteList, wasteOnlyAccess } from './fixtures';
 
 describe('stok durumu', () => {
   it('bildirimden gelen adres kritik süzgeciyle açılır; depo sütunları ve değer görünür', async () => {
@@ -128,7 +128,7 @@ describe('zayi', () => {
   it('stok yetmezse uyarır; "yine de kaydet" ile zorlanır', async () => {
     const user = userEvent.setup();
     let posts = 0;
-    const { api } = renderApp(`/panel/stok/zayi?sube=${BRANCH_ID}`, {
+    const { api } = renderApp(`/panel/stok/zayi?sube=${BRANCH_ID}&depo=${WH_BAR}`, {
       ...signedIn,
       routes: {
         ...baseRoutes(wasteOnlyAccess()),
@@ -137,11 +137,11 @@ describe('zayi', () => {
         'GET /stock/waste-reasons': { canManage: false, items: [{ id: 'r-skt', name: 'Son kullanma tarihi geçti', sortOrder: 0, archived: false, builtin: true, wasteCount: 0 }] },
         'POST /stock/wastes': () => {
           posts += 1;
-          return posts === 1 ? reply(409, { statusCode: 409, code: 'INSUFFICIENT_STOCK', message: 'Süt: Ana depo deposunda 2 adet var, 3 adet çıkılamaz.' }) : { items: wasteList().items };
+          return posts === 1 ? reply(409, { statusCode: 409, code: 'INSUFFICIENT_STOCK', message: 'Süt: Bar deposunda 2 adet var, 3 adet çıkılamaz.' }) : { items: wasteList().items };
         },
       },
     });
-    expect(await screen.findByText('Bu aralıkta zayi kaydı yok')).toBeInTheDocument();
+    expect(await screen.findByText('Süzgeçlere uyan zayi kaydı yok')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Zayi kaydet' })[0]);
     const dialog = await screen.findByRole('dialog', { name: 'Zayi kaydı' });
     const first = await within(dialog).findByLabelText('1. ürün');
@@ -159,6 +159,8 @@ describe('zayi', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Yine de kaydet' }));
     await waitFor(() => expect(api.find('POST', '/stock/wastes')).toHaveLength(2));
     const [a, b] = api.find('POST', '/stock/wastes').map((c) => c.body as Record<string, unknown>);
+    expect(a.warehouseId).toBe(WH_BAR);
+    expect(b.warehouseId).toBe(WH_BAR);
     expect(a.force).toBeUndefined();
     expect(a.lines).toEqual([{ productId: 'p-sut', quantity: 3, unitId: 'u-adet', reasonId: 'r-skt', note: null }]);
     expect(b).toEqual({ ...a, force: true });

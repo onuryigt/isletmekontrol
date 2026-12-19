@@ -1,7 +1,7 @@
 /** Personelin kendi izinleri: bu yılki kullanım, bekleyenler, seçilen aralığın gün sayısı ve çakışma. */
 import type { Leave, LeaveType } from '../../api/types';
 
-type LeaveLike = Pick<Leave, 'id' | 'type' | 'startDate' | 'endDate' | 'days' | 'status'>;
+type LeaveLike = Pick<Leave, 'id' | 'type' | 'startDate' | 'endDate' | 'days' | 'status'> & Partial<Pick<Leave, 'startTime' | 'endTime'>>;
 
 /** Başlangıç ve bitiş dahil takvim günü (sunucuyla aynı hesap). */
 export function rangeDays(start: string, end: string): number {

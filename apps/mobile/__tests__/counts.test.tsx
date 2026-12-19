@@ -57,6 +57,28 @@ describe('gün sonu sayım yardımcıları', () => {
 });
 
 describe('gün sonu sayım ekranı', () => {
+  it('ilk şubede şablon yoksa uygun şubenin sayımını gösterir', async () => {
+    await seedSession();
+    const data = my();
+    data.branches.unshift({ ...data.branches[0], id: 'empty', name: 'Boş', templates: [] });
+    const f = fakeFetch({ 'GET /counts/my': data });
+    await renderWithSession(<CountScreen />, f.impl);
+    expect(await screen.findByText('Merkez · Deneme Kafe')).toBeTruthy();
+    expect(screen.getByLabelText('Kasa: kasadaki para (TL)')).toBeTruthy();
+  });
+
+  it('birden çok uygun şubede yanlış kasaya sayım girmemek için ilk şubeyi varsaymaz', async () => {
+    await seedSession();
+    const data = my();
+    data.branches.push({ ...data.branches[0], id: 'b2', name: 'Sahil' });
+    const f = fakeFetch({ 'GET /counts/my': data });
+    await renderWithSession(<CountScreen />, f.impl);
+    expect(await screen.findByText('Sayım yapacağınız şubeyi seçin.')).toBeTruthy();
+    expect(screen.queryByText('Sayımı kaydet')).toBeNull();
+    await fireEvent.press(screen.getByText('Sahil · Deneme Kafe'));
+    expect(screen.getByLabelText('Kasa: kasadaki para (TL)')).toBeTruthy();
+  });
+
   it('beklenen değeri göstermeden sayımı gönderir', async () => {
     await seedSession();
     const f = fakeFetch({

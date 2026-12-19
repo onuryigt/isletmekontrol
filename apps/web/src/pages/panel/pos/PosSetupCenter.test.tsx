@@ -77,6 +77,7 @@ describe('Kasa kurulum merkezi',()=>{
     expect(await screen.findByRole('button',{name:'Provaya geç'})).toBeVisible();
     expect(api.find('GET',path(BRANCH_ID))).toHaveLength(0);
     expect(api.find('GET',path(other))).toHaveLength(1);
+    expect(screen.getByRole('link',{name:'Satış ekranını önizle'})).toHaveAttribute('href',POS_PATHS.catalog+'?isletme='+BUSINESS_ID+'&gorunum=onizleme&sube='+other);
   });
   it('yetki yenilenince açık şube kaybolursa diğer şubede provaya devam etmez',async()=>{
     const user=userEvent.setup();

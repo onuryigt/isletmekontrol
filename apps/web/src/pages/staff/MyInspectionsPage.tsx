@@ -14,7 +14,7 @@ import { InspectionFill } from '../../components/inspections/InspectionFill';
 import { StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime } from '../../lib/format';
 import { answerText, INSPECTION_INVALIDATE, INSPECTION_PATHS, type InspectionRow, pctText, resultStatus, staffInspectionPath, useInspection, useMyInspections } from '../../lib/inspections';
-import { useAccountMutation } from '../../lib/queries';
+import { useAccountMutation, useAttendanceMe } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
 
 function Row({ r }: { r: InspectionRow }) {
@@ -54,10 +54,14 @@ function Row({ r }: { r: InspectionRow }) {
 
 function StartDialog({ data, onClose }: { data: NonNullable<ReturnType<typeof useMyInspections>['data']>; onClose(): void }) {
   const navigate = useNavigate();
-  const [branchId, setBranchId] = useState(data.branches.length === 1 ? data.branches[0].id : '');
-  const [formId, setFormId] = useState('');
-  const branch = data.branches.find((b) => b.id === branchId);
-  const forms = data.forms.filter((f) => !branch || f.businessIds.length === 0 || f.businessIds.includes(branch.businessId));
+  const attendance = useAttendanceMe(data.branches.length > 1);
+  const [chosen, setBranchId] = useState('');
+  const [chosenForm, setFormId] = useState('');
+  const preferred = attendance.data?.open?.branchId ?? attendance.data?.suggestedBranchId;
+  const branch = data.branches.length === 1 ? data.branches[0] : data.branches.find(b => b.id === (chosen || preferred));
+  const branchId = branch?.id ?? '';
+  const forms = data.forms.filter((f) => branch && (f.businessIds.length === 0 || f.businessIds.includes(branch.businessId)));
+  const formId = forms.length === 1 ? forms[0].id : forms.find(f => f.id === chosenForm)?.id ?? '';
   const start = useAccountMutation((api, body: object) => api.post<{ id: string }>('/inspections', body), INSPECTION_INVALIDATE);
   const valid = !!branchId && forms.some((f) => f.id === formId);
   return (
@@ -65,14 +69,16 @@ function StartDialog({ data, onClose }: { data: NonNullable<ReturnType<typeof us
       <DialogTitle>Denetim başlat</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth>
+          {data.branches.length === 1 ? <Typography>Şube · {branch?.name}</Typography> :
+          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => { setBranchId(e.target.value); setFormId(''); }} required fullWidth>
             {data.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
-          </TextField>
-          <TextField select size="small" label="Form" value={forms.some((f) => f.id === formId) ? formId : ''} onChange={(e) => setFormId(e.target.value)} required fullWidth disabled={!branchId}>
+          </TextField>}
+          {branch && !forms.length && <Alert severity="info">Bu şube için kullanılabilir denetim formu yok.</Alert>}
+          <TextField select size="small" label="Form" value={formId} onChange={(e) => { setBranchId(branchId); setFormId(e.target.value); }} required fullWidth disabled={!branchId || !forms.length}>
             {forms.map((f) => (
               <MenuItem key={f.id} value={f.id}>
                 {f.name} · {f.questionCount} soru

@@ -389,4 +389,26 @@ describe('personel işlevleri', () => {
       expect(mail.sent.filter((m) => m.to === s2.email).length - before).toBe(3);
     });
   });
+
+  it('geçici vardiyada doğru şubeyi seçer, eski öneriyi ve uzak konumu reddeder, çıkışı açık kayıtta tutar',async()=>{
+    const worker=await invite('Personel',[{businessId:A.businessId}]);
+    const mine=async()=> (await api(worker).get('/attendance/me').expect(200)).body;
+    expect((await mine()).suggestedBranchId).toBeNull();
+    await api(worker).post('/attendance/clock-in').send({}).expect(400);
+    const now=Date.now();
+    const planned=await api(A).post('/shifts').send({
+      branchId:kadikoyId, membershipId:worker.membershipId,
+      startsAt:new Date(now-60000).toISOString(), endsAt:new Date(now+3600000).toISOString(),
+    }).expect(201);
+    expect((await mine()).suggestedBranchId).toBe(kadikoyId);
+    const stale=await api(worker).post('/attendance/clock-in').send({branchId:A.branchId,automaticBranch:true}).expect(409);
+    expect(stale.body.code).toBe('ATTENDANCE_BRANCH_CHANGED');
+    await api(worker).post('/attendance/clock-in').send({...FAR,accuracyM:20}).expect(400);
+    const entry=await api(worker).post('/attendance/clock-in').send({...NEAR,accuracyM:20}).expect(201);
+    expect(entry.body.branchId).toBe(kadikoyId);
+    await api(A).delete('/shifts/'+planned.body.id).expect(200);
+    expect((await mine()).suggestedBranchId).toBe(kadikoyId);
+    const exit=await api(worker).post('/attendance/clock-out').send({}).expect(201);
+    expect(exit.body.branchId).toBe(kadikoyId);
+  });
 });

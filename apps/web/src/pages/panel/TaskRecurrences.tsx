@@ -31,7 +31,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import type { RecurrenceFrequency, StaffPerson, TaskRecurrence, TaskRoleOption } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { useAccountMutation, useBranchStaff, useTaskRecurrenceArchive, useTaskRecurrences, useTaskRoles } from '../../lib/queries';
-import { BranchSelect } from './BranchFilter';
+import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import {
   ChecklistFields,
   checklistBody,
@@ -209,7 +209,7 @@ export function TaskRecurrencesSection(props: BranchProps & { branchId: string; 
       {props.editing && (
         <RecurrenceDialog
           rule={props.editing === 'new' ? null : props.editing}
-          defaultBranchId={props.branchId || props.branches[0]?.id || ''}
+          defaultBranchId={initialRecordBranch(props.branches, props.branchId)}
           branches={props.branches}
           businesses={props.businesses}
           onClose={() => props.setEditing(null)}

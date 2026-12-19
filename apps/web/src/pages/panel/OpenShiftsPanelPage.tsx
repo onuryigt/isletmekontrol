@@ -1,3 +1,4 @@
+import { useSharedBranch } from '../../lib/sharedBranch';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -31,7 +32,7 @@ import { addDays, dayKey, fmtDateTime, fmtLongDay, fmtShiftRange, shiftTimes, ti
 import { can } from '../../lib/permissions';
 import { OPEN_SHIFT_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useOpenShifts } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
-import { BranchSelect } from './BranchFilter';
+import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { arrangeOpen, hoursToStart, openShiftStats, startRisk, startsInText, takers } from './openShiftInsights';
 import { Row, SimpleTable } from './SalesInsights';
 
@@ -245,7 +246,7 @@ function OpenShiftTiles({ stats }: { stats: ReturnType<typeof openShiftStats> })
 
 /** Açık vardiya yayınlama: şube, gün, saatler (bitiş önceyse ertesi gün), not. */
 function PublishDialog({ branches, businesses, initialBranch, onClose }: { branches: Branch[]; businesses: Business[]; initialBranch: string; onClose(): void }) {
-  const [branchId, setBranchId] = useState(initialBranch || branches[0]?.id || '');
+  const [branchId, setBranchId] = useState(() => initialRecordBranch(branches, initialBranch));
   const [day, setDay] = useState(() => dayKey(addDays(new Date(), 1)));
   const [start, setStart] = useState('09:00');
   const [end, setEnd] = useState('17:00');
@@ -297,7 +298,7 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={publish.isPending}>
+          <Button type="submit" variant="contained" disabled={publish.isPending || !branchId}>
             Yayınla
           </Button>
         </DialogActions>
@@ -319,7 +320,7 @@ export function OpenShiftsPanelPage() {
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const [tab, setTab] = useState<TabKey>('OPEN');
-  const [branchId, setBranchId] = useState('');
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [publishing, setPublishing] = useState(false);
   const open = useOpenShifts('OPEN', true, branchId || undefined);
   const openList = open.data ?? [];

@@ -1,3 +1,4 @@
+import { initialRecordBranch } from '../BranchFilter';
 /**
  * Gün sonu kasa kapanışı: şube ve gün listesi (girilmeyen günler dahil),
  * özet ve kapanış formu. Bildirimler bu ekrana `?sube=…&gun=…` ile gelir;
@@ -52,7 +53,7 @@ function statusLabel(r: ClosingListRow): string {
 
 /** Yeni kapanış: şube ve gün seçimi. */
 function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branches: ClosingBranch[]; initialBranch: string; onPick(branchId: string, day: string): void; onClose(): void }) {
-  const [branchId, setBranchId] = useState(() => (branches.some((b) => b.id === initialBranch) ? initialBranch : (branches[0]?.id ?? '')));
+  const [branchId, setBranchId] = useState(() => initialRecordBranch(branches, initialBranch));
   const branch = branches.find((b) => b.id === branchId);
   const [day, setDay] = useState(() => branch?.today ?? '');
   return (
@@ -60,7 +61,7 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
       <DialogTitle>Kapanış gir</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField
+          {branches.length === 1 && branch ? <Typography>Şube · {branch.name}</Typography> : <TextField
             select
             size="small"
             label="Şube"
@@ -76,7 +77,7 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
                 {b.name}
               </MenuItem>
             ))}
-          </TextField>
+          </TextField>}
           <DayField label="İş günü" value={day} onChange={setDay} max={branch?.today} fullWidth />
           <Typography variant="body2" color="text.secondary">
             Kapanış, gün bittikten sonra girilir. Düzenleme yetkisi olmayanlar en fazla 2 gün geriye girebilir.
@@ -85,7 +86,7 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" disabled={!branchId || !DAY_RE.test(day)} onClick={() => onPick(branchId, day)}>
+        <Button variant="contained" disabled={!branch || !DAY_RE.test(day)} onClick={() => onPick(branchId, day)}>
           Formu aç
         </Button>
       </DialogActions>

@@ -44,7 +44,7 @@ import { can } from '../../lib/permissions';
 import { useAccountMutation, useAttendance, useBranches, useBranchStaff, useBusinesses, useMissedShifts } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
-import { BranchSelect } from './BranchFilter';
+import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import {
   activeAttendancePreset,
   ATTENDANCE_PRESETS,
@@ -445,7 +445,8 @@ export function AttendancePanelPage() {
       {editing && (
         <RecordDialog
           record={editing === 'new' ? null : editing}
-          defaultBranchId={branchId || branches.data?.[0]?.id || ''}
+          defaultDay={validRange && from === to && from <= today ? from : today}
+          defaultBranchId={initialRecordBranch(branches.data, branchId)}
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
           onClose={() => setEditing(null)}
@@ -510,6 +511,7 @@ function qrTitle(r: AttendanceRecord) {
 
 function RecordDialog(props: {
   record: AttendanceRecord | null;
+  defaultDay: string;
   defaultBranchId: string;
   branches: Parameters<typeof BranchSelect>[0]['branches'];
   businesses: Parameters<typeof BranchSelect>[0]['businesses'];
@@ -518,7 +520,7 @@ function RecordDialog(props: {
   const r = props.record;
   const [branchId, setBranchId] = useState(r?.branchId ?? props.defaultBranchId);
   const [membershipId, setMember] = useState(r?.membershipId ?? '');
-  const [day, setDay] = useState(r ? dayKey(new Date(r.clockInAt)) : dayKey(new Date()));
+  const [day, setDay] = useState(r ? dayKey(new Date(r.clockInAt)) : props.defaultDay);
   const [inTime, setIn] = useState(r ? timeOf(r.clockInAt) : '09:00');
   // Çıkışı eksik kayıtta çıkış anı giriş anına eşittir; o saat önerilmez, yönetici girer.
   const missing = !!r?.missingClockOut;
@@ -533,6 +535,7 @@ function RecordDialog(props: {
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (!r && (!membershipId || !props.branches.some(b => b.id === branchId))) return;
     const { startsAt, endsAt } = shiftTimes(day, inTime, outTime || inTime);
     const body = {
       clockInAt: startsAt.toISOString(),
@@ -559,7 +562,7 @@ function RecordDialog(props: {
             {!r && (
               <>
                 <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); }} fullWidth required />
-                <TextField select label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)} required>
+                <TextField select label="Kişi" disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)} required>
                   {(staff.data ?? []).map((p) => (
                     <MenuItem key={p.membershipId} value={p.membershipId}>
                       {p.fullName}

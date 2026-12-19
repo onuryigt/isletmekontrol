@@ -76,12 +76,17 @@ export function filterItems(items: SaleItem[], categoryId: string, query: string
   return items.filter((i) => i.categoryId === target);
 }
 
-/** Arama kutusunda Enter: önce birebir barkod (ek barkodlar dahil) ya da kod, yoksa ilk eşleşen. */
+/** Birden fazla sonuç varsa yalnız benzersiz tam eşleşmeyi ekle. */
 export function bestMatch(items: SaleItem[], query: string): SaleItem | null {
   const raw = query.trim();
   if (!raw) return null;
-  const exact = items.find((i) => matchesBarcode(i, raw) || (i.code && searchKey(i.code) === searchKey(raw)));
-  return exact ?? filterItems(items, ALL, raw)[0] ?? null;
+  const key = searchKey(raw);
+  const exact = items.filter(i => matchesBarcode(i, raw) || (i.code && searchKey(i.code) === key));
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  const matches = filterItems(items, ALL, raw);
+  if (matches.length === 1) return matches[0];
+  const names = matches.filter(i => searchKey(i.name) === key);
+  return names.length === 1 ? names[0] : null;
 }
 
 /** Alt kategori çipleri: ilki üst kategorinin kendi ürünleri. */
@@ -315,7 +320,7 @@ export function CatalogPane({
 
   const parent = !query && nav && category && category !== ALL ? nav.roots.find((c) => c.id === category) : undefined;
   const subs = parent ? (nav!.children.get(parent.id) ?? []) : [];
-  const emptyText = parent && subs.length && !sub ? 'Bu kategorinin kendi ürünü yok; yukarıdan bir alt kategori seçin.' : 'Bu kategoride ürün yok.';
+  const emptyText = t('Bu kategoride ürün yok.', 'No products in this category.');
 
   const body = useMemo(() => {
     if (loading) {
@@ -531,6 +536,9 @@ export function CatalogPane({
               ),
               endAdornment: (
                 <InputAdornment position="end">
+                  {query && <IconButton aria-label={t('Ürün aramasını temizle', 'Clear product search')} onClick={() => onQuery('')} sx={{ minWidth: 44, minHeight: 44 }}>
+                    <CloseIcon fontSize="small" />
+                  </IconButton>}
                   {camera}
                   <Kbd sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>F2</Kbd>
                 </InputAdornment>

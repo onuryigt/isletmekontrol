@@ -22,6 +22,7 @@ import { fmtMoney } from '../../../lib/format';
 import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isEditableTarget } from '../useBarcode';
 import { displayNumberSx, Kbd } from '../ui';
+import { qtyText } from '../ticketModel';
 import { Keypad } from './Keypad';
 import { PaymentHistory } from './PaymentHistory';
 import {
@@ -281,6 +282,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [p.open]);
 
+  const clearSelection = () => {
+    setSelection(new Map());
+    setTipText('');
+    setTipPct(null);
+  };
+
   const toggle = (l: TicketLine) => {
     if (split) {
       setText('');
@@ -375,7 +382,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   }
                   setSelection(selectAllUnpaid(lines));
                 }}
-                onClear={() => setSelection(new Map())}
+                onClear={clearSelection}
                 split={t.split}
                 onSaveGroups={(g) => {
                   setSelection(new Map());
@@ -486,7 +493,19 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       </Typography>
                     )}
                   </Box>
-                  <Keypad onKey={press} onSplit={(n) => (n === 'n' ? setNOpen(true) : void doSplit(n))} disabled={p.busy || t.status !== 'OPEN'} splitDisabled={selection.size ? 'Kalem seçiliyken bölünmez.' : splitBusy ? 'Bölünüyor…' : null} />
+                  {selection.size ? (
+                    <Stack spacing={1} sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ overflowWrap: 'anywhere', color: ds.ink2, maxHeight: 100, overflowY: 'auto' }}>
+                        {lines.filter(l => selection.has(l.id)).map(l => `${qtyText(selection.get(l.id)!)} × ${l.name}`).join(' · ')}
+                      </Typography>
+                      <Button variant="outlined" disabled={p.busy || splitBusy || t.status !== 'OPEN'} sx={{ minHeight: 48 }}
+                        onClick={clearSelection}>
+                        Kalem seçimini kaldır
+                      </Button>
+                    </Stack>
+                  ) : (
+                    <Keypad onKey={press} onSplit={(n) => (n === 'n' ? setNOpen(true) : void doSplit(n))} disabled={p.busy || t.status !== 'OPEN'} splitDisabled={splitBusy ? 'Bölünüyor…' : null} />
+                  )}
 
                   {anyTip && (
                     <Box role="group" aria-label="Bahşiş">

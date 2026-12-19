@@ -32,7 +32,7 @@ import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTask
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { Stars, TaskCard } from '../staff/MyTasksPage';
-import { BranchSelect } from './BranchFilter';
+import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { Row, SimpleTable } from './SalesInsights';
 import { TaskSubNav, useUrlFilters, validId } from './taskPages';
 import {
@@ -314,7 +314,7 @@ export function TasksPanelPage() {
           task={editing === 'new' || editing === 'urgent' ? null : editing}
           urgent={editing === 'urgent'}
           template={editing === 'new' ? fromTemplate : null}
-          defaultBranchId={branchId || branches.data?.[0]?.id || ''}
+          defaultBranchId={initialRecordBranch(branches.data, branchId)}
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
           onClose={() => {

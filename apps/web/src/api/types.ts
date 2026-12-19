@@ -862,6 +862,8 @@ export interface QrScanResult {
 }
 
 export interface WorkBranch {
+  timezone?: string;
+  codeEntryEnabled?: boolean;
   id: string;
   businessId: string;
   name: string;
@@ -871,6 +873,7 @@ export interface WorkBranch {
 }
 
 export interface AttendanceMe {
+  suggestedBranchId?: string | null;
   open: AttendanceRecord | null;
   /** Çalıştığı işletmelerin mola türleri. */
   breakTypes: BreakType[];

@@ -36,6 +36,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useProductLookup } from '../../../lib/stock';
 import {
+  initialWarehouse,
   BranchSelect,
   DayField,
   ExportButtons,
@@ -79,10 +80,9 @@ export function lineTotal(quantity: string, unitPrice: string): number | null {
   return q === null || p === null ? null : Math.round(q * p);
 }
 
-function EntryDialog({ scope, suppliers, onClose }: { scope: StockScope; suppliers: string[]; onClose(): void }) {
+function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selectedWarehouse?: string; scope: StockScope; suppliers: string[]; onClose(): void }) {
   const warehouses = scope.warehouses;
-  const initial = warehouses.find((w) => w.branchId === scope.branchId && w.isSales) ?? warehouses.find((w) => w.branchId === scope.branchId) ?? (warehouses.length === 1 ? warehouses[0] : undefined);
-  const [warehouseId, setWarehouseId] = useState(initial?.id ?? '');
+  const [warehouseId, setWarehouseId] = useState(() => initialWarehouse(scope, selectedWarehouse ?? ''));
   const [entryDate, setEntryDate] = useState(todayKey());
   const [supplierName, setSupplierName] = useState('');
   const [invoiceNo, setInvoiceNo] = useState('');
@@ -107,7 +107,7 @@ function EntryDialog({ scope, suppliers, onClose }: { scope: StockScope; supplie
   const total = filled.reduce((s, l) => s + (lineTotal(l.quantity, l.unitPrice) ?? 0), 0);
 
   const submit = () => {
-    if (!warehouseId) return setError('Depoyu seçin.');
+    if (!warehouse) return setError('Depoyu seçin.');
     if (!entryDate) return setError('Giriş gününü seçin.');
     if (filled.length === 0) return setError('En az bir ürün satırı ekleyin.');
     const out: Record<string, unknown>[] = [];
@@ -502,7 +502,7 @@ export function StockEntriesPage() {
           )}
         </>
       )}
-      {adding && <EntryDialog scope={scope} suppliers={data?.suppliers ?? []} onClose={() => setAdding(false)} />}
+      {adding && <EntryDialog scope={scope} selectedWarehouse={validWarehouse} suppliers={data?.suppliers ?? []} onClose={() => setAdding(false)} />}
       {open && <EntryDetailDialog id={open} onClose={() => setOpen(null)} />}
     </>
   );

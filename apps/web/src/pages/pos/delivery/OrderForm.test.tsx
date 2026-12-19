@@ -5,10 +5,15 @@ import type { PosApi } from '../posApi';
 import { OrderForm } from './OrderForm';
 import type { Board } from './types';
 
-function mount(customers: unknown[] = [], done = vi.fn()) {
+const customersWithAddress = [{ id: 'client1', name: 'Ece', phone: '905000000000', addresses: [{ id: 'home', address: 'Ev adresi' }] }];
+async function selectAddress() {
+  fireEvent.click(await screen.findByRole('button', { name:'Bu adrese gönder' }));
+}
+
+function mount(customers: unknown[] = customersWithAddress, done = vi.fn()) {
   const post = vi.fn(async (path: string, _data?: { clientOpId?: string }) => path === '/customers' ? customers : { id: 'order', duplicate: false });
   const menu = {
-    items: [{ id: 'tea', name: 'Çay', price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' },
+    items: [{ id: 'tea', name: 'Çay', code:'C-01', barcode:'123456', barcodes:['987654'], price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' },
       { id: 'coffee', name: 'Kahve', price: 10000, groupIds: ['size'], kind: 'ITEM', saleUnit: 'PIECE' }],
     notePresets: [],
     optionGroups: [{ id: 'size', name: 'Boy', kind: 'SINGLE', minSelect: 1, maxSelect: 1, allowRepeat: false,
@@ -22,6 +27,7 @@ function mount(customers: unknown[] = [], done = vi.fn()) {
 
 it('ürünü doğrudan ekler, yalnız dokunulan satırın notunu değiştirir', async () => {
   const post = mount();
+  await selectAddress();
   const tea = await screen.findByRole('button', { name: /Çay/ });
   fireEvent.click(tea);
   fireEvent.click(tea);
@@ -58,13 +64,14 @@ it('zorunlu ürün seçimini sorar, not düzenlenirken fiyat farkını korur', a
 });
 
 it('kendi kurye ataması kapalıyken bağlı dış servisi bağımsız seçer', async () => {
-  const post = vi.fn(async (path: string) => path === '/customers' ? [] : { id: 'new' });
+  const post = vi.fn(async (path: string) => path === '/customers' ? customersWithAddress : { id: 'new' });
   const api = { post, get: vi.fn(), menu: async () => ({
     items: [{ id: 'tea', name: 'Çay', price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' }],
     notePresets: [], optionGroups: [],
   }) } as unknown as PosApi['delivery'];
   const b = { platforms: [{ platform: 'MAXIJETT', state: 'OPEN' }], branch: { phone: true, assign: false, scheduledOrders: false } } as unknown as Board;
   render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
+  await selectAddress();
   expect(screen.queryByLabelText('Teslim saati')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Teslim saati ekle' })).toBeNull();
   fireEvent.change(screen.getByLabelText(/Teslimatı yapan/), { target: { value: 'MAXIJETT' } });
@@ -75,6 +82,7 @@ it('kendi kurye ataması kapalıyken bağlı dış servisi bağımsız seçer', 
 
 it.each(['gizli', 'boş', 'seçili', 'kaldırıldı'])('telefon siparişi teslim saati %s', async state => {
   const post = mount();
+  await selectAddress();
   fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
   expect(screen.queryByLabelText('Teslim saati')).toBeNull();
   const time = '2030-05-14T18:30';
@@ -92,13 +100,14 @@ it.each(['gizli', 'boş', 'seçili', 'kaldırıldı'])('telefon siparişi teslim
 });
 
 it('telefon siparişinde kilogramı zorunlu alır, düzenleyince kuruşa yuvarlar', async () => {
-  const post = vi.fn(async (path: string) => path === '/customers' ? [] : { id: 'order' });
+  const post = vi.fn(async (path: string) => path === '/customers' ? customersWithAddress : { id: 'order' });
   const api = { post, menu: async () => ({
     items: [{ id: 'kg', name: 'Baklava', price: 10001, groupIds: [], kind: 'ITEM', saleUnit: 'KG' }],
     optionGroups: [], notePresets: [],
   }) } as unknown as PosApi['delivery'];
   const b = { platforms: [], branch: { phone: true } } as unknown as Board;
   render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
+  await selectAddress();
   fireEvent.click(await screen.findByRole('button', { name: /Baklava/ }));
   const dialog = within(await screen.findByRole('dialog'));
   expect(dialog.getByRole('button', { name: /^Ekle/ })).toBeDisabled();
@@ -135,6 +144,7 @@ it('tekrarda eski çevrimiçi tahsilat yeni siparişe taşınmaz', async () => {
 
 it('çevrimiçi tahsilat onayı sepet değişince silinir ve yalnız yeni tutarı iletir', async () => {
   const post = mount();
+  await selectAddress();
   const add = await screen.findByRole('button', { name: /Çay/ });
   fireEvent.click(add);
   fireEvent.change(screen.getByRole('combobox', { name: 'Ödeme' }), { target: { value: 'ONLINE' } });
@@ -154,7 +164,8 @@ it('çevrimiçi tahsilat onayı sepet değişince silinir ve yalnız yeni tutar�
 
 it.each([false, true])('yanıt kaybında tek işlem kimliği ile kayıtlı siparişi gösterir, değişiklik %s', async changed => {
   const done = vi.fn();
-  const post = mount([], done);
+  const post = mount(customersWithAddress, done);
+  await selectAddress();
   const tea = await screen.findByRole('button', { name: /Çay/ });
   fireEvent.click(tea);
   const submit = screen.getByRole('button', { name: /Siparişi aç/ });
@@ -176,4 +187,46 @@ it.each([false, true])('yanıt kaybında tek işlem kimliği ile kayıtlı sipar
   expect(requests[1]).toEqual(['/orders', expect.objectContaining({ clientOpId: requests[0][1]?.clientOpId })]);
   fireEvent.click(review);
   expect(done).toHaveBeenCalledWith('original');
+});
+
+it('gel-aldan pakete geçerken seçilen numarayla adresleri getirir, adrese kadar siparişi açmaz', async () => {
+  const post = mount();
+  fireEvent.click(await screen.findByText('Gel-al seç'));
+  fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
+  expect(screen.getByRole('button', { name: /Siparişi aç/ })).toBeEnabled();
+  fireEvent.click(screen.getByText('Paket'));
+  expect(screen.getByLabelText('Müşteri ara')).toHaveValue(customersWithAddress[0].phone);
+  const submit = await screen.findByRole('button', { name: /Siparişi aç.*30,00/ });
+  expect(submit).toBeDisabled();
+  fireEvent.submit(submit.closest('form')!);
+  expect(post).not.toHaveBeenCalledWith('/orders', expect.anything());
+  await selectAddress();
+  fireEvent.click(submit);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders', expect.objectContaining({
+    addressId:'home', customerId:'client1', orderType:'DELIVERY'
+  })));
+});
+
+it('tekrarda süresi bitmiş adresi taşımadan sepeti ve müşteri aramasını korur', async () => {
+  const post = mount([{...customersWithAddress[0], last: {
+    addressId:'expired', paymentChannel:'CASH', ticket:{orderType:'DELIVERY', total:3000},
+    items:[{menuItemId:'tea', quantity:1}],
+  }}]);
+  fireEvent.click(await screen.findByText('Aynısını tekrarla'));
+  expect(screen.getByRole('button',{name:/Siparişi aç/})).toBeDisabled();
+  expect(screen.getByText(/Paket için müşteri adresi/)).toBeVisible();
+  await selectAddress();
+  fireEvent.click(screen.getByRole('button',{name:/Siparişi aç/}));
+  await waitFor(()=>expect(post).toHaveBeenCalledWith('/orders',expect.objectContaining({addressId:'home'})));
+});
+
+it('kasa ile aynı ürün kodu ve birincil veya ek barkod aramasını kullanır', async()=>{
+  mount();
+  const search=screen.getByLabelText('Ürün ara');
+  await screen.findByRole('button',{name:/Kahve/});
+  for(const value of ['c-01','123456','987654']){
+    fireEvent.change(search,{target:{value}});
+    expect(screen.getByRole('button',{name:/Çay/})).toBeVisible();
+    expect(screen.queryByRole('button',{name:/Kahve/})).toBeNull();
+  }
 });

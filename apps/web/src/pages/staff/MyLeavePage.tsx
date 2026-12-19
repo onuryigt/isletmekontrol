@@ -25,7 +25,7 @@ export const leaveRange = (l: Pick<Leave, 'startDate' | 'endDate' | 'days'> & Pa
 export function MyLeavePage() {
   const leaves = useMyLeaves();
   const today = dayKey(new Date());
-  const [type, setType] = useState<LeaveType>('ANNUAL');
+  const [chosenType, setType] = useState<LeaveType>('ANNUAL');
   const [startDate, setStart] = useState(today);
   const [endDate, setEnd] = useState(today);
   const [note, setNote] = useState('');
@@ -36,18 +36,25 @@ export function MyLeavePage() {
   const settings = useLeaveSettings();
   const balance = usePersonLeaveBalance();
   const types = (Object.keys(LEAVE_TYPE_LABEL) as LeaveType[]).filter((t) => settings.data?.types.find((x) => x.type === t)?.requestable ?? true);
+  const type = types.includes(chosenType) ? chosenType : types[0] ?? chosenType;
   const setting = settings.data?.types.find((x) => x.type === type);
   const span = hourly ? { startDate, endDate: startDate, startTime, endTime } : { startDate, endDate };
   const previewParams = useDebounced({ type, ...span }, 300);
   const preview = useLeavePreview(previewParams);
   const create = useAccountMutation((api, body: object) => api.post<Leave>('/leaves', body), LEAVE_KEYS);
   const cancel = useAccountMutation((api, id: string) => api.post<Leave>(`/leaves/${id}/cancel`), LEAVE_KEYS);
-  const invalid = !startDate || (hourly ? endTime <= startTime : !endDate || endDate < startDate);
+  const invalid = !types.length || !startDate || (hourly ? !startTime || !endTime || endTime <= startTime : !endDate || endDate < startDate);
   const selectedDays = rangeDays(startDate, endDate);
-  const clashes = overlapping(leaves.data ?? [], startDate, endDate);
+  const clashes = overlapping(leaves.data ?? [], startDate, span.endDate).filter(l =>
+    !hourly || !l.startTime || !l.endTime || (startTime < l.endTime && endTime > l.startTime));
+  function chooseStart(value: string) {
+    setStart(value);
+    if (value > endDate || startDate === endDate) setEnd(value);
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (invalid || create.isPending) return;
     setSent(false);
     create.mutate(
       { type, ...span, note: note.trim() || undefined },
@@ -71,6 +78,7 @@ export function MyLeavePage() {
       <Card component="form" onSubmit={submit} noValidate>
         <CardContent>
           <Stack spacing={2}>
+            {!types.length ? <Alert severity="info">İşletmeniz şu anda izin taleplerini kapatmış.</Alert> :
             <TextField select label="İzin türü" value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
               {types.map((t) => {
                 const st = settings.data?.types.find((x) => x.type === t);
@@ -85,8 +93,8 @@ export function MyLeavePage() {
                   </MenuItem>
                 );
               })}
-            </TextField>
-            {setting && (
+            </TextField>}
+            {setting && !!types.length && (
               <Typography variant="body2" color="text.secondary">
                 {setting.paid ? 'Ücretli izin.' : 'Ücretsiz izin: bu günler için ücret ödenmez.'}
                 {setting.deductsBalance ? ' Yıllık izin bakiyenizden düşer.' : ''}
@@ -94,8 +102,8 @@ export function MyLeavePage() {
             )}
             <FormControlLabel control={<Checkbox checked={hourly} onChange={(e) => setHourly(e.target.checked)} />} label="Saatlik izin (günün bir bölümü)" />
             {hourly && (
-              <Stack direction="row" spacing={1.5}>
-                <TextField fullWidth type="date" label="Gün" value={startDate} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+              <Stack direction={{ xs:'column', sm:'row' }} spacing={1.5}>
+                <TextField fullWidth type="date" label="Gün" value={startDate} onChange={(e) => chooseStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField type="time" label="Başlangıç" value={startTime} onChange={(e) => setStartTime(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField type="time" label="Bitiş" value={endTime} onChange={(e) => setEndTime(e.target.value)} error={endTime <= startTime} slotProps={{ inputLabel: { shrink: true } }} />
               </Stack>
@@ -107,10 +115,7 @@ export function MyLeavePage() {
                 type="date"
                 label="Başlangıç"
                 value={startDate}
-                onChange={(e) => {
-                  setStart(e.target.value);
-                  if (e.target.value > endDate) setEnd(e.target.value);
-                }}
+                onChange={(e) => chooseStart(e.target.value)}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
               <TextField

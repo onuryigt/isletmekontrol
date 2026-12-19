@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
@@ -40,6 +41,26 @@ describe('kiosk yardımcıları', () => {
 });
 
 describe('kiosk ekranı (derinlik)', () => {
+  it.each([
+    { branches: [branch], query: '', chosen: 'Kadıköy' },
+    { branches: [branch,other], query: '', chosen: '' },
+    { branches: [branch,other], query: '?sube='+B2, chosen: 'Bornova' },
+  ])('yeni kiosk için şube kapsamını korur $chosen', async ({branches,query,chosen}) => {
+    renderApp('/panel/giris-cikis/kiosk'+query, {
+      ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /branches': branches, 'GET /kiosks':[kiosk()], 'GET /attendance': [] },
+    });
+    const add = await screen.findByRole('button', { name:'Kiosk ekle' });
+    await waitFor(()=>expect(add).toBeEnabled());
+    await userEvent.click(add);
+    const dialog = within(await screen.findByRole('dialog'));
+    if (branches.length === 1) {
+      expect(dialog.getByLabelText('Şube')).toHaveValue(chosen);
+      expect(dialog.queryByRole('combobox')).toBeNull();
+    } else if (chosen) expect(dialog.getByRole('combobox')).toHaveTextContent(chosen);
+    if (chosen) expect(dialog.getByRole('button',{name:'Ekle ve kod al'})).toBeEnabled();
+    else expect(dialog.getByRole('button',{name:'Ekle ve kod al'})).toBeDisabled();
+  });
+
   it('kartlar, çevrimdışı rozeti ve giriş yolları tablosu', async () => {
     const stale = new Date(Date.now() - 3 * 3_600_000).toISOString();
     renderApp('/panel/giris-cikis/kiosk', {

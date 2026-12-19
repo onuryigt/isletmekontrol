@@ -10,7 +10,9 @@ import { ErrorAlert } from '../../../components/common';
 import { useDs } from '../../../design/ds';
 import { POS_TILE_COLORS } from '../../../design/tokens';
 import { pinProblem, type PosUnitBranch, usePosUnits } from '../../../lib/posPanel';
-import { useSharedBranch } from '../../../lib/sharedBranch';
+import { useSearchParams } from 'react-router-dom';
+import { readSharedBranch, useSharedBranch } from '../../../lib/sharedBranch';
+import { useSession } from '../../../lib/session';
 
 /** Dar ekran (telefon): tablolar yerine kart listesi. */
 export const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
@@ -18,9 +20,16 @@ export const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('s
 /** Seçili işletme: birden çok işletme varsa seçiciyle değişir. */
 export function usePosBusiness(initial = '') {
   const units = usePosUnits();
-  const [picked, setPicked] = useState(initial);
-  const businessId = units.businesses.some((b) => b.id === picked) ? picked : units.businesses[0]?.id;
-  return { units, businessId, setBusinessId: setPicked };
+  const [params] = useSearchParams();
+  const { accountId } = useSession();
+  // Bind the initial branch to this screen, so another tab cannot redirect an open editor.
+  const [saved] = useState(() => ({ accountId, id: readSharedBranch(accountId) }));
+  const preferred = params.get('sube') ?? (saved.accountId === accountId ? saved.id : '');
+  const branch = units.branches.find(b => b.id === preferred);
+  const [picked, setPicked] = useState('');
+  const businessId = units.businesses.find(b => b.id === (picked || initial))?.id
+    ?? branch?.businessId ?? units.businesses[0]?.id;
+  return { units, businessId, setBusinessId: setPicked, branchId: branch?.businessId === businessId ? branch?.id : undefined };
 }
 
 export function BusinessPicker({ businesses, value, onChange }: { businesses: { id: string; name: string }[]; value: string | undefined; onChange(id: string): void }) {

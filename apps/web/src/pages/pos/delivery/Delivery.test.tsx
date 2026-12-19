@@ -401,3 +401,34 @@ it('kurye servisi için etkisiz fiyat ve süre ayarlarını göstermez, mevcut d
   fireEvent.click(screen.getByText('Ayarları kaydet'));
   expect(save).toHaveBeenCalledWith('/platform', expect.objectContaining({ minutes: 25, alertMinutes: 2, commissionBp: 1000 }));
 });
+
+it('kısa adları otomatik arar, arama değişince önceki müşteri seçilemez ve biçimli numara yeniden yazılmaz',async()=>{
+  const post=vi.fn().mockResolvedValueOnce([{id:'1', name:'Ece',kind:'Bireysel',phone:'905000000000',addresses:[]}]).mockResolvedValue([]);
+  render(<AddressBook api={{get:vi.fn(),post}} onPick={vi.fn()} />);
+  const field=screen.getByLabelText('Müşteri ara');
+  fireEvent.change(field,{target:{value:'Ece'}});
+  expect(await screen.findByText('Gel-al seç')).toBeVisible();
+  expect(post).toHaveBeenCalledWith('/customers',{query:'Ece'});
+  fireEvent.change(field,{target:{value:'+90 (555) 111 22 33'}});
+  expect(screen.queryByText('Gel-al seç')).toBeNull();
+  expect(await screen.findByText('Eşleşen müşteri bulunamadı.')).toBeVisible();
+  fireEvent.click(screen.getByText('Yeni müşteri'));
+  expect(screen.getByLabelText('Telefon')).toHaveValue('+905551112233');
+});
+
+it.each([1,2])('%i uygun kurye varken yalnız kesin seçimi önerir ve atama için onay bekler',async count=>{
+  const shifts=['Ece','Can','Ada','Ali'].map((name,i)=>({id:'s'+i,membershipId:'m'+i,name,active:0,daily:1,closedAt:i===3?at:null}));
+  const {api,post}=setup(undefined,{...board,staff:[...shifts.slice(0,count),shifts[3]],couriers:shifts,
+    orders:[{...row,courier:'OWN',status:'READY',nextActions:['call']}]});
+  render(<DeliveryScreen {...props} api={api}/>);
+  fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+  expect(screen.queryByRole('button',{name:/^Ada ·/})).toBeNull();
+  expect(screen.queryByRole('button',{name:/^Ali ·/})).toBeNull();
+  if(count===2){
+    expect(screen.getByText('Kurye çağır')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button',{name:/^Ece ·/}));
+  }
+  expect(post).not.toHaveBeenCalledWith('/orders/d',expect.anything());
+  fireEvent.click(screen.getByRole('button',{name:'Kurye çağır · Ece'}));
+  await waitFor(()=>expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({action:'call',shiftId:'s0'})));
+});

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SaleDetail, SalesBreakdown, SalesProductDetail, SalesSource, SalesSummary } from '../../api/types';
 import { fmtChange, fmtMoney } from '../../lib/format';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
+import { branch, ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { heatHours, peakCells } from './SalesInsights';
 import { defaultSalesFilters, discountRate, filterProducts, salesQuery, salesRangeError } from './SalesPage';
@@ -332,6 +332,19 @@ describe('satış kaynakları', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(api.find('POST', '/sales-sources')).toHaveLength(1));
     expect(api.find('POST', '/sales-sources')[0].body).toEqual({ businessId: BUSINESS_ID, name: 'Merkez kasa', kind: 'FILE' });
+  });
+
+  it('satış aktarımında birden fazla şube varsa yanlış şubeye anahtar üretmez',async()=>{
+    renderApp('/panel/satis-kaynaklari',{...signedIn,routes:{
+      ...signedInRoutes(ownerAccess()),'GET /branches':[branch,{...branch,id:'other',name:'Alsancak'}],
+      'GET /sales-sources':[source({kind:'API',branchId:null,branchName:null,apiKeys:[]})],
+    }});
+    await userEvent.click(await screen.findByRole('button',{name:'Anahtar oluştur'}));
+    const dialog=within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button',{name:'Oluştur'})).toBeDisabled();
+    await userEvent.click(dialog.getByRole('combobox'));
+    await userEvent.click(await screen.findByRole('option',{name:'Alsancak'}));
+    expect(dialog.getByRole('button',{name:'Oluştur'})).toBeEnabled();
   });
 
   it('kasa anahtarı bir kez gösterilir, anahtar iptal edilir', async () => {

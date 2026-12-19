@@ -412,6 +412,22 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(await within(ps).findByText(/Kişi 1\/3 · pay ₺20,00/)).toBeInTheDocument();
   });
 
+  it('seçilen kalemler varken etkisiz tuş takımı yerine özeti ve tek dokunuşla tutara dönüşü gösterir', async () => {
+    const srv = payServer();
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    await userEvent.click(ps.getByRole('checkbox', { name: /^Çay,/ }));
+    expect(ps.queryByRole('group', { name: 'Tuş takımı' })).not.toBeInTheDocument();
+    await userEvent.click(ps.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+    await userEvent.click(ps.getByRole('button', { name: 'Kalem seçimini kaldır' }));
+    expect(ps.getByRole('group', { name: 'Tuş takımı' })).toBeVisible();
+    expect(ps.getByRole('checkbox', { name: /^Çay,/ })).toHaveAttribute('aria-checked', 'false');
+    expect(ps.queryByText(/Kartta çekilecek/)).not.toBeInTheDocument();
+    expect(srv.pays()).toHaveLength(0);
+  });
+
   it('kalem bazlı: seçilen kalem ITEMS ile ödenir; ödenen kalem soluk, "Ödendi" ve seçilemez; Seçilen tutarı görünür', async () => {
     const srv = payServer();
     renderPos(srv.routes);

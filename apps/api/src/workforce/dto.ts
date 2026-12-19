@@ -83,6 +83,7 @@ export class PositionDto {
 }
 
 export class ClockInDto extends PositionDto {
+  @IsOptional() @IsBoolean() automaticBranch?: boolean;
   @IsOptional() @IsUUID() branchId?: string;
 }
 

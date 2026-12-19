@@ -20,24 +20,29 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const seq = useRef(0);
+  const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [searched, setSearched] = useState(false);
   async function search(q: string) {
+    clearTimeout(debounce.current);
     const n = ++seq.current;
     try {
       const rows = await api.post<Customer[]>('/customers', { query: q });
-      if (seq.current === n) { setList(rows); setError(''); }
+      if (seq.current === n) { setList(rows); setSearched(true); setError(''); }
     } catch (e) { if (seq.current === n) setError(errorText(e)); }
   }
   useEffect(() => {
-    if (query && query.length <= 5) return;
-    const timer = setTimeout(() => void search(query), query ? 200 : 0);
-    return () => { clearTimeout(timer); seq.current++; };
+    // Never leave a previous caller selectable while the next lookup is pending.
+    setList([]); setSearched(false); setError('');
+    debounce.current = setTimeout(() => void search(query), query ? 300 : 0);
+    return () => { clearTimeout(debounce.current); seq.current++; };
   }, [query, api]);
   function edit(c?: Customer, a?: Address) {
-    setDraft({ name: c?.name ?? '', kind: c?.kind ?? 'Bireysel', phone: c?.phone ?? (/^\+?\d{10,}$/.test(query) ? query : ''), address: a?.address ?? '', note: a?.note ?? '', location: a?.location ?? '', label: a?.label ?? '', contact: a?.contact ?? '', addressId: a?.id });
+    const number = query.replace(/[\s()-]/g, '');
+    setDraft({ name: c?.name ?? '', kind: c?.kind ?? 'Bireysel', phone: c?.phone ?? (/^\+?\d{10,14}$/.test(number) ? number : ''), address: a?.address ?? '', note: a?.note ?? '', location: a?.location ?? '', label: a?.label ?? '', contact: a?.contact ?? '', addressId: a?.id });
     setEditing(true);
   }
   async function run(fn: () => Promise<unknown>, q = query) {
-    try { await fn(); setEditing(false); setMessage('Adres defteri güncellendi.'); setQuery(q); await search(q); }
+    try { await fn(); setEditing(false); setMessage('Adres defteri güncellendi.'); if (q === query) await search(q); else setQuery(q); }
     catch (e) { setError(errorText(e)); }
   }
   return <section className="stack address-book">
@@ -68,6 +73,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
     </div>
     {message && <small role="status">{message}</small>}
     {error && <p role="alert">{error}</p>}
+    {!editing && !error && searched && query.trim() && !list.length && <small role="status">Eşleşen müşteri bulunamadı.</small>}
     {editing && <form className="card stack" autoComplete="off" onSubmit={e => {
       e.preventDefault();
       const row = { ...draft, address: draft.address || undefined };

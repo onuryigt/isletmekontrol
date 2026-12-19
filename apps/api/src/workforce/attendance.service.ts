@@ -1,10 +1,11 @@
+import { attendanceBranch } from './attendance-branch';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { fitBreaksToRecord, recordDurations } from './breaks';
-import { BreakPolicyService, policyOf } from './break-policy.service';
+import { BreakPolicyService, policyOf, policyView } from './break-policy.service';
 import { BREAK_VIEW_INCLUDE, BreaksService, breakTypeView, breakView, endAfter } from './breaks.service';
 import { EARLY_WINDOW_MS } from '../reports/punctuality';
 import { missedShifts, planForRecords } from './attendance-plan';
@@ -146,7 +147,6 @@ export class AttendanceService {
         where: { membershipId: access.membershipId, endsAt: { gt: new Date(now) }, startsAt: { lt: new Date(now + 7 * DAY) } },
         include: { membership: { select: { user: { select: { fullName: true } } } }, branch: { select: { name: true } } },
         orderBy: { startsAt: 'asc' },
-        take: 20,
       });
       const businessIds = [...new Set(wp.branches.map((b) => b.businessId))];
       const breakTypes = businessIds.length
@@ -154,7 +154,8 @@ export class AttendanceService {
         : [];
       // 41. aşama: bugünkü mola hakkı ve kullanımı (açık kayıt varsa onun günü).
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { roleId: true } });
-      const home = open ? wp.branches.find((b) => b.id === open.branchId) : wp.branches[0];
+      const suggestedBranchId = open?.branchId ?? attendanceBranch(wp.branches, shifts, new Date(now));
+      const home = wp.branches.find(b => b.id === suggestedBranchId);
       const breakAllowance =
         me && home
           ? await this.breakPolicy.usage(
@@ -163,8 +164,12 @@ export class AttendanceService {
               new Date(now),
             )
           : null;
-      const policy = home ? await policyOf(tx, home.businessId) : null;
+      const policies = new Map((await tx.attendancePolicy.findMany({
+        where: { businessId: { in: businessIds } },
+      })).map(p => [p.businessId, p]));
+      const policy = home ? policyView(policies.get(home.businessId) ?? null) : null;
       return {
+        suggestedBranchId,
         open: open ? recordView(open) : null,
         breakAllowance,
         policy: policy ? { breaksEnabled: policy.breaksEnabled, breakBlockOnExhausted: policy.breakBlockOnExhausted, secondConfirmEnabled: policy.secondConfirmEnabled, codeEntryEnabled: policy.codeEntryEnabled } : null,
@@ -174,11 +179,13 @@ export class AttendanceService {
           businessId: b.businessId,
           name: b.name,
           businessName: b.businessName,
+          timezone: b.timezone,
+          codeEntryEnabled: policyView(policies.get(b.businessId) ?? null).codeEntryEnabled,
           requiresLocation: requiresLocation(b),
           radiusM: requiresLocation(b) ? b.geofenceRadiusM : null,
         })),
         recent: recent.map(recordView),
-        upcomingShifts: shifts.map((s) => shiftView(s)),
+        upcomingShifts: shifts.slice(0,20).map((s) => shiftView(s)),
         missingClockOut: forgotten ? { clockInAt: forgotten.clockInAt, branchName: forgotten.branch.name } : null,
       };
     });
@@ -187,15 +194,22 @@ export class AttendanceService {
   async clockIn(access: Access, dto: ClockInDto) {
     return this.db.run(access, async (tx) => {
       const wp = await workplacesOf(tx, access.membershipId);
+      if (!wp.branches.length) throw new BadRequestException('Çalıştığınız bir şube yok.');
+      if (dto.branchId && !worksAt(wp, dto.branchId)) throw new BadRequestException('Bu şubede çalışmıyorsunuz.');
       let branchId = dto.branchId;
-      if (branchId) {
-        if (!worksAt(wp, branchId)) throw new BadRequestException('Bu şubede çalışmıyorsunuz.');
-      } else if (wp.branches.length === 1) {
-        branchId = wp.branches[0].id;
-      } else if (wp.branches.length === 0) {
-        throw new BadRequestException('Çalıştığınız bir şube yok.');
-      } else {
-        throw new BadRequestException('Hangi şubede olduğunuzu seçin.');
+      if (!branchId || dto.automaticBranch) {
+        const now = new Date();
+        const shifts = wp.branches.length === 1 ? [] : await tx.shift.findMany({
+          where: { membershipId: access.membershipId, endsAt: { gt: now },
+            startsAt: { lt: new Date(now.getTime() + 2 * DAY) } },
+          select: { branchId: true, startsAt: true, endsAt: true },
+        });
+        const suggestion = attendanceBranch(wp.branches, shifts, now);
+        if (branchId && branchId !== suggestion) throw new ConflictException({
+          code: 'ATTENDANCE_BRANCH_CHANGED', message: 'Vardiya değişti. Şubenizi kontrol edip tekrar giriş yapın.',
+        });
+        if (!suggestion) throw new BadRequestException('Hangi şubede olduğunuzu seçin.');
+        branchId = suggestion;
       }
       const branch = wp.branches.find((b) => b.id === branchId)!;
 

@@ -66,6 +66,8 @@ const NO_TICKET: ReadonlyMap<string, number> = new Map();
 
 export function PosPreviewTab({
   menu,
+  branchId,
+  setBranchId,
   canEdit = false,
   onEditItem,
   onAddItem,
@@ -77,6 +79,8 @@ export function PosPreviewTab({
   onArchiveCategory,
 }: {
   menu: MenuAdmin;
+  branchId: string;
+  setBranchId(id: string): void;
   canEdit?: boolean;
   /** Kutucuğa dokununca ürün penceresi. */
   onEditItem?(id: string): void;
@@ -98,7 +102,6 @@ export function PosPreviewTab({
   const move = useAccountMutation((api, v: { id: string; parentId: string | null }) => api.patch('/pos/menu/categories/' + v.id, { parentId: v.parentId }), POS_MENU_INVALIDATE);
   const archive = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: true }), POS_MENU_INVALIDATE);
   const undo = useArchiveUndo('item');
-  const [branchId, setBranchId] = useState(menu.branches[0]?.id ?? '');
   const [category, setCategory] = useState(ALL);
   const [sub, setSub] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -128,7 +131,8 @@ export function PosPreviewTab({
       }
     >
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
-        {menu.branches.length > 0 && (
+        {menu.branches.length === 1 && <Typography fontWeight={600}>{menu.branches[0].name}</Typography>}
+        {menu.branches.length > 1 && (
           <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200, flex: '0 0 auto' }}>
             {menu.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>

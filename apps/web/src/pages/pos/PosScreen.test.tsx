@@ -603,7 +603,20 @@ describe('satış ekranı (/satis)', () => {
     expect(await screen.findByText('Barkod bulunamadı: 1112223334')).toBeInTheDocument();
   });
 
-  it('arama kutusunda Enter ilk eşleşeni ekler; F9 kartla ödeme penceresini açar', async () => {
+  it('arama birden fazla sonuç verdiğinde yanlış ürünü eklemez ve dokunarak temizlenir', async () => {
+    const server = posServer();
+    renderPos(server.routes, { signedIn: true });
+    await screen.findByRole('button', { name: /^Çay,/ });
+    const search = screen.getByRole('textbox', { name: 'Ürün ara' });
+    await userEvent.type(search, 'a{Enter}');
+    expect(await screen.findByText(/Birden fazla ürün bulundu/)).toBeVisible();
+    expect(server.commands).toHaveLength(0);
+    expect(search).toHaveValue('a');
+    await userEvent.click(screen.getByRole('button', { name: 'Ürün aramasını temizle' }));
+    expect(search).toHaveValue('');
+  });
+
+  it('arama kutusunda Enter tek eşleşeni ekler; F9 kartla ödeme penceresini açar', async () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });
     await screen.findByRole('button', { name: /^Çay,/ });
@@ -1062,6 +1075,16 @@ describe('satış ekranı (/satis)', () => {
     };
     const lastCmd = (server: ReturnType<typeof posServer>) => server.commands.at(-1)!.body;
 
+    it('üst kategoride doğrudan ürün yoksa görünür alt kategorileri hemen listeler', async () => {
+      const server = posServer({ ...pkg1b, items: pkg1b.items.filter(i => i.categoryId !== 'c-icecek') });
+      renderPos(server.routes, { signedIn: true });
+      await screen.findByRole('button', { name: /^Limonata,/ });
+      const rail = await screen.findByRole('navigation', { name: 'Kategoriler' });
+      await userEvent.click(within(rail).getByRole('button', { name: 'İçecekler' }));
+      expect(screen.getByRole('button', { name: /^Limonata,/ })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /^Personel yemeği,/ })).not.toBeInTheDocument();
+    });
+
     it('gizli kategori listelenmez ama aranır; üst kategoride alt kategori çipleri', async () => {
       const server = posServer(pkg1b);
       renderPos(server.routes, { signedIn: true });
@@ -1182,9 +1205,13 @@ describe('satış ekranı (/satis)', () => {
 
       // Barkod okutması da çarpanı kullanır.
       await userEvent.keyboard('3*');
-      // Kişi yazdıktan sonra okutur (okuyucu tamponu 35 ms'den uzun aradan sonra sıfırlanır).
-      await new Promise((r) => setTimeout(r, 150));
-      await userEvent.keyboard('2000000000015{Enter}');
+      // Okuyucunun gerçek tuş aralığını taklit et. Test makinesinin yükü araya 35 ms sokmamalı.
+      const started = Date.now() + 150;
+      [...'2000000000015', 'Enter'].forEach((key, i) => {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'timeStamp', { value: started + i * 5 });
+        fireEvent(document.activeElement ?? document.body, event);
+      });
       await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 3 }));
 
       // Esc ve Temizle iptal eder.

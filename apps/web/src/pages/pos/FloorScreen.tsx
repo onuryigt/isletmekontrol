@@ -134,6 +134,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
     try { return sessionStorage.getItem(areaKey); } catch { return null; }
   });
   function setTab(id: string) {
+    setQuery('');
     selectTab(id);
     try {
       if (id === MINE) sessionStorage.removeItem(areaKey);
@@ -250,7 +251,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   }, [onQuick]);
 
   const submitSearch = () => {
-    if (sortedTables.length === 1) {
+    if (query.trim() && sortedTables.length === 1) {
       onTable(sortedTables[0].t, sortedTables[0].a);
       setQuery('');
     }
@@ -325,7 +326,14 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             }}
             placeholder={tr('Masa ara', 'Search tables')}
             inputProps={{ 'aria-label': 'Masa ara (masa numarası yazıp Enter)', inputMode: 'search', ...searchKeyboard }}
-            InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
+            InputProps={{
+              startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
+              endAdornment: query && <InputAdornment position="end">
+                <IconButton edge="end" aria-label={tr('Masa aramasını temizle', 'Clear table search')} sx={{ minHeight: 44, minWidth: 44 }} onClick={() => setQuery('')}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>,
+            }}
             sx={{ width: { xs: '100%', sm: 200 }, '& .MuiInputBase-root': { minHeight: 44 }, '& input': { fontSize: 16 } }}
           />
           <ToggleButtonGroup size="small" exclusive value={shownView} onChange={(_, v) => {
@@ -346,6 +354,12 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             </ToggleButton>
           </ToggleButtonGroup>
           <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setToolsOpen(v => !v)} aria-expanded={toolsOpen} aria-controls="floor-tools" sx={{ minHeight: 44, px: { xs: 1, sm: 1.75 }, '@media(max-width:359px)': { '& .MuiButton-startIcon': { display: 'none' } } }}>{tr('Görünüm ve filtreler', 'View and filters')}</Button>
+          {!toolsOpen && filter !== 'ALL' && (
+            <Button variant="outlined" endIcon={<CloseIcon />} onClick={() => setFilter('ALL')}
+              aria-label={tr('Masa filtresini kaldır', 'Clear table filter')} sx={{ minHeight: 44 }}>
+              {tr(TABLE_FILTER_LABEL[filter], { OPEN: 'Occupied', EMPTY: 'Free', BILL: 'Bill requested', ALERT: 'With alerts' }[filter])}
+            </Button>
+          )}
           {settings.showOpenTickets && narrow && (
             <Button
               variant="contained"
@@ -426,8 +440,11 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           ) : (
             <EmptyState>
               <Typography color="text.secondary">
-                {query ? `"${query}" ile eşleşen masa yok.` : filter !== 'ALL' ? `"${TABLE_FILTER_LABEL[filter]}" süzgecine uyan masa yok.` : current === MINE ? 'Garsonu olduğunuz açık masa yok. Masa açınca burada görünür.' : 'Bu bölümde masa yok. Panel › Satış ekranı › Salon ve masalar sayfasından ekleyin.'}
+                {query && listTables.length > 0 ? tr('Eşleşen masaları filtre gizliyor.', 'Matching tables are hidden by the filter.') : query ? `"${query}" ile eşleşen masa yok.` : filter !== 'ALL' ? `"${TABLE_FILTER_LABEL[filter]}" süzgecine uyan masa yok.` : current === MINE ? 'Garsonu olduğunuz açık masa yok. Masa açınca burada görünür.' : 'Bu bölümde masa yok. Panel › Satış ekranı › Salon ve masalar sayfasından ekleyin.'}
               </Typography>
+              {toolsOpen && filter !== 'ALL' && <Button onClick={() => setFilter('ALL')} sx={{ minHeight: 44 }}>
+                {tr('Masa filtresini kaldır', 'Clear table filter')}
+              </Button>}
             </EmptyState>
           )}
         </Box>

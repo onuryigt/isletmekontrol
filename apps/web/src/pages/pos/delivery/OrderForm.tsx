@@ -5,7 +5,7 @@ import { NoteKeyboard } from '../NoteKeyboard';
 import { lineTotal } from '../../../lib/pos';
 import { kgText } from '../../../lib/posCatalog';
 import { weighedTotal, needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
-import { demoImagePosition, imageSrc } from '../CatalogPane';
+import { ALL, demoImagePosition, filterItems, imageSrc } from '../CatalogPane';
 import './order-entry.css';
 import { useEffect, useState } from 'react';
 import { errorText } from '../../../components/common';
@@ -24,6 +24,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const [query, setQuery] = useState('');
   const [op] = useState(newOpId);
   const [customer, setCustomer] = useState<{ id: string; name: string; addressId?: string; address?: string }>();
+  const [lookup, setLookup] = useState(phone);
   const [type, setType] = useState('DELIVERY');
   const [platform, setPlatform] = useState(b.bridgeMode || (!remote && b.branch.phone) ? '' : b.platforms.find(p => p.state === 'OPEN' && !carriers[p.platform])?.platform ?? '');
   const [courier, setCourier] = useState(platform ? 'PLATFORM' : 'OWN');
@@ -44,6 +45,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     api.menu(channel).then(data => { if (current) setPkg(data); }, e => { if (current) setError(errorText(e)); });
     return () => { current = false; };
   }, [api, channel]);
+  const visibleProducts = filterItems(pkg?.items ?? [], ALL, query).filter(item => !item.openPrice);
   const groups = new Map(pkg?.optionGroups.map(g => [g.id, g]));
   const prices = cart.map(line => {
     const product = pkg?.items.find(i => i.id === line.menuItemId);
@@ -87,7 +89,8 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const choices = ['OWN', ...(platform ? ['PLATFORM'] : []), ...active.filter(p => carriers[p])];
   const sourceAvailable = platform ? sources.includes(platform) : b.branch.phone;
   const courierAvailable = type !== 'DELIVERY' || choices.includes(courier);
-  const canSubmit = sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
+  const needsAddress = type === 'DELIVERY' && courier !== 'PLATFORM' && !customer?.addressId;
+  const canSubmit = !needsAddress && sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
     !unavailable && !!pay && (!manualOnline || confirmedOnline);
   if (existing) return <section className="stack card order-entry">
     <h2>Sipariş daha önce kaydedildi</h2>
@@ -98,7 +101,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
     <div className="row spread"><h2>Yeni sipariş</h2><button disabled={busy} onClick={() => done()}>Vazgeç</button></div>
     <div className="dispatch-grid" inert={busy}>
     <section className="dispatch-menu stack">
-      <RegisterInput label="Ürün ara" type="search" aria-label="Ürün ara" placeholder="Ürün ara" value={query}
+      <RegisterInput label="Ürün ara" type="search" aria-label="Ürün ara" placeholder="Ürün adı, kodu ya da barkod" value={query}
         autoComplete="off" enterKeyHint="search" onValue={setQuery}
         onKeyDown={e => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
@@ -106,7 +109,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
           e.currentTarget.blur();
         }} />
       <div className="dispatch-products">
-        {pkg?.items.filter(i => !i.openPrice && i.name.toLocaleLowerCase('tr-TR').includes(query.trim().toLocaleLowerCase('tr-TR'))).map(i => {
+        {visibleProducts.map(i => {
           const pos = !i.imageUrl && demoImagePosition(i.name);
           return <button key={i.id} type="button" disabled={busy || i.soldOut} onClick={() => add(i)}>
             {counts.has(i.id) && <span className="dispatch-count" aria-label={`Sepette ${i.saleUnit === 'KG' ? kgText(counts.get(i.id)!) + ' kg' : counts.get(i.id) + ' adet'}`}>{i.saleUnit === 'KG' ? kgText(counts.get(i.id)!) : counts.get(i.id)}</span>}
@@ -117,7 +120,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
         })}
       </div>
       {!pkg && !error && <p>Fiyatlar yükleniyor…</p>}
-      {pkg && !pkg.items.some(i => !i.openPrice && i.name.toLocaleLowerCase('tr-TR').includes(query.trim().toLocaleLowerCase('tr-TR'))) && <p role="status">Uygun ürün bulunamadı.</p>}
+      {pkg && !visibleProducts.length && <p role="status">Uygun ürün bulunamadı.</p>}
     </section>
     <div className="dispatch-side stack">
     <div className="order-entry__section stack"><div className="grid">
@@ -139,12 +142,14 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       </select></label>}
     </div></div>
     <div className="order-entry__section stack"><h3>Müşteri ve teslimat</h3>
-    {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || 'Adres seçilmedi' : 'Gel-al'}</p></div><button onClick={() => setCustomer(undefined)}>Müşteri değiştir</button></div> :
-      <AddressBook api={api} phone={phone} onPick={(c, a) => { setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
+    {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || 'Adres seçilmedi' : 'Gel-al'}</p></div><button onClick={() => { setLookup(phone); setCustomer(undefined); }}>Müşteri değiştir</button></div> :
+      <AddressBook key={lookup} api={api} phone={lookup} onPick={(c, a) => { setLookup(c.phone); setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
         onRepeat={c => {
           const last = c.last!;
-          setCustomer({ id: c.id, name: c.name, addressId: last.addressId,
-            address: c.addresses.find(a => a.id === last.addressId)?.address });
+          const address = c.addresses.find(a => a.id === last.addressId);
+          setLookup(c.phone);
+          setCustomer(last.ticket.orderType === 'DELIVERY' && !address && courier !== 'PLATFORM' ? undefined
+            : { id: c.id, name: c.name, addressId: address?.id, address: address?.address });
           setType(last.ticket.orderType);
           setCart(last.items);
           setPay(last.paymentChannel === 'ONLINE' ? '' : last.paymentChannel);
@@ -214,6 +219,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
           e.currentTarget.blur();
         }} /></label></NoteKeyboard>
       </div>
+      {!!cart.length && needsAddress && <small role="status">Paket için müşteri adresi seçin veya Gel-al seçeneğine geçin.</small>}
       {!sourceAvailable && <p role="alert">Bu kanal kapatıldı. Açık bir sipariş kaynağı seçin.</p>}
       {!courierAvailable && <p role="alert">Teslimat bağlantısı kapatıldı. Başka bir teslimat yöntemi seçin.</p>}
       {pkg && unavailable && <p role="alert">Bu kanalda bulunmayan ürünleri sepetten çıkarın.</p>}

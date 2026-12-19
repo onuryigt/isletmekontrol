@@ -310,7 +310,13 @@ export function SaleScreen({
   const [noteError, setNoteError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const visible = useMemo(() => filterItems(items, category, query, { sub, hidden: nav.hidden }), [items, category, query, sub, nav]);
+  const visible = useMemo(() => {
+    const direct = filterItems(items, category, query, { sub, hidden: nav.hidden });
+    if (direct.length || sub || query.trim()) return direct;
+    // A category serving only as a folder should open its visible products immediately.
+    const children = new Set(nav.children.get(category)?.map(c => c.id));
+    return children.size ? items.filter(i => i.categoryId && children.has(i.categoryId)) : direct;
+  }, [items, category, query, sub, nav]);
   const inTicket = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of lines) if (l.menuItemId) m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.quantity);
@@ -769,13 +775,17 @@ export function SaleScreen({
     if (!raw) return;
     const hit = bestMatch(items, raw);
     if (hit) addItem(hit);
+    else if (visible.length > 1) {
+      setNotice({ severity: 'info', text: tr('Birden fazla ürün bulundu. Listeden bir ürün seçin.', 'Multiple products found. Choose one from the list.') });
+      return;
+    }
     else if (/^\d{4,}$/.test(raw)) scan(raw);
     else {
       setNotice({ severity: 'warning', text: `"${raw}" ` + tr('ile eşleşen ürün yok.', 'No matching product') });
       return;
     }
     setQuery('');
-  }, [query, items, addItem, scan]);
+  }, [query, items, visible, addItem, scan, tr]);
 
   const changeQty = useCallback(
     (line: ViewLine, delta: number) => {

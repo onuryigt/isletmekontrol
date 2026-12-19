@@ -94,7 +94,12 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
 
 function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh: () => Promise<void> } & Props) {
   const [minutes, setMinutes] = useState('');
-  const [shiftId, setShift] = useState('');
+  const activeShifts = b.couriers.filter(c => !c.closedAt && b.staff?.some(m => m.membershipId === c.membershipId));
+  // A sole eligible driver is suggested when the order opens. If availability
+  // changes, never redirect an operator's choice silently to a different driver.
+  const [shiftId, setShift] = useState(() => activeShifts.length === 1 ? activeShifts[0].id : '');
+  const assigning = o.courier === 'OWN' && b.branch.assign !== false;
+  const selectedShift = assigning ? activeShifts.find(c => c.id === shiftId) : undefined;
   const [reason, setReason] = useState('');
   const rejection = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState('');
@@ -107,7 +112,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
   const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
   async function send(action: string, pin?: { membershipId: string; pin: string }, confirmed = false) {
-    if (busy || !allowed.includes(action)) return;
+    if (busy || !allowed.includes(action) || (action === 'call' && assigning && !selectedShift)) return;
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
       rejection.current.open = true;
       rejection.current.querySelector('summary')?.focus();
@@ -122,7 +127,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     setConfirm('');
     setBusy(true); setError('');
     try {
-      await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' && b.branch.assign !== false ? shiftId || undefined : undefined, approval: pin });
+      await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' ? selectedShift?.id : undefined, approval: pin });
       setApproval(undefined); await refresh();
     } catch (e) {
       if (onFatal(e)) return;
@@ -148,15 +153,15 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
         : 'Çağrı onaylandı.'} {receipt.reference}
     </p>}
     {b.branch.assign !== false && allowed.includes('call') && o.courier === 'OWN' && <fieldset className="row"><legend>Kurye ata</legend>
-      {b.couriers.filter(c => !c.closedAt).map(c => <button key={c.id} aria-pressed={shiftId === c.id} onClick={() => setShift(c.id)}>
+      {activeShifts.map(c => <button key={c.id} aria-pressed={shiftId === c.id} onClick={() => setShift(c.id)}>
         {c.name} · {c.active} aktif · Bugün {c.daily}</button>)}
-      {!b.couriers.some(c => !c.closedAt) && 'Önce kurye vardiyası açın.'}
+      {!activeShifts.length && 'Önce kurye vardiyası açın.'}
     </fieldset>}
     {allowed.some(a => ['cancel', 'fail', 'reject'].includes(a)) && <details ref={rejection}><summary>İptal ve ret nedeni</summary><label>Ret, iptal veya başarısız teslim sebebi
       <select value={o.reasons.includes(reason) ? reason : ''} onChange={e => setReason(e.target.value)}><option value="">Sebep seçin</option>{o.reasons.map(r => <option key={r}>{r}</option>)}</select>
       </label>{own && <NoteKeyboard value={reason} onChange={setReason} label="Serbest açıklama" maxLength={200}><input placeholder="Diğer neden" aria-label="Serbest açıklama" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></NoteKeyboard>}</details>}
-    <div className="row">{allowed.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && o.courier === 'OWN' && !b.couriers.some(c => c.id === shiftId && !c.closedAt))} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
-      {a === 'call' ? callLabel : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? 'Yola çıkar' : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
+    <div className="row">{allowed.map(a => <button key={a} disabled={busy || (a === 'approve' && b.branch.requireMinutes && !minutes) || (a === 'call' && assigning && !selectedShift)} className={['reject', 'cancel', 'fail'].includes(a) ? 'warn' : 'go'} onClick={() => send(a)}>
+      {a === 'call' ? (selectedShift ? callLabel + ' · ' + selectedShift.name : callLabel) : a === 'handover' && o.courier === 'OWN' && !b.branch.assign ? 'Yola çıkar' : a === 'handover' && o.channel === 'GETIR' && o.courier === 'PLATFORM' ? "Getir'e teslim ettim" : actions[a]}
     </button>)}</div>
     {error && <p role="alert">{error}</p>}
     {!!confirm && <Dialog open onClose={() => setConfirm('')} aria-label="Yerel kaydı kapat">

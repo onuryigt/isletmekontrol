@@ -40,3 +40,17 @@ describe('değişiklik iste derinliği', () => {
     expect(await screen.findByRole('radio', { name: /Can Demir · .* · 9 sa, \+1 sa$/ })).toBeInTheDocument();
   });
 });
+
+it('çok sayıda aday varsa çalışanı isim veya şubeyle filtreler, gizlenen seçimi bırakmaz',async()=>{
+  const colleagues=Array.from({length:8},(_,i)=>({membershipId:'m'+i,fullName:'Kişi '+i,branchName:i===0?'Moda':'Kadıköy',otherBranch:i===0}));
+  renderApp('/m/vardiya/talep?vardiya=s1',{token:'tok',accountId:ACCOUNT_ID,routes:routes({
+    'GET /shift-requests/options':{colleagues,shifts:[]},
+  })});
+  await userEvent.click(await screen.findByRole('button',{name:'Devret'}));
+  const input=await screen.findByLabelText('İsim veya şube ara');
+  await userEvent.type(input,'moda');
+  expect(screen.getAllByRole('radio')).toHaveLength(1);
+  await userEvent.click(screen.getByRole('radio',{name:/Kişi 0/}));
+  await userEvent.clear(input);
+  expect(screen.getByRole('radio',{name:/Kişi 0/})).not.toBeChecked();
+});

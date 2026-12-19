@@ -531,6 +531,36 @@ describe('Excel ile fiyat (POS-1b)', () => {
 });
 
 describe('satış ekranı görünümü (POS-1b)', () => {
+  it('önizlemede bağlantıdaki şubeyi korur ve paket fiyatını aynı şubede açar', async () => {
+    const user = userEvent.setup();
+    renderApp(PATH + '?gorunum=onizleme&sube=' + BRANCH2, { ...signedIn, routes: routes() });
+    const region = await screen.findByRole('region', { name: 'Satış ekranı ön izlemesi' });
+    expect(screen.getByLabelText('Şube')).toHaveTextContent('Moda');
+    await user.click(within(region).getByRole('button', { name: /^Latte, ₺90,00/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ürünü düzenle' });
+    expect(within(dialog).getByLabelText('Paket şubesi')).toHaveTextContent('Moda');
+    await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    await user.click(screen.getByLabelText('Şube'));
+    await user.click(await screen.findByRole('option', { name: 'Kadıköy' }));
+    expect(screen.getByTestId('location').getAttribute('data-search')).toContain('sube=' + BRANCH_ID);
+    expect(within(region).getByRole('button', { name: /^Latte, ₺85,00/ })).toBeVisible();
+  });
+  it('panelde son seçilen şubenin işletmesini ilk sıradaki işletmeye tercih eder', async () => {
+    localStorage.setItem('secili-sube:' + ACCOUNT_ID, BRANCH2);
+    const { api } = renderApp(PATH + '?gorunum=onizleme', { ...signedIn, routes: routes({
+      'GET /me/branches': [
+        { id: BRANCH_ID, name: 'Kadıköy', businessId: 'other', businessName: 'Diğer' },
+        { id: BRANCH2, name: 'Moda', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' },
+      ],
+    }) });
+    expect(await screen.findByRole('button', { name: /^Latte, ₺90,00/ })).toBeVisible();
+    expect(api.find('GET', '/pos/menu').map(r => r.query.get('businessId'))).toEqual([BUSINESS_ID]);
+  });
+  it('geçersiz şube bağlantısını başka şubenin fiyatlarına yönlendirmez', async () => {
+    renderApp(PATH + '?gorunum=onizleme&sube=removed', { ...signedIn, routes: routes() });
+    expect(await screen.findByText(/Seçili şube bu işletme için doğrulanamadı/)).toBeVisible();
+    expect(screen.queryByRole('region', {name:'Satış ekranı ön izlemesi'})).toBeNull();
+  });
   it('şubeye göre fiyat ve satışa kapalılık; gizli kategori listelenmez; alt kategori çipleri; kutucuğa dokununca ürün açılır', async () => {
     const user = userEvent.setup();
     const { container } = renderApp(`${PATH}?gorunum=onizleme`, { ...signedIn, routes: routes() });

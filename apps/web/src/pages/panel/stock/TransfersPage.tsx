@@ -52,6 +52,7 @@ import {
   useTransferTargets,
 } from '../../../lib/stock2';
 import {
+  initialWarehouse,
   BranchSelect,
   DayField,
   ExportButtons,
@@ -97,10 +98,9 @@ export function discountBpOf(text: string): number | null {
   return Math.round(n * 100);
 }
 
-function TransferDialog({ scope, editing, onClose }: { scope: StockScope; editing?: TransferDetail; onClose(): void }) {
+function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { selectedWarehouse?: string; scope: StockScope; editing?: TransferDetail; onClose(): void }) {
   const warehouses = scope.warehouses;
-  const initial = editing ? editing.sourceWarehouseId : (warehouses.find((w) => w.branchId === scope.branchId)?.id ?? (warehouses.length === 1 ? warehouses[0].id : ''));
-  const [sourceId, setSourceId] = useState(initial);
+  const [sourceId, setSourceId] = useState(() => editing?.sourceWarehouseId ?? initialWarehouse(scope, selectedWarehouse ?? ''));
   const [targetId, setTargetId] = useState(editing?.targetWarehouseId ?? '');
   const [transferDate, setTransferDate] = useState(editing?.transferDate ?? todayKey());
   const [note, setNote] = useState(editing?.note ?? '');
@@ -152,7 +152,7 @@ function TransferDialog({ scope, editing, onClose }: { scope: StockScope; editin
   }, 0);
 
   const submit = (force: boolean) => {
-    if (!sourceId) return setError('Kaynak depoyu seçin.');
+    if (!sourceId || (!editing && !source)) return setError('Kaynak depoyu seçin.');
     if (!editing && !targetId) return setError('Hedef depoyu seçin.');
     if (filled.length === 0) return setError('En az bir ürün satırı ekleyin.');
     const vatRate = Number(vat);
@@ -649,7 +649,7 @@ export function StockTransfersPage() {
           )}
         </>
       )}
-      {adding && <TransferDialog scope={scope} onClose={() => setAdding(false)} />}
+      {adding && <TransferDialog scope={scope} selectedWarehouse={direction === 'OUT' ? validWarehouse : undefined} onClose={() => setAdding(false)} />}
       {openId && <TransferDetailDialog id={openId} scope={scope} onClose={() => setOpenId(null)} />}
     </>
   );

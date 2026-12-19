@@ -224,7 +224,10 @@ function AccountWorkspace({ id }: { id: string }) {
   const me = usePlatformMe();
   const { state } = useLocation();
   const list = typeof state?.list === 'string' && state.list.startsWith('?') ? state.list : '';
-  const back = { accountQuery: state?.accountQuery };
+  const fromTicket = typeof state?.fromTicket === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(state.fromTicket)
+    ? state.fromTicket : null;
+  const returnPath = fromTicket ? '/yonetim/destek/' + fromTicket : '/yonetim/hesaplar' + list;
+  const back = fromTicket ? { inbox: state?.inbox, supportQuery: state?.supportQuery } : { accountQuery: state?.accountQuery };
 
   const role = me.data?.isPlatformAdmin ? me.data.role : null;
   const billing = role === 'ADMIN' || role === 'OPERATIONS';
@@ -238,8 +241,8 @@ function AccountWorkspace({ id }: { id: string }) {
     return (
       <>
         <ErrorAlert error={q.error} />
-        <Button component={RouterLink} to={'/yonetim/hesaplar' + list} state={back}>
-          Hesaplara dön
+        <Button component={RouterLink} to={returnPath} state={back}>
+          {fromTicket ? 'Destek talebine dön' : 'Hesaplara dön'}
         </Button>
       </>
     );
@@ -252,8 +255,8 @@ function AccountWorkspace({ id }: { id: string }) {
 
   return (
     <>
-      <Link component={RouterLink} to={'/yonetim/hesaplar' + list} state={back} sx={{ mb: 1, display: 'inline-block' }}>
-        ← Hesaplar
+      <Link component={RouterLink} to={returnPath} state={back} sx={{ mb: 1, display: 'inline-block' }}>
+        {fromTicket ? '← Destek talebine dön' : '← Hesaplar'}
       </Link>
       <PageHeader
         title={a.name}

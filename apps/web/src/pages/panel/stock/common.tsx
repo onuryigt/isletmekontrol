@@ -95,6 +95,17 @@ export function useStockScope() {
 
 export type StockScope = ReturnType<typeof useStockScope>;
 
+/** A new record follows an explicit, in-scope filter. Never guess another
+ * branch from list ordering or retain an inaccessible warehouse from a URL. */
+export function initialWarehouse(scope: Pick<StockScope, 'warehouses' | 'branchId'>, selected: string) {
+  const candidates = scope.warehouses.filter(w => !w.archived && (!scope.branchId || w.branchId === scope.branchId));
+  if (selected) return candidates.find(w => w.id === selected)?.id ?? '';
+  if (candidates.length === 1) return candidates[0].id;
+  if (!scope.branchId) return '';
+  const sales = candidates.filter(w => w.isSales);
+  return sales.length === 1 ? sales[0].id : '';
+}
+
 export function branchLabel(b: { name: string; businessName: string }, all: { businessId: string }[]): string {
   return new Set(all.map((x) => x.businessId)).size > 1 ? `${b.businessName} · ${b.name}` : b.name;
 }

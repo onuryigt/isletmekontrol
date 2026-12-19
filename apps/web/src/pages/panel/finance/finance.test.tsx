@@ -248,6 +248,19 @@ describe('gider ve kasa menüsü', () => {
 });
 
 describe('kasa kapanışı ekranı', () => {
+  it('kapanışta birden fazla şube varken ilk şubeyi kendiliğinden seçmez',async()=>{
+    const data=closingList(submitterPerms,false);
+    renderApp('/panel/finans/kasa-kapanisi',{...signedIn,routes:{
+      ...baseRoutes(submitterAccess()), 'GET /finance/closings':{...data,branches:[...data.branches,{...data.branches[0],id:'other',name:'Alsancak'}]},
+    }});
+    await userEvent.click(await screen.findByRole('button',{name:'Kapanış gir'}));
+    const dialog=within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button',{name:'Formu aç'})).toBeDisabled();
+    await userEvent.click(dialog.getByRole('combobox'));
+    await userEvent.click(await screen.findByRole('option',{name:'Alsancak'}));
+    expect(dialog.getByRole('button',{name:'Formu aç'})).toBeEnabled();
+  });
+
   it('kapanışı giren kişi sistem tutarını görmeden sayar; uyarıyı onaylayıp gönderir', async () => {
     const user = userEvent.setup();
     let puts = 0;

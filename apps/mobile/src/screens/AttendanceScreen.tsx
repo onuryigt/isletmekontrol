@@ -2,7 +2,9 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { ApiError } from '../api/client';
 import type { AttendanceRecord } from '../api/types';
+import { attendanceBranch } from '../lib/attendanceBranch';
 import { fmtDay, fmtDuration, minutesBetween, timeOf } from '../lib/format';
 import { getPosition, Position } from '../lib/location';
 import { useAccountMutation, useAttendanceMe } from '../lib/queries';
@@ -27,6 +29,7 @@ export function AttendanceScreen() {
   const me = useAttendanceMe();
   const now = useNow();
   const [branchId, setBranchId] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const [locating, setLocating] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const clockIn = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-in', body), ['attendance-me']);
@@ -35,18 +38,28 @@ export function AttendanceScreen() {
   const endBreak = useAccountMutation((api, _: void) => api.post('/attendance/break/end', {}), ['attendance-me']);
   const [breakTypeId, setBreakTypeId] = useState('');
 
+  // An explicit override applies to one entry only.
+  useEffect(() => {
+    if (!me.data) return;
+    if (me.data.open || !me.data.branches.some(b => b.id === branchId)) {
+      setBranchId('');
+      setChoosing(false);
+    }
+  }, [branchId, me.data]);
+
   if (me.isPending) return <Screen><Loading /></Screen>;
   if (me.isError) return <Screen onRefresh={() => void me.refetch()}><ErrorBanner error={me.error} /></Screen>;
 
   const { open, branches, recent, upcomingShifts } = me.data;
-  const selected = branches.length === 1 ? branches[0] : branches.find((b) => b.id === branchId);
+  const selected = attendanceBranch(me.data, branchId, now);
+  const showPicker = !open && branches.length > 1 && (choosing || !selected);
   const openBranch = open ? branches.find((b) => b.id === open.branchId) : undefined;
-  const busy = locating || clockIn.isPending || clockOut.isPending || startBreak.isPending || endBreak.isPending;
+  const busy = me.isRefetching || locating || clockIn.isPending || clockOut.isPending || startBreak.isPending || endBreak.isPending;
   const openBreak = open?.openBreak ?? null;
   const breakNow = openBreak ? minutesBetween(openBreak.startedAt, now) : 0;
   const breakLong = !!openBreak && breakNow > openBreak.limitMinutes;
   const typesHere = (me.data.breakTypes ?? []).filter((t) => t.businessId === openBranch?.businessId);
-  const nextShift = upcomingShifts[0];
+  const nextShift = upcomingShifts.find(s => new Date(s.endsAt) > now);
 
   async function doClockIn() {
     setLocalError(null);
@@ -54,6 +67,20 @@ export function AttendanceScreen() {
     if (!selected) {
       setLocalError('Hangi şubede olduğunuzu seçin.');
       return;
+    }
+    // The app may have been left open overnight. Never silently clock in at
+    // another branch after a refresh or skip its location requirement.
+    let context = me.data;
+    if (!context) return;
+    if (Date.now() - me.dataUpdatedAt > 60_000) {
+      const fresh = await me.refetch();
+      if (fresh.isError || !fresh.data || fresh.data.open) return;
+      context = fresh.data;
+      const next = attendanceBranch(context, branchId, new Date());
+      if (next?.id !== selected.id || next.requiresLocation !== selected.requiresLocation) {
+        setLocalError('Şube bilgileri değişti. Giriş yapacağınız şubeyi kontrol edin.');
+        return;
+      }
     }
     let pos: Position | null = null;
     if (selected.requiresLocation) {
@@ -66,7 +93,12 @@ export function AttendanceScreen() {
       }
       pos = r.position;
     }
-    clockIn.mutate({ branchId: selected.id, ...(pos ?? {}) });
+    const auto = !branchId && context.branches.length > 1 && context.suggestedBranchId === selected.id;
+    clockIn.mutate({ branchId: selected.id, ...(auto ? { automaticBranch: true } : {}), ...(pos ?? {}) }, {
+      onError: error => {
+        if (error instanceof ApiError && error.code === 'ATTENDANCE_BRANCH_CHANGED') void me.refetch();
+      },
+    });
   }
 
   async function doClockOut() {
@@ -108,19 +140,37 @@ export function AttendanceScreen() {
           <Text style={{ marginTop: space(2), color: colors.muted }}>Şu an giriş yapılmış değil.</Text>
         )}
 
-        {!open && branches.length > 1 ? (
+        {!open && selected && !showPicker ? (
+          <View style={{ alignSelf: 'stretch', alignItems: 'center', marginTop: space(2) }}>
+            <Text style={{ color: colors.text, fontWeight: '700', textAlign: 'center' }}>
+              {selected.businessName} · {selected.name}
+            </Text>
+            {branches.length > 1 ? (
+              <Button tone="plain" title="Şubeyi değiştir" onPress={() => setChoosing(true)} disabled={busy} />
+            ) : null}
+          </View>
+        ) : null}
+        {showPicker ? (
           <View style={{ alignSelf: 'stretch', marginTop: space(2) }}>
-            <Text style={{ color: colors.muted, marginBottom: space(1) }}>Şube</Text>
+            <Text style={{ color: colors.muted, marginBottom: space(1) }}>Giriş yapacağınız şubeyi seçin</Text>
             {branches.map((b) => {
-              const active = b.id === branchId;
+              const active = b.id === selected?.id;
               return (
                 <Pressable
                   key={b.id}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: active }}
                   accessibilityLabel={`${b.businessName} · ${b.name}`}
-                  onPress={() => setBranchId(b.id)}
+                  disabled={busy}
+                  onPress={() => {
+                    setBranchId(b.id);
+                    setChoosing(false);
+                    setLocalError(null);
+                    clockIn.reset();
+                  }}
                   style={{
+                    minHeight: 48,
+                    justifyContent: 'center',
                     padding: space(1.5),
                     borderRadius: 10,
                     borderWidth: 1,
@@ -206,7 +256,7 @@ export function AttendanceScreen() {
           {open ? (
             <Button large tone="danger" title="Çıkış yap" onPress={() => void doClockOut()} disabled={busy} loading={clockOut.isPending} />
           ) : (
-            <Button large tone="success" title="Giriş yap" onPress={() => void doClockIn()} disabled={busy || branches.length === 0} loading={clockIn.isPending} />
+            <Button large tone="success" title="Giriş yap" onPress={() => void doClockIn()} disabled={busy || !selected || showPicker} loading={clockIn.isPending} />
           )}
           {locating ? <Text style={{ color: colors.muted, marginTop: space(1) }}>Konumunuz alınıyor…</Text> : null}
           {branches.length > 0 ? (
@@ -219,7 +269,7 @@ export function AttendanceScreen() {
 
       {nextShift ? (
         <Card style={{ marginTop: space(2) }}>
-          <Text style={{ color: colors.muted, fontSize: 12, textTransform: 'uppercase' }}>Sıradaki vardiya</Text>
+          <Text style={{ color: colors.muted, fontSize: 12, textTransform: 'uppercase' }}>{new Date(nextShift.startsAt) <= now ? 'Devam eden vardiya' : 'Sıradaki vardiya'}</Text>
           <Text style={{ fontWeight: '700', color: colors.text, marginTop: 2 }}>
             {fmtDay(nextShift.startsAt)} · {timeOf(nextShift.startsAt)} – {timeOf(nextShift.endsAt)}
           </Text>

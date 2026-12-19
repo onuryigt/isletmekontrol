@@ -253,9 +253,9 @@ describe('envanter sayımı', () => {
     expect(api.find('POST', '/stock/counts/c-1/approve')[0].body).toEqual({ approveAll: true });
   });
 
-  it('yeni sayım kartı depo ve günle açılır', async () => {
+  it.each([['',WH_MAIN],['&depo=' + WH_BAR, WH_BAR]])('yeni sayım kartı depo ve günle açılır %s', async (filter, expected) => {
     const user = userEvent.setup({ delay: null });
-    const { api } = renderApp(`/panel/stok/sayim?sube=${BRANCH_ID}`, {
+    const { api } = renderApp(`/panel/stok/sayim?sube=${BRANCH_ID}${filter}`, {
       ...signedIn,
       routes: {
         ...baseRoutes(stockAccess()),
@@ -270,7 +270,7 @@ describe('envanter sayımı', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Sayım kartı aç' });
     await user.click(within(dialog).getByRole('button', { name: 'Sayımı başlat' }));
     await waitFor(() => expect(api.find('POST', '/stock/counts')).toHaveLength(1));
-    expect(api.find('POST', '/stock/counts')[0].body).toMatchObject({ warehouseIds: [WH_MAIN] });
+    expect(api.find('POST', '/stock/counts')[0].body).toMatchObject({ warehouseIds: [expected] });
     expect(await screen.findByRole('table', { name: 'Sayım satırları' })).toBeInTheDocument();
   });
 });
@@ -281,6 +281,18 @@ describe('depo transferi', () => {
     items: [{ id: WH_BAR, name: 'Bar deposu', branchId: BRANCH_ID, branchName: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', sameBranch: true, crossBusiness: false, canReceive: true }],
     financeActive: true,
   };
+
+  it('giden filtresindeki depoyu yeni transferde kaynak olarak getirir', async () => {
+    const { api } = renderApp(`/panel/stok/transfer?sube=${BRANCH_ID}&depo=${WH_BAR}&yon=OUT`, {
+      ...signedIn, routes: {
+        ...baseRoutes(stockAccess()), 'GET /stock/transfers': transfers,
+        'GET /stock/transfers/targets': { ...targets, items: [] }, 'GET /stock/products/lookup': lookup,
+      },
+    });
+    await screen.findByText('Bu aralıkta transfer yok');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Transfer yap' })[0]);
+    await waitFor(() => expect(api.find('GET', '/stock/transfers/targets')[0]?.query.get('sourceWarehouseId')).toBe(WH_BAR));
+  });
 
   it('transfer satırları gönderilir; stok yetmezse yine de gönderilebilir', async () => {
     const user = userEvent.setup({ delay: null });

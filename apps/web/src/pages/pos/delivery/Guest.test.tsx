@@ -131,14 +131,14 @@ it('X-13/07–11 ve E·S-03/33–36 · şeritler, yükü görünen kurye ve tesl
   const o = { number: 1, id: 'p', status: 'READY', channel: 'DELIVERY', courier: 'OWN', lines: [], total: 100, timeline: [], nextActions: ['call'] };
   const b = { orders: [{ ...o, scheduled: true }, { ...o, number: 2, id: 'i', group: 'CANCELLED', status: 'REJECTED' }],
     labels: { DELIVERY: 'Paket' }, branch: { phone: true }, counts: { ALL: 2 }, platforms: [], urgent: [],
-    couriers: [{ id: 'v', name: 'Kurye', active: 2, daily: 7 }] };
+    staff: [{ membershipId:'k', name:'Kurye' }], couriers: [{ id: 'v', membershipId:'k', name: 'Kurye', active: 2, daily: 7 }] };
   const post = vi.fn().mockResolvedValue([]);
   const api = { delivery: { get: async (path: string) => path === '/inbox' ? { calls: [], requests: [], tables: [] } : b,
     post, menu: async () => ({ items: [], optionGroups: [] }) } } as unknown as PosApi;
   render(<DeliveryScreen api={api} membershipId="m" courier={false} onFatal={() => false} onLock={vi.fn()} />);
   expect(await screen.findByText('İptal · Reddedildi')).toHaveClass('cancelled');
   click('İleri tarihli');
-  click('Kurye · 2 aktif · Bugün 7'); click('Kurye çağır');
+  expect(screen.getByText('Kurye · 2 aktif · Bugün 7')).toHaveAttribute('aria-pressed', 'true'); click('Kurye çağır · Kurye');
   expect(post).toHaveBeenCalledWith('/orders/p', expect.objectContaining({ shiftId: 'v', action: 'call' }));
   await act(async () => { click('Telefon siparişi'); });
   for (const t of ['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as']) click(t);

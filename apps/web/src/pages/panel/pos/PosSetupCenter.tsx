@@ -89,7 +89,7 @@ function steps(b: PosUnitBranch): Step[] {
     {
       slug: 'menu', title: 'Menü ve fiyatlar', keys: ['catalog', 'ai', 'qr', 'floor'],
       help: 'Asistanda ürünlerinizi ekleyin. Yapay zekâ kapalıysa elle giriş yapabilirsiniz. QR menü için ürün görünürlüğünü, masa servisi için salonu kontrol edin.',
-      links: [['Menü asistanı', POS_PATHS.catalog+unit+'&kurulum=1&sube='+encodeURIComponent(b.id)], ['Katalog', POS_PATHS.catalog+unit],
+      links: [['Menü asistanı', POS_PATHS.catalog+unit+'&kurulum=1&sube='+encodeURIComponent(b.id)], ['Katalog', POS_PATHS.catalog+unit+'&sube='+encodeURIComponent(b.id)],
         ['QR menü', delivery+'menu'+branch], ['Salon ve masalar', POS_PATHS.floor+branch]],
     },
     {
@@ -111,7 +111,7 @@ function steps(b: PosUnitBranch): Step[] {
     {
       slug: 'prova', title: 'Kasa provası', keys: [],
       help: 'Yalnızca izole deneme hesabı ve örnek verilerle çalışın. Kasa bağlantısı cihazdaki eşlemeyi kullanır. Şube adını doğrulamadan sipariş veya ödeme girmeyin.',
-      links: [['Satış ekranını önizle', POS_PATHS.catalog+unit+'&gorunum=onizleme'],
+      links: [['Satış ekranını önizle', POS_PATHS.catalog+unit+'&gorunum=onizleme&sube='+encodeURIComponent(b.id)],
         ['Kasa ve gün sonu', '/panel/satis-ekrani/kasa'+branch, 'POS_REPORTS_VIEW'], ['İşlem günlüğü', POS_PATHS.opsLog+branch]],
     },
   ];

@@ -25,7 +25,7 @@ import type { MyCounts } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { draftsToEntries, emptyDraft, EntryDraft } from '../../lib/counts';
 import { fmtDate, timeOf } from '../../lib/format';
-import { useAccountMutation, useMyCounts } from '../../lib/queries';
+import { useAccountMutation, useAttendanceMe, useMyCounts } from '../../lib/queries';
 import { Meter } from '../../components/ui';
 import { cashOutTotal, countProgress, missingText, recentCounts } from './myCountInsights';
 import { StaffShell } from './StaffShell';
@@ -34,39 +34,45 @@ type Branch = MyCounts['branches'][number];
 
 export function MyCountPage() {
   const my = useMyCounts();
-  const branches = my.data?.branches ?? [];
+  const branches = (my.data?.branches ?? []).filter(b => b.templates.length > 0);
+  const attendance = useAttendanceMe(branches.length > 1);
+  const suggested = attendance.data?.open?.branchId ?? attendance.data?.suggestedBranchId;
   const [branchId, setBranchId] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [date, setDate] = useState('');
-  const [drafts, setDrafts] = useState<Record<string, EntryDraft>>({});
-  const [note, setNote] = useState('');
+  const [forms, setForms] = useState<Record<string, { drafts: Record<string, EntryDraft>; note: string }>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
 
-  const branch: Branch | undefined = branches.find((b) => b.id === branchId) ?? branches[0];
+  const branch: Branch | undefined = branches.length === 1 ? branches[0] : branches.find((b) => b.id === (branchId || suggested));
   const template = branch?.templates.find((t) => t.id === templateId) ?? branch?.templates[0];
   const day = date && branch?.dates.includes(date) ? date : branch?.today ?? '';
   const done = template?.counts.find((c) => c.businessDate === day);
 
-  // Şube ya da şablon değişince taslak sıfırlanır.
+  // Taslaklar yalnızca bu ekran açıkken, her şube, şablon ve gün için ayrı tutulur.
   const formKey = `${branch?.id}:${template?.id}:${day}`;
-  useEffect(() => {
-    setDrafts({});
-    setNote('');
-    setFormError(null);
-  }, [formKey]);
+  const { drafts, note } = forms[formKey] ?? { drafts: {}, note: '' };
+  function updateForm(patch: {drafts?: Record<string, EntryDraft>; note?: string}) {
+    if (!branch || !template) return;
+    // Yeni vardiya verisi gelirken devam eden sayım başka şubeye taşınmasın.
+    setBranchId(branch.id);
+    setTemplateId(template.id);
+    setDate(day);
+    setForms(all => ({...all, [formKey]: {drafts, note, ...patch}}));
+  }
+  useEffect(() => { setFormError(null); }, [formKey]);
 
   const submit = useAccountMutation((api, body: object) => api.post<{ id: string }>('/counts', body), ['counts-mine']);
 
   const setDraft = (itemId: string, patch: Partial<EntryDraft>) =>
-    setDrafts((d) => ({ ...d, [itemId]: { ...(d[itemId] ?? emptyDraft()), ...patch } }));
+    updateForm({ drafts: { ...drafts, [itemId]: { ...(drafts[itemId] ?? emptyDraft()), ...patch } } });
 
   const progress = useMemo(() => countProgress(template?.items ?? [], drafts), [template, drafts]);
   const filled = progress.filled;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!branch || !template) return;
+    if (!branch || !template || done || submit.isPending) return;
     setSent(null);
     const r = draftsToEntries(template.items, drafts);
     if (r.error) {
@@ -76,7 +82,14 @@ export function MyCountPage() {
     setFormError(null);
     submit.mutate(
       { templateId: template.id, branchId: branch.id, businessDate: day, entries: r.entries, note: note.trim() || undefined },
-      { onSuccess: () => setSent(`${template.name} (${fmtDate(day)}) kaydedildi.`) },
+      { onSuccess: () => {
+        setSent(`${template.name} (${fmtDate(day)}) kaydedildi.`);
+        setForms(all => {
+          const next = { ...all };
+          delete next[formKey];
+          return next;
+        });
+      } },
     );
   }
 
@@ -96,22 +109,21 @@ export function MyCountPage() {
           {sent} Sonucu yöneticiniz görür.
         </Alert>
       )}
-      {!branch || !template ? (
+      {branches.length > 1 && (
+        <TextField select fullWidth sx={{ mb: 1.5 }} label="Şube" value={branch?.id ?? ''} disabled={submit.isPending}
+          onChange={(e) => { setBranchId(e.target.value); setTemplateId(''); setDate(''); }}>
+          {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.businessName} {b.name}</MenuItem>)}
+        </TextField>
+      )}
+      {!branch && branches.length > 1 ? (
+        <Alert severity="info">Sayım yapacağınız şubeyi seçin.</Alert>
+      ) : !branch || !template ? (
         <EmptyState title="Sayım tanımlı değil" text="Çalıştığınız şube için sayım listesi yok. Yöneticiniz tanımlayınca burada görünür." />
       ) : (
         <>
           <Stack spacing={1.5} sx={{ mb: 2 }}>
-            {branches.length > 1 && (
-              <TextField select label="Şube" value={branch.id} onChange={(e) => setBranchId(e.target.value)}>
-                {branches.map((b) => (
-                  <MenuItem key={b.id} value={b.id}>
-                    {b.businessName} {b.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
             {branch.templates.length > 1 && (
-              <TextField select label="Sayım" value={template.id} onChange={(e) => setTemplateId(e.target.value)}>
+              <TextField select label="Sayım" value={template.id} disabled={submit.isPending} onChange={(e) => { setBranchId(branch.id); setTemplateId(e.target.value); }}>
                 {branch.templates.map((t) => (
                   <MenuItem key={t.id} value={t.id}>
                     {t.name}
@@ -119,7 +131,7 @@ export function MyCountPage() {
                 ))}
               </TextField>
             )}
-            <ToggleButtonGroup exclusive fullWidth size="small" value={day} onChange={(_, v) => v && setDate(v)} aria-label="Sayım günü">
+            <ToggleButtonGroup exclusive fullWidth size="small" value={day} disabled={submit.isPending} onChange={(_, v) => { if (v) { setBranchId(branch.id); setDate(v); } }} aria-label="Sayım günü">
               {branch.dates.map((d, i) => (
                 <ToggleButton key={d} value={d}>
                   {i === 0 ? 'Bugün' : 'Dün'} · {fmtDate(d)}
@@ -204,7 +216,7 @@ export function MyCountPage() {
                     );
                   })}
                 </Stack>
-                <TextField fullWidth label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} sx={{ mt: 2 }} />
+                <TextField fullWidth label="Not (isteğe bağlı)" value={note} onChange={(e) => updateForm({note:e.target.value})} multiline minRows={2} sx={{ mt: 2 }} />
                 {formError && (
                   <Alert severity="warning" sx={{ mt: 2 }}>
                     {formError}

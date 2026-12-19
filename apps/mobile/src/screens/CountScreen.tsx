@@ -25,6 +25,8 @@ function Choice<T extends string>({ label, options, value, onChange }: { label: 
               accessibilityState={{ selected: active }}
               onPress={() => onChange(o.value)}
               style={{
+                minHeight: 48,
+                justifyContent: 'center',
                 paddingHorizontal: 12,
                 paddingVertical: 8,
                 borderRadius: 999,
@@ -50,7 +52,7 @@ function Choice<T extends string>({ label, options, value, onChange }: { label: 
  */
 export function CountScreen() {
   const my = useMyCounts();
-  const branches: MyCountBranch[] = my.data?.branches ?? [];
+  const branches: MyCountBranch[] = (my.data?.branches ?? []).filter(b => b.templates.length > 0);
   const [branchId, setBranchId] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [date, setDate] = useState('');
@@ -59,7 +61,7 @@ export function CountScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
 
-  const branch = branches.find((b) => b.id === branchId) ?? branches[0];
+  const branch = branches.length === 1 ? branches[0] : branches.find((b) => b.id === branchId);
   const template = branch?.templates.find((t) => t.id === templateId) ?? branch?.templates[0];
   const day = date && branch?.dates.includes(date) ? date : branch?.today ?? '';
   const done = template?.counts.find((c) => c.businessDate === day);
@@ -96,20 +98,25 @@ export function CountScreen() {
     <Screen refreshing={my.isRefetching} onRefresh={() => void my.refetch()}>
       <ErrorBanner error={my.error} />
       {sent ? <Banner tone="success">{sent}</Banner> : null}
-      {!branch || !template ? (
+      <Choice
+        label="Şube"
+        options={branches.map((b) => ({ value: b.id, label: `${b.name} · ${b.businessName}` }))}
+        value={branch?.id ?? ''}
+        onChange={(v) => {
+          if (branch?.id === v) return;
+          setSent(null);
+          setBranchId(v);
+          setTemplateId('');
+          setDate('');
+        }}
+      />
+      {!branches.length ? (
         <Empty title="Sayım yok" text="Çalıştığınız şubeler için tanımlı bir gün sonu sayımı yok." />
+      ) : !branch || !template ? (
+        <Text style={{ color: colors.muted }}>Sayım yapacağınız şubeyi seçin.</Text>
       ) : (
         <>
-          <Choice
-            label="Şube"
-            options={branches.filter((b) => b.templates.length).map((b) => ({ value: b.id, label: `${b.name} · ${b.businessName}` }))}
-            value={branch.id}
-            onChange={(v) => {
-              setBranchId(v);
-              setTemplateId('');
-              setDate('');
-            }}
-          />
+          {branches.length === 1 ? <Text style={{ color: colors.text, fontWeight: '700', marginBottom: space(1) }}>{branch.name} · {branch.businessName}</Text> : null}
           <Choice label="Sayım" options={branch.templates.map((t) => ({ value: t.id, label: t.name }))} value={template.id} onChange={setTemplateId} />
           <Choice
             label="Gün"

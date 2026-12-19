@@ -36,7 +36,7 @@ import { minutesLabel, OVERTIME_KEYS, useOvertime } from '../../lib/phase41';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
-import { BranchSelect } from './BranchFilter';
+import { BranchSelect, initialRecordBranch } from './BranchFilter';
 
 export type OvertimePreset = 'this-week' | 'this-month' | 'last-month' | 'last-90';
 export const OVERTIME_PRESETS: { value: OvertimePreset; label: string }[] = [
@@ -344,7 +344,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
           }}
         />
       )}
-      {adding && <AddDialog defaultBranchId={branchId || branches.data?.[0]?.id || ''} onClose={() => setAdding(false)} />}
+      {adding && <AddDialog defaultDay={from === to && /^\d{4}-\d{2}-\d{2}$/.test(from) && from <= dayKey(new Date()) ? from : dayKey(new Date())} defaultBranchId={initialRecordBranch(branches.data, branchId)} onClose={() => setAdding(false)} />}
     </Box>
   );
 }
@@ -436,12 +436,12 @@ function BulkDialog({ rows, decision, onClose, onDone }: { rows: OvertimeRow[]; 
   );
 }
 
-function AddDialog({ defaultBranchId, onClose }: { defaultBranchId: string; onClose(): void }) {
+function AddDialog({ defaultDay, defaultBranchId, onClose }: { defaultDay: string; defaultBranchId: string; onClose(): void }) {
   const branches = useBranches();
   const businesses = useBusinesses();
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [membershipId, setMember] = useState('');
-  const [day, setDay] = useState(dayKey(new Date()));
+  const [day, setDay] = useState(defaultDay);
   const [minutes, setMinutes] = useState('60');
   const [note, setNote] = useState('');
   const [approve, setApprove] = useState(true);
@@ -450,6 +450,7 @@ function AddDialog({ defaultBranchId, onClose }: { defaultBranchId: string; onCl
   const minutesOk = /^\d+$/.test(minutes) && Number(minutes) >= 1 && Number(minutes) <= 960;
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (!membershipId || !branches.data?.some(b => b.id === branchId)) return;
     save.mutate({ branchId, membershipId, workDate: day, minutes: Number(minutes), note: note.trim(), approve }, { onSuccess: onClose });
   }
   return (
@@ -460,7 +461,7 @@ function AddDialog({ defaultBranchId, onClose }: { defaultBranchId: string; onCl
           <ErrorAlert error={save.error ?? staff.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); }} fullWidth required />
-            <TextField select required label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)}>
+            <TextField select required label="Kişi" disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)}>
               {(staff.data ?? []).map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
                   {p.fullName}

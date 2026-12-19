@@ -744,7 +744,8 @@ export function pushExample(): string {
 }
 
 function KeyDialog({ source, branches, onClose }: { source: SalesSource; branches: Branch[]; onClose(): void }) {
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
+  const [picked, setBranchId] = useState('');
+  const branchId = branches.length === 1 && !picked ? branches[0].id : branches.find(b=>b.id===picked)?.id ?? '';
   const [name, setName] = useState('');
   const [created, setCreated] = useState<{ key: string; name: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -768,13 +769,14 @@ function KeyDialog({ source, branches, onClose }: { source: SalesSource; branche
           <Stack spacing={2} sx={{ mt: 1 }}>
             <ErrorAlert error={create.error} />
             {branches.length === 0 && <Alert severity="warning">Bu işletmede açık şube yok.</Alert>}
-            <TextField select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} helperText="Bu anahtarla gelen satışlar bu şubeye yazılır.">
+            {branches.length === 1 && branchId ? <Alert severity="info">Bu anahtarla gelen satışlar {branches[0].name} şubesine yazılır.</Alert> :
+            <TextField select label="Şube" value={branchId} disabled={create.isPending} onChange={(e) => setBranchId(e.target.value)} helperText="Bu anahtarla gelen satışlar bu şubeye yazılır.">
               {branches.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
                 </MenuItem>
               ))}
-            </TextField>
+            </TextField>}
             <TextField label="Anahtarın adı" placeholder="Ör. Kadıköy kasa 1" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
           </Stack>
         ) : (

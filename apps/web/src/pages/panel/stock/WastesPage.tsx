@@ -40,6 +40,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useProductLookup, useWasteReasons, useWastes, type Waste, type WasteGroupBy } from '../../../lib/stock';
 import {
+  initialWarehouse,
   BranchSelect,
   DayField,
   ExportButtons,
@@ -82,10 +83,9 @@ interface LineDraft {
 let lineSeq = 0;
 const emptyLine = (reasonId = ''): LineDraft => ({ key: ++lineSeq, productId: '', quantity: '', unitId: '', reasonId, note: '', photo: null });
 
-function WasteDialog({ scope, onClose }: { scope: StockScope; onClose(): void }) {
+function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?: string; scope: StockScope; onClose(): void }) {
   const warehouses = scope.warehouses;
-  const initial = warehouses.find((w) => w.branchId === scope.branchId && w.isSales) ?? warehouses.find((w) => w.branchId === scope.branchId) ?? (warehouses.length === 1 ? warehouses[0] : undefined);
-  const [warehouseId, setWarehouseId] = useState(initial?.id ?? '');
+  const [warehouseId, setWarehouseId] = useState(() => initialWarehouse(scope, selectedWarehouse ?? ''));
   const [wasteDate, setWasteDate] = useState(todayKey());
   const [lines, setLines] = useState<LineDraft[]>(() => [emptyLine()]);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +121,7 @@ function WasteDialog({ scope, onClose }: { scope: StockScope; onClose(): void })
   const [photoWarning, setPhotoWarning] = useState<string | null>(null);
 
   const submit = (force: boolean) => {
-    if (!warehouseId) return setError('Depoyu seçin.');
+    if (!warehouse) return setError('Depoyu seçin.');
     if (!wasteDate) return setError('Zayi gününü seçin.');
     if (filled.length === 0) return setError('En az bir ürün satırı ekleyin.');
     const out: Record<string, unknown>[] = [];
@@ -600,7 +600,7 @@ export function StockWastesPage() {
           )}
         </>
       )}
-      {adding && <WasteDialog scope={scope} onClose={() => setAdding(false)} />}
+      {adding && <WasteDialog scope={scope} selectedWarehouse={validWarehouse} onClose={() => setAdding(false)} />}
       {current && data && <WasteDetailDialog waste={current} seesCost={data.seesCost} onClose={() => setOpen(null)} />}
     </>
   );

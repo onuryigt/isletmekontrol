@@ -381,6 +381,7 @@ export interface QrScanResult {
 }
 
 export interface WorkBranch {
+  timezone?: string;
   id: string;
   businessId?: string;
   name: string;
@@ -390,6 +391,7 @@ export interface WorkBranch {
 }
 
 export interface AttendanceMe {
+  suggestedBranchId?: string | null;
   open: AttendanceRecord | null;
   branches: WorkBranch[];
   recent: AttendanceRecord[];

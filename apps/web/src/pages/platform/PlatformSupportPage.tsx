@@ -7,7 +7,7 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { Alert, Box, Button, Card, Chip, Grid, Link, MenuItem, Stack, TableCell, TableRow, TextField, Typography } from '@mui/material';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
 
 import type { PlatformSupportList, SupportTicketDetail } from '../../api/phase54';
@@ -33,20 +33,35 @@ const STATUS_FILTERS = [
 export function PlatformSupportPage() {
   const [params, setParams] = useSearchParams();
   const status = STATUS_FILTERS.find((f) => f.key === params.get('durum'))?.key ?? 'active';
-  const q = params.get('ara') ?? '';
+  const { state } = useLocation();
+  // Old saved links can still specify ?ara=. New searches keep personal data out of the URL.
+  const q = typeof state?.supportQuery === 'string' ? state.supportQuery : params.get('ara') ?? '';
+  const [search, setSearch] = useState(q);
+  useEffect(() => setSearch(q), [q]);
   const pageParam = Number(params.get('sayfa'));
   const page = Number.isInteger(pageParam) && pageParam > 0 && pageParam <= 1 + Math.floor(2147483647 / PAGE_SIZE) ? pageParam : 1;
   const offset = (page - 1) * PAGE_SIZE;
   const list = usePlatformQuery<PlatformSupportList>(['support', status, q, offset], `/platform/support/tickets${qs({
     status, q: q.trim() || undefined, limit: String(PAGE_SIZE), offset: String(offset),
   })}`);
-  const set = (k: string, v: string) => {
+  const set = (k: 'sayfa' | 'durum', v: string) => {
     const next = new URLSearchParams(params);
+    next.delete('ara');
     if (k !== 'sayfa') next.delete('sayfa');
     if (v) next.set(k, v);
     else next.delete(k);
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: { supportQuery: q } });
   };
+  useEffect(() => {
+    if (search.trim() === q) return;
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams(params);
+      next.delete('ara');
+      next.delete('sayfa');
+      setParams(next, {replace: true, state: {supportQuery: search.trim()}});
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search, q, params, setParams]);
   return (
     <>
       <PageHeader action={<SupportConnect />} title="Destek talepleri" subtitle="Hesapların açtığı talepler. Acil ve yanıt bekleyenler üstte." />
@@ -65,7 +80,7 @@ export function PlatformSupportPage() {
             </MenuItem>
           ))}
         </TextField>
-        <TextField size="small" label="Ara (konu, hesap, kişi)" value={q} onChange={(e) => set('ara', e.target.value)} sx={{ minWidth: 260 }} />
+        <TextField size="small" label="Ara (konu, hesap, kişi)" type="search" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 260 }} />
       </Stack>
       <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
       {list.isPending ? (
@@ -88,7 +103,7 @@ export function PlatformSupportPage() {
                 <TableRow key={t.id} hover>
                   <TableCell>#{t.number}</TableCell>
                   <TableCell>
-                    <Link component={RouterLink} to={`/yonetim/destek/${t.id}`} state={{ inbox: params.toString() }}>
+                    <Link component={RouterLink} to={`/yonetim/destek/${t.id}`} state={{ inbox: params.toString(), supportQuery: q }}>
                       {t.subject}
                     </Link>
                     {t.category === 'URGENT' && <Chip size="small" color="error" variant="outlined" label="Acil" sx={{ ml: 1 }} />}
@@ -140,6 +155,7 @@ function Ticket({ id }: { id: string }) {
   const limits = usePlatformQuery<{ supportFileMb: number }>(['support-limits'], '/platform/support/limits', !!id);
   const { state } = useLocation();
   const inbox = typeof state?.inbox === 'string' ? state.inbox : '';
+  const supportQuery = typeof state?.supportQuery === 'string' ? state.supportQuery : undefined;
   const p = usePlatform();
   const { api } = useSession();
   const qc = useQueryClient();
@@ -169,7 +185,7 @@ function Ticket({ id }: { id: string }) {
 
   return (
     <>
-      <Button component={RouterLink} to={{ pathname: '/yonetim/destek', search: inbox }} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1, ml: -0.5 }}>
+      <Button component={RouterLink} to={{ pathname: '/yonetim/destek', search: inbox }} state={{ supportQuery }} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1, ml: -0.5 }}>
         Destek talepleri
       </Button>
       <ErrorAlert error={ticket.error} onRetry={() => void ticket.refetch()} />
@@ -219,7 +235,7 @@ function Ticket({ id }: { id: string }) {
                   {t.account && (
                     <Typography variant="body2">
                       Hesap:{' '}
-                      <Link component={RouterLink} to={`/yonetim/hesaplar/${t.account.id}`}>
+                      <Link component={RouterLink} to={`/yonetim/hesaplar/${t.account.id}`} state={{ fromTicket: id, inbox, supportQuery }}>
                         {t.account.name}
                       </Link>
                     </Typography>

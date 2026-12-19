@@ -1,3 +1,4 @@
+import { ApiError } from '../../api/client';
 import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
 import FreeBreakfastIcon from '@mui/icons-material/FreeBreakfastOutlined';
@@ -31,7 +32,12 @@ function useNow(intervalMs = 30_000) {
 export function MyAttendancePage() {
   const me = useAttendanceMe();
   const now = useNow();
-  const [branchId, setBranchId] = useState('');
+  // Keep a deliberate override only while the same shift is current.
+  const [choice, choose] = useState<{suggestion?:string|null; id:string}>();
+  useEffect(() => {
+    if (me.data?.open || (choice && (choice.suggestion !== me.data?.suggestedBranchId ||
+      (choice.id && !me.data?.branches.some(b => b.id === choice.id))))) choose(undefined);
+  }, [choice, me.data]);
   const [locating, setLocating] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const clockIn = useAccountMutation((api, body: object) => api.post<AttendanceRecord>('/attendance/clock-in', body), ['attendance-me', 'attendance']);
@@ -40,6 +46,12 @@ export function MyAttendancePage() {
   // İkinci onay (41. aşama): sunucu sorarsa aynı istek onayla yinelenir.
   const [confirm, setConfirm] = useState<{ need: ConfirmRequired; direction: 'in' | 'out'; body: object } | null>(null);
   const ask = (direction: 'in' | 'out', body: object) => (err: unknown) => {
+    if (err instanceof ApiError && err.code === 'ATTENDANCE_BRANCH_CHANGED') {
+      setConfirm(null);
+      choose(undefined);
+      void me.refetch();
+      return;
+    }
     const need = confirmRequired(err);
     if (need) setConfirm({ need, direction, body });
   };
@@ -51,14 +63,19 @@ export function MyAttendancePage() {
 
   const { open, branches, recent, upcomingShifts } = me.data;
   const breakTypes = me.data.breakTypes ?? [];
-  const selected = branches.length === 1 ? branches[0] : branches.find((b) => b.id === branchId);
+  const suggested = branches.find(b => b.id === me.data.suggestedBranchId);
+  const manual = choice && choice.suggestion === me.data.suggestedBranchId;
+  const selected = branches.length === 1 ? branches[0] : manual ? branches.find(b => b.id === choice.id) : suggested;
   const openBranch = open ? branches.find((b) => b.id === open.branchId) : undefined;
+  const effective = open ? openBranch : selected;
+  const codeEnabled = effective?.codeEntryEnabled ?? (branches.some(b => b.codeEntryEnabled !== undefined)
+    ? branches.some(b => b.codeEntryEnabled) : me.data.policy?.codeEntryEnabled !== false);
   const busy = locating || clockIn.isPending || clockOut.isPending || startBreak.isPending || endBreak.isPending;
   const openBreak = open?.openBreak ?? null;
   const typesHere = openBranch ? breakTypes.filter((t) => t.businessId === openBranch.businessId) : [];
   const breakNow = openBreak ? Math.max(0, minutesBetween(openBreak.startedAt, now)) : 0;
   const breakLong = openBreak ? breakNow > openBreak.limitMinutes : false;
-  const nextShift = upcomingShifts[0];
+  const nextShift = upcomingShifts.find(shift => new Date(shift.endsAt) > now);
 
   async function doClockIn() {
     setLocalError(null);
@@ -77,7 +94,7 @@ export function MyAttendancePage() {
         return;
       }
     }
-    const body = { branchId: selected.id, ...(pos ?? {}) };
+    const body = { branchId: selected.id, ...(!manual && branches.length > 1 ? {automaticBranch:true} : {}), ...(pos ?? {}) };
     clockIn.mutate(body, { onError: ask('in', body) });
   }
 
@@ -118,8 +135,24 @@ export function MyAttendancePage() {
             </Typography>
           )}
 
-          {!open && branches.length > 1 && (
-            <TextField select fullWidth label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ mt: 2, textAlign: 'left' }}>
+          {!open && selected && (
+            <Stack direction="row" alignItems="center" justifyContent="center" flexWrap="wrap" gap={1} mt={1}>
+              <Typography fontWeight={600}>{selected.businessName} · {selected.name}</Typography>
+              {branches.length > 1 && <Button disabled={busy} onClick={() => {
+                choose({suggestion:me.data.suggestedBranchId,id:''});
+                setLocalError(null);
+                clockIn.reset();
+              }}>Şubeyi değiştir</Button>}
+            </Stack>
+          )}
+          {!open && !selected && branches.length > 1 && (
+            <TextField select fullWidth label="Şube" value="" disabled={busy}
+              helperText={!manual ? 'Vardiya planından tek bir şube belirlenemedi. Bugün çalıştığınız şubeyi seçin.' : undefined}
+              onChange={(e) => {
+              choose({suggestion:me.data.suggestedBranchId,id:e.target.value});
+              setLocalError(null);
+              clockIn.reset();
+            }} sx={{ mt: 2, textAlign: 'left' }}>
               {branches.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.businessName} · {b.name}
@@ -188,7 +221,7 @@ export function MyAttendancePage() {
                 Çıkış yap
               </Button>
             ) : (
-              <Button size="large" variant="contained" color="success" startIcon={<LoginIcon />} onClick={() => void doClockIn()} disabled={busy || branches.length === 0} sx={{ px: 6, py: 1.5 }}>
+              <Button size="large" variant="contained" color="success" startIcon={<LoginIcon />} onClick={() => void doClockIn()} disabled={busy || !selected} sx={{ px: 6, py: 1.5 }}>
                 Giriş yap
               </Button>
             )}
@@ -202,7 +235,7 @@ export function MyAttendancePage() {
                 <Button component={RouterLink} to="/m/qr" startIcon={<QrCodeScannerIcon />} disabled={busy}>
                   Kiosk QR'ı ile {open ? 'çıkış' : 'giriş'}
                 </Button>
-                {me.data.policy?.codeEntryEnabled !== false && <CodeEntry key={[clockIn, clockOut, startBreak, endBreak].map(m => m.submittedAt).join('-')} />}
+                {codeEnabled && <CodeEntry branchId={branches.length > 1 ? effective?.id : undefined} key={[clockIn, clockOut, startBreak, endBreak].map(m => m.submittedAt).join('-')} />}
               </Box>
             )}
           </Box>
@@ -215,11 +248,11 @@ export function MyAttendancePage() {
           busy={clockIn.isPending || clockOut.isPending}
           error={confirm.direction === 'in' ? clockIn.error : clockOut.error}
           onClose={() => setConfirm(null)}
-          onConfirm={(a) => (confirm.direction === 'in' ? clockIn : clockOut).mutate({ ...confirm.body, ...a }, { onSuccess: () => setConfirm(null) })}
+          onConfirm={(a) => (confirm.direction === 'in' ? clockIn : clockOut).mutate({ ...confirm.body, ...a }, { onSuccess: () => setConfirm(null), onError: ask(confirm.direction, confirm.body) })}
         />
       )}
 
-      <AttendanceExtras me={me.data} />
+      <AttendanceExtras me={me.data} selectedBranchId={effective?.id} />
 
       {nextShift && (
         <Card sx={{ mt: 2 }}>

@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { BRANCH_ID, BUSINESS_ID } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { cameraScanSupported } from './common';
-import { WH_MAIN, baseRoutes, branchManagerAccess, lookup, movement, signedIn, stockAccess, warehouses } from './fixtures';
+import { cameraScanSupported, initialWarehouse } from './common';
+import { WH_MAIN, WH_BAR, baseRoutes, branchManagerAccess, lookup, movement, signedIn, stockAccess, warehouses } from './fixtures';
 
 afterEach(() => {
   delete (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector;
@@ -16,8 +16,8 @@ describe('stok girişi', () => {
     from: '2026-12-01', to: '2026-12-13', page: 1, pageSize: 100, count: 0, items: [], total: { lineCount: 0, entryCount: 0, amount: 0 }, suppliers: ['Güven Toptan'], canCreate: true,
   };
 
-  const openEntryDialog = async (user: ReturnType<typeof userEvent.setup>) => {
-    const utils = renderApp(`/panel/stok/giris?sube=${BRANCH_ID}`, {
+  const openEntryDialog = async (user: ReturnType<typeof userEvent.setup>, filter = '') => {
+    const utils = renderApp(`/panel/stok/giris?sube=${BRANCH_ID}${filter}`, {
       ...signedIn,
       routes: {
         ...baseRoutes(branchManagerAccess()),
@@ -26,12 +26,27 @@ describe('stok girişi', () => {
         'POST /stock/entries': { id: 'e-9' },
       },
     });
-    expect(await screen.findByText('Bu aralıkta stok girişi yok')).toBeInTheDocument();
+    expect(await screen.findByText(filter ? 'Süzgeçlere uyan giriş yok' : 'Bu aralıkta stok girişi yok')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Stok girişi yap' })[0]);
     const dialog = await screen.findByRole('dialog', { name: 'Stok girişi' });
     const first = await within(dialog).findByLabelText('1. ürün');
     return { ...utils, dialog, first };
   };
+
+  it('filtrelenen depoyu yeni kayda taşır', async () => {
+    const { dialog } = await openEntryDialog(userEvent.setup(), '&depo=' + WH_BAR);
+    expect(within(dialog).getByRole('combobox', { name: /Depo/ })).toHaveTextContent('Bar deposu');
+  });
+
+  it('şube dışında veya arşivde kalan depoyu seçmez, çok şubede ilk depoyu tahmin etmez', () => {
+    const other = { ...warehouses.items[0], branchId: 'other', id: 'outside' };
+    const scope = { branchId: BRANCH_ID, warehouses: [...warehouses.items, other, { ...other, branchId: BRANCH_ID, id: 'archived', archived: true }] };
+    expect(initialWarehouse(scope, 'outside')).toBe('');
+    expect(initialWarehouse(scope, 'archived')).toBe('');
+    expect(initialWarehouse(scope, '')).toBe(WH_MAIN);
+    expect(initialWarehouse({ ...scope, branchId: '' }, '')).toBe('');
+    expect(initialWarehouse({ ...scope, branchId: '' }, 'outside')).toBe('outside');
+  });
 
   it('barkod okuyucu ürünü seçer ve yeni satır açar; bilinmeyen barkod uyarır', async () => {
     const user = userEvent.setup();
