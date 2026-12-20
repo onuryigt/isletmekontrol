@@ -213,6 +213,40 @@ describe('POS-3 salon ekleri (geriye dönük)', () => {
     await cmd(W(), quick, { type: 'DISCARD' });
   });
 
+  it('D3-4: masa planı okuması kilitli boş adisyonu beklemeden atlar, kilit kalkınca temizler; kalemli adisyona dokunmaz', async () => {
+    const m2 = salon.tables.find((t: any) => t.name === 'Masa 2');
+    const m3 = salon.tables.find((t: any) => t.name === 'Masa 3');
+    const empty = (await openAt(L(), m2.id).expect(200)).body.ticket;
+    let full = (await openAt(L(), m3.id).expect(200)).body.ticket;
+    full = (await cmd(L(), full, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;
+    await db.query(`UPDATE pos_tickets SET lock_expires_at = (now() AT TIME ZONE 'UTC') - interval '1 second', opened_at = (now() AT TIME ZONE 'UTC') - interval '2 minutes' WHERE id = ANY($1::uuid[])`, [[empty.id, full.id]]);
+
+    // Başka bir işlem (öbür terminalin temizliği) boş adisyonun satırını tutuyor.
+    const holder = new Client({ connectionString: testEnv().ownerUrl });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT id FROM pos_tickets WHERE id = $1 FOR UPDATE`, [empty.id]);
+      const started = Date.now();
+      const timeout = new Promise<'blocked'>((res) => setTimeout(() => res('blocked'), 5_000));
+      const read = await Promise.race([floor(), timeout]);
+      expect(read).not.toBe('blocked');
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(await status(empty.id)).toBe('OPEN');
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      await holder.end();
+    }
+
+    // Kilit kalkınca sonraki okuma temizler; kalemli adisyon açık kalır.
+    expect((await floorTable(m2.id)).state).toBe('EMPTY');
+    expect(await status(empty.id)).toBe('CANCELLED');
+    expect(await status(full.id)).toBe('OPEN');
+    expect((await db.query(`SELECT count(*)::int AS n FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'DISCARD'`, [full.id])).rows[0].n).toBe(0);
+    full = (await cmd(L(), full, { type: 'REMOVE_LINE', lineId: full.lines[0].id })).ticket;
+    await cmd(L(), full, { type: 'DISCARD' });
+  });
+
   it('D3-8: tükendi ürünün adisyondaki kaleminin adedi artırılamaz (409), azaltılabilir; yeni ekleme 400 kalır', async () => {
     const m2 = salon.tables.find((t: any) => t.name === 'Masa 2');
     let t = (await openAt(W(), m2.id, { guestCount: 2 }).expect(200)).body.ticket;

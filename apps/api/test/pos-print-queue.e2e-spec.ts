@@ -8,7 +8,10 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { Client } from 'pg';
+
 import { PrismaService } from '../src/db/prisma.service';
+import { testEnv } from './helpers';
 import { createPrinter, printApp, printSetup, until } from './pos6-print-kit';
 
 jest.setTimeout(120_000);
@@ -555,5 +558,25 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
     );
     const j = await settled(r.id, (x) => x.status === 'FAILED');
     expect(j).toMatchObject({ errorCode: 'NO_PRINTER', retrying: false });
+  });
+  it('zamanlayıcı taraması bekleyen işler için kısmi indeksi kullanır', async () => {
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      const idx = (await db.query(`SELECT indexdef FROM pg_indexes WHERE tablename = 'pos_print_jobs' AND indexname = 'pos_print_jobs_active_idx'`)).rows[0];
+      expect(idx?.indexdef).toMatch(/WHERE/);
+      await db.query('BEGIN');
+      await db.query('SET LOCAL enable_seqscan = off');
+      const plan = async (sql: string, params: unknown[] = []) =>
+        (await db.query(`EXPLAIN ${sql}`, params)).rows.map((r: { 'QUERY PLAN': string }) => r['QUERY PLAN']).join('\n');
+      expect(await plan(`SELECT DISTINCT j.account_id FROM pos_print_jobs j WHERE j.status IN ('PENDING', 'DISPATCHED') OR (j.status = 'FAILED' AND j.next_attempt_at IS NOT NULL)`)).toContain('pos_print_jobs_active_idx');
+      expect(await plan(
+        `SELECT id FROM pos_print_jobs WHERE account_id = $1::uuid AND (status = 'DISPATCHED' OR (status = 'FAILED' AND next_attempt_at <= now()) OR (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))) ORDER BY created_at, id LIMIT 50`,
+        [S.A.accountId],
+      )).toContain('pos_print_jobs_active_idx');
+    } finally {
+      await db.query('ROLLBACK').catch(() => undefined);
+      await db.end();
+    }
   });
 });
