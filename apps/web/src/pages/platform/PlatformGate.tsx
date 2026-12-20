@@ -9,6 +9,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../components/common';
 import { useSession } from '../../lib/session';
+import { isStaffSite } from '../../lib/staffSite';
 import { PlatformProvider, usePlatform, usePlatformMe } from './platformApi';
 
 interface SessionResponse {
@@ -155,6 +156,7 @@ function SessionCodeForm({ minutes }: { minutes: number }) {
 }
 
 function Gate({ children }: { children: ReactNode }) {
+  const { logout } = useSession();
   const me = usePlatformMe();
   const p = usePlatform();
   if (me.isPending) return <Loading />;
@@ -172,9 +174,14 @@ function Gate({ children }: { children: ReactNode }) {
           <strong>Bu alan yalnızca platform yöneticileri içindir.</strong>
           <div>İşletme sahibi hesabı otomatik olarak firma yönetimine erişemez. Firma yöneticinizden Ekip sayfasında bu e-posta adresine görev tanımlamasını isteyin. İlk yönetici sunucudan tanımlanır.</div>
         </Alert>
-        <Button component={RouterLink} to="/">
-          Ana sayfaya dön
-        </Button>
+        {isStaffSite() ? (
+          // Personel adresinde müşteri paneli yok: başka kullanıcıyla girmek için çıkış.
+          <Button onClick={logout}>Çıkış yap</Button>
+        ) : (
+          <Button component={RouterLink} to="/">
+            Ana sayfaya dön
+          </Button>
+        )}
       </Shell>
     );
   }

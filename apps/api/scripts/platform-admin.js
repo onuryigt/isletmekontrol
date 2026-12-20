@@ -86,8 +86,18 @@ async function issuePasswordLink(tx, userId) {
     secretHash,
     LINK_MINUTES,
   );
-  const base = (process.env.APP_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
-  return `${base}/sifre-yenile#${rows[0].id}.${secret}`;
+  return `${linkBase()}/sifre-yenile#${rows[0].id}.${secret}`;
+}
+
+/**
+ * Bağlantı platform ekibine gider: personel adresi (`STAFF_SITE_ADDRESS`,
+ * ör. crm.alanadi.com) ayarlıysa orası, değilse müşteri adresi (`APP_URL`).
+ * Aynı kural API'de `platformStaffUrl` (src/mail/mail.ts).
+ */
+function linkBase(env = process.env) {
+  const staff = (env.STAFF_SITE_ADDRESS ?? '').trim().replace(/\/+$/, '');
+  if (staff) return /^https?:\/\//i.test(staff) ? staff : `https://${staff}`;
+  return (env.APP_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
 }
 
 async function hasMembership(tx, userId) {
@@ -223,7 +233,7 @@ async function run(databaseUrl, opts, out = console.log) {
   }
 }
 
-module.exports = { run, parseArgs };
+module.exports = { run, parseArgs, linkBase };
 
 if (require.main === module) {
   const url = process.env.DATABASE_URL;

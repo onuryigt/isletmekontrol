@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { type AccountRow, type Paged, usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
+import { adminPath } from '../../lib/staffSite';
 
 const path = '/platform/diagnostics';
 interface Event {
@@ -134,7 +135,7 @@ function Events({report,accountId,focus}:{report:Report;accountId:string;focus:(
     <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
       <Typography variant="h6" component="h2">Olay akışı · {visible.length}</Typography>
       {accountId && <Chip onDelete={()=>focus('')} label={'Hesap '+label(accountId)}/>}
-      {accountId && <Button component={Link} to={'/yonetim/hesaplar/'+accountId}>Hesabı aç</Button>}
+      {accountId && <Button component={Link} to={adminPath('/hesaplar/')+accountId}>Hesabı aç</Button>}
     </Stack>
     <Typography variant="body2" color="text.secondary">
       Bu API sürecinin belleğindeki son saat. En fazla {report.maxEvents} yavaş veya hatalı (5xx) yanıt ve {report.maxEvents} ek izleme kaydı.
@@ -164,7 +165,7 @@ function Events({report,accountId,focus}:{report:Report;accountId:string;focus:(
             <Typography variant="body2"><strong>{e.code}</strong> · {advice(e,report.slow)}</Typography>
             <Typography variant="caption" sx={{userSelect:'all'}}>Destek no. {e.id}</Typography>
             {e.accountId && <Stack direction="row" flexWrap="wrap" gap={1}>
-              <Button component={Link} to={'/yonetim/hesaplar/'+e.accountId}>Hesap {label(e.accountId)}</Button>
+              <Button component={Link} to={adminPath('/hesaplar/')+e.accountId}>Hesap {label(e.accountId)}</Button>
               <Button onClick={()=>focus(e.accountId!)}>Sadece bu hesap</Button>
             </Stack>}
           </Stack>

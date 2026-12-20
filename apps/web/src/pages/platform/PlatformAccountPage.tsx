@@ -25,6 +25,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { Link as RouterLink, useLocation, useParams } from 'react-router-dom';
+import { adminPath } from '../../lib/staffSite';
 
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtDateTime, fmtDay, fmtMoney } from '../../lib/format';
@@ -226,7 +227,7 @@ function AccountWorkspace({ id }: { id: string }) {
   const list = typeof state?.list === 'string' && state.list.startsWith('?') ? state.list : '';
   const fromTicket = typeof state?.fromTicket === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(state.fromTicket)
     ? state.fromTicket : null;
-  const returnPath = fromTicket ? '/yonetim/destek/' + fromTicket : '/yonetim/hesaplar' + list;
+  const returnPath = fromTicket ? adminPath('/destek/') + fromTicket : adminPath('/hesaplar') + list;
   const back = fromTicket ? { inbox: state?.inbox, supportQuery: state?.supportQuery } : { accountQuery: state?.accountQuery };
 
   const role = me.data?.isPlatformAdmin ? me.data.role : null;

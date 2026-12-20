@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { ConfirmDialog, Loading, PageHeader } from '../../components/common';
 import { usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
+import { adminPath } from '../../lib/staffSite';
 
 const path = '/platform/ai-settings';
 const features = { guide: 'Kurulum rehberi', extract: 'Menü okuma', style: 'Ürün görselleri' };
@@ -282,7 +283,7 @@ function Editor({ saved, notice, tell }: { saved: Settings; notice?: Notice; tel
         <FormControlLabel control={<Switch checked={enabled} disabled={locked} onChange={e => { setEnabled(e.target.checked); tell(); }} />}
           label="Kurulum asistanında yapay zekâyı etkinleştir" />
         <Chip color={enabled && active.length ? 'success' : 'default'} label={enabled ? active.length + ' açık seçenek' : 'Hizmet kapalı'} />
-        <Button component={Link} to="/yonetim/hesaplar" sx={{ ml: 'auto' }}>Hesap kredileri</Button>
+        <Button component={Link} to={adminPath('/hesaplar')} sx={{ ml: 'auto' }}>Hesap kredileri</Button>
       </Box>
       <Typography variant="body2" color="text.secondary">
         Seçili modelleri yalnızca sağlayıcısı ve hizmet açıkken müşteriler kullanabilir. Test kayıtlı anahtarla model bilgilerini sorgular.

@@ -2,6 +2,7 @@ import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import { brandColors, darkTokens } from '../../design/tokens';
 import type { PlatformSupportList } from '../../api/phase54';
 import { SupportConnect } from './SupportConnect';
+import { adminPath } from '../../lib/staffSite';
 /** Yönetici panelinin liste sayfaları: özet, hesaplar, ödemeler, faturalar, e-postalar, işlem kaydı. */
 import {
   Box,
@@ -52,7 +53,7 @@ function qs(params: Record<string, string | number | undefined>): string {
 
 function AccountLink({ id, name }: { id: string; name: string }) {
   return (
-    <Link component={RouterLink} to={`/yonetim/hesaplar/${id}`}>
+    <Link component={RouterLink} to={`${adminPath()}/hesaplar/${id}`}>
       {name}
     </Link>
   );
@@ -106,20 +107,20 @@ function FilterSelect<T extends string>({ value, onChange, options, label: text 
 // ---- Özet ----
 
 const OVERVIEW_CARDS: { key: keyof Overview; label: string; to?: string; warn?: boolean }[] = [
-  { key: 'accounts', label: 'Hesap', to: '/yonetim/hesaplar' },
-  { key: 'new_7d', label: 'Son 7 günde yeni hesap', to: '/yonetim/hesaplar?filtre=new_7d' },
+  { key: 'accounts', label: 'Hesap', to: adminPath('/hesaplar') },
+  { key: 'new_7d', label: 'Son 7 günde yeni hesap', to: adminPath('/hesaplar?filtre=new_7d') },
   { key: 'branches', label: 'Açık şube' },
-  { key: 'trials', label: 'Denemede', to: '/yonetim/hesaplar?filtre=trial' },
-  { key: 'trials_ended', label: 'Denemesi bitmiş', to: '/yonetim/hesaplar?filtre=trial_ended' },
-  { key: 'trials_ending_3d', label: '3 gün içinde denemesi biten', to: '/yonetim/hesaplar?filtre=trial_ending_3d' },
-  { key: 'active', label: 'Ücretli aktif', to: '/yonetim/hesaplar?filtre=active' },
-  { key: 'past_due', label: 'Ödemesi gecikmiş', to: '/yonetim/hesaplar?filtre=past_due', warn: true },
-  { key: 'read_only', label: 'Salt okunur', to: '/yonetim/hesaplar?filtre=read_only' },
-  { key: 'suspended', label: 'Askıda', to: '/yonetim/hesaplar?filtre=suspended' },
-  { key: 'closing', label: 'Kapatılıyor', to: '/yonetim/hesaplar?filtre=closing' },
-  { key: 'failed_payments_7d', label: 'Son 7 günde başarısız ödeme', to: '/yonetim/odemeler', warn: true },
-  { key: 'invoices_attention', label: 'Elle bakılacak fatura', to: '/yonetim/faturalar', warn: true },
-  { key: 'notices_failed', label: 'Gönderilemeyen e-posta', to: '/yonetim/epostalar', warn: true },
+  { key: 'trials', label: 'Denemede', to: adminPath('/hesaplar?filtre=trial') },
+  { key: 'trials_ended', label: 'Denemesi bitmiş', to: adminPath('/hesaplar?filtre=trial_ended') },
+  { key: 'trials_ending_3d', label: '3 gün içinde denemesi biten', to: adminPath('/hesaplar?filtre=trial_ending_3d') },
+  { key: 'active', label: 'Ücretli aktif', to: adminPath('/hesaplar?filtre=active') },
+  { key: 'past_due', label: 'Ödemesi gecikmiş', to: adminPath('/hesaplar?filtre=past_due'), warn: true },
+  { key: 'read_only', label: 'Salt okunur', to: adminPath('/hesaplar?filtre=read_only') },
+  { key: 'suspended', label: 'Askıda', to: adminPath('/hesaplar?filtre=suspended') },
+  { key: 'closing', label: 'Kapatılıyor', to: adminPath('/hesaplar?filtre=closing') },
+  { key: 'failed_payments_7d', label: 'Son 7 günde başarısız ödeme', to: adminPath('/odemeler'), warn: true },
+  { key: 'invoices_attention', label: 'Elle bakılacak fatura', to: adminPath('/faturalar'), warn: true },
+  { key: 'notices_failed', label: 'Gönderilemeyen e-posta', to: adminPath('/epostalar'), warn: true },
   { key: 'active_views', label: 'Açık görüntüleme' },
 ];
 
@@ -177,7 +178,7 @@ export function PlatformOverviewPage() {
         }}>
           {role !== 'OPERATIONS' && <SupportConnect />}
           {space.links.map(([label, path], i) => (
-            <Button component={RouterLink} to={'/yonetim/' + path} variant={!i && role === 'OPERATIONS' ? 'contained' : 'outlined'} key={path}>{label}</Button>
+            <Button component={RouterLink} to={adminPath('/') + path} variant={!i && role === 'OPERATIONS' ? 'contained' : 'outlined'} key={path}>{label}</Button>
           ))}
         </Stack>
       </Stack>
@@ -187,9 +188,9 @@ export function PlatformOverviewPage() {
           <Typography variant="h6" component="h2" sx={{ flexGrow:1 }}>Destek kuyruğu</Typography>
           <Chip label={inbox.data.openCount + ' yanıt bekliyor'} />
           {!!inbox.data.urgentOpenCount && <Chip color="error" label={inbox.data.urgentOpenCount + ' acil'} />}
-          <Button component={RouterLink} to="/yonetim/destek?durum=open">Tüm talepler</Button>
+          <Button component={RouterLink} to={adminPath('/destek?durum=open')}>Tüm talepler</Button>
         </Stack>
-        {inbox.data.items.map(t => <Stack component={RouterLink} to={'/yonetim/destek/' + t.id} key={t.id}
+        {inbox.data.items.map(t => <Stack component={RouterLink} to={adminPath('/destek/') + t.id} key={t.id}
           direction={{xs:'column',sm:'row'}} gap={1} sx={{ borderTop:1, borderColor:'divider', mt:1, pt:1, color:'inherit', textDecoration:'none', '&:hover':{ textDecoration:'underline' } }}>
           <Typography fontWeight={650} sx={{ overflowWrap:'anywhere' }}>#{t.number} · {t.account_name}</Typography>
           <Typography sx={{ flexGrow:1, overflowWrap:'anywhere' }}>{t.subject}</Typography>

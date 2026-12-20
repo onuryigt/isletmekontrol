@@ -1,12 +1,15 @@
-# Tek alan adı: web arayüzü kökte, API /api altında.
+# Web arayüzü kökte, API /api altında.
 # SITE_ADDRESS: ör. app.alanadi.com (DNS sunucuyu gösterdiğinde Caddy
 # Let's Encrypt sertifikasını kendisi alır ve yeniler).
 # Denemede SITE_ADDRESS=localhost verilirse Caddy kendi yerel sertifikasını kullanır.
+# STAFF_SITE_ADDRESS (isteğe bağlı): platform ekibinin adresi, ör. crm.alanadi.com.
+# Aynı uygulamayı gösterir; tarayıcı bu adreste yönetim panelini /panel altında
+# açar (apps/web/src/lib/staffSite.ts). Boşsa Caddy yalnız SITE_ADDRESS'i dinler.
 {
 	email {$ACME_EMAIL}
 }
 
-{$SITE_ADDRESS} {
+{$SITE_ADDRESS} {$STAFF_SITE_ADDRESS} {
 	encode zstd gzip
 
 	header {
@@ -30,13 +33,14 @@
 		}
 	}
 
-	# Web arayüzünün çalışma ayarları: hata takibi adresi ve sürüm (derlemeye
-	# gömülmez, sunucunun ortam değişkenlerinden gelir). WEB_SENTRY_DSN boşsa
-	# tarayıcı hata göndermez.
+	# Web arayüzünün çalışma ayarları: hata takibi adresi, sürüm, müşteri ve
+	# personel adresi (derlemeye gömülmez, sunucunun ortam değişkenlerinden
+	# gelir). WEB_SENTRY_DSN boşsa tarayıcı hata göndermez; STAFF_SITE_ADDRESS
+	# boşsa yönetim paneli bugünkü gibi /yonetim altındadır.
 	handle /runtime-config.js {
 		header Content-Type "application/javascript; charset=utf-8"
 		header Cache-Control "no-store"
-		respond `window.__APP_ERROR_DSN__="{$WEB_SENTRY_DSN}";window.__APP_RELEASE__="{$APP_RELEASE}";window.__APP_ENV__="{$APP_ENVIRONMENT:production}";` 200
+		respond `window.__APP_ERROR_DSN__="{$WEB_SENTRY_DSN}";window.__APP_RELEASE__="{$APP_RELEASE}";window.__APP_ENV__="{$APP_ENVIRONMENT:production}";window.__APP_SITE_HOST__="{$SITE_ADDRESS}";window.__APP_STAFF_HOST__="{$STAFF_SITE_ADDRESS}";` 200
 	}
 
 	# Arama motorları: robots.txt ve site haritası site adresini bilerek

@@ -41,6 +41,10 @@ services:
       APP_DATABASE_URL: postgresql://${APP_DB_ROLE:-isletme_app}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-isletme}
       APP_DB_ROLE: ${APP_DB_ROLE:-isletme_app}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD gerekli}
+      # Sunucu betikleri (platform-admin.js) "parolanı belirle" bağlantısını
+      # bu adreslerle yazar: personel adresi ayarlıysa orası, değilse APP_URL.
+      APP_URL: https://${SITE_ADDRESS:?SITE_ADDRESS gerekli}
+      STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,6 +67,9 @@ services:
       # API yalnızca Caddy arkasında: gerçek istemci adresi bir vekil öteden gelir.
       TRUST_PROXY: "1"
       APP_URL: https://${SITE_ADDRESS:?SITE_ADDRESS gerekli}
+      # Platform ekibinin adresi (isteğe bağlı, ör. crm.alanadi.com; https:// olmadan).
+      # Boşsa yönetim paneli müşteri adresinde /yonetim altında kalır.
+      STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-}
       # Zamanlayıcılar (dakika). Tek API kopyası çalıştığı için hepsi burada açık.
       SALES_TARGET_CHECK_INTERVAL_MINUTES: ${SALES_TARGET_CHECK_INTERVAL_MINUTES:-15}
       SHIFT_REQUEST_EXPIRY_INTERVAL_MINUTES: ${SHIFT_REQUEST_EXPIRY_INTERVAL_MINUTES:-5}
@@ -120,6 +127,8 @@ services:
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS gerekli}
+      # İkinci alan adı (platform ekibi, yönetim paneli /panel). Boşsa yalnız SITE_ADDRESS.
+      STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL gerekli}
       # Tarayıcı hata takibi (boşsa kapalı) ve sürüm: /runtime-config.js
       WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}

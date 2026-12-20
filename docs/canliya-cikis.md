@@ -148,6 +148,57 @@ Doğru adres dönmeden bir sonraki adıma geçmeyin: Caddy sertifika isterken
 Let's Encrypt bu adrese 80. porttan ulaşır. Çok sayıda başarısız deneme
 Let's Encrypt'in saatlik sınırına takılır.
 
+### Personel adresi (isteğe bağlı: platform ekibi için ayrı alan adı)
+
+Platform ekibi (yönetici, destek, operasyon) yönetim paneline ayrı bir
+adresten girebilir; ör. müşteriler `app.ornekalanadi.com`, ekip
+`crm.ornekalanadi.com/panel`. İki adres aynı kurulumu (aynı web, API ve
+veritabanı) gösterir. Ayar boşsa hiçbir şey değişmez: yönetim paneli müşteri
+adresinde `/yonetim` altındadır.
+
+Ayarlıyken:
+
+- Personel adresinde `/panel` yönetim panelidir; `/` ve girişten sonrası
+  `/panel`'e gider, eski `/yonetim/...` bağlantıları `/panel/...` olur.
+  Kayıt, müşteri paneli, satış ekranı gibi müşteri yolları bu adreste açılmaz
+  (müşteri adresine bağlantı veren bilgi ekranı).
+- Müşteri adresinde `/yonetim/...` personel adresine (`/panel/...`) gönderilir.
+  Oturum adres başınadır: ekip personel adresinde bir kez daha giriş yapar.
+- Yetki değişmez: yönetim paneli yine platform rolü ve iki adımlı doğrulama
+  ister; müşteri hesabıyla giren kişi ret ekranı görür.
+- `platform-admin.js` "parolanı belirle" bağlantısını personel adresiyle yazar.
+
+Kurulum:
+
+1. DNS: `crm` için de `app` ile aynı `A` (varsa `AAAA`) kaydı girilir.
+2. `deploy/.env`: `STAFF_SITE_ADDRESS=crm.ornekalanadi.com` (https:// olmadan).
+   `docker compose up -d` ile API, migrate ve web bu ayarı alır.
+3. Sertifika: Caddy doğrudan 80/443'te çalışıyorsa iki ad için de
+   Let's Encrypt sertifikasını kendisi alır (`deploy/Caddyfile` iki adresi
+   dinler). Önde nginx varsa sertifikayı nginx yönetir: ikinci adı aynı
+   sertifikaya ekleyin (ör. `certbot --nginx -d app.ornekalanadi.com -d crm.ornekalanadi.com`)
+   ya da ayrı sertifika alın.
+4. nginx önde ise aynı `server` bloğuna ikinci adı ekleyin ve `Host`
+   başlığını olduğu gibi iletin (tarayıcı ve Caddy hangi adreste olunduğunu
+   buradan anlar):
+
+   ```nginx
+   server_name app.ornekalanadi.com crm.ornekalanadi.com;
+   location / {
+       proxy_pass http://127.0.0.1:<caddy-kapısı>;
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-Proto $scheme;
+   }
+   ```
+
+5. Deneme: `https://crm.ornekalanadi.com/panel` giriş ister, ardından iki
+   adımlı doğrulama; `https://app.ornekalanadi.com/yonetim` personel adresine
+   gider; `https://crm.ornekalanadi.com/kayit` bilgi ekranı gösterir.
+
+API tarafında ek köken açılmaz: iki adres de kendi `/api` yolunu kullanır
+(aynı köken). `CORS_ORIGINS` doluysa personel adresi listeye kendiliğinden
+eklenir; başka köken eklenmez.
+
 ### E-posta için DNS (e-posta servisi seçilince)
 
 E-postaların spam klasörüne düşmemesi için seçilen servisin (Resend, Brevo,

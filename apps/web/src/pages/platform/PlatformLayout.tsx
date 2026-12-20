@@ -20,6 +20,7 @@ import SupportAgentOutlined from '@mui/icons-material/SupportAgentOutlined';
 import { Alert, Box, Button, Stack } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink, matchPath, Outlet, useLocation } from 'react-router-dom';
+import { adminPath, isStaffSite } from '../../lib/staffSite';
 
 import { useLayoutEffect, useRef } from 'react';
 import { PanelIdentity, navigationSelection } from '../../components/shell/PanelIdentity';
@@ -34,26 +35,26 @@ const NAV: {
   roles: PlatformRole[];
   detail?: boolean;
 }[] = [
-  { to: '/yonetim', label: 'Özet', icon: DashboardOutlined, roles: ['ADMIN', 'OPERATIONS', 'SUPPORT'] },
-  { to: '/yonetim/hesaplar', label: 'Hesaplar', icon: StorefrontOutlined, roles: ['ADMIN', 'OPERATIONS', 'SUPPORT'], detail: true },
-  { to: '/yonetim/market', label: 'Market ve fiyatlar', icon: StoreMallDirectoryOutlined, roles: ['ADMIN', 'OPERATIONS'] },
-  { to: '/yonetim/odemeler', label: 'Ödemeler', icon: PaymentsOutlined, roles: ['ADMIN', 'OPERATIONS'] },
-  { to: '/yonetim/faturalar', label: 'Faturalar', icon: ReceiptLongOutlined, roles: ['ADMIN', 'OPERATIONS'] },
-  { to: '/yonetim/epostalar', label: 'E-postalar', icon: MailOutline, roles: ['ADMIN', 'OPERATIONS'] },
-  { to: '/yonetim/destek', label: 'Destek', icon: SupportAgentOutlined, roles: ['ADMIN', 'SUPPORT'], detail: true },
-  { to: '/yonetim/tanilama', label: 'Sistem ve hatalar', icon: MonitorHeartOutlined, roles: ['ADMIN', 'SUPPORT'] },
-  { to: '/yonetim/guncellemeler', label: 'Kasa güncellemeleri', icon: PointOfSaleOutlined, roles: ['ADMIN', 'SUPPORT'] },
-  { to: '/yonetim/ayarlar', label: 'Genel ayarlar', icon: TuneOutlined, roles: ['ADMIN'] },
-  { to: '/yonetim/yenilikler', label: 'Yenilikler', icon: CampaignOutlined, roles: ['ADMIN'] },
-  { to: '/yonetim/iletisim', label: 'SMS ve e-posta', icon: SendOutlined, roles: ['ADMIN'] },
-  { to: '/yonetim/yapay-zeka', label: 'Yapay zekâ', icon: AutoAwesomeOutlined, roles: ['ADMIN'] },
-  { to: '/yonetim/ekip', label: 'Ekip', icon: GroupsOutlined, roles: ['ADMIN'] },
-  { to: '/yonetim/kayit', label: 'İşlem kaydı', icon: HistoryOutlined, roles: ['ADMIN'] },
+  { to: adminPath(), label: 'Özet', icon: DashboardOutlined, roles: ['ADMIN', 'OPERATIONS', 'SUPPORT'] },
+  { to: adminPath('/hesaplar'), label: 'Hesaplar', icon: StorefrontOutlined, roles: ['ADMIN', 'OPERATIONS', 'SUPPORT'], detail: true },
+  { to: adminPath('/market'), label: 'Market ve fiyatlar', icon: StoreMallDirectoryOutlined, roles: ['ADMIN', 'OPERATIONS'] },
+  { to: adminPath('/odemeler'), label: 'Ödemeler', icon: PaymentsOutlined, roles: ['ADMIN', 'OPERATIONS'] },
+  { to: adminPath('/faturalar'), label: 'Faturalar', icon: ReceiptLongOutlined, roles: ['ADMIN', 'OPERATIONS'] },
+  { to: adminPath('/epostalar'), label: 'E-postalar', icon: MailOutline, roles: ['ADMIN', 'OPERATIONS'] },
+  { to: adminPath('/destek'), label: 'Destek', icon: SupportAgentOutlined, roles: ['ADMIN', 'SUPPORT'], detail: true },
+  { to: adminPath('/tanilama'), label: 'Sistem ve hatalar', icon: MonitorHeartOutlined, roles: ['ADMIN', 'SUPPORT'] },
+  { to: adminPath('/guncellemeler'), label: 'Kasa güncellemeleri', icon: PointOfSaleOutlined, roles: ['ADMIN', 'SUPPORT'] },
+  { to: adminPath('/ayarlar'), label: 'Genel ayarlar', icon: TuneOutlined, roles: ['ADMIN'] },
+  { to: adminPath('/yenilikler'), label: 'Yenilikler', icon: CampaignOutlined, roles: ['ADMIN'] },
+  { to: adminPath('/iletisim'), label: 'SMS ve e-posta', icon: SendOutlined, roles: ['ADMIN'] },
+  { to: adminPath('/yapay-zeka'), label: 'Yapay zekâ', icon: AutoAwesomeOutlined, roles: ['ADMIN'] },
+  { to: adminPath('/ekip'), label: 'Ekip', icon: GroupsOutlined, roles: ['ADMIN'] },
+  { to: adminPath('/kayit'), label: 'İşlem kaydı', icon: HistoryOutlined, roles: ['ADMIN'] },
 ];
 
 const GROUPS: Record<string, string> = {
-  '/yonetim': 'Operasyon', '/yonetim/market': 'Ticaret', '/yonetim/destek': 'Teknik hizmetler',
-  '/yonetim/ayarlar': 'Platform',
+  [adminPath()]: 'Operasyon', [adminPath('/market')]: 'Ticaret', [adminPath('/destek')]: 'Teknik hizmetler',
+  [adminPath('/ayarlar')]: 'Platform',
 };
 function QuickFind({ menu }: { menu: typeof NAV }) {
   const [open, setOpen] = useState(false);
@@ -74,10 +75,10 @@ function QuickFind({ menu }: { menu: typeof NAV }) {
   const matches = menu.filter(item => item.label.toLocaleLowerCase('tr').includes(term.toLocaleLowerCase('tr')));
   const results = [
     ...matches,
-    ...(term && !matches.some(m => m.to === '/yonetim/hesaplar') ? [{ to: '/yonetim/hesaplar', label: 'Müşterilerde ara · ' + term, icon: StorefrontOutlined }] : []),
-    ...(term && menu.some(item => item.to === '/yonetim/destek') ? [{ to: '/yonetim/destek?ara=' + encodeURIComponent(term), label: 'Taleplerde ara · ' + term, icon: SupportAgentOutlined }] : []),
+    ...(term && !matches.some(m => m.to === adminPath('/hesaplar')) ? [{ to: adminPath('/hesaplar'), label: 'Müşterilerde ara · ' + term, icon: StorefrontOutlined }] : []),
+    ...(term && menu.some(item => item.to === adminPath('/destek')) ? [{ to: adminPath('/destek?ara=') + encodeURIComponent(term), label: 'Taleplerde ara · ' + term, icon: SupportAgentOutlined }] : []),
   ];
-  const searchState = (path: string) => path === '/yonetim/hesaplar' && term && !matches.some(m => m.to === path) ? { accountQuery: term } : undefined;
+  const searchState = (path: string) => path === adminPath('/hesaplar') && term && !matches.some(m => m.to === path) ? { accountQuery: term } : undefined;
   return <>
     <Button startIcon={<SearchOutlined />} color="inherit" onClick={() => setOpen(true)} aria-keyshortcuts="Control+k Meta+k">Hızlı ara</Button>
     <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="quick-title">
@@ -128,7 +129,8 @@ export function PlatformLayout() {
             <PanelIdentity context={ROLE_LABEL[role]} />
           </Box>
           <QuickFind menu={menu} />
-          <Button color="inherit" component={RouterLink} to="/">Panele dön</Button>
+          {/* Personel adresinde müşteri paneli yok: dönülecek panel yönetimin kendisi. */}
+          {!isStaffSite() && <Button color="inherit" component={RouterLink} to="/">Panele dön</Button>}
           <Button color="inherit" sx={{ border: 1, borderColor: darkTokens.line2 }} onClick={() => {
             p.setSession(null);
             qc.removeQueries({ queryKey: ['platform'], exact: false });
@@ -152,7 +154,7 @@ export function PlatformLayout() {
         </Stack>
         <Stack component="main" sx={{ p: { xs: 2, md: 3 }, minWidth: 0 }}>
           {active ? <Outlet key={role} /> : (
-            <Alert severity="warning" action={<Button component={RouterLink} to="/yonetim">Özete dön</Button>}>
+            <Alert severity="warning" action={<Button component={RouterLink} to={adminPath()}>Özete dön</Button>}>
               Bu sayfa için yetkiniz yok.
             </Alert>
           )}

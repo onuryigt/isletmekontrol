@@ -10,6 +10,7 @@
 import { Alert, Button, Stack } from '@mui/material';
 import { type ReactNode } from 'react';
 import { Link as RouterLink, Navigate } from 'react-router-dom';
+import { adminPath } from '../../lib/staffSite';
 
 import { Loading } from '../../components/common';
 import { useSession } from '../../lib/session';
@@ -27,7 +28,7 @@ function NoAccount({ children, redirect }: { children: ReactNode; redirect?: boo
   if (me.isPending) return <Loading />;
   // Sorulamadıysa ya da yönetici değilse eski davranış.
   if (!me.data?.isPlatformAdmin) return <>{children}</>;
-  if (redirect) return <Navigate to="/yonetim" replace />;
+  if (redirect) return <Navigate to={adminPath()} replace />;
   return <PlatformOnlyNotice />;
 }
 
@@ -40,7 +41,7 @@ export function PlatformOnlyNotice() {
         yönetmek için yönetim paneline gidin.
       </Alert>
       <Stack direction="row" flexWrap="wrap" gap={1} justifyContent="space-between">
-        <Button variant="contained" component={RouterLink} to="/yonetim">
+        <Button variant="contained" component={RouterLink} to={adminPath()}>
           Yönetim paneline git
         </Button>
         <Button color="inherit" onClick={logout}>

@@ -1,5 +1,5 @@
 import { Alert, Box, Button } from '@mui/material';
-import { lazy, type ReactNode, Suspense } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
@@ -14,6 +14,7 @@ import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
 import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS } from './lib/stock2';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
+import { adminPath, customerSiteUrl, isStaffSite, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
@@ -320,11 +321,131 @@ function NotInView({ children }: { children: ReactNode }) {
 function GuestOnly({ children }: { children: ReactNode }) {
   const { token } = useSession();
   const location = useLocation();
-  if (token) return <Navigate to={location.state?.from === '/yonetim' ? '/yonetim' : '/'} replace />;
+  if (token) return <Navigate to={isStaffSite() ? adminPath() : location.state?.from === adminPath() ? adminPath() : '/'} replace />;
   return <>{children}</>;
 }
 
+/**
+ * Yönetim paneli yolları. Müşteri adresinde `/yonetim`, personel adresinde
+ * `/panel` altında (lib/staffSite). Yetki her iki adreste de aynı kapıdan
+ * (PlatformGate: sunucuda platform rolü + iki adımlı doğrulama) geçer.
+ */
+function adminRoutes(base: string, legacy = false) {
+  return (
+    <Route
+      path={base}
+      element={
+        <RequireAuth>
+          <NotInView>
+            {/* Personel adresi ayarlıysa müşteri adresindeki eski yol oraya gider. */}
+            <AdminElsewhere enabled={legacy}>
+              <PlatformGate>
+                <PlatformLayout />
+              </PlatformGate>
+            </AdminElsewhere>
+          </NotInView>
+        </RequireAuth>
+      }
+    >
+        <Route index element={<PlatformOverviewPage />} />
+        <Route path="hesaplar" element={<PlatformAccountsPage />} />
+        <Route path="hesaplar/:id" element={<PlatformAccountPage />} />
+        <Route path="odemeler" element={<PlatformPaymentsPage />} />
+        <Route path="faturalar" element={<PlatformInvoicesPage />} />
+        <Route path="epostalar" element={<PlatformNoticesPage />} />
+        <Route path="market" element={<PlatformMarketPage />} />
+        <Route path="ayarlar" element={<PlatformSettingsPage />} />
+        <Route path="iletisim" element={<PlatformChannelsPage />} />
+        <Route path="tanilama" element={<PlatformDiagnosticsPage />} />
+        <Route path="kayit" element={<PlatformAuditPage />} />
+        <Route path="destek" element={<PlatformSupportPage />} />
+        <Route path="destek/:id" element={<PlatformSupportTicketPage />} />
+        <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
+        <Route path="yapay-zeka" element={<PlatformAiPage />} />
+        <Route path="ekip" element={<PlatformStaffPage />} />
+        <Route path="guncellemeler" element={<PlatformUpdatesPage />} />
+    </Route>
+  );
+}
+
+/** Testlerde değiştirilir: başka alan adına tam sayfa geçiş. */
+export const siteNavigation = { go: (url: string) => window.location.replace(url) };
+
+/** Müşteri adresinde `/yonetim...` → personel adresinde `/panel...` (ayarlıysa). */
+function AdminElsewhere({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  const location = useLocation();
+  const target = enabled ? staffAdminUrl(location.pathname, location.search, location.hash) : null;
+  useEffect(() => {
+    if (target) siteNavigation.go(target);
+  }, [target]);
+  if (target) return <Loading label="Yönetim paneline yönlendiriliyor" />;
+  return <>{children}</>;
+}
+
+/** Personel adresinde eski `/yonetim...` bağlantıları `/panel...` olur. */
+function LegacyAdminRedirect() {
+  const location = useLocation();
+  const rest = location.pathname.slice(LEGACY_ADMIN_BASE.length);
+  return <Navigate to={STAFF_ADMIN_BASE + (rest.startsWith('/') ? rest : '') + location.search + location.hash} replace />;
+}
+
+/** Personel adresinde müşteri yolları açılmaz: ne olduğu anlatılır, döngü yok. */
+function StaffSiteOnly() {
+  const location = useLocation();
+  const customer = customerSiteUrl(location.pathname + location.search);
+  return (
+    <Box sx={{ p: 3, maxWidth: 520, mx: 'auto', mt: { xs: 2, sm: 8 } }}>
+      <Alert severity="info" sx={{ mb: 2 }}>
+        Bu adres yalnız platform ekibi içindir; yönetim paneli burada açılır. İşletme paneli, kayıt ve satış ekranı müşteri adresindedir.
+      </Alert>
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Button variant="contained" component={Link} to={STAFF_ADMIN_BASE}>
+          Yönetim paneline git
+        </Button>
+        {customer && (
+          <Button component="a" href={customer}>
+            Müşteri adresine git
+          </Button>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+/**
+ * Personel adresi (platform ekibi): yalnız giriş, parola işlemleri, yasal
+ * metinler, görüntüleme aktarımı ve `/panel` altında yönetim paneli.
+ */
+function StaffSiteRoutes() {
+  return (
+    <Routes>
+      <Route path="/giris" element={<GuestOnly><LoginPage /></GuestOnly>} />
+      <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
+      <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
+      <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
+      <Route path="/eposta-degistir" element={<EmailChangeConfirmPage />} />
+      <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
+      <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
+      <Route path="/goruntule" element={<ViewHandoffPage />} />
+      {adminRoutes(STAFF_ADMIN_BASE)}
+      <Route path={LEGACY_ADMIN_BASE + '/*'} element={<LegacyAdminRedirect />} />
+      <Route path="/" element={<Navigate to={STAFF_ADMIN_BASE} replace />} />
+      <Route path="*" element={<StaffSiteOnly />} />
+    </Routes>
+  );
+}
+
 export function AppRoutes() {
+  const { view } = useSession();
+  // Personel adresi: yönetim paneli `/panel`. Görüntüleme sekmesi (destek ekibinin
+  // salt okunur müşteri görünümü) bu adreste de müşteri ekranlarını kullanır.
+  if (isStaffSite() && !view) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <StaffSiteRoutes />
+      </Suspense>
+    );
+  }
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
@@ -468,36 +589,7 @@ export function AppRoutes() {
           <Route path="yardim" element={<HelpPage />} />
           <Route path="*" element={<PanelNotFound />} />
         </Route>
-        <Route
-          path="/yonetim"
-          element={
-            <RequireAuth>
-              <NotInView>
-                <PlatformGate>
-                  <PlatformLayout />
-                </PlatformGate>
-              </NotInView>
-            </RequireAuth>
-          }
-        >
-          <Route index element={<PlatformOverviewPage />} />
-          <Route path="hesaplar" element={<PlatformAccountsPage />} />
-          <Route path="hesaplar/:id" element={<PlatformAccountPage />} />
-          <Route path="odemeler" element={<PlatformPaymentsPage />} />
-          <Route path="faturalar" element={<PlatformInvoicesPage />} />
-          <Route path="epostalar" element={<PlatformNoticesPage />} />
-          <Route path="market" element={<PlatformMarketPage />} />
-          <Route path="ayarlar" element={<PlatformSettingsPage />} />
-          <Route path="iletisim" element={<PlatformChannelsPage />} />
-          <Route path="tanilama" element={<PlatformDiagnosticsPage />} />
-          <Route path="kayit" element={<PlatformAuditPage />} />
-          <Route path="destek" element={<PlatformSupportPage />} />
-          <Route path="destek/:id" element={<PlatformSupportTicketPage />} />
-          <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
-          <Route path="yapay-zeka" element={<PlatformAiPage />} />
-          <Route path="ekip" element={<PlatformStaffPage />} />
-          <Route path="guncellemeler" element={<PlatformUpdatesPage />} />
-        </Route>
+        {adminRoutes(LEGACY_ADMIN_BASE, true)}
         <Route path="/goruntule" element={<ViewHandoffPage />} />
         <Route path="/m" element={<Staff><StaffHome /></Staff>} />
         <Route path="/m/giris-cikis" element={<Staff><MyAttendancePage /></Staff>} />
