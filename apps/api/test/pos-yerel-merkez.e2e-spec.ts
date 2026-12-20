@@ -254,10 +254,10 @@ describe('Yerel merkez: bulut tarafı', () => {
     const note: Body = { clientOpId: randomUUID(), version: added.ticket.version, type: 'SET_NOTE', lineId: tmp, note: 'x', offline: true };
     const r = await relay([cmd(other, note, { sent: { ...note, lineId: added.addedLineIds[0] }, lines: [{ tmp, id: added.addedLineIds[0] }] })]).expect(200);
     expect(r.body.results[0].error.code).toBe('HUB_SIG_INVALID');
-    // Kökensiz işlem ve yalnız çevrimiçi komut aktarılmaz.
+    // Kökensiz işlem ve yalnız çevrimiçi komut ("sonra eşle" kart ödemesi; nakit §24'te geçer) aktarılmaz.
     const bare = await relay([{ kind: 'COMMAND', ticketId: t.id, body: addItem(t) }]).expect(200);
     expect(bare.body.results[0].error.code).toBe('HUB_ORIGIN_REQUIRED');
-    const pay: Body = { clientOpId: randomUUID(), version: t.version, type: 'PAY', amount: 100, offline: true };
+    const pay: Body = { clientOpId: randomUUID(), version: t.version, type: 'PAY', amount: 100, offline: true, matchLater: true };
     const paid = await relay([cmd(t, pay)]).expect(200);
     expect(paid.body.results[0].error).toMatchObject({ status: 422, code: 'HUB_ONLINE_ONLY' });
   });

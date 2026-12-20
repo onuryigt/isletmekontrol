@@ -698,12 +698,11 @@ yazar (internet gelene kadar yalnız kendi kuyruğuyla çalışır).
 `tmp-…` kalem kimlikleri yeniden kullanılır: ana kasa kaydı kendi kuyruğuna
 koyduğunda eşitleyici bugünkü gibi çalışır.
 
-- İzinli komutlar: kuyruğa girebilen komutlar (§2) ve `SEND` (mutfağa gönder).
-  Yalnız çevrimiçi komutlar ve ödeme (`PAY`) bu sürümde ana kasa üzerinden
-  kabul edilmez: `rejected: ONLINE_ONLY`. Ödeme ana kasanın kendi ekranında
-  alınır (§14). Gerekçe: ödeme ana kasaya düşerse çekmece ve kapanış fişi
-  ana kasada çıkar; ikinci kasanın çekmecesi açılmaz. İkinci kasadan ödeme
-  ikinci aşamadır.
+- İzinli komutlar: kuyruğa girebilen komutlar (§2), `SEND` (mutfağa gönder)
+  ve kesintide tutarla alınan nakit ödeme (`PAY`, §24). Yalnız çevrimiçi
+  komutlar ve öteki ödemeler ("sonra eşle" kart, kalem/kişi bölme, onaylı
+  ödeme) ana kasa üzerinden kabul edilmez: `rejected: ONLINE_ONLY` ya da
+  geçersiz istek. Nakitte fiş ve çekmece ödemeyi alan cihazda (§22) çıkar.
 - `OPEN`: geçici numarayı (`Ç-n`) ana kasa verir; istemcinin verdiği numara
   yok sayılır. Böylece iki cihaz aynı `Ç-3`'ü basmaz.
 - Ana kasa kendi kuyruğundaki kayda `origin` ve `relayed: true` yazar. Kuyruk
@@ -964,7 +963,8 @@ sonra ana kasaya gönderir; kayda `relayState: 'sending' | 'relayed'` ve §2'dek
 - **Aynı gönderim iki kez** (yeniden deneme, sayfa yenileme, asıl cihazın kendi
   kuyruğu): ana kasa ilk sonuç kaydından yanıtlar ve yeniden basmaz (içerik izi
   `localPrinted`'ı saymaz); bulut aynı `clientOpId`'yi bir kez uygular.
-- Ödeme (`PAY`) ana kasa üzerinden hiç gitmez (`HUB_ONLINE_ONLY`).
+- Ödeme (`PAY`) ana kasa üzerinden yalnız §24 kuralıyla gider (kesintide,
+  tutarla, nakit); "sonra eşle" kart ve bölmeli ödeme `HUB_ONLINE_ONLY`.
 - **Rapor:** eşitleme raporu (`terminal/sync-reports`) ana kasa için aktarılan
   işlem sayısını cihaz cihaz içerir; panelde "kesintide Kasa 2'den 14 işlem,
   ana kasa üzerinden aktarıldı" görünür.
@@ -1079,7 +1079,7 @@ Her dilim ayrı PR'dır ve kendi denetimleriyle tek başına birleşebilir;
 
 ### 23.14 Yapılmayanlar (bu tasarım)
 
-- İkinci kasadan ve garson uygulamasından ödeme (`PAY`) ana kasa üzerinden.
+- İkinci kasadan nakit dışı ödeme ana kasa üzerinden (nakit §24'te yapıldı).
 - Ana kasanın kendiliğinden devralınması, yedek ana kasa, cihazlar arası
   eşler-arası çakışma çözümü.
 - Başka kasanın USB yazıcısına ana kasa üzerinden basım (ağ yazıcıları ve ana
@@ -1099,3 +1099,137 @@ Her dilim ayrı PR'dır ve kendi denetimleriyle tek başına birleşebilir;
   gibi davranılabilir, ama işlem anahtarı ayrı olduğundan başka cihaz adına
   bulutun kabul edeceği işlem üretilemez.
 
+## 24. İkinci kasadan kesintide nakit ödeme (yerel merkez üzerinden)
+
+Ürün kararı: kesintide ikinci kasa da nakit alabilir; kasiyer hiçbir durumda
+ödeme alamaz hâlde kalmaz.
+
+### 24.1 Akış (ikinci kasa, ana kasa yolunda)
+
+1. Kasiyer nakit tutarı girer. Ödeme kuyruğa POS-10b biçimiyle hazırlanır
+   (`mode: AMOUNT`, `amount`, `tendered`, `expectedRemaining`).
+2. **Para alınmadan önce (1. aşama: ayırma)** ana kasadan kısa süreli ödeme
+   ayırması istenir: ödemeyle aynı içerik, ayrı `opId` ve `reserve: true`
+   (`/v1/komut`, en çok `payCheckMs` = 2,5 sn). Ana kasa yalnız denetler:
+   adisyon kapanmış, hesap ödenmiş, kalan değişmiş ya da tutar kalandan
+   fazlaysa `PAY_STALE` / `TICKET_CLOSED` (para alınmaz). Aynı adisyonda
+   başka kasanın ödeme ayırması varsa `PAY_BUSY` döner; bu **engel değil
+   bilgidir**: "Başka kasada (ad) ödeme alınıyor olabilir. Önce oraya sorun."
+   ve "Yine de al" düğmesi (ödeme kuyruğa ve ana kasaya gider; çift tahsilat
+   olursa bulut kasa farkına yazar). Adisyonu yalnız açık tutmak (kiralama)
+   ayırma sayılmaz. Kabulde ana kasa yalnız bellekte ayırma tutar
+   (`payReserveMs` = 75 sn); **ödeme oluşmaz, kuyruğa yazılmaz**. Kesin kayıt
+   gelmezse ayırma kendiliğinden düşer. Aynı cihaz art arda yeniden ayırırsa
+   toplam süre ilk ayırmadan en çok `payReserveMaxMs` (3 dk); sonra ayırma
+   tutulmaz. Ana kasa ürün fiyatını
+   ya da ödeneni bilmiyorsa karar buluta kalır.
+3. Ayırma verildiyse ya da yanıt yoksa fiş ve çekmece §22 ile ödemeyi alan
+   cihazda çıkar ve ödeme cihaz kuyruğuna yazılır. Yanıt yoksa ekranda
+   "ana kasaya ulaşılamadı, ödeme bu cihazda bekliyor" yazar; kayıt sonra ana
+   kasaya ya da internet gelince buluta gider.
+4. **Kesin kayıt (2. aşama).** Para alındıktan sonra kuyruktaki kayıt fiş
+   sonucuyla (`localPrinted`; boş liste "bu cihaz basamadı") ana kasaya
+   gönderilir; işaret ayrı mesaj değildir, kaydın kendisindedir. Ulaşmazsa
+   cihaz kuyruğu aynı `opId` ile yeniden dener; yol kaybolsa da cihazdaki
+   kopya asıl kayıttır (bulut `clientOpId` ile tek sayar). Ana kasa kesin
+   kaydı **reddetmez** (para alınmıştır; karar bulutta, 24.2) ve yalnız o
+   kasanın kendi ayırmasını bırakır (başkasınınki süresine kadar uyarı olarak
+   kalır). Cihaz kendi bastıysa işaret ana kasadaki kayda yazılır. **Cihazın
+   yazıcısı yoksa** ana kasa kapanış fişini mutfak fişi yoluyla basar: niyet
+   basımdan önce kalıcı yazılır, yarıda kalırsa yeniden basılmaz; çekmece ana
+   kasada açılmaz. Basamazsa görünür uyarı; fişi internet gelince sunucu
+   basar. Basım sürerken cihaz kaydını işaretsiz göndermez. Fiş sonucu ya da
+   ana kasanın kararı belli olmadan ödeme buluta gitmez; işaretsiz gelen
+   kayıt (eski sürüm) en çok `payMarkWaitMs` (60 sn) bekler, sonra buluta
+   gider ve ana kasada "fiş belirsiz" uyarısı çıkar.
+5. Ana kasa yayına ödeneni ekler (`HubTicket.paid`, `paidOps`); öteki
+   cihazlar kalanı buradan hesaplar, gönderen kendi ödemesini iki kez saymaz.
+6. İnternet gelince ana kasa ödemeyi asıl cihaz ve personel adına gönderir.
+   Tutar, alınan nakit, yöntem ve görülen kalan imzalıdır (`origin.sig`).
+   Bulut nakit olduğunu, ödeme yetkisini (`POS_TAKE_PAYMENT`, terminal rolü)
+   ve personel kanıtını yeniden denetler. Ödeme satırı alan personele
+   (`takenByMembershipId`) yazılır; kasa şube ve iş günü başınadır (POS-8),
+   nakit günün açık kasasına ve X raporunda alan personele düşer. Aynı ödeme
+   iki yoldan gelirse (`clientOpId`) bir kez uygulanır.
+
+Kesintide kart, yemek kartı, cari ve öteki yöntemlerin düğmeleri kapalıdır;
+altında "Çevrimdışı: yalnız nakit alınır" yazar, düğmenin erişilebilir
+açıklaması nedenini söyler (§14 kuralı).
+
+### 24.2 Bulutta çakışma ve fazla tahsilat (para kaybolmaz)
+
+Ana kasa ile bulut arasında yarış kalırsa (ör. öteki ödeme buluta önce
+ulaştı) bulut ödemeleri sırayla uygular; ana kasadan gelen nakit reddedilmez:
+
+| Durum | Sonuç |
+| --- | --- |
+| Kalan değişti, alınan ≤ yeni kalan | Ödeme güncel kalanla işlenir; ana kasada bilgi: "hesap değişmişti, şu tutarla işlendi; para üstü şu" (`rebased`, `pos.hub_pay_rebased`). |
+| Alınan > yeni kalan > 0 | Kalan kadarı işlenir, fazlası kasa farkı (`OVERPAID`). |
+| Kalan 0, adisyon kapandı | Tamamı kasa farkı (`OVERPAID` / `TICKET_CLOSED`). |
+| İş günü kapandı | Tamamı kasa farkı (`DAY_CLOSED`). |
+| Personel ya da cihaz ödeme alamaz | Tamamı kasa farkı (`UNAUTHORIZED`). |
+| Günün kasa oturumu yok (POS-8) | Tamamı kasa farkı (`DRAWER_REQUIRED`); "kasaya işlenmeli". |
+| Kaldırılan kasa, iptalden önce alınmış | İşlenir, `pos.hub_relay_flagged` ile işaretlenir (§23.6). |
+| Kaldırılan kasa, iptalden sonra | Reddedilir (`HUB_TERMINAL_REVOKED`); `pos.hub_relay_rejected` denetim kaydında tutar, alınan ve bahşişle görünür. |
+| İmza geçerli, personel kalıcı reddedildi (`HUB_STAFF_NOT_ALLOWED`) | Ödeme işlenmez; tutarın tamamı kasa farkı (`UNAUTHORIZED`), kesin sonuç. İmza geçersizse yazılmaz (sahte kayıtla fark şişirilemez). |
+| Öteki kalıcı sunucu reddi (nakit) | Tamamı kasa farkı (`REJECTED`), kesin sonuç. Geçici hatalar (oturum, bulunamadı, sürüm, bekleyen kart, 5xx) yeniden denenir. |
+| Kasiyer çakışmayı cihazda zaten çözdü | Güvenilir bağ: aynı anahtarla cihazın yazdığı kasa farkı ya da "kalanı işle, fazlasını iade et"in türetilmiş anahtarlı ödemesi. Ana kasa kopyası işlenmez, fark yazılmaz. Bağ yoksa fark yazılır; aynı adisyonda aynı personelin başka ödemesi varsa notu "olası mükerrer: şu ödemeyle karşılaştırın" der. |
+
+**Para değişmezi.** Alınan nakdin her kuruşu ya adisyon ödemesi, ya bahşiş,
+ya para üstü, ya kasa farkıdır; toplam alınana eşittir. Kısmi işlemede
+adisyona kalan kadarı, bahşiş olduğu gibi işlenir; ödeme satırının
+`tendered` değeri farka giden kadar azaltılır, böylece verilen para üstü
+aynı kalır. Hiçbir şey işlenemezse bahşiş dahil kasada kalan nakdin tamamı
+(`amount + tip`) farka yazılır; verilen para üstü notta ve denetim kaydında
+(`tendered`, `change`) durur. Aynı ödeme öteki yoldan işlenmişse
+(`duplicate`) yeni fark yazılmaz, sonuç kayıtlı ödeme ve farktan verilir.
+Kısmi işlenip farkı yazılamadan kesilen kayıt, tekrar geldiğinde eksik farkı
+yazar. Eşzamanlı yazım çözülemezse o kayıt görünür hata (`POS_HUB_PAY_RACE`,
+yeniden denenir) olur, paketin geri kalanı durmaz.
+
+Kasa farkı `pos_cash_diffs` satırıdır: `KEPT`, asıl cihaz ve personel; notta
+"iade/kontrol gerekli" (yetkide "yetki kontrolü gerekli") ve personel adı
+yazar. Panelde Kasa farkı raporunda nedeniyle ("Ödeme alma yetkisi yok")
+ve gün sonu kasa raporunda görünür; denetim kaydı `pos.hub_pay_held`. Ana
+kasada uyarı gösterilir. Aynı ödeme sonra cihazın kendi kuyruğundan gelirse
+yeniden işlenmez. Ana kasa bir ödemeyi sonradan reddederse kayıt silinmez:
+cihaz kuyruğunda kalır ve internet gelince aynı kurala girer.
+
+Yönetici kararı (ürün sahibi aksini derse değişir): değişmiş ama yeten kalanla
+işleme ve yetkisiz nakdin kasa farkına düşmesi bu şekilde kalır.
+
+**Ana kasada "at/sil" yok; kayıt takılı kalmaz.** Ana kasaya gelmiş nakit
+ödeme kullanıcı eliyle atılamaz. Bulutun kalıcı reddinde (para izi kasa
+farkında ya da denetim kaydında) kayıt kuyruktan "yöneticide" olarak düşer:
+sonuç günlüğünde görünür kalır, adisyonun sonraki işlemleri beklemez. Geçici
+hatalar yeniden denenir. Aynı ödemenin iki yoldan yarışı (`POS_HUB_PAY_RACE`)
+en çok `PAY_RACE_MAX_ATTEMPTS` (5) kez kendiliğinden denenir; sonra görünür
+çakışma olur (yalnız "yeniden dene"; "silinemez; asıl cihazda ya da yönetici
+çözecek"). Ana
+kasa bir ödemeyi sonradan reddederse kasiyere görünür uyarı çıkar ("parayı
+yeniden tahsil etmeyin") ve kayıt cihaz kuyruğunda kalır.
+
+**Mali belge.** Kasa farkına alınan tutar için mali belge (fiş/e-belge)
+kesilmez; bilinçli: yönetici farkı çözerken (iade ya da kasaya işleme) karar
+verir. Adisyona işlenen kısım bugünkü akışla belgelenir.
+
+**İmza dışı alanlar.** `origin.sig` zarf alanlarını kapsamaz:
+`clientOpId`, `version`, `offline`, `clientAt`, `localPrinted`, `tempNumber`.
+`localPrinted` cihazın (ya da ana kasanın) bastığı fiş/çekmece işaretleridir;
+yalnız sunucunun aynı fişi yeniden basıp basmayacağını belirler, tutara
+dokunmaz. Değiştirilirse en kötü sonuç fazladan ya da eksik fiş olur.
+`clientAt` cihazın işlem saatidir; iş günü ataması ve raporda sıralama için
+kullanılır, sunucu saatle sınırlar (`clientTime`). Tutar, alınan, bahşiş,
+yöntem ve görülen kalan imzalıdır.
+
+### 24.3 Yapılmayanlar
+
+- Kesintide kart, yemek kartı, cari, e-belge: değişmedi. e-belge için yeni akış
+  yok; sunucu ödeme işlendiğinde bugünkü akışı çalıştırır.
+- İade, ödeme silme, indirim kesintide kapalı kalır.
+- Ana kasa yanıt vermeden kapanırsa (yanıt yolda kaldı) ödeme hem ana kasada
+  hem cihazda olabilir: bulut bir kez uygular.
+- Ödeme ayırması yalnız ana kasanın belleğindedir; ana kasa yeniden başlarsa
+  ayırmalar düşer (ödeme oluşmadığı için para kaybı yok).
+- Ana kasa kendi ayırmasını yeniden başlayınca unutur; uyarı o an görünmez
+  (ödeme yine alınır, çift tahsilat bulutta kasa farkı olur).

@@ -52,6 +52,8 @@ export interface PayConfirm {
   mode: PayMode;
   tendered?: number;
   tip: number;
+  /** §24: "Başka kasada ödeme alınıyor olabilir" uyarısına rağmen kasiyer ödemeyi alır. */
+  force?: boolean;
 }
 
 export function PaymentDialog({
@@ -103,15 +105,16 @@ export function PaymentDialog({
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
-  async function submit(e?: FormEvent) {
+  async function submit(e?: FormEvent, force = false) {
     e?.preventDefault();
     if (!canPay || !s || submitLock.current) return;
     submitLock.current = true;
     setSubmitting(true);
     setError(null);
     try {
-      if (partial) await onConfirm({ amount: partial.amount, mode: 'AMOUNT', tendered: partial.amount, tip: 0 });
-      else await onConfirm({ amount: s.amount, mode: s.mode, tip, ...(cash ? { tendered: tendered ?? need } : {}) });
+      const f = force ? { force: true } : {};
+      if (partial) await onConfirm({ amount: partial.amount, mode: 'AMOUNT', tendered: partial.amount, tip: 0, ...f });
+      else await onConfirm({ amount: s.amount, mode: s.mode, tip, ...(cash ? { tendered: tendered ?? need } : {}), ...f });
     } catch (err) {
       setError(err);
     } finally {
@@ -246,7 +249,20 @@ export function PaymentDialog({
               </Alert>
             )}
 
-            {!!error && (
+            {!!error && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
+              // §24: bilgi, engel değil: kasiyer önce öteki kasaya sorar, gerekirse yine de alır.
+              <Alert
+                severity="warning"
+                sx={{ mt: 2 }}
+                action={
+                  <Button color="inherit" size="small" disabled={!canPay} onClick={() => void submit(undefined, true)}>
+                    Yine de al
+                  </Button>
+                }
+              >
+                {payErrorText(error)}
+              </Alert>
+            ) : !!error && (
               <Alert severity="error" sx={{ mt: 2 }}>
                 {payErrorText(error)}
               </Alert>

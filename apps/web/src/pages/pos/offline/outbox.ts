@@ -92,6 +92,11 @@ export interface OutboxEntry {
   /** Ana kasada: aktarılan gönderimin fiş niyeti ve sonucu. */
   hubPrint?: HubPrintIntent;
   /**
+   * §24 ana kasa: işaretsiz kabul edilen ödemenin fiş sonucunu bekleme başlangıcı
+   * (bu sürece buluta gitmez; `PAY_MARK_WAIT_MS` dolunca bekleme biter, fişi sunucu basar).
+   */
+  awaitMarks?: number;
+  /**
    * İkinci kasada: kayıt ana kasaya iletilmez, yalnız kendi kuyruğundan
    * buluta gider. Ana kasaya gitmiş olabilecek kayıt sonradan başka adisyona
    * taşındıysa (imza ve içerik izi artık tutmaz) ya da ana kasa gövdeyi kabul

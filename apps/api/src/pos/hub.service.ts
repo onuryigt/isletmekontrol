@@ -46,6 +46,26 @@ export const RELAYABLE_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>
   'SEND',
 ]);
 
+/**
+ * Ana kasa üzerinden aktarılabilen ödeme (§24): yalnız kesintide (`offline`)
+ * kuyruğa yazılmış, tutarla alınmış nakit. Yöntem ve kip denetimini `pay()`
+ * kuyruk kuralıyla yapar (`POS_OFFLINE_PAYMENT_KIND`, `POS_OFFLINE_PAYMENT_MODE`);
+ * "sonra eşle" kart, kalem/kişi bölme ve onaylı ödeme ana kasadan geçmez.
+ */
+/** §24: reddedilen ödemenin tutarı denetim kaydında görünür (para alınmış olabilir). */
+function payMeta(body: unknown): Record<string, unknown> {
+  const b = body as { type?: string; amount?: unknown; tendered?: unknown; tip?: unknown; paymentMethodId?: unknown } | null;
+  if (b?.type !== 'PAY') return {};
+  return { pay: { amount: b.amount ?? null, tendered: b.tendered ?? null, tip: b.tip ?? null, paymentMethodId: b.paymentMethodId ?? null } };
+}
+
+export function relayablePay(body: unknown): boolean {
+  const b = body as { type?: string; offline?: unknown; matchLater?: unknown; lines?: unknown[]; splitLabel?: unknown; approval?: unknown; mode?: unknown } | null;
+  if (!b || b.type !== 'PAY' || b.offline !== true || b.matchLater || b.approval || b.splitLabel !== undefined) return false;
+  if (Array.isArray(b.lines) && b.lines.length) return false;
+  return b.mode === undefined || b.mode === 'AMOUNT' || b.mode === 'FULL';
+}
+
 /** Kasa uygulamasının köprü platform adı ("windows kasa"). */
 const isWindowsTill = (platform: string | null | undefined) => !!platform && /^windows\b/i.test(platform.trim());
 
@@ -224,7 +244,7 @@ export class PosHubService {
   ) {
     const o = op.origin;
     if (!o) return opError(400, 'HUB_ORIGIN_REQUIRED', 'Aktarılan işlemde köken (origin) gerekli.');
-    if (op.kind === 'COMMAND' && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type)) {
+    if (op.kind === 'COMMAND' && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type) && !relayablePay(op.body)) {
       return opError(422, 'HUB_ONLINE_ONLY', 'Bu işlem ana kasa üzerinden aktarılamaz; internet gelince cihazın kendisinden gönderilmeli.');
     }
     const ticketId = op.kind === 'OPEN' ? (op.body as { id?: string }).id : op.ticketId;
@@ -280,7 +300,7 @@ export class PosHubService {
             action: 'pos.hub_relay_rejected',
             entityType: 'PosTerminal',
             entityId: term.id,
-            meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, reason: 'terminal_revoked', signal: after, revokedAt: term.revokedAt.toISOString(), hubAt: hubAt === null ? null : new Date(hubAt).toISOString(), hubEpoch: o.hubEpoch ?? null },
+            meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, reason: 'terminal_revoked', signal: after, revokedAt: term.revokedAt.toISOString(), hubAt: hubAt === null ? null : new Date(hubAt).toISOString(), hubEpoch: o.hubEpoch ?? null, ...payMeta(op.body) },
           });
           return opError(403, 'HUB_TERMINAL_REVOKED', 'İşlemi yapan cihazın erişimi işlemden önce kaldırılmış; işlem kabul edilmedi.');
         }
@@ -289,12 +309,24 @@ export class PosHubService {
       const key = o.membershipId.toLowerCase();
       if (!staff.has(key)) staff.set(key, this.staffFor(hub, o.membershipId));
       const who = await staff.get(key)!;
-      if (!who) return opError(403, 'HUB_STAFF_NOT_ALLOWED', 'İşlemi yapan personel etkin değil ya da bu şubede satış yetkisi yok.');
+      // §24: imza geçerli (işlem gerçekten o cihazdan) ama kalıcı ret: alınmış nakit ödemesi kasa farkına
+      // yazılsın diye ret, cihaz ve personel bilgisiyle döner. İmza geçersizse buraya gelinmez.
+      const refuse = (message: string) => {
+        const r = opError(403, 'HUB_STAFF_NOT_ALLOWED', message);
+        if (!relayablePay(op.body)) return r;
+        const ctx = {
+          accountId: hub.accountId, businessId: hub.businessId, branchId: hub.branchId, branchName: hub.branchName, businessName: hub.businessName,
+          timezone: hub.timezone, currency: hub.currency, terminalId: term.id, terminalName: term.name, pairedAt: term.pairedAt,
+          membershipId: o.membershipId, userId: who?.userId ?? '', staffName: who?.staffName ?? o.staffName ?? 'bilinmiyor', access: who?.access,
+        } as unknown as StaffCtx;
+        return { ...r, hold: { ctx, reason: 'UNAUTHORIZED' as const } };
+      };
+      if (!who) return refuse('İşlemi yapan personel etkin değil ya da bu şubede satış yetkisi yok.');
       // Personel kanıtı: bu cihazda, işlemden önceki 7 gün içinde, oturum geçerlilik eşiğinden
       // ve eşlemeden sonra çevrimiçi PIN ile giriş.
       const login = await tx.posStaffLogin.findUnique({ where: { terminalId_membershipId: { terminalId: term.id, membershipId: who.membershipId } }, select: { lastAt: true, recent: true } });
       if (!login || !staffProven([...login.recent, login.lastAt], opAt, [term.staffSessionsValidAfter, term.pairedAt], CLIENT_CLOCK_SKEW_MS)) {
-        return opError(403, 'HUB_STAFF_NOT_ALLOWED', 'İşlemi yapan personelin bu cihazda işlemden önce PIN ile giriş kaydı yok.');
+        return refuse('İşlemi yapan personelin bu cihazda işlemden önce PIN ile giriş kaydı yok.');
       }
 
       const old = hit.epoch !== keys.epoch;

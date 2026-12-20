@@ -93,7 +93,7 @@ export interface PaymentDeps {
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
   view?: Ticket | null;
   /** PAY gönderimi (kuyruk ya da doğrudan; yanıt kaybında anahtarla sorgu). Verilmezse `run`. */
-  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
 }
 
 /** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
@@ -219,7 +219,7 @@ export function usePayments(d: PaymentDeps) {
 
   /** PAY: kuyruktan; onay gerekirse yerinde onay. Hata fırlatır (pencere gösterir). */
   const pay = useCallback(
-    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }): Promise<Ticket | null> => {
+    async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false): Promise<Ticket | null> => {
       const dd = ref.current;
       const viaQueue = !!dd.queue?.active && !!dd.runPay;
       // Bir bağlantı değişikliği, haricen tahsil edilmiş bir kartı yeniden cihaza göndermemeli.
@@ -258,7 +258,7 @@ export function usePayments(d: PaymentDeps) {
       setPaying(true);
       try {
         if (viaQueue) {
-          const r = await dd.runPay!(queuedCmd as Extract<TicketCommand, { type: 'PAY' }>, { queue: true, label });
+          const r = await dd.runPay!(queuedCmd as Extract<TicketCommand, { type: 'PAY' }>, { queue: true, label, force });
           setStep(null);
           setSpecial(null);
           if (!r.queued) {
@@ -418,7 +418,7 @@ export function usePayments(d: PaymentDeps) {
       if (!step) return;
       await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}),
         ...(step.matchLater ? { matchLater: true } : isExternalCard(step.method) ? { externalCardConfirmed: true } : {}),
-      });
+      }, undefined, !!r.force);
     },
     [step, pay],
   );

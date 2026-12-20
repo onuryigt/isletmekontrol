@@ -19,6 +19,14 @@ export const HUB_MAX_V = 1;
 export const HUB_LIMITS = {
   longPollMs: 20_000,
   commandTimeoutMs: 5_000,
+  /** §24: ödeme öncesi ana kasa denetimi; dolarsa kasiyer bekletilmez, ödeme cihaz kuyruğunda kalır. */
+  payCheckMs: 2_500,
+  /** §24: ana kasa, kabul ettiği ödemenin fiş işaretini en çok bu kadar bekler. */
+  payMarkWaitMs: 60_000,
+  /** §24: ödeme öncesi ayırma; kesin kayıt gelmezse bu süre sonunda kendiliğinden düşer. */
+  payReserveMs: 75_000,
+  /** §24: aynı cihazın aynı adisyondaki art arda ayırmalarının toplam tavanı. */
+  payReserveMaxMs: 180_000,
   /** Yeniden deneme aralıkları: 1, 2, 4, 8, 15, 15 … sn. */
   retryMs: [1_000, 2_000, 4_000, 8_000, 15_000],
   greenMs: 25_000,
@@ -55,7 +63,7 @@ export type HubErrorCode = keyof typeof HUB_ERRORS;
 
 /** `rejected` gerekçeleri (200 yanıtın içinde). */
 export type HubRejectCode =
-  /** Ödeme ve yalnız çevrimiçi komutlar bu sürümde ana kasadan geçmez. */
+  /** Yalnız çevrimiçi komutlar ana kasadan geçmez (nakit dışı ödeme dahil; nakit §24'te geçer). */
   | 'ONLINE_ONLY'
   /** Dolu masaya açılış: `tableTicketId` döner. */
   | 'TABLE_BUSY'
@@ -68,13 +76,31 @@ export type HubRejectCode =
   /** Kiralama başka cihazda (yalnız `/v1/kilit`). */
   | 'TICKET_LOCKED'
   /** Aynı `opId` başka içerikle geldi. */
-  | 'OP_ID_MISMATCH';
+  | 'OP_ID_MISMATCH'
+  /** §24: nakit ödeme ana kasanın bildiği kalanla tutmuyor (kalan değişmiş ya da tutar kalandan fazla); `ticket` güncel hali taşır. */
+  | 'PAY_STALE'
+  /** §24: aynı adisyonda başka kasada ödeme alınıyor (ayırma süresi içinde). */
+  | 'PAY_BUSY';
 
 /** Ret yeniden denemeyle düzelebilir mi (ilk sonuç olarak saklanmaz). */
 export const TRANSIENT_REJECTS = new Set<HubRejectCode>(['QUEUE_FULL', 'OP_ID_MISMATCH']);
 
-/** Ana kasaya iletilebilen komutlar: kuyruğa alınabilenler (§2) ve mutfağa gönder. */
-export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND']);
+/**
+ * Ana kasaya iletilebilen komutlar: kuyruğa alınabilenler (§2), mutfağa gönder
+ * ve kesintide tutarla alınan nakit ödeme (§24; yalnız `relayablePay`).
+ */
+export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND', 'PAY']);
+
+/**
+ * Ana kasadan geçebilen ödeme (§24): tutarla (AMOUNT/FULL), "sonra eşle"
+ * olmayan, kalem/kişi bölmesiz, onaysız. Nakit olduğu buluttaki kuyruk
+ * kuralıyla denetlenir (`POS_OFFLINE_PAYMENT_KIND`); kart ekranda kapalıdır.
+ */
+export function relayablePay(cmd: Partial<Record<string, unknown>> | null | undefined): boolean {
+  if (!cmd || cmd.type !== 'PAY' || cmd.matchLater || cmd.approval || cmd.splitLabel !== undefined) return false;
+  if (Array.isArray(cmd.lines) && cmd.lines.length) return false;
+  return cmd.mode === undefined || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL';
+}
 
 // ---------------------------------------------------------------- tipler
 
@@ -194,6 +220,10 @@ export interface HubTicket {
   version: number;
   lines: HubLine[];
   total: number;
+  /** §24: ödenen (sunucu + bekleyen + ana kasa kuyruğundaki ödemeler). Eski ana kasa yollamaz. */
+  paid?: number;
+  /** `paid` içindeki kuyruk ödemeleri (`opId` → tutar): cihaz kendi ödemesini iki kez saymasın. */
+  paidOps?: Record<string, number>;
   lockedBy: HubLease | null;
 }
 
@@ -319,10 +349,13 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
+  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve'],
 };
 
 /** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
 const KITCHEN_MARK = /^[0-9a-fA-F-]{36}:KITCHEN:\d{1,9}$/;
+/** Ödeme işareti: fiş (`<yazıcı>:RECEIPT`) ve çekmece (`DRAWER`), §22. */
+const PAY_MARK = /^(?:[0-9a-fA-F-]{36}:RECEIPT|DRAWER)$/;
 const MAX_MARKS = 40;
 
 function command(v: unknown, where: string): TicketCommand {
@@ -332,6 +365,18 @@ function command(v: unknown, where: string): TicketCommand {
   // `ONLINE_ONLY` ile yanıtlar (istemci kayıt düşürmesin diye ayrı gerekçe).
   if (!fields) return { type: v.type } as TicketCommand;
   const o = obj(v, where, ['type', ...fields]);
+  if (v.type === 'PAY') {
+    str(o, 'paymentMethodId', where, false);
+    for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
+    optType(o, 'mode', where, ['string']);
+    optType(o, 'reserve', where, ['boolean']);
+    if (typeof o.amount !== 'number' || !(o.amount > 0) || !relayablePay(o)) throw new Bad('HUB_BAD_REQUEST', `${where}: yalnız tutarla nakit ödeme`);
+    const marks = o.localPrinted;
+    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !PAY_MARK.test(m)))) {
+      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş/çekmece işareti listesi bekleniyor`);
+    }
+    return o as unknown as TicketCommand;
+  }
   for (const k of ['lineId', 'menuItemId', 'barcode']) if (fields.includes(k)) str(o, k, where, k !== 'lineId');
   for (const k of ['quantity', 'measuredKg', 'unitPrice', 'guestCount']) optType(o, k, where, ['number'], k === 'guestCount');
   for (const k of ['note', 'customer', 'ticketNote', 'customerName']) optType(o, k, where, ['string'], true);

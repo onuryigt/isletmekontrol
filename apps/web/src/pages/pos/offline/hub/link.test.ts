@@ -6,12 +6,12 @@ import { memoryDb } from '../idb';
 import { type PrintKit, saveKit } from '../localPrint';
 import type { TillJob, TillResult } from '../tillPrint';
 import { type NewOutboxEntry, Outbox, type OutboxEntry } from '../outbox';
-import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncTransport } from '../sync';
+import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, PAY_RACE_MAX_ATTEMPTS, SyncEngine, type SyncTransport } from '../sync';
 import { fromHubTicket } from './adapt';
 import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
 import { type HubAssignment, HubLink, type HubLinkDeps, relayable } from './link';
-import type { CommandRequest, HubTicket } from './protocol';
+import { type CommandRequest, HUB_LIMITS, type HubTicket } from './protocol';
 import { answerState, idbRelayLog, type HubStateRecord } from './server';
 import { memStore, uuid } from './testkit';
 
@@ -509,16 +509,35 @@ describe('yerel merkez bağlantısı', () => {
     expect(client.outbox.byOp(later.opId)?.relay).toBeUndefined();
   });
 
-  it('ödeme ana kasaya gitmez; ana kasa yolunda ödemeden önceki kayıtlar beklerken ödeme de bekler', async () => {
+  it('§24: tutarla nakit ödeme ana kasaya gider ve yayında ödenen görünür; "sonra eşle" kart, kalem bölme gitmez', async () => {
     const { hub, client, clock } = await pair();
-    const pay = entry({ ticketId: 'p1', cmd: { type: 'PAY', paymentMethodId: 'nakit', amount: 100 } });
-    expect(relayable(pay)).toBe(false);
+    const pay = entry({ ticketId: 'p1', cmd: { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 200, expectedRemaining: 300 } as never });
+    expect(relayable(pay)).toBe(true);
+    expect(relayable(entry({ ticketId: 'p1', cmd: { type: 'PAY', paymentMethodId: 'kart', amount: 100, mode: 'AMOUNT', matchLater: true } as never }))).toBe(false);
+    expect(relayable(entry({ ticketId: 'p1', cmd: { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'ITEMS', lines: [{ lineId: 'L1', quantity: 1 }] } as never }))).toBe(false);
     await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'p1', open: { id: 'p1' } }));
+    // Menüsüz ana kasa ürünün fiyatını bilmez: kalan bilinmez, karar buluta kalır.
+    await client.engine.enqueue(entry({ ticketId: 'p1', cmd: { type: 'ADD_ITEM', menuItemId: 'kebap', quantity: 1 } }));
     const p = await client.engine.enqueue(pay);
     feed(client, hub, clock);
     await client.link.slow();
-    expect(client.outbox.byOp(p.opId)?.relay).toBeUndefined();
-    expect(hub.outbox.entries()).toHaveLength(1);
+    expect(client.outbox.byOp(p.opId)?.relay?.relayState).toBe('relayed');
+    expect(hub.outbox.entries().map((e) => e.cmd?.type ?? e.kind)).toEqual(['OPEN', 'ADD_ITEM', 'PAY']);
+    await hub.link.fast();
+    const rec = JSON.parse(hub.store.getItem(HUB_KEYS.state)!) as HubStateRecord;
+    const seen = rec.tickets.find((t: HubTicket) => t.id === 'p1')!;
+    expect(seen).toMatchObject({ paid: 100, paidOps: { [p.opId]: 100 } });
+    // Başka cihaz bu ödemeyi yayından görür; gönderen kendi kuyruğundan sayar (iki kez değil).
+    expect(fromHubTicket(seen).paidTotal).toBe(100);
+    expect(fromHubTicket(seen, new Set([p.opId])).paidTotal).toBe(0);
+  });
+
+  it('§24: ödenen yayındaysa ikinci kasa kalanı ondan hesaplar (aynı adisyona iki kasa)', () => {
+    const h: HubTicket = { id: 't8', tableId: null, label: 'Paket', version: 2, total: 300, paid: 200, paidOps: { a: 200 }, lockedBy: null, lines: [{ id: 'L1', name: 'Kebap', quantity: 1, note: null, total: 300 }] };
+    expect(fromHubTicket(h)).toMatchObject({ paidTotal: 200, remaining: 100 });
+    expect(fromHubTicket({ ...h, paid: 400, paidOps: { a: 200, b: 200 } })).toMatchObject({ remaining: 0 });
+    // Eski ana kasa `paid` yollamaz: ödenen bilinmez, kalan alanı yazılmaz.
+    expect(fromHubTicket({ ...h, paid: undefined, paidOps: undefined }).remaining).toBeUndefined();
   });
 
   it('ana kasa: kendi adisyonları ve aktarılan işlemler yayına girer, cihaz ve bekleyen sayılır', async () => {
@@ -727,6 +746,13 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
     const { relayedConflict } = await import('../sync');
     expect(relayedConflict({ options: ['takeover', 'to_new_ticket', 'discard'], message: 'Adisyon kilitli.' })).toMatchObject({ options: ['discard'], message: 'Adisyon kilitli. Asıl cihazda çözülecek.', atOrigin: true });
     expect(relayedConflict({ options: ['add_to_table_ticket'], message: 'Masa dolu.' }).options).toEqual(['discard']);
+    // §24: aktarılmış ödeme (para alınmış) hiçbir hatada atılamaz: yalnız yeniden dene, asıl cihazda/yöneticide çözülür.
+    const { relayedPayConflict } = await import('../sync');
+    for (const options of [['discard'], ['retry', 'discard'], ['takeover', 'discard']] as const) {
+      const c = relayedPayConflict({ options: [...options], message: 'Personel etkin değil.' });
+      expect(c.options).toEqual(['retry']);
+      expect(c.message).toMatch(/silinemez; asıl cihazda ya da yönetici çözecek/);
+    }
     expect(relayedConflict({ options: ['retry', 'discard'], message: 'x' })).toEqual({ options: ['retry', 'discard'], message: 'x' });
 
     const clock = { t: Date.now() };
@@ -771,7 +797,35 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
     const e = entry({ ticketId: 'c1', cmd: { type: 'SEND', holdCourses: false, localPrinted: ['p1:KITCHEN:1000'] } });
     expect(relayable(e)).toBe(true);
     expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'SEND', holdCourses: false } }))).toBe(true);
-    expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 100 } as never }))).toBe(false);
+    expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 100, matchLater: true } as never }))).toBe(false);
+  });
+
+  it('§24: aktarılmış ödemenin kalıcı reddi kaydı takılı bırakmaz (yöneticide, kuyruktan çıkar); yarış sınırlı denenir', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    const payCmd = { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 100, expectedRemaining: 100, offline: true } as never;
+    const P1 = '77777777-7777-4777-8777-777777777771';
+    const P2 = '77777777-7777-4777-8777-777777777772';
+    for (const id of [P1, P2]) cloud.tickets.set(id, { id, number: 1, version: 1, status: 'OPEN', lines: [] } as unknown as Ticket);
+    const paid = await hub.engine.enqueue({ ...entry({ ticketId: P1, cmd: payCmd }), origin: { ...ORIGIN }, relayed: true });
+    cloud.st.hubError = { status: 403, code: 'HUB_TERMINAL_REVOKED' };
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    expect(hub.outbox.byOp(paid.opId)).toBeUndefined();
+    // Geçici yarış: sınırlı yeniden deneme, sonra görünür çakışma (yalnız "yeniden dene").
+    const race = await hub.engine.enqueue({ ...entry({ ticketId: P2, cmd: payCmd }), origin: { ...ORIGIN }, relayed: true });
+    cloud.st.hubError = { status: 503, code: 'POS_HUB_PAY_RACE' };
+    await hub.engine.drain();
+    expect(hub.outbox.byOp(race.opId)!).toMatchObject({ state: 'queued', attempts: 1 });
+    // Sınıra gelmiş deneme: bir kez daha yarış → görünür çakışma.
+    await hub.outbox.update(hub.outbox.byOp(race.opId)!.seq, { attempts: PAY_RACE_MAX_ATTEMPTS - 1, nextAt: undefined });
+    await hub.engine.drain();
+    const stuck = hub.outbox.byOp(race.opId)!;
+    expect(stuck.state).toBe('conflict');
+    expect(stuck.conflict?.options).toEqual(['retry']);
+    expect(stuck.lastError?.message ?? stuck.conflict?.message).toMatch(/Deneme sınırı aşıldı/);
   });
 
   it('personel kanıtı yok (HUB_STAFF_NOT_ALLOWED): açık, yeniden denenebilir kayıt; asıl cihazda çözülecek', async () => {
@@ -1275,5 +1329,124 @@ describe('ana kasa: kilit ekranında eşitleme', () => {
     expect(e.lastError?.code).toBe('HUB_NOT_HUB');
     expect(e.lastError?.message).toMatch(/ana kasa değişti/);
     expect(cloud.applied).toEqual([]);
+  });
+});
+
+describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () => {
+  const kebap = { id: 'L1', menuItemId: 'kebap', name: 'Kebap', quantity: 1, note: null, unitPrice: 30000, total: 30000, displayTotal: 30000, taxRateBp: 1000, children: [] };
+  const cloudTicket = (id: string) =>
+    ({ id, number: 7, status: 'OPEN', version: 3, total: 30000, paidTotal: 0, pendingTotal: 0, lines: [kebap], tableId: null, orderType: 'TAKEAWAY', openedAt: '2026-12-20T09:00:00.000Z' }) as unknown as Ticket;
+  const payEntry = (ticketId: string, amount: number, expectedRemaining: number, extra: Record<string, unknown> = {}) =>
+    entry({ ticketId, cmd: { type: 'PAY', paymentMethodId: 'nakit', amount, mode: 'AMOUNT', tendered: amount, expectedRemaining, ...extra } as never });
+  /** Ana kasa ve istemci adisyonu sunucudan bilir (kalan hesaplanabilir). */
+  const known = async (k: { hub: Device; client: Device }, id: string) => {
+    k.hub.engine.noteTicket(cloudTicket(id));
+    k.client.engine.noteTicket(cloudTicket(id));
+    await k.client.link.slow();
+  };
+  const billKit = (): PrintKit => ({
+    ...hubKit(true),
+    settings: { printOnCloseQuick: true, printOnCloseTable: true } as PrintKit['settings'],
+    billPrinterId: OVEN,
+    paymentDrawer: true,
+    methods: [{ id: 'nakit', name: 'Nakit', openDrawer: true, printReceipt: true }],
+    rules: [
+      ...hubKit(true).rules,
+      { id: 'r2', event: 'CLOSE_QUICK', channels: [], target: 'BILL', copies: 1, enabled: true },
+      { id: 'r3', event: 'CLOSE_TABLE', channels: [], target: 'BILL', copies: 1, enabled: true },
+    ] as PrintKit['rules'],
+  });
+
+  /** İkinci kasa: ayırma (1. aşama), para alınır, kayıt fiş işaretiyle kuyruğa ve ana kasaya (2. aşama). */
+  const take = async (k: { client: Device }, draft: ReturnType<typeof payEntry>, marks: string[] | null = []) => {
+    const r = await k.client.link.payCheck(draft);
+    if (r.kind !== 'accepted') return r;
+    await k.client.outbox.add({ ...draft, cmd: { ...draft.cmd!, ...(marks ? { localPrinted: marks } : {}) } as never });
+    await k.client.link.sendPay(draft.opId);
+    return r;
+  };
+
+  it('iki aşama: ayırma ödeme yaratmaz; para alınınca kesin kayıt ana kasaya gider; eski hali gören kasa parayı almadan "kalan değişti" alır', async () => {
+    const k = await kitchenPair();
+    await known(k, 's1');
+    const first = payEntry('s1', 30000, 30000, { tendered: 50000 });
+    expect((await k.client.link.payCheck(first)).kind).toBe('accepted');
+    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY')).toEqual([]);
+    await k.client.outbox.add({ ...first, cmd: { ...first.cmd!, localPrinted: [] } as never });
+    await k.client.link.sendPay(first.opId);
+    expect(k.client.outbox.byOp(first.opId)!.relay?.relayState).toBe('relayed');
+    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY').map((e) => e.opId)).toEqual([first.opId]);
+    const b = await k.client.link.payCheck(payEntry('s1', 30000, 30000));
+    expect(b).toMatchObject({ kind: 'rejected', response: { code: 'PAY_STALE', ticket: { id: 's1', paid: 30000 } } });
+    // Kısmi: kalan 10 000 iken 10 000 → kabul; fazlası reddedilir.
+    const k2 = await kitchenPair();
+    await known(k2, 's2');
+    expect((await take(k2, payEntry('s2', 20000, 30000))).kind).toBe('accepted');
+    expect((await k2.client.link.payCheck(payEntry('s2', 15000, 10000))).kind).toBe('rejected');
+    expect((await take(k2, payEntry('s2', 10000, 10000))).kind).toBe('accepted');
+  });
+
+  it('ana kasa yanıt vermezse kasiyer bekletilmez: kısa süre sonra "ulaşılamadı", ödeme cihaz kuyruğunda kalır', async () => {
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    let sends = 0;
+    const silent: RelayTransport = { async send() { sends++; clock.t += 1_000; return { kind: 'timeout' }; } };
+    const hub = device({ role: 'hub', cloud, clock });
+    const client = device({ role: 'client', cloud, clock, transport: silent });
+    await Promise.all([hub.outbox.ready, client.outbox.ready]);
+    await hub.link.refresh();
+    await client.link.refresh();
+    await hub.link.fast();
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.route).toBe('hub');
+    const started = clock.t;
+    const r = await client.link.payCheck(payEntry('s3', 100, 100));
+    expect(r).toEqual({ kind: 'unreachable' });
+    expect(clock.t - started).toBeLessThanOrEqual(HUB_LIMITS.payCheckMs + 1_000);
+    expect(sends).toBeGreaterThan(0);
+  });
+
+  it('yazıcısı olmayan ikinci kasanın fişini ana kasa basar (çekmeceyi açmaz); işaret iki kayda da yazılır, buluta bir kez', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    await known(k, 's4');
+    const draft = payEntry('s4', 30000, 30000, { tendered: 50000 });
+    expect((await take(k, draft, [])).kind).toBe('accepted');
+    await new Promise((res) => setTimeout(res, 0));
+    await k.hub.link.fast();
+    const printed = k.till.jobs.flat();
+    expect(printed.map((j) => j.kind)).toEqual(['RECEIPT']);
+    const hubCmd = k.hub.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] };
+    expect(hubCmd.localPrinted).toEqual([`${OVEN}:RECEIPT`]);
+    expect(k.hub.outbox.byOp(draft.opId)!.awaitMarks).toBeUndefined();
+    await k.client.link.slow();
+    expect((k.client.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted).toEqual([`${OVEN}:RECEIPT`]);
+    expect(k.client.outbox.byOp(draft.opId)!.relay?.printPending).toBeUndefined();
+    // Aynı kesin kayıt yeniden gelirse yeniden basılmaz.
+    await k.client.link.sendPay(draft.opId);
+    expect(k.till.jobs.flat()).toHaveLength(1);
+  });
+
+  it('kendi yazıcısından bastıysa ana kasa basmaz, işareti kaydına yazar; işaretsiz kayıtta bekleme süre dolunca "fiş belirsiz" uyarısı', async () => {
+    const k = await kitchenPair();
+    saveKit(billKit(), k.hub.store);
+    await known(k, 's5');
+    const draft = payEntry('s5', 30000, 30000);
+    const mark = '33333333-3333-4333-8333-333333333333:RECEIPT';
+    expect((await take(k, draft, [mark, 'DRAWER'])).kind).toBe('accepted');
+    expect(k.till.jobs).toEqual([]);
+    expect((k.hub.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted).toEqual([mark, 'DRAWER']);
+    expect(k.hub.link.holds(k.hub.outbox.byOp(draft.opId)!)).toBe(false);
+    // İşaretsiz kesin kayıt (eski istemci): ana kasa en çok `payMarkWaitMs` bekler, sonra uyarır ve bırakır.
+    const k3 = await kitchenPair();
+    await known(k3, 's6');
+    const lone = payEntry('s6', 100, 30000);
+    expect((await take(k3, lone, null)).kind).toBe('accepted');
+    const held = k3.hub.outbox.byOp(lone.opId)!;
+    expect(k3.hub.link.holds(held)).toBe(true);
+    k3.clock.t += HUB_LIMITS.payMarkWaitMs + 1;
+    expect(k3.hub.link.holds(held)).toBe(false);
+    expect(k3.notes.hub.join('\n')).toMatch(/Fiş belirsiz/);
   });
 });
