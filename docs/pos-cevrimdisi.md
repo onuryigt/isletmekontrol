@@ -614,8 +614,11 @@ cihazlara yayınlar. İnternet gelince kendi kuyruğunu bugünkü eşitleyiciyle
   yeterli olduğundan WebSocket seçilmedi.
 - `TcpListener(IPAddress.Any, port)` yönetici izni istemez. İstek gövdesi en
   çok 64 KB, başlık 8 KB, bağlantı başına 10 sn okuma süresi, eşzamanlı en çok
-  32 bağlantı; fazlası kapatılır. Yalnız `GET` ve `POST`, yalnız `/v1/...`
-  yolları.
+  32 bağlantı; fazlası kapatılır. İmzası henüz doğrulanmamış bağlantı adres
+  başına en çok 4, hepsi birlikte en çok 16 (`MaxUnverifiedTotal`): aynı
+  makinenin birçok adres takma adı bütün yuvaları dolduramaz, yarısı doğrulanmış
+  istemcilere kalır (sayaç `refused-unverified`). Yalnız `GET` ve `POST`,
+  yalnız `/v1/...` yolları.
 - **Kapı:** sabit `47820/tcp`. `HKLM\SOFTWARE\IsletmeKontrol\Kasa\HubPort`
   ile değiştirilebilir (yalnız yönetici). Kapı doluysa ana kasa dinlemez ve
   pencerede "Ana kasa dinleyemiyor: kapı kullanımda" yazar; başka kapıya
@@ -767,15 +770,45 @@ koyduğunda eşitleyici bugünkü gibi çalışır.
 - **Dönem.** Bulut son 5 dönemin anahtarlarını kabul eder (`HUB_EPOCH_WINDOW`);
   daha eskisi `HUB_EPOCH` ile döner. Ana kasa değişince eskisi 7 gün
   (`HUB_HANDOVER_MS`) daha aktarım yapabilir; süre dolunca ya da ana kasa
-  kapatılınca `HUB_NOT_HUB`.
+  kapatılınca `HUB_NOT_HUB`. Devirler `pos_branch_hubs.handovers` listesinde
+  (`[{ terminalId, until }]`, en çok 5, her biri kendi süresiyle) tutulur: hızlı
+  A→B→C değişiminde A'nın hakkı ezilmez; yeniden ana kasa olan listeden çıkar.
 - **Personel kanıtı.** Ana kasa personeli yeniden doğrulamaz. Bulut aktarımda
-  personelin etkin ve satış yetkili olduğunu ve köken cihazda son 14 gün içinde
-  (`HUB_STAFF_PROOF_MS`; oturum geçersizleştirme ve eşleme anından sonra)
-  internet varken PIN ile girdiğini denetler; yoksa `HUB_STAFF_NOT_ALLOWED`
-  (kayıt silinmez, asıl cihazda çözülür).
-- **İptal.** Kaldırılmış terminalin aktarılan işlemi reddedilmez (yapılmış
-  satış kaybolmasın) ama denetim kaydında işaretlenir; yetkisi alınmış
-  personelin işlemi reddedilir.
+  personelin etkin ve satış yetkili olduğunu ve köken cihazda **işlemden önceki**
+  7 gün içinde (`HUB_STAFF_PROOF_MS`, cihazdaki çevrimdışı PIN kaydının ömrü;
+  oturum geçersizleştirme ve eşleme anından sonra) internet varken PIN ile
+  girdiğini denetler; yoksa `HUB_STAFF_NOT_ALLOWED` (kayıt silinmez, asıl
+  cihazda çözülür). Pencere aktarım anına göre değil işlemin zamanına göre
+  ölçülür: işlem zamanı ana kasanın işlemi aldığı an (`origin.hubAt`, sunucu
+  saatine çevrilmiş) ile cihazın `clientAt`'ından erken olanı, en çok 7 gün
+  (`HUB_OP_MAX_AGE_MS`, eski ana kasanın aktarım hakkı) geriye ve şimdiden ileri
+  değil. İşlemden sonraki giriş sayılmaz (5 dk saat payı). Bunun için
+  `pos_staff_logins.recent` son girişleri tutar (saatte en çok bir, en çok 64,
+  ~15 gün). Kanıtı yalnız PIN'li çevrimiçi giriş (`login`, `loginByPin`) yazar;
+  telefondan QR onayıyla açılan oturum PIN değildir, yazmaz. Oturum yenileme
+  ucu yoktur; çevrimdışı PIN girişi sunucuya gitmez, yazmaz.
+- **İptal.** Terminal kaldırılınca şube sırları aynı işlemde hemen yenilenir
+  (yeni dönem, başlangıç anı `keys[].t`). Ana kasa `GET /pos/hub` yanıtında
+  şubenin geçerli terminal listesini alır (`hub.terminals`: eşli ve
+  kaldırılmamış terminal kimlikleri, küçük harf) ve kasa uygulamasına iletir;
+  listede olmayan cihaz yerel ağda `401 HUB_DEVICE_REVOKED` alır (keşif de
+  yanıtlanmaz). Liste hiç gelmediyse (eski sayfa) her geçerli anahtar kabul
+  edilir; liste bir kez geldiyse sonraki kayıtta yoksa son bilinen liste
+  bellekte kalır — kesintide ana kasa iptal edilmiş cihaza yeniden açılmaz.
+  Bulutta kaldırılmış terminalin aktarılan işlemi iptalden **önce** yapılmışsa
+  kabul edilir (kesintide yapılmış satış kaybolmaz) ve `pos.hub_relay_flagged`
+  ile işaretlenir; **sonra** yapılmışsa `403 HUB_TERMINAL_REVOKED` ve
+  `pos.hub_relay_rejected`. "Sonra" sinyali, güçlüden zayıfa: (1) ana kasanın
+  işlemi aldığı andaki dönem (`origin.hubEpoch`) iptalden sonra başlamış;
+  (2) ana kasanın alış anı (`origin.hubAt`, gönderimdeki `sentAt` ile ana kasa
+  saat farkı düzeltilerek) iptalden 1 dakikadan (`HUB_REVOKE_GRACE_MS`) fazla
+  sonra; (3) bu alanlar yoksa cihazın `clientAt`'ı. `hubAt`/`hubEpoch`'u ana
+  kasa yazar; istemcinin gönderdiği köken bu alanları taşıyamaz (protokol
+  yalnız `terminalId, deviceTime, sig, epoch, terminalName` alır). Sınırlar:
+  ana kasa saati gönderimden önce değiştirilirse düzeltme yanılır; iptalden
+  hemen önce cihazda yapılıp ana kasaya iptalden sonra ulaşan işlem de
+  reddedilir; `clientAt` cihaz beyanıdır (yalnız eski sayfa için). Yetkisi
+  alınmış personelin işlemi reddedilir.
 
 ### 23.7 Kilit, sıra ve çakışma
 
@@ -905,6 +938,24 @@ sonra ana kasaya gönderir; kayda `relayState: 'sending' | 'relayed'` ve §2'dek
   gelen istek onu alır. Asıl cihaz yanıttaki işaretleri kendi kaydına da
   yazar; kayıt internet gelince kendi kuyruğundan giderse de fiş yeniden
   basılmaz.
+- **Sonucu gelmeyen basım (istemci).** Yanıt `done: false` derse asıl cihaz
+  kaydına `relay.printPending` yazar ve kaydı kendi kuyruğundan işaretsiz
+  göndermez: ana kasaya ulaşıyorsa aynı işlemi yeniden sorar (ilk sonuç
+  kaydının son durumunu alır, işaretleri yazar); ulaşamıyor ve internet varsa
+  bulutu sorar (`GET /pos/ops/:id`): işlem ana kasadan gelmişse kendi gönderimi
+  `duplicate` olur (sunucu tek mutfak işi oluşturur, e2e: "mutfağa gönderim iki
+  yoldan gelirse tek mutfak işi"). 30 dk (`HUB_PRINT_UNSURE_MS`) içinde sonuç
+  yoksa "mutfakta kontrol edin" uyarısıyla kendisi gönderir.
+- **Ana kasa basarken kapanırsa.** Basım niyeti basımdan önce kayda
+  (`hubPrint: { state: "printing", marks, lines }`) yazılır, bitince `done`.
+  Açılışta `printing` kalmış kayıt yeniden basılmaz: beklenen işaretler ve
+  "gönderildi" işareti yazılır, durum `unsure` olur, ilk sonuç kaydı
+  `print.unsure: true` döner ve "Mutfak fişi belirsiz: mutfakta kontrol edin"
+  uyarısı çıkar (çift fiş yerine tek uyarı). Basılmamış olabilir; bu bilinçli
+  tercihtir.
+- **Adisyon adı.** Ana kasa başka cihazın açtığı adisyonun masa adını kendi
+  masa planından (`tableId`) bulur (ad imzalı alanlarda yoktur); masasız
+  (paket, hızlı satış) geçici adisyon "Kasa 2 · Ç-3" biçiminde görünür.
 - **Ana kasanın basamadığı istasyon** (yazıcısı paketinde yok, ör. başka kasaya
   USB ile bağlı; yazıcı hatası; paket ya da kasa uygulaması yok) sessiz
   kalmaz: yanıtta `missed: [{ station, reason }]` (`NO_PRINTER`, `FAILED`,

@@ -34,6 +34,11 @@ internal static class HubProtocol
     public const int MaxConnections = 32;
     /// <summary>Connections one remote address may hold before its request is authenticated.</summary>
     public const int MaxUnverifiedPerAddress = 4;
+    /// <summary>
+    /// Unauthenticated connections from all addresses together: one machine with many
+    /// address aliases cannot take every slot; the rest stays for verified clients.
+    /// </summary>
+    public const int MaxUnverifiedTotal = 16;
     /// <summary>The whole request head must arrive within this time, however slowly it trickles.</summary>
     public const int HeadTimeoutMs = 3000;
     /// <summary>Requests a client sends at once (long polls not counted); stays under MaxUnverifiedPerAddress.</summary>
@@ -578,7 +583,11 @@ internal sealed class HubConfig
     public string App = "kasa";
     /// <summary>Discovery answers only queries carrying this branch's tag; null turns discovery off.</summary>
     public string BranchId = null;
-    /// <summary>Terminals of the branch; null accepts any terminal holding a key derived from the secret.</summary>
+    /// <summary>
+    /// Terminals of the branch (`terminals` of `GET /pos/hub`: paired, not revoked).
+    /// Null: the cloud has not sent a list yet; any terminal holding a key derived from the
+    /// secret is accepted. A list (even empty) is enforced; others get HUB_DEVICE_REVOKED.
+    /// </summary>
     public ICollection<string> Terminals = null;
 
     /// <summary>From `GET /pos/hub` for the hub: { terminalId, epoch, secret }.</summary>
@@ -595,6 +604,7 @@ internal sealed class HubConfig
     public int DiscoveryPort = HubProtocol.DiscoveryPort;
     public int MaxConnections = HubProtocol.MaxConnections;
     public int MaxUnverifiedPerAddress = HubProtocol.MaxUnverifiedPerAddress;
+    public int MaxUnverifiedTotal = HubProtocol.MaxUnverifiedTotal;
     public int MaxBody = HubProtocol.MaxBody;
     public int MaxHead = HubProtocol.MaxHead;
     public long ClockWindowMs = HubProtocol.ClockWindowMs;
@@ -659,7 +669,8 @@ internal sealed class HubServer : IDisposable
     private readonly HubConfig config;
     private readonly IHubPage page;
     private readonly Action<string> log;
-    private readonly HashSet<string> terminals;
+    /// <summary>Allowed terminals (lower case), replaced whole by SetTerminals; null accepts any.</summary>
+    private volatile HashSet<string> terminals;
     private readonly object gate = new object();
     private readonly HashSet<TcpClient> clients = new HashSet<TcpClient>();
     private readonly CancellationTokenSource stop = new CancellationTokenSource();
@@ -669,6 +680,7 @@ internal sealed class HubServer : IDisposable
     private readonly Dictionary<string, int> counts = new Dictionary<string, int>();
     /// <summary>Connections per remote address whose request is not authenticated yet (under gate).</summary>
     private readonly Dictionary<string, int> unverified = new Dictionary<string, int>(StringComparer.Ordinal);
+    private int unverifiedTotal;
     private readonly object stateLock = new object();
     private HubStateRecord state;
     private TaskCompletionSource<bool> changed = Signal();
@@ -694,8 +706,35 @@ internal sealed class HubServer : IDisposable
         this.config = config;
         this.page = page;
         this.log = log ?? (_ => { });
-        terminals = config.Terminals == null ? null : new HashSet<string>(config.Terminals, StringComparer.Ordinal);
+        terminals = TerminalSet(config.Terminals);
         keys = new Keys(config.Epoch, config.Secret, config.PrevEpoch, config.PrevSecret);
+        // Keys holds its own copies; the config's copies are wiped so no old secret outlives a Rekey.
+        Array.Clear(config.Secret, 0, config.Secret.Length);
+        if (config.PrevSecret != null) Array.Clear(config.PrevSecret, 0, config.PrevSecret.Length);
+    }
+
+    private static HashSet<string> TerminalSet(IEnumerable<string> ids)
+    {
+        if (ids == null) return null;
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in ids) if (HubCrypto.ValidId(id, 64)) set.Add(id.ToLowerInvariant());
+        return set;
+    }
+
+    /// <summary>
+    /// New terminal list from the cloud (a terminal was revoked or paired). Null keeps the
+    /// last known list: an outage must not reopen the hub to revoked devices.
+    /// </summary>
+    public void SetTerminals(IEnumerable<string> ids)
+    {
+        var next = TerminalSet(ids);
+        if (next != null) terminals = next;
+    }
+
+    private bool Allowed(string device)
+    {
+        var set = terminals;
+        return set == null || set.Contains(device.ToLowerInvariant());
     }
 
     /// <summary>Bound TCP port (useful with port 0).</summary>
@@ -761,7 +800,11 @@ internal sealed class HubServer : IDisposable
     public void Rekey(long epoch, byte[] secret, long? prevEpoch = null, byte[] prevSecret = null)
     {
         if (secret == null || secret.Length < 16) throw new ArgumentException("Şube sırrı geçersiz.");
+        var old = keys;
         keys = new Keys(epoch, secret, prevEpoch, prevSecret);
+        // A request that read the old generation just before the swap fails its signature
+        // check against the wiped bytes (401, retried by the client); it never passes.
+        if (old != null) old.Clear();
     }
 
     /// <summary>
@@ -806,8 +849,6 @@ internal sealed class HubServer : IDisposable
         try { if (accepting != null) accepting.Wait(2000); } catch (AggregateException) { }
         var current = keys;
         if (current != null) current.Clear();
-        Array.Clear(config.Secret, 0, config.Secret.Length);
-        if (config.PrevSecret != null) Array.Clear(config.PrevSecret, 0, config.PrevSecret.Length);
     }
 
     private static void Close(TcpClient client)
@@ -837,9 +878,11 @@ internal sealed class HubServer : IDisposable
                 unverified.TryGetValue(from, out held);
                 if (disposed || clients.Count >= config.MaxConnections) refused = "refused";
                 else if (held >= config.MaxUnverifiedPerAddress) refused = "refused-address";
+                else if (unverifiedTotal >= config.MaxUnverifiedTotal) refused = "refused-unverified";
                 else {
                     clients.Add(client);
                     unverified[from] = held + 1;
+                    unverifiedTotal++;
                 }
             }
             if (refused != null) {
@@ -870,6 +913,7 @@ internal sealed class HubServer : IDisposable
         int held;
         if (!unverified.TryGetValue(from, out held)) return;
         if (held <= 1) unverified.Remove(from); else unverified[from] = held - 1;
+        if (unverifiedTotal > 0) unverifiedTotal--;
     }
 
     private async Task Serve(TcpClient client, string from)
@@ -1016,7 +1060,11 @@ internal sealed class HubServer : IDisposable
             Bump("auth-epoch");
             return Error(401, "HUB_EPOCH", "Ana kasa anahtar dönemi farklı.", null, new Dictionary<string, object> { { "epoch", current.Epoch } });
         }
-        if (terminals != null && !terminals.Contains(device)) return Unauthorized("device", "Bilinmeyen cihaz.");
+        if (!Allowed(device)) {
+            // Revoked (or never paired) device: its old transport key must not write on the LAN.
+            Bump("auth-revoked");
+            return Error(401, "HUB_DEVICE_REVOKED", "Bu cihazın şubedeki erişimi kaldırılmış.", null, null);
+        }
         if (timeText.Length > 15 || !long.TryParse(timeText, NumberStyles.None, CultureInfo.InvariantCulture, out time) || !HubCrypto.ValidNonce(nonce))
             return Unauthorized("sig", "İmza bozuk.");
         var key = HubCrypto.DeviceKey(secret, device);
@@ -1221,7 +1269,7 @@ internal sealed class HubServer : IDisposable
         var nonce = Json.Text(query, "n");
         var device = Json.Text(query, "d");
         if (!HubCrypto.ValidNonce(nonce) || !HubCrypto.ValidId(device, 64)) return null;
-        if (terminals != null && !terminals.Contains(device)) return null;
+        if (!Allowed(device)) return null;
         string address;
         using (var probe = new Socket(from.AddressFamily, SocketType.Dgram, ProtocolType.Udp)) {
             // Picks the local address the reply leaves from; sends nothing.

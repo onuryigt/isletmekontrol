@@ -100,6 +100,11 @@ export interface HubOrigin {
  */
 export interface HubPrintReport {
   by: 'client' | 'hub' | 'server' | 'none';
+  /**
+   * Ana kasa yazdırırken kapandı (basım sonucu bilinmiyor). İşaret yine yazılır
+   * (çift fiş yerine tek uyarı): mutfakta kontrol edilmeli.
+   */
+  unsure?: boolean;
   /** Basım bitti mi (false: sürüyor; sonuç ana kasa ekranında ve tekrar gelen yanıtta). */
   done: boolean;
   /** Ana kasanın bastıkları (`localPrinted` işaretleri; istemci kendi kaydına da yazar). */

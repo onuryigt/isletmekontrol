@@ -50,6 +50,8 @@ export interface ReplayOrigin {
   /** İmzalayan cihaz anahtarının dönemi (varsa olduğu gibi aktarılır). */
   epoch?: number;
   lines?: { tmp: string; id: string }[];
+  hubAt?: number;
+  hubEpoch?: number;
 }
 
 export type ReplayOp = ({ kind: 'OPEN'; body: OpenBody } | { kind: 'COMMAND'; ticketId: string; body: ReplayCommandBody }) & { origin?: ReplayOrigin };
@@ -142,7 +144,7 @@ export interface SyncTransport {
   command(ticketId: string, body: ReplayCommandBody, token: string): Promise<TicketResult & { addedLineIds?: string[] }>;
   replay(ops: ReplayOp[], token: string): Promise<{ results: ReplayResult[] }>;
   /** Yerel merkez: ana kasanın taşıdığı işlemler (terminal anahtarıyla; personel oturumu gerekmez). */
-  hubReplay?(ops: ReplayOp[]): Promise<{ results: ReplayResult[] }>;
+  hubReplay?(ops: ReplayOp[], sentAt: number): Promise<{ results: ReplayResult[] }>;
   /**
    * Ana kasa: aktarılacak adisyonların yalnız sürümü ve durumu, terminal
    * kimliğiyle (`POST /pos/hub/tickets`; personel oturumu gerekmez).
@@ -862,10 +864,13 @@ export class SyncEngine {
         sig: o.sig!,
         ...(typeof o.epoch === 'number' ? { epoch: o.epoch } : {}),
         ...(o.lines?.length ? { lines: o.lines } : {}),
+        ...(typeof o.hubAt === 'number' ? { hubAt: o.hubAt } : {}),
+        ...(typeof o.hubEpoch === 'number' ? { hubEpoch: o.hubEpoch } : {}),
       };
       return { ...op, origin };
     });
-    const results = (await this.d.transport.hubReplay(ops)).results;
+    // Gönderim anındaki saat: bulut `hubAt`'ı kendi saatine bununla çevirir.
+    const results = (await this.d.transport.hubReplay(ops, this.now())).results;
     if (!completeReplay(batch, results)) throw new ApiError(502, 'Sunucu eksik eşitleme yanıtı döndürdü.');
     let changed = false;
     for (const e of batch) {

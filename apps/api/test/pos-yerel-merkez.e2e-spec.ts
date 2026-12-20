@@ -58,7 +58,7 @@ describe('Yerel merkez: bulut tarafı', () => {
   }
 
   /** Cihazın imzaladığı aktarım işlemi. `sent` verilirse ana kasa gövdeyi değiştirmiş gibi gönderilir. */
-  function op(key: Buffer, originId: string, membershipId: string, kind: 'OPEN' | 'COMMAND', ticketId: string, body: Body, extra: { sent?: Body; lines?: { tmp: string; id: string }[]; epoch?: number } = {}) {
+  function op(key: Buffer, originId: string, membershipId: string, kind: 'OPEN' | 'COMMAND', ticketId: string, body: Body, extra: { sent?: Body; lines?: { tmp: string; id: string }[]; epoch?: number; hubAt?: number; hubEpoch?: number } = {}) {
     const sig = signOp(key, { opId: body.clientOpId, ticketId, kind, membershipId, body });
     return {
       kind,
@@ -68,6 +68,8 @@ describe('Yerel merkez: bulut tarafı', () => {
         terminalId: originId, membershipId, staffName: 'Ali Garson', deviceTime: now(), sig,
         ...(extra.lines ? { lines: extra.lines } : {}),
         ...(extra.epoch !== undefined ? { epoch: extra.epoch } : {}),
+        ...(extra.hubAt !== undefined ? { hubAt: extra.hubAt } : {}),
+        ...(extra.hubEpoch !== undefined ? { hubEpoch: extra.hubEpoch } : {}),
       },
     };
   }
@@ -81,10 +83,10 @@ describe('Yerel merkez: bulut tarafı', () => {
   const viaHub = (originId = kasa2.id, membershipId = s.waiter.membershipId, relayId = s.till.id) => [{ terminal_id: originId, membership_id: membershipId, relay_terminal_id: relayId, offline: true }];
 
   /** Bir cihazdan (varsayılan Kasa 2 ve garson) açılıp ana kasa üzerinden aktarılmış adisyon; masa yoksa paket. */
-  async function relayedTicket(table: string | null, origin: { id?: string; key?: Buffer; membershipId?: string } = {}): Promise<Tkt> {
+  async function relayedTicket(table: string | null, origin: { id?: string; key?: Buffer; membershipId?: string; clientAt?: string } = {}): Promise<Tkt> {
     const originId = origin.id ?? kasa2.id;
     const id = randomUUID();
-    const open = { clientOpId: randomUUID(), id, ...(table ? { tableId: s.tables[table], guestCount: 2 } : {}), offline: true, clientAt: now() };
+    const open = { clientOpId: randomUUID(), id, ...(table ? { tableId: s.tables[table], guestCount: 2 } : {}), offline: true, clientAt: origin.clientAt ?? now() };
     const r = await relay([op(origin.key ?? k2Key, originId, origin.membershipId ?? s.waiter.membershipId, 'OPEN', id, open)]).expect(200);
     if (r.body.results[0].status !== 'ok') throw new Error('Adisyon açılamadı: ' + JSON.stringify(r.body.results[0]));
     return r.body.results[0].ticket as Tkt;
@@ -154,7 +156,10 @@ describe('Yerel merkez: bulut tarafı', () => {
   it('taşıma sırrı yalnız ana kasaya gider; her cihaz yalnız kendi taşıma ve işlem anahtarını alır', async () => {
     const mine = (await hubT().get('/pos/hub').expect(200)).body.hub;
     expect(mine).toMatchObject({ role: 'hub', terminalId: s.till.id, epoch: 1, port: 47820, prev: null });
-    expect(Object.keys(mine).sort()).toEqual(['addresses', 'epoch', 'name', 'opKey', 'port', 'prev', 'role', 'secret', 'terminalId']);
+    expect(Object.keys(mine).sort()).toEqual(['addresses', 'epoch', 'name', 'opKey', 'port', 'prev', 'role', 'secret', 'terminalId', 'terminals']);
+    // Ana kasa yerel ağda yalnız şubenin eşli, kaldırılmamış terminallerini kabul eder; başka şubeninki yok.
+    expect(mine.terminals).toEqual(expect.arrayContaining([s.till.id, kasa2.id, s.kdsT.id].map((x) => x.toLowerCase())));
+    expect(mine.terminals).not.toContain(foreign.id.toLowerCase());
     expect(mine.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(mine.opKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
     hubSecret = b64(mine.secret);
@@ -427,7 +432,7 @@ describe('Yerel merkez: bulut tarafı', () => {
     expect((await relay([op(k2Key, kasa2.id, ayse.membershipId, 'COMMAND', mine.id, late)]).expect(200)).body.results[0].status).toBe('ok');
   });
 
-  it('yetkisi alınmış personelin işlemi reddedilir; kaldırılmış terminalin işlemi alınır ve işaretlenir', async () => {
+  it('yetkisi alınmış personelin işlemi reddedilir; kaldırılmış terminalin iptalden önceki işlemi alınır ve işaretlenir, sonrakiler reddedilir', async () => {
     const veli = await s.kit.invite('Personel', [{ branchId: s.A.branchId }], 'Veli Garson');
     await s.admin().put(`/pos/staff/${veli.membershipId}/pin`).send({ pin: '2468' }).expect(200);
     await s.kit.login(kasa2.deviceToken, veli.membershipId, '2468');
@@ -443,18 +448,37 @@ describe('Yerel merkez: bulut tarafı', () => {
     // Kesikte satış yapmış, sonra panelden kaldırılmış kasa: işlem kaybolmaz, denetim kaydında işaretlenir.
     const kasa3 = await s.kit.pairedTerminal(s.A, s.A.branchId, 'Kasa 3');
     await s.kit.login(kasa3.deviceToken, s.waiter.membershipId, '1357');
-    const before = (await hubT().get('/pos/hub').expect(200)).body.hub.epoch as number;
+    const beforeHub = (await hubT().get('/pos/hub').expect(200)).body.hub;
+    const before = beforeHub.epoch as number;
+    expect(beforeHub.terminals).toEqual(expect.arrayContaining([kasa3.id.toLowerCase(), kasa2.id.toLowerCase(), s.till.id.toLowerCase()]));
     const k3 = (await myOpKey(kasa3.deviceToken)).key;
+    const soldAt = new Date(Date.now() - 60_000);
     await s.admin().delete(`/pos/terminals/${kasa3.id}`).expect(200);
-    const fresh = await relayedTicket('M8', { id: kasa3.id, key: k3 });
-    const sold = addItem(fresh);
-    const res = await relay([op(k3, kasa3.id, s.waiter.membershipId, 'COMMAND', fresh.id, sold)]).expect(200);
+    // Kesik sırasında (iptalden önce) açılıp satılmış: ana kasa işlemi iptalden önce almış.
+    const fresh = await relayedTicket('M8', { id: kasa3.id, key: k3, clientAt: soldAt.toISOString() });
+    const sold = addItem(fresh, { clientAt: soldAt.toISOString() });
+    const res = await relay([op(k3, kasa3.id, s.waiter.membershipId, 'COMMAND', fresh.id, sold, { hubAt: soldAt.getTime(), hubEpoch: before })]).expect(200);
     expect(res.body.results[0].status).toBe('ok');
     expect(await events(sold.clientOpId)).toEqual(viaHub(kasa3.id));
     const flagged = (await k.db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'pos.hub_relay_flagged'`, [s.A.accountId])).rows.map((x) => x.meta);
     expect(flagged).toContainEqual(expect.objectContaining({ clientOpId: sold.clientOpId, revokedTerminal: true, previousEpoch: true }));
-    // Terminal kaldırılınca sırlar kendiliğinden yenilendi.
+    // İptalden sonra yapılmış işlem reddedilir: ana kasanın alış anı, yeni dönem ya da (ana kasa
+    // alanı yoksa) cihaz saati iptalden sonra.
     const after = (await hubT().get('/pos/hub').expect(200)).body.hub;
+    const rejected: string[] = [];
+    // (İptal anından sonraki 1 dakikalık pay içindekiler kabul edilir; burada 2 dakika sonrası.)
+    const later = Date.now() + 120_000;
+    for (const extra of [{ hubAt: later, hubEpoch: before }, { hubAt: soldAt.getTime(), hubEpoch: after.epoch as number }, {}]) {
+      const late = addItem(fresh, { clientAt: new Date(later).toISOString() });
+      const no = await relay([op(k3, kasa3.id, s.waiter.membershipId, 'COMMAND', fresh.id, late, extra)]).expect(200);
+      expect(no.body.results[0].error).toMatchObject({ status: 403, code: 'HUB_TERMINAL_REVOKED' });
+      expect(await events(late.clientOpId)).toEqual([]);
+      rejected.push(late.clientOpId as string);
+    }
+    const audits = (await k.db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'pos.hub_relay_rejected'`, [s.A.accountId])).rows.map((x) => x.meta);
+    expect(audits.map((m) => [m.clientOpId, m.signal])).toEqual(expect.arrayContaining([[rejected[0], 'hub_time'], [rejected[1], 'hub_epoch'], [rejected[2], 'client_time']]));
+    // Terminal kaldırılınca sırlar hemen (kaldırma işleminde) yenilendi; ana kasanın listesinde artık yok.
+    expect(after.terminals).not.toContain(kasa3.id.toLowerCase());
     expect(after.epoch).toBe(before + 1);
     expect(after.prev).toEqual({ epoch: before, secret: hubSecret.toString('base64url') });
     hubSecret = b64(after.secret);
@@ -564,9 +588,10 @@ describe('Yerel merkez: bulut tarafı', () => {
     const moved = (await setHub({ terminalId: kasa2.id, force: true }).expect(200)).body.hub;
     expect(moved).toMatchObject({ terminalId: kasa2.id, addresses: [] });
     expect((await hubT().get('/pos/hub').expect(200)).body.hub).toMatchObject({ role: 'client', terminalId: kasa2.id });
-    const grace = (await k.db.query(`SELECT prev_hub_terminal_id, prev_hub_until FROM pos_branch_hubs WHERE branch_id = $1`, [s.A.branchId])).rows[0];
-    expect(grace.prev_hub_terminal_id).toBe(s.till.id);
-    const days = (new Date(grace.prev_hub_until).getTime() - Date.now()) / 86_400_000;
+    const grace = (await k.db.query(`SELECT handovers FROM pos_branch_hubs WHERE branch_id = $1`, [s.A.branchId])).rows[0].handovers;
+    expect(grace).toHaveLength(1);
+    expect(grace[0].terminalId).toBe(s.till.id);
+    const days = (new Date(grace[0].until).getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(6.9);
     expect(days).toBeLessThanOrEqual(7);
 
@@ -580,16 +605,29 @@ describe('Yerel merkez: bulut tarafı', () => {
     // Ne eski ne yeni ana kasa olan cihaz aktaramaz.
     expect((await relay([cmd(t, addItem(r.body.results[0].ticket))], s.kdsT.deviceToken).expect(403)).body.code).toBe('HUB_NOT_HUB');
 
+    // Hızlı değişim (Kasa 1 → Kasa 2 → Kasa 4 → Kasa 2): Kasa 1'in hakkı ezilmez, her birinin kendi süresi.
+    const kasa4 = await s.kit.pairedTerminal(s.A, s.A.branchId, 'Kasa 4');
+    await hello(kasa4.deviceToken, { hub: { addresses: ['192.168.1.24'] } });
+    await setHub({ terminalId: kasa4.id, force: true }).expect(200);
+    await setHub({ terminalId: kasa2.id, force: true }).expect(200);
+    const chain = (await k.db.query(`SELECT handovers FROM pos_branch_hubs WHERE branch_id = $1`, [s.A.branchId])).rows[0].handovers as { terminalId: string }[];
+    // Yeniden ana kasa olan Kasa 2 listede değil.
+    expect(chain.map((h) => h.terminalId)).toEqual([kasa4.id, s.till.id]);
+    const again = addItem(r.body.results[0].ticket);
+    const r2 = await relay([cmd(t, again, {}, (await myOpKey(kasa2.deviceToken)).key)]).expect(200);
+    expect(r2.body.results[0].status).toBe('ok');
+
     // Süre dolunca eski ana kasa reddedilir.
-    await k.db.query(`UPDATE pos_branch_hubs SET prev_hub_until = now() - interval '1 minute' WHERE branch_id = $1`, [s.A.branchId]);
-    const expired = addItem(r.body.results[0].ticket);
-    expect((await relay([cmd(t, expired)]).expect(403)).body.code).toBe('HUB_NOT_HUB');
+    await k.db.query(`UPDATE pos_branch_hubs SET handovers = jsonb_build_array(jsonb_build_object('terminalId', $2::text, 'until', to_char(now() - interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))) WHERE branch_id = $1`, [s.A.branchId, s.till.id]);
+    const expired = addItem(r2.body.results[0].ticket);
+    expect((await relay([cmd(t, expired, {}, (await myOpKey(kasa2.deviceToken)).key)]).expect(403)).body.code).toBe('HUB_NOT_HUB');
     expect(await events(expired.clientOpId)).toEqual([]);
 
     expect((await setHub({ terminalId: null }).expect(200)).body.hub).toBeNull();
     for (const term of [hubT(), k2(), s.K()]) expect((await term.get('/pos/hub').expect(200)).body).toEqual({ hub: null });
-    const row = (await k.db.query(`SELECT hub_terminal_id, prev_hub_terminal_id, epoch, keys FROM pos_branch_hubs WHERE branch_id = $1`, [s.A.branchId])).rows[0];
-    expect(row).toMatchObject({ hub_terminal_id: null, prev_hub_terminal_id: kasa2.id });
+    const row = (await k.db.query(`SELECT hub_terminal_id, handovers, epoch, keys FROM pos_branch_hubs WHERE branch_id = $1`, [s.A.branchId])).rows[0];
+    expect(row.hub_terminal_id).toBeNull();
+    expect(row.handovers[0].terminalId).toBe(kasa2.id);
     // Kapatılan dönemin sırrı yoktur; eski dönemler pencere dolana kadar (eski ana kasanın aktarımı için) kalır.
     expect(row.keys.map((x: { e: number }) => x.e)).not.toContain(row.epoch);
     expect(row.keys.length).toBeLessThanOrEqual(4);

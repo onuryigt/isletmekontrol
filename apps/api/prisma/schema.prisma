@@ -7223,11 +7223,10 @@ model PosBranchHub {
   hubTerminalId String?   @map("hub_terminal_id") @db.Uuid
   /// Her sır yenilemesinde artar.
   epoch         Int       @default(0)
-  /// Son 5 dönemin şifreli sırları, yeniden eskiye: `[{ e: dönem, s: taşıma sırrı, o: işlem sırrı }]`.
+  /// Son 5 dönemin şifreli sırları, yeniden eskiye: `[{ e: dönem, s: taşıma sırrı, o: işlem sırrı, t: dönemin başladığı an (ms) }]`.
   keys          Json      @default("[]")
-  /// Değiştirilen ana kasa; `prevHubUntil`e kadar aktarım yapabilir.
-  prevHubTerminalId String? @map("prev_hub_terminal_id") @db.Uuid
-  prevHubUntil  DateTime? @map("prev_hub_until")
+  /// Değiştirilen ana kasalar (son 5), yeniden eskiye: `[{ terminalId, until }]`; her biri `until`e kadar aktarım yapabilir.
+  handovers     Json      @default("[]")
   /// Ana kasanın son bildirdiği yerel IPv4 adresleri ve kapı.
   addresses     String[]  @default([])
   port          Int?
@@ -7266,12 +7265,14 @@ model PosRelayedOp {
   @@map("pos_relayed_ops")
 }
 
-/// Yerel merkez: personelin bu terminalde son çevrimiçi PIN girişi (oturum verilişi). Aktarımda personel kanıtı.
+/// Yerel merkez: personelin bu terminalde çevrimiçi PIN girişleri (oturum verilişi). Aktarımda personel kanıtı.
 model PosStaffLogin {
-  accountId    String   @map("account_id") @db.Uuid
-  terminalId   String   @map("terminal_id") @db.Uuid
-  membershipId String   @map("membership_id") @db.Uuid
-  lastAt       DateTime @map("last_at")
+  accountId    String     @map("account_id") @db.Uuid
+  terminalId   String     @map("terminal_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  lastAt       DateTime   @map("last_at")
+  /// Son ~15 günün girişleri (saatte en çok bir, en çok 64): işlemden önceki girişi bulmak için.
+  recent       DateTime[] @default([])
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 

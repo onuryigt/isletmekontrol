@@ -56,6 +56,11 @@ internal sealed class HubSettings
     public byte[] PrevKey;
     public readonly List<string> Addresses = new List<string>();
     public int Port = Policy.HubPortDefault;
+    /// <summary>
+    /// Hub: terminals the cloud allows on the LAN (`terminals`, lower case). Null when the
+    /// record carries no list (an older page); the hub then keeps the last list it knew.
+    /// </summary>
+    public List<string> Terminals;
 
     /// <summary>Null and a reason when the record is unusable (the reason never contains secret text).</summary>
     public static HubSettings Parse(string text, Func<string, bool> addressAllowed, out string problem)
@@ -106,6 +111,16 @@ internal sealed class HubSettings
         } else {
             problem = "rol bilinmiyor";
             return null;
+        }
+        if (settings.Role == HubRole.Hub) {
+            var list = Json.Array(Json.Get(hub, "terminals"));
+            if (list != null) {
+                settings.Terminals = new List<string>();
+                foreach (var item in list) {
+                    var id = item as string;
+                    if (HubCrypto.ValidId(id, 64) && settings.Terminals.Count < 500) settings.Terminals.Add(id.ToLowerInvariant());
+                }
+            }
         }
         // The operation key signs this device's own operations; the hub role never uses it here.
         settings.OpKey = HubCrypto.FromBase64Url(Json.Text(hub, "opKey"));
@@ -420,7 +435,11 @@ internal sealed class HubShell : IDisposable
         if (old != null && next.Role == HubRole.Hub && old.Role == HubRole.Hub && old.HubTerminalId == next.HubTerminalId) {
             // Same hub: a renewed secret only re-keys the listener; open connections stay.
             var renewed = !old.SameKeys(next);
+            // No list in the record: the last known one stays (an outage must not reopen the hub).
+            if (next.Terminals == null) next.Terminals = old.Terminals;
             lock (gate) settings = next;
+            var running = server;
+            if (running != null && next.Terminals != null) running.SetTerminals(next.Terminals);
             if (renewed) {
                 var s = server;
                 if (s != null) s.Rekey(next.Epoch, next.Key, next.PrevEpoch, next.PrevKey);
@@ -481,6 +500,7 @@ internal sealed class HubShell : IDisposable
         var config = new HubConfig(s.HubTerminalId, s.Epoch, s.Key) {
             PrevEpoch = s.PrevEpoch, PrevSecret = s.PrevKey == null ? null : (byte[])s.PrevKey.Clone(),
             App = App, BranchId = DiscoveryPort >= 0 ? s.BranchId : null, Address = ListenAddress, Port = HubPort, DiscoveryPort = DiscoveryPort,
+            Terminals = s.Terminals,
         };
         var created = new HubServer(config, hubPage, log) { PageTimeoutMs = ServerPageTimeoutMs, LongPollMs = ServerLongPollMs };
         try {

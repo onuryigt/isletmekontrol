@@ -282,6 +282,8 @@ export interface HubServerDeps {
   /** Bu açılışın kimliği (yeniden başlayınca farklı). */
   boot: string;
   now: () => number;
+  /** Ana kasanın şu anki taşıma dönemi (kabul edilen işleme yazılır). */
+  epoch?: () => number | null;
   relayLog: RelayLog;
   /** Ana kasanın bildiği adisyon (yerel + sunucudan son bilinen). */
   ticket: (ticketId: string) => HubTicketView | null;
@@ -507,7 +509,7 @@ export class HubServer {
       staffName: e.staffName,
       createdAt: e.createdAt,
       offline: true,
-      origin: { ...e.origin },
+      origin: { ...e.origin, hubAt: this.d.now(), ...(typeof this.d.epoch?.() === 'number' ? { hubEpoch: this.d.epoch!()! } : {}) },
       relayed: true,
     };
     try {

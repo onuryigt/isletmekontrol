@@ -36,6 +36,18 @@ const scaled = (l: HubLine, quantity: number): HubLine =>
   l.unitPrice !== undefined ? { ...l, quantity, total: lineTotal(l.unitPrice, quantity) } : l.total !== undefined && l.quantity ? { ...l, quantity, total: Math.round((l.total / l.quantity) * quantity) } : { ...l, quantity };
 
 /**
+ * Ana kasadaki adisyon adı: masa adı (aktarılan açılışta ana kasanın kendi masa planından,
+ * `localTicket`), yoksa sunucu numarası; masasız (paket, hızlı satış) geçici adisyonda
+ * başka cihazınki ise "<cihaz> · Ç-n".
+ */
+export function hubLabel(base: { tableName?: string | null; number?: number; tempNumber?: number | null; terminalName?: string | null }): string {
+  if (base.tableName) return base.tableName;
+  if (base.number) return `#${base.number}`;
+  if (base.tempNumber) return base.terminalName ? `${base.terminalName} · Ç-${base.tempNumber}` : `Ç-${base.tempNumber}`;
+  return base.terminalName ? `${base.terminalName} · Adisyon` : 'Adisyon';
+}
+
+/**
  * Kuyruktaki eklemenin kalemleri. Ürün ana kasanın menüsündeyse ekranla aynı
  * hesap (ad, seçenekler, fiyat, KDV; adet dağıtımında `tmp-<op>-<k>`); yoksa
  * yalın kalem, `incomplete` işaretli. Bunlar yayındır, imzaya girmez.
@@ -90,7 +102,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       open = false;
     }
   }
-  const label = base.tableName ? base.tableName : base.number ? `#${base.number}` : base.tempNumber ? `Ç-${base.tempNumber}` : 'Adisyon';
+  const label = hubLabel(base);
   const ticket: HubTicket = {
     id: base.id,
     tableId: base.tableId ?? null,

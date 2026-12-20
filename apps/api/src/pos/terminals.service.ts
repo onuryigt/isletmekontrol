@@ -18,6 +18,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadBranch } from '../workforce/workplace';
 import { requirePairingBranch, requirePosBranch } from './branch-availability';
+import { refreshBranchHub } from './hub.state';
 import { terminalQueue } from './terminal-queue';
 import { DevicePairing, deviceDigest, invalidPairing } from './device-pairing';
 import { AttachDeviceDto, CreateTerminalDto, RenewPairingDto, UpdateTerminalDto } from './pos.dto';
@@ -249,6 +250,8 @@ export class PosTerminalsService {
         data: { revokedAt: new Date(), tokenHash: null, pairingCodeHash: null, pairingExpiresAt: null },
         include: INCLUDE,
       });
+      // Yerel merkez: şube sırları hemen yenilenir; iptalden sonraki dönem iptal anından sonra başlar (§23.6).
+      await refreshBranchHub(tx, access.accountId, t.branchId, access.userId);
       const queue = terminalQueue(row, row.revokedAt!);
       await audit(tx, access, { action: 'pos.terminal_revoked', entityType: 'PosTerminal', entityId: id,
         meta: { branchId: t.branchId, name: t.name, ...(queue?.pending ? {

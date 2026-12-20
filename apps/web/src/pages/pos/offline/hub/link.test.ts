@@ -1097,6 +1097,81 @@ describe('ana kasa: kesintide mutfak fişi', () => {
     expect(JSON.parse(k.hub.store.getItem(HUB_KEYS.outbox) ?? '{}')[rid]?.body.print).toEqual({ by: 'hub', done: true, marks, missed: [] });
   });
 
+  it('istemci: fiş sonucu gelmeyen gönderim kendi kuyruğundan işaretsiz gitmez; ana kasa yeniden sorulunca işaret yazılır', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    k.till.st.hold = true;
+    const op = await orderAndSend(k);
+    const mine = k.client.outbox.byOp(op.opId)!;
+    expect(mine.relay?.printPending).toBe(k.clock.t);
+    expect(k.client.link.holds(mine)).toBe(true);
+    // İnternet geldi ama sonuç yok: istemci göndermez (sunucu ikinci fişi basmasın).
+    k.client.flags.offline = false;
+    await k.client.engine.drain();
+    expect(k.cloud.applied).not.toContain(op.opId);
+    k.till.release();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    await k.client.link.slow();
+    const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
+    const after = k.client.outbox.byOp(op.opId)!;
+    expect(after.relay?.printPending).toBeUndefined();
+    expect((after.cmd as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+    expect(k.till.jobs).toHaveLength(1);
+  });
+
+  it('istemci: ana kasaya ulaşılamıyorsa bulut sorulur; işlem ana kasadan gelmişse kendi gönderimi duplicate olur', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    k.till.st.hold = true;
+    const op = await orderAndSend(k);
+    const asked: string[] = [];
+    (k.client.link as unknown as { d: { opApplied: (id: string) => Promise<boolean> } }).d.opApplied = async (id) => {
+      asked.push(id);
+      return k.cloud.applied.includes(id);
+    };
+    (k.client.link as unknown as { liveness: { reachable: () => boolean } }).liveness.reachable = () => false;
+    k.client.flags.offline = false;
+    await k.client.link.slow();
+    expect(asked).toEqual([op.opId]);
+    expect(k.client.outbox.byOp(op.opId)?.relay?.printPending).toBeDefined();
+    // Ana kasa basıp aktardı: bulut uygulanmış der, istemci bekletmeyi bırakır.
+    k.till.release();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    k.hub.flags.offline = false;
+    await k.hub.engine.drain();
+    expect(k.cloud.applied).toContain(op.opId);
+    await k.client.link.slow();
+    expect(k.client.outbox.byOp(op.opId)?.relay?.printPending).toBeUndefined();
+  });
+
+  it('ana kasa basarken kapandı: açılışta fiş yeniden basılmaz; işaret yazılır, "belirsiz" uyarısı ve son durum', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    k.till.st.hold = true;
+    const op = await orderAndSend(k);
+    const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
+    // Niyet basımdan önce kalıcı yazıldı.
+    expect(k.hub.outbox.byOp(op.opId)?.hubPrint).toMatchObject({ state: 'printing', marks });
+    // Yeniden açılış: bellekteki basım bilgisi yok, niyet kayıtta duruyor.
+    (k.hub.link as unknown as { printing: Set<string> }).printing.clear();
+    await k.hub.link.slow();
+    const cur = k.hub.outbox.byOp(op.opId)!;
+    expect(cur.hubPrint?.state).toBe('unsure');
+    expect((cur.cmd as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+    expect(k.hub.link.holds(cur)).toBe(false);
+    expect(k.notes.hub.some((t) => t.includes('Mutfak fişi belirsiz'))).toBe(true);
+    expect(k.till.jobs).toHaveLength(1);
+    // Tekrar gelen istek "belirsiz" sonucu alır.
+    const again = k.sent.find((r) => r.entry.opId === op.opId)!;
+    const rid = uuid();
+    k.hub.store.setItem(HUB_KEYS.inbox, JSON.stringify([{ requestId: rid, path: '/v1/komut', device: 'kasa-2', body: { ...again, requestId: rid }, at: k.clock.t }]));
+    await k.hub.link.fast();
+    expect(JSON.parse(k.hub.store.getItem(HUB_KEYS.outbox) ?? '{}')[rid]?.body.print).toEqual({ by: 'hub', done: true, unsure: true, marks, missed: [] });
+    k.hub.flags.offline = false;
+    await k.hub.engine.drain();
+    expect((k.cloud.st.bodies.find((b) => b.clientOpId === op.opId) as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+    expect(k.till.jobs).toHaveLength(1);
+  });
+
   it('ana kasanın basamadığı istasyon (yazıcısı başka kasada) sessiz kalmaz: yanıtta ve ana kasa ekranında; işareti yazılmaz, sunucu basar', async () => {
     const k = await kitchenPair({ barHere: false });
     const op = await orderAndSend(k);

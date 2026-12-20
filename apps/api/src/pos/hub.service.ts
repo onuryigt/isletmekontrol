@@ -9,25 +9,28 @@
  * - Terminal (`GET /pos/hub`): her terminal kendi işlem anahtarını (`opKey`)
  *   alır; ana kasa ayrıca taşıma sırrını, öteki terminaller yalnız kendi
  *   taşıma anahtarını (`deviceKey`) ve bir önceki dönemin karşılığını
- *   (`prev`). Başka şube ya da hesap hiçbir şey görmez.
+ *   (`prev`). Ana kasa ayrıca şubenin geçerli terminal listesini (`terminals`)
+ *   alır; yerel ağda yalnız onları kabul eder. Başka şube ya da hesap hiçbir şey görmez.
  * - Köprü `hello`: ana kasanın yerel adresleri ve kapısı kaydedilir.
  * - Aktarım (`POST /pos/hub/replay`): şubenin ana kasası ya da değiştirildikten
- *   sonra 7 gün eski ana kasa. Her işlem asıl cihazın `opKey` imzasıyla
- *   doğrulanır; personel o cihazda PIN ile giriş yapmış olmalıdır; işlem o
+ *   sonra 7 gün eski ana kasalar (son 5 değişim). Her işlem asıl cihazın `opKey`
+ *   imzasıyla doğrulanır; personel o cihazda işlemden önce PIN ile giriş yapmış
+ *   olmalıdır; iptal edilen cihazın iptalden sonraki işlemi reddedilir; işlem o
  *   cihaz ve personel adına uygulanır.
- * - Eşlemesi kaldırılan ya da yeniden eşlenen terminal fark edildiğinde
- *   sırlar kendiliğinden yenilenir (okuma anında; kesik sürerken yayılamaz).
+ * - Terminal kaldırılınca sırlar hemen, yeniden eşlenen terminal fark edildiğinde
+ *   okuma anında yenilenir (kesik sürerken yayılamaz).
  */
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-
 import { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
-import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { loadBranch } from '../workforce/workplace';
-import { deviceKey, HUB_DEFAULT_PORT, newHubSecret, opKey, parseHubReport, restoreTmp, sigMatches, TMP_LINE } from './hub.sign';
+import { CLIENT_CLOCK_SKEW_MS, clientTime } from './offline-time';
+import { deviceKey, HUB_DEFAULT_PORT, opKey, parseHubReport, restoreTmp, sigMatches, TMP_LINE } from './hub.sign';
+import {
+  aad, entries, HUB_OP_MAX_AGE_MS, HUB_REVOKE_GRACE_MS, type HubRow, liveHandovers, lockedHub, open, opAad, refreshBranchHub, rotateHub, staffProven,
+} from './hub.state';
 import type { ReplayDto, ReplayOpDto } from './offline.dto';
 import { PosOfflineService, type ReplayError } from './offline.service';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
@@ -42,45 +45,6 @@ export const RELAYABLE_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>
   'SET_QUANTITY', 'UPDATE_LINE', 'SET_NOTE', 'REMOVE_LINE',
   'SEND',
 ]);
-
-/** Saklanan dönem sayısı: taşıma ve işlem imzası bu dönemlerin hepsini kabul eder. */
-export const HUB_EPOCH_WINDOW = 5;
-/** Değiştirilen ana kasanın aktarım yapabileceği süre. */
-export const HUB_HANDOVER_MS = 7 * 24 * 3600_000;
-/** Personel kanıtı: cihazdaki çevrimdışı PIN kaydı 7 gün geçerli; aktarım gecikmesi için 7 gün daha. */
-export const HUB_STAFF_PROOF_MS = 14 * 24 * 3600_000;
-
-type HubRow = {
-  branchId: string;
-  accountId: string;
-  hubTerminalId: string | null;
-  epoch: number;
-  keys: unknown;
-  prevHubTerminalId: string | null;
-  prevHubUntil: Date | null;
-  addresses: string[];
-  port: number | null;
-  reportedAt: Date | null;
-  rotatedAt: Date;
-};
-
-/** Bir dönemin şifreli sırları: `s` taşıma, `o` işlem. */
-type KeyEntry = { e: number; s: string; o: string };
-
-const aad = (branchId: string, epoch: number) => `pos-branch-hub:${branchId}:${epoch}`;
-const opAad = (branchId: string, epoch: number) => `pos-branch-hub-op:${branchId}:${epoch}`;
-const seal = (id: string, secret: Buffer) => sealConnectionSecret(id, secret.toString('base64url'));
-const open = (id: string, sealed: string) => Buffer.from(openConnectionSecret<string>(id, sealed), 'base64url');
-
-/** Pencere içindeki dönemler, yeniden eskiye. */
-function entries(row: Pick<HubRow, 'keys' | 'epoch'> | null): KeyEntry[] {
-  if (!row || !Array.isArray(row.keys)) return [];
-  return (row.keys as unknown[])
-    .filter((k): k is KeyEntry => !!k && typeof k === 'object' && Number.isInteger((k as KeyEntry).e) && typeof (k as KeyEntry).s === 'string' && typeof (k as KeyEntry).o === 'string')
-    .filter((k) => k.e <= row.epoch && k.e > row.epoch - HUB_EPOCH_WINDOW)
-    .sort((a, b) => b.e - a.e)
-    .slice(0, HUB_EPOCH_WINDOW);
-}
 
 /** Kasa uygulamasının köprü platform adı ("windows kasa"). */
 const isWindowsTill = (platform: string | null | undefined) => !!platform && /^windows\b/i.test(platform.trim());
@@ -101,7 +65,7 @@ export class PosHubService {
   async panel(access: Access, branchId: string) {
     return this.db.run(access, async (tx) => {
       await this.branchFor(tx, access, branchId);
-      const row = await this.fresh(tx, access.accountId, branchId, access.userId);
+      const row = await refreshBranchHub(tx, access.accountId, branchId, access.userId);
       return this.panelView(tx, branchId, row);
     });
   }
@@ -110,7 +74,7 @@ export class PosHubService {
   async set(access: Access, branchId: string, terminalId: string | null, force = false) {
     return this.db.run(access, async (tx) => {
       await this.branchFor(tx, access, branchId);
-      const row = await this.locked(tx, branchId);
+      const row = await lockedHub(tx, branchId);
       if (terminalId) {
         const t = await tx.posTerminal.findUnique({ where: { id: terminalId }, select: { id: true, branchId: true, revokedAt: true, tokenHash: true } });
         if (!t || t.branchId !== branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_HUB_TERMINAL_NOT_FOUND', message: 'Terminal bu şubede bulunamadı.' });
@@ -125,7 +89,7 @@ export class PosHubService {
           throw new ConflictException({ statusCode: 409, code: 'POS_HUB_QUEUE_NOT_EMPTY', message: 'Eski ana kasanın kuyruğunda gönderilmemiş işlem var. Önce eşitlenmesini bekleyin.', pending: old.queuePending });
         }
       }
-      const next = await this.rotate(tx, access.accountId, branchId, row, terminalId);
+      const next = await rotateHub(tx, access.accountId, branchId, row, terminalId);
       await audit(tx, { accountId: access.accountId, userId: access.userId }, {
         action: previous === terminalId && terminalId ? 'pos.hub_rotated' : 'pos.hub_set',
         entityType: 'Branch',
@@ -178,7 +142,7 @@ export class PosHubService {
    */
   async forTerminal(ctx: TerminalCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const row = await this.fresh(tx, ctx.accountId, ctx.branchId, null);
+      const row = await refreshBranchHub(tx, ctx.accountId, ctx.branchId, null);
       const list = entries(row);
       const cur = list.find((k) => k.e === row?.epoch);
       if (!row?.hubTerminalId || !cur) return { hub: null };
@@ -195,7 +159,10 @@ export class PosHubService {
         opKey: opKey(open(opAad(ctx.branchId, cur.e), cur.o), ctx.terminalId).toString('base64url'),
       };
       if (ctx.terminalId === row.hubTerminalId) {
-        return { hub: { role: 'hub' as const, ...common, secret: secret.toString('base64url'), prev: older && prevSecret ? { epoch: older.e, secret: prevSecret.toString('base64url') } : null } };
+        // Ana kasa yerel ağda yalnız bu terminallerin isteğini kabul eder (iptal edilen cihaz
+        // elindeki eski taşıma anahtarıyla yazamasın; §23.6 "İptal").
+        const terminals = (await tx.posTerminal.findMany({ where: { branchId: ctx.branchId, revokedAt: null, tokenHash: { not: null } }, select: { id: true }, orderBy: { createdAt: 'asc' } })).map((t) => t.id.toLowerCase());
+        return { hub: { role: 'hub' as const, ...common, secret: secret.toString('base64url'), prev: older && prevSecret ? { epoch: older.e, secret: prevSecret.toString('base64url') } : null, terminals } };
       }
       return {
         hub: {
@@ -231,9 +198,17 @@ export class PosHubService {
    * `HUB_HANDOVER_MS` boyunca eski ana kasa; işlemler asıl cihaz ve personel adına.
    */
   async replay(ctx: TerminalCtx, dto: ReplayDto, raw: unknown) {
+    const now = Date.now();
     const keys = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const { row, handover, list } = await this.asHub(tx, ctx);
-      return { epoch: row.epoch, handover, ops: list.map((k) => ({ epoch: k.e, secret: open(opAad(ctx.branchId, k.e), k.o) })) };
+      return {
+        epoch: row.epoch,
+        handover,
+        ops: list.map((k) => ({ epoch: k.e, secret: open(opAad(ctx.branchId, k.e), k.o) })),
+        started: new Map(list.filter((k) => typeof k.t === 'number').map((k) => [k.e, k.t!])),
+        // Ana kasa saatinin sunucuya göre farkı (gönderim anında ölçülür; en çok 7 gün).
+        skew: typeof dto.sentAt === 'number' && Math.abs(dto.sentAt - now) <= HUB_OP_MAX_AGE_MS ? dto.sentAt - now : 0,
+      };
     });
     const rawOps: unknown[] = raw && typeof raw === 'object' && Array.isArray((raw as { ops?: unknown }).ops) ? (raw as { ops: unknown[] }).ops : [];
     const staff = new Map<string, Promise<StaffCtx | null>>();
@@ -244,7 +219,7 @@ export class PosHubService {
     hub: TerminalCtx,
     op: ReplayOpDto,
     rawOp: unknown,
-    keys: { epoch: number; handover: boolean; ops: { epoch: number; secret: Buffer }[] },
+    keys: { epoch: number; handover: boolean; ops: { epoch: number; secret: Buffer }[]; started: Map<number, number>; skew: number },
     staff: Map<string, Promise<StaffCtx | null>>,
   ) {
     const o = op.origin;
@@ -283,15 +258,43 @@ export class PosHubService {
       const hit = tried.find((k) => sigMatches(opKey(k.secret, term.id), signed, o.sig));
       if (!hit) return opError(403, 'HUB_SIG_INVALID', 'İşlem imzası doğrulanamadı.');
 
+      // İşlemin zamanı: ana kasanın işlemi aldığı an (sunucu saatine çevrilmiş) ve cihazın
+      // beyanı (`clientAt`); hangisi erkense, ama aktarımdan ileri ve `HUB_OP_MAX_AGE_MS`'den eski değil.
+      const now = Date.now();
+      const hubAt = typeof o.hubAt === 'number' ? o.hubAt - keys.skew : null;
+      const claimed = clientTime((op.body as { clientAt?: string }).clientAt, now)?.getTime() ?? null;
+      const opAt = Math.max(now - HUB_OP_MAX_AGE_MS, Math.min(now, hubAt ?? now, claimed ?? hubAt ?? now));
+
+      // İptal edilen cihaz (§23.6 "İptal"): iptalden sonra yapılmış işlem reddedilir; önce yapılmış
+      // (kesintide alınmış) işlem kabul edilir ve işaretlenir.
+      if (term.revokedAt) {
+        const revokedAt = term.revokedAt.getTime();
+        const epochAt = typeof o.hubEpoch === 'number' ? keys.started.get(o.hubEpoch) : undefined;
+        const after =
+          epochAt !== undefined && epochAt >= revokedAt ? 'hub_epoch'
+          : hubAt !== null && hubAt > revokedAt + HUB_REVOKE_GRACE_MS ? 'hub_time'
+          : hubAt === null && claimed !== null && claimed > revokedAt + HUB_REVOKE_GRACE_MS ? 'client_time'
+          : null;
+        if (after) {
+          await audit(tx, { accountId: hub.accountId, userId: null }, {
+            action: 'pos.hub_relay_rejected',
+            entityType: 'PosTerminal',
+            entityId: term.id,
+            meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, reason: 'terminal_revoked', signal: after, revokedAt: term.revokedAt.toISOString(), hubAt: hubAt === null ? null : new Date(hubAt).toISOString(), hubEpoch: o.hubEpoch ?? null },
+          });
+          return opError(403, 'HUB_TERMINAL_REVOKED', 'İşlemi yapan cihazın erişimi işlemden önce kaldırılmış; işlem kabul edilmedi.');
+        }
+      }
+
       const key = o.membershipId.toLowerCase();
       if (!staff.has(key)) staff.set(key, this.staffFor(hub, o.membershipId));
       const who = await staff.get(key)!;
       if (!who) return opError(403, 'HUB_STAFF_NOT_ALLOWED', 'İşlemi yapan personel etkin değil ya da bu şubede satış yetkisi yok.');
-      // Personel kanıtı: bu cihazda, oturum geçerlilik eşiğinden ve eşlemeden sonra PIN ile giriş.
-      const login = await tx.posStaffLogin.findUnique({ where: { terminalId_membershipId: { terminalId: term.id, membershipId: who.membershipId } }, select: { lastAt: true } });
-      const floor = Math.max(term.staffSessionsValidAfter?.getTime() ?? 0, term.pairedAt?.getTime() ?? 0, Date.now() - HUB_STAFF_PROOF_MS);
-      if (!login || login.lastAt.getTime() < floor) {
-        return opError(403, 'HUB_STAFF_NOT_ALLOWED', 'İşlemi yapan personelin bu cihazda PIN ile giriş kaydı yok.');
+      // Personel kanıtı: bu cihazda, işlemden önceki 7 gün içinde, oturum geçerlilik eşiğinden
+      // ve eşlemeden sonra çevrimiçi PIN ile giriş.
+      const login = await tx.posStaffLogin.findUnique({ where: { terminalId_membershipId: { terminalId: term.id, membershipId: who.membershipId } }, select: { lastAt: true, recent: true } });
+      if (!login || !staffProven([...login.recent, login.lastAt], opAt, [term.staffSessionsValidAfter, term.pairedAt], CLIENT_CLOCK_SKEW_MS)) {
+        return opError(403, 'HUB_STAFF_NOT_ALLOWED', 'İşlemi yapan personelin bu cihazda işlemden önce PIN ile giriş kaydı yok.');
       }
 
       const old = hit.epoch !== keys.epoch;
@@ -300,7 +303,7 @@ export class PosHubService {
           action: 'pos.hub_relay_flagged',
           entityType: 'PosTerminal',
           entityId: term.id,
-          meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, revokedTerminal: !!term.revokedAt, previousEpoch: old, epoch: hit.epoch, previousHub: keys.handover },
+          meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, revokedTerminal: !!term.revokedAt, previousEpoch: old, epoch: hit.epoch, previousHub: keys.handover, ...(term.revokedAt ? { revokedAt: term.revokedAt.toISOString(), hubAt: hubAt === null ? null : new Date(hubAt).toISOString() } : {}) },
         });
       }
       const ctx: StaffCtx = { ...who, terminalId: term.id, terminalName: term.name, pairedAt: term.pairedAt, sessionsValidAfter: term.staffSessionsValidAfter };
@@ -319,18 +322,6 @@ export class PosHubService {
     return { ...hub, membershipId: m.id, userId: m.userId, staffName: m.user.fullName, access: loaded.access };
   }
 
-  // ---------------------------------------------------------------- sır
-
-  private async locked(tx: Tx, branchId: string): Promise<HubRow | null> {
-    await tx.$queryRaw`SELECT branch_id FROM pos_branch_hubs WHERE branch_id = ${branchId}::uuid FOR UPDATE`;
-    return tx.posBranchHub.findUnique({ where: { branchId } });
-  }
-
-  /**
-   * Satırı kilitleyip okur; ana kasa terminali kaldırıldıysa seçimi kapatır,
-   * son yenilemeden sonra şubede eşlemesi kaldırılan ya da yeniden eşlenen
-   * terminal varsa sırrı yeniler.
-   */
   /**
    * `POST /pos/hub/tickets`: ana kasanın aktardığı işlemleri gönderebilmesi için
    * adisyonların yalnız sürüm ve durumu. Personel oturumu gerekmez (kilit
@@ -351,59 +342,13 @@ export class PosHubService {
 
   /** Bu terminal şubenin ana kasası mı (ya da devir süresindeki eski ana kasa); değilse `HUB_NOT_HUB`. */
   private async asHub(tx: Tx, ctx: TerminalCtx) {
-    const row = await this.fresh(tx, ctx.accountId, ctx.branchId, null);
+    const row = await refreshBranchHub(tx, ctx.accountId, ctx.branchId, null);
     const current = !!row?.hubTerminalId && row.hubTerminalId === ctx.terminalId;
-    const handover = !current && !!row?.prevHubTerminalId && row.prevHubTerminalId === ctx.terminalId && !!row.prevHubUntil && row.prevHubUntil.getTime() > Date.now();
+    const handover = !current && !!row && liveHandovers(row.handovers).some((h) => h.terminalId === ctx.terminalId);
     const list = entries(row);
     if (!row || (!current && !handover) || !list.length) {
       throw new ForbiddenException({ statusCode: 403, code: 'HUB_NOT_HUB', message: 'Bu terminal şubenin ana kasası değil; aktarım yapılamaz.' });
     }
     return { row, handover, list };
-  }
-
-  private async fresh(tx: Tx, accountId: string, branchId: string, userId: string | null): Promise<HubRow | null> {
-    const row = await this.locked(tx, branchId);
-    if (!row?.hubTerminalId) return row;
-    const hub = await tx.posTerminal.findUnique({ where: { id: row.hubTerminalId }, select: { branchId: true, revokedAt: true } });
-    if (!hub || hub.revokedAt || hub.branchId !== branchId) {
-      const next = await this.rotate(tx, accountId, branchId, row, null);
-      await audit(tx, { accountId, userId }, { action: 'pos.hub_set', entityType: 'Branch', entityId: branchId, meta: { terminalId: null, previous: row.hubTerminalId, epoch: next.epoch, reason: 'hub_terminal_revoked' } });
-      return next;
-    }
-    const stale = await tx.posTerminal.findFirst({
-      where: { branchId, OR: [{ revokedAt: { gt: row.rotatedAt } }, { pairedAt: { gt: row.rotatedAt }, createdAt: { lt: row.rotatedAt } }] },
-      select: { id: true },
-    });
-    if (!stale) return row;
-    const next = await this.rotate(tx, accountId, branchId, row, row.hubTerminalId);
-    await audit(tx, { accountId, userId }, { action: 'pos.hub_rotated', entityType: 'Branch', entityId: branchId, meta: { terminalId: row.hubTerminalId, epoch: next.epoch, reason: 'terminal_changed', changedTerminalId: stale.id } });
-    return next;
-  }
-
-  /**
-   * Yeni dönem: ana kasa seçiliyse iki yeni sır eklenir; pencere dışındaki
-   * dönemler düşer. Kapatmada (`null`) eski dönemler pencere içinde kalır
-   * (eski ana kasanın aktarımı için). Ana kasa değişirse eskisi
-   * `HUB_HANDOVER_MS` boyunca aktarım yapabilir.
-   */
-  private async rotate(tx: Tx, accountId: string, branchId: string, row: HubRow | null, hubTerminalId: string | null): Promise<HubRow> {
-    const epoch = (row?.epoch ?? 0) + 1;
-    const sameHub = !!row?.hubTerminalId && row.hubTerminalId === hubTerminalId;
-    const kept = entries(row).filter((k) => k.e > epoch - HUB_EPOCH_WINDOW);
-    const keys: KeyEntry[] = hubTerminalId
-      ? [{ e: epoch, s: seal(aad(branchId, epoch), newHubSecret()), o: seal(opAad(branchId, epoch), newHubSecret()) }, ...kept].slice(0, HUB_EPOCH_WINDOW)
-      : kept;
-    const handover = row?.hubTerminalId && !sameHub
-      ? { prevHubTerminalId: row.hubTerminalId, prevHubUntil: new Date(Date.now() + HUB_HANDOVER_MS) }
-      : {};
-    const data = {
-      hubTerminalId,
-      epoch,
-      keys: keys as unknown as Prisma.InputJsonValue,
-      ...handover,
-      ...(sameHub ? {} : { addresses: [], port: null, reportedAt: null }),
-      rotatedAt: new Date(),
-    };
-    return tx.posBranchHub.upsert({ where: { branchId }, create: { branchId, accountId, ...data }, update: data });
   }
 }

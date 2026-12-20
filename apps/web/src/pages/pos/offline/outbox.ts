@@ -89,6 +89,8 @@ export interface OutboxEntry {
   origin?: OutboxOrigin;
   /** İkinci kasada: ana kasaya iletim işareti (`relayed` olunca kendi eşitleyicisi göndermez). */
   relay?: OutboxRelay;
+  /** Ana kasada: aktarılan gönderimin fiş niyeti ve sonucu. */
+  hubPrint?: HubPrintIntent;
   /**
    * İkinci kasada: kayıt ana kasaya iletilmez, yalnız kendi kuyruğundan
    * buluta gider. Ana kasaya gitmiş olabilecek kayıt sonradan başka adisyona
@@ -107,6 +109,15 @@ export interface OutboxOrigin {
   epoch?: number;
   /** İmzadan sonra sunucu kimliğine çevrilen geçici kalemler (bulut imzayı `tmp-…` ile doğrular). */
   lines?: { tmp: string; id: string }[];
+  /**
+   * Ana kasanın işlemi kabul ettiği an (ana kasa saati, ms) ve o anki dönemi. Ana kasa
+   * yazar (istemcinin gönderdiği köken bu alanları taşıyamaz); bulut iptal edilen
+   * cihazın iptalden sonraki işlemini bunlarla ayırır (§23.6 "İptal").
+   */
+  hubAt?: number;
+  hubEpoch?: number;
+  /** Asıl cihazın adı (kasa uygulaması yazar; ekranda masasız adisyonun adında). */
+  terminalName?: string;
 }
 
 export interface OutboxRelay {
@@ -115,6 +126,27 @@ export interface OutboxRelay {
   /** En az bir kez ana kasaya gönderilmeye başlandı (gönderimden ÖNCE yazılır). */
   maybeRelayed: boolean;
   ack?: { boot: string; stateVersion: number; at: number };
+  /**
+   * Mutfağa gönderim: ana kasa fişi basıyordu, sonucu gelmedi (o andan beri, ms).
+   * Kesin sonuç gelene ya da bulut işlemin ana kasadan geldiğini söyleyene kadar
+   * kayıt kendi kuyruğundan işaretsiz gönderilmez (çift fiş olmasın, §23.9).
+   */
+  printPending?: number;
+}
+
+/**
+ * Ana kasa: başka cihazın gönderiminin fişini basma niyeti. Basımdan ÖNCE `printing`
+ * yazılır, sonra `done`; açılışta `printing` kalmışsa basım yarıda kesilmiştir:
+ * yeniden basılmaz, `unsure` olur ve işaret yazılır (§23.9 "Mutfak fişi").
+ */
+export interface HubPrintIntent {
+  state: 'printing' | 'done' | 'unsure';
+  /** Basım tam olursa yazılacak işaretler. */
+  marks: string[];
+  /** Fişe giren kalemler (mutfağa gönderildi işareti için). */
+  lines: { id: string; quantity: number }[];
+  label: string;
+  at: number;
 }
 
 /** Kalem kimliği değişirken aktarılmış kaydın imza eşlemesini korur. */

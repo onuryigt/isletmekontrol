@@ -31,6 +31,10 @@ export class ReplayOriginDto {
   /** İmzada kullanılan `opKey`'in dönemi; yoksa sunucu sakladığı dönemleri sırayla dener. */
   @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) epoch?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ReplayTmpLineDto) lines?: ReplayTmpLineDto[];
+  /** Ana kasanın işlemi kabul ettiği an (ana kasa saati, ms; asıl cihaz yazamaz). */
+  @IsOptional() @IsInt() @Min(0) @Max(9_000_000_000_000) hubAt?: number;
+  /** Ana kasanın o an bildiği taşıma dönemi. */
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) hubEpoch?: number;
 }
 
 /**
@@ -56,6 +60,8 @@ export class ReplayOpDto {
 
 export class ReplayDto {
   @IsArray() @ArrayMaxSize(REPLAY_MAX_OPS, { message: `Bir gönderimde en çok ${REPLAY_MAX_OPS} işlem olabilir.` }) @ValidateNested({ each: true }) @Type(() => ReplayOpDto) ops!: ReplayOpDto[];
+  /** Yerel merkez: gönderen ana kasanın saati (ms); `origin.hubAt`'ı sunucu saatine çevirmek için. */
+  @IsOptional() @IsInt() @Min(0) @Max(9_000_000_000_000) sentAt?: number;
 }
 
 /** Eşitleme günlüğünün bir kaydı (kısa; serbest alan yok). */

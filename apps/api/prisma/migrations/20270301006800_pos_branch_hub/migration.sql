@@ -14,11 +14,10 @@ CREATE TABLE "pos_branch_hubs" (
     "account_id" UUID NOT NULL,
     "hub_terminal_id" UUID,
     "epoch" INTEGER NOT NULL DEFAULT 0,
-    -- Son 5 dönem, yeniden eskiye: [{"e": dönem, "s": şifreli taşıma sırrı, "o": şifreli işlem sırrı}].
+    -- Son 5 dönem, yeniden eskiye: [{"e": dönem, "s": şifreli taşıma sırrı, "o": şifreli işlem sırrı, "t": başlangıç ms}].
     "keys" JSONB NOT NULL DEFAULT '[]',
-    -- Değiştirilen ana kasa: aktarılmış işlemlerini sınırlı süre daha gönderebilir.
-    "prev_hub_terminal_id" UUID,
-    "prev_hub_until" TIMESTAMP(3),
+    -- Değiştirilen ana kasalar (son 5): [{"terminalId", "until"}]; her biri until'e kadar aktarım yapabilir.
+    "handovers" JSONB NOT NULL DEFAULT '[]',
     "addresses" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "port" INTEGER,
     "reported_at" TIMESTAMP(3),
@@ -117,6 +116,8 @@ CREATE TABLE "pos_staff_logins" (
     "terminal_id" UUID NOT NULL,
     "membership_id" UUID NOT NULL,
     "last_at" TIMESTAMP(3) NOT NULL,
+    -- Son girişler (saatte en çok bir): aktarılan işlemden önceki girişi bulmak için.
+    "recent" TIMESTAMP(3)[] DEFAULT ARRAY[]::TIMESTAMP(3)[],
 
     CONSTRAINT "pos_staff_logins_pkey" PRIMARY KEY ("terminal_id", "membership_id")
 );

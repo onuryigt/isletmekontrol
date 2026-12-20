@@ -299,7 +299,7 @@ export class OfflineRuntime {
         open: (body, token) => this.api(token).openTicketRaw(body),
         command: (id, body, token) => this.api(token).command(id, body),
         replay: (ops, token) => this.api(token).replay(ops),
-        hubReplay: (ops) => this.api(null).hubReplay(ops),
+        hubReplay: (ops, sentAt) => this.api(null).hubReplay(ops, sentAt),
         hubTickets: (ids) => this.api(null).hubTickets(ids),
         getTicket: (id, token) => this.api(token).getTicket(id),
         takeover: (id, token) => this.api(token).lock(id, true),
@@ -342,6 +342,12 @@ export class OfflineRuntime {
       // Ana kasanın bastığı mutfak fişinde bu cihazın adı (yazdırma paketindeki ad).
       terminalName: () => loadKit()?.terminalName,
       notify: (severity, text) => this.ui({ type: 'toast', severity, text }),
+      opApplied: async (opId) => {
+        const token = this.o.getSessionToken();
+        if (!token) return null;
+        const st = await this.api(token).opStatus(opId).catch(() => null);
+        return st && typeof st.applied === 'boolean' ? st.applied : null;
+      },
     });
     this.prints = new PrintQueue(this.db);
     // Kısmi iadeden sonra fiş eski fark kaydına değil, kalan
@@ -654,7 +660,8 @@ export class OfflineRuntime {
       openedByName: e.staffName,
       closedAt: null,
       closedByName: null,
-      terminalName: null,
+      // Başka cihazdan aktarılan adisyon: hangi cihazın olduğu (masasızda adın parçası).
+      terminalName: e.relayed ? e.origin?.terminalName?.trim() || null : null,
       businessDate: null,
       total: 0,
       taxTotal: 0,
@@ -684,7 +691,12 @@ export class OfflineRuntime {
     const k = this.engine.knownTicket(id);
     if (k) return `${k.tableName ? `${k.tableName} · ` : ''}#${k.number}`;
     const open = this.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-    if (open) return `${open.open?.tableName ? `${open.open.tableName} · ` : ''}${open.open?.tempNumber ? `Ç-${open.open.tempNumber}` : 'yeni adisyon'}`;
+    if (open) {
+      // Aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi masa planından.
+      const table = open.open?.tableName ?? this.tableInfo(open.open?.tableId)?.tableName;
+      const device = open.relayed && !table ? open.origin?.terminalName?.trim() : undefined;
+      return `${table ? `${table} · ` : device ? `${device} · ` : ''}${open.open?.tempNumber ? `Ç-${open.open.tempNumber}` : 'yeni adisyon'}`;
+    }
     return 'Adisyon';
   }
 

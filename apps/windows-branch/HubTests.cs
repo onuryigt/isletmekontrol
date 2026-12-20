@@ -295,7 +295,14 @@ static class HubTests
             Check(old.Status == 401 && old.Code == "HUB_CLOCK" && SignedBy(old, oldReq) && Json.Number(Json.Parse(Encoding.UTF8.GetString(old.Body)), "now") != null, "expired time refused with the hub's time");
             Check(Exchange(hub.Port, Make("POST", "/v1/merhaba", hi, "kasa-2", now + 91000).Bytes).Code == "HUB_CLOCK", "future time refused");
             var stranger = Exchange(hub.Port, Make("POST", "/v1/merhaba", hi, "kasa-9", now).Bytes);
-            Check(stranger.Status == 401 && stranger.Code == "HUB_AUTH" && hub.Count("auth-device") == 1, "unknown till refused");
+            Check(stranger.Status == 401 && stranger.Code == "HUB_DEVICE_REVOKED" && hub.Count("auth-revoked") == 1, "unknown till refused");
+            // The cloud revoked kasa-3: its still valid transport key no longer writes on the LAN.
+            hub.SetTerminals(new[] { "HUB-1", "kasa-2" });
+            var revoked = Exchange(hub.Port, Make("POST", "/v1/merhaba", hi, "kasa-3", now).Bytes);
+            Check(revoked.Status == 401 && revoked.Code == "HUB_DEVICE_REVOKED" && hub.Count("auth-revoked") == 2, "revoked till refused with its own code");
+            hub.SetTerminals(null);
+            Check(Exchange(hub.Port, Make("POST", "/v1/merhaba", hi, "kasa-3", now).Bytes).Code == "HUB_DEVICE_REVOKED", "no list from the cloud keeps the last known one");
+            hub.SetTerminals(new[] { "hub-1", "kasa-2", "kasa-3" });
             var stale = Exchange(hub.Port, Make("POST", "/v1/merhaba", hi, "kasa-2", now, epoch: 6).Bytes);
             Check(stale.Status == 401 && stale.Code == "HUB_EPOCH" && hub.Count("auth-epoch") == 1 && stale.Head.Header("X-IK-Sig") == null &&
                 Json.Number(Json.Parse(Encoding.UTF8.GetString(stale.Body)), "epoch") == Epoch, "unknown key generation refused, naming the hub's (unsigned)");
@@ -513,6 +520,7 @@ static class HubTests
 
         Generations();
         SlowConnections();
+        UnverifiedTotal();
 
         // --- stop frees the port; a busy port is reported, not swapped
         var before = Hub(new FakePage());
@@ -615,6 +623,38 @@ static class HubTests
             }
         } catch (SocketException) {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// §23.3: many address aliases of one machine cannot take every connection: unauthenticated
+    /// connections together stay under MaxUnverifiedTotal; an authenticated client still gets in.
+    /// </summary>
+    static void UnverifiedTotal()
+    {
+        var config = new HubConfig("hub-1", Epoch, Secret) {
+            App = "test", Terminals = new[] { "hub-1", "kasa-3" }, Address = IPAddress.Loopback, Port = 0, DiscoveryPort = -1,
+            MaxUnverifiedPerAddress = 4, MaxUnverifiedTotal = 2,
+        };
+        Check(HubProtocol.MaxUnverifiedTotal * 2 == HubProtocol.MaxConnections, "half the slots stay for verified clients");
+        var guard = new HubServer(config, new FakePage(), null) { ReadTimeoutMs = 10000, HeadTimeoutMs = 3000 };
+        guard.Start();
+        var open = new List<TcpClient>();
+        try {
+            for (var i = 0; i < 3; i++) {
+                var c = new TcpClient(AddressFamily.InterNetwork);
+                c.Connect(IPAddress.Loopback, guard.Port);
+                open.Add(c);
+            }
+            Until(() => guard.Count("refused-unverified") == 1 && guard.Connections == 2, "third unauthenticated connection refused under the total cap");
+            Check(guard.Count("refused-address") == 0, "refused by the total, not the per-address limit");
+            foreach (var c in open) c.Close();
+            Until(() => guard.Connections == 0, "slots freed");
+            var legit = new HubClient("127.0.0.1", guard.Port, "kasa-3", Epoch, HubCrypto.DeviceKey(Secret, "kasa-3"), "test") { OpKey = OpKeyOf("kasa-3") };
+            Check(Wait(legit.Hello(None)).Ok, "a verified client gets through afterwards");
+        } finally {
+            foreach (var c in open) c.Close();
+            guard.Dispose();
         }
     }
 

@@ -515,6 +515,7 @@ export const AUDIT_ACTIONS = {
   'pos.hub_set': 'Şubenin ana kasası değiştirildi',
   'pos.hub_rotated': 'Şube sırrı yenilendi',
   'pos.hub_relay_flagged': 'Ana kasa üzerinden aktarılan işlem işaretlendi',
+  'pos.hub_relay_rejected': 'Ana kasa üzerinden aktarılan işlem reddedildi (cihazın erişimi kaldırılmıştı)',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

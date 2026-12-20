@@ -1,4 +1,5 @@
 /** Yerel merkez imzaları (docs/pos-cevrimdisi.md §23.6): kanonik gövde, taşıma ve işlem anahtarı, işlem imzası, adres bildirimi. */
+import { HUB_HANDOVER_MAX, HUB_STAFF_PROOF_MS, liveHandovers, nextLoginHistory, STAFF_LOGIN_KEEP_MS, STAFF_LOGIN_MAX, staffProven } from './hub.state';
 import { canonicalJson, deviceKey, isPrivateIpv4, opKey, opMessage, parseHubReport, restoreTmp, signOp, sigMatches, TMP_LINE, type OpToSign } from './hub.sign';
 
 /** Taşıma sırrı: 0..31 baytları; işlem sırrı: 32..63 baytları. */
@@ -78,6 +79,62 @@ describe('yerel merkez imzası', () => {
       .toEqual({ addresses: ['192.168.1.20', '10.0.0.5', '172.31.2.3'], port: 47820, epoch: 2 });
     expect(parseHubReport({ addresses: 'a', port: 80 })).toEqual({ addresses: [], port: null, epoch: null });
     expect(isPrivateIpv4('192.168.1.256')).toBe(false);
+  });
+});
+
+const DAY = 24 * 3600_000;
+
+describe('yerel merkez: personel kanıtı ve devir listesi', () => {
+  const t0 = Date.parse('2027-03-01T08:00:00.000Z');
+
+  it('kanıt işlemin zamanına göre: girişin 6. gününde yapılıp 15. günde aktarılan işlem kabul', () => {
+    const login = new Date(t0);
+    const opAt = t0 + 6 * DAY;
+    expect(staffProven([login], opAt, [], 0)).toBe(true);
+    // Aktarım anı (15. gün) ölçülseydi giriş pencere dışında kalırdı.
+    expect(staffProven([login], t0 + 15 * DAY, [], 0)).toBe(false);
+    expect(HUB_STAFF_PROOF_MS).toBe(7 * DAY);
+  });
+
+  it('giriş işlemden önce olmalı; sonraki giriş sayılmaz (saat payı dışında)', () => {
+    const opAt = t0 + DAY;
+    expect(staffProven([new Date(opAt + 3600_000)], opAt, [], 5 * 60_000)).toBe(false);
+    expect(staffProven([new Date(opAt + 60_000)], opAt, [], 5 * 60_000)).toBe(true);
+    // Sonradan tekrar giriş yapılsa da önceki giriş geçmişte durur.
+    expect(staffProven([new Date(t0), new Date(opAt + 3600_000)], opAt, [], 0)).toBe(true);
+  });
+
+  it('oturum geçersizleştirme ve eşleme eşiğinden önceki giriş sayılmaz', () => {
+    const opAt = t0 + 2 * DAY;
+    expect(staffProven([new Date(t0)], opAt, [new Date(t0 + DAY)], 0)).toBe(false);
+    expect(staffProven([new Date(t0)], opAt, [null, new Date(t0 - DAY)], 0)).toBe(true);
+  });
+
+  it('giriş geçmişi: saatte en çok bir, eskiler düşer, sınırlı', () => {
+    let h = nextLoginHistory([], t0);
+    h = nextLoginHistory(h, t0 + 10 * 60_000);
+    expect(h.map((d) => d.getTime())).toEqual([t0]);
+    h = nextLoginHistory(h, t0 + 2 * 3600_000);
+    expect(h).toHaveLength(2);
+    h = nextLoginHistory(h, t0 + STAFF_LOGIN_KEEP_MS + 3 * 3600_000);
+    expect(h.map((d) => d.getTime())).toEqual([t0 + STAFF_LOGIN_KEEP_MS + 3 * 3600_000]);
+    let many: Date[] = [];
+    for (let i = 0; i < STAFF_LOGIN_MAX + 10; i++) many = nextLoginHistory(many, t0 + i * 2 * 3600_000);
+    expect(many).toHaveLength(STAFF_LOGIN_MAX);
+  });
+
+  it('devir listesi: süresi dolan düşer, en çok HUB_HANDOVER_MAX', () => {
+    const now = t0;
+    const list = [
+      { terminalId: 'b', until: new Date(now + DAY).toISOString() },
+      { terminalId: 'a', until: new Date(now - 1).toISOString() },
+      { bozuk: true },
+      ...Array.from({ length: 8 }, (_, i) => ({ terminalId: `x${i}`, until: new Date(now + DAY).toISOString() })),
+    ];
+    const live = liveHandovers(list, now);
+    expect(live.map((h) => h.terminalId).slice(0, 2)).toEqual(['b', 'x0']);
+    expect(live).toHaveLength(HUB_HANDOVER_MAX);
+    expect(liveHandovers(null, now)).toEqual([]);
   });
 });
 
