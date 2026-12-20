@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { memoryDb } from '../idb';
-import type { CommandResponse, HubErrorBody, LockResponse, StateBroadcast } from './protocol';
+import { HUB_LIMITS, type CommandResponse, type HubErrorBody, type LockResponse, type StateBroadcast } from './protocol';
 import { answerState, HubState, idbRelayLog, payStale, type RelayLog } from './server';
 import { cmdEntry, fakeHub, openEntry, req } from './testkit';
 
@@ -225,19 +225,37 @@ describe('ana kasa: durum yayını', () => {
     expect(d).toMatchObject({ full: false, hub: { pending: 3 }, tickets: [], removed: [] });
   });
 
-  it('§24: iki kasadan aynı adisyona: ikinci ödeme ana kasada "kalan değişti" ile reddedilir (para alınmadan), güncel hal döner', async () => {
+  it('§24 iki aşama: ayırma ödeme yaratmaz; öteki kasa "başka kasada ödeme alınıyor" görür; kesin kayıt reddedilmez; ayırma kendiliğinden düşer', async () => {
     const h = fakeHub();
     const o = openEntry();
     await h.server.command(req(o));
     const v = h.tickets.get(o.ticketId)!;
     v.ticket = { ...v.ticket, lines: [{ id: 'L1', name: 'Kebap', quantity: 1, note: null, total: 30000 }], total: 30000, paid: 0 };
-    const first = body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'nakit', amount: 30000, mode: 'AMOUNT', expectedRemaining: 30000 } as never))));
-    expect(first).toMatchObject({ result: 'accepted' });
-    h.tickets.get(o.ticketId)!.ticket.paid = 30000;
-    // Öteki kasa eski hali (kalan 30 000) görüyordu.
-    const second = body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'nakit', amount: 30000, mode: 'AMOUNT', expectedRemaining: 30000 } as never))));
-    expect(second).toMatchObject({ result: 'rejected', code: 'PAY_STALE', ticket: { id: o.ticketId, paid: 30000 } });
-    expect(h.queue.filter((e) => e.cmd?.type === 'PAY')).toHaveLength(1);
+    const pay = (over: Record<string, unknown> = {}) => ({ type: 'PAY', paymentMethodId: 'nakit', amount: 30000, mode: 'AMOUNT', expectedRemaining: 30000, ...over }) as never;
+    const kasa3 = { origin: { terminalId: 'kasa-3', deviceTime: '2026-12-20T10:00:01.000Z' } };
+    // 1) Ayırma: kalan tutuyor, kabul; kuyruğa bir şey yazılmaz.
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true })))))).toMatchObject({ result: 'accepted' });
+    expect(h.queue.filter((e) => e.cmd?.type === 'PAY')).toEqual([]);
+    // Öteki kasa aynı adisyonda ödeme almak ister: para almadan "başka kasada ödeme alınıyor".
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa3))))).toMatchObject({ result: 'rejected', code: 'PAY_BUSY', message: expect.stringMatching(/başka kasada ödeme alınıyor/) });
+    // 2) Kesin kayıt (para alındı, fiş işaretiyle): kuyruğa yazılır, ayırma bırakılır.
+    const done = cmdEntry(o.ticketId, pay({ tendered: 50000, localPrinted: [] }));
+    expect(body(await h.server.command(req(done)))).toMatchObject({ result: 'accepted' });
+    expect(h.queue.filter((e) => e.cmd?.type === 'PAY').map((e) => e.opId)).toEqual([done.opId]);
+    v.ticket.paid = 30000;
+    // Eski hali gören kasa ayırma ister: "ödenmiş" (para alınmaz).
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa3))))).toMatchObject({ result: 'rejected', code: 'PAY_STALE', ticket: { id: o.ticketId, paid: 30000 } });
+    // Ama para alınmış kesin kayıt ana kasada hiç reddedilmez (karar bulutta: işlenir ya da kasa farkı).
+    const late = cmdEntry(o.ticketId, pay({ localPrinted: [] }), kasa3);
+    expect(body(await h.server.command(req(late)))).toMatchObject({ result: 'accepted' });
+    expect(h.queue.filter((e) => e.cmd?.type === 'PAY')).toHaveLength(2);
+    // Kesin kayıt gelmeyen ayırma süre sonunda düşer; ödeme oluşmaz.
+    v.ticket.paid = 0;
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa3))))).toMatchObject({ result: 'accepted' });
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true })))))).toMatchObject({ code: 'PAY_BUSY' });
+    h.clock.t += HUB_LIMITS.payReserveMs + 1;
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true })))))).toMatchObject({ result: 'accepted' });
+    expect(h.queue.filter((e) => e.cmd?.type === 'PAY')).toHaveLength(2);
   });
 
   it('§24: ödeme denetimi: kalan değişti, kalandan fazla, ödenmiş; ödenen ya da fiyat bilinmiyorsa karar buluta kalır', () => {

@@ -39,10 +39,10 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
   const hello = (token: string, capabilities: Record<string, unknown>) =>
     s.kit.terminal(token).post('/pos/bridge/hello').send({ version: '1.0.0', platform: 'windows kasa', capabilities }).expect(200);
 
-  function op(key: Buffer, originId: string, kind: 'OPEN' | 'COMMAND', ticketId: string, body: Body, sent?: Body) {
+  function op(key: Buffer, originId: string, kind: 'OPEN' | 'COMMAND', ticketId: string, body: Body, sent?: Body, extra: Record<string, unknown> = {}) {
     const membershipId = s.waiter.membershipId;
     const sig = signOp(key, { opId: body.clientOpId, ticketId, kind, membershipId, body });
-    return { kind, ...(kind === 'COMMAND' ? { ticketId } : {}), body: sent ?? body, origin: { terminalId: originId, membershipId, staffName: 'Ali Garson', deviceTime: now(), sig } };
+    return { kind, ...(kind === 'COMMAND' ? { ticketId } : {}), body: sent ?? body, origin: { terminalId: originId, membershipId, staffName: 'Ali Garson', deviceTime: now(), sig, ...extra } };
   }
   const relay = (ops: unknown[]) => s.kit.terminal(s.till.deviceToken).post('/pos/hub/replay').send({ ops }).expect(200);
   const one = async (o: unknown) => (await relay([o])).body.results[0];
@@ -213,5 +213,113 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     const panel = JSON.stringify((await s.admin().get('/pos-admin/reports/cash-diffs').query({ businessId: s.A.businessId }).expect(200)).body);
     expect(panel).toContain('Ödeme alma yetkisi yok');
     expect(panel).toContain('Ali Garson');
+  });
+  /** Alınan nakdin her kuruşu: adisyona işlenen + bahşiş + para üstü + kasa farkı = alınan. */
+  async function money(clientOpId: string) {
+    const p = (await k.db.query(`SELECT amount, tip, tendered, change FROM pos_ticket_payments WHERE client_op_id = $1 AND status = 'SUCCESS'`, [clientOpId])).rows;
+    const d = (await k.db.query(`SELECT amount FROM pos_cash_diffs WHERE client_op_id = $1`, [clientOpId])).rows;
+    const a = (await k.db.query(`SELECT meta FROM audit_logs WHERE action = 'pos.hub_pay_held' AND meta->>'clientOpId' = $1`, [clientOpId])).rows;
+    expect(p.length).toBeLessThanOrEqual(1);
+    expect(d.length).toBeLessThanOrEqual(1);
+    const paid = p[0] ?? { amount: 0, tip: 0, change: 0 };
+    // Ödeme satırı yoksa verilen para üstü kasa farkının denetim kaydındadır.
+    const change = p[0] ? paid.change : (a[0]?.meta.change ?? 0);
+    return { applied: paid.amount, tip: paid.tip, change, diff: d[0]?.amount ?? 0 };
+  }
+
+  it('para değişmezi: bahşişli/bahşişsiz × kalan tam/kısmi/sıfır — adisyon + bahşiş + para üstü + fark = alınan', async () => {
+    const tendered = 20000;
+    for (const tip of [0, 1000]) {
+      for (const state of ['tam', 'kısmi', 'sıfır'] as const) {
+        const t = await ticketWith([pide]);
+        let seen: Pick<Tkt, 'version'> = t;
+        if (state !== 'tam') {
+          const first = await one(k2Pay(t, pay(t, state === 'kısmi' ? 5000 : 12000, 12000)));
+          expect(first.status).toBe('ok');
+          seen = first.ticket;
+        }
+        // İkinci kasa eski hali (kalan 12 000) görüp 20 000 aldı, bahşiş `tip`.
+        const body = pay(seen, 12000, 12000, { tendered, ...(tip ? { tip } : {}) });
+        const r = await one(k2Pay(t, body));
+        expect(r.status).toBe('ok');
+        const m = await money(body.clientOpId);
+        expect({ state, tip, sum: m.applied + m.tip + m.change + m.diff }).toEqual({ state, tip, sum: tendered });
+        expect(m.change).toBe(tendered - 12000 - tip);
+        if (state === 'tam') expect(m).toMatchObject({ applied: 12000, tip, diff: 0 });
+        if (state === 'kısmi') {
+          expect(m).toMatchObject({ applied: 7000, tip, diff: 5000 });
+          expect(r.held).toMatchObject({ applied: 7000, amount: 5000, tip, tendered, change: tendered - 12000 - tip });
+        }
+        if (state === 'sıfır') {
+          expect(m).toMatchObject({ applied: 0, tip: 0, diff: 12000 + tip });
+          expect(r.held).toMatchObject({ applied: 0, amount: 12000 + tip, tendered });
+        }
+        // Aynı ödeme tekrar gelir (ana kasa ya da cihazın kuyruğu): değişmez, yeni kayıt yok.
+        expect(['ok', 'duplicate']).toContain((await one(k2Pay(t, body))).status);
+        expect(await money(body.clientOpId)).toEqual(m);
+      }
+    }
+  });
+
+  it('eşzamanlı iki yol (ana kasa iki kez + cihazın kendi kuyruğu): tek ödeme, tek fark, paket durmaz', async () => {
+    const sW2 = await s.kit.login(kasa2.deviceToken, s.waiter.membershipId, '1357');
+    const direct = s.kit.terminal(kasa2.deviceToken, sW2);
+    for (const prior of [5000, 12000]) {
+      const t = await ticketWith([pide]);
+      const first = await one(k2Pay(t, pay(t, prior, 12000)));
+      const body = pay(t, 12000, 12000, { tendered: 20000, tip: 500 });
+      const other = await ticketWith([ayran]);
+      const after = pay(other, 3000, 3000);
+      const res = await Promise.all([
+        relay([k2Pay(t, body), k2Pay(other, after)]),
+        relay([k2Pay(t, body)]),
+        direct.post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body: { ...body, version: first.ticket.version } }] }).expect(200),
+      ]);
+      const statuses = res.map((x) => x.body.results[0].status);
+      expect(statuses).not.toContain('skipped');
+      for (const x of res) expect(x.body.results[0].error?.status ?? 200).not.toBe(500);
+      // Paketteki sonraki adisyon durmadı.
+      expect(res[0].body.results[1].status).toBe('ok');
+      const m = await money(body.clientOpId);
+      // Yarışta düşen yol yeniden dener; sonunda ödeme kaybolmaz.
+      if (m.applied + m.diff === 0) expect((await one(k2Pay(t, body))).status).toMatch(/ok|duplicate/);
+      const end = await money(body.clientOpId);
+      expect(end.applied + end.tip + end.change + end.diff).toBe(20000);
+    }
+  });
+
+  it('kasa oturumu kapalıyken gelen nakit kaybolmaz: kasa farkı (DRAWER_REQUIRED)', async () => {
+    const t = await ticketWith([pide]);
+    const body = pay(t, 12000, 12000, { tendered: 12000 });
+    // Bugünün kasa oturumu yok (oturum başka güne taşınır; kapalı oturum değil, o DAY_CLOSED olur).
+    await k.db.query(`UPDATE pos_drawer_sessions SET business_date = business_date - 30 WHERE id = $1`, [drawerSessionId]);
+    try {
+      const r = await one(k2Pay(t, body));
+      expect(r).toMatchObject({ status: 'ok', held: { applied: 0, amount: 12000, reason: 'DRAWER_REQUIRED' } });
+    } finally {
+      await k.db.query(`UPDATE pos_drawer_sessions SET business_date = business_date + 30 WHERE id = $1`, [drawerSessionId]);
+    }
+    expect(await payments(t.id)).toEqual([]);
+    expect((await diffs(body.clientOpId))[0]).toMatchObject({ amount: 12000, reason: 'DRAWER_REQUIRED', resolution: 'KEPT' });
+    expect(JSON.stringify((await s.admin().get('/pos-admin/reports/cash-diffs').query({ businessId: s.A.businessId }).expect(200)).body)).toContain('Kasa oturumu kapalıydı');
+  });
+
+  it('kaldırılan kasa: iptalden önce alınan nakit işlenir; iptalden sonraki ret denetim kaydında tutarıyla görünür', async () => {
+    const kasa3 = await s.kit.pairedTerminal(s.A, s.A.branchId, 'Kasa 3');
+    await s.kit.login(kasa3.deviceToken, s.waiter.membershipId, '1357');
+    const k3 = b64((await s.kit.terminal(kasa3.deviceToken).get('/pos/hub').expect(200)).body.hub.opKey);
+    const epoch = (await s.kit.terminal(s.till.deviceToken).get('/pos/hub').expect(200)).body.hub.epoch as number;
+    const t = await ticketWith([pide], { key: k3, id: kasa3.id });
+    const soldAt = Date.now() - 60_000;
+    await s.admin().delete(`/pos/terminals/${kasa3.id}`).expect(200);
+    const before = pay(t, 5000, 12000, { clientAt: new Date(soldAt).toISOString() });
+    const ok = await one(op(k3, kasa3.id, 'COMMAND', t.id, before, undefined, { hubAt: soldAt, hubEpoch: epoch }));
+    expect(ok.status).toBe('ok');
+    expect((await payments(t.id)).map((p: { amount: number }) => p.amount)).toEqual([5000]);
+    const late = pay(ok.ticket, 7000, 7000, { tendered: 10000 });
+    const no = await one(op(k3, kasa3.id, 'COMMAND', t.id, late, undefined, { hubAt: Date.now() + 120_000, hubEpoch: epoch }));
+    expect(no.error).toMatchObject({ status: 403, code: 'HUB_TERMINAL_REVOKED' });
+    const audits = (await k.db.query(`SELECT meta FROM audit_logs WHERE action = 'pos.hub_relay_rejected' AND meta->>'clientOpId' = $1`, [late.clientOpId])).rows;
+    expect(audits[0].meta.pay).toMatchObject({ amount: 7000, tendered: 10000 });
   });
 });

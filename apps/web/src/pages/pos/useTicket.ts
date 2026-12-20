@@ -21,7 +21,7 @@ import { ApiError } from '../../api/client';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib/pos';
 import { CommandQueue, type CommandQueueOptions } from './commandQueue';
 import { useOffline } from './offline/OfflineContext';
-import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, type OutboxRelay } from './offline/outbox';
+import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
 import type { LocalTicket } from './offline/runtime';
 import { amountsOf } from './payment/paymentModel';
@@ -287,8 +287,9 @@ export function useTicket(
         opId, terminalId: rt.terminalId, ticketId: tid, kind: 'COMMAND', cmd, membershipId: staff.membershipId, staffName: staff.name,
         createdAt: new Date().toISOString(), offline: rt.offline, closes,
       };
-      // §24: ikinci kasa ana kasa yolundaysa nakit, parayı almadan (fiş, çekmece) ÖNCE ana kasaya sorulur.
-      let relay: OutboxRelay | undefined;
+      // §24: ikinci kasa ana kasa yolundaysa nakit, parayı almadan (fiş, çekmece) ÖNCE ana kasadan
+      // kısa süreli ayırma istenir (ödeme oluşmaz). Para alınınca kesin kayıt fiş işaretiyle gider.
+      let viaHub = false;
       if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
         const r = await rt.hub.payCheck(draft);
         if (r.kind === 'rejected') {
@@ -296,26 +297,29 @@ export function useTicket(
           const own = new Set(rt.outbox.entries().map((e) => e.opId));
           const seen = h ? fromHubTicket(h, own) : null;
           const rest = seen ? amountsOf(seen).remaining : null;
-          const text = r.response.code === 'TICKET_CLOSED' || rest === 0
-            ? 'Bu adisyon ana kasada kapanmış ya da hesabı ödenmiş. Para almayın.'
-            : `Hesap ana kasada değişmiş${rest !== null ? `: kalan ${fmtMoney(rest)}` : ''}. Para almadan tutarı yeniden girin.`;
-          throw new ApiError(409, text, r.response.code === 'TICKET_CLOSED' ? 'POS_HUB_TICKET_CLOSED' : 'POS_HUB_PAY_STALE', seen ? { ticket: seen } : undefined);
+          const busy = r.response.code === 'PAY_BUSY';
+          const text = busy
+            ? `${r.response.message ?? 'Şu an başka kasada ödeme alınıyor.'} Para almayın.`
+            : r.response.code === 'TICKET_CLOSED' || rest === 0
+              ? 'Bu adisyon ana kasada kapanmış ya da hesabı ödenmiş. Para almayın.'
+              : `Hesap ana kasada değişmiş${rest !== null ? `: kalan ${fmtMoney(rest)}` : ''}. Para almadan tutarı yeniden girin.`;
+          const code = busy ? 'POS_HUB_PAY_BUSY' : r.response.code === 'TICKET_CLOSED' ? 'POS_HUB_TICKET_CLOSED' : 'POS_HUB_PAY_STALE';
+          throw new ApiError(409, text, code, seen ? { ticket: seen } : undefined);
         }
-        if (r.kind === 'accepted') relay = r.relay;
-        else {
-          if (r.maybe) relay = { requestId: newOpId(), relayState: 'sending', maybeRelayed: true };
-          optsRef.current?.onLocalPrint?.('Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor, ana kasaya ya da internet gelince buluta gönderilir.');
-        }
+        if (r.kind === 'accepted') viaHub = true;
+        else optsRef.current?.onLocalPrint?.('Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor, ana kasaya ya da internet gelince buluta gönderilir.');
       }
       // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
       if (rt.offline && !cmd.localPrinted) {
         const local = await printLocally(opId, before, staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }).catch(() => null);
         if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
         if (local?.error) optsRef.current?.onLocalPrint?.(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
+        // §24: kesin kayıt fiş sonucunu taşır; boş liste "bu cihaz basamadı, ana kasa bassın" demektir.
+        if (viaHub && !cmd.localPrinted) cmd = { ...cmd, localPrinted: [] };
       }
-      const { stored, outcome } = await rt.submit({ ...draft, cmd, ...(relay ? { relay } : {}) });
-      // §24: ana kasa kabul ettiyse fişin sonucu bildirilir (basamadıysa ana kasa basar).
-      if (relay?.relayState === 'relayed') void rt.hub.sendPayMarks(opId);
+      const { stored, outcome } = await rt.submit({ ...draft, cmd });
+      // §24: kesin kayıt hemen ana kasaya gider; ulaşmazsa kuyruk yeniden dener.
+      if (viaHub) void rt.hub.sendPay(opId);
       if (label) void rt.trackPayPrint(stored, label);
       const res = await outcome;
       if (res.status === 'ok') return { ticket: res.ticket, queued: false };

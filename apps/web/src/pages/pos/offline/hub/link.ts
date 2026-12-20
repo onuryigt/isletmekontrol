@@ -755,12 +755,24 @@ export class HubLink {
   }
 
   /** Eşitleyici bu kaydı şimdilik göndermesin mi (ana kasa yolunda ya da ana kasaya iletildi). */
+  /** §24: fiş sonucu süresinde gelmeyen ödemeler (uyarı bir kez). */
+  private unsureMarks = new Set<string>();
+
   holds(e: OutboxEntry): boolean {
     // Ana kasa: fişi basılan aktarılmış gönderim, işareti yazılana kadar bekler
     // (yarıda kalan basım açılışta `recoverPrints` ile kapanır).
     if (this.printing.has(e.opId) || e.hubPrint?.state === 'printing') return true;
     // §24: ödemenin fiş sonucu bekleniyor (en çok `payMarkWaitMs`; sonra fişi sunucu basar).
-    if (e.relayed && e.awaitMarks && this.now() - e.awaitMarks < HUB_LIMITS.payMarkWaitMs) return true;
+    if (e.relayed && e.awaitMarks) {
+      if (this.now() - e.awaitMarks < HUB_LIMITS.payMarkWaitMs) return true;
+      // Süre doldu: kayıt buluta gider (para kaybolmaz); fişin durumu bilinmiyor, kasiyer uyarılır.
+      if (!this.unsureMarks.has(e.opId)) {
+        this.unsureMarks.add(e.opId);
+        const who = [e.origin?.terminalName, e.staffName].filter(Boolean).join(' · ');
+        this.d.notify?.('warning', `Fiş belirsiz${who ? ` (${who})` : ''}: ödemenin fişi basıldı mı bilinmiyor; internet gelince sunucu fişi yeniden basabilir, kontrol edin.`);
+        void this.d.outbox.update(e.seq, { awaitMarks: undefined }).catch(() => undefined);
+      }
+    }
     // İstemci: ana kasadaki fişin sonucu bilinmiyor; kesinleşene kadar kendi kuyruğundan gitmez.
     if (e.relay?.relayState === 'relayed' && e.relay.printPending !== undefined) return true;
     if (this.info?.role !== 'client') return false;
@@ -850,24 +862,24 @@ export class HubLink {
   }
 
   /**
-   * §24 istemci: nakit ödemeyi kasiyer parayı almadan ÖNCE ana kasaya sorar
-   * (kısa süre sınırı). Kayıt kuyruğa henüz yazılmamıştır.
-   * - `accepted`: ana kasa kuyruğuna aldı; kayıt bu işaretle (`relay`) yazılır.
-   * - `rejected`: ana kasa "adisyon kapanmış / kalan değişmiş" dedi; para alınmaz.
-   * - `unreachable`: yanıt yok; ödeme cihaz kuyruğunda bekler (`maybe`: ana kasaya
-   *   ulaşmış olabilir, bulut `clientOpId` ile tek sayar).
+   * §24 istemci, 1. aşama: kasiyer parayı almadan ÖNCE ana kasadan kısa süreli
+   * ödeme ayırması istenir (ayrı kimlikle; ana kasada ödeme oluşmaz, kuyruğa yazılmaz).
+   * - `accepted`: kalan tutuyor, ayırma tutuldu (`payReserveMs`; kesin kayıt gelmezse düşer).
+   * - `rejected`: adisyon kapanmış / kalan değişmiş / başka kasada ödeme alınıyor; para alınmaz.
+   * - `unreachable`: yanıt yok; ödeme cihaz kuyruğunda bekler.
+   * 2. aşama kesin kayıttır: para alındıktan sonra kuyruktaki kayıt fiş işaretiyle
+   * (`localPrinted`) ana kasaya gönderilir (`sendPay`).
    */
   async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs): Promise<
-    | { kind: 'accepted'; relay: OutboxRelay; response: CommandResponse }
+    | { kind: 'accepted'; response: CommandResponse }
     | { kind: 'rejected'; response: CommandResponse }
-    | { kind: 'unreachable'; maybe: boolean }
+    | { kind: 'unreachable' }
   > {
-    if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable', maybe: false };
-    const entry = toHubEntry(e);
+    if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
+    const entry = toHubEntry({ ...e, opId: this.d.newId(), cmd: { ...e.cmd, reserve: true } as unknown as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + timeoutMs;
-    let mark: OutboxRelay | undefined;
     const out = await relayEntry(entry, undefined, {
       transport: this.transport,
       liveness: this.liveness,
@@ -875,17 +887,25 @@ export class HubLink {
       now: this.now,
       sleep: (ms) => (this.d.sleep ?? ((x: number) => new Promise<void>((r) => setTimeout(r, x))))(Math.max(0, Math.min(ms, deadline - this.now()))),
       newRequestId: this.d.newId,
-      persist: async (_opId, m) => {
-        mark = m as OutboxRelay;
-      },
+      persist: async () => {},
       keepGoing: () => this.routeNow === 'hub' && this.now() < deadline,
       timeoutMs: Math.max(200, timeoutMs),
       retryMs: [250, 500],
     }).catch(() => null);
     this.emit();
-    if (out?.kind === 'relayed') return { kind: 'accepted', relay: out.mark as OutboxRelay, response: out.response };
+    if (out?.kind === 'relayed') return { kind: 'accepted', response: out.response };
     if (out?.kind === 'rejected') return { kind: 'rejected', response: out.response };
-    return { kind: 'unreachable', maybe: !!(out?.mark ?? mark)?.maybeRelayed };
+    return { kind: 'unreachable' };
+  }
+
+  /**
+   * §24 istemci, 2. aşama: para alındı, kayıt kuyrukta (fiş işaretiyle). Kesin kayıt
+   * hemen ana kasaya gönderilir; ulaşmazsa kuyruk yeniden dener (aynı `opId`, tek sayılır).
+   */
+  async sendPay(opId: string): Promise<void> {
+    const e = this.d.outbox.byOp(opId);
+    if (!e?.cmd || e.cmd.type !== 'PAY' || e.state !== 'queued' || e.relay?.relayState === 'relayed' || this.routeNow !== 'hub') return;
+    await this.relayOne(e).catch(() => false);
   }
 
   /**

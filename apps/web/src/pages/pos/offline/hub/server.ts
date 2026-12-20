@@ -349,6 +349,8 @@ export class HubServer {
   readonly leases = new LeaseTable();
   /** Bu açılışta kabul edilen ve henüz kapanmamış masa açılışları (masa → adisyon). */
   private opened = new Map<string, string>();
+  /** §24: adisyon → ödeme ayırması (kasa, bitiş). */
+  private payReservations = new Map<string, { terminalId: string; until: number }>();
   private chain: Promise<unknown> = Promise.resolve();
   private lastPrune = 0;
 
@@ -529,9 +531,14 @@ export class HubServer {
       // 4. base denetimi.
       const verdict = (this.d.checkBase ?? checkBase)(e, this.d.ticket(e.ticketId));
       if (!verdict.ok) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));
-      // §24: nakit ödeme ana kasanın bildiği kalanla denetlenir (çevrimiçi kural: kalandan fazla alınmaz, değişmiş kalanla alınmaz).
-      const stale = e.cmd?.type === 'PAY' ? payStale(e.cmd as unknown as Record<string, unknown>, this.d.ticket(e.ticketId)) : null;
-      if (stale) return this.finish(e, fp, now, this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) }));
+      // §24 iki aşama. 1) Ayırma (`reserve`): para alınmadan önce kalan ve kilit denetlenir,
+      // kısa süreli ayırma tutulur; kuyruğa bir şey yazılmaz. 2) Kesin kayıt: para alınmıştır,
+      // ana kasa reddetmez (karar bulutta: işlenir ya da kasa farkı); ayırma bırakılır.
+      if (e.cmd?.type === 'PAY') {
+        const cmd = e.cmd as unknown as Record<string, unknown>;
+        if (cmd.reserve === true) return { status: 200, body: this.reservePay(e, cmd, now) };
+        this.payReservations.delete(e.ticketId);
+      }
     }
 
     // 5. Kuyruğa al.
@@ -562,11 +569,15 @@ export class HubServer {
     }
     if (e.kind === 'OPEN' && e.open?.tableId) this.opened.set(e.open.tableId, e.ticketId);
 
-    // §24: fişi henüz basılmamış ödeme işaret gelene kadar buluta gitmez.
-    if (e.cmd?.type === 'PAY' && !Array.isArray((e.cmd as { localPrinted?: unknown }).localPrinted) && this.d.awaitPayMarks) await this.d.awaitPayMarks(queued);
-
     // 6. Mutfak fişi (yalnız ilk kabulde; tekrar gelen istek 1. adımda döner, yeniden basılmaz).
     let job: HubKitchenJob | null = null;
+    // §24: ödeme buluta fiş sonucu (işaret ya da ana kasanın kararı) belli olmadan gitmez. Kesin kayıt
+    // işareti taşır: hemen işlenir (boşsa fişi ana kasa basar). İşaretsiz eski istemci: en çok `payMarkWaitMs` beklenir.
+    if (e.cmd?.type === 'PAY' && this.d.awaitPayMarks) {
+      await this.d.awaitPayMarks(queued);
+      const marks = (e.cmd as { localPrinted?: unknown }).localPrinted;
+      if (Array.isArray(marks) && this.d.payMarks) job = await this.d.payMarks(e.opId, marks as string[]).catch(() => null);
+    }
     if (e.kind === 'COMMAND' && e.cmd?.type === 'SEND' && this.d.kitchen) {
       try {
         job = this.d.kitchen(queued);
@@ -589,6 +600,24 @@ export class HubServer {
   private view(ticketId: string, now: number): HubTicket | null {
     const v = this.d.ticket(ticketId);
     return v ? this.withLease(v.ticket, now) : null;
+  }
+
+  /** §24 ödeme ayırması (yalnız bellek; günlüğe ve kuyruğa yazılmaz). */
+  private reservePay(e: HubEntry, cmd: Record<string, unknown>, now: number): CommandResponse {
+    const who = e.origin.terminalId;
+    const held = this.payReservations.get(e.ticketId);
+    if (held && held.until > now && held.terminalId !== who) {
+      return this.reject(e, 'PAY_BUSY', 'Şu an başka kasada ödeme alınıyor. Bitince yeniden deneyin.', { ticket: this.view(e.ticketId, now) });
+    }
+    const lease = this.leases.holder(e.ticketId, now);
+    if (lease && lease.terminalId !== who) {
+      return this.reject(e, 'PAY_BUSY', `Adisyon şu an ${lease.staffName || 'başka kasada'} açık. Bitince yeniden deneyin.`, { ticket: this.view(e.ticketId, now) });
+    }
+    const stale = payStale(cmd, this.d.ticket(e.ticketId));
+    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
+    for (const [id, r] of this.payReservations) if (r.until <= now) this.payReservations.delete(id);
+    this.payReservations.set(e.ticketId, { terminalId: who, until: now + HUB_LIMITS.payReserveMs });
+    return this.reply(e, 'accepted', { ticket: this.view(e.ticketId, now) });
   }
 
   private async finish(e: HubEntry, fp: string, now: number, body: CommandResponse): Promise<HubReply<CommandResponse>> {

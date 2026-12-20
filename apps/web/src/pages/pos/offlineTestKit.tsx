@@ -7,6 +7,7 @@ import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { render } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
+import { vi } from 'vitest';
 
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketLine } from '../../lib/pos';
 import { lineTotal } from '../../lib/pos';
@@ -14,6 +15,7 @@ import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { makeTheme } from '../../theme';
+import { HubLink } from './offline/hub/link';
 import { PosScreen } from './PosScreenPage';
 
 export const terminal = { id: 'term-1', name: 'Kasa 1', branchName: 'Kadıköy', businessName: 'Yılmaz Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' };
@@ -259,3 +261,21 @@ export function renderPos(srv: ReturnType<typeof offlineServer>, opts: { signedI
   );
 }
 
+
+/**
+ * §24 ekran testleri: ikinci kasanın ana kasa bağlantısı (`HubLink`) sınırında taklit
+ * edilir. Yol `hub`; ayırma (`payCheck`) verilen yanıtı döner, kesin kayıt (`sendPay`) kaydedilir.
+ */
+export function stubHub(answer: () => Awaited<ReturnType<HubLink['payCheck']>>) {
+  const checks: unknown[] = [];
+  const sent: string[] = [];
+  vi.spyOn(HubLink.prototype, 'route', 'get').mockReturnValue('hub');
+  vi.spyOn(HubLink.prototype, 'payCheck').mockImplementation(async (e) => {
+    checks.push(e.cmd);
+    return answer();
+  });
+  vi.spyOn(HubLink.prototype, 'sendPay').mockImplementation(async (opId) => {
+    sent.push(opId);
+  });
+  return { checks, sent, restore: () => vi.restoreAllMocks() };
+}

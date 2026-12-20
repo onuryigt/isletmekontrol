@@ -746,6 +746,13 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
     const { relayedConflict } = await import('../sync');
     expect(relayedConflict({ options: ['takeover', 'to_new_ticket', 'discard'], message: 'Adisyon kilitli.' })).toMatchObject({ options: ['discard'], message: 'Adisyon kilitli. Asıl cihazda çözülecek.', atOrigin: true });
     expect(relayedConflict({ options: ['add_to_table_ticket'], message: 'Masa dolu.' }).options).toEqual(['discard']);
+    // §24: aktarılmış ödeme (para alınmış) hiçbir hatada atılamaz: yalnız yeniden dene, asıl cihazda/yöneticide çözülür.
+    const { relayedPayConflict } = await import('../sync');
+    for (const options of [['discard'], ['retry', 'discard'], ['takeover', 'discard']] as const) {
+      const c = relayedPayConflict({ options: [...options], message: 'Personel etkin değil.' });
+      expect(c.options).toEqual(['retry']);
+      expect(c.message).toMatch(/silinemez; asıl cihazda ya da yönetici çözecek/);
+    }
     expect(relayedConflict({ options: ['retry', 'discard'], message: 'x' })).toEqual({ options: ['retry', 'discard'], message: 'x' });
 
     const clock = { t: Date.now() };
@@ -1322,22 +1329,33 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     ] as PrintKit['rules'],
   });
 
-  it('iki kasadan aynı adisyona: ilki kabul, ikincisi parayı almadan "kalan değişti" ile reddedilir; ödenen yayında', async () => {
+  /** İkinci kasa: ayırma (1. aşama), para alınır, kayıt fiş işaretiyle kuyruğa ve ana kasaya (2. aşama). */
+  const take = async (k: { client: Device }, draft: ReturnType<typeof payEntry>, marks: string[] | null = []) => {
+    const r = await k.client.link.payCheck(draft);
+    if (r.kind !== 'accepted') return r;
+    await k.client.outbox.add({ ...draft, cmd: { ...draft.cmd!, ...(marks ? { localPrinted: marks } : {}) } as never });
+    await k.client.link.sendPay(draft.opId);
+    return r;
+  };
+
+  it('iki aşama: ayırma ödeme yaratmaz; para alınınca kesin kayıt ana kasaya gider; eski hali gören kasa parayı almadan "kalan değişti" alır', async () => {
     const k = await kitchenPair();
     await known(k, 's1');
     const first = payEntry('s1', 30000, 30000, { tendered: 50000 });
-    const a = await k.client.link.payCheck(first);
-    expect(a.kind).toBe('accepted');
-    // Öteki kasa ana kasanın yayınını henüz görmemişti: aynı kalanla tam tutar.
+    expect((await k.client.link.payCheck(first)).kind).toBe('accepted');
+    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY')).toEqual([]);
+    await k.client.outbox.add({ ...first, cmd: { ...first.cmd!, localPrinted: [] } as never });
+    await k.client.link.sendPay(first.opId);
+    expect(k.client.outbox.byOp(first.opId)!.relay?.relayState).toBe('relayed');
+    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY').map((e) => e.opId)).toEqual([first.opId]);
     const b = await k.client.link.payCheck(payEntry('s1', 30000, 30000));
     expect(b).toMatchObject({ kind: 'rejected', response: { code: 'PAY_STALE', ticket: { id: 's1', paid: 30000 } } });
-    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY').map((e) => e.opId)).toEqual([first.opId]);
     // Kısmi: kalan 10 000 iken 10 000 → kabul; fazlası reddedilir.
     const k2 = await kitchenPair();
     await known(k2, 's2');
-    expect((await k2.client.link.payCheck(payEntry('s2', 20000, 30000))).kind).toBe('accepted');
+    expect((await take(k2, payEntry('s2', 20000, 30000))).kind).toBe('accepted');
     expect((await k2.client.link.payCheck(payEntry('s2', 15000, 10000))).kind).toBe('rejected');
-    expect((await k2.client.link.payCheck(payEntry('s2', 10000, 10000))).kind).toBe('accepted');
+    expect((await take(k2, payEntry('s2', 10000, 10000))).kind).toBe('accepted');
   });
 
   it('ana kasa yanıt vermezse kasiyer bekletilmez: kısa süre sonra "ulaşılamadı", ödeme cihaz kuyruğunda kalır', async () => {
@@ -1356,7 +1374,7 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     expect(client.link.route).toBe('hub');
     const started = clock.t;
     const r = await client.link.payCheck(payEntry('s3', 100, 100));
-    expect(r).toEqual({ kind: 'unreachable', maybe: true });
+    expect(r).toEqual({ kind: 'unreachable' });
     expect(clock.t - started).toBeLessThanOrEqual(HUB_LIMITS.payCheckMs + 1_000);
     expect(sends).toBeGreaterThan(0);
   });
@@ -1366,14 +1384,7 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     saveKit(billKit(), k.hub.store);
     await known(k, 's4');
     const draft = payEntry('s4', 30000, 30000, { tendered: 50000 });
-    const r = await k.client.link.payCheck(draft);
-    expect(r.kind).toBe('accepted');
-    // Ana kasa işaret gelene kadar ödemeyi buluta göndermez.
-    const queued = k.hub.outbox.byOp(draft.opId)!;
-    expect(queued.awaitMarks).toBeTruthy();
-    expect(k.hub.link.holds(queued)).toBe(true);
-    await k.client.outbox.add({ ...draft, ...(r.kind === 'accepted' ? { relay: r.relay } : {}) });
-    await k.client.link.sendPayMarks(draft.opId);
+    expect((await take(k, draft, [])).kind).toBe('accepted');
     await new Promise((res) => setTimeout(res, 0));
     await k.hub.link.fast();
     const printed = k.till.jobs.flat();
@@ -1381,38 +1392,33 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     const hubCmd = k.hub.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] };
     expect(hubCmd.localPrinted).toEqual([`${OVEN}:RECEIPT`]);
     expect(k.hub.outbox.byOp(draft.opId)!.awaitMarks).toBeUndefined();
-    // Basım sürerken cihaz kaydını işaretsiz göndermez; sonra ana kasaya yeniden sorar ve işareti alır.
-    expect(k.client.outbox.byOp(draft.opId)!.relay?.printPending).toBeDefined();
     await k.client.link.slow();
     expect((k.client.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted).toEqual([`${OVEN}:RECEIPT`]);
     expect(k.client.outbox.byOp(draft.opId)!.relay?.printPending).toBeUndefined();
-    // Aynı işaret yeniden gelirse yeniden basılmaz.
-    await k.client.link.sendPayMarks(draft.opId);
+    // Aynı kesin kayıt yeniden gelirse yeniden basılmaz.
+    await k.client.link.sendPay(draft.opId);
     expect(k.till.jobs.flat()).toHaveLength(1);
   });
 
-  it('kendi yazıcısından bastıysa ana kasa basmaz, işareti kaydına yazar; işaret hiç gelmezse bekleme süre dolunca biter', async () => {
+  it('kendi yazıcısından bastıysa ana kasa basmaz, işareti kaydına yazar; işaretsiz kayıtta bekleme süre dolunca "fiş belirsiz" uyarısı', async () => {
     const k = await kitchenPair();
     saveKit(billKit(), k.hub.store);
     await known(k, 's5');
     const draft = payEntry('s5', 30000, 30000);
-    const r = await k.client.link.payCheck(draft);
-    expect(r.kind).toBe('accepted');
     const mark = '33333333-3333-4333-8333-333333333333:RECEIPT';
-    await k.client.outbox.add({ ...draft, cmd: { ...draft.cmd!, localPrinted: [mark, 'DRAWER'] } as never, ...(r.kind === 'accepted' ? { relay: r.relay } : {}) });
-    await k.client.link.sendPayMarks(draft.opId);
+    expect((await take(k, draft, [mark, 'DRAWER'])).kind).toBe('accepted');
     expect(k.till.jobs).toEqual([]);
     expect((k.hub.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted).toEqual([mark, 'DRAWER']);
-    // İkinci ödeme işaretsiz kalır: 60 sn sonra bekleme biter, fişi sunucu basar.
-    const other = payEntry('s5', 0 + 1, 0 + 1);
-    expect((await k.client.link.payCheck(other)).kind).toBe('rejected');
+    expect(k.hub.link.holds(k.hub.outbox.byOp(draft.opId)!)).toBe(false);
+    // İşaretsiz kesin kayıt (eski istemci): ana kasa en çok `payMarkWaitMs` bekler, sonra uyarır ve bırakır.
     const k3 = await kitchenPair();
     await known(k3, 's6');
     const lone = payEntry('s6', 100, 30000);
-    expect((await k3.client.link.payCheck(lone)).kind).toBe('accepted');
+    expect((await take(k3, lone, null)).kind).toBe('accepted');
     const held = k3.hub.outbox.byOp(lone.opId)!;
     expect(k3.hub.link.holds(held)).toBe(true);
     k3.clock.t += HUB_LIMITS.payMarkWaitMs + 1;
     expect(k3.hub.link.holds(held)).toBe(false);
+    expect(k3.notes.hub.join('\n')).toMatch(/Fiş belirsiz/);
   });
 });

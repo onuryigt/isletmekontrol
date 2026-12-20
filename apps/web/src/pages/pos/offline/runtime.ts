@@ -54,6 +54,7 @@ const HELD_TEXT: Record<string, string> = {
   TICKET_CLOSED: 'adisyon kapanmıştı',
   DAY_CLOSED: 'iş günü kapanmıştı',
   UNAUTHORIZED: 'personelin ödeme alma yetkisi yok',
+  DRAWER_REQUIRED: 'kasa oturumu kapalıydı',
 };
 export interface OfflinePolicy {
   /** false: çevrimdışı satış kapalı (kuyruğa alınmaz, eski davranış). */
@@ -888,14 +889,17 @@ export class OfflineRuntime {
       case 'hubpay': {
         // §24: ana kasa (ve kayıt) için kısa bilgi: hesap değişmişti ya da fazla tahsilat kasa farkına yazıldı.
         const who = `${e.entry.origin?.terminalName ?? 'İkinci kasa'} · ${e.entry.staffName}`;
-        const text = e.held
+        const text = e.hubRejected
+          ? `Ana kasa ödemeyi almadı (${e.hubRejected.message}). ${this.describe(e.entry)} bu cihazda kayıtlı; internet gelince buluta gider. Parayı yeniden tahsil etmeyin.`
+          : e.held
           ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). İade/kontrol gerekli.`
           : e.rebased
             ? `${who}: hesap değişmişti, ödeme ${fmtMoney(e.rebased.amount)} ile işlendi (güncel kalan ${fmtMoney(e.rebased.remaining)}${e.rebased.change ? `, para üstü ${fmtMoney(e.rebased.change)}` : ''}).`
             : '';
         if (text) {
-          void this.log.add(e.held ? 'conflict' : 'resolved', text);
-          this.ui({ type: 'toast', severity: e.held ? 'warning' : 'info', text });
+          const warn = !!(e.held || e.hubRejected);
+          void this.log.add(warn ? 'conflict' : 'resolved', text);
+          this.ui({ type: 'toast', severity: warn ? 'warning' : 'info', text });
         }
         break;
       }

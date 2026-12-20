@@ -52,6 +52,13 @@ export const RELAYABLE_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>
  * kuyruk kuralıyla yapar (`POS_OFFLINE_PAYMENT_KIND`, `POS_OFFLINE_PAYMENT_MODE`);
  * "sonra eşle" kart, kalem/kişi bölme ve onaylı ödeme ana kasadan geçmez.
  */
+/** §24: reddedilen ödemenin tutarı denetim kaydında görünür (para alınmış olabilir). */
+function payMeta(body: unknown): Record<string, unknown> {
+  const b = body as { type?: string; amount?: unknown; tendered?: unknown; tip?: unknown; paymentMethodId?: unknown } | null;
+  if (b?.type !== 'PAY') return {};
+  return { pay: { amount: b.amount ?? null, tendered: b.tendered ?? null, tip: b.tip ?? null, paymentMethodId: b.paymentMethodId ?? null } };
+}
+
 export function relayablePay(body: unknown): boolean {
   const b = body as { type?: string; offline?: unknown; matchLater?: unknown; lines?: unknown[]; splitLabel?: unknown; approval?: unknown; mode?: unknown } | null;
   if (!b || b.type !== 'PAY' || b.offline !== true || b.matchLater || b.approval || b.splitLabel !== undefined) return false;
@@ -293,7 +300,7 @@ export class PosHubService {
             action: 'pos.hub_relay_rejected',
             entityType: 'PosTerminal',
             entityId: term.id,
-            meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, reason: 'terminal_revoked', signal: after, revokedAt: term.revokedAt.toISOString(), hubAt: hubAt === null ? null : new Date(hubAt).toISOString(), hubEpoch: o.hubEpoch ?? null },
+            meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, reason: 'terminal_revoked', signal: after, revokedAt: term.revokedAt.toISOString(), hubAt: hubAt === null ? null : new Date(hubAt).toISOString(), hubEpoch: o.hubEpoch ?? null, ...payMeta(op.body) },
           });
           return opError(403, 'HUB_TERMINAL_REVOKED', 'İşlemi yapan cihazın erişimi işlemden önce kaldırılmış; işlem kabul edilmedi.');
         }

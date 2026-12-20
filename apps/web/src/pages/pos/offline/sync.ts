@@ -106,6 +106,14 @@ export function relayedConflict<T extends Pick<ConflictInfo, 'options' | 'messag
   return { ...c, options: options.length ? options : ['discard'], message: `${c.message} ${AT_ORIGIN_TEXT}`, atOrigin: true };
 }
 
+export const RELAYED_PAY_TEXT = 'Para alınmış ödeme: silinemez; asıl cihazda ya da yönetici çözecek.';
+
+/** §24: aktarılmış ödemenin çakışması: "at/sil" yok, yalnız yeniden dene. */
+export function relayedPayConflict<T extends Pick<ConflictInfo, 'options' | 'message'>>(c: T): T & { atOrigin: true } {
+  const options = c.options.filter((o) => o !== 'discard' && !ORIGIN_ONLY_OPTIONS.has(o));
+  return { ...c, options: options.length ? options : ['retry'], message: c.message.includes(RELAYED_PAY_TEXT) ? c.message : `${c.message} ${RELAYED_PAY_TEXT}`, atOrigin: true };
+}
+
 export interface ReplayResult {
   opId: string;
   status: 'ok' | 'duplicate' | 'error' | 'skipped';
@@ -179,7 +187,7 @@ export type SyncEvent =
   /** POS-10b: kuyruktaki ödeme kasa farkına yazıldı (adisyona işlenmedi). */
   | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
   /** §24: ana kasadan gelen nakit güncel kalanla işlendi ya da (kısmen) kasa farkına yazıldı. */
-  | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']> }
+  | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']>; hubRejected?: OpError }
   /** Yanıtı kaybolmuş olabilecek işlem sunucuya soruldu. */
   | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
@@ -383,6 +391,8 @@ export class SyncEngine {
     // kuyruğunda kalır, internet gelince buluta gider (fazlası kasa farkı olur).
     if (e.cmd?.type === 'PAY') {
       await this.d.outbox.updateMany([seq], () => ({ noRelay: true, relay: undefined }));
+      const cur = this.d.outbox.find(seq) ?? e;
+      this.d.onEvent({ type: 'hubpay', entry: cur, hubRejected: err });
       return;
     }
     await this.toConflict(e, err, { kind: 'rejected', options: ['discard'] });
@@ -1031,6 +1041,9 @@ export class SyncEngine {
     let conflict: ConflictInfo = { status: err.status, code: err.code, message: err.message, at: new Date(this.now()).toISOString(), ...c };
     // Aktarılmış kayıt başka adisyona taşınamaz (imza adisyonu kapsar): asıl cihazın kopyasıyla çözülür.
     if (e.relayed) conflict = relayedConflict(conflict);
+    // §24: ana kasaya gelmiş nakit ödeme hiçbir hatada atılamaz/silinemez (para alınmıştır):
+    // yalnız yeniden deneme; çözüm asıl cihazda ya da yöneticide.
+    if (e.relayed && e.cmd?.type === 'PAY') conflict = relayedPayConflict(conflict);
     const next = await this.d.outbox.update(e.seq, { state: 'conflict', conflict, lastError: { status: err.status, code: err.code, message: err.message } });
     this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });
   }

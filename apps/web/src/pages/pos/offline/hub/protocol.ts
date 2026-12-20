@@ -23,6 +23,8 @@ export const HUB_LIMITS = {
   payCheckMs: 2_500,
   /** §24: ana kasa, kabul ettiği ödemenin fiş işaretini en çok bu kadar bekler. */
   payMarkWaitMs: 60_000,
+  /** §24: ödeme öncesi ayırma; kesin kayıt gelmezse bu süre sonunda kendiliğinden düşer. */
+  payReserveMs: 75_000,
   /** Yeniden deneme aralıkları: 1, 2, 4, 8, 15, 15 … sn. */
   retryMs: [1_000, 2_000, 4_000, 8_000, 15_000],
   greenMs: 25_000,
@@ -74,7 +76,9 @@ export type HubRejectCode =
   /** Aynı `opId` başka içerikle geldi. */
   | 'OP_ID_MISMATCH'
   /** §24: nakit ödeme ana kasanın bildiği kalanla tutmuyor (kalan değişmiş ya da tutar kalandan fazla); `ticket` güncel hali taşır. */
-  | 'PAY_STALE';
+  | 'PAY_STALE'
+  /** §24: aynı adisyonda başka kasada ödeme alınıyor (ayırma süresi içinde). */
+  | 'PAY_BUSY';
 
 /** Ret yeniden denemeyle düzelebilir mi (ilk sonuç olarak saklanmaz). */
 export const TRANSIENT_REJECTS = new Set<HubRejectCode>(['QUEUE_FULL', 'OP_ID_MISMATCH']);
@@ -343,7 +347,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
-  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted'],
+  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve'],
 };
 
 /** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
@@ -363,6 +367,7 @@ function command(v: unknown, where: string): TicketCommand {
     str(o, 'paymentMethodId', where, false);
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
+    optType(o, 'reserve', where, ['boolean']);
     if (typeof o.amount !== 'number' || !(o.amount > 0) || !relayablePay(o)) throw new Bad('HUB_BAD_REQUEST', `${where}: yalnız tutarla nakit ödeme`);
     const marks = o.localPrinted;
     if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !PAY_MARK.test(m)))) {

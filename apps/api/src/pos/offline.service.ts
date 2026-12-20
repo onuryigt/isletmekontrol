@@ -69,10 +69,14 @@ export interface HeldPay {
   amount: number;
   reason: HeldReason;
   cashDiffId: string;
+  /** Alınan nakit, bahşiş ve verilen para üstü: adisyona işlenen + bahşiş + para üstü + fark = alınan. */
+  tendered?: number;
+  tip?: number;
+  change?: number;
 }
 
 /** Kasa farkı nedenleri (`pos_cash_diffs.reason`); son ikisi yalnız ana kasa aktarımında. */
-export type HeldReason = 'TICKET_CLOSED' | 'OVERPAID' | 'UNAUTHORIZED' | 'DAY_CLOSED';
+export type HeldReason = 'TICKET_CLOSED' | 'OVERPAID' | 'UNAUTHORIZED' | 'DAY_CLOSED' | 'DRAWER_REQUIRED';
 
 /** Aktarılan ödemenin kasa farkı notu (yönetici ekranında ve gün sonu raporunda görünür). */
 export const HELD_NOTE: Record<HeldReason, string> = {
@@ -80,7 +84,11 @@ export const HELD_NOTE: Record<HeldReason, string> = {
   TICKET_CLOSED: 'Ana kasa üzerinden alınan nakit: adisyon başka yerde kapanmış, iade/kontrol gerekli.',
   UNAUTHORIZED: 'Ana kasa üzerinden alınan nakit: personelin ya da cihazın ödeme alma yetkisi yok, yetki kontrolü gerekli.',
   DAY_CLOSED: 'Ana kasa üzerinden alınan nakit: iş günü kapanmış, iade/kontrol gerekli.',
+  DRAWER_REQUIRED: 'Ana kasa üzerinden alınan nakit: kasa oturumu kapalıyken geldi, kasaya işlenmeli/kontrol gerekli.',
 };
+
+/** Aynı ödemenin iki yoldan eşzamanlı yazımı çözülemedi: tek kayıt hatası (paket durmaz). */
+class PayRace extends Error {}
 
 const isPayOp = (op: ReplayOpDto) => op.kind === 'COMMAND' && (op.body as TicketCommandDto).type === 'PAY';
 
@@ -173,9 +181,16 @@ export class PosOfflineService {
         }
         const ids = (r as { addedLineIds?: string[] }).addedLineIds;
         const added = ids?.length ? { addedLineIds: ids } : {};
-        results.push({ opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added });
+        // Aynı ödeme öteki yoldan işlenmişse sonucu kayıtlı ödeme ve farktan verilir.
+        const seen = r.duplicate && isPayOp(op) ? await this.recordedPay(ctx, op, !!relayTerminalId) : null;
+        results.push(seen ?? { opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added });
       } catch (e) {
         if (ticketId) failed.add(ticketId);
+        if (e instanceof PayRace) {
+          // Tek kaydın yarışı paketi durdurmaz; kayıt görünür hata olarak kalır ve yeniden denenir.
+          results.push({ opId, status: 'error', error: { status: 503, code: 'POS_HUB_PAY_RACE', message: 'Ödeme aynı anda iki yoldan geldi; kayıt yeniden denenecek.' } });
+          continue;
+        }
         if (e instanceof HttpException) {
           results.push({ opId, status: 'error', error: replayError(e) });
           continue;
@@ -216,6 +231,43 @@ export class PosOfflineService {
   }
 
   /**
+   * §24: bu ödeme (aynı `clientOpId`) daha önce işlendi: sonuç kayıtlı ödeme satırı
+   * ve varsa kasa farkından hesaplanır; yeni fark yazılmaz. Hiçbiri yoksa null.
+   */
+  private async recordedPay(ctx: StaffCtx, op: ReplayOpDto, relayed: boolean): Promise<ReplayResult | null> {
+    const body = op.body as TicketCommandDto;
+    if (!op.ticketId) return null;
+    if (relayed) {
+      // Kısmi işlenip farkı yazılamadan kesilmiş aktarım: eksik kalan alınan nakit şimdi farka yazılır.
+      const key = { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: body.clientOpId } };
+      const [paid, diff] = await this.db.run({ accountId: ctx.accountId }, (tx) =>
+        Promise.all([tx.posTicketPayment.findUnique({ where: key, select: { amount: true, tip: true } }), tx.posCashDiff.findUnique({ where: key, select: { id: true } })]),
+      );
+      const tip = body.tip ?? 0;
+      const tendered = typeof body.tendered === 'number' ? body.tendered : (body.amount ?? 0) + tip;
+      if (paid && !diff && typeof body.amount === 'number' && tendered >= body.amount + tip && paid.amount < body.amount)
+        return this.writeHeld(ctx, op, body.amount - paid.amount, paid.amount, paid.tip, 'OVERPAID', 'PARTIAL_RESUMED', { tendered, change: tendered - body.amount - tip });
+    }
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const key = { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: body.clientOpId } };
+      const [paid, diff] = await Promise.all([
+        tx.posTicketPayment.findUnique({ where: key, select: { amount: true, tip: true, tendered: true, change: true } }),
+        tx.posCashDiff.findUnique({ where: key }),
+      ]);
+      if (!paid && !diff) return null;
+      const ticket = await this.tickets.viewIn(tx, ctx, op.ticketId!);
+      if (!diff || diff.branchId !== ctx.branchId) return { opId: body.clientOpId, status: 'duplicate' as const, ticket };
+      const tendered = typeof body.tendered === 'number' ? body.tendered : (body.amount ?? 0) + (body.tip ?? 0);
+      return {
+        opId: body.clientOpId,
+        status: 'duplicate' as const,
+        ticket,
+        held: { applied: paid?.amount ?? 0, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, tendered, tip: paid?.tip ?? 0, change: Math.max(0, tendered - (paid?.amount ?? 0) - (paid?.tip ?? 0) - diff.amount) },
+      };
+    });
+  }
+
+  /**
    * §24: ana kasa üzerinden gelen nakit ödeme sunucuda uygulanamadı. Nakit
    * müşteriden alınmıştır, ret ile kaybolmaz:
    * - Kalan değişti ama alınan ≤ yeni kalan: ödeme güncel kalanla adisyona işlenir.
@@ -233,16 +285,25 @@ export class PosOfflineService {
     let body = op.body as TicketCommandDto;
     const amount = body.amount;
     if (!op.ticketId || typeof amount !== 'number' || amount <= 0) return null;
+    // Alınan nakdin dökümü: adisyona işlenen + bahşiş + para üstü + kasa farkı = alınan.
+    const tip = body.tip ?? 0;
+    const tendered = typeof body.tendered === 'number' ? body.tendered : amount + tip;
+    const change = Math.max(0, tendered - amount - tip);
+    const money = { tendered, change };
     let err = e instanceof HttpException ? replayError(e) : drawerGate(e);
     if (!err?.code) return null;
+    // Aynı ödeme bu arada öteki yoldan işlendiyse sonuç kayıtlı ödemeden hesaplanır (fark yazılmaz).
+    const settled = async (r: { ticket: TicketView; duplicate?: boolean }, ok: () => ReplayResult) =>
+      r.duplicate ? ((await this.recordedPay(ctx, op, true)) ?? { opId: body.clientOpId, status: 'duplicate' as const, ticket: r.ticket }) : ok();
     // Sürüm imzaya girmez (zarf alanı): ödeme kalemlere bağlı değil, güncel sürümle bir kez yeniden denenir.
     if (err.code === 'TICKET_VERSION') {
       const cur = (err.details as { ticket?: { version?: number; status?: string } } | undefined)?.ticket;
       if (typeof cur?.version !== 'number') return null;
-      if (cur.status && cur.status !== 'OPEN') return this.writeHeld(ctx, op, amount, 0, 'TICKET_CLOSED', err.code);
+      if (cur.status && cur.status !== 'OPEN') return this.writeHeld(ctx, op, amount + tip, 0, 0, 'TICKET_CLOSED', err.code, money);
       body = { ...body, version: cur.version } as TicketCommandDto;
       try {
-        return { opId: body.clientOpId, status: 'ok', ticket: (await exec(body)).ticket };
+        const r = await exec(body);
+        return settled(r, () => ({ opId: body.clientOpId, status: 'ok', ticket: r.ticket }));
       } catch (again) {
         err = again instanceof HttpException ? replayError(again) : drawerGate(again);
         if (!err?.code || err.code === 'TICKET_VERSION') throw again;
@@ -253,45 +314,60 @@ export class PosOfflineService {
       return typeof r === 'number' ? Math.max(0, r) : null;
     };
     let reason: HeldReason;
-    let applied = 0;
     if (err.code === 'POS_OFFLINE_PAY_STALE' || err.code === 'PAYMENT_EXCEEDS_REMAINING') {
       const remaining = remainingOf(err);
       if (remaining === null) return null;
       if (remaining > 0) {
         const part = Math.min(amount, remaining);
-        const tendered = part === amount ? body.tendered : part;
-        let done: { ticket: TicketView };
+        // Kısmi: adisyona kalan kadarı, bahşiş olduğu gibi; verilen para üstü aynı kalsın diye alınan, farka giden kadar azaltılır.
+        const partBody = { ...body, amount: part, expectedRemaining: remaining, tendered: tendered - (amount - part) } as TicketCommandDto;
+        let done: { ticket: TicketView; duplicate?: boolean };
         try {
-          done = await exec({ ...body, amount: part, expectedRemaining: remaining, ...(tendered !== undefined ? { tendered } : {}) } as TicketCommandDto);
+          done = await exec(partBody);
         } catch (again) {
           // İkinci deneme de olmadıysa (kalan yine değişti) tamamı kasa farkına yazılır.
           const next = again instanceof HttpException ? replayError(again) : drawerGate(again);
           if (next?.code !== 'POS_OFFLINE_PAY_STALE' && next?.code !== 'PAYMENT_EXCEEDS_REMAINING') throw again;
-          return this.writeHeld(ctx, op, amount, 0, 'OVERPAID', err.code);
+          return this.writeHeld(ctx, op, amount + tip, 0, 0, 'OVERPAID', err.code, money);
         }
+        if (done.duplicate) return settled(done, () => ({ opId: body.clientOpId, status: 'duplicate', ticket: done.ticket }));
         if (part === amount) {
           await this.db.run({ accountId: ctx.accountId }, (tx) =>
             audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
               action: 'pos.hub_pay_rebased',
               entityType: 'PosTicket',
               entityId: op.ticketId!,
-              meta: { clientOpId: body.clientOpId, terminal: ctx.terminalName, staff: ctx.staffName, amount, expectedRemaining: body.expectedRemaining ?? null, remaining },
+              meta: { clientOpId: body.clientOpId, terminal: ctx.terminalName, staff: ctx.staffName, amount, tip, tendered, change, expectedRemaining: body.expectedRemaining ?? null, remaining },
             }),
           );
-          const change = typeof body.tendered === 'number' ? Math.max(0, body.tendered - amount - (body.tip ?? 0)) : 0;
           return { opId: body.clientOpId, status: 'ok', ticket: done.ticket, rebased: { amount, expectedRemaining: body.expectedRemaining ?? null, remaining, change } };
         }
-        applied = part;
+        return this.writeHeld(ctx, op, amount - part, part, tip, 'OVERPAID', err.code, money);
       }
       reason = 'OVERPAID';
     } else if (err.code === 'TICKET_CLOSED') reason = 'TICKET_CLOSED';
     else if (err.code === 'POS_PAYMENT_NOT_ALLOWED' || err.code === 'TERMINAL_ROLE') reason = 'UNAUTHORIZED';
     else if (err.code === 'DAY_CLOSED') reason = 'DAY_CLOSED';
+    else if (err.code === 'DRAWER_REQUIRED') reason = 'DRAWER_REQUIRED';
     else return null;
-    return this.writeHeld(ctx, op, amount - applied, applied, reason, err.code);
+    // Hiçbir şey adisyona işlenmedi: bahşiş dahil kasada kalan nakdin tamamı farka yazılır.
+    return this.writeHeld(ctx, op, amount + tip, 0, 0, reason, err.code, money);
   }
 
-  private async writeHeld(ctx: StaffCtx, op: ReplayOpDto, amount: number, applied: number, reason: HeldReason, cause: string): Promise<ReplayResult> {
+  /**
+   * Kasa farkı yazar. `amount` farka giden, `applied` adisyona işlenen, `tipApplied`
+   * bahşiş olarak işlenen; `money` alınan ve verilen para üstü (denetim kaydına girer).
+   */
+  private async writeHeld(
+    ctx: StaffCtx,
+    op: ReplayOpDto,
+    amount: number,
+    applied: number,
+    tipApplied: number,
+    reason: HeldReason,
+    cause: string,
+    money: { tendered: number; change: number },
+  ): Promise<ReplayResult> {
     const body = op.body as TicketCommandDto;
     const ticketId = op.ticketId!;
     const save = () =>
@@ -311,7 +387,7 @@ export class PosOfflineService {
             amount,
             resolution: 'KEPT',
             reason,
-            note: `${HELD_NOTE[reason]} Personel: ${ctx.staffName ?? 'bilinmiyor'}.`,
+            note: `${HELD_NOTE[reason]} Alınan ${money.tendered}, adisyona ${applied}, bahşiş ${tipApplied}, para üstü ${money.change}, fark ${amount} (kuruş). Personel: ${ctx.staffName ?? 'bilinmiyor'}.`,
             membershipId: ctx.membershipId,
             staffName: ctx.staffName,
             clientAt: clientTime(body.clientAt),
@@ -321,7 +397,7 @@ export class PosOfflineService {
           action: 'pos.hub_pay_held',
           entityType: 'PosCashDiff',
           entityId: diff.id,
-          meta: { clientOpId: body.clientOpId, ticketNumber: t.number, terminal: ctx.terminalName, staff: ctx.staffName, amount, applied, reason, cause },
+          meta: { clientOpId: body.clientOpId, ticketNumber: t.number, terminal: ctx.terminalName, staff: ctx.staffName, amount, applied, tip: tipApplied, tendered: money.tendered, change: money.change, reason, cause },
         });
         return { diff, ticket: await this.tickets.viewIn(tx, ctx, ticketId) };
       });
@@ -331,11 +407,11 @@ export class PosOfflineService {
     } catch (e) {
       // Aynı işlem eşzamanlı iki yoldan geldi: ilk yazılan kayıt geçerlidir.
       if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
-      const again = await this.heldBefore(ctx, op);
+      const again = await this.recordedPay(ctx, op, false);
       if (again) return again;
-      throw e;
+      throw new PayRace();
     }
-    return { opId: body.clientOpId, status: 'ok', ticket: saved.ticket, held: { applied, amount, reason, cashDiffId: saved.diff.id } };
+    return { opId: body.clientOpId, status: 'ok', ticket: saved.ticket, held: { applied, amount, reason, cashDiffId: saved.diff.id, tendered: money.tendered, tip: tipApplied, change: money.change } };
   }
 
   /** Terminalin son eşitleme anı (sunucu saati). */
