@@ -97,6 +97,8 @@ export const PLATFORM_ACTIONS = {
   'release_note.notified': 'Yenilik bildirimi hesaplara gönderildi',
   // Sunucudaki scripts/platform-admin.js komutları
   'cli.admin_added': 'Sunucudan yönetici eklendi',
+  'cli.admin_created': 'Sunucudan işletmesiz yönetici açıldı',
+  'cli.password_link': 'Sunucudan parola belirleme bağlantısı üretildi',
   'cli.admin_removed': 'Sunucudan yönetici kaldırıldı',
   'cli.2fa_reset': 'Sunucudan 2FA sıfırlandı',
 } as const;

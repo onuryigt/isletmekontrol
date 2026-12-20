@@ -2,12 +2,16 @@
  * Platform yöneticilerini (süper yönetici / destek ekibi) yönetir.
  *
  * Uygulamada varsayılan bir yönetici ya da parola YOKTUR. ADMIN yetkisi yalnızca
- * sunucuda, veritabanı sahibi bağlantısıyla bu betikle verilir. Kişinin önce
- * ürüne normal yoldan üye olmuş olması gerekir (e-posta + parola). Yönetici
- * ilk girişte iki adımlı doğrulamayı (doğrulayıcı uygulama) kurar.
+ * sunucuda, veritabanı sahibi bağlantısıyla bu betikle verilir. `ekle`, ürüne
+ * normal yoldan üye olmuş kişiyi yönetici yapar. `olustur`, işletmesi olmayan
+ * (hiçbir hesaba üye olmayan) bir yönetici açar: parola betiğe verilmez;
+ * betik 30 dakika geçerli, tek kullanımlık bir "parolanı belirle" bağlantısı
+ * yazar. Yönetici ilk girişte iki adımlı doğrulamayı (doğrulayıcı uygulama) kurar.
  *
  * Kullanım (sunucuda):
  *   docker compose run --rm migrate node scripts/platform-admin.js liste
+ *   docker compose run --rm migrate node scripts/platform-admin.js olustur ad@ornek.com --ad "Ad Soyad" --rol yonetici
+ *   docker compose run --rm migrate node scripts/platform-admin.js parola-baglantisi ad@ornek.com
  *   docker compose run --rm migrate node scripts/platform-admin.js ekle ad@ornek.com --rol yonetici
  *   docker compose run --rm migrate node scripts/platform-admin.js ekle destek@ornek.com --rol destek
  *   docker compose run --rm migrate node scripts/platform-admin.js 2fa-sifirla ad@ornek.com
@@ -17,14 +21,26 @@
  * görüntüleme), operasyon (OPERATIONS, deneme ve fatura işlemleri).
  * Her komut platform işlem kaydına yazılır.
  */
+const { createHash, randomBytes } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
 
 const ROLES = { yonetici: 'ADMIN', destek: 'SUPPORT', operasyon: 'OPERATIONS' };
+const COMMANDS = ['liste', 'olustur', 'parola-baglantisi', 'ekle', '2fa-sifirla', 'kaldir'];
+/** "Parolanı belirle" bağlantısının ömrü (dakika). */
+const LINK_MINUTES = 30;
+/**
+ * Parolası henüz belirlenmemiş kişinin parola özeti yerine. scrypt biçiminde
+ * olmadığı için hiçbir parola bununla eşleşmez (giriş her zaman reddedilir).
+ */
+const NO_PASSWORD = '!parola-belirlenmedi';
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function usage() {
   return [
     'Kullanım:',
     '  node scripts/platform-admin.js liste',
+    '  node scripts/platform-admin.js olustur <e-posta> --ad "Ad Soyad" [--rol yonetici|destek|operasyon]   (işletmesiz yönetici)',
+    '  node scripts/platform-admin.js parola-baglantisi <e-posta>   (yeni "parolanı belirle" bağlantısı)',
     '  node scripts/platform-admin.js ekle <e-posta> [--rol yonetici|destek|operasyon]   (varsayılan: destek)',
     '  node scripts/platform-admin.js 2fa-sifirla <e-posta>',
     '  node scripts/platform-admin.js kaldir <e-posta>',
@@ -33,16 +49,50 @@ function usage() {
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const opts = { command, email: undefined, role: 'destek' };
+  const opts = { command, email: undefined, role: 'destek', fullName: undefined };
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--rol') opts.role = rest[++i];
+    else if (rest[i] === '--ad') opts.fullName = rest[++i];
     else if (!opts.email) opts.email = rest[i];
     else throw new Error(`Beklenmeyen değer: ${rest[i]}\n${usage()}`);
   }
-  if (!['liste', 'ekle', '2fa-sifirla', 'kaldir'].includes(command)) throw new Error(usage());
+  if (!COMMANDS.includes(command)) throw new Error(usage());
   if (command !== 'liste' && !opts.email) throw new Error(`E-posta gerekli.\n${usage()}`);
   if (!Object.hasOwn(ROLES, opts.role)) throw new Error(`Rol "yonetici", "destek" ya da "operasyon" olmalı.\n${usage()}`);
+  if (command === 'olustur') {
+    opts.email = opts.email.trim().toLowerCase();
+    if (!EMAIL.test(opts.email) || opts.email.length > 254) throw new Error(`Geçerli bir e-posta yazın.\n${usage()}`);
+    opts.fullName = (opts.fullName ?? '').trim();
+    if (opts.fullName.length < 2 || opts.fullName.length > 120) throw new Error(`--ad "Ad Soyad" gerekli (2-120 karakter).\n${usage()}`);
+  }
   return opts;
+}
+
+/**
+ * Parola sıfırlama altyapısıyla aynı jeton: `<kayıt>.<gizli>`; veritabanında
+ * yalnız gizli değerin SHA-256 özeti durur, bağlantı bir kez kullanılır
+ * (apps/api/src/auth/password-reset.service.ts). Bağlantı yalnız standart
+ * çıktıya yazılır; işlem kaydına ve günlüğe girmez.
+ */
+async function issuePasswordLink(tx, userId) {
+  const secret = randomBytes(32).toString('base64url');
+  const secretHash = createHash('sha256').update(secret).digest('hex');
+  // Önceki kullanılmamış bağlantılar geçersiz: elde tek geçerli bağlantı kalır.
+  await tx.$executeRawUnsafe('UPDATE "password_reset_tokens" SET "used_at" = now() WHERE "user_id" = $1::uuid AND "used_at" IS NULL', userId);
+  const rows = await tx.$queryRawUnsafe(
+    `INSERT INTO "password_reset_tokens" ("id", "user_id", "secret_hash", "expires_at", "created_at")
+     VALUES (gen_random_uuid(), $1::uuid, $2, now() + make_interval(mins => $3::int), now()) RETURNING "id"`,
+    userId,
+    secretHash,
+    LINK_MINUTES,
+  );
+  const base = (process.env.APP_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
+  return `${base}/sifre-yenile#${rows[0].id}.${secret}`;
+}
+
+async function hasMembership(tx, userId) {
+  const rows = await tx.$queryRawUnsafe('SELECT 1 FROM "memberships" WHERE "user_id" = $1::uuid LIMIT 1', userId);
+  return rows.length > 0;
 }
 
 async function log(tx, action, accountMeta) {
@@ -77,7 +127,50 @@ async function run(databaseUrl, opts, out = console.log) {
       return rows;
     }
     return await db.$transaction(async (tx) => {
+      if (opts.command === 'olustur') {
+        const taken = await tx.$queryRawUnsafe('SELECT 1 FROM "users" WHERE lower("email") = lower($1)', opts.email);
+        if (taken.length) {
+          throw new Error(`${opts.email} adresiyle kayıtlı bir kişi var. Yönetici yapmak için "ekle" komutunu kullanın.`);
+        }
+        const role = ROLES[opts.role];
+        // Kişi hiçbir hesaba üye olmadan açılır; e-posta betiği çalıştıranın
+        // beyanıyla doğrulanmış sayılır (bağlantı yine de yalnız bu kişiye verilmeli).
+        const created = await tx.$queryRawUnsafe(
+          `INSERT INTO "users" ("id", "email", "full_name", "password_hash", "email_verified_at", "created_at", "updated_at")
+           VALUES (gen_random_uuid(), $1, $2, $3, now(), now(), now()) RETURNING "id", "email"`,
+          opts.email,
+          opts.fullName,
+          NO_PASSWORD,
+        );
+        const user = created[0];
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "platform_admins" ("id", "user_id", "role", "created_at", "updated_at")
+           VALUES (gen_random_uuid(), $1::uuid, $2::"PlatformRole", now(), now())`,
+          user.id,
+          role,
+        );
+        const link = await issuePasswordLink(tx, user.id);
+        await log(tx, 'cli.admin_created', { userId: user.id, meta: { role, withoutAccount: true } });
+        out(`${user.email} işletmesiz platform yöneticisi olarak açıldı (${opts.role}).`);
+        out(`Parolayı belirleme bağlantısı (${LINK_MINUTES} dakika geçerli, tek kullanımlık; yalnız bu kişiye iletin):`);
+        out(link);
+        out('Parola belirlendikten sonra giriş yapıp /yonetim adresinde iki adımlı doğrulamayı kuracak.');
+        return { userId: user.id, role, link };
+      }
       const user = await findUser(tx, opts.email);
+      if (opts.command === 'parola-baglantisi') {
+        // Yalnız işletmesiz yöneticiler için: üyeliği olan kişi kendi e-postasıyla "parolamı unuttum" kullanır.
+        const admin = await tx.$queryRawUnsafe('SELECT 1 FROM "platform_admins" WHERE "user_id" = $1::uuid AND "disabled_at" IS NULL', user.id);
+        if (!admin.length) throw new Error(`${user.email} etkin bir platform yöneticisi değil.`);
+        if (await hasMembership(tx, user.id)) {
+          throw new Error(`${user.email} bir işletme hesabına üye. Parolası için giriş ekranındaki "Parolamı unuttum" kullanılmalı.`);
+        }
+        const link = await issuePasswordLink(tx, user.id);
+        await log(tx, 'cli.password_link', { userId: user.id, meta: {} });
+        out(`Parolayı belirleme bağlantısı (${LINK_MINUTES} dakika geçerli, tek kullanımlık; önceki bağlantılar geçersiz):`);
+        out(link);
+        return { userId: user.id, link };
+      }
       if (opts.command === 'ekle') {
         const role = ROLES[opts.role];
         const existing = await tx.$queryRawUnsafe('SELECT "id", "disabled_at" FROM "platform_admins" WHERE "user_id" = $1::uuid', user.id);
