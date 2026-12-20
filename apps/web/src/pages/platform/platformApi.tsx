@@ -226,6 +226,8 @@ export interface NoticeRow {
 
 export interface PlatformAuditResponse {
   actions?: Record<string, string>;
+  /** Hesaba süzüldüyse seçili müşteri (ad, hesap silindiyse boş). */
+  account?: { id: string; name: string | null } | null;
   nextBeforeId: string | null;
   items: PlatformAuditItem[];
   nextBefore: string | null;
@@ -236,6 +238,7 @@ export interface PlatformAuditItem {
   action: string;
   label: string;
   accountId: string | null;
+  accountName?: string | null;
   targetType: string | null;
   targetId: string | null;
   reason: string | null;

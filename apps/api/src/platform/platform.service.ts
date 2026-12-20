@@ -15,7 +15,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-import { audit, AuditAction } from '../audit/audit';
+import { Access } from '../access/access';
+import { audit, AUDIT_ACTIONS, AuditAction } from '../audit/audit';
+import { AuditTrailQueryDto, AuditTrailService } from '../audit/audit-trail.service';
 import { effectiveAccountState } from '../billing/account-state';
 import { BillingNoticeService } from '../billing/billing-notice.service';
 import { BillingService } from '../billing/billing.service';
@@ -25,6 +27,8 @@ import type { PlatformAuditQuery, UpdateStaffDto } from './dto';
 import { PlatformActor } from './decorators';
 import { PLATFORM_ACTIONS, PlatformAction, platformAudit } from './platform-audit';
 
+/** Aynı kişinin aynı hesabın işlem geçmişini yeniden açması bu süre içinde tek kayıt sayılır. */
+const TRAIL_AUDIT_WINDOW_MS = 30 * 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function page(limit?: number, offset?: number) {
@@ -64,6 +68,7 @@ export class PlatformService {
     private readonly notices: BillingNoticeService,
     private readonly invoices: InvoiceService,
     private readonly billing: BillingService,
+    private readonly trail: AuditTrailService,
   ) {}
 
   /** Yönetici bağlamında (hesap seçmeden) okuma; okuma da kayda geçer. */
@@ -223,12 +228,24 @@ export class PlatformService {
       const ids = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
       const users = ids.length ? await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } }) : [];
       const byId = new Map(users.map((u) => [u.id, u]));
+      // İşletme adları tek toplu sorguyla (hesaplar kiracı yalıtımlı; yönetici fonksiyonundan).
+      const accountIds = [...new Set([q.accountId, ...rows.map((r) => r.accountId)].filter((x): x is string => !!x))];
+      const names = new Map(
+        (accountIds.length
+          ? await tx.$queryRaw<{ account_id: string; account_name: string }[]>(
+              Prisma.sql`SELECT account_id, account_name FROM platform_account_names(${accountIds}::uuid[])`,
+            )
+          : []
+        ).map((a) => [a.account_id, a.account_name]),
+      );
       return {
+        account: q.accountId ? { id: q.accountId, name: names.get(q.accountId) ?? null } : null,
         items: rows.map((r) => ({
           id: r.id,
           action: r.action,
           label: (PLATFORM_ACTIONS as Record<string, string>)[r.action] ?? r.action,
           accountId: r.accountId,
+          accountName: r.accountId ? (names.get(r.accountId) ?? null) : null,
           targetType: r.targetType,
           targetId: r.targetId,
           reason: r.reason,
@@ -242,6 +259,45 @@ export class PlatformService {
         actions: q.before ? undefined : PLATFORM_ACTIONS,
       };
     });
+  }
+
+  /**
+   * Müşterinin kendi işlem geçmişi (çalışanlarının kaydı), yalnız okunur.
+   * Sorgu, müşteri panelindeki işlem geçmişi servisinden ve seçilen hesabın
+   * bağlamında koşar (hesap sayfasıyla aynı yalıtım yolu); erişim yalnız
+   * hesap kapsamında AUDIT_VIEW taşır. İlk sayfa isteği platform kaydına
+   * düşer; aynı kişi aynı hesabı TRAIL_AUDIT_WINDOW_MS içinde yeniden açarsa yinelenmez.
+   */
+  async accountAuditTrail(actor: PlatformActor, accountId: string, q: AuditTrailQueryDto) {
+    if (!UUID.test(accountId)) throw new NotFoundException('Hesap bulunamadı.');
+    const since = new Date(this.now().getTime() - TRAIL_AUDIT_WINDOW_MS);
+    try {
+      await this.db.run({ userId: actor.userId }, async (tx) => {
+        const [known] = await tx.$queryRaw<{ account_id: string }[]>(
+          Prisma.sql`SELECT account_id FROM platform_account_names(ARRAY[${accountId}]::uuid[])`,
+        );
+        if (!known) throw new NotFoundException('Hesap bulunamadı.');
+        if (q.before) return;
+        const recent = await tx.platformAuditLog.findFirst({
+          where: { actorUserId: actor.userId, accountId, action: 'account.audit_trail_viewed', createdAt: { gte: since } },
+          select: { id: true },
+        });
+        if (!recent) {
+          await platformAudit(tx, actor.userId, {
+            action: 'account.audit_trail_viewed', accountId, targetType: 'account', targetId: accountId,
+          });
+        }
+      });
+    } catch (e) {
+      if (e instanceof NotFoundException) throw e;
+      mapDbError(e);
+    }
+    const access = new Access({
+      userId: actor.userId, accountId, membershipId: '', roleId: '', isOwner: false,
+      permissions: [{ permission: 'AUDIT_VIEW', scope: 'ACCOUNT' }], unitBusinessIds: [], unitBranches: [],
+    });
+    const out = await this.trail.list(access, q);
+    return { ...out, actions: q.before ? undefined : AUDIT_ACTIONS };
   }
 
   /** Tek hesabın ayrıntısı: işletmeler, şubeler, sahipler, abonelik, son ödemeler, faturalar, e-postalar. */

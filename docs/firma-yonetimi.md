@@ -44,3 +44,7 @@ Yönetim panelinde **İletişim ayarları** sayfası yalnız `yonetici` rolüne 
 **SMS:** Netgsm kullanıcı kodu, API parolası, BTK onaylı başlık ve günlük doğrulama sınırı girilir.
 
 **Kayıtta telefon numarasını SMS ile doğrula** anahtarı varsayılan olarak kapalıdır. Kapalıyken kayıt, yeni hesap ve telefon değişikliği SMS kodu istemez ve göndermez; hesap e-posta koduyla doğrulanır, telefon doğrulanmamış kaydedilir. Açıkken eski SMS doğrulama akışı geçerlidir. SMS sağlayıcısı kapalıyken anahtar açılamaz; SMS sağlayıcısı panelden kapatılırsa anahtar da kapanır. Anahtar SMS bildirimlerini etkilemez.
+
+## İşlem kaydı ve müşteri seçimi
+
+Yönetim panelindeki **İşlem kaydı** sayfası yalnız `yonetici` rolüne açıktır. Varsayılan görünüm tüm sistemdir ve her satırda işletme adı görünür. Sayfanın başındaki **Müşteri seç** kutusuna işletme adı yazılınca hesap listesindeki aramayla müşteri bulunur; seçilen müşteri adres çubuğunda (`?accountId=`) taşınır, böylece bağlantı paylaşılabilir ve hesap sayfasındaki "Tüm kaydı gör" bağlantısı doğrudan bu görünümü açar. "Tüm sisteme dön" seçimi kaldırır. Müşteri seçiliyken iki sekme vardır: **Ekibimizin işlemleri** (firma ekibinin o hesapta yaptıkları) ve **Müşterinin çalışanları** (müşterinin kendi panelindeki işlem geçmişinin aynısı; salt okunur, dışa aktarma yok). Müşterinin kaydı yalnız o hesabın bağlamında okunur ve bu sekmenin açılması firma işlem kaydına "Müşterinin kendi işlem geçmişi görüntülendi" olarak düşer; aynı kişi aynı hesabı 30 dakika içinde yeniden açarsa ya da eski sayfaları çekerse yeni satır yazılmaz.

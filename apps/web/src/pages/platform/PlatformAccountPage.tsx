@@ -460,6 +460,9 @@ function AccountWorkspace({ id }: { id: string }) {
 
       {isAdmin && (<>
         <Section id="kayit" title="Bu hesapta yönetici işlemleri">
+          <Button size="small" component={RouterLink} to={adminPath('/kayit') + '?' + new URLSearchParams({ accountId: a.id })} sx={{ mb: 1 }}>
+            Tüm kaydı gör
+          </Button>
           <Rows head={['Zaman', 'İşlem', 'Neden']} empty="Kayıt yok.">
             {d.audits.map((r) => (
               <TableRow key={r.id}>

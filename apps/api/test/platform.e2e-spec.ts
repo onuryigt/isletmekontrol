@@ -523,6 +523,12 @@ describe('platform yöneticisi paneli', () => {
     };
     const first = (await client.get(route).query(filters).expect(200)).body;
     expect(first.actions['view.request']).toBeDefined();
+    const { rows: [named] } = await owner.query('SELECT name FROM accounts WHERE id = $1', [tenant.accountId]);
+    expect(first.account).toEqual({ id: tenant.accountId, name: named.name });
+    expect(first.items.every((r: { accountName: string }) => r.accountName === named.name)).toBe(true);
+    const all = (await client.get(route).query({ limit: 5 }).expect(200)).body;
+    expect(all.account).toBeNull();
+    expect(all.items.filter((r: { accountId: string | null; accountName: string | null }) => !!r.accountId !== !!r.accountName)).toEqual([]);
     expect(first.items.map((r: { id: string }) => r.id)).toEqual(ids.slice(0, 2));
     expect(first.nextBeforeId).toBe(ids[1]);
     const next = (await client.get(route).query({ ...filters, before: first.nextBefore, beforeId: first.nextBeforeId }).expect(200)).body;
@@ -536,6 +542,37 @@ describe('platform yöneticisi paneli', () => {
     await client.get(route).query({ beforeId: ids[0] }).expect(400);
     await client.get(route).query({ targetId: 'x' }).expect(400);
     await pf(ops, opsSession).get(route).expect(403);
+  });
+
+  it('müşterinin kendi işlem geçmişi yalnız yöneticiye, yalnız o hesaptan açılır ve bakış bir kez kayda düşer', async () => {
+    await owner.query(`
+      INSERT INTO audit_logs (id, account_id, actor_user_id, action, entity_type, entity_id, meta, created_at) VALUES
+        (gen_random_uuid(), $1, $2, 'member.updated', 'member', $3, '{"name":"Çalışan A"}', '2025-02-01 10:00:00'),
+        (gen_random_uuid(), $1, $2, 'member.updated', 'member', $3, '{"name":"Çalışan B"}', '2025-02-01 09:00:00'),
+        (gen_random_uuid(), $4, $5, 'member.updated', 'member', $6, '{"name":"Başka hesap"}', '2025-02-01 11:00:00')`,
+    [tenant.accountId, tenant.userId, tenant.businessId, other.accountId, other.userId, other.businessId]);
+    const route = `/platform/accounts/${tenant.accountId}/audit-trail`;
+    const client = pf(admin, adminSession);
+    const viewed = async () => (await owner.query(
+      `SELECT count(*)::int AS n FROM platform_audit_logs WHERE actor_user_id = $1 AND account_id = $2 AND action = 'account.audit_trail_viewed'`,
+      [admin.userId, tenant.accountId])).rows[0].n as number;
+    const before = await viewed();
+
+    const first = (await client.get(route).query({ action: 'member.updated', to: '2025-02-02T00:00:00Z', limit: 1 }).expect(200)).body;
+    expect(first.actions['member.updated']).toBeDefined();
+    expect(first.items.map((r: { meta: { name: string } }) => r.meta.name)).toEqual(['Çalışan A']);
+    expect(first.items[0].actor.id).toBe(tenant.userId);
+    const next = (await client.get(route).query({ action: 'member.updated', to: '2025-02-02T00:00:00Z', limit: 1, before: first.nextBefore }).expect(200)).body;
+    expect(next.items.map((r: { meta: { name: string } }) => r.meta.name)).toEqual(['Çalışan B']);
+    const all = (await client.get(route).query({ limit: 200 }).expect(200)).body;
+    expect(JSON.stringify(all)).not.toContain('Başka hesap');
+    // İlk açılış kayda düşer; sonraki sayfalar ve hemen yeniden açılış yinelemez.
+    expect(await viewed()).toBe(before + 1);
+
+    await pf(support, supportSession).get(route).expect(403);
+    await pf(ops, opsSession).get(route).expect(403);
+    await client.get('/platform/accounts/00000000-0000-4000-8000-000000000000/audit-trail').expect(404);
+    await client.get(route).query({ format: 'csv' }).expect(400);
   });
 
   it('2FA sıfırlanınca eski yönetici oturumu geçersiz olur', async () => {

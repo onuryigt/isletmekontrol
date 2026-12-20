@@ -1,5 +1,6 @@
 import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
+import { AuditTrailQueryDto } from '../audit/audit-trail.service';
 import { CurrentUserId, UserOnly } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import {
@@ -102,6 +103,13 @@ export class PlatformController {
   @Get('accounts/:id')
   account(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) id: string) {
     return this.platform.account(actor, id);
+  }
+
+  /** Müşterinin kendi çalışanlarının işlem geçmişi (salt okunur, dışa aktarma yok). */
+  @PlatformOnly('ADMIN')
+  @Get('accounts/:id/audit-trail')
+  accountAuditTrail(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) id: string, @Query() q: AuditTrailQueryDto) {
+    return this.platform.accountAuditTrail(actor, id, q);
   }
 
   @PlatformOnly('OPERATIONS')
