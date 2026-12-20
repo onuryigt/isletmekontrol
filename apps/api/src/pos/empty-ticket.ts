@@ -29,7 +29,9 @@ export type EmptyDiscardReason = 'released' | 'lease_expired';
 /**
  * Verilen koşula uyan boş masa adisyonlarını iptal eder; iptal edilenlerin
  * kimlik ve masalarını döner. Satır kilidiyle (FOR UPDATE) yarışa karşı korunur:
- * kilit alındıktan sonra kalem eklenmişse adisyona dokunulmaz.
+ * kilit alındıktan sonra kalem eklenmişse adisyona dokunulmaz. Kira dolumu
+ * taraması (masa planı okuması) kilitli satırı atlar (SKIP LOCKED): aynı anda
+ * okuyan terminaller birbirini beklemez.
  */
 export async function discardEmptyTickets(
   tx: Tx,
@@ -51,7 +53,15 @@ export async function discardEmptyTickets(
   const candidates = await tx.posTicket.findMany({ where, select: { id: true }, orderBy: { id: 'asc' } });
   const out: { id: string; tableId: string | null; version: number }[] = [];
   for (const c of candidates) {
-    await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${scope.accountId}::uuid AND branch_id = ${scope.branchId}::uuid AND id = ${c.id}::uuid FOR UPDATE`;
+    if (reason === 'lease_expired') {
+      // Masa planı okunurken: satırı başka işlem tutuyorsa (öbür terminalin
+      // temizliği ya da adisyona yazan komut) beklemeden geç; iş onda, ya da
+      // sonraki okumada yapılır.
+      const got = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM pos_tickets WHERE account_id = ${scope.accountId}::uuid AND branch_id = ${scope.branchId}::uuid AND id = ${c.id}::uuid FOR UPDATE SKIP LOCKED`;
+      if (!got.length) continue;
+    } else {
+      await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${scope.accountId}::uuid AND branch_id = ${scope.branchId}::uuid AND id = ${c.id}::uuid FOR UPDATE`;
+    }
     const t = await tx.posTicket.findFirst({
       where: { ...where, id: c.id },
       select: { id: true, tableId: true, version: true, accountId: true },
