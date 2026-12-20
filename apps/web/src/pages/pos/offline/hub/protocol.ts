@@ -79,6 +79,8 @@ export interface HubOrigin {
   deviceTime: string;
   /** İşlem imzası (§23.6). C# kabuğu doldurur; sayfa sır tutmaz. */
   sig?: string;
+  /** İmzalayan cihaz anahtarının dönemi (kabuk yazar; ana kasa ve aktarım olduğu gibi taşır). */
+  epoch?: number;
 }
 
 /** İstemcinin gönderdiği kayıt: `OutboxEntry` alanları + `origin`. */
@@ -130,6 +132,14 @@ export interface HubLine {
   note: string | null;
   sent?: boolean;
   total?: number;
+  // ---- İsteğe bağlı (yayın; imzaya girmez). Ana kasa kendi menü paketinden doldurur. ----
+  menuItemId?: string | null;
+  unitPrice?: number;
+  taxRateBp?: number;
+  /** Seçenek / bileşen adları. */
+  options?: string[];
+  /** Ana kasa ürünü kendi menüsünde bulamadı: ad ve tutar eksik olabilir. */
+  incomplete?: true;
 }
 
 export interface HubLease {
@@ -327,10 +337,13 @@ function entry(v: unknown): HubEntry {
     out.cmd = command(o.cmd, 'entry.cmd');
     if (o.base !== undefined) out.base = lineBase(o.base);
   }
-  const origin = obj(o.origin, 'entry.origin', ['terminalId', 'deviceTime', 'sig']);
+  const origin = obj(o.origin, 'entry.origin', ['terminalId', 'deviceTime', 'sig', 'epoch']);
   str(origin, 'terminalId', 'entry.origin');
   str(origin, 'deviceTime', 'entry.origin');
   str(origin, 'sig', 'entry.origin', true);
+  if (origin.epoch !== undefined && (typeof origin.epoch !== 'number' || !Number.isInteger(origin.epoch) || origin.epoch < 0)) {
+    throw new Bad('HUB_BAD_REQUEST', 'entry.origin.epoch: tamsayı bekleniyor');
+  }
   return out;
 }
 

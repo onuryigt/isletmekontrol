@@ -310,6 +310,7 @@ model Account {
   posBridges              PosBridge[]
   posBranchHubs           PosBranchHub[]
   posRelayedOps           PosRelayedOp[]
+  posStaffLogins          PosStaffLogin[]
   posDeviceCommands       PosDeviceCommand[]
   posReceiptTemplates     PosReceiptTemplate[]
   posTemplateVersions     PosReceiptTemplateVersion[]
@@ -7222,10 +7223,11 @@ model PosBranchHub {
   hubTerminalId String?   @map("hub_terminal_id") @db.Uuid
   /// Her sır yenilemesinde artar.
   epoch         Int       @default(0)
-  /// Şifreli 32 baytlık şube sırrı (ana kasa seçili değilse boş).
-  secret        String?
-  /// Bir önceki dönemin şifreli sırrı (epoch - 1).
-  prevSecret    String?   @map("prev_secret")
+  /// Son 5 dönemin şifreli sırları, yeniden eskiye: `[{ e: dönem, s: taşıma sırrı, o: işlem sırrı }]`.
+  keys          Json      @default("[]")
+  /// Değiştirilen ana kasa; `prevHubUntil`e kadar aktarım yapabilir.
+  prevHubTerminalId String? @map("prev_hub_terminal_id") @db.Uuid
+  prevHubUntil  DateTime? @map("prev_hub_until")
   /// Ana kasanın son bildirdiği yerel IPv4 adresleri ve kapı.
   addresses     String[]  @default([])
   port          Int?
@@ -7262,6 +7264,20 @@ model PosRelayedOp {
   @@index([accountId])
   @@index([relayTerminalId, createdAt])
   @@map("pos_relayed_ops")
+}
+
+/// Yerel merkez: personelin bu terminalde son çevrimiçi PIN girişi (oturum verilişi). Aktarımda personel kanıtı.
+model PosStaffLogin {
+  accountId    String   @map("account_id") @db.Uuid
+  terminalId   String   @map("terminal_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  lastAt       DateTime @map("last_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([terminalId, membershipId])
+  @@index([accountId])
+  @@map("pos_staff_logins")
 }
 
 /// Personelin satış ekranı PIN'i (4-6 hane, scrypt özeti). 5 hatalı denemede kilitlenir.

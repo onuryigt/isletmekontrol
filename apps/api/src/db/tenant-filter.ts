@@ -267,6 +267,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosBridge: 'accountId',
   PosBranchHub: 'accountId',
   PosRelayedOp: 'accountId',
+  PosStaffLogin: 'accountId',
   PosDeviceCommand: 'accountId',
   PosFiscalDevice: 'accountId',
   PosFiscalConfig: 'accountId',

@@ -16,7 +16,9 @@ using System.Threading.Tasks;
 //
 // Secrets: the page leaves the cloud's `GET /pos/hub` answer in `ik.pos.hub`; the till
 // takes it in the same script that reads it (the key is removed at once) and keeps the
-// secret or device key in memory only. Nothing secret is logged or written to disk.
+// secret or device key, the operation key (opKey) and the previous generation's key in
+// memory only; they are cleared when the role ends or the till closes. Nothing secret is
+// logged or written to disk.
 
 /// <summary>The sale page's storage as the till sees it: one script per turn, on the page's own thread.</summary>
 internal interface IShellPage
@@ -33,6 +35,9 @@ internal enum HubRole { None, Hub, Client }
 /// <summary>
 /// What the page leaves in `ik.pos.hub` for the till:
 /// <c>{ "v": 1, "terminalId": this terminal, "branchId"?: branch, "hub": the `hub` field of GET /pos/hub }</c>.
+/// `hub` (§23.9): <c>{ role: "hub", terminalId, name?, epoch, port?, addresses?, secret, opKey, prev?: { epoch, secret } }</c>
+/// or <c>{ role: "client", terminalId, name?, epoch, port?, addresses?, deviceKey, opKey, prev?: { epoch, deviceKey } }</c>;
+/// keys base64url.
 /// </summary>
 internal sealed class HubSettings
 {
@@ -44,6 +49,11 @@ internal sealed class HubSettings
     public long Epoch;
     /// <summary>Hub: the branch secret. Client: this device's key. Memory only.</summary>
     public byte[] Key;
+    /// <summary>This device's operation key (origin.sig); required for the client role. Memory only.</summary>
+    public byte[] OpKey;
+    /// <summary>Previous generation (`prev`): its epoch and the hub's secret / this device's key of it. Memory only.</summary>
+    public long? PrevEpoch;
+    public byte[] PrevKey;
     public readonly List<string> Addresses = new List<string>();
     public int Port = Policy.HubPortDefault;
 
@@ -81,25 +91,52 @@ internal sealed class HubSettings
             if (address != null && addressAllowed(address) && !settings.Addresses.Contains(address) && settings.Addresses.Count < 8) settings.Addresses.Add(address);
         }
         var role = Json.Text(hub, "role");
+        string keyName;
         if (role == "hub") {
             if (!string.Equals(settings.HubTerminalId, self, StringComparison.OrdinalIgnoreCase)) { problem = "ana kasa bu terminal değil"; return null; }
             settings.Key = HubCrypto.FromBase64Url(Json.Text(hub, "secret"));
             if (settings.Key == null || settings.Key.Length < 16) { problem = "şube sırrı geçersiz"; return null; }
             settings.Role = HubRole.Hub;
+            keyName = "secret";
         } else if (role == "client") {
             settings.Key = HubCrypto.FromBase64Url(Json.Text(hub, "deviceKey"));
             if (settings.Key == null || settings.Key.Length < 16) { problem = "cihaz anahtarı geçersiz"; return null; }
             settings.Role = HubRole.Client;
+            keyName = "deviceKey";
         } else {
             problem = "rol bilinmiyor";
             return null;
         }
+        // The operation key signs this device's own operations; the hub role never uses it here.
+        settings.OpKey = HubCrypto.FromBase64Url(Json.Text(hub, "opKey"));
+        if (settings.OpKey != null && settings.OpKey.Length < 16) { Array.Clear(settings.OpKey, 0, settings.OpKey.Length); settings.OpKey = null; }
+        if (settings.Role == HubRole.Client && settings.OpKey == null) { settings.Forget(); problem = "işlem anahtarı geçersiz"; return null; }
+        // Optional previous generation; a malformed one is left out (only the current one is used then).
+        var prev = Json.Object(Json.Get(hub, "prev"));
+        var prevEpoch = Json.Number(prev, "epoch");
+        var prevKey = HubCrypto.FromBase64Url(Json.Text(prev, keyName));
+        if (prevEpoch != null && prevEpoch.Value >= 0 && prevEpoch.Value <= 9e15 && Math.Floor(prevEpoch.Value) == prevEpoch.Value &&
+            (long)prevEpoch.Value != settings.Epoch && prevKey != null && prevKey.Length >= 16) {
+            settings.PrevEpoch = (long)prevEpoch.Value;
+            settings.PrevKey = prevKey;
+        } else if (prevKey != null) {
+            Array.Clear(prevKey, 0, prevKey.Length);
+        }
         return settings;
+    }
+
+    /// <summary>Same keys and generations (a repeated record).</summary>
+    public bool SameKeys(HubSettings other)
+    {
+        return other != null && Epoch == other.Epoch && PrevEpoch == other.PrevEpoch && HubCrypto.SameKey(Key, other.Key) &&
+            HubCrypto.SameKey(OpKey, other.OpKey) && HubCrypto.SameKey(PrevKey, other.PrevKey);
     }
 
     public void Forget()
     {
         if (Key != null) Array.Clear(Key, 0, Key.Length);
+        if (OpKey != null) Array.Clear(OpKey, 0, OpKey.Length);
+        if (PrevKey != null) Array.Clear(PrevKey, 0, PrevKey.Length);
     }
 }
 
@@ -212,6 +249,8 @@ internal sealed class HubShell : IDisposable
     private readonly Action<string> log;
     private readonly List<string> ops = new List<string>();
     private readonly Dictionary<string, TaskCompletionSource<HubPageReply>> waiting = new Dictionary<string, TaskCompletionSource<HubPageReply>>();
+    /// <summary>Who waits under a requestId: device and opId (null for non-commands), so an answer reaches only its own request.</summary>
+    private readonly Dictionary<string, KeyValuePair<string, string>> waitingFor = new Dictionary<string, KeyValuePair<string, string>>();
     private readonly Page hubPage;
     private HubSettings settings;
     private HubServer server;
@@ -325,6 +364,7 @@ internal sealed class HubShell : IDisposable
                 staleBoot = stateBoot;
                 dropped = new List<TaskCompletionSource<HubPageReply>>(waiting.Values);
                 waiting.Clear();
+                waitingFor.Clear();
             }
         }
         if (dropped != null) foreach (var t in dropped) t.TrySetResult(null);
@@ -379,18 +419,18 @@ internal sealed class HubShell : IDisposable
         lock (gate) old = settings;
         if (old != null && next.Role == HubRole.Hub && old.Role == HubRole.Hub && old.HubTerminalId == next.HubTerminalId) {
             // Same hub: a renewed secret only re-keys the listener; open connections stay.
-            var renewed = old.Epoch != next.Epoch || !HubCrypto.Same(old.Key, next.Key);
+            var renewed = !old.SameKeys(next);
             lock (gate) settings = next;
             if (renewed) {
                 var s = server;
-                if (s != null) s.Rekey(next.Epoch, next.Key);
-                log("Ana kasa anahtarı yenilendi (epoch " + next.Epoch + ").");
+                if (s != null) s.Rekey(next.Epoch, next.Key, next.PrevEpoch, next.PrevKey);
+                log("Ana kasa anahtarı yenilendi (epoch " + next.Epoch + (next.PrevEpoch != null ? ", önceki " + next.PrevEpoch.Value : "") + ").");
             }
             old.Forget();
             return;
         }
         if (old != null && next.Role == HubRole.Client && old.Role == HubRole.Client && old.Self == next.Self && old.HubTerminalId == next.HubTerminalId &&
-            old.Epoch == next.Epoch && old.Port == next.Port && HubCrypto.Same(old.Key, next.Key)) {
+            old.Port == next.Port && old.SameKeys(next)) {
             lock (gate) { old.Addresses.Clear(); old.Addresses.AddRange(next.Addresses); old.BranchId = next.BranchId ?? old.BranchId; }
             next.Forget();
             return;
@@ -424,6 +464,7 @@ internal sealed class HubShell : IDisposable
             current = null;
             dropped = new List<TaskCompletionSource<HubPageReply>>(waiting.Values);
             waiting.Clear();
+            waitingFor.Clear();
             staleBoot = stateBoot;
             stateText = null;
             stateValid = false;
@@ -438,6 +479,7 @@ internal sealed class HubShell : IDisposable
     {
         var s = settings;
         var config = new HubConfig(s.HubTerminalId, s.Epoch, s.Key) {
+            PrevEpoch = s.PrevEpoch, PrevSecret = s.PrevKey == null ? null : (byte[])s.PrevKey.Clone(),
             App = App, BranchId = DiscoveryPort >= 0 ? s.BranchId : null, Address = ListenAddress, Port = HubPort, DiscoveryPort = DiscoveryPort,
         };
         var created = new HubServer(config, hubPage, log) { PageTimeoutMs = ServerPageTimeoutMs, LongPollMs = ServerLongPollMs };
@@ -482,8 +524,15 @@ internal sealed class HubShell : IDisposable
         TaskCompletionSource<HubPageReply> replaced = null;
         lock (gate) {
             if (!ReadyLocked) return Task.FromResult<HubPageReply>(null);
+            KeyValuePair<string, string> owner;
+            // requestId comes from the sender. Another till (or another operation) using the same
+            // one while it waits must not take over the slot, nor receive that request's answer.
+            if (waitingFor.TryGetValue(call.RequestId, out owner) && waiting.ContainsKey(call.RequestId) &&
+                (owner.Key != call.Device || !string.Equals(owner.Value, call.OpId, StringComparison.OrdinalIgnoreCase)))
+                return Task.FromResult<HubPageReply>(null);
             if (waiting.TryGetValue(call.RequestId, out replaced)) waiting.Remove(call.RequestId);
             waiting[call.RequestId] = answer;
+            waitingFor[call.RequestId] = new KeyValuePair<string, string>(call.Device, call.OpId);
             // An answer left from an earlier attempt must not pass for this one.
             ops.Add(Op("drop", OutKey, new List<object> { call.RequestId }));
             var item = "{\"requestId\":" + Json.Write(call.RequestId) + ",\"path\":" + Json.Write(call.Path) + ",\"device\":" + Json.Write(call.Device) +
@@ -495,7 +544,7 @@ internal sealed class HubShell : IDisposable
         cancel.Register(() => {
             lock (gate) {
                 TaskCompletionSource<HubPageReply> now;
-                if (waiting.TryGetValue(call.RequestId, out now) && now == answer) waiting.Remove(call.RequestId);
+                if (waiting.TryGetValue(call.RequestId, out now) && now == answer) { waiting.Remove(call.RequestId); waitingFor.Remove(call.RequestId); }
             }
             answer.TrySetResult(null);
         });
@@ -518,7 +567,16 @@ internal sealed class HubShell : IDisposable
                 if (!waiting.TryGetValue(pair.Key, out answer)) continue;
                 var status = Json.Number(pair.Value, "status");
                 var body = Json.Object(Json.Get(pair.Value, "body"));
+                KeyValuePair<string, string> owner;
+                waitingFor.TryGetValue(pair.Key, out owner);
+                var answered = Json.Text(body, "opId");
+                if (owner.Value != null && answered != null && !string.Equals(answered, owner.Value, StringComparison.OrdinalIgnoreCase)) {
+                    // A late answer to an earlier request that used the same requestId: not this one's.
+                    taken.Add(pair.Key);
+                    continue;
+                }
                 waiting.Remove(pair.Key);
+                waitingFor.Remove(pair.Key);
                 taken.Add(pair.Key);
                 var reply = status == null || body == null || Math.Floor(status.Value) != status.Value ? null : new HubPageReply((int)status.Value, Json.Write(body));
                 done.Add(new KeyValuePair<TaskCompletionSource<HubPageReply>, HubPageReply>(answer, reply));
@@ -555,7 +613,17 @@ internal sealed class HubShell : IDisposable
 
     private HubClient NewClient(HubSettings s, string address)
     {
-        return new HubClient(address, s.Port, s.Self, s.Epoch, s.Key, App) { TimeoutMs = ClientTimeoutMs, Clock = Clock };
+        return new HubClient(address, s.Port, s.Self, s.Epoch, s.Key, App, s.PrevEpoch, s.PrevKey) { TimeoutMs = ClientTimeoutMs, Clock = Clock, OpKey = s.OpKey };
+    }
+
+    /// <summary>Neither of this till's key generations is the hub's: told to the page, never silent.</summary>
+    private void EpochMismatch(HubSettings s, long? hubEpoch)
+    {
+        current = null;
+        Link(false, null, null);
+        SetStatus("HUB_EPOCH", "Ana kasa anahtar dönemi uyuşmuyor (ana kasa " + (hubEpoch != null ? hubEpoch.Value.ToString(CultureInfo.InvariantCulture) : "?") +
+            ", bu kasa " + s.Epoch.ToString(CultureInfo.InvariantCulture) + (s.PrevEpoch != null ? "/" + s.PrevEpoch.Value.ToString(CultureInfo.InvariantCulture) : "") +
+            "). İnternet gelince anahtarlar yenilenir.", false);
     }
 
     private List<string> Candidates(HubSettings s, List<string> found)
@@ -583,6 +651,11 @@ internal sealed class HubShell : IDisposable
         var found = new List<string>();
         var at = 0;
         var wait = 1000;
+        // A round over the addresses in which the hub answered "other key generation":
+        // that, not "unreachable", is what the page is told.
+        var epochRound = false;
+        HubClient last = null;
+        try {
         while (!stop.IsCancellationRequested) {
             var list = Candidates(s, found);
             if (list.Count == 0 || at >= list.Count) {
@@ -598,23 +671,33 @@ internal sealed class HubShell : IDisposable
                     wait = Math.Min(wait * 2, ClientRetryMaxMs);
                     continue;
                 }
+                epochRound = false;
             }
             var address = list[at];
             var client = NewClient(s, address);
             var hello = await client.Hello(stop).ConfigureAwait(false);
-            if (stop.IsCancellationRequested) return;
+            if (stop.IsCancellationRequested) { client.Forget(); return; }
             if (!hello.Ok) {
-                current = null;
-                Link(false, null, null);
-                SetStatus(hello.Code == "HUB_VERSION" ? "HUB_VERSION" : "HUB_UNREACHABLE",
-                    hello.Code == "HUB_VERSION" ? "Ana kasa ile sürüm uyumsuz." : "Ana kasaya ulaşılamıyor (" + address + ").", false);
+                client.Forget();
+                if (hello.Code == "HUB_EPOCH") {
+                    epochRound = true;
+                    EpochMismatch(s, hello.HubEpoch ?? client.HubEpoch);
+                } else if (!epochRound) {
+                    current = null;
+                    Link(false, null, null);
+                    SetStatus(hello.Code == "HUB_VERSION" ? "HUB_VERSION" : "HUB_UNREACHABLE",
+                        hello.Code == "HUB_VERSION" ? "Ana kasa ile sürüm uyumsuz." : "Ana kasaya ulaşılamıyor (" + address + ").", false);
+                }
                 at++;
                 if (at >= list.Count && !await Pause(wait, stop).ConfigureAwait(false)) return;
                 if (at >= list.Count) wait = Math.Min(wait * 2, ClientRetryMaxMs);
                 continue;
             }
             wait = 1000;
+            epochRound = false;
             var hubId = Json.Text(hello.Data, "terminalId") ?? s.HubTerminalId;
+            if (last != null && last != client) last.Forget();
+            last = client;
             current = client;
             mirror.Reset();
             Link(true, hello.LatencyMs, hubId);
@@ -625,8 +708,14 @@ internal sealed class HubShell : IDisposable
                 if (stop.IsCancellationRequested) return;
                 if (!state.Ok) {
                     current = null;
-                    Link(false, null, hubId);
-                    SetStatus(state.Code ?? "HUB_UNREACHABLE", state.Verified ? "Ana kasa hazır değil." : "Ana kasa bağlantısı koptu.", false);
+                    if (state.Code == "HUB_EPOCH") {
+                        // The hub renewed past both our generations while linked.
+                        epochRound = true;
+                        EpochMismatch(s, state.HubEpoch ?? client.HubEpoch);
+                    } else {
+                        Link(false, null, hubId);
+                        SetStatus(state.Code ?? "HUB_UNREACHABLE", state.Verified ? "Ana kasa hazır değil." : "Ana kasa bağlantısı koptu.", false);
+                    }
                     if (!await Pause(1000, stop).ConfigureAwait(false)) return;
                     break;
                 }
@@ -634,13 +723,17 @@ internal sealed class HubShell : IDisposable
                 Link(true, null, hubId);
             }
         }
+        } finally {
+            // Keys of this role stay in memory only while it runs.
+            if (last != null) last.Forget();
+        }
     }
 
     private async Task<string> Discover(HubSettings s, CancellationToken stop)
     {
         try {
-            var hit = await HubClient.Discover(s.BranchId, s.Self, s.Key, HubClient.BroadcastTargets(DiscoveryPort), DiscoveryMs, stop).ConfigureAwait(false);
-            if (hit == null || hit.Epoch != s.Epoch || hit.Port != s.Port || !AddressAllowed(hit.Address)) return null;
+            var hit = await HubClient.Discover(s.BranchId, s.Self, s.Epoch, s.Key, s.PrevEpoch, s.PrevKey, HubClient.BroadcastTargets(DiscoveryPort), DiscoveryMs, stop).ConfigureAwait(false);
+            if (hit == null || (hit.Epoch != s.Epoch && hit.Epoch != s.PrevEpoch) || hit.Port != s.Port || !AddressAllowed(hit.Address)) return null;
             return hit.Address;
         } catch (Exception) {
             return null;
@@ -685,8 +778,8 @@ internal sealed class HubShell : IDisposable
     private async Task Send(HubSettings s, string opId, string requestId, Dictionary<string, object> entry, CancellationToken stop)
     {
         var client = current;
-        if (client == null) { Result(opId, Failure(0, "HUB_UNREACHABLE")); return; }
-        // The till fills origin: this terminal and its signature, never the page's word for it.
+        if (client == null) { Result(opId, Failure(0, Code == "HUB_EPOCH" ? "HUB_EPOCH" : "HUB_UNREACHABLE")); return; }
+        // The till fills origin: this terminal, its generation and its opKey signature, never the page's word for them.
         var origin = Json.Object(Json.Get(entry, "origin")) ?? new Dictionary<string, object>();
         origin["terminalId"] = s.Self;
         if (Json.Text(origin, "deviceTime") == null) origin["deviceTime"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);

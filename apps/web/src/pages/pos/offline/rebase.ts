@@ -62,6 +62,11 @@ export interface ConflictInfo {
   tableTicketNumber?: number;
   /** POS-10b: ödeme çakışmasında tutarlar. */
   pay?: PayConflictInfo;
+  /**
+   * Yerel merkez (ana kasa): kayıt başka cihazdan aktarıldı; başka adisyona
+   * taşıma burada yapılamaz (imza adisyonu kapsar), asıl cihazda çözülür.
+   */
+  atOrigin?: true;
   at: string;
 }
 

@@ -20,7 +20,7 @@
 import { ApiError } from '../../../api/client';
 import type { Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
-import { cmdLineId, isTmpLine, type NewOutboxEntry, originAfterRelink, type Outbox, type OutboxEntry, tmpOwner } from './outbox';
+import { cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
 
 export const REPLAY_MAX = 100;
@@ -47,6 +47,8 @@ export interface ReplayOrigin {
   staffName?: string;
   deviceTime?: string;
   sig: string;
+  /** İmzalayan cihaz anahtarının dönemi (varsa olduğu gibi aktarılır). */
+  epoch?: number;
   lines?: { tmp: string; id: string }[];
 }
 
@@ -59,17 +61,45 @@ export const HUB_RELAY_TOKEN = '\u0000hub';
 const HUB_CODE_TEXT: Record<string, string> = {
   HUB_SIG_INVALID: 'imzası doğrulanamadı',
   HUB_ORIGIN_FOREIGN: 'gönderen cihaz bu şubenin terminali değil',
-  HUB_STAFF_NOT_ALLOWED: 'personel etkin değil ya da bu şubede satış yetkisi yok',
+  HUB_STAFF_NOT_ALLOWED: 'personel bu şubede etkin değil ya da işlemin yapıldığı cihazda internet varken PIN ile giriş kaydı yok (o cihazda bir kez internet varken giriş yapmalı)',
   HUB_ONLINE_ONLY: 'bu işlem ana kasa üzerinden aktarılamaz',
   HUB_ORIGIN_REQUIRED: 'köken bilgisi eksik',
   HUB_BAD_OP: 'işlem eksik',
   HUB_NOT_HUB: 'bu kasa artık şubenin ana kasası değil',
+  HUB_EPOCH: 'ana kasa anahtarı yenilendi',
 };
 
 /** Aktarılan kaydın hatası: kaynağı ve nedeni kasiyere açık yazılır. */
 export function relayedError(err: OpError, e: Pick<OutboxEntry, 'staffName'>): OpError {
   const why = (err.code && HUB_CODE_TEXT[err.code]) || err.message || 'bulut kabul etmedi';
   return { ...err, message: `Başka kasadan gelen işlem (${e.staffName}) buluta aktarılamadı: ${why}.` };
+}
+
+/**
+ * Ana kasa değişti ya da anahtar dönemi yenilendi: kesin ret değil. Kayıt
+ * silinmez, çakışmaya düşmez; görünür biçimde bekler ve aralıklı yeniden
+ * denenir (sunucu eski ana kasaya sınırlı süre izin verir).
+ */
+export const HUB_HANDOVER_CODES = new Set(['HUB_NOT_HUB', 'HUB_EPOCH']);
+/** Ana kasa değişince yeniden deneme aralığı. */
+export const HUB_HANDOVER_RETRY_MS = 60_000;
+/** Kilit ekranındaki ana kasa adisyonu okuyamadığında yeniden bakma aralığı. */
+export const HUB_READ_RETRY_MS = 30_000;
+/** Aktarılan kaydın adisyonu terminal kimliğiyle okunamıyor (sunucuda böyle bir uç yok). */
+export const HUB_READ_NEEDS_STAFF = 'HUB_READ_NEEDS_STAFF';
+
+/**
+ * Aktarılmış kaydın çakışmasında sunulamayan seçenekler: imzalanan gövdeyi
+ * (adisyon kimliği dahil) değiştirir ya da asıl personelin oturumunu ister.
+ */
+const ORIGIN_ONLY_OPTIONS = new Set<ConflictOption>(['to_new_ticket', 'add_to_table_ticket', 'takeover']);
+export const AT_ORIGIN_TEXT = 'Asıl cihazda çözülecek.';
+
+/** Aktarılmış kaydın çakışması: ana kasada görünür kalır, taşıma asıl cihazın kopyasıyla yapılır. */
+export function relayedConflict<T extends Pick<ConflictInfo, 'options' | 'message'>>(c: T): T & { atOrigin?: true } {
+  const options = c.options.filter((o) => !ORIGIN_ONLY_OPTIONS.has(o));
+  if (options.length === c.options.length) return c;
+  return { ...c, options: options.length ? options : ['discard'], message: `${c.message} ${AT_ORIGIN_TEXT}`, atOrigin: true };
 }
 
 export interface ReplayResult {
@@ -165,7 +195,23 @@ export interface SyncDeps {
   anyToken?(): string | null;
   /** Yerel merkez (istemci): kayıt ana kasa yolunda; bu turda gönderilmez, adisyonu bekler. */
   holdEntry?(e: OutboxEntry): boolean;
+  /**
+   * Geçici kalem → sunucu kalemi eşlemesinin kalıcı yeri. Sayfa yenilense de
+   * ana kasa, eklemesi çoktan eşitlenmiş `tmp-…` kalemli aktarılmış komutu
+   * çevirebilsin (imza eşlemesiyle birlikte).
+   */
+  aliasStore?: { load(): Promise<[string, string][]>; save(pairs: [string, string][]): Promise<void> };
+  /**
+   * Bu cihaz şu an şubenin ana kasası mı (yerel merkez). Ana kasası değiştirilen
+   * eski ana kasa, elindeki aktarılmış kayıtları sunucunun tanıdığı süre boyunca
+   * göndermeyi sürdürür; süre dolunca (`HUB_NOT_HUB`, artık ana kasa değilken)
+   * kayıtlar "asıl cihazda çözülecek" olarak kalır.
+   */
+  isHub?: () => boolean;
 }
+
+/** Kalıcı kalem eşlemesinde tutulan en çok kayıt. */
+const ALIAS_KEEP = 2000;
 
 interface Waiter {
   resolve(o: SendOutcome): void;
@@ -262,8 +308,36 @@ export class SyncEngine {
   private markChain: Promise<unknown> = Promise.resolve();
   /** Bir sonraki denemeden önce sunucuya sorulmuş işlem anahtarları. */
   private probed = new Set<string>();
+  /** Kalıcı kalem eşlemesi yüklendi (yoksa hemen). */
+  private readonly aliasesReady: Promise<void>;
+  private aliasSave: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly d: SyncDeps) {}
+  constructor(private readonly d: SyncDeps) {
+    this.aliasesReady = d.aliasStore
+      ? d.aliasStore
+          .load()
+          .then((pairs) => {
+            for (const [tmp, real] of pairs ?? []) if (isTmpLine(tmp) && typeof real === 'string' && !this.aliases.has(tmp)) this.aliases.set(tmp, real);
+          })
+          .catch(() => undefined)
+      : Promise.resolve();
+  }
+
+  /** Eşlenen geçici kalemler (bellek + kalıcı). */
+  private rememberAliases(map: Record<string, string>) {
+    for (const [tmp, real] of Object.entries(map)) this.aliases.set(tmp, real);
+    const store = this.d.aliasStore;
+    if (!store) return;
+    while (this.aliases.size > ALIAS_KEEP) this.aliases.delete(this.aliases.keys().next().value as string);
+    const pairs = [...this.aliases.entries()].filter(([tmp]) => isTmpLine(tmp));
+    this.aliasSave = this.aliasSave.then(() => store.save(pairs)).catch(() => undefined);
+  }
+
+  /** Kaydın kalem kimlikleri bilinen sunucu kimliklerine (aktarılmışsa imza eşlemesiyle). */
+  private relinked<T extends Pick<OutboxEntry, 'cmd' | 'base' | 'origin'>>(e: T): T {
+    const p = relinkPatch(e, (id) => this.aliases.get(id));
+    return p ? { ...e, ...p } : e;
+  }
 
   private now() {
     return this.d.now?.() ?? Date.now();
@@ -301,9 +375,9 @@ export class SyncEngine {
     return this.ticketAliases.get(id) ?? id;
   }
 
+  /** Komuttaki eşlenmiş geçici kalemler (`lineId`, `lineIds`). Aktarılmış kayıt için değil: `relinked`. */
   aliasCmd(cmd: TicketCommand): TicketCommand {
-    const id = cmdLineId(cmd);
-    return id && this.aliases.has(id) ? ({ ...cmd, lineId: this.aliases.get(id)! } as TicketCommand) : cmd;
+    return relinkPatch({ cmd }, (id) => this.aliases.get(id))?.cmd ?? cmd;
   }
 
   /** Ekran bu işlemin sonucunu bekliyor mu. */
@@ -318,10 +392,13 @@ export class SyncEngine {
   /** Kuyruğa yazar ve (bağlantı varsa) gönderir; sonuç: sunucunun adisyonu ya da "kuyrukta". */
   /** Kuyruğa girerken: sunucu kimliği, kesikse `offline` işareti ve açılışın geçici numarası. */
   private async prepare(entry: NewOutboxEntry): Promise<NewOutboxEntry> {
+    await this.aliasesReady;
     const offline = entry.offline || this.d.isOffline();
     let open = entry.open;
     if (entry.kind === 'OPEN' && open && !open.tempNumber && offline) open = { ...open, tempNumber: await this.d.assignTempNumber() };
-    return { ...entry, ...(entry.cmd ? { cmd: this.aliasCmd(entry.cmd) } : {}), ticketId: this.ticketAlias(entry.ticketId), offline, open };
+    // Aktarılmış kayıtta adisyon kimliği imzanın parçasıdır: değişmez. Kalem
+    // kimliği değişirse imza eşlemesi (`origin.lines`) de birlikte yazılır.
+    return { ...this.relinked(entry), ticketId: entry.relayed ? entry.ticketId : this.ticketAlias(entry.ticketId), offline, open };
   }
 
   async submit(entry: NewOutboxEntry): Promise<{ stored: OutboxEntry; outcome: Promise<SendOutcome> }> {
@@ -476,10 +553,11 @@ export class SyncEngine {
     const probes: { entry: OutboxEntry; token: string }[] = [];
     let token: string | null = null;
     let progressed = false;
+    await this.aliasesReady;
 
-    // Açılışı eşitlenmiş adisyona sonradan yazılan kayıtlar sunucu kimliğine.
+    // Açılışı eşitlenmiş adisyona sonradan yazılan kayıtlar sunucu kimliğine (aktarılmış kayıt hariç: imza).
     for (const [from, to] of this.ticketAliases) {
-      if (this.d.outbox.entries().some((e) => e.ticketId === from)) await this.d.outbox.rewriteTicketId(from, to);
+      if (this.d.outbox.entries().some((e) => e.ticketId === from && !e.relayed)) await this.d.outbox.rewriteTicketId(from, to);
     }
 
     for (const e of this.d.outbox.entries()) {
@@ -515,18 +593,19 @@ export class SyncEngine {
         continue;
       }
       const lid = cmdLineId(e.cmd);
-      if (e.kind === 'COMMAND' && isTmpLine(lid) && this.aliases.has(lid)) {
-        // Ekleme bu kayıt yazılırken eşitlenmiş: geçici kimlik sunucununkine yazılır, sonraki turda gider.
-        const real = this.aliases.get(lid)!;
-        await this.d.outbox.update(e.seq, { cmd: this.aliasCmd(e.cmd!), base: e.base ? { ...e.base, lineId: real } : e.base, ...(e.origin ? { origin: originAfterRelink(e, lid, real) } : {}) });
+      const tmpRefs = e.kind === 'COMMAND' ? cmdLineRefs(e.cmd).filter(isTmpLine) : [];
+      if (tmpRefs.some((id) => this.aliases.has(id))) {
+        // Ekleme bu kayıt yazılırken eşitlenmiş: geçici kimlik sunucununkine yazılır (aktarılmışsa
+        // imza eşlemesiyle birlikte), sonraki turda gider.
+        const patch = relinkPatch(e, (id) => this.aliases.get(id));
+        if (patch) await this.d.outbox.update(e.seq, patch);
         progressed = true;
         blocked.add(e.ticketId);
         continue;
       }
-      if (e.kind === 'COMMAND' && isTmpLine(lid)) {
+      if (tmpRefs.length) {
         // Geçici kalem: onu üreten ekleme gönderilip eşlenene kadar bekler.
-        const owner = tmpOwner(lid);
-        if (!owner || !this.d.outbox.byOp(owner)) {
+        if (tmpRefs.some((id) => { const owner = tmpOwner(id); return !owner || !this.d.outbox.byOp(owner); })) {
           await this.toConflict(e, { status: 400, message: 'Bu işlemin kalemi artık kuyrukta değil (ekleme vazgeçildi).' }, { kind: 'rejected', options: ['discard'] });
           progressed = true;
         }
@@ -555,9 +634,18 @@ export class SyncEngine {
       }
       if (e.kind === 'COMMAND' && !versioned.has(e.ticketId)) {
         if (!this.known.has(e.ticketId)) {
-          // Aktarılmış kayıt: adisyon girişli personelin jetonuyla okunur; kimse yoksa bekler.
+          // Aktarılmış kayıt: adisyon girişli personelin jetonuyla okunur. Sunucuda terminal
+          // kimliğiyle okunabilen adisyon ucu yok; kilit ekranında (kimse girişli değilken)
+          // kayıt görünür biçimde bekler ve aralıklı yeniden bakılır.
           const readTok = tok === HUB_RELAY_TOKEN ? this.d.tokenFor(e.membershipId) ?? this.d.anyToken?.() ?? null : tok;
           if (readTok) needFetch.set(e.ticketId, { token: readTok, entry: e });
+          else {
+            // (Bu noktada `nextAt` geçmiştir: yeni bekleme yazılır, yoksa zamanlayıcı boşa döner.)
+            await this.d.outbox.update(e.seq, {
+              nextAt: now + HUB_READ_RETRY_MS,
+              lastError: { status: 0, code: HUB_READ_NEEDS_STAFF, message: `Başka kasadan gelen işlem (${e.staffName}) bekliyor: adisyonun güncel hali okunamadı. Ana kasada bir personel giriş yapınca aktarılır.` },
+            });
+          }
           blocked.add(e.ticketId);
           continue;
         }
@@ -665,8 +753,13 @@ export class SyncEngine {
       const oe = toOpError(err);
       const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => !!e);
       if (token === HUB_RELAY_TOKEN) {
-        // Terminal anahtarıyla gider: 401 personel PIN'i istemez. Kesin ret (ana kasa değil,
-        // gövde reddedildi) her kayıtta görünür çakışma olur; sonsuz yeniden denenmez.
+        // Ana kasa değişti / dönem yenilendi: kayıtlar silinmez, çakışmaya düşmez; bekler.
+        if (oe.code && HUB_HANDOVER_CODES.has(oe.code)) {
+          for (const e of left) await this.hubRefused(e, oe);
+          return false;
+        }
+        // Terminal anahtarıyla gider: 401 personel PIN'i istemez. Kesin ret (gövde
+        // reddedildi) her kayıtta görünür çakışma olur; sonsuz yeniden denenmez.
         const final = oe.status >= 400 && oe.status < 500 && oe.status !== 401 && oe.status !== 408 && oe.status !== 429;
         for (const e of left) await (final ? this.applyError(e, relayedError(oe, e)) : this.retryLater(e, oe));
         return final;
@@ -727,6 +820,7 @@ export class SyncEngine {
         ...(e.staffName ? { staffName: e.staffName } : {}),
         deviceTime: o.deviceTime,
         sig: o.sig!,
+        ...(typeof o.epoch === 'number' ? { epoch: o.epoch } : {}),
         ...(o.lines?.length ? { lines: o.lines } : {}),
       };
       return { ...op, origin };
@@ -739,6 +833,13 @@ export class SyncEngine {
       const cur = this.d.outbox.find(e.seq);
       if (!r || !cur) continue;
       if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds);
+      else if (r.status === 'error' && r.error?.code && HUB_HANDOVER_CODES.has(r.error.code)) await this.hubRefused(cur, r.error);
+      else if (r.status === 'error' && r.error?.code === 'HUB_STAFF_NOT_ALLOWED') {
+        // Kalıcı ret değil: personel o cihazda internet varken giriş yapınca ya da kayıt asıl
+        // cihazın kendi kuyruğundan gidince çözülür. Görünür kayıt, yeniden denenebilir.
+        await this.toConflict(cur, relayedError(r.error, cur), { kind: 'rejected', options: ['retry', 'discard'] });
+        await this.markAtOrigin(cur.seq);
+      }
       else if (r.status === 'error' && r.error) await this.applyError(cur, r.error.code?.startsWith('HUB_') ? relayedError(r.error, cur) : r.error);
       else continue;
       changed = true;
@@ -785,7 +886,7 @@ export class SyncEngine {
     if (e.cmd?.type === 'ADD_ITEM') {
       const map = lineMapFor(prev, t, e.cmd, e.opId, addedLineIds, duplicate);
       if (Object.keys(map).length) {
-        for (const [tmp, real] of Object.entries(map)) this.aliases.set(tmp, real);
+        this.rememberAliases(map);
         await this.d.outbox.rewriteLineIds(t.id, map);
         this.d.onEvent({ type: 'lines', ticketId: t.id, map });
       }
@@ -795,6 +896,42 @@ export class SyncEngine {
     await this.d.outbox.remove(e.seq);
     this.d.onEvent({ type: 'sent', entry: e, ticket: t, duplicate });
     this.settle(e.opId, { status: 'ok', ticket: t, result });
+  }
+
+  /**
+   * Bulut bu cihazın aktarımını kabul etmedi (ana kasa değişti / dönem yenilendi).
+   * Bu cihaz hâlâ ana kasa sanıyorsa ya da eski ana kasanın izin süresi sürüyorsa
+   * bekler; artık ana kasa değilken `HUB_NOT_HUB` geldiyse (izin süresi doldu)
+   * kayıt silinmez, "asıl cihazda çözülecek" kaydı olur.
+   */
+  private async hubRefused(e: OutboxEntry, error: OpError) {
+    if (error.code === 'HUB_NOT_HUB' && this.d.isHub && !this.d.isHub()) {
+      await this.toConflict(e, relayedError(error, e), { kind: 'rejected', options: ['discard'] });
+      await this.markAtOrigin(e.seq);
+      return;
+    }
+    await this.handoverWait(e, error);
+  }
+
+  /** Çakışma kaydına "asıl cihazda çözülecek" işareti ve metni. */
+  private async markAtOrigin(seq: number) {
+    const cur = this.d.outbox.find(seq);
+    if (!cur?.conflict || cur.conflict.atOrigin) return;
+    const message = `${cur.conflict.message} ${AT_ORIGIN_TEXT}`;
+    await this.d.outbox.update(seq, { conflict: { ...cur.conflict, message, atOrigin: true }, ...(cur.lastError ? { lastError: { ...cur.lastError, message } } : {}) });
+  }
+
+  /** Ana kasa değişti: "aktarım bekliyor" (görünür), aralıklı yeniden denenir. */
+  private async handoverWait(e: OutboxEntry, error: OpError) {
+    const text = error.code === 'HUB_EPOCH'
+      ? `Başka kasadan gelen işlem (${e.staffName}) bekliyor: ana kasa anahtarı yenilendi, aktarım yeniden denenecek.`
+      : `Başka kasadan gelen işlem (${e.staffName}) bekliyor: ana kasa değişti, aktarım bekliyor.`;
+    const next = await this.d.outbox.update(e.seq, {
+      attempts: e.attempts + 1,
+      nextAt: this.now() + HUB_HANDOVER_RETRY_MS,
+      lastError: { status: error.status, code: error.code, message: text },
+    });
+    this.d.onEvent({ type: 'retry', entry: next ?? e, error: { ...error, message: text } });
   }
 
   private async retryLater(e: OutboxEntry, error: OpError) {
@@ -831,7 +968,9 @@ export class SyncEngine {
 
   private async toConflict(e: OutboxEntry, err: OpError, c: Pick<ConflictInfo, 'kind' | 'options'> & Partial<ConflictInfo>) {
     this.probed.delete(e.opId);
-    const conflict: ConflictInfo = { status: err.status, code: err.code, message: err.message, at: new Date(this.now()).toISOString(), ...c };
+    let conflict: ConflictInfo = { status: err.status, code: err.code, message: err.message, at: new Date(this.now()).toISOString(), ...c };
+    // Aktarılmış kayıt başka adisyona taşınamaz (imza adisyonu kapsar): asıl cihazın kopyasıyla çözülür.
+    if (e.relayed) conflict = relayedConflict(conflict);
     const next = await this.d.outbox.update(e.seq, { state: 'conflict', conflict, lastError: { status: err.status, code: err.code, message: err.message } });
     this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });
   }
@@ -940,6 +1079,9 @@ export class SyncEngine {
     if (!e || e.state !== 'conflict' || !e.conflict) return;
     const c = e.conflict;
     if (e.cashDiffRequest && !c.options.includes(option)) throw new ApiError(409, 'Önce onaylanan kasa farkı kaydını tamamlayın.', 'POS_CASH_DIFF_PENDING');
+    if (e.relayed && ORIGIN_ONLY_OPTIONS.has(option)) {
+      throw new ApiError(400, `Bu işlem başka kasadan geldi; başka adisyona burada taşınamaz. ${AT_ORIGIN_TEXT}`, 'POS_RELAYED_AT_ORIGIN');
+    }
     const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || e.kind === 'OPEN' || (c.kind === 'rejected' && c.status === 404);
     switch (option) {
       case 'keep_server':
@@ -981,7 +1123,8 @@ export class SyncEngine {
         break;
       }
       case 'to_new_ticket': {
-        const all = this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId);
+        // Aktarılmış (başka cihazın) kayıtları taşınmaz: imzaları eski adisyonu kapsar; yerinde kalır.
+        const all = this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && !x.relayed);
         // POS-10b: ödemeler de yeni adisyona taşınır (tutarı tutmazsa orada ödeme çakışması olarak sorulur; asla düşmez).
         const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || x.cmd?.type === 'PAY' || isTmpLine(cmdLineId(x.cmd))));
         const drop = all.filter((x) => !keep.includes(x));
@@ -1014,6 +1157,8 @@ export class SyncEngine {
               createdAt: k.createdAt,
               offline: true,
               ...(k.closes ? { closes: true } : {}),
+              // Ana kasaya gitmiş olabilir (aynı opId, eski adisyon): yeniden iletilmez, kendi kuyruğundan gider.
+              ...(movedFromHub(k).noRelay ? { noRelay: true as const } : {}),
             })),
           ],
         );

@@ -2,10 +2,15 @@
  * Yerel merkez imzaları (docs/pos-cevrimdisi.md §23.6). Saf fonksiyonlar;
  * kasa (C#) ve satış ekranı (WebCrypto) aynı sonucu üretmelidir.
  *
- * - Şube sırrı: 32 rastgele bayt; dağıtımda base64url.
- * - Cihaz anahtarı: `HMAC-SHA256(sır, "dev:" + terminalId)` (ham 32 bayt;
- *   dağıtımda base64url). Terminal kimliği küçük harfle.
- * - İşlem imzası: `base64url(HMAC-SHA256(cihazAnahtarı, ileti))`,
+ * - Şube başına her dönemde iki ayrı 32 baytlık sır:
+ *   - taşıma sırrı (`secret`): ana kasa bilir; yerel ağ isteklerinin imzası;
+ *   - işlem sırrı (`opSecret`): yalnız bulutta, hiçbir cihaza gitmez.
+ * - Cihaz anahtarı (taşıma): `HMAC-SHA256(secret, "dev:" + terminalId)`.
+ * - İşlem anahtarı: `opKey = HMAC-SHA256(opSecret, "op:" + terminalId)`.
+ *   Her cihaz yalnız kendi `opKey`'ini alır; ana kasa başka cihazın
+ *   `opKey`'ini türetemez. Anahtarlar ham 32 bayttır, dağıtımda base64url;
+ *   terminal kimliği küçük harfle.
+ * - İşlem imzası: `base64url(HMAC-SHA256(opKey, ileti))`,
  *   ileti = `opId|ticketId|kind|membershipId|sha256hex(kanonik gövde)`
  *   (kimlikler küçük harf).
  * - Kanonik gövde: işlemin `body` nesnesinden zarf alanları
@@ -21,13 +26,19 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 export const HUB_DEFAULT_PORT = 47820;
 /** İmzaya girmeyen üst düzey gövde alanları. */
 export const SIG_ENVELOPE_FIELDS = ['clientOpId', 'version', 'offline', 'clientAt', 'localPrinted', 'tempNumber'] as const;
-/** Geçici kalem kimliği: `tmp-<ekleme opId>` ya da `tmp-<ekleme opId>-<k>`. */
-export const TMP_LINE = /^tmp-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-\d{1,3})?$/i;
+/** Geçici kalem kimliği: `tmp-<ekleme opId>` ya da `tmp-<ekleme opId>-<k>` (k: eklemenin k'ıncı kalemi; yoksa 0). */
+export const TMP_LINE = /^tmp-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(\d{1,3}))?$/i;
 
 export const newHubSecret = () => randomBytes(32);
 
+/** Taşıma (yerel ağ isteği) anahtarı; işlem imzası için kullanılmaz. */
 export function deviceKey(secret: Buffer, terminalId: string): Buffer {
   return createHmac('sha256', secret).update('dev:' + terminalId.toLowerCase()).digest();
+}
+
+/** İşlem imzası anahtarı; `opSecret` yalnız bulutta durur. */
+export function opKey(opSecret: Buffer, terminalId: string): Buffer {
+  return createHmac('sha256', opSecret).update('op:' + terminalId.toLowerCase()).digest();
 }
 
 /** Anahtarları sıralı, boşluksuz JSON. */

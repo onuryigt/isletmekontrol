@@ -8,6 +8,7 @@ import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
+import { readCachedPackage } from '../../../lib/posTerminal';
 import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
@@ -17,6 +18,7 @@ import { ticketLabel } from './labels';
 import { Snapshots } from './snapshots';
 import { remainingPaymentId, type OpStatus, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
+import type { HubMenu } from './hub/adapt';
 import { HubLink } from './hub/link';
 import { idbRelayLog } from './hub/server';
 
@@ -97,6 +99,8 @@ export interface RuntimeOptions {
 
 const TOKENS_KEY = 'ik.pos.tokens';
 const TEMP_KEY = 'tempSeq';
+/** Eşitlenmiş geçici kalemlerin sunucu kimlikleri (`meta` deposunda). */
+const LINE_ALIAS_KEY = 'lineAliases';
 
 /** Kuyruktaki işlemleri gönderecek personel jetonları (sekmede; düz jeton zaten sessionStorage'da). */
 class TokenRegistry {
@@ -283,6 +287,14 @@ export class OfflineRuntime {
       exclusive: deviceLock(),
       anyToken: () => this.o.getSessionToken(),
       holdEntry: (e) => this.hub.holds(e),
+      isHub: () => this.hub.role === 'hub',
+      // Geçici kalem eşlemesi sayfa yenilense de kalır (aktarılmış komutun imza eşlemesi için).
+      aliasStore: {
+        load: async () => (await this.db.get<[string, string][]>('meta', LINE_ALIAS_KEY).catch(() => null)) ?? [],
+        save: async (pairs) => {
+          await this.db.put('meta', pairs, LINE_ALIAS_KEY).catch(() => undefined);
+        },
+      },
       transport: {
         open: (body, token) => this.api(token).openTicketRaw(body),
         command: (id, body, token) => this.api(token).command(id, body),
@@ -318,6 +330,11 @@ export class OfflineRuntime {
       knownTickets: () => this.engine.knownTickets(),
       localTicket: (e) => this.localTicket(e),
       itemName: (id) => this.itemNames.get(id),
+      menu: () => this.hubMenu(),
+      lineAlias: (tmp) => {
+        const real = this.engine.alias(tmp);
+        return real === tmp ? undefined : real;
+      },
       reject: (seq, err) => this.engine.rejectFromHub(seq, err),
       kick: () => this.engine.kick(),
       newId: newOpId,
@@ -390,6 +407,8 @@ export class OfflineRuntime {
     this.conn.start();
     this.hub.start();
     this.stops.push(() => this.hub.stop());
+    // Ana kasada başka cihazın masası için kendi planı (masa adı) baştan bellekte olsun.
+    void this.snapshots.load('floor').catch(() => null);
     this.stops.push(this.conn.subscribe((s) => this.onConn(s)));
     if (typeof window !== 'undefined') {
       const on = () => this.conn.setBrowserOnline(true);
@@ -558,6 +577,32 @@ export class OfflineRuntime {
     };
   }
 
+  private menuCache: { at: number; menu: HubMenu | undefined } | null = null;
+
+  /**
+   * Ana kasa: başka cihazın kalemlerini tamamlamak için kendi menü paketi
+   * (kasada saklanan son paket; en çok 30 sn'de bir yeniden okunur).
+   */
+  private hubMenu(): HubMenu | undefined {
+    const n = Date.now();
+    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
+    const pkg = readCachedPackage(this.terminalId || undefined);
+    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])) } : undefined;
+    this.menuCache = { at: n, menu };
+    return menu;
+  }
+
+  /** Masa planındaki masa adı ve bölümü (son bilinen plan; imzaya girmez). */
+  private tableInfo(tableId: string | null | undefined): { tableName: string; areaName: string } | null {
+    if (!tableId) return null;
+    const floor = this.snapshots.peek('floor');
+    for (const a of floor?.areas ?? []) {
+      const t = a.tables.find((x) => x.id === tableId);
+      if (t) return { tableName: t.name, areaName: a.name };
+    }
+    return null;
+  }
+
   /** Günlükte ürün adı için. */
   setItemNames(items: { id: string; name: string }[]) {
     for (const i of items) this.itemNames.set(i.id, i.name);
@@ -591,6 +636,8 @@ export class OfflineRuntime {
   /** Kuyruktaki açılıştan yerel adisyon (sunucuya henüz ulaşmadı). */
   localTicket(e: OutboxEntry): LocalTicket {
     const o = e.open!;
+    // Başka cihazdan aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi planından.
+    const table = o.tableName ? null : this.tableInfo(o.tableId);
     return {
       id: e.ticketId,
       number: 0,
@@ -615,8 +662,8 @@ export class OfflineRuntime {
       lines: [],
       payments: [],
       tableId: o.tableId ?? null,
-      tableName: o.tableName ?? null,
-      areaName: o.areaName ?? null,
+      tableName: o.tableName ?? table?.tableName ?? null,
+      areaName: o.areaName ?? table?.areaName ?? null,
       guestCount: o.guestCount ?? null,
       customerName: o.customerName ?? null,
       waiterMembershipId: e.membershipId,

@@ -2,7 +2,7 @@
  * POS-6: cihaz köprüsü uçları (docs/pos-6.md §4). Yalnız terminal cihaz
  * anahtarı (`Authorization: Bearer ipt_...`); personel oturumu istenmez.
  */
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Logger, Param, ParseUUIDPipe, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
 import { Public } from '../../common/decorators';
@@ -22,6 +22,8 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 @Controller('pos/bridge')
 @Public()
 export class PosBridgeController {
+  private readonly log = new Logger('PosBridge');
+
   constructor(
     private readonly auth: PosAuthService,
     private readonly bridge: PosBridgeService,
@@ -35,7 +37,14 @@ export class PosBridgeController {
     const ctx = await this.auth.terminal(authorization, { write: true });
     const res = await this.bridge.hello(ctx, dto);
     // Yerel merkez (§23.9): `hub` yeteneği ve ana kasanın yerel adresi (rendezvous). Sır dönmez.
-    const hub = await this.hub.noteHello(ctx, dto.capabilities);
+    // Burada çıkan hata yazdırma köprüsünün tanışmasını düşürmez; günlüğe yalnız hata adı ve kodu yazılır.
+    let hub: Awaited<ReturnType<PosHubService['noteHello']>> | null = null;
+    try {
+      hub = await this.hub.noteHello(ctx, dto.capabilities);
+    } catch (e) {
+      const err = e as { name?: unknown; code?: unknown } | null;
+      this.log.error(`Yerel merkez notu yazılamadı (terminal ${ctx.terminalId}): ${typeof err?.name === 'string' ? err.name : 'Error'}${typeof err?.code === 'string' ? ' ' + err.code : ''}`);
+    }
     return { ...res, hub };
   }
 

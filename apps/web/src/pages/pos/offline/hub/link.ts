@@ -17,7 +17,8 @@
 import type { Ticket } from '../../../../lib/pos';
 import { isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
 import type { OpError } from '../rebase';
-import { fromHubTicket, type HubLocalTicket, hubView, signedOpen } from './adapt';
+import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
+import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
 import { hubError, type HubTicket, RELAYABLE_COMMANDS, type RelayedOutboxEntry, type StateQuery } from './protocol';
@@ -36,6 +37,10 @@ export interface HubAssignment {
     port: number;
     secret?: string;
     deviceKey?: string;
+    /** İşlem anahtarı (sır; yalnız kabuğa). */
+    opKey?: string;
+    /** Önceki dönem: ana kasa değişince eski anahtarlar bir süre geçerli (sırlar yalnız kabuğa). */
+    prev?: { epoch?: number; terminalId?: string; deviceKey?: string; secret?: string } | null;
   } | null;
 }
 
@@ -74,6 +79,11 @@ export interface HubSnapshot {
   pending: number;
   /** Ana kasa: buluta aktarılamayan (kayıtlı) başka cihaz işlemleri. */
   conflicts: number;
+  /**
+   * Ana kasa: bekleyen aktarımlardan görünür nedenle duranlar (ana kasa
+   * değişti / anahtar yenilendi / adisyon okunamıyor). `pending` içinde sayılır.
+   */
+  waiting: number;
   /** İstemci: ana kasa yayınındaki açık adisyonlar. */
   tickets: HubTicket[];
   /** Kasa uygulamasının bildirdiği sorun (ör. `HUB_PORT_BUSY`) ve metni. */
@@ -81,7 +91,7 @@ export interface HubSnapshot {
   shellMessage: string | null;
 }
 
-const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, tickets: [], shellCode: null, shellMessage: null };
+const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, waiting: 0, tickets: [], shellCode: null, shellMessage: null };
 
 export interface HubLinkDeps {
   app: string;
@@ -105,6 +115,10 @@ export interface HubLinkDeps {
   /** Kuyruktaki açılıştan yerel adisyon. */
   localTicket: (e: OutboxEntry) => Ticket & { tempNumber?: number };
   itemName: (id: string) => string | undefined;
+  /** Ana kasa: kendi menü paketi (başka cihazın kalemlerini tamamlamak için; yoksa yalın). */
+  menu?: () => HubMenu | undefined;
+  /** Ana kasa: eşitleyicinin bildiği geçici kalem → sunucu kalemi. */
+  lineAlias?: (tmp: string) => string | undefined;
   /** İstemci: ana kasa kaydı reddetti (kalıcı, görünür kayıt). */
   reject: (seq: number, err: OpError) => Promise<void>;
   /** Yol değişti: eşitleyici yeniden baksın. */
@@ -115,6 +129,8 @@ export interface HubLinkDeps {
 }
 
 const DEVICE_WINDOW_MS = 60_000;
+/** Görünür nedenle bekleyen aktarım (çakışma değil). */
+const WAITING_CODES = new Set([...HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF]);
 const CONFIG_TTL_MS = 30_000;
 
 export class HubLink {
@@ -129,6 +145,7 @@ export class HubLink {
   private published = new Set<string>();
   private dirty = true;
   private lastStatus = '';
+  private epochSeenAt: number | null = null;
   private pumping = false;
   private timers: ReturnType<typeof setInterval>[] = [];
   private unsub: (() => void) | null = null;
@@ -183,6 +200,7 @@ export class HubLink {
           devices: [...this.devices.values()].filter((at) => n - at <= DEVICE_WINDOW_MS).length,
           pending: relayed.filter((e) => e.state !== 'conflict').length,
           conflicts: relayed.filter((e) => e.state === 'conflict').length,
+          waiting: relayed.filter((e) => e.state !== 'conflict' && !!e.lastError?.code && WAITING_CODES.has(e.lastError.code)).length,
           tickets: client ? this.mirror.list() : [],
           shellCode: shell?.code ?? null,
           shellMessage: shell?.code ? shell.message ?? null : null,
@@ -241,6 +259,13 @@ export class HubLink {
             const lid = entry.cmd && 'lineId' in entry.cmd ? (entry.cmd as { lineId?: string }).lineId : undefined;
             // Ana kasanın kuyruğundaki eklemenin geçici kalemi: ekleme gönderilince eşlenir.
             if (isTmpLine(lid) && this.d.outbox.byOp(tmpOwner(lid!) ?? '')) return view && !view.open ? checkBase(entry, view) : { ok: true };
+            // Ekleme çoktan eşitlendi: geçici kalem sunucudaki kalemle denetlenir
+            // (kayıt imzalı gövdesiyle, `tmp-…` kimliğiyle kuyruğa girer).
+            const real = isTmpLine(lid) ? this.d.lineAlias?.(lid!) : undefined;
+            if (real && entry.cmd) {
+              const base = entry.base?.lineId === lid ? { ...entry.base, lineId: real } : entry.base;
+              return checkBase({ ...entry, cmd: { ...entry.cmd, lineId: real } as typeof entry.cmd, base }, view);
+            }
             return checkBase(entry, view);
           },
         });
@@ -327,7 +352,7 @@ export class HubLink {
     const open = entries.find((e) => e.kind === 'OPEN');
     const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
     if (!base) return null;
-    return hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName);
+    return hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, this.d.menu?.());
   }
 
   private tableTicket(tableId: string): string | null {
@@ -364,6 +389,7 @@ export class HubLink {
       this.setInfo(null);
       return;
     }
+    this.epochCheck();
     if (this.info.role === 'hub') {
       this.server?.tick();
       this.dirty = true;
@@ -378,6 +404,17 @@ export class HubLink {
     }
     this.emit();
     if (next === 'hub') await this.pump();
+  }
+
+  /**
+   * Kasa uygulaması anahtar döneminin tutmadığını bildirdi (`HUB_EPOCH`): kalıcı
+   * değil. Rol yeniden alınır ve kabuğa yazılır (aynı bildirim için bir kez).
+   */
+  private epochCheck() {
+    const shell = readShellStatus(this.store);
+    if (shell?.code !== 'HUB_EPOCH' || shell.at === this.epochSeenAt) return;
+    this.epochSeenAt = shell.at ?? null;
+    void this.refresh();
   }
 
   private readChannel() {
@@ -485,9 +522,13 @@ export class HubLink {
 }
 
 /** Ana kasa üzerinden gidebilir mi (ilk sürüm: açılış ve kuyruğa yazılabilir komutlar, mutfağa gönderim; ödeme yok). */
-export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed'>): boolean {
-  if (e.relayed) return false;
+export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed' | 'noRelay'>): boolean {
+  if (e.relayed || e.noRelay) return false;
   if (e.kind === 'OPEN') return true;
+  // Kesikte bu kasanın kendi yazıcısından basılmış mutfak fişi (`localPrinted`, §22): ana kasa
+  // bu alanı kabul etmez ve aktarılan gönderimi basmaz. Kayıt kendi kuyruğunda kalır, internet
+  // gelince işaretiyle gider (fiş iki kez basılmaz).
+  if (e.cmd?.type === 'SEND' && (e.cmd as { localPrinted?: string[] }).localPrinted?.length) return false;
   return !!e.cmd && RELAYABLE_COMMANDS.has(e.cmd.type);
 }
 

@@ -6,7 +6,7 @@ import { type NewOutboxEntry, Outbox, type OutboxEntry } from '../outbox';
 import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncTransport } from '../sync';
 import { fromHubTicket } from './adapt';
 import { HUB_KEYS } from './channel';
-import type { RelayTransport } from './client';
+import { type RelayTransport, toHubEntry } from './client';
 import { type HubAssignment, HubLink, relayable } from './link';
 import type { CommandRequest, HubTicket } from './protocol';
 import { answerState, idbRelayLog, type HubStateRecord } from './server';
@@ -22,7 +22,34 @@ function fakeCloud() {
   const seen = new Map<string, { ticket: Ticket; addedLineIds?: string[] }>();
   const applied: string[] = [];
   const calls: string[] = [];
-  const st = { hubError: null as null | { status: number; code: string }, hubWhole: null as null | Error };
+  const st = {
+    hubError: null as null | { status: number; code: string },
+    hubWhole: null as null | Error,
+    /** Sıkı doğrulama: kabuğun imzaladığı gövde (opId → adisyon + komut). Bulut gibi geri çevirip karşılaştırır. */
+    signed: null as null | Map<string, { ticketId: string; cmd?: unknown }>,
+    origins: [] as unknown[],
+    /** Kabuğun imzaladığı istekler (ana kasa hemen eşitlerse imza anında okunur). */
+    sent: null as null | { entry: { opId: string; ticketId: string; cmd?: unknown } }[],
+  };
+  const ENVELOPE = ['clientOpId', 'version', 'offline', 'clientAt', 'localPrinted', 'tempNumber'];
+  const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v));
+  /** hub.sign.ts `restoreTmp` gibi: her eşleme doğrulanır, eşleşen dize her derinlikte geri çevrilir. */
+  function verify(op: ReplayOp): boolean {
+    const fromShell = st.sent?.find((r) => r.entry.opId === op.body.clientOpId)?.entry;
+    const want = st.signed?.get(op.body.clientOpId) ?? (fromShell ? { ticketId: fromShell.ticketId, cmd: fromShell.cmd } : undefined);
+    if (!want) return false;
+    if (op.kind === 'OPEN') return want.ticketId === op.body.id;
+    if (want.ticketId !== op.ticketId) return false;
+    const pairs = op.origin?.lines ?? [];
+    const t = tickets.get(op.ticketId);
+    for (const p of pairs) {
+      const owner = p.tmp.replace(/^tmp-/, '').slice(0, 36);
+      if (!applied.includes(owner) || !t?.lines.some((l) => l.id === p.id)) return false;
+    }
+    const back = (v: unknown): unknown => (typeof v === 'string' ? pairs.find((p) => p.id === v)?.tmp ?? v : Array.isArray(v) ? v.map(back) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])) : v);
+    const body = Object.fromEntries(Object.entries(op.body).filter(([k]) => !ENVELOPE.includes(k)));
+    return canon(back(body)) === canon(want.cmd);
+  }
   let n = 0;
   function run(op: ReplayOp): ReplayResult {
     const opId = op.body.clientOpId;
@@ -38,6 +65,7 @@ function fakeCloud() {
     }
     const b = op.body as ReplayCommandBody;
     const t = tickets.get(op.ticketId)!;
+    if (!t) return { opId, status: 'error', error: { status: 404, code: 'TICKET_NOT_FOUND', message: 'yok' } };
     if (b.version !== t.version) return { opId, status: 'error', error: { status: 409, code: 'TICKET_VERSION', message: 'sürüm', details: { ticket: t } } };
     const lines = [...t.lines];
     let added: string[] | undefined;
@@ -71,6 +99,10 @@ function fakeCloud() {
       calls.push(`hub ${ops.length}`);
       if (st.hubWhole) throw st.hubWhole;
       for (const op of ops) expect(op.origin?.sig).toBe(SIG);
+      st.origins.push(...ops.map((op) => op.origin));
+      if (st.signed) {
+        return { results: ops.map((op) => (verify(op) ? run(op) : { opId: op.body.clientOpId, status: 'error' as const, error: { status: 403, code: 'HUB_SIG_INVALID', message: 'imza' } })) };
+      }
       if (st.hubError) return { results: ops.map((op) => ({ opId: op.body.clientOpId, status: 'error' as const, error: { ...st.hubError!, message: 'red' } })) };
       return { results: ops.map(run) };
     },
@@ -96,17 +128,36 @@ interface Device {
   fetched: number;
 }
 
-function device(o: { role: 'hub' | 'client' | null; cloud: ReturnType<typeof fakeCloud>; clock: { t: number }; shell?: boolean; transport?: RelayTransport; assignment?: HubAssignment }): Device {
-  const store = memStore();
-  const db = memoryDb();
+interface DeviceOpts {
+  role: 'hub' | 'client' | null;
+  cloud: ReturnType<typeof fakeCloud>;
+  clock: { t: number };
+  shell?: boolean;
+  transport?: RelayTransport;
+  assignment?: HubAssignment;
+  /** Personel jetonu (kilit ekranı: yok). */
+  token?: string | null;
+  /** Sayfa yenileme benzetimi: aynı veritabanı ve kalıcı kalem eşlemesi. */
+  db?: ReturnType<typeof memoryDb>;
+  aliasStore?: { pairs: [string, string][] };
+  store?: ReturnType<typeof memStore>;
+}
+
+function device(o: DeviceOpts): Device {
+  const store = o.store ?? memStore();
+  const db = o.db ?? memoryDb();
   const outbox = new Outbox(db);
+  const tok = o.token === undefined ? 'pss_ayse' : o.token;
+  const aliases = o.aliasStore;
   const flags = { offline: true };
   let temp = 0;
   const holder: { link?: HubLink } = {};
   const engine = new SyncEngine({
     outbox,
     transport: o.cloud.transport,
-    tokenFor: () => 'pss_ayse',
+    tokenFor: () => tok,
+    anyToken: () => tok,
+    ...(aliases ? { aliasStore: { load: async () => aliases.pairs, save: async (p: [string, string][]) => { aliases.pairs = p; } } } : {}),
     isOffline: () => flags.offline,
     canTakeover: () => true,
     onTicket: () => undefined,
@@ -115,9 +166,10 @@ function device(o: { role: 'hub' | 'client' | null; cloud: ReturnType<typeof fak
     assignTempNumber: async () => ++temp,
     backoffBaseMs: 1,
     holdEntry: (e) => holder.link?.holds(e) ?? false,
+    isHub: () => holder.link?.role === 'hub',
   });
   const dev: Device = { store, outbox, engine, flags, fetched: 0, link: undefined as unknown as HubLink };
-  if (o.shell !== false) shellUp(store, o.clock.t);
+  if (o.shell !== false && !o.store) shellUp(store, o.clock.t);
   const assignment: HubAssignment = o.assignment ?? {
     hub: o.role
       ? { role: o.role, terminalId: 'hub-1', name: 'Bar kasası', epoch: 3, addresses: ['192.168.1.20'], port: 47613, ...(o.role === 'hub' ? { secret: SECRET } : { deviceKey: DEVICE_KEY }) }
@@ -144,6 +196,7 @@ function device(o: { role: 'hub' | 'client' | null; cloud: ReturnType<typeof fak
     knownTickets: () => engine.knownTickets(),
     localTicket: (e: OutboxEntry) => ({ id: e.ticketId, number: 0, status: 'OPEN', version: 0, lines: [], tableId: e.open?.tableId ?? null, tempNumber: e.open?.tempNumber }) as unknown as Ticket,
     itemName: () => undefined,
+    lineAlias: (tmp) => (engine.alias(tmp) === tmp ? undefined : engine.alias(tmp)),
     reject: (seq, err) => engine.rejectFromHub(seq, err),
     kick: () => engine.kick(),
     newId: uuid,
@@ -378,7 +431,7 @@ describe('yerel merkez bağlantısı', () => {
 
   it.each([
     ['HUB_ORIGIN_FOREIGN', /bu şubenin terminali değil/],
-    ['HUB_STAFF_NOT_ALLOWED', /satış yetkisi yok/],
+    ['HUB_STAFF_NOT_ALLOWED', /internet varken PIN ile giriş kaydı yok/],
     ['HUB_ONLINE_ONLY', /aktarılamaz/],
   ])('%s kaydı kalıcı çakışma olur', async (code, text) => {
     const clock = { t: Date.now() };
@@ -393,22 +446,37 @@ describe('yerel merkez bağlantısı', () => {
     expect(hub.outbox.entries()[0].lastError?.message).toMatch(text);
   });
 
-  it('bütün çağrı reddi (ana kasa değil) her kayıtta kayıt olur; ağ hatası yeniden denenir', async () => {
+  it('bütün çağrı reddi (ana kasa değişti) silinmez, çakışma olmaz: görünür bekler ve aralıklı yeniden denenir; ağ hatası yeniden denenir', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
     const hub = device({ role: 'hub', cloud, clock });
     await hub.outbox.ready;
+    await hub.link.refresh();
     await hub.engine.enqueue({ ...entry({ kind: 'OPEN', ticketId: 'r1', open: { id: 'r1' } }), origin: { terminalId: 'kasa-2', deviceTime: 'x', sig: SIG }, relayed: true });
     hub.flags.offline = false;
     cloud.st.hubWhole = new TypeError('Failed to fetch');
     await hub.engine.drain();
     expect(hub.outbox.entries()[0].state).toBe('queued');
     const { ApiError } = await import('../../../../api/client');
-    cloud.st.hubWhole = new ApiError(403, 'Ana kasa değil.', 'HUB_NOT_HUB');
+    for (const code of ['HUB_NOT_HUB', 'HUB_EPOCH']) {
+      cloud.st.hubWhole = new ApiError(403, 'Ana kasa değil.', code);
+      await hub.outbox.update(hub.outbox.entries()[0].seq, { nextAt: 0 });
+      const before = Date.now();
+      await hub.engine.drain();
+      const e = hub.outbox.entries()[0];
+      expect(e.state).toBe('queued');
+      expect(e.conflict).toBeUndefined();
+      expect(e.lastError).toMatchObject({ code });
+      expect(e.lastError?.message).toMatch(code === 'HUB_NOT_HUB' ? /ana kasa değişti, aktarım bekliyor/ : /anahtarı yenilendi/);
+      expect(e.nextAt! - before).toBeGreaterThanOrEqual(59_000);
+      await hub.link.fast();
+      expect(hub.link.snapshot()).toMatchObject({ pending: 1, conflicts: 0, waiting: 1 });
+    }
+    // Sunucu eski ana kasaya yine izin verdi: gider.
+    cloud.st.hubWhole = null;
     await hub.outbox.update(hub.outbox.entries()[0].seq, { nextAt: 0 });
     await hub.engine.drain();
-    expect(hub.outbox.entries()[0].state).toBe('conflict');
-    expect(hub.outbox.entries()[0].lastError?.message).toMatch(/artık şubenin ana kasası değil/);
+    expect(hub.outbox.size).toBe(0);
   });
 
   it('ana kasa reddi (masa dolu) istemcide görünür kayıt olur', async () => {
@@ -497,5 +565,376 @@ describe('kasa uygulaması sözleşmesi', () => {
       hub.link.stop();
       expect(globalThis.localStorage).toBe(real);
     }
+  });
+});
+
+// ------------------------------------------------------------ imzalı gövde bütünlüğü (aktarılan kayıt)
+
+const ORIGIN = { terminalId: 'kasa-2', deviceTime: '2026-12-20T10:00:00.000Z', sig: SIG };
+/** Ana kasanın kuyruğuna başka cihazdan gelmiş (imzalı) kayıt; imzalanan gövde sıkı buluta yazılır. */
+async function relayed(d: Device, cloud: ReturnType<typeof fakeCloud>, over: Partial<NewOutboxEntry>) {
+  const e = { ...entry(over), origin: { ...ORIGIN }, relayed: true as const };
+  cloud.st.signed!.set(e.opId, { ticketId: e.ticketId, cmd: e.cmd });
+  await d.engine.enqueue(e);
+  return e;
+}
+const signAll = (cloud: ReturnType<typeof fakeCloud>, sent: CommandRequest[]) => {
+  for (const r of sent) cloud.st.signed!.set(r.entry.opId, { ticketId: r.entry.ticketId, cmd: r.entry.cmd });
+};
+
+describe('aktarılan kaydın imzalı gövdesi hiçbir yolda değişmez', () => {
+  it('ana kasada internet var: istemci ADD gönderir, ana kasa hemen eşitler; aynı kalemde geçici kimlikli SET_QUANTITY bulutta kabul edilir', async () => {
+    const { hub, client, clock, cloud, sent } = await pair();
+    cloud.st.signed = new Map();
+    cloud.st.sent = sent;
+    hub.flags.offline = false;
+    await hub.link.fast();
+    await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'tk1', open: { id: 'tk1' } }));
+    const add = await client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.route).toBe('hub');
+    signAll(cloud, sent);
+    await hub.engine.drain();
+    expect(hub.outbox.entries().map((e) => [e.kind, e.state, e.lastError, e.nextAt])).toEqual([]);
+    expect(cloud.tickets.get('tk1')!.lines.map((l) => l.id)).toEqual(['L1']);
+
+    // İstemcinin ekranı kalemi hâlâ geçici kimlikle bilir.
+    const tmp = `tmp-${add.opId}`;
+    const qty = await client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SET_QUANTITY', lineId: tmp, quantity: 3 } }));
+    clock.t += 1000;
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.outbox.byOp(qty.opId)?.relay?.relayState).toBe('relayed');
+    expect(sent.at(-1)!.entry.cmd).toEqual({ type: 'SET_QUANTITY', lineId: tmp, quantity: 3 });
+    // Ana kasa sunucu kalemine çevirir, imza eşlemesini birlikte yazar ve hemen eşitler.
+    await hub.engine.drain();
+    expect(hub.outbox.size).toBe(0);
+    expect(cloud.applied).toContain(qty.opId);
+    expect(cloud.st.origins.at(-1)).toMatchObject({ lines: [{ tmp, id: 'L1' }] });
+    const last = cloud.st.origins.length;
+    expect(last).toBeGreaterThan(0);
+  });
+
+  it('ekleme ile kalem komutu birlikte kuyrukta (yeniden deneme / eşleme yolu): lineId ve SEND.lineIds eşlemeyle birlikte çevrilir', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    cloud.st.signed = new Map();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    await relayed(hub, cloud, { kind: 'OPEN', ticketId: 'r1', open: { id: 'r1' } });
+    const add = await relayed(hub, cloud, { ticketId: 'r1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } });
+    const tmp = `tmp-${add.opId}`;
+    const note = await relayed(hub, cloud, { ticketId: 'r1', cmd: { type: 'SET_NOTE', lineId: tmp, note: 'az şekerli' } });
+    const send = await relayed(hub, cloud, { ticketId: 'r1', cmd: { type: 'SEND', lineIds: [tmp, 'L9'], holdCourses: false } });
+    // İlk deneme ağ hatası: aynı kayıtlar yeniden denenir.
+    hub.flags.offline = false;
+    cloud.st.hubWhole = new TypeError('Failed to fetch');
+    await hub.engine.drain();
+    cloud.st.hubWhole = null;
+    for (const e of hub.outbox.entries()) await hub.outbox.update(e.seq, { nextAt: 0 });
+    await hub.engine.drain();
+    expect(hub.outbox.entries().map((e) => [e.opId, e.state, e.lastError?.code])).toEqual([]);
+    expect(cloud.applied).toEqual(expect.arrayContaining([note.opId, send.opId]));
+    expect(cloud.st.origins.filter((o) => (o as { lines?: unknown[] }).lines?.length)).toHaveLength(2);
+  });
+
+  it('ekleme çoktan eşitlenmişken gelen SEND.lineIds (hazırlık yolu) imza eşlemesiyle gider', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    cloud.st.signed = new Map();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    hub.flags.offline = false;
+    await relayed(hub, cloud, { kind: 'OPEN', ticketId: 'r1', open: { id: 'r1' } });
+    const add = await relayed(hub, cloud, { ticketId: 'r1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } });
+    await hub.engine.drain();
+    const send = await relayed(hub, cloud, { ticketId: 'r1', cmd: { type: 'SEND', lineIds: [`tmp-${add.opId}`], holdCourses: false } });
+    expect(hub.outbox.byOp(send.opId)).toMatchObject({ cmd: { lineIds: ['L1'] }, origin: { lines: [{ tmp: `tmp-${add.opId}`, id: 'L1' }] } });
+    await hub.engine.drain();
+    expect(hub.outbox.size).toBe(0);
+    expect(cloud.applied).toContain(send.opId);
+  });
+
+  it('sayfa yenilendikten sonra da: kalıcı eşleme geçici kalemi imza eşlemesiyle çevirir', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    cloud.st.signed = new Map();
+    const db = memoryDb();
+    const aliasStore = { pairs: [] as [string, string][] };
+    const first = device({ role: 'hub', cloud, clock, db, aliasStore });
+    await first.outbox.ready;
+    first.flags.offline = false;
+    await relayed(first, cloud, { kind: 'OPEN', ticketId: 'r1', open: { id: 'r1' } });
+    const add = await relayed(first, cloud, { ticketId: 'r1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } });
+    await first.engine.drain();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(aliasStore.pairs).toEqual([[`tmp-${add.opId}`, 'L1']]);
+
+    // Yeni sayfa: bellek boş, kuyruk ve eşleme kalıcı.
+    const second = device({ role: 'hub', cloud, clock, db, aliasStore, store: first.store });
+    await second.outbox.ready;
+    second.flags.offline = false;
+    const rm = await relayed(second, cloud, { ticketId: 'r1', cmd: { type: 'REMOVE_LINE', lineId: `tmp-${add.opId}` } });
+    expect(second.outbox.byOp(rm.opId)).toMatchObject({ cmd: { lineId: 'L1' }, origin: { lines: [{ tmp: `tmp-${add.opId}`, id: 'L1' }] } });
+    await second.engine.drain();
+    expect(second.outbox.size).toBe(0);
+    expect(cloud.applied).toContain(rm.opId);
+  });
+
+  it('aktarılan kaydın adisyon kimliği yeniden eşlemede değişmez (imza adisyonu kapsar)', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    const mine = await hub.engine.enqueue(entry({ terminalId: 'hub-1', ticketId: 'x1', cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'a' } }));
+    const theirs = await hub.engine.enqueue({ ...entry({ ticketId: 'x1', cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'b' } }), origin: { ...ORIGIN }, relayed: true });
+    await hub.outbox.rewriteTicketId('x1', 'y1');
+    expect(hub.outbox.byOp(mine.opId)?.ticketId).toBe('y1');
+    expect(hub.outbox.byOp(theirs.opId)?.ticketId).toBe('x1');
+  });
+
+  it('kalem eşleme kuralı sunucuyla aynı: tmp-<A>[-k] → eklemenin k. kalemi, yoksa sonuncusu; tmp-<A> → ilk kalem', async () => {
+    const { lineMapFor } = await import('../sync');
+    const A = '11111111-1111-4111-8111-111111111111';
+    const t = { id: 't', version: 2, lines: [] } as unknown as Ticket;
+    expect(lineMapFor(null, t, { type: 'ADD_ITEM', menuItemId: 'x' }, A, ['L1'], false)).toEqual({ [`tmp-${A}`]: 'L1' });
+    const units = { type: 'ADD_ITEM' as const, menuItemId: 'x', units: [{ options: [], note: 'a' }, { options: [], note: 'b' }, { options: [], note: 'c' }] };
+    expect(lineMapFor(null, t, units as never, A, ['L1', 'L2'], false)).toEqual({ [`tmp-${A}-0`]: 'L1', [`tmp-${A}-1`]: 'L2', [`tmp-${A}-2`]: 'L2' });
+  });
+});
+
+describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
+  it('başka adisyona taşıma seçenekleri sunulmaz; seçilse de reddedilir; kendi kaydı taşınırken başka cihazınki yerinde kalır', async () => {
+    const { relayedConflict } = await import('../sync');
+    expect(relayedConflict({ options: ['takeover', 'to_new_ticket', 'discard'], message: 'Adisyon kilitli.' })).toMatchObject({ options: ['discard'], message: 'Adisyon kilitli. Asıl cihazda çözülecek.', atOrigin: true });
+    expect(relayedConflict({ options: ['add_to_table_ticket'], message: 'Masa dolu.' }).options).toEqual(['discard']);
+    expect(relayedConflict({ options: ['retry', 'discard'], message: 'x' })).toEqual({ options: ['retry', 'discard'], message: 'x' });
+
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    const own = await hub.engine.enqueue(entry({ terminalId: 'hub-1', ticketId: 'k1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } }));
+    const theirs = await hub.engine.enqueue({ ...entry({ ticketId: 'k1', cmd: { type: 'ADD_ITEM', menuItemId: 'çay' } }), origin: { ...ORIGIN }, relayed: true });
+    const conflict = { kind: 'closed' as const, message: 'Adisyon kapanmış.', options: ['to_new_ticket' as const, 'discard' as const], status: 409, at: 'x' };
+    // Eski kayıt (seçenek süzülmeden önce yazılmış) da taşınamaz.
+    await hub.outbox.update(hub.outbox.byOp(theirs.opId)!.seq, { state: 'conflict', conflict });
+    await expect(hub.engine.resolve(hub.outbox.byOp(theirs.opId)!.seq, 'to_new_ticket')).rejects.toMatchObject({ code: 'POS_RELAYED_AT_ORIGIN' });
+    await hub.outbox.update(hub.outbox.byOp(own.opId)!.seq, { state: 'conflict', conflict });
+    await hub.engine.resolve(hub.outbox.byOp(own.opId)!.seq, 'to_new_ticket');
+    expect(hub.outbox.byOp(theirs.opId)).toMatchObject({ ticketId: 'k1', relayed: true, origin: { sig: SIG } });
+    expect(hub.outbox.byOp(own.opId)?.ticketId).not.toBe('k1');
+  });
+
+  it('istemci: ana kasaya gitmiş olabilecek kayıt yeni adisyona taşınınca ana kasaya yeniden iletilmez, kendi kuyruğundan gider', async () => {
+    const { hub, client, clock, sent } = await pair();
+    const open = await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'c1', open: { id: 'c1' } }));
+    const add = await client.engine.enqueue(entry({ ticketId: 'c1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte' } }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.outbox.byOp(add.opId)?.relay?.relayState).toBe('relayed');
+    const n = sent.length;
+    await client.outbox.update(client.outbox.byOp(open.opId)!.seq, { state: 'conflict', conflict: { kind: 'closed', message: 'kapalı', options: ['to_new_ticket', 'discard'], status: 409, at: 'x' } });
+    await client.engine.resolve(client.outbox.byOp(open.opId)!.seq, 'to_new_ticket');
+    const moved = client.outbox.byOp(add.opId)!;
+    expect(moved.ticketId).not.toBe('c1');
+    expect(moved).toMatchObject({ noRelay: true });
+    expect(moved.relay).toBeUndefined();
+    expect(relayable(moved)).toBe(false);
+    clock.t += 1000;
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(sent.slice(n).map((r) => r.entry.opId)).not.toContain(add.opId);
+    expect(client.link.holds(client.outbox.byOp(add.opId)!)).toBe(false);
+  });
+
+  it('kendi yazıcısından basılmış mutfak gönderimi (localPrinted) ana kasaya iletilmez: internet gelince işaretiyle kendisi gönderir', () => {
+    const e = entry({ ticketId: 'c1', cmd: { type: 'SEND', holdCourses: false, localPrinted: ['p1:KITCHEN:1000'] } });
+    expect(relayable(e)).toBe(false);
+    expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'SEND', holdCourses: false } }))).toBe(true);
+  });
+
+  it('personel kanıtı yok (HUB_STAFF_NOT_ALLOWED): açık, yeniden denenebilir kayıt; asıl cihazda çözülecek', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    await hub.engine.enqueue({ ...entry({ kind: 'OPEN', ticketId: 'r1', open: { id: 'r1' } }), origin: { ...ORIGIN }, relayed: true });
+    cloud.st.hubError = { status: 403, code: 'HUB_STAFF_NOT_ALLOWED' };
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    const e = hub.outbox.entries()[0];
+    expect(e.state).toBe('conflict');
+    expect(e.conflict).toMatchObject({ options: ['retry', 'discard'], atOrigin: true });
+    expect(e.lastError?.message).toMatch(/internet varken PIN ile giriş.*Asıl cihazda çözülecek/);
+  });
+
+  it('eski ana kasa (rolü istemciye döndü) aktarılmış kayıtları göndermeyi sürdürür; izin süresi dolunca (HUB_NOT_HUB) kayıt silinmez, asıl cihazda çözülecek olur', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const assignment: HubAssignment = { hub: { role: 'hub', terminalId: 'hub-1', name: 'Bar', epoch: 3, addresses: [], port: 47613, secret: SECRET } };
+    const hub = device({ role: 'hub', cloud, clock, assignment });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    await hub.engine.enqueue({ ...entry({ kind: 'OPEN', ticketId: 'r1', open: { id: 'r1' } }), origin: { ...ORIGIN }, relayed: true });
+    await hub.engine.enqueue({ ...entry({ kind: 'OPEN', ticketId: 'r2', open: { id: 'r2' } }), origin: { ...ORIGIN }, relayed: true });
+    // Ana kasa başka cihaza verildi: bu cihaz artık istemci.
+    assignment.hub = { role: 'client', terminalId: 'kasa-9', name: 'Yeni', epoch: 4, addresses: [], port: 47613, deviceKey: DEVICE_KEY };
+    await hub.link.refresh();
+    expect(hub.link.role).toBe('client');
+    hub.flags.offline = false;
+    const r1 = hub.outbox.entries()[0];
+    await hub.outbox.update(hub.outbox.entries()[1].seq, { nextAt: Date.now() + 3_600_000 });
+    await hub.engine.drain();
+    expect(cloud.applied).toContain(r1.opId);
+    // Süre doldu.
+    const { ApiError } = await import('../../../../api/client');
+    cloud.st.hubWhole = new ApiError(403, 'Ana kasa değil.', 'HUB_NOT_HUB');
+    await hub.outbox.update(hub.outbox.entries()[0].seq, { nextAt: 0 });
+    await hub.engine.drain();
+    const e = hub.outbox.entries()[0];
+    expect(e.state).toBe('conflict');
+    expect(e.conflict).toMatchObject({ options: ['discard'], atOrigin: true });
+    expect(e.lastError?.message).toMatch(/Asıl cihazda çözülecek/);
+  });
+});
+
+describe('ana kasa: kilit ekranı, anahtar dönemi, sözleşme', () => {
+  it('kimse girişli değilken adisyon okunamaz: kayıt görünür biçimde bekler, istek gitmez', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock, token: null });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    cloud.tickets.set('srv1', { id: 'srv1', number: 1, version: 1, status: 'OPEN', lines: [] } as unknown as Ticket);
+    await hub.engine.enqueue({ ...entry({ ticketId: 'srv1', cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'x' } }), origin: { ...ORIGIN }, relayed: true });
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    const e = hub.outbox.entries()[0];
+    expect(e.state).toBe('queued');
+    expect(e.lastError).toMatchObject({ code: 'HUB_READ_NEEDS_STAFF' });
+    expect(e.lastError?.message).toMatch(/Ana kasada bir personel giriş yapınca aktarılır/);
+    expect(e.nextAt).toBeGreaterThan(Date.now() + 20_000);
+    expect(cloud.calls).toEqual([]);
+    await hub.link.fast();
+    expect(hub.link.snapshot()).toMatchObject({ pending: 1, waiting: 1, conflicts: 0 });
+  });
+
+  it('kasa uygulaması HUB_EPOCH bildirince rol yeniden alınır ve kabuğa yazılır (bir kez)', async () => {
+    const { client, clock } = await pair();
+    const before = client.fetched;
+    client.store.setItem(HUB_KEYS.shell, JSON.stringify({ v: 1, role: 'client', listening: false, port: null, linked: false, code: 'HUB_EPOCH', message: 'dönem', at: clock.t }));
+    client.store.removeItem(HUB_KEYS.config);
+    await client.link.slow();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(client.fetched).toBe(before + 1);
+    expect(client.store.getItem(HUB_KEYS.config)).not.toBeNull();
+    await client.link.slow();
+    expect(client.fetched).toBe(before + 1);
+  });
+
+  it('opKey ve önceki dönem anahtarları yalnız kabuk anahtarına gider; origin.epoch kabul edilir ve buluta taşınır', async () => {
+    const OPKEY = 'b3Ata2V5LW9wLWtleS1vcC1rZXktb3Ata2V5LW9wLWs';
+    const PREV_DEV = 'cHJldi1kZXZpY2Uta2V5LXByZXYtZGV2aWNlLWtleQ';
+    const PREV_SEC = 'cHJldi1zZWNyZXQtcHJldi1zZWNyZXQtcHJldi1zZWM';
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    const sent: CommandRequest[] = [];
+    const common = { terminalId: 'hub-1', name: 'Bar kasası', epoch: 4, addresses: ['192.168.1.20'], port: 47613, opKey: OPKEY };
+    const hub = device({ role: 'hub', cloud, clock, assignment: { hub: { role: 'hub', ...common, secret: SECRET, prev: { epoch: 3, secret: PREV_SEC } } } });
+    const client = device({ role: 'client', cloud, clock, transport: shellTransport(() => hub, clock, sent), assignment: { hub: { role: 'client', ...common, deviceKey: DEVICE_KEY, prev: { epoch: 3, deviceKey: PREV_DEV } } } });
+    await Promise.all([hub.outbox.ready, client.outbox.ready]);
+    await hub.link.refresh();
+    await client.link.refresh();
+    for (const d of [hub, client]) {
+      const cfg = JSON.stringify(JSON.parse(d.store.getItem(HUB_KEYS.config)!).hub);
+      for (const k of [OPKEY, d === hub ? PREV_SEC : PREV_DEV]) expect(cfg).toContain(k);
+      d.store.removeItem(HUB_KEYS.config);
+    }
+    await hub.link.fast();
+    await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'e1', open: { id: 'e1' } }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    await hub.link.fast();
+    for (const d of [hub, client]) {
+      const all = JSON.stringify([d.link.snapshot(), d.outbox.entries(), [...d.store.m.values()], d.link]);
+      for (const k of [OPKEY, PREV_DEV, PREV_SEC, SECRET, DEVICE_KEY]) expect(all).not.toContain(k);
+    }
+
+    // Kabuk dönemi yazar: doğrulayıcı kabul eder, ana kasa korur, bulut çağrısında gider.
+    const { parseCommandRequest } = await import('./protocol');
+    const req = { ...sent[0], requestId: uuid(), entry: { ...sent[0].entry, opId: uuid(), ticketId: 'e2', open: { id: 'e2' }, origin: { ...sent[0].entry.origin, epoch: 4 } } };
+    expect(parseCommandRequest(req).ok).toBe(true);
+    expect(parseCommandRequest({ ...req, entry: { ...req.entry, origin: { ...req.entry.origin, epoch: -1 } } }).ok).toBe(false);
+    expect(parseCommandRequest({ ...req, entry: { ...req.entry, origin: { ...req.entry.origin, epoch: '4' } } }).ok).toBe(false);
+    hub.store.setItem(HUB_KEYS.inbox, JSON.stringify([{ requestId: req.requestId, path: '/v1/komut', device: 'kasa-2', body: req, at: clock.t }]));
+    await hub.link.fast();
+    expect(hub.outbox.byOp(req.entry.opId)?.origin).toMatchObject({ epoch: 4, sig: SIG });
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    expect(cloud.st.origins).toEqual(expect.arrayContaining([expect.objectContaining({ epoch: 4 })]));
+  });
+
+  it('ana kasanın kabul ettiği komut alanları istemcinin gönderdikleriyle aynı (komut başına)', async () => {
+    const { parseCommandRequest } = await import('./protocol');
+    const { QUEUEABLE_COMMANDS } = await import('../rebase');
+    const L = 'tmp-11111111-1111-4111-8111-111111111111';
+    const samples: TicketCommandSample[] = [
+      { type: 'ADD_ITEM', menuItemId: 'latte', quantity: 2, options: [{ groupId: 'g', optionId: 'o' }], note: 'sıcak', unitPrice: 1500 },
+      { type: 'ADD_ITEM', barcode: '869', measuredKg: 0.5 },
+      { type: 'ADD_ITEM', menuItemId: 'menu', components: [], units: [{ options: [] }] },
+      { type: 'UPDATE_LINE', lineId: L, quantity: 2, options: [], components: [], note: null },
+      { type: 'SET_NOTE', lineId: L, note: null },
+      { type: 'SET_QUANTITY', lineId: L, quantity: 1, measuredKg: 0.25 },
+      { type: 'REMOVE_LINE', lineId: L },
+      { type: 'SET_CUSTOMER', customer: null },
+      { type: 'SET_TICKET_NOTE', ticketNote: null },
+      { type: 'SET_INFO', guestCount: null, customerName: null },
+      { type: 'SET_INFO', guestCount: 4 },
+      { type: 'SET_STAGE', stage: 'BILL' },
+      { type: 'DISCARD' },
+      { type: 'SEND', lineIds: [L], holdCourses: false },
+    ];
+    const covered = new Set(samples.map((c) => c.type));
+    for (const t of QUEUEABLE_COMMANDS) expect(covered.has(t)).toBe(true);
+    for (const cmd of samples) {
+      const req = {
+        v: 1, app: 'test', requestId: uuid(),
+        entry: hubEntryOf(entry({ ticketId: '11111111-1111-4111-8111-111111111111', cmd: cmd as never })),
+      };
+      const r = parseCommandRequest(req);
+      expect(r.ok, `${cmd.type}: ${JSON.stringify(r)}`).toBe(true);
+    }
+    // Ekranın kesikte gönderdiği SEND (localPrinted) ana kasada geçmez: bu yüzden iletilmez (relayable).
+    const bad = { v: 1, app: 'test', requestId: uuid(), entry: hubEntryOf(entry({ ticketId: '11111111-1111-4111-8111-111111111111', cmd: { type: 'SEND', holdCourses: false, localPrinted: ['a:KITCHEN:1000'] } })) };
+    expect(parseCommandRequest(bad).ok).toBe(false);
+  });
+});
+
+type TicketCommandSample = { type: string } & Record<string, unknown>;
+/** İstemcinin ana kasaya gönderdiği kayıt (eşitleyicinin kaydından, kabuğun imzasıyla). */
+function hubEntryOf(e: NewOutboxEntry) {
+  const h = toHubEntry({ ...e, seq: 1, state: 'queued', attempts: 0 } as OutboxEntry);
+  return { ...h, origin: { ...h.origin, sig: SIG } };
+}
+
+describe('ana kasa yayını: başka cihazın kalemleri', () => {
+  it('kendi menüsünden ad, fiyat ve KDV ile tamamlanır; bulunamazsa yalın ve "eksik bilgi" işaretli; masa adı etikete geçer', async () => {
+    const { hubView } = await import('./adapt');
+    const base = { id: 't1', number: 0, status: 'OPEN', version: 0, lines: [], tableId: 'm1', tableName: 'Masa 4' } as unknown as Ticket;
+    const items = new Map([['latte', { id: 'latte', name: 'Latte', price: 9000, taxRateBp: 1000, kind: 'ITEM', saleUnit: 'PIECE', groupIds: [], code: null } as never]]);
+    const mk = (cmd: unknown) => ({ ...entry({ ticketId: 't1', cmd: cmd as never }), seq: 1, state: 'queued', attempts: 0 }) as OutboxEntry;
+    const a = mk({ type: 'ADD_ITEM', menuItemId: 'latte', quantity: 2 });
+    const b = mk({ type: 'ADD_ITEM', menuItemId: 'bilinmeyen' });
+    const v = hubView(base, [a, b], () => undefined, { items, groups: new Map() });
+    expect(v.ticket.label).toBe('Masa 4');
+    expect(v.ticket.lines[0]).toMatchObject({ id: `tmp-${a.opId}`, name: 'Latte', quantity: 2, total: 18000, taxRateBp: 1000, unitPrice: 9000 });
+    expect(v.ticket.lines[0].incomplete).toBeUndefined();
+    expect(v.ticket.lines[1]).toMatchObject({ id: `tmp-${b.opId}`, name: 'Ürün', incomplete: true });
+    const t = fromHubTicket(v.ticket);
+    expect(t.lines[0]).toMatchObject({ name: 'Latte', taxRateBp: 1000, total: 18000, menuItemId: 'latte' });
+    expect(t.lines[1].name).toMatch(/eksik bilgi/);
+    expect(t.tableName).toBe('Masa 4');
   });
 });

@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { relayMarkStorage } from '../db/request-context';
 import { CashDiffDto, QueueStatusDto, ReplayDto, ReplayOpDto, SyncReportDto } from './offline.dto';
 import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
@@ -86,8 +87,9 @@ export class PosOfflineService {
   /**
    * Yerel merkez (§23.9): ana kasanın taşıdığı işlemler. Her işlem `origin`
    * ile çözülen cihaz ve personel adına uygulanır; ilk kez uygulanan işlemin
-   * olayına taşıyan ana kasa `relayTerminalId` olarak yazılır. Aynı işlem
-   * başka yoldan önce geldiyse `duplicate` döner ve kayıt değişmez.
+   * taşıyan ana kasası olayla aynı işlemde (transaction) `pos_relayed_ops`'a
+   * yazılır (veritabanı tetikleyicisi). Aynı işlem başka yoldan önce geldiyse
+   * `duplicate` döner ve kayıt değişmez.
    */
   replayRelayed(hub: TerminalCtx, dto: ReplayDto, origin: OriginResolver): Promise<{ results: ReplayResult[] }> {
     return this.apply(hub, dto, origin, hub.terminalId);
@@ -113,10 +115,11 @@ export class PosOfflineService {
           continue;
         }
         const ctx = who.ctx;
-        const r = op.kind === 'OPEN' ? await this.tickets.open(ctx, op.body as OpenTicketDto) : await this.tickets.command(ctx, op.ticketId!, op.body as TicketCommandDto);
+        const run = () => (op.kind === 'OPEN' ? this.tickets.open(ctx, op.body as OpenTicketDto) : this.tickets.command(ctx, op.ticketId!, op.body as TicketCommandDto));
+        // Aktarımda taşıyan ana kasa, işlemin olayıyla aynı işlemde (transaction) yazılır (bkz. `relayMarkStorage`).
+        const r = relayTerminalId ? await relayMarkStorage.run({ clientOpId: opId, relayTerminalId }, run) : await run();
         const ids = (r as { addedLineIds?: string[] }).addedLineIds;
         const added = ids?.length ? { addedLineIds: ids } : {};
-        if (relayTerminalId && !r.duplicate) await this.markRelayed(ctx, opId, r.ticket.id, relayTerminalId);
         results.push({ opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added });
       } catch (e) {
         if (ticketId) failed.add(ticketId);
@@ -137,19 +140,6 @@ export class PosOfflineService {
     }
     if (results.some((r) => r.status === 'ok' || r.status === 'duplicate')) await this.touch(owner);
     return { results };
-  }
-
-  /**
-   * Aktarılan işlem ilk kez bu yoldan uygulandı: taşıyan ana kasa yazılır.
-   * Olay günlüğü değiştirilemediği için ayrı, yalnız eklenen kayıt.
-   */
-  private markRelayed(ctx: StaffCtx, clientOpId: string, ticketId: string, relayTerminalId: string) {
-    return this.db.run({ accountId: ctx.accountId }, (tx) =>
-      tx.posRelayedOp.createMany({
-        data: [{ accountId: ctx.accountId, clientOpId, ticketId, relayTerminalId, originTerminalId: ctx.terminalId, membershipId: ctx.membershipId }],
-        skipDuplicates: true,
-      }),
-    );
   }
 
   /** Terminalin son eşitleme anı (sunucu saati). */

@@ -7,8 +7,10 @@
  *   İstemcinin kendi bekleyen işlemleri yayının ÜZERİNE uygulanır; yayında
  *   istemcinin kendi kuyruğundan gelen geçici kalemler atlanır (iki kez görünmesin).
  */
+import { lineTotal, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
-import type { Ticket, TicketCommand, TicketLine } from '../../../../lib/pos';
+import { mergeUnits } from '../../../../lib/posOptions';
+import { applyOptimistic, vatOf } from '../../ticketModel';
 import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
 import type { HubLine, HubTicket } from './protocol';
 import type { HubTicketView } from './server';
@@ -24,24 +26,66 @@ export const pendingLineId = (opId: string) => `tmp-${opId}`;
  * Ana kasanın bildiği adisyon. `base`: sunucudan son bilinen hal ya da kuyruktaki
  * açılıştan yerel adisyon; `entries`: bu adisyonun kuyruktaki kayıtları (sırayla).
  */
-export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined): HubTicketView {
-  let lines: HubLine[] = base.lines.map((l) => ({ id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent ? { sent: true } : {}), total: l.displayTotal ?? l.total }));
+/** Ana kasanın kendi menü paketi (başka cihazın eklediği kalemi tamamlamak için). */
+export interface HubMenu {
+  items: ReadonlyMap<string, SaleItem>;
+  groups: ReadonlyMap<string, SaleOptionGroup>;
+}
+
+const scaled = (l: HubLine, quantity: number): HubLine =>
+  l.unitPrice !== undefined ? { ...l, quantity, total: lineTotal(l.unitPrice, quantity) } : l.total !== undefined && l.quantity ? { ...l, quantity, total: Math.round((l.total / l.quantity) * quantity) } : { ...l, quantity };
+
+/**
+ * Kuyruktaki eklemenin kalemleri. Ürün ana kasanın menüsündeyse ekranla aynı
+ * hesap (ad, seçenekler, fiyat, KDV; adet dağıtımında `tmp-<op>-<k>`); yoksa
+ * yalın kalem, `incomplete` işaretli. Bunlar yayındır, imzaya girmez.
+ */
+function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string | undefined, menu?: HubMenu): HubLine[] {
+  const item = a.menuItemId ? menu?.items.get(a.menuItemId) : undefined;
+  if (item && menu) {
+    const v = applyOptimistic(null, [{ opId: e.opId, cmd: a, queued: true }], menu.items, menu.groups);
+    if (v?.lines.length) {
+      return v.lines.map((l) => ({
+        id: l.id, name: l.name, quantity: l.quantity, note: l.note, total: l.displayTotal ?? l.total,
+        menuItemId: l.menuItemId, unitPrice: l.displayUnitPrice ?? l.unitPrice, taxRateBp: l.taxRateBp,
+        ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
+      }));
+    }
+  }
+  const name = (a.menuItemId && itemName(a.menuItemId)) || 'Ürün';
+  const base = { name, note: a.note?.trim() || null, menuItemId: a.menuItemId ?? null, incomplete: true as const };
+  if (a.units?.length) return mergeUnits(a.units).map(({ unit, quantity }, k) => ({ ...base, id: `${pendingLineId(e.opId)}-${k}`, quantity, note: unit.note?.trim() || null }));
+  return [{ ...base, id: pendingLineId(e.opId), quantity: a.quantity ?? 1 }];
+}
+
+export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
+  let lines: HubLine[] = base.lines.map((l) => ({
+    id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent ? { sent: true } : {}), total: l.displayTotal ?? l.total,
+    menuItemId: l.menuItemId, unitPrice: l.displayUnitPrice ?? l.unitPrice, taxRateBp: l.taxRateBp,
+    ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
+  }));
   let open = base.status === 'OPEN';
   for (const e of entries) {
     const c = e.cmd;
     if (!c) continue;
     if (c.type === 'ADD_ITEM') {
-      const a = c as AddItem;
-      const qty = a.units?.length ?? a.quantity ?? 1;
-      lines = [...lines, { id: pendingLineId(e.opId), name: (a.menuItemId && itemName(a.menuItemId)) || 'Ürün', quantity: qty, note: a.note?.trim() || null }];
+      lines = [...lines, ...addedLines(e, c as AddItem, itemName, menu)];
     } else if (c.type === 'SET_QUANTITY' && 'lineId' in c) {
-      lines = lines.map((l) => (l.id === c.lineId ? { ...l, quantity: c.quantity } : l));
+      lines = c.quantity <= 0 ? lines.filter((l) => l.id !== c.lineId) : lines.map((l) => (l.id === c.lineId ? scaled(l, c.quantity) : l));
+    } else if (c.type === 'UPDATE_LINE' && 'lineId' in c) {
+      lines = lines.map((l) => {
+        if (l.id !== c.lineId) return l;
+        const next = c.quantity !== undefined ? scaled(l, c.quantity) : l;
+        // Seçim değişikliği: yeni fiyatı ana kasa bilemez (sunucu hesaplar).
+        return { ...next, ...(c.note !== undefined ? { note: c.note?.trim() || null } : {}), ...(c.options || c.components ? { incomplete: true as const } : {}) };
+      });
     } else if (c.type === 'REMOVE_LINE' && 'lineId' in c) {
       lines = lines.filter((l) => l.id !== c.lineId);
     } else if (c.type === 'SET_NOTE' && 'lineId' in c) {
       lines = lines.map((l) => (l.id === c.lineId ? { ...l, note: c.note?.trim() || null } : l));
     } else if (c.type === 'SEND') {
-      lines = lines.map((l) => ({ ...l, sent: true }));
+      const only = c.lineIds?.length ? new Set(c.lineIds) : null;
+      lines = lines.map((l) => (!only || only.has(l.id) ? { ...l, sent: true } : l));
     } else if (c.type === 'PAY' && e.closes) {
       open = false;
     }
@@ -78,12 +122,18 @@ export type HubLocalTicket = Ticket & { localOnly: true; tempNumber?: number; fr
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
   const lines: TicketLine[] = h.lines
     .filter((l) => !(isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '')))
-    .map((l) => {
-      const total = l.total ?? 0;
-      const unit = l.quantity ? Math.round(total / l.quantity) : 0;
+    .map((l): TicketLine & { incomplete?: true } => {
+      const total = typeof l.total === 'number' ? l.total : 0;
+      const unit = typeof l.unitPrice === 'number' ? l.unitPrice : l.quantity ? Math.round(total / l.quantity) : 0;
+      const opts = Array.isArray(l.options) ? l.options.filter((x): x is string => typeof x === 'string') : [];
+      // Ana kasa ürünü kendi menüsünde bulamadıysa kalem yalın gösterilir ve işaretlenir.
+      const incomplete = l.incomplete === true || typeof l.total !== 'number';
       return {
-        id: l.id, menuItemId: null, name: l.name, code: null, categoryName: null, unitPrice: unit, quantity: l.quantity, total, taxRateBp: 0,
+        id: l.id, menuItemId: typeof l.menuItemId === 'string' ? l.menuItemId : null,
+        name: `${l.name}${opts.length ? ` (${opts.join(', ')})` : ''}${incomplete ? ' · eksik bilgi' : ''}`,
+        code: null, categoryName: null, unitPrice: unit, quantity: l.quantity, total, taxRateBp: typeof l.taxRateBp === 'number' ? l.taxRateBp : 0,
         addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: !!l.sent,
+        ...(incomplete ? { incomplete: true as const } : {}),
       };
     });
   const at = new Date(0).toISOString();
@@ -103,7 +153,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     terminalName: null,
     businessDate: null,
     total: lines.reduce((n, l) => n + l.total, 0),
-    taxTotal: 0,
+    taxTotal: lines.reduce((n, l) => n + vatOf(l.total, l.taxRateBp), 0),
     paidTotal: 0,
     changeGiven: 0,
     itemCount: lines.reduce((n, l) => n + l.quantity, 0),

@@ -237,6 +237,12 @@ export class PosStaffService {
     const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(hash), exp: expiresAt, i: now, nonce: randomUUID() });
     await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, expiresAt: { lte: new Date(now) } } });
     await tx.posAccessGrant.create({ data: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, kind: 'SESSION', digest: sha256(token), expiresAt: new Date(expiresAt) } });
+    // Yerel merkez (§23.6): aktarılan işlemde personelin bu cihazda giriş yaptığının sunucu kanıtı.
+    await tx.posStaffLogin.upsert({
+      where: { terminalId_membershipId: { terminalId: ctx.terminalId, membershipId } },
+      create: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, lastAt: new Date(now) },
+      update: { lastAt: new Date(now) },
+    });
     return {
       sessionToken: token,
       expiresAt: new Date(expiresAt),

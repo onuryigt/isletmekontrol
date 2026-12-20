@@ -106,6 +106,20 @@ export function useTicket(
       }),
     [rt],
   );
+  // Yerel merkez (ikinci kasa): ekrandaki ana kasa adisyonu yeni yayınla tazelenir.
+  // Bekleyen yerel değişiklikler yayının üzerine uygulanmaya devam eder (yayın onları ezmez).
+  useEffect(
+    () =>
+      rt.hub.subscribe(() => {
+        const id = idRef.current;
+        if (!id) return;
+        setServer((prev) => {
+          if (!prev || prev.id !== id || !(prev as { fromHub?: true }).fromHub) return prev;
+          return rt.hub.hubTicket(id) ?? prev;
+        });
+      }),
+    [rt],
+  );
   // İstemci kimlikli adisyon sunucuda başka kimlik aldı / ürünler yeni adisyona aktarıldı.
   useEffect(
     () =>

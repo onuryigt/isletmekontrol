@@ -20,7 +20,7 @@ export class ReplayTmpLineDto {
 
 /**
  * Yerel merkez (docs/pos-cevrimdisi.md §23.9): işlemi yapan cihaz ve personel.
- * Yalnız `POST /pos/hub/replay` kabul eder; `sig` işlemi yapan cihazın anahtarıyla.
+ * Yalnız `POST /pos/hub/replay` kabul eder; `sig` işlemi yapan cihazın `opKey`'iyle.
  */
 export class ReplayOriginDto {
   @IsUUID() terminalId!: string;
@@ -28,6 +28,8 @@ export class ReplayOriginDto {
   @IsOptional() @IsString() @Length(0, 80) staffName?: string;
   @IsOptional() @IsDateString({ strict: true }) deviceTime?: string;
   @IsString() @Matches(/^[A-Za-z0-9_-]{43}$/, { message: 'İşlem imzası base64url (32 bayt) olmalı.' }) sig!: string;
+  /** İmzada kullanılan `opKey`'in dönemi; yoksa sunucu sakladığı dönemleri sırayla dener. */
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) epoch?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ReplayTmpLineDto) lines?: ReplayTmpLineDto[];
 }
 

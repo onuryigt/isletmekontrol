@@ -79,9 +79,11 @@ static class HubTests
         public HubCall Last { get { lock (calls) return calls[calls.Count - 1]; } }
     }
 
-    static HubServer Hub(FakePage page, int port = 0, int maxConnections = 32, Func<long> clock = null)
+    static HubServer Hub(FakePage page, int port = 0, int maxConnections = 32, Func<long> clock = null,
+        long epoch = Epoch, byte[] secret = null, long? prevEpoch = null, byte[] prevSecret = null)
     {
-        var config = new HubConfig("hub-1", Epoch, Secret) {
+        var config = new HubConfig("hub-1", epoch, secret ?? Secret) {
+            PrevEpoch = prevEpoch, PrevSecret = prevSecret == null ? null : (byte[])prevSecret.Clone(),
             App = "test", BranchId = "sube-1", Terminals = new[] { "hub-1", "kasa-2", "kasa-3" },
             Address = IPAddress.Loopback, Port = port, DiscoveryPort = 0, MaxConnections = maxConnections,
         };
@@ -93,8 +95,13 @@ static class HubTests
 
     static HubClient Client(HubServer hub, string device)
     {
-        return new HubClient("127.0.0.1", hub.Port, device, Epoch, HubCrypto.DeviceKey(Secret, device), "test") { RetryBaseMs = 20, RetryMaxMs = 100, TimeoutMs = 5000 };
+        return new HubClient("127.0.0.1", hub.Port, device, Epoch, HubCrypto.DeviceKey(Secret, device), "test") {
+            RetryBaseMs = 20, RetryMaxMs = 100, TimeoutMs = 5000, OpKey = OpKeyOf(device),
+        };
     }
+
+    /// <summary>A made-up operation key per till, unrelated to the branch secret (the hub never has it).</summary>
+    static byte[] OpKeyOf(string device) { return HubCrypto.Hmac(Enumerable.Range(64, 32).Select(i => (byte)i).ToArray(), "test-op:" + device); }
 
     static string Op(int n) { return "6f1c1d2e-0000-4000-8000-" + n.ToString("000000000000"); }
 
@@ -120,9 +127,9 @@ static class HubTests
         public string Code { get { return Json.Text(Json.Parse(Encoding.UTF8.GetString(Body)), "error"); } }
     }
 
-    static Req Make(string method, string target, string body, string device, long time, long epoch = Epoch, bool breakSig = false)
+    static Req Make(string method, string target, string body, string device, long time, long epoch = Epoch, bool breakSig = false, byte[] secret = null)
     {
-        var key = HubCrypto.DeviceKey(Secret, device);
+        var key = HubCrypto.DeviceKey(secret ?? Secret, device);
         var nonce = HubCrypto.NewNonce();
         var data = Encoding.UTF8.GetBytes(body);
         var sig = HubCrypto.Hmac(key, HubCrypto.RequestText(method, target, time, nonce, data));
@@ -166,6 +173,9 @@ static class HubTests
             var socket = e.InnerException as SocketException;
             return socket == null || socket.SocketErrorCode != SocketError.TimedOut;
         } catch (ObjectDisposedException) {
+            return true;
+        } catch (InvalidOperationException) {
+            // Already reset by the hub: the socket reports itself not connected.
             return true;
         }
     }
@@ -228,7 +238,9 @@ static class HubTests
             var delivered = page.Last;
             var deliveredOrigin = Json.Get(Json.Get(Json.Parse(delivered.Body), "entry"), "origin");
             Check(delivered.Path == "/v1/komut" && delivered.OpId == Op(1) && delivered.Device == "kasa-2" && delivered.RequestId == "r1" &&
-                Json.Text(deliveredOrigin, "sig") == HubCrypto.OriginSig(key2, Entry(Op(1))), "page gets the verified, signed entry");
+                Json.Text(deliveredOrigin, "sig") == HubCrypto.OriginSig(OpKeyOf("kasa-2"), Entry(Op(1))) && Json.Number(deliveredOrigin, "epoch") == Epoch,
+                "page gets the entry signed with the till's opKey, with its epoch");
+            Check(Json.Text(deliveredOrigin, "sig") != HubCrypto.OriginSig(key2, Entry(Op(1))), "origin.sig is not made with the device key the hub can derive");
             var again = Wait(kasa2.Command("r1", Entry(Op(1)), 10000, None));
             Check(again.Ok && Result(again) == "duplicate" && page.Calls(Op(1)) == 2, "same opId later: the page answers duplicate");
             var lease = Wait(kasa2.Post("/v1/kilit", new Dictionary<string, object> { { "action", "acquire" }, { "ticketId", "t1" }, { "terminalId", "kasa-2" }, { "staffName", "Ayşe" } }, None));
@@ -239,16 +251,10 @@ static class HubTests
             var spoof = Wait(kasa2.Post("/v1/kilit", new Dictionary<string, object> { { "action", "acquire" }, { "ticketId", "t1" }, { "terminalId", "kasa-3" }, { "staffName", "x" } }, None));
             Check(spoof.Verified && spoof.Status == 401 && spoof.Code == "HUB_AUTH", "lease for another till refused");
             var foreign = Entry(Op(2), "kasa-3");
-            Json.Object(foreign["origin"])["sig"] = HubCrypto.OriginSig(HubCrypto.DeviceKey(Secret, "kasa-3"), foreign);
+            Json.Object(foreign["origin"])["sig"] = HubCrypto.OriginSig(OpKeyOf("kasa-3"), foreign);
             var foreignBody = Encoding.UTF8.GetBytes(Json.Write(new Dictionary<string, object> { { "v", 1 }, { "app", "t" }, { "requestId", "r2" }, { "entry", foreign } }));
             var relayed = Wait(kasa2.Send("POST", "/v1/komut", foreignBody, 5000, None));
             Check(relayed.Verified && relayed.Status == 401 && relayed.Code == "HUB_AUTH", "operation of another till refused");
-            var altered = Entry(Op(3));
-            Json.Object(altered["origin"])["sig"] = HubCrypto.OriginSig(key2, altered);
-            Json.Object(altered["cmd"])["quantity"] = 3.0;
-            var alteredBody = Encoding.UTF8.GetBytes(Json.Write(new Dictionary<string, object> { { "v", 1 }, { "app", "t" }, { "requestId", "r3" }, { "entry", altered } }));
-            var changed = Wait(kasa2.Send("POST", "/v1/komut", alteredBody, 5000, None));
-            Check(changed.Verified && changed.Status == 401 && changed.Code == "HUB_AUTH" && hub.Count("auth-origin") == 1, "altered operation refused");
             var future = Wait(kasa2.Send("POST", "/v1/merhaba", Encoding.UTF8.GetBytes("{\"v\":2,\"app\":\"t\"}"), 5000, None));
             Check(future.Verified && future.Status == 426 && future.Code == "HUB_VERSION" && Json.Number(future.Data, "maxV") == 1, "newer protocol refused");
             var junk = Wait(kasa2.Send("POST", "/v1/kilit", Encoding.UTF8.GetBytes("{bozuk"), 5000, None));
@@ -256,6 +262,21 @@ static class HubTests
             var nowhere = Wait(kasa2.Send("POST", "/v1/yok", Encoding.UTF8.GetBytes("{\"v\":1}"), 5000, None));
             Check(nowhere.Verified && nowhere.Status == 404, "unknown path");
             Check(page.Total == calls, "nothing refused reached the page");
+
+            // --- origin.sig is the cloud's to check: the hub carries it untouched, byte for byte.
+            // An operation whose content no longer matches its signature still goes through here
+            // (the hub has no opKey); the cloud refuses it when the hub relays it.
+            var altered = Entry(Op(3));
+            Json.Object(altered["origin"])["sig"] = HubCrypto.OriginSig(OpKeyOf("kasa-2"), altered);
+            Json.Object(altered["origin"])["epoch"] = (double)Epoch;
+            Json.Object(altered["cmd"])["quantity"] = 3.0;
+            var alteredText = "{\"v\":1,\"app\":\"t\",\"requestId\":\"r3\",  \"entry\":" + Json.Write(altered) + ",\"extra\":\"\\u00e7\"}";
+            var alteredBody = Encoding.UTF8.GetBytes(alteredText);
+            var carried = Wait(kasa2.Send("POST", "/v1/komut", alteredBody, 5000, None));
+            Check(carried.Ok && Result(carried) == "accepted" && page.Calls(Op(3)) == 1 && hub.Count("auth-origin") == 0, "operation carried without an origin check");
+            Check(Encoding.UTF8.GetBytes(page.Last.Body).SequenceEqual(alteredBody), "the page gets the request body byte for byte");
+            Check(Json.Text(Json.Get(Json.Get(Json.Parse(page.Last.Body), "entry"), "origin"), "sig") == Json.Text(altered["origin"], "sig"), "origin.sig untouched");
+            calls = page.Total;
 
             // --- signatures, clock, replay
             var now = HubCrypto.UnixMs();
@@ -276,7 +297,8 @@ static class HubTests
             var stranger = Exchange(hub.Port, Make("POST", "/v1/merhaba", hi, "kasa-9", now).Bytes);
             Check(stranger.Status == 401 && stranger.Code == "HUB_AUTH" && hub.Count("auth-device") == 1, "unknown till refused");
             var stale = Exchange(hub.Port, Make("POST", "/v1/merhaba", hi, "kasa-2", now, epoch: 6).Bytes);
-            Check(stale.Status == 401 && stale.Code == "HUB_AUTH" && hub.Count("auth-epoch") == 1, "old key generation refused");
+            Check(stale.Status == 401 && stale.Code == "HUB_EPOCH" && hub.Count("auth-epoch") == 1 && stale.Head.Header("X-IK-Sig") == null &&
+                Json.Number(Json.Parse(Encoding.UTF8.GetString(stale.Body)), "epoch") == Epoch, "unknown key generation refused, naming the hub's (unsigned)");
             Check(Exchange(hub.Port, "POST /v1/merhaba HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}").Status == 401 && hub.Count("auth-missing") == 1, "unsigned request refused");
             Check(page.Total == calls + 1, "only the one good raw request reached the page");
             var skewed = Client(hub, "kasa-3");
@@ -489,6 +511,9 @@ static class HubTests
             timed.Dispose();
         }
 
+        Generations();
+        SlowConnections();
+
         // --- stop frees the port; a busy port is reported, not swapped
         var before = Hub(new FakePage());
         var port = before.Port;
@@ -505,6 +530,161 @@ static class HubTests
         }
         count += ShellTests.Run();
         return count;
+    }
+
+    static List<IPEndPoint> DiscoveryAt(HubServer hub) { return new List<IPEndPoint> { new IPEndPoint(IPAddress.Loopback, hub.DiscoveryPort) }; }
+
+    /// <summary>Key generations (§23.6): the current and the previous one pass, older ones get HUB_EPOCH.</summary>
+    static void Generations()
+    {
+        var secret8 = Enumerable.Range(33, 32).Select(i => (byte)i).ToArray();
+        var secret9 = Enumerable.Range(150, 32).Select(i => (byte)i).ToArray();
+        var key2 = HubCrypto.DeviceKey(Secret, "kasa-2");
+        var hi = "{\"v\":1,\"app\":\"t\"}";
+
+        // A hub renewed to 8 that still holds 7.
+        var renewedPage = new FakePage();
+        var renewed = Hub(renewedPage, epoch: 8, secret: secret8, prevEpoch: Epoch, prevSecret: Secret);
+        try {
+            var now = HubCrypto.UnixMs();
+            var current = Make("POST", "/v1/merhaba", hi, "kasa-2", now, epoch: 8, secret: secret8);
+            var currentRaw = Exchange(renewed.Port, current.Bytes);
+            Check(currentRaw.Status == 200 && SignedBy(currentRaw, current), "current generation accepted");
+            var previous = Make("POST", "/v1/merhaba", hi, "kasa-2", now, epoch: Epoch, secret: Secret);
+            var previousRaw = Exchange(renewed.Port, previous.Bytes);
+            Check(previousRaw.Status == 200 && SignedBy(previousRaw, previous), "previous generation accepted, answered with its key");
+            var older = Exchange(renewed.Port, Make("POST", "/v1/merhaba", hi, "kasa-2", now, epoch: 6, secret: Secret).Bytes);
+            Check(older.Status == 401 && older.Code == "HUB_EPOCH" && Json.Number(Json.Parse(Encoding.UTF8.GetString(older.Body)), "epoch") == 8 &&
+                older.Head.Header("X-IK-Sig") == null, "two generations old refused with HUB_EPOCH");
+            var mixed = Exchange(renewed.Port, Make("POST", "/v1/merhaba", hi, "kasa-2", now, epoch: Epoch, secret: secret8).Bytes);
+            Check(mixed.Status == 401 && mixed.Code == "HUB_AUTH", "previous epoch with the current generation's key refused");
+
+            // A till still on 7 (no renewal yet) talks to it as before.
+            var behindTill = Client(renewed, "kasa-2");
+            var hello = Wait(behindTill.Hello(None));
+            Check(hello.Ok && behindTill.ActiveEpoch == Epoch && renewed.Count("auth-epoch") == 1, "till on the previous generation served directly");
+            var command = Wait(behindTill.Command("g1", Entry(Op(70)), 10000, None));
+            Check(command.Ok && Result(command) == "accepted" && Json.Number(Json.Get(Json.Get(Json.Parse(renewedPage.Last.Body), "entry"), "origin"), "epoch") == Epoch,
+                "its command carried, origin.epoch its own generation");
+            var found = Wait(HubClient.Discover("sube-1", "kasa-2", Epoch, key2, null, null, DiscoveryAt(renewed), 5000, None));
+            Check(found != null && found.Epoch == Epoch, "discovery answers a till on the previous generation with that generation");
+            var foundNew = Wait(HubClient.Discover("sube-1", "kasa-2", 8, HubCrypto.DeviceKey(secret8, "kasa-2"), Epoch, key2, DiscoveryAt(renewed), 5000, None));
+            Check(foundNew != null && foundNew.Epoch == 8, "and a renewed till with the current one");
+        } finally {
+            renewed.Dispose();
+        }
+
+        // A hub still on 7 (no previous) and tills renewed before it.
+        var behindPage = new FakePage();
+        var behind = Hub(behindPage);
+        try {
+            var ahead = new HubClient("127.0.0.1", behind.Port, "kasa-2", 8, HubCrypto.DeviceKey(secret8, "kasa-2"), "test", Epoch, key2) {
+                OpKey = OpKeyOf("kasa-2"), RetryBaseMs = 20, RetryMaxMs = 100,
+            };
+            var refusals = behind.Count("auth-epoch");
+            var hello = Wait(ahead.Hello(None));
+            Check(hello.Ok && ahead.ActiveEpoch == Epoch && ahead.HubEpoch == Epoch && behind.Count("auth-epoch") == refusals + 1,
+                "renewed till signs with its previous key once the hub names that generation");
+            var command = Wait(ahead.Command("g2", Entry(Op(71)), 10000, None));
+            var origin = Json.Get(Json.Get(Json.Parse(behindPage.Last.Body), "entry"), "origin");
+            Check(command.Ok && command.Attempts == 1 && Json.Number(origin, "epoch") == 8 && Json.Text(origin, "sig") == HubCrypto.OriginSig(OpKeyOf("kasa-2"), Entry(Op(71))),
+                "its command: transport on the previous key, origin.epoch its current generation");
+            var found = Wait(HubClient.Discover("sube-1", "kasa-2", 8, HubCrypto.DeviceKey(secret8, "kasa-2"), Epoch, key2, DiscoveryAt(behind), 5000, None));
+            Check(found != null && found.Epoch == Epoch, "discovery answer checked with the previous key");
+
+            var lost = new HubClient("127.0.0.1", behind.Port, "kasa-2", 9, HubCrypto.DeviceKey(secret9, "kasa-2"), "test", 8, HubCrypto.DeviceKey(secret8, "kasa-2")) {
+                OpKey = OpKeyOf("kasa-2"), RetryBaseMs = 20, RetryMaxMs = 100,
+            };
+            var none = Wait(lost.Hello(None));
+            Check(!none.Ok && !none.Verified && none.Code == "HUB_EPOCH" && none.HubEpoch == Epoch, "neither generation: HUB_EPOCH, naming the hub's");
+            var calls = behindPage.Total;
+            var refused = Wait(lost.Command("g3", Entry(Op(72)), 10000, None));
+            Check(refused.Code == "HUB_EPOCH" && refused.Attempts == 1 && behindPage.Total == calls, "HUB_EPOCH is not retried and reaches no page");
+            lost.Forget();
+        } finally {
+            behind.Dispose();
+        }
+    }
+
+    static bool Bindable(IPAddress address)
+    {
+        try {
+            using (var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)) {
+                socket.Bind(new IPEndPoint(address, 0));
+                return true;
+            }
+        } catch (SocketException) {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// §23.3: one address holding many slow connections cannot keep another address out, and a head
+    /// trickled byte by byte is cut off after the head limit. Two source addresses on one machine:
+    /// 127.0.0.2 where the system allows it (Windows, Linux), otherwise IPv4 against IPv6 loopback.
+    /// </summary>
+    static void SlowConnections()
+    {
+        var second = IPAddress.Parse("127.0.0.2");
+        var viaSecond = Bindable(second);
+        if (!viaSecond && !Bindable(IPAddress.IPv6Loopback)) throw new Exception("Hub check needs a second loopback address (127.0.0.2 or ::1).");
+        var config = new HubConfig("hub-1", Epoch, Secret) {
+            App = "test", Terminals = new[] { "hub-1", "kasa-2", "kasa-3" }, Address = viaSecond ? IPAddress.Loopback : IPAddress.IPv6Any, Port = 0, DiscoveryPort = -1,
+        };
+        var guard = new HubServer(config, new FakePage(), null) { ReadTimeoutMs = 10000, HeadTimeoutMs = 3000, LongPollMs = 20000 };
+        guard.Start();
+        var slow = new List<TcpClient>();
+        Func<TcpClient> attacker = () => {
+            var c = viaSecond ? new TcpClient(new IPEndPoint(second, 0)) : new TcpClient(AddressFamily.InterNetwork);
+            c.Connect(IPAddress.Loopback, guard.Port);
+            return c;
+        };
+        var legitHost = viaSecond ? "127.0.0.1" : "::1";
+        try {
+            var legit = new HubClient(legitHost, guard.Port, "kasa-3", Epoch, HubCrypto.DeviceKey(Secret, "kasa-3"), "test") { OpKey = OpKeyOf("kasa-3") };
+            // Authenticated long polls do not count against their address.
+            Check(guard.Publish(Record5), "state for long polls");
+            var polls = new List<Task<HubResponse>>();
+            for (var i = 1; i <= 5; i++) {
+                polls.Add(legit.State(5, "b1", None));
+                var held = i;
+                Until(() => guard.Waiting == held, "authenticated long poll " + i + " held");
+            }
+            Check(guard.Count("refused-address") == 0, "five authenticated long polls held from one address");
+            Check(Wait(legit.Hello(None)).Ok, "and that address still gets a new request through");
+
+            var start = Stopwatch.StartNew();
+            for (var i = 0; i < 32; i++) {
+                var c = attacker();
+                var part = Encoding.ASCII.GetBytes("POST /v1/komut HTTP/1.1\r\nX-A: ");
+                try { c.GetStream().Write(part, 0, part.Length); } catch (IOException) { }
+                slow.Add(c);
+            }
+            Until(() => guard.Count("refused-address") == 28 && guard.Connections == 5 + 4, "one address holds at most 4 unauthenticated connections; 28 closed at once");
+            var trickle = Task.Run(async () => {
+                for (var round = 0; round < 25; round++) {
+                    foreach (var c in slow) try { c.GetStream().Write(new byte[] { (byte)'a' }, 0, 1); } catch (Exception) { }
+                    await Task.Delay(200);
+                }
+            });
+            var watch = Stopwatch.StartNew();
+            var hello = Wait(legit.Hello(None));
+            Check(hello.Ok && watch.ElapsedMilliseconds < 2000, "another address served at once while one holds 32 slow connections");
+            var command = Wait(legit.Command("s1", Entry(Op(80), "kasa-3"), 5000, None));
+            Check(command.Ok && Result(command) == "accepted", "and its command goes through");
+            var more = attacker();
+            Check(Closed(more), "the slow address gets no fifth connection");
+            more.Close();
+            Until(() => guard.Connections == 5, "trickled heads cut off after the head limit");
+            Check(start.ElapsedMilliseconds < 9000 && guard.Count("timeout") == 4 && slow.All(Closed), "cut at the 3 s head limit, not the 10 s read limit");
+            Done(trickle);
+            Check(Wait(legit.Hello(None)).Ok, "served after the slow connections are gone");
+            guard.Dispose();
+            Check(polls.All(p => !Wait(p).Ok), "stop ends the held polls");
+        } finally {
+            foreach (var c in slow) c.Close();
+            guard.Dispose();
+        }
     }
 }
 
@@ -550,6 +730,20 @@ static class SignatureVectors
         Check(HubCrypto.OriginSig(key, moved) == "hOHwMc0hdlYc9va0xXvoxPp61DC0Hmmj9K1WAh_yXDQ", "envelope fields and id case do not change it");
         Json.Object(moved["cmd"])["quantity"] = 3.0;
         Check(HubCrypto.OriginSig(key, moved) != "hOHwMc0hdlYc9va0xXvoxPp61DC0Hmmj9K1WAh_yXDQ", "content changes it");
+
+        // --- origin.sig with the operation key. Expected values computed independently with Python
+        // hmac/hashlib: opSecret = bytes 32..63, opKey = HMAC-SHA256(opSecret, "op:" + lower-case
+        // terminalId) (hub.sign.ts opKey; the till itself only receives opKey), same terminal and
+        // operation as above. They equal the cloud's vector in hub.spec.ts.
+        var opSecret = Enumerable.Range(32, 32).Select(i => (byte)i).ToArray();
+        Check(HubCrypto.Base64Url(opSecret) == "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8", "opKey vector: opSecret");
+        var opKey = HubCrypto.Hmac(opSecret, "op:" + "11111111-1111-4111-8111-111111111111");
+        Check(HubCrypto.Base64Url(opKey) == "tynMv7rQVlA-_MAgAc50Nd4d5HLqZ3XDPunytRSeQuo", "opKey vector: opKey");
+        Check(HubCrypto.SignOp(opKey, message) == "HKRdFixUM6nFwkAIRa5saVdmOgPoXPunOz8BpkXXjRU", "opKey vector: signature");
+        Check(HubCrypto.OriginSig(opKey, entry) == "HKRdFixUM6nFwkAIRa5saVdmOgPoXPunOz8BpkXXjRU", "opKey vector from a hub entry");
+        var withEpoch = O(Json.Write(entry));
+        Json.Object(withEpoch["origin"])["epoch"] = 7.0;
+        Check(HubCrypto.OriginSig(opKey, withEpoch) == "HKRdFixUM6nFwkAIRa5saVdmOgPoXPunOz8BpkXXjRU", "origin.epoch is not part of the signed text");
 
         // --- further vectors computed with Node's crypto by the cloud's rules (not by this code)
         var terminal = "AAAAAAAA-1111-4111-8111-111111111111";
@@ -772,16 +966,22 @@ static class ShellTests
         };
     }
 
-    static string HubConfig(long epoch, byte[] secret, string branch = "sube-1")
+    /// <summary>A made-up operation key per till (in the cloud it is not derived from the branch secret).</summary>
+    static byte[] OpKey(string self) { return HubCrypto.Hmac(Enumerable.Range(160, 32).Select(i => (byte)i).ToArray(), "shell-op:" + self); }
+
+    static string HubConfig(long epoch, byte[] secret, string branch = "sube-1", long? prevEpoch = null, byte[] prevSecret = null)
     {
         return "{\"v\":1,\"terminalId\":\"hub-1\",\"branchId\":\"" + branch + "\",\"hub\":{\"role\":\"hub\",\"terminalId\":\"hub-1\",\"name\":\"Ana kasa\",\"epoch\":" + epoch +
-            ",\"addresses\":[],\"port\":47820,\"secret\":\"" + HubCrypto.Base64Url(secret) + "\"}}";
+            ",\"addresses\":[],\"port\":47820,\"secret\":\"" + HubCrypto.Base64Url(secret) + "\",\"opKey\":\"" + HubCrypto.Base64Url(OpKey("hub-1")) + "\"" +
+            (prevEpoch != null ? ",\"prev\":{\"epoch\":" + prevEpoch.Value + ",\"secret\":\"" + HubCrypto.Base64Url(prevSecret) + "\"}" : "") + "}}";
     }
 
-    static string ClientConfig(string self, long epoch, byte[] secret, int port)
+    static string ClientConfig(string self, long epoch, byte[] secret, int port, long? prevEpoch = null, byte[] prevSecret = null, bool withOpKey = true)
     {
         return "{\"v\":1,\"terminalId\":\"" + self + "\",\"hub\":{\"role\":\"client\",\"terminalId\":\"hub-1\",\"name\":\"Ana kasa\",\"epoch\":" + epoch +
-            ",\"addresses\":[\"127.0.0.1\",\"8.8.8.8\"],\"port\":" + port + ",\"deviceKey\":\"" + HubCrypto.Base64Url(HubCrypto.DeviceKey(secret, self)) + "\"}}";
+            ",\"addresses\":[\"127.0.0.1\",\"8.8.8.8\"],\"port\":" + port + ",\"deviceKey\":\"" + HubCrypto.Base64Url(HubCrypto.DeviceKey(secret, self)) + "\"" +
+            (withOpKey ? ",\"opKey\":\"" + HubCrypto.Base64Url(OpKey(self)) + "\"" : "") +
+            (prevEpoch != null ? ",\"prev\":{\"epoch\":" + prevEpoch.Value + ",\"deviceKey\":\"" + HubCrypto.Base64Url(HubCrypto.DeviceKey(prevSecret, self)) + "\"}" : "") + "}}";
     }
 
     static string Uuid(int n) { return "6f1c1d2e-0000-4000-8000-" + n.ToString("000000000000"); }
@@ -828,7 +1028,7 @@ static class ShellTests
             Until(() => hub.Role == HubRole.Hub && hub.ListeningPort > 0, "hub role from the page's record");
             Check(hubPage.Get(HubShell.ConfigKey) == null, "settings record removed from the page's storage");
             var secretText = HubCrypto.Base64Url(Secret);
-            Check(!hubPage.Holds(secretText), "secret written nowhere in the page's storage");
+            Check(!hubPage.Holds(secretText) && !hubPage.Holds(HubCrypto.Base64Url(OpKey("hub-1"))), "secret and opKey written nowhere in the page's storage");
             Until(() => hubPage.Get(HubShell.ShellKey) != null && Json.True(Json.Parse(hubPage.Get(HubShell.ShellKey)), "listening"), "till status for the page");
             var shellRecord = Json.Parse(hubPage.Get(HubShell.ShellKey));
             Check(Json.Text(shellRecord, "role") == "hub" && Json.Number(shellRecord, "port") == hub.ListeningPort && Json.Number(shellRecord, "at") != null, "status: role, port, page time");
@@ -838,7 +1038,7 @@ static class ShellTests
                 "capabilities.hub report while listening");
 
             // --- page not ready: no state record yet, then page away
-            var raw = new HubClient("127.0.0.1", port, "kasa-2", 7, HubCrypto.DeviceKey(Secret, "kasa-2"), "t");
+            var raw = new HubClient("127.0.0.1", port, "kasa-2", 7, HubCrypto.DeviceKey(Secret, "kasa-2"), "t") { OpKey = OpKey("kasa-2") };
             var early = Wait(raw.Hello(None));
             Check(early.Verified && early.Status == 503 && early.Code == "HUB_NOT_READY", "503 before the page wrote its state");
             sim.WriteState();
@@ -860,7 +1060,7 @@ static class ShellTests
             Dictionary<string, object> item;
             lock (sim.Items) item = sim.Items.Last();
             Check(Json.Text(item, "requestId") == "r1" && Json.Text(item, "path") == "/v1/komut" && Json.Text(item, "device") == "kasa-2" && Json.Number(item, "at") != null &&
-                Json.Text(Json.Get(Json.Get(Json.Get(item, "body"), "entry"), "origin"), "sig") == HubCrypto.OriginSig(HubCrypto.DeviceKey(Secret, "kasa-2"), entry),
+                Json.Text(Json.Get(Json.Get(Json.Get(item, "body"), "entry"), "origin"), "sig") == HubCrypto.OriginSig(OpKey("kasa-2"), entry),
                 "inbox item: request id, path, device, time, the signed body");
             Check(hubPage.Events > events0, "ik-hub event raised in the page");
             Until(() => hubPage.Get(HubShell.OutKey) == "{}", "answer taken from the page's out map");
@@ -880,6 +1080,18 @@ static class ShellTests
                 "answered after the page came back, applied once");
             hub.Server.PageTimeoutMs = 3000;
 
+            // requestId comes from the sender: another till using the same one while it waits gets
+            // neither the slot nor that request's answer.
+            var raw3 = new HubClient("127.0.0.1", port, "kasa-3", 7, HubCrypto.DeviceKey(Secret, "kasa-3"), "t") { OpKey = OpKey("kasa-3") };
+            sim.Silent = true;
+            var owner = raw.Command("rx", SendEntry(Uuid(3), "kasa-2"), 20000, None);
+            Until(() => (hubPage.Get(HubShell.InboxKey) ?? "").Contains(Uuid(3)), "first request waits in the page's inbox");
+            var intruder = Wait(raw3.Command("rx", SendEntry(Uuid(4), "kasa-3"), 0, None));
+            Check(intruder.Verified && intruder.Status == 503 && !(hubPage.Get(HubShell.InboxKey) ?? "").Contains(Uuid(4)), "same requestId from another till: refused, not queued");
+            sim.Silent = false;
+            var owned = Wait(owner);
+            Check(owned.Ok && Json.Text(owned.Data, "opId") == Uuid(3), "the waiting request gets its own answer");
+
             // --- two tills in one process: the client signs a SEND and carries it to the hub
             var clientPage = new MemoryPage();
             var client = Shell(log);
@@ -888,7 +1100,11 @@ static class ShellTests
                 client.PageUp(true);
                 clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 7, Secret, port));
                 Until(() => client.Role == HubRole.Client && client.Linked, "client linked to the hub: " + client.Status);
-                Check(clientPage.Get(HubShell.ConfigKey) == null && !clientPage.Holds(HubCrypto.Base64Url(HubCrypto.DeviceKey(Secret, "KASA-3"))), "device key taken and not kept in storage");
+                Check(clientPage.Get(HubShell.ConfigKey) == null && !clientPage.Holds(HubCrypto.Base64Url(HubCrypto.DeviceKey(Secret, "KASA-3"))) &&
+                    !clientPage.Holds(HubCrypto.Base64Url(OpKey("KASA-3"))), "device key and opKey taken and not kept in storage");
+                clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 7, Secret, port, withOpKey: false));
+                Until(() => { lock (log) return log.Any(l => l.Contains("işlem anahtarı geçersiz")); }, "client record without opKey refused");
+                Check(client.Role == HubRole.Client && client.Linked, "the working settings stay");
                 Until(() => clientPage.Get(HubShell.LinkKey) != null && Json.True(Json.Parse(clientPage.Get(HubShell.LinkKey)), "ok"), "link record written");
                 var link = Json.Parse(clientPage.Get(HubShell.LinkKey));
                 Check(Json.Text(link, "hubTerminalId") == "hub-1" && Json.Number(link, "at") != null, "link: hub and page time");
@@ -905,7 +1121,8 @@ static class ShellTests
                 Dictionary<string, object> carried;
                 lock (sim.Entries) carried = sim.Entries.Last();
                 var origin = Json.Object(carried["origin"]);
-                Check(Json.Text(carried, "opId") == opId && Json.Text(origin, "terminalId") == "KASA-3", "origin is the till's own terminal, not the page's word");
+                Check(Json.Text(carried, "opId") == opId && Json.Text(origin, "terminalId") == "KASA-3" && Json.Number(origin, "epoch") == 7,
+                    "origin is the till's own terminal and generation, not the page's word");
                 // The hub's queue will replay this to the cloud as { ...cmd, clientOpId, version, offline, clientAt };
                 // the cloud's check (OpMessage, matched to hub.spec.ts above) must accept the signature.
                 var cloudBody = Json.Object(Json.Parse(Json.Write(carried["cmd"])));
@@ -914,8 +1131,8 @@ static class ShellTests
                 cloudBody["offline"] = true;
                 cloudBody["clientAt"] = "2026-12-20T10:00:00.000Z";
                 var cloudMessage = HubCrypto.OpMessage(opId, Json.Text(carried, "ticketId"), "COMMAND", Json.Text(carried, "membershipId"), cloudBody);
-                Check(HubCrypto.Same(HubCrypto.FromBase64Url(Json.Text(origin, "sig")),
-                    HubCrypto.Hmac(HubCrypto.DeviceKey(Secret, "kasa-3"), cloudMessage)), "signature checks out by the cloud's algorithm");
+                Check(HubCrypto.Same(HubCrypto.FromBase64Url(Json.Text(origin, "sig")), HubCrypto.Hmac(OpKey("KASA-3"), cloudMessage)),
+                    "signature (opKey) checks out by the cloud's algorithm");
                 Until(() => {
                     var mirror = Json.Parse(clientPage.Get(HubShell.RelayStateKey));
                     return Json.Number(mirror, "version") == sim.Version && Json.Array(Json.Get(mirror, "tickets")).Count == sim.Entries.Count;
@@ -939,6 +1156,35 @@ static class ShellTests
                 Until(() => client.Linked, "client follows the new key");
                 var again = Relay(clientPage, Uuid(12), SendEntry(Uuid(12), "KASA-3"));
                 Check(Json.Text(again, "kind") == "response" && Json.Text(Json.Get(again, "body"), "result") == "accepted", "relay after renewal");
+
+                // --- generations out of step (§23.6): told to the page, never silent
+                var gen9 = Enumerable.Range(60, 32).Select(i => (byte)i).ToArray();
+                clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 9, gen9, port));
+                Until(() => client.Code == "HUB_EPOCH", "client two generations apart: HUB_EPOCH, not 'unreachable': " + client.Code);
+                Until(() => Json.Text(Json.Parse(clientPage.Get(HubShell.ShellKey)), "code") == "HUB_EPOCH", "the page is told HUB_EPOCH");
+                Check(Json.Text(Json.Parse(clientPage.Get(HubShell.ShellKey)), "message").Contains("ana kasa 8") && !client.Linked, "status names both generations");
+                var unsent = Relay(clientPage, Uuid(14), SendEntry(Uuid(14), "KASA-3"));
+                Check(Json.Text(unsent, "kind") == "error" && Json.Text(unsent, "code") == "HUB_EPOCH", "relay answered HUB_EPOCH for the page");
+                clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 9, gen9, port, 8, renewed));
+                Until(() => client.Linked && client.Code == null, "renewed client uses its previous key with the hub not yet renewed");
+                var ahead = Relay(clientPage, Uuid(15), SendEntry(Uuid(15), "KASA-3"));
+                Dictionary<string, object> aheadEntry;
+                lock (sim.Entries) aheadEntry = sim.Entries.Last();
+                Check(Json.Text(ahead, "kind") == "response" && Json.Text(aheadEntry, "opId") == Uuid(15) && Json.Number(aheadEntry["origin"], "epoch") == 9,
+                    "relay from the renewed client, origin.epoch its current generation");
+                hubPage.Set(HubShell.ConfigKey, HubConfig(9, gen9, prevEpoch: 8, prevSecret: renewed));
+                Until(() => hubPage.Get(HubShell.ConfigKey) == null, "hub's renewal with previous generation taken");
+                Thread.Sleep(50);
+                Check(hub.Server == server, "renewal with prev: same listener");
+                Check(Wait(new HubClient("127.0.0.1", port, "kasa-2", 8, HubCrypto.DeviceKey(renewed, "kasa-2"), "t").Hello(None)).Ok, "hub accepts the previous generation");
+                Check(Wait(new HubClient("127.0.0.1", port, "kasa-2", 9, HubCrypto.DeviceKey(gen9, "kasa-2"), "t").Hello(None)).Ok, "and the current one");
+                Check(Wait(new HubClient("127.0.0.1", port, "kasa-2", 7, HubCrypto.DeviceKey(Secret, "kasa-2"), "t").Hello(None)).Code == "HUB_EPOCH", "two generations old refused");
+                var settled = Relay(clientPage, Uuid(16), SendEntry(Uuid(16), "KASA-3"));
+                Check(Json.Text(settled, "kind") == "response", "client keeps working across the hub's renewal");
+                clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 8, renewed, port));
+                hubPage.Set(HubShell.ConfigKey, HubConfig(8, renewed));
+                Until(() => hubPage.Get(HubShell.ConfigKey) == null && clientPage.Get(HubShell.ConfigKey) == null, "back to generation 8");
+                Until(() => client.Linked, "client linked on generation 8");
 
                 // --- role change: this hub becomes a client and back; the port is freed and taken again
                 hubPage.Set(HubShell.ConfigKey, ClientConfig("hub-1", 8, renewed, port));
@@ -990,8 +1236,29 @@ static class ShellTests
             hub.Dispose();
         }
         lock (log) {
-            Check(!log.Any(l => l.Contains(HubCrypto.Base64Url(Secret)) || l.Contains(HubCrypto.Base64Url(HubCrypto.DeviceKey(Secret, "KASA-3")))), "no secret in the log");
+            Check(!log.Any(l => l.Contains(HubCrypto.Base64Url(Secret)) || l.Contains(HubCrypto.Base64Url(HubCrypto.DeviceKey(Secret, "KASA-3"))) ||
+                l.Contains(HubCrypto.Base64Url(OpKey("KASA-3"))) || l.Contains(HubCrypto.Base64Url(OpKey("hub-1")))), "no secret or opKey in the log");
         }
+
+        // --- settings record: opKey and prev read, all cleared by Forget
+        string problem;
+        var prevSecret = Enumerable.Range(90, 32).Select(i => (byte)i).ToArray();
+        var parsed = HubSettings.Parse(ClientConfig("KASA-3", 9, Secret, 47820, 8, prevSecret), a => true, out problem);
+        Check(parsed != null && parsed.Role == HubRole.Client && HubCrypto.Same(parsed.OpKey, OpKey("KASA-3")) && parsed.PrevEpoch == 8 &&
+            HubCrypto.Same(parsed.PrevKey, HubCrypto.DeviceKey(prevSecret, "KASA-3")), "client record: opKey, prev epoch and previous device key");
+        var held = new[] { parsed.Key, parsed.OpKey, parsed.PrevKey };
+        parsed.Forget();
+        Check(held.All(k => k.All(b => b == 0)), "Forget clears the device key, opKey and previous key");
+        var hubParsed = HubSettings.Parse(HubConfig(9, Secret, prevEpoch: 8, prevSecret: prevSecret), a => true, out problem);
+        Check(hubParsed != null && hubParsed.Role == HubRole.Hub && hubParsed.PrevEpoch == 8 && HubCrypto.Same(hubParsed.PrevKey, prevSecret) && hubParsed.OpKey != null,
+            "hub record: previous secret");
+        hubParsed.Forget();
+        var badPrev = HubSettings.Parse(HubConfig(9, Secret).Replace("\"port\":47820", "\"port\":47820,\"prev\":{\"epoch\":9,\"secret\":\"kisa\"}"), a => true, out problem);
+        Check(badPrev != null && badPrev.PrevEpoch == null && badPrev.PrevKey == null, "malformed prev left out");
+        badPrev.Forget();
+        var nullPrev = HubSettings.Parse(ClientConfig("KASA-3", 9, Secret, 47820).Replace("\"port\":47820", "\"port\":47820,\"prev\":null"), a => true, out problem);
+        Check(nullPrev != null && nullPrev.Role == HubRole.Client && nullPrev.PrevEpoch == null && nullPrev.OpKey != null, "prev: null (cloud's form) accepted");
+        nullPrev.Forget();
         Check(Policy.HubAddress("192.168.1.20") && Policy.HubAddress("10.0.0.5") && Policy.HubAddress("172.31.2.3") && !Policy.HubAddress("172.32.0.1") &&
             !Policy.HubAddress("8.8.8.8") && !Policy.HubAddress("127.0.0.1") && !Policy.HubAddress("192.168.001.1") && !Policy.HubAddress("192.168.1.256") &&
             !Policy.HubAddress("192.168.1") && !Policy.HubAddress(" 192.168.1.2") && !Policy.HubAddress(null), "carrier addresses: private IPv4 only");

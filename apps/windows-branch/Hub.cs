@@ -16,6 +16,10 @@ using System.Threading.Tasks;
 // checks every request's signature, time and nonce, and hands accepted requests
 // to the sale page (IHubPage). Decisions stay in the page; this file only
 // carries bytes. HubClient is the other end, used by a second till.
+// Two keys, two jobs: the request (transport) signature uses the device key the
+// hub can derive from the branch secret; an operation's origin.sig uses the
+// device's own operation key (opKey), which the hub never has. The hub therefore
+// does not check origin.sig and carries it unchanged; the cloud checks it.
 // Secrets and keys are never written to the log.
 
 internal static class HubProtocol
@@ -28,6 +32,12 @@ internal static class HubProtocol
     public const int MaxBody = 64 * 1024;
     public const int MaxHead = 8 * 1024;
     public const int MaxConnections = 32;
+    /// <summary>Connections one remote address may hold before its request is authenticated.</summary>
+    public const int MaxUnverifiedPerAddress = 4;
+    /// <summary>The whole request head must arrive within this time, however slowly it trickles.</summary>
+    public const int HeadTimeoutMs = 3000;
+    /// <summary>Requests a client sends at once (long polls not counted); stays under MaxUnverifiedPerAddress.</summary>
+    public const int ClientParallel = 3;
     public const int ReadTimeoutMs = 10000;
     public const int PageTimeoutMs = 4000;
     public const int LongPollMs = 20000;
@@ -124,6 +134,13 @@ internal static class HubCrypto
             time.ToString(CultureInfo.InvariantCulture) + "\n" + nonce + "\n" + Sha256Hex(body);
     }
 
+    /// <summary>Same bytes, same content (two copies of one secret).</summary>
+    public static bool SameKey(byte[] a, byte[] b)
+    {
+        if (a == null || b == null) return a == b;
+        return Same(a, b);
+    }
+
     public static string DiscoveryText(string nonce, string address, int port, long epoch, string hubTerminalId)
     {
         return "disc\n" + nonce + "\n" + address + "\n" + port.ToString(CultureInfo.InvariantCulture) + "\n" +
@@ -193,16 +210,16 @@ internal static class HubCrypto
         return true;
     }
 
-    /// <summary>base64url(HMAC-SHA256(deviceKey, signed text)) (hub.sign.ts signOp).</summary>
-    public static string SignOp(byte[] deviceKey, string message)
+    /// <summary>base64url(HMAC-SHA256(opKey, signed text)) (hub.sign.ts signOp).</summary>
+    public static string SignOp(byte[] opKey, string message)
     {
-        return Base64Url(Hmac(deviceKey, message));
+        return Base64Url(Hmac(opKey, message));
     }
 
-    /// <summary>origin.sig of a hub entry.</summary>
-    public static string OriginSig(byte[] deviceKey, Dictionary<string, object> entry)
+    /// <summary>origin.sig of a hub entry, made by the sending device with its own opKey (never by the hub).</summary>
+    public static string OriginSig(byte[] opKey, Dictionary<string, object> entry)
     {
-        return SignOp(deviceKey, EntryMessage(entry));
+        return SignOp(opKey, EntryMessage(entry));
     }
 
     /// <summary>First 8 bytes of SHA-256(branchId), hex: the only branch information discovery broadcasts.</summary>
@@ -555,6 +572,9 @@ internal sealed class HubConfig
     public readonly string TerminalId;
     public readonly long Epoch;
     public readonly byte[] Secret;
+    /// <summary>The previous generation (`prev: { epoch, secret }` of the settings record), still accepted; null when none.</summary>
+    public long? PrevEpoch;
+    public byte[] PrevSecret;
     public string App = "kasa";
     /// <summary>Discovery answers only queries carrying this branch's tag; null turns discovery off.</summary>
     public string BranchId = null;
@@ -574,6 +594,7 @@ internal sealed class HubConfig
     /// <summary>Negative: no discovery responder.</summary>
     public int DiscoveryPort = HubProtocol.DiscoveryPort;
     public int MaxConnections = HubProtocol.MaxConnections;
+    public int MaxUnverifiedPerAddress = HubProtocol.MaxUnverifiedPerAddress;
     public int MaxBody = HubProtocol.MaxBody;
     public int MaxHead = HubProtocol.MaxHead;
     public long ClockWindowMs = HubProtocol.ClockWindowMs;
@@ -589,7 +610,33 @@ internal sealed class HubServer : IDisposable
     {
         public readonly long Epoch;
         public readonly byte[] Secret;
-        public Keys(long epoch, byte[] secret) { Epoch = epoch; Secret = secret; }
+        /// <summary>Previous generation, still accepted (PrevSecret null when none).</summary>
+        public readonly long PrevEpoch;
+        public readonly byte[] PrevSecret;
+
+        public Keys(long epoch, byte[] secret, long? prevEpoch, byte[] prevSecret)
+        {
+            Epoch = epoch;
+            Secret = (byte[])secret.Clone();
+            if (prevEpoch != null && prevSecret != null && prevEpoch.Value != epoch) {
+                if (prevSecret.Length < 16) throw new ArgumentException("Önceki şube sırrı geçersiz.");
+                PrevEpoch = prevEpoch.Value;
+                PrevSecret = (byte[])prevSecret.Clone();
+            }
+        }
+
+        /// <summary>Secret of the given generation, or null when it is neither the current nor the previous one.</summary>
+        public byte[] For(long epoch)
+        {
+            if (epoch == Epoch) return Secret;
+            return PrevSecret != null && epoch == PrevEpoch ? PrevSecret : null;
+        }
+
+        public void Clear()
+        {
+            Array.Clear(Secret, 0, Secret.Length);
+            if (PrevSecret != null) Array.Clear(PrevSecret, 0, PrevSecret.Length);
+        }
     }
 
     private sealed class Request
@@ -597,6 +644,8 @@ internal sealed class HubServer : IDisposable
         public string Method, Target, Path, Query;
         public HttpHead Head;
         public byte[] Body;
+        /// <summary>Called once the request's signature is checked: it no longer counts against its address.</summary>
+        public Action Verified;
     }
 
     private sealed class Reply
@@ -618,6 +667,8 @@ internal sealed class HubServer : IDisposable
     private readonly Queue<KeyValuePair<string, long>> nonceOrder = new Queue<KeyValuePair<string, long>>();
     private readonly Dictionary<string, Task<HubPageReply>> inflight = new Dictionary<string, Task<HubPageReply>>();
     private readonly Dictionary<string, int> counts = new Dictionary<string, int>();
+    /// <summary>Connections per remote address whose request is not authenticated yet (under gate).</summary>
+    private readonly Dictionary<string, int> unverified = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly object stateLock = new object();
     private HubStateRecord state;
     private TaskCompletionSource<bool> changed = Signal();
@@ -630,6 +681,8 @@ internal sealed class HubServer : IDisposable
 
     /// <summary>How long a connection may take to send its request, and to take the answer.</summary>
     public int ReadTimeoutMs = HubProtocol.ReadTimeoutMs;
+    /// <summary>How long a connection may take to send its request head (never more than ReadTimeoutMs).</summary>
+    public int HeadTimeoutMs = HubProtocol.HeadTimeoutMs;
     public int PageTimeoutMs = HubProtocol.PageTimeoutMs;
     public int LongPollMs = HubProtocol.LongPollMs;
 
@@ -642,7 +695,7 @@ internal sealed class HubServer : IDisposable
         this.page = page;
         this.log = log ?? (_ => { });
         terminals = config.Terminals == null ? null : new HashSet<string>(config.Terminals, StringComparer.Ordinal);
-        keys = new Keys(config.Epoch, (byte[])config.Secret.Clone());
+        keys = new Keys(config.Epoch, config.Secret, config.PrevEpoch, config.PrevSecret);
     }
 
     /// <summary>Bound TCP port (useful with port 0).</summary>
@@ -675,6 +728,8 @@ internal sealed class HubServer : IDisposable
         }
         var tcp = new TcpListener(config.Address, config.Port);
         try {
+            // IPv6Any listens for IPv4 as well (one port, both families).
+            if (config.Address.Equals(IPAddress.IPv6Any)) tcp.Server.DualMode = true;
             tcp.Start(config.MaxConnections);
         } catch (SocketException e) {
             try { tcp.Stop(); } catch (Exception) { }
@@ -699,11 +754,14 @@ internal sealed class HubServer : IDisposable
         log("Ana kasa dinliyor: kapı " + Port + ".");
     }
 
-    /// <summary>The cloud renewed the branch secret (new epoch). Older epochs are refused from now on.</summary>
-    public void Rekey(long epoch, byte[] secret)
+    /// <summary>
+    /// The cloud renewed the branch secret (new epoch). Requests of the given previous
+    /// generation are still accepted; any other epoch is refused from now on.
+    /// </summary>
+    public void Rekey(long epoch, byte[] secret, long? prevEpoch = null, byte[] prevSecret = null)
     {
         if (secret == null || secret.Length < 16) throw new ArgumentException("Şube sırrı geçersiz.");
-        keys = new Keys(epoch, (byte[])secret.Clone());
+        keys = new Keys(epoch, secret, prevEpoch, prevSecret);
     }
 
     /// <summary>
@@ -747,8 +805,9 @@ internal sealed class HubServer : IDisposable
         lock (stateLock) changed.TrySetResult(true);
         try { if (accepting != null) accepting.Wait(2000); } catch (AggregateException) { }
         var current = keys;
-        if (current != null) Array.Clear(current.Secret, 0, current.Secret.Length);
+        if (current != null) current.Clear();
         Array.Clear(config.Secret, 0, config.Secret.Length);
+        if (config.PrevSecret != null) Array.Clear(config.PrevSecret, 0, config.PrevSecret.Length);
     }
 
     private static void Close(TcpClient client)
@@ -771,33 +830,68 @@ internal sealed class HubServer : IDisposable
                 await Task.Delay(50).ConfigureAwait(false);
                 continue;
             }
-            bool admitted;
+            var from = RemoteKey(client);
+            string refused = null;
             lock (gate) {
-                admitted = !disposed && clients.Count < config.MaxConnections;
-                if (admitted) clients.Add(client);
+                int held;
+                unverified.TryGetValue(from, out held);
+                if (disposed || clients.Count >= config.MaxConnections) refused = "refused";
+                else if (held >= config.MaxUnverifiedPerAddress) refused = "refused-address";
+                else {
+                    clients.Add(client);
+                    unverified[from] = held + 1;
+                }
             }
-            if (!admitted) {
-                Bump("refused");
+            if (refused != null) {
+                // Slow or idle connections from one address cannot take the slots others need.
+                Bump(refused);
                 Close(client);
                 continue;
             }
-            _ = Task.Run(() => Serve(client));
+            _ = Task.Run(() => Serve(client, from));
         }
     }
 
-    private async Task Serve(TcpClient client)
+    /// <summary>Remote address as text; an IPv4 peer on a dual-mode socket counts as its IPv4 address.</summary>
+    private static string RemoteKey(TcpClient client)
     {
+        try {
+            var address = ((IPEndPoint)client.Client.RemoteEndPoint).Address;
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            return address.ToString();
+        } catch (Exception) {
+            return "?";
+        }
+    }
+
+    /// <summary>Takes one connection off its address's unauthenticated count (under gate).</summary>
+    private void Release(string from)
+    {
+        int held;
+        if (!unverified.TryGetValue(from, out held)) return;
+        if (held <= 1) unverified.Remove(from); else unverified[from] = held - 1;
+    }
+
+    private async Task Serve(TcpClient client, string from)
+    {
+        var counted = true;
+        Action verified = () => { lock (gate) { if (counted) { counted = false; Release(from); } } };
         try {
             client.NoDelay = true;
             var stream = client.GetStream();
             Request request = null;
             Reply reply = null;
             var timedOut = false;
+            var watch = Stopwatch.StartNew();
             using (var deadline = new CancellationTokenSource()) {
                 using (deadline.Token.Register(() => { timedOut = true; Close(client); })) {
-                    deadline.CancelAfter(ReadTimeoutMs);
+                    // The head has a short limit of its own: a head trickled in byte by byte is cut off.
+                    deadline.CancelAfter(Math.Min(HeadTimeoutMs, ReadTimeoutMs));
                     try {
-                        request = await Read(stream).ConfigureAwait(false);
+                        request = await Read(stream, () => {
+                            var left = ReadTimeoutMs - (int)watch.ElapsedMilliseconds;
+                            try { deadline.CancelAfter(Math.Max(1, left)); } catch (ObjectDisposedException) { }
+                        }).ConfigureAwait(false);
                     } catch (HubWireException e) {
                         reply = Error(e.Status, e.Code, e.Message, null);
                     } catch (Exception) when (timedOut) {
@@ -807,21 +901,28 @@ internal sealed class HubServer : IDisposable
                 }
             }
             if (request == null && reply == null) return;
-            if (reply == null) reply = await Handle(request).ConfigureAwait(false);
+            if (reply == null) {
+                request.Verified = verified;
+                reply = await Handle(request).ConfigureAwait(false);
+            }
             Bump(reply.Code ?? "ok");
             await Answer(client, stream, reply, request).ConfigureAwait(false);
         } catch (Exception e) {
             if (!stop.IsCancellationRequested) log("Ana kasa bağlantısı kapandı: " + e.GetType().Name + ".");
         } finally {
-            lock (gate) clients.Remove(client);
+            lock (gate) {
+                clients.Remove(client);
+                if (counted) { counted = false; Release(from); }
+            }
             Close(client);
         }
     }
 
-    private async Task<Request> Read(Stream stream)
+    private async Task<Request> Read(Stream stream, Action headDone)
     {
         var head = await HubWire.ReadHead(stream, config.MaxHead).ConfigureAwait(false);
         if (head == null) return null;
+        headDone();
         var parts = head.Start.Split(' ');
         if (parts.Length != 3 || (parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0"))
             throw new HubWireException(400, "HUB_BAD_REQUEST", "İstek satırı bozuk.");
@@ -905,16 +1006,25 @@ internal sealed class HubServer : IDisposable
         if (!HubCrypto.ValidId(device, 64)) return Unauthorized("device", "Bilinmeyen cihaz.");
         var current = keys;
         long epoch, time;
-        if (!long.TryParse(epochText, NumberStyles.None, CultureInfo.InvariantCulture, out epoch) || epoch != current.Epoch)
-            return Unauthorized("epoch", "Ana kasa anahtarı değişti.");
+        if (epochText.Length > 15 || !long.TryParse(epochText, NumberStyles.None, CultureInfo.InvariantCulture, out epoch))
+            return Unauthorized("epoch", "Anahtar dönemi bozuk.");
+        // The current generation and the one before it are accepted (§23.6). Any other is
+        // refused with the hub's epoch, unsigned: the hub has no key the asker could check.
+        // The number is no secret; a client acts on it only by trying its own previous key.
+        var secret = current.For(epoch);
+        if (secret == null) {
+            Bump("auth-epoch");
+            return Error(401, "HUB_EPOCH", "Ana kasa anahtar dönemi farklı.", null, new Dictionary<string, object> { { "epoch", current.Epoch } });
+        }
         if (terminals != null && !terminals.Contains(device)) return Unauthorized("device", "Bilinmeyen cihaz.");
         if (timeText.Length > 15 || !long.TryParse(timeText, NumberStyles.None, CultureInfo.InvariantCulture, out time) || !HubCrypto.ValidNonce(nonce))
             return Unauthorized("sig", "İmza bozuk.");
-        var key = HubCrypto.DeviceKey(current.Secret, device);
+        var key = HubCrypto.DeviceKey(secret, device);
         var expected = HubCrypto.Hmac(key, HubCrypto.RequestText(request.Method, request.Target, time, nonce, request.Body));
         if (!HubCrypto.Same(HubCrypto.FromBase64Url(sigText), expected)) return Unauthorized("sig", "İmza tutmuyor.");
+        if (request.Verified != null) request.Verified();
 
-        // From here every answer is signed with the device's key.
+        // From here every answer is signed with the device's key of the generation it used.
         var now = config.Clock();
         if (Math.Abs(now - time) > config.ClockWindowMs)
             return Error(401, "HUB_CLOCK", "Saat farkı çok büyük.", key, new Dictionary<string, object> { { "now", now } });
@@ -980,19 +1090,10 @@ internal sealed class HubServer : IDisposable
             if (!HubCrypto.ValidId(call.RequestId, 128) || !HubCrypto.ValidId(call.OpId, 128) || origin == null ||
                 ticketId == null || kind == null || membershipId == null)
                 return Error(400, "HUB_BAD_REQUEST", "Komut alanları eksik.", key);
-            // A device may only relay its own operations, signed with its own key.
+            // A device may only relay its own operations. origin.sig is made with the device's
+            // opKey, which the hub does not have: it is not checked here and goes to the page
+            // (and from there to the cloud, which checks it) exactly as received.
             if (Json.Text(origin, "terminalId") != device) return Error(401, "HUB_AUTH", "İşlem başka cihaza ait.", key);
-            string expected;
-            try {
-                // The same check the cloud makes when the hub relays the operation (hub.sign.ts).
-                expected = HubCrypto.OriginSig(key, entry);
-            } catch (FormatException) {
-                return Error(400, "HUB_BAD_REQUEST", "Komut okunamadı.", key);
-            }
-            if (!HubCrypto.Same(HubCrypto.FromBase64Url(Json.Text(origin, "sig")), HubCrypto.FromBase64Url(expected))) {
-                Bump("auth-origin");
-                return Error(401, "HUB_AUTH", "İşlem imzası tutmuyor.", key);
-            }
         } else {
             var named = Json.Get(body, "terminalId");
             if (named != null && !device.Equals(named)) return Error(401, "HUB_AUTH", "İstek başka cihaza ait.", key);
@@ -1111,7 +1212,7 @@ internal sealed class HubServer : IDisposable
         }
     }
 
-    /// <summary>{ q: "ik-hub", b: branch tag, n: nonce, d: terminal } → signed { addr, port, epoch, terminalId, sig }.</summary>
+    /// <summary>{ q: "ik-hub", b: branch tag, n: nonce, d: terminal, e?: its epoch } → signed { addr, port, epoch, terminalId, sig }.</summary>
     private byte[] DiscoveryReply(byte[] packet, IPEndPoint from, string tag)
     {
         if (packet.Length > 512) return null;
@@ -1128,10 +1229,19 @@ internal sealed class HubServer : IDisposable
             address = ((IPEndPoint)probe.LocalEndPoint).Address.ToString();
         }
         var current = keys;
-        var sig = HubCrypto.Hmac(HubCrypto.DeviceKey(current.Secret, device), HubCrypto.DiscoveryText(nonce, address, Port, current.Epoch, config.TerminalId));
+        // A till still on the previous generation ("e") gets an answer it can check, naming
+        // that generation; everyone else gets the current one.
+        var asked = Json.Number(query, "e");
+        var epoch = current.Epoch;
+        var secret = current.Secret;
+        if (asked != null && current.PrevSecret != null && asked.Value == current.PrevEpoch) {
+            epoch = current.PrevEpoch;
+            secret = current.PrevSecret;
+        }
+        var sig = HubCrypto.Hmac(HubCrypto.DeviceKey(secret, device), HubCrypto.DiscoveryText(nonce, address, Port, epoch, config.TerminalId));
         var body = new Dictionary<string, object> {
             { "v", HubProtocol.Version }, { "terminalId", config.TerminalId }, { "addr", address }, { "port", Port },
-            { "epoch", current.Epoch }, { "sig", HubCrypto.Base64Url(sig) },
+            { "epoch", epoch }, { "sig", HubCrypto.Base64Url(sig) },
         };
         return HubCrypto.Utf8.GetBytes(Json.Write(body));
     }
@@ -1142,8 +1252,13 @@ internal sealed class HubResponse
 {
     /// <summary>HTTP status; 0 when nothing was received.</summary>
     public int Status;
-    /// <summary>Error code of a verified answer, or HUB_UNREACHABLE / HUB_TIMEOUT / HUB_UNVERIFIED / HUB_CANCELLED.</summary>
+    /// <summary>
+    /// Error code of a verified answer, or HUB_UNREACHABLE / HUB_TIMEOUT / HUB_UNVERIFIED / HUB_CANCELLED,
+    /// or HUB_EPOCH (unverified) when the hub holds neither of this till's key generations.
+    /// </summary>
     public string Code;
+    /// <summary>With HUB_EPOCH: the generation the hub said it holds (unsigned hint).</summary>
+    public long? HubEpoch;
     public string Body;
     public object Data;
     public bool Verified;
@@ -1163,13 +1278,25 @@ internal sealed class HubFound
 /// <summary>A till talking to the branch hub: signs requests, checks signed answers, retries commands with the same opId.</summary>
 internal sealed class HubClient
 {
+    /// <summary>One key generation: the epoch and this device's key of it.</summary>
+    private sealed class Generation
+    {
+        public readonly long Epoch;
+        public readonly byte[] Key;
+        public Generation(long epoch, byte[] key) { Epoch = epoch; Key = (byte[])key.Clone(); }
+    }
+
     private readonly string host;
     private readonly int port;
     private readonly string terminalId;
-    private readonly long epoch;
-    private readonly byte[] key;
+    private readonly Generation main;
+    private readonly Generation prev;
+    private volatile Generation active;
     private readonly string app;
+    private readonly SemaphoreSlim parallel = new SemaphoreSlim(HubProtocol.ClientParallel, HubProtocol.ClientParallel);
+    private byte[] opKey;
     private long offset;
+    private long hubEpoch = -1;
 
     public int TimeoutMs = HubProtocol.CommandTimeoutMs;
     public int LongPollMs = HubProtocol.LongPollMs;
@@ -1178,7 +1305,9 @@ internal sealed class HubClient
     public int MaxResponse = 8 * 1024 * 1024;
     public Func<long> Clock = HubCrypto.UnixMs;
 
-    public HubClient(string host, int port, string terminalId, long epoch, byte[] deviceKey, string app)
+    /// <param name="epoch">This till's current key generation; <paramref name="deviceKey"/> is its device key.</param>
+    /// <param name="prevEpoch">The previous generation (`prev` of the settings record), used only when the hub still holds it.</param>
+    public HubClient(string host, int port, string terminalId, long epoch, byte[] deviceKey, string app, long? prevEpoch = null, byte[] prevDeviceKey = null)
     {
         if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535) throw new ArgumentException("Ana kasa adresi geçersiz.");
         if (!HubCrypto.ValidId(terminalId, 64)) throw new ArgumentException("Terminal kimliği geçersiz.");
@@ -1186,13 +1315,53 @@ internal sealed class HubClient
         this.host = host;
         this.port = port;
         this.terminalId = terminalId;
-        this.epoch = epoch;
-        key = (byte[])deviceKey.Clone();
+        main = new Generation(epoch, deviceKey);
+        if (prevEpoch != null && prevDeviceKey != null && prevEpoch.Value != epoch) {
+            if (prevDeviceKey.Length < 16) throw new ArgumentException("Önceki cihaz anahtarı geçersiz.");
+            prev = new Generation(prevEpoch.Value, prevDeviceKey);
+        }
+        active = main;
         this.app = app ?? "kasa";
     }
 
+    /// <summary>
+    /// This device's operation key (origin.sig). Not known to the hub. Memory only;
+    /// <see cref="Forget"/> clears it with the device keys.
+    /// </summary>
+    public byte[] OpKey
+    {
+        set { opKey = value == null ? null : (byte[])value.Clone(); }
+    }
+
+    /// <summary>This till's current generation: origin.epoch of the operations it signs.</summary>
+    public long Epoch { get { return main.Epoch; } }
+    /// <summary>The generation requests are signed with now (the previous one while the hub has not renewed).</summary>
+    public long ActiveEpoch { get { return active.Epoch; } }
+    /// <summary>The generation the hub last named in a HUB_EPOCH refusal, or null.</summary>
+    public long? HubEpoch { get { var e = Interlocked.Read(ref hubEpoch); return e < 0 ? (long?)null : e; } }
+
     /// <summary>Hub clock minus this clock, learnt from every verified answer.</summary>
     public long ClockOffsetMs { get { return Interlocked.Read(ref offset); } }
+
+    /// <summary>Clears every key this client holds (role ended, till closing).</summary>
+    public void Forget()
+    {
+        Array.Clear(main.Key, 0, main.Key.Length);
+        if (prev != null) Array.Clear(prev.Key, 0, prev.Key.Length);
+        var op = opKey;
+        if (op != null) Array.Clear(op, 0, op.Length);
+    }
+
+    /// <summary>The hub named another generation: use it if it is one of ours. True when the next attempt may pass.</summary>
+    private bool Follow(long? epoch)
+    {
+        if (epoch == null) return false;
+        Interlocked.Exchange(ref hubEpoch, epoch.Value);
+        var now = active;
+        if (epoch.Value == main.Epoch && now != main) { active = main; return true; }
+        if (prev != null && epoch.Value == prev.Epoch && now != prev) { active = prev; return true; }
+        return false;
+    }
 
     public Task<HubResponse> Hello(CancellationToken stop)
     {
@@ -1208,19 +1377,23 @@ internal sealed class HubClient
     }
 
     /// <summary>
-    /// POST /v1/komut. Signs entry.origin, then sends the same body (same requestId
-    /// and opId) until the hub answers or <paramref name="giveUpMs"/> passes; waits
-    /// 1, 2, 4 … 15 s (RetryBaseMs, RetryMaxMs) between attempts.
+    /// POST /v1/komut. Signs entry.origin with the opKey (origin.epoch = this till's
+    /// current generation), then sends the same bytes (same requestId and opId) until
+    /// the hub answers or <paramref name="giveUpMs"/> passes; waits 1, 2, 4 … 15 s
+    /// (RetryBaseMs, RetryMaxMs) between attempts. A HUB_EPOCH refusal is not retried.
     /// </summary>
     public async Task<HubResponse> Command(string requestId, Dictionary<string, object> entry, int giveUpMs, CancellationToken stop)
     {
+        var op = opKey;
+        if (op == null || op.Length < 16) throw new InvalidOperationException("İşlem anahtarı yok.");
         var origin = Json.Object(Json.Get(entry, "origin"));
         if (origin == null) {
             origin = new Dictionary<string, object> { { "terminalId", terminalId }, { "deviceTime", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) } };
             entry["origin"] = origin;
         }
         origin["terminalId"] = terminalId;
-        origin["sig"] = HubCrypto.OriginSig(key, entry);
+        origin["epoch"] = main.Epoch;
+        origin["sig"] = HubCrypto.OriginSig(op, entry);
         var body = new Dictionary<string, object> { { "v", HubProtocol.Version }, { "app", app }, { "requestId", requestId }, { "entry", entry } };
         var bytes = HubCrypto.Utf8.GetBytes(Json.Write(body));
         var watch = Stopwatch.StartNew();
@@ -1228,7 +1401,7 @@ internal sealed class HubClient
         for (var attempt = 1; ; attempt++) {
             var reply = await Send("POST", "/v1/komut", bytes, TimeoutMs, stop).ConfigureAwait(false);
             reply.Attempts = attempt;
-            var again = !reply.Verified || reply.Status == 503 || reply.Code == "HUB_CLOCK";
+            var again = (!reply.Verified && reply.Code != "HUB_EPOCH") || reply.Status == 503 || reply.Code == "HUB_CLOCK";
             if (!again || stop.IsCancellationRequested || watch.ElapsedMilliseconds + wait > giveUpMs) return reply;
             try {
                 await Task.Delay(wait, stop).ConfigureAwait(false);
@@ -1251,22 +1424,43 @@ internal sealed class HubClient
 
     public async Task<HubResponse> Send(string method, string target, byte[] body, int timeoutMs, CancellationToken stop)
     {
-        var reply = await Once(method, target, body, timeoutMs, stop).ConfigureAwait(false);
-        if (reply.Verified && reply.Code == "HUB_CLOCK") {
-            // The answer carried the hub's time; the offset is corrected, try once more.
-            reply = await Once(method, target, body, timeoutMs, stop).ConfigureAwait(false);
+        // Long polls wait on the hub for a long time and are not counted; every other request
+        // shares a few slots, so this till never holds more unauthenticated connections than
+        // the hub allows one address (HubProtocol.MaxUnverifiedPerAddress).
+        var counted = method != "GET";
+        if (counted) {
+            try {
+                await parallel.WaitAsync(stop).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+                return new HubResponse { Code = "HUB_CANCELLED" };
+            }
         }
-        return reply;
+        try {
+            var reply = await Once(method, target, body, timeoutMs, stop).ConfigureAwait(false);
+            if (reply.Code == "HUB_EPOCH" && Follow(reply.HubEpoch)) {
+                // The hub holds our other generation (it has not renewed yet, or we have not): sign with that one.
+                reply = await Once(method, target, body, timeoutMs, stop).ConfigureAwait(false);
+            }
+            if (reply.Verified && reply.Code == "HUB_CLOCK") {
+                // The answer carried the hub's time; the offset is corrected, try once more.
+                reply = await Once(method, target, body, timeoutMs, stop).ConfigureAwait(false);
+            }
+            return reply;
+        } finally {
+            if (counted) parallel.Release();
+        }
     }
 
     private async Task<HubResponse> Once(string method, string target, byte[] body, int timeoutMs, CancellationToken stop)
     {
         var nonce = HubCrypto.NewNonce();
         var time = Clock() + ClockOffsetMs;
+        var generation = active;
+        var key = generation.Key;
         var sig = HubCrypto.Base64Url(HubCrypto.Hmac(key, HubCrypto.RequestText(method, target, time, nonce, body)));
         var head = method + " " + target + " HTTP/1.1\r\nHost: " + host + ":" + port.ToString(CultureInfo.InvariantCulture) +
             "\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " + body.Length.ToString(CultureInfo.InvariantCulture) +
-            "\r\nX-IK-Device: " + terminalId + "\r\nX-IK-Epoch: " + epoch.ToString(CultureInfo.InvariantCulture) +
+            "\r\nX-IK-Device: " + terminalId + "\r\nX-IK-Epoch: " + generation.Epoch.ToString(CultureInfo.InvariantCulture) +
             "\r\nX-IK-Time: " + time.ToString(CultureInfo.InvariantCulture) + "\r\nX-IK-Nonce: " + nonce + "\r\nX-IK-Sig: " + sig + "\r\n\r\n";
         var start = Encoding.ASCII.GetBytes(head);
         var bytes = new byte[start.Length + body.Length];
@@ -1305,7 +1499,21 @@ internal sealed class HubClient
                             Interlocked.Exchange(ref offset, hubTime - (sent + received) / 2);
                         }
                     }
-                    if (!reply.Verified) { reply.Code = "HUB_UNVERIFIED"; return reply; }
+                    if (!reply.Verified) {
+                        reply.Code = "HUB_UNVERIFIED";
+                        // The only unsigned answer acted on: "not your key generation", naming the hub's.
+                        // Trusting it can only make this till try its other key, which the hub must accept.
+                        if (status == 401 && reply.Body != null && reply.Body.Length <= 1024) {
+                            object refusal = null;
+                            try { refusal = Json.Parse(reply.Body); } catch (FormatException) { }
+                            var named = Json.Number(refusal, "epoch");
+                            if (Json.Text(refusal, "error") == "HUB_EPOCH" && named != null && named.Value >= 0 && named.Value <= 9e15 && Math.Floor(named.Value) == named.Value) {
+                                reply.Code = "HUB_EPOCH";
+                                reply.HubEpoch = (long)named.Value;
+                            }
+                        }
+                        return reply;
+                    }
                     try { reply.Data = reply.Body == null ? null : Json.Parse(reply.Body); } catch (FormatException) { reply.Data = null; }
                     reply.Code = Json.Text(reply.Data, "error");
                     return reply;
@@ -1333,10 +1541,22 @@ internal sealed class HubClient
     /// UDP discovery (§23.10): asks the given addresses and returns the first answer
     /// signed with this device's key, or null.
     /// </summary>
-    public static async Task<HubFound> Discover(string branchId, string terminalId, byte[] deviceKey, IList<IPEndPoint> targets, int timeoutMs, CancellationToken stop)
+    public static Task<HubFound> Discover(string branchId, string terminalId, byte[] deviceKey, IList<IPEndPoint> targets, int timeoutMs, CancellationToken stop)
+    {
+        return Discover(branchId, terminalId, null, deviceKey, null, null, targets, timeoutMs, stop);
+    }
+
+    /// <summary>
+    /// Discovery with this till's generations: the query names <paramref name="epoch"/>, and an
+    /// answer is checked with the key of the generation it names (current or previous).
+    /// </summary>
+    public static async Task<HubFound> Discover(string branchId, string terminalId, long? epoch, byte[] deviceKey, long? prevEpoch, byte[] prevKey,
+        IList<IPEndPoint> targets, int timeoutMs, CancellationToken stop)
     {
         var nonce = HubCrypto.NewNonce();
         var query = new Dictionary<string, object> { { "q", "ik-hub" }, { "b", HubCrypto.BranchTag(branchId) }, { "n", nonce }, { "d", terminalId } };
+        if (epoch != null) query["e"] = epoch.Value;
+        Func<long, byte[]> keyFor = e => epoch == null || e == epoch.Value ? deviceKey : prevKey != null && prevEpoch != null && e == prevEpoch.Value ? prevKey : null;
         var packet = HubCrypto.Utf8.GetBytes(Json.Write(query));
         using (var socket = new UdpClient(new IPEndPoint(IPAddress.Any, 0))) {
             socket.EnableBroadcast = true;
@@ -1354,13 +1574,13 @@ internal sealed class HubClient
                     return null;
                 }
                 if (receive.Status != TaskStatus.RanToCompletion) continue;
-                var found = Verify(receive.Result, nonce, deviceKey);
+                var found = Verify(receive.Result, nonce, keyFor);
                 if (found != null) return found;
             }
         }
     }
 
-    private static HubFound Verify(UdpReceiveResult got, string nonce, byte[] deviceKey)
+    private static HubFound Verify(UdpReceiveResult got, string nonce, Func<long, byte[]> keyFor)
     {
         try {
             if (got.Buffer.Length > 1024) return null;
@@ -1373,6 +1593,8 @@ internal sealed class HubClient
             if (address != got.RemoteEndPoint.Address.ToString()) return null;
             var found = new HubFound { Address = address, Port = (int)portValue.Value, Epoch = (long)epochValue.Value, TerminalId = hub };
             if (found.Port != portValue.Value || found.Port <= 0 || found.Port > 65535 || found.Epoch != epochValue.Value) return null;
+            var deviceKey = keyFor(found.Epoch);
+            if (deviceKey == null) return null;
             var expected = HubCrypto.Hmac(deviceKey, HubCrypto.DiscoveryText(nonce, address, found.Port, found.Epoch, hub));
             return HubCrypto.Same(HubCrypto.FromBase64Url(Json.Text(o, "sig")), expected) ? found : null;
         } catch (Exception) {
