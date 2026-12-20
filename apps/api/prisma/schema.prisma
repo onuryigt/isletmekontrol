@@ -9697,6 +9697,53 @@ model PosFiscalDocument {
   @@map("pos_fiscal_documents")
 }
 
+/// Hugin Cloud Link cihaz anahtarı. Düz metin saklanmaz (docs/pos-yazarkasa.md).
+model PosFiscalCloudKey {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  deviceId String @map("device_id") @db.Uuid
+  keyHash String @unique @map("key_hash")
+  prefix String
+  createdByMembershipId String? @map("created_by_membership_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt DateTime? @map("revoked_at")
+  @@unique([accountId, id])
+  @@index([accountId, deviceId])
+  @@map("pos_fiscal_cloud_keys")
+}
+
+/// Cihazın çektiği satış emri. PENDING → FETCHED → DONE | FAILED; süre dolarsa EXPIRED (alınmadı) ya da UNKNOWN (alındı, yanıt yok).
+model PosFiscalOrder {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  deviceId String @map("device_id") @db.Uuid
+  ticketId String @map("ticket_id") @db.Uuid
+  number String
+  status String @default("PENDING")
+  amount Int
+  ticketVersion Int @map("ticket_version")
+  payload Json
+  /// Adisyondan çıkan mali satırlar ve ödemeler: {lines, payments}.
+  source Json
+  result Json?
+  error String?
+  receiptNo String? @map("receipt_no")
+  zNo String? @map("z_no")
+  expiresAt DateTime @map("expires_at")
+  fetchedAt DateTime? @map("fetched_at")
+  resultAt DateTime? @map("result_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@unique([accountId, id])
+  @@unique([accountId, number])
+  @@index([accountId, deviceId, status])
+  @@index([ticketId])
+  @@map("pos_fiscal_orders")
+}
+
 // POS-8. Şubenin ortak kasası, kasiyer devirleri hareketlerde tutulur.
 model PosDrawer {
   id           String @id @default(uuid()) @db.Uuid

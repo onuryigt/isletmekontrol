@@ -86,6 +86,11 @@ import { MemoryOutgoing } from './edocument/drivers';
 import { FiscalOrders, FiscalPrintQueue } from './edocument/fiscal-links';
 import { PosPrintQueueService } from './printing/print-queue.service';
 (POS_PROVIDERS as unknown[]).push({ provide: OrdersService, useClass: FiscalOrders }, { provide: PosPrintQueueService, useClass: FiscalPrintQueue });
+// Hugin Cloud Link: yazar kasa sunucuya bağlanıp satış emri çeker (docs/pos-yazarkasa.md).
+import { HuginCloud } from './edocument/hugin-cloud';
+import { HuginCloudController } from './edocument/hugin-cloud.controller';
+(POS_CONTROLLERS as unknown[]).push(HuginCloudController);
+(POS_PROVIDERS as unknown[]).push(HuginCloud);
 
 // POS-8 kasa vardiyası, X ve gün sonu
 import { APP_INTERCEPTOR } from '@nestjs/core';
