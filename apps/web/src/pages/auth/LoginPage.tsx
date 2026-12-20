@@ -21,7 +21,8 @@ export function LoginPage() {
     setError(null);
     try {
       const res = await login(email.trim(), password);
-      navigate(location.state?.from === '/yonetim' ? '/yonetim' : res.accounts.length === 1 ? '/' : '/hesaplar', { replace: true });
+      // Hesabı olmayan kişi ana sayfaya gider: işletmesiz platform yöneticisi oradan /yonetim'e, diğerleri hesap seçmeye.
+      navigate(location.state?.from === '/yonetim' ? '/yonetim' : res.accounts.length <= 1 ? '/' : '/hesaplar', { replace: true });
     } catch (err) {
       setError(err);
       setBusy(false);

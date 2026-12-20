@@ -18,6 +18,7 @@ import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
+import { PlatformOnlyCheck } from './pages/platform/PlatformOnlyCheck';
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
 import { SignupPage } from './pages/auth/SignupPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
@@ -212,7 +213,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
 function RequireAccount({ children, manager }: { children: ReactNode; manager?: boolean }) {
   const { accountId, selectAccount } = useSession();
   const access = useAccess();
-  if (!accountId) return <Navigate to="/hesaplar" replace />;
+  // Hesabı olmayan işletmesiz platform yöneticisi müşteri panelinde bilgi ekranı görür.
+  if (!accountId) return <PlatformOnlyCheck><Navigate to="/hesaplar" replace /></PlatformOnlyCheck>;
   if (access.isPending) return <Loading />;
   if (access.isError) {
     return (
@@ -244,7 +246,8 @@ function Root() {
 function Home() {
   const { accountId } = useSession();
   const access = useAccess();
-  if (!accountId) return <Navigate to="/hesaplar" replace />;
+  // İşletmesiz platform yöneticisi doğrudan yönetim paneline gider.
+  if (!accountId) return <PlatformOnlyCheck redirect><Navigate to="/hesaplar" replace /></PlatformOnlyCheck>;
   if (access.isPending) return <Loading />;
   if (access.isError) return <Navigate to="/hesaplar" replace />;
   return <Navigate to={homePath(access.data)} replace />;
@@ -337,7 +340,7 @@ export function AppRoutes() {
         <Route path="/eposta-degistir" element={<EmailChangeConfirmPage />} />
         <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
         <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
-        <Route path="/hesaplar" element={<RequireAuth><AccountPickerPage /></RequireAuth>} />
+        <Route path="/hesaplar" element={<RequireAuth><PlatformOnlyCheck><AccountPickerPage /></PlatformOnlyCheck></RequireAuth>} />
         <Route
           path="/panel"
           element={
