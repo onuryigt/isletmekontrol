@@ -186,4 +186,25 @@ describe('işletmesiz platform yöneticisi', () => {
     expect((await owner.query('SELECT count(*)::int AS n FROM users')).rows[0].n).toBe(before);
     expect((await owner.query('SELECT count(*)::int AS n FROM users u WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id) AND u.email = $1', [base.email])).rows[0].n).toBe(0);
   });
+
+  it('personel adresi ayarlıysa "parolanı belirle" bağlantısı oradan; değilse müşteri adresinden', async () => {
+    const saved = { staff: process.env.STAFF_SITE_ADDRESS, app: process.env.APP_URL };
+    try {
+      process.env.APP_URL = 'https://app.ornek.test/';
+      delete process.env.STAFF_SITE_ADDRESS;
+      const before = (await cli.run(testEnv().ownerUrl, cli.parseArgs(['parola-baglantisi', email]), () => undefined)).link!;
+      expect(before).toMatch(/^https:\/\/app\.ornek\.test\/sifre-yenile#[0-9a-f-]{36}\./);
+
+      process.env.STAFF_SITE_ADDRESS = 'crm.ornek.test';
+      const staff = (await cli.run(testEnv().ownerUrl, cli.parseArgs(['parola-baglantisi', email]), () => undefined)).link!;
+      expect(staff).toMatch(/^https:\/\/crm\.ornek\.test\/sifre-yenile#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
+      // Yeni bağlantı öncekini geçersiz kılar (adres değişse de tek geçerli bağlantı).
+      await request(server()).post('/auth/password/reset').send({ token: tokenOf(before), password: 'baska-parola-123' }).expect(400);
+    } finally {
+      if (saved.staff === undefined) delete process.env.STAFF_SITE_ADDRESS;
+      else process.env.STAFF_SITE_ADDRESS = saved.staff;
+      if (saved.app === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = saved.app;
+    }
+  });
 });

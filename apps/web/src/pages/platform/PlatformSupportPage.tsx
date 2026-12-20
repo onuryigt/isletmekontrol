@@ -9,6 +9,7 @@ import { Alert, Box, Button, Card, Chip, Grid, Link, MenuItem, Stack, TableCell,
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { adminPath } from '../../lib/staffSite';
 
 import type { PlatformSupportList, SupportTicketDetail } from '../../api/phase54';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -103,7 +104,7 @@ export function PlatformSupportPage() {
                 <TableRow key={t.id} hover>
                   <TableCell>#{t.number}</TableCell>
                   <TableCell>
-                    <Link component={RouterLink} to={`/yonetim/destek/${t.id}`} state={{ inbox: params.toString(), supportQuery: q }}>
+                    <Link component={RouterLink} to={`${adminPath()}/destek/${t.id}`} state={{ inbox: params.toString(), supportQuery: q }}>
                       {t.subject}
                     </Link>
                     {t.category === 'URGENT' && <Chip size="small" color="error" variant="outlined" label="Acil" sx={{ ml: 1 }} />}
@@ -185,7 +186,7 @@ function Ticket({ id }: { id: string }) {
 
   return (
     <>
-      <Button component={RouterLink} to={{ pathname: '/yonetim/destek', search: inbox }} state={{ supportQuery }} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1, ml: -0.5 }}>
+      <Button component={RouterLink} to={{ pathname: adminPath('/destek'), search: inbox }} state={{ supportQuery }} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1, ml: -0.5 }}>
         Destek talepleri
       </Button>
       <ErrorAlert error={ticket.error} onRetry={() => void ticket.refetch()} />
@@ -235,7 +236,7 @@ function Ticket({ id }: { id: string }) {
                   {t.account && (
                     <Typography variant="body2">
                       Hesap:{' '}
-                      <Link component={RouterLink} to={`/yonetim/hesaplar/${t.account.id}`} state={{ fromTicket: id, inbox, supportQuery }}>
+                      <Link component={RouterLink} to={`${adminPath()}/hesaplar/${t.account.id}`} state={{ fromTicket: id, inbox, supportQuery }}>
                         {t.account.name}
                       </Link>
                     </Typography>

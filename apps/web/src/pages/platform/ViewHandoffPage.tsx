@@ -7,6 +7,7 @@
 import { Alert, Box, Button } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
+import { adminPath } from '../../lib/staffSite';
 
 import { Loading } from '../../components/common';
 import { VIEW_KEY } from '../../lib/session';
@@ -49,7 +50,7 @@ export function ViewHandoffPage() {
       <Alert severity="warning" sx={{ mb: 2 }}>
         Bu görüntüleme bağlantısı kullanılmış ya da süresi dolmuş. Yönetici panelinden yeniden açın.
       </Alert>
-      <Button component={RouterLink} to="/yonetim" variant="contained">
+      <Button component={RouterLink} to={adminPath()} variant="contained">
         Yönetici paneli
       </Button>
     </Box>

@@ -5,6 +5,7 @@ import {
 } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation, useSearchParams } from 'react-router-dom';
+import { adminPath } from '../../lib/staffSite';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { dayKey, fmtDate } from '../../lib/format';
@@ -126,7 +127,7 @@ export function PlatformAccountsPage() {
                 </Typography>
                 {list.data.items.map((a) => {
                   const state = stateLabel(a.effective);
-                  const target = '/yonetim/hesaplar/' + a.id;
+                  const target = adminPath('/hesaplar/') + a.id;
                   const back = { list: location.search, accountQuery: q };
                   const full = billing && !!a.branch_limit && a.branch_count >= a.branch_limit && a.subscription_status !== 'CANCELED';
                   return (

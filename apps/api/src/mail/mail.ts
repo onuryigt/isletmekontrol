@@ -126,6 +126,22 @@ export function appUrl(env: NodeJS.ProcessEnv = process.env) {
   return (env.APP_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
 }
 
+/**
+ * Personel adresi (platform ekibinin yönetim paneli, `STAFF_SITE_ADDRESS`,
+ * ör. crm.alanadi.com). Boşsa null: platform ekibi de müşteri adresini
+ * (`APP_URL`) kullanır. Şema yazılmamışsa https varsayılır.
+ */
+export function staffAppUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  const raw = (env.STAFF_SITE_ADDRESS ?? '').trim().replace(/\/+$/, '');
+  if (!raw) return null;
+  return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+}
+
+/** Platform ekibine giden bağlantıların kökü: personel adresi, yoksa müşteri adresi. */
+export function platformStaffUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return staffAppUrl(env) ?? appUrl(env);
+}
+
 /** E-postalarda görünen ürün adı (ürün adı kesinleşince `APP_NAME` ile verilir). */
 export function appName(env?: NodeJS.ProcessEnv) {
   const value = operatingSettings()?.appName;
