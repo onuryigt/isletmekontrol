@@ -28,7 +28,12 @@ export const HUB_KEYS = {
   relayResults: 'ik.pos.relay.r',
   relayState: 'ik.pos.relay.state',
   relayLink: 'ik.pos.relay.link',
+  /** Kasanın kendi durumu (rol, kapı, hata kodu). */
+  shell: 'ik.pos.hub.shell',
 } as const;
+
+/** Kasa gelen isteği `ik.pos.hub.in`'e yazınca pencerede tetiklenen olay. */
+export const HUB_EVENT = 'ik-hub';
 
 /** Kabuğun yanıtı en çok bu kadar bekleyip `503 HUB_NOT_READY` döndüğü için daha eski yanıt tutulmaz. */
 export const HUB_OUT_TTL_MS = 30_000;
@@ -63,6 +68,8 @@ function write(store: Store, key: string, value: unknown): boolean {
 
 export interface HubInboxItem {
   requestId: string;
+  /** Kasanın doğruladığı gönderen cihaz (terminal kimliği). */
+  device?: string | null;
   /** `/v1/komut`, `/v1/kilit`, `/v1/merhaba`. */
   path: string;
   /** Ham gövde (C# imzayı doğrulamıştır; içerik burada ayrıca doğrulanır). */
@@ -104,6 +111,68 @@ export function writeHubReply(requestId: string, reply: { status: number; body: 
 /** Yayın kaydını yazar (C# uzun yoklamayı buradan besler). */
 export function writeHubState(rec: HubStateRecord, store: Store = localStorage): boolean {
   return write(store, HUB_KEYS.state, rec);
+}
+
+// ------------------------------------------------------------ ayar (sayfa → kabuk)
+
+/**
+ * `ik.pos.hub`: `GET /pos/hub` yanıtının kabuğa iletimi. Kabuk okuyunca SİLER;
+ * sayfa anahtarı (`secret` / `deviceKey`) başka yerde tutmaz. Biçim:
+ * `{ v: 1, terminalId: <bu terminal>, branchId?: <şube>, hub: <yanıtın hub alanı> | null, at: ms }`
+ * (kasa: `HubShell.cs` HubSettings.Parse; `at` yalnız sayfanın bayat kayıt temizliği içindir).
+ */
+export interface HubConfigRecord {
+  v: 1;
+  terminalId: string;
+  branchId?: string;
+  hub: unknown;
+  at: number;
+}
+
+export function writeHubConfig(terminalId: string, hub: unknown, now: number, store: Store = localStorage, branchId?: string): boolean {
+  const rec: HubConfigRecord = { v: 1, terminalId, ...(branchId ? { branchId } : {}), hub, at: now };
+  return write(store, HUB_KEYS.config, rec);
+}
+
+/** Kabuk bir süredir almadıysa (eski kabuk ya da kapandı) anahtar ortada kalmasın. */
+export function clearStaleHubConfig(now: number, maxAgeMs: number, store: Store = localStorage) {
+  const rec = read<HubConfigRecord | null>(store, HUB_KEYS.config, null, isMap);
+  if (!rec) return;
+  if (typeof rec.at !== 'number' || now - rec.at > maxAgeMs) {
+    try {
+      store.removeItem(HUB_KEYS.config);
+    } catch {
+      /* yok say */
+    }
+  }
+}
+
+/** Kasanın kendi durumu (`ik.pos.hub.shell`; kasa değişince yazar, `at` sayfa saati). */
+export interface ShellStatus {
+  v: 1;
+  role: 'none' | 'hub' | 'client';
+  listening: boolean;
+  port: number | null;
+  linked: boolean;
+  /** Ör. `HUB_PORT_BUSY`; sorun yoksa null. */
+  code: string | null;
+  message: string | null;
+  at?: number;
+}
+
+export function readShellStatus(store: Store = localStorage): ShellStatus | null {
+  const s = read<ShellStatus | null>(store, HUB_KEYS.shell, null, isMap);
+  return s && s.v === 1 ? s : null;
+}
+
+/**
+ * Kasa uygulaması yerel merkezi destekliyor mu: kalp atışı (`ik.pos.till`)
+ * taze ve kasa kendi durum kaydını (`ik.pos.hub.shell`) yazmış. Tarayıcıda,
+ * telefonda ve eski kasada false.
+ */
+export function shellSupportsHub(now: number, store: Store = localStorage, maxAgeMs = 8000): boolean {
+  const t = read<{ at?: unknown } | null>(store, 'ik.pos.till', null, isMap);
+  return !!t && typeof t.at === 'number' && now - t.at <= maxAgeMs && !!readShellStatus(store);
 }
 
 // ------------------------------------------------------------ istemci

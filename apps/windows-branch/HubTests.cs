@@ -202,7 +202,8 @@ static class HubTests
             "kVEzNIGj0DbbdUukjMW_h1L1GOUmWmtILePIjbIbJ5Q", "response signature");
         var cmd = Json.Parse("{\"type\":\"ADD_LINE\",\"productId\":\"p1\",\"quantity\":2,\"note\":null,\"name\":\"Çay\"}");
         Check(HubCrypto.Canonical(cmd) == "{\"name\":\"Çay\",\"note\":null,\"productId\":\"p1\",\"quantity\":2,\"type\":\"ADD_LINE\"}", "canonical JSON");
-        Check(HubCrypto.OriginSig(key2, Op(1), "t1", "COMMAND", "m1", cmd) == "hdbZa0HkzX676UkaTDuND9l4f0CSPp4xOalurQ3_h0U", "operation signature");
+        Check(HubCrypto.OriginSig(key2, Entry(Op(1))) == HubCrypto.SignOp(key2, HubCrypto.OpMessage(Op(1), "t1", "COMMAND", "m1", Json.Object(cmd))), "operation signature");
+        count += SignatureVectors.Run();
         Check(HubCrypto.BranchTag("sube-1") == "e930b0d1ee07d61f", "branch tag");
         var numbers = new[] { 1e21, 1.5e-7, 0.00012, 123.45, 100, -2.5, 1e-6, 0.1 + 0.2, 5e-324, 123456789012345680000.0, -0.0 };
         Check(string.Join(" ", numbers.Select(HubCrypto.JsNumber)) == "1e+21 1.5e-7 0.00012 123.45 100 -2.5 0.000001 0.30000000000000004 5e-324 123456789012345680000 0",
@@ -227,7 +228,7 @@ static class HubTests
             var delivered = page.Last;
             var deliveredOrigin = Json.Get(Json.Get(Json.Parse(delivered.Body), "entry"), "origin");
             Check(delivered.Path == "/v1/komut" && delivered.OpId == Op(1) && delivered.Device == "kasa-2" && delivered.RequestId == "r1" &&
-                Json.Text(deliveredOrigin, "sig") == HubCrypto.OriginSig(key2, Op(1), "t1", "COMMAND", "m1", cmd), "page gets the verified, signed entry");
+                Json.Text(deliveredOrigin, "sig") == HubCrypto.OriginSig(key2, Entry(Op(1))), "page gets the verified, signed entry");
             var again = Wait(kasa2.Command("r1", Entry(Op(1)), 10000, None));
             Check(again.Ok && Result(again) == "duplicate" && page.Calls(Op(1)) == 2, "same opId later: the page answers duplicate");
             var lease = Wait(kasa2.Post("/v1/kilit", new Dictionary<string, object> { { "action", "acquire" }, { "ticketId", "t1" }, { "terminalId", "kasa-2" }, { "staffName", "Ayşe" } }, None));
@@ -238,12 +239,12 @@ static class HubTests
             var spoof = Wait(kasa2.Post("/v1/kilit", new Dictionary<string, object> { { "action", "acquire" }, { "ticketId", "t1" }, { "terminalId", "kasa-3" }, { "staffName", "x" } }, None));
             Check(spoof.Verified && spoof.Status == 401 && spoof.Code == "HUB_AUTH", "lease for another till refused");
             var foreign = Entry(Op(2), "kasa-3");
-            Json.Object(foreign["origin"])["sig"] = HubCrypto.OriginSig(HubCrypto.DeviceKey(Secret, "kasa-3"), Op(2), "t1", "COMMAND", "m1", foreign["cmd"]);
+            Json.Object(foreign["origin"])["sig"] = HubCrypto.OriginSig(HubCrypto.DeviceKey(Secret, "kasa-3"), foreign);
             var foreignBody = Encoding.UTF8.GetBytes(Json.Write(new Dictionary<string, object> { { "v", 1 }, { "app", "t" }, { "requestId", "r2" }, { "entry", foreign } }));
             var relayed = Wait(kasa2.Send("POST", "/v1/komut", foreignBody, 5000, None));
             Check(relayed.Verified && relayed.Status == 401 && relayed.Code == "HUB_AUTH", "operation of another till refused");
             var altered = Entry(Op(3));
-            Json.Object(altered["origin"])["sig"] = HubCrypto.OriginSig(key2, Op(3), "t1", "COMMAND", "m1", altered["cmd"]);
+            Json.Object(altered["origin"])["sig"] = HubCrypto.OriginSig(key2, altered);
             Json.Object(altered["cmd"])["quantity"] = 3.0;
             var alteredBody = Encoding.UTF8.GetBytes(Json.Write(new Dictionary<string, object> { { "v", 1 }, { "app", "t" }, { "requestId", "r3" }, { "entry", altered } }));
             var changed = Wait(kasa2.Send("POST", "/v1/komut", alteredBody, 5000, None));
@@ -502,6 +503,498 @@ static class HubTests
         } finally {
             after.Dispose();
         }
+        count += ShellTests.Run();
+        return count;
+    }
+}
+
+// The operation signature must match the cloud's (apps/api/src/pos/hub.sign.ts) byte for byte.
+static class SignatureVectors
+{
+    private static int count;
+
+    static void Check(bool condition, string what)
+    {
+        if (!condition) throw new Exception("Signature check failed: " + what);
+        count++;
+    }
+
+    static Dictionary<string, object> O(string json) { return Json.Object(Json.Parse(json)); }
+
+    public static int Run()
+    {
+        count = 0;
+        // --- shared vector of apps/api/src/pos/hub.spec.ts (secret = bytes 0..31)
+        var secret = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
+        Check(HubCrypto.Base64Url(secret) == "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", "vector secret");
+        var key = HubCrypto.DeviceKey(secret, "11111111-1111-4111-8111-111111111111");
+        Check(HubCrypto.Base64Url(key) == "FMD-ZeL0zyqV2IKszvCWR4xf_LSEzCzwaWQ8detuSo0", "cloud vector: device key");
+        Check(HubCrypto.Same(key, HubCrypto.DeviceKey(secret, "11111111-1111-4111-8111-111111111111".ToUpperInvariant())), "device key: terminal id in lower case");
+        var body = O("{\"clientOpId\":\"22222222-2222-4222-8222-222222222222\",\"version\":3,\"offline\":true,\"type\":\"ADD_ITEM\"," +
+            "\"menuItemId\":\"55555555-5555-4555-8555-555555555555\",\"quantity\":2,\"note\":\"Acısız\",\"options\":[{\"b\":1,\"a\":\"x\"}]}");
+        var message = HubCrypto.OpMessage("22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "COMMAND",
+            "44444444-4444-4444-8444-444444444444", body);
+        Check(message == "22222222-2222-4222-8222-222222222222|33333333-3333-4333-8333-333333333333|COMMAND|44444444-4444-4444-8444-444444444444|" +
+            "e0201e6db717723fd2bc6d76e8b874d69b822b50f465656695ba07ba0a642021", "cloud vector: signed text");
+        Check(HubCrypto.SignOp(key, message) == "hOHwMc0hdlYc9va0xXvoxPp61DC0Hmmj9K1WAh_yXDQ", "cloud vector: signature");
+        // The same operation as a hub entry (cmd without the envelope fields the sync adds).
+        var entry = O("{\"opId\":\"22222222-2222-4222-8222-222222222222\",\"ticketId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"COMMAND\"," +
+            "\"cmd\":{\"type\":\"ADD_ITEM\",\"menuItemId\":\"55555555-5555-4555-8555-555555555555\",\"quantity\":2,\"note\":\"Acısız\",\"options\":[{\"b\":1,\"a\":\"x\"}]}," +
+            "\"membershipId\":\"44444444-4444-4444-8444-444444444444\",\"staffName\":\"Ayşe\",\"createdAt\":\"2026-12-20T10:00:00.000Z\"," +
+            "\"origin\":{\"terminalId\":\"11111111-1111-4111-8111-111111111111\",\"deviceTime\":\"2026-12-20T10:00:00.000Z\"}}");
+        Check(HubCrypto.OriginSig(key, entry) == "hOHwMc0hdlYc9va0xXvoxPp61DC0Hmmj9K1WAh_yXDQ", "cloud vector from a hub entry");
+        var moved = O(Json.Write(entry));
+        moved["opId"] = "22222222-2222-4222-8222-222222222222".ToUpperInvariant();
+        Json.Object(moved["cmd"])["version"] = 9.0;
+        Json.Object(moved["cmd"])["localPrinted"] = new List<object> { "DRAWER" };
+        Check(HubCrypto.OriginSig(key, moved) == "hOHwMc0hdlYc9va0xXvoxPp61DC0Hmmj9K1WAh_yXDQ", "envelope fields and id case do not change it");
+        Json.Object(moved["cmd"])["quantity"] = 3.0;
+        Check(HubCrypto.OriginSig(key, moved) != "hOHwMc0hdlYc9va0xXvoxPp61DC0Hmmj9K1WAh_yXDQ", "content changes it");
+
+        // --- further vectors computed with Node's crypto by the cloud's rules (not by this code)
+        var terminal = "AAAAAAAA-1111-4111-8111-111111111111";
+        var key2 = HubCrypto.DeviceKey(secret, terminal);
+        Check(HubCrypto.Base64Url(key2) == "RC3z_5m21B4Q6-7wZ4NyEj6Dd7i0YTxw8mBfDTH2Af4", "device key of an upper-case terminal id");
+        // OPEN: the cloud sees { id, tableId?, guestCount?, customerName? } (sync.ts openBody); names, area,
+        // an unset guest count and the till's temporary number stay out.
+        var open = O("{\"opId\":\"bbbbbbbb-2222-4222-8222-222222222222\",\"ticketId\":\"cccccccc-3333-4333-8333-333333333333\",\"kind\":\"OPEN\"," +
+            "\"open\":{\"id\":\"cccccccc-3333-4333-8333-333333333333\",\"tableId\":\"eeeeeeee-5555-4555-8555-555555555555\",\"tableName\":\"Masa 3\"," +
+            "\"areaName\":\"Bahçe\",\"guestCount\":0,\"customerName\":\"Ayşe Öz\",\"tempNumber\":3}," +
+            "\"membershipId\":\"dddddddd-4444-4444-8444-444444444444\",\"staffName\":\"Ayşe\",\"createdAt\":\"2026-12-20T10:00:00.000Z\"," +
+            "\"origin\":{\"terminalId\":\"" + terminal + "\",\"deviceTime\":\"2026-12-20T10:00:00.000Z\"}}");
+        Check(HubCrypto.EntryMessage(open) == "bbbbbbbb-2222-4222-8222-222222222222|cccccccc-3333-4333-8333-333333333333|OPEN|dddddddd-4444-4444-8444-444444444444|" +
+            "50f3f9fede5d9327ebb4dab9e3d5a3bb7e1650125237c48a2b78ba05558247bf", "OPEN signed text");
+        Check(HubCrypto.OriginSig(key2, open) == "BHae-qAxFi4X2gjSA-lKaXTOV8INCJRRbQkLuIZD_90", "OPEN signature");
+        var send = O("{\"opId\":\"BBBBBBBB-2222-4222-8222-000000000009\",\"ticketId\":\"cccccccc-3333-4333-8333-333333333333\",\"kind\":\"COMMAND\"," +
+            "\"cmd\":{\"type\":\"SEND\",\"lines\":[{\"lineId\":\"tmp-bbbbbbbb-2222-4222-8222-000000000001\",\"quantity\":1.5,\"price\":12.34}],\"note\":\"Kapı \\\"2\\\" \\\\ çabuk\"}," +
+            "\"membershipId\":\"dddddddd-4444-4444-8444-444444444444\",\"staffName\":\"Ayşe\",\"createdAt\":\"2026-12-20T10:00:00.000Z\"," +
+            "\"origin\":{\"terminalId\":\"" + terminal + "\",\"deviceTime\":\"2026-12-20T10:00:00.000Z\"}}");
+        Check(HubCrypto.EntryMessage(send) == "bbbbbbbb-2222-4222-8222-000000000009|cccccccc-3333-4333-8333-333333333333|COMMAND|dddddddd-4444-4444-8444-444444444444|" +
+            "c3d011962fb7be58386accd16b78adf8696f83cfd22fa767fc1ce63a45c63689", "SEND signed text");
+        Check(HubCrypto.OriginSig(key2, send) == "CW8B-3aAb6Xwuu0QP7trtIdlSbyjnoOsptyAEjHWyOE", "SEND signature");
+
+        // --- numbers as JSON.stringify writes them (Node output); "R" is not used (wrong on some .NET Framework values)
+        var numbers = "[0,-0,1,-1,2.5,-2.5,0.1,0.30000000000000004,1e21,1e-7,123456789.123,9007199254740993,1.7976931348623157e308,5e-324,12.34,100,1e20,1.23e-18,0.000001,4.35,1234.5678,-0.001]";
+        Check(HubCrypto.Canonical(Json.Parse(numbers)) ==
+            "[0,0,1,-1,2.5,-2.5,0.1,0.30000000000000004,1e+21,1e-7,123456789.123,9007199254740992,1.7976931348623157e+308,5e-324,12.34,100,100000000000000000000,1.23e-18,0.000001,4.35,1234.5678,-0.001]",
+            "numbers: " + HubCrypto.Canonical(Json.Parse(numbers)));
+        Check(Json.Number(42.0) == "42" && Json.Number(-7.0) == "-7" && Json.Number(1e15) == "1000000000000000" && Json.Number(123456789012.0) == "123456789012", "integers");
+        Check(Json.Number(0.1 + 0.7) == "0.7999999999999999" && Json.Number(1.005) == "1.005" && Json.Number(19.99) == "19.99" && Json.Number(-1234.56) == "-1234.56", "decimals");
+        Check(Json.Number(9007199254740991.0) == "9007199254740991" && Json.Number(1e300) == "1e+300" && Json.Number(2e-7) == "2e-7" && Json.Number(-5e-324) == "-5e-324" &&
+            Json.Number(123456789012345680000.0) == "123456789012345680000", "large and small numbers");
+        Check(Json.Number(double.NaN) == "null" && Json.Number(double.PositiveInfinity) == "null", "NaN written as null");
+        var thrown = false;
+        try { HubCrypto.Canonical(new Dictionary<string, object> { { "a", double.NaN } }); } catch (FormatException) { thrown = true; }
+        Check(thrown, "NaN in a signed body refused, as the cloud does");
+        var random = new Random(20261220);
+        var bytes = new byte[8];
+        var exact = true;
+        for (var i = 0; i < 20000 && exact; i++) {
+            random.NextBytes(bytes);
+            var value = BitConverter.ToDouble(bytes, 0);
+            if (double.IsNaN(value) || double.IsInfinity(value)) continue;
+            var text = Json.Number(value);
+            exact = double.Parse(text, System.Globalization.CultureInfo.InvariantCulture) == value && text.Length <= 25;
+        }
+        Check(exact, "20000 random doubles read back exactly");
+
+        // --- strings, keys and nesting (Node output)
+        var nested = "{\"z\":{\"b\":[1,{\"y\":\"İşçi \\\"ğüşöç\\\" \\\\ \\n\\t\\u0001\\u001f/\\u2028 😀\",\"x\":null}],\"a\":true},\"A\":[],\"é\":{},\"b\":false}";
+        Check(HubCrypto.Canonical(Json.Parse(nested)) ==
+            "{\"A\":[],\"b\":false,\"z\":{\"a\":true,\"b\":[1,{\"x\":null,\"y\":\"İşçi \\\"ğüşöç\\\" \\\\ \\n\\t\\u0001\\u001f/\u2028 😀\"}]},\"é\":{}}", "nested objects, arrays, Turkish and escaped text");
+        Check(HubCrypto.Canonical(O("{\"b\":[2,1,{\"z\":null}],\"a\":\"ş\\\"\"}")) == "{\"a\":\"ş\\\"\",\"b\":[2,1,{\"z\":null}]}", "cloud canonical example");
+        Check(HubCrypto.Canonical(new List<object> { "\ud800x", "\udc00" }) == "[\"\\ud800x\",\"\\udc00\"]", "lone surrogates escaped as JSON.stringify does");
+        return count;
+    }
+}
+
+// The window's hub channel without the window: an in-memory page storage stands in for
+// WebView2's localStorage and applies the same operations as HubShell.PageFunction.
+static class ShellTests
+{
+    private static int count;
+    private static readonly byte[] Secret = Enumerable.Range(101, 32).Select(i => (byte)i).ToArray();
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    static void Check(bool condition, string what)
+    {
+        if (!condition) throw new Exception("Shell check failed: " + what);
+        count++;
+    }
+
+    static void Until(Func<bool> done, string what)
+    {
+        for (var i = 0; i < 1500 && !done(); i++) Thread.Sleep(10);
+        Check(done(), what);
+    }
+
+    static T Wait<T>(Task<T> task)
+    {
+        if (!task.Wait(30000)) throw new Exception("Shell check timed out");
+        return task.Result;
+    }
+
+    /// <summary>localStorage of one page, with the semantics of HubShell.PageFunction.</summary>
+    sealed class MemoryPage : IShellPage
+    {
+        public readonly Dictionary<string, string> Store = new Dictionary<string, string>();
+        public volatile bool Gone;
+        public int Events;
+        public int Turns;
+        public Action Script;
+
+        public static double Now() { return HubCrypto.UnixMs(); }
+
+        public string Get(string key) { lock (Store) { string v; return Store.TryGetValue(key, out v) ? v : null; } }
+        public void Set(string key, string value) { lock (Store) Store[key] = value; }
+        public void Remove(string key) { lock (Store) Store.Remove(key); }
+        public bool Holds(string text) { lock (Store) return Store.Values.Any(v => v.Contains(text)); }
+
+        object Read(string key) { string v; if (!Store.TryGetValue(key, out v)) return null; try { return Json.Parse(v); } catch (Exception) { return null; } }
+
+        public Task<string> Turn(string ops, bool hub, bool client)
+        {
+            if (Gone) return Task.FromResult<string>(null);
+            lock (Store) {
+                Turns++;
+                foreach (var op in Json.Array(Json.Parse(ops))) {
+                    var x = Json.Array(op);
+                    var name = (string)x[0];
+                    var key = x.Count > 1 ? x[1] as string : null;
+                    if (name == "set") Store[key] = (string)x[2];
+                    else if (name == "del") Store.Remove(key);
+                    else if (name == "stamp") { var v = Json.Object(x[2]); v["at"] = Now(); Store[key] = Json.Write(v); }
+                    else if (name == "push") {
+                        var list = Json.Array(Read(key)) ?? new List<object>();
+                        list.Add(x[2]);
+                        var limit = (int)(double)x[3];
+                        if (list.Count > limit) list = list.Skip(list.Count - limit).ToList();
+                        Store[key] = Json.Write(list);
+                    } else if (name == "put") {
+                        var map = Json.Object(Read(key)) ?? new Dictionary<string, object>();
+                        var v = Json.Object(x[3]);
+                        v["at"] = Now();
+                        map[(string)x[2]] = v;
+                        Store[key] = Json.Write(map);
+                    } else if (name == "drop") {
+                        var map = Json.Object(Read(key));
+                        if (map != null && Json.Array(x[2]).Count(id => map.Remove((string)id)) > 0) Store[key] = Json.Write(map);
+                    } else if (name == "event") Events++;
+                    else throw new Exception("unknown op " + name);
+                }
+                var read = new Dictionary<string, object> { { "now", Now() } };
+                read["config"] = Take(HubShell.ConfigKey);
+                if (hub) { read["out"] = Get(HubShell.OutKey); read["state"] = Get(HubShell.StateKey); }
+                if (client) read["q"] = Take(HubShell.QueueKey);
+                return Task.FromResult(Json.Write(read));
+            }
+        }
+
+        string Take(string key) { string v; if (!Store.TryGetValue(key, out v)) return null; Store.Remove(key); return v; }
+    }
+
+    /// <summary>Stand-in for the sale page in the hub role (server.ts via channel.ts).</summary>
+    sealed class HubPageSim
+    {
+        public readonly MemoryPage Page;
+        public readonly List<Dictionary<string, object>> Entries = new List<Dictionary<string, object>>();
+        public readonly List<Dictionary<string, object>> Items = new List<Dictionary<string, object>>();
+        private readonly HashSet<string> applied = new HashSet<string>();
+        public volatile bool Silent;
+        public string Boot = "b1";
+        public long Version = 1;
+
+        public HubPageSim(MemoryPage page) { Page = page; page.Script = Step; }
+
+        public void WriteState()
+        {
+            Page.Set(HubShell.StateKey, "{\"v\":1,\"boot\":\"" + Boot + "\",\"version\":" + Version + ",\"base\":1,\"hub\":{\"terminalId\":\"hub-1\",\"cloud\":\"offline\",\"pending\":" +
+                Entries.Count + ",\"conflicts\":0},\"tickets\":[" + string.Join(",", Entries.Select((e, i) =>
+                    "{\"id\":\"t-" + Json.Text(e, "opId") + "\",\"tableId\":null,\"label\":\"Ç-" + (i + 1) + "\",\"ver\":" + (i + 2) + "}")) + "],\"removed\":[]}");
+        }
+
+        void Step()
+        {
+            if (Silent) return;
+            var raw = Page.Get(HubShell.InboxKey);
+            if (raw == null) return;
+            Page.Remove(HubShell.InboxKey);
+            foreach (var item in Json.Array(Json.Parse(raw))) {
+                var o = Json.Object(item);
+                lock (Items) Items.Add(o);
+                var path = Json.Text(o, "path");
+                var body = Json.Object(Json.Get(o, "body"));
+                string answer;
+                if (path == "/v1/komut") {
+                    var entry = Json.Object(Json.Get(body, "entry"));
+                    bool first;
+                    lock (Entries) { first = applied.Add(Json.Text(entry, "opId")); if (first) Entries.Add(entry); }
+                    if (first) { Version++; WriteState(); }
+                    answer = "{\"v\":1,\"app\":\"t\",\"opId\":\"" + Json.Text(entry, "opId") + "\",\"result\":\"" + (first ? "accepted" : "duplicate") +
+                        "\",\"boot\":\"" + Boot + "\",\"stateVersion\":" + Version + "}";
+                } else if (path == "/v1/merhaba") {
+                    answer = "{\"v\":1,\"app\":\"t\",\"terminalId\":\"hub-1\",\"name\":\"Ana kasa\",\"now\":0,\"minV\":1,\"maxV\":1,\"boot\":\"" + Boot + "\",\"stateVersion\":" + Version + "}";
+                } else {
+                    answer = "{\"v\":1,\"app\":\"t\",\"ok\":true,\"ticketId\":\"t1\",\"lease\":null}";
+                }
+                var outMap = Json.Object(Page.Get(HubShell.OutKey) == null ? null : Json.Parse(Page.Get(HubShell.OutKey))) ?? new Dictionary<string, object>();
+                outMap[Json.Text(o, "requestId")] = Json.Parse("{\"status\":200,\"body\":" + answer + ",\"at\":" + MemoryPage.Now() + "}");
+                Page.Set(HubShell.OutKey, Json.Write(outMap));
+            }
+        }
+    }
+
+    /// <summary>Runs turns as the window's one-second timer does (faster here), plus the page's own script.</summary>
+    sealed class Driver : IDisposable
+    {
+        private readonly CancellationTokenSource stop = new CancellationTokenSource();
+        private readonly Task loop;
+        public Driver(HubShell shell, MemoryPage page)
+        {
+            loop = Task.Run(async () => {
+                while (!stop.IsCancellationRequested) {
+                    await shell.Turn(page);
+                    var script = page.Script;
+                    if (script != null && !page.Gone) script();
+                    try { await Task.Delay(10, stop.Token); } catch (OperationCanceledException) { }
+                }
+            });
+        }
+        public void Dispose() { stop.Cancel(); try { loop.Wait(5000); } catch (AggregateException) { } }
+    }
+
+    static HubShell Shell(List<string> log)
+    {
+        return new HubShell(line => { lock (log) log.Add(line); }) {
+            HubPort = 0, ListenAddress = IPAddress.Loopback, DiscoveryPort = -1, App = "test",
+            AddressAllowed = a => a == "127.0.0.1" || Policy.HubAddress(a), RetryStartMs = 50, ClientRetryMaxMs = 200,
+            ServerPageTimeoutMs = 3000, ServerLongPollMs = 2000,
+        };
+    }
+
+    static string HubConfig(long epoch, byte[] secret, string branch = "sube-1")
+    {
+        return "{\"v\":1,\"terminalId\":\"hub-1\",\"branchId\":\"" + branch + "\",\"hub\":{\"role\":\"hub\",\"terminalId\":\"hub-1\",\"name\":\"Ana kasa\",\"epoch\":" + epoch +
+            ",\"addresses\":[],\"port\":47820,\"secret\":\"" + HubCrypto.Base64Url(secret) + "\"}}";
+    }
+
+    static string ClientConfig(string self, long epoch, byte[] secret, int port)
+    {
+        return "{\"v\":1,\"terminalId\":\"" + self + "\",\"hub\":{\"role\":\"client\",\"terminalId\":\"hub-1\",\"name\":\"Ana kasa\",\"epoch\":" + epoch +
+            ",\"addresses\":[\"127.0.0.1\",\"8.8.8.8\"],\"port\":" + port + ",\"deviceKey\":\"" + HubCrypto.Base64Url(HubCrypto.DeviceKey(secret, self)) + "\"}}";
+    }
+
+    static string Uuid(int n) { return "6f1c1d2e-0000-4000-8000-" + n.ToString("000000000000"); }
+
+    static Dictionary<string, object> SendEntry(string opId, string device)
+    {
+        return Json.Object(Json.Parse("{\"opId\":\"" + opId + "\",\"ticketId\":\"" + Uuid(900) + "\",\"kind\":\"COMMAND\"," +
+            "\"cmd\":{\"type\":\"SEND\",\"note\":\"Acısız, \\\"çabuk\\\"\",\"lines\":[{\"lineId\":\"tmp-" + Uuid(901) + "\",\"quantity\":1.5}]}," +
+            "\"membershipId\":\"" + Uuid(902) + "\",\"staffName\":\"Ayşe\",\"createdAt\":\"2026-12-20T10:00:00.000Z\"," +
+            "\"origin\":{\"terminalId\":\"" + device + "\",\"deviceTime\":\"2026-12-20T10:00:00.000Z\"}}"));
+    }
+
+    /// <summary>The client page's side of channel.ts localStorageRelay: queue a record, wait for its result.</summary>
+    static Dictionary<string, object> Relay(MemoryPage page, string opId, Dictionary<string, object> entry)
+    {
+        var start = MemoryPage.Now();
+        var request = new Dictionary<string, object> { { "v", 1 }, { "app", "t" }, { "requestId", "q-" + opId.Substring(opId.Length - 4) }, { "entry", entry } };
+        var queue = Json.Array(page.Get(HubShell.QueueKey) == null ? null : Json.Parse(page.Get(HubShell.QueueKey))) ?? new List<object>();
+        queue.Add(new Dictionary<string, object> { { "opId", opId }, { "request", request }, { "timeoutMs", 5000 }, { "at", start } });
+        page.Set(HubShell.QueueKey, Json.Write(queue));
+        Dictionary<string, object> result = null;
+        Until(() => {
+            var map = Json.Object(page.Get(HubShell.ResultsKey) == null ? null : Json.Parse(page.Get(HubShell.ResultsKey)));
+            result = Json.Object(Json.Get(map, opId));
+            return result != null && Json.Number(result, "at") >= start;
+        }, "relay result for " + opId);
+        return result;
+    }
+
+    public static int Run()
+    {
+        count = 0;
+        var log = new List<string>();
+        var hubPage = new MemoryPage();
+        var sim = new HubPageSim(hubPage);
+        var hub = Shell(log);
+        var events = new List<string>();
+        hub.Changed += () => { lock (events) events.Add(hub.Code ?? "ok"); };
+        var hubDriver = new Driver(hub, hubPage);
+        try {
+            // --- settings are taken from the page's storage at once and kept in memory only
+            hub.PageUp(true);
+            hubPage.Set(HubShell.ConfigKey, HubConfig(7, Secret));
+            Until(() => hub.Role == HubRole.Hub && hub.ListeningPort > 0, "hub role from the page's record");
+            Check(hubPage.Get(HubShell.ConfigKey) == null, "settings record removed from the page's storage");
+            var secretText = HubCrypto.Base64Url(Secret);
+            Check(!hubPage.Holds(secretText), "secret written nowhere in the page's storage");
+            Until(() => hubPage.Get(HubShell.ShellKey) != null && Json.True(Json.Parse(hubPage.Get(HubShell.ShellKey)), "listening"), "till status for the page");
+            var shellRecord = Json.Parse(hubPage.Get(HubShell.ShellKey));
+            Check(Json.Text(shellRecord, "role") == "hub" && Json.Number(shellRecord, "port") == hub.ListeningPort && Json.Number(shellRecord, "at") != null, "status: role, port, page time");
+            var port = hub.ListeningPort;
+            var report = hub.Report();
+            Check((int)report["port"] == 0 && Json.Get(report, "epoch") is long && (long)Json.Get(report, "epoch") == 7 && Json.Array(report["addresses"]) != null,
+                "capabilities.hub report while listening");
+
+            // --- page not ready: no state record yet, then page away
+            var raw = new HubClient("127.0.0.1", port, "kasa-2", 7, HubCrypto.DeviceKey(Secret, "kasa-2"), "t");
+            var early = Wait(raw.Hello(None));
+            Check(early.Verified && early.Status == 503 && early.Code == "HUB_NOT_READY", "503 before the page wrote its state");
+            sim.WriteState();
+            Until(() => Wait(raw.Hello(None)).Ok, "ready once the page wrote its state");
+            hub.PageUp(false);
+            Check(Wait(raw.Hello(None)).Code == "HUB_NOT_READY", "503 while the page is away");
+            hub.PageUp(true);
+            Thread.Sleep(100);
+            Check(Wait(raw.Hello(None)).Code == "HUB_NOT_READY", "a reloaded page's old record is not served");
+            sim.Boot = "b2";
+            sim.WriteState();
+            Until(() => Wait(raw.Hello(None)).Ok, "served again after the new page wrote its own state");
+
+            // --- a command reaches the page and its answer comes back
+            var events0 = hubPage.Events;
+            var entry = SendEntry(Uuid(1), "kasa-2");
+            var accepted = Wait(raw.Command("r1", entry, 10000, None));
+            Check(accepted.Ok && Json.Text(accepted.Data, "result") == "accepted", "command answered by the page: " + accepted.Code);
+            Dictionary<string, object> item;
+            lock (sim.Items) item = sim.Items.Last();
+            Check(Json.Text(item, "requestId") == "r1" && Json.Text(item, "path") == "/v1/komut" && Json.Text(item, "device") == "kasa-2" && Json.Number(item, "at") != null &&
+                Json.Text(Json.Get(Json.Get(Json.Get(item, "body"), "entry"), "origin"), "sig") == HubCrypto.OriginSig(HubCrypto.DeviceKey(Secret, "kasa-2"), entry),
+                "inbox item: request id, path, device, time, the signed body");
+            Check(hubPage.Events > events0, "ik-hub event raised in the page");
+            Until(() => hubPage.Get(HubShell.OutKey) == "{}", "answer taken from the page's out map");
+            var dup = Wait(raw.Command("r1", entry, 10000, None));
+            Check(dup.Ok && Json.Text(dup.Data, "result") == "duplicate", "same operation again: duplicate");
+
+            // The page takes the request but answers late: 503 after the wait, then the retry is answered.
+            hub.Server.PageTimeoutMs = 300;
+            var notReady = hub.Server.Count("HUB_NOT_READY");
+            sim.Silent = true;
+            var silent = raw.Command("r2", SendEntry(Uuid(2), "kasa-2"), 20000, None);
+            Until(() => hub.Server.Count("HUB_NOT_READY") > notReady, "silent page: 503");
+            sim.Silent = false;
+            var late = Wait(silent);
+            var lateResult = Json.Text(late.Data, "result");
+            Check(late.Ok && (lateResult == "accepted" || lateResult == "duplicate") && late.Attempts >= 2 && sim.Entries.Count(e => Json.Text(e, "opId") == Uuid(2)) == 1,
+                "answered after the page came back, applied once");
+            hub.Server.PageTimeoutMs = 3000;
+
+            // --- two tills in one process: the client signs a SEND and carries it to the hub
+            var clientPage = new MemoryPage();
+            var client = Shell(log);
+            var clientDriver = new Driver(client, clientPage);
+            try {
+                client.PageUp(true);
+                clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 7, Secret, port));
+                Until(() => client.Role == HubRole.Client && client.Linked, "client linked to the hub: " + client.Status);
+                Check(clientPage.Get(HubShell.ConfigKey) == null && !clientPage.Holds(HubCrypto.Base64Url(HubCrypto.DeviceKey(Secret, "KASA-3"))), "device key taken and not kept in storage");
+                Until(() => clientPage.Get(HubShell.LinkKey) != null && Json.True(Json.Parse(clientPage.Get(HubShell.LinkKey)), "ok"), "link record written");
+                var link = Json.Parse(clientPage.Get(HubShell.LinkKey));
+                Check(Json.Text(link, "hubTerminalId") == "hub-1" && Json.Number(link, "at") != null, "link: hub and page time");
+                Until(() => clientPage.Get(HubShell.RelayStateKey) != null, "broadcast mirrored for the page");
+                var first = Json.Parse(clientPage.Get(HubShell.RelayStateKey));
+                Check(Json.True(first, "full") && Json.Text(first, "boot") == "b2" && Json.Array(Json.Get(first, "removed")).Count == 0, "mirror written as a full picture");
+
+                var opId = Uuid(10);
+                var pageEntry = SendEntry(opId, "someone-else");
+                var result = Relay(clientPage, opId, pageEntry);
+                Check(Json.Text(result, "kind") == "response" && Json.Text(Json.Get(result, "body"), "result") == "accepted" && Json.Number(result, "latencyMs") != null,
+                    "SEND carried end to end: " + Json.Write(result));
+                Check(clientPage.Get(HubShell.QueueKey) == null, "relay queue taken");
+                Dictionary<string, object> carried;
+                lock (sim.Entries) carried = sim.Entries.Last();
+                var origin = Json.Object(carried["origin"]);
+                Check(Json.Text(carried, "opId") == opId && Json.Text(origin, "terminalId") == "KASA-3", "origin is the till's own terminal, not the page's word");
+                // The hub's queue will replay this to the cloud as { ...cmd, clientOpId, version, offline, clientAt };
+                // the cloud's check (OpMessage, matched to hub.spec.ts above) must accept the signature.
+                var cloudBody = Json.Object(Json.Parse(Json.Write(carried["cmd"])));
+                cloudBody["clientOpId"] = opId;
+                cloudBody["version"] = 4.0;
+                cloudBody["offline"] = true;
+                cloudBody["clientAt"] = "2026-12-20T10:00:00.000Z";
+                var cloudMessage = HubCrypto.OpMessage(opId, Json.Text(carried, "ticketId"), "COMMAND", Json.Text(carried, "membershipId"), cloudBody);
+                Check(HubCrypto.Same(HubCrypto.FromBase64Url(Json.Text(origin, "sig")),
+                    HubCrypto.Hmac(HubCrypto.DeviceKey(Secret, "kasa-3"), cloudMessage)), "signature checks out by the cloud's algorithm");
+                Until(() => {
+                    var mirror = Json.Parse(clientPage.Get(HubShell.RelayStateKey));
+                    return Json.Number(mirror, "version") == sim.Version && Json.Array(Json.Get(mirror, "tickets")).Count == sim.Entries.Count;
+                }, "broadcast after the command reached the client page");
+
+                var bad = Relay(clientPage, Uuid(11), Json.Object(Json.Parse("{\"opId\":\"" + Uuid(11) + "\",\"kind\":\"PAY\"}")));
+                Check(Json.Text(bad, "kind") == "error" && Json.Text(bad, "code") == "HUB_BAD_REQUEST", "unsignable record answered, not sent");
+
+                // --- the cloud renews the secret: same listener, new key
+                var renewed = Enumerable.Range(201, 32).Select(i => (byte)i).ToArray();
+                var server = hub.Server;
+                hubPage.Set(HubShell.ConfigKey, HubConfig(8, renewed));
+                Until(() => hubPage.Get(HubShell.ConfigKey) == null, "renewed record taken");
+                Thread.Sleep(50);
+                Check(hub.Server == server && hub.ListeningPort == port, "rekeyed without restarting the listener");
+                var stale = Wait(raw.Hello(None));
+                Check(stale.Status == 401 && !stale.Ok, "old key generation refused after renewal");
+                Check(Wait(new HubClient("127.0.0.1", port, "kasa-2", 8, HubCrypto.DeviceKey(renewed, "kasa-2"), "t").Hello(None)).Ok, "new key accepted");
+                Until(() => !client.Linked, "client with the old key loses the link");
+                clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 8, renewed, port));
+                Until(() => client.Linked, "client follows the new key");
+                var again = Relay(clientPage, Uuid(12), SendEntry(Uuid(12), "KASA-3"));
+                Check(Json.Text(again, "kind") == "response" && Json.Text(Json.Get(again, "body"), "result") == "accepted", "relay after renewal");
+
+                // --- role change: this hub becomes a client and back; the port is freed and taken again
+                hubPage.Set(HubShell.ConfigKey, ClientConfig("hub-1", 8, renewed, port));
+                Until(() => hub.Role == HubRole.Client && hub.ListeningPort == 0, "hub role ended");
+                Check(Wait(raw.Hello(None)).Code == "HUB_UNREACHABLE", "listener closed after the role change");
+                Until(() => !client.Linked, "client notices");
+                var down = Relay(clientPage, Uuid(13), SendEntry(Uuid(13), "KASA-3"));
+                Check(Json.Text(down, "kind") == "error" && Json.Number(down, "status") == 0, "no hub: error for the page to retry");
+                hubPage.Set(HubShell.ConfigKey, HubConfig(8, renewed));
+                Until(() => hub.Role == HubRole.Hub && hub.ListeningPort > 0, "hub role again");
+                port = hub.ListeningPort;
+                clientPage.Set(HubShell.ConfigKey, ClientConfig("KASA-3", 8, renewed, port));
+                sim.Boot = "b3";
+                sim.WriteState();
+                Until(() => client.Linked, "client back on the new listener");
+                hubPage.Set(HubShell.ConfigKey, "{\"v\":1,\"terminalId\":\"hub-1\",\"hub\":null}");
+                Until(() => hub.Role == HubRole.None && hub.ListeningPort == 0, "no hub chosen: nothing listens");
+                hubPage.Set(HubShell.ConfigKey, "{bozuk");
+                Until(() => hubPage.Get(HubShell.ConfigKey) == null, "broken record taken");
+                Check(hub.Role == HubRole.None, "broken record ignored");
+            } finally {
+                clientDriver.Dispose();
+                client.Dispose();
+            }
+
+            hubPage.Gone = true;
+            hubPage.Set(HubShell.ConfigKey, "{\"v\":1,\"terminalId\":\"hub-1\",\"hub\":null}");
+            Thread.Sleep(100);
+            Check(hubPage.Get(HubShell.ConfigKey) != null, "nothing taken while no page is there");
+            hubPage.Gone = false;
+            Until(() => hubPage.Get(HubShell.ConfigKey) == null, "taken when the page is back");
+
+            // --- port in use: reported, never fatal, tried again later
+            var blocker = new TcpListener(IPAddress.Loopback, 0);
+            blocker.Start();
+            var taken = ((IPEndPoint)blocker.LocalEndpoint).Port;
+            hub.HubPort = taken;
+            hubPage.Set(HubShell.ConfigKey, HubConfig(8, Enumerable.Range(201, 32).Select(i => (byte)i).ToArray()));
+            Until(() => hub.Code == "HUB_PORT_BUSY", "busy port reported: " + hub.Code);
+            Check(hub.ListeningPort == 0 && hub.Role == HubRole.Hub, "not listening, still the hub");
+            Until(() => Json.Text(Json.Parse(hubPage.Get(HubShell.ShellKey)), "code") == "HUB_PORT_BUSY", "the page is told");
+            var busyRecord = Json.Parse(hubPage.Get(HubShell.ShellKey));
+            Check(!Json.True(busyRecord, "listening") && Json.Text(busyRecord, "message").Contains("kapı kullanımda"), "status text: port in use");
+            blocker.Stop();
+            Until(() => hub.ListeningPort == taken, "listens once the port is free");
+            Until(() => hub.Code == null, "status cleared");
+        } finally {
+            hubDriver.Dispose();
+            hub.Dispose();
+        }
+        lock (log) {
+            Check(!log.Any(l => l.Contains(HubCrypto.Base64Url(Secret)) || l.Contains(HubCrypto.Base64Url(HubCrypto.DeviceKey(Secret, "KASA-3")))), "no secret in the log");
+        }
+        Check(Policy.HubAddress("192.168.1.20") && Policy.HubAddress("10.0.0.5") && Policy.HubAddress("172.31.2.3") && !Policy.HubAddress("172.32.0.1") &&
+            !Policy.HubAddress("8.8.8.8") && !Policy.HubAddress("127.0.0.1") && !Policy.HubAddress("192.168.001.1") && !Policy.HubAddress("192.168.1.256") &&
+            !Policy.HubAddress("192.168.1") && !Policy.HubAddress(" 192.168.1.2") && !Policy.HubAddress(null), "carrier addresses: private IPv4 only");
         return count;
     }
 }

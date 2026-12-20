@@ -399,7 +399,7 @@ export function useTicket(
 
   // Yerel adisyonun kuyruğu tümden vazgeçildiyse ekran boş satışa döner.
   useEffect(() => {
-    if (server?.localOnly && !ticketEntries.some((e) => e.kind === 'OPEN') && !rt.engine.knownTicket(server.id) && rt.engine.ticketAlias(server.id) === server.id) {
+    if (server?.localOnly && !ticketEntries.some((e) => e.kind === 'OPEN') && !rt.engine.knownTicket(server.id) && rt.engine.ticketAlias(server.id) === server.id && !rt.hub.hubTicket(server.id)) {
       setTicketId(null);
       setServer(null);
     }

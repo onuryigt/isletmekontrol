@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 static class Tests
 {
@@ -44,6 +45,22 @@ static class Tests
         Check(site.CanNavigate(sale, sale, false, true));
         Check(site.CanNavigate(root + "/satis/paket", sale, true, false));
         Check(!site.CanNavigate("https://external.test/satis", sale, true, true));
+        // Local hub: the page's own address set does not grow; only the till's carrier reaches the local network.
+        foreach (var local in new[] { "http://192.168.1.20:47820/v1/komut", "https://192.168.1.20:47820/v1/durum", "http://10.0.0.5/v1/merhaba", "ws://192.168.1.20:47820/" }) {
+            Check(!site.Request(local, "GET"));
+            Check(!site.Request(local, "POST"));
+            Check(!site.Screen(local));
+        }
+        Check(Policy.HubPort(null) == 47820 && Policy.HubPort(47900) == 47900 && Policy.HubPort(80) == 47820 && Policy.HubPort(70000) == 47820 &&
+            Policy.HubPort("47900") == 47820 && Policy.HubPort(47821) == 47820);
+        var rules = Policy.FirewallAdd(@"C:\Program Files\KasaSube\KasaSube.exe", 47900);
+        Check(rules.Length == 2 && rules[0].Contains("protocol=TCP localport=47900") && rules[1].Contains("protocol=UDP localport=47821") &&
+            rules.All(r => r.Contains("dir=in action=allow") && r.Contains("program=\"C:\\Program Files\\KasaSube\\KasaSube.exe\"") &&
+                r.Contains("profile=private,domain") && !r.Contains("public")));
+        Check(Policy.FirewallRemove().Length == 2 && Policy.FirewallRemove().All(r => r.StartsWith("advfirewall firewall delete rule name=\"IsletmeKontrol Kasa")));
+        var refused = false;
+        try { Policy.FirewallAdd("C:\\a\" dir=out", 47820); } catch (ArgumentException) { refused = true; }
+        Check(refused);
         Console.WriteLine("Passed {0} branch policy checks.", count);
         Console.WriteLine("Passed {0} bridge checks.", BridgeTests.Run());
     }

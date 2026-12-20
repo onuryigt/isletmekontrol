@@ -20,7 +20,7 @@
 import { ApiError } from '../../../api/client';
 import type { Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
-import { cmdLineId, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, tmpOwner } from './outbox';
+import { cmdLineId, isTmpLine, type NewOutboxEntry, originAfterRelink, type Outbox, type OutboxEntry, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
 
 export const REPLAY_MAX = 100;
@@ -40,7 +40,37 @@ export interface OpenBody {
 
 export type ReplayCommandBody = TicketCommand & { clientOpId: string; version: number; offline?: true; clientAt?: string };
 
-export type ReplayOp = { kind: 'OPEN'; body: OpenBody } | { kind: 'COMMAND'; ticketId: string; body: ReplayCommandBody };
+/** Yerel merkez: aktarılan işlemin asıl cihazı ve personeli (`POST /pos/hub/replay`). */
+export interface ReplayOrigin {
+  terminalId: string;
+  membershipId: string;
+  staffName?: string;
+  deviceTime?: string;
+  sig: string;
+  lines?: { tmp: string; id: string }[];
+}
+
+export type ReplayOp = ({ kind: 'OPEN'; body: OpenBody } | { kind: 'COMMAND'; ticketId: string; body: ReplayCommandBody }) & { origin?: ReplayOrigin };
+
+/** Eşitleyicinin aktarılmış (başka cihazdan gelen) kayıtlar için kullandığı jeton yerine geçen işaret. */
+export const HUB_RELAY_TOKEN = '\u0000hub';
+
+/** Aktarım ucunun işlem başına hata kodları: kullanıcıya açık metin, kayıt çakışma listesinde kalır. */
+const HUB_CODE_TEXT: Record<string, string> = {
+  HUB_SIG_INVALID: 'imzası doğrulanamadı',
+  HUB_ORIGIN_FOREIGN: 'gönderen cihaz bu şubenin terminali değil',
+  HUB_STAFF_NOT_ALLOWED: 'personel etkin değil ya da bu şubede satış yetkisi yok',
+  HUB_ONLINE_ONLY: 'bu işlem ana kasa üzerinden aktarılamaz',
+  HUB_ORIGIN_REQUIRED: 'köken bilgisi eksik',
+  HUB_BAD_OP: 'işlem eksik',
+  HUB_NOT_HUB: 'bu kasa artık şubenin ana kasası değil',
+};
+
+/** Aktarılan kaydın hatası: kaynağı ve nedeni kasiyere açık yazılır. */
+export function relayedError(err: OpError, e: Pick<OutboxEntry, 'staffName'>): OpError {
+  const why = (err.code && HUB_CODE_TEXT[err.code]) || err.message || 'bulut kabul etmedi';
+  return { ...err, message: `Başka kasadan gelen işlem (${e.staffName}) buluta aktarılamadı: ${why}.` };
+}
 
 export interface ReplayResult {
   opId: string;
@@ -79,6 +109,8 @@ export interface SyncTransport {
   open(body: OpenBody, token: string): Promise<TicketResult>;
   command(ticketId: string, body: ReplayCommandBody, token: string): Promise<TicketResult & { addedLineIds?: string[] }>;
   replay(ops: ReplayOp[], token: string): Promise<{ results: ReplayResult[] }>;
+  /** Yerel merkez: ana kasanın taşıdığı işlemler (terminal anahtarıyla; personel oturumu gerekmez). */
+  hubReplay?(ops: ReplayOp[]): Promise<{ results: ReplayResult[] }>;
   getTicket(id: string, token: string): Promise<Ticket>;
   /** Devral. */
   takeover(id: string, token: string): Promise<{ ticket: Ticket }>;
@@ -129,6 +161,10 @@ export interface SyncDeps {
    * sekmedeyse `null` döner ve bu tur atlanır.
    */
   exclusive?<T>(fn: () => Promise<T>): Promise<T | null>;
+  /** Aktarılmış kaydın adisyonunu okumak için (kendi personeli yoksa) girişli personelin jetonu. */
+  anyToken?(): string | null;
+  /** Yerel merkez (istemci): kayıt ana kasa yolunda; bu turda gönderilmez, adisyonu bekler. */
+  holdEntry?(e: OutboxEntry): boolean;
 }
 
 interface Waiter {
@@ -241,6 +277,18 @@ export class SyncEngine {
 
   knownTicket(id: string): Ticket | undefined {
     return this.known.get(id);
+  }
+
+  /** Bilinen bütün sunucu halleri (yerel merkez yayını). */
+  knownTickets(): Ticket[] {
+    return [...this.known.values()];
+  }
+
+  /** Yerel merkez: ana kasa kaydı kesin reddetti; kayıt görünür çakışma olur (sonsuz denenmez). */
+  async rejectFromHub(seq: number, err: OpError): Promise<void> {
+    const e = this.d.outbox.find(seq);
+    if (!e || e.state === 'sending') return;
+    await this.toConflict(e, err, { kind: 'rejected', options: ['discard'] });
   }
 
   /** Eşitlenmiş geçici kalemin sunucudaki kimliği. */
@@ -445,7 +493,18 @@ export class SyncEngine {
         blocked.add(e.ticketId);
         continue;
       }
-      const tok = this.d.tokenFor(e.membershipId);
+      // İkinci kasa: ana kasa yolundaki / ana kasanın kabul ettiği kayıt şimdilik buradan gönderilmez.
+      if (this.d.holdEntry?.(e)) {
+        blocked.add(e.ticketId);
+        continue;
+      }
+      if (e.relayed && !e.origin?.sig) {
+        await this.toConflict(e, relayedError({ status: 400, code: 'HUB_ORIGIN_REQUIRED', message: '' }, e), { kind: 'rejected', options: ['discard'] });
+        progressed = true;
+        blocked.add(e.ticketId);
+        continue;
+      }
+      const tok = e.relayed ? HUB_RELAY_TOKEN : this.d.tokenFor(e.membershipId);
       if (!tok) {
         await this.markAuth(e.membershipId, e.staffName);
         blocked.add(e.ticketId);
@@ -458,7 +517,8 @@ export class SyncEngine {
       const lid = cmdLineId(e.cmd);
       if (e.kind === 'COMMAND' && isTmpLine(lid) && this.aliases.has(lid)) {
         // Ekleme bu kayıt yazılırken eşitlenmiş: geçici kimlik sunucununkine yazılır, sonraki turda gider.
-        await this.d.outbox.update(e.seq, { cmd: this.aliasCmd(e.cmd!), base: e.base ? { ...e.base, lineId: this.aliases.get(lid)! } : e.base });
+        const real = this.aliases.get(lid)!;
+        await this.d.outbox.update(e.seq, { cmd: this.aliasCmd(e.cmd!), base: e.base ? { ...e.base, lineId: real } : e.base, ...(e.origin ? { origin: originAfterRelink(e, lid, real) } : {}) });
         progressed = true;
         blocked.add(e.ticketId);
         continue;
@@ -477,7 +537,7 @@ export class SyncEngine {
       const changedLine = known && e.cmd && LINE_COMMANDS.has(e.cmd.type) && e.base && !e.base.fromTmp
         && !lineUnchanged(e.base, known.lines.find((l) => l.id === lid));
       // Kalemdeki fark, yanıtı kaybolan kendi komutumuzdan kaynaklanmış olabilir.
-      const needsProbe = (e.cmd?.type === 'PAY' || changedLine) && e.maybeSent && !this.probed.has(e.opId) && this.d.transport.opStatus;
+      const needsProbe = !e.relayed && (e.cmd?.type === 'PAY' || changedLine) && e.maybeSent && !this.probed.has(e.opId) && this.d.transport.opStatus;
       if ((needsProbe || changedLine) && versioned.has(e.ticketId)) {
         blocked.add(e.ticketId);
         continue;
@@ -495,7 +555,9 @@ export class SyncEngine {
       }
       if (e.kind === 'COMMAND' && !versioned.has(e.ticketId)) {
         if (!this.known.has(e.ticketId)) {
-          needFetch.set(e.ticketId, { token: tok, entry: e });
+          // Aktarılmış kayıt: adisyon girişli personelin jetonuyla okunur; kimse yoksa bekler.
+          const readTok = tok === HUB_RELAY_TOKEN ? this.d.tokenFor(e.membershipId) ?? this.d.anyToken?.() ?? null : tok;
+          if (readTok) needFetch.set(e.ticketId, { token: readTok, entry: e });
           blocked.add(e.ticketId);
           continue;
         }
@@ -570,6 +632,7 @@ export class SyncEngine {
         if (marked.length !== unmarked.length) return true;
       }
       for (const e of fresh) this.probed.delete(e.opId);
+      if (token === HUB_RELAY_TOKEN) return await this.sendRelayed(batch);
       if (batch.length > 1 && this.replaySupported) {
         let results: ReplayResult[] | null = null;
         try {
@@ -601,6 +664,13 @@ export class SyncEngine {
       // Bütün çağrı başarısız (ağ, 5xx, oturum).
       const oe = toOpError(err);
       const left = seqs.map((s) => this.d.outbox.find(s)).filter((e): e is OutboxEntry => !!e);
+      if (token === HUB_RELAY_TOKEN) {
+        // Terminal anahtarıyla gider: 401 personel PIN'i istemez. Kesin ret (ana kasa değil,
+        // gövde reddedildi) her kayıtta görünür çakışma olur; sonsuz yeniden denenmez.
+        const final = oe.status >= 400 && oe.status < 500 && oe.status !== 401 && oe.status !== 408 && oe.status !== 429;
+        for (const e of left) await (final ? this.applyError(e, relayedError(oe, e)) : this.retryLater(e, oe));
+        return final;
+      }
       if (oe.status === 401 && left[0]) {
         await this.markAuth(left[0].membershipId, left[0].staffName, err);
         // Diğer personelin bağımsız adisyonları bu PIN'i beklemez.
@@ -640,6 +710,40 @@ export class SyncEngine {
       version.set(e.ticketId, v + 1);
       return { kind: 'COMMAND', ticketId: e.ticketId, body: this.commandBody(e, v) };
     });
+  }
+
+  /**
+   * Ana kasa: başka cihazlardan gelen kayıtlar tek uçla (`POST /pos/hub/replay`).
+   * Tek tek eski uçlara düşülmez (köken ve imza yalnız bu uçta doğrulanır).
+   */
+  private async sendRelayed(batch: OutboxEntry[]): Promise<boolean> {
+    if (!this.d.transport.hubReplay) throw new ApiError(0, 'Ana kasa aktarımı bu ekranda yok.');
+    const ops = this.replayOps(batch).map((op, i) => {
+      const e = batch[i];
+      const o = e.origin!;
+      const origin: ReplayOrigin = {
+        terminalId: o.terminalId,
+        membershipId: e.membershipId,
+        ...(e.staffName ? { staffName: e.staffName } : {}),
+        deviceTime: o.deviceTime,
+        sig: o.sig!,
+        ...(o.lines?.length ? { lines: o.lines } : {}),
+      };
+      return { ...op, origin };
+    });
+    const results = (await this.d.transport.hubReplay(ops)).results;
+    if (!completeReplay(batch, results)) throw new ApiError(502, 'Sunucu eksik eşitleme yanıtı döndürdü.');
+    let changed = false;
+    for (const e of batch) {
+      const r = results.find((x) => x.opId === e.opId);
+      const cur = this.d.outbox.find(e.seq);
+      if (!r || !cur) continue;
+      if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds);
+      else if (r.status === 'error' && r.error) await this.applyError(cur, r.error.code?.startsWith('HUB_') ? relayedError(r.error, cur) : r.error);
+      else continue;
+      changed = true;
+    }
+    return changed;
   }
 
   private async sequential(batch: OutboxEntry[], token: string) {

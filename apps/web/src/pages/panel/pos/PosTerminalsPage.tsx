@@ -41,6 +41,7 @@ import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE
 import { readTerminalToken } from '../../../lib/posTerminal';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
+import { HubSelectCard } from './HubSelectCard';
 import { TerminalSummary } from './TerminalSummary';
 import { SettingsEditor } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, valueText } from './settingsLayers';
@@ -177,6 +178,9 @@ export function PosTerminalsPage() {
               </Stack>
             )}
           </SectionCard>
+          <Box sx={{ mt: 3 }}>
+            <HubSelectCard branchId={branch.id} branchName={branch.name} />
+          </Box>
           <Box sx={{ mt: 3 }}>
             <StaffPins branchId={branch.id} branchName={branch.name} narrow={narrow} />
           </Box>

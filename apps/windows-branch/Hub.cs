@@ -47,10 +47,13 @@ internal static class HubCrypto
 {
     public static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 
-    /// <summary>deviceKey = HMAC-SHA256(hubSecret, "dev:" + terminalId) (§23.6).</summary>
+    /// <summary>
+    /// deviceKey = HMAC-SHA256(hubSecret, "dev:" + lower-case terminalId), exactly as the
+    /// cloud derives it (apps/api/src/pos/hub.sign.ts deviceKey).
+    /// </summary>
     public static byte[] DeviceKey(byte[] hubSecret, string terminalId)
     {
-        return Hmac(hubSecret, "dev:" + terminalId);
+        return Hmac(hubSecret, "dev:" + terminalId.ToLowerInvariant());
     }
 
     public static byte[] Hmac(byte[] key, string text)
@@ -127,11 +130,79 @@ internal static class HubCrypto
             epoch.ToString(CultureInfo.InvariantCulture) + "\n" + hubTerminalId;
     }
 
-    /// <summary>origin.sig = HMAC(deviceKey, opId|ticketId|kind|membershipId|SHA256(canonical open or cmd)).</summary>
-    public static string OriginSig(byte[] deviceKey, string opId, string ticketId, string kind, string membershipId, object payload)
+    /// <summary>Top-level body fields left out of the operation signature (hub.sign.ts SIG_ENVELOPE_FIELDS).</summary>
+    public static readonly string[] EnvelopeFields = { "clientOpId", "version", "offline", "clientAt", "localPrinted", "tempNumber" };
+
+    /// <summary>Fields of `open` that reach the cloud's replay body (web sync.ts openBody), set ones only.</summary>
+    private static readonly string[] OpenFields = { "tableId", "guestCount", "customerName" };
+
+    /// <summary>
+    /// Signed text of an operation, as the cloud checks it (hub.sign.ts opMessage):
+    /// lower-case opId | ticketId | kind | lower-case membershipId | sha256hex(canonical body
+    /// without the envelope fields).
+    /// </summary>
+    public static string OpMessage(string opId, string ticketId, string kind, string membershipId, Dictionary<string, object> body)
     {
-        var digest = Sha256Hex(Utf8.GetBytes(Canonical(payload)));
-        return Base64Url(Hmac(deviceKey, opId + "|" + ticketId + "|" + kind + "|" + membershipId + "|" + digest));
+        if (opId == null || ticketId == null || membershipId == null || body == null || (kind != "OPEN" && kind != "COMMAND"))
+            throw new FormatException("İşlem alanları eksik.");
+        var signed = new Dictionary<string, object>(body);
+        foreach (var field in EnvelopeFields) signed.Remove(field);
+        var digest = Sha256Hex(Utf8.GetBytes(Canonical(signed)));
+        return opId.ToLowerInvariant() + "|" + ticketId.ToLowerInvariant() + "|" + kind + "|" + membershipId.ToLowerInvariant() + "|" + digest;
+    }
+
+    /// <summary>
+    /// The text the cloud will check for a hub entry (§23.5 command format). The cloud
+    /// sees the operation as the hub's queue replays it: a COMMAND's body is `cmd`; an
+    /// OPEN's body is `{ id, tableId?, guestCount?, customerName? }` (fields JavaScript
+    /// counts as set) and its ticket is `open.id`.
+    /// </summary>
+    public static string EntryMessage(Dictionary<string, object> entry)
+    {
+        var kind = Json.Text(entry, "kind");
+        Dictionary<string, object> body;
+        string ticketId;
+        if (kind == "OPEN") {
+            var open = Json.Object(Json.Get(entry, "open"));
+            if (open == null) throw new FormatException("OPEN için open yok.");
+            body = new Dictionary<string, object>();
+            object id;
+            if (open.TryGetValue("id", out id)) body["id"] = id;
+            foreach (var name in OpenFields) {
+                var value = Json.Get(open, name);
+                if (Set(value)) body[name] = value;
+            }
+            ticketId = Json.Text(open, "id");
+        } else if (kind == "COMMAND") {
+            body = Json.Object(Json.Get(entry, "cmd"));
+            if (body == null) throw new FormatException("COMMAND için cmd yok.");
+            ticketId = Json.Text(entry, "ticketId");
+        } else {
+            throw new FormatException("İşlem türü OPEN ya da COMMAND olmalı.");
+        }
+        return OpMessage(Json.Text(entry, "opId"), ticketId, kind, Json.Text(entry, "membershipId"), body);
+    }
+
+    /// <summary>JavaScript truthiness of a parsed JSON value.</summary>
+    private static bool Set(object value)
+    {
+        if (value == null) return false;
+        if (value is bool) return (bool)value;
+        if (value is string) return ((string)value).Length > 0;
+        if (value is double) return (double)value != 0 && !double.IsNaN((double)value);
+        return true;
+    }
+
+    /// <summary>base64url(HMAC-SHA256(deviceKey, signed text)) (hub.sign.ts signOp).</summary>
+    public static string SignOp(byte[] deviceKey, string message)
+    {
+        return Base64Url(Hmac(deviceKey, message));
+    }
+
+    /// <summary>origin.sig of a hub entry.</summary>
+    public static string OriginSig(byte[] deviceKey, Dictionary<string, object> entry)
+    {
+        return SignOp(deviceKey, EntryMessage(entry));
     }
 
     /// <summary>First 8 bytes of SHA-256(branchId), hex: the only branch information discovery broadcasts.</summary>
@@ -157,7 +228,7 @@ internal static class HubCrypto
         if (value == null) { text.Append("null"); return; }
         if (value is bool) { text.Append((bool)value ? "true" : "false"); return; }
         if (value is string) { Quote(text, (string)value); return; }
-        if (value is double) { text.Append(JsNumber((double)value)); return; }
+        if (value is double) { text.Append(Finite((double)value)); return; }
         if (value is int) { text.Append(JsNumber((int)value)); return; }
         if (value is long) { text.Append(JsNumber((long)value)); return; }
         var map = value as Dictionary<string, object>;
@@ -207,40 +278,17 @@ internal static class HubCrypto
         text.Append('"');
     }
 
-    /// <summary>Number formatted as ECMAScript Number.prototype.toString.</summary>
+    /// <summary>Number formatted as ECMAScript Number.prototype.toString (Json.Number).</summary>
     public static string JsNumber(double value)
     {
-        if (double.IsNaN(value) || double.IsInfinity(value)) return "null";
-        if (value == 0) return "0";
-        var r = value.ToString("R", CultureInfo.InvariantCulture);
-        var negative = r[0] == '-';
-        if (negative) r = r.Substring(1);
-        var exponent = 0;
-        var e = r.IndexOfAny(new[] { 'E', 'e' });
-        if (e >= 0) {
-            exponent = int.Parse(r.Substring(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-            r = r.Substring(0, e);
-        }
-        var dot = r.IndexOf('.');
-        var digits = dot >= 0 ? r.Substring(0, dot) + r.Substring(dot + 1) : r;
-        var point = dot >= 0 ? dot : r.Length;
-        var lead = 0;
-        while (lead < digits.Length - 1 && digits[lead] == '0') lead++;
-        digits = digits.Substring(lead).TrimEnd('0');
-        point -= lead;
-        if (digits.Length == 0) return "0";
-        var n = point + exponent;
-        var k = digits.Length;
-        string text;
-        if (k <= n && n <= 21) text = digits + new string('0', n - k);
-        else if (0 < n && n <= 21) text = digits.Substring(0, n) + "." + digits.Substring(n);
-        else if (-6 < n && n <= 0) text = "0." + new string('0', -n) + digits;
-        else {
-            var x = n - 1;
-            var tail = "e" + (x >= 0 ? "+" : "-") + Math.Abs(x).ToString(CultureInfo.InvariantCulture);
-            text = k == 1 ? digits + tail : digits.Substring(0, 1) + "." + digits.Substring(1) + tail;
-        }
-        return negative ? "-" + text : text;
+        return Json.Number(value);
+    }
+
+    /// <summary>The cloud refuses NaN and infinities in a signed body; so does the hub.</summary>
+    private static string Finite(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value)) throw new FormatException("Kanonik gövdede sonlu olmayan sayı.");
+        return Json.Number(value);
     }
 
     /// <summary>Terminal and boot identifiers: short, URL-safe.</summary>
@@ -936,7 +984,8 @@ internal sealed class HubServer : IDisposable
             if (Json.Text(origin, "terminalId") != device) return Error(401, "HUB_AUTH", "İşlem başka cihaza ait.", key);
             string expected;
             try {
-                expected = HubCrypto.OriginSig(key, call.OpId, ticketId, kind, membershipId, Json.Get(entry, kind == "OPEN" ? "open" : "cmd"));
+                // The same check the cloud makes when the hub relays the operation (hub.sign.ts).
+                expected = HubCrypto.OriginSig(key, entry);
             } catch (FormatException) {
                 return Error(400, "HUB_BAD_REQUEST", "Komut okunamadı.", key);
             }
@@ -1171,9 +1220,7 @@ internal sealed class HubClient
             entry["origin"] = origin;
         }
         origin["terminalId"] = terminalId;
-        var kind = Json.Text(entry, "kind");
-        origin["sig"] = HubCrypto.OriginSig(key, Json.Text(entry, "opId"), Json.Text(entry, "ticketId"), kind,
-            Json.Text(entry, "membershipId"), Json.Get(entry, kind == "OPEN" ? "open" : "cmd"));
+        origin["sig"] = HubCrypto.OriginSig(key, entry);
         var body = new Dictionary<string, object> { { "v", HubProtocol.Version }, { "app", app }, { "requestId", requestId }, { "entry", entry } };
         var bytes = HubCrypto.Utf8.GetBytes(Json.Write(body));
         var watch = Stopwatch.StartNew();

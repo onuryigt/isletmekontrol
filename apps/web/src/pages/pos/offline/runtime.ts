@@ -8,7 +8,7 @@ import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
-import { createPosApi, newOpId, type PosApi, validPrintRevision } from '../posApi';
+import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
 import { clearPins } from './offlinePin';
@@ -17,6 +17,8 @@ import { ticketLabel } from './labels';
 import { Snapshots } from './snapshots';
 import { remainingPaymentId, type OpStatus, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
+import { HubLink } from './hub/link';
+import { idbRelayLog } from './hub/server';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
@@ -194,6 +196,8 @@ export class OfflineRuntime {
   readonly log: SyncLog;
   readonly conn: Connectivity;
   readonly engine: SyncEngine;
+  /** Yerel merkez (kasa uygulaması yoksa etkisiz). */
+  readonly hub: HubLink;
   /** POS-10b: çevrimdışı işlemlerin yazdırma kuyruğu (cihazda izlenir; basım sunucuda). */
   readonly prints: PrintQueue;
   /** POS-10b: işin sunucudaki hali (testte sahte yazıcı verilebilir). */
@@ -277,10 +281,13 @@ export class OfflineRuntime {
       newId: newOpId,
       assignTempNumber: () => this.assignTempNumber(),
       exclusive: deviceLock(),
+      anyToken: () => this.o.getSessionToken(),
+      holdEntry: (e) => this.hub.holds(e),
       transport: {
         open: (body, token) => this.api(token).openTicketRaw(body),
         command: (id, body, token) => this.api(token).command(id, body),
         replay: (ops, token) => this.api(token).replay(ops),
+        hubReplay: (ops) => this.api(null).hubReplay(ops),
         getTicket: (id, token) => this.api(token).getTicket(id),
         takeover: (id, token) => this.api(token).lock(id, true),
         tableTicket: async (tableId, token) => {
@@ -291,6 +298,29 @@ export class OfflineRuntime {
         opStatus: (opId, token) => this.api(token).opStatus(opId),
         cashDiff: (body, token) => this.api(token).cashDiff(body),
       },
+    });
+    this.hub = new HubLink({
+      app: String(POS_VERSION),
+      terminalId: () => this.terminalId,
+      fetchAssignment: () => this.api(null).hub(),
+      cloudReachable: () => !this.conn.offline,
+      outbox: this.outbox,
+      relayLog: idbRelayLog(this.db),
+      enqueueRelayed: async (e) => {
+        try {
+          await this.engine.enqueue(e);
+        } catch (err) {
+          throw this.fullError(err);
+        }
+      },
+      assignTempNumber: () => this.assignTempNumber(),
+      knownTicket: (id) => this.engine.knownTicket(id),
+      knownTickets: () => this.engine.knownTickets(),
+      localTicket: (e) => this.localTicket(e),
+      itemName: (id) => this.itemNames.get(id),
+      reject: (seq, err) => this.engine.rejectFromHub(seq, err),
+      kick: () => this.engine.kick(),
+      newId: newOpId,
     });
     this.prints = new PrintQueue(this.db);
     // Kısmi iadeden sonra fiş eski fark kaydına değil, kalan
@@ -358,6 +388,8 @@ export class OfflineRuntime {
     this.started = true;
     this.engine.start();
     this.conn.start();
+    this.hub.start();
+    this.stops.push(() => this.hub.stop());
     this.stops.push(this.conn.subscribe((s) => this.onConn(s)));
     if (typeof window !== 'undefined') {
       const on = () => this.conn.setBrowserOnline(true);
@@ -510,6 +542,7 @@ export class OfflineRuntime {
     if (id === this.terminalId) return;
     this.terminalId = id;
     this.resetQueueReport();
+    void this.hub.refresh();
   }
 
   setPolicy(p: OfflinePolicy) {
@@ -606,10 +639,14 @@ export class OfflineRuntime {
 
   /** Sunucuya ulaşmamış açılışlar (yerel adisyonlar). */
   localTickets(): LocalTicket[] {
-    return this.outbox
-      .entries()
-      .filter((e) => e.kind === 'OPEN')
-      .map((e) => this.localTicket(e));
+    return [
+      ...this.outbox
+        .entries()
+        .filter((e) => e.kind === 'OPEN')
+        .map((e) => this.localTicket(e)),
+      // İkinci kasa: ana kasanın bildiği, bu cihazın görmediği adisyonlar.
+      ...this.hub.hubTickets(),
+    ];
   }
 
   /** Kesinti süresi (dk); kesinti yoksa 0. */
@@ -690,6 +727,7 @@ export class OfflineRuntime {
   }
 
   private afterAdd(e: OutboxEntry) {
+    if (this.hub.route === 'hub') void this.hub.pump();
     if (this.conn.offline) {
       this.log.beginOutage(this.conn.testMode);
       void this.log.add('queued', `${e.staffName}: ${this.describe(e)} kuyruğa alındı.`);
@@ -732,6 +770,7 @@ export class OfflineRuntime {
       this.ui({ type: 'toast', severity: 'success', text: n ? `Bağlantı geldi: kuyruktaki ${n} işlem gönderiliyor.` : 'Bağlantı geldi.' });
       void this.engine.wake();
       void this.refreshDrawer();
+      void this.hub.refresh();
     }
   }
 

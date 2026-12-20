@@ -12,6 +12,7 @@ import type { FloorView, TerminalSettings } from '../../lib/posFloor';
 import type { ReceiptDetail, ReceiptPage } from '../../lib/posD1a';
 import type { ApprovalAction, Approver, TerminalOps } from '../../lib/posTicketOps';
 import type { CashDiffBody, OpenBody, OpStatus, ReplayOp, ReplayResult } from './offline/sync';
+import type { HubAssignment } from './offline/hub/link';
 import type { SyncReport } from './offline/syncLog';
 
 export const POS_VERSION = 2;
@@ -123,6 +124,11 @@ export function createPosApi(deps: PosApiDeps) {
     openTicketRaw: (body: OpenBody) => api.post<TicketResult>('/pos/tickets', body, staff()),
     /** Kuyruğun toplu yeniden oynatılması (en çok 100 işlem, sırayla). */
     replay: (ops: ReplayOp[]) => api.post<{ results: ReplayResult[] }>('/pos/replay', { ops }, staff()),
+    // ---- Yerel merkez (terminal anahtarıyla; personel oturumu gerekmez) ----
+    /** Şubenin ana kasası ve bu terminalin rolü. Yanıttaki anahtar yalnız kasa uygulamasına iletilir. */
+    hub: () => api.get<HubAssignment>('/pos/hub', NO_ACCOUNT),
+    /** Ana kasanın başka cihazlardan taşıdığı işlemler (`origin` imzalı). */
+    hubReplay: (ops: ReplayOp[]) => api.post<{ results: ReplayResult[] }>('/pos/hub/replay', { ops }, NO_ACCOUNT),
     /** Kesinti / deneme kipi sonrası eşitleme raporu. */
     syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
     // ---- POS-10b: çevrimdışı ödeme ----

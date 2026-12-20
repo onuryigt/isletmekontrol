@@ -5,6 +5,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { ConnSnapshot } from './connectivity';
+import type { HubSnapshot } from './hub/link';
 import type { OutboxEntry } from './outbox';
 import type { PrintJob } from './printQueue';
 import type { OfflineRuntime } from './runtime';
@@ -25,6 +26,8 @@ export interface OfflineValue {
   prints: PrintJob[];
   /** POS-10b: bağlantı gelince mutfağa gönderilmeyi bekleyen adisyonlar (ayar ASK). */
   kitchen: string[];
+  /** Yerel merkez: rol, ana kasa göstergesi, yol (kasa uygulaması yoksa rol `none`). */
+  hub: HubSnapshot;
   /** Bağlantı paneli. */
   panelOpen: boolean;
   openPanel(): void;
@@ -64,6 +67,10 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
     useCallback((fn: () => void) => rt.onKitchen(fn), [rt]),
     () => rt.kitchenPending(),
   );
+  const hub = useSyncExternalStore(
+    useCallback((fn: () => void) => rt.hub.subscribe(fn), [rt]),
+    () => rt.hub.snapshot(),
+  );
   const [panelOpen, setPanel] = useState(false);
   const [conflictsOpen, setConflicts] = useState(false);
   const [authFor, setAuthFor] = useState<string | null>(null);
@@ -89,6 +96,7 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
       log,
       prints,
       kitchen,
+      hub,
       panelOpen,
       openPanel: () => setPanel(true),
       closePanel: () => setPanel(false),
@@ -100,7 +108,7 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
       canTest,
       setCanTest,
     };
-  }, [rt, conn, entries, log, prints, kitchen, panelOpen, conflictsOpen, authFor, canTest]);
+  }, [rt, conn, entries, log, prints, kitchen, hub, panelOpen, conflictsOpen, authFor, canTest]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

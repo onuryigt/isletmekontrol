@@ -272,12 +272,21 @@ internal sealed class Bridge
     private Dictionary<string, object> Capabilities(List<PanelPrinter> list)
     {
         var ready = list.Where(p => p.Problem == null).ToList();
-        return new Dictionary<string, object> {
+        var capabilities = new Dictionary<string, object> {
             { "print", ready.Select(p => (object)new Dictionary<string, object> { { "id", p.Id }, { "name", p.Name }, { "connection", p.Connection } }).ToList() },
             { "drawer", ready.Count > 0 }, { "bell", true }, { "barcode", false }, { "scale", false },
             { "customerDisplay", false }, { "ecr", new List<object>() },
         };
+        var hub = HubReport == null ? null : HubReport();
+        if (hub != null) capabilities["hub"] = hub;
+        return capabilities;
     }
+
+    /// <summary>
+    /// `capabilities.hub` (docs/pos-cevrimdisi.md §23.9): this PC's local addresses, hub port and,
+    /// while it is the hub, the key generation. The panel offers only tills that report it.
+    /// </summary>
+    public Func<Dictionary<string, object>> HubReport { get; set; }
 
     /// <summary>Tells the panel what this till can print; repeats once when the answer changes it.</summary>
     public async Task Hello(CancellationToken stop)

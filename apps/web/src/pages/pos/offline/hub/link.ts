@@ -1,0 +1,495 @@
+/**
+ * Yerel merkez bağlantısı (docs/pos-cevrimdisi.md §23, dilim D): çekirdeği
+ * (`server.ts`, `client.ts`, `channel.ts`) çalışan çevrimdışı katmana bağlar.
+ *
+ * - Kasa uygulaması yoksa (tarayıcı, telefon, eski kabuk) hiçbir şey yapmaz.
+ * - `GET /pos/hub` yanıtı kabuğa `ik.pos.hub` ile iletilir; kabuk okuyup siler.
+ *   Sayfa anahtarı (`secret` / `deviceKey`) bellekte de tutmaz: yalnız rol,
+ *   dönem, ad, adres ve kapı (`HubInfo`).
+ * - Ana kasa: kabuğun getirdiği istekleri yanıtlar, her yerel değişiklikte
+ *   durumu yayınlar; başka cihazların işlemleri kuyruğa `relayed` olarak girer
+ *   ve eşitleyici bunları `POST /pos/hub/replay` ile gönderir.
+ * - İstemci: yol seçer (bulut / ana kasa / kendi kuyruğu); ana kasa yolunda
+ *   kuyruğa aktarılabilir işlemler ana kasaya iletilir, kayıt kendi kuyruğunda
+ *   kalır (`relay` işareti) ve internet gelince aynı `clientOpId` ile kendisi de
+ *   gönderebilir (sunucu tek kaydeder).
+ */
+import type { Ticket } from '../../../../lib/pos';
+import { isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
+import type { OpError } from '../rebase';
+import { fromHubTicket, type HubLocalTicket, hubView, signedOpen } from './adapt';
+import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
+import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
+import { hubError, type HubTicket, RELAYABLE_COMMANDS, type RelayedOutboxEntry, type StateQuery } from './protocol';
+import { checkBase, HubServer, type HubTicketView, type RelayLog } from './server';
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** `GET /pos/hub` yanıtı. `secret` / `deviceKey` yalnız kabuğa gider. */
+export interface HubAssignment {
+  hub: {
+    role: 'hub' | 'client';
+    terminalId: string;
+    name: string | null;
+    epoch: number;
+    addresses?: unknown;
+    port: number;
+    secret?: string;
+    deviceKey?: string;
+  } | null;
+}
+
+/** Sayfada tutulan (sır içermeyen) bilgi. */
+export interface HubInfo {
+  role: 'hub' | 'client';
+  terminalId: string;
+  name: string | null;
+  epoch: number;
+  addresses: string[];
+  port: number;
+}
+
+export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
+  return {
+    role: h.role === 'hub' ? 'hub' : 'client',
+    terminalId: String(h.terminalId),
+    name: typeof h.name === 'string' ? h.name : null,
+    epoch: Number(h.epoch) || 0,
+    addresses: Array.isArray(h.addresses) ? h.addresses.filter((a): a is string => typeof a === 'string') : [],
+    port: Number(h.port) || 0,
+  };
+}
+
+export interface HubSnapshot {
+  role: 'none' | 'hub' | 'client';
+  /** Ana kasanın adı (istemcide) ya da bu kasanın adı (ana kasada). */
+  hubName: string | null;
+  /** İstemci: ana kasa göstergesi; ana kasa ve rolsüz: null. */
+  light: HubLight | null;
+  /** İstemci: işlemlerin şu anki yolu. */
+  route: HubRoute | null;
+  /** Ana kasa: son bir dakikada istek gönderen cihaz sayısı. */
+  devices: number;
+  /** Ana kasa: buluta aktarılmayı bekleyen başka cihaz işlemleri. */
+  pending: number;
+  /** Ana kasa: buluta aktarılamayan (kayıtlı) başka cihaz işlemleri. */
+  conflicts: number;
+  /** İstemci: ana kasa yayınındaki açık adisyonlar. */
+  tickets: HubTicket[];
+  /** Kasa uygulamasının bildirdiği sorun (ör. `HUB_PORT_BUSY`) ve metni. */
+  shellCode: string | null;
+  shellMessage: string | null;
+}
+
+const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, tickets: [], shellCode: null, shellMessage: null };
+
+export interface HubLinkDeps {
+  app: string;
+  store?: Store;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  terminalId: () => string;
+  /** Kasa ayar kaydındaki isteğe bağlı şube. */
+  branchId?: () => string | undefined;
+  fetchAssignment: () => Promise<HubAssignment>;
+  /** Bu cihazın bulut bağlantısı (Connectivity). */
+  cloudReachable: () => boolean;
+  outbox: Outbox;
+  relayLog: RelayLog;
+  /** Ana kasa: kuyruğa yaz (eşitleyici üzerinden; kuyruk doluysa POS_OUTBOX_FULL). */
+  enqueueRelayed: (e: NewOutboxEntry) => Promise<void>;
+  assignTempNumber: () => Promise<number>;
+  knownTicket: (id: string) => Ticket | undefined;
+  /** Sunucudan bilinen açık adisyonlar (yayın için). */
+  knownTickets: () => Ticket[];
+  /** Kuyruktaki açılıştan yerel adisyon. */
+  localTicket: (e: OutboxEntry) => Ticket & { tempNumber?: number };
+  itemName: (id: string) => string | undefined;
+  /** İstemci: ana kasa kaydı reddetti (kalıcı, görünür kayıt). */
+  reject: (seq: number, err: OpError) => Promise<void>;
+  /** Yol değişti: eşitleyici yeniden baksın. */
+  kick: () => void;
+  newId: () => string;
+  /** Testte sahte kanal. */
+  transport?: RelayTransport;
+}
+
+const DEVICE_WINDOW_MS = 60_000;
+const CONFIG_TTL_MS = 30_000;
+
+export class HubLink {
+  private info: HubInfo | null = null;
+  private server: HubServer | null = null;
+  readonly liveness = new HubLiveness();
+  readonly mirror = new HubMirror();
+  private routeNow: HubRoute | null = null;
+  private lastLinkAt = 0;
+  private lastStateKey = '';
+  private devices = new Map<string, number>();
+  private published = new Set<string>();
+  private dirty = true;
+  private lastStatus = '';
+  private pumping = false;
+  private timers: ReturnType<typeof setInterval>[] = [];
+  private unsub: (() => void) | null = null;
+  private listeners = new Set<() => void>();
+  private snap: HubSnapshot = NONE;
+  private readonly store: Store;
+  private readonly now: () => number;
+  private readonly transport: RelayTransport;
+
+  constructor(private readonly d: HubLinkDeps) {
+    this.store = d.store ?? localStorage;
+    this.now = d.now ?? Date.now;
+    this.transport = d.transport ?? localStorageRelay({ store: this.store, now: this.now, sleep: d.sleep });
+  }
+
+  /** Kasa uygulaması yerel merkezi destekliyor mu (değilse bütün yol kapalı). */
+  available(): boolean {
+    return shellSupportsHub(this.now(), this.store);
+  }
+
+  get role(): HubSnapshot['role'] {
+    return this.info?.role ?? 'none';
+  }
+
+  get route(): HubRoute | null {
+    return this.info?.role === 'client' ? this.routeNow : null;
+  }
+
+  snapshot(): HubSnapshot {
+    return this.snap;
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  private emit() {
+    const n = this.now();
+    const client = this.info?.role === 'client';
+    const relayed = this.d.outbox.entries().filter((e) => e.relayed);
+    const shell = readShellStatus(this.store);
+    const next: HubSnapshot = !this.info
+      ? NONE
+      : {
+          role: this.info.role,
+          hubName: this.info.name,
+          light: client ? this.liveness.light(n) : null,
+          route: client ? this.routeNow : null,
+          devices: [...this.devices.values()].filter((at) => n - at <= DEVICE_WINDOW_MS).length,
+          pending: relayed.filter((e) => e.state !== 'conflict').length,
+          conflicts: relayed.filter((e) => e.state === 'conflict').length,
+          tickets: client ? this.mirror.list() : [],
+          shellCode: shell?.code ?? null,
+          shellMessage: shell?.code ? shell.message ?? null : null,
+        };
+    const same = JSON.stringify(next) === JSON.stringify(this.snap);
+    if (same) return;
+    this.snap = next;
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  // ------------------------------------------------------------ rol
+
+  /**
+   * Rolü sunucudan öğrenir ve kabuğa iletir. Bağlantı yoksa ya da kabuk yoksa
+   * eldeki rol sürer (kabuk son ayarı kendisi saklar).
+   */
+  async refresh(): Promise<void> {
+    if (!this.available() || !this.d.terminalId()) {
+      this.setInfo(null);
+      return;
+    }
+    let res: HubAssignment;
+    try {
+      res = await this.d.fetchAssignment();
+    } catch {
+      return;
+    }
+    const hub = res && typeof res === 'object' ? res.hub ?? null : null;
+    writeHubConfig(this.d.terminalId(), hub, this.now(), this.store, this.d.branchId?.());
+    this.setInfo(hub ? publicHubInfo(hub) : null);
+  }
+
+  private setInfo(info: HubInfo | null) {
+    const prev = this.info;
+    this.info = info;
+    if (prev?.role !== info?.role || prev?.terminalId !== info?.terminalId || prev?.epoch !== info?.epoch) {
+      this.server = null;
+      this.mirror.reset();
+      this.published.clear();
+      this.dirty = true;
+      if (info?.role === 'hub') {
+        clearHubInbox(this.store);
+        this.server = new HubServer({
+          terminalId: info.terminalId,
+          name: info.name ?? 'Ana kasa',
+          app: this.d.app,
+          boot: this.d.newId(),
+          now: this.now,
+          relayLog: this.d.relayLog,
+          ticket: (id) => this.view(id),
+          tableTicket: (tableId) => this.tableTicket(tableId),
+          queued: (opId) => !!this.d.outbox.byOp(opId),
+          enqueue: (e) => this.d.enqueueRelayed(e),
+          assignTempNumber: () => this.d.assignTempNumber(),
+          checkBase: (entry, view) => {
+            const lid = entry.cmd && 'lineId' in entry.cmd ? (entry.cmd as { lineId?: string }).lineId : undefined;
+            // Ana kasanın kuyruğundaki eklemenin geçici kalemi: ekleme gönderilince eşlenir.
+            if (isTmpLine(lid) && this.d.outbox.byOp(tmpOwner(lid!) ?? '')) return view && !view.open ? checkBase(entry, view) : { ok: true };
+            return checkBase(entry, view);
+          },
+        });
+        // Kasa bu açılışın `boot`'unu görene kadar 503 döner: durum hemen yazılır.
+        this.publish(this.server, '');
+      }
+      this.d.kick();
+    }
+    this.emit();
+  }
+
+  // ------------------------------------------------------------ döngü
+
+  start() {
+    if (this.timers.length) return;
+    this.unsub = this.d.outbox.subscribe(() => {
+      this.dirty = true;
+    });
+    // Kasa yeni istek yazınca `ik-hub` olayı; olay kaçarsa saniyede bir yoklama.
+    if (typeof window !== 'undefined') {
+      const on = () => void this.fast();
+      window.addEventListener(HUB_EVENT, on);
+      const off = this.unsub;
+      this.unsub = () => {
+        off?.();
+        window.removeEventListener(HUB_EVENT, on);
+      };
+    }
+    this.timers.push(setInterval(() => void this.fast(), 1_000));
+    this.timers.push(setInterval(() => void this.slow(), 3_000));
+    this.timers.push(setInterval(() => void this.refresh(), 10 * 60_000));
+  }
+
+  stop() {
+    for (const t of this.timers.splice(0)) clearInterval(t);
+    this.unsub?.();
+    this.unsub = null;
+  }
+
+  /** Ana kasa: istekleri yanıtla, değişiklikleri yayınla. */
+  async fast(): Promise<void> {
+    if (this.info?.role !== 'hub' || !this.server) return;
+    const server = this.server;
+    for (const item of drainHubInbox(this.store)) {
+      const n = this.now();
+      const reply = await this.answer(server, item.path, item.body, item.device).catch(() => ({ status: 503, body: hubError('HUB_NOT_READY', 'Ana kasa isteği işleyemedi.', this.d.app) }));
+      writeHubReply(item.requestId, reply, n, this.store);
+    }
+    const relayed = this.d.outbox.entries().filter((e) => e.relayed);
+    const status = `${this.d.cloudReachable()}:${relayed.length}:${relayed.filter((e) => e.state === 'conflict').length}`;
+    if (status !== this.lastStatus) this.dirty = true;
+    if (this.dirty) this.publish(server, status);
+  }
+
+  private async answer(server: HubServer, path: string, body: unknown, device?: string | null): Promise<{ status: number; body: unknown }> {
+    if (typeof device === 'string' && device) this.devices.set(device, this.now());
+    switch (path) {
+      case '/v1/komut': {
+        const r = await server.command(body);
+        this.dirty = true;
+        return r;
+      }
+      case '/v1/kilit':
+        return server.lock(body);
+      case '/v1/merhaba':
+        return { status: 200, body: server.hello() };
+      case '/v1/durum':
+        return { status: 200, body: server.stateFor((body ?? {}) as StateQuery) };
+      default:
+        return { status: 404, body: hubError('HUB_BAD_REQUEST', 'Bilinmeyen istek.', this.d.app) };
+    }
+  }
+
+  private ticketIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const t of this.d.knownTickets()) if (t.status === 'OPEN') ids.add(t.id);
+    for (const e of this.d.outbox.entries()) if (e.kind === 'OPEN') ids.add(e.ticketId);
+    return ids;
+  }
+
+  /** Ana kasanın bildiği adisyon (sunucu hali + kuyruk). */
+  view(id: string): HubTicketView | null {
+    const entries = this.d.outbox.forTicket(id);
+    const open = entries.find((e) => e.kind === 'OPEN');
+    const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
+    if (!base) return null;
+    return hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName);
+  }
+
+  private tableTicket(tableId: string): string | null {
+    for (const id of this.ticketIds()) {
+      const v = this.view(id);
+      if (v?.open && v.ticket.tableId === tableId) return id;
+    }
+    return null;
+  }
+
+  private publish(server: HubServer, status: string) {
+    this.dirty = false;
+    this.lastStatus = status;
+    const ids = this.ticketIds();
+    const views = [...ids].map((id) => this.view(id)).filter((v): v is HubTicketView => !!v);
+    const removed = [...this.published].filter((id) => !ids.has(id));
+    this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
+    const relayed = this.d.outbox.entries().filter((e) => e.relayed);
+    server.state.setStatus({
+      cloud: this.d.cloudReachable() ? 'online' : 'offline',
+      pending: relayed.filter((e) => e.state !== 'conflict').length,
+      conflicts: relayed.filter((e) => e.state === 'conflict').length,
+    });
+    server.publish(views, removed);
+    writeHubState(server.state.record(), this.store);
+    this.emit();
+  }
+
+  /** İstemci: yayın, canlılık, yol; ana kasa yolundaysa kuyruğu ilet. Ana kasa: anahtar temizliği. */
+  async slow(): Promise<void> {
+    clearStaleHubConfig(this.now(), CONFIG_TTL_MS, this.store);
+    if (!this.info) return;
+    if (!this.available()) {
+      this.setInfo(null);
+      return;
+    }
+    if (this.info.role === 'hub') {
+      this.server?.tick();
+      this.dirty = true;
+      this.emit();
+      return;
+    }
+    this.readChannel();
+    const next = chooseRoute({ hubReachable: this.liveness.reachable(this.now()), hub: this.mirror.hub, cloudReachable: this.d.cloudReachable() });
+    if (next !== this.routeNow) {
+      this.routeNow = next;
+      this.d.kick();
+    }
+    this.emit();
+    if (next === 'hub') await this.pump();
+  }
+
+  private readChannel() {
+    const link = readRelayLink(this.store);
+    if (link && link.at !== this.lastLinkAt && (!link.hubTerminalId || link.hubTerminalId === this.info?.terminalId)) {
+      this.lastLinkAt = link.at;
+      if (link.ok) this.liveness.ok(link.at, link.latencyMs);
+      else this.liveness.fail();
+    }
+    const state = readRelayState(this.store);
+    if (state) {
+      const key = `${(state as { boot?: unknown }).boot}:${(state as { version?: unknown }).version}:${(state as { from?: unknown }).from}`;
+      if (key !== this.lastStateKey) {
+        this.lastStateKey = key;
+        this.mirror.apply(state, this.now());
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ istemci
+
+  /** Eşitleyici bu kaydı şimdilik göndermesin mi (ana kasa yolunda ya da ana kasaya iletildi). */
+  holds(e: OutboxEntry): boolean {
+    if (this.info?.role !== 'client') return false;
+    if (e.relay?.relayState === 'relayed') return this.routeNow !== 'cloud';
+    return this.routeNow === 'hub' && relayable(e);
+  }
+
+  /** Ana kasa yolunda: aktarılabilir kayıtları sırayla iletir (adisyon başına sıra korunur). */
+  async pump(): Promise<void> {
+    if (this.pumping || this.info?.role !== 'client') return;
+    this.pumping = true;
+    try {
+      const stopped = new Set<string>();
+      for (const e of this.d.outbox.entries()) {
+        if (this.routeNow !== 'hub') break;
+        if (stopped.has(e.ticketId)) continue;
+        if (e.relay?.relayState === 'relayed') continue;
+        if (e.state !== 'queued' || !relayable(e)) {
+          stopped.add(e.ticketId);
+          continue;
+        }
+        const ok = await this.relayOne(e);
+        if (!ok) stopped.add(e.ticketId);
+      }
+    } finally {
+      this.pumping = false;
+    }
+  }
+
+  private async relayOne(e: OutboxEntry): Promise<boolean> {
+    const entry = toHubEntry(e);
+    if (entry.open) entry.open = signedOpen(entry.open);
+    const out = await relayEntry(entry, e.relay, {
+      transport: this.transport,
+      liveness: this.liveness,
+      app: this.d.app,
+      now: this.now,
+      sleep: this.d.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+      newRequestId: this.d.newId,
+      persist: async (opId, mark) => {
+        const cur = this.d.outbox.byOp(opId);
+        if (cur) await this.d.outbox.update(cur.seq, { relay: mark as OutboxRelay });
+      },
+      keepGoing: () => this.routeNow === 'hub' && this.d.outbox.byOp(e.opId)?.state === 'queued',
+    });
+    this.emit();
+    if (out.kind === 'relayed') {
+      const cur = this.d.outbox.byOp(e.opId);
+      // Ana kasanın verdiği geçici numara (imzaya girmez).
+      if (cur?.open && out.response.tempNumber) await this.d.outbox.update(cur.seq, { open: { ...cur.open, tempNumber: out.response.tempNumber } });
+      return true;
+    }
+    if (out.kind === 'rejected') {
+      const cur = this.d.outbox.byOp(e.opId);
+      if (cur) await this.d.reject(cur.seq, hubRejectionToOpError(out.response));
+      return false;
+    }
+    if (out.kind === 'incompatible') {
+      this.routeNow = this.d.cloudReachable() ? 'cloud' : 'local';
+      this.d.kick();
+    }
+    return false;
+  }
+
+  /** İstemci: ana kasa yayınındaki adisyonlar (kendi kuyruğundaki açılışlar hariç). */
+  hubTickets(): HubLocalTicket[] {
+    if (this.info?.role !== 'client') return [];
+    const own = this.d.outbox.entries();
+    const ownOps = new Set(own.map((e) => e.opId));
+    const ownOpens = new Set(own.filter((e) => e.kind === 'OPEN').map((e) => e.ticketId));
+    return this.mirror.list().filter((h) => !ownOpens.has(h.id) && !this.d.knownTicket(h.id)).map((h) => fromHubTicket(h, ownOps));
+  }
+
+  hubTicket(id: string): HubLocalTicket | null {
+    return this.hubTickets().find((t) => t.id === id) ?? null;
+  }
+
+  /** Kaydın ana kasa durumu (ekranda "Ana kasada" rozeti). */
+  relayStatus(e: Pick<OutboxEntry, 'relay'>): 'sending' | 'relayed' | 'settled' | null {
+    if (!e.relay) return null;
+    if (e.relay.relayState !== 'relayed') return 'sending';
+    return this.mirror.settled(e.relay) ? 'settled' : 'relayed';
+  }
+}
+
+/** Ana kasa üzerinden gidebilir mi (ilk sürüm: açılış ve kuyruğa yazılabilir komutlar, mutfağa gönderim; ödeme yok). */
+export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed'>): boolean {
+  if (e.relayed) return false;
+  if (e.kind === 'OPEN') return true;
+  return !!e.cmd && RELAYABLE_COMMANDS.has(e.cmd.type);
+}
+
+/** Ana kasanın kuyruğuna girecek kayıt (yalnız `origin` ve `relayed` ek). */
+export type { RelayedOutboxEntry };

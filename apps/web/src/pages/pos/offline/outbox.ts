@@ -80,6 +80,39 @@ export interface OutboxEntry {
    * (adisyon yerelde "Kapandı (kuyrukta)"; açık listelerden çıkar, masa boşalır).
    */
   closes?: boolean;
+  // ---- Yerel merkez (§23.5, §23.8) ----
+  /**
+   * Ana kasada: kayıt başka cihazdan geldi; eşitleyici `POST /pos/hub/replay`
+   * ile `origin` (asıl cihaz, imza) taşıyarak gönderir.
+   */
+  relayed?: true;
+  origin?: OutboxOrigin;
+  /** İkinci kasada: ana kasaya iletim işareti (`relayed` olunca kendi eşitleyicisi göndermez). */
+  relay?: OutboxRelay;
+}
+
+/** Aktarılan işlemin kökeni. İmza kasa uygulamasında hesaplanır; sayfa yalnız taşır. */
+export interface OutboxOrigin {
+  terminalId: string;
+  deviceTime: string;
+  sig?: string;
+  /** İmzadan sonra sunucu kimliğine çevrilen geçici kalemler (bulut imzayı `tmp-…` ile doğrular). */
+  lines?: { tmp: string; id: string }[];
+}
+
+export interface OutboxRelay {
+  requestId: string;
+  relayState: 'sending' | 'relayed';
+  /** En az bir kez ana kasaya gönderilmeye başlandı (gönderimden ÖNCE yazılır). */
+  maybeRelayed: boolean;
+  ack?: { boot: string; stateVersion: number; at: number };
+}
+
+/** Kalem kimliği değişirken aktarılmış kaydın imza eşlemesini korur. */
+export function originAfterRelink(e: Pick<OutboxEntry, 'origin'>, from: string | undefined, to: string): OutboxOrigin | undefined {
+  if (!e.origin || !isTmpLine(from) || from === to) return e.origin;
+  const lines = (e.origin.lines ?? []).filter((l) => l.tmp !== from);
+  return { ...e.origin, lines: [...lines, { tmp: from, id: to }] };
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
@@ -286,7 +319,7 @@ export class Outbox {
     const targets = this.list.filter((e) => e.ticketId === ticketId && e.cmd && map[cmdLineId(e.cmd) ?? ''] !== undefined).map((e) => e.seq);
     return this.updateMany(targets, (e) => {
       const old = cmdLineId(e.cmd)!;
-      return { cmd: { ...e.cmd!, lineId: map[old] } as TicketCommand, base: e.base ? { ...e.base, lineId: map[old] } : e.base };
+      return { cmd: { ...e.cmd!, lineId: map[old] } as TicketCommand, base: e.base ? { ...e.base, lineId: map[old] } : e.base, ...(e.origin ? { origin: originAfterRelink(e, old, map[old]) } : {}) };
     });
   }
 
