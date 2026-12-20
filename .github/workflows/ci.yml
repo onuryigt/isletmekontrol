@@ -22,9 +22,9 @@ jobs:
         ports: ["5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres
     steps:
+      # Kapı her işte farklıdır; adres bu yüzden iş başlarken yazılır.
+      - run: echo "TEST_ADMIN_URL=postgresql://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
