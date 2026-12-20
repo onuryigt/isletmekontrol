@@ -1,0 +1,514 @@
+/**
+ * Yerel merkez: ana kasa tarafı çekirdeği (docs/pos-cevrimdisi.md §23.4–§23.8).
+ *
+ * Saf mantık; adisyon modeli, kuyruk, saat ve kalıcılık dışarıdan verilir
+ * (bağlama `runtime.ts` içinde yapılır). Gelen komutlar tek tek, geliş
+ * sırasıyla işlenir. Aynı `opId` ikinci kez gelirse ilk sonuç döner; bu bilgi
+ * `relaylog` deposunda 7 gün durur (sayfa yeniden yüklense de).
+ *
+ * Kiralamalar bellektedir: ana kasa yeniden başlarsa düşer, `boot` değişir ve
+ * istemciler tam anlık görüntü alıp kiralamayı yeniden ister (§23.7).
+ */
+import type { TicketLine } from '../../../../lib/pos';
+import type { PosDb } from '../idb';
+import { cmdLineId, isTmpLine } from '../outbox';
+import { LINE_COMMANDS, lineUnchanged } from '../rebase';
+import {
+  type CommandRequest,
+  type CommandResponse,
+  type HubEntry,
+  type HubErrorBody,
+  type HubLease,
+  type HubRejectCode,
+  type HubStatus,
+  type HubTicket,
+  type LockResponse,
+  type RelayedOutboxEntry,
+  type StateBroadcast,
+  type StateQuery,
+  entryFingerprint,
+  HUB_LIMITS,
+  HUB_MAX_V,
+  HUB_MIN_V,
+  HUB_PROTOCOL_V,
+  hubError,
+  parseCommandRequest,
+  parseLockRequest,
+  RELAYABLE_COMMANDS,
+  TRANSIENT_REJECTS,
+} from './protocol';
+
+// ------------------------------------------------------------ relaylog
+
+export interface RelayLogRecord {
+  opId: string;
+  fingerprint: string;
+  terminalId: string;
+  response: CommandResponse;
+  /** ms */
+  at: number;
+}
+
+export interface RelayLog {
+  get(opId: string): Promise<RelayLogRecord | undefined>;
+  put(rec: RelayLogRecord): Promise<void>;
+  /** `before`'dan eski kayıtları siler; silinen sayısı. */
+  prune(before: number): Promise<number>;
+}
+
+/** `relaylog` deposu (idb sürüm 2). */
+export function idbRelayLog(db: PosDb): RelayLog {
+  return {
+    get: (opId) => db.get<RelayLogRecord>('relaylog', opId),
+    put: async (rec) => {
+      await db.put('relaylog', rec, rec.opId);
+    },
+    async prune(before) {
+      const all = await db.getAll<RelayLogRecord>('relaylog');
+      const old = all.filter((r) => !r || typeof r.at !== 'number' || r.at < before).map((r) => r?.opId).filter((k): k is string => !!k);
+      if (old.length) await db.delete('relaylog', old);
+      return old.length;
+    },
+  };
+}
+
+// ------------------------------------------------------------ durum yayını
+
+/** Kanaldaki (`ik.pos.hub.state`) kayıt: C# uzun yoklamayı buradan besler. */
+export interface HubStateRecord {
+  v: number;
+  boot: string;
+  version: number;
+  /** `since >= base` ise artımlı yanıt verilebilir; değilse tam görüntü. */
+  base: number;
+  hub: HubStatus;
+  /** Açık adisyonlar; `ver` son değiştiği sürüm. */
+  tickets: (HubTicket & { ver: number })[];
+  /** Kapanan adisyonlar (pencere içindekiler). */
+  removed: { id: string; ver: number }[];
+}
+
+/**
+ * Kayıttan `GET /v1/durum` yanıtı. Kural basit tutuldu ki C# tarafı aynısını
+ * yapabilsin: `boot` farklı, `since` yok, pencereden eski ya da ileride ise tam
+ * görüntü; değilse `ver > since` olanlar.
+ */
+export function answerState(rec: HubStateRecord, q: StateQuery, app: string): StateBroadcast {
+  const strip = ({ ver: _ver, ...t }: HubTicket & { ver: number }): HubTicket => t;
+  const head = { v: HUB_PROTOCOL_V, app, boot: rec.boot, version: rec.version, hub: rec.hub };
+  const full = q.since === undefined || q.boot !== rec.boot || q.since < rec.base || q.since > rec.version;
+  if (full) return { ...head, full: true, tickets: rec.tickets.map(strip), removed: [] };
+  const since = q.since!;
+  return {
+    ...head,
+    full: false,
+    from: since,
+    tickets: rec.tickets.filter((t) => t.ver > since).map(strip),
+    removed: rec.removed.filter((r) => r.ver > since).map((r) => r.id),
+  };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Yayın durumu: sürüm numarası, değişiklik penceresi ve budama. */
+export class HubState {
+  private version = 0;
+  private base = 0;
+  private tickets = new Map<string, { t: HubTicket; ver: number }>();
+  private removed: { id: string; ver: number }[] = [];
+  private status: HubStatus;
+
+  constructor(readonly boot: string, terminalId: string, private readonly window: number = HUB_LIMITS.changeWindow) {
+    this.status = { terminalId, cloud: 'offline', pending: 0, conflicts: 0 };
+  }
+
+  get current(): number {
+    return this.version;
+  }
+
+  has(id: string): boolean {
+    return this.tickets.has(id);
+  }
+
+  ticket(id: string): HubTicket | undefined {
+    return this.tickets.get(id)?.t;
+  }
+
+  /** Değişen adisyonlar ve kapananlar. Değişiklik yoksa sürüm artmaz. Yeni sürüm döner. */
+  publish(upserts: HubTicket[], removedIds: string[] = []): number {
+    for (const t of upserts) {
+      const cur = this.tickets.get(t.id);
+      if (cur && same(cur.t, t)) continue;
+      this.version++;
+      this.tickets.set(t.id, { t, ver: this.version });
+      this.removed = this.removed.filter((r) => r.id !== t.id);
+    }
+    for (const id of removedIds) {
+      if (!this.tickets.delete(id)) continue;
+      this.version++;
+      this.removed.push({ id, ver: this.version });
+    }
+    this.prune();
+    return this.version;
+  }
+
+  /** Ana kasa bilgisi (bulut, bekleyen, çakışma) değişti: uzun yoklama erken dönsün. */
+  setStatus(patch: Partial<Omit<HubStatus, 'terminalId'>>): number {
+    const next = { ...this.status, ...patch };
+    if (!same(next, this.status)) {
+      this.status = next;
+      this.version++;
+      this.prune();
+    }
+    return this.version;
+  }
+
+  /** Yayını büyütmeyen budama: pencereden eski "kapandı" kayıtları atılır, `base` ilerler. */
+  private prune() {
+    const floor = this.version - this.window;
+    if (floor <= this.base) return;
+    this.base = floor;
+    this.removed = this.removed.filter((r) => r.ver > floor);
+  }
+
+  record(): HubStateRecord {
+    return {
+      v: HUB_PROTOCOL_V,
+      boot: this.boot,
+      version: this.version,
+      base: this.base,
+      hub: this.status,
+      tickets: [...this.tickets.values()].map(({ t, ver }) => ({ ...t, ver })),
+      removed: [...this.removed],
+    };
+  }
+}
+
+// ------------------------------------------------------------ kiralama
+
+export interface LeaseRecord {
+  ticketId: string;
+  terminalId: string;
+  staffName: string;
+  /** ms */
+  until: number;
+}
+
+/** Adisyon düzenleme kiralamaları (yalnız bellek). */
+export class LeaseTable {
+  private leases = new Map<string, LeaseRecord>();
+
+  constructor(private readonly leaseMs: number = HUB_LIMITS.leaseMs) {}
+
+  /** Süresi dolanları düşürür; değişen adisyonlar. */
+  sweep(now: number): string[] {
+    const gone: string[] = [];
+    for (const [id, l] of this.leases) if (l.until <= now) {
+      this.leases.delete(id);
+      gone.push(id);
+    }
+    return gone;
+  }
+
+  holder(ticketId: string, now: number): LeaseRecord | null {
+    const l = this.leases.get(ticketId);
+    return l && l.until > now ? l : null;
+  }
+
+  /**
+   * Al ya da yenile: boşsa, süresi dolmuşsa ya da aynı cihazdaysa verilir.
+   * Yenileme de alma gibidir (süresi dolmuş ama kimse almamış kiralama geri alınır).
+   */
+  take(ticketId: string, terminalId: string, staffName: string, now: number): { ok: boolean; lease: LeaseRecord } {
+    const cur = this.holder(ticketId, now);
+    if (cur && cur.terminalId !== terminalId) return { ok: false, lease: cur };
+    const lease = { ticketId, terminalId, staffName, until: now + this.leaseMs };
+    this.leases.set(ticketId, lease);
+    return { ok: true, lease };
+  }
+
+  release(ticketId: string, terminalId: string, now: number): boolean {
+    const cur = this.holder(ticketId, now);
+    if (!cur || cur.terminalId !== terminalId) return false;
+    this.leases.delete(ticketId);
+    return true;
+  }
+}
+
+export const toHubLease = (l: LeaseRecord | null): HubLease | null =>
+  l ? { terminalId: l.terminalId, staffName: l.staffName, until: new Date(l.until).toISOString() } : null;
+
+// ------------------------------------------------------------ base denetimi
+
+/** Ana kasanın bildiği adisyon hali (runtime'ın yerel adisyonu). */
+export interface HubTicketView {
+  /** Yayına giden biçim (kilit alanı çekirdekçe doldurulur). */
+  ticket: HubTicket;
+  open: boolean;
+  /** Kalem durumu (`base` denetimi için). */
+  lines: Pick<TicketLine, 'id' | 'quantity' | 'note' | 'sent'>[];
+}
+
+export type BaseVerdict = { ok: true } | { ok: false; code: 'LINE_CHANGED' | 'TICKET_CLOSED'; message: string };
+
+/**
+ * Varsayılan `base` denetimi: `rebase.ts` kurallarının ana kasadaki karşılığı.
+ * Eklemeli komutlar güncel halin üzerine uygulanır; kalem komutu ancak hedef
+ * kalem duruyor ve komut anındaki haliyle aynıysa (`lineUnchanged`) kabul edilir.
+ * Geçici kalem (`tmp-…`) ana kasanın kuyruğundaysa yerel adisyonda görünür.
+ */
+export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: HubTicketView | null): BaseVerdict {
+  if (entry.kind === 'OPEN') return { ok: true };
+  if (view && !view.open) return { ok: false, code: 'TICKET_CLOSED', message: 'Adisyon ana kasada kapanmış.' };
+  if (!entry.cmd || !LINE_COMMANDS.has(entry.cmd.type)) return { ok: true };
+  // Ana kasanın hiç bilmediği adisyon (ör. istemci buluttan açmıştı): karar
+  // sunucuya kalır; eşitlemede çakışırsa çakışma ana kasada görünür (§23.7).
+  if (!view) return { ok: true };
+  const lineId = cmdLineId(entry.cmd);
+  const line = view.lines.find((l) => l.id === lineId);
+  if (!line && isTmpLine(lineId)) return { ok: false, code: 'LINE_CHANGED', message: 'Kalem ana kasada bulunamadı.' };
+  if (!lineUnchanged(entry.base, line as TicketLine | undefined)) return { ok: false, code: 'LINE_CHANGED', message: 'Kalem bu arada değişmiş.' };
+  return { ok: true };
+}
+
+// ------------------------------------------------------------ çekirdek
+
+export interface HubServerDeps {
+  /** Ana kasanın terminal kimliği ve görünen adı. */
+  terminalId: string;
+  name: string;
+  app: string;
+  /** Bu açılışın kimliği (yeniden başlayınca farklı). */
+  boot: string;
+  now: () => number;
+  relayLog: RelayLog;
+  /** Ana kasanın bildiği adisyon (yerel + sunucudan son bilinen). */
+  ticket: (ticketId: string) => HubTicketView | null;
+  /** Masadaki açık adisyon (varsa kimliği). */
+  tableTicket: (tableId: string) => string | null;
+  /** Ana kasanın kuyruğunda bu `opId` var mı (relaylog yazılamadan kesilmişse). */
+  queued: (opId: string) => boolean;
+  /** Kuyruğa yaz (kalıcı). Kuyruk doluysa `OutboxFullError` (kod `POS_OUTBOX_FULL`) atar. */
+  enqueue: (entry: RelayedOutboxEntry) => Promise<void>;
+  /** Ana kasanın geçici numara sayacı (`Ç-n`). */
+  assignTempNumber: () => Promise<number>;
+  /** İsteğe bağlı `base` denetimi (varsayılan `checkBase`). */
+  checkBase?: typeof checkBase;
+}
+
+/** C# kabuğuna dönen yanıt: HTTP durumu + gövde. */
+export interface HubReply<T> {
+  status: number;
+  body: T | HubErrorBody;
+}
+
+export class HubServer {
+  readonly state: HubState;
+  readonly leases = new LeaseTable();
+  /** Bu açılışta kabul edilen ve henüz kapanmamış masa açılışları (masa → adisyon). */
+  private opened = new Map<string, string>();
+  private chain: Promise<unknown> = Promise.resolve();
+  private lastPrune = 0;
+
+  constructor(private readonly d: HubServerDeps) {
+    this.state = new HubState(d.boot, d.terminalId);
+  }
+
+  /** Sırayla çalıştır (§23.7 "tek yazan"). */
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
+  hello() {
+    return {
+      v: HUB_PROTOCOL_V,
+      app: this.d.app,
+      terminalId: this.d.terminalId,
+      name: this.d.name,
+      now: this.d.now(),
+      minV: HUB_MIN_V,
+      maxV: HUB_MAX_V,
+      boot: this.state.boot,
+      stateVersion: this.state.current,
+    };
+  }
+
+  /** Runtime yerel adisyonlar değişince çağırır (kilit bilgisi burada eklenir). */
+  publish(views: HubTicketView[], removed: string[] = []): number {
+    const now = this.d.now();
+    for (const id of removed) for (const [table, t] of this.opened) if (t === id) this.opened.delete(table);
+    return this.state.publish(
+      views.filter((v) => v.open).map((v) => this.withLease(v.ticket, now)),
+      [...removed, ...views.filter((v) => !v.open).map((v) => v.ticket.id)],
+    );
+  }
+
+  private withLease(t: HubTicket, now: number): HubTicket {
+    return { ...t, lockedBy: toHubLease(this.leases.holder(t.id, now)) };
+  }
+
+  /** Süresi dolan kiralamaları düşürür ve yayına yansıtır (runtime saniyede bir çağırabilir). */
+  tick(): number {
+    const now = this.d.now();
+    const gone = this.leases.sweep(now).filter((id) => this.state.has(id));
+    if (gone.length) this.state.publish(gone.map((id) => ({ ...this.state.ticket(id)!, lockedBy: null })));
+    return this.state.current;
+  }
+
+  /** `GET /v1/durum`. */
+  stateFor(q: StateQuery): StateBroadcast {
+    this.tick();
+    return answerState(this.state.record(), q, this.d.app);
+  }
+
+  /** `POST /v1/kilit`. */
+  lock(raw: unknown): HubReply<LockResponse> {
+    const p = parseLockRequest(raw);
+    if (!p.ok) return { status: p.error === 'HUB_VERSION' ? 426 : 400, body: hubError(p.error, p.message, this.d.app) };
+    const r = p.value;
+    const now = this.d.now();
+    this.tick();
+    let ok: boolean;
+    let lease: LeaseRecord | null;
+    if (r.action === 'release') {
+      ok = this.leases.release(r.ticketId, r.terminalId, now);
+      lease = this.leases.holder(r.ticketId, now);
+      ok = ok || !lease;
+    } else {
+      const t = this.leases.take(r.ticketId, r.terminalId, r.staffName, now);
+      ok = t.ok;
+      lease = t.lease;
+    }
+    const known = this.state.ticket(r.ticketId);
+    if (known) this.state.publish([this.withLease(known, now)]);
+    return {
+      status: 200,
+      body: { v: HUB_PROTOCOL_V, app: this.d.app, ok, ...(ok ? {} : { code: 'TICKET_LOCKED' as const }), ticketId: r.ticketId, lease: toHubLease(lease) },
+    };
+  }
+
+  /** `POST /v1/komut`. */
+  command(raw: unknown): Promise<HubReply<CommandResponse>> {
+    const p = parseCommandRequest(raw);
+    if (!p.ok) return Promise.resolve({ status: p.error === 'HUB_VERSION' ? 426 : 400, body: hubError(p.error, p.message, this.d.app) });
+    return this.serial(() => this.apply(p.value));
+  }
+
+  private reply(entry: HubEntry, result: CommandResponse['result'], extra: Partial<CommandResponse> = {}): CommandResponse {
+    return {
+      v: HUB_PROTOCOL_V,
+      app: this.d.app,
+      opId: entry.opId,
+      result,
+      boot: this.state.boot,
+      stateVersion: this.state.current,
+      ...extra,
+    };
+  }
+
+  private reject(entry: HubEntry, code: HubRejectCode, message: string, extra: Partial<CommandResponse> = {}): CommandResponse {
+    return this.reply(entry, 'rejected', { code, message, ...extra });
+  }
+
+  private async apply(req: CommandRequest): Promise<HubReply<CommandResponse>> {
+    const e = req.entry;
+    const now = this.d.now();
+    await this.maybePrune(now);
+    const fp = entryFingerprint(e);
+
+    // 1. Aynı opId: ilk sonuç (yeniden yüklemeden sonra da).
+    const seen = await this.d.relayLog.get(e.opId);
+    if (seen) {
+      if (seen.fingerprint !== fp) return { status: 200, body: this.reject(e, 'OP_ID_MISMATCH', 'Bu işlem kimliği başka bir içerikle kullanılmış.') };
+      const first = seen.response;
+      const body: CommandResponse =
+        first.result === 'rejected'
+          ? first
+          : { ...first, result: 'duplicate', boot: this.state.boot, stateVersion: this.state.current, ticket: this.view(e.ticketId, now) ?? first.ticket };
+      return { status: 200, body };
+    }
+    if (this.d.queued(e.opId)) {
+      // Kuyruğa yazıldı ama günlük yazılamadan kesildi: kabul edilmiş sayılır.
+      const body = this.reply(e, 'duplicate', { ticket: this.view(e.ticketId, now) });
+      await this.remember(e, fp, { ...body, result: 'accepted' }, now);
+      return { status: 200, body };
+    }
+
+    // 2. İzin listesi.
+    if (e.kind === 'COMMAND' && (!e.cmd || !RELAYABLE_COMMANDS.has(e.cmd.type))) {
+      return this.finish(e, fp, now, this.reject(e, 'ONLINE_ONLY', 'Bu işlem ana kasa üzerinden yapılamaz; ana kasada ya da internet gelince yapın.'));
+    }
+
+    // 3. Masa doluluğu.
+    let tempNumber: number | undefined;
+    if (e.kind === 'OPEN') {
+      const tableId = e.open?.tableId;
+      if (tableId) {
+        const busy = this.opened.get(tableId) ?? this.d.tableTicket(tableId);
+        if (busy && busy !== e.ticketId) {
+          return this.finish(e, fp, now, this.reject(e, 'TABLE_BUSY', 'Masada açık adisyon var.', { tableTicketId: busy, ticket: this.view(busy, now) }));
+        }
+      }
+    } else {
+      // 4. base denetimi.
+      const verdict = (this.d.checkBase ?? checkBase)(e, this.d.ticket(e.ticketId));
+      if (!verdict.ok) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));
+    }
+
+    // 5. Kuyruğa al.
+    if (e.kind === 'OPEN') tempNumber = await this.d.assignTempNumber();
+    const queued: RelayedOutboxEntry = {
+      opId: e.opId,
+      terminalId: e.origin.terminalId,
+      ticketId: e.ticketId,
+      kind: e.kind,
+      // İstemcinin verdiği geçici numara yok sayılır; numarayı ana kasa verir.
+      ...(e.open ? { open: { ...e.open, tempNumber } } : {}),
+      ...(e.cmd ? { cmd: e.cmd } : {}),
+      ...(e.base ? { base: e.base } : {}),
+      membershipId: e.membershipId,
+      staffName: e.staffName,
+      createdAt: e.createdAt,
+      offline: true,
+      origin: { ...e.origin },
+      relayed: true,
+    };
+    try {
+      await this.d.enqueue(queued);
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code === 'POS_OUTBOX_FULL') {
+        return { status: 200, body: this.reject(e, 'QUEUE_FULL', 'Ana kasanın kuyruğu dolu.') };
+      }
+      throw err;
+    }
+    if (e.kind === 'OPEN' && e.open?.tableId) this.opened.set(e.open.tableId, e.ticketId);
+
+    // 6. Yayına yansıt: yanıttaki sürüm bu işlemi içerir.
+    const view = this.d.ticket(e.ticketId);
+    if (view) this.publish([view]);
+    return this.finish(e, fp, now, this.reply(e, 'accepted', { ticket: this.view(e.ticketId, now), ...(tempNumber !== undefined ? { tempNumber } : {}) }));
+  }
+
+  private view(ticketId: string, now: number): HubTicket | null {
+    const v = this.d.ticket(ticketId);
+    return v ? this.withLease(v.ticket, now) : null;
+  }
+
+  private async finish(e: HubEntry, fp: string, now: number, body: CommandResponse): Promise<HubReply<CommandResponse>> {
+    if (body.result !== 'rejected' || !TRANSIENT_REJECTS.has(body.code!)) await this.remember(e, fp, body, now);
+    return { status: 200, body };
+  }
+
+  private async remember(e: HubEntry, fingerprint: string, response: CommandResponse, at: number) {
+    await this.d.relayLog.put({ opId: e.opId, fingerprint, terminalId: e.origin.terminalId, response, at });
+  }
+
+  /** Günlük budaması (saatte bir, istek yolunda). */
+  private async maybePrune(now: number) {
+    if (now - this.lastPrune < 3600_000) return;
+    this.lastPrune = now;
+    await this.d.relayLog.prune(now - HUB_LIMITS.relayLogMs).catch(() => 0);
+  }
+}

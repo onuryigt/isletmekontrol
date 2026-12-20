@@ -1,0 +1,450 @@
+/**
+ * Yerel merkez protokolü (docs/pos-cevrimdisi.md §23.5): istemci ↔ ana kasa
+ * gövdelerinin tipleri, sürüm aralığı, hata kodları ve doğrulayıcılar.
+ *
+ * Doğrulayıcılar katıdır: bilinmeyen sürüm `HUB_VERSION`, bilinmeyen ya da
+ * yanlış tipte alan `HUB_BAD_REQUEST` ile reddedilir. Yerel ağdan gelen gövde
+ * imzalı olsa da (imza C# tarafında denetlenir) içerik burada ayrıca denetlenir.
+ */
+import type { TicketCommand } from '../../../../lib/pos';
+import type { LineBase, NewOutboxEntry, OpenSpec } from '../outbox';
+import { QUEUEABLE_COMMANDS } from '../rebase';
+
+/** Bu yazılımın konuştuğu protokol sürümü ve kabul ettiği aralık. */
+export const HUB_PROTOCOL_V = 1;
+export const HUB_MIN_V = 1;
+export const HUB_MAX_V = 1;
+
+/** §23.5 eşikleri (ms). */
+export const HUB_LIMITS = {
+  longPollMs: 20_000,
+  commandTimeoutMs: 5_000,
+  /** Yeniden deneme aralıkları: 1, 2, 4, 8, 15, 15 … sn. */
+  retryMs: [1_000, 2_000, 4_000, 8_000, 15_000],
+  greenMs: 25_000,
+  redMs: 45_000,
+  leaseMs: 60_000,
+  leaseRenewMs: 20_000,
+  /** Durum yayınında artımlı yanıtın geriye gidebildiği değişiklik sayısı. */
+  changeWindow: 200,
+  /** Aktarılan işlemlerin ilk sonucunun saklanma süresi. */
+  relayLogMs: 7 * 24 * 3600 * 1000,
+  /** Yol seçiminin yeniden değerlendirilme aralığı. */
+  routeEveryMs: 3_000,
+} as const;
+
+/** Hata ve ret kodları. HTTP durumları C# kabuğu içindir. */
+export const HUB_ERRORS = {
+  HUB_VERSION: 426,
+  HUB_BAD_REQUEST: 400,
+  HUB_NOT_READY: 503,
+  /** C# tarafı: saat penceresi dışında. */
+  HUB_CLOCK: 401,
+  /** C# tarafı: nonce tekrarı. */
+  HUB_REPLAY: 401,
+  /** C# tarafı: bilinmeyen cihaz, eski epoch, yanlış imza. */
+  HUB_AUTH: 401,
+} as const;
+export type HubErrorCode = keyof typeof HUB_ERRORS;
+
+/** `rejected` gerekçeleri (200 yanıtın içinde). */
+export type HubRejectCode =
+  /** Ödeme ve yalnız çevrimiçi komutlar bu sürümde ana kasadan geçmez. */
+  | 'ONLINE_ONLY'
+  /** Dolu masaya açılış: `tableTicketId` döner. */
+  | 'TABLE_BUSY'
+  /** Ana kasanın kuyruğu dolu (geçici: istemci kendi kuyruğunda tutar). */
+  | 'QUEUE_FULL'
+  /** Adisyon ana kasada kapanmış. */
+  | 'TICKET_CLOSED'
+  /** Kalem komut anındaki haliyle aynı değil (`base` denetimi). */
+  | 'LINE_CHANGED'
+  /** Kiralama başka cihazda (yalnız `/v1/kilit`). */
+  | 'TICKET_LOCKED'
+  /** Aynı `opId` başka içerikle geldi. */
+  | 'OP_ID_MISMATCH';
+
+/** Ret yeniden denemeyle düzelebilir mi (ilk sonuç olarak saklanmaz). */
+export const TRANSIENT_REJECTS = new Set<HubRejectCode>(['QUEUE_FULL', 'OP_ID_MISMATCH']);
+
+/** Ana kasaya iletilebilen komutlar: kuyruğa alınabilenler (§2) ve mutfağa gönder. */
+export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND']);
+
+// ---------------------------------------------------------------- tipler
+
+export interface HubOrigin {
+  /** Komutu yapan cihaz (terminal kimliği). */
+  terminalId: string;
+  /** Cihaz saati (ISO). */
+  deviceTime: string;
+  /** İşlem imzası (§23.6). C# kabuğu doldurur; sayfa sır tutmaz. */
+  sig?: string;
+}
+
+/** İstemcinin gönderdiği kayıt: `OutboxEntry` alanları + `origin`. */
+export interface HubEntry {
+  opId: string;
+  ticketId: string;
+  kind: 'OPEN' | 'COMMAND';
+  open?: OpenSpec;
+  cmd?: TicketCommand;
+  base?: LineBase;
+  membershipId: string;
+  staffName: string;
+  createdAt: string;
+  origin: HubOrigin;
+}
+
+/** Ana kasanın kendi kuyruğuna koyduğu kayıt (§23.5: `origin` + `relayed`). */
+export type RelayedOutboxEntry = NewOutboxEntry & { origin: HubOrigin; relayed: true };
+
+export interface HubEnvelope {
+  v: number;
+  /** Gönderen uygulamanın sürümü (serbest metin). */
+  app: string;
+}
+
+export interface HelloRequest extends HubEnvelope {
+  terminalId: string;
+}
+
+export interface HelloResponse extends HubEnvelope {
+  terminalId: string;
+  name: string;
+  now: number;
+  minV: number;
+  maxV: number;
+  boot: string;
+  stateVersion: number;
+}
+
+export interface CommandRequest extends HubEnvelope {
+  requestId: string;
+  entry: HubEntry;
+}
+
+export interface HubLine {
+  id: string;
+  name: string;
+  quantity: number;
+  note: string | null;
+  sent?: boolean;
+  total?: number;
+}
+
+export interface HubLease {
+  terminalId: string;
+  staffName: string;
+  /** ISO. */
+  until: string;
+}
+
+export interface HubTicket {
+  id: string;
+  tableId: string | null;
+  label: string;
+  tempNumber?: number;
+  number?: number;
+  version: number;
+  lines: HubLine[];
+  total: number;
+  lockedBy: HubLease | null;
+}
+
+export interface CommandResponse extends HubEnvelope {
+  opId: string;
+  result: 'accepted' | 'duplicate' | 'rejected';
+  code?: HubRejectCode;
+  message?: string;
+  /** Ana kasanın verdiği geçici numara (OPEN). */
+  tempNumber?: number;
+  /** TABLE_BUSY: masadaki adisyon. */
+  tableTicketId?: string;
+  ticket?: HubTicket | null;
+  /** Bu işlemi içeren ilk yayın: `boot` aynıyken `version >= stateVersion`. */
+  boot: string;
+  stateVersion: number;
+}
+
+export type LockAction = 'acquire' | 'renew' | 'release';
+
+export interface LockRequest extends HubEnvelope {
+  action: LockAction;
+  ticketId: string;
+  terminalId: string;
+  staffName: string;
+}
+
+export interface LockResponse extends HubEnvelope {
+  ok: boolean;
+  code?: 'TICKET_LOCKED';
+  ticketId: string;
+  lease: HubLease | null;
+}
+
+export interface HubStatus {
+  terminalId: string;
+  cloud: 'online' | 'offline';
+  pending: number;
+  conflicts: number;
+}
+
+export interface StateQuery {
+  since?: number;
+  boot?: string;
+}
+
+/** `GET /v1/durum` yanıtı. `full: false` ise `from` = istenen `since`. */
+export interface StateBroadcast extends HubEnvelope {
+  /** Ana kasanın bu açılışı (yeniden başlayınca değişir). */
+  boot: string;
+  version: number;
+  full: boolean;
+  from?: number;
+  hub: HubStatus;
+  tickets: HubTicket[];
+  removed: string[];
+}
+
+export interface HubErrorBody extends HubEnvelope {
+  error: HubErrorCode;
+  message: string;
+  minV?: number;
+  maxV?: number;
+}
+
+// ---------------------------------------------------------------- doğrulama
+
+export type Parsed<T> = { ok: true; value: T } | { ok: false; error: HubErrorCode; message: string };
+
+class Bad extends Error {
+  constructor(readonly error: HubErrorCode, message: string) {
+    super(message);
+  }
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function obj(v: unknown, where: string, allowed: readonly string[]): Obj {
+  if (!isObj(v)) throw new Bad('HUB_BAD_REQUEST', `${where}: nesne bekleniyor`);
+  for (const k of Object.keys(v)) if (!allowed.includes(k)) throw new Bad('HUB_BAD_REQUEST', `${where}: bilinmeyen alan "${k}"`);
+  return v;
+}
+const MAX_STR = 2000;
+function str(o: Obj, k: string, where: string, optional = false): string | undefined {
+  const v = o[k];
+  if (v === undefined && optional) return undefined;
+  if (typeof v !== 'string' || !v || v.length > MAX_STR) throw new Bad('HUB_BAD_REQUEST', `${where}.${k}: metin bekleniyor`);
+  return v;
+}
+function optType(o: Obj, k: string, where: string, types: string[], nullable = false) {
+  const v = o[k];
+  if (v === undefined || (nullable && v === null)) return;
+  const t = Array.isArray(v) ? 'array' : typeof v;
+  if (!types.includes(t)) throw new Bad('HUB_BAD_REQUEST', `${where}.${k}: ${types.join('|')} bekleniyor`);
+  if (t === 'number' && !Number.isFinite(v as number)) throw new Bad('HUB_BAD_REQUEST', `${where}.${k}: sayı bekleniyor`);
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function envelope(o: Obj) {
+  if (typeof o.v !== 'number' || !Number.isInteger(o.v)) throw new Bad('HUB_BAD_REQUEST', 'v: tamsayı bekleniyor');
+  if (o.v < HUB_MIN_V || o.v > HUB_MAX_V) throw new Bad('HUB_VERSION', `Protokol sürümü ${o.v} desteklenmiyor (${HUB_MIN_V}–${HUB_MAX_V}).`);
+  if (typeof o.app !== 'string' || o.app.length > 64) throw new Bad('HUB_BAD_REQUEST', 'app: metin bekleniyor');
+}
+
+/**
+ * Komut alanları: yalnız iletilebilen komutlar ve TicketCommand'daki alanları.
+ * `SEND.localPrinted` kabul edilmez: ana kasanın bastığı fişi ana kasa yazar (§23.9).
+ */
+const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
+  ADD_ITEM: ['measuredKg', 'menuItemId', 'barcode', 'quantity', 'options', 'components', 'note', 'units', 'unitPrice'],
+  UPDATE_LINE: ['lineId', 'quantity', 'options', 'components', 'note'],
+  SET_NOTE: ['lineId', 'note'],
+  SET_QUANTITY: ['measuredKg', 'lineId', 'quantity'],
+  REMOVE_LINE: ['lineId'],
+  SET_CUSTOMER: ['customer'],
+  SET_TICKET_NOTE: ['ticketNote'],
+  SET_INFO: ['guestCount', 'customerName'],
+  SET_STAGE: ['stage'],
+  DISCARD: [],
+  SEND: ['lineIds', 'holdCourses'],
+};
+
+function command(v: unknown, where: string): TicketCommand {
+  if (!isObj(v) || typeof v.type !== 'string') throw new Bad('HUB_BAD_REQUEST', `${where}.type: metin bekleniyor`);
+  const fields = CMD_FIELDS[v.type as TicketCommand['type']];
+  // İzin listesinde olmayan komut tipi burada reddedilmez: sunucu çekirdeği
+  // `ONLINE_ONLY` ile yanıtlar (istemci kayıt düşürmesin diye ayrı gerekçe).
+  if (!fields) return { type: v.type } as TicketCommand;
+  const o = obj(v, where, ['type', ...fields]);
+  for (const k of ['lineId', 'menuItemId', 'barcode']) if (fields.includes(k)) str(o, k, where, k !== 'lineId');
+  for (const k of ['quantity', 'measuredKg', 'unitPrice', 'guestCount']) optType(o, k, where, ['number'], k === 'guestCount');
+  for (const k of ['note', 'customer', 'ticketNote', 'customerName']) optType(o, k, where, ['string'], true);
+  for (const k of ['options', 'components', 'units', 'lineIds']) optType(o, k, where, ['array']);
+  optType(o, 'holdCourses', where, ['boolean']);
+  if (o.stage !== undefined && !['ORDERING', 'BILL', 'PAYING'].includes(o.stage as string)) throw new Bad('HUB_BAD_REQUEST', `${where}.stage: geçersiz`);
+  return o as unknown as TicketCommand;
+}
+
+function openSpec(v: unknown): OpenSpec {
+  const o = obj(v, 'entry.open', ['id', 'tableId', 'tableName', 'areaName', 'guestCount', 'customerName', 'tempNumber']);
+  str(o, 'id', 'entry.open');
+  str(o, 'tableId', 'entry.open', true);
+  for (const k of ['tableName', 'areaName', 'customerName']) optType(o, k, 'entry.open', ['string'], true);
+  optType(o, 'guestCount', 'entry.open', ['number']);
+  optType(o, 'tempNumber', 'entry.open', ['number']);
+  return o as unknown as OpenSpec;
+}
+
+function lineBase(v: unknown): LineBase {
+  const o = obj(v, 'entry.base', ['lineId', 'quantity', 'note', 'sent', 'name', 'fromTmp']);
+  str(o, 'lineId', 'entry.base', true);
+  optType(o, 'quantity', 'entry.base', ['number']);
+  optType(o, 'note', 'entry.base', ['string'], true);
+  optType(o, 'name', 'entry.base', ['string']);
+  optType(o, 'sent', 'entry.base', ['boolean']);
+  optType(o, 'fromTmp', 'entry.base', ['boolean']);
+  return o as LineBase;
+}
+
+function entry(v: unknown): HubEntry {
+  const o = obj(v, 'entry', ['opId', 'ticketId', 'kind', 'open', 'cmd', 'base', 'membershipId', 'staffName', 'createdAt', 'origin']);
+  const opId = str(o, 'opId', 'entry')!;
+  if (!UUID.test(opId)) throw new Bad('HUB_BAD_REQUEST', 'entry.opId: UUID bekleniyor');
+  const ticketId = str(o, 'ticketId', 'entry')!;
+  str(o, 'membershipId', 'entry');
+  str(o, 'staffName', 'entry');
+  str(o, 'createdAt', 'entry');
+  if (o.kind !== 'OPEN' && o.kind !== 'COMMAND') throw new Bad('HUB_BAD_REQUEST', 'entry.kind: OPEN ya da COMMAND');
+  const out = { ...o } as unknown as HubEntry;
+  if (o.kind === 'OPEN') {
+    if (o.cmd !== undefined || o.base !== undefined) throw new Bad('HUB_BAD_REQUEST', 'entry: OPEN komut taşımaz');
+    out.open = openSpec(o.open);
+    if (out.open.id !== ticketId) throw new Bad('HUB_BAD_REQUEST', 'entry.open.id ticketId ile aynı olmalı');
+  } else {
+    if (o.open !== undefined) throw new Bad('HUB_BAD_REQUEST', 'entry: COMMAND açılış taşımaz');
+    out.cmd = command(o.cmd, 'entry.cmd');
+    if (o.base !== undefined) out.base = lineBase(o.base);
+  }
+  const origin = obj(o.origin, 'entry.origin', ['terminalId', 'deviceTime', 'sig']);
+  str(origin, 'terminalId', 'entry.origin');
+  str(origin, 'deviceTime', 'entry.origin');
+  str(origin, 'sig', 'entry.origin', true);
+  return out;
+}
+
+function run<T>(fn: () => T): Parsed<T> {
+  try {
+    return { ok: true, value: fn() };
+  } catch (err) {
+    if (err instanceof Bad) return { ok: false, error: err.error, message: err.message };
+    return { ok: false, error: 'HUB_BAD_REQUEST', message: 'Gövde okunamadı.' };
+  }
+}
+
+/** Ham değer (JSON metni ya da çözülmüş nesne) → güvenli JSON. */
+function json(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  if (raw.length > 64 * 1024) throw new Bad('HUB_BAD_REQUEST', 'Gövde çok büyük.');
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Bad('HUB_BAD_REQUEST', 'Gövde JSON değil.');
+  }
+}
+
+export function parseCommandRequest(raw: unknown): Parsed<CommandRequest> {
+  return run(() => {
+    const o = obj(json(raw), 'gövde', ['v', 'app', 'requestId', 'entry']);
+    envelope(o);
+    str(o, 'requestId', 'gövde');
+    return { v: o.v as number, app: o.app as string, requestId: o.requestId as string, entry: entry(o.entry) };
+  });
+}
+
+export function parseHelloRequest(raw: unknown): Parsed<HelloRequest> {
+  return run(() => {
+    const o = obj(json(raw), 'gövde', ['v', 'app', 'terminalId']);
+    envelope(o);
+    str(o, 'terminalId', 'gövde');
+    return o as unknown as HelloRequest;
+  });
+}
+
+export function parseLockRequest(raw: unknown): Parsed<LockRequest> {
+  return run(() => {
+    const o = obj(json(raw), 'gövde', ['v', 'app', 'action', 'ticketId', 'terminalId', 'staffName']);
+    envelope(o);
+    if (!['acquire', 'renew', 'release'].includes(o.action as string)) throw new Bad('HUB_BAD_REQUEST', 'action: geçersiz');
+    str(o, 'ticketId', 'gövde');
+    str(o, 'terminalId', 'gövde');
+    str(o, 'staffName', 'gövde');
+    return o as unknown as LockRequest;
+  });
+}
+
+export function parseStateQuery(raw: unknown): Parsed<StateQuery> {
+  return run(() => {
+    const o = obj(json(raw ?? {}), 'sorgu', ['since', 'boot']);
+    const q: StateQuery = {};
+    if (o.since !== undefined) {
+      const n = typeof o.since === 'string' ? Number(o.since) : o.since;
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) throw new Bad('HUB_BAD_REQUEST', 'since: sayı bekleniyor');
+      q.since = n;
+    }
+    if (o.boot !== undefined) q.boot = str(o, 'boot', 'sorgu');
+    return q;
+  });
+}
+
+/** İstemci tarafı: ana kasanın komut yanıtı. Sürümü tanınmayan yanıt yok sayılır. */
+export function parseCommandResponse(raw: unknown): Parsed<CommandResponse> {
+  return run(() => {
+    const o = json(raw);
+    if (!isObj(o)) throw new Bad('HUB_BAD_REQUEST', 'yanıt: nesne bekleniyor');
+    envelope(o);
+    if (!['accepted', 'duplicate', 'rejected'].includes(o.result as string)) throw new Bad('HUB_BAD_REQUEST', 'result: geçersiz');
+    str(o, 'opId', 'yanıt');
+    str(o, 'boot', 'yanıt');
+    if (typeof o.stateVersion !== 'number') throw new Bad('HUB_BAD_REQUEST', 'stateVersion: sayı bekleniyor');
+    return o as unknown as CommandResponse;
+  });
+}
+
+/** İstemci tarafı: durum yayını. */
+export function parseBroadcast(raw: unknown): Parsed<StateBroadcast> {
+  return run(() => {
+    const o = json(raw);
+    if (!isObj(o)) throw new Bad('HUB_BAD_REQUEST', 'yayın: nesne bekleniyor');
+    envelope(o);
+    str(o, 'boot', 'yayın');
+    if (typeof o.version !== 'number' || typeof o.full !== 'boolean') throw new Bad('HUB_BAD_REQUEST', 'yayın: version/full');
+    if (!o.full && typeof o.from !== 'number') throw new Bad('HUB_BAD_REQUEST', 'yayın: artımlı yanıtta from gerekli');
+    if (!Array.isArray(o.tickets) || !Array.isArray(o.removed) || !isObj(o.hub)) throw new Bad('HUB_BAD_REQUEST', 'yayın: tickets/removed/hub');
+    for (const t of o.tickets) if (!isObj(t) || typeof t.id !== 'string' || !Array.isArray(t.lines)) throw new Bad('HUB_BAD_REQUEST', 'yayın: adisyon');
+    return o as unknown as StateBroadcast;
+  });
+}
+
+export function hubError(error: HubErrorCode, message: string, app: string): HubErrorBody {
+  return { v: HUB_PROTOCOL_V, app, error, message, ...(error === 'HUB_VERSION' ? { minV: HUB_MIN_V, maxV: HUB_MAX_V } : {}) };
+}
+
+/** Aynı `opId`'nin aynı işlem olduğunu denetlemek için içerik izi. */
+export function entryFingerprint(e: Pick<HubEntry, 'ticketId' | 'kind' | 'cmd' | 'open' | 'membershipId'>): string {
+  return canonicalJson({ t: e.ticketId, k: e.kind, c: e.cmd ?? null, o: e.open ? { ...e.open, tempNumber: undefined } : null, m: e.membershipId });
+}
+
+/** Anahtarları sıralı JSON (C# tarafıyla aynı kanonik biçim için de kullanılır). */
+export function canonicalJson(v: unknown): string {
+  if (v === undefined) return 'null';
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : canonicalJson(x))).join(',')}]`;
+  const o = v as Obj;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+    .join(',')}}`;
+}

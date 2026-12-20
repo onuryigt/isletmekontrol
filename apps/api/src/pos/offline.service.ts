@@ -18,15 +18,18 @@ import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
-import { CashDiffDto, QueueStatusDto, ReplayDto, SyncReportDto } from './offline.dto';
+import { CashDiffDto, QueueStatusDto, ReplayDto, ReplayOpDto, SyncReportDto } from './offline.dto';
 import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
 import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
-import type { StaffCtx } from './pos-auth.service';
+import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { PosTicketsService, type TicketView } from './tickets.service';
 
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
+
+/** İşlemin kimin adına uygulanacağı; hata dönerse işlem uygulanmaz (o adisyonun sonrakiler `skipped`). */
+export type OriginResolver = (op: ReplayOpDto, index: number) => Promise<{ ctx: StaffCtx } | { error: ReplayError }>;
 
 export interface ReplayError {
   status: number;
@@ -74,11 +77,28 @@ export class PosOfflineService {
   ) {}
 
   async replay(ctx: StaffCtx, dto: ReplayDto): Promise<{ results: ReplayResult[] }> {
+    // Kökenli işlem yalnız ana kasanın aktarım ucundan gelir (§23.9).
+    const own: OriginResolver = async (op) =>
+      op.origin ? { error: { status: 400, code: 'HUB_ORIGIN_NOT_ALLOWED', message: 'Başka cihaz adına işlem yalnız ana kasa üzerinden aktarılır.' } } : { ctx };
+    return this.apply(ctx, dto, own, null);
+  }
+
+  /**
+   * Yerel merkez (§23.9): ana kasanın taşıdığı işlemler. Her işlem `origin`
+   * ile çözülen cihaz ve personel adına uygulanır; ilk kez uygulanan işlemin
+   * olayına taşıyan ana kasa `relayTerminalId` olarak yazılır. Aynı işlem
+   * başka yoldan önce geldiyse `duplicate` döner ve kayıt değişmez.
+   */
+  replayRelayed(hub: TerminalCtx, dto: ReplayDto, origin: OriginResolver): Promise<{ results: ReplayResult[] }> {
+    return this.apply(hub, dto, origin, hub.terminalId);
+  }
+
+  private async apply(owner: TerminalCtx, dto: ReplayDto, resolve: OriginResolver, relayTerminalId: string | null): Promise<{ results: ReplayResult[] }> {
     const results: ReplayResult[] = [];
     /** Bu pakette hata alan adisyonlar: sonraki işlemleri uygulanmaz. */
     const failed = new Set<string>();
     let halted = false;
-    for (const op of dto.ops) {
+    for (const [index, op] of dto.ops.entries()) {
       const opId = op.body.clientOpId;
       const ticketId = op.kind === 'OPEN' ? (op.body as OpenTicketDto).id : op.ticketId;
       if (halted || (ticketId && failed.has(ticketId))) {
@@ -86,9 +106,17 @@ export class PosOfflineService {
         continue;
       }
       try {
+        const who = await resolve(op, index);
+        if ('error' in who) {
+          if (ticketId) failed.add(ticketId);
+          results.push({ opId, status: 'error', error: who.error });
+          continue;
+        }
+        const ctx = who.ctx;
         const r = op.kind === 'OPEN' ? await this.tickets.open(ctx, op.body as OpenTicketDto) : await this.tickets.command(ctx, op.ticketId!, op.body as TicketCommandDto);
         const ids = (r as { addedLineIds?: string[] }).addedLineIds;
         const added = ids?.length ? { addedLineIds: ids } : {};
+        if (relayTerminalId && !r.duplicate) await this.markRelayed(ctx, opId, r.ticket.id, relayTerminalId);
         results.push({ opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added });
       } catch (e) {
         if (ticketId) failed.add(ticketId);
@@ -102,17 +130,30 @@ export class PosOfflineService {
           results.push({ opId, status: 'error', error: gate });
           continue;
         }
-        this.log.error(`Kuyruk işlemi uygulanamadı (terminal ${ctx.terminalId}, işlem ${opId}): ${(e as Error)?.stack ?? e}`);
+        this.log.error(`Kuyruk işlemi uygulanamadı (terminal ${owner.terminalId}, işlem ${opId}): ${(e as Error)?.stack ?? e}`);
         results.push({ opId, status: 'error', error: { status: 500, message: 'Beklenmeyen bir hata oluştu; işlem kuyrukta kaldı, yeniden denenecek.' } });
         halted = true;
       }
     }
-    if (results.some((r) => r.status === 'ok' || r.status === 'duplicate')) await this.touch(ctx);
+    if (results.some((r) => r.status === 'ok' || r.status === 'duplicate')) await this.touch(owner);
     return { results };
   }
 
+  /**
+   * Aktarılan işlem ilk kez bu yoldan uygulandı: taşıyan ana kasa yazılır.
+   * Olay günlüğü değiştirilemediği için ayrı, yalnız eklenen kayıt.
+   */
+  private markRelayed(ctx: StaffCtx, clientOpId: string, ticketId: string, relayTerminalId: string) {
+    return this.db.run({ accountId: ctx.accountId }, (tx) =>
+      tx.posRelayedOp.createMany({
+        data: [{ accountId: ctx.accountId, clientOpId, ticketId, relayTerminalId, originTerminalId: ctx.terminalId, membershipId: ctx.membershipId }],
+        skipDuplicates: true,
+      }),
+    );
+  }
+
   /** Terminalin son eşitleme anı (sunucu saati). */
-  private touch(ctx: StaffCtx) {
+  private touch(ctx: TerminalCtx) {
     return this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { lastSyncAt: new Date() } }));
   }
 

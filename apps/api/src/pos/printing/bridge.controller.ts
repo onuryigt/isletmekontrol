@@ -6,6 +6,7 @@ import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, R
 import type { Request, Response } from 'express';
 
 import { Public } from '../../common/decorators';
+import { PosHubService } from '../hub.service';
 import { PosAuthService } from '../pos-auth.service';
 import { PosBridgeRegistry } from './bridge-registry';
 import { BridgeAckDto, BridgeCommandResultDto, BridgeEventDto, BridgeHelloDto } from './bridge.dto';
@@ -25,13 +26,17 @@ export class PosBridgeController {
     private readonly auth: PosAuthService,
     private readonly bridge: PosBridgeService,
     private readonly registry: PosBridgeRegistry,
+    private readonly hub: PosHubService,
   ) {}
 
   @Post('hello')
   @HttpCode(200)
   async hello(@Headers('authorization') authorization: string | undefined, @Body() dto: BridgeHelloDto) {
     const ctx = await this.auth.terminal(authorization, { write: true });
-    return this.bridge.hello(ctx, dto);
+    const res = await this.bridge.hello(ctx, dto);
+    // Yerel merkez (§23.9): `hub` yeteneği ve ana kasanın yerel adresi (rendezvous). Sır dönmez.
+    const hub = await this.hub.noteHello(ctx, dto.capabilities);
+    return { ...res, hub };
   }
 
   /** Bu köprünün bekleyen ve gönderilmiş işleri (bağlanınca ve her yeniden bağlanmada). */

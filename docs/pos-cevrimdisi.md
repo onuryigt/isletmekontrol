@@ -536,3 +536,455 @@ Sunucuya ulaşılamadığında fişi sunucu bastıramaz. Windows kasa uygulamas�
 - `apps/windows-branch/BridgeTests.cs`: yerel fişin işteki yazıcıya gitmesi, çift baskı engeli (yeniden başlatmadan sonra da), kesin hatada yeniden deneme, belirsiz teslimde yeniden göndermeme.
 - Gerçek yazıcıda denenmedi.
 
+## 23. Yerel merkez
+
+> Durum: tasarım. Kod yok. Dal `pos/yerel-merkez`. Bu bölüm §1–§22'nin
+> üzerine kurulur; onların kurallarını değiştirmez, yalnız "başka cihazdan
+> gelen komut" yolunu ekler.
+
+Ürün sahibinin isteği: internet kesilince dükkândaki öteki cihazlar da
+sipariş alabilsin, mutfak fişi çıksın, aynı masaya iki cihaz ayrı ayrı yazmasın.
+Ayrı sunucu programı kurulmaz.
+
+Kısa tanım: şubede panelden seçilmiş **bir** Windows kasa "ana kasa"dır.
+İnternet varken hiçbir şey değişmez; herkes buluttaki sunucuyla konuşur.
+İnternet kesilince öteki cihazlar komutlarını yerel ağdan ana kasaya gönderir.
+Ana kasa komutu kendi çevrimdışı kuyruğuna (§2) alır, masa ve adisyon
+sırasını o belirler, mutfak fişini o basar (§22), açık masa ve adisyonları
+cihazlara yayınlar. İnternet gelince kendi kuyruğunu bugünkü eşitleyiciyle
+(§2–§3) sunucuya aktarır; cihazlar buluta döner.
+
+### 23.1 Kodda bulunanlar (tasarımı belirleyen)
+
+- Kasa uygulaması (`Kasa.cs`) sayfayla yalnız `localStorage` üzerinden
+  konuşur: terminal anahtarını `ik.pos.terminal`'dan 5 sn'de bir, yazdırma
+  işini `ik.pos.lp.q`'dan saniyede bir `ExecuteScriptAsync` ile okur, sonucu
+  `ik.pos.lp.r`'ye yazar. Sayfadan mesaj (`WebMessage`) kabul etmez. Merkez
+  kanalı da bu kalıba uyar.
+- Kasa uygulaması `asInvoker` çalışır (`app.manifest`); yönetici yalnız ilk
+  kurulumda `Setup.cs` ile `HKLM\SOFTWARE\IsletmeKontrol\Kasa\Origin` yazar.
+  Derleme `dotnet` üstünde Roslyn ile .NET Framework 4.8 başvurularına yapılır
+  (`build.py`: `mscorlib`, `System`, `System.Core`, `System.Net.Http`);
+  denetimler (`BridgeTests.cs`) Linux CI'da da `dotnet tests.dll` ile koşar.
+- Sunucuda `POST /pos/replay` personel oturumu ister (`authorization` +
+  `x-pos-session`); eşitleyici her kaydı kendi personelinin jetonuyla gönderir
+  (`sync.ts` `tokenFor(membershipId)`). Ana kasa başka cihazın personelinin
+  jetonuna sahip olmayacağı için bulutta yeni bir aktarım yolu gerekir (§23.9).
+- `clientOpId` hesap içinde tekildir (adisyon olayı, ödeme, kasa farkı
+  tablolarında `@@unique([accountId, clientOpId])`). Aynı işlem iki yoldan
+  gelse de bir kez uygulanır; tasarımın "çift kayıt yok" güvencesi buna dayanır.
+- `kit()` (`print-terminal.service.ts`) yalnız bu terminalin basabildiği
+  yazıcıları verir: başka kasaya USB ile bağlı yazıcı ana kasanın paketine
+  girmez.
+- IndexedDB `ik-pos` sürüm 1'dir (`idb.ts`); yeni depo sürüm yükseltmesi ister.
+- `apps/mobile` personel uygulamasıdır (vardiya, izin, görev, sayım, müdür
+  özetleri). Garson siparişi, masa planı ya da adisyon ekranı **yoktur**;
+  mobil istemci bu tasarımın yalnız sözleşmesini (§23.11) alır.
+
+### 23.2 Roller ve seçim
+
+| Rol | Kim | Görev |
+| --- | --- | --- |
+| Ana kasa | Panelde şube için seçilen tek Windows kasa terminali | Yerel ağda dinler, komutları kendi kuyruğuna alır, sıra ve kilidi verir, mutfak fişini basar, durumu yayınlar, internet gelince aktarır. |
+| İstemci | Aynı şubenin öteki Windows kasaları; ileride garson ve patron uygulamaları | İnternet yokken komutu ana kasaya gönderir, ana kasanın yayınladığı masa ve adisyonları gösterir. |
+| Bulut | Mevcut sunucu | Ana kasayı ve şube sırrını tutar, adresi dağıtır, aktarılan işlemi asıl cihaz ve personel adına kaydeder. |
+
+- Ana kasa **elle ve açıkça** seçilir (panel → şube → cihazlar → "Ana kasa").
+  Kendiliğinden seçim, oylama ya da yedek ana kasa yoktur: iki merkez, iki
+  ayrı doğru demektir. Yalnız kasa uygulamasıyla bağlanmış (köprü yeteneği
+  `hub` bildiren) terminal seçilebilir. Panel, kablolu ve sürekli açık kasanın
+  seçilmesini önerir.
+- Ana kasa değiştirilirken eski ana kasanın kuyruğu boş olmalıdır (panel
+  `lastSyncAt` ve kuyruk durumunu gösterir, `POST /pos/terminal/queue-status`).
+- Tek alt ağ varsayılır. Misafir ağı, ayrı VLAN ya da istemci yalıtımı açık
+  Wi-Fi'de istemci ana kasaya ulaşamaz; bu durum saha kontrol listesinde.
+
+### 23.3 Taşıma
+
+**Karar: `TcpListener` üzerinde elle yazılmış küçük HTTP/1.1 (istek-yanıt + uzun yoklama). WebSocket yok, TLS yok, `HttpListener` yok.**
+
+- `HttpListener` `http://+:port/` için URL ACL (`netsh http add urlacl`) ister;
+  bu yönetici işidir ve http.sys'e bağımlılık getirir. Seçilmedi.
+- .NET Framework 4.8'de `HttpListener` olmadan sunucu tarafı WebSocket hazır
+  gelmez; çerçeveleme ve maskeleme elle yazılmalıdır. Yayın için uzun yoklama
+  yeterli olduğundan WebSocket seçilmedi.
+- `TcpListener(IPAddress.Any, port)` yönetici izni istemez. İstek gövdesi en
+  çok 64 KB, başlık 8 KB, bağlantı başına 10 sn okuma süresi, eşzamanlı en çok
+  32 bağlantı; fazlası kapatılır. Yalnız `GET` ve `POST`, yalnız `/v1/...`
+  yolları.
+- **Kapı:** sabit `47820/tcp`. `HKLM\SOFTWARE\IsletmeKontrol\Kasa\HubPort`
+  ile değiştirilebilir (yalnız yönetici). Kapı doluysa ana kasa dinlemez ve
+  pencerede "Ana kasa dinleyemiyor: kapı kullanımda" yazar; başka kapıya
+  kendiliğinden geçmez (elle IP yedeği sabit kapıya dayanır).
+- **Güvenlik duvarı:** dinleme ilk açıldığında Windows izin penceresi çıkar ve
+  standart kullanıcı onaylayamaz. Bu yüzden kural kurulumda verilir: `Setup.cs`
+  yönetici kipinde `netsh advfirewall firewall add rule name="IsletmeKontrol
+  Kasa" dir=in action=allow program=<KasaSube.exe> protocol=TCP
+  localport=47820 profile=private,domain` (keşif için aynı kural UDP 47821).
+  Genel (public) ağ profiline kural yazılmaz; ağ "Genel" görünüyorsa saha
+  listesinde "Özel yapın" adımı vardır. Kural yoksa istemciler ana kasaya
+  ulaşamaz; bulut bunu istemcinin bildirdiği "ulaşılamadı" sayısından panelde
+  gösterir.
+- TLS yoktur (yerel ağda geçerli sertifika yok; .NET Framework 4.8'de
+  `AesGcm` da yok). Bütünlük ve kimlik HMAC ile sağlanır (§23.6); içerik şifresiz
+  gider. Bu yüzden kanaldan **hiçbir jeton, PIN, kart verisi ya da gizli anahtar
+  geçmez**; yalnız sipariş içeriği, masa adı ve personel adı geçer.
+
+### 23.4 İş mantığı nerede
+
+**Karar: C# yalnız taşıyıcıdır. Kararları sayfadaki mevcut çevrimdışı beyin (`OfflineRuntime`) verir.**
+
+- Ana kasada gelen istek C# tarafında imza, zaman, nonce ve boyut
+  denetiminden geçer; geçen istek `ik.pos.hub.in` kuyruğuna yazılıp sayfada
+  `ik-hub` olayı tetiklenir (`ExecuteScriptAsync`). Sayfa kararı verir,
+  sonucu `ik.pos.hub.out[requestId]`'ye yazar; C# 200 ms'de bir okur ve yanıtı
+  döner. Yayın durumu sayfa tarafından `ik.pos.hub.state` (sürüm numaralı) içine
+  yazılır, C# uzun yoklamaları buradan besler.
+- Sebep: sıra, kilit, yeniden uygulama (`rebase.ts`), geçici kalem eşleme
+  (`outbox.ts` `tmpOwner`), yerel fiş (`localPrint.ts`) ve eşitleme
+  (`sync.ts`) zaten sayfada ve sınanmış. C#'ta ikinci bir adisyon modeli iki
+  doğru demektir. Seçilmeyen seçenek (durumu C#'ta tutmak) bu kodun C#'a
+  kopyalanmasını ve iki modelin eşitlenmesini gerektirirdi.
+- **Sayfa kapalı ya da yeniden yükleniyorsa:** C# isteği tutmaz, 4 sn içinde
+  sayfadan yanıt gelmezse `503 HUB_NOT_READY` döner. İstemci aynı
+  `requestId` ve aynı `opId` ile yeniden dener (§23.8). Sayfa açılınca kuyruk
+  ve yerel durum IndexedDB'den gelir (§5); kaybolan bir şey yoktur, çünkü
+  onaylanmamış istek istemcide durmaktadır. `ik.pos.hub.in` sayfa açılışında
+  boşaltılır; içindeki istekler zaten yanıtlanmamıştır ve istemci yeniden
+  gönderir.
+- Sayfa yalnız `/satis` ekranında ve terminal eşliyse merkez rolünü üstlenir
+  (`ik.pos.hub` kaydı varsa ve terminal kimliği paneldeki ana kasa kimliğiyle
+  aynıysa). Ana kasa penceresi kilit ekranındayken de (personel girişi yok)
+  merkez çalışır; işlemleri kendi personeli adına değil, gönderen cihazın
+  personeli adına kuyruklar.
+
+### 23.5 Protokol
+
+Bütün gövdeler JSON. Her istekte ve yanıtta `v` alanı (protokol sürümü,
+şimdilik `1`) ve `app` (gönderen uygulama sürümü) bulunur. Ana kasa
+`minV`–`maxV` aralığını `/v1/merhaba` yanıtında bildirir; aralık dışındaki
+istemci `426 HUB_VERSION` alır ve ekranda "Ana kasa ile sürüm uyumsuz"
+yazar (internet gelene kadar yalnız kendi kuyruğuyla çalışır).
+
+| Yol | Yön | Amaç |
+| --- | --- | --- |
+| `POST /v1/merhaba` | istemci → ana kasa | Tanışma: cihaz kimliği, uygulama ve protokol sürümü. Yanıt: ana kasa terminal kimliği, ad, `now` (saat farkı için), `minV/maxV`, `stateVersion`. |
+| `POST /v1/komut` | istemci → ana kasa | Tek komut. Gövde: `requestId`, `entry` (aşağıda). Yanıt: `accepted` / `duplicate` / `rejected` + gerekçe + güncel adisyon. |
+| `POST /v1/kilit` | istemci → ana kasa | Adisyon düzenleme kiralaması al / yenile / bırak. |
+| `GET /v1/durum?since=<sürüm>` | istemci → ana kasa | Uzun yoklama (en çok 20 sn). Değişiklik yoksa 20 sn sonra boş yanıt döner (kalp atışı). |
+
+**Komut biçimi.** İstemci `OutboxEntry` (§2) biçimini olduğu gibi gönderir:
+`opId`, `ticketId`, `kind` (`OPEN` / `COMMAND`), `open`, `cmd`, `base`,
+`membershipId`, `staffName`, `createdAt`. Bunlara `origin` eklenir:
+`{ terminalId, deviceTime, sig }` (`sig`, §23.6). Böylece `opId`, `base` ve
+`tmp-…` kalem kimlikleri yeniden kullanılır: ana kasa kaydı kendi kuyruğuna
+koyduğunda eşitleyici bugünkü gibi çalışır.
+
+- İzinli komutlar: kuyruğa girebilen komutlar (§2) ve `SEND` (mutfağa gönder).
+  Yalnız çevrimiçi komutlar ve ödeme (`PAY`) bu sürümde ana kasa üzerinden
+  kabul edilmez: `rejected: ONLINE_ONLY`. Ödeme ana kasanın kendi ekranında
+  alınır (§14). Gerekçe: ödeme ana kasaya düşerse çekmece ve kapanış fişi
+  ana kasada çıkar; ikinci kasanın çekmecesi açılmaz. İkinci kasadan ödeme
+  ikinci aşamadır.
+- `OPEN`: geçici numarayı (`Ç-n`) ana kasa verir; istemcinin verdiği numara
+  yok sayılır. Böylece iki cihaz aynı `Ç-3`'ü basmaz.
+- Ana kasa kendi kuyruğundaki kayda `origin` ve `relayed: true` yazar. Kuyruk
+  sınırı (500, §2) ana kasanın kuyruğu için ortaktır.
+
+**Durum yayını.** `GET /v1/durum` yanıtı:
+
+```json
+{ "v": 1, "version": 1842, "full": false,
+  "hub": { "terminalId": "…", "cloud": "offline", "pending": 37, "conflicts": 0 },
+  "tickets": [ { "id": "…", "tableId": "…", "label": "Masa 3 · Ç-4", "lines": [], "total": 0, "lockedBy": { "terminalId": "…", "staffName": "…", "until": "…" } } ],
+  "removed": ["…"] }
+```
+
+- `since` yoksa, ana kasanın son 200 değişikliğinden eskiyse ya da ana kasa
+  yeniden başladıysa (`epoch` değiştiyse) `full: true` ile tam anlık görüntü
+  döner: açık adisyonlar (yerel + sunucudan son bilinen; `localFloor.ts`
+  `withLocalTickets`), masa durumu, kilitler. Değilse yalnız değişen
+  adisyonlar ve kapananlar (`removed`).
+- Menü, ayar ve masa planı yayınlanmaz: her istemci bunları internet varken
+  kendi anlık görüntüsüne (§5, `snapshots.ts`) almıştır.
+
+**Kalp atışı ve eşikler.**
+
+| Ölçü | Değer |
+| --- | --- |
+| Uzun yoklama süresi | 20 sn (boş yanıt = kalp atışı) |
+| Komut zaman aşımı | 5 sn; sonra aynı `requestId`/`opId` ile 1, 2, 4 … 15 sn arayla yeniden |
+| "Ana kasa" göstergesi | yeşil: son başarılı yanıt ≤ 25 sn; sarı: 25–45 sn ya da son 3 denemeden biri başarısız; kırmızı: > 45 sn ya da üst üste 3 başarısız |
+| Kilit kiralaması | 60 sn; açık ekranda 20 sn'de bir yenilenir |
+| Nonce ve zaman penceresi | ±90 sn (ana kasa saatine göre), nonce 5 dk saklanır |
+
+### 23.6 Kimlik ve güven
+
+- **Şube sırrı.** Bulut, ana kasa seçildiğinde şubeye 32 baytlık rastgele
+  `hubSecret` ve artan `hubEpoch` üretir. Ana kasa `GET /pos/hub` ile sırrın
+  kendisini alır. Her istemci yalnız kendine türetilmiş anahtarı alır:
+  `deviceKey = HMAC-SHA256(hubSecret, "dev:" + terminalId)`. Ana kasa her
+  cihazın anahtarını türetebilir; istemci başka cihaz adına imza atamaz.
+- Anahtar ve adres internet varken her `/pos/terminal` açılışında ve 10 dk'da
+  bir tazelenir; sayfada `ik.pos.hub` kaydında durur (terminal anahtarının
+  durduğu yerle aynı güven düzeyi). Kasa uygulaması bunu `ik.pos.terminal`
+  gibi yalnız bellekte tutar.
+- **İstek imzası.** Başlıklar: `X-IK-Device` (terminal kimliği), `X-IK-Epoch`,
+  `X-IK-Time` (ms), `X-IK-Nonce` (16 bayt, base64url), `X-IK-Sig` =
+  `HMAC-SHA256(deviceKey, method + "\n" + path + "\n" + time + "\n" + nonce +
+  "\n" + SHA256(body))`. Ana kasa her **yanıtı** da aynı anahtarla imzalar
+  (`X-IK-Sig` + istekteki nonce); istemci imzasız ya da yanlış imzalı yanıtı
+  yok sayar. Yerel ağda kendini ana kasa gibi gösteren cihaz böylece reddedilir.
+- **Tekrar saldırısı.** Zaman ±90 sn dışındaysa `401 HUB_CLOCK`, nonce görüldüyse
+  `401 HUB_REPLAY`. Cihaz saatleri kesikte kayabileceğinden istemci saat
+  farkını `/v1/merhaba` yanıtındaki `now` ile ölçer ve imzada ana kasa saatini
+  kullanır. Bilinmeyen cihaz, eski `epoch` ya da yanlış imza `401` alır ve
+  sayfaya hiç ulaşmaz (C# tarafında reddedilir).
+- **İşlem imzası.** Her komutun `origin.sig` alanı =
+  `HMAC-SHA256(deviceKey, opId + "|" + ticketId + "|" + kind + "|" +
+  membershipId + "|" + SHA256(kanonik cmd/open))`. Bulut aktarım sırasında bunu
+  `hubSecret` ile doğrular (§23.9); ana kasa başka cihaz adına işlem uyduramaz.
+- **Personel.** İstemcide personel bugünkü çevrimdışı PIN ile girer
+  (`offlinePin.ts`; cihazda daha önce çevrimiçi giriş şartı aynen geçerli).
+  Ana kasa personeli yeniden doğrulamaz; cihaz imzasına ve `membershipId`'ye
+  güvenir. Bulut aktarımda personelin hâlâ etkin ve o şubede satış yetkili
+  olduğunu denetler.
+- **İptal.** Terminal eşlemesi kaldırılırsa ya da ana kasa değişirse bulut
+  `hubEpoch`'u artırıp yeni sır üretir. Kesik sürerken iptal yayılamaz: iptal
+  edilen cihaz bağlantı gelene kadar ana kasaya yazabilir. Bulut aktarımda
+  iptal edilmiş terminalin işlemlerini reddetmez (yapılmış satış kaybolmasın)
+  ama denetim kaydında işaretler.
+
+### 23.7 Kilit, sıra ve çakışma
+
+- **Sıra:** ana kasa tek yazandır. Gelen komutlar tek tek, geliş sırasıyla
+  işlenir (`navigator.locks` `ik-pos-outbox` altında, §2 "tek gönderen").
+- **Masa kilidi:** dolu masaya `OPEN` gelirse ana kasa yeni adisyon açmaz;
+  `rejected: TABLE_BUSY` ve masadaki adisyonun kimliğini döner, istemci o
+  adisyona geçer.
+- **Adisyon kilidi:** istemci adisyon ekranını açınca `/v1/kilit` ile 60 sn'lik
+  kiralama alır ve 20 sn'de bir yeniler. Kiralama başkasındaysa ekran salt
+  okunur açılır ("Masa 3 şu an Kasa 2'de · Ayşe"). Ana kasanın kendi ekranı da
+  aynı kurala uyar. Kiralama süresi dolan adisyon serbest kalır; ayrıca her
+  komut `base` taşıdığından (§2) kilitsiz gelen eski komut `rebase.ts`
+  kurallarıyla yeniden uygulanır ya da çakışmaya düşer. Kilit kolaylıktır,
+  güvence `base` denetimidir.
+- **Ana kasa yeniden başlarsa:** kiralamalar bellektedir ve kaybolur; `epoch`
+  değişir, istemciler tam anlık görüntü alır ve açık ekranlar kiralamayı
+  yeniden ister. Kuyruk ve adisyonlar IndexedDB'de kalır.
+- **İnternet dönünce:** ana kasa kendi kuyruğunu `sync.ts` ile aktarır;
+  aktarılan işlemler sunucuda başka cihazdan yapılmış değişiklikle çakışırsa
+  bugünkü kurallar (§3, `rebase.ts`) uygulanır. Çakışma listesi **ana kasada**
+  görünür; istemcide ilgili adisyon "Ana kasada bekliyor" rozetiyle salt okunur
+  kalır. Bu dönemde iki merkez yoktur: sunucu tek doğrudur, ana kasa yalnız
+  geride kalan işini bitirir.
+
+### 23.8 Geçiş ve hata durumları
+
+**İstemcinin yol seçimi** (personel kip seçmez; her 3 sn'de yeniden
+değerlendirilir):
+
+1. Ana kasa ulaşılabilir ve `hub.cloud` `offline` ya da `pending > 0` ise →
+   **ana kasa üzerinden** (istemcinin kendi interneti olsa bile). Gerekçe:
+   aynı anda bir kısım cihaz buluta, bir kısmı ana kasaya yazarsa aynı masa iki
+   yerde değişir.
+2. Değilse, bulut ulaşılabilir ise → **bulut** (bugünkü yol).
+3. İkisi de yoksa → **yalnız kendi kuyruğu** (bugünkü §1–§22 davranışı; ikinci
+   kasa kendi yazıcısına §22 ile basar).
+
+Ekranda iki ayrı gösterge: **İnternet** (mevcut `Connectivity`: çevrimiçi /
+zayıf / çevrimdışı) ve **Ana kasa** (yeşil / sarı / kırmızı, §23.5 eşikleri;
+ana kasanın kendisinde "Merkez: n cihaz bağlı · k işlem bekliyor").
+
+**Tek kez işlenme.** İstemci komutu önce kendi kuyruğuna (`outbox`) yazar,
+sonra ana kasaya gönderir; kayda `relayState: 'sending' | 'relayed'` ve §2'deki
+`maybeSent` gibi `maybeRelayed` yazılır.
+
+- `accepted` ya da `duplicate` gelince kayıt `relayed` olur ve istemcinin
+  kendi eşitleyicisi onu **göndermez**; yayın adisyonu içerene kadar ekranda
+  "Ana kasada" rozetiyle kalır, sonra silinir.
+- Yanıt gelmezse aynı `opId` ile yeniden gönderilir; ana kasa kendi kuyruğunda
+  ya da aktarılmışlar günlüğünde (`relaylog` deposu, 7 gün) `opId`'yi bulursa
+  `duplicate` döner.
+- Ana kasa bir daha hiç ulaşılamazsa ve kayıt `maybeRelayed` ise, internet
+  gelince istemci kaydı **kendisi** gönderir. Ana kasa da göndermişse sunucu
+  `clientOpId` tekilliğiyle ikincisini `duplicate` sayar. Yanlış taraf
+  "iki yoldan gitmiş tek kayıt"tır, kayıp değil. Mutfak fişi bu durumda iki
+  kez çıkabilir (§22 kuralı: eksik fiş yerine çift fiş).
+
+| Durum | Davranış |
+| --- | --- |
+| Ana kasa kapandı / uyudu | Göstergeler kırmızı; istemci 3. yola düşer. Kasa uygulaması açıkken bilgisayarın uykuya girmesini zaten engeller (README "Pencere"). Ana kasa açılınca istemci `merhaba` + tam anlık görüntüyle döner; kendi kuyruğundaki ana kasaya hiç gitmemiş kayıtları sırayla ana kasaya gönderir. |
+| Ana kasanın IP'si değişti | İnternet yoksa: istemci UDP 47821 yayınıyla yeniden bulur (§23.10); bulamazsa son bilinen adreslerin hepsini dener; personel "Ana kasa adresi" alanına elle IP girebilir. İnternet varsa: bulut yeni adresi dağıtır. |
+| Sayfa yeniden yükleniyor | `503 HUB_NOT_READY`; istemci aynı `opId` ile yeniden dener (§23.4). |
+| Kısmi internet: ana kasada var, istemcide yok | Ana kasa `cloud: online` ve `pending = 0` yayınlar; istemci yine ana kasaya gönderir (bulut yok). Ana kasa kaydı kuyruğa alır ve eşitleyici hemen sunucuya yollar: ana kasa vekil gibi çalışır. Kilit ve sıra yine ana kasadadır. |
+| Kısmi internet: istemcide var, ana kasada yok | 1. kural: ana kasa ulaşılabilirse istemci ana kasaya yazar, bulut atlanır. Ana kasa ulaşılamazsa istemci buluta yazar; bu adisyonlar ana kasaya dönüşte sunucudan gelir, ana kasanın kuyruğundaki aynı masa işlemleri §3 kurallarıyla çakışabilir. Saha listesi: ana kasa kablolu olmalı. |
+| Ana kasa kuyruğu dolu | `rejected: QUEUE_FULL`; istemci kaydı kendi kuyruğunda tutar (3. yol). |
+| İki cihaz kendini ana kasa sanıyor | Olamaz: rolü yalnız paneldeki seçim verir; seçim kesikte değişmez. Eski ana kasa seçimi internet gelince öğrenir, kuyruğu boşaldıktan sonra dinlemeyi bırakır. |
+
+### 23.9 Bulut tarafı değişiklikleri
+
+- **Şema:** `PosBranchHub` (şube başına bir satır): `branchId`,
+  `hubTerminalId`, `secret` (şifreli saklanır), `epoch`, `addresses` (son
+  bildirilen yerel adres ve kapı listesi), `reportedAt`. Adisyon olayına ve
+  ödemeye `relayTerminalId` (nullable): işlemi sunucuya hangi ana kasanın
+  taşıdığı. Asıl `terminalId`, `membershipId`, `staffName` işlemi yapan cihaz
+  ve personeldir.
+- **Seçim ucu (panel):** `PUT /pos/branches/:id/hub` `{ terminalId | null }`:
+  yetki şube yönetimi; sır ve epoch yenilenir; denetim kaydı.
+- **`GET /pos/hub` (terminal):** ana kasaya `{ terminalId, epoch, secret,
+  port }`, istemciye `{ terminalId, name, epoch, deviceKey, addresses, port }`.
+  Ana kasa seçilmemişse `null`. `/pos/terminal` yanıtına özet eklenir.
+- **Adres bildirimi (rendezvous):** ana kasa köprüsü (`Bridge.Hello`) yetenek
+  bildirimine `hub: { addresses: ["192.168.1.20"], port, epoch }` ekler; bulut
+  `PosBranchHub.addresses`'i günceller ve istemcilere `GET /pos/hub` ile verir.
+- **Aktarım ucu:** `POST /pos/hub/replay`. Yetki: ana kasanın terminal
+  anahtarı (personel oturumu gerekmez; ana kasa ekranında kimse giriş yapmamış
+  olabilir) ve terminalin o şubenin `hubTerminalId`'si olması. Gövde
+  `ReplayDto` ile aynıdır; her işleme `origin: { terminalId, membershipId,
+  staffName, deviceTime, sig }` eklenir. Sunucu her işlem için:
+  `sig`'i `hubSecret` (+ ilgili epoch'lar, son 2) ile doğrular; köken
+  terminalin aynı şubede olduğunu, personelin etkin ve satış yetkili olduğunu
+  denetler; `StaffCtx`'i köken terminal ve personelle kurar,
+  `relayTerminalId`'yi ana kasa yapar ve mevcut `replay` yolunu çağırır.
+  `ReplayOpDto`'ya isteğe bağlı `origin` alanı eklenir; `POST /pos/replay`
+  `origin`'li işlemi reddeder (yalnız aktarım ucu kabul eder).
+- Ana kasanın kendi personelinin işlemleri bugünkü `POST /pos/replay` ile
+  gider. Eşitleyici kaydı `relayed` alanına göre iki uca ayırır; aynı
+  adisyonun sırası korunur (aynı adisyondaki kayıtlar tek uca, sırayla).
+- **Yazdırma:** `localPrinted` (§22) ana kasanın bastığı fiş için ana kasa
+  kaydına yazılır; aktarım ucunda "bir kasadan yapılan çevrimdışı işlem"
+  şartı ana kasa terminali için sağlanmış sayılır.
+- **Rapor:** eşitleme raporu (`terminal/sync-reports`) ana kasa için aktarılan
+  işlem sayısını cihaz cihaz içerir; panelde "kesintide Kasa 2'den 14 işlem,
+  ana kasa üzerinden aktarıldı" görünür.
+
+### 23.10 Keşif
+
+Sırasıyla:
+
+1. **Bulut (rendezvous):** internet varken `GET /pos/hub` adres listesini verir.
+   İstemci bunu IndexedDB'de saklar. Kesik başladığında ilk denenen adres budur.
+2. **Yerel ağ yayını:** istemci UDP 47821'e (255.255.255.255 ve alt ağ yayın
+   adresi) `{ "q": "ik-hub", "b": SHA256(branchId)[0..8], "n": nonce }` gönderir;
+   ana kasa imzalı `{ "addr", "port", "epoch", "sig" }` ile yanıtlar. Şube
+   kimliğinin özeti dışında bilgi yayınlanmaz. mDNS seçilmedi: .NET Framework
+   4.8'de hazır değil ve Android'de çok noktaya yayın kilidi ister.
+3. **Elle IP:** kasa uygulamasının "Ana kasa adresi" alanı (ve ileride mobil
+   ayarı). İmza yine zorunludur; elle girilen yanlış cihaz reddedilir.
+
+### 23.11 İstemciler
+
+**İkinci Windows kasa (bu sürüm).** Bağlantıyı C# kurar, sayfa köprüden
+konuşur:
+
+- C# `ik.pos.hub` kaydından ana kasa adresini ve `deviceKey`'i okur
+  (`ik.pos.terminal` gibi, 5 sn'de bir), `merhaba` + uzun yoklama döngüsünü
+  çalıştırır, durumu `ik.pos.relay.state`'e, bağlantı bilgisini
+  `ik.pos.relay.link` (`{ at, ok, latencyMs, hubTerminalId }`) kaydına yazar.
+- Sayfa göndereceği kaydı (`origin.sig` sayfada WebCrypto ile hesaplanır)
+  `ik.pos.relay.q`'ya koyar; C# alır, imzalar, gönderir, sonucu
+  `ik.pos.relay.r[opId]`'ye yazar (§22 yazdırma kanalıyla aynı kalıp, aynı
+  "8 sn'de alınmazsa geri çek" kuralı).
+- Düz tarayıcıda (kasa uygulaması yok) istemci rolü yoktur: tarayıcı yerel
+  ağda imzalı HTTP isteğini yapabilir ama HTTPS sayfasından `http://192.168…`
+  isteği karışık içerik ve özel ağ erişimi kurallarına takılır. Seçilmedi.
+
+**Garson ve patron uygulamaları (sonra).** Sözleşme yalnız §23.5–§23.6'dır:
+
+- Uygulama yerel uygulamadır (tarayıcı değil); HTTP'yi doğrudan yapar.
+  Android'de `usesCleartextTraffic` yalnız özel ağ adreslerine açılır
+  (network security config); iOS'ta yerel ağ izni ve `NSLocalNetworkUsageDescription`
+  gerekir.
+- `deviceKey` güvenli depoda (`expo-secure-store`) tutulur; çevrimdışı PIN
+  `offlinePin.ts` kurallarının taşınmış haliyle.
+- Uygulama kendi kuyruğunu tutar (en az: `opId`, `maybeRelayed`, yeniden
+  gönderim). İnternet de ana kasa da yoksa garson uygulaması **sipariş almaz**
+  ("Ana kasaya ulaşılamıyor"); yalnız Windows kasalar §1–§22 ile tek başına
+  çalışır.
+- Patron uygulaması `GET /v1/durum` ile salt okur (açık masalar, bekleyen
+  işlem). Ciro ve rapor kesikte yoktur.
+- Uygulamalar terminal olarak eşlenmelidir (`device-pairing.ts` akışı); kişisel
+  personel uygulaması oturumu ana kasaya yazma yetkisi vermez.
+
+### 23.12 Sınama
+
+- **C# birim denetimleri** (`HubTests.cs`, `BridgeTests.cs` kalıbı: `Check`,
+  `Until`, sahte kapılar): `TcpListener`'ı `127.0.0.1:0` üzerinde açar;
+  HTTP ayrıştırma sınırları (64 KB, 8 KB, yarım istek, zaman aşımı), imza
+  doğrulama, saat penceresi, nonce tekrarı, yanıt imzası, `503 HUB_NOT_READY`,
+  uzun yoklamanın sürüm değişince erken dönmesi, UDP keşif yanıtı. Sayfa yerine
+  `IHubPage` arayüzünün sahtesi kullanılır. Linux CI'da `dotnet tests.dll` ile
+  koşar (yalnız geri döngü adresi; güvenlik duvarı sınanmaz).
+- **Ortak imza vektörleri:** `apps/web/src/pages/pos/offline/hub/vectors.json`
+  hem vitest hem C# denetiminde okunur; iki taraftaki HMAC ve kanonik gövde
+  aynı sonucu vermelidir (`EscPos.cs` ile `escpos.js` özet karşılaştırması
+  gibi).
+- **Web vitest:** ana kasa tarafı (komut kabulü, `Ç-n` verme, `TABLE_BUSY`,
+  kiralama, `duplicate`, kuyruk dolu, `origin` yazımı, aktarılan işlemin iki
+  uca ayrılması) ve istemci tarafı (yol seçimi tablosu §23.8, `maybeRelayed`
+  sonrası kendi gönderimi, iki gösterge) sahte taşıyıcıyla; mevcut
+  `runtime.test.ts` / `sync.test.ts` kalıbı.
+- **API e2e** (`apps/api/test/pos-hub.e2e-spec.ts`): ana kasa seçimi ve sır
+  yenileme; `GET /pos/hub` iki rol; aktarım ucunda geçerli işlem, yanlış imza,
+  başka şube terminali, ana kasa olmayan terminal, etkin olmayan personel,
+  aynı `clientOpId`'nin hem `/pos/replay` hem `/pos/hub/replay`'den gelmesi
+  (tek uygulama), `relayTerminalId` kaydı, `localPrinted`.
+- **CI "Kasa penceresi (Windows)":** iki kasa **penceresi** aynı makinede
+  bugün açılamaz: tek örnek kilidi ikinci açılışı ilk pencereye yönlendirir,
+  ikisi aynı kapıyı ister ve gerçek sunucu adresi gerekir. Önerilen: aynı işte
+  `tests.exe` içinde ana kasa `HubServer` ve istemci `HubClient` gerçek
+  Windows ağ yığınında (geri döngü ve makinenin kendi yerel IP'si) uçtan uca
+  konuşur; `netsh` kuralının kurulup kaldırılması yönetici adımı olarak
+  sınanır. İki pencereli deneme için ayrı veri klasörü ve kapı alan bir deneme
+  derlemesi gerekir; ilk dilimlere alınmaz.
+- **Sahada:** iki gerçek kasa ve bir modemle: modemin WAN kablosu çekilir,
+  Kasa 2'den sipariş → ana kasada mutfak fişi; ana kasa kapatılıp açılır;
+  modem yeniden başlatılıp IP değişir; WAN geri takılır, panelde işlemlerin
+  Kasa 2 personeli adına ve tek kez göründüğü doğrulanır.
+
+### 23.13 Dilimler
+
+Her dilim ayrı PR'dır ve kendi denetimleriyle tek başına birleşebilir;
+özellik paneldeki "Ana kasa" seçimi yapılmadıkça kapalıdır.
+
+| # | Dilim | Dosyalar | Bağımlılık |
+| --- | --- | --- | --- |
+| A | Bulut: ana kasa seçimi, sır, `GET /pos/hub`, aktarım ucu | `apps/api/prisma/schema.prisma` + yeni göç; yeni `apps/api/src/pos/hub.controller.ts`, `hub.service.ts`, `hub.dto.ts`, `hub.spec.ts`; `offline.dto.ts` (`origin`), `offline.service.ts` (köken ile `StaffCtx`, `relayTerminalId`); `printing/bridge.controller.ts` (Hello'da `hub` adresi); `apps/api/test/pos-hub.e2e-spec.ts` | yok |
+| B | Kasa: taşıyıcı çekirdeği | yeni `apps/windows-branch/Hub.cs` (dinleyici, HTTP ayrıştırma, imza, nonce, uzun yoklama, UDP keşif, `HubClient`), `HubTests.cs`; `build.py` (`BRIDGE` listesine ekleme) | yok |
+| C | Web: merkez çekirdeği (saf mantık) | yeni `apps/web/src/pages/pos/offline/hub/` (`protocol.ts` tipler ve sürüm, `sign.ts` WebCrypto HMAC, `vectors.json`, `server.ts` kabul/sıra/kilit/yayın, `client.ts` yol seçimi ve `maybeRelayed`, testleri); `idb.ts` (sürüm 2, `relaylog` deposu) | yok |
+| D | Web: bağlama ve ekran | `runtime.ts` (merkez ve istemci rolü, `submit` yolu), `sync.ts` (iki uca ayırma), `outbox.ts` (`relayState`, `origin`), `connectivity.ts` (ana kasa göstergesi), `snapshots.ts` (`ik.pos.hub` saklama), satış ekranı göstergesi, panel "Ana kasa" seçimi | A, C |
+| E | Kasa: pencereye bağlama ve kurulum | `Kasa.cs` (rol, `ik.pos.hub.*` / `ik.pos.relay.*` kanalı, elle IP alanı), `Setup.cs` (güvenlik duvarı kuralı, `HubPort`), `Policy.cs` (kapı okuma), `README.md`, `BASLA.txt` | B |
+| F | Uçtan uca ve saha | `.github/workflows/kasa-pencere.yml` + `pencere-sina.ps1` (`HubServer`/`HubClient` Windows denemesi, `netsh` kuralı), saha kontrol listesi bu belgede | D, E |
+
+- **Paralel yazılabilir:** A, B ve C birbirinin dosyasına dokunmaz; sözleşme
+  bu bölümdür. D ile E de paralel yazılabilir (biri `apps/web`, öteki
+  `apps/windows-branch`); ikisi yalnız `localStorage` anahtar adlarında
+  (§23.4, §23.11) anlaşır.
+- D, `runtime.ts` ve `sync.ts`'e dokunan tek dilimdir; bu iki dosyaya başka
+  dilim dokunmaz.
+- B ile C'nin imza vektörleri ortak dosyadır: önce C `vectors.json`'u yazar, B
+  onu okur (B, C birleşmeden önce kendi kopyasıyla başlayıp birleşince
+  ortak dosyaya geçebilir).
+
+### 23.14 Yapılmayanlar (bu tasarım)
+
+- İkinci kasadan ve garson uygulamasından ödeme (`PAY`) ana kasa üzerinden.
+- Ana kasanın kendiliğinden devralınması, yedek ana kasa, cihazlar arası
+  eşler-arası çakışma çözümü.
+- Başka kasanın USB yazıcısına ana kasa üzerinden basım (ağ yazıcıları basılır).
+- Birden çok alt ağ, VPN, ağlar arası yönlendirme.
+- Yerel kanalda şifreleme (yalnız imza).
+- Kesikte rapor ve ciro.
+
+### 23.15 Açık sorular
+
+- Aktarım ucunda iptal edilmiş terminalin işlemi kabul edilsin mi (öneri: kabul
+  + işaret), personel yetkisi o an mı kesik anındaki haline göre mi
+  değerlendirilsin (öneri: o an; yetkisi alınmış personelin işlemi çakışma
+  listesine düşer).
+- Ana kasa kilit ekranındayken gelen komutun mutfak fişinde hangi personel
+  adı yazsın (öneri: gönderen cihazın personeli, "Kasa 2 · Ayşe").
+- `hubSecret`'in sayfanın `localStorage`'ında durması: terminal anahtarıyla
+  aynı düzey kabul edildi; sayfada XSS olursa ikisi birlikte açığa çıkar.
+
