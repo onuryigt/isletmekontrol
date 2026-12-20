@@ -146,10 +146,19 @@ export class PlatformService {
         Prisma.sql`SELECT * FROM platform_accounts(${search}::text, ${filter}::text, ${now}::timestamp, ${lim}::int, ${off}::int)`,
       );
       const out = paged(rows as { total_count?: unknown }[], lim, off);
+      const ids = (out.items as Record<string, unknown>[]).map((r) => r.id as string);
+      const models = new Map(
+        ids.length
+          ? (await tx.$queryRaw<{ id: string; business_model: string }[]>(
+              Prisma.sql`SELECT * FROM platform_account_models(${ids}::uuid[])`,
+            )).map((m) => [m.id, m.business_model])
+          : [],
+      );
       return {
         ...out,
         items: (out.items as Record<string, unknown>[]).map((r) => ({
           ...r,
+          business_model: models.get(r.id as string) ?? 'SINGLE',
           effective: effectiveAccountState(
             {
               status: r.status as string,

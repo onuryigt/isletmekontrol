@@ -17,6 +17,8 @@ import { useAccess } from '../../lib/session';
 import { SECTORS } from '../auth/SignupPage';
 import { BreakTypesDialog } from './BreaksPanel';
 import { BusinessLogo, LogoDialog } from './settings/BusinessLogo';
+import { BusinessModelSwitch } from './BusinessModelSwitch';
+import { hasBranches } from '../../lib/businessModel';
 import { businessStaff, invoiceReadiness, invoiceReady, taxNumberProblem } from './businessInsights';
 
 type Form = {
@@ -112,18 +114,23 @@ export function BusinessesPage() {
   const logoBusiness = logoOf ? list.find((b) => b.id === logoOf) : undefined;
   const canCreate = scopeOf(access, 'BUSINESS_CREATE') === 'ACCOUNT';
   const canUpdate = can(access, 'BUSINESS_UPDATE');
+  // Tek işletmede işletme ve şube tek girişte; yeni işletme ve şube sayısı gösterilmez.
+  const single = !hasBranches(access);
 
   return (
     <>
       <PageHeader
-        title="İşletmeler"
-        subtitle="Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur."
+        title={single ? 'İşletme bilgileri' : 'İşletmeler'}
+        subtitle={single ? 'İşletmenizin adı, vergi ve iletişim bilgileri.' : 'Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur.'}
         action={
-          canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              İşletme ekle
-            </Button>
-          )
+          <Stack direction="row" spacing={1} alignItems="center">
+            <BusinessModelSwitch />
+            {canCreate && !single && (
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+                İşletme ekle
+              </Button>
+            )}
+          </Stack>
         }
       />
       <ErrorAlert error={businesses.error} />
@@ -137,7 +144,7 @@ export function BusinessesPage() {
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label="İşletme" value={list.length} note={[...new Set(list.map((b) => b.sector).filter(Boolean))].join(', ') || 'Sektör seçilmedi'} />
           </Grid>
-          {tiles.branches !== undefined && (
+          {tiles.branches !== undefined && !single && (
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label="Şube" value={tiles.branches} note={list.length ? `İşletme başına ${Math.round((tiles.branches / list.length) * 10) / 10}` : undefined} />
             </Grid>
@@ -196,7 +203,7 @@ export function BusinessesPage() {
                     </Stack>
                     <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
                       {b.sector && <Chip size="small" label={b.sector} />}
-                      {count !== undefined && <Chip size="small" variant="outlined" label={`${count} şube`} />}
+                      {count !== undefined && !single && <Chip size="small" variant="outlined" label={`${count} şube`} />}
                       {staff !== undefined && <Chip size="small" variant="outlined" label={`${staff} kişi`} />}
                       {b.currency !== 'TRY' && <Chip size="small" variant="outlined" label={b.currency} />}
                     </Stack>

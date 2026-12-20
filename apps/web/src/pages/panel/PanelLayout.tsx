@@ -114,7 +114,8 @@ import {
 import { ReactNode, Suspense, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
-import type { MyAccess } from '../../api/types';
+import type { BusinessModel, MyAccess } from '../../api/types';
+import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { PanelIdentity, navigationSelection } from '../../components/shell/PanelIdentity';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
@@ -164,6 +165,8 @@ interface NavItem {
   ownerOnly?: boolean;
   /** İznin yanında bu modülün de açık olması gerekir (ör. fatura eşleşmeleri için stok). */
   needsModule?: ModuleKey;
+  /** Yalnız bu işletme türlerinde görünür (ör. modül talepleri yalnız franchise'ta). Yoksa hepsinde. */
+  models?: readonly BusinessModel[];
   /** Menüde sayı rozeti (ör. onay bekleyen vardiya talepleri). */
   badge?: 'shiftRequests' | 'approvals' | 'releaseNotes';
   /** Komut paletinde de tutan sözcükler (51. aşama). */
@@ -190,7 +193,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/panel', label: 'Genel bakış', icon: <DashboardIcon /> },
       { to: '/panel/market', label: 'Market', icon: <MarketIcon />, end: true, permission: 'ACCOUNT_MANAGE', keywords: 'modül entegrasyon uygulama mağaza bağlantı kurulum güncelleme açık API' },
-      { to: '/panel/market/talepler', label: 'Modül talepleri', icon: <ListAltIcon />, anyOf: ['ACCOUNT_MANAGE', 'POS_MANAGE'], keywords: 'market şube franchise onay' },
+      { to: '/panel/market/talepler', label: 'Modül talepleri', icon: <ListAltIcon />, anyOf: ['ACCOUNT_MANAGE', 'POS_MANAGE'], models: FRANCHISE_ONLY, keywords: 'market şube franchise onay' },
       { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/akis', label: 'Durum akışı', icon: <TimelineIcon />, keywords: 'işlem kaydı geçmiş kim ne yaptı log' },
       { to: '/panel/rehberler', label: 'Rehberler', icon: <TourIcon />, keywords: 'tur eğitim nasıl kurulum' },
@@ -305,8 +308,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Yönetim',
     items: [
-      { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW' },
-      { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW' },
+      { to: '/panel/isletmeler', label: 'İşletme bilgileri', icon: <StoreIcon />, permission: 'BUSINESS_VIEW', models: SINGLE_ONLY, keywords: 'işletme şube adres vergi' },
+      { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW', models: WITH_BRANCHES },
+      { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW', models: WITH_BRANCHES },
       { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
       { to: MODULES_PATH, label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
       { to: '/panel/ayarlar/api', label: 'API ve dış bağlantılar', icon: <ApiIcon />, permission: 'API_MANAGE' },
@@ -336,14 +340,14 @@ export interface NavView {
 export function navFor(access: MyAccess | undefined): { groups: NavView[]; locked: (NavItem & { module: ModuleKey })[] } {
   const owner = isOwner(access);
   const visible = (n: NavItem) =>
-    (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
+    modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
   const groups = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter(visible) })).filter((g) => g.items.length > 0);
   const canEnable = can(access, 'ACCOUNT_MANAGE');
   const seen = new Set<ModuleKey>();
   const locked = canEnable
     ? NAV.flatMap((n) => {
         const key = n.permission ?? n.anyOf?.[0];
-        const module = key && !visible(n) ? moduleBlocking(access, key) : undefined;
+        const module = key && modelAllows(access, n.models) && !visible(n) ? moduleBlocking(access, key) : undefined;
         if (!module || seen.has(module)) return [];
         seen.add(module);
         return [{ ...n, module }];

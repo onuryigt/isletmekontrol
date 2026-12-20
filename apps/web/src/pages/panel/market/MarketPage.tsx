@@ -17,6 +17,7 @@ import TrendingUp from '@mui/icons-material/TrendingUp';
 import { Alert, Box, Button, Card, CardActionArea, Chip, InputAdornment, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { isFranchise } from '../../../lib/businessModel';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { useDs } from '../../../design/ds';
 import { brandColors, darkTokens } from '../../../design/tokens';
@@ -125,8 +126,8 @@ function Market() {
             void catalog.refetch();
             if (id) { void policy.refetch(); void installs.refetch(); }
           }}>Marketi yenile</Button>
-        <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button>
-        <Button component={Link} to="/panel/market/talepler">Modül talepleri</Button>
+        {isFranchise(access) && <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button>}
+        {isFranchise(access) && <Button component={Link} to="/panel/market/talepler">Modül talepleri</Button>}
         {can(access, 'API_MANAGE') && <Button component={Link} to="/panel/market/api" startIcon={<ApiOutlined />}>Şube API anahtarları</Button>}
         <Button component={Link} to={MODULES_PATH} variant="outlined">Modülleri yönet</Button>
       </Stack>

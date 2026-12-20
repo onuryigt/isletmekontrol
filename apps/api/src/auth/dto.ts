@@ -1,7 +1,10 @@
 import { Transform, Type } from 'class-transformer';
 import { Equals, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
 
+import { CUSTOMER_MODELS } from '../accounts/business-model';
 import { ProfileInputDto } from '../personnel/profile-fields';
+
+type CustomerModel = (typeof CUSTOMER_MODELS)[number];
 
 const MUST_ACCEPT = 'Kullanım koşullarını ve KVKK aydınlatma metnini onaylamanız gerekiyor.';
 
@@ -24,6 +27,8 @@ export class SignupDto {
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) branchName?: string;
+  /** İşletme türü: tek işletme (varsayılan) ya da çok şubeli. Franchise'ı yalnız destek ekibi açar. */
+  @IsOptional() @IsIn(CUSTOMER_MODELS, { message: 'İşletme türü "tek işletme" ya da "çok şubeli" olmalı.' }) businessModel?: CustomerModel;
   /** Kullanım koşullarını kabul ediyorum (zorunlu). */
   @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptTerms: boolean;
   /** KVKK aydınlatma metnini okudum (zorunlu). */
@@ -40,6 +45,7 @@ export class CreateAccountDto {
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) branchName?: string;
+  @IsOptional() @IsIn(CUSTOMER_MODELS, { message: 'İşletme türü "tek işletme" ya da "çok şubeli" olmalı.' }) businessModel?: CustomerModel;
   /** Kullanıcının kayıtlı telefonu yoksa gerekli (deneme telefon başına bir kez). */
   @IsOptional() @Transform(trim) @IsString() @Matches(PHONE, { message: PHONE_MESSAGE }) phone?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(12) phoneCode?: string;

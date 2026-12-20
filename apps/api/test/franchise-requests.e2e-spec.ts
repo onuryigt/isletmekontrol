@@ -1,7 +1,14 @@
 import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
-import { as, createTestApp, signup, testEnv } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
+
+// Franchise uçları yalnız franchise hesapta açık.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'FRANCHISE');
+  return who;
+};
 
 describe('Şube modül talepleri', () => {
   let app: INestApplication;

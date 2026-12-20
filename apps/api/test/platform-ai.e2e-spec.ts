@@ -6,8 +6,9 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { totpCode } from '../src/platform/totp';
-import { createTestApp, signup, type SignedUp, testEnv } from './helpers';
+import { createTestApp, setBusinessModel, signup, type SignedUp, testEnv } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
+
 
 const cli = require('../scripts/platform-admin.js');
 const url = '/platform/ai-settings';
@@ -30,6 +31,8 @@ describe('Kurulum asistanı erişimi', () => {
   beforeAll(async () => {
     app = await createTestApp();
     a = await deliveryKit(app);
+    // Şube ayarları tek işletmeli hesapta kapalı; bu test çok şubeli hesapla çalışır.
+    await setBusinessModel(a.accountId, 'MULTI_BRANCH');
     b = await deliveryKit(app,'Diğer hesap');
   });
   afterAll(async () => app?.close());

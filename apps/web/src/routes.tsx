@@ -5,6 +5,8 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { errorText, Loading } from './components/common';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from './lib/modules';
+import { FRANCHISE_ONLY, modelAllows } from './lib/businessModel';
+import type { BusinessModel } from './api/types';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
 import { EBELGE_READERS, LINE_MATCH_READERS } from './lib/ebelge';
@@ -313,6 +315,17 @@ function ModuleOff({ label, canManage }: { label: string; canManage: boolean }) 
   );
 }
 
+/**
+ * İşletme türüne bağlı sayfa (ör. franchise ekranları). Türü uymayan hesap
+ * menüde görmez; adresle gelirse yetkisiz sayfa gibi panele döner.
+ */
+function RequireModel({ models, children }: { models: readonly BusinessModel[]; children: ReactNode }) {
+  const access = useAccess();
+  if (access.isPending) return <Loading />;
+  if (!modelAllows(access.data, models)) return <Navigate to="/panel" replace />;
+  return <>{children}</>;
+}
+
 /** Görüntüleme sekmesinde yönetici paneli açılmaz (jeton yalnızca o hesabı salt okunur gösterir). */
 function NotInView({ children }: { children: ReactNode }) {
   const { view } = useSession();
@@ -573,8 +586,8 @@ export function AppRoutes() {
           <Route path="ayarlar" element={<SettingsHubPage />} />
           <Route path="ayarlar/api" element={<RequirePermission permission="API_MANAGE"><ApiAccessPage /></RequirePermission>} />
           <Route path="market" element={<RequirePermission permission="ACCOUNT_MANAGE"><MarketPage /></RequirePermission>} />
-          <Route path="market/franchise" element={<RequirePermission permission="ACCOUNT_MANAGE"><FranchisePage /></RequirePermission>} />
-          <Route path="market/talepler" element={<RequireAnyPermission anyOf={['ACCOUNT_MANAGE', 'POS_MANAGE']}><FranchiseRequestsPage /></RequireAnyPermission>} />
+          <Route path="market/franchise" element={<RequireModel models={FRANCHISE_ONLY}><RequirePermission permission="ACCOUNT_MANAGE"><FranchisePage /></RequirePermission></RequireModel>} />
+          <Route path="market/talepler" element={<RequireModel models={FRANCHISE_ONLY}><RequireAnyPermission anyOf={['ACCOUNT_MANAGE', 'POS_MANAGE']}><FranchiseRequestsPage /></RequireAnyPermission></RequireModel>} />
           <Route path="market/api" element={<RequirePermission permission="ACCOUNT_MANAGE"><RequirePermission permission="API_MANAGE" needsModule="API_ACCESS"><OpenApiPage /></RequirePermission></RequirePermission>} />
           <Route path="ayarlar/moduller" element={<RequirePermission permission="ACCOUNT_MANAGE"><ModulesPage /></RequirePermission>} />
           <Route path="yapay-zeka" element={<RequirePermission permission="AI_USE"><AiPage /></RequirePermission>} />

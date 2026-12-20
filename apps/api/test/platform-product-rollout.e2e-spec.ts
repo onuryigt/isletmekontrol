@@ -3,7 +3,14 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { totpCode } from '../src/platform/totp';
-import { as, createTestApp, signup, testEnv, type SignedUp } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv, type SignedUp } from './helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 const cli = require('../scripts/platform-admin.js');
 const reason = 'Yalnız seçili şubenin açıklamasını güncelle';

@@ -104,6 +104,9 @@ export interface CreatedAccount {
   trialAvailable?: boolean;
 }
 
+/** Hesabın işletme türü: tek işletme, çok şubeli ya da franchise. */
+export type BusinessModel = 'SINGLE' | 'MULTI_BRANCH' | 'FRANCHISE';
+
 export interface MyAccess {
   account: {
     id: string;
@@ -112,6 +115,8 @@ export interface MyAccess {
     statusReason?: StatusReason | null;
     trialEndsAt: string | null;
     accessEndsAt?: string | null;
+    /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
+    businessModel?: BusinessModel;
   };
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;

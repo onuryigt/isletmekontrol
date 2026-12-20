@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsObject, IsUUID, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import type { Access } from '../access/access';
+import { requireFranchise } from '../accounts/business-model';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -155,7 +156,10 @@ export class FranchiseController {
   @Get()
   @Header('Cache-Control', 'no-store')
   list(@CurrentAccess() access: Access, @Query() scope: Scope) {
-    return this.db.run(access, tx => overview(tx, access, scope.branchId?.toLowerCase() ?? null));
+    return this.db.run(access, async tx => {
+      await requireFranchise(tx, access.accountId);
+      return overview(tx, access, scope.branchId?.toLowerCase() ?? null);
+    });
   }
 
   @Put(':key')
@@ -166,6 +170,7 @@ export class FranchiseController {
     const { revision, rule } = dto;
     const branchId = dto.branchId?.toLowerCase() ?? null;
     return this.db.run(access, async tx => {
+      await requireFranchise(tx, accountId);
       await lockFranchise(tx, accountId, key);
       const before = (await readRows(tx, accountId, branchId)).find(row => row.key === key && row.branchId === branchId);
       await changeRule(tx, accountId, key, branchId, revision, rule, dto.expectedDefaultRevision);

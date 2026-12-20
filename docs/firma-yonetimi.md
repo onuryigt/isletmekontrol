@@ -48,3 +48,23 @@ Yönetim panelinde **İletişim ayarları** sayfası yalnız `yonetici` rolüne 
 ## İşlem kaydı ve müşteri seçimi
 
 Yönetim panelindeki **İşlem kaydı** sayfası yalnız `yonetici` rolüne açıktır. Varsayılan görünüm tüm sistemdir ve her satırda işletme adı görünür. Sayfanın başındaki **Müşteri seç** kutusuna işletme adı yazılınca hesap listesindeki aramayla müşteri bulunur; seçilen müşteri adres çubuğunda (`?accountId=`) taşınır, böylece bağlantı paylaşılabilir ve hesap sayfasındaki "Tüm kaydı gör" bağlantısı doğrudan bu görünümü açar. "Tüm sisteme dön" seçimi kaldırır. Müşteri seçiliyken iki sekme vardır: **Ekibimizin işlemleri** (firma ekibinin o hesapta yaptıkları) ve **Müşterinin çalışanları** (müşterinin kendi panelindeki işlem geçmişinin aynısı; salt okunur, dışa aktarma yok). Müşterinin kaydı yalnız o hesabın bağlamında okunur ve bu sekmenin açılması firma işlem kaydına "Müşterinin kendi işlem geçmişi görüntülendi" olarak düşer; aynı kişi aynı hesabı 30 dakika içinde yeniden açarsa ya da eski sayfaları çekerse yeni satır yazılmaz.
+
+## İşletme türü: tek işletme, çok şubeli, franchise
+
+Her hesabın bir işletme türü vardır (`accounts.business_model`). Tür yalnız panelde neyin görüneceğini ve franchise uçlarının açık olup olmadığını belirler; modül hakkı, ödeme ve şube çalışma durumu türe bakmaz.
+
+| Tür | Panelde görünen |
+|---|---|
+| **Tek işletme** (`SINGLE`, varsayılan) | "İşletmeler" ve "Şubeler" yerine tek "İşletme bilgileri" girişi. Franchise kuralları, Modül talepleri ve Modüller'deki "Şube ayarları" sekmesi gizli. Şube ayarı yazan uç 403 döner. |
+| **Çok şubeli** (`MULTI_BRANCH`) | İşletmeler, Şubeler ve şubeye özel modül ayarları açık. Franchise ekranları ve "Merkez/Şube öder" dili gizli. |
+| **Franchise** (`FRANCHISE`) | Hepsi açık (franchise kuralları, modül talepleri, merkez/şube ödeme seçimi). |
+
+Franchise uçları (`/modules/franchise`, `/modules/franchise-requests`) tür franchise değilse 403 döner. Franchise sayfalarına adresle girilirse panel ana sayfasına dönülür.
+
+**Kim neyi değiştirir**
+
+- **Kayıtta müşteri** "Tek işletme" ya da "Birden fazla şubem var" seçer. Fiyat sayfasından birden fazla şubeyle (`?sube=N`, N>1) gelindiyse çok şubeli ön seçilidir. Franchise kayıtta seçilemez (400).
+- **Hesap sahibi** İşletme bilgileri sayfasındaki "Birden fazla şubem var" düğmesiyle, onay penceresinden sonra çok şubeliye geçer. Tek etkin şubesi kaldıysa "Tek işletmeye dön" ile geri döner. Tek işletmeli hesapta "Şube ekle" önce aynı onayı ister; ikinci şube açılınca (ya da arşivden geri alınınca) tür kendiliğinden çok şubeli olur. Müşteri franchise'a geçemez, franchise'tan çıkamaz. Her değişiklik hesabın işlem geçmişine "İşletme türü değişti" olarak düşer.
+- **Firma yöneticisi (ADMIN)** hesap sayfasındaki "İşletme türü ve franchise" bölümünden gerekçeyle (12–300 karakter) hesabı franchise'a çevirir ya da geri alır (çok şubeli; tek etkin şube varsa tek işletme). Ekranda görülen tür arada değiştiyse istek 409 ile reddedilir. Değişiklik platform işlem kaydına ve hesabın işlem geçmişine ("Destek ekibi işletme türünü değiştirdi") düşer. Destek ve operasyon görevlileri türü değiştiremez. Hesap listesinde tür etiketi görünür.
+
+**Geçiş (göç `20270301007200_account_business_model`)**: mevcut hesaplar birden fazla etkin şubesi varsa çok şubeli, franchise kuralı ya da talebi varsa franchise, diğerleri tek işletme olarak doldurulur. Göç yalnız sütun ekler ve doldurur; kayıtlı franchise kuralları silinmez.

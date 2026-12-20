@@ -36,7 +36,7 @@ export function FranchiseRequestsPage() {
   const { data } = useAccess();
   const master = can(data, 'ACCOUNT_MANAGE');
   if (view || (!master && !can(data, 'POS_MANAGE'))) {
-    return <Alert severity="warning">Şube taleplerine kendi yönetici oturumunuzdan erişebilirsiniz.</Alert>;
+    return <Alert severity="warning">Modül taleplerine kendi yönetici oturumunuzdan erişebilirsiniz.</Alert>;
   }
   return <Requests key={accountId} master={master} owner={!!data?.role.isOwner}
     writable={data?.account.status === 'ACTIVE' || data?.account.status === 'TRIAL'} />;
@@ -54,7 +54,7 @@ function Requests({ master, owner, writable }: { master: boolean; owner: boolean
   const branch = branches.find(b => b.id === chosen);
   const missing = !!chosen && !branch;
   return <>
-    <PageHeader title="Şube talepleri"
+    <PageHeader title="Modül talepleri"
       subtitle={master ? 'Şubelerin modül ihtiyaçlarını inceleyin. Yeni talep için bir şube seçin.' : 'İhtiyacınız olan modülü merkeze iletin ve yanıtı buradan takip edin.'}
       action={master ? <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button> : undefined} />
     <Stack spacing={2.5}>
