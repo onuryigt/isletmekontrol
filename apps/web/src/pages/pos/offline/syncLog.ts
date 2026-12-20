@@ -58,6 +58,12 @@ const COUNTER: Partial<Record<SyncLogKind, keyof Pick<Outage, 'queued' | 'sent' 
 
 export class SyncLog {
   private list: SyncLogEntry[] = [];
+  /**
+   * Depodaki kayıtların anahtarları (artan). Sınır aşılınca en eskiler bunlardan
+   * silinir; bütün günlük yeniden okunmaz. Başka sekme de yazdıysa (sayı tutmaz)
+   * bir kez tamamı okunup eşitlenir.
+   */
+  private keys: IDBValidKey[] = [];
   private outage: Outage | null = null;
   private listeners = new Set<(list: SyncLogEntry[]) => void>();
   private chain: Promise<unknown> = Promise.resolve();
@@ -69,6 +75,7 @@ export class SyncLog {
   ) {
     this.ready = Promise.all([this.db.getAll<SyncLogEntry>('synclog'), this.db.get<Outage>('meta', OUTAGE_KEY)])
       .then(([rows, outage]) => {
+        this.keys = rows.map((e) => e.id!);
         this.list = rows.slice(-SYNC_LOG_LIMIT);
         this.outage = outage ?? null;
         this.emit();
@@ -111,15 +118,13 @@ export class SyncLog {
     const outage = this.outage;
     return this.serial(async () => {
       await this.ready;
-      await this.db.put('synclog', entry);
+      this.keys.push(await this.db.put('synclog', entry));
       if (outage && field) await this.db.put('meta', outage, OUTAGE_KEY);
       const n = await this.db.count('synclog');
       if (n > SYNC_LOG_LIMIT) {
-        const all = await this.db.getAll<SyncLogEntry>('synclog');
-        await this.db.delete(
-          'synclog',
-          all.slice(0, n - SYNC_LOG_LIMIT).map((e) => e.id!),
-        );
+        // Bilinen anahtarlar depoyla aynı değilse (başka sekme) bir kez baştan oku.
+        if (this.keys.length !== n) this.keys = (await this.db.getAll<SyncLogEntry>('synclog')).map((e) => e.id!);
+        await this.db.delete('synclog', this.keys.splice(0, this.keys.length - SYNC_LOG_LIMIT));
       }
     });
   }
@@ -158,6 +163,7 @@ export class SyncLog {
     this.emit();
     await this.serial(async () => {
       await this.db.clear('synclog');
+      this.keys = [];
       await this.db.delete('meta', OUTAGE_KEY);
     });
   }

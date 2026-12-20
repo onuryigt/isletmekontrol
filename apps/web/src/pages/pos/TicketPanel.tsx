@@ -20,7 +20,7 @@ import BoltIcon from '@mui/icons-material/Bolt';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { Box, Button, ButtonBase, IconButton, Stack, type SxProps, type Theme, Typography } from '@mui/material';
-import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ComponentProps, memo, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -43,6 +43,8 @@ export function shortcutMethods(methods: Method[]): { cash?: Method; card?: Meth
   return { cash: methods.find((m) => m.kind === 'CASH'), card: methods.find((m) => m.kind === 'CARD') };
 }
 
+
+const NO_LINES: ViewLine[] = [];
 
 export function TicketPanel({
   ticket,
@@ -157,7 +159,7 @@ export function TicketPanel({
   const locked = readOnly;
   const ds = useDs();
   const ring = useFocusRing();
-  const lines = ticket?.lines ?? [];
+  const lines = ticket?.lines ?? NO_LINES;
   const [tab, setTab] = useState<'basket' | 'history' | 'all'>();
   const [units, setUnits] = useState<string>();
   const [lineTools, setLineTools] = useState<string>();
@@ -168,7 +170,7 @@ export function TicketPanel({
   const history = lines.length - basket.length;
   const selectedTab = tab ?? (basket.length && history ? 'all' : basket.length ? 'basket' : 'history');
   const separate = lines.some(l => l.sent !== undefined || l.queued);
-  const shown = separate && selectedTab !== 'all' ? lines.filter(l => !!draft(l) === (selectedTab === 'basket')) : lines;
+  const shown = useMemo(() => (separate && selectedTab !== 'all' ? lines.filter(l => !l.sent === (selectedTab === 'basket')) : lines), [lines, separate, selectedTab]);
   const lastTap = useRef({ id: '', at: 0 });
   const editTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(editTimer.current), [ticket?.id, locked, busy]);
@@ -327,160 +329,12 @@ export function TicketPanel({
 
       <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', borderTop: `1px solid ${ds.line}` }}>
         {shown.length ? (
-          <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 1.25, display: 'grid', gap: 1 }}>
-            {shown.map((l) => {
-              const photo = showImages && l.menuItemId ? lineImage?.(l.menuItemId) : undefined;
-              const demo = showImages && !photo ? demoImagePosition(l.name) : undefined;
-              const selected = l.id === selectedLineId;
-              const editable = !!onEdit && !!isEditable?.(l) && !l.pending && !locked;
-              const rows = childRows(l.children ?? []);
-              const summary = rows.map((r) => r.text).join(', ');
-              const unit = unitOf?.(l) ?? 'PIECE';
-              const isKg = unit === 'KG';
-              const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} adet`;
-              const opsText = lineOpsText(l);
-              const sentLine = !!isDraft && !l.pending && !isDraft(l);
-              return (
-                <LineItem
-                  key={l.id}
-                  id={l.id}
-                  selected={selected}
-                  pending={!!l.pending}
-                  onLongPress={onLineActions && !l.pending && !locked ? () => onLineActions(l) : undefined}
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(0, 1fr) auto',
-                    alignItems: 'center',
-                    gap: 0.5,
-                    px: 1.5,
-                    py: 1,
-                    borderRadius: '16px', border: '1px solid '+(selected ? ds.accent : ds.line),
-                    bgcolor: ds.surface, minWidth: 0, overflowWrap: 'anywhere',
-                    boxShadow: selected ? `inset 3px 0 0 ${ds.accent}` : 'none',
-                    opacity: l.pending ? 0.6 : 1,
-                  }}
-                >
-                  <ButtonBase
-                    onClick={() => {
-                      clearTimeout(editTimer.current);
-                      const at = Date.now();
-                      if (onVoid && !busy && lastTap.current.id === l.id && at - lastTap.current.at < 350) {
-                        lastTap.current.id = '';
-                        onVoid(l);
-                        return;
-                      }
-                      lastTap.current = { id: l.id, at };
-                      if (editable) {
-                        onSelectLine(l.id);
-                        // İkinci dokunuşta düzenleme penceresi iptal kararının önüne geçmesin.
-                        if (onVoid) editTimer.current = setTimeout(() => onEdit!(l), 350);
-                        else onEdit!(l);
-                      } else onSelectLine(selected ? null : l.id);
-                    }}
-                    disabled={l.pending || locked}
-                    aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
-                    sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
-                  >
-                    {photo ? <Box component="img" alt="" src={imageSrc(photo)} key={photo}
-                      onError={event => { event.currentTarget.hidden = true; }}
-                      sx={{ width: 48, height: 48, borderRadius: '12px', objectFit: 'cover', float: 'left', mr: 1 }} />
-                      : demo && <Box component="span" aria-hidden sx={{ float: 'left', mr: 1, width: 48, height: 48, borderRadius: '12px',
-                        backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demo }} />}
-                    <Typography fontWeight={600} sx={{ fontSize: 15, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
-                      {l.name}
-                      {l.sent && <SentMark />}
-                      {l.queued && <QueuedBadge />}
-                    </Typography>
-                    {pendingLines?.includes(l.id) && <Typography component="span" color="warning.main" fontWeight={700}>{t('Onay bekliyor', 'Pending approval')}</Typography>}
-                    <LineBadges line={l} />
-                    {rows.length > 0 && (
-                      <Box component="span" sx={{ display: 'block', mt: 0.25 }}>
-                        {rows.map((r, i) => (
-                          <Box
-                            component="span"
-                            key={i}
-                            sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, pl: 1 + r.depth * 1.5, fontSize: 13, lineHeight: 1.45, color: r.depth ? ds.ink3 : ds.ink2 }}
-                          >
-                            <span>{r.text}</span>
-                            {r.amount > 0 && <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', flex: 'none' }}>{fmtMoney(r.amount)}</Box>}
-                          </Box>
-                        ))}
-                      </Box>
-                    )}
-                    {l.note && (
-                      <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, fontStyle: 'italic', color: ds.ink2 }}>
-                        <StickyNote2OutlinedIcon sx={{ fontSize: 15, mt: '2px' }} aria-hidden />
-                        <span>{l.note}</span>
-                      </Box>
-                    )}
-                    <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
-                      {isKg ? quantityText(l.quantity, 'KG') : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
-                      {l.pending ? ' · gönderiliyor' : ''}
-                    </Typography>
-                  </ButtonBase>
-                  <Typography component="div" sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>
-                    <LineAmount line={l} />
-                  </Typography>
-                  <Stack direction="row" alignItems="center" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ gridColumn: '1 / -1', minWidth: 0,
-                    '& > button': { bgcolor: ds.surface2, borderColor: ds.line }, '& button': { minHeight: 44, flexShrink: 0 } }}>
-                    {isKg ? (
-                      <Button
-                        variant="outlined"
-                        color="inherit"
-                        startIcon={<ScaleOutlinedIcon />}
-                        disabled={l.pending || locked || !onEditQuantity}
-                        onClick={() => onEditQuantity?.(l)}
-                        aria-label={`${l.name} miktarını düzenle (${qtyLabel})`}
-                        sx={{ minHeight: 44, borderColor: ds.line2, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-                      >
-                        {qtyLabel}
-                      </Button>
-                    ) : (
-                      <>
-                        <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending || locked} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
-                          <RemoveIcon fontSize="small" />
-                        </IconButton>
-                        <Typography aria-hidden sx={{ minWidth: 36, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                          {qtyText(l.quantity)}
-                        </Typography>
-                        <IconButton aria-label={`${l.name} adedini artır`} disabled={l.pending || locked} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
-                          <AddIcon fontSize="small" />
-                        </IconButton>
-                      </>
-                    )}
-                    <Box sx={{ flex: 1 }} />
-                    <IconButton aria-label={`${l.name} araçları`} aria-expanded={lineTools === l.id} disabled={l.pending || locked}
-                      onClick={() => setLineTools(lineTools === l.id ? undefined : l.id)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
-                      <MoreHorizIcon />
-                    </IconButton>
-                  </Stack>
-                  {lineTools === l.id && <Stack direction="row" gap={0.5} flexWrap="wrap" sx={{ gridColumn: '1 / -1' }}>
-                    {onVoid && !isKg && Number.isInteger(l.quantity) && l.quantity > 1 &&
-                      <Button size="small" aria-expanded={units === l.id} onClick={() => setUnits(units === l.id ? undefined : l.id)}>{t('Tek tek', 'Units')}</Button>}
-                    {onNote && (
-                      <IconButton aria-label={`${l.name} notu`} disabled={l.pending || locked} onClick={() => onNote(l)} sx={{ width: 44, height: 44, color: l.note ? ds.accent : ds.ink2 }}>
-                        <StickyNote2OutlinedIcon />
-                      </IconButton>
-                    )}
-                    {editable && (
-                      <IconButton aria-label={`${l.name} seçimlerini düzenle`} onClick={() => onEdit!(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
-                        <TuneIcon />
-                      </IconButton>
-                    )}
-                    {onLineActions && (
-                      <IconButton aria-label={`${l.name} işlemleri`} aria-haspopup="dialog" aria-keyshortcuts={selected ? 'F4' : undefined} disabled={l.pending || locked} onClick={() => onLineActions(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
-                        <MoreHorizIcon />
-                      </IconButton>
-                    )}
-                    <IconButton aria-label={sentLine ? `${l.name} kalemini iptal et` : `${l.name} kalemini sil`} disabled={l.pending || locked} onClick={() => onRemove(l)} sx={{ width: 44, height: 44, color: ds.crit }}>
-                      <DeleteOutlineIcon />
-                    </IconButton>
-                  </Stack>}
-                  {lineTools === l.id && units === l.id && onVoid && <UnitList line={l} disabled={busy || locked || !!l.pending} onVoid={() => onVoid(l, 1)} />}
-                </LineItem>
-              );
-            })}
-          </Box>
+          <TicketLines
+            shown={shown} selectedLineId={selectedLineId} showImages={showImages} lineImage={lineImage} onEdit={onEdit} isEditable={isEditable}
+            locked={locked} unitOf={unitOf} isDraft={isDraft} onLineActions={onLineActions} busy={busy} onVoid={onVoid} onSelectLine={onSelectLine}
+            pendingLines={pendingLines} onEditQuantity={onEditQuantity} onQuantity={onQuantity} onNote={onNote} onRemove={onRemove}
+            lineTools={lineTools} setLineTools={setLineTools} units={units} setUnits={setUnits} listRef={listRef} lastTap={lastTap} editTimer={editTimer}
+          />
         ) : (
           <Box sx={{ height: ticket?.removed?.length ? 'auto' : '100%', minHeight: 120, display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, color: ds.ink3 }}>
             <Box>
@@ -586,6 +440,204 @@ export function TicketPanel({
     </Box>
   );
 }
+
+
+/**
+ * Kalem listesi. Ayrı ve `memo`lu: satış ekranında aramaya yazılırken ya da
+ * ilgisiz durumlar değişirken kalem satırları yeniden çizilmez.
+ */
+const TicketLines = memo(function TicketLines({
+  shown, selectedLineId, showImages, lineImage, onEdit, isEditable, locked, unitOf, isDraft, onLineActions, busy, onVoid,
+  onSelectLine, pendingLines, onEditQuantity, onQuantity, onNote, onRemove, lineTools, setLineTools, units, setUnits,
+  listRef, lastTap, editTimer,
+}: {
+  shown: ViewLine[];
+  selectedLineId: string | null;
+  showImages?: boolean;
+  lineImage?(id: string): string | null | undefined;
+  onEdit?(line: ViewLine): void;
+  isEditable?(line: ViewLine): boolean;
+  locked: boolean;
+  unitOf?(line: ViewLine): SaleUnit;
+  isDraft?(line: ViewLine): boolean;
+  onLineActions?(line: ViewLine): void;
+  busy: boolean;
+  onVoid?(line: ViewLine, quantity?: number): void;
+  onSelectLine(id: string | null): void;
+  pendingLines?: string[];
+  onEditQuantity?(line: ViewLine): void;
+  onQuantity(line: ViewLine, delta: number): void;
+  onNote?(line: ViewLine): void;
+  onRemove(line: ViewLine): void;
+  lineTools: string | undefined;
+  setLineTools(id: string | undefined): void;
+  units: string | undefined;
+  setUnits(id: string | undefined): void;
+  listRef: RefObject<HTMLUListElement | null>;
+  lastTap: RefObject<{ id: string; at: number }>;
+  editTimer: RefObject<ReturnType<typeof setTimeout> | undefined>;
+}) {
+  const { t } = useLanguage();
+  const ds = useDs();
+  const ring = useFocusRing();
+  return (
+
+    <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 1.25, display: 'grid', gap: 1 }}>
+      {shown.map((l) => {
+        const photo = showImages && l.menuItemId ? lineImage?.(l.menuItemId) : undefined;
+        const demo = showImages && !photo ? demoImagePosition(l.name) : undefined;
+        const selected = l.id === selectedLineId;
+        const editable = !!onEdit && !!isEditable?.(l) && !l.pending && !locked;
+        const rows = childRows(l.children ?? []);
+        const summary = rows.map((r) => r.text).join(', ');
+        const unit = unitOf?.(l) ?? 'PIECE';
+        const isKg = unit === 'KG';
+        const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} adet`;
+        const opsText = lineOpsText(l);
+        const sentLine = !!isDraft && !l.pending && !isDraft(l);
+        return (
+          <LineItem
+            key={l.id}
+            id={l.id}
+            selected={selected}
+            pending={!!l.pending}
+            onLongPress={onLineActions && !l.pending && !locked ? () => onLineActions(l) : undefined}
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr) auto',
+              alignItems: 'center',
+              gap: 0.5,
+              px: 1.5,
+              py: 1,
+              borderRadius: '16px', border: '1px solid '+(selected ? ds.accent : ds.line),
+              bgcolor: ds.surface, minWidth: 0, overflowWrap: 'anywhere',
+              boxShadow: selected ? `inset 3px 0 0 ${ds.accent}` : 'none',
+              opacity: l.pending ? 0.6 : 1,
+            }}
+          >
+            <ButtonBase
+              onClick={() => {
+                clearTimeout(editTimer.current);
+                const at = Date.now();
+                if (onVoid && !busy && lastTap.current.id === l.id && at - lastTap.current.at < 350) {
+                  lastTap.current.id = '';
+                  onVoid(l);
+                  return;
+                }
+                lastTap.current = { id: l.id, at };
+                if (editable) {
+                  onSelectLine(l.id);
+                  // İkinci dokunuşta düzenleme penceresi iptal kararının önüne geçmesin.
+                  if (onVoid) editTimer.current = setTimeout(() => onEdit!(l), 350);
+                  else onEdit!(l);
+                } else onSelectLine(selected ? null : l.id);
+              }}
+              disabled={l.pending || locked}
+              aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
+              sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', px: 0.5, display: 'block', ...ring }}
+            >
+              {photo ? <Box component="img" alt="" src={imageSrc(photo)} key={photo}
+                onError={event => { event.currentTarget.hidden = true; }}
+                sx={{ width: 48, height: 48, borderRadius: '12px', objectFit: 'cover', float: 'left', mr: 1 }} />
+                : demo && <Box component="span" aria-hidden sx={{ float: 'left', mr: 1, width: 48, height: 48, borderRadius: '12px',
+                  backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demo }} />}
+              <Typography fontWeight={600} sx={{ fontSize: 15, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
+                {l.name}
+                {l.sent && <SentMark />}
+                {l.queued && <QueuedBadge />}
+              </Typography>
+              {pendingLines?.includes(l.id) && <Typography component="span" color="warning.main" fontWeight={700}>{t('Onay bekliyor', 'Pending approval')}</Typography>}
+              <LineBadges line={l} />
+              {rows.length > 0 && (
+                <Box component="span" sx={{ display: 'block', mt: 0.25 }}>
+                  {rows.map((r, i) => (
+                    <Box
+                      component="span"
+                      key={i}
+                      sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, pl: 1 + r.depth * 1.5, fontSize: 13, lineHeight: 1.45, color: r.depth ? ds.ink3 : ds.ink2 }}
+                    >
+                      <span>{r.text}</span>
+                      {r.amount > 0 && <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', flex: 'none' }}>{fmtMoney(r.amount)}</Box>}
+                    </Box>
+                  ))}
+                </Box>
+              )}
+              {l.note && (
+                <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, fontStyle: 'italic', color: ds.ink2 }}>
+                  <StickyNote2OutlinedIcon sx={{ fontSize: 15, mt: '2px' }} aria-hidden />
+                  <span>{l.note}</span>
+                </Box>
+              )}
+              <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
+                {isKg ? quantityText(l.quantity, 'KG') : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
+                {l.pending ? ' · gönderiliyor' : ''}
+              </Typography>
+            </ButtonBase>
+            <Typography component="div" sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>
+              <LineAmount line={l} />
+            </Typography>
+            <Stack direction="row" alignItems="center" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ gridColumn: '1 / -1', minWidth: 0,
+              '& > button': { bgcolor: ds.surface2, borderColor: ds.line }, '& button': { minHeight: 44, flexShrink: 0 } }}>
+              {isKg ? (
+                <Button
+                  variant="outlined"
+                  color="inherit"
+                  startIcon={<ScaleOutlinedIcon />}
+                  disabled={l.pending || locked || !onEditQuantity}
+                  onClick={() => onEditQuantity?.(l)}
+                  aria-label={`${l.name} miktarını düzenle (${qtyLabel})`}
+                  sx={{ minHeight: 44, borderColor: ds.line2, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {qtyLabel}
+                </Button>
+              ) : (
+                <>
+                  <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending || locked} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
+                    <RemoveIcon fontSize="small" />
+                  </IconButton>
+                  <Typography aria-hidden sx={{ minWidth: 36, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                    {qtyText(l.quantity)}
+                  </Typography>
+                  <IconButton aria-label={`${l.name} adedini artır`} disabled={l.pending || locked} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
+                    <AddIcon fontSize="small" />
+                  </IconButton>
+                </>
+              )}
+              <Box sx={{ flex: 1 }} />
+              <IconButton aria-label={`${l.name} araçları`} aria-expanded={lineTools === l.id} disabled={l.pending || locked}
+                onClick={() => setLineTools(lineTools === l.id ? undefined : l.id)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
+                <MoreHorizIcon />
+              </IconButton>
+            </Stack>
+            {lineTools === l.id && <Stack direction="row" gap={0.5} flexWrap="wrap" sx={{ gridColumn: '1 / -1' }}>
+              {onVoid && !isKg && Number.isInteger(l.quantity) && l.quantity > 1 &&
+                <Button size="small" aria-expanded={units === l.id} onClick={() => setUnits(units === l.id ? undefined : l.id)}>{t('Tek tek', 'Units')}</Button>}
+              {onNote && (
+                <IconButton aria-label={`${l.name} notu`} disabled={l.pending || locked} onClick={() => onNote(l)} sx={{ width: 44, height: 44, color: l.note ? ds.accent : ds.ink2 }}>
+                  <StickyNote2OutlinedIcon />
+                </IconButton>
+              )}
+              {editable && (
+                <IconButton aria-label={`${l.name} seçimlerini düzenle`} onClick={() => onEdit!(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
+                  <TuneIcon />
+                </IconButton>
+              )}
+              {onLineActions && (
+                <IconButton aria-label={`${l.name} işlemleri`} aria-haspopup="dialog" aria-keyshortcuts={selected ? 'F4' : undefined} disabled={l.pending || locked} onClick={() => onLineActions(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
+                  <MoreHorizIcon />
+                </IconButton>
+              )}
+              <IconButton aria-label={sentLine ? `${l.name} kalemini iptal et` : `${l.name} kalemini sil`} disabled={l.pending || locked} onClick={() => onRemove(l)} sx={{ width: 44, height: 44, color: ds.crit }}>
+                <DeleteOutlineIcon />
+              </IconButton>
+            </Stack>}
+            {lineTools === l.id && units === l.id && onVoid && <UnitList line={l} disabled={busy || locked || !!l.pending} onVoid={() => onVoid(l, 1)} />}
+          </LineItem>
+        );
+      })}
+    </Box>
+  );
+});
 
 /** Kalem satırı: uzun basış (dokunmatik), sağ tık ve menü tuşu kalem işlemlerini açar. */
 function LineItem({ id, selected, pending, onLongPress, sx, children }: { id: string; selected: boolean; pending: boolean; onLongPress?(): void; sx: SxProps<Theme>; children: ReactNode }) {
