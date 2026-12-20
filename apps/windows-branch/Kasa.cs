@@ -147,6 +147,11 @@ internal sealed class Kasa : Form
                 bridge = new Bridge(link, new WindowsPorts(), DataFolder, Log, () => System.Media.SystemSounds.Exclamation.Play());
                 bridge.Drawing = (modes ?? (modes = new PrintModes(DataFolder))).For;
                 bridge.HubReport = hub.Report;
+                // Fiscal devices (ÖKC) attached to this till: orders come through the same bridge.
+                var fiscal = new FiscalHost(link, FiscalDevices.Create, Path.Combine(DataFolder, "mali"), Log);
+                bridge.Fiscal = fiscal;
+                var fiscalStop = bridgeStop.Token;
+                var fiscalRun = Task.Run(() => fiscal.Run(fiscalStop));
                 bridge.Changed += () => { try { if (!IsDisposed) BeginInvoke(new Action(ShowPrinters)); } catch (Exception) { } };
                 var running = bridge.Run(bridgeStop.Token);
                 Log("Kasa eşlendi; yazıcı köprüsü başlatıldı.");

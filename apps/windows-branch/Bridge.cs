@@ -275,7 +275,7 @@ internal sealed class Bridge
         var capabilities = new Dictionary<string, object> {
             { "print", ready.Select(p => (object)new Dictionary<string, object> { { "id", p.Id }, { "name", p.Name }, { "connection", p.Connection } }).ToList() },
             { "drawer", ready.Count > 0 }, { "bell", true }, { "barcode", false }, { "scale", false },
-            { "customerDisplay", false }, { "ecr", new List<object>() },
+            { "customerDisplay", false }, { "ecr", Fiscal == null ? new List<object>() : Fiscal.Report() },
         };
         var hub = HubReport == null ? null : HubReport();
         if (hub != null) capabilities["hub"] = hub;
@@ -287,6 +287,9 @@ internal sealed class Bridge
     /// while it is the hub, the key generation. The panel offers only tills that report it.
     /// </summary>
     public Func<Dictionary<string, object>> HubReport { get; set; }
+
+    /// <summary>The fiscal devices (ÖKC) attached to this till; reported in `capabilities.ecr` and woken by `fiscal` events.</summary>
+    public FiscalHost Fiscal { get; set; }
 
     /// <summary>Tells the panel what this till can print; repeats once when the answer changes it.</summary>
     public async Task Hello(CancellationToken stop)
@@ -407,6 +410,7 @@ internal sealed class Bridge
                         Notify();
                         var ignored = Pull(session.Token);
                         Flush();
+                        if (Fiscal != null) Fiscal.Wake();
                     }, Message, session.Token).ConfigureAwait(false);
                     session.Cancel();
                     try { await refresh.ConfigureAwait(false); } catch (OperationCanceledException) { }
@@ -451,6 +455,7 @@ internal sealed class Bridge
         try { body = Json.Parse(data); } catch (FormatException) { log("Akışta okunamayan olay (" + name + ")."); return; }
         if (name == "job") Receive(body);
         else if (name == "command") { var ignored = Command(body); }
+        else if (name == "fiscal" && Fiscal != null) Fiscal.Wake();
     }
 
     private async Task Pull(CancellationToken stop)

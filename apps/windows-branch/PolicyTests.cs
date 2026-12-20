@@ -63,5 +63,6 @@ static class Tests
         Check(refused);
         Console.WriteLine("Passed {0} branch policy checks.", count);
         Console.WriteLine("Passed {0} bridge checks.", BridgeTests.Run());
+        Console.WriteLine("Passed {0} fiscal checks.", FiscalTests.Run());
     }
 }

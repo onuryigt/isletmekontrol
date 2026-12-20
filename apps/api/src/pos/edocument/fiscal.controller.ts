@@ -13,6 +13,8 @@ import { commands, errors, health, reconcile } from './drivers';
 import { json, lockTicket, SalesDocuments, ticket } from './documents';
 import { Actor, FiscalService, requireFiscal, saveState } from './fiscal.service';
 import { CLOUD_LINK } from './hugin-cloud';
+import { GMP3_BRANDS, GMP3_CONNECTIONS, GMP3_LOCAL } from './gmp3-local';
+import { remote } from './fiscal.service';
 import { currentRequestMeta } from '../../db/request-context';
 
 const Id = (name='id') => Param(name,new ParseUUIDPipe());
@@ -79,6 +81,10 @@ export class FiscalPanel {
       const {pin,id,terminalId,...fields} = dto;
       if (fields.connection === 'ETHERNET' && (!fields.host || !fields.port)) throw new BadRequestException('IP ve port girin.');
       if (fields.protocol === CLOUD_LINK && (fields.brand !== 'Hugin' || fields.connection !== 'CLOUD')) throw new BadRequestException('Cloud Link yalnız bulut bağlantılı Hugin cihazında seçilir.');
+      if (fields.protocol === GMP3_LOCAL && (!GMP3_BRANDS.includes(fields.brand) || !GMP3_CONNECTIONS.includes(fields.connection)))
+        throw new BadRequestException('Kasaya bağlı GMP3 yalnız USB ya da ağ bağlantılı Hugin ve Ingenico cihazında seçilir.');
+      // Emri cihazın bağlı olduğu kasa çeker; kasa seçilmeden emir kimseye gitmez.
+      if (fields.protocol === GMP3_LOCAL && !terminalId) throw new BadRequestException('Yazar kasanın bağlı olduğu kasayı seçin.');
       if (terminalId && !await tx.posTerminal.count({where:{branchId,id:terminalId,revokedAt:null}})) throw hidden();
       const previous = id ? await tx.posFiscalDevice.findFirst({where:{id,branchId}}) : null;
       if (id && !previous) throw hidden();
@@ -239,8 +245,9 @@ export class FiscalTerminal {
       const route = cfg && cfg.integration !== 'NONE' ? await this.service.route(tx,c,cfg):null;
       const d = route?.device;
       const error = d && cfg ? this.service.problem(d,cfg,route?.terminalId) : 'OFFLINE';
-      if (d) await tx.posFiscalDevice.update({where:{id:d.id,branchId},data:{
-        error:error ? errors[error]:null,...(!error && d.protocol !== CLOUD_LINK ? {lastSeenAt:new Date(),version:'Deneme 1.0'}:{})}});
+      // Yerel GMP3 cihazının hatasını kasa yazar (köprü yoklaması); burada yalnız sunucu tarafı engel yazılır.
+      if (d && !(d.protocol === GMP3_LOCAL && !error)) await tx.posFiscalDevice.update({where:{id:d.id,branchId},data:{
+        error:error ? errors[error]:null,...(!error && !remote(d.protocol) ? {lastSeenAt:new Date(),version:'Deneme 1.0'}:{})}});
       const select = {ticketId:true,state:true,number:true,owner:true};
       const active = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','SKIPPED','UNMATCHED']}},select});
       const recent = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['INVOICED','ISSUED']}},select,orderBy:{updatedAt:'desc'},take:100});
@@ -249,7 +256,7 @@ export class FiscalTerminal {
       // Kabuk baskı köprüsünü de izler, ÖKC penceresi yalnız kendi köprüsünü gösterir.
       const bridgeMs = await this.service.bridgeStatus(tx,c);
       return {bridgeMs,bridgeOnline:signal.bridgeOnline,bridgeRemainingMs:signal.bridgeRemainingMs,
-        enabled:!!route,online:!error && (d?.protocol !== CLOUD_LINK || health(d)),error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
+        enabled:!!route,online:!error && (!remote(d?.protocol) || health(d)),error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
         mode:route?.mode,single:route?.single,states,manage:c.access.coversBranch('POS_MANAGE',{id:branchId,businessId:c.businessId})};
     });
   }

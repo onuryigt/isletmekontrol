@@ -15,7 +15,7 @@ sys.path.insert(0, str(HERE.parent / 'windows-pos'))
 from build import PACKAGES, package, run
 
 
-BRIDGE = [HERE / name for name in ['Json.cs', 'EscPos.cs', 'Bridge.cs', 'Printing.cs', 'Hub.cs', 'HubShell.cs']]
+BRIDGE = [HERE / name for name in ['Json.cs', 'EscPos.cs', 'Bridge.cs', 'Fiscal.cs', 'Printing.cs', 'Hub.cs', 'HubShell.cs']]
 # Local hub checks run as their own program over loopback sockets (docs/pos-cevrimdisi.md §23.12),
 # including the window's hub channel (HubShell) against an in-memory page storage.
 HUB_TESTS = [HERE / name for name in ['HubTests.cs', 'Json.cs', 'Hub.cs', 'HubShell.cs']]
@@ -47,7 +47,7 @@ def build(work, cache, output, keep_tests=None):
         f'-r:{refs}/System.Drawing.dll', f'-r:{refs}/System.Windows.Forms.dll',
         *['-r:' + str(p) for p in sorted(stage.glob('Microsoft.*.dll'))])
     tests = work / 'tests.dll'
-    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs', HERE / 'BridgeTests.cs', HERE / 'Raster.cs', *BRIDGE, f'-r:{refs}/System.Drawing.dll')
+    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs', HERE / 'BridgeTests.cs', HERE / 'FiscalTests.cs', HERE / 'FiscalFake.cs', HERE / 'Raster.cs', *BRIDGE, f'-r:{refs}/System.Drawing.dll')
     shutil.copy(compiler / 'csc.runtimeconfig.json', work / 'tests.runtimeconfig.json')
     run('dotnet', tests)
     hub_tests = work / 'hubtests.dll'
