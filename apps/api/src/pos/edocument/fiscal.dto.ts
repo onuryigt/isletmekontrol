@@ -14,7 +14,7 @@ export class DeviceDto {
   @IsIn(['USB','ETHERNET','CLOUD']) connection!: string;
   @IsOptional() @IsIP() host?: string;
   @IsOptional() @IsInt() @Min(1) @Max(65535) port?: number;
-  @IsIn(['GMP-3','TSM']) protocol!: string;
+  @IsIn(['GMP-3','TSM','CLOUD_LINK']) protocol!: string;
   @IsOptional() @Matches(/^\d{4,16}$/) pin?: string;
   @IsIn(['OK','OFFLINE','PAPER','BUSY']) mode!: string;
 }

@@ -12,6 +12,8 @@ import { deliveryMethods, ActionDto, BuyerDto, RecipientDto, CheckDto, ConfigDto
 import { commands, errors, health, reconcile } from './drivers';
 import { json, lockTicket, SalesDocuments, ticket } from './documents';
 import { Actor, FiscalService, requireFiscal, saveState } from './fiscal.service';
+import { CLOUD_LINK } from './hugin-cloud';
+import { currentRequestMeta } from '../../db/request-context';
 
 const Id = (name='id') => Param(name,new ParseUUIDPipe());
 const business = (s:Actor) => {
@@ -47,6 +49,7 @@ export class FiscalPanel {
   panel(@CurrentAccess() a:Access,@Id('branch') branchId:string) {
     return this.run(a,branchId,async (tx,c) => {
       const {businessId} = c;
+      if (!currentRequestMeta().readOnly) await this.service.cloud.expire(tx,c);
       const config = await tx.posFiscalConfig.findUnique({where:{branchId}});
       const devices = (await tx.posFiscalDevice.findMany({where:{branchId}})).map(({pinSealed,...d}) => ({...d,online:health(d)}));
       const terminals = await tx.posTerminal.findMany({where:{branchId,revokedAt:null},select:{id:true,name:true,bridgeTerminalId:true,lastSeenAt:true}});
@@ -62,7 +65,9 @@ export class FiscalPanel {
       const failures = await tx.posFiscalDocument.findMany({where:{branchId,status:{in:['FAILED','UNMATCHED','MATCHED']}},orderBy:{createdAt:'desc'},
         select:{...visible,payload:true}});
       const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
-      return {config,devices,terminals,profiles,groups,items,methods,tickets,states,documents,offices,commands,
+      const cloudKeys = await this.service.cloud.keys(tx,c);
+      const cloudOrders = await this.service.cloud.orders(tx,c);
+      return {config,devices,terminals,profiles,groups,items,methods,tickets,states,documents,offices,commands,cloudKeys,cloudOrders,
         failures:failures.map(({payload,...d}) => ({...d,reason:(payload as {reason?:string}).reason}))};
     });
   }
@@ -73,6 +78,7 @@ export class FiscalPanel {
       const {accountId,branchId} = c;
       const {pin,id,terminalId,...fields} = dto;
       if (fields.connection === 'ETHERNET' && (!fields.host || !fields.port)) throw new BadRequestException('IP ve port girin.');
+      if (fields.protocol === CLOUD_LINK && (fields.brand !== 'Hugin' || fields.connection !== 'CLOUD')) throw new BadRequestException('Cloud Link yalnız bulut bağlantılı Hugin cihazında seçilir.');
       if (terminalId && !await tx.posTerminal.count({where:{branchId,id:terminalId,revokedAt:null}})) throw hidden();
       const previous = id ? await tx.posFiscalDevice.findFirst({where:{id,branchId}}) : null;
       if (id && !previous) throw hidden();
@@ -128,6 +134,16 @@ export class FiscalPanel {
       await this.service.record(tx,c,d,dto.command,undefined,{message},error);
       return {message:error ? errors[error]:message,ok:!error};
     });
+  }
+
+  /** Hugin Cloud Link anahtarı. Düz metin yalnız bu yanıtta görünür; yenisi eskisini geçersiz kılar. */
+  @Post(':branch/device/:id/cloud-key')
+  cloudKey(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string) {
+    return this.run(a,b,(tx,c) => this.service.cloud.createKey(tx,c,id));
+  }
+  @Delete(':branch/device/:id/cloud-key/:key')
+  revokeCloudKey(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string,@Id('key') key:string) {
+    return this.run(a,b,(tx,c) => this.service.cloud.revokeKey(tx,c,id,key));
   }
 
   @Put(':branch/group')
@@ -218,12 +234,13 @@ export class FiscalTerminal {
   beat(@Headers() h:PosHeaders) {
     return this.run(h,async (tx,c) => {
       const {branchId} = c;
+      await this.service.cloud.expire(tx,c);
       const cfg = await tx.posFiscalConfig.findUnique({where:{branchId}});
       const route = cfg && cfg.integration !== 'NONE' ? await this.service.route(tx,c,cfg):null;
       const d = route?.device;
       const error = d && cfg ? this.service.problem(d,cfg,route?.terminalId) : 'OFFLINE';
       if (d) await tx.posFiscalDevice.update({where:{id:d.id,branchId},data:{
-        error:error ? errors[error]:null,...(!error ? {lastSeenAt:new Date(),version:'Deneme 1.0'}:{})}});
+        error:error ? errors[error]:null,...(!error && d.protocol !== CLOUD_LINK ? {lastSeenAt:new Date(),version:'Deneme 1.0'}:{})}});
       const select = {ticketId:true,state:true,number:true,owner:true};
       const active = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','SKIPPED','UNMATCHED']}},select});
       const recent = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['INVOICED','ISSUED']}},select,orderBy:{updatedAt:'desc'},take:100});
@@ -232,7 +249,7 @@ export class FiscalTerminal {
       // Kabuk baskı köprüsünü de izler, ÖKC penceresi yalnız kendi köprüsünü gösterir.
       const bridgeMs = await this.service.bridgeStatus(tx,c);
       return {bridgeMs,bridgeOnline:signal.bridgeOnline,bridgeRemainingMs:signal.bridgeRemainingMs,
-        enabled:!!route,online:!error,error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
+        enabled:!!route,online:!error && (d?.protocol !== CLOUD_LINK || health(d)),error:route && error ? errors[error]:null,brand:d?.brand,protocol:d?.protocol,
         mode:route?.mode,single:route?.single,states,manage:c.access.coversBranch('POS_MANAGE',{id:branchId,businessId:c.businessId})};
     });
   }
@@ -243,12 +260,13 @@ export class FiscalTerminal {
     return this.db.run(c,async tx => {
       const {branchId} = c;
       if (!await tx.posTicket.count({where:{id,branchId}})) throw hidden();
-      const state = await tx.posFiscalTicket.findFirst({where:{ticketId:id,branchId},select:{state:true,owner:true,number:true,single:true,copy:true,decision:true}});
+      const state = await tx.posFiscalTicket.findFirst({where:{ticketId:id,branchId},select:{state:true,owner:true,number:true,single:true,copy:true,decision:true,reason:true}});
       const documents = await tx.posFiscalDocument.findMany({where:{ticketId:id,branchId,kind:{not:'TRANSFER'}},select:visible});
       const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
       const groups = await tx.posTaxGroup.findMany({where:{businessId:c.businessId,fiscalDepartment:{not:null}},select:{id:true,name:true,rateBp:true}});
       const lines = await tx.posTicketLine.findMany({where:{ticketId:id,removedAt:null,ticket:{branchId,channel:{not:null}}},select:{id:true,name:true,taxRateBp:true}});
-      return {state,documents,offices,groups,lines};
+      const orders = await this.service.cloud.orders(tx,c,id);
+      return {state,documents,offices,groups,lines,orders};
     });
   }
   @Post('buyer')

@@ -94,6 +94,7 @@ export class MemoryOutgoing implements OutgoingEDocument {
   transfer(input: Outgoing) { return this.enabled() && ['PARASUT', 'WEFACT', 'WEGS'].includes(input.provider); }
 }
 
-export function health(d: Pick<PosFiscalDevice, 'lastSeenAt' | 'error'>, now = Date.now()) {
-  return !d.error && !!d.lastSeenAt && now - d.lastSeenAt.getTime() < 6000;
+export function health(d: Pick<PosFiscalDevice, 'lastSeenAt' | 'error'> & { protocol?: string }, now = Date.now()) {
+  // Bulut bağlantılı cihaz bizi yoklar; yoklama aralığı doğrulanmadı, iki dakika pay bırakılır.
+  return !d.error && !!d.lastSeenAt && now - d.lastSeenAt.getTime() < (d.protocol === 'CLOUD_LINK' ? 120_000 : 6000);
 }
