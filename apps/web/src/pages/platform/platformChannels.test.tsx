@@ -42,9 +42,9 @@ describe('iletişim kanalları', () => {
     const dialog = await open('E-posta');
     expect(dialog.getByLabelText('API anahtarı')).toHaveValue('');
     await userEvent.click(dialog.getByLabelText(/Bildirim ve özetleri/));
-    expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     fireEvent.change(dialog.getByLabelText('Değişiklik nedeni'), { target: { value: 'Bildirim açma' } });
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     expect(api.find('PUT', '/platform/channels/mail')).toHaveLength(0);
     await userEvent.click(dialog.getByText('Onayla ve kaydet'));
     await screen.findByText('E-posta ayarları kaydedildi.');
@@ -59,9 +59,9 @@ describe('iletişim kanalları', () => {
     const dialog = await open('E-posta');
     await userEvent.selectOptions(dialog.getByLabelText('Sağlayıcı'), 'postmark');
     fireEvent.change(dialog.getByLabelText('Değişiklik nedeni'), { target: { value: 'Altyapı değişimi' } });
-    expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     fireEvent.change(dialog.getByLabelText('API anahtarı'), { target: { value: 'gizli-anahtar' } });
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     expect(dialog.queryByText(/gizli-anahtar/)).toBeNull();
     await userEvent.click(dialog.getByText('Onayla ve kaydet'));
     await dialog.findByText(/Başka bir yönetici/);
@@ -74,9 +74,9 @@ describe('iletişim kanalları', () => {
     const dialog = await open('SMS');
     fireEvent.change(dialog.getByLabelText('Netgsm kullanıcı kodu'), { target: { value: 'yeni' } });
     fireEvent.change(dialog.getByLabelText('Değişiklik nedeni'), { target: { value: 'Gönderimi durdur' } });
-    expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     await userEvent.selectOptions(dialog.getByLabelText('Sağlayıcı'), 'none');
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     expect(dialog.getByText('Telefon doğrulaması kapatılacak.')).toBeVisible();
     await userEvent.click(dialog.getByText('Onayla ve kaydet'));
     await screen.findByText('SMS ayarları kaydedildi.');
@@ -89,7 +89,7 @@ describe('iletişim kanalları', () => {
     const api = renderChannels({ 'POST /platform/channels/sms/test': { ok: true } });
     const dialog = await open('SMS', 'Test gönder');
     await userEvent.type(dialog.getByLabelText('Alıcı telefonu'), '0555 100 20 30');
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     expect(dialog.getByText(/ücret alabilir/)).toBeVisible();
     expect(api.find('POST', '/platform/channels/sms/test')).toHaveLength(0);
     await userEvent.click(dialog.getByText('Onayla ve gönder'));
@@ -107,14 +107,14 @@ describe('iletişim kanalları', () => {
     expect(dialog.getByLabelText('Sağlayıcı')).toHaveValue('none');
     await userEvent.selectOptions(dialog.getByLabelText('Sağlayıcı'), 'netgsm');
     fireEvent.change(dialog.getByLabelText('Değişiklik nedeni'), { target: { value: 'Erişim yenileme' } });
-    expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     fireEvent.change(dialog.getByLabelText('Netgsm API parolası'), { target: { value: 'yeni-parola' } });
     for (const value of ['0', '-1', '3.5', '100001']) {
       fireEvent.change(dialog.getByLabelText('Günlük doğrulama sınırı'), { target: { value } });
-      expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+      expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     }
     fireEvent.change(dialog.getByLabelText('Günlük doğrulama sınırı'), { target: { value: '123' } });
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     await userEvent.click(dialog.getByText('Onayla ve kaydet'));
     await screen.findByText('SMS ayarları kaydedildi.');
     expect(api.find('PUT', '/platform/channels/sms')[0].body).toMatchObject({ dailyLimit: 123, secret: 'yeni-parola' });
@@ -125,7 +125,7 @@ describe('iletişim kanalları', () => {
     const dialog = await open('E-posta');
     fireEvent.change(dialog.getByLabelText('API anahtarı'), { target: { value: 'kasa-gizli' } });
     fireEvent.change(dialog.getByLabelText('Değişiklik nedeni'), { target: { value: 'Yeni kasa-gizli' } });
-    expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     await userEvent.click(dialog.getByText('Vazgeç'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const reopened = await open('E-posta');
@@ -144,13 +144,13 @@ describe('iletişim kanalları', () => {
     set('Bağlantı noktası ve güvenlik', '465');
     set('SMTP kullanıcı adı', 'posta@firma.com');
     set('SMTP parolası', 'sifre1');
-    expect(dialog.getByText('Kaydetmeden test et')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Deneme gönder' })).toBeDisabled();
     set('SMTP sunucusu', 'smtp.firma.com');
     expect(dialog.getByLabelText('SMTP parolası')).toHaveValue('');
     set('SMTP parolası', 'sifre2');
-    await userEvent.click(dialog.getByText('Kaydetmeden test et'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Deneme gönder' }));
     set('Alıcı e-postası', 'test@firma.com');
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     expect(dialog.getByText(/ücret alabilir/)).toBeVisible();
     expect(dialog.queryByText(/sifre2/)).toBeNull();
     expect(api.find('POST', '/platform/channels/mail/test')).toHaveLength(0);
@@ -163,7 +163,7 @@ describe('iletişim kanalları', () => {
     });
     expect(api.find('PUT', '/platform/channels/mail')).toHaveLength(0);
     set('Değişiklik nedeni', 'Kurumsal e-posta');
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     expect(dialog.queryByText(/sifre2/)).toBeNull();
     await userEvent.click(dialog.getByText('Onayla ve kaydet'));
     await screen.findByText('E-posta ayarları kaydedildi.');
@@ -185,17 +185,17 @@ describe('iletişim kanalları', () => {
     for (const url of ['http://sms.firma.com', 'https://localhost', 'https://sms.firma.com?token=test', 'https://x:pwd@sms.firma.com']) {
       set('HTTPS adresi', url);
       set('API anahtarı', 'secret');
-      expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+      expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     }
     set('HTTPS adresi', 'https://sms.firma.com/send');
     set('API anahtarı', 'secret');
     set('Numara biçimi', '+');
     set('Mesaj alanı', 'to');
-    expect(dialog.getByText('Gözden geçir')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ })).toBeDisabled();
     set('Mesaj alanı', 'body');
     set('Yanıttaki durum alanı', 'status');
     set('Başarı değeri', 'accepted');
-    await userEvent.click(dialog.getByText('Gözden geçir'));
+    await userEvent.click(dialog.getByRole('button', { name: /^(Kaydet|Gönder)$/ }));
     expect(dialog.queryByText(/secret/)).toBeNull();
     await userEvent.click(dialog.getByText('Onayla ve kaydet'));
     await screen.findByText('SMS ayarları kaydedildi.');
@@ -222,4 +222,64 @@ it('kayıtlı sunucuya geçişte onay, gerekçe ve geçerli kanal sürümü gere
   fireEvent.click(confirm);
   await screen.findByText(/Profil etkinleştirildi/);
   expect(api.find('POST',action)[0].body).toEqual({revision:4,reason});
+});
+
+describe('kayıtta telefon doğrulaması anahtarı', () => {
+  const card = async () => within(await screen.findByRole('region', { name: 'Kayıtta telefon doğrulaması' }));
+
+  it('varsayılan kapalı görünür; nedenle açılır ve yeni durum gösterilir', async () => {
+    const api = renderChannels({
+      'GET /platform/channels': { mail, sms, phoneVerification: { enabled: false, available: true, active: false } },
+      'PUT /platform/channels/sms/verification': { enabled: true, available: true, active: true },
+    });
+    const c = await card();
+    expect(c.getByText('Kapalı')).toBeInTheDocument();
+    await userEvent.click(c.getByLabelText('Kayıtta telefon numarasını SMS ile doğrula'));
+    expect(c.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    fireEvent.change(c.getByLabelText('Değişiklik nedeni'), { target: { value: 'Kayıtta SMS açılıyor' } });
+    await userEvent.click(c.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(c.getByText('Açık')).toBeInTheDocument());
+    expect(api.find('PUT', '/platform/channels/sms/verification')[0].body).toEqual({ enabled: true, reason: 'Kayıtta SMS açılıyor' });
+  });
+
+  it('SMS sağlayıcısı kapalıyken anahtar açılamaz', async () => {
+    renderChannels({ 'GET /platform/channels': { mail, sms: { ...sms, driver: 'none', configured: false }, phoneVerification: { enabled: false, available: false, active: false } } });
+    const c = await card();
+    expect(c.getByLabelText('Kayıtta telefon numarasını SMS ile doğrula')).toBeDisabled();
+    expect(c.getByText(/SMS sağlayıcısı kapalıyken bu ayar açılamaz/)).toBeInTheDocument();
+  });
+
+  it('deneme gönderiminde sunucunun anlaşılır nedenini gösterir', async () => {
+    renderChannels({ 'POST /platform/channels/mail/test': reply(502, { code: 'CHANNEL_TEST_AUTH', message: 'Kimlik reddedildi. Kullanıcı adını ve parolayı kontrol edin.' }) });
+    const dialog = await open('E-posta', 'Test gönder');
+    await userEvent.type(dialog.getByLabelText('Alıcı e-postası'), 'deneme@firma.com');
+    await userEvent.click(dialog.getByRole('button', { name: 'Gönder' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Onayla ve gönder' }));
+    expect(await dialog.findByText(/Kimlik reddedildi/)).toBeInTheDocument();
+  });
+});
+
+describe('gönderici ayarları penceresi düğmeleri', () => {
+  it.each(['E-posta', 'SMS'] as const)('%s: birincil düğme kaydetmeyi anlatır, pasifken nedenini söyler', async (name) => {
+    renderChannels();
+    const dialog = await open(name);
+    const save = dialog.getByRole('button', { name: 'Kaydet' });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription(/değişiklik nedenini yazın/);
+    expect(dialog.getByRole('button', { name: 'Deneme gönder' })).toBeEnabled();
+    expect(dialog.queryByRole('button', { name: 'Gözden geçir' })).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Değişiklik nedeni'), { target: { value: 'Gönderici güncellemesi' } });
+    expect(save).toBeEnabled();
+    expect(dialog.queryByRole('status')).not.toBeInTheDocument();
+    await userEvent.click(save);
+    expect(dialog.getByRole('button', { name: 'Onayla ve kaydet' })).toBeEnabled();
+  });
+
+  it('deneme gönderiminde alıcı yazılmadıkça nedeni gösterilir', async () => {
+    renderChannels();
+    const dialog = await open('E-posta');
+    await userEvent.click(dialog.getByRole('button', { name: 'Deneme gönder' }));
+    expect(dialog.getByRole('button', { name: 'Gönder' })).toHaveAccessibleDescription('Geçerli bir alıcı e-postası yazın.');
+    expect(dialog.getByRole('button', { name: 'Ayarlara dön' })).toBeEnabled();
+  });
 });

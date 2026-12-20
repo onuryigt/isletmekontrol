@@ -34,3 +34,13 @@ Sunucunun gizli bilgi yöneticisinden SITE_ADDRESS, ACME_EMAIL, POSTGRES_PASSWOR
 Önce deploy/compose-injected.sh config -q çalıştırın. Yeni kurulumda deploy/compose-injected.sh up -d --build kullanılır. Komutlara sır eklemeyin. Dağıtım sırasında genel config çıktısını kaydetmeyin. Sahte değerlerle yalnızca yapılandırmayı doğrulamak için deploy/test-injected.sh çalıştırılabilir.
 
 Veritabanı bağlantısı, imzalama ve şifreleme anahtarları, ağ, alan adı, yedekleme, ödeme altyapısı ve çalışma zamanlayıcıları sunucu sorumluluğunda kalır. Mevcut SMTP gönderimi sunucudan çalışmaya devam edebilir. Panelden seçilen posta sağlayıcısı önceki sunucu ayarının yerini alır. Yeni sağlayıcı eklemek için bir bağdaştırıcı gerekir.
+
+## İletişim ayarları (e-posta, SMS, kayıtta telefon doğrulaması)
+
+Yönetim panelinde **İletişim ayarları** sayfası yalnız `yonetici` rolüne görünür (destek ve operasyon göremez, değiştiremez); iki adımlı doğrulama gerekir. Panelde kayıt yoksa sunucudaki `MAIL_DRIVER` / `SMS_DRIVER` ortam değişkenleri aynen geçerlidir. Panelden kaydedilen ayar onların yerine geçer ve API yeniden başlatılmadan en geç 15 saniyede bütün kopyalara yayılır. Parolalar veritabanında `POS_SECRET_KEY` (yoksa `JWT_SECRET`) ile şifrelenir; panel yalnız "Kayıtlı" gösterir, boş bırakılan parola eskisini korur. Her değişiklik ve deneme gönderimi firma işlem kaydına değer içermeden yazılır.
+
+**E-posta (Hostinger örneği):** Sağlayıcı `SMTP`, sunucu `smtp.hostinger.com`, bağlantı noktası `465 · TLS`, kullanıcı adı ve gönderici adresi Hostinger'da açılmış posta kutusu (ör. `bildirim@alanadiniz.com`), parola o kutunun parolası. İzinli bağlantı noktaları 465, 587 ve 2525'tir; yerel ya da özel ağ adresine çözülen sunucular reddedilir. Postaların istenmeyen kutusuna düşmemesi için alan adının DNS kayıtlarında SPF (`v=spf1 include:_spf.mail.hostinger.com ~all`) ve Hostinger'ın verdiği DKIM kaydı tanımlı olmalı; DMARC önerilir. Kaydetmeden önce **Kaydetmeden test et** ile kendi adresinize deneme gönderin: ekran "Bağlantı kurulamadı", "Kimlik reddedildi" ya da başarı iletisini gösterir.
+
+**SMS:** Netgsm kullanıcı kodu, API parolası, BTK onaylı başlık ve günlük doğrulama sınırı girilir.
+
+**Kayıtta telefon numarasını SMS ile doğrula** anahtarı varsayılan olarak kapalıdır. Kapalıyken kayıt, yeni hesap ve telefon değişikliği SMS kodu istemez ve göndermez; hesap e-posta koduyla doğrulanır, telefon doğrulanmamış kaydedilir. Açıkken eski SMS doğrulama akışı geçerlidir. SMS sağlayıcısı kapalıyken anahtar açılamaz; SMS sağlayıcısı panelden kapatılırsa anahtar da kapanır. Anahtar SMS bildirimlerini etkilemez.

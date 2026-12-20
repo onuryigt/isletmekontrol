@@ -4,6 +4,7 @@ import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
+import { adminPath, isStaffSite, STAFF_ADMIN_BASE } from '../../lib/staffSite';
 import { AuthShell } from './AuthShell';
 
 export function LoginPage() {
@@ -21,7 +22,15 @@ export function LoginPage() {
     setError(null);
     try {
       const res = await login(email.trim(), password);
-      navigate(location.state?.from === '/yonetim' ? '/yonetim' : res.accounts.length === 1 ? '/' : '/hesaplar', { replace: true });
+      const from: unknown = location.state?.from;
+      if (isStaffSite()) {
+        // Personel adresi: her zaman yönetim paneli (geldiği panel sayfasına döner).
+        const back = typeof from === 'string' && (from === STAFF_ADMIN_BASE || from.startsWith(STAFF_ADMIN_BASE + '/')) ? from : STAFF_ADMIN_BASE;
+        navigate(back, { replace: true });
+        return;
+      }
+      // Hesabı olmayan kişi ana sayfaya gider: işletmesiz platform yöneticisi oradan /yonetim'e, diğerleri hesap seçmeye.
+      navigate(from === adminPath() ? adminPath() : res.accounts.length <= 1 ? '/' : '/hesaplar', { replace: true });
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -43,12 +52,12 @@ export function LoginPage() {
           </Button>
         </Stack>
       </form>
-      <Typography sx={{ mt: 3, pt: 2.5, borderTop: 1, borderColor: 'divider' }} color="text.secondary" textAlign="center">
+      {!isStaffSite() && <Typography sx={{ mt: 3, pt: 2.5, borderTop: 1, borderColor: 'divider' }} color="text.secondary" textAlign="center">
         Hesabınız yok mu?{' '}
         <Link component={RouterLink} to="/kayit">
           Ücretsiz deneyin
         </Link>
-      </Typography>
+      </Typography>}
     </AuthShell>
   );
 }

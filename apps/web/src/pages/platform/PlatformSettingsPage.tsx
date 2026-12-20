@@ -20,6 +20,7 @@ import { useDs } from '../../design/ds';
 import { fmtDateTime } from '../../lib/format';
 import { searchKey } from '../panel/market/catalog';
 import { usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
+import { adminPath } from '../../lib/staffSite';
 
 const directory = [
   ['market', 'Market ve fiyatlar', 'Ürünler, tarifeler, tahsilat ve satıcı bilgileri', StoreMallDirectoryOutlined],
@@ -43,7 +44,7 @@ function SettingsDirectory() {
         slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchOutlined /></InputAdornment> } }} />
     </Stack>
     {matches.map(([path, label, detail, Icon]) =>
-      <CardActionArea key={path} component={Link} to={'/yonetim/' + path} sx={{ borderTop: 1, borderColor: 'divider', p: 1.75 }}>
+      <CardActionArea key={path} component={Link} to={adminPath('/') + path} sx={{ borderTop: 1, borderColor: 'divider', p: 1.75 }}>
         <Stack direction="row" alignItems="center" gap={1.5}>
           <Icon sx={{ color: ds.accent }} />
           <Box flex={1}>

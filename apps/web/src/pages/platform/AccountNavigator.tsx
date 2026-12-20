@@ -1,6 +1,7 @@
 import { Box, Button, Card, Chip, Stack, TextField, Typography } from '@mui/material';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
+import { adminPath } from '../../lib/staffSite';
 
 import { dayKey, fmtDate } from '../../lib/format';
 import type { AccountDetail, PlatformRole } from './platformApi';
@@ -52,8 +53,8 @@ export function AccountNavigator({ data, role }: { data: AccountDetail; role: Pl
       <Stack component="nav" aria-label="Hesap bölümleri" direction="row" flexWrap="wrap" gap={0.5}
         sx={{ mt: 2, pt: 1.5, borderTop: 1, borderColor: 'divider', '& .MuiButton-root': { minHeight: 40 } }}>
         {shortcuts.map(([id, label]) => <Button key={id} color="inherit" onClick={() => jump(id)}>{label}</Button>)}
-        {technical && <Button component={RouterLink} to={'/yonetim/tanilama?hesap=' + account.id}>Hata kayıtlarını aç</Button>}
-        {role === 'ADMIN' && <Button component={RouterLink} to={'/yonetim/kayit?accountId=' + account.id}>Tüm yönetici işlemleri</Button>}
+        {technical && <Button component={RouterLink} to={adminPath('/tanilama?hesap=') + account.id}>Hata kayıtlarını aç</Button>}
+        {role === 'ADMIN' && <Button component={RouterLink} to={adminPath('/kayit?accountId=') + account.id}>Tüm yönetici işlemleri</Button>}
       </Stack>
     </Card>
   );

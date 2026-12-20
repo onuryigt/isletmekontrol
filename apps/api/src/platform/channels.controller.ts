@@ -1,16 +1,17 @@
 import {
   BadGatewayException, BadRequestException, Body, ConflictException, Controller, Get, Header,
-  HttpCode, Injectable, Logger, OnModuleDestroy, OnModuleInit, Param, Post, Put,
+  HttpCode, Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Param, Post, Put,
 } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { CustomFields, customFields, smtpSender, httpSmsSender } from './custom-channels';
+import { ChannelSendError, CustomFields, customFields, SendFailure, smtpSender, httpSmsSender } from './custom-channels';
 import { IsObject, ValidateNested, IsBoolean, IsIn, IsInt, IsString, Length, Matches, Max, Min, ValidateIf, isEmail } from 'class-validator';
 import { RateLimit } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { MailSender, mailSenderFromEnv, sendsRealMail } from '../mail/mail';
 import { channelsFromEnv, EmailChannel, NotificationChannel } from '../notifications/channels';
 import { smsDailyLimit } from '../phone/phone-verification.service';
-import { SmsSendError, SmsSender, smsSenderFromEnv } from '../phone/sms';
+import { SMS_SENDER, SmsSendError, SmsSender, smsSenderFromEnv } from '../phone/sms';
+import { PhoneVerificationSwitch } from '../phone/verification-switch';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { CurrentPlatformAdmin, PlatformActor, PlatformOnly } from './decorators';
 import { platformAudit } from './platform-audit';
@@ -27,13 +28,17 @@ export class Settings extends CustomFields {
   @ValidateIf((_,v) => v !== undefined) @IsString() @Length(1,512) @Matches(/^[^\r\n\0]+$/) secret?: string;
   @IsString() @Length(8,200) reason!: string;
 }
+class PhoneVerificationDto {
+  @IsBoolean() enabled!: boolean;
+  @IsString() @Length(8,200) reason!: string;
+}
 class TestRecipient {
   @ValidateIf((_,v)=>v!==undefined) @IsInt() @Min(0) revision?: number;
   @ValidateIf((_,v)=>v!==undefined) @IsObject() @ValidateNested() @Type(()=>Settings) draft?: Settings;
   @IsString() @Length(5,254) to!: string;
 }
 export type Config = Omit<Settings,'revision'|'reason'>;
-export type Row = { kind: Kind; revision: number; sealed: string | null };
+export type Row = { kind: Kind; revision: number; sealed: string | null; phone_verification?: boolean };
 export function checked(value: string): Kind {
   if (value !== 'mail' && value !== 'sms') throw new BadRequestException('Geçersiz kanal.');
   return value;
@@ -98,6 +103,22 @@ export async function read(tx: Tx, kind: Kind, lock=false) {
   return row;
 }
 
+const FAILURE_TEXT: Record<SendFailure,string> = {
+  address: 'Sunucu adresi izinli değil: yerel ya da özel ağ adreslerine bağlanılmaz.',
+  connection: 'Bağlantı kurulamadı. Sunucu adını, bağlantı noktasını ve güvenli bağlantı seçimini kontrol edin.',
+  auth: 'Kimlik reddedildi. Kullanıcı adını ve parolayı kontrol edin.',
+  rejected: 'Gönderim doğrulanamadı. Sağlayıcı kayıtlarını kontrol edin.',
+};
+/** Deneme hatasını kaba sınıfa indirger; sağlayıcı yanıtı dışarı taşınmaz. */
+export function sendFailure(e: unknown): SendFailure {
+  if (e instanceof ChannelSendError) return e.reason;
+  if (e instanceof SmsSendError) {
+    if (e.providerCode === '30') return 'auth';
+    if (!e.providerCode && /ulaşılamadı/.test(e.message)) return 'connection';
+  }
+  return 'rejected';
+}
+
 // Keep injected sender references stable. Changes propagate to other API replicas without restarting.
 @Injectable()
 export class ChannelRuntime implements OnModuleInit, OnModuleDestroy {
@@ -109,7 +130,7 @@ export class ChannelRuntime implements OnModuleInit, OnModuleDestroy {
   private channels: NotificationChannel[] = [];
   readonly mail: MailSender;
   readonly sms: SmsSender;
-  constructor(private db: PrismaService) {
+  constructor(private db: PrismaService, private phoneSwitch: PhoneVerificationSwitch) {
     const runtime = this;
     this.mail = { get driver(){ return runtime.emailSender.driver; }, send: m => this.emailSender.send(m) };
     this.sms = { get dailyLimit(){ return runtime.dailyLimit; }, get driver(){ return runtime.smsSender.driver; }, get enabled(){ return runtime.smsSender.enabled; }, send: m => this.smsSender.send(m) };
@@ -119,6 +140,8 @@ export class ChannelRuntime implements OnModuleInit, OnModuleDestroy {
     return this.channels;
   }
   apply(row: Row) {
+    // Kayıtta SMS doğrulaması anahtarı sürümden bağımsız (gizli değil, ayrı yazılır).
+    if (row.kind === 'sms' && row.phone_verification !== undefined) this.phoneSwitch.enabled = row.phone_verification;
     if (row.revision <= this.versions[row.kind]) return;
     let c: Config | null;
     try { c = decode(row); } catch {
@@ -155,12 +178,18 @@ export class ChannelRuntime implements OnModuleInit, OnModuleDestroy {
 
 @Controller('platform/channels')
 export class PlatformChannelsController {
-  constructor(private db: PrismaService, private runtime: ChannelRuntime) {}
+  constructor(private db: PrismaService, private runtime: ChannelRuntime,
+    @Inject(SMS_SENDER) private sms: SmsSender) {}
+  private phoneVerification(row: Row) {
+    // available: SMS sağlayıcısı açık mı (anahtar ancak o zaman açılabilir).
+    return { enabled: !!row.phone_verification, available: this.sms.enabled, active: !!row.phone_verification && this.sms.enabled };
+  }
   @Get() @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   get(@CurrentPlatformAdmin() actor: PlatformActor) {
     return this.db.run(actor, async tx => {
       await platformAudit(tx, actor.userId, { action:'channels.viewed' });
-      return { mail:describe(await read(tx,'mail')), sms:describe(await read(tx,'sms')) };
+      const sms = await read(tx,'sms');
+      return { mail:describe(await read(tx,'mail')), sms:describe(sms), phoneVerification:this.phoneVerification(sms) };
     });
   }
   @Put(':kind') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
@@ -174,13 +203,33 @@ export class PlatformChannelsController {
       const config = validateChannel(kind,dto,old);
       if (kind==='mail') mailer(config); else messenger(config);
       const sealed = sealConnectionSecret('channel:'+kind,config);
-      const [saved] = await tx.$queryRaw<Row[]>`UPDATE platform_channels SET revision=revision+1, sealed=${sealed} WHERE kind=${kind} RETURNING *`;
+      // SMS kapatılınca kayıtta SMS doğrulaması da kapanır (sağlayıcısız açık kalmasın).
+      const offVerification = kind==='sms' && config.driver==='none';
+      const [saved] = await tx.$queryRaw<Row[]>`UPDATE platform_channels SET revision=revision+1, sealed=${sealed},
+        phone_verification=phone_verification AND NOT ${offVerification} WHERE kind=${kind} RETURNING *`;
       await platformAudit(tx,actor.userId,{ action:'channels.saved',reason:dto.reason.trim(),targetType:kind,
         meta:{driver:config.driver,revision:saved.revision,notifications:config.notifications,secretChanged:!!dto.secret} });
       return saved;
     });
     this.runtime.apply(row);
     return describe(row);
+  }
+  /** "Kayıtta telefon numarasını SMS ile doğrula" anahtarı. Kapalıyken doğrulamalar e-postayla yapılır. */
+  @Put('sms/verification') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
+  async setPhoneVerification(@CurrentPlatformAdmin() actor: PlatformActor, @Body() dto: PhoneVerificationDto) {
+    if (dto.reason.trim().length < 8) throw new BadRequestException('Değişiklik nedenini girin.');
+    if (dto.enabled && !this.sms.enabled)
+      throw new BadRequestException('SMS sağlayıcısı kapalıyken telefon doğrulaması açılamaz. Önce SMS sağlayıcısını kurun.');
+    const row = await this.db.run(actor, async tx => {
+      const prev = await read(tx,'sms',true);
+      const [saved] = await tx.$queryRaw<Row[]>`UPDATE platform_channels SET phone_verification=${dto.enabled} WHERE kind='sms' RETURNING *`;
+      if (!!prev.phone_verification !== dto.enabled)
+        await platformAudit(tx,actor.userId,{ action:'channels.phone_verification',reason:dto.reason.trim(),targetType:'sms',
+          meta:{enabled:dto.enabled} });
+      return saved;
+    });
+    this.runtime.apply(row);
+    return this.phoneVerification(row);
   }
   @Post(':kind/test') @HttpCode(200) @PlatformOnly('ADMIN')
   @RateLimit({name:'platform-channel-test',limit:3,windowSec:60,by:['user']})
@@ -204,6 +253,7 @@ export class PlatformChannelsController {
       return {row:current,draft};
     });
     let ok=false;
+    let failure: SendFailure = 'rejected';
     try {
       const c=draft ?? decode(row);
       if (kind==='mail') {
@@ -212,9 +262,9 @@ export class PlatformChannelsController {
         await mail.send({to:body.to,subject:'Bağlantı testi',text:'Firma yönetimi e-posta denemesi.'});
       } else await messenger(c).send({to:body.to,text:'Firma yonetimi SMS denemesi.'});
       ok=true;
-    } catch { /* Never surface a provider payload or credential. */ }
+    } catch (e) { failure = sendFailure(e); /* Never surface a provider payload or credential. */ }
     await this.db.run(actor,tx=>platformAudit(tx,actor.userId,{action:'channels.result',targetType:kind,meta:{ok,revision:row.revision,draft:!!draft}}));
-    if (!ok) throw new BadGatewayException('Gönderim doğrulanamadı. Sağlayıcı kayıtlarını kontrol edin.');
+    if (!ok) throw new BadGatewayException({ statusCode:502, code:'CHANNEL_TEST_'+failure.toUpperCase(), reason:failure, message:FAILURE_TEXT[failure] });
     return {ok};
   }
 }

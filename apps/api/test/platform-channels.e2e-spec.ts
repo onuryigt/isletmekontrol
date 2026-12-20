@@ -184,7 +184,34 @@ describe('Firma gönderim kanalları',()=>{
     expect(JSON.stringify(audit.rows)).not.toContain(to);
   });
 
-  it('özel SMS yapılandırması saklanır, adres değişikliği anahtarsız reddedilir',async()=>{
+  it('SMTP deneme sonucu anlaşılır nedenle döner; özel ağ adresi ve izinsiz kapı reddedilir',async()=>{
+    const admin=await staff('yonetici');
+    const revision=(await admin.get().expect(200)).body.mail.revision;
+    const draft={...mail,driver:'smtp',smtpHost:'smtp.hostinger.com',smtpPort:465,user:'bildirim@example.org',revision,secret:'smtp-fake-password'};
+    const to='recipient@example.org';
+    await admin.test('mail',to,{revision,draft:{...draft,smtpPort:22}}).expect(400);
+    await admin.test('mail',to,{revision,draft:{...draft,smtpPort:25}}).expect(400);
+    await admin.test('mail',to,{revision,draft:{...draft,smtpHost:'localhost'}}).expect(400);
+    // Ad özel ağ adresine çözülürse bağlantı kurulmaz.
+    const sendMail=jest.fn();
+    const transport=jest.spyOn(nodemailer,'createTransport').mockReturnValue({sendMail,close:jest.fn()} as never);
+    const dns=jest.spyOn(network,'publicAddress').mockRejectedValueOnce(new Error('10.0.0.5'));
+    const blocked=await admin.test('mail',to,{revision,draft}).expect(502);
+    expect(blocked.body.code).toBe('CHANNEL_TEST_ADDRESS');
+    expect(transport).not.toHaveBeenCalled();
+    dns.mockResolvedValue({address:'1.1.1.1',family:4});
+    sendMail.mockRejectedValueOnce(Object.assign(new Error('535 '+draft.secret),{code:'EAUTH',responseCode:535}));
+    const auth=await admin.test('mail',to,{revision,draft}).expect(502);
+    expect(auth.body).toMatchObject({code:'CHANNEL_TEST_AUTH',message:expect.stringMatching(/^Kimlik reddedildi/)});
+    sendMail.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED'),{code:'ECONNECTION'}));
+    const conn=await admin.test('mail',to,{revision,draft:{...draft,smtpPort:587}}).expect(502);
+    expect(conn.body).toMatchObject({code:'CHANNEL_TEST_CONNECTION',message:expect.stringMatching(/^Bağlantı kurulamadı/)});
+    sendMail.mockResolvedValueOnce({accepted:[to],rejected:[]});
+    await admin.test('mail',to,{revision,draft}).expect(200,{ok:true});
+    expect(auth.text+conn.text).not.toContain(draft.secret);
+  });
+
+    it('özel SMS yapılandırması saklanır, adres değişikliği anahtarsız reddedilir',async()=>{
     const revision=(await owner.get().expect(200)).body.sms.revision;
     const draft={...sms,revision, driver:'http_sms', user:'', endpoint:'https://sms.example.org/send',auth:'api-key',
       fromField:'sender',textField:'message',toField:'phone',numberFormat:'local',successField:'status',successValue:'00'};

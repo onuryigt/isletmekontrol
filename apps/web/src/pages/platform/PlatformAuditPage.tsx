@@ -7,6 +7,7 @@ import {
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { adminPath } from '../../lib/staffSite';
 
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { addDays, combine, dayKey } from '../../lib/format';
@@ -106,7 +107,7 @@ function AuditDetail({ row, close, filter }: {
         {row.targetId && uuid.test(row.targetId) && <Button variant="outlined" onClick={() => filter({ targetId: row.targetId! })}>Hedef geçmişi</Button>}
         {row.accountId && uuid.test(row.accountId) && <>
           <Button variant="outlined" onClick={() => filter({ accountId: row.accountId! })}>Hesap geçmişi</Button>
-          <Button component={Link} to={'/yonetim/hesaplar/' + row.accountId}>Hesabı aç</Button>
+          <Button component={Link} to={adminPath('/hesaplar/') + row.accountId}>Hesabı aç</Button>
         </>}
       </Stack>
     </DialogContent>

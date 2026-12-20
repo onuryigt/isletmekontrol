@@ -9,6 +9,7 @@ import { ApiError } from '../../api/client';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { type AccountRow, type Paged, usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
+import { adminPath } from '../../lib/staffSite';
 
 const path = '/platform/pos-rollout';
 const stages = ['paused', 'pilot', '10', '100'] as const;
@@ -134,7 +135,7 @@ function PolicyEditor({state, admin}: {state: State; admin: boolean}) {
         <Typography>{describe(state)}</Typography>
         {!!state.pilotAccountIds.length && <details>
           <summary>Pilot hesapları göster</summary>
-          <Stack>{state.pilotAccountIds.map(id => <Link key={id} to={'/yonetim/hesaplar/'+id}>{id}</Link>)}</Stack>
+          <Stack>{state.pilotAccountIds.map(id => <Link key={id} to={adminPath('/hesaplar/')+id}>{id}</Link>)}</Stack>
         </details>}
         <Typography variant="body2" color="text.secondary">Kayıt {state.revision}{state.updatedAt && ' · '+fmtDateTime(state.updatedAt)}</Typography>
       </Box>
@@ -213,7 +214,7 @@ function VersionSummary({state, admin}: {state: State; admin: boolean}) {
       </TableContainer>
       {!state.versions.length && <Typography>Henüz sürüm bildiren kasa yok.</Typography>}
       <Typography variant="body2" color="text.secondary">Yalnızca sürüm bildiren cihazlar listelenir. Hata sayısı son 15 dakikadaki raporlara dayanır. Hata bildiren kasalarda dağıtılan özellikler sağlıklı bildirim gelene kadar kapanır. Dahil görünen cihazlar ayarı henüz almamış olabilir.</Typography>
-      {admin && <Button component={Link} to="/yonetim/kayit" sx={{alignSelf:'flex-start'}}>İşlem kaydını aç</Button>}
+      {admin && <Button component={Link} to={adminPath('/kayit')} sx={{alignSelf:'flex-start'}}>İşlem kaydını aç</Button>}
     </Stack>
   </Card>;
 }
@@ -247,7 +248,7 @@ export default function PlatformUpdatesPage() {
             </TableRow></TableHead>
             <TableBody>{fleet.items.map(t => <TableRow key={t.terminalId}>
               <TableCell>{t.terminalId}</TableCell>
-              <TableCell><Link to={'/yonetim/hesaplar/'+t.accountId}>{t.accountId}</Link><br/>{t.branchId}</TableCell>
+              <TableCell><Link to={adminPath('/hesaplar/')+t.accountId}>{t.accountId}</Link><br/>{t.branchId}</TableCell>
               <TableCell>{t.version}</TableCell>
               <TableCell>
                 <Chip size="small" color={t.health==='error'?'error':'default'} label={t.health==='error'?'Hata':'Normal'} />

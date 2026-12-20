@@ -12,7 +12,8 @@ olmak da hiçbir hesapta işlem yetkisi vermez.
 
 Uygulamada varsayılan bir yönetici, parola ya da "gizli kayıt" **yoktur**.
 Yöneticilik yalnızca sunucuda, veritabanı sahibi bağlantısıyla bir betikle
-verilir. Kişinin önce ürüne normal yoldan üye olması gerekir.
+verilir. `ekle`, ürüne normal yoldan üye olmuş kişiyi yönetici yapar;
+işletmesi olmayan yönetici için `olustur` (aşağıda).
 
 ```sh
 # sunucuda, deploy klasöründe
@@ -35,6 +36,42 @@ Yerelde: `cd apps/api && node scripts/platform-admin.js liste` (`.env`'deki
 
 `kaldir` yöneticiliği kapatır, açık yönetici oturumlarını ve görüntülemeleri
 hemen geçersiz kılar. Kayıt silinmez (işlem kaydındaki adı kalsın diye).
+
+### İşletmesi olmayan yönetici (platform sahibi)
+
+Platformun sahibi ya da destek ekibi bir işletme hesabı açmak zorunda
+değildir. `olustur`, hiçbir hesaba üye olmayan bir yönetici açar:
+
+```sh
+docker compose run --rm migrate node scripts/platform-admin.js olustur onur@ornek.com --ad "Ad Soyad" --rol yonetici
+# bağlantının süresi dolduysa ya da kaybolduysa:
+docker compose run --rm migrate node scripts/platform-admin.js parola-baglantisi onur@ornek.com
+```
+
+- Parola betiğe **verilmez**, komut geçmişine ve günlüğe girmez. Betik 30
+  dakika geçerli, tek kullanımlık bir `…/sifre-yenile#…` bağlantısını yalnız
+  standart çıktıya yazar; kişi parolasını bu bağlantıyla kendisi belirler.
+  Altyapı parola sıfırlamanınkiyle aynıdır: veritabanında yalnız gizli
+  değerin özeti durur, bağlantı bir kez kullanılır, yeni bağlantı öncekini
+  geçersiz kılar. Bağlantıdaki adres `APP_URL`'den gelir.
+- Parola belirlenene kadar hiçbir parolayla giriş olmaz. E-posta, betiği
+  çalıştıranın beyanıyla doğrulanmış sayılır: bağlantıyı yalnız o kişiye iletin.
+- Aynı e-postayla kişi zaten varsa `olustur` reddeder; o durumda `ekle`.
+- `parola-baglantisi` yalnız etkin ve hiçbir hesaba üye olmayan yöneticiye
+  bağlantı üretir. Üyeliği olan kişi giriş ekranındaki "Parolamı unuttum"u
+  kullanır (sunucudaki kişi başkasının işletme hesabını ele geçiremesin diye).
+- İki komut da platform işlem kaydına "komut satırı" olarak yazılır
+  (`cli.admin_created`, `cli.password_link`); bağlantı kayda girmez.
+
+Giriş yapınca kişi doğrudan `/yonetim`'e gider; iki adımlı doğrulama aynen
+zorunludur (ilk girişte kurulum, sonra her oturumda kod). Müşteri paneli
+yollarını (`/panel`, `/m`, `/hesaplar` …) açarsa "Bu hesap yalnız yönetim
+paneli içindir" ekranını görür. Hesap uçları bu kişiye 403 verir: kimlik
+kapısı üyelik doğrulanmadan hesap bağlamı koymaz, hesap bağlamı boşken
+satır düzeyi güvenlik hiçbir hesap verisini göstermez.
+
+Açık kayıt (`/auth/signup`) bu yolu açmaz: işletme adı olmadan kayıt
+reddedilir. Hesabı olan yöneticilerin akışı değişmedi.
 
 ## Giriş: iki adımlı doğrulama zorunlu
 
@@ -135,8 +172,10 @@ IP'si müşteriye gösterilmez, platform kaydında durur).
 
 ## Onur'un yapacakları
 
-1. Canlı kurulumdan sonra ürüne normal yoldan üye olun.
-2. Sunucuda `ekle <e-postanız> --rol yonetici` komutunu çalıştırın.
+1. Sunucuda `olustur <e-postanız> --ad "Adınız" --rol yonetici` komutunu
+   çalıştırın (işletme hesabı açmanız gerekmez); çıktıdaki bağlantıyla 30
+   dakika içinde parolanızı belirleyin.
+2. Giriş yapın; doğrudan `/yonetim` açılır.
 3. Telefonunuza bir doğrulayıcı uygulama kurun, `/yonetim` adresinde
    kurulumu tamamlayın.
 4. İsteğe bağlı: `api.env` içine `PLATFORM_2FA_KEY` (`openssl rand -hex 32`)

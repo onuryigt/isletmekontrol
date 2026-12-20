@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 import https from 'node:https';
 import nodemailer from 'nodemailer';
 import { validateChannel } from './channels.controller';
-import { httpSmsSender, smtpSender } from './custom-channels';
+import { httpSmsSender, smtpFailure, smtpSender } from './custom-channels';
 import * as network from './public-address';
 
 const mail = {
@@ -58,7 +58,7 @@ it.each([465,587,2525])('SMTP %d alan adı doğrulanır, IP sabitlenir, sağlay�
   await expect(sender.send(msg)).rejects.toThrow('SMTP gönderimi doğrulanamadı.');
   expect(close).toHaveBeenCalledTimes(2);
   resolve.mockRejectedValueOnce(new Error('DNS'));
-  await expect(sender.send(msg)).rejects.toThrow('SMTP gönderimi doğrulanamadı.');
+  await expect(sender.send(msg)).rejects.toMatchObject({reason:'address',message:expect.not.stringContaining('DNS')});
   expect(create).toHaveBeenCalledTimes(2);
 });
 
@@ -98,4 +98,11 @@ it.each([[302,'{"status":"00"}'],[500,'{}'],[200,'{"status":"01"}'],[200,'{"stat
   const {post}=fakePost(status,body);
   await expect(httpSmsSender(sms).send(outgoing)).rejects.toThrow('SMS gönderimi doğrulanamadı.');
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('deneme hatası kaba sınıfa indirgenir', () => {
+  expect(smtpFailure(Object.assign(new Error(), {code:'EAUTH'}))).toBe('auth');
+  expect(smtpFailure({responseCode:535})).toBe('auth');
+  expect(smtpFailure({code:'ETIMEDOUT'})).toBe('connection');
+  expect(smtpFailure(new Error('x'))).toBe('rejected');
 });

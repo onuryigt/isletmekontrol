@@ -32,6 +32,7 @@ export const PLATFORM_ACTIONS = {
   'channels.saved': 'İletişim ayarları güncellendi',
   'channels.test': 'Deneme gönderimi istendi',
   'channels.result': 'Deneme gönderimi sonuçlandı',
+  'channels.phone_verification': 'Kayıtta SMS doğrulaması değiştirildi',
   'diagnostics.viewed': 'Sistem tanılama kayıtları görüntülendi',
   'diagnostics.started': 'Hesap için süreli hata ayıklama başladı',
   'diagnostics.stopped': 'Hesap için hata ayıklama durduruldu',
@@ -104,6 +105,8 @@ export const PLATFORM_ACTIONS = {
   'download.deleted': 'İndirme merkezinden sürüm taslağı silindi',
   // Sunucudaki scripts/platform-admin.js komutları
   'cli.admin_added': 'Sunucudan yönetici eklendi',
+  'cli.admin_created': 'Sunucudan işletmesiz yönetici açıldı',
+  'cli.password_link': 'Sunucudan parola belirleme bağlantısı üretildi',
   'cli.admin_removed': 'Sunucudan yönetici kaldırıldı',
   'cli.2fa_reset': 'Sunucudan 2FA sıfırlandı',
 } as const;

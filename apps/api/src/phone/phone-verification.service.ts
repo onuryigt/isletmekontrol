@@ -23,6 +23,7 @@ import {
   windowWait,
 } from './phone-code';
 import { maskPhone, SMS_SENDER, SmsSendError, type SmsSender } from './sms';
+import { PhoneVerificationSwitch } from './verification-switch';
 
 export type PhoneCodePurpose = 'SIGNUP' | 'NEW_ACCOUNT' | 'CHANGE';
 
@@ -64,11 +65,16 @@ export class PhoneVerificationService {
   constructor(
     private readonly db: PrismaService,
     @Inject(SMS_SENDER) private readonly sms: SmsSender,
+    private readonly switcher: PhoneVerificationSwitch,
   ) {}
 
-  /** Doğrulama açık mı (SMS sağlayıcısı seçilmiş mi). */
+  /**
+   * Doğrulama açık mı: SMS sağlayıcısı seçilmiş VE firma panelinde "Kayıtta
+   * telefon numarasını SMS ile doğrula" açık. Kapalıyken kayıt, yeni hesap ve
+   * telefon değişikliği kod istemez; telefon doğrulanmamış kaydedilir.
+   */
   get required(): boolean {
-    return this.sms.enabled;
+    return this.sms.enabled && this.switcher.enabled;
   }
 
   config() {

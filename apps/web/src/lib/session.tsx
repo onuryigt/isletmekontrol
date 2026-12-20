@@ -8,6 +8,7 @@
 import { API_BASE } from '../config';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { adminPath } from './staffSite';
 
 import { Api, createApi } from '../api/client';
 import type { AccountSummary, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
@@ -110,7 +111,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const leaveView = useCallback(() => {
     clearView();
     qc.clear();
-    window.location.assign('/yonetim');
+    window.location.assign(adminPath());
   }, [qc]);
 
   /** Yalnız bu cihazdaki oturumu siler (sunucu 401 dediğinde de kullanılır). */

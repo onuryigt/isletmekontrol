@@ -4,6 +4,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 import { requestMetaStorage } from './db/request-context';
+import { staffAppUrl } from './mail/mail';
 import { accessLogEnabled, accessLogMiddleware, pathWithoutQuery, resolveRequestId } from './observability/request-log';
 
 /** Uygulama ve testler aynı ayarlarla ayağa kalkar. */
@@ -43,14 +44,30 @@ export function configureApp(app: INestApplication) {
   const diagnostics = app.get(Diagnostics);
   app.use(diagnostics.middleware.bind(diagnostics));
   if (accessLogEnabled()) app.use(accessLogMiddleware());
-  // Web arayüzü başka bir adresten sunuluyorsa izin verilen adresler
-  // virgülle verilir. Aynı alan adı altında (ters vekil) gerekmez.
-  const origins = (process.env.CORS_ORIGINS ?? '')
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+  const origins = corsOrigins();
   if (origins.length) {
     app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token'] });
   }
   return app;
+}
+
+/**
+ * Tarayıcıdan izin verilen kökenler. Web arayüzü başka bir adresten
+ * sunuluyorsa izin verilen adresler `CORS_ORIGINS` ile virgülle verilir; aynı
+ * alan adı altında (ters vekil, müşteri ve personel adresinin ikisi de kendi
+ * `/api` yolunu kullanır) gerekmez ve boş kalır: CORS hiç açılmaz.
+ *
+ * Liste doluysa personel adresi (`STAFF_SITE_ADDRESS`) de eklenir: platform
+ * ekibinin adresi müşteri adresiyle aynı düzeyde kabul edilir. Başka köken
+ * eklenmez.
+ */
+export function corsOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  const list = (env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (!list.length) return [];
+  const staff = staffAppUrl(env);
+  const staffOrigin = staff ? new URL(staff).origin : null;
+  return staffOrigin && !list.includes(staffOrigin) ? [...list, staffOrigin] : list;
 }
