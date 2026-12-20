@@ -12,18 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         suite: [unit, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, kasa]
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
+        ports: ["5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [build, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, kasa]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,7 +56,7 @@ jobs:
       - if: matrix.suite != 'build'
         run: npm test -w apps/web -- --shard=${{ matrix.suite }}
   mobile:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, kasa]
     defaults:
       run:
         working-directory: apps/mobile
@@ -74,7 +74,7 @@ jobs:
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
     # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh),
     # ardından otomatik yayın ve geri dönüş denemesi (deploy/deploy-test.sh).
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, yayin]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +85,7 @@ jobs:
   pos-ready:
     if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
     needs: [api, web, mobile, deploy]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, kasa]
     timeout-minutes: 5
     permissions:
       contents: write
