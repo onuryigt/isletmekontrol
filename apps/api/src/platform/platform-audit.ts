@@ -32,6 +32,7 @@ export const PLATFORM_ACTIONS = {
   'channels.saved': 'İletişim ayarları güncellendi',
   'channels.test': 'Deneme gönderimi istendi',
   'channels.result': 'Deneme gönderimi sonuçlandı',
+  'channels.phone_verification': 'Kayıtta SMS doğrulaması değiştirildi',
   'diagnostics.viewed': 'Sistem tanılama kayıtları görüntülendi',
   'diagnostics.started': 'Hesap için süreli hata ayıklama başladı',
   'diagnostics.stopped': 'Hesap için hata ayıklama durduruldu',

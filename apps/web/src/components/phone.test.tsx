@@ -25,6 +25,23 @@ describe('SMS ile telefon doğrulaması: kayıt', () => {
     expect(screen.queryByLabelText('SMS kodu')).not.toBeInTheDocument();
   });
 
+  it('panelde kayıtta SMS doğrulaması kapalıysa kayıt yalnız e-postayla gönderilir', async () => {
+    const access = ownerAccess();
+    const { api } = renderApp('/kayit', {
+      routes: {
+        'GET /auth/phone/config': { required: false, codeLength: 6, ttlMinutes: 5, resendSeconds: 60, smsDelivered: true },
+        ...signedInRoutes(access),
+        'POST /auth/signup': { accessToken: 'yeni', user, account: access.account, business: { id: 'b', name: 'Yılmaz Kafe' }, branch: { id: 's', name: 'Merkez' } },
+      },
+    });
+    await fillSignup();
+    expect(screen.queryByLabelText('SMS kodu')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/auth/signup')).toHaveLength(1));
+    expect(api.find('POST', '/auth/signup')[0].body).not.toHaveProperty('phoneCode');
+    expect(api.find('POST', '/auth/phone/code')).toHaveLength(0);
+  });
+
   it('kod istenmeden kayıt gönderilmez; kodla kayıt olunur', async () => {
     const access = ownerAccess();
     const { api } = renderApp('/kayit', {

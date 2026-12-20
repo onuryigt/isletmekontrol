@@ -2,7 +2,7 @@ import MailOutline from '@mui/icons-material/MailOutline';
 import SmsOutlined from '@mui/icons-material/SmsOutlined';
 import {
   Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  FormControlLabel, Stack, Switch, TextField, Typography,
+  FormControlLabel, Stack, Switch, TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
@@ -29,7 +29,8 @@ type Channel = {
   revision: number; dailyLimit?: number; unreadable?: boolean; source: 'panel' | 'server'; driver: string; configured: boolean;
   from: string; replyTo: string; user: string; secretSet: boolean; notifications: boolean;
 };
-type Settings = Record<Kind, Channel>;
+type PhoneVerification = { enabled: boolean; available: boolean; active: boolean };
+type Settings = Record<Kind, Channel> & { phoneVerification?: PhoneVerification };
 type Editor = { kind: Kind; original: Channel; test: boolean };
 
 const validEmail = (value: string) => value.length <= 254 && /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value);
@@ -66,6 +67,7 @@ function problem(e: unknown, test: boolean) {
   if (e instanceof ApiError) {
     if (e.status === 409) return 'Başka bir yönetici ayarları değiştirdi. Pencereyi kapatıp ayarları yenileyin.';
     if (e.status === 403) return 'Bu işlem için platform yöneticisi yetkisi gerekiyor.';
+    if (e.status === 502 && test && e.code?.startsWith('CHANNEL_TEST_')) return e.message;
     if (e.status === 429) return 'İstek sınırına ulaşıldı. Bir süre sonra tekrar deneyin.';
     if (e.status === 400) return test ? 'Alıcıyı ve kayıtlı sağlayıcı ayarlarını kontrol edin.' : 'Gönderici bilgilerini ve erişim anahtarını kontrol edin.';
   }
@@ -133,6 +135,10 @@ export function PlatformChannelsPage() {
         </Card>;
       })}
     </Box>
+    <PhoneVerificationCard state={settings.phoneVerification} saved={(next) => {
+      qc.setQueryData<Settings>(['platform', 'channels'], (old) => old && { ...old, phoneVerification: next });
+      void qc.invalidateQueries({ queryKey: ['platform', 'audit'] });
+    }} />
     <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
       Kayıtlı anahtarlar panelde gösterilmez. Değişiklikler 15 saniye içinde uygulanır. Teslimatı doğrulamak için sağlayıcı kayıtlarını kontrol edin.
     </Typography>
@@ -148,12 +154,61 @@ export function PlatformChannelsPage() {
   </>;
 }
 
+/** "Kayıtta telefon numarasını SMS ile doğrula" anahtarı; kapalıyken doğrulamalar e-postayla yapılır. */
+function PhoneVerificationCard({ state, saved }: { state?: PhoneVerification; saved(next: PhoneVerification): void }) {
+  const platform = usePlatform();
+  const [target, setTarget] = useState<boolean>();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!state) return null;
+  const blocked = !state.enabled && !state.available;
+  const submit = async () => {
+    if (target === undefined) return;
+    setBusy(true);
+    setError('');
+    try {
+      saved(await platform.put<PhoneVerification>(endpoint + '/sms/verification', { enabled: target, reason: reason.trim() }));
+      setTarget(undefined);
+      setReason('');
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 400 ? e.message : 'Ayar kaydedilemedi. Sayfayı yenileyip tekrar deneyin.');
+    } finally { setBusy(false); }
+  };
+  return <Card component="section" aria-label="Kayıtta telefon doğrulaması" variant="outlined" sx={{ p: 2.5, mt: 2, minWidth: 0 }}>
+    <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+      <Typography component="h2" variant="h6" sx={{ flex: 1, minWidth: 0 }}>Kayıtta telefon doğrulaması</Typography>
+      <Chip size="small" color={state.active ? 'success' : 'default'} label={state.active ? 'Açık' : 'Kapalı'} />
+    </Stack>
+    <Typography variant="body2" color="text.secondary" sx={{ my: 2 }}>
+      Kapalıyken kayıt ve hesap doğrulaması yalnız e-posta koduyla tamamlanır; telefon numarası doğrulanmamış olarak kaydedilir.
+      SMS bildirimleri bu ayardan etkilenmez.
+    </Typography>
+    <FormControlLabel control={<Switch checked={target ?? state.enabled} disabled={busy || blocked}
+      onChange={(e) => { setError(''); setTarget(e.target.checked === state.enabled ? undefined : e.target.checked); }} />}
+      label="Kayıtta telefon numarasını SMS ile doğrula" />
+    {blocked && <Alert severity="info" sx={{ mt: 1 }}>SMS sağlayıcısı kapalıyken bu ayar açılamaz. Önce SMS kartından sağlayıcıyı kurun.</Alert>}
+    {state.enabled && !state.available && <Alert severity="warning" sx={{ mt: 1 }}>SMS sağlayıcısı kapalı olduğu için doğrulama şu an uygulanmıyor.</Alert>}
+    {target !== undefined && <Stack spacing={1.5} sx={{ mt: 2 }}>
+      <TextField multiline minRows={2} label="Değişiklik nedeni" value={reason} inputProps={{ maxLength: 200 }}
+        helperText="En az 8 karakter. İşlem kaydına yazılır." onChange={(e) => setReason(e.target.value)} />
+      {error && <Alert severity="error">{error}</Alert>}
+      <Stack direction="row" flexWrap="wrap" gap={1}>
+        <Button variant="contained" disabled={busy || reason.trim().length < 8} onClick={() => void submit()}>Kaydet</Button>
+        <Button disabled={busy} onClick={() => { setTarget(undefined); setReason(''); setError(''); }}>Vazgeç</Button>
+      </Stack>
+    </Stack>}
+  </Card>;
+}
+
 function ChannelDialog({ editor, stale, close, done }: {
   editor: Editor; stale: boolean; close(): void; done(saved?: Channel): void;
 }) {
   const { original, kind, test } = editor;
   const mail = kind === 'mail';
   const platform = usePlatform();
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [draftTest, setDraftTest] = useState(false);
@@ -206,6 +261,16 @@ function ChannelDialog({ editor, stale, close, done }: {
   const readyDraft = enabled && !leaked && choices[kind].includes(driver) && validSender && secretOK;
   const valid = sending ? (test || readyDraft) && (mail ? validEmail(to) : /^905\d{9}$/.test(to))
     : !leaked && reason.trim().length >= 8 && reason.trim().length <= 200 && (!enabled || readyDraft);
+  // Birincil düğme neden pasif: kısa açıklama düğmenin yanında görünür.
+  const recipientOK = mail ? validEmail(to) : /^905\d{9}$/.test(to);
+  const hint = stale ? 'Ayarlar değişti; pencereyi kapatıp yenileyin.'
+    : leaked ? 'Parola veya anahtarı değişiklik nedeninden kaldırın.'
+    : sending ? (!test && !readyDraft ? 'Önce eksik ya da hatalı alanları düzeltin.' : !recipientOK ? (mail ? 'Geçerli bir alıcı e-postası yazın.' : 'Alıcı telefonunu 905xxxxxxxxx biçiminde yazın.') : '')
+    : enabled && !choices[kind].includes(driver) ? 'Bir sağlayıcı seçin.'
+    : enabled && !validSender ? 'Gönderici ve bağlantı bilgilerini kontrol edin.'
+    : enabled && !secretOK ? (secret ? 'Parola veya anahtarı kontrol edin.' : 'Bu sağlayıcı için parola veya anahtar girin.')
+    : reason.trim().length < 8 ? 'Kaydetmek için değişiklik nedenini yazın (en az 8 karakter).' : '';
+  const draftHint = !enabled ? '' : !readyDraft ? 'Deneme için önce eksik alanları doldurun.' : '';
   const payload = {
     revision: original.revision, driver, from: enabled ? from.trim() : '', replyTo: enabled && mail ? replyTo.trim() : '',
     ...extra, user: account, notifications: enabled && mail && notifications, reason: draftTest ? 'Taslak testi' : reason.trim(),
@@ -245,8 +310,10 @@ function ChannelDialog({ editor, stale, close, done }: {
       setSaving(false);
     }
   };
-  return <Dialog open onClose={() => { if (!busy.current) close(); }} fullWidth maxWidth="sm" aria-labelledby="channel-title">
-    <DialogTitle id="channel-title">{labels[kind]} · {review ? 'Onay' : draftTest ? 'Taslak testi' : test ? 'Test gönderimi' : 'Gönderici ayarları'}</DialogTitle>
+  const shownHint = review ? '' : hint || (sending ? '' : draftHint);
+  const primaryLabel = review ? (sending ? 'Onayla ve gönder' : 'Onayla ve kaydet') : sending ? 'Gönder' : 'Kaydet';
+  return <Dialog open onClose={() => { if (!busy.current) close(); }} fullWidth fullScreen={narrow} maxWidth="sm" aria-labelledby="channel-title">
+    <DialogTitle id="channel-title">{labels[kind]} · {review ? 'Onay' : draftTest ? 'Deneme gönderimi' : test ? 'Test gönderimi' : 'Gönderici ayarları'}</DialogTitle>
     <DialogContent onChangeCapture={() => setDraftSent(false)}>
       <Stack gap={2} sx={{ mt: 1 }}>
         {stale && <Alert severity="warning">Ayarlar değişti. Pencereyi kapatıp güncel ayarları kontrol edin.</Alert>}
@@ -344,15 +411,19 @@ function ChannelDialog({ editor, stale, close, done }: {
         {!test && !enabled && <Alert severity="error">{mail ? 'E-posta doğrulama ve parola yenileme iletileri duracak.' : 'Telefon doğrulaması kapatılacak.'}</Alert>}
       </Stack>
     </DialogContent>
-    <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-      {!sending && !review && enabled && <Button variant="outlined" disabled={!readyDraft || stale || saving}
-        onClick={() => { setError(''); setDraftSent(false); setRecipient(''); setDraftTest(true); }}>Kaydetmeden test et</Button>}
-      {draftTest && !review && <Button disabled={saving} onClick={() => setDraftTest(false)}>Ayarlara dön</Button>}
-      <Button onClick={close} disabled={saving}>Vazgeç</Button>
-      {review && <Button disabled={saving} onClick={() => setReview(false)}>Geri</Button>}
-      {review ? <Button variant="contained" disabled={!valid || saving || stale} onClick={() => void save()}>
-        {sending ? 'Onayla ve gönder' : 'Onayla ve kaydet'}</Button> :
-        <Button variant="contained" disabled={!valid || stale} onClick={() => setReview(true)}>Gözden geçir</Button>}
+    <DialogActions sx={{ flexDirection: 'column', alignItems: 'stretch', gap: 1, px: 3, pb: 2, pt: 1.5, borderTop: 1, borderColor: 'divider',
+      '& > :not(style) ~ :not(style)': { ml: 0 } }}>
+      {shownHint && <Typography id="channel-hint" variant="body2" color="text.secondary" role="status">{shownHint}</Typography>}
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column-reverse', sm: 'row' }, gap: 1, justifyContent: 'flex-end',
+        '& .MuiButton-root': { width: { xs: '100%', sm: 'auto' }, whiteSpace: 'normal' } }}>
+        <Button onClick={close} disabled={saving}>Vazgeç</Button>
+        {review && <Button disabled={saving} onClick={() => setReview(false)}>Geri</Button>}
+        {draftTest && !review && <Button disabled={saving} onClick={() => setDraftTest(false)}>Ayarlara dön</Button>}
+        {!sending && !review && enabled && <Button variant="outlined" disabled={!readyDraft || stale || saving}
+          onClick={() => { setError(''); setDraftSent(false); setRecipient(''); setDraftTest(true); }}>Deneme gönder</Button>}
+        <Button variant="contained" disabled={!valid || saving || stale} aria-describedby={shownHint ? 'channel-hint' : undefined}
+          onClick={() => review ? void save() : setReview(true)}>{primaryLabel}</Button>
+      </Box>
     </DialogActions>
   </Dialog>;
 }

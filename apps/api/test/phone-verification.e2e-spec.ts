@@ -8,6 +8,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { MemorySmsSender } from '../src/phone/sms';
+import { ChannelRuntime } from '../src/platform/channels.controller';
 import { normalizePhone } from '../src/trial/trial';
 import { as, createTestApp, markEmailVerified, testEnv, uniqueEmail, uniquePhone } from './helpers';
 
@@ -24,8 +25,12 @@ describe('telefon doğrulaması (SMS açık)', () => {
     app = await createTestApp({ sms });
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
+    // Firma panelindeki "Kayıtta telefon numarasını SMS ile doğrula" açık (varsayılan kapalı).
+    await db.query(`UPDATE platform_channels SET phone_verification = true WHERE kind = 'sms'`);
+    await app.get(ChannelRuntime).refresh();
   });
   afterAll(async () => {
+    await db.query(`UPDATE platform_channels SET phone_verification = false`);
     await db.end();
     await app.close();
   });

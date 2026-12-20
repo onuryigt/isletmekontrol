@@ -14,6 +14,7 @@ import { BillingNoticeService } from './billing/billing-notice.service';
 import { BillingJobsScheduler } from './billing/billing-jobs.scheduler';
 import { PAYMENT_PROVIDER, paymentProviderFromEnv } from './billing/payment-provider';
 import { PhoneVerificationService } from './phone/phone-verification.service';
+import { PhoneVerificationSwitch } from './phone/verification-switch';
 import { PlatformSupportMailController } from './platform/support-mail.controller';
 import { PlatformSettingsController, SettingsRuntime } from './platform/settings.controller';
 import { PlatformChannelsController, ChannelRuntime } from './platform/channels.controller';
@@ -235,6 +236,7 @@ function jwtSecret() {
     BillingNoticeService,
     BillingJobsScheduler,
     PhoneVerificationService,
+    PhoneVerificationSwitch,
     ChannelRuntime, SettingsRuntime,
     { provide: SMS_SENDER, useFactory: (c: ChannelRuntime) => c.sms, inject: [ChannelRuntime] },
     { provide: MAIL_SENDER, useFactory: (c: ChannelRuntime) => c.mail, inject: [ChannelRuntime] },

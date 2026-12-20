@@ -58,10 +58,28 @@ export function customFields(input: Config, previous: Config | null): CustomFiel
   return { endpoint,auth,numberFormat,toField,textField,fromField,successField,successValue };
 }
 
+/**
+ * Deneme gönderiminin ekranda gösterilecek nedeni. Sağlayıcının ham yanıtı,
+ * adres ya da parola asla taşınmaz; yalnız kaba sınıf.
+ */
+export type SendFailure = 'address' | 'connection' | 'auth' | 'rejected';
+export class ChannelSendError extends Error {
+  constructor(readonly reason: SendFailure, message: string) { super(message); }
+}
+const CONNECTION = new Set(['ECONNECTION','ETIMEDOUT','ESOCKET','EDNS','ECONNREFUSED','ECONNRESET','ETLS','EHOSTUNREACH','ENOTFOUND','EPROTOCOL']);
+export function smtpFailure(e: unknown): SendFailure {
+  const err = e as { code?: unknown; responseCode?: unknown };
+  if (err?.code === 'EAUTH' || err?.responseCode === 535 || err?.responseCode === 534) return 'auth';
+  if (typeof err?.code === 'string' && CONNECTION.has(err.code)) return 'connection';
+  return 'rejected';
+}
+
 export function smtpSender(config: Config): MailSender {
   return { driver: 'smtp', async send(m) {
+    let address: string;
+    try { ({address} = await publicAddress(config.smtpHost!)); }
+    catch { throw new ChannelSendError('address','SMTP sunucusu herkese açık bir adrese çözülmüyor.'); }
     try {
-      const {address} = await publicAddress(config.smtpHost!);
       const transport = nodemailer.createTransport({
         host: address, port: config.smtpPort!, secure: config.smtpPort === 465,
         requireTLS: true, tls: { servername: config.smtpHost, rejectUnauthorized: true, minVersion: 'TLSv1.2' },
@@ -75,7 +93,7 @@ export function smtpSender(config: Config): MailSender {
         });
         if (!result.accepted?.length || result.rejected?.length) throw new Error();
       } finally { transport.close(); }
-    } catch { throw new Error('SMTP gönderimi doğrulanamadı. Sunucuyu ve yetkileri kontrol edin.'); }
+    } catch (e) { throw new ChannelSendError(smtpFailure(e),'SMTP gönderimi doğrulanamadı. Sunucuyu ve yetkileri kontrol edin.'); }
   }};
 }
 
