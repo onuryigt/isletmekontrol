@@ -224,6 +224,9 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 1 işlem/)).toBeInTheDocument();
     expect([...srv.tickets.values()][0].lines).toHaveLength(1); // sunucuda uygulandı
     const lines = within(await screen.findByRole('list', { name: 'Kalemler' }));
+    // Kalem, komut kuyruğu yanıtsız isteği bırakıp kayda geçene kadar `pending` (araçları kapalı).
+    // Yük altında bu, kuyruk göstergesinden sonra gelebilir: tıklamadan önce açılmasını bekle.
+    await waitFor(() => expect(lines.getByRole('button', { name: 'Çay araçları' })).toBeEnabled());
     await userEvent.click(lines.getByRole('button', { name: 'Çay araçları' }));
     await userEvent.click(lines.getByRole('button', { name: 'Çay kalemini sil' }));
     expect(await indicator(/kuyrukta 2 işlem/)).toBeInTheDocument();

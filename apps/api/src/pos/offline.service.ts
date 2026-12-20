@@ -54,6 +54,11 @@ export interface ReplayResult {
    * gerekli" olarak yazıldı. İşlem çözülmüş sayılır (`status: 'ok'`), para kaybolmaz.
    */
   held?: HeldPay;
+  /**
+   * §24: ana kasadan gelen nakit, cihazın gördüğünden farklı (güncel) kalanla
+   * işlendi. Ana kasa ekranında kısa bilgi olarak gösterilir.
+   */
+  rebased?: { amount: number; expectedRemaining: number | null; remaining: number; change: number };
 }
 
 /** Ana kasadan gelen ödemenin işlenemeyen kısmı (kasa farkı). */
@@ -273,7 +278,8 @@ export class PosOfflineService {
               meta: { clientOpId: body.clientOpId, terminal: ctx.terminalName, staff: ctx.staffName, amount, expectedRemaining: body.expectedRemaining ?? null, remaining },
             }),
           );
-          return { opId: body.clientOpId, status: 'ok', ticket: done.ticket };
+          const change = typeof body.tendered === 'number' ? Math.max(0, body.tendered - amount - (body.tip ?? 0)) : 0;
+          return { opId: body.clientOpId, status: 'ok', ticket: done.ticket, rebased: { amount, expectedRemaining: body.expectedRemaining ?? null, remaining, change } };
         }
         applied = part;
       }
@@ -305,7 +311,7 @@ export class PosOfflineService {
             amount,
             resolution: 'KEPT',
             reason,
-            note: HELD_NOTE[reason],
+            note: `${HELD_NOTE[reason]} Personel: ${ctx.staffName ?? 'bilinmiyor'}.`,
             membershipId: ctx.membershipId,
             staffName: ctx.staffName,
             clientAt: clientTime(body.clientAt),

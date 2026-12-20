@@ -47,6 +47,14 @@ function printRetryError(reason: unknown) {
   return CHECK_PRINT;
 }
 
+
+/** §24 kasa farkı nedenleri (ana kasa bildirimi). */
+const HELD_TEXT: Record<string, string> = {
+  OVERPAID: 'fazla tahsilat',
+  TICKET_CLOSED: 'adisyon kapanmıştı',
+  DAY_CLOSED: 'iş günü kapanmıştı',
+  UNAUTHORIZED: 'personelin ödeme alma yetkisi yok',
+};
 export interface OfflinePolicy {
   /** false: çevrimdışı satış kapalı (kuyruğa alınmaz, eski davranış). */
   enabled: boolean;
@@ -877,6 +885,20 @@ export class OfflineRuntime {
       case 'cashdiff':
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
+      case 'hubpay': {
+        // §24: ana kasa (ve kayıt) için kısa bilgi: hesap değişmişti ya da fazla tahsilat kasa farkına yazıldı.
+        const who = `${e.entry.origin?.terminalName ?? 'İkinci kasa'} · ${e.entry.staffName}`;
+        const text = e.held
+          ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). İade/kontrol gerekli.`
+          : e.rebased
+            ? `${who}: hesap değişmişti, ödeme ${fmtMoney(e.rebased.amount)} ile işlendi (güncel kalan ${fmtMoney(e.rebased.remaining)}${e.rebased.change ? `, para üstü ${fmtMoney(e.rebased.change)}` : ''}).`
+            : '';
+        if (text) {
+          void this.log.add(e.held ? 'conflict' : 'resolved', text);
+          this.ui({ type: 'toast', severity: e.held ? 'warning' : 'info', text });
+        }
+        break;
+      }
       case 'probed':
         void this.log.add('report', e.applied ? `${this.describe(e.entry)}: sunucu bu işlem kimliğinin uygulandığını doğruladı.` : `${this.describe(e.entry)}: sunucuda bu işlem kimliğiyle uygulanmış kayıt yok.`);
         break;

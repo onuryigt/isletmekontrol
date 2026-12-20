@@ -32,6 +32,7 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
   let card: string;
   let k2Key: Buffer;
   let sipKey: Buffer;
+  let drawerSessionId: string;
 
   const now = () => new Date().toISOString();
   const b64 = (x: string) => Buffer.from(x, 'base64url');
@@ -87,10 +88,9 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     await s.admin().put(`/pos/branches/${s.A.branchId}/hub`).send({ terminalId: s.till.id }).expect(200);
     k2Key = b64((await s.kit.terminal(kasa2.deviceToken).get('/pos/hub').expect(200)).body.hub.opKey);
     sipKey = b64((await s.kit.terminal(siparis.deviceToken).get('/pos/hub').expect(200)).body.hub.opKey);
-    // POS-8: nakit yalnız açık kasayla (kasa yoksa sunucu kuralı yoktur).
-    const drawers = await s.kit.api(s.manager).get('/pos/drawers').query({ branchId: s.A.branchId });
-    const first = Array.isArray(drawers.body) ? drawers.body[0] : drawers.body?.drawers?.[0];
-    if (drawers.status === 200 && first?.id) await s.kit.api(s.manager).post(`/pos/drawers/${first.id}/open`).send({ opening: 0 });
+    // POS-8: günün kasası açılır (şube kasası, iş günü başına tek oturum).
+    const state = (await s.M().get('/pos/day-end').expect(200)).body;
+    drawerSessionId = state.session?.id ?? (await s.M().post(`/pos/drawers/${state.id}/open`).send({ opening: 0 }).expect(200)).body.id;
   });
   afterAll(async () => {
     await k?.db.end();
@@ -111,6 +111,14 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
       [body.clientOpId],
     )).rows;
     expect(ev).toEqual([{ terminal_id: kasa2.id, membership_id: s.waiter.membershipId, relay_terminal_id: s.till.id }]);
+    // Para ALAN cihazın ve personelin kasasına yazılır: günün açık kasa oturumu, X raporunda alan personelin nakdi.
+    expect(drawerSessionId).toBeTruthy();
+    const session = (await k.db.query(`SELECT id FROM pos_drawer_sessions WHERE id = $1 AND closed_at IS NULL`, [drawerSessionId])).rows;
+    expect(session).toHaveLength(1);
+    const mine = (await s.M().get('/pos/reports/x').query({ scope: 'branch', memberId: s.waiter.membershipId }).expect(200)).body;
+    expect(JSON.stringify(mine)).toContain('12000');
+    const hubStaff = (await s.M().get('/pos/reports/x').query({ scope: 'branch', memberId: s.manager.membershipId }).expect(200)).body;
+    expect(JSON.stringify(hubStaff)).not.toContain('"amount":12000');
   });
 
   it('tutar, alınan nakit ya da yöntem değiştirilirse imza tutmaz; kart ve "sonra eşle" ana kasadan geçmez', async () => {
@@ -186,7 +194,7 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     const add = await one(op(k2Key, kasa2.id, 'COMMAND', u.id, { clientOpId: randomUUID(), version: u.version, type: 'ADD_ITEM', menuItemId: ayran, offline: true, clientAt: now() }));
     const c = pay(add.ticket, 12000, 12000);
     const rc = await one(k2Pay(u, c));
-    expect(rc).toMatchObject({ status: 'ok' });
+    expect(rc).toMatchObject({ status: 'ok', rebased: { amount: 12000, expectedRemaining: 12000, remaining: 15000, change: 0 } });
     expect(rc.held).toBeUndefined();
     expect((await payments(u.id)).map((p: { amount: number }) => p.amount)).toEqual([12000]);
     expect(await diffs(c.clientOpId)).toEqual([]);
@@ -199,7 +207,11 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     expect(r).toMatchObject({ status: 'ok', held: { applied: 0, amount: 12000, reason: 'UNAUTHORIZED' } });
     expect(await payments(t.id)).toEqual([]);
     const d = await diffs(body.clientOpId);
-    expect(d[0]).toMatchObject({ amount: 12000, reason: 'UNAUTHORIZED', terminal_id: siparis.id });
+    expect(d[0]).toMatchObject({ amount: 12000, reason: 'UNAUTHORIZED', terminal_id: siparis.id, membership_id: s.waiter.membershipId });
     expect(d[0].note).toMatch(/yetki kontrolü gerekli/);
+    expect(d[0].note).toContain('Personel: Ali Garson');
+    const panel = JSON.stringify((await s.admin().get('/pos-admin/reports/cash-diffs').query({ businessId: s.A.businessId }).expect(200)).body);
+    expect(panel).toContain('Ödeme alma yetkisi yok');
+    expect(panel).toContain('Ali Garson');
   });
 });

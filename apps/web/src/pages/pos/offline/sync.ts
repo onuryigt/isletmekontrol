@@ -113,6 +113,10 @@ export interface ReplayResult {
   /** ADD_ITEM: sunucunun eklediği / birleştirdiği üst kalemler, sırayla (tekrar gelen istekte de). */
   addedLineIds?: string[];
   error?: OpError;
+  /** §24: ana kasadan gelen nakdin işlenemeyen kısmı kasa farkına yazıldı. */
+  held?: { applied: number; amount: number; reason: string; cashDiffId: string };
+  /** §24: ana kasadan gelen nakit güncel kalanla işlendi. */
+  rebased?: { amount: number; expectedRemaining: number | null; remaining: number; change: number };
 }
 
 /** POS-10b: `GET /pos/ops/:clientOpId` yanıtı. */
@@ -174,6 +178,8 @@ export type SyncEvent =
   | { type: 'moved'; from: string; to: string; tempNumber: number; count: number }
   /** POS-10b: kuyruktaki ödeme kasa farkına yazıldı (adisyona işlenmedi). */
   | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
+  /** §24: ana kasadan gelen nakit güncel kalanla işlendi ya da (kısmen) kasa farkına yazıldı. */
+  | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']> }
   /** Yanıtı kaybolmuş olabilecek işlem sunucuya soruldu. */
   | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
@@ -883,7 +889,10 @@ export class SyncEngine {
       const r = results.find((x) => x.opId === e.opId);
       const cur = this.d.outbox.find(e.seq);
       if (!r || !cur) continue;
-      if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds);
+      if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) {
+        if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry: cur, ...(r.held ? { held: r.held } : {}), ...(r.rebased ? { rebased: r.rebased } : {}) });
+        await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds);
+      }
       else if (r.status === 'error' && r.error?.code && HUB_HANDOVER_CODES.has(r.error.code)) await this.hubRefused(cur, r.error);
       else if (r.status === 'error' && r.error?.code === 'HUB_STAFF_NOT_ALLOWED') {
         // Kalıcı ret değil: personel o cihazda internet varken giriş yapınca ya da kayıt asıl

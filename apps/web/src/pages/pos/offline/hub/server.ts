@@ -272,6 +272,22 @@ export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: 
   return { ok: true };
 }
 
+/**
+ * §24: nakit ödemenin ana kasadaki denetimi. Ana kasa adisyonu bilmiyorsa ya da
+ * ödeneni bilmiyorsa karar buluta kalır (null). Kalan = toplam − ödenen.
+ */
+export function payStale(cmd: Record<string, unknown>, view: HubTicketView | null): string | null {
+  const paid = view?.ticket.paid;
+  if (!view || typeof paid !== 'number') return null;
+  if (view.ticket.lines.some((l) => l.incomplete)) return null;
+  const remaining = Math.max(0, view.ticket.total - paid);
+  const amount = typeof cmd.amount === 'number' ? cmd.amount : 0;
+  if (remaining === 0) return 'Bu adisyonun hesabı ödenmiş.';
+  if (typeof cmd.expectedRemaining === 'number' && cmd.expectedRemaining !== remaining) return `Hesap değişmiş: kalan ${remaining}.`;
+  if (amount > remaining) return `Tutar kalandan fazla: kalan ${remaining}.`;
+  return null;
+}
+
 // ------------------------------------------------------------ çekirdek
 
 export interface HubServerDeps {
@@ -302,6 +318,16 @@ export interface HubServerDeps {
    * basamaz (hemen) ve basım bitince son durum. Verilmezse ana kasa basmaz.
    */
   kitchen?: (entry: RelayedOutboxEntry) => HubKitchenJob | null;
+  /**
+   * §24: kabul edilen nakit ödeme işaretsiz geldiyse (fiş henüz basılmadı)
+   * ana kasa onu buluta göndermeden işaret bekler (`awaitMarks`).
+   */
+  awaitPayMarks?: (entry: RelayedOutboxEntry) => Promise<void>;
+  /**
+   * §24: aynı ödeme işaretle yeniden geldi: dolu işaret cihazın bastığı fiştir;
+   * boş liste "bu cihaz basamadı, ana kasa bassın" demektir (mutfak fişi yolu).
+   */
+  payMarks?: (opId: string, marks: string[]) => Promise<HubKitchenJob | null>;
   /** Bekleme (test için; varsayılan `setTimeout`). */
   wait?: (ms: number) => Promise<void>;
 }
@@ -460,10 +486,21 @@ export class HubServer {
     if (seen) {
       if (seen.fingerprint !== fp) return { status: 200, body: this.reject(e, 'OP_ID_MISMATCH', 'Bu işlem kimliği başka bir içerikle kullanılmış.') };
       const first = seen.response;
+      // §24: ödemenin fiş sonucu (aynı opId, işaretle): ana kasa kaydını tamamlar ya da fişi kendisi basar.
+      const marks = (e.cmd as { localPrinted?: unknown } | undefined)?.localPrinted;
+      let job: HubKitchenJob | null = null;
+      if (first.result !== 'rejected' && e.cmd?.type === 'PAY' && Array.isArray(marks) && this.d.payMarks) {
+        job = await this.d.payMarks(e.opId, marks as string[]).catch(() => null);
+        if (job) {
+          const view = this.d.ticket(e.ticketId);
+          if (view) this.publish([view]);
+        }
+      }
       const body: CommandResponse =
         first.result === 'rejected'
           ? first
-          : { ...first, result: 'duplicate', boot: this.state.boot, stateVersion: this.state.current, ticket: this.view(e.ticketId, now) ?? first.ticket };
+          : { ...first, result: 'duplicate', boot: this.state.boot, stateVersion: this.state.current, ticket: this.view(e.ticketId, now) ?? first.ticket, ...(job ? { print: job.report } : {}) };
+      if (job?.done) return { status: 200, body, printing: job.done };
       return { status: 200, body };
     }
     if (this.d.queued(e.opId)) {
@@ -492,6 +529,9 @@ export class HubServer {
       // 4. base denetimi.
       const verdict = (this.d.checkBase ?? checkBase)(e, this.d.ticket(e.ticketId));
       if (!verdict.ok) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));
+      // §24: nakit ödeme ana kasanın bildiği kalanla denetlenir (çevrimiçi kural: kalandan fazla alınmaz, değişmiş kalanla alınmaz).
+      const stale = e.cmd?.type === 'PAY' ? payStale(e.cmd as unknown as Record<string, unknown>, this.d.ticket(e.ticketId)) : null;
+      if (stale) return this.finish(e, fp, now, this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) }));
     }
 
     // 5. Kuyruğa al.
@@ -521,6 +561,9 @@ export class HubServer {
       throw err;
     }
     if (e.kind === 'OPEN' && e.open?.tableId) this.opened.set(e.open.tableId, e.ticketId);
+
+    // §24: fişi henüz basılmamış ödeme işaret gelene kadar buluta gitmez.
+    if (e.cmd?.type === 'PAY' && !Array.isArray((e.cmd as { localPrinted?: unknown }).localPrinted) && this.d.awaitPayMarks) await this.d.awaitPayMarks(queued);
 
     // 6. Mutfak fişi (yalnız ilk kabulde; tekrar gelen istek 1. adımda döner, yeniden basılmaz).
     let job: HubKitchenJob | null = null;

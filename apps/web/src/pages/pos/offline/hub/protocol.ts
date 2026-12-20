@@ -19,6 +19,10 @@ export const HUB_MAX_V = 1;
 export const HUB_LIMITS = {
   longPollMs: 20_000,
   commandTimeoutMs: 5_000,
+  /** §24: ödeme öncesi ana kasa denetimi; dolarsa kasiyer bekletilmez, ödeme cihaz kuyruğunda kalır. */
+  payCheckMs: 2_500,
+  /** §24: ana kasa, kabul ettiği ödemenin fiş işaretini en çok bu kadar bekler. */
+  payMarkWaitMs: 60_000,
   /** Yeniden deneme aralıkları: 1, 2, 4, 8, 15, 15 … sn. */
   retryMs: [1_000, 2_000, 4_000, 8_000, 15_000],
   greenMs: 25_000,
@@ -68,7 +72,9 @@ export type HubRejectCode =
   /** Kiralama başka cihazda (yalnız `/v1/kilit`). */
   | 'TICKET_LOCKED'
   /** Aynı `opId` başka içerikle geldi. */
-  | 'OP_ID_MISMATCH';
+  | 'OP_ID_MISMATCH'
+  /** §24: nakit ödeme ana kasanın bildiği kalanla tutmuyor (kalan değişmiş ya da tutar kalandan fazla); `ticket` güncel hali taşır. */
+  | 'PAY_STALE';
 
 /** Ret yeniden denemeyle düzelebilir mi (ilk sonuç olarak saklanmaz). */
 export const TRANSIENT_REJECTS = new Set<HubRejectCode>(['QUEUE_FULL', 'OP_ID_MISMATCH']);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { memoryDb } from '../idb';
 import type { CommandResponse, HubErrorBody, LockResponse, StateBroadcast } from './protocol';
-import { answerState, HubState, idbRelayLog, type RelayLog } from './server';
+import { answerState, HubState, idbRelayLog, payStale, type RelayLog } from './server';
 import { cmdEntry, fakeHub, openEntry, req } from './testkit';
 
 const body = (r: { body: unknown }) => r.body as CommandResponse;
@@ -223,5 +223,34 @@ describe('ana kasa: durum yayını', () => {
     s.setStatus({ pending: 3 });
     const d: StateBroadcast = answerState(s.record(), { since: v, boot: 'b' }, 'x');
     expect(d).toMatchObject({ full: false, hub: { pending: 3 }, tickets: [], removed: [] });
+  });
+
+  it('§24: iki kasadan aynı adisyona: ikinci ödeme ana kasada "kalan değişti" ile reddedilir (para alınmadan), güncel hal döner', async () => {
+    const h = fakeHub();
+    const o = openEntry();
+    await h.server.command(req(o));
+    const v = h.tickets.get(o.ticketId)!;
+    v.ticket = { ...v.ticket, lines: [{ id: 'L1', name: 'Kebap', quantity: 1, note: null, total: 30000 }], total: 30000, paid: 0 };
+    const first = body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'nakit', amount: 30000, mode: 'AMOUNT', expectedRemaining: 30000 } as never))));
+    expect(first).toMatchObject({ result: 'accepted' });
+    h.tickets.get(o.ticketId)!.ticket.paid = 30000;
+    // Öteki kasa eski hali (kalan 30 000) görüyordu.
+    const second = body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'nakit', amount: 30000, mode: 'AMOUNT', expectedRemaining: 30000 } as never))));
+    expect(second).toMatchObject({ result: 'rejected', code: 'PAY_STALE', ticket: { id: o.ticketId, paid: 30000 } });
+    expect(h.queue.filter((e) => e.cmd?.type === 'PAY')).toHaveLength(1);
+  });
+
+  it('§24: ödeme denetimi: kalan değişti, kalandan fazla, ödenmiş; ödenen ya da fiyat bilinmiyorsa karar buluta kalır', () => {
+    const view = (paid: number | undefined, incomplete = false) => ({
+      open: true, lines: [],
+      ticket: { id: 't', tableId: null, label: 'Ç-1', version: 1, total: 10000, lockedBy: null, ...(paid !== undefined ? { paid } : {}), lines: [{ id: 'L', name: 'X', quantity: 1, note: null, total: 10000, ...(incomplete ? { incomplete: true as const } : {}) }] },
+    });
+    expect(payStale({ amount: 4000, expectedRemaining: 6000 }, view(4000))).toBeNull();
+    expect(payStale({ amount: 4000, expectedRemaining: 10000 }, view(4000))).toMatch(/Hesap değişmiş/);
+    expect(payStale({ amount: 7000 }, view(4000))).toMatch(/kalandan fazla/);
+    expect(payStale({ amount: 100, expectedRemaining: 0 }, view(10000))).toMatch(/ödenmiş/);
+    expect(payStale({ amount: 4000, expectedRemaining: 10000 }, view(undefined))).toBeNull();
+    expect(payStale({ amount: 4000, expectedRemaining: 1 }, view(0, true))).toBeNull();
+    expect(payStale({ amount: 4000 }, null)).toBeNull();
   });
 });

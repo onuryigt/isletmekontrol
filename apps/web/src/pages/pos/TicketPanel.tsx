@@ -210,10 +210,13 @@ export function TicketPanel({
 
     const icon = m.kind === 'CASH' ? <PaymentsOutlinedIcon /> : m.kind === 'CARD' ? <CreditCardOutlinedIcon /> : undefined;
     const fast = !!m.fastPayment && !confirmPayment && !(m.kind === 'CASH' && m.showChangeCalculator !== false);
+    // Kesintide kapalı yöntem (kart, yemek kartı, cari…): düğme kapalı, nedeni `offlineHint` ve erişilebilir açıklamada.
+    const offlineClosed = !!offlineHint && !offlineOk?.(m);
     return (
       <Button key={m.id} variant="outlined" color="inherit"
-        disabled={!hasLines || busy || locked || !!payBlocked || (!!offlineHint && !offlineOk?.(m)) || (partlyPaid && remaining === 0)}
+        disabled={!hasLines || busy || locked || !!payBlocked || offlineClosed || (partlyPaid && remaining === 0)}
         onClick={() => onPay(m)} aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
+        aria-description={offlineClosed ? `${m.name} kesintide kapalı: internet gerekli. Kesintide yalnız nakit alınır.` : undefined}
         startIcon={fast ? <BoltIcon aria-hidden /> : icon} aria-keyshortcuts={key}
         sx={{ minHeight: 48, px: 1, borderColor: ds.line2, borderRadius: '8px', minWidth: 0, flex: 1, fontWeight: 700, fontSize: 15, ...ring,
           '& .MuiButton-startIcon': { ml: 0, mr: 0.75 },
