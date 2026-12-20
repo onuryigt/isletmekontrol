@@ -9992,3 +9992,46 @@ model SupportAccessCode {
 
   @@map("support_access_codes")
 }
+
+/// İndirme merkezinde bir uygulama sürümünün durumu.
+enum DownloadReleaseStatus {
+  DRAFT
+  PUBLISHED
+  WITHDRAWN
+}
+
+/// İndirme merkezi: firma panelinden indirilen istemci sürümü (Windows kasa,
+/// Android uygulamaları). Platform genelidir, hesaba ait değildir; yayındaki
+/// satırları herkes okur, yazma yalnız platform yöneticisine açıktır (RLS).
+/// Dosya `UPLOAD_DIR/platform/releases/<id>.bin` altında durur.
+model DownloadRelease {
+  id           String                @id @default(uuid()) @db.Uuid
+  /// Ürün anahtarı (ör. `windows-kasa`, `android-kasa-telefonu`).
+  productKey   String                @map("product_key") @db.VarChar(60)
+  /// `windows`, `android`, `ios`, `linux`, `macos`.
+  platform     String                @db.VarChar(20)
+  name         String                @db.VarChar(120)
+  summary      String                @db.VarChar(400)
+  version      String                @db.VarChar(40)
+  /// Kurulum adımları ve gereksinimler; satır başına bir madde.
+  notes        String                @default("")
+  /// Gereken market ürünü (modül ya da entegrasyon anahtarı); boş = herkes.
+  requiredSku  String?               @map("required_sku") @db.VarChar(60)
+  status       DownloadReleaseStatus @default(DRAFT)
+  /// Ürünün güncel sürümü mü (ürün başına en çok bir yayındaki sürüm).
+  isCurrent    Boolean               @default(false) @map("is_current")
+  fileName     String?               @map("file_name") @db.VarChar(120)
+  contentType  String?               @map("content_type") @db.VarChar(80)
+  sizeBytes    BigInt?               @map("size_bytes")
+  /// Sunucunun yüklemede hesapladığı SHA-256 (küçük harf onaltılık).
+  sha256       String?               @db.Char(64)
+  publishedAt  DateTime?             @map("published_at")
+  withdrawnAt  DateTime?             @map("withdrawn_at")
+  createdById  String?               @map("created_by_id") @db.Uuid
+  createdAt    DateTime              @default(now()) @map("created_at")
+  updatedAt    DateTime              @updatedAt @map("updated_at")
+
+  @@unique([productKey, version])
+  @@index([status, productKey])
+  @@map("download_releases")
+}

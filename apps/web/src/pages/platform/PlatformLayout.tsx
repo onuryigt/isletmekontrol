@@ -8,6 +8,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import CampaignOutlined from '@mui/icons-material/CampaignOutlined';
+import CloudUploadOutlined from '@mui/icons-material/CloudUploadOutlined';
 import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
@@ -46,6 +47,7 @@ const NAV: {
   { to: adminPath('/guncellemeler'), label: 'Kasa güncellemeleri', icon: PointOfSaleOutlined, roles: ['ADMIN', 'SUPPORT'] },
   { to: adminPath('/ayarlar'), label: 'Genel ayarlar', icon: TuneOutlined, roles: ['ADMIN'] },
   { to: adminPath('/yenilikler'), label: 'Yenilikler', icon: CampaignOutlined, roles: ['ADMIN'] },
+  { to: adminPath('/indirmeler'), label: 'İndirme merkezi', icon: CloudUploadOutlined, roles: ['ADMIN'] },
   { to: adminPath('/iletisim'), label: 'SMS ve e-posta', icon: SendOutlined, roles: ['ADMIN'] },
   { to: adminPath('/yapay-zeka'), label: 'Yapay zekâ', icon: AutoAwesomeOutlined, roles: ['ADMIN'] },
   { to: adminPath('/ekip'), label: 'Ekip', icon: GroupsOutlined, roles: ['ADMIN'] },

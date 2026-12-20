@@ -96,6 +96,13 @@ export const PLATFORM_ACTIONS = {
   'release_note.restored': 'Yenilik arşivden çıkarıldı',
   'release_note.deleted': 'Yenilik taslağı silindi',
   'release_note.notified': 'Yenilik bildirimi hesaplara gönderildi',
+  // İndirme merkezi
+  'download.created': 'İndirme merkezine sürüm taslağı eklendi',
+  'download.updated': 'İndirme merkezi sürüm bilgisi düzenlendi',
+  'download.file_uploaded': 'İndirme merkezine sürüm dosyası yüklendi',
+  'download.published': 'İndirme merkezinde sürüm yayımlandı',
+  'download.withdrawn': 'İndirme merkezinde sürüm geri çekildi',
+  'download.deleted': 'İndirme merkezinden sürüm taslağı silindi',
   // Sunucudaki scripts/platform-admin.js komutları
   'cli.admin_added': 'Sunucudan yönetici eklendi',
   'cli.admin_created': 'Sunucudan işletmesiz yönetici açıldı',

@@ -148,6 +148,7 @@ export const AUDIT_ACTIONS = {
   'billing.card_update_started': 'Kart değiştirme başlatıldı',
   'billing.renewal_retried': 'Yenileme ödemesi elle denendi',
   'report.exported': 'Rapor indirildi',
+  'download.downloaded': 'İndirme merkezinden uygulama indirildi',
   'sales.source_created': 'Satış kaynağı eklendi',
   'sales.source_updated': 'Satış kaynağı değişti',
   'sales.source_archived': 'Satış kaynağı kapatıldı',

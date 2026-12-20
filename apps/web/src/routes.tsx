@@ -123,6 +123,8 @@ const PlatformAuditPage = lazy(() => import('./pages/platform/PlatformAuditPage'
 const ActivityPage = lazy(() => import('./pages/panel/pano/ActivityPage').then((m) => ({ default: m.ActivityPage })));
 const GuidesPage = lazy(() => import('./pages/panel/help/GuidesPage').then((m) => ({ default: m.GuidesPage })));
 const HelpPage = lazy(() => import('./pages/panel/help/HelpPage').then((m) => ({ default: m.HelpPage })));
+const DownloadsPage = lazy(() => import('./pages/panel/DownloadsPage').then((m) => ({ default: m.DownloadsPage })));
+const PlatformDownloadsPage = lazy(() => import('./pages/platform/DownloadsAdminPage').then((m) => ({ default: m.PlatformDownloadsPage })));
 const ReleaseNotesPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNotesPage })));
 const ReleaseNoteDetailPage = lazy(() => import('./pages/panel/help/ReleaseNotesPage').then((m) => ({ default: m.ReleaseNoteDetailPage })));
 const PanelNotFound = lazy(() => import('./components/shell/PanelNotFound').then((m) => ({ default: m.PanelNotFound })));
@@ -361,6 +363,7 @@ function adminRoutes(base: string, legacy = false) {
         <Route path="destek" element={<PlatformSupportPage />} />
         <Route path="destek/:id" element={<PlatformSupportTicketPage />} />
         <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
+        <Route path="indirmeler" element={<PlatformDownloadsPage />} />
         <Route path="yapay-zeka" element={<PlatformAiPage />} />
         <Route path="ekip" element={<PlatformStaffPage />} />
         <Route path="guncellemeler" element={<PlatformUpdatesPage />} />
@@ -584,6 +587,7 @@ export function AppRoutes() {
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
           <Route path="akis" element={<ActivityPage />} />
           <Route path="rehberler" element={<GuidesPage />} />
+          <Route path="indirme" element={<DownloadsPage />} />
           <Route path="yenilikler" element={<ReleaseNotesPage />} />
           <Route path="yenilikler/:slug" element={<ReleaseNoteDetailPage />} />
           <Route path="yardim" element={<HelpPage />} />
