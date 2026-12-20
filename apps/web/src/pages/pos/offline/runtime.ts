@@ -3,7 +3,7 @@
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
  * `OfflineContext` ile okur.
  */
-import { forgetSent, saveKit } from './localPrint';
+import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
@@ -300,6 +300,7 @@ export class OfflineRuntime {
         command: (id, body, token) => this.api(token).command(id, body),
         replay: (ops, token) => this.api(token).replay(ops),
         hubReplay: (ops) => this.api(null).hubReplay(ops),
+        hubTickets: (ids) => this.api(null).hubTickets(ids),
         getTicket: (id, token) => this.api(token).getTicket(id),
         takeover: (id, token) => this.api(token).lock(id, true),
         tableTicket: async (tableId, token) => {
@@ -338,6 +339,9 @@ export class OfflineRuntime {
       reject: (seq, err) => this.engine.rejectFromHub(seq, err),
       kick: () => this.engine.kick(),
       newId: newOpId,
+      // Ana kasanın bastığı mutfak fişinde bu cihazın adı (yazdırma paketindeki ad).
+      terminalName: () => loadKit()?.terminalName,
+      notify: (severity, text) => this.ui({ type: 'toast', severity, text }),
     });
     this.prints = new PrintQueue(this.db);
     // Kısmi iadeden sonra fiş eski fark kaydına değil, kalan

@@ -328,6 +328,63 @@ describe('Yerel merkez: bulut tarafı', () => {
     expect(await events(c.clientOpId)).toEqual([]);
   });
 
+  it('mutfağa gönderim iki yoldan gelirse tek mutfak işi; ana kasanın yazdığı işaret (imzasız zarf) kabul edilir', async () => {
+    const sW2 = await s.kit.login(kasa2.deviceToken, s.waiter.membershipId, '1357');
+    const direct = s.kit.terminal(kasa2.deviceToken, sW2);
+    for (const hubFirst of [true, false]) {
+      let t = await relayedTicket(null);
+      t = (await relay([cmd(t, addItem(t))]).expect(200)).body.results[0].ticket;
+      // Cihaz işareti olmadan imzaladı; ana kasa fişi basıp işareti zarfa yazdı.
+      const send: Body = { clientOpId: randomUUID(), version: t.version, type: 'SEND', offline: true, clientAt: now() };
+      const marked: Body = { ...send, localPrinted: [`${ovenPrinter}:KITCHEN:1000`] };
+      const viaHubPath = () => relay([cmd(t, send, { sent: marked })]).expect(200);
+      const viaOwnQueue = (body: Body) => direct.post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body }] }).expect(200);
+      if (hubFirst) {
+        expect((await viaHubPath()).body.results[0].status).toBe('ok');
+        // Asıl cihaz yanıtı almadan kendi kuyruğundan da gönderir (işaretsiz): yeniden uygulanmaz.
+        expect((await viaOwnQueue(send)).body.results[0].status).toBe('duplicate');
+        expect(await events(send.clientOpId)).toEqual(viaHub());
+      } else {
+        // Asıl cihaz ana kasanın yanıtındaki işareti kendi kaydına yazmış, önce o gönderdi.
+        expect((await viaOwnQueue(marked)).body.results[0].status).toBe('ok');
+        expect((await viaHubPath()).body.results[0].status).toBe('duplicate');
+      }
+      expect((await printJobs(k.db, t.id)).map((j) => [j.kind, j.printer, j.status])).toEqual([['KITCHEN', 'Fırın yazıcısı', 'PRINTED']]);
+    }
+  });
+
+  it('kilit ekranı: ana kasa adisyonun yalnız kimliğini, sürümünü ve durumunu personelsiz okur; yalnız kendi şubesininkini', async () => {
+    const heads = (ids: unknown, token = s.till.deviceToken) => s.kit.terminal(token).post('/pos/hub/tickets').send({ ids });
+    let t = await relayedTicket(null);
+    t = (await relay([cmd(t, addItem(t, { note: 'gizli not' }))]).expect(200)).body.results[0].ticket;
+    const moved = await relayedTicket(null);
+    const missing = randomUUID();
+
+    // Personel oturumu yok: yalnız terminal anahtarı.
+    const r = await heads([t.id, missing, t.id]).expect(200);
+    expect(r.body).toEqual({ tickets: [{ id: t.id, version: t.version, status: 'OPEN' }] });
+    expect(JSON.stringify(r.body)).not.toMatch(/gizli|Pide|total|lines|customer/);
+
+    // Başka şubenin adisyonu yanıtta yok.
+    const other = (await k.db.query(`SELECT id FROM branches WHERE account_id = $1 AND id <> $2 LIMIT 1`, [s.A.accountId, s.A.branchId])).rows[0]?.id;
+    if (other) {
+      await k.db.query(`UPDATE pos_tickets SET branch_id = $1 WHERE id = $2`, [other, moved.id]);
+      expect((await heads([moved.id]).expect(200)).body).toEqual({ tickets: [] });
+    }
+
+    // Ana kasa olmayan terminal, başka hesap ve başka şube çağıramaz; sahte anahtar 401.
+    for (const token of [kasa2.deviceToken, s.kdsT.deviceToken, foreign.deviceToken, ...(otherBranchTill ? [otherBranchTill.deviceToken] : [])]) {
+      expect((await heads([t.id], token).expect(403)).body.code).toBe('HUB_NOT_HUB');
+    }
+    await s.kit.terminal('ipt_sahte').post('/pos/hub/tickets').send({ ids: [t.id] }).expect(401);
+
+    // Biçim ve üst sınır.
+    await heads([]).expect(400);
+    await heads(['x']).expect(400);
+    await heads(Array.from({ length: 101 }, () => randomUUID())).expect(400);
+    expect((await heads(Array.from({ length: 100 }, () => randomUUID())).expect(200)).body).toEqual({ tickets: [] });
+  });
+
   it('ana kasa olmayan terminal aktarım ucunu çağıramaz', async () => {
     const t = await relayedTicket('M6');
     const body = addItem(t);

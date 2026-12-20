@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Ticket, TicketLine } from '../../../../lib/pos';
+import { defaultBlocks } from '../../../../lib/printRender/receipt-blocks';
 import { memoryDb } from '../idb';
+import { type PrintKit, saveKit } from '../localPrint';
+import type { TillJob, TillResult } from '../tillPrint';
 import { type NewOutboxEntry, Outbox, type OutboxEntry } from '../outbox';
 import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncTransport } from '../sync';
 import { fromHubTicket } from './adapt';
 import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
-import { type HubAssignment, HubLink, relayable } from './link';
+import { type HubAssignment, HubLink, type HubLinkDeps, relayable } from './link';
 import type { CommandRequest, HubTicket } from './protocol';
 import { answerState, idbRelayLog, type HubStateRecord } from './server';
 import { memStore, uuid } from './testkit';
@@ -28,6 +31,8 @@ function fakeCloud() {
     /** Sıkı doğrulama: kabuğun imzaladığı gövde (opId → adisyon + komut). Bulut gibi geri çevirip karşılaştırır. */
     signed: null as null | Map<string, { ticketId: string; cmd?: unknown }>,
     origins: [] as unknown[],
+    /** Ana kasanın aktardığı gövdeler (zarf alanları dahil). */
+    bodies: [] as (ReplayOp['body'])[],
     /** Kabuğun imzaladığı istekler (ana kasa hemen eşitlerse imza anında okunur). */
     sent: null as null | { entry: { opId: string; ticketId: string; cmd?: unknown } }[],
   };
@@ -100,13 +105,17 @@ function fakeCloud() {
       if (st.hubWhole) throw st.hubWhole;
       for (const op of ops) expect(op.origin?.sig).toBe(SIG);
       st.origins.push(...ops.map((op) => op.origin));
+      st.bodies.push(...ops.map((op) => op.body));
       if (st.signed) {
         return { results: ops.map((op) => (verify(op) ? run(op) : { opId: op.body.clientOpId, status: 'error' as const, error: { status: 403, code: 'HUB_SIG_INVALID', message: 'imza' } })) };
       }
       if (st.hubError) return { results: ops.map((op) => ({ opId: op.body.clientOpId, status: 'error' as const, error: { ...st.hubError!, message: 'red' } })) };
       return { results: ops.map(run) };
     },
-    getTicket: async (id) => tickets.get(id)!,
+    getTicket: async (id) => {
+      calls.push('get');
+      return tickets.get(id)!;
+    },
     takeover: async (id) => ({ ticket: tickets.get(id)! }),
     tableTicket: async () => null,
   };
@@ -141,6 +150,11 @@ interface DeviceOpts {
   db?: ReturnType<typeof memoryDb>;
   aliasStore?: { pairs: [string, string][] };
   store?: ReturnType<typeof memStore>;
+  /** Mutfak fişi: kasa uygulamasıyla basım, yanıt beklemesi, cihaz adı, bildirim. */
+  printTill?: HubLinkDeps['printTill'];
+  printWait?: HubLinkDeps['printWait'];
+  terminalName?: string;
+  notify?: HubLinkDeps['notify'];
 }
 
 function device(o: DeviceOpts): Device {
@@ -201,6 +215,10 @@ function device(o: DeviceOpts): Device {
     kick: () => engine.kick(),
     newId: uuid,
     transport: o.transport,
+    printTill: o.printTill,
+    printWait: o.printWait,
+    terminalName: o.terminalName ? () => o.terminalName : undefined,
+    notify: o.notify,
   });
   holder.link = dev.link;
   return dev;
@@ -749,10 +767,11 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
     expect(client.link.holds(client.outbox.byOp(add.opId)!)).toBe(false);
   });
 
-  it('kendi yazıcısından basılmış mutfak gönderimi (localPrinted) ana kasaya iletilmez: internet gelince işaretiyle kendisi gönderir', () => {
+  it('mutfak gönderimi kendi yazıcısından basılmış olsa da (localPrinted) ana kasaya iletilir; ödeme iletilmez', () => {
     const e = entry({ ticketId: 'c1', cmd: { type: 'SEND', holdCourses: false, localPrinted: ['p1:KITCHEN:1000'] } });
-    expect(relayable(e)).toBe(false);
+    expect(relayable(e)).toBe(true);
     expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'SEND', holdCourses: false } }))).toBe(true);
+    expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 100 } as never }))).toBe(false);
   });
 
   it('personel kanıtı yok (HUB_STAFF_NOT_ALLOWED): açık, yeniden denenebilir kayıt; asıl cihazda çözülecek', async () => {
@@ -906,7 +925,11 @@ describe('ana kasa: kilit ekranı, anahtar dönemi, sözleşme', () => {
       const r = parseCommandRequest(req);
       expect(r.ok, `${cmd.type}: ${JSON.stringify(r)}`).toBe(true);
     }
-    // Ekranın kesikte gönderdiği SEND (localPrinted) ana kasada geçmez: bu yüzden iletilmez (relayable).
+    // SEND.localPrinted: yalnız mutfak işareti biçimi geçer.
+    const okMarks = { v: 1, app: 'test', requestId: uuid(), entry: hubEntryOf(entry({ ticketId: '11111111-1111-4111-8111-111111111111', cmd: { type: 'SEND', holdCourses: false, localPrinted: ['11111111-1111-4111-8111-111111111111:KITCHEN:1000'] } })) };
+    expect(parseCommandRequest(okMarks).ok).toBe(true);
+    const receipt = { ...okMarks, requestId: uuid(), entry: { ...okMarks.entry, cmd: { type: 'SEND', holdCourses: false, localPrinted: ['11111111-1111-4111-8111-111111111111:RECEIPT'] } } };
+    expect(parseCommandRequest(receipt).ok).toBe(false);
     const bad = { v: 1, app: 'test', requestId: uuid(), entry: hubEntryOf(entry({ ticketId: '11111111-1111-4111-8111-111111111111', cmd: { type: 'SEND', holdCourses: false, localPrinted: ['a:KITCHEN:1000'] } })) };
     expect(parseCommandRequest(bad).ok).toBe(false);
   });
@@ -936,5 +959,246 @@ describe('ana kasa yayını: başka cihazın kalemleri', () => {
     expect(t.lines[0]).toMatchObject({ name: 'Latte', taxRateBp: 1000, total: 18000, menuItemId: 'latte' });
     expect(t.lines[1].name).toMatch(/eksik bilgi/);
     expect(t.tableName).toBe('Masa 4');
+  });
+});
+
+// ---------------------------------------------------------------- mutfak fişi
+
+const OVEN = '11111111-1111-4111-8111-111111111111';
+const BAR = '22222222-2222-4222-8222-222222222222';
+const USB_ELSEWHERE = '44444444-4444-4444-8444-444444444444';
+
+/** Ana kasanın yazdırma paketi: fırın ağda; bar yazıcısı başka kasaya USB ile bağlıysa pakette yok. */
+const hubKit = (barHere: boolean): PrintKit => ({
+  version: 1, at: '2026-12-20T09:00:00.000Z',
+  business: { name: 'Lokanta', legalName: null, address: null, phone: null, taxOffice: null, taxNumber: null } as PrintKit['business'],
+  branchName: 'Merkez', terminalName: 'Bar kasası', timezone: 'Europe/Istanbul', currency: 'TRY', wifi: [], footer: null, qr: null,
+  settings: {},
+  rules: [{ id: 'r1', event: 'ORDER', channels: [], target: 'STATIONS', copies: 1, enabled: true }] as PrintKit['rules'],
+  printers: [
+    { id: OVEN, name: 'Fırın', connection: 'NETWORK', host: '10.0.0.9', port: 9100, usbName: null, columns: 42, copies: 1, stationId: 's-oven' },
+    ...(barHere ? [{ id: BAR, name: 'Bar', connection: 'NETWORK', host: '10.0.0.8', port: 9100, usbName: null, columns: 42, copies: 1, stationId: 's-bar' }] : []),
+  ],
+  stations: [{ id: 's-oven', name: 'Fırın' }, { id: 's-bar', name: 'Bar' }],
+  billPrinterId: null, paymentDrawer: false, methods: [],
+  destinations: { ayran: [{ stationId: 's-bar', printerIds: [barHere ? BAR : USB_ELSEWHERE] }] },
+  fallback: [{ stationId: 's-oven', printerIds: [OVEN] }],
+  blocks: { kitchen: defaultBlocks('KITCHEN'), kitchenByStation: {}, bill: defaultBlocks('BILL') },
+});
+
+/** Kasa uygulaması yerine: işleri kaydeder, hepsini basılmış (ya da `fail` yazıcıda basılamamış) yanıtlar. */
+function fakeTill(fail: string[] = []) {
+  const jobs: TillJob[][] = [];
+  let release: (() => void) | null = null;
+  const st = { hold: false };
+  const printTill = async (js: TillJob[]): Promise<Record<string, TillResult>> => {
+    jobs.push(js);
+    if (st.hold) await new Promise<void>((r) => { release = r; });
+    return Object.fromEntries(js.map((j) => [j.id, fail.includes(j.printer.id) ? { ok: false, code: 'PRINTER_OFFLINE', error: 'kapalı', at: 0 } : { ok: true, at: 0 }]));
+  };
+  return { jobs, printTill, st, release: () => release?.() };
+}
+
+async function kitchenPair(o: { barHere?: boolean; fail?: string[]; waitForever?: boolean } = {}) {
+  const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+  const cloud = fakeCloud();
+  const sent: CommandRequest[] = [];
+  const till = fakeTill(o.fail);
+  const notes: { hub: string[]; client: string[] } = { hub: [], client: [] };
+  const hub = device({ role: 'hub', cloud, clock, printTill: till.printTill, printWait: o.waitForever === false ? async () => undefined : () => new Promise<void>(() => undefined), notify: (_s, t) => notes.hub.push(t) });
+  const client = device({ role: 'client', cloud, clock, transport: shellTransport(() => hub, clock, sent), terminalName: 'Kasa 2', notify: (_s, t) => notes.client.push(t) });
+  saveKit(hubKit(o.barHere ?? true), hub.store);
+  await Promise.all([hub.outbox.ready, client.outbox.ready]);
+  await hub.link.refresh();
+  await client.link.refresh();
+  await hub.link.fast();
+  feed(client, hub, clock);
+  return { clock, cloud, hub, client, sent, till, notes };
+}
+
+/** İstemcide masa açılır, iki ürün eklenir ve mutfağa gönderilir; hepsi ana kasa üzerinden. */
+async function orderAndSend(k: Awaited<ReturnType<typeof kitchenPair>>, send: Record<string, unknown> = {}) {
+  await k.client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'tk1', open: { id: 'tk1', tableId: 'masa-3', tableName: 'Masa 3' } }));
+  await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'ADD_ITEM', menuItemId: 'pide', quantity: 2 } }));
+  await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'ADD_ITEM', menuItemId: 'ayran', quantity: 1 } }));
+  const op = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SEND', holdCourses: false, ...send } as never }));
+  await k.client.link.slow();
+  return op;
+}
+
+const sendResponse = (k: { sent: CommandRequest[]; hub: Device }, opId: string) => {
+  const req = k.sent.filter((r) => r.entry.opId === opId).at(-1)!;
+  return JSON.parse(k.hub.store.getItem(HUB_KEYS.outbox) ?? '{}')[req.requestId]?.body;
+};
+
+describe('ana kasa: kesintide mutfak fişi', () => {
+  it('istemci kendisi bastıysa (localPrinted) ana kasa basmaz; işaret olduğu gibi buluta gider, sunucu yeniden basmaz', async () => {
+    const k = await kitchenPair();
+    const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
+    const op = await orderAndSend(k, { localPrinted: marks });
+    expect(k.client.outbox.byOp(op.opId)?.relay?.relayState).toBe('relayed');
+    expect(k.till.jobs).toEqual([]);
+    expect(sendResponse(k, op.opId).print).toEqual({ by: 'client', done: true, marks, missed: [] });
+    expect((k.hub.outbox.byOp(op.opId)?.cmd as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+    k.hub.flags.offline = false;
+    await k.hub.engine.drain();
+    const body = k.cloud.st.bodies.find((b) => b.clientOpId === op.opId) as { localPrinted?: string[] };
+    expect(body.localPrinted).toEqual(marks);
+  });
+
+  it('istemci basamadıysa ana kasa kendi paketiyle basar: fişte asıl cihaz ve personel; işareti hem kendi hem istemci kaydına yazılır', async () => {
+    const k = await kitchenPair();
+    const op = await orderAndSend(k);
+    expect(k.till.jobs).toHaveLength(1);
+    const jobs = k.till.jobs[0];
+    expect(jobs.map((j) => [j.printer.id, j.qty])).toEqual([[OVEN, 2], [BAR, 1]]);
+    const doc = JSON.stringify(jobs[0].document);
+    expect(doc).toContain('Kasa 2');
+    expect(doc).toContain('Ayşe');
+    expect(doc).toContain('Garson: Ayşe (Kasa 2)');
+    expect(doc).toContain('Adisyon: #1');
+    expect(doc).not.toContain('Bar kasası');
+    // Geçici numara: ana kasanın açılışa verdiği (1).
+    expect(k.hub.outbox.byOp(k.client.outbox.entries()[0].opId)?.open?.tempNumber).toBe(1);
+    const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
+    expect(sendResponse(k, op.opId).print).toEqual({ by: 'hub', done: true, marks, missed: [] });
+    expect((k.hub.outbox.byOp(op.opId)?.cmd as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+    expect((k.client.outbox.byOp(op.opId)?.cmd as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+    expect(k.notes.client).toEqual(['Mutfak fişi ana kasada basıldı.']);
+    k.hub.flags.offline = false;
+    await k.hub.engine.drain();
+    expect((k.cloud.st.bodies.find((b) => b.clientOpId === op.opId) as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+  });
+
+  it('basım sürerken yanıt "basılıyor" der, kayıt buluta gitmez; bitince işaret yazılır ve tekrar gelen istek son durumu alır', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    k.till.st.hold = true;
+    const op = await orderAndSend(k);
+    expect(sendResponse(k, op.opId).print).toMatchObject({ by: 'hub', done: false, marks: [] });
+    const held = k.hub.outbox.byOp(op.opId)!;
+    expect(k.hub.link.holds(held)).toBe(true);
+    k.hub.flags.offline = false;
+    await k.hub.engine.drain();
+    expect(k.cloud.applied).not.toContain(op.opId);
+    k.till.release();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    // Basım bitti: işaret kayda yazıldı ve kayıt buluta gitti (sunucu bu fişi basmaz).
+    await k.hub.engine.drain();
+    const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
+    expect(k.cloud.applied).toContain(op.opId);
+    expect((k.cloud.st.bodies.find((b) => b.clientOpId === op.opId) as { localPrinted?: string[] }).localPrinted).toEqual(marks);
+    // Aynı istek yeniden (yanıt kayboldu): basılmaz, son durum döner.
+    const again = k.sent.find((r) => r.entry.opId === op.opId)!;
+    const rid = uuid();
+    k.hub.store.setItem(HUB_KEYS.inbox, JSON.stringify([{ requestId: rid, path: '/v1/komut', device: 'kasa-2', body: { ...again, requestId: rid }, at: k.clock.t }]));
+    await k.hub.link.fast();
+    expect(k.till.jobs).toHaveLength(1);
+    expect(JSON.parse(k.hub.store.getItem(HUB_KEYS.outbox) ?? '{}')[rid]?.body.print).toEqual({ by: 'hub', done: true, marks, missed: [] });
+  });
+
+  it('ana kasanın basamadığı istasyon (yazıcısı başka kasada) sessiz kalmaz: yanıtta ve ana kasa ekranında; işareti yazılmaz, sunucu basar', async () => {
+    const k = await kitchenPair({ barHere: false });
+    const op = await orderAndSend(k);
+    expect(k.till.jobs[0].map((j) => j.printer.id)).toEqual([OVEN]);
+    const print = sendResponse(k, op.opId).print;
+    expect(print).toEqual({ by: 'hub', done: true, marks: [`${OVEN}:KITCHEN:2000`], missed: [{ station: 'Bar', reason: 'NO_PRINTER' }] });
+    expect((k.hub.outbox.byOp(op.opId)?.cmd as { localPrinted?: string[] }).localPrinted).toEqual([`${OVEN}:KITCHEN:2000`]);
+    expect(k.notes.client[0]).toMatch(/Mutfak fişi \(ana kasa\): Bar basılamadı; bu fiş internet gelince basılacak/);
+    await k.hub.link.fast();
+    expect(k.hub.link.snapshot().printIssue).toMatch(/\(Kasa 2 · Ayşe\): Bar basılamadı/);
+    expect(k.notes.hub[0]).toMatch(/Bar basılamadı/);
+  });
+
+  it('yazıcı hatası da bildirilir; o yazıcının işareti yazılmaz', async () => {
+    const k = await kitchenPair({ fail: [BAR] });
+    const op = await orderAndSend(k);
+    expect(sendResponse(k, op.opId).print).toEqual({ by: 'hub', done: true, marks: [`${OVEN}:KITCHEN:2000`], missed: [{ station: 'Bar', reason: 'FAILED' }] });
+  });
+
+  it('aynı gönderim iki kez (yeniden deneme, sayfa yenileme, kendi kuyruğundan bulut) tek fiş ve tek kayıt', async () => {
+    const k = await kitchenPair();
+    const op = await orderAndSend(k);
+    expect(k.till.jobs).toHaveLength(1);
+    // Yeniden deneme: aynı istek kimliği.
+    const first = k.sent.find((r) => r.entry.opId === op.opId)!;
+    k.hub.store.setItem(HUB_KEYS.inbox, JSON.stringify([{ requestId: first.requestId, path: '/v1/komut', device: 'kasa-2', body: first, at: k.clock.t }]));
+    await k.hub.link.fast();
+    // Sayfa yenilendi: istemci kaydı işaretle (yanıttan) yeniden gönderir; iz aynı sayılır.
+    const marked = { ...first, requestId: uuid(), entry: { ...first.entry, cmd: { ...first.entry.cmd!, localPrinted: [`${OVEN}:KITCHEN:2000`] } } };
+    k.hub.store.setItem(HUB_KEYS.inbox, JSON.stringify([{ requestId: marked.requestId, path: '/v1/komut', device: 'kasa-2', body: marked, at: k.clock.t }]));
+    await k.hub.link.fast();
+    const out = JSON.parse(k.hub.store.getItem(HUB_KEYS.outbox) ?? '{}')[marked.requestId]?.body;
+    expect(out.result).toBe('duplicate');
+    expect(k.till.jobs).toHaveLength(1);
+    // Ana kasa gönderir, sonra istemci de kendi kuyruğundan: bulut aynı clientOpId'yi bir kez uygular.
+    k.hub.flags.offline = false;
+    await k.hub.engine.drain();
+    k.client.flags.offline = false;
+    await k.hub.link.fast();
+    k.clock.t += 1000;
+    feed(k.client, k.hub, k.clock);
+    await k.client.link.slow();
+    await k.client.engine.drain();
+    expect(k.cloud.applied.filter((id) => id === op.opId)).toHaveLength(1);
+    expect(k.till.jobs).toHaveLength(1);
+  });
+
+  it('ana kasanın interneti varsa basmaz: sunucu basar', async () => {
+    const k = await kitchenPair();
+    k.hub.flags.offline = false;
+    const op = await orderAndSend(k);
+    expect(k.till.jobs).toEqual([]);
+    expect(sendResponse(k, op.opId).print).toEqual({ by: 'server', done: true, marks: [], missed: [] });
+  });
+});
+
+describe('ana kasa: kilit ekranında eşitleme', () => {
+  it('kimse girişli değilken adisyon sürümü terminal kimliğiyle sorulur (yalnız sürüm); aktarım personelsiz sürer', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const asked: string[][] = [];
+    cloud.transport.hubTickets = async (ids) => {
+      asked.push(ids);
+      return { tickets: ids.filter((id) => cloud.tickets.has(id)).map((id) => ({ id, version: cloud.tickets.get(id)!.version, status: 'OPEN' })) };
+    };
+    const hub = device({ role: 'hub', cloud, clock, token: null });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    const SRV = '55555555-5555-4555-8555-555555555555';
+    const GONE = '66666666-6666-4666-8666-666666666666';
+    cloud.tickets.set(SRV, { id: SRV, number: 1, version: 4, status: 'OPEN', lines: [] } as unknown as Ticket);
+    const a = await hub.engine.enqueue({ ...entry({ ticketId: SRV, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'x' } }), origin: { ...ORIGIN }, relayed: true });
+    const b = await hub.engine.enqueue({ ...entry({ ticketId: SRV, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'y' } }), origin: { ...ORIGIN }, relayed: true });
+    const c = await hub.engine.enqueue({ ...entry({ ticketId: GONE, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'z' } }), origin: { ...ORIGIN }, relayed: true });
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    expect(asked[0]).toEqual([SRV, GONE]);
+    expect(cloud.calls).not.toContain('get');
+    expect(cloud.applied).toEqual([a.opId, b.opId]);
+    expect(cloud.st.bodies.map((x) => (x as { version?: number }).version)).toEqual([4, 5]);
+    expect(hub.outbox.byOp(a.opId)).toBeUndefined();
+    const gone = hub.outbox.byOp(c.opId)!;
+    expect(gone.state).toBe('conflict');
+    expect(gone.lastError?.code).not.toBe('HUB_READ_NEEDS_STAFF');
+  });
+
+  it('uç ana kasa değil derse (HUB_NOT_HUB) kayıt silinmez; aktarımla aynı biçimde görünür bekler', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const { ApiError } = await import('../../../../api/client');
+    cloud.transport.hubTickets = async () => { throw new ApiError(403, 'Ana kasa değil.', 'HUB_NOT_HUB'); };
+    const hub = device({ role: 'hub', cloud, clock, token: null });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    const SRV = '55555555-5555-4555-8555-555555555555';
+    await hub.engine.enqueue({ ...entry({ ticketId: SRV, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'x' } }), origin: { ...ORIGIN }, relayed: true });
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    const e = hub.outbox.entries()[0];
+    expect(e.state).toBe('queued');
+    expect(e.lastError?.code).toBe('HUB_NOT_HUB');
+    expect(e.lastError?.message).toMatch(/ana kasa değişti/);
+    expect(cloud.applied).toEqual([]);
   });
 });

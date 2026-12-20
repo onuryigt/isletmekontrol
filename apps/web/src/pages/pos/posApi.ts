@@ -129,6 +129,8 @@ export function createPosApi(deps: PosApiDeps) {
     hub: () => api.get<HubAssignment>('/pos/hub', NO_ACCOUNT),
     /** Ana kasanın başka cihazlardan taşıdığı işlemler (`origin` imzalı). */
     hubReplay: (ops: ReplayOp[]) => api.post<{ results: ReplayResult[] }>('/pos/hub/replay', { ops }, NO_ACCOUNT),
+    /** Ana kasa: aktarılacak adisyonların yalnız sürümü ve durumu (kilit ekranında da; personel gerekmez). */
+    hubTickets: (ids: string[]) => api.post<{ tickets: { id: string; version: number; status: string }[] }>('/pos/hub/tickets', { ids }, NO_ACCOUNT),
     /** Kesinti / deneme kipi sonrası eşitleme raporu. */
     syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
     // ---- POS-10b: çevrimdışı ödeme ----

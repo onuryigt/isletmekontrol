@@ -313,6 +313,22 @@ export function useTicket(
     if (!rt.offline || !rt.policy.enabled) throw new ApiError(0, ONLINE_ONLY_TEXT, 'OFFLINE');
     const opId = newOpId();
     const local = await printLocally(opId, optimisticNow(), staff.name, null);
+    if ((!local.jobs || !local.marks.length) && rt.hub.route === 'hub') {
+      // Bu cihaz basamadı ama ana kasaya ulaşıyor: gönderim işaretsiz gider, fişi
+      // ana kasa kendi yazıcılarından basar; sonucu ana kasanın yanıtı bildirir (§23).
+      await rt.submit({
+        opId,
+        terminalId: rt.terminalId,
+        ticketId: rt.engine.ticketAlias(tid0),
+        kind: 'COMMAND',
+        cmd: { type: 'SEND', holdCourses: false },
+        membershipId: staff.membershipId,
+        staffName: staff.name,
+        createdAt: new Date().toISOString(),
+        offline: true,
+      });
+      return { warning: null };
+    }
     if (!local.jobs) throw new ApiError(400, 'Mutfağa gönderilecek yeni ürün yok ya da bu ürünler için yazıcı tanımlı değil.', 'POS_NOTHING_TO_SEND');
     if (!local.marks.length) throw new ApiError(0, `Mutfak fişi basılamadı (${local.error ?? 'kasa yanıt vermedi'}). Yazıcıyı kontrol edip yeniden deneyin.`, 'POS_LOCAL_PRINT_FAILED');
     await rt.submit({

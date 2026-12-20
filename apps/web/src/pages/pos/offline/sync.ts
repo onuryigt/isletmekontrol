@@ -87,6 +87,8 @@ export const HUB_HANDOVER_RETRY_MS = 60_000;
 export const HUB_READ_RETRY_MS = 30_000;
 /** Aktarılan kaydın adisyonu terminal kimliğiyle okunamıyor (sunucuda böyle bir uç yok). */
 export const HUB_READ_NEEDS_STAFF = 'HUB_READ_NEEDS_STAFF';
+/** `POST /pos/hub/tickets` bir istekte en çok bu kadar adisyon sorar (sunucu sınırı). */
+export const HUB_TICKETS_MAX = 100;
 
 /**
  * Aktarılmış kaydın çakışmasında sunulamayan seçenekler: imzalanan gövdeyi
@@ -141,6 +143,11 @@ export interface SyncTransport {
   replay(ops: ReplayOp[], token: string): Promise<{ results: ReplayResult[] }>;
   /** Yerel merkez: ana kasanın taşıdığı işlemler (terminal anahtarıyla; personel oturumu gerekmez). */
   hubReplay?(ops: ReplayOp[]): Promise<{ results: ReplayResult[] }>;
+  /**
+   * Ana kasa: aktarılacak adisyonların yalnız sürümü ve durumu, terminal
+   * kimliğiyle (`POST /pos/hub/tickets`; personel oturumu gerekmez).
+   */
+  hubTickets?(ids: string[]): Promise<{ tickets: { id: string; version: number; status: string }[] }>;
   getTicket(id: string, token: string): Promise<Ticket>;
   /** Devral. */
   takeover(id: string, token: string): Promise<{ ticket: Ticket }>;
@@ -297,6 +304,8 @@ function completeReplay(batch: OutboxEntry[], results: ReplayResult[]): boolean 
 
 export class SyncEngine {
   private known = new Map<string, Ticket>();
+  /** Ana kasa, kilit ekranı: adisyonun yalnız sürümü (`hubTickets`); yalnız aktarım gövdesi için. */
+  private heads = new Map<string, { version: number; status: string }>();
   private aliases = new Map<string, string>();
   private ticketAliases = new Map<string, string>();
   private waiters = new Map<string, Waiter>();
@@ -550,6 +559,7 @@ export class SyncEngine {
     const batch: OutboxEntry[] = [];
     const versioned = new Set<string>();
     const needFetch = new Map<string, { token: string; entry: OutboxEntry }>();
+    const needHeads = new Map<string, OutboxEntry>();
     const probes: { entry: OutboxEntry; token: string }[] = [];
     let token: string | null = null;
     let progressed = false;
@@ -633,12 +643,13 @@ export class SyncEngine {
         continue;
       }
       if (e.kind === 'COMMAND' && !versioned.has(e.ticketId)) {
-        if (!this.known.has(e.ticketId)) {
-          // Aktarılmış kayıt: adisyon girişli personelin jetonuyla okunur. Sunucuda terminal
-          // kimliğiyle okunabilen adisyon ucu yok; kilit ekranında (kimse girişli değilken)
-          // kayıt görünür biçimde bekler ve aralıklı yeniden bakılır.
+        if (!this.known.has(e.ticketId) && !this.heads.has(e.ticketId)) {
+          // Aktarılmış kayıt: adisyon girişli personelin jetonuyla okunur. Kimse girişli
+          // değilse (kilit ekranı) ana kasa terminal kimliğiyle yalnız sürüm ve durumu
+          // sorar (`POST /pos/hub/tickets`); o uç yoksa kayıt görünür biçimde bekler.
           const readTok = tok === HUB_RELAY_TOKEN ? this.d.tokenFor(e.membershipId) ?? this.d.anyToken?.() ?? null : tok;
           if (readTok) needFetch.set(e.ticketId, { token: readTok, entry: e });
+          else if (tok === HUB_RELAY_TOKEN && this.d.transport.hubTickets && isUuid(e.ticketId)) needHeads.set(e.ticketId, e);
           else {
             // (Bu noktada `nextAt` geçmiştir: yeni bekleme yazılır, yoksa zamanlayıcı boşa döner.)
             await this.d.outbox.update(e.seq, {
@@ -653,6 +664,33 @@ export class SyncEngine {
       versioned.add(e.ticketId);
       batch.push(e);
       token = tok;
+    }
+
+    // Kilit ekranındaki ana kasa: aktarılacak adisyonların yalnız sürümü (personelsiz).
+    if (needHeads.size && this.d.transport.hubTickets) {
+      const ids = [...needHeads.keys()].slice(0, HUB_TICKETS_MAX);
+      try {
+        const { tickets } = await this.d.transport.hubTickets(ids);
+        const found = new Map(tickets.map((t) => [t.id, t]));
+        for (const id of ids) {
+          const entry = needHeads.get(id)!;
+          const cur = this.d.outbox.find(entry.seq);
+          const head = found.get(id);
+          if (head) this.heads.set(id, { version: head.version, status: head.status });
+          else if (cur) await this.applyError(cur, { status: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon sunucuda bulunamadı.' });
+        }
+        progressed = true;
+      } catch (err) {
+        const oe = toOpError(err);
+        for (const id of ids) {
+          const cur = this.d.outbox.find(needHeads.get(id)!.seq);
+          if (!cur) continue;
+          if (oe.code && HUB_HANDOVER_CODES.has(oe.code)) await this.hubRefused(cur, oe);
+          else if (oe.status <= 0 || oe.status >= 500) await this.retryLater(cur, oe);
+          else await this.applyError(cur, oe, err);
+        }
+        progressed = true;
+      }
     }
 
     // Sürümü bilinmeyen adisyonlar (ör. sayfa yenilendi): güncel hal okunur.
@@ -799,7 +837,9 @@ export class SyncEngine {
         version.set(e.ticketId, 1);
         return { kind: 'OPEN', body: this.openBody(e) };
       }
-      const v = version.get(e.ticketId) ?? this.known.get(e.ticketId)!.version;
+      // Sürüm: bilinen adisyondan; yoksa ana kasanın personelsiz sorduğu baştan (tek kullanımlık).
+      const v = version.get(e.ticketId) ?? this.known.get(e.ticketId)?.version ?? this.heads.get(e.ticketId)!.version;
+      this.heads.delete(e.ticketId);
       version.set(e.ticketId, v + 1);
       return { kind: 'COMMAND', ticketId: e.ticketId, body: this.commandBody(e, v) };
     });

@@ -19,6 +19,7 @@ import {
   type HubEntry,
   type HubErrorBody,
   type HubLease,
+  type HubPrintReport,
   type HubRejectCode,
   type HubStatus,
   type HubTicket,
@@ -294,6 +295,19 @@ export interface HubServerDeps {
   assignTempNumber: () => Promise<number>;
   /** İsteğe bağlı `base` denetimi (varsayılan `checkBase`). */
   checkBase?: typeof checkBase;
+  /**
+   * Kuyruğa alınan mutfağa gönderim (SEND) için fiş: kim basar, ana kasa ne
+   * basamaz (hemen) ve basım bitince son durum. Verilmezse ana kasa basmaz.
+   */
+  kitchen?: (entry: RelayedOutboxEntry) => HubKitchenJob | null;
+  /** Bekleme (test için; varsayılan `setTimeout`). */
+  wait?: (ms: number) => Promise<void>;
+}
+
+/** Ana kasanın kabul ettiği SEND'in fişi: yanıttaki ilk durum ve (sürüyorsa) son durum. */
+export interface HubKitchenJob {
+  report: HubPrintReport;
+  done?: Promise<HubPrintReport>;
 }
 
 /** C# kabuğuna dönen yanıt: HTTP durumu + gövde. */
@@ -389,11 +403,32 @@ export class HubServer {
     };
   }
 
-  /** `POST /v1/komut`. */
-  command(raw: unknown): Promise<HubReply<CommandResponse>> {
+  /**
+   * `POST /v1/komut`. Mutfağa gönderimde ana kasa fişi basıyorsa sonuç kısa bir
+   * süre (sıranın dışında) beklenir; basım sürerse yanıt "sürüyor" der ve son
+   * durum ilk sonuç kaydına yazılır (tekrar gelen istek onu alır).
+   */
+  async command(raw: unknown): Promise<HubReply<CommandResponse>> {
     const p = parseCommandRequest(raw);
-    if (!p.ok) return Promise.resolve({ status: p.error === 'HUB_VERSION' ? 426 : 400, body: hubError(p.error, p.message, this.d.app) });
-    return this.serial(() => this.apply(p.value));
+    if (!p.ok) return { status: p.error === 'HUB_VERSION' ? 426 : 400, body: hubError(p.error, p.message, this.d.app) };
+    const { printing, ...reply } = await this.serial(() => this.apply(p.value));
+    if (!printing) return reply;
+    const opId = p.value.entry.opId;
+    const final = printing
+      .then(async (report) => {
+        await this.serial(() => this.notePrint(opId, report));
+        return report;
+      })
+      .catch(() => null);
+    const wait = this.d.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const early = await Promise.race([final, wait(HUB_LIMITS.printWaitMs).then(() => null)]);
+    return early ? { ...reply, body: { ...(reply.body as CommandResponse), print: early } } : reply;
+  }
+
+  /** Basım bitti: ilk sonuç kaydındaki fiş durumu güncellenir. */
+  private async notePrint(opId: string, report: HubPrintReport) {
+    const rec = await this.d.relayLog.get(opId);
+    if (rec && rec.response.result !== 'rejected') await this.d.relayLog.put({ ...rec, response: { ...rec.response, print: report } });
   }
 
   private reply(entry: HubEntry, result: CommandResponse['result'], extra: Partial<CommandResponse> = {}): CommandResponse {
@@ -412,7 +447,7 @@ export class HubServer {
     return this.reply(entry, 'rejected', { code, message, ...extra });
   }
 
-  private async apply(req: CommandRequest): Promise<HubReply<CommandResponse>> {
+  private async apply(req: CommandRequest): Promise<HubReply<CommandResponse> & { printing?: Promise<HubPrintReport> }> {
     const e = req.entry;
     const now = this.d.now();
     await this.maybePrune(now);
@@ -485,10 +520,25 @@ export class HubServer {
     }
     if (e.kind === 'OPEN' && e.open?.tableId) this.opened.set(e.open.tableId, e.ticketId);
 
-    // 6. Yayına yansıt: yanıttaki sürüm bu işlemi içerir.
+    // 6. Mutfak fişi (yalnız ilk kabulde; tekrar gelen istek 1. adımda döner, yeniden basılmaz).
+    let job: HubKitchenJob | null = null;
+    if (e.kind === 'COMMAND' && e.cmd?.type === 'SEND' && this.d.kitchen) {
+      try {
+        job = this.d.kitchen(queued);
+      } catch {
+        job = { report: { by: 'hub', done: true, marks: [], missed: [{ station: 'Mutfak', reason: 'NO_KIT' }] } };
+      }
+    }
+
+    // 7. Yayına yansıt: yanıttaki sürüm bu işlemi içerir.
     const view = this.d.ticket(e.ticketId);
     if (view) this.publish([view]);
-    return this.finish(e, fp, now, this.reply(e, 'accepted', { ticket: this.view(e.ticketId, now), ...(tempNumber !== undefined ? { tempNumber } : {}) }));
+    const reply = await this.finish(e, fp, now, this.reply(e, 'accepted', {
+      ticket: this.view(e.ticketId, now),
+      ...(tempNumber !== undefined ? { tempNumber } : {}),
+      ...(job ? { print: job.report } : {}),
+    }));
+    return job?.done ? { ...reply, printing: job.done } : reply;
   }
 
   private view(ticketId: string, now: number): HubTicket | null {

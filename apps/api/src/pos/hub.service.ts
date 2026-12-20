@@ -232,13 +232,7 @@ export class PosHubService {
    */
   async replay(ctx: TerminalCtx, dto: ReplayDto, raw: unknown) {
     const keys = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const row = await this.fresh(tx, ctx.accountId, ctx.branchId, null);
-      const current = !!row?.hubTerminalId && row.hubTerminalId === ctx.terminalId;
-      const handover = !current && !!row?.prevHubTerminalId && row.prevHubTerminalId === ctx.terminalId && !!row.prevHubUntil && row.prevHubUntil.getTime() > Date.now();
-      const list = entries(row);
-      if (!row || (!current && !handover) || !list.length) {
-        throw new ForbiddenException({ statusCode: 403, code: 'HUB_NOT_HUB', message: 'Bu terminal şubenin ana kasası değil; aktarım yapılamaz.' });
-      }
+      const { row, handover, list } = await this.asHub(tx, ctx);
       return { epoch: row.epoch, handover, ops: list.map((k) => ({ epoch: k.e, secret: open(opAad(ctx.branchId, k.e), k.o) })) };
     });
     const rawOps: unknown[] = raw && typeof raw === 'object' && Array.isArray((raw as { ops?: unknown }).ops) ? (raw as { ops: unknown[] }).ops : [];
@@ -337,6 +331,36 @@ export class PosHubService {
    * son yenilemeden sonra şubede eşlemesi kaldırılan ya da yeniden eşlenen
    * terminal varsa sırrı yeniler.
    */
+  /**
+   * `POST /pos/hub/tickets`: ana kasanın aktardığı işlemleri gönderebilmesi için
+   * adisyonların yalnız sürüm ve durumu. Personel oturumu gerekmez (kilit
+   * ekranında da eşitleme sürer); kalem, tutar, müşteri dönmez. Yalnız şubenin
+   * ana kasası (ya da devir süresindeki eski ana kasa) ve yalnız bu şubenin
+   * adisyonları; bulunmayan ya da başka şubeninki yanıtta yoktur.
+   */
+  async ticketHeads(ctx: TerminalCtx, ids: string[]) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await this.asHub(tx, ctx);
+      const rows = await tx.posTicket.findMany({
+        where: { accountId: ctx.accountId, branchId: ctx.branchId, id: { in: [...new Set(ids)] } },
+        select: { id: true, version: true, status: true },
+      });
+      return { tickets: rows.map((r) => ({ id: r.id, version: r.version, status: r.status })) };
+    });
+  }
+
+  /** Bu terminal şubenin ana kasası mı (ya da devir süresindeki eski ana kasa); değilse `HUB_NOT_HUB`. */
+  private async asHub(tx: Tx, ctx: TerminalCtx) {
+    const row = await this.fresh(tx, ctx.accountId, ctx.branchId, null);
+    const current = !!row?.hubTerminalId && row.hubTerminalId === ctx.terminalId;
+    const handover = !current && !!row?.prevHubTerminalId && row.prevHubTerminalId === ctx.terminalId && !!row.prevHubUntil && row.prevHubUntil.getTime() > Date.now();
+    const list = entries(row);
+    if (!row || (!current && !handover) || !list.length) {
+      throw new ForbiddenException({ statusCode: 403, code: 'HUB_NOT_HUB', message: 'Bu terminal şubenin ana kasası değil; aktarım yapılamaz.' });
+    }
+    return { row, handover, list };
+  }
+
   private async fresh(tx: Tx, accountId: string, branchId: string, userId: string | null): Promise<HubRow | null> {
     const row = await this.locked(tx, branchId);
     if (!row?.hubTerminalId) return row;

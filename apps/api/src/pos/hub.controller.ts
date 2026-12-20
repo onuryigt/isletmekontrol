@@ -8,13 +8,14 @@
  * Terminal (`Authorization: Bearer ipt_...`, personel oturumu gerekmez):
  *  - `GET  /pos/hub`         ana kasaya sır, öteki terminale türetilmiş anahtar
  *  - `POST /pos/hub/replay`  ana kasanın taşıdığı işlemler (gövde `ReplayDto` + her işlemde `origin`)
+ *  - `POST /pos/hub/tickets` `{ ids }` (en çok 100): bu şubenin adisyonlarının yalnız `id`, `version`, `status`
  */
 import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
 import type { Request } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
-import { SetBranchHubDto } from './hub.dto';
+import { HubTicketsDto, SetBranchHubDto } from './hub.dto';
 import { PosHubService } from './hub.service';
 import { ReplayDto } from './offline.dto';
 import { PosAuthService } from './pos-auth.service';
@@ -56,5 +57,13 @@ export class PosHubTerminalController {
   async replay(@Headers('authorization') authorization: string | undefined, @Body() dto: ReplayDto, @Req() req: Request) {
     const ctx = await this.auth.terminal(authorization, { write: true });
     return this.hub.replay(ctx, dto, req.body);
+  }
+
+  /** Aktarım için adisyon sürümü ve durumu (yalnız `id`, `version`, `status`); personel oturumu gerekmez. */
+  @Post('tickets')
+  @HttpCode(200)
+  async tickets(@Headers('authorization') authorization: string | undefined, @Body() dto: HubTicketsDto) {
+    const ctx = await this.auth.terminal(authorization);
+    return this.hub.ticketHeads(ctx, dto.ids);
   }
 }

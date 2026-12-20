@@ -31,6 +31,12 @@ export const HUB_LIMITS = {
   relayLogMs: 7 * 24 * 3600 * 1000,
   /** Yol seçiminin yeniden değerlendirilme aralığı. */
   routeEveryMs: 3_000,
+  /**
+   * Ana kasanın bastığı mutfak fişinin sonucunu yanıtta bekleme süresi. Kasa
+   * uygulaması sayfa yanıtını 4 sn bekler; basım daha uzun sürerse yanıt
+   * "basılıyor" der, sonuç ana kasa ekranında ve tekrar gelen yanıtta görünür.
+   */
+  printWaitMs: 2_500,
 } as const;
 
 /** Hata ve ret kodları. HTTP durumları C# kabuğu içindir. */
@@ -81,6 +87,31 @@ export interface HubOrigin {
   sig?: string;
   /** İmzalayan cihaz anahtarının dönemi (kabuk yazar; ana kasa ve aktarım olduğu gibi taşır). */
   epoch?: number;
+  /** Cihazın görünen adı (yalnız ana kasanın bastığı mutfak fişi için; imzaya ve buluta girmez). */
+  terminalName?: string;
+}
+
+/**
+ * Mutfağa gönderimin (SEND) fişi (§23 "Mutfak fişi"). Yanıtta döner.
+ * - `client`: istemci kendi yazıcısından bastı (`localPrinted` ile geldi); ana kasa basmadı.
+ * - `hub`: ana kasa kendi yazdırma paketiyle bastı (ya da basmayı denedi).
+ * - `server`: ana kasanın interneti var; fişi sunucu basar.
+ * - `none`: basılacak yeni ürün yok.
+ */
+export interface HubPrintReport {
+  by: 'client' | 'hub' | 'server' | 'none';
+  /** Basım bitti mi (false: sürüyor; sonuç ana kasa ekranında ve tekrar gelen yanıtta). */
+  done: boolean;
+  /** Ana kasanın bastıkları (`localPrinted` işaretleri; istemci kendi kaydına da yazar). */
+  marks: string[];
+  /**
+   * Ana kasanın basamadıkları. `NO_PRINTER`: istasyonun yazıcısı ana kasanın
+   * paketinde yok (ör. başka kasaya USB ile bağlı); `FAILED`: yazıcı basamadı ya
+   * da teslim belirsiz; `NO_KIT`: ana kasada yazdırma paketi yok ya da kasa
+   * uygulaması yanıt vermiyor. Bunlar için `localPrinted` yazılmaz: internet
+   * gelince sunucu basar.
+   */
+  missed: { station: string; reason: 'NO_PRINTER' | 'FAILED' | 'NO_KIT' }[];
 }
 
 /** İstemcinin gönderdiği kayıt: `OutboxEntry` alanları + `origin`. */
@@ -171,6 +202,8 @@ export interface CommandResponse extends HubEnvelope {
   /** TABLE_BUSY: masadaki adisyon. */
   tableTicketId?: string;
   ticket?: HubTicket | null;
+  /** SEND: mutfak fişinin durumu (kim bastı, neler basılamadı). */
+  print?: HubPrintReport;
   /** Bu işlemi içeren ilk yayın: `boot` aynıyken `version >= stateVersion`. */
   boot: string;
   stateVersion: number;
@@ -265,7 +298,9 @@ function envelope(o: Obj) {
 
 /**
  * Komut alanları: yalnız iletilebilen komutlar ve TicketCommand'daki alanları.
- * `SEND.localPrinted` kabul edilmez: ana kasanın bastığı fişi ana kasa yazar (§23.9).
+ * `SEND.localPrinted`: istemcinin kendi yazıcısından bastığı mutfak fişleri
+ * (§22 işareti, yalnız `<yazıcı>:KITCHEN:<adet×1000>`). Zarf alanıdır, imzaya
+ * girmez; ana kasa bu kaydı basmaz, işareti olduğu gibi taşır.
  */
 const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   ADD_ITEM: ['measuredKg', 'menuItemId', 'barcode', 'quantity', 'options', 'components', 'note', 'units', 'unitPrice'],
@@ -278,8 +313,12 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_INFO: ['guestCount', 'customerName'],
   SET_STAGE: ['stage'],
   DISCARD: [],
-  SEND: ['lineIds', 'holdCourses'],
+  SEND: ['lineIds', 'holdCourses', 'localPrinted'],
 };
+
+/** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
+const KITCHEN_MARK = /^[0-9a-fA-F-]{36}:KITCHEN:\d{1,9}$/;
+const MAX_MARKS = 40;
 
 function command(v: unknown, where: string): TicketCommand {
   if (!isObj(v) || typeof v.type !== 'string') throw new Bad('HUB_BAD_REQUEST', `${where}.type: metin bekleniyor`);
@@ -293,6 +332,12 @@ function command(v: unknown, where: string): TicketCommand {
   for (const k of ['note', 'customer', 'ticketNote', 'customerName']) optType(o, k, where, ['string'], true);
   for (const k of ['options', 'components', 'units', 'lineIds']) optType(o, k, where, ['array']);
   optType(o, 'holdCourses', where, ['boolean']);
+  if (o.localPrinted !== undefined) {
+    const marks = o.localPrinted;
+    if (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !KITCHEN_MARK.test(m))) {
+      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: mutfak işareti listesi bekleniyor`);
+    }
+  }
   if (o.stage !== undefined && !['ORDERING', 'BILL', 'PAYING'].includes(o.stage as string)) throw new Bad('HUB_BAD_REQUEST', `${where}.stage: geçersiz`);
   return o as unknown as TicketCommand;
 }
@@ -337,10 +382,13 @@ function entry(v: unknown): HubEntry {
     out.cmd = command(o.cmd, 'entry.cmd');
     if (o.base !== undefined) out.base = lineBase(o.base);
   }
-  const origin = obj(o.origin, 'entry.origin', ['terminalId', 'deviceTime', 'sig', 'epoch']);
+  const origin = obj(o.origin, 'entry.origin', ['terminalId', 'deviceTime', 'sig', 'epoch', 'terminalName']);
   str(origin, 'terminalId', 'entry.origin');
   str(origin, 'deviceTime', 'entry.origin');
   str(origin, 'sig', 'entry.origin', true);
+  if (origin.terminalName !== undefined && (typeof origin.terminalName !== 'string' || origin.terminalName.length > 80)) {
+    throw new Bad('HUB_BAD_REQUEST', 'entry.origin.terminalName: metin bekleniyor');
+  }
   if (origin.epoch !== undefined && (typeof origin.epoch !== 'number' || !Number.isInteger(origin.epoch) || origin.epoch < 0)) {
     throw new Bad('HUB_BAD_REQUEST', 'entry.origin.epoch: tamsayı bekleniyor');
   }
@@ -444,9 +492,14 @@ export function hubError(error: HubErrorCode, message: string, app: string): Hub
   return { v: HUB_PROTOCOL_V, app, error, message, ...(error === 'HUB_VERSION' ? { minV: HUB_MIN_V, maxV: HUB_MAX_V } : {}) };
 }
 
-/** Aynı `opId`'nin aynı işlem olduğunu denetlemek için içerik izi. */
+/**
+ * Aynı `opId`'nin aynı işlem olduğunu denetlemek için içerik izi. Zarf alanları
+ * (`localPrinted`, geçici numara) girmez: istemci, ana kasanın bastığı fişin
+ * işaretini kendi kaydına yazdıktan sonra aynı işlemi yeniden gönderebilir.
+ */
 export function entryFingerprint(e: Pick<HubEntry, 'ticketId' | 'kind' | 'cmd' | 'open' | 'membershipId'>): string {
-  return canonicalJson({ t: e.ticketId, k: e.kind, c: e.cmd ?? null, o: e.open ? { ...e.open, tempNumber: undefined } : null, m: e.membershipId });
+  const cmd = e.cmd ? { ...e.cmd, localPrinted: undefined } : null;
+  return canonicalJson({ t: e.ticketId, k: e.kind, c: cmd, o: e.open ? { ...e.open, tempNumber: undefined } : null, m: e.membershipId });
 }
 
 /** Anahtarları sıralı JSON (C# tarafıyla aynı kanonik biçim için de kullanılır). */
