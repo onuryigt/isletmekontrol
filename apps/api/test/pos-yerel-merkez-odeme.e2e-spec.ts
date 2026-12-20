@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { signOp } from '../src/pos/hub.sign';
+import { remainingPaymentKey } from '../src/pos/offline.service';
 import { kitchenApp, kitchenSetup } from './pos6-kit';
 
 jest.setTimeout(180_000);
@@ -321,5 +322,58 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     expect(no.error).toMatchObject({ status: 403, code: 'HUB_TERMINAL_REVOKED' });
     const audits = (await k.db.query(`SELECT meta FROM audit_logs WHERE action = 'pos.hub_relay_rejected' AND meta->>'clientOpId' = $1`, [late.clientOpId])).rows;
     expect(audits[0].meta.pay).toMatchObject({ amount: 7000, tendered: 10000 });
+  });
+  it('imzası geçerli ama personeli kalıcı reddedilen nakit kasa farkına yazılır (UNAUTHORIZED); imza geçersizse yazılmaz', async () => {
+    // Personelin bu cihazda PIN girişi yok: kalıcı ret (HUB_STAFF_NOT_ALLOWED).
+    const kasa4 = await s.kit.pairedTerminal(s.A, s.A.branchId, 'Kasa 4');
+    const k4 = b64((await s.kit.terminal(kasa4.deviceToken).get('/pos/hub').expect(200)).body.hub.opKey);
+    const t = await ticketWith([pide]);
+    const body = pay(t, 12000, 12000, { tendered: 15000, tip: 500 });
+    // Sahte kayıt (gönderilen gövde imzalanandan farklı): ret, kasa farkı yok.
+    const forged = await one(op(k4, kasa4.id, 'COMMAND', t.id, body, { ...body, amount: 90000 }));
+    expect(forged.error).toMatchObject({ status: 403, code: 'HUB_SIG_INVALID' });
+    expect(await diffs(body.clientOpId)).toEqual([]);
+    const r = await one(op(k4, kasa4.id, 'COMMAND', t.id, body));
+    expect(r).toMatchObject({ status: 'ok', held: { applied: 0, amount: 12500, reason: 'UNAUTHORIZED' } });
+    expect(await payments(t.id)).toEqual([]);
+    expect((await diffs(body.clientOpId))[0]).toMatchObject({ amount: 12500, reason: 'UNAUTHORIZED', terminal_id: kasa4.id });
+    // Kesin sonuç: tekrar gelirse aynı fark, yeni kayıt yok.
+    expect((await one(op(k4, kasa4.id, 'COMMAND', t.id, body))).held).toMatchObject({ amount: 12500 });
+    expect(await diffs(body.clientOpId)).toHaveLength(1);
+  });
+
+  it('kasiyer çakışmayı cihazda çözdüyse (güvenilir bağ) ana kasa kopyası fark yazmaz; bağ yoksa fark "olası mükerrer" notuyla', async () => {
+    const sW2 = await s.kit.login(kasa2.deviceToken, s.waiter.membershipId, '1357');
+    const direct = s.kit.terminal(kasa2.deviceToken, sW2);
+    // a) Cihaz kendi kasa farkını yazdı (para geri verildi): ana kasa kopyası yeniden işlenmez.
+    const t = await ticketWith([pide]);
+    const first = await one(k2Pay(t, pay(t, 12000, 12000)));
+    const old = pay(t, 12000, 12000, { tendered: 12000 });
+    await direct.post('/pos/offline/cash-diffs').send({ clientOpId: old.clientOpId, ticketId: t.id, paymentMethodId: cash, amount: 12000, resolution: 'REFUNDED', reason: 'TICKET_CLOSED' }).expect(201);
+    const ra = await one(k2Pay(t, old));
+    expect(['ok', 'duplicate']).toContain(ra.status);
+    expect(await diffs(old.clientOpId)).toEqual([expect.objectContaining({ amount: 12000, resolution: 'REFUNDED' })]);
+    expect(await payments(t.id)).toHaveLength(1);
+    expect(first.ticket.status).toBe('PAID');
+    // b) "Kalanı işle, fazlasını iade et": kalan türetilmiş anahtarla ödendi; ana kasa kopyası işlenmez.
+    const u = await ticketWith([pide, ayran]);
+    await one(k2Pay(u, pay(u, 10000, 15000)));
+    const orig = pay(u, 10000, 15000, { tendered: 10000 });
+    await direct.post('/pos/offline/cash-diffs').send({ clientOpId: orig.clientOpId, ticketId: u.id, paymentMethodId: cash, amount: 5000, resolution: 'REFUNDED', reason: 'OVERPAID' }).expect(201);
+    const cur = (await s.kit.terminal(kasa2.deviceToken, sW2).get(`/pos/tickets/${u.id}`).expect(200)).body;
+    const rest = { ...orig, clientOpId: remainingPaymentKey(orig.clientOpId as string), version: cur.version, amount: 5000, tendered: 5000, expectedRemaining: 5000 };
+    expect((await direct.post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: u.id, body: rest }] }).expect(200)).body.results[0].status).toBe('ok');
+    const rb = await one(k2Pay(u, orig));
+    expect(['ok', 'duplicate']).toContain(rb.status);
+    expect((await payments(u.id)).map((p: { amount: number }) => p.amount)).toEqual([10000, 5000]);
+    expect(await diffs(orig.clientOpId)).toEqual([expect.objectContaining({ amount: 5000, resolution: 'REFUNDED' })]);
+    // c) Bağ yok (cihaz yeni anahtarla yeniden aldı): fark yazılır ama notu karşılaştırma ister.
+    const w = await ticketWith([pide]);
+    const again = pay(w, 12000, 12000);
+    expect((await one(k2Pay(w, again))).status).toBe('ok');
+    const lost = pay(w, 12000, 12000);
+    const rc = await one(k2Pay(w, lost));
+    expect(rc.held).toMatchObject({ amount: 12000 });
+    expect((await diffs(lost.clientOpId))[0].note).toMatch(/Olası mükerrer: aynı adisyonda aynı personelin ödemesiyle karşılaştırın/);
   });
 });

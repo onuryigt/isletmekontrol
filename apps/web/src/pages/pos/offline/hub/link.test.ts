@@ -6,7 +6,7 @@ import { memoryDb } from '../idb';
 import { type PrintKit, saveKit } from '../localPrint';
 import type { TillJob, TillResult } from '../tillPrint';
 import { type NewOutboxEntry, Outbox, type OutboxEntry } from '../outbox';
-import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncTransport } from '../sync';
+import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, PAY_RACE_MAX_ATTEMPTS, SyncEngine, type SyncTransport } from '../sync';
 import { fromHubTicket } from './adapt';
 import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
@@ -798,6 +798,34 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
     expect(relayable(e)).toBe(true);
     expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'SEND', holdCourses: false } }))).toBe(true);
     expect(relayable(entry({ ticketId: 'c1', cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 100, matchLater: true } as never }))).toBe(false);
+  });
+
+  it('§24: aktarılmış ödemenin kalıcı reddi kaydı takılı bırakmaz (yöneticide, kuyruktan çıkar); yarış sınırlı denenir', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    const payCmd = { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 100, expectedRemaining: 100, offline: true } as never;
+    const P1 = '77777777-7777-4777-8777-777777777771';
+    const P2 = '77777777-7777-4777-8777-777777777772';
+    for (const id of [P1, P2]) cloud.tickets.set(id, { id, number: 1, version: 1, status: 'OPEN', lines: [] } as unknown as Ticket);
+    const paid = await hub.engine.enqueue({ ...entry({ ticketId: P1, cmd: payCmd }), origin: { ...ORIGIN }, relayed: true });
+    cloud.st.hubError = { status: 403, code: 'HUB_TERMINAL_REVOKED' };
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    expect(hub.outbox.byOp(paid.opId)).toBeUndefined();
+    // Geçici yarış: sınırlı yeniden deneme, sonra görünür çakışma (yalnız "yeniden dene").
+    const race = await hub.engine.enqueue({ ...entry({ ticketId: P2, cmd: payCmd }), origin: { ...ORIGIN }, relayed: true });
+    cloud.st.hubError = { status: 503, code: 'POS_HUB_PAY_RACE' };
+    await hub.engine.drain();
+    expect(hub.outbox.byOp(race.opId)!).toMatchObject({ state: 'queued', attempts: 1 });
+    // Sınıra gelmiş deneme: bir kez daha yarış → görünür çakışma.
+    await hub.outbox.update(hub.outbox.byOp(race.opId)!.seq, { attempts: PAY_RACE_MAX_ATTEMPTS - 1, nextAt: undefined });
+    await hub.engine.drain();
+    const stuck = hub.outbox.byOp(race.opId)!;
+    expect(stuck.state).toBe('conflict');
+    expect(stuck.conflict?.options).toEqual(['retry']);
+    expect(stuck.lastError?.message ?? stuck.conflict?.message).toMatch(/Deneme sınırı aşıldı/);
   });
 
   it('personel kanıtı yok (HUB_STAFF_NOT_ALLOWED): açık, yeniden denenebilir kayıt; asıl cihazda çözülecek', async () => {

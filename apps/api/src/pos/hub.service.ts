@@ -309,12 +309,24 @@ export class PosHubService {
       const key = o.membershipId.toLowerCase();
       if (!staff.has(key)) staff.set(key, this.staffFor(hub, o.membershipId));
       const who = await staff.get(key)!;
-      if (!who) return opError(403, 'HUB_STAFF_NOT_ALLOWED', 'İşlemi yapan personel etkin değil ya da bu şubede satış yetkisi yok.');
+      // §24: imza geçerli (işlem gerçekten o cihazdan) ama kalıcı ret: alınmış nakit ödemesi kasa farkına
+      // yazılsın diye ret, cihaz ve personel bilgisiyle döner. İmza geçersizse buraya gelinmez.
+      const refuse = (message: string) => {
+        const r = opError(403, 'HUB_STAFF_NOT_ALLOWED', message);
+        if (!relayablePay(op.body)) return r;
+        const ctx = {
+          accountId: hub.accountId, businessId: hub.businessId, branchId: hub.branchId, branchName: hub.branchName, businessName: hub.businessName,
+          timezone: hub.timezone, currency: hub.currency, terminalId: term.id, terminalName: term.name, pairedAt: term.pairedAt,
+          membershipId: o.membershipId, userId: who?.userId ?? '', staffName: who?.staffName ?? o.staffName ?? 'bilinmiyor', access: who?.access,
+        } as unknown as StaffCtx;
+        return { ...r, hold: { ctx, reason: 'UNAUTHORIZED' as const } };
+      };
+      if (!who) return refuse('İşlemi yapan personel etkin değil ya da bu şubede satış yetkisi yok.');
       // Personel kanıtı: bu cihazda, işlemden önceki 7 gün içinde, oturum geçerlilik eşiğinden
       // ve eşlemeden sonra çevrimiçi PIN ile giriş.
       const login = await tx.posStaffLogin.findUnique({ where: { terminalId_membershipId: { terminalId: term.id, membershipId: who.membershipId } }, select: { lastAt: true, recent: true } });
       if (!login || !staffProven([...login.recent, login.lastAt], opAt, [term.staffSessionsValidAfter, term.pairedAt], CLIENT_CLOCK_SKEW_MS)) {
-        return opError(403, 'HUB_STAFF_NOT_ALLOWED', 'İşlemi yapan personelin bu cihazda işlemden önce PIN ile giriş kaydı yok.');
+        return refuse('İşlemi yapan personelin bu cihazda işlemden önce PIN ile giriş kaydı yok.');
       }
 
       const old = hit.epoch !== keys.epoch;

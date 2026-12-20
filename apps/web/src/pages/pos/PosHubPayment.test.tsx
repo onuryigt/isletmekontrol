@@ -51,23 +51,34 @@ describe('§24 ikinci kasadan kesintide nakit (ekran)', () => {
     await waitFor(() => expect(hub!.sent).toHaveLength(1));
   });
 
-  for (const [code, text, shown] of [
-    ['PAY_BUSY', 'Şu an başka kasada ödeme alınıyor. Bitince yeniden deneyin.', /başka kasada ödeme alınıyor.*Para almayın/],
-    ['PAY_STALE', 'Hesap değişmiş: kalan 2500.', /Hesap ana kasada değişmiş/],
-  ] as const) {
-    it(`${code}: para alınmaz, kasiyer uyarıyı görür, kuyruğa ödeme yazılmaz`, async () => {
-      hub = stubHub(rejected(code, text));
-      const srv = offlineServer({ replay: true });
-      const dialog = await cashDialog(srv);
-      await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
-      expect(await screen.findByText(shown)).toBeInTheDocument();
-      expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).not.toBeInTheDocument();
-      expect(hub.sent).toEqual([]);
-      srv.net.down = false;
-      await new Promise((r) => setTimeout(r, 100));
-      expect(srv.applied.filter((c) => c.type === 'PAY')).toEqual([]);
-    });
-  }
+  it('PAY_BUSY bilgi, engel değil: "başka kasada (ad) ödeme alınıyor olabilir" + "Yine de al" ile ödeme alınır', async () => {
+    hub = stubHub(rejected('PAY_BUSY', 'Başka kasada (Kasa 3) ödeme alınıyor olabilir. Önce oraya sorun.'));
+    const srv = offlineServer({ replay: true });
+    const dialog = await cashDialog(srv);
+    await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
+    expect(await within(dialog).findByText(/Başka kasada \(Kasa 3\) ödeme alınıyor olabilir\. Önce oraya sorun\./)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).not.toBeInTheDocument();
+    expect(hub.sent).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yine de al' }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺25,00');
+    // Uyarı yeniden sorulmadı; kesin kayıt ana kasaya gitti.
+    expect(hub.checks).toHaveLength(1);
+    await waitFor(() => expect(hub!.sent).toHaveLength(1));
+  });
+
+  it('PAY_STALE (kalan değişti): para alınmaz, kasiyer uyarıyı görür, kuyruğa ödeme yazılmaz', async () => {
+    hub = stubHub(rejected('PAY_STALE', 'Hesap değişmiş: kalan 2500.'));
+    const srv = offlineServer({ replay: true });
+    const dialog = await cashDialog(srv);
+    await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
+    expect(await screen.findByText(/Hesap ana kasada değişmiş/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Yine de al' })).not.toBeInTheDocument();
+    expect(hub.sent).toEqual([]);
+    srv.net.down = false;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(srv.applied.filter((c) => c.type === 'PAY')).toEqual([]);
+  });
 
   it('ana kasaya ulaşılamadı: ödeme bu cihazda kuyrukta, kasiyere bilgi; bağlantı gelince buluta tek ödeme', async () => {
     hub = stubHub(() => ({ kind: 'unreachable' }));

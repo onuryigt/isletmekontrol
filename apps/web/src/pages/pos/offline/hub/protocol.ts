@@ -25,6 +25,8 @@ export const HUB_LIMITS = {
   payMarkWaitMs: 60_000,
   /** §24: ödeme öncesi ayırma; kesin kayıt gelmezse bu süre sonunda kendiliğinden düşer. */
   payReserveMs: 75_000,
+  /** §24: aynı cihazın aynı adisyondaki art arda ayırmalarının toplam tavanı. */
+  payReserveMaxMs: 180_000,
   /** Yeniden deneme aralıkları: 1, 2, 4, 8, 15, 15 … sn. */
   retryMs: [1_000, 2_000, 4_000, 8_000, 15_000],
   greenMs: 25_000,

@@ -889,7 +889,9 @@ export class OfflineRuntime {
       case 'hubpay': {
         // §24: ana kasa (ve kayıt) için kısa bilgi: hesap değişmişti ya da fazla tahsilat kasa farkına yazıldı.
         const who = `${e.entry.origin?.terminalName ?? 'İkinci kasa'} · ${e.entry.staffName}`;
-        const text = e.hubRejected
+        const text = e.manager
+          ? `Yöneticide: ${who} — ${this.describe(e.entry)} bulutta işlenemedi (${e.manager.message}). Kayıt kuyruktan çıktı, bu günlükte duruyor; para izi panelde (kasa farkı / denetim kaydı). Yönetici çözecek.`
+          : e.hubRejected
           ? `Ana kasa ödemeyi almadı (${e.hubRejected.message}). ${this.describe(e.entry)} bu cihazda kayıtlı; internet gelince buluta gider. Parayı yeniden tahsil etmeyin.`
           : e.held
           ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). İade/kontrol gerekli.`
@@ -897,7 +899,7 @@ export class OfflineRuntime {
             ? `${who}: hesap değişmişti, ödeme ${fmtMoney(e.rebased.amount)} ile işlendi (güncel kalan ${fmtMoney(e.rebased.remaining)}${e.rebased.change ? `, para üstü ${fmtMoney(e.rebased.change)}` : ''}).`
             : '';
         if (text) {
-          const warn = !!(e.held || e.hubRejected);
+          const warn = !!(e.held || e.hubRejected || e.manager);
           void this.log.add(warn ? 'conflict' : 'resolved', text);
           this.ui({ type: 'toast', severity: warn ? 'warning' : 'info', text });
         }

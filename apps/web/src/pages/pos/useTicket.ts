@@ -51,7 +51,7 @@ export interface UseTicket {
    * sorulur: uygulandıysa o hal döner, sorulamıyorsa nakit kuyruğa (aynı
    * anahtarla) yazılır, diğer yöntemde "sonuç bilinmiyor" hatası verilir.
    */
-  runPay(cmd: PayCommand, opts: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay(cmd: PayCommand, opts: { queue: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
   /**
    * Kesikte mutfağa gönder: fiş kasadan basılır, gönderim kuyruğa yazılır ve
    * bağlantı gelince sunucu aynı fişi yeniden bastırmaz. Basılamayan yazıcı varsa `warning` döner.
@@ -273,7 +273,7 @@ export function useTicket(
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */
   const queuePay = useCallback(
-    async (cmd: PayCommand, opId: string, label?: string): Promise<{ ticket: Ticket; queued: boolean }> => {
+    async (cmd: PayCommand, opId: string, label?: string, force = false): Promise<{ ticket: Ticket; queued: boolean }> => {
       if (!rt.policy.enabled) throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: ödeme bağlantı gelince alınır.', 'POS_OFFLINE_DISABLED');
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
@@ -291,7 +291,8 @@ export function useTicket(
       // kısa süreli ayırma istenir (ödeme oluşmaz). Para alınınca kesin kayıt fiş işaretiyle gider.
       let viaHub = false;
       if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
-        const r = await rt.hub.payCheck(draft);
+        // "Yine de al": kasiyer başka kasaya sordu; ayırma uyarısı atlanır (kesin kayıt yine ana kasaya gider).
+        const r = force ? ({ kind: 'accepted' } as const) : await rt.hub.payCheck(draft);
         if (r.kind === 'rejected') {
           const h = r.response.ticket;
           const own = new Set(rt.outbox.entries().map((e) => e.opId));
@@ -299,7 +300,7 @@ export function useTicket(
           const rest = seen ? amountsOf(seen).remaining : null;
           const busy = r.response.code === 'PAY_BUSY';
           const text = busy
-            ? `${r.response.message ?? 'Şu an başka kasada ödeme alınıyor.'} Para almayın.`
+            ? (r.response.message ?? 'Başka kasada ödeme alınıyor olabilir. Önce oraya sorun.')
             : r.response.code === 'TICKET_CLOSED' || rest === 0
               ? 'Bu adisyon ana kasada kapanmış ya da hesabı ödenmiş. Para almayın.'
               : `Hesap ana kasada değişmiş${rest !== null ? `: kalan ${fmtMoney(rest)}` : ''}. Para almadan tutarı yeniden girin.`;
@@ -368,7 +369,7 @@ export function useTicket(
   }, [rt, optimisticNow]);
 
   const runPay = useCallback(
-    async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
+    async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
       const ticketId = idRef.current;
       const staff = rt.staff;
       if (!ticketId || !staff) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
@@ -381,7 +382,7 @@ export function useTicket(
         throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
       }
       const opId = newOpId();
-      if (o.queue) return queuePay(cmd, opId, o.label);
+      if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
       try {
         const ticket = await runDirect(cmd, opId);
         // A replay or another terminal's settlement can add several payments

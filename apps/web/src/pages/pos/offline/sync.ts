@@ -106,6 +106,9 @@ export function relayedConflict<T extends Pick<ConflictInfo, 'options' | 'messag
   return { ...c, options: options.length ? options : ['discard'], message: `${c.message} ${AT_ORIGIN_TEXT}`, atOrigin: true };
 }
 
+/** §24: `POS_HUB_PAY_RACE` en çok bu kadar kendiliğinden yeniden denenir. */
+export const PAY_RACE_MAX_ATTEMPTS = 5;
+
 export const RELAYED_PAY_TEXT = 'Para alınmış ödeme: silinemez; asıl cihazda ya da yönetici çözecek.';
 
 /** §24: aktarılmış ödemenin çakışması: "at/sil" yok, yalnız yeniden dene. */
@@ -187,7 +190,7 @@ export type SyncEvent =
   /** POS-10b: kuyruktaki ödeme kasa farkına yazıldı (adisyona işlenmedi). */
   | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
   /** §24: ana kasadan gelen nakit güncel kalanla işlendi ya da (kısmen) kasa farkına yazıldı. */
-  | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']>; hubRejected?: OpError }
+  | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']>; hubRejected?: OpError; manager?: OpError }
   /** Yanıtı kaybolmuş olabilecek işlem sunucuya soruldu. */
   | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
@@ -1043,7 +1046,17 @@ export class SyncEngine {
     if (e.relayed) conflict = relayedConflict(conflict);
     // §24: ana kasaya gelmiş nakit ödeme hiçbir hatada atılamaz/silinemez (para alınmıştır):
     // yalnız yeniden deneme; çözüm asıl cihazda ya da yöneticide.
-    if (e.relayed && e.cmd?.type === 'PAY') conflict = relayedPayConflict(conflict);
+    if (e.relayed && e.cmd?.type === 'PAY') {
+      // Kalıcı ret: bulut tutarı (imza geçerliyse) kasa farkına yazmıştır ya da ret denetim kaydındadır.
+      // Kayıt ana kasada sonsuza dek takılmaz: kuyruktan "yöneticide" olarak düşer, sonuç günlüğünde kalır;
+      // adisyonun sonraki işlemleri beklemez. Deneme sınırı aşan yarış görünür çakışma olarak kalır.
+      if (err.code !== 'POS_HUB_PAY_RACE') {
+        await this.d.outbox.remove(e.seq);
+        this.d.onEvent({ type: 'hubpay', entry: e, manager: err });
+        return;
+      }
+      conflict = relayedPayConflict(conflict);
+    }
     const next = await this.d.outbox.update(e.seq, { state: 'conflict', conflict, lastError: { status: err.status, code: err.code, message: err.message } });
     this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });
   }
@@ -1053,6 +1066,10 @@ export class SyncEngine {
     const asError = () => (raw instanceof ApiError ? raw : new ApiError(err.status, err.message, err.code, err.details));
     switch (d.action) {
       case 'retry':
+        // §24: aynı ödemenin iki yoldan yarışı sınırlı denenir; aşılırsa görünür hata (sonsuz döngü yok).
+        if (err.code === 'POS_HUB_PAY_RACE' && e.attempts + 1 >= PAY_RACE_MAX_ATTEMPTS) {
+          return this.toConflict(e, { ...err, message: `${err.message} Deneme sınırı aşıldı.` }, { kind: 'rejected', options: ['retry'] });
+        }
         return this.retryLater(e, err);
       case 'auth':
         return this.markAuth(e.membershipId, e.staffName, asError());

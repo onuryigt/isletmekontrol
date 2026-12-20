@@ -350,7 +350,7 @@ export class HubServer {
   /** Bu açılışta kabul edilen ve henüz kapanmamış masa açılışları (masa → adisyon). */
   private opened = new Map<string, string>();
   /** §24: adisyon → ödeme ayırması (kasa, bitiş). */
-  private payReservations = new Map<string, { terminalId: string; until: number }>();
+  private payReservations = new Map<string, { terminalId: string; name: string; since: number; until: number }>();
   private chain: Promise<unknown> = Promise.resolve();
   private lastPrune = 0;
 
@@ -537,7 +537,8 @@ export class HubServer {
       if (e.cmd?.type === 'PAY') {
         const cmd = e.cmd as unknown as Record<string, unknown>;
         if (cmd.reserve === true) return { status: 200, body: this.reservePay(e, cmd, now) };
-        this.payReservations.delete(e.ticketId);
+        // Yalnız kendi ayırması bırakılır; başkasınınki süresine kadar (uyarı olarak) kalır.
+        if (this.payReservations.get(e.ticketId)?.terminalId === e.origin.terminalId) this.payReservations.delete(e.ticketId);
       }
     }
 
@@ -605,18 +606,23 @@ export class HubServer {
   /** §24 ödeme ayırması (yalnız bellek; günlüğe ve kuyruğa yazılmaz). */
   private reservePay(e: HubEntry, cmd: Record<string, unknown>, now: number): CommandResponse {
     const who = e.origin.terminalId;
+    const max = HUB_LIMITS.payReserveMaxMs;
+    for (const [id, r] of this.payReservations) if (r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
     const held = this.payReservations.get(e.ticketId);
+    // Uyarı, engel değil: kasiyer "Yine de al" ile ödemeyi alabilir (çift tahsilat bulutta kasa farkı olur).
+    // Adisyonu yalnız açık tutmak (kiralama) ödeme ayırması sayılmaz.
     if (held && held.until > now && held.terminalId !== who) {
-      return this.reject(e, 'PAY_BUSY', 'Şu an başka kasada ödeme alınıyor. Bitince yeniden deneyin.', { ticket: this.view(e.ticketId, now) });
-    }
-    const lease = this.leases.holder(e.ticketId, now);
-    if (lease && lease.terminalId !== who) {
-      return this.reject(e, 'PAY_BUSY', `Adisyon şu an ${lease.staffName || 'başka kasada'} açık. Bitince yeniden deneyin.`, { ticket: this.view(e.ticketId, now) });
+      return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
     }
     const stale = payStale(cmd, this.d.ticket(e.ticketId));
     if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
-    for (const [id, r] of this.payReservations) if (r.until <= now) this.payReservations.delete(id);
-    this.payReservations.set(e.ticketId, { terminalId: who, until: now + HUB_LIMITS.payReserveMs });
+    // Aynı cihaz art arda yeniden ayırırsa süre uzar ama ilk ayırmadan en çok `payReserveMaxMs`;
+    // sonra ayırma tutulmaz (adisyon süresiz kilitlenmez), bir süre sonra yeniden başlayabilir.
+    const mine = held?.terminalId === who ? held : null;
+    const since = mine ? mine.since : now;
+    const until = Math.min(now + HUB_LIMITS.payReserveMs, since + max);
+    const name = e.origin.terminalName?.trim() || e.staffName || 'başka kasa';
+    if (!held || mine || held.until <= now) this.payReservations.set(e.ticketId, { terminalId: who, name, since, until: Math.max(until, mine?.until ?? 0) });
     return this.reply(e, 'accepted', { ticket: this.view(e.ticketId, now) });
   }
 

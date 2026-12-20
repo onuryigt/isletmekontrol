@@ -30,7 +30,7 @@ import { PosTicketsService, type TicketView } from './tickets.service';
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
 
 /** İşlemin kimin adına uygulanacağı; hata dönerse işlem uygulanmaz (o adisyonun sonrakiler `skipped`). */
-export type OriginResolver = (op: ReplayOpDto, index: number) => Promise<{ ctx: StaffCtx } | { error: ReplayError }>;
+export type OriginResolver = (op: ReplayOpDto, index: number) => Promise<{ ctx: StaffCtx } | { error: ReplayError; hold?: { ctx: StaffCtx; reason: HeldReason } }>;
 
 export interface ReplayError {
   status: number;
@@ -76,7 +76,16 @@ export interface HeldPay {
 }
 
 /** Kasa farkı nedenleri (`pos_cash_diffs.reason`); son ikisi yalnız ana kasa aktarımında. */
-export type HeldReason = 'TICKET_CLOSED' | 'OVERPAID' | 'UNAUTHORIZED' | 'DAY_CLOSED' | 'DRAWER_REQUIRED';
+export type HeldReason = 'TICKET_CLOSED' | 'OVERPAID' | 'UNAUTHORIZED' | 'DAY_CLOSED' | 'DRAWER_REQUIRED' | 'REJECTED';
+
+/**
+ * §24: ana kasadan gelen ödemenin kalıcı (yeniden denemeyle düzelmeyen) hatası. Geçici olanlar
+ * (oturum, bulunamadı, zaman aşımı, sıra, bekleyen kart, sürüm, sunucu hatası) yeniden denenir.
+ */
+function permanentPayError(err: ReplayError): boolean {
+  if (err.status < 400 || err.status >= 500 || [401, 404, 408, 429].includes(err.status)) return false;
+  return !['PAYMENT_PENDING', 'TICKET_VERSION', 'POS_TICKET_LOCKED'].includes(err.code ?? '');
+}
 
 /** Aktarılan ödemenin kasa farkı notu (yönetici ekranında ve gün sonu raporunda görünür). */
 export const HELD_NOTE: Record<HeldReason, string> = {
@@ -85,10 +94,18 @@ export const HELD_NOTE: Record<HeldReason, string> = {
   UNAUTHORIZED: 'Ana kasa üzerinden alınan nakit: personelin ya da cihazın ödeme alma yetkisi yok, yetki kontrolü gerekli.',
   DAY_CLOSED: 'Ana kasa üzerinden alınan nakit: iş günü kapanmış, iade/kontrol gerekli.',
   DRAWER_REQUIRED: 'Ana kasa üzerinden alınan nakit: kasa oturumu kapalıyken geldi, kasaya işlenmeli/kontrol gerekli.',
+  REJECTED: 'Ana kasa üzerinden alınan nakit: sunucu ödemeyi kabul etmedi, iade/kontrol gerekli.',
 };
 
 /** Aynı ödemenin iki yoldan eşzamanlı yazımı çözülemedi: tek kayıt hatası (paket durmaz). */
 class PayRace extends Error {}
+
+/** İstemcinin `remainingPaymentId` kuralı (POS-10b kısmi iade sonrası kalan ödemenin anahtarı). */
+export function remainingPaymentKey(opId: string): string | null {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(opId)) return null;
+  const seq = (parseInt(opId.slice(-12), 16) + 1) % 2 ** 48;
+  return opId.slice(0, 14) + '8' + opId.slice(15, -12) + seq.toString(16).padStart(12, '0');
+}
 
 const isPayOp = (op: ReplayOpDto) => op.kind === 'COMMAND' && (op.body as TicketCommandDto).type === 'PAY';
 
@@ -152,6 +169,14 @@ export class PosOfflineService {
       try {
         const who = await resolve(op, index);
         if ('error' in who) {
+          // §24: imzası geçerli ödemenin kalıcı reddi: alınan nakit kasa farkına (para izi kalır), kesin sonuç.
+          if (who.hold && isPayOp(op)) {
+            const held = (await this.heldBefore(who.hold.ctx, op)) ?? (await this.holdRefused(who.hold.ctx, op, who.hold.reason, who.error.code ?? 'REFUSED'));
+            if (held) {
+              results.push(held);
+              continue;
+            }
+          }
           if (ticketId) failed.add(ticketId);
           results.push({ opId, status: 'error', error: who.error });
           continue;
@@ -159,7 +184,7 @@ export class PosOfflineService {
         const ctx = who.ctx;
         // §24: ana kasanın kasa farkına aldığı ödeme bir daha işlenmez (öteki yoldan, ör. cihazın kendi kuyruğundan gelse de).
         if (isPayOp(op)) {
-          const held = await this.heldBefore(ctx, op);
+          const held = (await this.heldBefore(ctx, op)) ?? (relayTerminalId ? await this.resolvedOnDevice(ctx, op) : null);
           if (held) {
             results.push(held);
             continue;
@@ -349,6 +374,7 @@ export class PosOfflineService {
     else if (err.code === 'POS_PAYMENT_NOT_ALLOWED' || err.code === 'TERMINAL_ROLE') reason = 'UNAUTHORIZED';
     else if (err.code === 'DAY_CLOSED') reason = 'DAY_CLOSED';
     else if (err.code === 'DRAWER_REQUIRED') reason = 'DRAWER_REQUIRED';
+    else if (permanentPayError(err) && (await this.isCash(ctx, body.paymentMethodId))) reason = 'REJECTED';
     else return null;
     // Hiçbir şey adisyona işlenmedi: bahşiş dahil kasada kalan nakdin tamamı farka yazılır.
     return this.writeHeld(ctx, op, amount + tip, 0, 0, reason, err.code, money);
@@ -374,6 +400,16 @@ export class PosOfflineService {
       this.db.run({ accountId: ctx.accountId }, async (tx) => {
         const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true, number: true } });
         if (!t || t.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon bulunamadı.' });
+        // Güvenilir bağ yoksa fark yazılır; aynı adisyonda aynı personelin başka ödemesi varsa not uyarır.
+        let dup = '';
+        if (reason === 'OVERPAID' || reason === 'TICKET_CLOSED') {
+          const others = await tx.posTicketPayment.findMany({
+            where: { ticketId, status: 'SUCCESS', takenByMembershipId: ctx.membershipId, NOT: { clientOpId: body.clientOpId } },
+            select: { id: true, amount: true },
+            take: 5,
+          });
+          if (others.length) dup = ` Olası mükerrer: aynı adisyonda aynı personelin ödemesiyle karşılaştırın (${others.map((p) => `${p.amount} kuruş, ödeme ${p.id.slice(0, 8)}`).join('; ')}).`;
+        }
         const diff = await tx.posCashDiff.create({
           data: {
             accountId: ctx.accountId,
@@ -387,13 +423,13 @@ export class PosOfflineService {
             amount,
             resolution: 'KEPT',
             reason,
-            note: `${HELD_NOTE[reason]} Alınan ${money.tendered}, adisyona ${applied}, bahşiş ${tipApplied}, para üstü ${money.change}, fark ${amount} (kuruş). Personel: ${ctx.staffName ?? 'bilinmiyor'}.`,
+            note: `${HELD_NOTE[reason]} Alınan ${money.tendered}, adisyona ${applied}, bahşiş ${tipApplied}, para üstü ${money.change}, fark ${amount} (kuruş). Personel: ${ctx.staffName ?? 'bilinmiyor'}.${dup}`,
             membershipId: ctx.membershipId,
             staffName: ctx.staffName,
             clientAt: clientTime(body.clientAt),
           },
         });
-        await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
+        await audit(tx, { accountId: ctx.accountId, userId: ctx.userId || null }, {
           action: 'pos.hub_pay_held',
           entityType: 'PosCashDiff',
           entityId: diff.id,
@@ -412,6 +448,50 @@ export class PosOfflineService {
       throw new PayRace();
     }
     return { opId: body.clientOpId, status: 'ok', ticket: saved.ticket, held: { applied, amount, reason, cashDiffId: saved.diff.id, tendered: money.tendered, tip: tipApplied, change: money.change } };
+  }
+
+  /**
+   * §24: kasiyer bu ödemenin çakışmasını cihazda zaten çözdü mü (güvenilir bağ): aynı anahtarla
+   * cihazın yazdığı kasa farkı (ana kasa farkı değil) ya da POS-10b "kalanı işle, fazlasını iade et"
+   * ile doğan türetilmiş anahtarlı ödeme. Öyleyse ana kasanın kopyası yeniden işlenmez, fark yazılmaz.
+   */
+  private async resolvedOnDevice(ctx: StaffCtx, op: ReplayOpDto): Promise<ReplayResult | null> {
+    const body = op.body as TicketCommandDto;
+    if (!op.ticketId) return null;
+    const key = body.clientOpId;
+    const linked = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: key } }, select: { id: true } });
+      if (diff) {
+        const byHub = await tx.auditLog.findFirst({ where: { accountId: ctx.accountId, action: 'pos.hub_pay_held', entityId: diff.id }, select: { id: true } });
+        if (!byHub) return true;
+      }
+      const next = remainingPaymentKey(key);
+      return !!next && !!(await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: next } }, select: { id: true } }));
+    });
+    if (!linked) return null;
+    return (await this.recordedPay(ctx, op, false)) ?? { opId: key, status: 'duplicate', ticket: await this.db.run({ accountId: ctx.accountId }, (tx) => this.tickets.viewIn(tx, ctx, op.ticketId!)) };
+  }
+
+  /** Kalıcı retteki ödemenin tamamı (bahşiş dahil) kasa farkına; adisyon yoksa null (ret olarak kalır). */
+  private async holdRefused(ctx: StaffCtx, op: ReplayOpDto, reason: HeldReason, cause: string): Promise<ReplayResult | null> {
+    const body = op.body as TicketCommandDto;
+    if (!op.ticketId || typeof body.amount !== 'number' || body.amount <= 0) return null;
+    if (!(await this.isCash(ctx, body.paymentMethodId))) return null;
+    const tip = body.tip ?? 0;
+    const tendered = typeof body.tendered === 'number' ? body.tendered : body.amount + tip;
+    try {
+      return await this.writeHeld(ctx, op, body.amount + tip, 0, 0, reason, cause, { tendered, change: Math.max(0, tendered - body.amount - tip) });
+    } catch (e) {
+      if (e instanceof NotFoundException) return null;
+      throw e;
+    }
+  }
+
+  /** Yöntem bu işletmenin nakit yöntemi mi (kasa farkı yalnız nakit için). */
+  private async isCash(ctx: StaffCtx, methodId: string | undefined): Promise<boolean> {
+    if (!methodId) return false;
+    const m = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posPaymentMethod.findUnique({ where: { id: methodId }, select: { kind: true, businessId: true } }));
+    return m?.kind === 'CASH' && m.businessId === ctx.businessId;
   }
 
   /** Terminalin son eşitleme anı (sunucu saati). */
