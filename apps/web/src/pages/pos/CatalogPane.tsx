@@ -7,7 +7,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import TuneIcon from '@mui/icons-material/Tune';
 import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
 import { Alert, Box, Button, ButtonBase, IconButton, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
-import { type KeyboardEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, memo, type RefObject, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
@@ -237,6 +237,242 @@ export function CategoryRail({
   );
 }
 
+/**
+ * Ürün ızgarası. Ayrı ve `memo`lu: arama kutusuna yazılırken ya da satış
+ * ekranının ilgisiz durumları değişirken (geri sayım, seçim) kutucuklar
+ * yeniden çizilmez; yalnız gösterilen ürünler, adisyondaki adetler ya da
+ * görünüm ayarları değişince çizilir.
+ */
+const ProductGrid = memo(function ProductGrid({
+  loading,
+  hasItems,
+  items,
+  error,
+  query,
+  colors,
+  category,
+  categoryNames,
+  inTicket,
+  onAdd,
+  readOnly,
+  emptyText,
+  onDetail,
+  showImages,
+}: {
+  loading: boolean;
+  /** Katalogda hiç ürün var mı (boş katalog uyarısı için). */
+  hasItems: boolean;
+  items: SaleItem[];
+  error: unknown;
+  query: string;
+  colors: ReadonlyMap<string, string>;
+  category?: string;
+  categoryNames: ReadonlyMap<string, string>;
+  inTicket: ReadonlyMap<string, number>;
+  onAdd(item: SaleItem): void;
+  readOnly?: boolean;
+  emptyText: string;
+  onDetail?(item: SaleItem): void;
+  showImages: boolean;
+}) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const fallback = ds.line2;
+  // D1-8: uzun basma (550 ms) ayrıntı penceresini açar; ardından gelen tıklama eklemez.
+  const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
+  const cancelPress = () => clearTimeout(press.current.timer);
+
+  if (loading) {
+    return (
+      <Box role="status" aria-label="Ürünler yükleniyor" sx={gridSx}>
+        {Array.from({ length: 12 }, (_, i) => (
+          <Skeleton key={i} variant="rounded" height={104} sx={{ borderRadius: '12px' }} />
+        ))}
+      </Box>
+    );
+  }
+  if (!hasItems) {
+    return (
+      <Box sx={{ display: 'grid', placeItems: 'center', textAlign: 'center', py: 8, px: 2 }}>
+        {error ? (
+          <Alert severity="warning">{errorText(error)}</Alert>
+        ) : (
+          <Box>
+            <Typography variant="h6" component="p" fontWeight={700}>
+              Satışta ürün yok
+            </Typography>
+            <Typography color="text.secondary">
+              Panelden ürün ekleyin: <b>Panel › Satış ekranı › Katalog</b>. Eklenen ürünler bir dakika içinde burada görünür.
+            </Typography>
+          </Box>
+        )}
+      </Box>
+    );
+  }
+  if (!items.length) {
+    return (
+      <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>
+        {query ? `"${query}" ile eşleşen ürün yok.` : emptyText}
+      </Typography>
+    );
+  }
+  return (
+    <Box component="ul" aria-label="Ürünler" sx={{ ...gridSx, listStyle: 'none', m: 0, p: 0 }}>
+      {items.map((item) => {
+        const color = item.categoryId ? (colors.get(item.categoryId) ?? fallback) : fallback;
+        const count = inTicket.get(item.id) ?? 0;
+        const cat = item.categoryId && (query || !category || category === ALL) ? categoryNames.get(item.categoryId) : undefined;
+        const isSet = item.kind === 'SET';
+        const hasOptions = !isSet && (item.groupIds?.length ?? 0) > 0;
+        const kg = item.saleUnit === 'KG';
+        const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : '';
+        const soldOut = !!item.soldOut;
+        const remaining = item.remaining;
+        const lowStock = remaining !== undefined && remaining <= 3;
+        const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
+          : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
+        const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
+        const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
+        return (
+          <Box component="li" key={item.id} sx={{ position: 'relative' }}>
+            <ButtonBase
+              onClick={
+                readOnly
+                  ? undefined
+                  : () => {
+                      if (press.current.fired) {
+                        press.current.fired = false;
+                        return;
+                      }
+                      onAdd(item);
+                    }
+              }
+              onPointerDown={
+                detail
+                  ? () => {
+                      cancelPress();
+                      press.current.fired = false;
+                      press.current.timer = setTimeout(() => {
+                        press.current.fired = true;
+                        onDetail!(item);
+                      }, 550);
+                    }
+                  : undefined
+              }
+              onPointerUp={detail ? cancelPress : undefined}
+              onPointerLeave={detail ? cancelPress : undefined}
+              onPointerCancel={detail ? cancelPress : undefined}
+              onContextMenu={
+                detail
+                  ? (e) => {
+                      e.preventDefault();
+                      if (!press.current.fired) {
+                        cancelPress();
+                        press.current.fired = true;
+                        onDetail!(item);
+                      }
+                    }
+                  : undefined
+              }
+              disabled={readOnly || soldOut}
+              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
+              aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
+              sx={{
+                position: 'relative',
+                width: '100%',
+                height: '100%',
+                minHeight: 104,
+                flexDirection: 'column',
+                alignItems: 'stretch',
+                justifyContent: 'space-between',
+                textAlign: 'left',
+                gap: 0,
+                p: 0.625,
+                overflow: 'hidden',
+                '& img, & > div > [aria-hidden=true]': { borderRadius: '13px' },
+                borderRadius: '18px',
+                bgcolor: ds.surface,
+                border: `1px solid ${count > 0 ? ds.button : ds.line}`,
+                transition: 'transform .08s, border-color .15s',
+                '&:hover': { bgcolor: ds.surface2, borderColor: ds.line2 },
+                '&:active': { transform: 'scale(0.97)' },
+                '&.Mui-disabled': { opacity: 0.6 },
+                ...ring,
+              }}
+            >
+              <Box sx={{ width: '100%' }}>
+                {item.imageUrl && showImages ? (
+                  <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
+                ) : demoPosition ? (
+                  <Box aria-hidden sx={{ width: '100%', aspectRatio: '1.45', overflow: 'hidden', display: 'grid', alignItems: 'center',
+                    '&::before': { content: '""', width: '100%', aspectRatio: '1', gridArea: '1/1', backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demoPosition },
+                    gridTemplateRows: 'minmax(0, 1fr)' }} />
+                ) : (
+                  <Box aria-hidden sx={{ height: 3, bgcolor: color }} />
+                )}
+                <Box sx={{ px: 1.25, pt: 1 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
+                    <Typography
+                      sx={{ flex: 1, minWidth: 0, fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 16, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
+                    >
+                      {item.name}
+                    </Typography>
+                    {count > 0 && (
+                      <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+                        {qtyText(count)}
+                      </Box>
+                    )}
+                  </Box>
+                  {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
+                  {(cat || item.code) && (
+                    <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
+                      {[cat, item.code].filter(Boolean).join(' · ')}
+                    </Typography>
+                  )}
+                </Box>
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, px: 1.25, pb: 1, pt: 0.5, pr: detail ? 5.5 : 1.25 }}>
+                <Typography sx={{ ...displayNumberSx, fontSize: 18, lineHeight: 1.25, overflowWrap: 'anywhere', minWidth: 0 }}>
+                  {fmtMoney(item.price)}
+                  {kg && (
+                    <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
+                      /kg
+                    </Box>
+                  )}
+                </Typography>
+                {(soldOut || remaining !== undefined) && (
+                  <Typography aria-hidden variant="caption" fontWeight={700} sx={{ color: soldOut ? ds.crit : lowStock ? ds.warn : ds.ink2 }}>
+                    {soldOut ? 'Tükendi' : `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''} kaldı`}
+                  </Typography>
+                )}
+                {(isSet || hasOptions) && (
+                  <Box
+                    aria-hidden
+                    sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, px: 0.75, height: 22, borderRadius: '6px', fontSize: 11.5, fontWeight: 700, flex: 'none', bgcolor: isSet ? ds.accentSoft : ds.surface2, color: isSet ? ds.accent : ds.ink2 }}
+                  >
+                    {isSet ? <RestaurantMenuIcon sx={{ fontSize: 14 }} /> : <TuneIcon sx={{ fontSize: 14 }} />}
+                    {isSet ? 'Menü' : 'Seçenekli'}
+                  </Box>
+                )}
+              </Box>
+            </ButtonBase>
+            {detail && (
+              <IconButton
+                aria-label={`${item.name}: ayrıntıyla ekle (not, adet)`}
+                aria-haspopup="dialog"
+                onClick={() => onDetail!(item)}
+                sx={{ position: 'absolute', right: 2, bottom: 2, width: 44, height: 44, color: ds.ink3, '&:hover': { color: ds.accent } }}
+              >
+                <EditNoteOutlinedIcon sx={{ fontSize: 22 }} />
+              </IconButton>
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+});
+
 export function CatalogPane({
   camera,
   items,
@@ -293,18 +529,21 @@ export function CatalogPane({
   onDetail?(item: SaleItem): void;
 }) {
   const ds = useDs();
-  const ring = useFocusRing();
-  // D1-8: uzun basma (550 ms) ayrıntı penceresini açar; ardından gelen tıklama eklemez.
-  const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
-  const cancelPress = () => clearTimeout(press.current.timer);
   // D1-12: ekran klavyesi (ayar açıksa); barkod okutma ve F2 klavyeyi açmaz.
   const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: 'Ürün ara' });
   const { t } = useLanguage();
-  const fallback = ds.line2;
   const products = useRef<HTMLDivElement>(null);
+  // Izgara ertelenmiş aramayla çizilir: yazarken kutu hemen güncellenir, ürünler
+  // boşta (yalnız bu bölüm yeniden çizilerek) süzülür. Arama değişmediyse
+  // (stok, adisyon) ürünler ertelenmeden gösterilir.
+  const search = useMemo(() => ({ query, items }), [query, items]);
+  const deferred = useDeferredValue(search);
+  const shown = deferred.query === query ? search : deferred;
+  const shownQuery = shown.query;
+  const shownItems = shown.items;
   useLayoutEffect(() => {
     if (products.current) products.current.scrollTop = 0;
-  }, [category, sub, query]);
+  }, [category, sub, shownQuery]);
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (!(e.target instanceof HTMLInputElement)) return;
@@ -322,197 +561,24 @@ export function CatalogPane({
   const subs = parent ? (nav!.children.get(parent.id) ?? []) : [];
   const emptyText = t('Bu kategoride ürün yok.', 'No products in this category.');
 
-  const body = useMemo(() => {
-    if (loading) {
-      return (
-        <Box role="status" aria-label="Ürünler yükleniyor" sx={gridSx}>
-          {Array.from({ length: 12 }, (_, i) => (
-            <Skeleton key={i} variant="rounded" height={104} sx={{ borderRadius: '12px' }} />
-          ))}
-        </Box>
-      );
-    }
-    if (!allItems.length) {
-      return (
-        <Box sx={{ display: 'grid', placeItems: 'center', textAlign: 'center', py: 8, px: 2 }}>
-          {error ? (
-            <Alert severity="warning">{errorText(error)}</Alert>
-          ) : (
-            <Box>
-              <Typography variant="h6" component="p" fontWeight={700}>
-                Satışta ürün yok
-              </Typography>
-              <Typography color="text.secondary">
-                Panelden ürün ekleyin: <b>Panel › Satış ekranı › Katalog</b>. Eklenen ürünler bir dakika içinde burada görünür.
-              </Typography>
-            </Box>
-          )}
-        </Box>
-      );
-    }
-    if (!items.length) {
-      return (
-        <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>
-          {query ? `"${query}" ile eşleşen ürün yok.` : emptyText}
-        </Typography>
-      );
-    }
-    return (
-      <Box component="ul" aria-label="Ürünler" sx={{ ...gridSx, listStyle: 'none', m: 0, p: 0 }}>
-        {items.map((item) => {
-          const color = item.categoryId ? (colors.get(item.categoryId) ?? fallback) : fallback;
-          const count = inTicket.get(item.id) ?? 0;
-          const cat = item.categoryId && (query || !category || category === ALL) ? categoryNames.get(item.categoryId) : undefined;
-          const isSet = item.kind === 'SET';
-          const hasOptions = !isSet && (item.groupIds?.length ?? 0) > 0;
-          const kg = item.saleUnit === 'KG';
-          const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : '';
-          const soldOut = !!item.soldOut;
-          const remaining = item.remaining;
-          const lowStock = remaining !== undefined && remaining <= 3;
-          const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
-            : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
-          const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
-          const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
-          return (
-            <Box component="li" key={item.id} sx={{ position: 'relative' }}>
-              <ButtonBase
-                onClick={
-                  readOnly
-                    ? undefined
-                    : () => {
-                        if (press.current.fired) {
-                          press.current.fired = false;
-                          return;
-                        }
-                        onAdd(item);
-                      }
-                }
-                onPointerDown={
-                  detail
-                    ? () => {
-                        cancelPress();
-                        press.current.fired = false;
-                        press.current.timer = setTimeout(() => {
-                          press.current.fired = true;
-                          onDetail!(item);
-                        }, 550);
-                      }
-                    : undefined
-                }
-                onPointerUp={detail ? cancelPress : undefined}
-                onPointerLeave={detail ? cancelPress : undefined}
-                onPointerCancel={detail ? cancelPress : undefined}
-                onContextMenu={
-                  detail
-                    ? (e) => {
-                        e.preventDefault();
-                        if (!press.current.fired) {
-                          cancelPress();
-                          press.current.fired = true;
-                          onDetail!(item);
-                        }
-                      }
-                    : undefined
-                }
-                disabled={readOnly || soldOut}
-                aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
-                aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
-                sx={{
-                  position: 'relative',
-                  width: '100%',
-                  height: '100%',
-                  minHeight: 104,
-                  flexDirection: 'column',
-                  alignItems: 'stretch',
-                  justifyContent: 'space-between',
-                  textAlign: 'left',
-                  gap: 0,
-                  p: 0.625,
-                  overflow: 'hidden',
-                  '& img, & > div > [aria-hidden=true]': { borderRadius: '13px' },
-                  borderRadius: '18px',
-                  bgcolor: ds.surface,
-                  border: `1px solid ${count > 0 ? ds.button : ds.line}`,
-                  transition: 'transform .08s, border-color .15s',
-                  '&:hover': { bgcolor: ds.surface2, borderColor: ds.line2 },
-                  '&:active': { transform: 'scale(0.97)' },
-                  '&.Mui-disabled': { opacity: 0.6 },
-                  ...ring,
-                }}
-              >
-                <Box sx={{ width: '100%' }}>
-                  {item.imageUrl && showImages ? (
-                    <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
-                  ) : demoPosition ? (
-                    <Box aria-hidden sx={{ width: '100%', aspectRatio: '1.45', overflow: 'hidden', display: 'grid', alignItems: 'center',
-                      '&::before': { content: '""', width: '100%', aspectRatio: '1', gridArea: '1/1', backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demoPosition },
-                      gridTemplateRows: 'minmax(0, 1fr)' }} />
-                  ) : (
-                    <Box aria-hidden sx={{ height: 3, bgcolor: color }} />
-                  )}
-                  <Box sx={{ px: 1.25, pt: 1 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
-                      <Typography
-                        sx={{ flex: 1, minWidth: 0, fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 16, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
-                      >
-                        {item.name}
-                      </Typography>
-                      {count > 0 && (
-                        <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
-                          {qtyText(count)}
-                        </Box>
-                      )}
-                    </Box>
-                    {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
-                    {(cat || item.code) && (
-                      <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
-                        {[cat, item.code].filter(Boolean).join(' · ')}
-                      </Typography>
-                    )}
-                  </Box>
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, px: 1.25, pb: 1, pt: 0.5, pr: detail ? 5.5 : 1.25 }}>
-                  <Typography sx={{ ...displayNumberSx, fontSize: 18, lineHeight: 1.25, overflowWrap: 'anywhere', minWidth: 0 }}>
-                    {fmtMoney(item.price)}
-                    {kg && (
-                      <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
-                        /kg
-                      </Box>
-                    )}
-                  </Typography>
-                  {(soldOut || remaining !== undefined) && (
-                    <Typography aria-hidden variant="caption" fontWeight={700} sx={{ color: soldOut ? ds.crit : lowStock ? ds.warn : ds.ink2 }}>
-                      {soldOut ? 'Tükendi' : `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''} kaldı`}
-                    </Typography>
-                  )}
-                  {(isSet || hasOptions) && (
-                    <Box
-                      aria-hidden
-                      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, px: 0.75, height: 22, borderRadius: '6px', fontSize: 11.5, fontWeight: 700, flex: 'none', bgcolor: isSet ? ds.accentSoft : ds.surface2, color: isSet ? ds.accent : ds.ink2 }}
-                    >
-                      {isSet ? <RestaurantMenuIcon sx={{ fontSize: 14 }} /> : <TuneIcon sx={{ fontSize: 14 }} />}
-                      {isSet ? 'Menü' : 'Seçenekli'}
-                    </Box>
-                  )}
-                </Box>
-              </ButtonBase>
-              {detail && (
-                <IconButton
-                  aria-label={`${item.name}: ayrıntıyla ekle (not, adet)`}
-                  aria-haspopup="dialog"
-                  onClick={() => onDetail!(item)}
-                  sx={{ position: 'absolute', right: 2, bottom: 2, width: 44, height: 44, color: ds.ink3, '&:hover': { color: ds.accent } }}
-                >
-                  <EditNoteOutlinedIcon sx={{ fontSize: 22 }} />
-                </IconButton>
-              )}
-            </Box>
-          );
-        })}
-      </Box>
-    );
-  }, [loading, allItems.length, items, error, query, colors, category, categoryNames, inTicket, ds, ring, fallback, onAdd, readOnly, emptyText, onDetail, showImages]);
+  const body = (
+    <ProductGrid
+      loading={loading}
+      hasItems={allItems.length > 0}
+      items={shownItems}
+      error={error}
+      query={shownQuery}
+      colors={colors}
+      category={category}
+      categoryNames={categoryNames}
+      inTicket={inTicket}
+      onAdd={onAdd}
+      readOnly={readOnly}
+      emptyText={emptyText}
+      onDetail={onDetail}
+      showImages={showImages}
+    />
+  );
   const showMult = !readOnly && (multiplier != null || !!multiplierDraft);
 
   return (
