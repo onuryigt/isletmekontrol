@@ -17,6 +17,10 @@ import { ActionDto } from './fiscal.dto';
 import { Command, errors, fail, FiscalLine, fiscalDriver, fiscalEnabled, portion, reconcile, sum, Tender, unavailable } from './drivers';
 import { fiscalLines, json, lockTicket, SalesDocuments, Scope, ticket, Ticket } from './documents';
 import { CLOUD_LINK, cloudLinkEnabled, HuginCloud } from './hugin-cloud';
+import { GMP3_LOCAL, gmp3Enabled, Gmp3Local } from './gmp3-local';
+
+/** Emirle çalışan cihaz: sonuç sunucuya sonradan gelir (Cloud Link, yerel GMP3). */
+export const remote = (protocol?: string|null) => protocol === CLOUD_LINK || protocol === GMP3_LOCAL;
 
 export type Actor = Scope & { membershipId:string; terminalId?:string; access:StaffCtx['access'] };
 type SendContext = Scope & { membershipId?:string; terminalId?:string|null };
@@ -47,7 +51,8 @@ export async function saveState(tx:Tx, s:Scope, ticketId:string, data:Prisma.Pos
 export class FiscalService implements OnApplicationBootstrap {
   constructor(private readonly kitchen:PosKitchenService, private readonly docs:SalesDocuments,
     private readonly events:PosEventsService, private readonly bridges:PosBridgeRegistry,
-    private readonly notices:NotificationsService, readonly cloud:HuginCloud = new HuginCloud(events)) {}
+    private readonly notices:NotificationsService, readonly cloud:HuginCloud = new HuginCloud(events),
+    readonly gmp3:Gmp3Local = new Gmp3Local(events,bridges)) {}
 
   // POS-6 kancasının sözleşmesini koru. Hata olursa ikisi de geri alınır.
   onApplicationBootstrap() {
@@ -79,6 +84,8 @@ export class FiscalService implements OnApplicationBootstrap {
   problem(d:PosFiscalDevice, cfg:PosFiscalConfig, terminalId?:string|null):keyof typeof errors|null {
     // Bulut bağlantısında cihaz bize gelir; yoklama kesilirse emir süre aşımıyla görünür olur.
     if (d.protocol === CLOUD_LINK) return !cloudLinkEnabled() ? 'DRIVER' : d.mode === 'OFFLINE' || d.mode === 'PAPER' ? d.mode : null;
+    // Yerel GMP3: emir kasanın köprüsünü bekler; köprü kapalıyken emir süre aşımıyla görünür olur.
+    if (d.protocol === GMP3_LOCAL) return !gmp3Enabled() ? 'DRIVER' : d.mode === 'OFFLINE' || d.mode === 'PAPER' ? d.mode : null;
     if (!fiscalEnabled()) return 'DRIVER';
     if (d.protocol === 'TSM' && !cfg.tsmCode) return 'TSM';
     if (d.connection === 'USB') {
@@ -97,7 +104,7 @@ export class FiscalService implements OnApplicationBootstrap {
       status:error ? 'FAILED':'OK', sentAt:now, respondedAt:now, payload:{deviceId:d.id,protocol:d.protocol},
       errorCode:error,error:error ? errors[error] : null,result:json(result ?? {})} });
     await tx.posFiscalDevice.update({ where:{id:d.id,branchId}, data:{lastActionAt:now,error:error ? errors[error]:null,
-      ...(!error && d.protocol !== CLOUD_LINK ? {lastSeenAt:now,version:'Deneme 1.0'}:{})} });
+      ...(!error && !remote(d.protocol) ? {lastSeenAt:now,version:'Deneme 1.0'}:{})} });
     if (!error && d.protocol === 'TSM') await tx.posFiscalConfig.update({where:{branchId},data:{lastSyncAt:now}});
     onCommit(() => this.events.publish(branchId,{type:'pos_device_command' as PosEventType,requestId:row.id,state:cmd,ticketId}));
   }
@@ -154,7 +161,7 @@ export class FiscalService implements OnApplicationBootstrap {
   private async send(tx:Tx,c:SendContext,t:Ticket,cfg:PosFiscalConfig,state:State,d?:PosFiscalDevice,terminalId?:string|null) {
     if (t.status !== 'OPEN' || !t.lines.length || state && locked(state.state,'SEND')) throw new ConflictException('Adisyon gönderime uygun değil.');
     // Bulut bağlantısında ödeme öncesi kilit yok: emir tahsilat tamamlanınca açılır.
-    if (d?.protocol === CLOUD_LINK) return {state:state?.state ?? 'READY',cloud:true};
+    if (remote(d?.protocol)) return {state:state?.state ?? 'READY',cloud:true};
     if (!d) return unavailable('OFFLINE');
     const error = this.problem(d,cfg,terminalId);
     if (error) return unavailable(error);
@@ -198,6 +205,11 @@ export class FiscalService implements OnApplicationBootstrap {
       if (!pending && t.status === 'PAID') await this.cloud.order(tx,c,t,d,lines);
       return;
     }
+    // Yerel GMP3: aynı emir modeli, emri kasanın köprüsü çeker.
+    if (d.protocol === GMP3_LOCAL) {
+      if (!pending && t.status === 'PAID') await this.gmp3.order(tx,c,t,d,lines);
+      return;
+    }
     if (pending || single && t.status !== 'PAID') return;
     const prior = await tx.posFiscalDocument.findMany({where:{branchId,ticketId:id,kind:'RECEIPT',status:'OK'}});
     const used = prior.map(p => p.payload as unknown as {lines:FiscalLine[];payments:Tender[]});
@@ -236,9 +248,10 @@ export class FiscalService implements OnApplicationBootstrap {
     if (['OPTIONS','EXCEPTION','SEND'].includes(cmd) && t.lockMembershipId && t.lockMembershipId !== c.membershipId &&
         t.lockExpiresAt && t.lockExpiresAt > new Date() && !allowed(c,'POS_MANAGE')) fail(409,'TICKET_LOCKED','Adisyon başka bir kasada düzenleniyor.');
     if (state?.state === 'BUSY' && cmd !== 'CHECK') fail(423,'TICKET_FISCAL_LOCKED','Cihaz işlem yapıyor.');
-    if (d?.protocol === CLOUD_LINK) {
+    if (remote(d?.protocol)) {
       if (cmd === 'CHECK') return this.cloud.check(tx,c,id);
-      if (cmd === 'CANCEL' || cmd === 'VOID') throw new ConflictException('Bulut bağlantılı yazar kasada fiş iptali cihazdan yapılır.');
+      if (cmd === 'CANCEL' || cmd === 'VOID') throw new ConflictException(d?.protocol === CLOUD_LINK
+        ? 'Bulut bağlantılı yazar kasada fiş iptali cihazdan yapılır.' : 'Kasaya bağlı yazar kasada kesilmiş fişin iptali cihazdan yapılır.');
     }
     if (cmd === 'OPTIONS' || cmd === 'EXCEPTION') {
       if (t.status !== 'OPEN') throw new ConflictException('Adisyon kapandı.');

@@ -91,6 +91,11 @@ import { HuginCloud } from './edocument/hugin-cloud';
 import { HuginCloudController } from './edocument/hugin-cloud.controller';
 (POS_CONTROLLERS as unknown[]).push(HuginCloudController);
 (POS_PROVIDERS as unknown[]).push(HuginCloud);
+// Yerel GMP3 yazar kasa (Hugin, Ingenico): emir kasanın köprüsünden cihaza gider (docs/pos-yazarkasa.md §6).
+import { Gmp3Local } from './edocument/gmp3-local';
+import { Gmp3LocalController } from './edocument/gmp3-local.controller';
+(POS_CONTROLLERS as unknown[]).push(Gmp3LocalController);
+(POS_PROVIDERS as unknown[]).push(Gmp3Local);
 
 // POS-8 kasa vardiyası, X ve gün sonu
 import { APP_INTERCEPTOR } from '@nestjs/core';

@@ -96,5 +96,7 @@ export class MemoryOutgoing implements OutgoingEDocument {
 
 export function health(d: Pick<PosFiscalDevice, 'lastSeenAt' | 'error'> & { protocol?: string }, now = Date.now()) {
   // Bulut bağlantılı cihaz bizi yoklar; yoklama aralığı doğrulanmadı, iki dakika pay bırakılır.
-  return !d.error && !!d.lastSeenAt && now - d.lastSeenAt.getTime() < (d.protocol === 'CLOUD_LINK' ? 120_000 : 6000);
+  // Yerel GMP3 cihazının durumunu kasa en geç 15 sn'de bir bildirir; bir dakika pay bırakılır.
+  const window = d.protocol === 'CLOUD_LINK' ? 120_000 : d.protocol === 'GMP3_LOCAL' ? 60_000 : 6000;
+  return !d.error && !!d.lastSeenAt && now - d.lastSeenAt.getTime() < window;
 }
