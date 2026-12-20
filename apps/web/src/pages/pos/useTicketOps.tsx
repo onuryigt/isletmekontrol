@@ -11,7 +11,7 @@
  * penceresi açılır ve aynı komut `approval` ile (yeni clientOpId) yeniden
  * gönderilir; PIN hiçbir durumda saklanmaz.
  */
-import { Alert, Box, Button, Snackbar } from '@mui/material';
+import { Alert, Button, Snackbar } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -31,6 +31,7 @@ import {
   wholeQuantity,
 } from '../../lib/posTicketOps';
 import { ApprovalDialog } from './ApprovalDialog';
+import { RemoveUndoSnack } from './RemoveUndoSnack';
 import { TicketNoteDialog } from './TicketNoteDialog';
 import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
@@ -193,7 +194,6 @@ export function useTicketOps(d: TicketOpsDeps) {
   const lastRef = useRef<{ cmd: TicketCommand; res: TicketResult } | null>(null);
   const suppressRemoveUndo = useRef(false);
   const [removeUndo, setRemoveUndo] = useState<{ offer: UndoOffer; text: string; until: number } | null>(null);
-  const [, setTick] = useState(0);
   const onResult = useCallback((cmd: TicketCommand, res: TicketResult) => {
     lastRef.current = { cmd, res };
     const u = res.undo;
@@ -206,15 +206,8 @@ export function useTicketOps(d: TicketOpsDeps) {
   /** Son komutun geri alma önerisi (komut türü tutuyorsa). */
   const lastOffer = (type: TicketCommand['type']) => (lastRef.current?.cmd.type === type ? (lastRef.current.res.undo ?? null) : null);
   const lastResult = (type: TicketCommand['type']) => (lastRef.current?.cmd.type === type ? (lastRef.current.res.result ?? null) : null);
-  // Geri sayım: süre dolunca bildirim kalkar.
-  useEffect(() => {
-    if (!removeUndo) return;
-    const t = setInterval(() => {
-      if (Date.now() >= removeUndo.until) setRemoveUndo(null);
-      else setTick((n) => n + 1);
-    }, 250);
-    return () => clearInterval(t);
-  }, [removeUndo]);
+  // Geri sayım RemoveUndoSnack'in içinde: saniye göstergesi yalnız bildirimi çizer.
+  const closeRemoveUndo = useCallback(() => setRemoveUndo(null), []);
 
   const floorOn = flow?.kind === 'pick' || flow?.kind === 'confirm';
   const floor = useFloor(d.api, d.live, fatal, floorOn);
@@ -904,29 +897,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     </Snackbar>
   );
 
-  const ru = removeUndo && Date.now() < removeUndo.until ? removeUndo : null;
-  const removeSnack = (
-    <Snackbar open={!!ru} onClose={(_, r) => r !== 'clickaway' && setRemoveUndo(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
-      {ru ? (
-        <Alert
-          severity="info"
-          variant="filled"
-          onClose={() => setRemoveUndo(null)}
-          sx={{ minWidth: 320, fontSize: 15, alignItems: 'center' }}
-          action={
-            <Button color="inherit" size="small" variant="outlined" onClick={() => void runRemoveUndo()} disabled={undoBusy} aria-keyshortcuts="Control+Z" sx={{ minHeight: 44, minWidth: 88, fontWeight: 700 }}>
-              Geri al
-            </Button>
-          }
-        >
-          {ru.text}{' '}
-          <Box component="span" aria-hidden sx={{ opacity: 0.85, fontVariantNumeric: 'tabular-nums' }}>
-            · {Math.max(1, Math.ceil((ru.until - Date.now()) / 1000))} sn
-          </Box>
-        </Alert>
-      ) : undefined}
-    </Snackbar>
-  );
+  const removeSnack = <RemoveUndoSnack notice={removeUndo} busy={undoBusy} onUndo={runRemoveUndo} onClose={closeRemoveUndo} />;
 
   return {
     ops,

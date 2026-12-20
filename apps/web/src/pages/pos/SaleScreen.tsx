@@ -85,6 +85,8 @@ type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; 
 let dialogSeq = 0;
 
 const OPEN_POLL_MS = 30_000;
+/** Adisyon yokken kalem listesi: her çizimde yeni dizi olmasın (ürün ızgarası `memo`su için). */
+const NO_LINES: ViewLine[] = [];
 
 /** Fiyat penceresi için yer tutucu ürün (pakette bulunamayan açık fiyatlı ürün). */
 const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, barcode: null, price: 0, taxRateBp: 0, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] };
@@ -159,7 +161,7 @@ export function SaleScreen({
   const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays]);
   const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket);
   const view = ticket.view;
-  const lines = view?.lines ?? [];
+  const lines = view?.lines ?? NO_LINES;
 
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.
   const activeKey = `ik.pos.active.${terminal.id}`;
@@ -1159,6 +1161,16 @@ export function SaleScreen({
     },
     [lines, selectedLineId],
   );
+  // Adisyondaki kalem listesi `memo`lu: ona giden değerler çizimler arasında aynı kalsın.
+  const lineImage = useCallback((id: string) => itemMap.get(id)?.imageUrl, [itemMap]);
+  const openNote = useCallback((l: ViewLine) => {
+    setNoteError(null);
+    setNoteLine(l);
+  }, []);
+  const panelTicket = useMemo(
+    () => (language !== 'tr' && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view),
+    [language, view, itemMap],
+  );
   const ticketMenu = useCallback(() => {
     if (opsOn) opsRef.current?.openTicketMenu();
   }, [opsOn]);
@@ -1460,12 +1472,12 @@ export function SaleScreen({
         </Box>}
         <TicketPanel
           orderType={tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale')}
-          lineImage={settings.showImages === false ? undefined : id => itemMap.get(id)?.imageUrl}
+          lineImage={settings.showImages === false ? undefined : lineImage}
           showImages={settings.showImages !== false}
           onSplit={payAllowed ? () => showPayment(true) : undefined}
           timeZone={pkg?.terminal?.timezone}
           pendingLines={pendingLines}
-          ticket={language !== 'tr' && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view}
+          ticket={panelTicket}
           methods={payments.fast}
           confirmPayment={settings.confirmPayment}
           fKeys={payments.fKeys}
@@ -1478,10 +1490,7 @@ export function SaleScreen({
           onRemove={removeLine}
           onVoid={opsCtl.available ? opsCtl.openRemove : undefined}
           onEdit={editLine}
-          onNote={(l) => {
-            setNoteError(null);
-            setNoteLine(l);
-          }}
+          onNote={openNote}
           isEditable={isEditable}
           unitOf={unitOf}
           onEditQuantity={editKg}
@@ -1497,7 +1506,7 @@ export function SaleScreen({
           title={tableMode && ticket.server ? `${ticket.server.tableName ?? tr('Masa', 'Table')} · ${ticketLabel(ticket.server)}` : ticket.server?.localOnly && ticket.server.tempNumber ? `${tr('Adisyon', 'Ticket')} ${ticketLabel(ticket.server)}` : undefined}
           offlineHint={payHint}
           offlineOk={payments.offlineOk}
-          onLineActions={opsCtl.available ? (l) => lineActions(l) : undefined}
+          onLineActions={opsCtl.available ? lineActions : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
           quickActions={<>
