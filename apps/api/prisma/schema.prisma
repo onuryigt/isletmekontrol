@@ -308,6 +308,9 @@ model Account {
   posKitchenItems         PosKitchenItem[]
   posPrintJobs            PosPrintJob[]
   posBridges              PosBridge[]
+  posBranchHubs           PosBranchHub[]
+  posRelayedOps           PosRelayedOp[]
+  posStaffLogins          PosStaffLogin[]
   posDeviceCommands       PosDeviceCommand[]
   posReceiptTemplates     PosReceiptTemplate[]
   posTemplateVersions     PosReceiptTemplateVersion[]
@@ -468,6 +471,7 @@ model Branch {
   inspectionSchedules  InspectionSchedule[]
   inspections          Inspection[]
   posTerminals         PosTerminal[]
+  posHub               PosBranchHub?
   posMenuItemPrices    PosMenuItemPrice[]
   posTickets           PosTicket[]
   posAreas             PosArea[]
@@ -7202,11 +7206,79 @@ model PosTerminal {
   profile     PosTerminalProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
   bridge      PosTerminal?        @relation("PosTerminalBridge", fields: [bridgeTerminalId], references: [id], onDelete: SetNull)
   bridged     PosTerminal[]       @relation("PosTerminalBridge")
+  hubOf       PosBranchHub[]      @relation("PosBranchHubTerminal")
 
   @@unique([accountId, id])
   @@index([accountId])
   @@index([branchId])
   @@map("pos_terminals")
+}
+
+/// Yerel merkez (docs/pos-cevrimdisi.md §23): şubenin ana kasası ve şube sırrı.
+/// Sır yalnız şifreli durur; ana kasa dışındaki cihaz yalnız kendine türetilmiş
+/// anahtarı alır. Bir önceki sır aktarımda imza doğrulaması için saklanır.
+model PosBranchHub {
+  branchId      String    @id @map("branch_id") @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  hubTerminalId String?   @map("hub_terminal_id") @db.Uuid
+  /// Her sır yenilemesinde artar.
+  epoch         Int       @default(0)
+  /// Son 5 dönemin şifreli sırları, yeniden eskiye: `[{ e: dönem, s: taşıma sırrı, o: işlem sırrı, t: dönemin başladığı an (ms) }]`.
+  keys          Json      @default("[]")
+  /// Değiştirilen ana kasalar (son 5), yeniden eskiye: `[{ terminalId, until }]`; her biri `until`e kadar aktarım yapabilir.
+  handovers     Json      @default("[]")
+  /// Ana kasanın son bildirdiği yerel IPv4 adresleri ve kapı.
+  addresses     String[]  @default([])
+  port          Int?
+  reportedAt    DateTime? @map("reported_at")
+  rotatedAt     DateTime  @default(now()) @map("rotated_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account     Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch      Branch       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  hubTerminal PosTerminal? @relation("PosBranchHubTerminal", fields: [hubTerminalId], references: [id], onDelete: SetNull)
+
+  @@unique([accountId, branchId])
+  @@index([accountId])
+  @@map("pos_branch_hubs")
+}
+
+/// Yerel merkez (§23.9): ana kasa üzerinden ilk kez uygulanan işlem. Olay günlüğü
+/// değiştirilemez olduğundan taşıyan ana kasa ayrı, yalnız eklenen satırda durur.
+/// Asıl cihaz ve personel olayın kendisindedir (`pos_ticket_events.terminal_id`, `membership_id`).
+model PosRelayedOp {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  clientOpId       String   @map("client_op_id") @db.Uuid
+  ticketId         String   @map("ticket_id") @db.Uuid
+  relayTerminalId  String   @map("relay_terminal_id") @db.Uuid
+  originTerminalId String   @map("origin_terminal_id") @db.Uuid
+  membershipId     String   @map("membership_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, clientOpId])
+  @@index([accountId])
+  @@index([relayTerminalId, createdAt])
+  @@map("pos_relayed_ops")
+}
+
+/// Yerel merkez: personelin bu terminalde çevrimiçi PIN girişleri (oturum verilişi). Aktarımda personel kanıtı.
+model PosStaffLogin {
+  accountId    String     @map("account_id") @db.Uuid
+  terminalId   String     @map("terminal_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  lastAt       DateTime   @map("last_at")
+  /// Son ~15 günün girişleri (saatte en çok bir, en çok 64): işlemden önceki girişi bulmak için.
+  recent       DateTime[] @default([])
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([terminalId, membershipId])
+  @@index([accountId])
+  @@map("pos_staff_logins")
 }
 
 /// Personelin satış ekranı PIN'i (4-6 hane, scrypt özeti). 5 hatalı denemede kilitlenir.
@@ -8971,6 +9043,8 @@ model PosBridge {
   lastHelloAt  DateTime  @default(now()) @map("last_hello_at")
   lastSeenAt   DateTime? @map("last_seen_at")
   lastError    String?   @map("last_error")
+  /// Yerel merkez (§23.2): köprü son `hello`'da `hub` yeteneğini bildirdi (ana kasa seçilebilir).
+  hubSeenAt    DateTime? @map("hub_seen_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 

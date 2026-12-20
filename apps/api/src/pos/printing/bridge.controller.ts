@@ -2,10 +2,11 @@
  * POS-6: cihaz köprüsü uçları (docs/pos-6.md §4). Yalnız terminal cihaz
  * anahtarı (`Authorization: Bearer ipt_...`); personel oturumu istenmez.
  */
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Logger, Param, ParseUUIDPipe, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
 import { Public } from '../../common/decorators';
+import { PosHubService } from '../hub.service';
 import { PosAuthService } from '../pos-auth.service';
 import { PosBridgeRegistry } from './bridge-registry';
 import { BridgeAckDto, BridgeCommandResultDto, BridgeEventDto, BridgeHelloDto } from './bridge.dto';
@@ -21,17 +22,30 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 @Controller('pos/bridge')
 @Public()
 export class PosBridgeController {
+  private readonly log = new Logger('PosBridge');
+
   constructor(
     private readonly auth: PosAuthService,
     private readonly bridge: PosBridgeService,
     private readonly registry: PosBridgeRegistry,
+    private readonly hub: PosHubService,
   ) {}
 
   @Post('hello')
   @HttpCode(200)
   async hello(@Headers('authorization') authorization: string | undefined, @Body() dto: BridgeHelloDto) {
     const ctx = await this.auth.terminal(authorization, { write: true });
-    return this.bridge.hello(ctx, dto);
+    const res = await this.bridge.hello(ctx, dto);
+    // Yerel merkez (§23.9): `hub` yeteneği ve ana kasanın yerel adresi (rendezvous). Sır dönmez.
+    // Burada çıkan hata yazdırma köprüsünün tanışmasını düşürmez; günlüğe yalnız hata adı ve kodu yazılır.
+    let hub: Awaited<ReturnType<PosHubService['noteHello']>> | null = null;
+    try {
+      hub = await this.hub.noteHello(ctx, dto.capabilities);
+    } catch (e) {
+      const err = e as { name?: unknown; code?: unknown } | null;
+      this.log.error(`Yerel merkez notu yazılamadı (terminal ${ctx.terminalId}): ${typeof err?.name === 'string' ? err.name : 'Error'}${typeof err?.code === 'string' ? ' ' + err.code : ''}`);
+    }
+    return { ...res, hub };
   }
 
   /** Bu köprünün bekleyen ve gönderilmiş işleri (bağlanınca ve her yeniden bağlanmada). */

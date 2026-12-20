@@ -4,6 +4,7 @@
  * sayacı ve çakışma sayısı. Yalnız renge dayanmaz; dokununca Bağlantı paneli.
  */
 import CloudDoneOutlinedIcon from '@mui/icons-material/CloudDoneOutlined';
+import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
 import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
@@ -86,6 +87,49 @@ export function ConnectionIndicator() {
           </Typography>
         )}
       </ButtonBase>
+      <HubIndicator />
+    </Box>
+  );
+}
+
+const HUB_LIGHT_LABEL = { green: 'bağlı', yellow: 'yavaş', red: 'ulaşılamıyor' } as const;
+
+/**
+ * Yerel merkez göstergesi (kasa uygulaması ana kasa / ikinci kasa rolündeyse).
+ * İkinci kasada: "Ana kasa: bağlı / yavaş / ulaşılamıyor" ve ana kasaya iletilen
+ * işlem sayısı; ana kasada: bağlı cihaz ve buluta aktarılmayı bekleyen işlem.
+ */
+export function HubIndicator() {
+  const off = useOfflineOptional();
+  const ds = useDs();
+  if (!off || off.hub.role === 'none') return null;
+  const hub = off.hub;
+  let text: string;
+  let tone: { bg: string; fg: string; border: string };
+  if (hub.role === 'hub') {
+    text = `Ana kasa (bu kasa): ${hub.devices} cihaz bağlı${hub.pending ? ` · ${hub.pending} işlem bekliyor` : ''}${hub.conflicts ? ` · ${hub.conflicts} aktarılamadı` : ''}`;
+    tone = hub.conflicts ? { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft } : { bg: 'transparent', fg: ds.ink2, border: ds.line2 };
+    if (hub.printIssue) {
+      // Başka cihazın mutfak fişinin basılamayan kısmı (sunucu sonra basar).
+      text = `${text} · Mutfak fişi ${hub.printIssue}`;
+      if (!hub.conflicts) tone = { bg: ds.warnSoft, fg: ds.warn, border: ds.warnSoft };
+    }
+  } else {
+    const light = hub.light ?? 'red';
+    const atHub = off.entries.filter((e) => e.relay?.relayState === 'relayed').length;
+    text = `Ana kasa: ${HUB_LIGHT_LABEL[light]}${atHub ? ` · ${atHub} işlem ana kasada` : ''}`;
+    tone = light === 'green' ? { bg: 'transparent', fg: ds.ink2, border: ds.line2 } : light === 'yellow' ? { bg: ds.warnSoft, fg: ds.warn, border: ds.warnSoft } : { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft };
+  }
+  if (hub.shellCode) {
+    // Kasa uygulamasının sorunu (ör. kapı kullanımda).
+    text = `${text} · ${hub.shellMessage ?? hub.shellCode}`;
+    tone = { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft };
+  }
+  return (
+    <Box role="status" aria-label={text} title={hub.hubName ?? undefined}
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, minHeight: 44, px: 1, ml: 0.75, borderRadius: '10px', bgcolor: tone.bg, color: tone.fg, border: `1px solid ${tone.border}` }}>
+      <HubOutlinedIcon sx={{ fontSize: 20 }} aria-hidden />
+      <Typography variant="body2" fontWeight={600} noWrap title={text}>{text}</Typography>
     </Box>
   );
 }

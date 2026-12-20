@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 
-import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage } from './request-context';
+import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, relayMarkStorage } from './request-context';
 import { applyTenantFilter } from './tenant-filter';
 
 function buildClient(url?: string) {
@@ -116,7 +116,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         // Oturum saat dilimi UTC: sütunlar `timestamp without time zone` ve Prisma
         // onlara UTC yazar. SQL'deki now()/CURRENT_TIMESTAMP de UTC'ye çevrilsin;
         // sunucunun varsayılan dilimi (ör. Europe/Istanbul) zamanı kaydırmasın.
-        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true)`;
+        // Yerel merkez: aktarılan işlem uygulanıyorsa olay tetikleyicisi taşıyan ana kasayı yazar.
+        const relay = relayMarkStorage.getStore();
+        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true), set_config('app.relay_op_id', ${relay?.clientOpId.toLowerCase() ?? ''}, true), set_config('app.relay_terminal_id', ${relay?.relayTerminalId ?? ''}, true)`;
         return fn(tx as Tx);
       }, opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined),
     );

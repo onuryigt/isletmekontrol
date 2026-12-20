@@ -117,3 +117,9 @@ import { Diagnostics, DiagnosticCodes } from '../observability/diagnostics';
 import { DiagnosticsController } from '../platform/diagnostics.controller';
 (POS_CONTROLLERS as unknown[]).push(DiagnosticsController);
 (POS_PROVIDERS as unknown[]).push(Diagnostics, { provide: APP_INTERCEPTOR, useClass: DiagnosticCodes });
+
+// Yerel merkez (docs/pos-cevrimdisi.md §23): ana kasa seçimi, şube sırrı, aktarım ucu.
+import { PosHubAdminController, PosHubTerminalController } from './hub.controller';
+import { PosHubService } from './hub.service';
+(POS_CONTROLLERS as unknown[]).push(PosHubAdminController, PosHubTerminalController);
+(POS_PROVIDERS as unknown[]).push(PosHubService);

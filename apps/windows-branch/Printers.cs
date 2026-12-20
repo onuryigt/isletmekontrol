@@ -12,6 +12,8 @@ using System.Windows.Forms;
 internal sealed class Printers : Form
 {
     private readonly Func<Bridge> bridge;
+    /// <summary>Local hub lines for the diagnostics file (role, port, firewall rule); no keys.</summary>
+    public Func<string> HubStatus { get; set; }
     private readonly ListView list = new ListView {
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
         Font = new Font("Segoe UI", 12), HeaderStyle = ColumnHeaderStyle.Nonclickable
@@ -185,6 +187,7 @@ internal sealed class Printers : Form
         text.AppendLine("İşletme Kontrol · Kasa tanılama · " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         text.AppendLine("Sürüm: " + Bridge.Version + "  Windows: " + Environment.OSVersion.VersionString + "  64 bit: " + Environment.Is64BitOperatingSystem);
         text.AppendLine("Sunucu: " + origin);
+        if (HubStatus != null) { try { text.AppendLine(HubStatus()); } catch (Exception e) { text.AppendLine("Ana kasa durumu okunamadı: " + e.Message); } }
         var b = bridge();
         if (b == null) text.AppendLine("Kasa eşlenmemiş.");
         else {

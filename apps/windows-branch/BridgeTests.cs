@@ -142,12 +142,14 @@ static class BridgeTests
             ports.Macs["192.168.1.50"] = "AA-AA-AA-AA-AA-01";
             var bells = 0;
             var bridge = new Bridge(link, ports, folder, null, () => bells++) { MinBackoffMs = 10 };
+            bridge.HubReport = () => new Dictionary<string, object> { { "addresses", new List<object> { "192.168.1.20" } }, { "port", 47820 }, { "epoch", null } };
             var stop = new CancellationTokenSource();
             var running = bridge.Run(stop.Token);
             Until(() => bridge.Connected, "connects");
             var hellos = link.Matching("POST /hello");
             Check(hellos.Count == 2 && hellos[0].Contains("\"print\":[]") && hellos[1].Contains("\"id\":\"p1\"") &&
                 hellos[1].Contains("\"id\":\"p2\"") && !hellos[1].Contains("\"id\":\"p3\""), "hello reports reachable printers");
+            Check(hellos.All(h => h.Contains("\"hub\":{\"addresses\":[\"192.168.1.20\"],\"port\":47820,\"epoch\":null}")), "hello reports the hub capability");
             Check(bridge.Printers.Single(p => p.Id == "p2").UsbName == "POS-80" && bridge.Printers.Single(p => p.Id == "p3").Problem != null, "usb printer matched by name");
 
             // A job waiting in the panel is pulled and printed once.

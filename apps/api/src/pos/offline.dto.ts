@@ -1,6 +1,6 @@
 /** POS-10a istek gövdeleri: kuyruğun toplu yeniden oynatılması ve eşitleme raporu (docs/pos-cevrimdisi.md §7). */
 import { plainToInstance, Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
 
@@ -11,6 +11,31 @@ export const SYNC_DETAIL_MAX = 200;
 
 const REPLAY_KINDS = ['OPEN', 'COMMAND'] as const;
 export type ReplayKind = (typeof REPLAY_KINDS)[number];
+
+/** Ana kasanın `tmp-…` kalem kimliğine sunucudan aldığı gerçek kimlik (imza doğrulamasında geri çevrilir). */
+export class ReplayTmpLineDto {
+  @Matches(/^tmp-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\d{1,3})?$/i, { message: 'Geçici kalem kimliği tmp-<işlem>[-n] biçiminde olmalı.' }) tmp!: string;
+  @IsUUID() id!: string;
+}
+
+/**
+ * Yerel merkez (docs/pos-cevrimdisi.md §23.9): işlemi yapan cihaz ve personel.
+ * Yalnız `POST /pos/hub/replay` kabul eder; `sig` işlemi yapan cihazın `opKey`'iyle.
+ */
+export class ReplayOriginDto {
+  @IsUUID() terminalId!: string;
+  @IsUUID() membershipId!: string;
+  @IsOptional() @IsString() @Length(0, 80) staffName?: string;
+  @IsOptional() @IsDateString({ strict: true }) deviceTime?: string;
+  @IsString() @Matches(/^[A-Za-z0-9_-]{43}$/, { message: 'İşlem imzası base64url (32 bayt) olmalı.' }) sig!: string;
+  /** İmzada kullanılan `opKey`'in dönemi; yoksa sunucu sakladığı dönemleri sırayla dener. */
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) epoch?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ReplayTmpLineDto) lines?: ReplayTmpLineDto[];
+  /** Ana kasanın işlemi kabul ettiği an (ana kasa saati, ms; asıl cihaz yazamaz). */
+  @IsOptional() @IsInt() @Min(0) @Max(9_000_000_000_000) hubAt?: number;
+  /** Ana kasanın o an bildiği taşıma dönemi. */
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) hubEpoch?: number;
+}
 
 /**
  * Kuyruk kaydı: `OPEN` (gövde `POST /pos/tickets` ile aynı) ya da `COMMAND`
@@ -29,10 +54,14 @@ export class ReplayOpDto {
   })
   @ValidateNested()
   body!: OpenTicketDto | TicketCommandDto;
+  /** Yerel merkez: yalnız ana kasanın aktarım ucunda (`POST /pos/hub/replay`). */
+  @IsOptional() @ValidateNested() @Type(() => ReplayOriginDto) origin?: ReplayOriginDto;
 }
 
 export class ReplayDto {
   @IsArray() @ArrayMaxSize(REPLAY_MAX_OPS, { message: `Bir gönderimde en çok ${REPLAY_MAX_OPS} işlem olabilir.` }) @ValidateNested({ each: true }) @Type(() => ReplayOpDto) ops!: ReplayOpDto[];
+  /** Yerel merkez: gönderen ana kasanın saati (ms); `origin.hubAt`'ı sunucu saatine çevirmek için. */
+  @IsOptional() @IsInt() @Min(0) @Max(9_000_000_000_000) sentAt?: number;
 }
 
 /** Eşitleme günlüğünün bir kaydı (kısa; serbest alan yok). */

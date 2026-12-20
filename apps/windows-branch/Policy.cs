@@ -66,4 +66,63 @@ internal sealed class Policy
         return url.AbsolutePath.StartsWith("/api/", StringComparison.Ordinal) &&
             (method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE" || method == "OPTIONS");
     }
+
+    // --- local hub (docs/pos-cevrimdisi.md §23.3). The page's own address set above does not
+    // change: only the till's carrier (HubShell) talks to the local network, and only here.
+
+    public const int HubPortDefault = 47820;
+    public const int HubDiscoveryPortDefault = 47821;
+
+    /// <summary>`HubPort` (REG_DWORD, set by an administrator) or the fixed port. Out-of-range values are ignored.</summary>
+    public static int HubPort(object registryValue)
+    {
+        return registryValue is int && (int)registryValue >= 1024 && (int)registryValue <= 65535 && (int)registryValue != HubDiscoveryPortDefault
+            ? (int)registryValue : HubPortDefault;
+    }
+
+    /// <summary>
+    /// The only addresses the carrier connects to: private IPv4 (10/8, 172.16/12, 192.168/16),
+    /// written plainly (same rule as the cloud's isPrivateIpv4).
+    /// </summary>
+    public static bool HubAddress(string text)
+    {
+        if (String.IsNullOrEmpty(text) || text.Length > 15) return false;
+        var parts = text.Split('.');
+        if (parts.Length != 4) return false;
+        var bytes = new int[4];
+        for (var i = 0; i < 4; i++) {
+            var part = parts[i];
+            if (part.Length == 0 || part.Length > 3 || (part.Length > 1 && part[0] == '0')) return false;
+            foreach (var c in part) if (c < '0' || c > '9') return false;
+            bytes[i] = int.Parse(part, System.Globalization.CultureInfo.InvariantCulture);
+            if (bytes[i] > 255) return false;
+        }
+        return bytes[0] == 10 || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) || (bytes[0] == 192 && bytes[1] == 168);
+    }
+
+    public const string FirewallRule = "IsletmeKontrol Kasa";
+
+    /// <summary>
+    /// netsh arguments that allow incoming hub traffic to this program only, on private and
+    /// domain networks only (never public): TCP for requests, UDP for discovery.
+    /// </summary>
+    public static string[] FirewallAdd(string program, int port)
+    {
+        if (String.IsNullOrEmpty(program) || program.IndexOf('"') >= 0) throw new ArgumentException("Program yolu geçersiz.");
+        return new[] {
+            "advfirewall firewall add rule name=\"" + FirewallRule + " (TCP)\" dir=in action=allow program=\"" + program +
+                "\" protocol=TCP localport=" + port + " profile=private,domain enable=yes",
+            "advfirewall firewall add rule name=\"" + FirewallRule + " (UDP)\" dir=in action=allow program=\"" + program +
+                "\" protocol=UDP localport=" + HubDiscoveryPortDefault + " profile=private,domain enable=yes",
+        };
+    }
+
+    /// <summary>netsh arguments that remove the rules (an absent rule is not an error for the caller).</summary>
+    public static string[] FirewallRemove()
+    {
+        return new[] {
+            "advfirewall firewall delete rule name=\"" + FirewallRule + " (TCP)\"",
+            "advfirewall firewall delete rule name=\"" + FirewallRule + " (UDP)\"",
+        };
+    }
 }

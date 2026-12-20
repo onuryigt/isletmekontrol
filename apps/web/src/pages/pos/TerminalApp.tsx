@@ -25,6 +25,7 @@ import { useTerminalOps } from './opsHooks';
 import { useIdleHold, useIdleLock } from './hooks';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { withLocalTickets } from './offline/localFloor';
+import { withHubTickets } from './offline/hub/adapt';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
 import { classifyPosError, newOpId, type PosApi } from './posApi';
@@ -85,7 +86,7 @@ export function TerminalApp({
   const tableSales = settings.tableSales && sells;
   const floor = useFloor(api, live, fatal, tableSales);
   const membershipId = session.staff.membershipId;
-  const floorView = useMemo(() => withLocalTickets(floor.floor, off.entries), [floor.floor, off.entries]);
+  const floorView = useMemo(() => withHubTickets(withLocalTickets(floor.floor, off.entries), off.hub.tickets), [floor.floor, off.entries, off.hub.tickets]);
 
   // POS-10a: çevrimdışı ayarı (eski sunucuda yok: açık, 240 dk), devralma yetkisi, deneme kipi yetkisi.
   useEffect(() => {

@@ -3,12 +3,13 @@
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
  * `OfflineContext` ile okur.
  */
-import { forgetSent, saveKit } from './localPrint';
+import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
-import { createPosApi, newOpId, type PosApi, validPrintRevision } from '../posApi';
+import { readCachedPackage } from '../../../lib/posTerminal';
+import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
 import { clearPins } from './offlinePin';
@@ -17,6 +18,9 @@ import { ticketLabel } from './labels';
 import { Snapshots } from './snapshots';
 import { remainingPaymentId, type OpStatus, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
+import type { HubMenu } from './hub/adapt';
+import { HubLink } from './hub/link';
+import { idbRelayLog } from './hub/server';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
@@ -95,6 +99,8 @@ export interface RuntimeOptions {
 
 const TOKENS_KEY = 'ik.pos.tokens';
 const TEMP_KEY = 'tempSeq';
+/** Eşitlenmiş geçici kalemlerin sunucu kimlikleri (`meta` deposunda). */
+const LINE_ALIAS_KEY = 'lineAliases';
 
 /** Kuyruktaki işlemleri gönderecek personel jetonları (sekmede; düz jeton zaten sessionStorage'da). */
 class TokenRegistry {
@@ -194,6 +200,8 @@ export class OfflineRuntime {
   readonly log: SyncLog;
   readonly conn: Connectivity;
   readonly engine: SyncEngine;
+  /** Yerel merkez (kasa uygulaması yoksa etkisiz). */
+  readonly hub: HubLink;
   /** POS-10b: çevrimdışı işlemlerin yazdırma kuyruğu (cihazda izlenir; basım sunucuda). */
   readonly prints: PrintQueue;
   /** POS-10b: işin sunucudaki hali (testte sahte yazıcı verilebilir). */
@@ -277,10 +285,22 @@ export class OfflineRuntime {
       newId: newOpId,
       assignTempNumber: () => this.assignTempNumber(),
       exclusive: deviceLock(),
+      anyToken: () => this.o.getSessionToken(),
+      holdEntry: (e) => this.hub.holds(e),
+      isHub: () => this.hub.role === 'hub',
+      // Geçici kalem eşlemesi sayfa yenilense de kalır (aktarılmış komutun imza eşlemesi için).
+      aliasStore: {
+        load: async () => (await this.db.get<[string, string][]>('meta', LINE_ALIAS_KEY).catch(() => null)) ?? [],
+        save: async (pairs) => {
+          await this.db.put('meta', pairs, LINE_ALIAS_KEY).catch(() => undefined);
+        },
+      },
       transport: {
         open: (body, token) => this.api(token).openTicketRaw(body),
         command: (id, body, token) => this.api(token).command(id, body),
         replay: (ops, token) => this.api(token).replay(ops),
+        hubReplay: (ops, sentAt) => this.api(null).hubReplay(ops, sentAt),
+        hubTickets: (ids) => this.api(null).hubTickets(ids),
         getTicket: (id, token) => this.api(token).getTicket(id),
         takeover: (id, token) => this.api(token).lock(id, true),
         tableTicket: async (tableId, token) => {
@@ -290,6 +310,43 @@ export class OfflineRuntime {
         },
         opStatus: (opId, token) => this.api(token).opStatus(opId),
         cashDiff: (body, token) => this.api(token).cashDiff(body),
+      },
+    });
+    this.hub = new HubLink({
+      app: String(POS_VERSION),
+      terminalId: () => this.terminalId,
+      fetchAssignment: () => this.api(null).hub(),
+      cloudReachable: () => !this.conn.offline,
+      outbox: this.outbox,
+      relayLog: idbRelayLog(this.db),
+      enqueueRelayed: async (e) => {
+        try {
+          await this.engine.enqueue(e);
+        } catch (err) {
+          throw this.fullError(err);
+        }
+      },
+      assignTempNumber: () => this.assignTempNumber(),
+      knownTicket: (id) => this.engine.knownTicket(id),
+      knownTickets: () => this.engine.knownTickets(),
+      localTicket: (e) => this.localTicket(e),
+      itemName: (id) => this.itemNames.get(id),
+      menu: () => this.hubMenu(),
+      lineAlias: (tmp) => {
+        const real = this.engine.alias(tmp);
+        return real === tmp ? undefined : real;
+      },
+      reject: (seq, err) => this.engine.rejectFromHub(seq, err),
+      kick: () => this.engine.kick(),
+      newId: newOpId,
+      // Ana kasanın bastığı mutfak fişinde bu cihazın adı (yazdırma paketindeki ad).
+      terminalName: () => loadKit()?.terminalName,
+      notify: (severity, text) => this.ui({ type: 'toast', severity, text }),
+      opApplied: async (opId) => {
+        const token = this.o.getSessionToken();
+        if (!token) return null;
+        const st = await this.api(token).opStatus(opId).catch(() => null);
+        return st && typeof st.applied === 'boolean' ? st.applied : null;
       },
     });
     this.prints = new PrintQueue(this.db);
@@ -358,6 +415,10 @@ export class OfflineRuntime {
     this.started = true;
     this.engine.start();
     this.conn.start();
+    this.hub.start();
+    this.stops.push(() => this.hub.stop());
+    // Ana kasada başka cihazın masası için kendi planı (masa adı) baştan bellekte olsun.
+    void this.snapshots.load('floor').catch(() => null);
     this.stops.push(this.conn.subscribe((s) => this.onConn(s)));
     if (typeof window !== 'undefined') {
       const on = () => this.conn.setBrowserOnline(true);
@@ -510,6 +571,7 @@ export class OfflineRuntime {
     if (id === this.terminalId) return;
     this.terminalId = id;
     this.resetQueueReport();
+    void this.hub.refresh();
   }
 
   setPolicy(p: OfflinePolicy) {
@@ -523,6 +585,32 @@ export class OfflineRuntime {
     return () => {
       this.policyListeners.delete(fn);
     };
+  }
+
+  private menuCache: { at: number; menu: HubMenu | undefined } | null = null;
+
+  /**
+   * Ana kasa: başka cihazın kalemlerini tamamlamak için kendi menü paketi
+   * (kasada saklanan son paket; en çok 30 sn'de bir yeniden okunur).
+   */
+  private hubMenu(): HubMenu | undefined {
+    const n = Date.now();
+    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
+    const pkg = readCachedPackage(this.terminalId || undefined);
+    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])) } : undefined;
+    this.menuCache = { at: n, menu };
+    return menu;
+  }
+
+  /** Masa planındaki masa adı ve bölümü (son bilinen plan; imzaya girmez). */
+  private tableInfo(tableId: string | null | undefined): { tableName: string; areaName: string } | null {
+    if (!tableId) return null;
+    const floor = this.snapshots.peek('floor');
+    for (const a of floor?.areas ?? []) {
+      const t = a.tables.find((x) => x.id === tableId);
+      if (t) return { tableName: t.name, areaName: a.name };
+    }
+    return null;
   }
 
   /** Günlükte ürün adı için. */
@@ -558,6 +646,8 @@ export class OfflineRuntime {
   /** Kuyruktaki açılıştan yerel adisyon (sunucuya henüz ulaşmadı). */
   localTicket(e: OutboxEntry): LocalTicket {
     const o = e.open!;
+    // Başka cihazdan aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi planından.
+    const table = o.tableName ? null : this.tableInfo(o.tableId);
     return {
       id: e.ticketId,
       number: 0,
@@ -570,7 +660,8 @@ export class OfflineRuntime {
       openedByName: e.staffName,
       closedAt: null,
       closedByName: null,
-      terminalName: null,
+      // Başka cihazdan aktarılan adisyon: hangi cihazın olduğu (masasızda adın parçası).
+      terminalName: e.relayed ? e.origin?.terminalName?.trim() || null : null,
       businessDate: null,
       total: 0,
       taxTotal: 0,
@@ -582,8 +673,8 @@ export class OfflineRuntime {
       lines: [],
       payments: [],
       tableId: o.tableId ?? null,
-      tableName: o.tableName ?? null,
-      areaName: o.areaName ?? null,
+      tableName: o.tableName ?? table?.tableName ?? null,
+      areaName: o.areaName ?? table?.areaName ?? null,
       guestCount: o.guestCount ?? null,
       customerName: o.customerName ?? null,
       waiterMembershipId: e.membershipId,
@@ -600,16 +691,25 @@ export class OfflineRuntime {
     const k = this.engine.knownTicket(id);
     if (k) return `${k.tableName ? `${k.tableName} · ` : ''}#${k.number}`;
     const open = this.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-    if (open) return `${open.open?.tableName ? `${open.open.tableName} · ` : ''}${open.open?.tempNumber ? `Ç-${open.open.tempNumber}` : 'yeni adisyon'}`;
+    if (open) {
+      // Aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi masa planından.
+      const table = open.open?.tableName ?? this.tableInfo(open.open?.tableId)?.tableName;
+      const device = open.relayed && !table ? open.origin?.terminalName?.trim() : undefined;
+      return `${table ? `${table} · ` : device ? `${device} · ` : ''}${open.open?.tempNumber ? `Ç-${open.open.tempNumber}` : 'yeni adisyon'}`;
+    }
     return 'Adisyon';
   }
 
   /** Sunucuya ulaşmamış açılışlar (yerel adisyonlar). */
   localTickets(): LocalTicket[] {
-    return this.outbox
-      .entries()
-      .filter((e) => e.kind === 'OPEN')
-      .map((e) => this.localTicket(e));
+    return [
+      ...this.outbox
+        .entries()
+        .filter((e) => e.kind === 'OPEN')
+        .map((e) => this.localTicket(e)),
+      // İkinci kasa: ana kasanın bildiği, bu cihazın görmediği adisyonlar.
+      ...this.hub.hubTickets(),
+    ];
   }
 
   /** Kesinti süresi (dk); kesinti yoksa 0. */
@@ -690,6 +790,7 @@ export class OfflineRuntime {
   }
 
   private afterAdd(e: OutboxEntry) {
+    if (this.hub.route === 'hub') void this.hub.pump();
     if (this.conn.offline) {
       this.log.beginOutage(this.conn.testMode);
       void this.log.add('queued', `${e.staffName}: ${this.describe(e)} kuyruğa alındı.`);
@@ -732,6 +833,7 @@ export class OfflineRuntime {
       this.ui({ type: 'toast', severity: 'success', text: n ? `Bağlantı geldi: kuyruktaki ${n} işlem gönderiliyor.` : 'Bağlantı geldi.' });
       void this.engine.wake();
       void this.refreshDrawer();
+      void this.hub.refresh();
     }
   }
 

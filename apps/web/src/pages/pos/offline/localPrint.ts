@@ -109,17 +109,40 @@ const jobId = (opId: string, printerId: string, tag: string, index = 0) => `${op
 
 /** Mutfak fişleri: yazıcı başına bir iş (ayar tek fiş değilse ürün başına). */
 export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], staffName: string, now = new Date()): TillJob[] {
+  return kitchenPlan(kit, opId, t, lines, staffName, now).jobs;
+}
+
+export interface KitchenPlan {
+  jobs: TillJob[];
+  /**
+   * Yönlendirmenin istediği ama bu kasanın paketinde olmayan yazıcılar (ör.
+   * başka kasaya USB ile bağlı): istasyon adıyla. Bunların fişi bağlantı
+   * gelince sunucudan basılır.
+   */
+  missed: { printerId: string; station: string }[];
+}
+
+/**
+ * `kitchenJobs` ile aynı yönlendirme; ayrıca basılamayan yazıcıları da verir.
+ * `terminalName`: fişte görünen cihaz adı (ana kasa başka cihazın gönderimini
+ * basarken asıl cihazın adı; verilmezse paketteki bu kasanın adı).
+ */
+export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], staffName: string, now = new Date(), o: { terminalName?: string | null } = {}): KitchenPlan {
   const v = values(kit);
   const channel = channelOf(t);
-  if (!lines.length || (channel === 'QUICK' && !v.quickSaleKitchen)) return [];
+  if (!lines.length || (channel === 'QUICK' && !v.quickSaleKitchen)) return { jobs: [], missed: [] };
   const event: PrintEvent = channel === 'TAKEAWAY' ? 'TAKEAWAY' : 'ORDER';
-  if (!(event === 'TAKEAWAY' ? v.printOnTakeaway : v.printOnOrder)) return [];
+  if (!(event === 'TAKEAWAY' ? v.printOnTakeaway : v.printOnOrder)) return { jobs: [], missed: [] };
   const rules = targetsFor(kit.rules, event, channel);
   const printers = new Map(kit.printers.map((p) => [p.id, p]));
   const stationName = new Map(kit.stations.map((s) => [s.id, s.name]));
   const per = new Map<string, { lines: LocalLine[]; copies: number; stationId: string | null }>();
+  const missed = new Map<string, string>();
   const add = (printerId: string, line: LocalLine, copies: number, stationId: string | null) => {
-    if (!printers.has(printerId)) return;
+    if (!printers.has(printerId)) {
+      if (!missed.has(printerId)) missed.set(printerId, (stationId && stationName.get(stationId)) || 'Yazıcı');
+      return;
+    }
     const cur = per.get(printerId) ?? { lines: [], copies, stationId };
     if (!cur.lines.includes(line)) cur.lines.push(line);
     cur.copies = Math.max(cur.copies, copies);
@@ -153,9 +176,11 @@ export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
         fromTableName: null,
         orderType: t.orderType,
         guestCount: t.guestCount ?? null,
-        waiterName: t.waiterName ?? null,
+        // Başka cihazın gönderimi (ana kasa basıyor): fişte asıl cihaz da görünsün
+        // (mutfak şablonu cihaz adını basmaz; garson satırına eklenir).
+        waiterName: o.terminalName ? `${t.waiterName || staffName} (${o.terminalName})` : t.waiterName ?? null,
         staffName,
-        terminalName: kit.terminalName,
+        terminalName: o.terminalName || kit.terminalName,
         at: now.toISOString(),
         timezone: kit.timezone,
         course: null,
@@ -176,7 +201,7 @@ export function kitchenJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       });
     });
   }
-  return jobs;
+  return { jobs, missed: [...missed].map(([printerId, station]) => ({ printerId, station })) };
 }
 
 export interface LocalPayment { name: string; amount: number; tendered?: number | null; change?: number; printReceipt?: boolean; openDrawer?: boolean }

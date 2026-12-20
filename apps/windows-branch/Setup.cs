@@ -1,5 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
+using System.Linq;
 using System.Security.Principal;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -16,6 +19,87 @@ internal static class Setup
     {
         using (var key = Registry.LocalMachine.OpenSubKey(Policy.Key))
             return Policy.Parse(key?.GetValue("Origin", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string);
+    }
+
+    /// <summary>Local hub port: `HubPort` (REG_DWORD, administrators only) or 47820.</summary>
+    public static int HubPort()
+    {
+        try {
+            using (var key = Registry.LocalMachine.OpenSubKey(Policy.Key))
+                return Policy.HubPort(key?.GetValue("HubPort"));
+        } catch (Exception) {
+            return Policy.HubPortDefault;
+        }
+    }
+
+    /// <summary>Outcome of the last firewall step of setup (`HubFirewall`), for the diagnostics screen.</summary>
+    public static string FirewallState()
+    {
+        try {
+            using (var key = Registry.LocalMachine.OpenSubKey(Policy.Key))
+                return key?.GetValue("HubFirewall") as string ?? "kural kurulumda eklenmedi";
+        } catch (Exception) {
+            return "okunamadı";
+        }
+    }
+
+    /// <summary>
+    /// Allows incoming hub traffic to this program on private and domain networks (§23.3).
+    /// A failure does not stop setup; it is recorded and shown on the diagnostics screen.
+    /// </summary>
+    private static string AddFirewall()
+    {
+        string result;
+        try {
+            var program = Application.ExecutablePath;
+            foreach (var args in Policy.FirewallRemove()) Netsh(args);
+            var codes = Policy.FirewallAdd(program, HubPort()).Select(Netsh).ToList();
+            result = codes.All(c => c == 0) ? "eklendi" : "eklenemedi (netsh " + string.Join("/", codes) + ")";
+        } catch (Exception e) {
+            result = "eklenemedi (" + e.GetType().Name + ")";
+        }
+        Record(result);
+        return result;
+    }
+
+    /// <summary>`KasaSube.exe --kaldir` as administrator: removes the firewall rules.</summary>
+    public static void Remove()
+    {
+        string result;
+        try {
+            var codes = Policy.FirewallRemove().Select(Netsh).ToList();
+            result = codes.All(c => c == 0) ? "kaldırıldı" : "kaldırılamadı ya da yoktu (netsh " + string.Join("/", codes) + ")";
+        } catch (Exception e) {
+            result = "kaldırılamadı (" + e.GetType().Name + ")";
+        }
+        Record(result);
+        MessageBox.Show("Ana kasa güvenlik duvarı kuralı: " + result + ".\nOrigin değerini ve program klasörünü README'deki adımlarla kaldırın.");
+    }
+
+    private static void Record(string result)
+    {
+        try {
+            using (var key = Registry.LocalMachine.CreateSubKey(Policy.Key))
+                key.SetValue("HubFirewall", result + " · " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"), RegistryValueKind.String);
+        } catch (Exception) { }
+    }
+
+    private static int Netsh(string args)
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"), args) {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        using (var process = Process.Start(info)) {
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(20000)) {
+                try { process.Kill(); } catch (Exception) { }
+                return -1;
+            }
+            output.Wait(1000);
+            error.Wait(1000);
+            return process.ExitCode;
+        }
     }
 
     public static void Configure()
@@ -50,7 +134,9 @@ internal static class Setup
                     MessageBox.Show(form, "Windows kayıt defterine yazılamadı. Yönetici izinlerini kontrol edin.");
                     return;
                 }
-                MessageBox.Show(form, "Kaydedildi. KasaSube.exe dosyasını normal kullanıcı olarak yeniden açın.");
+                var firewall = AddFirewall();
+                MessageBox.Show(form, "Kaydedildi. KasaSube.exe dosyasını normal kullanıcı olarak yeniden açın." +
+                    (firewall == "eklendi" ? "" : "\n\nAna kasa için güvenlik duvarı kuralı " + firewall + ". Bu kasa ana kasa seçilirse öteki kasalar ona ulaşamayabilir; ayrıntı Yazıcılar → Tanılama dosyasında."));
                 form.Close();
             };
             form.Controls.AddRange(new Control[] {

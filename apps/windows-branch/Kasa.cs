@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -69,8 +70,12 @@ internal sealed class Kasa : Form
     private readonly Button printers = ActionButton("Yazıcılar", 132);
     private readonly System.Windows.Forms.Timer keyTimer = new System.Windows.Forms.Timer { Interval = 5000 };
     private readonly System.Windows.Forms.Timer localTimer = new System.Windows.Forms.Timer { Interval = 1000 };
-    private bool printingLocal;
+    private bool ticking;
+    private bool tickAgain;
     private bool ready;
+    // Local hub carrier (docs/pos-cevrimdisi.md §23): hub or client role, run in the same turn as local printing.
+    private readonly HubShell hub;
+    private readonly Button hubButton = ActionButton("Ana kasa", 130);
     private bool navigating;
 
     // The till prints by itself: it joins the panel as this terminal's device bridge.
@@ -141,6 +146,7 @@ internal sealed class Kasa : Form
                 link = new PanelLink(site.Origin, key);
                 bridge = new Bridge(link, new WindowsPorts(), DataFolder, Log, () => System.Media.SystemSounds.Exclamation.Play());
                 bridge.Drawing = (modes ?? (modes = new PrintModes(DataFolder))).For;
+                bridge.HubReport = hub.Report;
                 bridge.Changed += () => { try { if (!IsDisposed) BeginInvoke(new Action(ShowPrinters)); } catch (Exception) { } };
                 var running = bridge.Run(bridgeStop.Token);
                 Log("Kasa eşlendi; yazıcı köprüsü başlatıldı.");
@@ -160,17 +166,70 @@ internal sealed class Kasa : Form
         "var q=JSON.parse(localStorage.getItem('ik.pos.lp.q')||'[]');if(!q.length)return '';" +
         "localStorage.setItem('ik.pos.lp.q','[]');return JSON.stringify({now:Date.now(),jobs:q});}catch(e){return '';}})()";
 
-    private async void PrintLocal(object sender, EventArgs args)
+    /// <summary>
+    /// One script per turn: local receipts (when the till is paired) and the hub channel
+    /// (HubShell.PageFunction) are read and written in the same call on the page's thread.
+    /// </summary>
+    private static string TurnScript(bool print, string ops, bool hubRole, bool clientRole)
     {
-        if (printingLocal || !ready || navigating || IsDisposed) return;
-        var b = bridge;
-        if (b == null) return;
-        printingLocal = true;
+        return "(function(){var o={};" + (print ? "o.lp=" + LocalRead + ";" : "") +
+            "try{o.hub=(" + HubShell.PageFunction + ")(" + ops + "," + (hubRole ? "true" : "false") + "," + (clientRole ? "true" : "false") + ");}catch(e){}" +
+            "return JSON.stringify(o);})()";
+    }
+
+    /// <summary>The page as HubShell sees it; keeps the receipts part of the same answer for printing.</summary>
+    private sealed class WindowPage : IShellPage
+    {
+        private readonly CoreWebView2 core;
+        private readonly Policy site;
+        private readonly bool print;
+        public string Receipts;
+
+        public WindowPage(CoreWebView2 core, Policy site, bool print) { this.core = core; this.site = site; this.print = print; }
+
+        public async Task<string> Turn(string ops, bool hubRole, bool clientRole)
+        {
+            if (!site.Screen(core.Source)) return null;
+            var raw = Json.Parse(await core.ExecuteScriptAsync(TurnScript(print, ops, hubRole, clientRole))) as string;
+            if (string.IsNullOrEmpty(raw) || raw.Length > 12000000) return null;
+            var answer = Json.Object(Json.Parse(raw));
+            Receipts = Json.Text(answer, "lp");
+            var read = Json.Get(answer, "hub");
+            return read == null ? null : Json.Write(read);
+        }
+    }
+
+    /// <summary>Runs a turn soon (the hub has something to write); never a second timer.</summary>
+    private void Soon()
+    {
+        try { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(() => Tick(null, EventArgs.Empty))); } catch (Exception) { }
+    }
+
+    private async void Tick(object sender, EventArgs args)
+    {
+        if (ticking) { tickAgain = true; return; }
+        if (!ready || navigating || IsDisposed) return;
+        ticking = true;
         try {
-            var core = view.CoreWebView2;
-            if (core == null || !site.Screen(core.Source)) return;
-            var taken = Json.Parse(await core.ExecuteScriptAsync(LocalRead)) as string;
-            if (string.IsNullOrEmpty(taken) || taken.Length > 4000000) return;
+            do {
+                tickAgain = false;
+                var core = view.CoreWebView2;
+                if (core == null || !site.Screen(core.Source)) return;
+                var b = bridge;
+                var page = new WindowPage(core, site, b != null);
+                await hub.Turn(page);
+                if (b != null && !string.IsNullOrEmpty(page.Receipts) && page.Receipts.Length <= 4000000) await PrintLocal(b, page.Receipts);
+            } while (tickAgain && ready && !navigating && !IsDisposed);
+        } catch (Exception e) {
+            Log("Kasa turu tamamlanamadı: " + e.GetType().Name + ".");
+        } finally {
+            ticking = false;
+        }
+    }
+
+    private async Task PrintLocal(Bridge b, string taken)
+    {
+        try {
             var batch = Json.Parse(taken);
             var now = Json.Number(batch, "now") ?? 0;
             foreach (var job in Json.Array(Json.Get(batch, "jobs")) ?? new List<object>()) {
@@ -189,8 +248,54 @@ internal sealed class Kasa : Form
             }
         } catch (Exception e) {
             Log("Yerel fiş okunamadı: " + e.Message);
-        } finally {
-            printingLocal = false;
+        }
+    }
+
+    /// <summary>Hub lines for the diagnostics file and the dialog; never a key.</summary>
+    private string HubLines()
+    {
+        var role = hub.Role == HubRole.Hub ? "ana kasa" : hub.Role == HubRole.Client ? "ana kasaya bağlı kasa" : "seçilmedi";
+        return "Ana kasa rolü: " + role + Environment.NewLine +
+            "Ana kasa durumu: " + (hub.Status ?? "-") + (hub.Code != null ? " (" + hub.Code + ")" : "") + Environment.NewLine +
+            "Ana kasa kapısı: " + hub.HubPort + (hub.ListeningPort > 0 ? " (dinleniyor)" : "") + Environment.NewLine +
+            "Elle girilen ana kasa adresi: " + (hub.ManualAddress ?? "-") + Environment.NewLine +
+            "Bu bilgisayarın yerel adresleri: " + string.Join(", ", HubShell.LocalAddresses()) + Environment.NewLine +
+            "Güvenlik duvarı kuralı: " + Setup.FirewallState();
+    }
+
+    private void ShowHubState()
+    {
+        var problem = hub.Code != null || (hub.Role == HubRole.Client && !hub.Linked);
+        hubButton.ForeColor = problem ? Color.FromArgb(255, 176, 64) : hub.Role != HubRole.None ? Color.FromArgb(0, 245, 184) : Color.White;
+        hubButton.Text = hubButton.AccessibleName = problem ? "Ana kasa !" : "Ana kasa";
+    }
+
+    /// <summary>Status, and the hub's address for when discovery does not work on this network.</summary>
+    private void ShowHub()
+    {
+        using (var form = new Form { Text = "Ana kasa", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent, AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
+            ClientSize = new Size(560, 330), Font = new Font("Segoe UI", 10) }) {
+            var info = new TextBox { Multiline = true, ReadOnly = true, Text = HubLines(), Location = new Point(12, 12), Size = new Size(536, 170), ScrollBars = ScrollBars.Vertical };
+            var label = new Label { Text = "Ana kasanın yerel adresi (bulunamazsa; örnek 192.168.1.20, boş bırakılırsa kendiliğinden aranır):",
+                Location = new Point(12, 192), Size = new Size(536, 40) };
+            var address = new TextBox { Text = hub.ManualAddress ?? "", Location = new Point(12, 236), Width = 240 };
+            var save = new Button { Text = "Kaydet", Location = new Point(368, 280), Size = new Size(84, 34) };
+            var cancel = new Button { Text = "Kapat", Location = new Point(464, 280), Size = new Size(84, 34), DialogResult = DialogResult.Cancel };
+            save.Click += (_, e) => {
+                var text = address.Text.Trim();
+                if (text.Length > 0 && !Policy.HubAddress(text)) {
+                    MessageBox.Show(form, "Yalnız yerel ağ adresi girilebilir (10.x.x.x, 172.16–31.x.x, 192.168.x.x).", form.Text);
+                    return;
+                }
+                try { new Notes(Path.Combine(Path.GetDirectoryName(DataFolder), "pencere.txt")).Set("ana-kasa-adres", text.Length > 0 ? text : null); } catch (Exception) { }
+                hub.ManualAddress = text.Length > 0 ? text : null;
+                Log("Ana kasa adresi " + (text.Length > 0 ? "elle girildi: " + text : "kendiliğinden aranacak") + ".");
+                form.Close();
+            };
+            form.Controls.AddRange(new Control[] { info, label, address, save, cancel });
+            form.CancelButton = cancel;
+            form.ShowDialog(this);
         }
     }
 
@@ -238,9 +343,19 @@ internal sealed class Kasa : Form
         });
         controls.Controls.Add(printers);
         printers.ForeColor = Color.White;
-        printers.Click += (_, e) => { using (var window = new Printers(() => bridge, modes ?? (modes = new PrintModes(DataFolder)), DataFolder, site.Origin)) window.ShowDialog(this); };
+        printers.Click += (_, e) => {
+            using (var window = new Printers(() => bridge, modes ?? (modes = new PrintModes(DataFolder)), DataFolder, site.Origin) { HubStatus = HubLines })
+                window.ShowDialog(this);
+        };
         keyTimer.Tick += ReadKey;
-        localTimer.Tick += PrintLocal;
+        localTimer.Tick += Tick;
+        controls.Controls.Add(hubButton);
+        hubButton.ForeColor = Color.White;
+        hubButton.Click += (_, e) => ShowHub();
+        hub = new HubShell(Log) { HubPort = Setup.HubPort() };
+        try { hub.ManualAddress = new Notes(Path.Combine(Path.GetDirectoryName(DataFolder), "pencere.txt")).Get("ana-kasa-adres"); } catch (Exception) { }
+        hub.Wanted += Soon;
+        hub.Changed += () => { try { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(ShowHubState)); } catch (Exception) { } };
         controls.Controls.Add(retry);
         retry.Enabled = false;
         retry.Click += (_, e) => Reconnect();
@@ -253,6 +368,8 @@ internal sealed class Kasa : Form
         FormClosed += (_, e) => {
             keyTimer.Stop();
             localTimer.Stop();
+            hub.PageUp(false);
+            hub.Dispose();
             StopBridge();
             try { SetThreadExecutionState(0x80000000); } catch (Exception) { }
             try { File.Delete(Path.Combine(DataFolder, "acik.txt")); } catch (Exception) { }
@@ -350,6 +467,8 @@ internal sealed class Kasa : Form
                 }
                 navigating = true;
                 retry.Enabled = false;
+                // The hub answers 503 until the new page has written its own state.
+                hub.PageUp(false);
             };
             core.NavigationCompleted += (_, e) => {
                 if (!navigating) return;
@@ -358,6 +477,7 @@ internal sealed class Kasa : Form
                 ready = e.IsSuccess && e.HttpStatusCode < 400 && site.Screen(core.Source);
                 retry.Text = ready ? "Yenile" : "Tekrar dene";
                 message.Visible = !ready;
+                hub.PageUp(ready);
                 if (ready) { keyTimer.Start(); localTimer.Start(); ReadKey(null, EventArgs.Empty); }
                 if (!ready) {
                     message.Text = "Test kasası açılamadı. Ağı, sertifikayı ve sunucuyu kontrol edin.\nBağlantı geri gelince Tekrar dene’ye dokunun.";
@@ -372,6 +492,7 @@ internal sealed class Kasa : Form
                 var page = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited;
                 ready = false;
                 navigating = false;
+                hub.PageUp(false);
                 retry.Enabled = page;
                 retry.Text = "Tekrar dene";
                 message.Text = page
@@ -404,13 +525,15 @@ internal sealed class Kasa : Form
     }
 
     [STAThread]
-    public static void Main()
+    public static void Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
             if (Setup.Elevated()) {
-                Setup.Configure();
+                // "KasaSube.exe --kaldir" as administrator removes the hub firewall rules.
+                if (args.Length == 1 && args[0] == "--kaldir") Setup.Remove();
+                else Setup.Configure();
                 return;
             }
             var site = Setup.Read();

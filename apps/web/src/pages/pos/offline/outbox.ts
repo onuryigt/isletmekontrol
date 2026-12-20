@@ -80,6 +80,141 @@ export interface OutboxEntry {
    * (adisyon yerelde "Kapandı (kuyrukta)"; açık listelerden çıkar, masa boşalır).
    */
   closes?: boolean;
+  // ---- Yerel merkez (§23.5, §23.8) ----
+  /**
+   * Ana kasada: kayıt başka cihazdan geldi; eşitleyici `POST /pos/hub/replay`
+   * ile `origin` (asıl cihaz, imza) taşıyarak gönderir.
+   */
+  relayed?: true;
+  origin?: OutboxOrigin;
+  /** İkinci kasada: ana kasaya iletim işareti (`relayed` olunca kendi eşitleyicisi göndermez). */
+  relay?: OutboxRelay;
+  /** Ana kasada: aktarılan gönderimin fiş niyeti ve sonucu. */
+  hubPrint?: HubPrintIntent;
+  /**
+   * İkinci kasada: kayıt ana kasaya iletilmez, yalnız kendi kuyruğundan
+   * buluta gider. Ana kasaya gitmiş olabilecek kayıt sonradan başka adisyona
+   * taşındıysa (imza ve içerik izi artık tutmaz) ya da ana kasa gövdeyi kabul
+   * etmediyse yazılır.
+   */
+  noRelay?: true;
+}
+
+/** Aktarılan işlemin kökeni. İmza kasa uygulamasında hesaplanır; sayfa yalnız taşır. */
+export interface OutboxOrigin {
+  terminalId: string;
+  deviceTime: string;
+  sig?: string;
+  /** İmzalayan cihaz anahtarının dönemi (kasa uygulaması yazar; aktarımda korunur). */
+  epoch?: number;
+  /** İmzadan sonra sunucu kimliğine çevrilen geçici kalemler (bulut imzayı `tmp-…` ile doğrular). */
+  lines?: { tmp: string; id: string }[];
+  /**
+   * Ana kasanın işlemi kabul ettiği an (ana kasa saati, ms) ve o anki dönemi. Ana kasa
+   * yazar (istemcinin gönderdiği köken bu alanları taşıyamaz); bulut iptal edilen
+   * cihazın iptalden sonraki işlemini bunlarla ayırır (§23.6 "İptal").
+   */
+  hubAt?: number;
+  hubEpoch?: number;
+  /** Asıl cihazın adı (kasa uygulaması yazar; ekranda masasız adisyonun adında). */
+  terminalName?: string;
+}
+
+export interface OutboxRelay {
+  requestId: string;
+  relayState: 'sending' | 'relayed';
+  /** En az bir kez ana kasaya gönderilmeye başlandı (gönderimden ÖNCE yazılır). */
+  maybeRelayed: boolean;
+  ack?: { boot: string; stateVersion: number; at: number };
+  /**
+   * Mutfağa gönderim: ana kasa fişi basıyordu, sonucu gelmedi (o andan beri, ms).
+   * Kesin sonuç gelene ya da bulut işlemin ana kasadan geldiğini söyleyene kadar
+   * kayıt kendi kuyruğundan işaretsiz gönderilmez (çift fiş olmasın, §23.9).
+   */
+  printPending?: number;
+}
+
+/**
+ * Ana kasa: başka cihazın gönderiminin fişini basma niyeti. Basımdan ÖNCE `printing`
+ * yazılır, sonra `done`; açılışta `printing` kalmışsa basım yarıda kesilmiştir:
+ * yeniden basılmaz, `unsure` olur ve işaret yazılır (§23.9 "Mutfak fişi").
+ */
+export interface HubPrintIntent {
+  state: 'printing' | 'done' | 'unsure';
+  /** Basım tam olursa yazılacak işaretler. */
+  marks: string[];
+  /** Fişe giren kalemler (mutfağa gönderildi işareti için). */
+  lines: { id: string; quantity: number }[];
+  label: string;
+  at: number;
+}
+
+/** Kalem kimliği değişirken aktarılmış kaydın imza eşlemesini korur. */
+export function originAfterRelink(e: Pick<OutboxEntry, 'origin'>, from: string | undefined, to: string): OutboxOrigin | undefined {
+  if (!e.origin || !isTmpLine(from) || from === to) return e.origin;
+  // Zincirleme çeviri (tmp → ara → gerçek) imzadaki ilk `tmp-…` değerini korur.
+  const prior = (e.origin.lines ?? []).find((l) => l.id === from);
+  const tmp = prior ? prior.tmp : from;
+  const lines = (e.origin.lines ?? []).filter((l) => l.tmp !== tmp);
+  return { ...e.origin, lines: [...lines, { tmp, id: to }] };
+}
+
+/** Komutun başvurduğu bütün kalem kimlikleri (`lineId` ve `SEND.lineIds` gibi listeler). */
+export function cmdLineRefs(cmd: TicketCommand | undefined): string[] {
+  if (!cmd) return [];
+  const out: string[] = [];
+  const one = cmdLineId(cmd);
+  if (one) out.push(one);
+  const many = (cmd as { lineIds?: unknown }).lineIds;
+  if (Array.isArray(many)) for (const id of many) if (typeof id === 'string') out.push(id);
+  return out;
+}
+
+/**
+ * Kalem kimliklerini çevirir: komut (`lineId`, `lineIds`), `base` ve —
+ * aktarılmış kayıtta — imza eşlemesi (`origin.lines`) BİRLİKTE değişir.
+ * İmzalanan gövde bulutta `origin.lines` ile eski haline döndürülür; bu
+ * yüzden aktarılmış kayıtta kimlik bu fonksiyon dışında değiştirilmez.
+ * Değişiklik yoksa null.
+ */
+export function relinkPatch(
+  e: Pick<OutboxEntry, 'cmd' | 'base' | 'origin'>,
+  resolve: (lineId: string) => string | undefined,
+): Pick<OutboxEntry, 'cmd' | 'base' | 'origin'> | null {
+  const cmd = e.cmd;
+  if (!cmd) return null;
+  const pairs: [string, string][] = [];
+  const to = (id: string) => {
+    const real = resolve(id);
+    if (!real || real === id) return id;
+    pairs.push([id, real]);
+    return real;
+  };
+  let next = cmd as TicketCommand & { lineId?: string; lineIds?: string[] };
+  const one = cmdLineId(cmd);
+  if (one) {
+    const r = to(one);
+    if (r !== one) next = { ...next, lineId: r } as typeof next;
+  }
+  const many = (cmd as { lineIds?: unknown }).lineIds;
+  if (Array.isArray(many)) {
+    const mapped = many.map((id) => (typeof id === 'string' ? to(id) : id));
+    if (mapped.some((id, k) => id !== many[k])) next = { ...next, lineIds: mapped as string[] };
+  }
+  if (!pairs.length) return null;
+  let origin = e.origin;
+  for (const [from, real] of pairs) origin = originAfterRelink({ origin }, from, real);
+  const baseId = e.base?.lineId;
+  const base = e.base && baseId ? { ...e.base, lineId: resolve(baseId) ?? baseId } : e.base;
+  return { cmd: next as TicketCommand, base, ...(e.origin ? { origin } : {}) };
+}
+
+/**
+ * Kayıt başka adisyona taşınırken: ana kasaya gitmiş olabilecek kayıt
+ * (aynı `opId`, başka içerik) ana kasaya yeniden iletilmez; kendi kuyruğundan gider.
+ */
+export function movedFromHub(e: Pick<OutboxEntry, 'relay' | 'noRelay'>): Partial<Pick<OutboxEntry, 'relay' | 'noRelay'>> {
+  return e.relay?.maybeRelayed || e.relay?.relayState === 'relayed' || e.noRelay ? { relay: undefined, noRelay: true } : {};
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
@@ -283,19 +418,21 @@ export class Outbox {
   /** Geçici kalem kimliklerini sunucununkilerle değiştirir (sonraki komutlar). */
   rewriteLineIds(ticketId: string, map: Record<string, string>): Promise<OutboxEntry[]> {
     if (!Object.keys(map).length) return Promise.resolve([]);
-    const targets = this.list.filter((e) => e.ticketId === ticketId && e.cmd && map[cmdLineId(e.cmd) ?? ''] !== undefined).map((e) => e.seq);
-    return this.updateMany(targets, (e) => {
-      const old = cmdLineId(e.cmd)!;
-      return { cmd: { ...e.cmd!, lineId: map[old] } as TicketCommand, base: e.base ? { ...e.base, lineId: map[old] } : e.base };
-    });
+    const has = (id: string) => Object.prototype.hasOwnProperty.call(map, id);
+    const targets = this.list.filter((e) => e.ticketId === ticketId && cmdLineRefs(e.cmd).some(has)).map((e) => e.seq);
+    return this.updateMany(targets, (e) => relinkPatch(e, (id) => (has(id) ? map[id] : undefined)));
   }
 
-  /** İstemci kimlikli adisyon sunucuda başka kimlik aldıysa sonraki kayıtlar. */
+  /**
+   * İstemci kimlikli adisyon sunucuda başka kimlik aldıysa sonraki kayıtlar.
+   * Aktarılmış (`relayed`) kayıt değişmez: imza adisyon kimliğini kapsar.
+   * Ana kasaya gitmiş olabilecek kayıt artık ana kasaya iletilmez (`noRelay`).
+   */
   rewriteTicketId(from: string, to: string): Promise<OutboxEntry[]> {
     if (from === to) return Promise.resolve([]);
     return this.updateMany(
-      this.list.filter((e) => e.ticketId === from).map((e) => e.seq),
-      () => ({ ticketId: to }),
+      this.list.filter((e) => e.ticketId === from && !e.relayed).map((e) => e.seq),
+      (e) => ({ ticketId: to, ...movedFromHub(e) }),
     );
   }
 

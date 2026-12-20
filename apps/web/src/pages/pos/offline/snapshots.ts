@@ -43,6 +43,11 @@ export class Snapshots {
     }
   }
 
+  /** Bu oturumda okunmuş ya da yazılmış son hal (eşzamanlı; yoksa null). */
+  peek<K extends SnapshotKey>(key: K): SnapshotMap[K] | null {
+    return (this.cache.get(key) as Stored<SnapshotMap[K]> | undefined)?.value ?? null;
+  }
+
   async load<K extends SnapshotKey>(key: K): Promise<SnapshotMap[K] | null> {
     return (await this.loadStored(key))?.value ?? null;
   }

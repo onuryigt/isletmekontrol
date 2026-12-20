@@ -31,6 +31,19 @@ export function onCommit(fn: () => unknown) {
   else void Promise.resolve().then(fn);
 }
 
+/**
+ * Yerel merkez (docs/pos-cevrimdisi.md §23.9): şu an uygulanan, ana kasanın
+ * taşıdığı işlem. Bu bağlamdaki her veritabanı işlemi bunu oturum ayarına
+ * yazar; işlemin olayı eklenince veritabanı tetikleyicisi taşıyan ana kasayı
+ * aynı işlem (transaction) içinde kaydeder.
+ */
+export interface RelayMark {
+  clientOpId: string;
+  relayTerminalId: string;
+}
+
+export const relayMarkStorage = new AsyncLocalStorage<RelayMark>();
+
 /** İsteğin kaynağı: işlem kaydına yazılır. */
 export interface RequestMeta {
   diagnosticTerminalAccount?: string;

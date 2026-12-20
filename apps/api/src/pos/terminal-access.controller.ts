@@ -149,7 +149,8 @@ export class TerminalAccessController {
         !member.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw expired();
       const hit = await tx.posAccessGrant.deleteMany({ where: { digest, terminalId, expiresAt: { gt: new Date() } } });
       if (!hit.count) throw expired();
-      return this.staff.issue(tx, ctx, member, pin.pinHash, Date.now());
+      // Telefondan onay PIN değildir: yerel merkezin personel kanıtı yazılmaz.
+      return this.staff.issue(tx, ctx, member, pin.pinHash, Date.now(), false);
     });
   }
 

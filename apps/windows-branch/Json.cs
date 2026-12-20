@@ -54,6 +54,90 @@ internal static class Json
         return found is bool && (bool)found;
     }
 
+    /// <summary>
+    /// A number as JavaScript's JSON.stringify writes it (Number.prototype.toString):
+    /// the fewest digits that read back as the same double. Does not rely on "R",
+    /// which on .NET Framework sometimes gives digits that do not read back.
+    /// NaN and infinities are written as null, as JSON.stringify does.
+    /// </summary>
+    public static string Number(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value)) return "null";
+        if (value == 0) return "0";
+        var negative = value < 0;
+        string digits;
+        int n;
+        Shortest(Math.Abs(value), out digits, out n);
+        var k = digits.Length;
+        string text;
+        if (k <= n && n <= 21) text = digits + new string('0', n - k);
+        else if (0 < n && n <= 21) text = digits.Substring(0, n) + "." + digits.Substring(n);
+        else if (-6 < n && n <= 0) text = "0." + new string('0', -n) + digits;
+        else {
+            var x = n - 1;
+            var tail = "e" + (x >= 0 ? "+" : "-") + Math.Abs(x).ToString(CultureInfo.InvariantCulture);
+            text = k == 1 ? digits + tail : digits.Substring(0, 1) + "." + digits.Substring(1) + tail;
+        }
+        return negative ? "-" + text : text;
+    }
+
+    /// <summary>value = 0.digits × 10^n with the fewest significant digits that read back exactly.</summary>
+    private static void Shortest(double value, out string digits, out int n)
+    {
+        string d;
+        int e;
+        // Up to 15 digits the framework rounds correctly; the first that reads back is the shortest.
+        for (var p = 1; p <= 15; p++) {
+            Scientific(value, p, out d, out e);
+            if (ReadsBack(d, e, value)) { Trim(d, e, out digits, out n); return; }
+        }
+        // 17 digits always read back. A 16-digit form, if one reads back, is one of the two
+        // neighbours of the 17-digit one cut short.
+        Scientific(value, 17, out d, out e);
+        var cut = d.Substring(0, 16);
+        var up = Increment(cut);
+        var upExponent = e;
+        if (up.Length > 16) { up = up.Substring(0, 16); upExponent++; }
+        var down = ReadsBack(cut, e, value);
+        var above = ReadsBack(up, upExponent, value);
+        if (down && (!above || d[16] < '5')) { Trim(cut, e, out digits, out n); return; }
+        if (above) { Trim(up, upExponent, out digits, out n); return; }
+        Trim(d, e, out digits, out n);
+    }
+
+    /// <summary>Significant digits (exactly <paramref name="precision"/> of them) and the exponent of the first.</summary>
+    private static void Scientific(double value, int precision, out string digits, out int exponent)
+    {
+        var text = value.ToString("E" + (precision - 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        var mark = text.IndexOf('E');
+        exponent = int.Parse(text.Substring(mark + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        digits = text.Substring(0, mark).Replace(".", "");
+    }
+
+    private static bool ReadsBack(string digits, int exponent, double value)
+    {
+        var text = digits.Substring(0, 1) + (digits.Length > 1 ? "." + digits.Substring(1) : "") + "E" + exponent.ToString(CultureInfo.InvariantCulture);
+        double back;
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out back) && back == value;
+    }
+
+    private static string Increment(string digits)
+    {
+        var chars = digits.ToCharArray();
+        for (var i = chars.Length - 1; i >= 0; i--) {
+            if (chars[i] != '9') { chars[i]++; return new string(chars); }
+            chars[i] = '0';
+        }
+        return "1" + new string(chars);
+    }
+
+    private static void Trim(string d, int e, out string digits, out int n)
+    {
+        digits = d.TrimEnd('0');
+        if (digits.Length == 0) digits = "0";
+        n = e + 1;
+    }
+
     public static string Write(object value)
     {
         var text = new StringBuilder();
@@ -68,7 +152,7 @@ internal static class Json
         if (value is string) { Quote(text, (string)value); return; }
         if (value is int) { text.Append(((int)value).ToString(CultureInfo.InvariantCulture)); return; }
         if (value is long) { text.Append(((long)value).ToString(CultureInfo.InvariantCulture)); return; }
-        if (value is double) { text.Append(((double)value).ToString("R", CultureInfo.InvariantCulture)); return; }
+        if (value is double) { text.Append(Number((double)value)); return; }
         var map = value as Dictionary<string, object>;
         if (map != null) {
             text.Append('{');

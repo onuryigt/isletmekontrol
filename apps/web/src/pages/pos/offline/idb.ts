@@ -10,14 +10,18 @@
  * - `pins`     çevrimdışı PIN kayıtları (anahtar: `terminalId:membershipId`)
  * - `meta`     küçük ayarlar ve sayaçlar (anahtar: ad)
  * - `synclog`  eşitleme günlüğü (anahtar `id`, kendiliğinden artar)
+ * - `relaylog` ana kasanın başka cihazlardan aldığı işlemlerin ilk sonucu
+ *              (anahtar: `opId`; §23.8, 7 gün). Sürüm 2 ile eklendi; sürüm
+ *              1'deki depolar ve verileri yükseltmede olduğu gibi kalır.
  */
 
-export type StoreName = 'outbox' | 'snapshots' | 'pins' | 'meta' | 'synclog';
+export type StoreName = 'outbox' | 'snapshots' | 'pins' | 'meta' | 'synclog' | 'relaylog';
 
 const AUTO_KEY: Partial<Record<StoreName, string>> = { outbox: 'seq', synclog: 'id' };
-const STORES: StoreName[] = ['outbox', 'snapshots', 'pins', 'meta', 'synclog'];
+const STORES: StoreName[] = ['outbox', 'snapshots', 'pins', 'meta', 'synclog', 'relaylog'];
 export const POS_DB_NAME = 'ik-pos';
-const DB_VERSION = 1;
+export const POS_DB_VERSION = 2;
+const DB_VERSION = POS_DB_VERSION;
 
 export interface PosDb {
   /** false: veriler yalnız bellekte (sayfa kapanınca gider). */
@@ -143,6 +147,7 @@ function openIdb(factory: IDBFactory, name: string): Promise<IDBDatabase> {
       return;
     }
     r.onupgradeneeded = () => {
+      // Yalnız eksik depolar eklenir; var olanlara (sürüm 1 verisi) dokunulmaz.
       const db = r.result;
       for (const s of STORES) {
         if (db.objectStoreNames.contains(s)) continue;

@@ -15,6 +15,7 @@ import { hashPassword, verifyPassword } from '../auth/password';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
+import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
 import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
 import { sha256, type TerminalCtx } from './pos-auth.service';
@@ -231,12 +232,28 @@ export class PosStaffService {
     });
   }
 
-  async issue(tx: Tx, ctx: TerminalCtx, m: { membershipId: string; fullName: string }, hash: string, now: number) {
+  /**
+   * Personel oturumu verir. `pinProof`: oturum bu terminalde PIN girilerek açıldı
+   * (yerel merkezde aktarılan işlemin personel kanıtı, §23.6). Telefondan QR onayı
+   * PIN değildir, cihazdaki çevrimdışı PIN kaydını da tazelemez; kanıt yazılmaz.
+   */
+  async issue(tx: Tx, ctx: TerminalCtx, m: { membershipId: string; fullName: string }, hash: string, now: number, pinProof = true) {
     const membershipId = m.membershipId;
     const expiresAt = now + SESSION_TTL_MS;
     const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(hash), exp: expiresAt, i: now, nonce: randomUUID() });
     await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, expiresAt: { lte: new Date(now) } } });
     await tx.posAccessGrant.create({ data: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, kind: 'SESSION', digest: sha256(token), expiresAt: new Date(expiresAt) } });
+    if (pinProof) {
+      // Yerel merkez (§23.6): aktarılan işlemde personelin bu cihazda işlemden önce PIN ile girdiğinin sunucu kanıtı.
+      const where = { terminalId_membershipId: { terminalId: ctx.terminalId, membershipId } };
+      const prior = await tx.posStaffLogin.findUnique({ where, select: { recent: true } });
+      const recent = nextLoginHistory(prior?.recent ?? [], now);
+      await tx.posStaffLogin.upsert({
+        where,
+        create: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, lastAt: new Date(now), recent },
+        update: { lastAt: new Date(now), recent },
+      });
+    }
     return {
       sessionToken: token,
       expiresAt: new Date(expiresAt),
