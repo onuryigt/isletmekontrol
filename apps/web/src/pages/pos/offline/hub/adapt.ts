@@ -77,6 +77,9 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
   }));
   let open = base.status === 'OPEN';
+  // §24: ödenen = sunucuda ödenen + bekleyen + kuyruktaki nakit ödemeler.
+  let paid = (base.paidTotal ?? 0) + (base.pendingTotal ?? 0);
+  const paidOps: Record<string, number> = {};
   for (const e of entries) {
     const c = e.cmd;
     if (!c) continue;
@@ -98,8 +101,11 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     } else if (c.type === 'SEND') {
       const only = c.lineIds?.length ? new Set(c.lineIds) : null;
       lines = lines.map((l) => (!only || only.has(l.id) ? { ...l, sent: true } : l));
-    } else if (c.type === 'PAY' && e.closes) {
-      open = false;
+    } else if (c.type === 'PAY') {
+      const amount = typeof c.amount === 'number' ? c.amount : 0;
+      paid += amount;
+      paidOps[e.opId] = amount;
+      if (e.closes) open = false;
     }
   }
   const label = hubLabel(base);
@@ -112,6 +118,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     version: base.version + entries.length,
     lines,
     total: lines.reduce((n, l) => n + (l.total ?? 0), 0),
+    paid,
+    ...(Object.keys(paidOps).length ? { paidOps } : {}),
     lockedBy: null,
   };
   return {
@@ -131,6 +139,14 @@ export type HubLocalTicket = Ticket & { localOnly: true; tempNumber?: number; fr
  * işlem kimlikleri (bu işlemlerin ana kasadaki geçici kalemleri atlanır; ekran
  * onları kendi kuyruğundan gösterir).
  */
+/** Yayındaki ödenen, cihazın kendi kuyruğundaki ödemeler hariç (ekran onları kendi kuyruğundan sayar). */
+function paidSeen(h: HubTicket, ownOps: ReadonlySet<string>): number {
+  if (typeof h.paid !== 'number') return 0;
+  let own = 0;
+  for (const [opId, amount] of Object.entries(h.paidOps ?? {})) if (ownOps.has(opId) && typeof amount === 'number') own += amount;
+  return Math.max(0, h.paid - own);
+}
+
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
   const lines: TicketLine[] = h.lines
     .filter((l) => !(isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '')))
@@ -166,7 +182,9 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     businessDate: null,
     total: lines.reduce((n, l) => n + l.total, 0),
     taxTotal: lines.reduce((n, l) => n + vatOf(l.total, l.taxRateBp), 0),
-    paidTotal: 0,
+    // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
+    paidTotal: paidSeen(h, ownOps),
+    ...(typeof h.paid === 'number' ? { remaining: Math.max(0, lines.reduce((n, l) => n + l.total, 0) - paidSeen(h, ownOps)) } : {}),
     changeGiven: 0,
     itemCount: lines.reduce((n, l) => n + l.quantity, 0),
     customerLabel: null,

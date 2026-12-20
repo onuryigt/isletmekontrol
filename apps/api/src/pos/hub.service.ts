@@ -46,6 +46,19 @@ export const RELAYABLE_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>
   'SEND',
 ]);
 
+/**
+ * Ana kasa üzerinden aktarılabilen ödeme (§24): yalnız kesintide (`offline`)
+ * kuyruğa yazılmış, tutarla alınmış nakit. Yöntem ve kip denetimini `pay()`
+ * kuyruk kuralıyla yapar (`POS_OFFLINE_PAYMENT_KIND`, `POS_OFFLINE_PAYMENT_MODE`);
+ * "sonra eşle" kart, kalem/kişi bölme ve onaylı ödeme ana kasadan geçmez.
+ */
+export function relayablePay(body: unknown): boolean {
+  const b = body as { type?: string; offline?: unknown; matchLater?: unknown; lines?: unknown[]; splitLabel?: unknown; approval?: unknown; mode?: unknown } | null;
+  if (!b || b.type !== 'PAY' || b.offline !== true || b.matchLater || b.approval || b.splitLabel !== undefined) return false;
+  if (Array.isArray(b.lines) && b.lines.length) return false;
+  return b.mode === undefined || b.mode === 'AMOUNT' || b.mode === 'FULL';
+}
+
 /** Kasa uygulamasının köprü platform adı ("windows kasa"). */
 const isWindowsTill = (platform: string | null | undefined) => !!platform && /^windows\b/i.test(platform.trim());
 
@@ -224,7 +237,7 @@ export class PosHubService {
   ) {
     const o = op.origin;
     if (!o) return opError(400, 'HUB_ORIGIN_REQUIRED', 'Aktarılan işlemde köken (origin) gerekli.');
-    if (op.kind === 'COMMAND' && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type)) {
+    if (op.kind === 'COMMAND' && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type) && !relayablePay(op.body)) {
       return opError(422, 'HUB_ONLINE_ONLY', 'Bu işlem ana kasa üzerinden aktarılamaz; internet gelince cihazın kendisinden gönderilmeli.');
     }
     const ticketId = op.kind === 'OPEN' ? (op.body as { id?: string }).id : op.ticketId;

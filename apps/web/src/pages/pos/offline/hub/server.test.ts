@@ -83,15 +83,17 @@ describe('ana kasa: komut kabulü', () => {
     expect(body(await h.server.command(req(b)))).toMatchObject({ result: 'rejected', code: 'TABLE_BUSY' });
   });
 
-  it('ödeme ve yalnız çevrimiçi komutlar ONLINE_ONLY; kuyruğa girmez', async () => {
+  it('yalnız çevrimiçi komutlar ONLINE_ONLY; nakit ödeme (§24) kuyruğa girer, "sonra eşle" ödeme geçersiz istek', async () => {
     const h = fakeHub();
     const o = openEntry();
     await h.server.command(req(o));
-    const pay = body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'nakit', amount: 100 }))));
     const move = body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'MOVE_TABLE', tableId: 'masa-9' }))));
-    expect(pay).toMatchObject({ result: 'rejected', code: 'ONLINE_ONLY' });
     expect(move).toMatchObject({ result: 'rejected', code: 'ONLINE_ONLY' });
-    expect(h.queue).toHaveLength(1);
+    const pay = body(await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 150, expectedRemaining: 100, localPrinted: ['DRAWER'] } as never))));
+    expect(pay).toMatchObject({ result: 'accepted' });
+    const later = await h.server.command(req(cmdEntry(o.ticketId, { type: 'PAY', paymentMethodId: 'kart', amount: 100, mode: 'AMOUNT', matchLater: true } as never)));
+    expect(later.status).toBe(400);
+    expect(h.queue.map((e) => e.cmd?.type ?? e.kind)).toEqual(['OPEN', 'PAY']);
   });
 
   it('kuyruk doluysa QUEUE_FULL (saklanmaz); yer açılınca aynı opId kabul edilir', async () => {

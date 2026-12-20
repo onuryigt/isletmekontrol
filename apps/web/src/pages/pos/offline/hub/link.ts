@@ -23,7 +23,7 @@ import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
 import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
-import { hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, type RelayedOutboxEntry, type StateQuery } from './protocol';
+import { hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
 import { checkBase, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -768,13 +768,14 @@ export class HubLink {
 }
 
 /**
- * Ana kasa üzerinden gidebilir mi (açılış, kuyruğa yazılabilir komutlar ve
- * mutfağa gönderim; ödeme yok). Kendi yazıcısından basılmış gönderim de
+ * Ana kasa üzerinden gidebilir mi (açılış, kuyruğa yazılabilir komutlar,
+ * mutfağa gönderim ve kesintide tutarla alınan nakit ödeme, §24). Kendi yazıcısından basılmış gönderim de
  * (`localPrinted`) gider: ana kasa onu basmaz, işaretiyle taşır.
  */
 export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed' | 'noRelay'>): boolean {
   if (e.relayed || e.noRelay) return false;
   if (e.kind === 'OPEN') return true;
+  if (e.cmd?.type === 'PAY') return relayablePay(e.cmd as unknown as Record<string, unknown>);
   return !!e.cmd && RELAYABLE_COMMANDS.has(e.cmd.type);
 }
 

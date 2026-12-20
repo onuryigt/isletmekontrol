@@ -373,6 +373,12 @@ export class SyncEngine {
   async rejectFromHub(seq: number, err: OpError): Promise<void> {
     const e = this.d.outbox.find(seq);
     if (!e || e.state === 'sending') return;
+    // §24: ana kasanın reddettiği nakit ödeme silinemez (para alınmıştır); kendi
+    // kuyruğunda kalır, internet gelince buluta gider (fazlası kasa farkı olur).
+    if (e.cmd?.type === 'PAY') {
+      await this.d.outbox.updateMany([seq], () => ({ noRelay: true, relay: undefined }));
+      return;
+    }
     await this.toConflict(e, err, { kind: 'rejected', options: ['discard'] });
   }
 
