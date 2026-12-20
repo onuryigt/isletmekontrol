@@ -84,6 +84,7 @@ import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import TourIcon from '@mui/icons-material/TourOutlined';
 import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
+import DownloadForOfflineIcon from '@mui/icons-material/DownloadForOfflineOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import {
   Alert,
@@ -193,6 +194,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/raporlar', label: 'Raporlar', icon: <ReportIcon />, permission: 'REPORT_VIEW' },
       { to: '/panel/akis', label: 'Durum akışı', icon: <TimelineIcon />, keywords: 'işlem kaydı geçmiş kim ne yaptı log' },
       { to: '/panel/rehberler', label: 'Rehberler', icon: <TourIcon />, keywords: 'tur eğitim nasıl kurulum' },
+      { to: '/panel/indirme', label: 'İndirme merkezi', icon: <DownloadForOfflineIcon />, keywords: 'uygulama indir kurulum windows android apk kasa telefon personel' },
       { to: '/panel/yenilikler', label: 'Yenilikler', icon: <NewReleasesIcon />, badge: 'releaseNotes', keywords: 'sürüm notu değişiklik yeni özellik' },
       { to: '/panel/yardim', label: 'Yardım', icon: <HelpOutlineIcon />, keywords: 'destek soru sss' },
     ],
