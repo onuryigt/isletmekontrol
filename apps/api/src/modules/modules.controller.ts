@@ -6,6 +6,7 @@ import { loadModuleState } from './module-state';
 import { ApplyBranchBatch, branchBatch, PreviewBranchBatch } from './branch-batches';
 import { branchPolicy, branchRuntime, SetBranchPolicy } from './branch-policy';
 import { PrismaService } from '../db/prisma.service';
+import { requireBranches } from '../accounts/business-model';
 import { Body, Inject, Controller, Get, Header, HttpCode, Post, ParseUUIDPipe, NotFoundException, Param, Put } from '@nestjs/common';
 import { IsBoolean } from 'class-validator';
 
@@ -67,6 +68,7 @@ export class ModulesController {
   @RequirePermission('ACCOUNT_MANAGE')
   @Header('Cache-Control','no-store')
   policy(@CurrentAccess() access:Access,@Param('branchId',ParseUUIDPipe) id:string){
+    // Okuma tek işletmede de açık: Market şubenin etkin modüllerini buradan görür.
     return this.db.run(access,tx=>branchPolicy(tx,access,id.toLowerCase()));
   }
 
@@ -74,7 +76,10 @@ export class ModulesController {
   @RequirePermission('ACCOUNT_MANAGE')
   @Header('Cache-Control','no-store')
   updatePolicy(@CurrentAccess() access:Access,@Param('branchId',ParseUUIDPipe) id:string,@Body() dto:SetBranchPolicy){
-    return this.db.run(access,tx=>branchPolicy(tx,access,id.toLowerCase(),dto));
+    return this.db.run(access,async tx=>{
+      await requireBranches(tx,access.accountId);
+      return branchPolicy(tx,access,id.toLowerCase(),dto);
+    });
   }
 
   @Get()

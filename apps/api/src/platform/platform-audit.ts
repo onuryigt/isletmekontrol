@@ -72,6 +72,7 @@ export const PLATFORM_ACTIONS = {
   'audit.listed': 'Platform işlem kaydı görüntülendi',
   'account.trial_extended': 'Deneme süresi uzatıldı',
   'account.suspended': 'Hesap askıya alındı',
+  'account.business_model_changed': 'Hesabın işletme türü değiştirildi',
   'account.restored': 'Hesap askıdan çıkarıldı',
   'notice.resent': 'E-posta yeniden gönderime alındı',
   'invoice.retried': 'Fatura yeniden denemeye alındı',

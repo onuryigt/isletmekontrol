@@ -1,10 +1,10 @@
-import { Alert, Button, Link, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
 import { PhoneCodeInput, usePhoneVerificationRequired, validPhoneCode } from '../../components/PhoneVerification';
-import type { PhoneCodeSent } from '../../api/types';
+import type { BusinessModel, PhoneCodeSent } from '../../api/types';
 import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
@@ -13,6 +13,14 @@ import { AuthShell } from './AuthShell';
 export const SECTORS = ['Kafe', 'Restoran', 'Pastane / Fırın', 'Perakende mağaza', 'Market', 'Güzellik / Kuaför', 'Spor salonu', 'Otel / Konaklama', 'Diğer'];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type SignupModel = Extract<BusinessModel, 'SINGLE' | 'MULTI_BRANCH'>;
+
+/** Kayıtta seçilen işletme yapısı. Franchise'ı yalnız destek ekibi açar. */
+export const SIGNUP_MODELS: { value: SignupModel; label: string; help: string }[] = [
+  { value: 'SINGLE', label: 'Tek işletme', help: 'Tek bir noktada çalışıyorum. Panel sade kalır, şube ayarları görünmez.' },
+  { value: 'MULTI_BRANCH', label: 'Birden fazla şubem var', help: 'Şubeleri ayrı yönetirim; şube listesi ve şubeye özel ayarlar açık olur.' },
+];
 
 export function validateSignup(v: { fullName: string; email: string; password: string; businessName: string; phone: string }) {
   const errors: Record<string, string> = {};
@@ -34,6 +42,8 @@ export function SignupPage() {
   // Fiyat sayfasından gelen seçim (?sube=3&donem=yillik): abonelik ekranında hazır gelir.
   const [intent] = useState(() => planIntentFromSearch(search));
   const [v, setV] = useState({ fullName: '', email: '', password: '', phone: '', businessName: '', sector: '' });
+  // Fiyat sayfasında birden fazla şube seçildiyse çok şubeli ön seçili gelir.
+  const [model, setModel] = useState<SignupModel>(() => ((intent?.branches ?? 1) > 1 ? 'MULTI_BRANCH' : 'SINGLE'));
   const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -58,6 +68,7 @@ export function SignupPage() {
         phoneCode: phoneRequired ? phoneCode : undefined,
         businessName: v.businessName.trim(),
         sector: v.sector || undefined,
+        businessModel: model,
         ...consentBody(consent),
       });
       savePlanIntent(intent);
@@ -127,8 +138,30 @@ export function SignupPage() {
               gelir, isterseniz değiştirirsiniz.
             </Alert>
           )}
+          <FormControl>
+            <FormLabel id="signup-model">İşletme yapınız</FormLabel>
+            <RadioGroup aria-labelledby="signup-model" value={model} onChange={(e) => setModel(e.target.value as SignupModel)}>
+              {SIGNUP_MODELS.map((m) => (
+                <FormControlLabel
+                  key={m.value}
+                  value={m.value}
+                  control={<Radio />}
+                  label={
+                    <span>
+                      <Typography component="span" fontWeight={600}>{m.label}</Typography>
+                      <Typography component="span" display="block" variant="body2" color="text.secondary">{m.help}</Typography>
+                    </span>
+                  }
+                  sx={{ alignItems: 'flex-start', mt: 1, '& .MuiRadio-root': { pt: 0.5 } }}
+                />
+              ))}
+            </RadioGroup>
+          </FormControl>
           <Alert severity="info" variant="outlined">
-            İşletmeniz tek şubeyle, işletme adıyla açılır. Başka şubeleriniz, işletmeleriniz ve ekip arkadaşlarınızı sonra ekleyebilirsiniz.
+            {model === 'MULTI_BRANCH'
+              ? 'Hesabınız ilk şubenizle, işletme adıyla açılır. Diğer şubelerinizi panelde Şubeler sayfasından eklersiniz.'
+              : 'İşletmeniz işletme adıyla açılır. İleride şube açarsanız panelden çok şubeli yapıya geçebilirsiniz.'}{' '}
+            Ekip arkadaşlarınızı sonra ekleyebilirsiniz.
           </Alert>
           <LegalConsent value={consent} onChange={setConsent} showError={touched} />
           <Button type="submit" variant="contained" size="large" disabled={busy}>

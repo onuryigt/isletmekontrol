@@ -2,8 +2,15 @@ import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 
 import { MARKET_INTEGRATIONS } from '../src/modules/market';
-import { as, createTestApp, signup, testEnv } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 const endpoint = (branchId: string) => '/modules/branches/' + branchId + '/market/installations';
 const release = MARKET_INTEGRATIONS.find(i => i.key === 'ANDROID_CALLER_ID')!;

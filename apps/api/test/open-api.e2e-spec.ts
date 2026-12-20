@@ -2,7 +2,14 @@ import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 import { hashApiKey } from '../src/sales/sources.service';
-import { as, createTestApp, signup, testEnv } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv } from './helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 describe('Tek şube dış okuma API’si', () => {
   let app: INestApplication;

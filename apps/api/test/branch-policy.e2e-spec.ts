@@ -4,8 +4,15 @@ import { Client } from 'pg';
 import { PrismaService } from '../src/db/prisma.service';
 import { guardPosOpening } from '../src/modules/pos-operation-lock';
 
-import { as, createTestApp, signup, testEnv } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 const preview = '/modules/branch-batches/preview';
 const apply = '/modules/branch-batches/apply';

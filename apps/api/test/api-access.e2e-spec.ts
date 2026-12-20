@@ -12,7 +12,14 @@ import request from 'supertest';
 import { ApiAccessScheduler } from '../src/api-access/api-access.scheduler';
 import { API_RATE_LIMITER, ApiUsageRecorder } from '../src/api-access/api-key.guard';
 import type { RateLimiter } from '../src/common/rate-limit';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, SignedUp, testEnv, uniqueEmail } from './helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 const DAY = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);

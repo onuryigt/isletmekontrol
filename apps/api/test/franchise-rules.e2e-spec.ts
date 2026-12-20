@@ -4,8 +4,15 @@ import { Client } from 'pg';
 import { PrismaService } from '../src/db/prisma.service';
 import { franchiseRulesBatch } from '../src/modules/franchise.controller';
 import { FakePaymentProvider } from '../src/billing/payment-provider';
-import { as, createTestApp, signup, testEnv, uniqueVkn } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv, uniqueVkn } from './helpers';
 import { posKit } from './pos-helpers';
+
+// Franchise uçları yalnız franchise hesapta açık.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'FRANCHISE');
+  return who;
+};
 
 const root = '/modules/franchise';
 const edit = root + '/POS';

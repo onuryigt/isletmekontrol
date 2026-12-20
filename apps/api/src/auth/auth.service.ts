@@ -96,6 +96,7 @@ export class AuthService {
           businessName: dto.businessName,
           sector: dto.sector,
           branchName: dto.branchName,
+          businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
         });
         const account = (await this.applyTrialLimit(tx, accountId, userId, dto.phone)) ?? provisioned.account;
@@ -161,7 +162,7 @@ export class AuthService {
     const { account, role } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true },
       }),
       role: await tx.role.findUnique({
         where: { id: access.roleId },
@@ -253,6 +254,7 @@ export class AuthService {
           businessName: dto.businessName,
           sector: dto.sector,
           branchName: dto.branchName,
+          businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
         });
         const account = (await this.applyTrialLimit(tx, accountId, userId, phone)) ?? provisioned.account;

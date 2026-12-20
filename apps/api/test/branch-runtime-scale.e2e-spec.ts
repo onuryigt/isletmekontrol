@@ -2,8 +2,15 @@ import type { INestApplication } from '@nestjs/common';
 import { performance } from 'node:perf_hooks';
 import { Client } from 'pg';
 import { MODULE_KEYS } from '../src/modules/modules';
-import { as, createTestApp, signup, testEnv } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 // Intentionally opt-in. This measures the actual Nest request, authentication,
 // tenant filtering and JSON response under the restricted application role.

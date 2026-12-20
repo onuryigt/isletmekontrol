@@ -84,7 +84,7 @@ function Franchise() {
   return <Stack spacing={2.5}>
     <Box>
       <Button component={Link} to="/panel/market" startIcon={<ArrowBack />} sx={{ mb: 1 }}>Markete dön</Button>
-      <Button component={Link} to="/panel/market/talepler" sx={{ mb: 1 }}>Şube talepleri</Button>
+      <Button component={Link} to="/panel/market/talepler" sx={{ mb: 1 }}>Modül talepleri</Button>
       <Stack direction="row" flexWrap="wrap" gap={1.5} alignItems="center">
         <Typography variant="h4" component="h1" fontWeight={750}>Franchise kuralları</Typography>
         <Chip label="Simülasyon" color="info" size="small" />

@@ -34,6 +34,7 @@ export const AUDIT_ACTIONS = {
   'account.created': 'Hesap açıldı',
   'demo.seeded': 'Demo verisi yüklendi',
   'account.updated': 'Hesap bilgileri değişti',
+  'account.business_model_changed': 'İşletme türü değişti',
   'account.exported': 'Hesap verileri dışa aktarıldı',
   'account.closure_requested': 'Hesap kapatma istendi',
   'account.closure_cancelled': 'Hesap kapatma geri alındı',
@@ -389,6 +390,7 @@ export const AUDIT_ACTIONS = {
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
   'platform.trial_extended': 'Destek ekibi deneme süresini uzattı',
   'platform.suspended': 'Destek ekibi hesabı askıya aldı',
+  'platform.business_model_changed': 'Destek ekibi işletme türünü değiştirdi',
   'platform.restored': 'Destek ekibi hesabı yeniden açtı',
   'support.code_created': 'Tek kullanımlık destek kodu oluşturuldu',
   'support.access_revoked': 'Destek kodu ve açık destek oturumları iptal edildi',

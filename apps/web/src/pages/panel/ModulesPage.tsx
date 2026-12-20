@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { BranchModulePolicy, matchesModule } from './BranchModulePolicy';
+import { hasBranches } from '../../lib/businessModel';
 import type { AccountModule } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtMoney, fmtMoneyWhole } from '../../lib/format';
@@ -59,18 +60,20 @@ export function ModulesPage() {
   const [scope, setScope] = useState<'account' | 'branch'>(params.get('sube') ? 'branch' : 'account');
   const [locked, setLocked] = useState(false);
   const manage = can(access, 'ACCOUNT_MANAGE') && !view;
+  // Tek işletmede şube ayarı yoktur: hesap geneli o tek şubedir.
+  const branchScope = manage && hasBranches(access);
   return (
     <>
-      <PageHeader title="Modüller" subtitle="Hesap genelindeki modülleri yönetin veya seçtiğiniz şubelerde kullanımı sınırlayın."
+      <PageHeader title="Modüller" subtitle={hasBranches(access) ? 'Hesap genelindeki modülleri yönetin veya seçtiğiniz şubelerde kullanımı sınırlayın.' : 'İşletmenizde kullanacağınız modülleri yönetin.'}
         action={manage && <Button component={RouterLink} to="/panel/market" variant="outlined">Marketi aç</Button>} />
-      {manage && (
+      {branchScope && (
         <Tabs aria-label="Modül kapsamı" value={scope} onChange={(_, value) => setScope(value)}
           sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
           <Tab value="account" label="Hesap geneli" disabled={locked} />
           <Tab value="branch" label="Şube ayarları" />
         </Tabs>
       )}
-      {manage && scope === 'branch'
+      {branchScope && scope === 'branch'
         ? <BranchModulePolicy key={accountId} lockScope={setLocked} />
         : <AccountModules />}
     </>

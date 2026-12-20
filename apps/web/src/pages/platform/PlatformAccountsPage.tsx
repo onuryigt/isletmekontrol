@@ -10,6 +10,7 @@ import { adminPath } from '../../lib/staffSite';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { dayKey, fmtDate } from '../../lib/format';
 import { label, stateLabel, SUB_STATUS } from './labels';
+import { BUSINESS_MODEL_LABEL } from '../../lib/businessModel';
 import { AccountRow, Overview, Paged, usePlatformMe, usePlatformQuery } from './platformApi';
 
 const FILTERS = {
@@ -151,6 +152,7 @@ export function PlatformAccountsPage() {
                       <Box sx={{ gridColumn: { xs: '1/-1', lg: 'auto' } }}>
                         <Typography variant="body2" fontWeight={600}>{a.branch_count}{billing && a.branch_limit ? ' / ' + a.branch_limit : ''} şube</Typography>
                         <Typography variant="body2" color="text.secondary">{a.business_count} işletme · {a.member_count} kişi</Typography>
+                        {a.business_model && <Chip size="small" variant="outlined" sx={{ mt: 0.5 }} label={BUSINESS_MODEL_LABEL[a.business_model]} />}
                         {full && <Typography variant="caption" color="warning.main">Şube limiti dolu</Typography>}
                       </Box>
                       <Button component={RouterLink} to={target} state={back} endIcon={<ChevronRightRounded />}

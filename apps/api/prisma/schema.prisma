@@ -99,6 +99,10 @@ model Account {
   suspendedAt          DateTime?          @map("suspended_at")
   /// Askıya alma nedeni (iç not, müşteriye gösterilmez).
   suspendedReason      String?            @map("suspended_reason")
+  /// İşletme türü: tek işletme, çok şubeli ya da franchise. Panel menüsü buna
+  /// göre çizilir. Müşteri SINGLE ile MULTI_BRANCH arasında geçer; FRANCHISE'ı
+  /// yalnız platform yöneticisi açar ve kapatır.
+  businessModel        AccountBusinessModel @default(SINGLE) @map("business_model")
   createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt            DateTime           @updatedAt @map("updated_at")
 
@@ -1597,6 +1601,12 @@ enum TrialClaimKind {
   PHONE
   TAX_ID
   USER
+}
+
+enum AccountBusinessModel {
+  SINGLE
+  MULTI_BRANCH
+  FRANCHISE
 }
 
 enum TrialDeniedReason {

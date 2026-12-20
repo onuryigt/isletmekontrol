@@ -5,6 +5,7 @@ import { Transform } from 'class-transformer';
 import { IsIn, IsString, IsUUID, Length, ValidateIf } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../access/access';
+import { requireFranchise } from '../accounts/business-model';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -95,6 +96,7 @@ export class FranchiseRequestsController {
   list(@CurrentAccess() access: Access, @Query() query: Filter) {
     const branchId = query.branchId?.toLowerCase() ?? null;
     return this.db.run(access, async tx => {
+      await requireFranchise(tx, access.accountId);
       if (!branchId && !access.has('ACCOUNT_MANAGE')) throw new ForbiddenException();
       if (branchId) await checkBranch(tx, access, branchId);
       const items = await requests(tx, access, branchId);
@@ -124,6 +126,7 @@ export class FranchiseRequestsController {
     const { accountId, userId } = access;
     const branchId = dto.branchId.toLowerCase();
     return this.db.run(access, async tx => {
+      await requireFranchise(tx, access.accountId);
       await checkBranch(tx, access, branchId);
       await lockFranchise(tx, accountId, dto.module);
       const verdict = (await requestPolicy(tx, access, [branchId]))(branchId, dto.module);
@@ -152,6 +155,7 @@ export class FranchiseRequestsController {
     if (!access.has('ACCOUNT_MANAGE')) throw new ForbiddenException();
     const { accountId, userId } = access;
     return this.db.run(access, async tx => {
+      await requireFranchise(tx, access.accountId);
       const [row] = await requests(tx, access, null, id);
       if (!row) throw new NotFoundException('Talep bulunamadı.');
       if (row.status !== 'PENDING') throw new ConflictException('Bu talep karara bağlanmış.');

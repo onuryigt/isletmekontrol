@@ -33,6 +33,8 @@ import { INVOICE_STATUS, label, NOTICE_KIND, PAYMENT_KIND, PAYMENT_STATUS, state
 import { AccountAiCredits } from './AccountAiCredits';
 import { AccountCoupons } from './AccountCoupons';
 import { AccountFranchise } from './AccountFranchise';
+import { AccountBusinessModel } from './AccountBusinessModel';
+import { BUSINESS_MODEL_LABEL } from '../../lib/businessModel';
 import { AccountPosHealth } from './AccountPosHealth';
 import { RemoteDeliverySettings } from './RemoteDeliverySettings';
 import { AccountNavigator, BranchDirectory } from './AccountNavigator';
@@ -303,6 +305,7 @@ function AccountWorkspace({ id }: { id: string }) {
         <Grid container spacing={2}>
           <Fact k="Hesap kimliği" v={<Box sx={{ userSelect: 'all', fontSize: 13 }}>{a.id}</Box>} />
           <Fact k="Açılış" v={fmtDay(a.createdAt)} />
+          {a.businessModel && <Fact k="İşletme türü" v={BUSINESS_MODEL_LABEL[a.businessModel]} />}
           <Fact k="Deneme bitişi" v={a.trialEndsAt ? fmtDay(a.trialEndsAt) : '—'} />
           <Fact k="Erişim bitişi" v={a.accessEndsAt ? fmtDay(a.accessEndsAt) : '—'} />
           {a.trialDeniedReason && <Fact k="Deneme engeli" v={a.trialDeniedReason} />}
@@ -325,7 +328,11 @@ function AccountWorkspace({ id }: { id: string }) {
       </Section>
 
       {isAdmin && (
-        <Section id="franchise" title="Franchise kuralları">
+        <Section id="franchise" title="İşletme türü ve franchise">
+          {a.businessModel && (
+            <AccountBusinessModel key={a.id + a.businessModel} accountId={a.id} accountName={a.name} model={a.businessModel}
+              activeBranches={d.branches.filter((b) => !b.archivedAt).length} onChanged={() => void q.refetch()} />
+          )}
           <AccountFranchise key={a.id} accountId={a.id} accountName={a.name} />
         </Section>
       )}

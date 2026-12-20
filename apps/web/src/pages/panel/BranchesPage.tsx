@@ -40,6 +40,8 @@ import { can, isOwner } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses, useKiosks, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchQuietDialog } from './BranchQuietDialog';
+import { BusinessModelDialog } from './BusinessModelSwitch';
+import { hasBranches } from '../../lib/businessModel';
 import { WorkingHoursDialog } from './settings/WorkingHoursDialog';
 import { arrangeBranches, BRANCH_SORTS, branchReadiness, countDone, readinessPct, type BranchSort, type ReadinessCheck } from './branchInsights';
 
@@ -125,6 +127,10 @@ export function BranchesPage() {
   const owner = isOwner(access);
   const canCreate = can(access, 'BRANCH_CREATE');
   const canUpdate = can(access, 'BRANCH_UPDATE');
+  // Tek işletmede ikinci şube: önce çok şubeliye geçiş onayı, sonra şube formu.
+  const single = !hasBranches(access);
+  const [switching, setSwitching] = useState(false);
+  const toMulti = useAccountMutation((a) => a.put('/account/business-model', { businessModel: 'MULTI_BRANCH', expected: 'SINGLE' }), ['access']);
   const bizName = (id: string) => businesses.data?.find((b) => b.id === id)?.name;
   // Hazırlık maddeleri: yetki ya da modül yoksa o kaynak hiç sorulmaz, madde de gösterilmez.
   const members = useMembers(can(access, 'MEMBER_VIEW'));
@@ -166,12 +172,26 @@ export function BranchesPage() {
         subtitle="Adres ve konum, personelin giriş-çıkışında kullanılacak."
         action={
           canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => (single ? setSwitching(true) : setEditing('new'))}>
               Şube ekle
             </Button>
           )
         }
       />
+      {switching && (
+        <BusinessModelDialog
+          to="MULTI_BRANCH"
+          busy={toMulti.isPending}
+          error={toMulti.error}
+          onClose={() => { setSwitching(false); toMulti.reset(); }}
+          onConfirm={() => {
+            const next = () => { setSwitching(false); setEditing('new'); };
+            // Sahip türü hemen çevirir; diğer yetkililerde şube kaydedilince sunucu çevirir.
+            if (owner) toMulti.mutate(undefined, { onSuccess: next });
+            else next();
+          }}
+        />
+      )}
       {(businesses.data?.length ?? 0) > 1 && (
         <TextField select label="İşletme" value={filter} onChange={(e) => setFilter(e.target.value)} sx={{ mb: 2, maxWidth: 320 }}>
           <MenuItem value="">Bütün işletmeler</MenuItem>
@@ -410,7 +430,7 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }:
   const show = (k: keyof Form) => (touched ? errors[k] : undefined);
   const save = useAccountMutation<Form>(
     (api, form) => (branch ? api.patch(`/branches/${branch.id}`, branchBody(form, true)) : api.post('/branches', branchBody(form, false))),
-    ['branches'],
+    ['branches', 'access'],
   );
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
