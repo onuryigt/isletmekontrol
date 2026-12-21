@@ -40,6 +40,7 @@ import { fmtMoney } from '../../../lib/format';
 import type { MenuAdmin, OptionGroupAdmin, OptionGroupKind, SetSlotAdmin, StockOptionChoice } from '../../../lib/pos';
 import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE, signedKurusOf, signedTlInput, usePosStockOptions } from '../../../lib/posPanel';
 import { i18nPayload, type Lang } from '../../../lib/posCatalog';
+import { sourceCategoryChoices, sourceItemsOf } from '../../../lib/posOptionPages';
 import { useAccountMutation } from '../../../lib/queries';
 import { I18nFields } from './CatalogExtras';
 import { PromptI18nFields } from './optionShared';
@@ -47,6 +48,8 @@ import { useNarrow } from './common';
 import { draggingSx, useSortable } from './Sortable';
 
 let seq = 0;
+/** Kaynak seçiminde "elle" değeri (menü bölümü ve seçim grubu). */
+const MANUAL = '__manual__';
 const newKey = () => `n${++seq}`;
 
 /** Boş grup ekranından "örnekle başla" için hazır grup. */
@@ -71,6 +74,8 @@ interface OptionRow {
   /** POS-2b: diğer dillerdeki ad (taslak) ve kayıtlı hali. */
   i18n: Partial<Record<Lang, string>>;
   i18nInitial: Record<string, string>;
+  /** menu2: kategoriden gelen seçenek (adı ürünü izler, kaldırılamaz; kapatılabilir). */
+  sourced?: boolean;
 }
 
 const intOf = (t: string): number | null => (/^\d{1,2}$/.test(t.trim()) ? Number(t.trim()) : null);
@@ -147,6 +152,7 @@ function rowFromOption(o: OptionGroupAdmin['options'][number]): OptionRow {
     barcode: o.barcode ?? '',
     i18n: o.nameI18n ?? {},
     i18nInitial: o.nameI18n ?? {},
+    sourced: !!o.sourceItemId,
   };
 }
 
@@ -208,6 +214,8 @@ export function OptionGroupDialog({
   const [allowRepeat, setAllowRepeat] = useState(group?.allowRepeat ?? false);
   const [i18n, setI18n] = useState<Partial<Record<Lang, string>>>(group?.nameI18n ?? {});
   const [promptI18n, setPromptI18n] = useState<Partial<Record<Lang, string>>>(group?.promptI18n ?? {});
+  // menu2: seçenek kaynağı (elle ya da bir satış kategorisinin ürünleri).
+  const [source, setSource] = useState<string>(group?.sourceCategoryId ?? MANUAL);
   const [rows, setRows] = useState<OptionRow[]>(() =>
     group ? group.options.map(rowFromOption) : template ? template.options.map((o) => ({ ...emptyRow(), name: o.name, price: signedTlInput(o.priceDelta), isDefault: o.isDefault })) : [emptyRow()],
   );
@@ -227,6 +235,11 @@ export function OptionGroupDialog({
   }, [focusKey]);
 
   const portion = kind === 'PORTION';
+  const sourced = !portion && source !== MANUAL;
+  const sourceChoices = useMemo(() => sourceCategoryChoices(menu.categories, group?.sourceCategoryId), [menu.categories, group?.sourceCategoryId]);
+  const sourcePreview = sourced ? sourceItemsOf(menu.items, source) : [];
+  // Kaynaklı grupta boş yeni satır yok sayılır (seçenekler kategoriden gelir).
+  const ignored = (r: OptionRow) => sourced && !r.id && !r.name.trim();
   const minN = intOf(minText);
   const maxN = intOf(maxText);
   const rules = portion
@@ -288,22 +301,33 @@ export function OptionGroupDialog({
     e.preventDefault();
     setTried(true);
     const badBarcode = portion && rows.some((r) => r.barcode.trim() && !BARCODE_RE.test(r.barcode.trim()));
-    const p = countProblem ?? groupProblem(draft) ?? (rowProblems.some(Boolean) ? 'İşaretli seçenekleri düzeltin.' : null) ?? (badBarcode ? 'Barkod 3-40 karakter, rakam ve harf olmalı.' : null);
+    // Kaynaklı grupta seçenek sayısı ve zorunluluk, kategorinin ürünleriyle sunucuda denetlenir.
+    const whole = sourced ? (name.trim() ? null : 'Grubun adını yazın.') : groupProblem(draft);
+    const p = countProblem ?? whole ?? (rowProblems.some((x, i) => x && !ignored(rows[i])) ? 'İşaretli seçenekleri düzeltin.' : null) ?? (badBarcode ? 'Barkod 3-40 karakter, rakam ve harf olmalı.' : null);
     setProblem(p);
     if (p) return;
-    const options = rows.map((r, i) => {
+    const options = rows.flatMap((r, i) => (ignored(r) ? [] : [[r, i] as const])).map(([r, i]) => {
       const o: Record<string, unknown> = { ...(r.id ? { id: r.id } : {}), name: r.name.trim(), priceDelta: parsed[i].priceDelta, isDefault: r.isDefault, active: r.active };
       if (!r.id && r.stock) o.stockOptionId = r.stock.id;
       if (r.id && r.stockChanged) o.stockOptionId = r.stock?.id ?? null;
       if (portion) o.barcode = r.barcode.trim() || null;
-      const names = i18nPayload(r.i18n, r.i18nInitial);
+      const names = r.sourced ? null : i18nPayload(r.i18n, r.i18nInitial);
       if (names) o.nameI18n = names;
       return o;
     });
     const names = i18nPayload(i18n, group?.nameI18n ?? {});
     const prompts = i18nPayload(promptI18n, group?.promptI18n ?? {});
     save.mutate(
-      { name: name.trim(), prompt: prompt.trim() || null, ...(names ? { nameI18n: names } : {}), ...(prompts ? { promptI18n: prompts } : {}), kind, ...rules, options },
+      {
+        name: name.trim(),
+        prompt: prompt.trim() || null,
+        ...(names ? { nameI18n: names } : {}),
+        ...(prompts ? { promptI18n: prompts } : {}),
+        kind,
+        ...rules,
+        options,
+        ...(sourced ? { sourceCategoryId: source } : group?.sourceCategoryId ? { sourceCategoryId: null } : {}),
+      },
       {
         onSuccess: () => {
           const id = group?.id ?? createdId.current;
@@ -407,6 +431,46 @@ export function OptionGroupDialog({
               </Card>
             )}
 
+            {!portion && (
+              <Box>
+                <Typography id="pos-group-source" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>
+                  Seçeneklerin kaynağı
+                </Typography>
+                <RadioGroup
+                  row
+                  aria-labelledby="pos-group-source"
+                  value={sourced ? 'category' : MANUAL}
+                  onChange={(e) => setSource(e.target.value === MANUAL ? MANUAL : (group?.sourceCategoryId ?? sourceChoices.find((c) => !c.label.endsWith('(arşivde)'))?.id ?? MANUAL))}
+                >
+                  <FormControlLabel value={MANUAL} control={<Radio />} label="Elle girilen seçenekler" />
+                  <FormControlLabel value="category" control={<Radio />} label="Seçenekleri bu kategorinin ürünlerinden doldur" disabled={!sourceChoices.length} />
+                </RadioGroup>
+                {sourced && (
+                  <Stack spacing={1} sx={{ mt: 1 }}>
+                    <TextField select label="Kaynak kategori" value={source} onChange={(e) => setSource(e.target.value)} sx={{ maxWidth: { sm: 420 } }} fullWidth>
+                      {sourceChoices.map((c) => (
+                        <MenuItem key={c.id} value={c.id} sx={{ pl: 1 + (c.depth - 1) * 2 }}>
+                          {c.label}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                    <Alert severity="info">
+                      Yalnız bu kategoride doğrudan duran (alt kategoriler dahil değil), satışta ve arşivde olmayan ürünler seçenek olur
+                      {` (${sourcePreview.length} ürün${sourcePreview.length ? `: ${sourcePreview.slice(0, 6).map((i) => i.name).join(', ')}${sourcePreview.length > 6 ? '…' : ''}` : ''}). `}
+                      Seçeneğin adı ürünü izler; ek fiyat ilk eklemede 0'dır, değiştirdiğiniz fiyat ve varsayılan korunur. Kategoriden çıkan ürünün seçeneği arşivlenir, ürün geri gelince
+                      yeniden açılır. Elle eklediğiniz seçenekler olduğu gibi kalır.
+                    </Alert>
+                    {group?.sourceCategoryId && source !== group.sourceCategoryId && <Alert severity="warning">Kaynak değişince önceki kategorinin ürünlerinden gelen seçenekler arşivlenir.</Alert>}
+                  </Stack>
+                )}
+                {!sourced && group?.sourceCategoryId && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    Kaynak kaldırılınca kategoriden gelen seçenekler elle seçeneğe döner; ürüne yeni eklenenler artık kendiliğinden gelmez.
+                  </Alert>
+                )}
+              </Box>
+            )}
+
             <Box>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                 <Typography fontWeight={600} id="pos-group-options">
@@ -439,14 +503,15 @@ export function OptionGroupDialog({
                               size="small"
                               label="Seçenek adı"
                               value={r.name}
+                              disabled={r.sourced}
                               onChange={(e) => setRow(r.key, { name: e.target.value })}
                               onKeyDown={onNameKey(r.key)}
                               inputRef={(el: HTMLInputElement | null) => {
                                 if (el) nameRefs.current.set(r.key, el);
                                 else nameRefs.current.delete(r.key);
                               }}
-                              error={!!nameErr}
-                              helperText={nameErr ?? undefined}
+                              error={!!nameErr && !ignored(r)}
+                              helperText={(ignored(r) ? null : nameErr) ?? (r.sourced ? 'Kategoriden; adı ürünü izler' : undefined)}
                               slotProps={{ htmlInput: { maxLength: 80 } }}
                               sx={{ flex: 2 }}
                             />
@@ -507,13 +572,17 @@ export function OptionGroupDialog({
                             <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                               <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label="Varsayılan" />
                               <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? 'Açık' : 'Tükendi'} />
-                              <IconButton aria-label={`${label} seçeneğini kaldır`} onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))} disabled={rows.length === 1}>
+                              <IconButton
+                                aria-label={r.sourced ? `${label} kategoriden geliyor; kaldırılamaz, kapatabilirsiniz` : `${label} seçeneğini kaldır`}
+                                onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
+                                disabled={rows.length === 1 || r.sourced}
+                              >
                                 <CloseIcon fontSize="small" />
                               </IconButton>
                             </Stack>
                           </Stack>
                           {r.stock && <OptionCostHint cost={r.stock.cost} delta={parsed[i].priceDelta} taxBp={taxBp} />}
-                          <I18nFields value={r.i18n} onChange={(v) => setRow(r.key, { i18n: v })} idPrefix={`pos-opt-${r.key}`} label={label} maxLength={80} compact />
+                          {!r.sourced && <I18nFields value={r.i18n} onChange={(v) => setRow(r.key, { i18n: v })} idPrefix={`pos-opt-${r.key}`} label={label} maxLength={80} compact />}
                         </Stack>
                       </Stack>
                     </Card>
@@ -573,8 +642,6 @@ interface SlotRow {
   isDefault: boolean;
   active: boolean;
 }
-
-const MANUAL = '__manual__';
 
 export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmin; slot: SetSlotAdmin | null; onClose(): void; /** d1c: kaydedilince bölümün kimliği. */ onSaved?(id: string): void }) {
   const narrow = useNarrow();

@@ -57,4 +57,12 @@ export class PosOptionExtrasController {
   resume(@CurrentAccess() access: Access, @Id() id: string) {
     return this.options.setGroupPaused(access, id, false);
   }
+
+  /** menu2 "Şimdi eşitle": kategoriden doldurulan grubun seçeneklerini kategoriyle eşitler. */
+  @Post('option-groups/:id/sync-source')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  syncSource(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.options.syncGroupSource(access, id);
+  }
 }

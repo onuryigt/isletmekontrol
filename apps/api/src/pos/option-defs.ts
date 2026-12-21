@@ -8,6 +8,7 @@ import type { Tx } from '../db/prisma.service';
 import { counterState } from './stock-counter';
 import { effectivePrice } from './catalog.service';
 import { i18nOf } from './catalog-extras';
+import { refreshSourceGroups } from './options-source';
 import { type CatalogComponent, type CatalogGroup, type CatalogItem, type CatalogSlot, groupMin, pausedGroupBlocker } from './selection';
 
 type ItemRow = {
@@ -111,11 +112,14 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   }
 
   // Seçim grupları (kökler ve bileşenler için).
-  const groupLinks = await tx.posMenuItemOptionGroup.findMany({
+  const readLinks = () => tx.posMenuItemOptionGroup.findMany({
     where: { itemId: { in: [...rows.keys()] }, group: { archivedAt: null } },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     include: { group: { include: { options: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } } } },
   });
+  let groupLinks = await readLinks();
+  // menu2: kategoriden doldurulan grup, kategorinin şu anki ürünleriyle satılır (fark yoksa tek sorgu).
+  if (await refreshSourceGroups(tx, businessId, groupLinks.map((l) => l.group))) groupLinks = await readLinks();
   const linked = await linkedSaleKeys(tx, businessId, groupLinks.flatMap((l) => l.group.options.map((o) => o.saleKey)));
   const groupsOf = new Map<string, CatalogGroup[]>();
   for (const l of groupLinks) {
