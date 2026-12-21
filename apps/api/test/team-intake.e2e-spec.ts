@@ -1,7 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 
 import { MemoryMailSender } from '../src/mail/mail';
-import { as, createTestApp, signup, type SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, type SignedUp, testEnv, uniqueEmail } from './helpers';
 
 describe('kurulum asistanı personel davetleri', () => {
   const mail = new MemoryMailSender();
@@ -44,6 +45,17 @@ describe('kurulum asistanı personel davetleri', () => {
     expect(pending.filter((i: { email: string }) => i.email === draft.email)).toEqual([
       expect.objectContaining({ roleId: staff, units: draft.units }),
     ]);
+  });
+
+  it('süresi dolan davet yenisini engellemez, geçerli davet engeller', async () => {
+    const draft = invitation();
+    await api().post('/invitations').send(draft).expect(201);
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try { await db.query("UPDATE invitations SET expires_at = now() - interval '1 day' WHERE email=$1", [draft.email]); } finally { await db.end(); }
+    await api().post('/invitations').send(draft).expect(201);
+    const again = await api().post('/invitations').send(draft).expect(409);
+    expect(again.body.code).toBe('INVITATION_PENDING');
   });
 
   it('önizlemeden sonra izinleri yükseltilmiş personel rolünü sunucuda da reddeder', async () => {

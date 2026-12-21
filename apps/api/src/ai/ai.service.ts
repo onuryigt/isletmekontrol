@@ -701,11 +701,12 @@ export class AiService {
   ) {
     return this.db.run(access, async (tx) => {
       const now = this.now();
+      const scope = conversationScope(access);
       const conv = e.conversationId
         ? await this.ownConversation(tx, access, e.conversationId)
         : await tx.aiConversation.create({ data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(e.userText), topic: e.topic, lastMessageAt: now } });
       const userMsg = await tx.aiMessage.create({
-        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: e.userText, attachmentName: e.attachmentName, createdAt: now },
+        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: e.userText, data: { scope }, attachmentName: e.attachmentName, createdAt: now },
       });
       const answer = await tx.aiMessage.create({
         data: {
@@ -714,7 +715,7 @@ export class AiService {
           role: 'ASSISTANT',
           content: e.answer,
           sources: e.sources as unknown as Prisma.InputJsonValue,
-          data: Prisma.JsonNull,
+          data: { scope },
           intent: e.intent,
           model: null,
           credits: 0,

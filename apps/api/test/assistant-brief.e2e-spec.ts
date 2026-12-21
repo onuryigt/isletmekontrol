@@ -115,4 +115,29 @@ describe('Asistan özeti • kişisel bildirim ve e-posta', () => {
     expect(mails()).toHaveLength(1);
     expect(await briefs().runAccount(owner.accountId, at(3, 10))).toBe(0);
   });
+
+  it('geçici kapanma kişinin seçimini silmez, açılınca kaldığı yerden devam eder', async () => {
+    await api().put('/modules/AI').send({ enabled: true }).expect(200);
+    now = at(3, 11);
+    await api().put(path).send({ assistantBrief: brief(), categories, quietHours: { enabled: false, start: '08:00', end: '11:00', mode: 'DIGEST', timeZone: 'Europe/Istanbul' } }).expect(200);
+    const sent = async () => Number((await db.query('SELECT count(*) FROM notifications WHERE account_id=$1 AND kind=$2', [owner.accountId, BRIEF_KIND])).rows[0].count);
+    const before = await sent();
+    const { status } = (await db.query('SELECT status FROM accounts WHERE id=$1', [owner.accountId])).rows[0];
+    // Asistan ayarı kapalı, sonra abonelik askıda: ikisinde de özet gitmez.
+    await api().put('/ai/settings').send({ assistantEnabled: false }).expect(200);
+    expect(await briefs().runAccount(owner.accountId, at(4, 9))).toBe(0);
+    await api().put('/ai/settings').send({ assistantEnabled: true }).expect(200);
+    await db.query("UPDATE accounts SET status='SUSPENDED' WHERE id=$1", [owner.accountId]);
+    expect(await briefs().runAccount(owner.accountId, at(5, 9))).toBe(0);
+    await db.query('UPDATE accounts SET status=$2 WHERE id=$1', [owner.accountId, status]);
+    expect(await sent()).toBe(before);
+    expect((await api().get(path).expect(200)).body.assistantBrief).toMatchObject({ enabled: true, branchId: owner.branchId });
+    now = at(6, 9);
+    expect(await briefs().runAccount(owner.accountId, now)).toBe(1);
+    // Aynı gün kapatıp açmak ikinci özet üretmez.
+    await api().put(path).send({ assistantBrief: brief({ enabled: false }) }).expect(200);
+    await api().put(path).send({ assistantBrief: brief({ sendHour: 10 }) }).expect(200);
+    expect(await briefs().runAccount(owner.accountId, at(6, 10))).toBe(0);
+    expect(await sent()).toBe(before + 1);
+  });
 });
