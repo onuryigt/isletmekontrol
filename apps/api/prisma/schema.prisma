@@ -11241,14 +11241,42 @@ model ReportShortcut {
 model BranchRoyaltyRate {
   id          String   @id @default(uuid()) @db.Uuid
   accountId   String   @map("account_id") @db.Uuid
-  branchId    String   @unique @map("branch_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
   rateBp      Int      @map("rate_bp")
+  /// Oranın geçerli olduğu ilk gün (s-rapor). 2000-01-01 = bütün dönemler.
+  validFrom   DateTime @default(dbgenerated("'2000-01-01'::date")) @map("valid_from") @db.Date
   updatedById String?  @map("updated_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  @@unique([branchId, validFrom])
   @@index([accountId])
   @@map("branch_royalty_rates")
+}
+
+/// Paket platformunun bir dönem için ödediği gerçek hakediş (s-rapor, elle girilir).
+model ChannelSettlement {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  branchId         String   @map("branch_id") @db.Uuid
+  /// Kanal payları raporundaki platform adı (ör. Yemeksepeti).
+  platform         String   @db.VarChar(120)
+  periodFrom       DateTime @map("period_from") @db.Date
+  periodTo         DateTime @map("period_to") @db.Date
+  /// Platformun bildirdiği brüt satış (kuruş), isteğe bağlı.
+  grossAmount      Int?     @map("gross_amount")
+  /// Platformun kestiği komisyon ve kesintiler (kuruş), isteğe bağlı.
+  commissionAmount Int?     @map("commission_amount")
+  /// Hesaba geçen net hakediş (kuruş).
+  payoutAmount     Int      @map("payout_amount")
+  note             String?  @db.VarChar(500)
+  createdById      String?  @map("created_by_id") @db.Uuid
+  createdByName    String   @map("created_by_name") @db.VarChar(200)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([branchId, periodFrom])
+  @@map("channel_settlements")
 }
 
 /// Arka planda hazırlanan rapor dosyası (rapor3). İçerik yükleme klasöründe durur.
@@ -11306,6 +11334,8 @@ model ReportSubscription {
   nextRunAt    DateTime         @map("next_run_at")
   lastRunAt    DateTime?        @map("last_run_at")
   lastStatus   String?          @map("last_status")
+  /// E-postaya özetin XLSX eki eklensin mi (s-rapor).
+  attachXlsx   Boolean          @default(true) @map("attach_xlsx")
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
   deliveries   ReportDelivery[]

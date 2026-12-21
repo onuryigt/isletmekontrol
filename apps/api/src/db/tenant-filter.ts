@@ -369,6 +369,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // rapor3: kişinin rapor kısayolları ve şube royalty oranları.
   ReportShortcut: 'accountId',
   BranchRoyaltyRate: 'accountId',
+  // s-rapor: paket platformu hakedişleri (elle girilir).
+  ChannelSettlement: 'accountId',
   // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği.
   ReportFile: 'accountId',
   ReportSubscription: 'accountId',
