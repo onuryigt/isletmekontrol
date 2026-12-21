@@ -236,6 +236,11 @@ export class SummaryQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
 }
 
+/** u-muhasebe A8: onaylayan, son alış fiyatından sapan kalemleri gördüğünü bildirir. */
+export class ApproveInvoiceDto {
+  @IsOptional() @IsBoolean() acknowledgePriceDeviation?: boolean;
+}
+
 export class ReasonDto {
   @IsString() @Length(3, 300, { message: 'Gerekçe en az 3, en çok 300 karakter olmalı.' }) reason!: string;
 }

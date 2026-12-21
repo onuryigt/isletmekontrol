@@ -1,0 +1,67 @@
+/**
+ * Muhasebe denetimleri (u-muhasebe): saf hesaplar, veritabanına dokunmaz.
+ *
+ * - Fiyat sapması: alış satırının KDV hariç birim fiyatının son alış fiyatına göre yüzdesi.
+ * - KDV beyanname dönemi: aylık ya da üç aylık dönemin ilk ve son günü.
+ * - Vade hatırlatması: hatırlatmanın gideceği gün.
+ */
+
+export type VatCadence = 'MONTHLY' | 'QUARTERLY';
+export const VAT_CADENCES: VatCadence[] = ['MONTHLY', 'QUARTERLY'];
+
+export const DEFAULT_CONTROLS = { priceDeviationPct: 10, costJumpPct: 10, vatCadence: 'MONTHLY' as VatCadence, dueReminderDays: 0 };
+
+/** İki fiyat arasındaki yüzde değişim (bir ondalık). Önceki 0 ise null. */
+export function deviationPct(current: number, previous: number): number | null {
+  if (!previous || previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+/** Sapma eşiği aştı mı: mutlak yüzde eşiğe eşit ya da büyük. */
+export const overThreshold = (pct: number | null, threshold: number) => pct !== null && Math.abs(pct) >= threshold;
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+/**
+ * Beyanname dönemi: `period` YYYY-MM biçiminde dönemin ilk ayı. Üç aylıkta ilk
+ * ay 1, 4, 7 ya da 10 olmalı. Geçersizse hata metni döner.
+ */
+export function vatPeriodRange(period: string, cadence: VatCadence): { start: string; end: string; label: string } | { error: string } {
+  const m = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!m) return { error: 'Dönem YYYY-AA biçiminde olmalı.' };
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  if (mo < 1 || mo > 12 || y < 2000 || y > 2100) return { error: 'Dönem geçersiz.' };
+  if (cadence === 'QUARTERLY') {
+    if ((mo - 1) % 3 !== 0) return { error: 'Üç aylık dönem ocak, nisan, temmuz ya da ekimde başlar.' };
+    const endMonth = mo + 2;
+    return { start: `${y}-${pad(mo)}-01`, end: `${y}-${pad(endMonth)}-${pad(lastDay(y, endMonth))}`, label: `${y} ${(mo + 2) / 3}. çeyrek` };
+  }
+  const names = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  return { start: `${y}-${pad(mo)}-01`, end: `${y}-${pad(mo)}-${pad(lastDay(y, mo))}`, label: `${names[mo - 1]} ${y}` };
+}
+
+/** Dönemin kapsadığı aylar (YYYY-MM). */
+export function monthsBetween(start: string, end: string): string[] {
+  const out: string[] = [];
+  let y = Number(start.slice(0, 4));
+  let m = Number(start.slice(5, 7));
+  const stop = end.slice(0, 7);
+  while (`${y}-${pad(m)}` <= stop) {
+    out.push(`${y}-${pad(m)}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return out;
+}
+
+/** Günün `days` gün sonrası (YYYY-MM-DD). */
+export function plusDaysIso(day: string, days: number): string {
+  const d = new Date(`${day}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

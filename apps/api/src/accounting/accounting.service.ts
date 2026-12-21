@@ -10,6 +10,7 @@
  * açmak işletmenin tamamını kapsayan FINANCE_APPROVE; eşleme FINANCE_MANAGE
  * (işletmenin tamamı). Geri açma gerekçe ister ve denetim kaydına yazılır.
  */
+import { assertNoVatLockOverlap } from '../finance/controls/controls.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -402,6 +403,8 @@ export class AccountingService {
       if (row.status !== 'CLOSED') throw new ConflictException('Bu kapanış zaten geri açılmış.');
       const later = await tx.accountingPeriod.findFirst({ where: { businessId: row.businessId, status: 'CLOSED', periodStart: { gt: row.periodEnd } }, orderBy: { periodStart: 'asc' }, select: { period: true } });
       if (later) throw new ConflictException(`Sonraki dönem (${periodLabel(later.period)}) kapalı. Önce onu geri açın.`);
+      // u-muhasebe B5: KDV beyannamesi kilitli dönemin maliyet kapanışı geri açılmaz.
+      await assertNoVatLockOverlap(tx, row.businessId, row.periodStart, row.periodEnd);
       const reason = dto.reason.trim();
       const actor = await actorName(tx, access);
       await tx.accountingPeriod.update({ where: { id }, data: { status: 'REOPENED', reopenedById: access.userId ?? null, reopenedByName: actor, reopenedAt: this.now(), reopenReason: reason } });

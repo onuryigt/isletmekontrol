@@ -14,6 +14,7 @@ import { PAYMENT_METHOD_LABEL, PaymentMethodKey } from './finance';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, mustDay, requireAny } from './finance-common';
 import { AppliedEffect, EffectInvoice, InvoiceEffects } from './invoice-effects';
 import { learnLineMatches } from './line-matches.service';
+import { assertVatOpen, priceDeviations } from './controls/controls.service';
 import {
   balanceEffect,
   closingTotal,
@@ -727,6 +728,7 @@ export class InvoicesService {
     const documentDate = dto.documentDate ? mustDay(dto.documentDate, 'Belge tarihi') : current ? dayOf(current.documentDate) : today;
     if (documentDate > today) throw new BadRequestException('İleri tarihli belge girilemez.');
     await assertPeriodOpen(tx, branch.businessId, documentDate, current ? dayOf(current.documentDate) : null);
+    if (kind === 'SALES' || kind === 'PURCHASE') await assertVatOpen(tx, branch.businessId, documentDate, current ? dayOf(current.documentDate) : null);
     const invoice = kind === 'SALES' || kind === 'PURCHASE';
     let dueDate: string | null = null;
     if (invoice) {
@@ -1176,7 +1178,7 @@ export class InvoicesService {
    * Belgeyi onaylar. Bakiyeye, raporlara ve gidere etkisi bu anda başlar:
    * yan etkilerin tamamı `InvoiceEffects.onApproved` içinde çalışır.
    */
-  approve(access: Access, id: string) {
+  approve(access: Access, id: string, acknowledgePriceDeviation = false) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
@@ -1185,6 +1187,20 @@ export class InvoicesService {
       if (row.party?.archivedAt) throw new ConflictException(`${row.party.name} arşivde; onaylamak için kartı geri alın.`);
       await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
       const kind = row.kind as InvoiceKind;
+      // u-muhasebe B5 ve A8: KDV beyanname kilidi ve son alış fiyatından sapma.
+      if (kind === 'SALES' || kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
+      const deviations = kind === 'PURCHASE' ? await priceDeviations(tx, id) : { threshold: 0, items: [] };
+      if (deviations.items.length && !acknowledgePriceDeviation) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'PRICE_DEVIATION',
+          message: `${deviations.items.length} kalemin fiyatı son alıştan %${deviations.threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.`,
+          deviations: deviations.items,
+        });
+      }
+      if (deviations.items.length) {
+        await audit(tx, access, { action: 'ledger.invoice_price_deviation_acknowledged', entityType: 'INVOICE', entityId: id, meta: { documentNo: row.documentNo, threshold: deviations.threshold, lines: deviations.items.map((d) => ({ product: d.productName, changePct: d.changePct })) } });
+      }
       if (isMoneyDoc(kind)) {
         // Eşlemeler girildiğinden beri faturalar değişmiş olabilir: açık tutarı aşan eşleme onaylanmaz.
         const own = await tx.ledgerAllocation.findMany({ where: { paymentId: id } });
@@ -1262,6 +1278,7 @@ export class InvoicesService {
       if (row.franchiseFeeBillId) throw new ConflictException(FEE_LOCKED);
       if (row.status !== 'APPROVED') throw new ConflictException(cancel ? 'Yalnızca onaylı belge iptal edilir. Onaylanmamış belgeyi silebilirsiniz.' : 'Belge onaylı değil.');
       await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
+      if (row.kind === 'SALES' || row.kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
       const reason = clean(dto.reason) as string;
       const actor = await actorName(tx, access);
       const kind = row.kind as InvoiceKind;

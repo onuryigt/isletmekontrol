@@ -10000,6 +10000,9 @@ model PosTaxGroup {
   rateBp Int @map("rate_bp")
   fiscalDepartment Int? @map("fiscal_department")
   history Json @default("[]")
+  /// u-muhasebe: ileri tarihte geçerli olacak oran ve geçerlilik günü.
+  pendingRateBp Int? @map("pending_rate_bp")
+  pendingFrom DateTime? @map("pending_from") @db.Date
   @@unique([accountId, id])
   @@unique([businessId, fiscalDepartment])
   @@map("pos_tax_groups")
@@ -12066,6 +12069,16 @@ model LedgerInvoiceDispute {
   createdByName  String    @map("created_by_name")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
+  /// u-muhasebe: tedarikçiye e-posta ve imzalı bağlantıdan cevap.
+  emailedAt      DateTime? @map("emailed_at")
+  emailedTo      String?   @map("emailed_to")
+  emailCount     Int       @default(0) @map("email_count")
+  linkOpenedAt   DateTime? @map("link_opened_at")
+  /// ACCEPTED | REJECTED (karşı tarafın cevabı)
+  partyReply     String?   @map("party_reply")
+  partyReplyNote String?   @map("party_reply_note")
+  partyReplyName String?   @map("party_reply_name")
+  partyRepliedAt DateTime? @map("party_replied_at")
 
   @@index([accountId])
   @@index([invoiceId])
@@ -13449,4 +13462,67 @@ model TrainingNeed {
   @@index([accountId, branchId])
   @@index([sourceId])
   @@map("training_needs")
+}
+
+// ---- u-muhasebe: muhasebe denetimleri ----
+
+/// İşletme başına denetim eşikleri.
+model FinanceControlSettings {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  businessId        String   @unique @map("business_id") @db.Uuid
+  /// Alış faturasında son alış fiyatından sapma eşiği (%).
+  priceDeviationPct Int      @default(10) @map("price_deviation_pct")
+  /// Birim maliyette önceki hesaplamaya göre artış eşiği (%).
+  costJumpPct       Int      @default(10) @map("cost_jump_pct")
+  /// KDV beyanname dönemi: MONTHLY | QUARTERLY
+  vatCadence        String   @default("MONTHLY") @map("vat_cadence")
+  /// Taksit ve ödeme sözü hatırlatması vadeden kaç gün önce (0: vade günü).
+  dueReminderDays   Int      @default(0) @map("due_reminder_days")
+  updatedByName     String?  @map("updated_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("finance_control_settings")
+}
+
+/// KDV beyanname dönemi kilidi.
+model VatDeclarationLock {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  cadence        String
+  periodStart    DateTime  @map("period_start") @db.Date
+  periodEnd      DateTime  @map("period_end") @db.Date
+  outputVat      Int       @map("output_vat")
+  inputVat       Int       @map("input_vat")
+  snapshot       Json      @default("{}")
+  note           String?
+  lockedById     String?   @map("locked_by_id") @db.Uuid
+  lockedByName   String    @map("locked_by_name")
+  lockedAt       DateTime  @default(now()) @map("locked_at")
+  unlockedAt     DateTime? @map("unlocked_at")
+  unlockedByName String?   @map("unlocked_by_name")
+  unlockReason   String?   @map("unlock_reason")
+
+  @@index([accountId])
+  @@index([businessId, periodStart])
+  @@map("vat_declaration_locks")
+}
+
+/// Vadesi gelen taksit ve söz hatırlatmasının tekil kaydı.
+model LedgerDueReminder {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  /// INSTALLMENT | PROMISE
+  kind      String
+  refId     String   @map("ref_id") @db.Uuid
+  dueDate   DateTime @map("due_date") @db.Date
+  notified  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, kind, refId, dueDate])
+  @@index([accountId])
+  @@map("ledger_due_reminders")
 }
