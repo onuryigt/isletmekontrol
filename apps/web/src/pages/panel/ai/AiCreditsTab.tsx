@@ -40,6 +40,7 @@ import {
 import { saveBlob } from '../../../lib/download';
 import { addDays, dayKey, fmtDateTime } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { AiCreditPurchase } from './AiCreditPurchase';
 import { AiPackage } from './AiPackage';
 
 type Preset = 'bu-ay' | 'gecen-ay' | 'son-30' | 'son-90' | 'ozel';
@@ -139,6 +140,7 @@ export function AiCreditsTab() {
       </Grid>
 
       <AiPackage usage />
+      <AiCreditPurchase />
       {!!b.reserved && <Typography role="status" variant="body2">
         Devam eden işlemler için {fmtCredits(b.reserved)} ayrıldı. Kalan kredi bu tutar düşüldükten sonraki bakiyedir.
       </Typography>}

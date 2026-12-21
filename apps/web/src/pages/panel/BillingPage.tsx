@@ -59,7 +59,7 @@ function invoiceText(p: Payment): string {
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
 const PERIOD_LABEL: Record<BillingPeriod, string> = { MONTHLY: 'Aylık', YEARLY: 'Yıllık' };
-const KIND_LABEL: Record<Payment['kind'], string> = { NEW: 'Abonelik', RENEWAL: 'Yenileme', UPGRADE: 'Abonelik farkı', CARD_UPDATE: 'Kart doğrulama' };
+const KIND_LABEL: Record<Payment['kind'], string> = { NEW: 'Abonelik', RENEWAL: 'Yenileme', UPGRADE: 'Abonelik farkı', CARD_UPDATE: 'Kart doğrulama', AI_CREDITS: 'Yapay zekâ kredisi' };
 
 const moduleName = (key: string, list?: AccountModule[]) => list?.find((m) => m.key === key)?.label ?? MODULE_LABEL[key as ModuleKey] ?? key;
 
@@ -1011,6 +1011,8 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
                     <TableCell>
                       {p.kind === 'CARD_UPDATE'
                         ? `${KIND_LABEL[p.kind]}${p.refundedAt ? ' (iade edildi)' : ''}`
+                        : p.kind === 'AI_CREDITS'
+                        ? `${KIND_LABEL[p.kind]}, ${(p.aiCredits ?? 0).toLocaleString('tr-TR')} kredi`
                         : `${KIND_LABEL[p.kind]}, ${p.branchCount} şube${p.modules?.length ? ` + ${moduleList(p.modules)}` : ''}`}
                       {p.failureReason && (
                         <Typography variant="caption" color="error" component="div">
@@ -1018,7 +1020,7 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>{p.kind === 'CARD_UPDATE' ? '–' : `${day(p.periodStart)} – ${day(p.periodEnd)}`}</TableCell>
+                    <TableCell>{p.kind === 'CARD_UPDATE' || p.kind === 'AI_CREDITS' ? '–' : `${day(p.periodStart)} – ${day(p.periodEnd)}`}</TableCell>
                     <TableCell align="right">{tl(p.totalKurus)}</TableCell>
                     <TableCell>
                       <Chip size="small" label={PAYMENT_STATUS[p.status].label} color={PAYMENT_STATUS[p.status].color} />

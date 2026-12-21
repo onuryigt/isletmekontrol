@@ -36,6 +36,9 @@ import {
   PaymentsDisabledError,
 } from './payment-provider';
 import { getModule, isModuleKey, MODULES, ModuleKey, normalizeModuleSelection } from '../modules/modules';
+import { walletLock } from '../ai/ai-ledger';
+import { creditPeriod } from '../ai/credits';
+import { findPack, packTotals } from '../ai/credit-packs';
 import { addPeriod, BillingAmountError, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
 
 const DAY = 86_400_000;
@@ -56,9 +59,11 @@ export function apiPublicUrl(env: NodeJS.ProcessEnv = process.env) {
 }
 
 type FinishOutcome = { ok: true; kind: PaymentKindKey; newly: boolean } | { ok: false; reason: string; kind: PaymentKindKey; newly: boolean; pending?: boolean };
-type PaymentKindKey = 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
+type PaymentKindKey = 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE' | 'AI_CREDITS';
 /** Sağlayıcının kendi sayfasında ödenen (bildirimle ya da dönüşle sonuçlanan) ödeme türleri. */
-const CHECKOUT_KINDS: PaymentKindKey[] = ['NEW', 'CARD_UPDATE'];
+const CHECKOUT_KINDS: PaymentKindKey[] = ['NEW', 'CARD_UPDATE', 'AI_CREDITS'];
+/** Kredi satın alma dönüşünde açılan panel sayfası. */
+const AI_CREDITS_PAGE = '/panel/yapay-zeka?sekme=kredi';
 
 /** Abonelikte kayıtlı modüller (bilinmeyen eski anahtarlar atlanır). */
 function storedModules(keys: readonly string[]): ModuleKey[] {
@@ -260,6 +265,7 @@ export class BillingService {
           periodEnd: p.periodEnd,
           failureReason: p.failureReason,
           refundedAt: p.refundedAt,
+          aiCredits: p.aiCredits,
           createdAt: p.createdAt,
           invoice: p.invoice && {
             status: p.invoice.status,
@@ -413,6 +419,95 @@ export class BillingService {
   }
 
   /**
+   * Yapay zekâ kredisi paketi satın alma. Abonelikten bağımsız tek seferlik
+   * ödemedir: sağlayıcının ödeme sayfasında (kayıtlı kart varsa sağlayıcı
+   * onu da sunar) ödenir; ödeme alınınca kredi bakiyeye yazılır, fatura ve
+   * makbuz abonelik ödemeleriyle aynı yoldan çıkar. Kendi anahtarıyla
+   * çalışan hesabın kontrolü çağıran serviste yapılır.
+   */
+  async buyAiCredits(access: Access, packKey: string, expectedTotalKurus?: number, now = new Date()) {
+    const pack = findPack(packKey);
+    if (!pack) throw new BadRequestException('Kredi paketi bulunamadı.');
+    if (!this.provider.enabled) throw new ServiceUnavailableException('Ödeme altyapısı henüz bağlanmadı.');
+    const totals = packTotals(pack, this.pricing.vatPercent);
+    if (expectedTotalKurus !== undefined && expectedTotalKurus !== totals.totalKurus) {
+      throw new ConflictException('Paket tutarı değişti. Tutarı yeniden kontrol edin.');
+    }
+    const prepared = await this.db.run(access, async (tx) => {
+      await lockAccount(tx, access.accountId);
+      const account = await tx.account.findUniqueOrThrow({ where: { id: access.accountId } });
+      if (account.deletionScheduledFor) throw new ConflictException('Hesap kapatılıyor; kredi satın alınamaz.');
+      const state = effectiveAccountState(account, now);
+      if (state.status === 'SUSPENDED') throw new ConflictException('Hesap askıda; destekle iletişime geçin.');
+      // Yarım kalan kredi ödeme sayfası yarım saat içinde ikinci kez açılmaz (çift çekim olmasın).
+      const open = await tx.payment.findFirst({
+        where: { kind: 'AI_CREDITS', status: 'PENDING', createdAt: { gt: new Date(now.getTime() - CARD_PAGE_MS) } },
+        select: { id: true },
+      });
+      if (open) throw new ConflictException('Tamamlanmamış bir kredi ödemesi var. Birkaç dakika sonra tekrar deneyin.');
+      const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
+      if (!profile) throw new BadRequestException('Önce abonelik sayfasında fatura bilgilerini doldurun.');
+      const sub = await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { period: true, branchLimit: true, paymentMethodRef: true, provider: true } });
+      const id = randomUUID();
+      await tx.payment.create({
+        data: {
+          id,
+          accountId: access.accountId,
+          kind: 'AI_CREDITS',
+          status: 'PENDING',
+          provider: this.provider.key,
+          providerRef: `pending:${id}`,
+          period: sub?.period ?? 'MONTHLY',
+          branchCount: Math.max(1, sub?.branchLimit ?? 1),
+          modules: [],
+          netKurus: totals.netKurus,
+          taxKurus: totals.taxKurus,
+          totalKurus: totals.totalKurus,
+          periodStart: now,
+          periodEnd: now,
+          aiCredits: totals.credits,
+          aiPack: pack.key,
+          createdById: access.userId,
+        },
+      });
+      return { paymentId: id, buyer: toBuyer(profile), methodRef: sub?.provider === this.provider.key ? sub.paymentMethodRef : null };
+    });
+    const res = await this.runCheckout(access.accountId, prepared.paymentId, {
+      description: `Yapay zekâ kredisi: ${totals.credits.toLocaleString('tr-TR')} kredi`,
+      totalKurus: totals.totalKurus,
+      buyer: prepared.buyer,
+      paymentMethodRef: prepared.methodRef,
+    }, now, AI_CREDITS_PAGE);
+    return res.status === 'REDIRECT'
+      ? { status: 'REDIRECT' as const, redirectUrl: res.redirectUrl, paymentId: prepared.paymentId }
+      : { status: 'DONE' as const, paymentId: prepared.paymentId, credits: totals.credits };
+  }
+
+  /** Kredi paketi satın alma geçmişi (fatura durumuyla). */
+  aiCreditPurchases(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.payment.findMany({ where: { kind: 'AI_CREDITS' }, orderBy: { createdAt: 'desc' }, take: 50, include: { invoice: true } });
+      return rows.map((p) => ({
+        id: p.id,
+        pack: p.aiPack,
+        credits: p.aiCredits ?? 0,
+        status: p.status,
+        netKurus: p.netKurus,
+        taxKurus: p.taxKurus,
+        totalKurus: p.totalKurus,
+        failureReason: p.failureReason,
+        createdAt: p.createdAt,
+        invoice: p.invoice && { status: p.invoice.status, number: p.invoice.number, documentType: p.invoice.documentType, issuedAt: p.invoice.issuedAt },
+      }));
+    });
+  }
+
+  /** Paket fiyatları için KDV oranı ve sağlayıcı durumu. */
+  aiCreditTerms() {
+    return { vatPercent: this.pricing.vatPercent, provider: { enabled: this.provider.enabled, testMode: this.provider.testMode } };
+  }
+
+  /**
    * Sağlayıcının ödeme sayfasını açar (ya da test sağlayıcısında hemen
    * sonuçlandırır). Bekleyen ödeme kaydı önceden yazılmış olmalı.
    */
@@ -421,6 +516,7 @@ export class BillingService {
     paymentId: string,
     req: Pick<CheckoutRequest, 'description' | 'totalKurus' | 'buyer' | 'paymentMethodRef' | 'installments'>,
     now: Date,
+    returnPath = '/panel/abonelik',
   ): Promise<{ status: 'REDIRECT'; redirectUrl: string } | { status: 'DONE' }> {
     let result;
     try {
@@ -429,7 +525,7 @@ export class BillingService {
         accountId,
         reference: paymentId,
         currency: 'TRY',
-        returnUrl: `${appUrl()}/panel/abonelik`,
+        returnUrl: `${appUrl()}${returnPath}`,
         callbackUrl: `${apiPublicUrl()}/billing/return/${this.provider.key}`,
         buyerIp: currentRequestMeta().ip,
       });
@@ -587,6 +683,23 @@ export class BillingService {
         return { ok: false as const, kind, newly: false, pending: true, reason: PENDING_MESSAGE };
       }
       await tx.payment.update({ where: { id: paymentId }, data: { status: 'SUCCEEDED', providerRef: result.providerRef, failureReason: null } });
+      if (kind === 'AI_CREDITS') {
+        // Ödeme alındı: kredi aynı işlemde bakiyeye yazılır (ödeme başına bir kez).
+        await walletLock(tx, accountId);
+        await tx.aiCreditEntry.createMany({
+          data: [{
+            accountId,
+            kind: 'PURCHASE',
+            amount: payment.aiCredits ?? 0,
+            period: creditPeriod(now),
+            uniqueKey: `purchase:${paymentId}`,
+            note: `Kredi paketi (${payment.aiPack ?? '-'}): ödeme ${paymentId.slice(0, 8)}`,
+            createdAt: now,
+          }],
+          skipDuplicates: true,
+        });
+        return { ok: true as const, kind, newly: true };
+      }
       if (kind === 'CARD_UPDATE') {
         // Once a replacement page can be issued, the previous page must never
         // replace a more recent card or trigger an automatic past-due charge.
@@ -747,6 +860,16 @@ export class BillingService {
     if (!outcome) return `${page}?odeme=hata`;
     const payment = await this.findEventPayment(outcome);
     if (!payment || !CHECKOUT_KINDS.includes(payment.kind as PaymentKindKey)) return `${page}?odeme=hata`;
+    if (payment.kind === 'AI_CREDITS') {
+      const aiPage = `${appUrl()}${AI_CREDITS_PAGE}`;
+      if (outcome.result.ok && payment.status === 'FAILED') {
+        this.logger.error(`Ödeme ${payment.id} sağlayıcıda başarılı görünüyor ama kayıtta başarısız. Elle inceleyin.`);
+        return `${aiPage}&odeme=hata`;
+      }
+      const r = await this.settle(outcome.accountId, payment.id, outcome.result, now, outcome.amountKurus);
+      if (!r.ok && r.pending) return `${aiPage}&odeme=bekliyor`;
+      return `${aiPage}&odeme=${r.ok ? 'basarili' : 'basarisiz'}`;
+    }
     const islem = payment.kind === 'CARD_UPDATE' ? '&islem=kart' : '';
     if (outcome.result.ok && payment.status === 'FAILED') {
       this.logger.error(`Ödeme ${payment.id} sağlayıcıda başarılı görünüyor ama kayıtta başarısız. Elle inceleyin.`);
@@ -1404,8 +1527,8 @@ const PENDING_MESSAGE = 'Tamamlanmamış bir ödeme var. Tekrar ödeme yapmayın
 function pendingPayment(tx: Tx, now: Date) {
   return tx.payment.findFirst({
     where: { status: 'PENDING', OR: [
-      { kind: { not: 'CARD_UPDATE' } },
-      { createdAt: { gt: new Date(now.getTime() - CARD_PAGE_MS) } },
+      { kind: { notIn: ['CARD_UPDATE', 'AI_CREDITS'] } },
+      { kind: 'CARD_UPDATE', createdAt: { gt: new Date(now.getTime() - CARD_PAGE_MS) } },
     ] },
     select: { id: true, kind: true, createdAt: true, provider: true, providerRef: true, totalKurus: true },
     orderBy: { createdAt: 'asc' },

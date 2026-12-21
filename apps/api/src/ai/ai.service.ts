@@ -636,7 +636,7 @@ export class AiService {
       items,
       totals: {
         used: usage.reduce((a, u) => a - u.amount, 0),
-        granted: items.filter((i) => i.kind === 'MONTHLY_GRANT').reduce((a, i) => a + i.amount, 0),
+        granted: items.filter((i) => i.kind === 'MONTHLY_GRANT' || i.kind === 'PURCHASE').reduce((a, i) => a + i.amount, 0),
         expired: items.filter((i) => i.kind === 'EXPIRY').reduce((a, i) => a - i.amount, 0),
         count: items.length,
       },

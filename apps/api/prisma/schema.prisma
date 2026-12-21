@@ -673,6 +673,9 @@ model Invitation {
   createdAt   DateTime  @default(now()) @map("created_at")
   /// D1b: davette belirlenen satış ekranı PIN'inin özeti; kabul edilince kişinin PIN'i olur.
   posPinHash  String?   @map("pos_pin_hash")
+  /// Davet e-postasının kaç kez gönderildiği (ilk gönderim dahil) ve son gönderim.
+  sendCount   Int       @default(1) @map("send_count")
+  lastSentAt  DateTime? @map("last_sent_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
@@ -1551,6 +1554,8 @@ enum PaymentKind {
   UPGRADE
   /// Kart değiştirme: küçük bir doğrulama tutarı çekilir ve hemen iade edilir.
   CARD_UPDATE
+  /// Yapay zekâ kredisi paketi (tek seferlik; abonelik dönemini değiştirmez).
+  AI_CREDITS
 }
 
 enum PaymentStatus {
@@ -1583,6 +1588,10 @@ model Payment {
   failureReason String?       @map("failure_reason")
   /// Tutar iade edildiyse (kart doğrulama) iade zamanı.
   refundedAt    DateTime?     @map("refunded_at")
+  /// AI_CREDITS: bakiyeye yüklenecek kredi (paket + hediye).
+  aiCredits     Int?          @map("ai_credits")
+  /// AI_CREDITS: satın alınan paketin anahtarı.
+  aiPack        String?       @map("ai_pack")
   createdById   String?       @map("created_by_id") @db.Uuid
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
@@ -6242,6 +6251,8 @@ enum AiCreditKind {
   ADJUSTMENT
   /// Ay sonunda kullanılmayan aylık kredinin düşülmesi (devretmez).
   EXPIRY
+  /// Satın alınan kredi paketi (devreder, süresi dolmaz).
+  PURCHASE
 }
 
 enum AiFeature {
