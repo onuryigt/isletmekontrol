@@ -85,6 +85,11 @@ export class GenerateBillsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) branchIds?: string[];
 }
 
+export class SettingsDto {
+  @ValidateIf((_, v) => v !== null) @IsUUID() hqBranchId!: string | null;
+  @Type(() => Number) @IsInt() @Min(0) @Max(100) vatRate!: number;
+}
+
 export class BillQueryDto {
   @IsOptional() @Matches(MONTH) month?: string;
   @IsOptional() @IsIn(['DRAFT', 'ISSUED', 'VOID']) status?: string;
@@ -103,6 +108,17 @@ export class DailyQueryDto {
 @RequirePermission('FINANCE_VIEW')
 export class FranchiseOfficeController {
   constructor(private readonly svc: FranchiseOfficeService) {}
+
+  @Get('settings')
+  settings(@CurrentAccess() access: Access) {
+    return this.svc.getSettings(access);
+  }
+
+  @Put('settings')
+  @RequirePermission('FINANCE_MANAGE')
+  saveSettings(@CurrentAccess() access: Access, @Body() dto: SettingsDto) {
+    return this.svc.saveSettings(access, dto);
+  }
 
   @Get('balances')
   balances(@CurrentAccess() access: Access) {

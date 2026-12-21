@@ -793,6 +793,7 @@ export const AUDIT_ACTIONS = {
   'franchise.bills_generated': 'Dönem ücret faturası taslakları hesaplandı',
   'franchise.bill_issued': 'Şube ücret faturası kesildi ve cariye yazıldı',
   'franchise.bill_voided': 'Şube ücret faturası iptal edildi',
+  'franchise.settings_saved': 'Merkez ofis ayarı (merkez şubesi, KDV) değişti',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

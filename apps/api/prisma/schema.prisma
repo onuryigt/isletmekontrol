@@ -4292,6 +4292,8 @@ model LedgerInvoice {
   stockTransferId   String?               @map("stock_transfer_id") @db.Uuid
   /// s-stok: teslim farkından açılan fark (iade) faturası taslağı; transferin fark tutanağına bağlı, kullanıcı onaylar.
   differenceOfTransferId String?          @map("difference_of_transfer_id") @db.Uuid
+  /// k-merkez: merkez ofis ücret faturasından oluşan belge (yalnız ücret faturasından yönetilir).
+  franchiseFeeBillId String?              @map("franchise_fee_bill_id") @db.Uuid
   /// Kalemlerin iskonto sonrası KDV hariç toplamı.
   subtotal          Int                   @default(0)
   lineDiscountTotal Int                   @default(0) @map("line_discount_total")
@@ -4342,6 +4344,7 @@ model LedgerInvoice {
   @@index([branchId, documentDate])
   @@index([partyId, documentDate])
   @@index([businessId, status])
+  @@index([franchiseFeeBillId])
   @@map("ledger_invoices")
 }
 
@@ -13301,10 +13304,30 @@ model FranchiseFeeBill {
   issuedByName String?   @map("issued_by_name")
   voidedAt     DateTime? @map("voided_at")
   voidReason   String?   @map("void_reason")
+  /// İkinci geçiş: KDV ve genel toplam (cariye genel toplam yazılır), iki fatura belgesi.
+  vatRate           Int     @default(0) @map("vat_rate")
+  vatTotal          Int     @default(0) @map("vat_total")
+  grandTotal        Int     @default(0) @map("grand_total")
+  salesInvoiceId    String? @map("sales_invoice_id") @db.Uuid
+  purchaseInvoiceId String? @map("purchase_invoice_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   @@index([accountId, periodStart])
   @@index([accountId, branchId])
   @@map("franchise_fee_bills")
+}
+
+/// k-merkez: hesabın merkez ofis ayarı. Merkez şubesi ücret faturasının satış
+/// tarafıdır (merkezde satış, şubede alış faturası); KDV oranı faturaya uygulanır.
+model FranchiseOfficeSettings {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @unique @map("account_id") @db.Uuid
+  hqBranchId    String?  @map("hq_branch_id") @db.Uuid
+  vatRate       Int      @default(20) @map("vat_rate")
+  updatedByName String?  @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("franchise_office_settings")
 }
