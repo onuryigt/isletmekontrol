@@ -569,7 +569,8 @@ export class AiService {
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
     const toolKey = dto.tool ?? matchTool(dto.text);
     // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
-    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text) } : {};
+    // Rapor araçları dönemi ve şube adını sorunun kendisinden okur.
+    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text } : {};
 
     let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string };
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
@@ -596,9 +597,13 @@ export class AiService {
         ? (await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY })))
           .filter(m => savedScope(m.data) === scope).reverse()
         : [];
-      const followUp = !toolKey && !attachment ? analysisTool(dto.text, history.at(-1)?.intent) : null;
-      const selected = toolKey ?? followUp;
-      const context = selected ? await this.tools.run(selected, access, now, toolInput) : null;
+      const previous = !toolKey && !attachment ? analysisTool(dto.text, history.at(-1)?.intent) : null;
+      const asked = history.at(-2)?.role === 'USER' ? history.at(-2) : undefined;
+      const followUp = previous && toolMeta(previous)?.period && !asked ? null : previous;
+      // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
+      const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? followUp;
+      // Yorum, önceki yanıtın dönemi ve şubesiyle yapılır: o yanıtın sorusu yeniden okunur.
+      const context = selected ? await this.tools.run(selected, access, now, followUp ? { text: asked?.content } : toolInput) : null;
       // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
       const usable = context && !context.denied ? context : null;
       const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);

@@ -35,13 +35,13 @@ describe('İşletme asistanı', () => {
     'Mart ayında ciro ne kadar?', '15 Mart şube cirosu', 'Ekim şube ciroları', 'Ocak ayında en çok satan ürünler', 'Aralıkta ciro ne kadardı?',
     'Geçen sene ciro ne kadardı?', 'Bu sene ciro ne kadar?', 'Geçen ay ciro ne kadar?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
     'Önceki gün ciro ne kadar?', 'Evvelsi gün ciro ne kadardı?', 'Ramazanda ciro ne kadardı?',
-    'En çok satış yapan garson kim?', 'En çok satan şube hangisi?',
+    'En çok satan şube hangisi?',
   ])('bugünün rakamını başka dönem ya da konu için vermez: %s', (q) => expect(matchTool(q)).toBeNull());
 
   it.each([
     ['Dünkü ciro ne kadar?', 'revenue_yesterday'], ['Dünkü fiş sayısı', 'revenue_yesterday'], ['Bugün en çok ne sattık?', 'top_products_today'],
     ['En çok satan ürün hangisi?', 'top_products_today'], ['Bu şubede en çok satan ürün hangisi?', 'top_products_today'], ['Şube cirolarını karşılaştır', 'revenue_today'], ['Bugünkü satış nasıl?', 'revenue_today'],
-    ['1234 numaralı fiş', 'find_sale'],
+    ['1234 numaralı fiş', 'find_sale'], ['En çok satış yapan garson kim?', 'staff_sales'],
   ])('dönem denetimi doğru soruyu engellemez: %s', (q, key) => expect(matchTool(q)).toBe(key));
 
   it('kapsam özeti şubelerin veritabanından geliş sırasına bağlı değildir', () => {
@@ -70,7 +70,7 @@ describe('İşletme asistanı', () => {
 
   it('karma özetleri sınırlı MCP gruplarından, kapalı alanları önerilerden çıkarır', () => {
     const fake = {} as never;
-    const tools = new AiToolsService(fake, fake, fake, fake, fake, fake, fake, fake, fake);
+    const tools = new AiToolsService(fake, fake, fake, fake, fake, fake, fake, fake, fake, fake);
     const combined = TOOL_CATALOG.filter(t => t.combined);
     expect(combined).toHaveLength(2);
     expect(tools.available(access).filter(t => t.combined)).toEqual(combined);

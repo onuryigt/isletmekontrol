@@ -1,0 +1,170 @@
+/**
+ * Yazılan sorudaki dönemi okur (saf mantık). Rapor araçlarının hepsi bunu
+ * kullanır. Metin `normalizeTr` ile sadeleştirilmiş olmalı. Tanınmayan ya da
+ * birden çok dönem içeren soru `null` döner: yanıt sessizce başka dönemin
+ * rakamına düşmez. Bugünü çağıran verir, burada saat okunmaz.
+ */
+import { addDays } from '../common/clock';
+import { isoWeekday } from '../workforce/availability';
+
+export type PeriodKind = 'today' | 'yesterday' | 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'year' | 'named' | 'days' | 'months';
+
+export interface PeriodSpec {
+  kind: PeriodKind;
+  /** Gün ya da ay sayısı ("son 7 gün", "son 6 ay"). */
+  n?: number;
+  /** Ay adı verilmişse 1-12. */
+  month?: number;
+  year?: number;
+}
+
+export interface ParsedPeriod {
+  /** Metinde dönem yoksa boş; aracın varsayılanı kullanılır. */
+  spec?: PeriodSpec;
+  /** "geçen haftaya göre", "önceki döneme göre" gibi bir karşılaştırma istendi. */
+  compare: boolean;
+}
+
+export interface DayRange {
+  from: string;
+  to: string;
+}
+
+export interface Period extends DayRange {
+  label: string;
+  /** Dönem bugünü içeriyor: henüz bitmedi. */
+  running: boolean;
+  previous: DayRange;
+}
+
+const MONTHS = ['ocak', 'subat', 'mart', 'nisan', 'mayis', 'haziran', 'temmuz', 'agustos', 'eylul', 'ekim', 'kasim', 'aralik'];
+const MONTH_LABEL = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const NUMBERS: Record<string, number> = {
+  bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10, 'on bir': 11, 'on iki': 12, 'on dort': 14, 'on bes': 15, yirmi: 20, otuz: 30, altmis: 60, doksan: 90,
+};
+const N = `(\\d{1,3}|${Object.keys(NUMBERS).sort((a, b) => b.length - a.length).join('|')})`;
+const CASE = '(?:ta|da|te|de|tan|dan|ten|den|taki|daki|teki|deki|in|un|nin|i|u)';
+const count = (s: string) => NUMBERS[s] ?? Number(s);
+
+/** "geçen haftaya göre", "önceki dönemle kıyasla", "geçen ayla karşılaştır". */
+const COMPARE = /\b(?:bir )?(?:gecen|onceki) (hafta|ay|yil|sene|gun)\w*(?: ayni \w+)?(?: ile)?(?: (?:gore|nazaran|oranla|kiyasla\w*|karsilastir\w*))|\b(?:bir )?(?:gecen|onceki) (donem)\w*(?: ile)?(?: (?:gore|nazaran|oranla|kiyasla\w*|karsilastir\w*))?|\b(dun)e (?:gore|nazaran|oranla|kiyasla)\b/;
+
+type Rule = [RegExp, (m: RegExpMatchArray) => PeriodSpec | null];
+const NAMED = new RegExp(
+  `\\b(?:(20\\d\\d) )?(${MONTHS.join('|')}|ocag|aralig)(?:${CASE})?(?: ${CASE})?(?: ay(?:i|in|inin|inda|indaki)?)?(?: (20\\d\\d)(?: (?:de|da|te|ta))?)?\\b`,
+);
+const RULES: Rule[] = [
+  [/\bbugun(?:ku\w*|un)?\b/, () => ({ kind: 'today' })],
+  [/\bdun(?:ku\w*|un)?\b/, () => ({ kind: 'yesterday' })],
+  [/\bbu hafta(?:nin|ki\w*|da|yi)?\b/, () => ({ kind: 'week' })],
+  [/\bgecen hafta(?:nin|ki\w*|da|yi)?\b/, () => ({ kind: 'lastWeek' })],
+  [/\bbu ay(?:in|ki\w*|da|i)?\b/, () => ({ kind: 'month' })],
+  [/\bgecen ay(?:in|ki\w*|da|i)?\b/, () => ({ kind: 'lastMonth' })],
+  [/\bbu (?:yil|sene)(?:in|nin|ki\w*|i|yi)?\b/, () => ({ kind: 'year' })],
+  [new RegExp(`\\bson ${N} gun\\w*`), (m) => days(count(m[1]))],
+  [new RegExp(`\\bson ${N} hafta\\w*`), (m) => days(count(m[1]) * 7)],
+  [new RegExp(`\\b(?:son ${N} ay(?:lik|in|da|i|daki)?|${N} aylik)\\b`), (m) => months(count(m[1] ?? m[2]))],
+  [NAMED, (m) => (m[1] && m[3] ? null : {
+    kind: 'named',
+    month: m[2] === 'ocag' ? 1 : m[2] === 'aralig' ? 12 : MONTHS.indexOf(m[2]) + 1,
+    ...(m[1] ?? m[3] ? { year: Number(m[1] ?? m[3]) } : {}),
+  })],
+];
+const days = (n: number): PeriodSpec | null => (n >= 1 && n <= 366 ? { kind: 'days', n } : null);
+const months = (n: number): PeriodSpec | null => (n >= 1 && n <= 12 ? { kind: 'months', n } : null);
+
+/** Bir dönemin yalnız bir parçasını soran ekler; dönem adından önce denetlenir. */
+const PART = /\b(?:hafta|ay|yil|sene)(?:nin|in)? ?(?:sonu|ici|basi|ortasi|ilk)\w*/;
+/** Okunan dönem çıkarıldıktan sonra kalırsa soru başka bir dönem de içeriyordur. */
+const LEFTOVER = new RegExp(
+  '\\b(?:bugune|dune|yarin\\w*|evvels\\w*|evvelki\\w*|hafta\\w*|ay|ayi|ayin|ayda|aya|aydan|ayin\\w*|ayki\\w*|aylik|aylar\\w*|yil\\w*|sene\\w*|gun|gunu|gunde|gunden|gune|gunluk|gunler\\w*|gunku' +
+    '|ceyre[kg]\\w*|donem\\w*|sezon\\w*|tarih\\w*|arasi\\w*|beri|itibaren|simdi\\w*|su an\\w*|suan\\w*|once|onceki\\w*|onceden|gecen\\w*|gelecek|onumuzdeki|son|saatten' +
+    '|sabah\\w*|oglen?\\w*|ogleden|aksam\\w*|gece(?:leri|leyin|ki)?|ramazan\\w*|bayram\\w*|yazin|kisin|(?:bu|gecen) (?:yaz|kis|bahar)|ilkbahar\\w*|sonbahar\\w*|zamanlar\\w*' +
+    '|(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)(?:ye|ya|yi|nin|leri|lari|ki|den|dan)?)\\b|\\d',
+);
+/** Dönem olmayan sayı ve sözcükler: "ilk 5", "en yoğun 3 saat", "geçen süre". */
+const HARMLESS = /\b(?:ilk|en yogun|en cok \w+) \d{1,2}\b|\bgecen (?:sure|zaman|vakit)\w*/g;
+
+const UNIT: Partial<Record<PeriodKind, string>> = { week: 'hafta', lastWeek: 'hafta', month: 'ay', lastMonth: 'ay', named: 'ay', year: 'yil', yesterday: 'gun', today: 'gun' };
+
+export function parsePeriod(normalized: string): ParsedPeriod | null {
+  if (PART.test(normalized)) return null;
+  let rest = normalized.replace(HARMLESS, ' ');
+  let unit: string | undefined;
+  rest = rest.replace(COMPARE, (_all, a?: string, b?: string, c?: string) => {
+    unit = a === 'sene' ? 'yil' : c ? 'gun' : (a ?? b);
+    return ' ; ';
+  });
+  const found: PeriodSpec[] = [];
+  for (const [re, make] of RULES) {
+    for (let m = rest.match(re); m; m = rest.match(re)) {
+      const spec = make(m);
+      if (!spec) return null;
+      found.push(spec);
+      rest = rest.replace(re, ' ; ');
+    }
+  }
+  if (LEFTOVER.test(rest) || new Set(found.map((s) => JSON.stringify(s))).size > 1) return null;
+  let spec: PeriodSpec | undefined = found[0];
+  if (!unit || unit === 'donem') return { spec, compare: !!unit };
+  // "Geçen haftaya göre": dönem yazılmamışsa bu haftadır; yazılmışsa birimi aynı olmalı.
+  spec ??= unit === 'hafta' ? { kind: 'week' } : unit === 'ay' ? { kind: 'month' } : unit === 'yil' ? { kind: 'year' } : { kind: 'today' };
+  return UNIT[spec.kind] === unit ? { spec, compare: true } : null;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const monthStart = (year: number, month: number) => new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10);
+const monthEnd = (year: number, month: number) => addDays(monthStart(year, month + 1), -1);
+/** Aynı ay günü; ay daha kısaysa ayın son günü. */
+const sameDay = (year: number, month: number, day: number) => {
+  const end = monthEnd(year, month);
+  return Number(end.slice(8)) < day ? end : `${end.slice(0, 8)}${pad(day)}`;
+};
+
+/**
+ * Dönemin günleri ve karşılaştırılacağı önceki dönem. Süren dönem önceki
+ * dönemin aynı uzunluktaki başıyla karşılaştırılır. Henüz başlamamış dönem `null`.
+ */
+export function resolvePeriod(spec: PeriodSpec, today: string): Period | null {
+  const [y, m, d] = today.split('-').map(Number);
+  const make = (label: string, from: string, to: string, prevFrom: string, prevTo: string): Period => ({ label, from, to, running: to === today, previous: { from: prevFrom, to: prevTo } });
+  const shifted = (label: string, from: string, to: string, by: number) => make(label, from, to, addDays(from, -by), addDays(to, -by));
+  const monday = addDays(today, 1 - isoWeekday(today));
+  const runningMonth = (label: string) => make(label, monthStart(y, m), today, monthStart(y, m - 1), sameDay(y, m - 1, d));
+  const fullMonth = (label: string, year: number, month: number) => make(label, monthStart(year, month), monthEnd(year, month), monthStart(year, month - 1), monthEnd(year, month - 1));
+  switch (spec.kind) {
+    case 'today':
+      return shifted('Bugün', today, today, 1);
+    case 'yesterday':
+      return shifted('Dün', addDays(today, -1), addDays(today, -1), 1);
+    case 'week':
+      return shifted('Bu hafta', monday, today, 7);
+    case 'lastWeek':
+      return shifted('Geçen hafta', addDays(monday, -7), addDays(monday, -1), 7);
+    case 'month':
+      return runningMonth('Bu ay');
+    case 'lastMonth':
+      return fullMonth('Geçen ay', y, m - 1);
+    case 'year':
+      return make('Bu yıl', `${y}-01-01`, today, `${y - 1}-01-01`, sameDay(y - 1, m, d));
+    case 'days':
+      return shifted(`Son ${spec.n} gün`, addDays(today, 1 - spec.n!), today, spec.n!);
+    case 'months': {
+      const from = monthStart(y, m - spec.n! + 1);
+      return make(`Son ${spec.n} ay`, from, today, monthStart(y, m - 2 * spec.n! + 1), sameDay(y, m - spec.n!, d));
+    }
+    case 'named': {
+      const month = spec.month!;
+      const year = spec.year ?? (month <= m ? y : y - 1);
+      if (year > y || (year === y && month > m)) return null;
+      const label = `${MONTH_LABEL[month - 1]} ${year}`;
+      return year === y && month === m ? runningMonth(label) : fullMonth(label, year, month);
+    }
+  }
+}
+
+export const spanDays = (r: DayRange) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1;
+
+const dayText = (day: string) => `${Number(day.slice(8))} ${MONTH_LABEL[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
+/** "1 Aralık 2026 – 21 Aralık 2026"; tek günse tek tarih. */
+export const rangeText = (r: DayRange) => (r.from === r.to ? dayText(r.from) : `${dayText(r.from)} – ${dayText(r.to)}`);

@@ -33,6 +33,7 @@ import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { reportToday } from './business-day';
 import { TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
+import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 
 export interface ToolSource {
   label: string;
@@ -74,6 +75,10 @@ interface ToolBranch {
 /** k5-kapanis (78): tek kayıt araçlarının arama metni. */
 export interface ToolInput {
   q?: string;
+  /** Yazılan soru: rapor araçları dönemi ve şube adını buradan okur. */
+  text?: string;
+  /** Yalnız dönem metni (dış asistan); okunamazsa varsayılana düşülmez. */
+  period?: string;
 }
 
 type Runner = (access: Access, now: Date, input: ToolInput) => Promise<RunnerResult>;
@@ -112,6 +117,7 @@ export class AiToolsService {
     private readonly expenses: ExpensesService,
     private readonly invoices: InvoicesService,
     private readonly parties: PartiesService,
+    private readonly reports: AiReportAnswers,
   ) {}
 
   /** Aracın gerektirdiği izinler (biri yeter). */
@@ -141,6 +147,7 @@ export class AiToolsService {
     find_sale: (a) => managerScope(a, 'SALES_VIEW'),
     find_invoice: (a) => LEDGER_READERS.some((p) => a.has(p)),
     find_party: (a) => LEDGER_READERS.some((p) => a.has(p)),
+    ...Object.fromEntries(Object.entries(REPORT_PERMISSION).map(([key, perm]) => [key, (a: Access) => managerScope(a, perm)])),
   };
 
   /** Modül kapalı olduğu için yanıtlanamayan araç: hangi modül. */
@@ -158,6 +165,7 @@ export class AiToolsService {
     find_sale: 'SALES_VIEW',
     find_invoice: 'FINANCE_VIEW',
     find_party: 'FINANCE_VIEW',
+    ...REPORT_PERMISSION,
   };
 
   /** Kişinin kullanabildiği araçlar. */
@@ -703,6 +711,9 @@ export class AiToolsService {
         records: rows.map((p) => ({ kind: 'party' as const, id: p.id, label: p.name })),
       };
     },
+
+    // Dönemi sorudan okuyan rapor araçları (report-answers.ts).
+    ...Object.fromEntries(Object.keys(REPORT_PERMISSION).map((key) => [key, ((access, now, input) => this.reports.answer(key, access, now, input)) as Runner])),
   };
 }
 

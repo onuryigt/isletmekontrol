@@ -9,6 +9,8 @@
  * araca eşlenir (`matchTool`). Eşleşmeyen soru, sağlayıcı varsa ona gider;
  * yoksa asistan hazır soruları önerir.
  */
+import { matchReport } from './report-questions';
+
 export type ToolCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 
 export const CATEGORY_LABEL: Record<ToolCategory, string> = {
@@ -38,6 +40,10 @@ export interface ToolMeta {
    * Bu araçlar hazır soru olarak gösterilmez; serbest metinden ve MCP'den çağrılır.
    */
   input?: { kind: 'id' | 'name'; description: string };
+  /** Dönemi sorudan okuyan rapor aracı; eşleşmesi `report-questions.ts` içindedir (`match` boş). */
+  period?: boolean;
+  /** Kişi bazında sonuç: adlar modele ve dış asistana gönderilmez, sonuç yorumlatılmaz. */
+  personal?: boolean;
 }
 
 export const TOOL_CATALOG: ToolMeta[] = [
@@ -195,6 +201,72 @@ export const TOOL_CATALOG: ToolMeta[] = [
     match: [['vade'], ['fatura'], ['borc'], ['alacak'], ['gecik', 'tahsilat'], ['gecik', 'odeme']],
   },
   {
+    key: 'sales_by_category',
+    question: 'Bu ay hangi kategori ne kadar ciro yaptı?',
+    description: 'Seçilen dönemde kategorilere göre ürün satış tutarı, adet ve pay (satış sayıları raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'busiest_hours',
+    question: 'Bu ay en yoğun saatler hangileri?',
+    description: 'Seçilen dönemde saatlere göre kapanan satış fişi sayısı ve payı.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'cancellations',
+    question: 'Bu ay iptaller, silinen ürünler ve zayi ne kadar?',
+    description: 'Seçilen dönemde iptal edilen fişler, fişten silinen ürünler, bunların zayi olanı ve stokta girilen zayi.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'branch_change',
+    question: 'Şube ciroları önceki döneme göre nasıl değişti?',
+    description: 'Şubelerin net cirosu ve önceki dönemin aynı uzunluktaki bölümüne göre değişimi.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'staff_sales',
+    question: 'Bu ay personelin satışları ne kadar?',
+    description: 'Seçilen dönemde kişi başına satış tutarı ve pay (garson satışları raporu).',
+    category: 'STAFF',
+    match: [],
+    period: true,
+    personal: true,
+  },
+  {
+    key: 'staff_breaks',
+    question: 'Bu ay kim ne kadar mola yaptı?',
+    description: 'Seçilen dönemde kişi başına mola sayısı, toplam ve ortalama süre, süresi aşılan molalar.',
+    category: 'STAFF',
+    match: [],
+    period: true,
+    personal: true,
+  },
+  {
+    key: 'income_expense',
+    question: 'Son 6 ayın gelir ve gideri nasıl?',
+    description: 'Ay ay ciro, gider ve aradaki fark (gider grafiği raporu). Dönem verilmezse son 6 ay.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'net_profit',
+    question: 'Bu ay net kâr ve kâr marjı ne kadar?',
+    description: 'Tahmini kâr: ciro, giderler, sabit maliyetler, personel maliyeti ve kâr oranı; eksik veriler belirtilir.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
     key: 'find_sale',
     question: 'Numarası verilen fiş ya da adisyon',
     description: 'Fiş/adisyon numarasıyla tek satış kaydını bulur (şube, tarih, tutar, durum); yalnız satışını görebildiğiniz şubelerde arar.',
@@ -268,6 +340,14 @@ const FOLLOW_UPS: Record<string, string[]> = {
   expenses_month: ['overdue_invoices', 'revenue_week'],
   revenue_yesterday: ['revenue_today', 'revenue_week'],
   revenue_week: ['revenue_today', 'revenue_yesterday'],
+  sales_by_category: ['busiest_hours', 'staff_sales', 'branch_change'],
+  busiest_hours: ['sales_by_category', 'staff_sales'],
+  cancellations: ['sales_by_category', 'critical_stock'],
+  branch_change: ['sales_by_category', 'net_profit'],
+  staff_sales: ['sales_by_category', 'busiest_hours'],
+  staff_breaks: ['late_today', 'working_now'],
+  income_expense: ['net_profit', 'expenses_month'],
+  net_profit: ['income_expense', 'expenses_month'],
 };
 
 /** Preserve priority order without suggesting a disabled module or a tool
@@ -322,6 +402,8 @@ export function matchTool(text: string): string | null {
   const n = normalizeTr(text);
   if (!n) return null;
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
+  const report = matchReport(n);
+  if (report !== undefined) return report;
   // Sabit bir iş gününe bakan araç, farklı dönem için yanlış rakam vermesin.
   const otherPeriod = OTHER_PERIOD.test(n);
   let best: { key: string; score: number } | null = null;

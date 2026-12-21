@@ -6,7 +6,7 @@ import type { ToolResult } from './tools';
 
 type Answer = Omit<ToolResult, 'tool'>;
 const LIMIT = 15;
-const money = (minor: number, currency: string) =>
+export const money = (minor: number, currency: string) =>
   (minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (currency === 'TRY' ? 'TL' : currency);
 
 /**
@@ -15,7 +15,7 @@ const money = (minor: number, currency: string) =>
  * Compare to the same local wall time, not a full day, even across DST changes.
  * Callers pass only active branches visible under SALES_VIEW.
  */
-function windows(branchIds: string[], now: Date) {
+export function windows(branchIds: string[], now: Date) {
   return Prisma.sql`WITH local_clock AS (
     SELECT br.id, br.name, b.name AS business, b.currency,
       COALESCE(br.timezone,b.timezone,'Europe/Istanbul') AS tz,

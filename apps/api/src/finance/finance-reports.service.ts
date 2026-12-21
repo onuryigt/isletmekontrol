@@ -699,6 +699,8 @@ export class FinanceReportsService {
 
     // Personel maliyeti: mevcut personel maliyeti raporundan (8-9. aşama), gün gün. Görme yetkisi yoksa boş.
     const staffByDay = new Map<string, number>();
+    // Çalışmış ama ücreti girilmemiş kişiler: maliyetleri 0 sayılır.
+    let staffMissingRates = 0;
     let staff: 'OK' | 'NO_PERMISSION' | 'PARTIAL' | 'UNAVAILABLE' = 'NO_PERMISSION';
     if (access.has('PAYROLL_VIEW') && branches.length) {
       try {
@@ -711,6 +713,8 @@ export class FinanceReportsService {
             staffByDay.set(p.key, (staffByDay.get(p.key) ?? 0) + Math.round(b.cost));
           }
         }
+        const missing = new Set(r.missingRates.map((m) => m.membershipId));
+        staffMissingRates = r.people.filter((p) => p.minutes > 0 && missing.has(p.membershipId) && p.branchIds.some((id) => ids.has(id))).length;
         staff = branches.filter((b) => !b.archived).every((b) => covered.has(b.id)) ? 'OK' : 'PARTIAL';
       } catch (e) {
         this.logger.warn(`Personel maliyeti alınamadı: ${(e as Error).message}`);
@@ -791,6 +795,7 @@ export class FinanceReportsService {
       rows,
       total: { ...totals, profit: p.profit, marginPct: p.margin },
       staffCostStatus: staff,
+      staffMissingRates,
       /** Sabit maliyetlerin içinde henüz ödenmemiş (beklenen) tutar. */
       pendingFixedCosts: pendingFixed,
       disclaimer: 'Bu tablo işletme içi bir tahmindir: ciro, girilen giderler, sabit maliyetler ve personel maliyetinden hesaplanır. Muhasebe kaydı ya da resmi kâr-zarar tablosu değildir; vergi, amortisman ve stok hareketi içermez.',

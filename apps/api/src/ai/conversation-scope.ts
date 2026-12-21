@@ -32,6 +32,7 @@ export function savedScope(data: unknown): string | undefined {
 /** A follow-up analysis gets fresh aggregates, not a stale transcript, IDs
  * or person-level data. Explicit preset questions continue to cost zero. */
 export function analysisTool(text: string, previous: string | null | undefined): string | null {
-  if (!previous || !['daily_priorities', 'revenue_today', 'top_products_today', 'covers_today', 'payments_today', 'expenses_month', 'overdue_invoices'].includes(previous)) return null;
+  if (!previous || !['daily_priorities', 'revenue_today', 'top_products_today', 'covers_today', 'payments_today', 'expenses_month', 'overdue_invoices',
+    'sales_by_category', 'busiest_hours', 'cancellations', 'branch_change', 'income_expense', 'net_profit'].includes(previous)) return null;
   return /\b(yorumla\w*|analiz et\w*|oner\w*|neden|ne yap\w*|acikla\w*|degerlendir\w*|nasil iyilestir\w*)\b/.test(normalizeTr(text)) ? previous : null;
 }
