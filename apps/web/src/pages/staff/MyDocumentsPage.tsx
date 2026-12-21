@@ -38,6 +38,7 @@ import { fmtDate, fmtDateTime } from '../../lib/format';
 import { MY_ACK_INVALIDATE, useAccountMutation, useMyAckDocument, useMyAckDocuments } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 // ---------------------------------------------------------------------------
 // Liste
@@ -50,17 +51,17 @@ export function MyDocumentsPage() {
   const others = docs.filter((d) => !d.canConfirm);
 
   return (
-    <StaffShell title="Belgelerim">
+    <StaffShell title={t('Belgelerim')}>
       <ErrorAlert error={my.error} onRetry={() => void my.refetch()} />
       {my.isPending ? (
         <Loading />
       ) : docs.length === 0 ? (
-        !my.error && <EmptyState icon={<DescriptionIcon />} title="Size sunulan bir belge yok" text="İşyeriniz bir sözleşme, yönetmelik ya da talimat yayınladığında burada görünür." />
+        !my.error && <EmptyState icon={<DescriptionIcon />} title={t('Size sunulan bir belge yok')} text={t('İşyeriniz bir sözleşme, yönetmelik ya da talimat yayınladığında burada görünür.')} />
       ) : (
         <Stack spacing={2.5}>
           {waiting.length > 0 && (
-            <Box component="section" aria-label="Onayınızı bekleyenler">
-              <SectionTitle text={`Onayınızı bekleyenler (${waiting.length})`} />
+            <Box component="section" aria-label={t('Onayınızı bekleyenler')}>
+              <SectionTitle text={t('Onayınızı bekleyenler ({n})', { n: waiting.length })} />
               <Stack spacing={1.25}>
                 {waiting.map((d) => (
                   <DocCard key={d.id} doc={d} />
@@ -69,8 +70,8 @@ export function MyDocumentsPage() {
             </Box>
           )}
           {others.length > 0 && (
-            <Box component="section" aria-label="Diğer belgeler">
-              <SectionTitle text={waiting.length ? 'Onayladıklarınız ve bilgilendirmeler' : 'Belgeler'} />
+            <Box component="section" aria-label={t('Diğer belgeler')}>
+              <SectionTitle text={waiting.length ? t('Onayladıklarınız ve bilgilendirmeler') : t('Belgeler')} />
               <Stack spacing={1.25}>
                 {others.map((d) => (
                   <DocCard key={d.id} doc={d} />
@@ -93,12 +94,12 @@ function SectionTitle({ text }: { text: string }) {
 }
 
 function docNote(d: MyAckDocument): string {
-  if (d.state === 'CONFIRMED' && d.confirmation) return `${fmtDateTime(d.confirmation.confirmedAt)} tarihinde onayladınız (sürüm ${d.confirmation.versionNumber}).`;
-  if (d.archived) return 'Belge arşivlendi.';
-  if (d.updatedSinceConfirm) return 'Belge güncellendi; yeni sürümü yeniden onaylamanız bekleniyor.';
-  if (d.dueDate) return `Son onay günü: ${fmtDate(d.dueDate)}`;
-  if (d.state === 'INFO') return 'Okumanız yeterli; onay istenmiyor.';
-  return `Yayın: ${fmtDateTime(d.publishedAt)}`;
+  if (d.state === 'CONFIRMED' && d.confirmation) return t('{zaman} tarihinde onayladınız (sürüm {versionNumber}).', { zaman: fmtDateTime(d.confirmation.confirmedAt), versionNumber: d.confirmation.versionNumber });
+  if (d.archived) return t('Belge arşivlendi.');
+  if (d.updatedSinceConfirm) return t('Belge güncellendi; yeni sürümü yeniden onaylamanız bekleniyor.');
+  if (d.dueDate) return t('Son onay günü: {tarih}', { tarih: fmtDate(d.dueDate) });
+  if (d.state === 'INFO') return t('Okumanız yeterli; onay istenmiyor.');
+  return t('Yayın: {zaman}', { zaman: fmtDateTime(d.publishedAt) });
 }
 
 function DocCard({ doc }: { doc: MyAckDocument }) {
@@ -112,7 +113,7 @@ function DocCard({ doc }: { doc: MyAckDocument }) {
               {doc.title}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-              {[doc.type?.name, `Sürüm ${doc.versionNumber}`].filter(Boolean).join(' · ')}
+              {[doc.type?.name, t('Sürüm {versionNumber}', { versionNumber: doc.versionNumber })].filter(Boolean).join(' · ')}
             </Typography>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
               <StatusBadge status={ACK_STATE[doc.state].status} label={MY_ACK_STATE[doc.state]} />
@@ -136,7 +137,7 @@ export function MyDocumentPage() {
   const { id } = useParams<{ id: string }>();
   const doc = useMyAckDocument(id);
   return (
-    <StaffShell title="Belge" back={ACK_STAFF_PATH}>
+    <StaffShell title={t('Belge')} back={ACK_STAFF_PATH}>
       <ErrorAlert error={doc.error} onRetry={() => void doc.refetch()} />
       {doc.isPending ? <Loading /> : doc.data ? <Reader key={doc.data.version.id} doc={doc.data} onChanged={() => void doc.refetch()} /> : null}
     </StaffShell>
@@ -224,22 +225,22 @@ function Reader({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): voi
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
           <StatusBadge status={state.status} label={MY_ACK_STATE[doc.state]} />
           <Typography variant="body2" color="text.secondary">
-            {[doc.type?.name, `Sürüm ${v.number}`, `Yayın: ${fmtDateTime(v.publishedAt)}`].filter(Boolean).join(' · ')}
+            {[doc.type?.name, t('Sürüm {number}', { number: v.number }), t('Yayın: {zaman}', { zaman: fmtDateTime(v.publishedAt) })].filter(Boolean).join(' · ')}
           </Typography>
         </Stack>
       </Box>
 
-      {doc.archived && <Alert severity="info">Bu belge arşivlendi. Onay kaydınız saklanıyor.</Alert>}
+      {doc.archived && <Alert severity="info">{t('Bu belge arşivlendi. Onay kaydınız saklanıyor.')}</Alert>}
       {doc.updatedSinceConfirm && doc.canConfirm && (
         <Alert severity="warning">
-          Belge güncellendi; önceki onayınız eski sürüme ait. Yeni sürümü okuyup yeniden onaylamanız bekleniyor.
-          {v.changeNote ? ` Değişiklik: ${v.changeNote}` : ''}
+          {t('Belge güncellendi; önceki onayınız eski sürüme ait. Yeni sürümü okuyup yeniden onaylamanız bekleniyor.')}
+          {v.changeNote ? t(' Değişiklik: {changeNote}', { changeNote: v.changeNote }) : ''}
         </Alert>
       )}
-      {!doc.updatedSinceConfirm && v.changeNote && v.number > 1 && <Alert severity="info">Bu sürümde değişen: {v.changeNote}</Alert>}
+      {!doc.updatedSinceConfirm && v.changeNote && v.number > 1 && <Alert severity="info">{t('Bu sürümde değişen:')}{' '}{v.changeNote}</Alert>}
       {doc.canConfirm && doc.dueDate && (
         <Alert severity={doc.state === 'OVERDUE' ? 'error' : 'info'}>
-          {doc.state === 'OVERDUE' ? `Son onay günü ${fmtDate(doc.dueDate)} idi; süre geçti. Belgeyi yine de onaylayabilirsiniz.` : `Son onay günü: ${fmtDate(doc.dueDate)}`}
+          {doc.state === 'OVERDUE' ? t('Son onay günü {tarih} idi; süre geçti. Belgeyi yine de onaylayabilirsiniz.', { tarih: fmtDate(doc.dueDate) }) : t('Son onay günü: {tarih}', { tarih: fmtDate(doc.dueDate) })}
         </Alert>
       )}
 
@@ -250,7 +251,7 @@ function Reader({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): voi
             onScroll={checkEnd}
             tabIndex={0}
             role="document"
-            aria-label="Belge metni"
+            aria-label={t('Belge metni')}
             data-testid="ack-body"
             sx={{ maxHeight: '58dvh', overflowY: 'auto', p: 2.25, borderRadius: 'inherit' }}
           >
@@ -258,7 +259,7 @@ function Reader({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): voi
           </Box>
           {doc.canConfirm && !readEnd && (
             <Box sx={{ px: 2.25, py: 1, borderTop: `1px solid ${ds.line}`, bgcolor: ds.surface2, fontSize: 12.5, color: ds.ink2 }}>
-              Onaylayabilmek için metni sonuna kadar kaydırın.
+              {t('Onaylayabilmek için metni sonuna kadar kaydırın.')}
             </Box>
           )}
         </Card>
@@ -273,18 +274,18 @@ function Reader({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): voi
                 {v.file.name}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Ek dosya · {v.file.mime === 'application/pdf' ? 'PDF' : 'Resim'} · {fmtBytes(v.file.size)}
+                {t('Ek dosya ·')}{' '}{v.file.mime === 'application/pdf' ? 'PDF' : t('Resim')} · {fmtBytes(v.file.size)}
               </Typography>
             </Box>
             <Button variant="outlined" startIcon={<OpenInNewIcon />} onClick={() => void openFile()} disabled={fileBusy}>
-              {fileSeen && (imageUrl || v.file.mime === 'application/pdf') ? 'Yeniden aç' : 'Dosyayı aç'}
+              {fileSeen && (imageUrl || v.file.mime === 'application/pdf') ? t('Yeniden aç') : t('Dosyayı aç')}
             </Button>
           </Stack>
           <ErrorAlert error={fileError} />
           {imageUrl && <Box component="img" src={imageUrl} alt={v.file.name} sx={{ display: 'block', width: '100%', mt: 2, borderRadius: 1.5, border: `1px solid ${ds.line}` }} />}
           {doc.canConfirm && !fileSeen && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              Onaylayabilmek için ek dosyayı açıp okuyun.
+              {t('Onaylayabilmek için ek dosyayı açıp okuyun.')}
             </Typography>
           )}
         </Card>
@@ -292,21 +293,21 @@ function Reader({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): voi
 
       {doc.confirmation && doc.state === 'CONFIRMED' && <ConfirmedCard record={doc.confirmation} />}
       {doc.canConfirm && <ConfirmForm doc={doc} ready={ready && opened} onChanged={onChanged} />}
-      {doc.state === 'INFO' && doc.inAudience && <Alert severity="info">Bu belge bilgilendirme amaçlıdır; onay istenmiyor.</Alert>}
+      {doc.state === 'INFO' && doc.inAudience && <Alert severity="info">{t('Bu belge bilgilendirme amaçlıdır; onay istenmiyor.')}</Alert>}
 
       <Responses doc={doc} onChanged={onChanged} />
 
       {doc.history.length > (doc.confirmation && doc.state === 'CONFIRMED' ? 1 : 0) && (
         <Card sx={{ p: 2 }}>
           <Typography component="h3" fontWeight={600} sx={{ mb: 1 }}>
-            Onay geçmişiniz
+            {t('Onay geçmişiniz')}
           </Typography>
           <Stack divider={<Divider flexItem />} spacing={1}>
             {doc.history.map((h) => (
               <Stack key={h.recordNo} direction="row" justifyContent="space-between" spacing={2}>
-                <Typography variant="body2">Sürüm {h.versionNumber}</Typography>
+                <Typography variant="body2">{t('Sürüm {n}', { n: h.versionNumber })}</Typography>
                 <Typography variant="body2" color="text.secondary">
-                  {fmtDateTime(h.confirmedAt)} · Kayıt no {h.recordNo}
+                  {t('{zaman} · Kayıt no {no}', { zaman: fmtDateTime(h.confirmedAt), no: h.recordNo })}
                 </Typography>
               </Stack>
             ))}
@@ -326,13 +327,13 @@ function ConfirmedCard({ record }: { record: NonNullable<MyAckDocumentDetail['co
   return (
     <Card sx={{ p: 2, borderColor: ds.good }} role="status">
       <Typography fontWeight={600} sx={{ color: ds.good }}>
-        Bu belgeyi onayladınız
+        {t('Bu belgeyi onayladınız')}
       </Typography>
       <Typography variant="body2" sx={{ mt: 0.5 }}>
-        {fmtDateTime(record.confirmedAt)} · Sürüm {record.versionNumber}
+        {t('{zaman} · Sürüm {n}', { zaman: fmtDateTime(record.confirmedAt), n: record.versionNumber })}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-        Kayıt no {record.recordNo} · İçerik özeti {shortHash(record.contentHash)}
+        {t('Kayıt no {no} · İçerik özeti {ozet}', { no: record.recordNo, ozet: shortHash(record.contentHash) })}
       </Typography>
     </Card>
   );
@@ -355,18 +356,18 @@ function ConfirmForm({ doc, ready, onChanged }: { doc: MyAckDocumentDetail; read
   }
 
   return (
-    <Card component="form" onSubmit={onSubmit} sx={{ p: 2 }} aria-label="Okundu onayı">
+    <Card component="form" onSubmit={onSubmit} sx={{ p: 2 }} aria-label={t('Okundu onayı')}>
       <Typography component="h3" fontWeight={600}>
-        Okundu onayı
+        {t('Okundu onayı')}
       </Typography>
       {!ready && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Onay alanı, belgeyi sonuna kadar okuduğunuzda açılır.
+          {t('Onay alanı, belgeyi sonuna kadar okuduğunuzda açılır.')}
         </Typography>
       )}
       {stale ? (
-        <Alert severity="warning" sx={{ mt: 1.5 }} action={<Button color="inherit" size="small" onClick={onChanged}>Yenile</Button>}>
-          Belge siz okurken güncellendi. Yeni sürümü okuyup onaylayın.
+        <Alert severity="warning" sx={{ mt: 1.5 }} action={<Button color="inherit" size="small" onClick={onChanged}>{t('Yenile')}</Button>}>
+          {t('Belge siz okurken güncellendi. Yeni sürümü okuyup onaylayın.')}
         </Alert>
       ) : (
         !wrongPassword && <ErrorAlert error={confirm.error} />
@@ -377,22 +378,22 @@ function ConfirmForm({ doc, ready, onChanged }: { doc: MyAckDocumentDetail; read
         label={doc.statement}
       />
       <TextField
-        label="Hesap parolanız"
+        label={t('Hesap parolanız')}
         type="password"
         autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         disabled={!ready}
         error={wrongPassword}
-        helperText={wrongPassword ? 'Parola yanlış. Onay kaydedilmedi.' : 'Onayı sizin verdiğinizi doğrulamak için parolanızı yeniden girin.'}
+        helperText={wrongPassword ? t('Parola yanlış. Onay kaydedilmedi.') : t('Onayı sizin verdiğinizi doğrulamak için parolanızı yeniden girin.')}
         fullWidth
         sx={{ mt: 1.5 }}
       />
       <Button type="submit" variant="contained" fullWidth size="large" disabled={!ready || !accepted || !password || confirm.isPending} sx={{ mt: 2 }}>
-        Okudum, onaylıyorum
+        {t('Okudum, onaylıyorum')}
       </Button>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-        Onayınız adınız, tarih ve saat, cihaz ve bağlantı bilginiz ve belgenin bu sürümünün özetiyle birlikte kaydedilir.
+        {t('Onayınız adınız, tarih ve saat, cihaz ve bağlantı bilginiz ve belgenin bu sürümünün özetiyle birlikte kaydedilir.')}
       </Typography>
     </Card>
   );
@@ -415,32 +416,32 @@ function Responses({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): 
   if (!doc.inAudience && doc.responses.length === 0) return null;
 
   return (
-    <Card sx={{ p: 2 }} component="section" aria-label="Soru ve itiraz">
+    <Card sx={{ p: 2 }} component="section" aria-label={t('Soru ve itiraz')}>
       <Typography component="h3" fontWeight={600}>
-        Soru ve itiraz
+        {t('Soru ve itiraz')}
       </Typography>
       {doc.responses.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Anlamadığınız ya da katılmadığınız bir yer varsa yöneticinize yazabilirsiniz.
+          {t('Anlamadığınız ya da katılmadığınız bir yer varsa yöneticinize yazabilirsiniz.')}
         </Typography>
       ) : (
         <Stack spacing={1.5} sx={{ mt: 1.5 }}>
           {doc.responses.map((r) => (
             <Box key={r.id} sx={{ p: 1.5, borderRadius: 2, bgcolor: ds.surface2, border: `1px solid ${ds.line}` }}>
               <Typography variant="body2" color="text.secondary">
-                {r.kind === 'REJECTION' ? 'İtirazınız' : 'Sorunuz'} · {fmtDateTime(r.createdAt)} · Sürüm {r.versionNumber}
+                {r.kind === 'REJECTION' ? t('İtirazınız') : t('Sorunuz')} · {t('{zaman} · Sürüm {n}', { zaman: fmtDateTime(r.createdAt), n: r.versionNumber })}
               </Typography>
               <Typography sx={{ mt: 0.5, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{r.note}</Typography>
               {r.answeredAt ? (
                 <Box sx={{ mt: 1, pl: 1.5, borderLeft: `2px solid ${ds.line2}` }}>
                   <Typography variant="body2" color="text.secondary">
-                    {r.answeredByName} yanıtladı · {fmtDateTime(r.answeredAt)}
+                    {t('{kisi} yanıtladı · {zaman}', { kisi: r.answeredByName ?? '', zaman: fmtDateTime(r.answeredAt) })}
                   </Typography>
                   <Typography sx={{ mt: 0.25, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{r.answer}</Typography>
                 </Box>
               ) : (
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                  Yanıt bekleniyor.
+                  {t('Yanıt bekleniyor.')}
                 </Typography>
               )}
             </Box>
@@ -451,32 +452,32 @@ function Responses({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): 
         <>
           <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
             <Button variant="outlined" onClick={() => setKind('QUESTION')} disabled={!doc.canRespond}>
-              Soru sor
+              {t('Soru sor')}
             </Button>
             {doc.canReject && (
               <Button variant="outlined" color="inherit" onClick={() => setKind('REJECTION')} disabled={!doc.canRespond}>
-                İtiraz et
+                {t('İtiraz et')}
               </Button>
             )}
           </Stack>
           {waiting && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              Yanıt bekleyen bir yazınız var; yanıtlanınca yenisini yazabilirsiniz.
+              {t('Yanıt bekleyen bir yazınız var; yanıtlanınca yenisini yazabilirsiniz.')}
             </Typography>
           )}
         </>
       )}
       <Dialog open={kind !== null} onClose={close} fullWidth maxWidth="xs">
-        <DialogTitle>{kind === 'REJECTION' ? 'Belgeye itiraz et' : 'Belge hakkında soru sor'}</DialogTitle>
+        <DialogTitle>{kind === 'REJECTION' ? t('Belgeye itiraz et') : t('Belge hakkında soru sor')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={respond.error} />
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             {kind === 'REJECTION'
-              ? 'İtirazınız yöneticinize iletilir ve belgeyi onaylamadığınız kayda geçer. Dilerseniz sonradan onaylayabilirsiniz.'
-              : 'Sorunuz yöneticinize iletilir. Yanıt gelince bildirim alırsınız.'}
+              ? t('İtirazınız yöneticinize iletilir ve belgeyi onaylamadığınız kayda geçer. Dilerseniz sonradan onaylayabilirsiniz.')
+              : t('Sorunuz yöneticinize iletilir. Yanıt gelince bildirim alırsınız.')}
           </Typography>
           <TextField
-            label={kind === 'REJECTION' ? 'İtiraz gerekçeniz' : 'Sorunuz'}
+            label={kind === 'REJECTION' ? t('İtiraz gerekçeniz') : t('Sorunuz')}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             multiline
@@ -487,7 +488,7 @@ function Responses({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): 
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={close}>Vazgeç</Button>
+          <Button onClick={close}>{t('Vazgeç')}</Button>
           <Button
             variant="contained"
             disabled={note.trim().length < 3 || respond.isPending}
@@ -504,7 +505,7 @@ function Responses({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): 
               )
             }
           >
-            Gönder
+            {t('Gönder')}
           </Button>
         </DialogActions>
       </Dialog>

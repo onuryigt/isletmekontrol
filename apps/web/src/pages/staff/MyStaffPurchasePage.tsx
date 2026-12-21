@@ -13,9 +13,9 @@ import { ErrorAlert, Loading } from '../../components/common';
 import { MY_STAFF_POINTS_INVALIDATE, useStaffPurchase } from '../../lib/posPayments';
 import { useAccountMutation } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
-import { currentLocale } from '../../i18n';
+import { currentLocale, t } from '../../i18n';
 
-const pts = (n: number) => `${n.toLocaleString(currentLocale())} puan`;
+const pts = (n: number) => t('{n} puan', { n: n.toLocaleString(currentLocale()) });
 
 export function MyStaffPurchasePage() {
   const { token = '' } = useParams();
@@ -32,11 +32,11 @@ export function MyStaffPurchasePage() {
   const gone = p.error instanceof ApiError && (p.error.status === 404 || p.error.status === 410);
 
   return (
-    <StaffShell title="Puanla alım" back="/m/puanim">
+    <StaffShell title={t('Puanla alım')} back="/m/puanim">
       {p.isPending ? (
         <Loading />
       ) : gone ? (
-        <Alert severity="warning">Bu alım bulunamadı ya da süresi doldu. Kasadan yeni bir QR isteyin.</Alert>
+        <Alert severity="warning">{t('Bu alım bulunamadı ya da süresi doldu. Kasadan yeni bir QR isteyin.')}</Alert>
       ) : p.error || !p.data ? (
         <ErrorAlert error={p.error} />
       ) : (
@@ -59,7 +59,7 @@ export function MyStaffPurchasePage() {
             <Typography variant="body2" color="text.secondary">
               {[d.branchName, d.ticketNumber ? `Adisyon #${d.ticketNumber}` : null].filter(Boolean).join(' · ')}
             </Typography>
-            <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }} aria-label="Alınacak ürünler">
+            <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }} aria-label={t('Alınacak ürünler')}>
               {d.items.map((l, i) => (
                 <Stack component="li" key={i} direction="row" justifyContent="space-between" spacing={1}>
                   <Typography>
@@ -70,11 +70,11 @@ export function MyStaffPurchasePage() {
                 </Stack>
               ))}
             </Stack>
-            {!!d.drinkSaving && <Alert severity="info">Günlük ücretsiz içecek hakkı · {pts(d.drinkSaving)} düşüldü.</Alert>}
+            {!!d.drinkSaving && <Alert severity="info">{t('Günlük ücretsiz içecek hakkı · {puan} düşüldü.', { puan: pts(d.drinkSaving) })}</Alert>}
             <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, m: 0, mt: 2, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
               <Box>
                 <Typography component="dt" variant="body2" color="text.secondary">
-                  Gerekli puan
+                  {t('Gerekli puan')}
                 </Typography>
                 <Typography component="dd" sx={{ m: 0, fontSize: 22, fontWeight: 700 }}>
                   {d.required.toLocaleString(currentLocale())}
@@ -82,7 +82,7 @@ export function MyStaffPurchasePage() {
               </Box>
               <Box>
                 <Typography component="dt" variant="body2" color="text.secondary">
-                  Mevcut puanınız
+                  {t('Mevcut puanınız')}
                 </Typography>
                 <Typography component="dd" sx={{ m: 0, fontSize: 22, fontWeight: 700 }}>
                   {available.toLocaleString(currentLocale())}
@@ -91,34 +91,34 @@ export function MyStaffPurchasePage() {
             </Box>
           </CardContent>
         </Card>
-        {rejected ? <Alert severity="info">Alımı reddettiniz. Puan düşülmedi.</Alert> : d.status === 'COMPLETED' ? (
-          <Alert severity="success" role="status">Ödeme tamamlandı. Kalan {pts(available)}.</Alert>
+        {rejected ? <Alert severity="info">{t('Alımı reddettiniz. Puan düşülmedi.')}</Alert> : d.status === 'COMPLETED' ? (
+          <Alert severity="success" role="status">{t('Ödeme tamamlandı. Kalan {puan}.', { puan: pts(available) })}</Alert>
         ) : done ? (
           <Alert severity="success" role="status">
-            Alım onaylandı. Kasadan ödeme sonucu bekleniyor.
+            {t('Alım onaylandı. Kasadan ödeme sonucu bekleniyor.')}
           </Alert>
         ) : d.status === 'CANCELLED' || d.status === 'EXPIRED' ? (
-          <Alert severity="warning">{d.status === 'EXPIRED' ? 'Bu alımın süresi doldu.' : 'Bu alım kasada iptal edildi.'} Kasadan yeni bir QR isteyin.</Alert>
+          <Alert severity="warning">{d.status === 'EXPIRED' ? t('Bu alımın süresi doldu.') : t('Bu alım kasada iptal edildi.')}{' '}{t('Kasadan yeni bir QR isteyin.')}</Alert>
         ) : short > 0 ? (
           <Alert severity="error" role="alert">
-            Puanınız yetersiz: {pts(short)} eksik. Kasada başka bir ödeme yöntemi seçilmeli.
+            {t('Puanınız yetersiz: {puan} eksik. Kasada başka bir ödeme yöntemi seçilmeli.', { puan: pts(short) })}
           </Alert>
         ) : null}
         <ErrorAlert error={confirm.error ?? reject.error} />
-        {!done && !rejected && d.status === 'PENDING' && <Typography>Puanla öde · İşlem sonrası {pts(Math.max(0, available - d.required))}</Typography>}
+        {!done && !rejected && d.status === 'PENDING' && <Typography>{t('Puanla öde · İşlem sonrası {puan}', { puan: pts(Math.max(0, available - d.required)) })}</Typography>}
         <Stack direction="row" spacing={1}>
           {done || rejected ? (
             <Button variant="contained" fullWidth onClick={() => navigate('/m/puanim')}>
-              Puanıma dön
+              {t('Puanıma dön')}
             </Button>
           ) : (
             <>
-              <Button variant="outlined" disabled={busy || d.status !== 'PENDING'} fullWidth onClick={() => reject.mutate(undefined)}>Reddet</Button>
+              <Button variant="outlined" disabled={busy || d.status !== 'PENDING'} fullWidth onClick={() => reject.mutate(undefined)}>{t('Reddet')}</Button>
               <Button variant="outlined" fullWidth onClick={() => navigate('/m/puanim')}>
-                Vazgeç
+                {t('Vazgeç')}
               </Button>
               <Button variant="contained" fullWidth disabled={short > 0 || d.status !== 'PENDING' || busy} onClick={() => confirm.mutate(undefined)}>
-                Onayla
+                {t('Onayla')}
               </Button>
             </>
           )}
