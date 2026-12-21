@@ -182,3 +182,7 @@ export const sessionTone = (s: { status: SessionStatus }): 'ontrack' | 'info' | 
 export const needTone = (n: { status: NeedStatus; priority: NeedPriority }): 'critical' | 'behind' | 'info' | 'ontrack' | 'locked' =>
   n.status === 'DONE' ? 'ontrack' : n.status === 'REJECTED' ? 'locked' : n.status === 'PLANNED' ? 'info' : n.priority === 'HIGH' ? 'critical' : 'behind';
 export const rsvpTone = (r: Rsvp): 'ontrack' | 'info' | 'locked' | 'behind' => (r === 'ACCEPTED' ? 'ontrack' : r === 'WAITLIST' ? 'behind' : r === 'DECLINED' ? 'locked' : 'info');
+
+/** Denetim ya da şikâyet kaydından ihtiyaç açma bağlantısı (Eğitimler › İhtiyaçlar, form açık gelir). */
+export const needFromSourcePath = (type: NeedSource, id: string, label?: string) =>
+  `${NEEDS_PATH}&kaynak=${type}:${encodeURIComponent(id)}${label ? `&etiket=${encodeURIComponent(label)}` : ''}`;

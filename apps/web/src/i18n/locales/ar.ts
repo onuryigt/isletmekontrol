@@ -826,6 +826,15 @@ const dict: Dictionary = {
   'Şubelerden gelen modül talepleri': 'طلبات الوحدات من الفروع',
   'Şubeleri ayrı yönetirim; şube listesi ve şubeye özel ayarlar açık olur.': 'أدير الفروع بشكل منفصل؛ تظهر قائمة الفروع والإعدادات الخاصة بكل فرع.',
   '↑↓ gezin': '↑↓ تنقّل',
+  // k-egitim: eğitim, oturum, ihtiyaç ve prim paylaşımı menüsü
+  'Eğitimler': 'التدريب',
+  'Eğitim oturumları': 'جلسات التدريب',
+  'Eğitim ihtiyaçları': 'احتياجات التدريب',
+  'Eğitim ihtiyaçları ve şube özeti': 'احتياجات التدريب وملخص الفروع',
+  'Yüz yüze oturum: davet, yoklama, sertifika': 'جلسة حضورية: دعوة، حضور، شهادة',
+  'Kurs, sınav, sertifika ve tamamlama raporu': 'الدورات والاختبارات والشهادات وتقرير الإكمال',
+  'Prim paylaşımı': 'توزيع المكافآت',
+  'Prim havuzunu ekibe saate ya da role göre dağıtın': 'وزّع صندوق المكافآت على الفريق حسب الساعات أو الدور',
 };
 
 export default dict;

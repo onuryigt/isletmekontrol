@@ -28,6 +28,7 @@ import {
   useTrainingNeeds,
   useTrainingSessions,
 } from '../../../lib/trainingSessions';
+import { useUrlParam } from '../stock/common';
 
 export function NeedsTab() {
   const { data: access } = useAccess();
@@ -36,6 +37,11 @@ export function NeedsTab() {
   const [branchId, setBranchId] = useState('');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<TrainingNeed | null>(null);
+  // Denetim ya da şikâyet ekranındaki bağlantı: ?kaynak=COMPLAINT:<kimlik>&etiket=…
+  const [kaynak, setKaynak] = useUrlParam('kaynak', '');
+  const [etiket] = useUrlParam('etiket', '');
+  const [srcType, srcId] = kaynak.split(':');
+  const source = canManage && (srcType === 'COMPLAINT' || srcType === 'INSPECTION') && srcId ? { type: srcType as NeedSource, id: srcId, label: etiket || undefined } : null;
   const q = useTrainingNeeds({ status: status || undefined, branchId: branchId || undefined });
   const options = useTrainingOptions();
   const rows = q.data?.items ?? [];
@@ -161,6 +167,7 @@ export function NeedsTab() {
         </ResponsiveTable>
       )}
       {creating && <NeedDialog onClose={() => setCreating(false)} />}
+      {source && <NeedDialog source={source} onClose={() => setKaynak('')} />}
       {editing && <NeedDialog need={editing} onClose={() => setEditing(null)} />}
     </Stack>
   );
