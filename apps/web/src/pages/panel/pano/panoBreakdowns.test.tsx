@@ -118,7 +118,13 @@ describe('pano dağılım kartları', () => {
     expect(await within(open).findByText('Bu dönemde açık adisyon yok.')).toBeInTheDocument();
 
     const reportCalls = api.calls.filter((c) => c.path.startsWith('/sales-reports/'));
-    expect(reportCalls.every((c) => c.query.get('from') === '2026-12-15' && c.query.get('to') === '2026-12-21')).toBe(true);
+    // u-pano: kanal ve ödeme kartları önceki eş dönemi de ister; başka kart istemez.
+    const previous = reportCalls.filter((c) => c.query.get('from') === '2026-12-08');
+    expect([...new Set(previous.map((c) => `${c.path}:${c.query.get('groupBy')}:${c.query.get('to')}`))].sort()).toEqual(['/sales-reports/register:channel:2026-12-14', '/sales-reports/register:payment:2026-12-14']);
+    expect(reportCalls.filter((c) => !previous.includes(c)).every((c) => c.query.get('from') === '2026-12-15' && c.query.get('to') === '2026-12-21')).toBe(true);
+    // Dönem bugünü içerdiği için yalnız pay farkı yazılır (aynı rakamlar: "aynı").
+    expect(within(channels).getByText(/pay farkı/)).toBeInTheDocument();
+    expect(within(channels).getAllByText('aynı').length).toBeGreaterThan(0);
   });
 
   it('satış izni yoksa kartlar ve rapor sorguları hiç çıkmaz', async () => {

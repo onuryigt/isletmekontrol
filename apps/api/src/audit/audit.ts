@@ -366,6 +366,7 @@ export const AUDIT_ACTIONS = {
   'ai.own_key_activated': 'Kendi yapay zekâ anahtarı kullanıma alındı',
   'ai.own_key_deactivated': 'Kendi yapay zekâ anahtarı bırakıldı',
   'ai.own_key_removed': 'Kendi yapay zekâ anahtarı kaldırıldı',
+  'ai.own_key_cap_set': 'Kendi yapay zekâ anahtarının aylık tavanı değişti',
   'ai.connection_write_toggled': 'Dış asistan bağlantısında yazma izni değişti',
   'ai.oauth_authorized': 'Dış asistana onay ekranından erişim verildi',
   'ai.write_applied': 'Yapay zekâ bir taslak yazdı',
@@ -806,6 +807,8 @@ export const AUDIT_ACTIONS = {
   'training.session_cancelled': 'Eğitim oturumu iptal edildi',
   'training.need_created': 'Eğitim ihtiyacı açıldı',
   'training.need_updated': 'Eğitim ihtiyacı güncellendi',
+  // Üstünlük turu (u-pano): anasayfa kartından doğum günü kutlaması
+  'pano.birthday_celebrated': 'Doğum günü kutlaması gönderildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

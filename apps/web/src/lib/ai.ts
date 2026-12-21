@@ -96,7 +96,14 @@ export interface AiOverview {
 export interface AiSource {
   label: string;
   path: string;
+  /** u-ai: numaralı kaynak kimliği (K1…); serbest soruda. */
+  ref?: string;
+  /** Model yanıtta bu kaynağa atıf yaptı mı. */
+  cited?: boolean;
 }
+
+/** Yanıtın dayanağı: panel verisi, eklenen belge, ikisi ya da hiçbiri. */
+export type AiGrounding = 'data' | 'document' | 'mixed' | 'none';
 
 export interface AiMessage {
   id: string;
@@ -112,6 +119,9 @@ export interface AiMessage {
   createdAt: string;
   /** 1 beğenildi, -1 beğenilmedi, null puan yok. */
   rating?: 1 | -1 | null;
+  /** u-ai: dayanak ve verinin okunduğu an (eski yanıtlarda yok). */
+  grounding?: AiGrounding | null;
+  asOf?: string | null;
 }
 
 /** s-ai: konuşma konu sekmeleri (hazır soru kategorileri + Genel). */
@@ -529,6 +539,19 @@ export interface OwnKeyProvider {
   inputUnits: number;
   outputUnits: number;
   lastError: { code: string; message: string; at: string | null } | null;
+  /** u-ai: aylık harcama tavanı ve bu ayki tahmini harcama. */
+  cap?: OwnKeyCap | null;
+}
+
+export interface OwnKeyCap {
+  monthlyCapUsd: number | null;
+  inputPricePerMillionUsd: number | null;
+  outputPricePerMillionUsd: number | null;
+  warnPercent: number;
+  period: string;
+  spentUsd: number;
+  percent: number | null;
+  reached: boolean;
 }
 
 export interface OwnKeyList {
