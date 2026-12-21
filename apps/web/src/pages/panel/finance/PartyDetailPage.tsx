@@ -227,6 +227,7 @@ function StatementTab({ p, onOpen }: { p: PartyDetail; onOpen(id: string): void 
                   <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Açıklama</TableCell>
                   <TableCell align="right">{s.side === 'PAYABLE' ? 'Borç' : 'Alacak'}</TableCell>
                   <TableCell align="right">{s.side === 'PAYABLE' ? 'Ödeme' : 'Tahsilat'}</TableCell>
+                  <TableCell align="right" title="Ödeme ve tahsilatta borcu kapatan iskonto; soldaki sütunun içindedir.">İskonto</TableCell>
                   <TableCell align="right">Bakiye</TableCell>
                 </TableRow>
               </TableHead>
@@ -235,6 +236,7 @@ function StatementTab({ p, onOpen }: { p: PartyDetail; onOpen(id: string): void 
                   <TableRow>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(s.from)}</TableCell>
                     <TableCell colSpan={2}>Devreden bakiye</TableCell>
+                    <TableCell />
                     <TableCell />
                     <TableCell />
                     <TableCell align="right" sx={NUM}>
@@ -263,6 +265,9 @@ function StatementTab({ p, onOpen }: { p: PartyDetail; onOpen(id: string): void 
                       {r.credit ? fmtMoney(r.credit) : ''}
                     </TableCell>
                     <TableCell align="right" sx={NUM}>
+                      {r.settlementDiscount ? fmtMoney(r.settlementDiscount) : ''}
+                    </TableCell>
+                    <TableCell align="right" sx={NUM}>
                       {fmtMoney(r.balance)}
                     </TableCell>
                   </TableRow>
@@ -276,6 +281,9 @@ function StatementTab({ p, onOpen }: { p: PartyDetail; onOpen(id: string): void 
                   </TableCell>
                   <TableCell align="right" sx={{ ...NUM, fontWeight: 700 }}>
                     {fmtMoney(s.credit)}
+                  </TableCell>
+                  <TableCell align="right" sx={{ ...NUM, fontWeight: 700 }} aria-label="İskonto toplamı">
+                    {fmtMoney(s.discount ?? 0)}
                   </TableCell>
                   <TableCell align="right" sx={{ ...NUM, fontWeight: 700 }} aria-label="Kapanış bakiyesi">
                     {fmtMoney(s.closing)}
