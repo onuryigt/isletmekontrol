@@ -7,7 +7,7 @@ Alan: `apps/web/src/pages/panel/stock/`, `purchasing/`, `production/` (45 kaynak
 - Başlangıç: 2833 sarılmamış metin (`i18n-denetim --dosya`, 45 dosya).
 - Bitiş: 0 sarılmamış metin. `stock/fixtures.ts` içindeki 26 satır test verisi olduğu için `// i18n-ignore: test verisi` ile işaretlendi.
 - Parça: `stok` 1836 anahtar; `i18n-parca durum stok` → çevrilecek 0, her dilde eksik 0 (en, de, fr, es, ru, ar).
-- `origin/kardo/ustunluk` birleştirildi (d-tur'un `tur` parçası geldi); alana yeni dosya ya da metin girmedi. `tur` ile aynı anahtarlarda farklı çeviriler (en 11, de 16, fr 18, es 16 ve ru/ar'da birkaç) `tur`'daki çeviriye eşitlendi; i18n çelişki testi yeşil.
+- `origin/kardo/ustunluk` iki kez birleştirildi (d-tur `tur`, d-finans `finans`, d-panel3 `panel3` parçaları geldi); alana yeni dosya ya da metin girmedi. `tur` ile aynı anahtarlarda farklı çeviriler (en 11, de 16, fr 18, es 16 ve ru/ar'da birkaç) ilk parçadaki çeviriye eşitlendi (tur ile ~70, finans/panel3 ile 143 değer); i18n çelişki testi yeşil.
 
 ## Testler
 
@@ -62,7 +62,7 @@ Gözden geçirilmesi önerilenler:
 
 ## Bağlam gerek
 
-`tur` (ve kabuk) parçasında zaten çevrilmiş anahtarlar o çeviriyle alındı; stok sayfalarındaki anlam farklı. Kabuktaki bağlamlı anahtar desteği gelince ayrılmalı.
+`tur`, `finans`, `panel3` (ve kabuk) parçalarında zaten çevrilmiş anahtarlar o çeviriyle alındı; stok sayfalarındaki anlam farklı. Kabuktaki bağlamlı anahtar desteği gelince ayrılmalı.
 
 | Anahtar | Dosya | Stokta kastedilen anlam | Alınan çeviri (sorunlu diller) |
 |---|---|---|---|
@@ -80,6 +80,15 @@ Gözden geçirilmesi önerilenler:
 | `Durum` | stok/satın alma/üretim sayfalarının çoğu | kayıt durumu | fr "Statut" (uygun) |
 | `Geri al` / `Geri alındı` | ProductsPage, SettingsPage, RecipesPage, WorkOrders, OrderDetail … | ters kayıtla geri alma (iptal hareketi) | en "Undone", es "Deshacer/Deshecho" (ters kayıt değil, geri al düğmesi anlamı) |
 | `Yeni talep` | purchasing/RequestsTab.tsx, stock/ProductRequestsPage.tsx | satın alma / ürün talebi | de "Neue Anfrage" (stokta "Anforderung" kullanıldı) |
+| `Parti` | stock/LotsPage.tsx, stock/LotSelect.tsx, production/WorkOrders.tsx | üretim/alış partisi (lot) | de "Stapel" (finans'tan; "Charge" olmalı) |
+| `Kapananlar` | stock/LotsPage.tsx | kapatılmış geri çağırma kayıtları | en "Settled", fr "Soldés", es "Cancelados" (ödeme kapanışı anlamı) |
+| `Gelen` | stock/TransfersPage.tsx, stock/TransferShipping.tsx | depoya gelen transfer | en/fr/es "Incoming/Entrant/Entrante" (kabul edilebilir) |
+| `Giriş` | stock/EntriesPage.tsx, stock/ProductTimelineChart.tsx | stok girişi (mal kabul) | en "In", de "Eingang" |
+| `Adet` | stock/SaleDeductionPage.tsx | satılan adet (sayı) | fr "Quantité", es "Cantidad" (uygun) |
+| `Önceki` | stock/common.tsx, stock/ProductCostTab.tsx, stock/CountsPage.tsx | önceki sayım/fiyat değeri | de "Zurück" (gezinme düğmesi anlamı) |
+| `Beklenen` | stock/CountsPage.tsx | sayımda beklenen (kayıtlı) miktar | es "Previsto" (uygun) |
+| `Günlük süre` | production/Setup.tsx | hattın günlük çalışma süresi | uygun |
+| `Eksik` | CrossBranchCriticalView, TransferShipping, ProductRequestsPage, Plans, parts | eksik miktar | en "Missing", de "Fehlt" (sütunda "Fehlmenge" daha doğru) |
 
 ## Yapılmayanlar
 
