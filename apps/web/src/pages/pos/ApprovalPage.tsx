@@ -6,10 +6,11 @@ import { DateRangeField } from '../../components/table/DateRangeField';
 import { isDay, parseDay, presetRange, type DayRange } from '../../lib/dateRange';
 import { errorText } from '../../components/common';
 import { useSession } from '../../lib/session';
-import { actions, metrics, pushHandler, recentMonths, type RequestList, states, waitingForVoid } from './approvals';
+import { actions, approvalQuery, metrics, pushHandler, recentMonths, type RequestList, states, waitingForVoid } from './approvals';
 import { ApprovalCard } from './ApprovalCard';
 import { ApprovalNotices } from './ApprovalNotices';
 import { ApprovalSettings } from './ApprovalSettings';
+import { RequesterTable } from './RequesterTable';
 import { connectLive } from './liveStream';
 
 export function ApprovalPage() {
@@ -32,8 +33,12 @@ export function ApprovalPage() {
     }
     setParams(next, { replace: true });
   };
+  // Tarih aralığı ve talep eden sunucuda da süzülür (bekleyenler her zaman gelir).
+  const today0 = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
+  const range0 = isDay(get('ilk')) && isDay(get('son')) ? { from: get('ilk'), to: get('son') } : presetRange('last30', parseDay(today0));
+  const serverQuery = approvalQuery(range0, get('uye'));
   const { data, error, refetch, isLoading } = useQuery({
-    queryKey: ['pos-approvals', accountId, user?.id], queryFn: () => api.get<RequestList>('/pos/approvals'), refetchInterval: 30000,
+    queryKey: ['pos-approvals', accountId, user?.id, serverQuery], queryFn: () => api.get<RequestList>('/pos/approvals' + serverQuery), refetchInterval: 30000,
   });
   const refresh = useCallback(() => { void refetch(); }, [refetch]);
   useEffect(() => {
@@ -163,6 +168,8 @@ export function ApprovalPage() {
         <Button size="small" onClick={() => setParams(history ? { sekme: 'gecmis' } : {})}>Süzgeçleri temizle</Button>
       </Stack>
     </>}
+    {!get('id') && history && !!data?.requesters?.length && <RequesterTable rows={data.requesters} selected={person}
+      onSelect={id => { const next = new URLSearchParams(params); next.delete('kisi'); if (id) next.set('uye', id); else next.delete('uye'); setParams(next, { replace: true }); }} />}
     {get('id') && <Button onClick={() => change('id', '')}>Listeye dön</Button>}
     {error && <Alert severity="error">{errorText(error)}</Alert>}
     {isLoading && <Stack role="status" aria-label="Talepler yükleniyor" spacing={1}>
