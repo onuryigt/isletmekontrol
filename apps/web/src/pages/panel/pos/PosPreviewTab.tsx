@@ -35,6 +35,7 @@ import { RowMenu, useArchiveUndo } from './CatalogD1b';
 import { ALL, CatalogPane, catalogNav, CategoryRail, filterItems, imageSrc, SubcategoryChips } from '../../pos/CatalogPane';
 import { useFocusRing } from '../../pos/ui';
 import { draggingSx, useSortable } from './Sortable';
+import { t } from '../../../i18n';
 
 /** Panel kataloğundan şubenin satış paketindeki görünüm (sunucunun paket kuralları). */
 export function previewPackage(menu: MenuAdmin, branchId: string | undefined): { categories: SaleCategory[]; items: SaleItem[] } {
@@ -134,17 +135,17 @@ export function PosPreviewTab({
 
   return (
     <SectionCard
-      title="Satış ekranı görünümü"
+      title={t('Satış ekranı görünümü')}
       subtitle={
         canEdit
-          ? 'Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır. Kutucuğa dokununca ürün açılır; düzenleme kipinde sürükleyerek sıralayın.'
-          : 'Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır.'
+          ? t('Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır. Kutucuğa dokununca ürün açılır; düzenleme kipinde sürükleyerek sıralayın.')
+          : t('Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır.')
       }
     >
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
         {menu.branches.length === 1 && <Typography fontWeight={600}>{menu.branches[0].name}</Typography>}
         {menu.branches.length > 1 && (
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200, flex: '0 0 auto' }}>
+          <TextField select size="small" label={t('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200, flex: '0 0 auto' }}>
             {menu.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -153,7 +154,7 @@ export function PosPreviewTab({
           </TextField>
         )}
         {!editing && (
-          <TextField select size="small" label="Kanal" value={channel} onChange={(e) => setChannel(e.target.value as PreviewChannel)} sx={{ minWidth: 160, flex: '0 0 auto' }} helperText="Kanal fiyatı uygulanır">
+          <TextField select size="small" label={t('Kanal')} value={channel} onChange={(e) => setChannel(e.target.value as PreviewChannel)} sx={{ minWidth: 160, flex: '0 0 auto' }} helperText={t('Kanal fiyatı uygulanır')}>
             {PREVIEW_CHANNELS.map((c) => (
               <MenuItem key={c.value} value={c.value}>
                 {c.label}
@@ -162,35 +163,35 @@ export function PosPreviewTab({
           </TextField>
         )}
         <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 240px' }} aria-live="polite">
-          {pkg.items.length} ürün satışta
-          {!editing && live.data?.soldOutCount ? ` · ${live.data.soldOutCount} ürün bu şubede tükendi` : ''}
-          {hiddenCount ? ` · ${hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)` : ''}
-          {!editing && live.isFetching ? ' · kasa paketi yükleniyor…' : ''}
+          {t('{n} ürün satışta', { n: pkg.items.length })}
+          {!editing && live.data?.soldOutCount ? t(' · {soldOutCount} ürün bu şubede tükendi', { soldOutCount: live.data.soldOutCount }) : ''}
+          {hiddenCount ? t(' · {hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)', { hiddenCount }) : ''}
+          {!editing && live.isFetching ? t(' · kasa paketi yükleniyor…') : ''}
         </Typography>
-        {canEdit && <FormControlLabel control={<Switch checked={editMode} onChange={(e) => toggleEdit(e.target.checked)} />} label="Düzenleme kipi" />}
+        {canEdit && <FormControlLabel control={<Switch checked={editMode} onChange={(e) => toggleEdit(e.target.checked)} />} label={t('Düzenleme kipi')} />}
       </Stack>
       {editing && (
         <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
           {onAddCategory && (
             <Button variant="outlined" startIcon={<AddIcon />} onClick={onAddCategory} sx={{ minHeight: 40 }}>
-              Kategori
+              {t('Kategori')}
             </Button>
           )}
           {onEditCategory && selected && (
             <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => onEditCategory(sub ?? category)} sx={{ minHeight: 40 }}>
-              {names.get(sub ?? category) ?? 'Kategori'}: düzenle ya da taşı
+              {t('{kategori}: düzenle ya da taşı', { kategori: names.get(sub ?? category) ?? t('Kategori') })}
             </Button>
           )}
           {selected && (
             // menu2: derin ağaç — tam yol, kendi alt ağacı seçenekte yok, 5 seviyeyi aşacaklar kapalı.
-            <TextField select size="small" label="Kategoriyi taşı" value={selected.parentId ?? ''} disabled={move.isPending} sx={{ minWidth: 170, maxWidth: '100%' }}
+            <TextField select size="small" label={t('Kategoriyi taşı')} value={selected.parentId ?? ''} disabled={move.isPending} sx={{ minWidth: 170, maxWidth: '100%' }}
               slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
               onChange={e => {
                 const parentId = e.target.value || null;
                 const root = parentId ? (ancestors(menu.categories, parentId)[0]?.id ?? parentId) : selected.id;
                 move.mutate({ id: selected.id, parentId }, { onSuccess: () => { setCategory(root); setSub(parentId ? selected.id : null); } });
               }}>
-              <MenuItem value="">Ana düzey</MenuItem>
+              <MenuItem value="">{t('Ana düzey')}</MenuItem>
               {parentChoices(menu.categories, selected.id).map(c => (
                 <MenuItem key={c.id} value={c.id} disabled={c.disabled} sx={{ pl: 2 + c.depth * 1.5, whiteSpace: 'normal' }}>{c.label}</MenuItem>
               ))}
@@ -198,26 +199,26 @@ export function PosPreviewTab({
           )}
           {selected && selected.parentId && (
             <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
-              Yol: {categoryPath(menu.categories, selected.id)}
+              {t('Yol: {yol}', { yol: categoryPath(menu.categories, selected.id) })}
             </Typography>
           )}
           {selected && onCopyCategory && onArchiveCategory && (
-            <RowMenu label={`${selected.name} kategorisi işlemleri`} actions={[
-              { label: 'Kopyala', onClick: () => onCopyCategory(selected) },
-              { label: 'Arşivle', danger: true, onClick: () => onArchiveCategory(selected, () => { setSub(null); setCategory(ALL); }) },
+            <RowMenu label={t('{name} kategorisi işlemleri', { name: selected.name })} actions={[
+              { label: t('Kopyala'), onClick: () => onCopyCategory(selected) },
+              { label: t('Arşivle'), danger: true, onClick: () => onArchiveCategory(selected, () => { setSub(null); setCategory(ALL); }) },
             ]} />
           )}
         </Stack>
       )}
       {confirm.dialog}
       <ErrorAlert error={move.error ?? copy.error ?? archive.error ?? (!editing ? live.error : null)} />
-      {!editing && live.error ? <Alert severity="info" sx={{ mb: 1 }}>Kasa paketi alınamadı; panel kataloğundan hesaplanan görünüm gösteriliyor (tükendi işaretleri ve kanal fiyatı yok).</Alert> : null}
+      {!editing && live.error ? <Alert severity="info" sx={{ mb: 1 }}>{t('Kasa paketi alınamadı; panel kataloğundan hesaplanan görünüm gösteriliyor (tükendi işaretleri ve kanal fiyatı yok).')}</Alert> : null}
       {pkg.items.length === 0 && !editing ? (
-        <Alert severity="info">Bu şubede satışta ürün yok.{canEdit ? ' Düzenleme kipini açıp "+ Ürün" ile ekleyebilirsiniz.' : ''}</Alert>
+        <Alert severity="info">{t('Bu şubede satışta ürün yok.')}{canEdit ? t(' Düzenleme kipini açıp "+ Ürün" ile ekleyebilirsiniz.') : ''}</Alert>
       ) : (
         <Box
           role="region"
-          aria-label="Satış ekranı ön izlemesi"
+          aria-label={t('Satış ekranı ön izlemesi')}
           sx={{
             height: { xs: 640, md: 560 },
             display: 'grid',
@@ -252,9 +253,9 @@ export function PosPreviewTab({
               onAddSub={category !== ALL && onAddSubcategory ? () => onAddSubcategory(category) : undefined}
               onReorder={onReorder}
               itemActions={(item) => [
-                { label: 'Düzenle', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEditItem?.(item.id) },
-                { label: 'Kopyala', icon: <ContentCopyIcon fontSize="small" />, disabled: copy.isPending, onClick: () => copy.mutate(item.id) },
-                { label: 'Arşivle', icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, onClick: () => confirm.ask(item.name, () => archive.mutate(item.id, { onSuccess: () => undo.notify(item.id, item.name) })) },
+                { label: t('Düzenle'), icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEditItem?.(item.id) },
+                { label: t('Kopyala'), icon: <ContentCopyIcon fontSize="small" />, disabled: copy.isPending, onClick: () => copy.mutate(item.id) },
+                { label: t('Arşivle'), icon: <Inventory2OutlinedIcon fontSize="small" />, danger: true, onClick: () => confirm.ask(item.name, () => archive.mutate(item.id, { onSuccess: () => undo.notify(item.id, item.name) })) },
               ]}
             />
           ) : (
@@ -340,10 +341,10 @@ function EditGrid({
   } as const;
   const addSx = { ...tileSx, alignItems: 'center', justifyContent: 'center', border: `1.5px dashed ${ds.line2}`, color: ds.ink2, fontWeight: 700, bgcolor: 'transparent', pl: 1.5 } as const;
   return (
-    <Box component="section" aria-label="Ürün kutucukları (düzenleme)" sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <Box component="section" aria-label={t('Ürün kutucukları (düzenleme)')} sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ p: 1.5, pb: 1 }}>
         <Typography variant="body2" color="text.secondary">
-          {sortable ? 'Kutucukları tutamaktan sürükleyin ya da tutamağa gelip Boşluk, oklar ve Boşluk ile taşıyın. Kutucuğa dokununca ürün açılır.' : 'Sıralamak için soldan bir kategori seçin. Kutucuğa dokununca ürün açılır.'}
+          {sortable ? t('Kutucukları tutamaktan sürükleyin ya da tutamağa gelip Boşluk, oklar ve Boşluk ile taşıyın. Kutucuğa dokununca ürün açılır.') : t('Sıralamak için soldan bir kategori seçin. Kutucuğa dokununca ürün açılır.')}
         </Typography>
       </Box>
       {parent && subs.length > 0 && (
@@ -353,12 +354,12 @@ function EditGrid({
       )}
       {sortable && sort.live}
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5, pb: 1.5 }}>
-        <Box component="ul" aria-label="Ürünler" sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gridAutoRows: 'minmax(104px, auto)', listStyle: 'none', m: 0, p: 0 }}>
+        <Box component="ul" aria-label={t('Ürünler')} sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gridAutoRows: 'minmax(104px, auto)', listStyle: 'none', m: 0, p: 0 }}>
           {sort.ordered.map((item) => {
             const color = item.categoryId ? (nav.colors.get(item.categoryId) ?? fallback) : fallback;
             return (
               <Box component="li" key={item.id} {...sort.rowProps(item)} sx={{ position: 'relative', borderRadius: '12px', ...draggingSx }}>
-                <ButtonBase onClick={() => onEdit(item.id)} aria-label={`${item.name}, ${fmtMoney(item.price)}: ürünü düzenle`} aria-haspopup="dialog" sx={{ ...tileSx, boxShadow: `inset 5px 0 0 ${color}`, pr: sortable ? 5 : 1.5 }}>
+                <ButtonBase onClick={() => onEdit(item.id)} aria-label={t('{name}, {tutar}: ürünü düzenle', { name: item.name, tutar: fmtMoney(item.price) })} aria-haspopup="dialog" sx={{ ...tileSx, boxShadow: `inset 5px 0 0 ${color}`, pr: sortable ? 5 : 1.5 }}>
                   <Box>
                     {item.imageUrl && <Box component="img" src={imageSrc(item.imageUrl)} alt="" sx={{ display: 'block', width: '100%', height: 56, objectFit: 'cover', borderRadius: '8px', mb: 0.75 }} />}
                     <Typography sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{item.name}</Typography>
@@ -368,23 +369,23 @@ function EditGrid({
                 {sortable && <Box sx={{ position: 'absolute', top: 4, right: 4 }}>{sort.handle(item)}</Box>}
                 {itemActions && (
                   <Box sx={{ position: 'absolute', bottom: 2, right: 2 }}>
-                    <RowMenu label={`${item.name} kutucuğu işlemleri`} actions={itemActions(item)} />
+                    <RowMenu label={t('{name} kutucuğu işlemleri', { name: item.name })} actions={itemActions(item)} />
                   </Box>
                 )}
               </Box>
             );
           })}
           <li>
-            <ButtonBase onClick={onAdd} sx={addSx} aria-haspopup="dialog" aria-label="Yeni ürün ekle">
+            <ButtonBase onClick={onAdd} sx={addSx} aria-haspopup="dialog" aria-label={t('Yeni ürün ekle')}>
               <AddIcon aria-hidden />
-              Ürün
+              {t('Ürün')}
             </ButtonBase>
           </li>
           {onAddSub && !sub && (
             <li>
-              <ButtonBase onClick={onAddSub} sx={addSx} aria-haspopup="dialog" aria-label="Yeni alt kategori ekle">
+              <ButtonBase onClick={onAddSub} sx={addSx} aria-haspopup="dialog" aria-label={t('Yeni alt kategori ekle')}>
                 <AddIcon aria-hidden />
-                Alt kategori
+                {t('Alt kategori')}
               </ButtonBase>
             </li>
           )}

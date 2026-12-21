@@ -45,6 +45,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { draggingSx, useSortable } from './Sortable';
 import { PAYMENT_SHORTCUTS } from '../../../lib/posD1a';
+import { t as translate } from '../../../i18n';
 
 /** Liste satırı: POS-5 alanları eski sunucuda gelmeyebilir. */
 type MethodRow = Omit<PosPaymentMethodRow, 'kind' | 'terminalType'> & MethodPos5 & { kind: string; terminalType?: string };
@@ -83,23 +84,23 @@ export function defaultFlags(kind: string): MethodFlags {
 /** Listedeki ayar rozetleri. */
 function FlagBadges({ m }: { m: MethodRow }) {
   const badges: { key: string; label: string; status: 'info' | 'ontrack' | 'behind' }[] = [];
-  if (m.system) badges.push({ key: 'system', label: 'Sistem', status: 'info' });
-  if (m.terminalType && m.terminalType !== 'NONE') badges.push({ key: 't', label: `POS: ${TERMINAL_TEXT[m.terminalType]?.label ?? m.terminalType}`, status: 'info' });
+  if (m.system) badges.push({ key: 'system', label: translate('Sistem'), status: 'info' });
+  if (m.terminalType && m.terminalType !== 'NONE') badges.push({ key: 't', label: translate('POS: {terminal}', { terminal: TERMINAL_TEXT[m.terminalType]?.label ?? m.terminalType }), status: 'info' });
   if (m.provider) badges.push({ key: 'pr', label: providerText(m.provider)!, status: 'info' });
   const key = m.shortcutKey ?? m.shortcut;
-  if (key === 'F7') badges.push({ key: 'k', label: 'F7 ödeme ekranına ayrıldı', status: 'behind' });
-  else if (key) badges.push({ key: 'k', label: m.shortcutKey ? `Kısayol ${key}` : `Tuş ${key}`, status: 'info' });
-  if (m.fastPayment) badges.push({ key: 'f', label: 'Hızlı ödeme', status: 'ontrack' });
-  if (m.receiptConfigured === false) badges.push({ key: 'p', label: 'Fiş: genel ayar', status: 'info' });
-  else if (m.printReceipt) badges.push({ key: 'p', label: 'Fiş', status: 'ontrack' });
-  if (m.openDrawer) badges.push({ key: 'd', label: 'Çekmece', status: 'ontrack' });
-  if (m.showChangeCalculator) badges.push({ key: 'c', label: 'Para üstü', status: 'ontrack' });
-  if (m.allowTip) badges.push({ key: 'tip', label: 'Bahşiş', status: 'ontrack' });
-  if (m.loyaltyAllowed === false) badges.push({ key: 'l', label: 'Sadakatte kapalı', status: 'behind' });
-  if (m.allowCloseWithoutIntegration === false) badges.push({ key: 'i', label: 'Cihaz onayı şart', status: 'behind' });
+  if (key === 'F7') badges.push({ key: 'k', label: translate('F7 ödeme ekranına ayrıldı'), status: 'behind' });
+  else if (key) badges.push({ key: 'k', label: m.shortcutKey ? translate('Kısayol {key}', { key }) : translate('Tuş {key}', { key }), status: 'info' });
+  if (m.fastPayment) badges.push({ key: 'f', label: translate('Hızlı ödeme'), status: 'ontrack' });
+  if (m.receiptConfigured === false) badges.push({ key: 'p', label: translate('Fiş: genel ayar'), status: 'info' });
+  else if (m.printReceipt) badges.push({ key: 'p', label: translate('Fiş'), status: 'ontrack' });
+  if (m.openDrawer) badges.push({ key: 'd', label: translate('Çekmece'), status: 'ontrack' });
+  if (m.showChangeCalculator) badges.push({ key: 'c', label: translate('Para üstü'), status: 'ontrack' });
+  if (m.allowTip) badges.push({ key: 'tip', label: translate('Bahşiş'), status: 'ontrack' });
+  if (m.loyaltyAllowed === false) badges.push({ key: 'l', label: translate('Sadakatte kapalı'), status: 'behind' });
+  if (m.allowCloseWithoutIntegration === false) badges.push({ key: 'i', label: translate('Cihaz onayı şart'), status: 'behind' });
   if (!badges.length) return <Typography variant="body2" color="text.secondary">—</Typography>;
   return (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label={`${m.name} ayarları`}>
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label={translate('{name} ayarları', { name: m.name })}>
       {badges.map((b) => (
         <StatusBadge key={b.key} status={b.status} label={b.label} />
       ))}
@@ -129,12 +130,12 @@ export function PosPaymentMethodsPage() {
   const ordered = view === 'active' ? sort.ordered : all.filter((m) => m.archived);
   const rows = byName ? [...ordered].sort((a, b) => a.name.localeCompare(b.name, 'tr')) : ordered;
   const sortable = !byName && view === 'active' && rows.length > 1;
-  const counterpart = (m: MethodRow) => (m.closingLine ? m.closingLine.name : <StatusBadge status="behind" label="Bağlı değil" />);
+  const counterpart = (m: MethodRow) => (m.closingLine ? m.closingLine.name : <StatusBadge status="behind" label={translate('Bağlı değil')} />);
   const actions = (m: MethodRow) => (
     <Stack direction="row" spacing={0.5} justifyContent={narrow ? 'flex-start' : 'flex-end'}>
       {!m.archived && (
-        <Button size="small" onClick={() => setEditing(m)} aria-label={`${m.name} yöntemini düzenle`}>
-          Düzenle
+        <Button size="small" onClick={() => setEditing(m)} aria-label={translate('{name} yöntemini düzenle', { name: m.name })}>
+          {translate('Düzenle')}
         </Button>
       )}
       <Button
@@ -142,9 +143,9 @@ export function PosPaymentMethodsPage() {
         color={m.archived ? 'primary' : 'error'}
         disabled={archive.isPending}
         onClick={() => archive.mutate({ id: m.id, archived: !m.archived })}
-        aria-label={m.archived ? `${m.name} yöntemini arşivden geri al` : `${m.name} yöntemini arşivle`}
+        aria-label={m.archived ? translate('{name} yöntemini arşivden geri al', { name: m.name }) : translate('{name} yöntemini arşivle', { name: m.name })}
       >
-        {m.archived ? 'Geri al' : 'Arşivle'}
+        {m.archived ? 'Geri al' : translate('Arşivle')}
       </Button>
     </Stack>
   );
@@ -153,12 +154,12 @@ export function PosPaymentMethodsPage() {
   return (
     <>
       <PageHeader
-        title="Ödeme yöntemleri"
-        subtitle="Satış ekranındaki ödeme düğmeleri. Her yöntem gün sonu kasa kapanışında bir kaleme sayılır; böylece satış ekranı ile kasa sayımı aynı dili konuşur. Sıra, satış ekranındaki düğme sırasıdır."
+        title={translate('Ödeme yöntemleri')}
+        subtitle={translate('Satış ekranındaki ödeme düğmeleri. Her yöntem gün sonu kasa kapanışında bir kaleme sayılır; böylece satış ekranı ile kasa sayımı aynı dili konuşur. Sıra, satış ekranındaki düğme sırasıdır.')}
         action={
           units.businesses.length > 0 && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} disabled={!methods.data}>
-              Ödeme yöntemi ekle
+              {translate('Ödeme yöntemi ekle')}
             </Button>
           )
         }
@@ -169,39 +170,39 @@ export function PosPaymentMethodsPage() {
         <>
           <Stack data-tour="pos-odeme-arac" direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
-            <Button aria-pressed={byName} onClick={() => setByName(!byName)}>{byName ? 'Kasa sırasına dön' : 'Ada göre sırala'}</Button>
+            <Button aria-pressed={byName} onClick={() => setByName(!byName)}>{byName ? translate('Kasa sırasına dön') : translate('Ada göre sırala')}</Button>
             <ArchiveToggle value={view} onChange={setView} counts={{ active: active.length, archived: all.filter((m) => m.archived).length }} />
           </Stack>
           <ErrorAlert error={methods.error ?? archive.error ?? reorder.error ?? install.error} />
           {methods.data && view === 'active' && <Stack data-tour="pos-odeme-hazir" direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ mb: 1 }}>
-            <Typography variant="body2">Hazır yöntemler</Typography>
+            <Typography variant="body2">{translate('Hazır yöntemler')}</Typography>
             {Object.entries({ Multinet: 'MULTINET', Sodexo: 'PLUXEE', Ödenmez: null }).map(([name, provider]) => {
               const existing = all.find(m => m.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));
               const kind = provider ? 'MEAL_CARD' : 'UNPAID';
               return <Button key={name} size="small" variant="outlined" disabled={!!existing || install.isPending}
                 onClick={() => install.mutate({ name, kind, ...defaultFlags(kind), provider, terminalType: provider ? 'MEAL_CARD_APP' : 'NONE' })}>
-                {name} · {existing ? existing.archived ? 'Arşivde' : 'Kurulu' : 'Ekle'}
+                {name} · {existing ? existing.archived ? translate('Arşivde') : 'Kurulu' : 'Ekle'}
               </Button>;
             })}
           </Stack>}
           {sortable && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Satış ekranındaki düğmeler bu sırayla dizilir; ilk yöntem öne çıkar. Sıralamak için tutamaçtan sürükleyin ya da tutamaca gelip Boşluk ve oklarla taşıyın.
+              {translate('Satış ekranındaki düğmeler bu sırayla dizilir; ilk yöntem öne çıkar. Sıralamak için tutamaçtan sürükleyin ya da tutamaca gelip Boşluk ve oklarla taşıyın.')}
             </Typography>
           )}
           {sortable && sort.live}
           {methods.data && methods.data.closingLines.length === 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Gider ve kasa ayarlarında kasa kapanış kalemi yok. Kalem tanımlayınca ödeme yöntemlerini kasa kapanışına bağlayabilirsiniz.{' '}
-              <RouterLink to="/panel/finans/ayarlar">Gider ve kasa ayarları</RouterLink>
+              {translate('Gider ve kasa ayarlarında kasa kapanış kalemi yok. Kalem tanımlayınca ödeme yöntemlerini kasa kapanışına bağlayabilirsiniz.')}{' '}
+              <RouterLink to="/panel/finans/ayarlar">{translate('Gider ve kasa ayarları')}</RouterLink>
             </Alert>
           )}
           {methods.isPending ? (
             <Loading />
           ) : rows.length === 0 ? (
-            <EmptyState title={view === 'archived' ? 'Arşivde ödeme yöntemi yok' : 'Açık ödeme yöntemi yok'} text={view === 'archived' ? undefined : 'Satış ekranında ödeme alabilmek için en az bir yöntem ekleyin.'} />
+            <EmptyState title={view === 'archived' ? translate('Arşivde ödeme yöntemi yok') : translate('Açık ödeme yöntemi yok')} text={view === 'archived' ? undefined : translate('Satış ekranında ödeme alabilmek için en az bir yöntem ekleyin.')} />
           ) : narrow ? (
-            <Stack spacing={1} component="ul" aria-label="Ödeme yöntemleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack spacing={1} component="ul" aria-label={translate('Ödeme yöntemleri')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {rows.map((m) => (
                 <Card key={m.id} component="li" variant="outlined" {...(sortable ? sort.rowProps(m) : {})} sx={{ p: 1.5, ...draggingSx }} aria-label={m.name}>
                   <Stack direction="row" spacing={1} alignItems="center">
@@ -212,7 +213,7 @@ export function PosPaymentMethodsPage() {
                     {kindCell(m)}
                   </Typography>
                   <Typography variant="body2" sx={{ mt: 0.5 }} component="div">
-                    Kasadaki karşılık: {counterpart(m)}
+                    {translate('Kasadaki karşılık:')}{' '}{counterpart(m)}
                   </Typography>
                   <Box sx={{ mt: 1 }}>
                     <FlagBadges m={m} />
@@ -224,15 +225,15 @@ export function PosPaymentMethodsPage() {
           ) : (
             <SectionCard padding={0}>
               <TableContainer>
-                <Table size="small" aria-label="Ödeme yöntemleri">
+                <Table size="small" aria-label={translate('Ödeme yöntemleri')}>
                   <TableHead>
                     <TableRow>
-                      {sortable && <TableCell sx={{ width: 48 }} aria-label="Sıra" />}
-                      <TableCell>Ad</TableCell>
-                      <TableCell>Tür</TableCell>
-                      <TableCell>Kasadaki karşılık</TableCell>
-                      <TableCell>Ayarlar</TableCell>
-                      <TableCell align="right">İşlemler</TableCell>
+                      {sortable && <TableCell sx={{ width: 48 }} aria-label={translate('Sıra')} />}
+                      <TableCell>{translate('Ad')}</TableCell>
+                      <TableCell>{translate('Tür')}</TableCell>
+                      <TableCell>{translate('Kasadaki karşılık')}</TableCell>
+                      <TableCell>{translate('Ayarlar')}</TableCell>
+                      <TableCell align="right">{translate('İşlemler')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -310,12 +311,12 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-method-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-method-title">{method ? 'Ödeme yöntemini düzenle' : 'Ödeme yöntemi ekle'}</DialogTitle>
+        <DialogTitle id="pos-method-title">{method ? translate('Ödeme yöntemini düzenle') : translate('Ödeme yöntemi ekle')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
               select
-              label="Tür"
+              label={translate('Tür')}
               disabled={method?.system}
               value={kind}
               onChange={(e) => {
@@ -336,7 +337,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
                 {special}
               </Alert>
             )}
-            <TextField label="Ad" disabled={method?.system} error={!name.trim()} value={name} onChange={(e) => setName(e.target.value)} required autoFocus helperText={!name.trim() ? 'Ad zorunludur.' : method?.system ? 'Sistem yönteminin adı değiştirilemez.' : 'Satış ekranındaki düğmede yazar. Örn. Multinet, Sodexo, Havale.'} slotProps={{ htmlInput: { maxLength: 40 } }} />
+            <TextField label={translate('Ad')} disabled={method?.system} error={!name.trim()} value={name} onChange={(e) => setName(e.target.value)} required autoFocus helperText={!name.trim() ? translate('Ad zorunludur.') : method?.system ? translate('Sistem yönteminin adı değiştirilemez.') : translate('Satış ekranındaki düğmede yazar. Örn. Multinet, Sodexo, Havale.')} slotProps={{ htmlInput: { maxLength: 40 } }} />
             {mealish && (
               <Autocomplete
                 freeSolo
@@ -347,11 +348,11 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
                 onInputChange={(_, v, reason) => {
                   if (reason === 'input') setFlag('provider', v || null);
                 }}
-                renderInput={(params) => <TextField {...params} label="Yemek kartı sağlayıcısı" helperText="Listede yoksa adını yazın. Raporlarda ve kasa kapanışında sağlayıcıya göre ayrılır." slotProps={{ htmlInput: { ...params.inputProps, maxLength: 40 } }} />}
+                renderInput={(params) => <TextField {...params} label={translate('Yemek kartı sağlayıcısı')} helperText={translate('Listede yoksa adını yazın. Raporlarda ve kasa kapanışında sağlayıcıya göre ayrılır.')} slotProps={{ htmlInput: { ...params.inputProps, maxLength: 40 } }} />}
               />
             )}
-            <TextField select label="Kasa kapanış kalemi" value={lineId} onChange={(e) => setLineId(e.target.value)} helperText="Gün sonu kasa kapanışında bu yöntemle alınan ödemeler hangi kaleme sayılsın.">
-              <MenuItem value="">Bağlama</MenuItem>
+            <TextField select label={translate('Kasa kapanış kalemi')} value={lineId} onChange={(e) => setLineId(e.target.value)} helperText={translate('Gün sonu kasa kapanışında bu yöntemle alınan ödemeler hangi kaleme sayılsın.')}>
+              <MenuItem value="">{translate('Bağlama')}</MenuItem>
               {data.closingLines.map((l) => (
                 <MenuItem key={l.id} value={l.id}>
                   {l.name}
@@ -360,12 +361,12 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
             </TextField>
             {line && !line.matchesAll && name.trim() && (
               <Alert severity="info">
-                "{line.name}" kalemi yalnız belirli ödeme adlarını sayıyor. Kaydedince "{name.trim()}" adı bu kalemin eşleşen adlarına eklenir.
+                "{line.name}{translate('" kalemi yalnız belirli ödeme adlarını sayıyor. Kaydedince "')}{name.trim()}{translate('" adı bu kalemin eşleşen adlarına eklenir.')}
               </Alert>
             )}
             <TextField
               select
-              label="POS ödeme tipi"
+              label={translate('POS ödeme tipi')}
               value={flags.terminalType}
               onChange={(e) => setFlag('terminalType', e.target.value)}
               helperText={TERMINAL_TEXT[flags.terminalType]?.hint}
@@ -377,63 +378,63 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
                 </MenuItem>
               ))}
             </TextField>
-            <Box role="group" aria-label="Ödeme davranışı">
-              <FlagSwitch label="Fiş çıktısı" hint="Yazdırma ayarlarında kapanış baskısı açıksa fiş basılır. Birden fazla yöntemle ödemede en az birinin açık olması yeterlidir. Kısmi ödemeler ayrı fiş üretmez." checked={flags.printReceipt} onChange={(v) => setFlag('printReceipt', v)} />
-              <FlagSwitch label="Çekmeceyi aç" hint="Ödemeden sonra para çekmecesi açılsın." checked={flags.openDrawer} onChange={(v) => setFlag('openDrawer', v)} />
+            <Box role="group" aria-label={translate('Ödeme davranışı')}>
+              <FlagSwitch label={translate('Fiş çıktısı')} hint={translate('Yazdırma ayarlarında kapanış baskısı açıksa fiş basılır. Birden fazla yöntemle ödemede en az birinin açık olması yeterlidir. Kısmi ödemeler ayrı fiş üretmez.')} checked={flags.printReceipt} onChange={(v) => setFlag('printReceipt', v)} />
+              <FlagSwitch label={translate('Çekmeceyi aç')} hint={translate('Ödemeden sonra para çekmecesi açılsın.')} checked={flags.openDrawer} onChange={(v) => setFlag('openDrawer', v)} />
               <FlagSwitch
-                label="Para üstü hesaplayıcı"
-                hint={kind === 'CASH' ? 'Satış ekranında alınan tutar sorulur ve para üstü gösterilir. Kapalıysa tam tutar tek dokunuşla alınır.' : 'Yalnız nakit türünde kullanılır.'}
+                label={translate('Para üstü hesaplayıcı')}
+                hint={kind === 'CASH' ? translate('Satış ekranında alınan tutar sorulur ve para üstü gösterilir. Kapalıysa tam tutar tek dokunuşla alınır.') : translate('Yalnız nakit türünde kullanılır.')}
                 checked={flags.showChangeCalculator}
                 onChange={(v) => setFlag('showChangeCalculator', v)}
               />
               <FlagSwitch
-                label="Entegrasyon olmadan kapatılabilsin"
-                hint="Bağlı cihaz yoksa ayrı cihazda onaylanan ödeme elle kaydedilebilir. Bağlı cihazın cevabı belirsizse ödeme beklemede kalır."
+                label={translate('Entegrasyon olmadan kapatılabilsin')}
+                hint={translate('Bağlı cihaz yoksa ayrı cihazda onaylanan ödeme elle kaydedilebilir. Bağlı cihazın cevabı belirsizse ödeme beklemede kalır.')}
                 checked={flags.allowCloseWithoutIntegration}
                 onChange={(v) => setFlag('allowCloseWithoutIntegration', v)}
               />
-              <FlagSwitch label="Bahşiş alınabilir" hint="Bu yöntemle ödemede bahşiş eklenebilir (satış ekranı ayarlarında bahşiş açıksa)." checked={flags.allowTip} onChange={(v) => setFlag('allowTip', v)} />
-              <FlagSwitch label="Sadakatli adisyonda kullanılabilir" hint="Kapalıysa sadakat üyesi bağlı adisyonda bu yöntem seçilemez (ör. indirimli yemek kartları)." checked={flags.loyaltyAllowed} onChange={(v) => setFlag('loyaltyAllowed', v)} />
+              <FlagSwitch label={translate('Bahşiş alınabilir')} hint={translate('Bu yöntemle ödemede bahşiş eklenebilir (satış ekranı ayarlarında bahşiş açıksa).')} checked={flags.allowTip} onChange={(v) => setFlag('allowTip', v)} />
+              <FlagSwitch label={translate('Sadakatli adisyonda kullanılabilir')} hint={translate('Kapalıysa sadakat üyesi bağlı adisyonda bu yöntem seçilemez (ör. indirimli yemek kartları).')} checked={flags.loyaltyAllowed} onChange={(v) => setFlag('loyaltyAllowed', v)} />
             </Box>
-            <Box role="group" aria-label="Satış ekranında hız">
+            <Box role="group" aria-label={translate('Satış ekranında hız')}>
               <FlagSwitch
-                label="Hızlı ödeme"
-                hint="Adisyon panelinde kalanın tamamını alır. Ödeme onayı ve nakit hesaplayıcı ayarları geçerlidir."
+                label={translate('Hızlı ödeme')}
+                hint={translate('Adisyon panelinde kalanın tamamını alır. Ödeme onayı ve nakit hesaplayıcı ayarları geçerlidir.')}
                 checked={!!flags.fastPayment}
                 onChange={(v) => setFlag('fastPayment', v)}
               />
               {(method?.shortcutKey ?? method?.shortcut) === 'F7' && !flags.shortcutKey && (
-                <Alert severity="warning">F7 artık ödeme ekranını açıyor. Yeni bir tuş seçmezseniz kaydederken eski kısayol kaldırılacak.</Alert>
+                <Alert severity="warning">{translate('F7 artık ödeme ekranını açıyor. Yeni bir tuş seçmezseniz kaydederken eski kısayol kaldırılacak.')}</Alert>
               )}
               <TextField
                 select
                 fullWidth
-                label="Kısayol tuşu"
+                label={translate('Kısayol tuşu')}
                 value={flags.shortcutKey ?? ''}
                 onChange={(e) => setFlag('shortcutKey', e.target.value || null)}
                 error={!!keyOwner}
-                helperText={keyOwner ? `${flags.shortcutKey} tuşu "${keyOwner}" yönteminde kullanılıyor. Başka bir tuş seçin.` : 'Her tuş tek yönteme verilir. F2 aramaya, F4 ve F6 adisyon işlemlerine, F7 ödeme ekranına ayrılmıştır.'}
+                helperText={keyOwner ? translate('{shortcutKey} tuşu "{keyOwner}" yönteminde kullanılıyor. Başka bir tuş seçin.', { shortcutKey: flags.shortcutKey ?? '', keyOwner }) : translate('Her tuş tek yönteme verilir. F2 aramaya, F4 ve F6 adisyon işlemlerine, F7 ödeme ekranına ayrılmıştır.')}
                 sx={{ mt: 1 }}
               >
-                <MenuItem value="">Yok</MenuItem>
+                <MenuItem value="">{translate('Yok')}</MenuItem>
                 {PAYMENT_SHORTCUTS.map((k) => {
                   const owner = shortcutOwner(all, k, method?.id);
                   return (
                     <MenuItem key={k} value={k} disabled={!!owner}>
-                      <ListItemText primary={k} secondary={owner ? `${owner} yönteminde` : undefined} />
+                      <ListItemText primary={k} secondary={owner ? translate('{owner} yönteminde', { owner }) : undefined} />
                     </MenuItem>
                   );
                 })}
               </TextField>
             </Box>
             <Alert severity="info" icon={false}>
-              Fiş için yazıcı ve kapanış kuralı, çekmece için bağlı bir cihaz gerekir. Para üstü hesaplayıcı, hızlı ödeme, kısayol ve bahşiş satış ekranında geçerlidir.
+              {translate('Fiş için yazıcı ve kapanış kuralı, çekmece için bağlı bir cihaz gerekir. Para üstü hesaplayıcı, hızlı ödeme, kısayol ve bahşiş satış ekranında geçerlidir.')}
             </Alert>
             <ErrorAlert error={save.error} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim() || !!keyOwner}>
             {method ? 'Kaydet' : 'Ekle'}
           </Button>
