@@ -30,7 +30,9 @@ import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { deliveryPlatform, discountKey, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
-import { DepthQueryDto, DepthReport } from './dto';
+import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport } from './dto';
+import { businessModelOf } from '../accounts/business-model';
+import { BRANCH_ONLY, buildNetwork, NETWORK_CATALOG } from './network-reports';
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope } from './sales-reports.service';
@@ -96,7 +98,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'ledger-day', title: 'Günün fişleri', group: GROUPS.records, description: 'Seçilen iş gününün bütün fişleri, KDV ve ödeme dökümü.', filters: ['day'], paged: true, hidden: true },
   { slug: 'items', title: 'Kalem dökümü', group: GROUPS.records, description: 'Satılan her kalem tek tek: fiş, masa, ürün, adet, tutar, indirim, ikram, garson.', filters: ['range', 'state', 'line', 'staff', 'category', 'products', 'group', 'channel', 'device', 'q'], paged: true },
   { slug: 'payments', title: 'Ödemeler', group: GROUPS.records, description: 'Alınan her ödeme banka künyesiyle: banka, yetki kodu, referans, terminal. Başarısız ve silinen ödemeler de görünür.', filters: ['range', 'method', 'payState', 'q'], paged: true },
-  { slug: 'branches', title: 'Şube ciroları', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
+  { slug: 'branches', title: 'Şube gelir raporu (ciro)', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, servis ücreti, zayi, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
   { slug: 'register', title: 'Kasa özeti', group: GROUPS.records, description: 'Dönemin kasası tek bakışta; ödeme tipine, kanala, satış türüne, cihaza, kasiyere ya da bankaya göre kırılım.', filters: ['range', 'groupBy'] },
   { slug: 'open-checks', title: 'Açık adisyonlar', group: GROUPS.records, description: 'Henüz kapanmamış adisyonlar: masa, kişi, garson, tutar ve ne kadar süredir açık olduğu.', filters: ['range'], paged: true },
   { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q'] },
@@ -197,6 +199,7 @@ const and = (parts: Sql[]) => (parts.length ? Prisma.join(parts, ' AND ') : sql`
 
 interface Ctx {
   accountId: string;
+  access: Access;
   tx: Tx;
   scope: SalesScope;
   q: DepthQueryDto;
@@ -213,8 +216,12 @@ export class SalesDepthService {
     private readonly reports: SalesReportsService,
   ) {}
 
-  catalog() {
-    return DEPTH_CATALOG;
+  /** Rapor listesi; şube ağı raporları tek işletmeli hesapta listelenmez (rapor3). */
+  catalog(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const single = (await businessModelOf(tx, access.accountId)) === 'SINGLE';
+      return [...DEPTH_CATALOG, ...NETWORK_CATALOG.filter((e) => !(single && BRANCH_ONLY.has(e.slug)))];
+    });
   }
 
   // ---- ortak parçalar ----
@@ -300,11 +307,11 @@ export class SalesDepthService {
 
   private async ctx(tx: Tx, access: Access, q: DepthQueryDto, exporting: boolean): Promise<Ctx> {
     const scope = await this.reports.scope(tx, access, { businessId: q.businessId, branchId: q.branchId }, this.now());
-    return { accountId: access.accountId, tx, scope, q, limit: exporting ? EXPORT_ROWS : (q.limit ?? 100), offset: exporting ? 0 : (q.offset ?? 0) };
+    return { accountId: access.accountId, access, tx, scope, q, limit: exporting ? EXPORT_ROWS : (q.limit ?? 100), offset: exporting ? 0 : (q.offset ?? 0) };
   }
 
   private entry(slug: string): CatalogEntry {
-    const e = DEPTH_CATALOG.find((x) => x.slug === slug);
+    const e = DEPTH_CATALOG.find((x) => x.slug === slug) ?? NETWORK_CATALOG.find((x) => x.slug === slug);
     if (!e) throw new NotFoundException('Rapor bulunamadı.');
     return e;
   }
@@ -363,7 +370,16 @@ export class SalesDepthService {
         return optionGroups({ ...(await this.optionCtx(ctx)), usage: ctx.q.usage === 'yes' });
       case 'channels':
         return this.channels(ctx);
+      default:
+        return this.network(slug, ctx);
     }
+  }
+
+  /** rapor3: personel ve şube ağı raporları (network-reports.ts). */
+  private async network(slug: NetworkReport, ctx: Ctx): Promise<ReportResult> {
+    if (!(NETWORK_REPORTS as readonly string[]).includes(slug)) throw new NotFoundException('Rapor bulunamadı.');
+    const model = await businessModelOf(ctx.tx, ctx.accountId);
+    return buildNetwork(slug, { tx: ctx.tx, access: ctx.access, scope: ctx.scope, q: ctx.q, model, range: (maxDays) => this.range(ctx, maxDays) });
   }
 
   /** POS-2 seçenek raporlarının bağlamı (bkz. option-reports.ts). */
@@ -856,6 +872,7 @@ export class SalesDepthService {
         const row: Row = {
           branch: b.name, business: b.businessName, receipts, guests, gross: num(r.gross), returns: num(r.returns), net, share: pct(net, totalNet),
           avgBasket: receipts ? Math.round(num(r.gross) / receipts) : 0, perGuest: guests ? Math.round(net / guests) : null, discount: num(r.discount), treat: num(r.treat),
+          service: num(r.service), waste: num(r.waste),
           cancelled: num(r.cancelled), prevNet, change: change(net, prevNet), _link: { slug: 'ledger', params: { branchId: b.id } },
         };
         for (const m of METHODS) row[`pay_${m}`] = num(r[`pay_${m}`]);
@@ -864,7 +881,8 @@ export class SalesDepthService {
       .sort((a, b) => num(b.net) - num(a.net));
     const columns = [
       c('branch', 'Şube'), c('business', 'İşletme'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('gross', 'Brüt satış', 'money'), c('returns', 'İade', 'money'), c('net', 'Net ciro', 'money'),
-      c('share', 'Pay', 'percent'), c('avgBasket', 'Ortalama hesap', 'money'), c('perGuest', 'Kişi başı', 'money'), c('discount', 'İndirim', 'money'), c('treat', 'İkram', 'money'), c('cancelled', 'İptal', 'money'),
+      c('share', 'Pay', 'percent'), c('avgBasket', 'Ortalama hesap', 'money'), c('perGuest', 'Kişi başı', 'money'), c('discount', 'İndirim', 'money'), c('treat', 'İkram', 'money'),
+      c('service', 'Servis ücreti', 'money'), c('waste', 'Zayi', 'money'), c('cancelled', 'İptal', 'money'),
       ...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('prevNet', 'Önceki dönem', 'money'), c('change', 'Değişim', 'percent'),
     ];
     const totals = this.sum(rows, columns.filter((col) => !['avgBasket', 'perGuest'].includes(col.key)));
@@ -885,6 +903,7 @@ export class SalesDepthService {
         { key: 'branches', label: 'Şube', value: rows.length, kind: 'number' },
       ],
       chart: { labels: rows.map((r) => String(r.branch)), series: [{ name: 'Net ciro', values: rows.map((r) => num(r.net)) }], kind: 'money' },
+      notes: ['Servis ücreti fiş toplamına ve ciroya dahildir. Zayi, hazırlandıktan sonra silinen kalemlerin satış değeridir; ciroya katılmaz.'],
     };
   }
 

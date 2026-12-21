@@ -347,6 +347,13 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-10a: çevrimdışı kuyruğun eşitleme raporları (docs/pos-cevrimdisi.md).
   PosSyncReport: 'accountId',
   PosCashDiff: 'accountId',
+  // rapor3: kişinin rapor kısayolları ve şube royalty oranları.
+  ReportShortcut: 'accountId',
+  BranchRoyaltyRate: 'accountId',
+  // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği.
+  ReportFile: 'accountId',
+  ReportSubscription: 'accountId',
+  ReportDelivery: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

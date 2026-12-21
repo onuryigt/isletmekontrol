@@ -92,6 +92,8 @@ const ApiAccessPage = lazy(() => import('./pages/panel/ApiAccessPage').then((m) 
 const PosHubPage = lazy(() => import('./pages/panel/PosHubPage').then((m) => ({ default: m.PosHubPage })));
 const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesReportsHub').then((m) => ({ default: m.SalesReportsHub })));
 const SalesReportPage = lazy(() => import('./pages/panel/sales-reports/SalesReportPage').then((m) => ({ default: m.SalesReportPage })));
+// rapor3: arka plan rapor dosyaları ve e-posta abonelikleri.
+const ReportDeliveryPage = lazy(() => import('./pages/panel/report-delivery/ReportDeliveryPage').then((m) => ({ default: m.ReportDeliveryPage })));
 const ReportGroupsPage = lazy(() => import('./pages/panel/sales-reports/ReportGroupsPage').then((m) => ({ default: m.ReportGroupsPage })));
 const DayRulePage = lazy(() => import('./pages/panel/sales-reports/DayRulePage').then((m) => ({ default: m.DayRulePage })));
 const SalesSourcesPage = lazy(() => import('./pages/panel/SalesSourcesPage').then((m) => ({ default: m.SalesSourcesPage })));
@@ -531,6 +533,7 @@ export function AppRoutes() {
           <Route path="hatirlatmalar" element={<RequireAnyPermission anyOf={REMINDER_SETTINGS_READERS}><ReminderSettingsPage /></RequireAnyPermission>} />
           <Route path="prim" element={<RequirePermission permission="BONUS_MANAGE"><BonusPage /></RequirePermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
+          <Route path="raporlar/dosyalar" element={<RequirePermission permission="SALES_VIEW"><ReportDeliveryPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="fisler" element={<RequirePermission permission="SALES_VIEW"><ReceiptsPage /></RequirePermission>} />
           <Route path="satis-raporlari" element={<RequirePermission permission="SALES_VIEW"><SalesReportsHub /></RequirePermission>} />

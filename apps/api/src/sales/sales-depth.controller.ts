@@ -20,8 +20,8 @@ export class SalesDepthController {
 
   /** Rapor listesi: başlık, açıklama, grup ve kullandığı süzgeçler. */
   @Get()
-  catalog() {
-    return this.depth.catalog();
+  catalog(@CurrentAccess() access: Access) {
+    return this.depth.catalog(access);
   }
 
   @Get('options')

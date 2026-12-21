@@ -10,6 +10,8 @@ import TourIcon from '@mui/icons-material/TourOutlined';
 import { startTour } from '../../../components/shell/events';
 import { ReportCalendar } from './ReportCalendar';
 import PrintIcon from '@mui/icons-material/Print';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import PercentIcon from '@mui/icons-material/Percent';
 import {
   Autocomplete,
   Box,
@@ -35,13 +37,15 @@ import {
   Tab,
   Tabs,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { saveBlob } from '../../../lib/download';
-import { useSession } from '../../../lib/session';
+import { BackgroundExportButton } from '../report-delivery/BackgroundExportButton';
+import { useAccess, useSession } from '../../../lib/session';
 import { ReportComparison, ReportSelection } from './ReportComparison';
 import { BarChart } from '../../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
@@ -83,6 +87,10 @@ import {
 } from '../../../lib/salesReports';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
+import { freshnessLabel } from '../../../lib/reportShortcuts';
+import { can } from '../../../lib/permissions';
+import { ReportShortcutStar } from './ReportShortcutStar';
+import { RoyaltyRatesDialog } from './RoyaltyRatesDialog';
 import { ReceiptDetailDialog } from '../ReceiptDetail';
 
 const PRINT_ID = 'sales-report-print';
@@ -394,7 +402,9 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
           : { dim, integrations: undefined, methods: undefined }
         )} options={DIMS} />}
         {has('bucket') && BUCKETS[entry.slug] && <Pick label="Sütunlar" value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
-        {has('measure') && <Pick label="Ölçü" value={v('measure') || 'revenue'} onChange={one('measure')} options={entry.slug === 'staff-matrix' || entry.slug === 'days-side' ? MEASURES.slice(0, 2) : measures} width={130} />}
+        {has('measure') && <Pick label="Ölçü" value={v('measure') || (slug === 'branch-sell-counts' ? 'quantity' : 'revenue')} onChange={one('measure')} options={['staff-matrix', 'days-side', 'branch-sell-counts'].includes(entry.slug) ? MEASURES.slice(0, 2) : measures} width={130} />}
+        {has('factor') && <TextFilter label="Eşik (ortalamanın katı)" type="number" value={v('factor')} onCommit={one('factor')} width={190} />}
+        {has('minTreat') && <TextFilter label="En az ikram (TL)" type="number" value={v('minTreat')} onCommit={one('minTreat')} width={160} />}
         {has('state') && <Pick label="Fiş durumu" value={v('state') || (withDrafts ? 'drafts' : 'done')}
           onChange={value => one('state')(value === 'drafts' ? '' : value)}
           options={withDrafts ? [{value:'drafts', label:'Tamamlanan ve taslak'}, ...STATES] : STATES} width={150} />}
@@ -555,6 +565,8 @@ export function SalesReportPage() {
   const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'staffs', 'category', 'group', 'channel', 'device', 'devices', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f));
   const options = useSalesReportOptions(optionQs, needsOptions);
   const [saleId, setSaleId] = useState<string | null>(null);
+  const [royaltyOpen, setRoyaltyOpen] = useState(false);
+  const access = useAccess();
 
   const set: Setter = (patch) => {
     const next = new URLSearchParams(params);
@@ -601,9 +613,26 @@ export function SalesReportPage() {
           <Button component={RouterLink} to={REPORTS_PATH} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 0.5, ml: -0.5 }}>
             Satış raporları
           </Button>
-          <Typography variant="h5" component="h1">
-            {entry.title}
-          </Typography>
+          <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
+            <Typography variant="h5" component="h1">
+              {entry.title}
+            </Typography>
+            <ReportShortcutStar title={entry.title} />
+            {data && freshnessLabel(data.generatedAt) && (
+              <Tooltip title="Rapor bu saatte hesaplandı. Yenilemek için tıklayın.">
+                <Chip
+                  className="no-print"
+                  size="small"
+                  color="success"
+                  variant="outlined"
+                  icon={<RefreshIcon />}
+                  label={report.isFetching ? 'Yenileniyor…' : freshnessLabel(data.generatedAt)}
+                  onClick={() => void report.refetch()}
+                  aria-label={`${freshnessLabel(data.generatedAt)}. Raporu yenile`}
+                />
+              </Tooltip>
+            )}
+          </Stack>
           <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 720 }}>
             {entry.description}
           </Typography>
@@ -611,7 +640,11 @@ export function SalesReportPage() {
         <Stack direction="row" spacing={1} alignItems="flex-start" useFlexGap flexWrap="wrap">
           {(slug === 'items' || slug === 'price-changes') && <Button size="small" startIcon={<TourIcon/>}
             onClick={() => startTour(slug === 'items' ? 'kalem-dokumu' : 'fiyat-degisiklikleri')}>Rehber · 1 dk</Button>}
+          {slug === 'royalty' && <Button size="small" variant="outlined" startIcon={<PercentIcon />} onClick={() => setRoyaltyOpen(true)}>
+            {can(access.data, 'SALES_MANAGE') ? 'Oranları düzenle' : 'Oranları gör'}
+          </Button>}
           <ExportButtons path={`/sales-reports/${entry.slug}/export${qs ? `?${qs}` : ''}`} name={`satis-${entry.slug}`} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
+          <BackgroundExportButton slug={entry.slug} qs={qs} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
           <Button size="small" variant="outlined" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!data || report.isPlaceholderData || data.rows.length === 0}>
             Yazdır / PDF
           </Button>
@@ -733,6 +766,7 @@ export function SalesReportPage() {
         </Box>
       )}
       {saleId && <ReceiptDetailDialog saleId={saleId} onClose={() => setSaleId(null)} />}
+      {royaltyOpen && <RoyaltyRatesDialog open onClose={() => setRoyaltyOpen(false)} />}
     </Box>
   );
 }

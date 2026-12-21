@@ -11,7 +11,7 @@ import request from 'supertest';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 // Yardımcılar önce yüklenir (reflect-metadata); DTO dosyası ona ihtiyaç duyar.
 // eslint-disable-next-line import/order
-import { DEPTH_REPORTS } from '../src/sales/dto';
+import { DEPTH_REPORTS, NETWORK_REPORTS } from '../src/sales/dto';
 
 const DAY = 86_400_000;
 const dayOf = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
@@ -244,7 +244,7 @@ describe('satış derinliği', () => {
 
     it('rapor listesi ve süzgeç seçenekleri', async () => {
       const cat = (await api(A).get('/sales-reports').expect(200)).body;
-      expect(cat.map((c: any) => c.slug).sort()).toEqual([...DEPTH_REPORTS].sort());
+      expect(cat.map((c: any) => c.slug).sort()).toEqual([...DEPTH_REPORTS, ...NETWORK_REPORTS].sort());
       expect(cat.every((c: any) => c.title && c.description && c.group)).toBe(true);
       const o = (await api(A).get('/sales-reports/options').query(range).expect(200)).body;
       expect(o.categories).toEqual(expect.arrayContaining(['Kahve', 'Tatlı', 'Yemek', 'İçecek']));

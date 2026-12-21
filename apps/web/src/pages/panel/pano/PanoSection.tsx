@@ -19,15 +19,17 @@ import { isDay } from '../../../lib/dateRange';
 import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { useInvoices, useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
-import { agoText, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
+import { agoText, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { DrawerPulse, MissingRecipes } from '../../pos/drawer/Panel';
 import { PanoBreakdowns } from './PanoBreakdowns';
+import { BirthdaysCard, LeavesCard, LiveBadge, RecentEntriesCard, StockPulseRows } from './PanoPeopleCards';
 import { useStockOverview } from '../../../lib/stock';
 import { BranchSelect } from '../BranchFilter';
 import { navFor } from '../PanelLayout';
+import { PanoShortcuts } from './PanoShortcuts';
 
 const PRESET_BUTTONS: { key: Exclude<PanoPreset, 'custom'>; label: string }[] = [
   { key: 'today', label: 'Bugün' },
@@ -69,49 +71,13 @@ export function comparisonNote(p: PanoPeriod): string {
 }
 
 function Shortcuts() {
-  const ds = useDs();
   const { data: access } = useAccess();
   const items = useMemo(() => {
     const visible = new Map(navFor(access).groups.flatMap((g) => g.items).map((i) => [i.to, i]));
-    return SHORTCUT_PATHS.flatMap((p) => (visible.has(p) ? [visible.get(p)!] : [])).slice(0, 8);
+    return SHORTCUT_PATHS.flatMap((p) => (visible.has(p) ? [visible.get(p)!] : []));
   }, [access]);
-  if (!items.length) return null;
-  return (
-    <Grid size={{ xs: 12 }}>
-      <SectionCard title="Kısayollar" padding={2}>
-    <Box data-tour="pano-shortcuts" component="nav" aria-label="Kısayollar" sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' } }}>
-      {items.map((i) => (
-        <Box
-          key={i.to}
-          component={RouterLink}
-          to={i.to}
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1,
-            px: 1.5,
-            py: 1.25,
-            borderRadius: 2,
-            border: `1px solid ${ds.line}`,
-            bgcolor: ds.surface,
-            color: ds.ink,
-            textDecoration: 'none',
-            fontSize: 14,
-            '& svg': { fontSize: 18, color: ds.ink3 },
-            '&:hover': { borderColor: ds.line2, bgcolor: ds.surface2 },
-            '&:focus-visible': { outline: `2px solid ${ds.accent}` },
-          }}
-        >
-          {i.icon}
-          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {i.label}
-          </Box>
-        </Box>
-      ))}
-    </Box>
-      </SectionCard>
-    </Grid>
-  );
+  // rapor3: kişinin kendi rapor kısayolları önce gelir (PanoShortcuts.tsx).
+  return <PanoShortcuts fixed={items} />;
 }
 
 function TableHeadRow({ cells }: { cells: { label: string; align?: 'right'; hideXs?: boolean }[] }) {
@@ -310,7 +276,7 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
   );
 }
 
-function StockCard({ branchId }: { branchId?: string }) {
+function StockCard({ branchId, filter, range }: { branchId?: string; filter: PanoFilter; range: { from: string; to: string } | null }) {
   const { data: access } = useAccess();
   const q = useStockOverview({ branchId });
   if (q.error && isMissing(q.error)) return null;
@@ -327,6 +293,7 @@ function StockCard({ branchId }: { branchId?: string }) {
       }
       padding={2}
     >
+      <StockPulseRows filter={filter} range={range} />
       <Stack direction="row" spacing={1} sx={{ mb: 1 }} useFlexGap flexWrap="wrap">
         <StatusBadge status={s.criticalCount ? 'behind' : 'ahead'} label={s.criticalCount ? `${s.criticalCount} ürün kritik seviyede` : 'Kritik ürün yok'} />
         {s.wasteWeek.count > 0 && <StatusBadge status="ontrack" label={`Bu hafta ${s.wasteWeek.count} zayi · ${fmtMoneyWhole(s.wasteWeek.cost)}`} />}
@@ -469,6 +436,11 @@ function PeriodContent() {
   const ledgerOn = canAny(access, LEDGER_READERS);
   const missing = period.error && isMissing(period.error);
   const range = d ? { from: d.period.from, to: d.period.to } : values.bas && values.bit ? { from: values.bas, to: values.bit } : null;
+  const filter: PanoFilter = { preset, from: values.bas, to: values.bit, branchId };
+  const multiBranch = !branchId && (branches.data?.length ?? 0) > 1;
+  const live = d ? d.period.includesToday : preset === 'today' || preset === 'thisWeek' || preset === 'thisMonth' || preset === 'last7' || preset === 'last30';
+  const fresh = usePanoFreshness(branchId, salesOn);
+  const lagging = !!fresh.data && fresh.data.counts.ERROR + fresh.data.counts.STALE > 0;
 
   return (
     <Box component="section" aria-label="Dönem görünümü" sx={{ mb: 3 }}>
@@ -499,6 +471,9 @@ function PeriodContent() {
             <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={values.sube} onChange={(id) => set({ sube: id })} allLabel="Bütün şubeler" />
           </Box>
         )}
+        <Box sx={{ ml: { md: 'auto' } }}>
+          <LiveBadge live={live} lagging={lagging} />
+        </Box>
       </Stack>
       {can(access, 'POS_REPORTS_VIEW') && <DrawerPulse branchId={branchId}/>}
       {period.error && !missing && <ErrorAlert error={period.error} onRetry={() => period.refetch()} />}
@@ -514,12 +489,27 @@ function PeriodContent() {
         )}
         {stockOn && (
           <Card>
-            <StockCard branchId={branchId} />
+            <StockCard branchId={branchId} filter={filter} range={range} />
           </Card>
         )}
         {ledgerOn && (
           <Card>
             <InvoiceCard branchId={branchId} />
+          </Card>
+        )}
+        {ledgerOn || canAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']) ? (
+          <Card>
+            <RecentEntriesCard branchId={branchId} multiBranch={multiBranch} />
+          </Card>
+        ) : null}
+        {can(access, 'LEAVE_APPROVE') && (
+          <Card>
+            <LeavesCard branchId={branchId} />
+          </Card>
+        )}
+        {can(access, 'PERSONNEL_VIEW') && (
+          <Card>
+            <BirthdaysCard branchId={branchId} />
           </Card>
         )}
         <Card>
