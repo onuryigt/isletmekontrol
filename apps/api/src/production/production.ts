@@ -320,3 +320,83 @@ export function stepDiff(before: readonly RouteStep[], after: readonly RouteStep
   for (const s of before) if (!seen.has(key(s.name))) out.push({ kind: 'removed', name: s.name, details: [`${s.stepNo}. sıradaydı`] });
   return out;
 }
+
+/** Sürüm onayında maliyet artışı bu yüzdeyi geçerse karar notu zorunludur. */
+export const COST_NOTE_PCT = 10;
+
+/**
+ * Sürüm maliyet önizlemesi: geçerli ve önerilen reçetenin birim maliyeti
+ * (kuruş, yarı mamul biriminde, ondalıklı) ve farkı. Birinden biri
+ * hesaplanamıyorsa fark boş kalır.
+ */
+export function costPreview(current: number | null, proposed: number | null, incomplete: boolean) {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const diff = current !== null && proposed !== null ? r2(proposed - current) : null;
+  const pct = diff !== null && current ? Math.round((diff / current) * 1000) / 10 : null;
+  return {
+    current: current === null ? null : r2(current),
+    proposed: proposed === null ? null : r2(proposed),
+    diff,
+    pct,
+    incomplete,
+    /** Onayda karar notu gerekir (maliyet COST_NOTE_PCT ya da daha fazla artıyor). */
+    noteRequired: pct !== null && pct >= COST_NOTE_PCT,
+  };
+}
+
+export interface RebalanceItem {
+  id: string;
+  name: string;
+  day: string;
+  lineId: string | null;
+  /** Kalemin kendi hattına yazılan dakika (adımın kendi hattı olanlar taşınmaz). */
+  movableMinutes: number | null;
+}
+
+export interface RebalanceSuggestion {
+  itemId: string;
+  name: string;
+  day: string;
+  fromLineId: string;
+  toLineId: string;
+  minutes: number;
+  /** Taşımadan sonra hedef hatta o gün kalan boş dakika. */
+  freeAfter: number;
+}
+
+/**
+ * Kapasite aşımında kaydırma önerisi. Aşan her (hat, gün) için o gün o hatta
+ * yükü olan kalemler büyükten küçüğe denenir; kalemin taşınabilir dakikası o
+ * gün en çok boş yeri olan başka bir hatta sığıyorsa öneri yazılır ve yük
+ * hesabı güncellenir. Aşım kapanınca ya da kalem kalmayınca durur.
+ */
+export function rebalanceSuggestions(items: readonly RebalanceItem[], capacity: readonly { lineId: string; day: string; required: number }[], lines: readonly { id: string; dailyMinutes: number }[]): RebalanceSuggestion[] {
+  const used = new Map<string, number>();
+  for (const c of capacity) used.set(`${c.lineId}|${c.day}`, c.required);
+  const dailyOf = new Map(lines.map((l) => [l.id, l.dailyMinutes]));
+  const out: RebalanceSuggestion[] = [];
+  const moved = new Set<string>();
+  const overs = capacity.filter((c) => c.required > (dailyOf.get(c.lineId) ?? Infinity)).sort((a, b) => a.day.localeCompare(b.day) || a.lineId.localeCompare(b.lineId));
+  for (const over of overs) {
+    const key = `${over.lineId}|${over.day}`;
+    const candidates = items
+      .filter((i) => i.lineId === over.lineId && i.day === over.day && i.movableMinutes && i.movableMinutes > 0 && !moved.has(i.id))
+      .sort((a, b) => b.movableMinutes! - a.movableMinutes! || a.name.localeCompare(b.name, 'tr'));
+    for (const it of candidates) {
+      if ((used.get(key) ?? 0) <= (dailyOf.get(over.lineId) ?? Infinity)) break;
+      const mins = it.movableMinutes!;
+      let best: { id: string; free: number } | null = null;
+      for (const l of lines) {
+        if (l.id === over.lineId) continue;
+        const free = l.dailyMinutes - (used.get(`${l.id}|${over.day}`) ?? 0);
+        if (free >= mins && (!best || free > best.free)) best = { id: l.id, free };
+      }
+      if (!best) continue;
+      used.set(key, (used.get(key) ?? 0) - mins);
+      used.set(`${best.id}|${over.day}`, (used.get(`${best.id}|${over.day}`) ?? 0) + mins);
+      moved.add(it.id);
+      out.push({ itemId: it.id, name: it.name, day: over.day, fromLineId: over.lineId, toLineId: best.id, minutes: mins, freeAfter: best.free - mins });
+    }
+  }
+  return out;
+}

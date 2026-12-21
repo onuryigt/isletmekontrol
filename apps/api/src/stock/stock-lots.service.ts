@@ -22,7 +22,7 @@ import { Dec, MOVEMENT_TYPES, MovementType, num, valueOf, ZERO } from './stock';
 import { actorName, coveredBranch, ensureWasteReasons, iso, requireAny, stockReportDay, STOCK_READERS, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
 import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
-import { expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
+import { estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
 import { CloseRecallDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto } from './stock-lots.dto';
 import { cleanFileName, detectRecallDoc, MAX_RECALL_DOC_BYTES, MAX_RECALL_DOCS, StockRecallDocsStorage } from './stock-recall-docs-storage';
 
@@ -225,6 +225,12 @@ export class StockLotsService {
         recall: recall ? { ...recall, openedAt: recall.openedAt.toISOString(), sourceLabel: RECALL_SOURCES[recall.source as keyof typeof RECALL_SOURCES] ?? recall.source } : null,
         /** Karantinaya alma / çıkarma yetkisi (partinin şubesinde stok yönetimi). */
         canQuarantine: access.coversBranch('STOCK_MANAGE', branch),
+        /**
+         * Bu partiden geri çağırma başlatılabilir mi: işletmenin kendi aldığı
+         * parti (transferle gelen kopya değil), süren geri çağırma yok, işletme
+         * genelinde stok yönetimi izni. Kural `open` içinde de denetlenir.
+         */
+        canRecall: !lot.recallId && !lot.parentLotId && access.coversBusiness('STOCK_MANAGE', lot.businessId),
       };
     });
   }
@@ -411,12 +417,15 @@ export class StockLotsService {
     const documents = await tx.stockRecallDocument.findMany({ where: { recallId: r.id }, orderBy: { createdAt: 'asc' } });
     const blockBranches = [...new Set(lots.map((l) => l.branchId))].filter((id) => branchOf.has(id));
     const marks = await lotBlockMarks(tx, blockBranches);
+    const salesImpact = await this.salesImpact(tx, r.businessId, r.productId, lots.filter((l) => branchOf.has(l.branchId) && access.coversBranch('STOCK_VIEW', branchOf.get(l.branchId)!)).map((l) => ({ id: l.id, businessId: l.businessId })));
     return {
       recall: this.recallView(r, access),
       lots: lotRows,
       branchCount: new Set(lots.map((l) => l.branchId)).size,
       remaining: Number(lots.reduce((s, l) => s.add(l.remaining), ZERO)),
       menuItems: recipes.map((x) => ({ id: x.recipe.id, name: x.recipe.name, kind: x.recipe.kind })),
+      /** Satışa etkisi: geri çağrılan partilerden satışla düşen miktar ve tahmini porsiyon (görülen şubelerde). */
+      salesImpact,
       countSummary: {
         total: lotRows.length,
         notCounted: lotRows.filter((l) => l.countStatus === 'NOT_COUNTED').length,
@@ -432,6 +441,50 @@ export class StockLotsService {
         .map((id) => ({ branchId: id, branchName: branchOf.get(id)?.name ?? '', items: marks.filter((m) => m.branchId === id).map((m) => ({ menuItemId: m.menuItemId, optionId: m.optionId, name: m.name })) }))
         .filter((b) => b.items.length),
     };
+  }
+
+  /**
+   * Parti izinden satış etkisi: geri çağrılan partilerin satış düşümleri,
+   * fişlerin reçeteli satırlarıyla eşlenip porsiyon tahmini çıkarılır.
+   * Ürünü doğrudan ya da yarı mamul üzerinden içeren menü reçeteleri sayılır.
+   */
+  private async salesImpact(tx: Tx, recallBusinessId: string, productId: string, lots: { id: string; businessId: string }[]) {
+    if (!lots.length) return estimateRecallSales([], new Set());
+    const allocs = await tx.stockLotAllocation.groupBy({ by: ['sourceId'], where: { lotId: { in: lots.map((l) => l.id) }, sourceType: 'SALE', sourceId: { not: null } }, _sum: { quantity: true } });
+    const lotQty = new Map(allocs.map((a) => [a.sourceId!, -Number(a._sum.quantity ?? ZERO)]));
+    const saleIds = [...lotQty.entries()].filter(([, q]) => q > 0).map(([id]) => id).slice(0, 5000);
+    if (!saleIds.length) return estimateRecallSales([], new Set());
+    const totals = await tx.stockMovement.groupBy({ by: ['sourceId'], where: { sourceType: 'SALE', sourceId: { in: saleIds }, productId }, _sum: { quantity: true } });
+    const totalOf = new Map(totals.map((t) => [t.sourceId!, -Number(t._sum.quantity ?? ZERO)]));
+    const syncs = await tx.stockSaleSync.findMany({ where: { saleId: { in: saleIds } }, select: { saleId: true, businessDate: true, lines: true } });
+    const syncOf = new Map(syncs.map((x) => [x.saleId, x]));
+    // Ürünü içeren reçeteler: doğrudan ya da (en çok 5 kat) yarı mamul üzerinden.
+    const businessIds = [...new Set([recallBusinessId, ...lots.map((l) => l.businessId)])];
+    const cards = new Set([productId]);
+    const recipeIds = new Set<string>();
+    for (let depth = 0; depth < 5; depth++) {
+      const rows = await tx.stockRecipeLine.findMany({ where: { productId: { in: [...cards] }, recipe: { businessId: { in: businessIds } } }, select: { recipeId: true, recipe: { select: { kind: true, stockProductId: true } } } });
+      const before = cards.size + recipeIds.size;
+      for (const row of rows) {
+        recipeIds.add(row.recipeId);
+        if (row.recipe.kind === 'SEMI' && row.recipe.stockProductId) cards.add(row.recipe.stockProductId);
+      }
+      if (cards.size + recipeIds.size === before) break;
+    }
+    return estimateRecallSales(
+      saleIds.map((id) => {
+        const sync = syncOf.get(id);
+        const lines = Array.isArray(sync?.lines) ? (sync!.lines as { name?: string; quantity?: number; recipeId?: string }[]) : [];
+        return {
+          saleId: id,
+          day: sync ? iso(sync.businessDate) : null,
+          lotQuantity: lotQty.get(id) ?? 0,
+          productQuantity: totalOf.get(id) ?? 0,
+          lines: lines.map((l) => ({ name: String(l.name ?? ''), quantity: Number(l.quantity ?? 0), recipeId: l.recipeId ?? null })),
+        };
+      }),
+      recipeIds,
+    );
   }
 
   /**

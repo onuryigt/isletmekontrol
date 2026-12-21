@@ -58,3 +58,19 @@ export class BulkAdjustDto {
   @Type(() => BulkAdjustLineDto)
   lines!: BulkAdjustLineDto[];
 }
+
+export class CriticalTransferQueryDto {
+  @IsUUID() productId!: string;
+  /** Kritik hücrenin şubesi (talep eden). */
+  @IsUUID() branchId!: string;
+}
+
+export class CriticalTransferDto extends CriticalTransferQueryDto {
+  /** Talep eden depo (şubenin deposu). */
+  @IsUUID() warehouseId!: string;
+  /** Malı verecek depo (başka şube). */
+  @IsUUID() supplyWarehouseId!: string;
+  /** Stok birimiyle miktar. */
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+  @IsOptional() @IsString() @Length(0, 500) note?: string;
+}
