@@ -37,8 +37,9 @@ describe('yapay zekâ ile belgeden okuma', () => {
   it('krediyi spendFor ile düşer; okunamayan belgede iş hata verir ve kredi yazılmaz', async () => {
     const provider = new FakeAiProvider();
     const model = provider.models()[0];
-    const spendFor = jest.fn(async (_a: unknown, _f: unknown, work: (m: typeof model) => Promise<{ result: unknown; inputUnits: number; outputUnits: number }>) => {
-      const out = await work(model);
+    const spendFor = jest.fn(async (_a: unknown, _f: unknown, work: (m: typeof model, p: FakeAiProvider) => Promise<{ result: unknown; inputUnits: number; outputUnits: number }>) => {
+      // Kendi anahtarı olmayan hesapta spendFor işe platform sağlayıcısını verir.
+      const out = await work(model, provider);
       return { result: out.result, credits: 2 };
     });
     const reader = new AiInvoiceReader({ spendFor, invoiceReadStatus: jest.fn() } as never, provider);
