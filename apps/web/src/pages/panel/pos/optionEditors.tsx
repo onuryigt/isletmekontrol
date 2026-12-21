@@ -46,6 +46,7 @@ import { I18nFields } from './CatalogExtras';
 import { PromptI18nFields } from './optionShared';
 import { useNarrow } from './common';
 import { draggingSx, useSortable } from './Sortable';
+import { t as translate } from '../../../i18n';
 
 let seq = 0;
 /** Kaynak seçiminde "elle" değeri (menü bölümü ve seçim grubu). */
@@ -114,8 +115,8 @@ function KindCard({ selected, title, text, onSelect, ...rest }: { selected: bool
 
 function KindPicker({ value, onChange }: { value: OptionGroupKind; onChange(k: OptionGroupKind): void }) {
   const kinds: { k: OptionGroupKind; title: string; text: string }[] = [
-    { k: 'OPTION', title: 'Seçenek grubu', text: 'Süt, sos, pişme derecesi, ekstralar. Zorunlu ya da isteğe bağlı; ek fiyat eklenebilir.' },
-    { k: 'PORTION', title: 'Porsiyon (boy)', text: 'Küçük, orta, büyük. Tam bir boy seçilir; küçük boy için eksi fark girilebilir.' },
+    { k: 'OPTION', title: translate('Seçenek grubu'), text: translate('Süt, sos, pişme derecesi, ekstralar. Zorunlu ya da isteğe bağlı; ek fiyat eklenebilir.') },
+    { k: 'PORTION', title: translate('Porsiyon (boy)'), text: translate('Küçük, orta, büyük. Tam bir boy seçilir; küçük boy için eksi fark girilebilir.') },
   ];
   const keys = (e: KeyboardEvent) => {
     if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) {
@@ -128,7 +129,7 @@ function KindPicker({ value, onChange }: { value: OptionGroupKind; onChange(k: O
   return (
     <Box>
       <Typography id="pos-group-kind" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.75 }}>
-        Tür
+        {translate('Tür')}
       </Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} role="radiogroup" aria-labelledby="pos-group-kind">
         {kinds.map((x) => (
@@ -167,16 +168,16 @@ function commonTax(menu: MenuAdmin, itemIds: string[]): number {
 }
 
 function OptionCostHint({ cost, delta, taxBp }: { cost: number | null; delta: number | null; taxBp: number }) {
-  if (cost === null) return <StatusBadge status="locked" label="Stok maliyeti hesaplanmadı" />;
+  if (cost === null) return <StatusBadge status="locked" label={translate('Stok maliyeti hesaplanmadı')} />;
   const net = delta !== null && delta > 0 ? netPrice(delta, taxBp) : 0;
   const margin = net > 0 ? Math.round(((net - cost) / net) * 10_000) : null;
   return (
     <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-      <StatusBadge status="ontrack" label={`Maliyet ${fmtMoney(cost)}`} />
+      <StatusBadge status="ontrack" label={translate('Maliyet {tutar}', { tutar: fmtMoney(cost) })} />
       {margin !== null ? (
-        <StatusBadge status={marginStatus(margin)} label={`Ek fiyatın marjı %${Math.round(margin / 100)}`} />
+        <StatusBadge status={marginStatus(margin)} label={translate('Ek fiyatın marjı %{round}', { round: Math.round(margin / 100) })} />
       ) : cost > 0 ? (
-        <StatusBadge status="behind" label="Ücretsiz: maliyet ana ürüne biner" />
+        <StatusBadge status="behind" label={translate('Ücretsiz: maliyet ana ürüne biner')} />
       ) : null}
     </Stack>
   );
@@ -251,7 +252,7 @@ export function OptionGroupDialog({
   const draft = { kind, name, ...rules, options: parsed };
   const rowProblems = optionRowProblems(draft);
   const countProblem =
-    !portion && multi && ((required && (minN === null || minN < 1 || minN > 50)) || (!unlimited && (maxN === null || maxN < 1 || maxN > 50))) ? 'En az ve en çok seçim 1 ile 50 arasında bir sayı olmalı.' : null;
+    !portion && multi && ((required && (minN === null || minN < 1 || minN > 50)) || (!unlimited && (maxN === null || maxN < 1 || maxN > 50))) ? translate('En az ve en çok seçim 1 ile 50 arasında bir sayı olmalı.') : null;
   const taxBp = commonTax(menu, itemIds);
 
   const linkable = useMemo(() => menu.items.filter((i) => i.kind !== 'SET' && (!i.archived || itemIds.includes(i.id))), [menu.items, itemIds]);
@@ -295,15 +296,15 @@ export function OptionGroupDialog({
     if (i === rows.length - 1) addRow(key);
     else setFocusKey(rows[i + 1].key);
   };
-  const sort = useSortable({ items: rows, getId: (r: OptionRow) => r.key, getLabel: (r: OptionRow) => r.name.trim() || 'Adsız seçenek', onReorder: (ids) => setRows((prev) => ids.map((id) => prev.find((r) => r.key === id)!)) });
+  const sort = useSortable({ items: rows, getId: (r: OptionRow) => r.key, getLabel: (r: OptionRow) => r.name.trim() || translate('Adsız seçenek'), onReorder: (ids) => setRows((prev) => ids.map((id) => prev.find((r) => r.key === id)!)) });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     const badBarcode = portion && rows.some((r) => r.barcode.trim() && !BARCODE_RE.test(r.barcode.trim()));
     // Kaynaklı grupta seçenek sayısı ve zorunluluk, kategorinin ürünleriyle sunucuda denetlenir.
-    const whole = sourced ? (name.trim() ? null : 'Grubun adını yazın.') : groupProblem(draft);
-    const p = countProblem ?? whole ?? (rowProblems.some((x, i) => x && !ignored(rows[i])) ? 'İşaretli seçenekleri düzeltin.' : null) ?? (badBarcode ? 'Barkod 3-40 karakter, rakam ve harf olmalı.' : null);
+    const whole = sourced ? (name.trim() ? null : translate('Grubun adını yazın.')) : groupProblem(draft);
+    const p = countProblem ?? whole ?? (rowProblems.some((x, i) => x && !ignored(rows[i])) ? translate('İşaretli seçenekleri düzeltin.') : null) ?? (badBarcode ? translate('Barkod 3-40 karakter, rakam ve harf olmalı.') : null);
     setProblem(p);
     if (p) return;
     const options = rows.flatMap((r, i) => (ignored(r) ? [] : [[r, i] as const])).map(([r, i]) => {
@@ -343,7 +344,7 @@ export function OptionGroupDialog({
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-group-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-group-title">{title ?? (group ? 'Seçim grubunu düzenle' : 'Seçim grubu ekle')}</DialogTitle>
+        <DialogTitle id="pos-group-title">{title ?? (group ? translate('Seçim grubunu düzenle') : translate('Seçim grubu ekle'))}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
             <KindPicker
@@ -355,23 +356,23 @@ export function OptionGroupDialog({
             />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
-                label="Ad"
+                label={translate('Ad')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
                 autoFocus={!group}
-                placeholder={portion ? 'Örn. Boy' : 'Örn. Süt seçimi'}
+                placeholder={portion ? translate('Örn. Boy') : translate('Örn. Süt seçimi')}
                 error={tried && !name.trim()}
-                helperText={tried && !name.trim() ? 'Grubun adını yazın.' : 'Panelde ve raporlarda görünür.'}
+                helperText={tried && !name.trim() ? translate('Grubun adını yazın.') : translate('Panelde ve raporlarda görünür.')}
                 slotProps={{ htmlInput: { maxLength: 60 } }}
                 fullWidth
               />
               <TextField
-                label="Soru metni"
+                label={translate('Soru metni')}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder={portion ? 'Örn. Hangi boy olsun?' : 'Örn. Hangi süt olsun?'}
-                helperText="İsteğe bağlı. Satış ekranında grubun başlığı olur."
+                placeholder={portion ? translate('Örn. Hangi boy olsun?') : translate('Örn. Hangi süt olsun?')}
+                helperText={translate('İsteğe bağlı. Satış ekranında grubun başlığı olur.')}
                 slotProps={{ htmlInput: { maxLength: 120 } }}
                 fullWidth
               />
@@ -380,46 +381,46 @@ export function OptionGroupDialog({
             <PromptI18nFields value={promptI18n} onChange={setPromptI18n} idPrefix="pos-group-prompt" />
 
             {portion ? (
-              <Alert severity="info">Satışta tam bir boy seçilir (zorunlu, tekli). Varsayılan boy önceden seçili gelir; küçük boy için eksi fark girebilirsiniz.</Alert>
+              <Alert severity="info">{translate('Satışta tam bir boy seçilir (zorunlu, tekli). Varsayılan boy önceden seçili gelir; küçük boy için eksi fark girebilirsiniz.')}</Alert>
             ) : (
               <Card variant="outlined" sx={{ p: 1.5 }}>
                 <Stack spacing={1.5}>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
-                    <FormControlLabel control={<Switch checked={required} onChange={(e) => setRequired(e.target.checked)} />} label="Zorunlu" />
+                    <FormControlLabel control={<Switch checked={required} onChange={(e) => setRequired(e.target.checked)} />} label={translate('Zorunlu')} />
                     <Box>
-                      <ToggleButtonGroup exclusive size="small" value={multi ? 'multi' : 'single'} onChange={(_, v: string | null) => v && setMulti(v === 'multi')} aria-label="Seçim sayısı">
-                        <ToggleButton value="single">Tekli</ToggleButton>
-                        <ToggleButton value="multi">Çoklu</ToggleButton>
+                      <ToggleButtonGroup exclusive size="small" value={multi ? 'multi' : 'single'} onChange={(_, v: string | null) => v && setMulti(v === 'multi')} aria-label={translate('Seçim sayısı')}>
+                        <ToggleButton value="single">{translate('Tekli')}</ToggleButton>
+                        <ToggleButton value="multi">{translate('Çoklu')}</ToggleButton>
                       </ToggleButtonGroup>
                     </Box>
                     <Typography variant="body2" color="text.secondary">
-                      {required ? 'Seçim yapılmadan ürün eklenmez.' : 'Müşteri isterse seçer.'}
+                      {required ? translate('Seçim yapılmadan ürün eklenmez.') : translate('Müşteri isterse seçer.')}
                     </Typography>
                   </Stack>
                   {multi && (
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
                       <TextField
                         size="small"
-                        label="En az"
+                        label={translate('En az')}
                         value={required ? minText : '0'}
                         onChange={(e) => setMinText(e.target.value)}
                         disabled={!required}
-                        helperText={required ? undefined : 'İsteğe bağlı grupta 0'}
+                        helperText={required ? undefined : translate('İsteğe bağlı grupta 0')}
                         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }}
                         sx={{ width: 120 }}
                       />
                       <TextField
                         size="small"
-                        label="En çok"
+                        label={translate('En çok')}
                         value={unlimited ? '' : maxText}
                         onChange={(e) => setMaxText(e.target.value)}
                         disabled={unlimited}
-                        placeholder={unlimited ? 'Sınırsız' : undefined}
+                        placeholder={unlimited ? translate('Sınırsız') : undefined}
                         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }}
                         sx={{ width: 120 }}
                       />
-                      <FormControlLabel control={<Checkbox checked={unlimited} onChange={(e) => setUnlimited(e.target.checked)} />} label="Sınırsız" />
-                      <FormControlLabel control={<Switch checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} />} label="Aynı seçenek birden çok kez seçilebilir" />
+                      <FormControlLabel control={<Checkbox checked={unlimited} onChange={(e) => setUnlimited(e.target.checked)} />} label={translate('Sınırsız')} />
+                      <FormControlLabel control={<Switch checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} />} label={translate('Aynı seçenek birden çok kez seçilebilir')} />
                     </Stack>
                   )}
                   {countProblem && tried && (
@@ -434,7 +435,7 @@ export function OptionGroupDialog({
             {!portion && (
               <Box>
                 <Typography id="pos-group-source" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>
-                  Seçeneklerin kaynağı
+                  {translate('Seçeneklerin kaynağı')}
                 </Typography>
                 <RadioGroup
                   row
@@ -442,12 +443,12 @@ export function OptionGroupDialog({
                   value={sourced ? 'category' : MANUAL}
                   onChange={(e) => setSource(e.target.value === MANUAL ? MANUAL : (group?.sourceCategoryId ?? sourceChoices.find((c) => !c.label.endsWith('(arşivde)'))?.id ?? MANUAL))}
                 >
-                  <FormControlLabel value={MANUAL} control={<Radio />} label="Elle girilen seçenekler" />
-                  <FormControlLabel value="category" control={<Radio />} label="Seçenekleri bu kategorinin ürünlerinden doldur" disabled={!sourceChoices.length} />
+                  <FormControlLabel value={MANUAL} control={<Radio />} label={translate('Elle girilen seçenekler')} />
+                  <FormControlLabel value="category" control={<Radio />} label={translate('Seçenekleri bu kategorinin ürünlerinden doldur')} disabled={!sourceChoices.length} />
                 </RadioGroup>
                 {sourced && (
                   <Stack spacing={1} sx={{ mt: 1 }}>
-                    <TextField select label="Kaynak kategori" value={source} onChange={(e) => setSource(e.target.value)} sx={{ maxWidth: { sm: 420 } }} fullWidth>
+                    <TextField select label={translate('Kaynak kategori')} value={source} onChange={(e) => setSource(e.target.value)} sx={{ maxWidth: { sm: 420 } }} fullWidth>
                       {sourceChoices.map((c) => (
                         <MenuItem key={c.id} value={c.id} sx={{ pl: 1 + (c.depth - 1) * 2 }}>
                           {c.label}
@@ -455,17 +456,15 @@ export function OptionGroupDialog({
                       ))}
                     </TextField>
                     <Alert severity="info">
-                      Yalnız bu kategoride doğrudan duran (alt kategoriler dahil değil), satışta ve arşivde olmayan ürünler seçenek olur
-                      {` (${sourcePreview.length} ürün${sourcePreview.length ? `: ${sourcePreview.slice(0, 6).map((i) => i.name).join(', ')}${sourcePreview.length > 6 ? '…' : ''}` : ''}). `}
-                      Seçeneğin adı ürünü izler; ek fiyat ilk eklemede 0'dır, değiştirdiğiniz fiyat ve varsayılan korunur. Kategoriden çıkan ürünün seçeneği arşivlenir, ürün geri gelince
-                      yeniden açılır. Elle eklediğiniz seçenekler olduğu gibi kalır.
+                      {translate('Yalnız bu kategoride doğrudan duran (alt kategoriler dahil değil), satışta ve arşivde olmayan ürünler seçenek olur ({adet} ürün{liste}). ', { adet: sourcePreview.length, liste: sourcePreview.length ? `: ${sourcePreview.slice(0, 6).map((i) => i.name).join(', ')}${sourcePreview.length > 6 ? '…' : ''}` : '' })}
+                      {translate('Seçeneğin adı ürünü izler; ek fiyat ilk eklemede 0\'dır, değiştirdiğiniz fiyat ve varsayılan korunur. Kategoriden çıkan ürünün seçeneği arşivlenir, ürün geri gelince yeniden açılır. Elle eklediğiniz seçenekler olduğu gibi kalır.')}
                     </Alert>
-                    {group?.sourceCategoryId && source !== group.sourceCategoryId && <Alert severity="warning">Kaynak değişince önceki kategorinin ürünlerinden gelen seçenekler arşivlenir.</Alert>}
+                    {group?.sourceCategoryId && source !== group.sourceCategoryId && <Alert severity="warning">{translate('Kaynak değişince önceki kategorinin ürünlerinden gelen seçenekler arşivlenir.')}</Alert>}
                   </Stack>
                 )}
                 {!sourced && group?.sourceCategoryId && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
-                    Kaynak kaldırılınca kategoriden gelen seçenekler elle seçeneğe döner; ürüne yeni eklenenler artık kendiliğinden gelmez.
+                    {translate('Kaynak kaldırılınca kategoriden gelen seçenekler elle seçeneğe döner; ürüne yeni eklenenler artık kendiliğinden gelmez.')}
                   </Alert>
                 )}
               </Box>
@@ -474,15 +473,15 @@ export function OptionGroupDialog({
             <Box>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                 <Typography fontWeight={600} id="pos-group-options">
-                  {portion ? 'Boylar' : 'Seçenekler'}
+                  {portion ? 'Boylar' : translate('Seçenekler')}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Ad kutusunda Enter: yeni satır
+                  {translate('Ad kutusunda Enter: yeni satır')}
                 </Typography>
               </Stack>
               {stockQ.isError && (
                 <Alert severity="warning" sx={{ mb: 1 }}>
-                  Stok reçetesi opsiyonları yüklenemedi; stok bağı şimdilik değiştirilemez.
+                  {translate('Stok reçetesi opsiyonları yüklenemedi; stok bağı şimdilik değiştirilemez.')}
                 </Alert>
               )}
               {sort.live}
@@ -492,7 +491,7 @@ export function OptionGroupDialog({
                   const rowErr = tried ? rowProblems[i] : null;
                   const priceErr = rowErr && (rowErr.startsWith('Ek fiyat') || rowErr.startsWith('Eksi')) ? rowErr : null;
                   const nameErr = rowErr && !priceErr ? rowErr : null;
-                  const label = r.name.trim() || `${idx + 1}. seçenek`;
+                  const label = r.name.trim() || translate('{sira}. seçenek', { sira: idx + 1 });
                   return (
                     <Card key={r.key} component="li" variant="outlined" {...sort.rowProps(r)} aria-label={label} sx={{ p: 1.25, opacity: r.active ? 1 : 0.75, ...draggingSx }}>
                       <Stack direction="row" spacing={1} alignItems="flex-start">
@@ -501,7 +500,7 @@ export function OptionGroupDialog({
                           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
                             <TextField
                               size="small"
-                              label="Seçenek adı"
+                              label={translate('Seçenek adı')}
                               value={r.name}
                               disabled={r.sourced}
                               onChange={(e) => setRow(r.key, { name: e.target.value })}
@@ -511,19 +510,19 @@ export function OptionGroupDialog({
                                 else nameRefs.current.delete(r.key);
                               }}
                               error={!!nameErr && !ignored(r)}
-                              helperText={(ignored(r) ? null : nameErr) ?? (r.sourced ? 'Kategoriden; adı ürünü izler' : undefined)}
+                              helperText={(ignored(r) ? null : nameErr) ?? (r.sourced ? translate('Kategoriden; adı ürünü izler') : undefined)}
                               slotProps={{ htmlInput: { maxLength: 80 } }}
                               sx={{ flex: 2 }}
                             />
                             <TextField
                               size="small"
-                              label="Ek fiyat"
+                              label={translate('Ek fiyat')}
                               value={r.price}
                               onChange={(e) => setRow(r.key, { price: e.target.value })}
                               placeholder="0"
                               error={!!priceErr}
-                              helperText={priceErr ?? (portion ? 'Eksi olabilir' : undefined)}
-                              slotProps={{ htmlInput: { inputMode: portion ? 'text' : 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">TL</InputAdornment> } }}
+                              helperText={priceErr ?? (portion ? translate('Eksi olabilir') : undefined)}
+                              slotProps={{ htmlInput: { inputMode: portion ? 'text' : 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                               sx={{ flex: 1, minWidth: 130 }}
                             />
                           </Stack>
@@ -537,10 +536,10 @@ export function OptionGroupDialog({
                               onChange={(_, v) => setRow(r.key, { stock: v, stockChanged: true })}
                               getOptionLabel={(o) => o.label}
                               isOptionEqualToValue={(a, b) => a.id === b.id}
-                              noOptionsText="Menü reçetelerinde opsiyon yok"
-                              loadingText="Yükleniyor"
-                              clearText="Stok bağını kaldır"
-                              openText="Aç"
+                              noOptionsText={translate('Menü reçetelerinde opsiyon yok')}
+                              loadingText={translate('Yükleniyor')}
+                              clearText={translate('Stok bağını kaldır')}
+                              openText={translate('Aç')}
                               closeText="Kapat"
                               renderOption={(props, o) => {
                                 const { key, ...rest } = props as typeof props & { key: string };
@@ -549,31 +548,31 @@ export function OptionGroupDialog({
                                     <Box>
                                       <Typography variant="body2">{o.label}</Typography>
                                       <Typography variant="caption" color="text.secondary">
-                                        {o.cost !== null ? `Maliyet ${fmtMoney(o.cost)}` : 'Maliyet hesaplanmadı'}
+                                        {o.cost !== null ? `Maliyet ${fmtMoney(o.cost)}` : translate('Maliyet hesaplanmadı')}
                                       </Typography>
                                     </Box>
                                   </li>
                                 );
                               }}
-                              renderInput={(params) => <TextField {...params} label="Stok bağı" placeholder="Reçete opsiyonu ara" helperText={r.stock ? undefined : 'Bağlanınca satışta stoktan düşer, maliyeti görünür.'} />}
+                              renderInput={(params) => <TextField {...params} label={translate('Stok bağı')} placeholder={translate('Reçete opsiyonu ara')} helperText={r.stock ? undefined : translate('Bağlanınca satışta stoktan düşer, maliyeti görünür.')} />}
                               sx={{ flex: 2, minWidth: 0 }}
                             />
                             {portion && (
                               <TextField
-                                label="Barkod"
+                                label={translate('Barkod')}
                                 value={r.barcode}
                                 onChange={(e) => setRow(r.key, { barcode: e.target.value })}
                                 error={tried && !!r.barcode.trim() && !BARCODE_RE.test(r.barcode.trim())}
-                                helperText="Okutulunca ürün bu boyla eklenir"
-                                inputProps={{ inputMode: 'numeric', 'aria-label': `${label} barkodu` }}
+                                helperText={translate('Okutulunca ürün bu boyla eklenir')}
+                                inputProps={{ inputMode: 'numeric', 'aria-label': translate('{label} barkodu', { label }) }}
                                 sx={{ flex: 1, minWidth: 140 }}
                               />
                             )}
                             <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                              <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label="Varsayılan" />
-                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? 'Açık' : 'Tükendi'} />
+                              <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label={translate('Varsayılan')} />
+                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık') : translate('Tükendi')} />
                               <IconButton
-                                aria-label={r.sourced ? `${label} kategoriden geliyor; kaldırılamaz, kapatabilirsiniz` : `${label} seçeneğini kaldır`}
+                                aria-label={r.sourced ? translate('{label} kategoriden geliyor; kaldırılamaz, kapatabilirsiniz', { label }) : translate('{label} seçeneğini kaldır', { label })}
                                 onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
                                 disabled={rows.length === 1 || r.sourced}
                               >
@@ -590,7 +589,7 @@ export function OptionGroupDialog({
                 })}
               </Stack>
               <Button startIcon={<AddIcon />} onClick={() => addRow()} sx={{ mt: 1 }}>
-                {portion ? 'Boy ekle' : 'Seçenek ekle'}
+                {portion ? 'Boy ekle' : translate('Seçenek ekle')}
               </Button>
             </Box>
 
@@ -599,13 +598,13 @@ export function OptionGroupDialog({
               options={linkable}
               value={linkable.filter((i) => itemIds.includes(i.id))}
               onChange={(_, v) => setItemIds(v.map((i) => i.id))}
-              getOptionLabel={(i) => i.name + (i.archived ? ' (arşivde)' : '')}
+              getOptionLabel={(i) => i.name + (i.archived ? translate(' (arşivde)') : '')}
               isOptionEqualToValue={(a, b) => a.id === b.id}
               groupBy={(i) => menu.categories.find((c) => c.id === i.menuCategoryId)?.name ?? 'Kategorisiz'}
               filterSelectedOptions
-              noOptionsText="Bağlanacak ürün yok"
+              noOptionsText={translate('Bağlanacak ürün yok')}
               renderInput={(params) => (
-                <TextField {...params} label="Bu grubu kullanan ürünler" helperText="Seçilen ürünlerde bu grup satış ekranında sorulur. Menü ürünlerine bağlanmaz; grubu menünün bileşen ürünlerine bağlayın." />
+                <TextField {...params} label={translate('Bu grubu kullanan ürünler')} helperText={translate('Seçilen ürünlerde bu grup satış ekranında sorulur. Menü ürünlerine bağlanmaz; grubu menünün bileşen ürünlerine bağlayın.')} />
               )}
             />
 
@@ -618,7 +617,7 @@ export function OptionGroupDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {group ? 'Kaydet' : 'Grubu ekle'}
           </Button>
@@ -674,13 +673,13 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
   const sort = useSortable({ items: rows, getId: (r: SlotRow) => r.key, getLabel: (r: SlotRow) => r.name, onReorder: (ids) => setRows((prev) => ids.map((id) => prev.find((r) => r.key === id)!)) });
 
   const check = (): string | null => {
-    if (!name.trim()) return 'Bölümün adını yazın.';
-    if (minN === null || minN > 20) return 'En az seçim 0 ile 20 arasında bir sayı olmalı.';
-    if (maxN === null || maxN < 1 || maxN > 20) return 'En çok seçim 1 ile 20 arasında bir sayı olmalı.';
-    if (minN > maxN) return 'En az seçim en çok seçimden büyük olamaz.';
-    if (manual && rows.length === 0) return 'Bölüme en az bir ürün ekleyin ya da kaynak olarak bir kategori seçin.';
-    if (manual && prices.some((p) => p === null)) return 'Fiyat farkını TL olarak yazın (eksi olamaz).';
-    if (manual && rows.filter((r) => r.isDefault && r.active).length > maxN) return `Varsayılan ürün sayısı en çok seçimi (${maxN}) aşıyor.`;
+    if (!name.trim()) return translate('Bölümün adını yazın.');
+    if (minN === null || minN > 20) return translate('En az seçim 0 ile 20 arasında bir sayı olmalı.');
+    if (maxN === null || maxN < 1 || maxN > 20) return translate('En çok seçim 1 ile 20 arasında bir sayı olmalı.');
+    if (minN > maxN) return translate('En az seçim en çok seçimden büyük olamaz.');
+    if (manual && rows.length === 0) return translate('Bölüme en az bir ürün ekleyin ya da kaynak olarak bir kategori seçin.');
+    if (manual && prices.some((p) => p === null)) return translate('Fiyat farkını TL olarak yazın (eksi olamaz).');
+    if (manual && rows.filter((r) => r.isDefault && r.active).length > maxN) return translate('Varsayılan ürün sayısı en çok seçimi ({maxN}) aşıyor.', { maxN });
     return null;
   };
   const submit = (e: FormEvent) => {
@@ -715,32 +714,32 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-slot-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-slot-title">{slot ? 'Menü bölümünü düzenle' : 'Menü bölümü ekle'}</DialogTitle>
+        <DialogTitle id="pos-slot-title">{slot ? translate('Menü bölümünü düzenle') : translate('Menü bölümü ekle')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} required autoFocus={!slot} placeholder="Örn. Ana yemek, Yan ürün, İçecek" error={tried && !name.trim()} slotProps={{ htmlInput: { maxLength: 60 } }} fullWidth />
-              <TextField label="Soru metni" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Örn. İçeceğinizi seçin" helperText="İsteğe bağlı." slotProps={{ htmlInput: { maxLength: 120 } }} fullWidth />
+              <TextField label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus={!slot} placeholder={translate('Örn. Ana yemek, Yan ürün, İçecek')} error={tried && !name.trim()} slotProps={{ htmlInput: { maxLength: 60 } }} fullWidth />
+              <TextField label={translate('Soru metni')} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={translate('Örn. İçeceğinizi seçin')} helperText={translate('İsteğe bağlı.')} slotProps={{ htmlInput: { maxLength: 120 } }} fullWidth />
             </Stack>
             <I18nFields value={i18n} onChange={setI18n} idPrefix="pos-slot" maxLength={60} />
             <PromptI18nFields value={promptI18n} onChange={setPromptI18n} idPrefix="pos-slot-prompt" />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
-              <TextField size="small" label="En az" value={minText} onChange={(e) => setMinText(e.target.value)} helperText="0: isteğe bağlı" slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />
-              <TextField size="small" label="En çok" value={maxText} onChange={(e) => setMaxText(e.target.value)} helperText=" " slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />
-              <FormControlLabel control={<Switch checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} />} label="Aynı ürün birden çok kez seçilebilir" />
+              <TextField size="small" label={translate('En az')} value={minText} onChange={(e) => setMinText(e.target.value)} helperText={translate('0: isteğe bağlı')} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />
+              <TextField size="small" label={translate('En çok')} value={maxText} onChange={(e) => setMaxText(e.target.value)} helperText=" " slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />
+              <FormControlLabel control={<Switch checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} />} label={translate('Aynı ürün birden çok kez seçilebilir')} />
             </Stack>
             <Box>
               <Typography id="pos-slot-source" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>
-                Bileşenler
+                {translate('Bileşenler')}
               </Typography>
               <RadioGroup row aria-labelledby="pos-slot-source" value={manual ? MANUAL : 'category'} onChange={(e) => setSource(e.target.value === MANUAL ? MANUAL : (menu.categories.find((c) => !c.archived)?.id ?? MANUAL))}>
-                <FormControlLabel value={MANUAL} control={<Radio />} label="Elle seçilen ürünler" />
-                <FormControlLabel value="category" control={<Radio />} label="Bir satış kategorisinin ürünleri" disabled={!menu.categories.some((c) => !c.archived)} />
+                <FormControlLabel value={MANUAL} control={<Radio />} label={translate('Elle seçilen ürünler')} />
+                <FormControlLabel value="category" control={<Radio />} label={translate('Bir satış kategorisinin ürünleri')} disabled={!menu.categories.some((c) => !c.archived)} />
               </RadioGroup>
             </Box>
             {!manual ? (
               <Stack spacing={1}>
-                <TextField select label="Kaynak kategori" value={source} onChange={(e) => setSource(e.target.value)} sx={{ maxWidth: 360 }}>
+                <TextField select label={translate('Kaynak kategori')} value={source} onChange={(e) => setSource(e.target.value)} sx={{ maxWidth: 360 }}>
                   {menu.categories
                     .filter((c) => !c.archived || c.id === source)
                     .map((c) => (
@@ -750,7 +749,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
                     ))}
                 </TextField>
                 <Alert severity="info">
-                  Kategorinin bütün ürünleri ({categoryItems.length} ürün{categoryItems.length ? `: ${categoryItems.slice(0, 6).map((i) => i.name).join(', ')}${categoryItems.length > 6 ? '…' : ''}` : ''}) fiyat farkı olmadan seçilebilir. Kategoriye eklenen ürün bölüme kendiliğinden girer.
+                  {translate('Kategorinin bütün ürünleri ({adet} ürün{liste}) fiyat farkı olmadan seçilebilir. Kategoriye eklenen ürün bölüme kendiliğinden girer.', { adet: categoryItems.length, liste: categoryItems.length ? `: ${categoryItems.slice(0, 6).map((i) => i.name).join(', ')}${categoryItems.length > 6 ? '…' : ''}` : '' })}
                 </Alert>
               </Stack>
             ) : (
@@ -758,10 +757,10 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
                 {sort.live}
                 {rows.length === 0 ? (
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                    Henüz ürün yok. Aşağıdan ekleyin.
+                    {translate('Henüz ürün yok. Aşağıdan ekleyin.')}
                   </Typography>
                 ) : (
-                  <Stack component="ul" spacing={1} aria-label="Bölümün ürünleri" sx={{ listStyle: 'none', p: 0, m: 0, mb: 1.5 }}>
+                  <Stack component="ul" spacing={1} aria-label={translate('Bölümün ürünleri')} sx={{ listStyle: 'none', p: 0, m: 0, mb: 1.5 }}>
                     {sort.ordered.map((r) => {
                       const i = rows.indexOf(r);
                       const bad = tried && prices[i] === null;
@@ -775,26 +774,26 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
                                   {r.name}
                                 </Typography>
                                 <Typography variant="caption" color="text.secondary">
-                                  Liste fiyatı {fmtMoney(r.listPrice)}
-                                  {r.archived ? ' · ürün arşivde' : ''}
+                                  {translate('Liste fiyatı {fiyat}', { fiyat: fmtMoney(r.listPrice) })}
+                                  {r.archived ? translate(' · ürün arşivde') : ''}
                                 </Typography>
                               </Box>
                             </Stack>
                             <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                               <TextField
                                 size="small"
-                                label="Fiyat farkı"
+                                label={translate('Fiyat farkı')}
                                 value={r.price}
                                 onChange={(e) => setRow(r.key, { price: e.target.value })}
                                 placeholder="0"
                                 error={bad}
-                                helperText={bad ? 'TL olarak yazın' : undefined}
-                                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14, 'aria-label': `${r.name} fiyat farkı` }, input: { endAdornment: <InputAdornment position="end">TL</InputAdornment> } }}
+                                helperText={bad ? translate('TL olarak yazın') : undefined}
+                                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14, 'aria-label': translate('{name} fiyat farkı', { name: r.name }) }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                                 sx={{ width: 140 }}
                               />
-                              <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label="Varsayılan" />
-                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? 'Açık' : 'Kapalı'} />
-                              <IconButton aria-label={`${r.name} ürününü bölümden çıkar`} onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}>
+                              <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label={translate('Varsayılan')} />
+                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık') : translate('Kapalı')} />
+                              <IconButton aria-label={translate('{name} ürününü bölümden çıkar', { name: r.name })} onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}>
                                 <CloseIcon fontSize="small" />
                               </IconButton>
                             </Stack>
@@ -814,8 +813,8 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
                     setRows((prev) => [...prev, { key: v.id, menuItemId: v.id, name: v.name, listPrice: v.price, archived: false, price: '', isDefault: false, active: true }]);
                     setPicker((n) => n + 1);
                   }}
-                  noOptionsText="Eklenecek ürün yok (menü ürünleri bileşen olamaz)"
-                  renderInput={(params) => <TextField {...params} label="Ürün ekle" placeholder="Ürün ara" helperText="Menü ürünleri (set menüler) bileşen olamaz. Fiyat farkı menü fiyatına eklenir." />}
+                  noOptionsText={translate('Eklenecek ürün yok (menü ürünleri bileşen olamaz)')}
+                  renderInput={(params) => <TextField {...params} label={translate('Ürün ekle')} placeholder={translate('Ürün ara')} helperText={translate('Menü ürünleri (set menüler) bileşen olamaz. Fiyat farkı menü fiyatına eklenir.')} />}
                   sx={{ maxWidth: 480 }}
                 />
               </Box>
@@ -829,9 +828,9 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            {slot ? 'Kaydet' : 'Bölümü ekle'}
+            {slot ? 'Kaydet' : translate('Bölümü ekle')}
           </Button>
         </DialogActions>
       </form>
