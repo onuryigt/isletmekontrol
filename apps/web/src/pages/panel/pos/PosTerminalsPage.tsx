@@ -147,7 +147,7 @@ export function PosTerminalsPage() {
                         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                           <Typography fontWeight={700}>{t.name}</Typography>
                           <StatusBadge status={STATUS[t.status].status} label={translate(STATUS[t.status].label)} />
-                          <StatusBadge status="ontrack" label={ROLE_LABEL[t.role ?? 'CASHIER']} />
+                          <StatusBadge status="ontrack" label={translate(ROLE_LABEL[t.role ?? 'CASHIER'])} />
                         </Stack>
                         <Typography variant="body2" color="text.secondary">
                           {t.status === 'PAIRED' && (t.lastSeenAt ? translate('Son görülme: {tarih}', { tarih: fmtDateTime(t.lastSeenAt) }) : t.pairedAt ? translate('Eşleşme: {tarih}', { tarih: fmtDateTime(t.pairedAt) }) : translate('Eşleşti'))}
@@ -399,14 +399,14 @@ function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTe
           value={t.profileId ?? ''}
           disabled={patch.isPending}
           onChange={(e) => patch.mutate({ profileId: e.target.value || null })}
-          helperText={profile ? ROLE_HINT[profile.role] : translate('Profilsiz terminal kasa olarak çalışır ve işletme ayarlarını kullanır.')}
+          helperText={profile ? translate(ROLE_HINT[profile.role]) : translate('Profilsiz terminal kasa olarak çalışır ve işletme ayarlarını kullanır.')}
           slotProps={{ htmlInput: { 'aria-label': translate('{name} profili', { name: t.name }) } }}
           sx={{ minWidth: 0, flex: 1 }}
         >
           <MenuItem value="">{translate('Profilsiz (kasa)')}</MenuItem>
           {profiles.map((p) => (
             <MenuItem key={p.id} value={p.id}>
-              {p.name} · {ROLE_LABEL[p.role]}
+              {p.name} · {translate(ROLE_LABEL[p.role])}
             </MenuItem>
           ))}
         </TextField>
@@ -552,7 +552,7 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
                 <TableCell>{translate('Kişi')}</TableCell>
                 <TableCell>{translate('Durum')}</TableCell>
                 <TableCell>{translate('Ayrıntı')}</TableCell>
-                <TableCell align="right">{translate('İşlemler')}</TableCell>
+                <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>

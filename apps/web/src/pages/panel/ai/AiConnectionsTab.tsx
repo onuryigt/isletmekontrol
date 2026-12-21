@@ -133,7 +133,7 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
                   <FormControlLabel
                     key={c}
                     control={<Checkbox checked={cats.includes(c)} onChange={(e) => setCats(e.target.checked ? [...cats, c] : cats.filter((x) => x !== c))} />}
-                    label={CATEGORY_LABEL[c]}
+                    label={t(CATEGORY_LABEL[c])}
                   />
                 ))}
               </FormGroup>
@@ -267,7 +267,7 @@ export function AiConnectionsTab() {
                   <TableCell>{t('Veri grupları')}</TableCell>
                   <TableCell>{t('Yazma')}</TableCell>
                   <TableCell>{t('Son kullanım')}</TableCell>
-                  <TableCell align="right">{t('Çağrı')}</TableCell>
+                  <TableCell align="right">{t('Çağrı|api')}</TableCell>
                   <TableCell>{t('Bitiş')}</TableCell>
                   <TableCell />
                 </TableRow>
@@ -307,7 +307,7 @@ export function AiConnectionsTab() {
                             slotProps={{ input: { 'aria-label': t('{ad} yazma izni', { ad: c.name }) } }}
                           />
                         }
-                        label={c.writeEnabled ? t('Açık') : t('Yalnız okuma')}
+                        label={c.writeEnabled ? t('Açık|anahtar') : t('Yalnız okuma')}
                       />
                     </TableCell>
                     <TableCell>{c.lastUsedAt ? `${fmtDateTime(c.lastUsedAt)}${c.lastTool ? ` · ${c.lastTool}` : ''}` : t('Kullanılmadı')}</TableCell>
@@ -347,7 +347,7 @@ export function AiConnectionsTab() {
               <TableHead>
                 <TableRow>
                   <TableCell>{t('Zaman')}</TableCell>
-                  <TableCell>{t('Bağlantı')}</TableCell>
+                  <TableCell>{t('Bağlantı|bağlanma')}</TableCell>
                   <TableCell>{t('İstek')}</TableCell>
                   <TableCell>{t('Sonuç')}</TableCell>
                   <TableCell align="right">{t('Süre')}</TableCell>

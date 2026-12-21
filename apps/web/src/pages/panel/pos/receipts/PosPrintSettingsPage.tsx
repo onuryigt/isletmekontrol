@@ -47,7 +47,7 @@ function SettingsForm({ branchId, businessId }: BranchProps) {
         <Alert severity="info">{t('Paket ve gel-al onay fişleri için şubenin paket servis ayarlarında “Onaydan sonra paket çıktısı” da açık olmalı. İptal fişleri bu şube seçeneğinden bağımsızdır.')}</Alert>
         <Row>{Object.entries(flags).map(([k, label]) => <Check key={k} label={t(label)} value={!!v[k]} onChange={x => set({ ...draft, [k]: x })} />)}</Row>
         <Row>
-          <Pick label={t('Zil numarası')} value={String(v.callNumberMode)} options={{ OFF: t('Kapalı'), TICKET: t('Adisyon no'), MANUAL: t('Elle') }} onChange={callNumberMode => set({ ...draft, callNumberMode })} />
+          <Pick label={t('Zil numarası')} value={String(v.callNumberMode)} options={{ OFF: t('Kapalı|anahtar'), TICKET: t('Adisyon no'), MANUAL: t('Elle') }} onChange={callNumberMode => set({ ...draft, callNumberMode })} />
           <TextField label={t('Marş adları (virgülle)')} size="small" value={(v.courseNames as string[]).join(',')} onChange={e => set({ ...draft, courseNames: e.target.value.split(',') })} />
           {Object.entries({ maxAttempts: t('Deneme sınırı'), failoverAfter: t('Yedeğe geçiş'), billCopies: t('Fiş kopyası') }).map(([k, label]) => <Count key={k} label={label} max={k === 'billCopies' ? 5 : 10} value={Number(v[k])} onChange={n => set({ ...draft, [k]: n })} />)}
         </Row>
@@ -59,7 +59,7 @@ function SettingsForm({ branchId, businessId }: BranchProps) {
           <Row>
             <Check label={t('Etkin')} value={r.enabled} onChange={enabled => update(r, { enabled })} />
             <Pick label={t('Olay')} value={r.event} options={options(s.events)} onChange={event => update(r, { event })} />
-            <Pick label={t('Hedef')} value={r.target} options={options(s.targets)} onChange={target => update(r, { target, printerId: null })} />
+            <Pick label={t('Hedef|varış')} value={r.target} options={options(s.targets)} onChange={target => update(r, { target, printerId: null })} />
             {r.target === 'PRINTER' && <Pick label={t('Yazıcı')} value={r.printerId ?? ''} options={names(printers.data?.filter(p => p.kind === 'PRINTER' && p.deviceType !== 'LABEL'))} onChange={printerId => update(r, { printerId })} />}
             <Count label={t('Kopya')} value={r.copies} max={5} onChange={copies => update(r, { copies })} />
           </Row>

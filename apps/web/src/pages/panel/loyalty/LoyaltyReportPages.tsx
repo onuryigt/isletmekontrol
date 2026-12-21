@@ -38,7 +38,7 @@ export function LoyaltyTransactionsPage() {
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(TX_KIND_LABEL) as TxKind[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {TX_KIND_LABEL[k]}
+              {translate(TX_KIND_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
@@ -68,7 +68,7 @@ export function LoyaltyTransactionsPage() {
                       {translate('Tutar')}
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Şube')}</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Giren')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Giren|kişi')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -77,7 +77,7 @@ export function LoyaltyTransactionsPage() {
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(t.createdAt)}</TableCell>
                       <TableCell>{t.memberName}</TableCell>
                       <TableCell>
-                        {TX_KIND_LABEL[t.kind]}
+                        {translate(TX_KIND_LABEL[t.kind])}
                         {t.fromSale ? translate(' (satıştan)') : ''}
                         {t.verifiedBy ? ` · ${t.verifiedBy === 'SMS' ? 'SMS kodu' : 'kart kodu'}` : ''}
                         {t.reversed && (

@@ -548,7 +548,7 @@ export function OptionGroupDialog({
                                     <Box>
                                       <Typography variant="body2">{o.label}</Typography>
                                       <Typography variant="caption" color="text.secondary">
-                                        {o.cost !== null ? `Maliyet ${fmtMoney(o.cost)}` : translate('Maliyet hesaplanmadı')}
+                                        {o.cost !== null ? translate('Maliyet {tutar}', { tutar: fmtMoney(o.cost) }) : translate('Maliyet hesaplanmadı')}
                                       </Typography>
                                     </Box>
                                   </li>
@@ -570,7 +570,7 @@ export function OptionGroupDialog({
                             )}
                             <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                               <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label={translate('Varsayılan')} />
-                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık') : translate('Tükendi')} />
+                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık|anahtar') : translate('Tükendi')} />
                               <IconButton
                                 aria-label={r.sourced ? translate('{etiket} kategoriden geliyor; kaldırılamaz, kapatabilirsiniz', { etiket: label }) : translate('{etiket} seçeneğini kaldır', { etiket: label })}
                                 onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
@@ -792,7 +792,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
                                 sx={{ width: 140 }}
                               />
                               <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label={translate('Varsayılan')} />
-                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık') : translate('Kapalı')} />
+                              <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık|anahtar') : translate('Kapalı|anahtar')} />
                               <IconButton aria-label={translate('{ad} ürününü bölümden çıkar', { ad: r.name })} onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}>
                                 <CloseIcon fontSize="small" />
                               </IconButton>

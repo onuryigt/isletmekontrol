@@ -107,7 +107,7 @@ function ConsentForm({ params }: { params: ConsentParams }) {
             <FormControlLabel
               key={c}
               control={<Checkbox checked={cats.includes(c)} onChange={(e) => setCats(e.target.checked ? [...cats, c] : cats.filter((x) => x !== c))} />}
-              label={CATEGORY_LABEL[c]}
+              label={t(CATEGORY_LABEL[c])}
             />
           ))}
         </FormGroup>

@@ -92,7 +92,7 @@ export const sortRules = (rules: readonly ColorRule[]) => [...rules].map((r) => 
 
 /** Ayarın okunur değeri: "Açık", "Masa planı", "30 sn". */
 export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues[K]): string {
-  if (typeof value === 'boolean') return value ? t('Açık') : t('Kapalı');
+  if (typeof value === 'boolean') return value ? t('Açık|anahtar') : t('Kapalı|anahtar');
   switch (key) {
     case 'languages':
       return (value as PosSettingsValues['languages']).map(code => languageNames[code]).join(', ');

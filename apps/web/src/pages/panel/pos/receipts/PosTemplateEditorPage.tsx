@@ -79,10 +79,10 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
               <details><summary>{t('Biçim ve alanlar')}</summary>
                 <Stack spacing={2} sx={{ py: 2 }}>{spec?.help}
                   <Row>
-                    <Pick label={t('Hizalama')} value={b.align} options={{ left: t('Sol'), center: t('Orta'), right: t('Sağ') }} onChange={align => update({ align })} />
+                    <Pick label={t('Hizalama')} value={b.align} options={{ left: t('Sol'), center: t('Orta|hizalama'), right: t('Sağ') }} onChange={align => update({ align })} />
                     <Pick label={t('Yazı tipi')} value={b.font} options={{ A: t('Standart'), B: t('Sık'), C: t('Eş aralıklı'), D: t('Tırnaklı'), Roboto: 'Roboto', 'Roboto Mono': 'Roboto Mono', 'Open Sans': 'Open Sans', Merriweather: 'Merriweather' }} onChange={font => update({ font })} />
                     <Count label={t('Punto')} min={12} max={60} value={b.size} onChange={size => update({ size })} />
-                    <Pick label={t('Alt boşluk')} value={b.spaceAfter} options={{ NONE: t('Yok'), SMALL: t('Az'), MEDIUM: t('Orta'), LARGE: t('Çok') }} onChange={spaceAfter => update({ spaceAfter })} />
+                    <Pick label={t('Alt boşluk')} value={b.spaceAfter} options={{ NONE: t('Yok'), SMALL: t('Az|boşluk'), MEDIUM: t('Orta|boşluk'), LARGE: t('Çok|boşluk') }} onChange={spaceAfter => update({ spaceAfter })} />
                     <Check label={t('Kalın')} value={b.bold} onChange={bold => update({ bold })} />
                     <Check label={t('Ters renk')} value={b.invert} onChange={invert => update({ invert })} />
                     <Check label={t('Altına ayraç')} value={b.divider} onChange={divider => update({ divider })} />

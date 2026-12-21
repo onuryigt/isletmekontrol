@@ -332,13 +332,13 @@ function PolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: b
                   // Tutar ↔ yüzde geçişinde değer anlamını yitirir.
                   set({ type: t, value: isMoney(t) && isMoney(draft.type) ? draft.value : '' });
                 }}
-                helperText={SERVICE_CHARGE_HINT[draft.type]}
+                helperText={translate(SERVICE_CHARGE_HINT[draft.type])}
                 slotProps={{ formHelperText: { id: typeHintId } }}
                 sx={{ minWidth: 260, flex: 1 }}
               >
                 {(Object.keys(SERVICE_CHARGE_LABEL) as ServiceChargeKind[]).map((k) => (
                   <MenuItem key={k} value={k}>
-                    {SERVICE_CHARGE_LABEL[k]}
+                    {translate(SERVICE_CHARGE_LABEL[k])}
                   </MenuItem>
                 ))}
               </TextField>
@@ -377,7 +377,7 @@ function PolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: b
                             onChange={(e) => set({ orderTypes: ORDER_TYPES.filter((x) => (x === o ? e.target.checked : draft.orderTypes.includes(x))) })}
                           />
                         }
-                        label={ORDER_TYPE_TEXT[o]}
+                        label={translate(ORDER_TYPE_TEXT[o])}
                       />
                     ))}
                   </FormGroup>
@@ -1010,12 +1010,12 @@ function PaymentPolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChan
               >
                 {(Object.keys(TIP_DISTRIBUTION_TEXT) as TipDistribution[]).map((k) => (
                   <MenuItem key={k} value={k}>
-                    {TIP_DISTRIBUTION_TEXT[k].label}
+                    {translate(TIP_DISTRIBUTION_TEXT[k].label)}
                   </MenuItem>
                 ))}
               </TextField>
               <Typography id={distHintId} sx={{ fontSize: 12.5, color: ds.ink3, mt: 0.5 }}>
-                {TIP_DISTRIBUTION_TEXT[draft.tipDistribution].hint}
+                {translate(TIP_DISTRIBUTION_TEXT[draft.tipDistribution].hint)}
               </Typography>
             </Box>
           </Stack>

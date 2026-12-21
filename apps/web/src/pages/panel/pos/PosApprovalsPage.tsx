@@ -374,8 +374,8 @@ function ContextCard({ it }: { it: ApprovalItem }) {
           </Box>
         )}
         <Typography variant="body2" sx={{ mt: 1, color: ds.ink2 }}>
-          {reasons ? `Onay nedeni: ${reasons}.` : ''}
-          {it.terminalName ? ` Terminal: ${it.terminalName}.` : ''}
+          {reasons ? translate('Onay nedeni: {neden}.', { neden: reasons }) : ''}
+          {it.terminalName ? translate(' Terminal: {terminal}.', { terminal: it.terminalName }) : ''}
         </Typography>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>

@@ -16,7 +16,7 @@ export const sources: Record<string, string> = { QR: tx('QR menü'), PHONE: tx('
 export const categories: Record<string, string> = { UNCLASSIFIED: tx('Sınıflanmadı'), FOOD_SAFETY: tx('Gıda güvenliği'), PRODUCT: tx('Ürün'), SERVICE: tx('Hizmet'), WAITING: tx('Bekleme'), BILLING: tx('Hesap ve ödeme'), HYGIENE: tx('Temizlik'), OTHER: tx('Diğer') };
 export const statuses: Record<string, string> = { NEW: tx('Açıklama bekliyor'), IN_PROGRESS: tx('Müşteriye dönülecek'), AWAITING_CLOSURE: tx('Kapatma onayında'), CLOSED: tx('Kapandı') };
 const tabsFor = (single: boolean): [string, string][] => [['NEW', translate('Açıklama bekleyen')], ['IN_PROGRESS', translate('Müşteriye dönüş')], ['AWAITING_CLOSURE', translate('Kapatma onayında')], ['CRITICAL', translate('Kritik')], ['OVERDUE', translate('Süresi geçen')],
-  ['ESCALATED', single ? translate('Sahibe yükseltilen') : translate('Devredilen')], ['CLOSED', translate('Kapanan')], ['ALL', translate('Tümü')]];
+  ['ESCALATED', single ? translate('Sahibe yükseltilen') : translate('Devredilen')], ['CLOSED', translate('Kapanan|durum')], ['ALL', translate('Tümü')]];
 const TAB_KEYS = ['NEW', 'IN_PROGRESS', 'AWAITING_CLOSURE', 'CRITICAL', 'OVERDUE', 'ESCALATED', 'CLOSED', 'ALL'];
 const escalatedLabel = (to: string | null | undefined, single: boolean) => to === 'MEMBER' ? translate('Seçilen kişiye devredildi') : single || to === 'OWNER' ? translate('İşletme sahibine yükseltildi') : translate('Genel merkeze devredildi');
 const fileLabel = (mime: string) => mime === 'application/pdf' ? 'PDF' : translate('Fotoğraf');

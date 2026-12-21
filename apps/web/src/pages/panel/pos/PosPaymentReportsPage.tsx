@@ -220,7 +220,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'at', label: tx('Zaman'), cell: (r) => when(r.createdAt) },
     { key: 'ticket', label: tx('Fiş'), cell: (r) => <TicketLink r={r} /> },
     { key: 'kind', label: tx('Tür'), cell: (r) => str(r.kindLabel) ?? (r.kind === 'FULL' ? translate('Tam iade') : translate('Kısmi iade')) },
-    { key: 'lines', label: tx('Kalemler'), cell: (r) => (Array.isArray(r.lines) ? (r.lines as { name: string; quantity: number }[]).map((l) => `${l.quantity} × ${l.name}`).join(', ') || '–' : '–') },
+    { key: 'lines', label: tx('Kalemler|belge'), cell: (r) => (Array.isArray(r.lines) ? (r.lines as { name: string; quantity: number }[]).map((l) => `${l.quantity} × ${l.name}`).join(', ') || '–' : '–') },
     { key: 'methods', label: tx('Geri ödeme'), cell: (r) => (Array.isArray(r.methods) ? (r.methods as { name: string; amount: number }[]).map((m) => `${m.name} ${fmtMoney(m.amount)}`).join(', ') || '–' : '–') },
     { key: 'reason', label: tx('Sebep'), cell: (r) => sub(str(r.reason) ?? '–', [str(r.byName), str(r.approverName) ? translate('onay: {kisi}', { kisi: String(r.approverName) }) : null].filter(Boolean).join(' · ') || null) },
     { key: 'amount', label: tx('Tutar'), align: 'right', cell: (r) => money(r.amount) },
@@ -229,7 +229,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'at', label: tx('Zaman'), cell: (r) => when(r.createdAt) },
     { key: 'ticket', label: tx('Fiş'), cell: (r) => <TicketLink r={r} /> },
     { key: 'table', label: tx('Masa'), cell: (r) => str(r.tableName) ?? '–' },
-    { key: 'items', label: tx('Kalemler'), cell: (r) => (Array.isArray(r.items) ? (r.items as { name: string }[]).map((i) => i.name).join(', ') || '–' : '–') },
+    { key: 'items', label: tx('Kalemler|belge'), cell: (r) => (Array.isArray(r.items) ? (r.items as { name: string }[]).map((i) => i.name).join(', ') || '–' : '–') },
     { key: 'reason', label: tx('Sebep'), cell: (r) => sub(str(r.reason) ?? '–', str(r.note)) },
     { key: 'by', label: tx('Yapan'), cell: (r) => sub(str(r.takenByName) ?? '–', str(r.approverName) ? translate('onay: {kisi}', { kisi: String(r.approverName) }) : null) },
     { key: 'amount', label: tx('Liste değeri'), align: 'right', cell: (r) => money(r.amount) },
@@ -258,7 +258,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'code', label: tx('Kart kodu'), cell: r => str(r.code), csv: r => str(r.code) },
     { key: 'email', label: translate('E-posta'), cell: r => str(r.email) || '–', csv: r => str(r.email) },
     { key: 'verified', label: tx('Doğrulandı'), cell: r => translate(consentLabels[String(r.verified)] ?? ''), csv: r => translate(consentLabels[String(r.verified)] ?? '') },
-    { key: 'campaign', label: tx('İzin'), cell: r => translate(consentLabels[String(r.campaign)] ?? ''), csv: r => translate(consentLabels[String(r.campaign)] ?? '') },
+    { key: 'campaign', label: tx('İzin|rıza'), cell: r => translate(consentLabels[String(r.campaign)] ?? ''), csv: r => translate(consentLabels[String(r.campaign)] ?? '') },
   ],
   'loyalty-activity': [
     { key: 'at', label: tx('Tarih'), cell: r => when(r.createdAt), csv: r => str(r.createdAt) },
@@ -277,7 +277,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'discount', label: tx('Sadakat indirimi'), align: 'right', cell: r => money(r.discount), csv: r => tlOf(r.discount) },
     { key: 'refunded', label: tx('İade'), align: 'right', cell: r => money(r.refunded), csv: r => tlOf(r.refunded) },
     { key: 'amount', label: tx('Fiş toplamı'), align: 'right', cell: r => money(r.amount), csv: r => tlOf(r.amount) },
-    { key: 'actions', label: tx('İşlemler'), cell: r => <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`}>{translate('Fişi aç')}</Link> },
+    { key: 'actions', label: tx('İşlemler|eylem'), cell: r => <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`}>{translate('Fişi aç')}</Link> },
   ],
   'point-sales': [
     { key: 'at', label: tx('Zaman'), cell: (r) => when(pick(r, 'createdAt', 'date')), csv: (r) => str(pick(r, 'createdAt', 'date')) },
@@ -509,7 +509,7 @@ export function PosPaymentReportsPage() {
                             {translate(c.label)}
                           </TableCell>
                         ))}
-                        {(matchable || reviewable) && <TableCell>{translate('İşlem')}</TableCell>}
+                        {(matchable || reviewable) && <TableCell>{translate('İşlem|eylem')}</TableCell>}
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -721,7 +721,7 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
       const x = t[k] as { count?: number; amount?: number } | undefined;
       if (x && typeof x === 'object') items.push([label, translate('{n} kalem · {tutar}', { n: x.count ?? 0, tutar: fmtMoney(x.amount ?? 0) })]);
     };
-    if (num(t.count) !== null) items.push([translate('Kalem'), num(t.count)!.toLocaleString(currentLocale())]);
+    if (num(t.count) !== null) items.push([translate('Kalem|belge'), num(t.count)!.toLocaleString(currentLocale())]);
     if (num(t.quantity) !== null) items.push([translate('Adet'), num(t.quantity)!.toLocaleString(currentLocale())]);
     if (num(t.amount) !== null) items.push([translate('Tutar (indirim öncesi)'), fmtMoney(num(t.amount)!)]);
     part('treat', translate('İkram'));
@@ -1080,9 +1080,9 @@ function ReviewDialog({ row, onClose }: { row: Row; onClose(): void }) {
               control={<Radio />}
               label={
                 <>
-                  {MISMATCH_REVIEW_TEXT[k].label}
+                  {translate(MISMATCH_REVIEW_TEXT[k].label)}
                   <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-                    {MISMATCH_REVIEW_TEXT[k].hint}
+                    {translate(MISMATCH_REVIEW_TEXT[k].hint)}
                   </Box>
                 </>
               }

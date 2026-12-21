@@ -132,7 +132,7 @@ function Devices({d,save}:Props) {
           <TextField required name="serial" label={translate('Seri numarası')} defaultValue={edit?.serial}/>
           <TextField required name="registration" label={translate('Sicil numarası')} defaultValue={edit?.registration}/>
           <Select name="terminalId" label={translate('Terminal')} values={{'':translate('Şube varsayılanı'),...byName(d.terminals)}} value={edit?.terminalId ?? ''}/>
-          <TextField select label={translate('Bağlantı')} value={connection} onChange={e=>setConnection(e.target.value)}>
+          <TextField select label={translate('Bağlantı|bağlanma')} value={connection} onChange={e=>setConnection(e.target.value)}>
             <MenuItem value="ETHERNET">{translate('Ethernet')}</MenuItem><MenuItem value="USB">{translate('USB · kasa köprüsü')}</MenuItem><MenuItem value="CLOUD">{translate('Üretici bulutu')}</MenuItem>
           </TextField>
           {connection==='ETHERNET' && <><TextField required name="host" label={translate('IP adresi')} defaultValue={edit?.host}/><TextField type="number" required name="port" label={translate('Port')} defaultValue={edit?.port}/></>}
@@ -163,7 +163,7 @@ function Settings({d,save,accounting=false}:Props & {accounting?:boolean}) {
             {translate('Kasa/banka hesap eşlemesi, anahtar, bağlantı testi, saatlik aktarım ve aktarım günlüğü artık "Muhasebe aktarımı" sayfasında.')}
           </Alert>
           <Typography>{translate('Kapanan adisyonlar anında aktarılır. Son 48 saat her saat yeniden taranır. Aktarımda belge kesilmez.')}</Typography>
-          <Select name="accounting" label={translate('Deneme sürücüsü')} values={{NONE:translate('Kapalı'),WEGS:'WEGS',PARASUT:translate('Paraşüt'),WEFACT:'WeFact'}} value={cfg?.accounting ?? 'NONE'}/>
+          <Select name="accounting" label={translate('Deneme sürücüsü')} values={{NONE:translate('Kapalı|anahtar'),WEGS:'WEGS',PARASUT:translate('Paraşüt'),WEFACT:'WeFact'}} value={cfg?.accounting ?? 'NONE'}/>
           {d.methods.map(m=>{
             const map = cfg?.mappings.find(x=>x.id===m.id);
             return <Box sx={grid} key={m.id}><Typography>{m.name}</Typography>
@@ -300,7 +300,7 @@ function Documents({d,save,post,done}:Props & {post:Post;done:()=>void}) {
   return <>
     <Section title={translate('Satıştan belge düzenle')}>
       <TextField select label={translate('Adisyon')} value={id} onChange={e=>setId(e.target.value)}>
-        <MenuItem value="">{translate('Seçin')}</MenuItem>{d.tickets.map(t=><MenuItem key={t.id} value={t.id}>#{t.number} · {fmtMoney(t.total)} · {t.status==='OPEN'?translate('Açık'):translate('Ödendi')}</MenuItem>)}
+        <MenuItem value="">{translate('Seçin')}</MenuItem>{d.tickets.map(t=><MenuItem key={t.id} value={t.id}>#{t.number} · {fmtMoney(t.total)} · {t.status==='OPEN'?translate('Açık|durum'):translate('Ödendi')}</MenuItem>)}
       </TextField>
       {row && <>
         {row.channel && row.status==='OPEN' && <form key={id} onSubmit={submit(v=>void save('action/'+id,{action:'OPTIONS',lines:row.lines.filter(l=>v(l.id)).map(l=>({id:l.id,groupId:v(l.id)}))},'post'))}>

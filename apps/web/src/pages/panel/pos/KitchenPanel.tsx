@@ -80,7 +80,7 @@ export function GridList({ columns, rows }: { columns: string[]; rows: ReactNode
 }
 export const names = (rows?: { id: string; name: string }[]): Record<string, string> => Object.fromEntries((rows ?? []).map(r => [r.id, r.name]));
 export const date = (v?: string | null) => v ? new Date(v).toLocaleString('tr-TR') : '—';
-export const types: Record<string, string> = { THERMAL: tx('Termal'), LABEL: tx('Etiket'), DOT_MATRIX: tx('Nokta vuruşlu'), KDS: tx('Mutfak ekranı'), PRINTER: tx('Yazıcı') };
+export const types: Record<string, string> = { THERMAL: tx('Termal'), LABEL: tx('Etiket|yazıcı'), DOT_MATRIX: tx('Nokta vuruşlu'), KDS: tx('Mutfak ekranı'), PRINTER: tx('Yazıcı') };
 export interface Printer {
   id: string; name: string; kind: string; deviceType: string; connection: string; columns: number; copies: number;
   stationId: string | null; host: string | null; port: number | null; usbName: string | null; bridgeTerminalId: string | null;
@@ -91,4 +91,4 @@ export interface Station {
   id: string; name: string; kind: string; targetMinutes: number; warnMinutes: number; isDefault: boolean; archived: boolean;
 }
 export const channels = { QUICK: tx('Hızlı satış'), DINE_IN: tx('Masalı'), TAKEAWAY: tx('Gel-al'), DELIVERY: tx('Paket') };
-export const callKinds: Record<string, string> = { WAITER: tx('Garson'), WATER: tx('Su'), BILL: tx('Hesap'), OTHER: tx('Diğer') };
+export const callKinds: Record<string, string> = { WAITER: tx('Garson'), WATER: tx('Su'), BILL: tx('Hesap|mutfak'), OTHER: tx('Diğer') };

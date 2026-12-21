@@ -178,7 +178,7 @@ export function AiCreditsTab() {
             <MenuItem value="">{t('Hepsi')}</MenuItem>
             {(Object.keys(KIND_LABEL) as AiCreditKind[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {KIND_LABEL[k]}
+                {t(KIND_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>
@@ -186,7 +186,7 @@ export function AiCreditsTab() {
             <MenuItem value="">{t('Hepsi')}</MenuItem>
             {(Object.keys(FEATURE_LABEL) as AiFeature[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {FEATURE_LABEL[k]}
+                {t(FEATURE_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>

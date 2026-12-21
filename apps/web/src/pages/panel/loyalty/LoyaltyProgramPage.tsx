@@ -104,9 +104,9 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
               control={<Radio />}
               label={
                 <span>
-                  <strong>{PROGRAM_TYPE_LABEL[t]}</strong>
+                  <strong>{translate(PROGRAM_TYPE_LABEL[t])}</strong>
                   <Typography variant="body2" color="text.secondary" component="span" sx={{ display: 'block' }}>
-                    {PROGRAM_TYPE_TEXT[t]}
+                    {translate(PROGRAM_TYPE_TEXT[t])}
                   </Typography>
                 </span>
               }
@@ -135,7 +135,7 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
               <TextField select size="small" label={translate('Kullanım sıklığı')} value={f.discountFrequency} onChange={(e) => set({ discountFrequency: e.target.value as Frequency })} disabled={ro} sx={{ minWidth: 160 }}>
                 {(Object.keys(FREQUENCY_LABEL) as Frequency[]).map((k) => (
                   <MenuItem key={k} value={k}>
-                    {FREQUENCY_LABEL[k]}
+                    {translate(FREQUENCY_LABEL[k])}
                   </MenuItem>
                 ))}
               </TextField>

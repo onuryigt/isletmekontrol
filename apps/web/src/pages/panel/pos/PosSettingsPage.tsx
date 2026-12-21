@@ -267,10 +267,10 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
                 <Box sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                     <Typography fontWeight={700}>{p.name}</Typography>
-                    <StatusBadge status="ontrack" label={ROLE_LABEL[p.role]} />
+                    <StatusBadge status="ontrack" label={t(ROLE_LABEL[p.role])} />
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    {ROLE_HINT[p.role]}
+                    {t(ROLE_HINT[p.role])}
                   </Typography>
                   <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
                     {p.terminalCount ? t('{n} terminalde', { n: p.terminalCount }) : t('Terminale atanmadı')} · {overrideCount(p.settings) ? t('{overrideCount} ayar işletmeden farklı', { overrideCount: overrideCount(p.settings) }) : t('İşletme ayarlarını kullanır')}
@@ -343,10 +343,10 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
           <Stack spacing={2}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField autoFocus label={t('Profil adı')} value={name} onChange={(e) => setName(e.target.value)} required slotProps={{ htmlInput: { maxLength: 40 } }} sx={{ flex: 1 }} />
-              <TextField select label={t('Rol')} value={role} onChange={(e) => setRole(e.target.value as TerminalRole)} helperText={ROLE_HINT[role]} sx={{ flex: 1.3 }}>
+              <TextField select label={t('Rol')} value={role} onChange={(e) => setRole(e.target.value as TerminalRole)} helperText={t(ROLE_HINT[role])} sx={{ flex: 1.3 }}>
                 {TERMINAL_ROLES.map((r) => (
                   <MenuItem key={r} value={r}>
-                    {ROLE_LABEL[r]}
+                    {t(ROLE_LABEL[r])}
                   </MenuItem>
                 ))}
               </TextField>

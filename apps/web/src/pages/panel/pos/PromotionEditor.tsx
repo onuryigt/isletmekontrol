@@ -218,7 +218,7 @@ export function PromotionDialog({
               <TextField label={translate('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} helperText={translate('İsteğe bağlı; personel için not.')} slotProps={{ htmlInput: { maxLength: 300 } }} sx={{ flex: 1.4 }} />
             </Stack>
 
-            <Section title={translate('Uygulama biçimi')} hint={APPLY_MODE_HINT[d.applyMode]}>
+            <Section title={translate('Uygulama biçimi')} hint={translate(APPLY_MODE_HINT[d.applyMode])}>
               <ToggleButtonGroup
                 exclusive
                 value={d.applyMode}
@@ -228,7 +228,7 @@ export function PromotionDialog({
               >
                 {(Object.keys(APPLY_MODE_LABEL) as ApplyMode[]).map((m) => (
                   <ToggleButton key={m} value={m} sx={{ minHeight: 44, px: 2 }}>
-                    {APPLY_MODE_LABEL[m]}
+                    {translate(APPLY_MODE_LABEL[m])}
                   </ToggleButton>
                 ))}
               </ToggleButtonGroup>
@@ -279,7 +279,7 @@ export function PromotionDialog({
                     <FormControlLabel
                       key={o}
                       control={<Checkbox checked={d.orderTypes.includes(o)} onChange={(e) => set({ orderTypes: ORDER_TYPES.filter((x) => (x === o ? e.target.checked : d.orderTypes.includes(x))) })} />}
-                      label={ORDER_TYPE_TEXT[o]}
+                      label={translate(ORDER_TYPE_TEXT[o])}
                     />
                   ))}
                 </FormGroup>
@@ -343,7 +343,7 @@ export function PromotionDialog({
                 >
                   {(Object.keys(EFFECT_LABEL) as PromoEffect[]).map((k) => (
                     <MenuItem key={k} value={k}>
-                      {EFFECT_LABEL[k]}
+                      {translate(EFFECT_LABEL[k])}
                     </MenuItem>
                   ))}
                 </TextField>
@@ -375,7 +375,7 @@ export function PromotionDialog({
                   >
                     {(Object.keys(SCOPE_LABEL) as PromoScope[]).map((k) => (
                       <MenuItem key={k} value={k} disabled={k === 'TICKET' && ticketOnlyEffects}>
-                        {SCOPE_LABEL[k]}
+                        {translate(SCOPE_LABEL[k])}
                       </MenuItem>
                     ))}
                   </TextField>
@@ -548,7 +548,7 @@ function ConditionsEditor({ conditions, onChange, categories, items }: { conditi
                 <TextField select size="small" label={translate('İkincile etki')} value={c.effectType} onChange={(e) => update(i, { effectType: e.target.value as CondEffect, effectValue: '' })} sx={{ minWidth: 180 }}>
                   {(Object.keys(COND_EFFECT_LABEL) as CondEffect[]).map((k) => (
                     <MenuItem key={k} value={k}>
-                      {COND_EFFECT_LABEL[k]}
+                      {translate(COND_EFFECT_LABEL[k])}
                     </MenuItem>
                   ))}
                 </TextField>
@@ -887,7 +887,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
         <TextField select label={translate('Sipariş türü')} value={orderType} onChange={(e) => setOrderType(e.target.value as OrderType)} sx={{ minWidth: 160 }}>
           {ORDER_TYPES.map((o) => (
             <MenuItem key={o} value={o}>
-              {ORDER_TYPE_TEXT[o]}
+              {translate(ORDER_TYPE_TEXT[o])}
             </MenuItem>
           ))}
         </TextField>

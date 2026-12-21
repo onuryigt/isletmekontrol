@@ -102,7 +102,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
       <Table size="small" aria-label={translate('Bakiye düzeltme talepleri')}>
         <TableHead><TableRow>
           <TableCell>{translate('Tarih')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell align="right">{translate('Düzeltme')}</TableCell><TableCell>{translate('Gerekçe')}</TableCell>
-          <TableCell>{translate('Talep eden')}</TableCell><TableCell>{translate('Durum')}</TableCell><TableCell>{translate('İşlemler')}</TableCell>
+          <TableCell>{translate('Talep eden')}</TableCell><TableCell>{translate('Durum')}</TableCell><TableCell>{translate('İşlemler|eylem')}</TableCell>
         </TableRow></TableHead>
         <TableBody>{rows.map((r) => <TableRow key={r.id}>
           <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
@@ -151,7 +151,7 @@ function Flags({ businessId }: { businessId: string }) {
     <ErrorAlert error={list.error} />
     {list.isPending ? <Loading /> : !rows.length ? <Typography>{state === 'open' ? translate('İncelenmeyi bekleyen uyarı yok.') : translate('Uyarı yok.')}</Typography> : <TableContainer>
       <Table size="small" aria-label={translate('Sadakat uyarıları')}>
-        <TableHead><TableRow><TableCell>{translate('Son işlem')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Kural')}</TableCell><TableCell align="right">{translate('Adet')}</TableCell><TableCell>{translate('İnceleme')}</TableCell><TableCell>{translate('İşlemler')}</TableCell></TableRow></TableHead>
+        <TableHead><TableRow><TableCell>{translate('Son işlem')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Kural')}</TableCell><TableCell align="right">{translate('Adet')}</TableCell><TableCell>{translate('İnceleme')}</TableCell><TableCell>{translate('İşlemler|eylem')}</TableCell></TableRow></TableHead>
         <TableBody>{rows.map((f) => <TableRow key={f.memberId + f.rule + f.windowKey}>
           <TableCell>{fmtDateTime(f.lastAt)}</TableCell>
           <TableCell>{f.memberName} · {f.memberCode}{f.frozen && <Chip size="small" color="warning" label={translate('Dondurulmuş')} sx={{ ml: 1 }} />}</TableCell>

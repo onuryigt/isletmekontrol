@@ -43,7 +43,7 @@ function useBoardLogo(id: string, version: unknown) {
   }, [api, id, version]);
   return url;
 }
-export const themes: Record<string, string> = { DARK: tx('Koyu'), LIGHT: tx('Açık'), CONTRAST: tx('Yüksek kontrast'), BRAND: tx('Deniz'), BLUE_ORANGE: tx('Mavi ve turuncu'), WARM: tx('Sıcak') };
+export const themes: Record<string, string> = { DARK: tx('Koyu'), LIGHT: tx('Açık|tema'), CONTRAST: tx('Yüksek kontrast'), BRAND: tx('Deniz'), BLUE_ORANGE: tx('Mavi ve turuncu'), WARM: tx('Sıcak') };
 const COLOR_LABELS: Record<keyof BoardColors, string> = { bg: tx('Zemin'), ink: tx('Yazı'), ready: tx('“Hazır” rengi') };
 
 export function PosBoardsPage() {
@@ -173,7 +173,7 @@ function Boards({ branchId, businessId }: BranchProps) {
       <Row>
         <Check label={t('Sipariş hazır olunca ses çal')} value={draft.sound} onChange={sound => set({ ...draft, sound })} />
         {draft.sound && <><Pick label={t('Ses türü')} value={draft.soundKind} options={translatedOptions(SOUNDS, t)} onChange={soundKind => set({ ...draft, soundKind })} />
-          <Pick label={t('Tekrar')} value={String(draft.soundRepeat)} options={translatedOptions(SOUND_REPEATS, t)} onChange={v => set({ ...draft, soundRepeat: Number(v) })} />
+          <Pick label={t('Tekrar|ses')} value={String(draft.soundRepeat)} options={translatedOptions(SOUND_REPEATS, t)} onChange={v => set({ ...draft, soundRepeat: Number(v) })} />
           <TextField size="small" type="number" label={t('Ses düzeyi (%)')} sx={{ width: 140 }} value={draft.soundVolume}
             slotProps={{ htmlInput: { min: 10, max: 100, step: 10 } }} onChange={e => set({ ...draft, soundVolume: Math.min(100, Math.max(10, Math.round(Number(e.target.value) || 10))) })} />
           <Button onClick={() => playBoardSound(draft.soundKind, draft.soundVolume, draft.soundRepeat)}>{t('Dinle')}</Button></>}

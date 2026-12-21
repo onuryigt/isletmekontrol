@@ -7,7 +7,7 @@ import { Check, Count, KitchenPanel, Multi, Pick, Row, Section, names, useRead, 
 import { t, tx } from '../../../../i18n';
 import { translatedOptions } from '../richText';
 
-const kinds = { KITCHEN: tx('Mutfak'), HOT: tx('Sıcak'), COLD: tx('Soğuk'), BAR: tx('Bar'), DESSERT: tx('Tatlı'), EXPO: tx('Expo'), OTHER: tx('Diğer') };
+const kinds = { KITCHEN: tx('Mutfak'), HOT: tx('Sıcak|mutfak'), COLD: tx('Soğuk|mutfak'), BAR: tx('Bar'), DESSERT: tx('Tatlı'), EXPO: tx('Expo'), OTHER: tx('Diğer') };
 const blank = { name: '', kind: 'KITCHEN', targetMinutes: 10, warnMinutes: 5, isDefault: false };
 export function PosStationsPage() {
   return <KitchenPanel title={t('Mutfak istasyonları')} subtitle={t('Ürünün kendi yönlendirmesi yoksa üst kategorinin ayarları kullanılır.')}>{p => <Stations {...p} />}</KitchenPanel>;

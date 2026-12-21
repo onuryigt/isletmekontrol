@@ -339,7 +339,7 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
 /** "Alabilir · 50 puan", "Kapalı", "Alabilir · puan yok". */
 function changeText(allowed: boolean | null | undefined, points: number | null | undefined): string {
   const parts: string[] = [];
-  if (allowed !== null && allowed !== undefined) parts.push(allowed ? t('Alabilir') : t('Kapalı'));
+  if (allowed !== null && allowed !== undefined) parts.push(allowed ? t('Alabilir') : t('Kapalı|anahtar'));
   if (points !== undefined) parts.push(points === null ? t('puan yok') : t('{n} puan', { n: points }));
   return parts.join(' · ') || '–';
 }

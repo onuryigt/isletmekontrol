@@ -233,7 +233,7 @@ export function PosPaymentMethodsPage() {
                       <TableCell>{translate('Tür')}</TableCell>
                       <TableCell>{translate('Kasadaki karşılık')}</TableCell>
                       <TableCell>{translate('Ayarlar')}</TableCell>
-                      <TableCell align="right">{translate('İşlemler')}</TableCell>
+                      <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -352,7 +352,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
               />
             )}
             <TextField select label={translate('Kasa kapanış kalemi')} value={lineId} onChange={(e) => setLineId(e.target.value)} helperText={translate('Gün sonu kasa kapanışında bu yöntemle alınan ödemeler hangi kaleme sayılsın.')}>
-              <MenuItem value="">{translate('Bağlama')}</MenuItem>
+              <MenuItem value="">{translate('Bağlama|boş')}</MenuItem>
               {data.closingLines.map((l) => (
                 <MenuItem key={l.id} value={l.id}>
                   {l.name}

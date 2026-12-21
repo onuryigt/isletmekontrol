@@ -10,7 +10,7 @@ export function PosKitchenReportPage() {
 function Report({ branchId }: BranchProps) {
   const q = useRead<{ products: Stats[]; stations: Stats[]; from: string; to: string }>('kitchen/report?branchId=' + branchId);
   const calls = useRead<{ total: ResponseTime; byKind: ResponseTime[] }>('waiter-calls/report?branchId=' + branchId);
-  const table = (rows: Stats[]) => <GridList columns={['Ad', t('Kalem'), t('Ort. hazırlama (sn)'), t('En uzun (sn)'), t('Geciken')]} rows={rows.map(r => [r.name, r.count, r.avgPrepSec, r.maxPrepSec, r.late])} />;
+  const table = (rows: Stats[]) => <GridList columns={['Ad', t('Kalem|belge'), t('Ort. hazırlama (sn)'), t('En uzun (sn)'), t('Geciken')]} rows={rows.map(r => [r.name, r.count, r.avgPrepSec, r.maxPrepSec, r.late])} />;
   return <>
     <ErrorAlert error={q.error || calls.error} />
     {q.data && <>

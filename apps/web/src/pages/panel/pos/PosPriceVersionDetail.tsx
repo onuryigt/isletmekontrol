@@ -130,7 +130,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
         }
       />
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
-        <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={VERSION_STATUS_LABEL[v.status]} />
+        <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={t(VERSION_STATUS_LABEL[v.status])} />
         <Typography sx={{ fontSize: 13, color: ds.ink3 }}>{t('{n} kalem', { n: data.items.length })}</Typography>
       </Stack>
       {v.failure && (
@@ -167,7 +167,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
       ) : (
         <Card variant="outlined">
           {narrow ? (
-            <Stack component="ul" aria-label={t('Kalemler')} sx={{ listStyle: 'none', m: 0, p: 0 }} divider={<Box sx={{ borderTop: `1px solid ${ds.line}` }} />}>
+            <Stack component="ul" aria-label={t('Kalemler|belge')} sx={{ listStyle: 'none', m: 0, p: 0 }} divider={<Box sx={{ borderTop: `1px solid ${ds.line}` }} />}>
               {lines.map((l) => (
                 <Stack key={l.id} component="li" direction="row" spacing={1} alignItems="center" sx={{ p: 1.5 }}>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -184,18 +184,18 @@ function Detail({ data }: { data: PriceVersionDetail }) {
               ))}
             </Stack>
           ) : (
-            <Table aria-label={t('Kalemler')} size="small">
+            <Table aria-label={t('Kalemler|belge')} size="small">
               <TableHead>
                 <TableRow>
                   <TableCell>{t('Ürün')}</TableCell>
                   <TableCell>{t('Kapsam')}</TableCell>
-                  <TableCell align="right">{draft ? t('Şu an') : t('Önceki')}</TableCell>
+                  <TableCell align="right">{draft ? t('Şu an') : t('Önceki|değer')}</TableCell>
                   <TableCell align="right">{t('Yeni')}</TableCell>
                   <TableCell align="right">{t('Değişim')}</TableCell>
                   {draft && (
                     <TableCell align="right">
                       <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
-                        {t('İşlem')}
+                        {t('İşlem|eylem')}
                       </Box>
                     </TableCell>
                   )}

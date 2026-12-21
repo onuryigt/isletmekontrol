@@ -142,7 +142,7 @@ function MemberDialog({ id, branchId, smsEnabled, onClose }: { id: string; branc
               {m.partyId && (
                 <>
                   {' · '}
-                  <RouterLink to={partyPath(m.partyId, 'sadakat')}>{m.partyName ?? 'cari kart'}</RouterLink>
+                  <RouterLink to={partyPath(m.partyId, 'sadakat')}>{m.partyName ?? translate('cari kart')}</RouterLink>
                 </>
               )}
             </Typography>
@@ -190,7 +190,7 @@ function MemberDialog({ id, branchId, smsEnabled, onClose }: { id: string; branc
                       <TableRow key={t.id}>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(t.createdAt)}</TableCell>
                         <TableCell>
-                          {TX_KIND_LABEL[t.kind]}
+                          {translate(TX_KIND_LABEL[t.kind])}
                           {t.fromSale ? translate(' (satıştan)') : ''}
                           {t.reversed && (
                             <Box component="span" sx={{ ml: 1 }}>

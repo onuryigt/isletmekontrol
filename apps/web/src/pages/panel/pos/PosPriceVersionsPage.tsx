@@ -81,7 +81,7 @@ export function PosPriceVersionsPage() {
           <Stack direction="row" spacing={1} sx={{ mb: 2, overflowX: 'auto', pb: 0.5 }} role="group" aria-label={t('Durum süzgeci')} data-tour="menu-fiyat-durum">
             <Chip label={t('Tümü')} color={status === '' ? 'primary' : 'default'} variant={status === '' ? 'filled' : 'outlined'} onClick={() => setStatus('')} aria-pressed={status === ''} />
             {VERSION_STATUSES.map((s) => (
-              <Chip key={s} label={VERSION_STATUS_LABEL[s]} color={status === s ? 'primary' : 'default'} variant={status === s ? 'filled' : 'outlined'} onClick={() => setStatus(s)} aria-pressed={status === s} />
+              <Chip key={s} label={t(VERSION_STATUS_LABEL[s])} color={status === s ? 'primary' : 'default'} variant={status === s ? 'filled' : 'outlined'} onClick={() => setStatus(s)} aria-pressed={status === s} />
             ))}
           </Stack>
           <ErrorAlert error={open.error} />
@@ -107,7 +107,7 @@ export function PosPriceVersionsPage() {
                           <Typography sx={{ fontWeight: 600 }} noWrap>
                             {versionTitle(v)}
                           </Typography>
-                          <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={VERSION_STATUS_LABEL[v.status]} />
+                          <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={t(VERSION_STATUS_LABEL[v.status])} />
                         </Stack>
                         <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.5 }}>
                           {t('{n} kalem · {zaman}', { n: v.itemCount, zaman: whenText(v) })}
@@ -122,7 +122,7 @@ export function PosPriceVersionsPage() {
                     <TableRow>
                       <TableCell>{t('Versiyon')}</TableCell>
                       <TableCell>{t('Durum')}</TableCell>
-                      <TableCell align="right">{t('Kalem')}</TableCell>
+                      <TableCell align="right">{t('Kalem|belge')}</TableCell>
                       <TableCell>{t('Zaman')}</TableCell>
                       <TableCell>{t('Hazırlayan')}</TableCell>
                     </TableRow>
@@ -136,7 +136,7 @@ export function PosPriceVersionsPage() {
                           </Box>
                         </TableCell>
                         <TableCell>
-                          <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={VERSION_STATUS_LABEL[v.status]} />
+                          <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={t(VERSION_STATUS_LABEL[v.status])} />
                         </TableCell>
                         <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                           {v.itemCount}

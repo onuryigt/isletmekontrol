@@ -166,7 +166,7 @@ export function AiCreditPurchase() {
               <TableHead>
                 <TableRow>
                   <TableCell>{t('Tarih')}</TableCell>
-                  <TableCell>{t('Paket')}</TableCell>
+                  <TableCell>{t('Paket|kredi')}</TableCell>
                   <TableCell align="right">{t('Kredi')}</TableCell>
                   <TableCell align="right">{t('Tutar')}</TableCell>
                   <TableCell>{t('Durum')}</TableCell>

@@ -5,7 +5,7 @@ import { KitchenPanel, Pick, Row, Section, date, names, useRead, useSave, type B
 import { t, tx } from '../../../../i18n';
 import { translatedOptions } from '../richText';
 
-const statuses: Record<string, string> = { PENDING: tx('Bekliyor'), DISPATCHED: tx('Baskı onayı bekleniyor'), PRINTED: tx('Basıldı'), FAILED: tx('Hata'), CANCELLED: tx('İptal') };
+const statuses: Record<string, string> = { PENDING: tx('Bekliyor'), DISPATCHED: tx('Baskı onayı bekleniyor'), PRINTED: tx('Basıldı'), FAILED: tx('Hata'), CANCELLED: tx('İptal|durum') };
 const filters = { ...statuses, DELIVERY_UNKNOWN: tx('Teslim belirsiz') };
 const actions = { retry: tx('Yeniden dene'), reroute: tx('Aktar'), cancel: tx('İptal et') };
 const success = { retry: tx('İş yeniden kuyruğa alındı. Baskı onayını bekleyin.'), reroute: tx('İş aktarıldı. Baskı onayını bekleyin.'), cancel: tx('Kuyruk işi iptal edildi.') };

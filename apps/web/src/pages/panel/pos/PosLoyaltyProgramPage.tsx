@@ -74,7 +74,7 @@ export function PosLoyaltyProgramPage() {
     <Tabs data-tour="c-sadakat-kasa-bolumler" variant="scrollable" value={view} onChange={(_, v) => setView(v)} aria-label={translate('Sadakat bölümleri')}>
       <Tab value="setup" label={translate('Genel bakış')} /><Tab value="tickets" label={translate('Sadakat adisyonları')} />
       <Tab value="history" label={translate('Hareketler')} /><Tab value="cards" label={translate('Kartlar')} />
-      <Tab value="products" label={translate('Ürünler')} /><Tab value="control" label={translate('Denetim')} />
+      <Tab value="products" label={translate('Ürünler')} /><Tab value="control" label={translate('Denetim|kontrol')} />
     </Tabs>
     <ErrorAlert error={units.scope.error ?? program.error ?? setup.error} />
     {!businessId && !units.scope.isPending && <Alert severity="info">{translate('Yetkili olduğunuz işletme bulunamadı.')}</Alert>}
@@ -171,7 +171,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
               error={!!f.locationBranchId && !mapLink}
               onChange={(e) => patch({ locationBranchId: e.target.value || null })}>
               <MenuItem value="">{translate('Bağlantı yok')}</MenuItem>
-              {(data.branches ?? []).map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.mapUrl ? '' : ' (adres yok)'}</MenuItem>)}
+              {(data.branches ?? []).map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.mapUrl ? '' : translate(' (adres yok)')}</MenuItem>)}
             </TextField>
             <CardLogo brand="Apple" value={f.appleLogo} change={(appleLogo) => patch({ appleLogo })} />
             <CardLogo brand="Samsung" value={f.samsungLogo} change={(samsungLogo) => patch({ samsungLogo })} />
@@ -223,7 +223,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
       {unitLocked && <Alert severity="warning">{translate('{adet} üyenin bakiyesi var. Bakiyeler korunsun diye program birimi (mod) değiştirilemez; önceki moda dönün.', { adet: data.withBalance })}</Alert>}
       <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
         <Button variant="contained" disabled={!data.canEdit || !firstOk || !cardOk || incomplete || invalid || unitLocked || save.isPending} onClick={() => save.mutate(f)}>{data.rules ? translate('Kaydet') : translate('Kurulumu tamamla')}</Button>
-        <Button onClick={() => { patch(initial); go(0); }}>{translate('İptal')}</Button>
+        <Button onClick={() => { patch(initial); go(0); }}>{translate('İptal|eylem')}</Button>
         <Button color="warning" disabled={!data.canEdit || !data.rules} onClick={() => { reset.reset(); askReset(true); }}>{translate('Kurulumu sıfırla')}</Button>
       </Stack>
       <ConfirmDialog open={confirmReset} danger title={translate('Kurulum sıfırlansın mı?')} confirmLabel={translate('Sıfırla')} busy={reset.isPending} error={reset.error}

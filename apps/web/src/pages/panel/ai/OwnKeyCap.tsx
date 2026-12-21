@@ -114,7 +114,7 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
         disabled={invalid || save.isPending}
         onClick={() => save.mutate({ monthlyCapUsd: l, inputPricePerMillionUsd: i, outputPricePerMillionUsd: o, warnPercent: w })}
       >
-        {save.isPending ? 'Kaydediliyor…' : t('Tavanı kaydet')}
+        {save.isPending ? t('Kaydediliyor…') : t('Tavanı kaydet')}
       </Button>
     </Box>
   );
