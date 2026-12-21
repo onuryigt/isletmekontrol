@@ -103,7 +103,7 @@ export class DeliveryAdminController {
   @Post('platform')
   platform(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PlatformDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('prices')
-  prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers, a)); }
   @Post('menu')
   menu(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: MenuDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('test/:platform')

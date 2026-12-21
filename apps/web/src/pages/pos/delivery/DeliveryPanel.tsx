@@ -53,12 +53,17 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
       }} />}
   </>;
 }
+/** menu2: fiyat versiyonu açıkken kanal fiyatı taslağa yazılır; kullanıcıya yayında olmadığı söylenir. */
+export function saveNotice(r: unknown): string {
+  const draft = (r as { draft?: { number?: number } } | null)?.draft;
+  return draft ? `Fiyat henüz yayında değil: fiyat versiyonu #${draft.number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.` : 'Değişiklikler kaydedildi.';
+}
 function Config({ api, section, download, upload }: { api: Client; section: string; download: (card?: string) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {
     setNotice('');
-    try { await api.post(path, body); await refresh(); setNotice('Değişiklikler kaydedildi.'); }
+    try { const r = await api.post(path, body); await refresh(); setNotice(saveNotice(r)); }
     catch (e) { setError(errorText(e)); }
   }
   if (!p) return error ? <p role="alert">{error}</p> : <Loading />;

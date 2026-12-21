@@ -2,6 +2,8 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf } from 'class-validator';
 
+import { CHANNELS } from './delivery/delivery.dto';
+
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -33,6 +35,8 @@ export class PriceVersionItemDto {
   /** Boş: merkez (varsayılan) fiyat. */
   @IsOptional() @ValidateIf(nullable) @IsUUID() branchId?: string | null;
   @IsInt() @Min(0) @Max(100_000_000) price!: number;
+  /** menu2: doluysa kanal fiyatı (ör. paket servis); şube zorunlu. Boş: ürün/şube fiyatı. */
+  @IsOptional() @ValidateIf(nullable) @IsIn(CHANNELS) channel?: string | null;
 }
 
 export class PublishPriceVersionDto {

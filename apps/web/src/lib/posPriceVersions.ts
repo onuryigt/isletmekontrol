@@ -66,6 +66,8 @@ export interface PriceVersionLine {
   /** Şube kaleminde şube şu an merkez fiyatını kullanıyor. */
   inherited: boolean;
   schedule: 'PENDING' | 'APPLIED' | 'CANCELLED' | null;
+  /** menu2: doluysa kanal fiyatı kalemi (şubeye göre; ör. paket servis). Eski yanıtta yok. */
+  channel?: string | null;
 }
 
 export interface PriceVersionDetail {
@@ -80,17 +82,49 @@ export type ImpactWarning =
   | { code: 'BIG_CHANGE'; count: number }
   | { code: 'INHERITED_BRANCHES'; branches: number; lines: number }
   | { code: 'OWN_PRICE_UNCHANGED'; branches: number; lines: number }
-  | { code: 'NO_CHANGE'; count: number };
+  | { code: 'NO_CHANGE'; count: number }
+  | { code: 'CHANNEL_NOT_COMPUTED'; count: number };
 
 export interface PriceVersionImpact {
   days: number;
-  lines: { id: string; currentPrice: number; newPrice: number; unitDelta: number; changePct: number | null; big: boolean; quantity: number; impact: number; affectedBranches: number; ownPriceBranches: number }[];
+  lines: { id: string; currentPrice: number; newPrice: number; unitDelta: number; changePct: number | null; big: boolean; quantity: number; impact: number; affectedBranches: number; ownPriceBranches: number; computed?: boolean }[];
   total: { quantity: number; before: number; after: number; impact: number; changePct: number | null };
   warnings: ImpactWarning[];
 }
 
-/** Kapsam sekmesi: hepsi, merkez (varsayılan) fiyatı ya da tek şube. */
-export type LineScope = 'all' | 'base' | string;
+/** Kapsam sekmesi: hepsi, merkez (varsayılan) fiyatı, kanal fiyatları ya da tek şube. */
+export type LineScope = 'all' | 'base' | 'channel' | string;
+
+/** menu2: fiyat versiyonuna yazılabilen satış kanalları (sunucudaki `CHANNELS`). */
+export const PRICE_CHANNELS = ['DELIVERY', 'TAKEAWAY', 'DINE_IN', 'QR_ORDER', 'GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'] as const;
+export const CHANNEL_LABEL: Record<string, string> = {
+  DELIVERY: 'Paket servis',
+  TAKEAWAY: 'Gel-al',
+  DINE_IN: 'Salon',
+  QR_ORDER: 'QR sipariş',
+  GETIR: 'Getir',
+  YEMEKSEPETI: 'Yemeksepeti',
+  DELIVERY_HERO: 'Delivery Hero',
+  TRENDYOL: 'Trendyol Yemek',
+  MIGROS: 'Migros Yemek',
+  FUUDY: 'Fuudy',
+  MOBILE: 'Mobil uygulama',
+};
+export const channelLabel = (c: string) => CHANNEL_LABEL[c] ?? c;
+
+/** Kalemin kapsam metni: "Merkez fiyatı", "Kadıköy", "Kadıköy · Paket servis". */
+export function lineScopeText(l: Pick<PriceVersionLine, 'branchId' | 'branchName' | 'channel'>): string {
+  if (!l.branchId) return 'Merkez fiyatı';
+  const b = l.branchName ?? 'Kapatılmış şube';
+  return l.channel ? `${b} · ${channelLabel(l.channel)}` : b;
+}
+
+/** Kalem girişi sorunu (istemci): kanal fiyatı şubesiz girilmez. */
+export function lineInputProblem(v: { branchId: string | null; channel: string | null; price: number | null }): string | null {
+  if (v.channel && !v.branchId) return 'Kanal fiyatı şubeye göredir; önce şube seçin.';
+  if (v.price === null || v.price < 0) return 'Yeni fiyatı TL olarak yazın.';
+  return null;
+}
 
 export function versionTitle(v: Pick<PriceVersion, 'number' | 'name'>): string {
   return v.name ? `#${v.number} · ${v.name}` : `Versiyon #${v.number}`;
@@ -114,9 +148,10 @@ export function filterLines(lines: PriceVersionLine[], query: string, scope: Lin
   const q = query.trim().toLocaleLowerCase('tr');
   return lines.filter((l) => {
     if (scope === 'base' && l.branchId) return false;
-    if (scope !== 'all' && scope !== 'base' && l.branchId !== scope) return false;
+    if (scope === 'channel' && !l.channel) return false;
+    if (scope !== 'all' && scope !== 'base' && scope !== 'channel' && l.branchId !== scope) return false;
     if (!q) return true;
-    return [l.name, l.code, l.category, l.branchName].some((s) => !!s && s.toLocaleLowerCase('tr').includes(q));
+    return [l.name, l.code, l.category, l.branchName, l.channel ? channelLabel(l.channel) : null].some((s) => !!s && s.toLocaleLowerCase('tr').includes(q));
   });
 }
 
@@ -131,6 +166,8 @@ export function warningText(w: ImpactWarning): string {
       return `${w.lines} üründe kendi fiyatı olan ${w.branches} şubenin fiyatı değişmez (merkez fiyatını kullanmıyorlar).`;
     case 'NO_CHANGE':
       return `${w.count} kalemin yeni fiyatı şu anki fiyatla aynı; yayında bir şey değiştirmez.`;
+    case 'CHANNEL_NOT_COMPUTED':
+      return `${w.count} kanal fiyatı kaleminin ciro etkisi hesaplanamadı: salon, gel-al ve QR satışlarında kayıt fiyatın hangi kanaldan geldiğini ayırmıyor. Birim fark gösterilir; paket servis ve platform kalemleri hesaba katıldı.`;
   }
 }
 
