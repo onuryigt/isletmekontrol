@@ -84,14 +84,15 @@ describe('Onay ekranı', () => {
     expect(requestApproval).toHaveBeenCalledWith(id, { ...cmd, version: 4, clientOpId: expect.any(String) });
   });
 
-  it('kişi listesinden seçim ve artan tarih sırası', async () => {
+  it('kişi listesinden seçim; bekleyenlerde en uzun bekleyen önce, istenirse en yeni', async () => {
     panel([row, { ...row, id: 'ikinci', summary: 'Eski kayıt', requesterName: 'Satıcı İki', requesterId: 'ikinci', createdAt: '2032-03-14T21:00:00Z' }]);
     await screen.findByText('Eski kayıt');
     const first = () => screen.getAllByRole('article')[0];
-    expect(first()).toHaveTextContent('Ürün iadesi');
-    await userEvent.click(screen.getByLabelText('Tarih sırası'));
-    await userEvent.click(screen.getByRole('option', { name: 'Önce en eski' }));
     expect(first()).toHaveTextContent('Eski kayıt');
+    await userEvent.click(screen.getByLabelText('Tarih sırası'));
+    expect(screen.getByRole('option', { name: 'Önce en uzun bekleyen' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: 'Önce en yeni' }));
+    expect(first()).toHaveTextContent('Ürün iadesi');
     await userEvent.type(screen.getByLabelText('Talep eden'), 'bir');
     await userEvent.click(await screen.findByRole('option', { name: 'Satıcı Bir' }));
     expect(screen.getByText('Ürün iadesi')).toBeVisible();
