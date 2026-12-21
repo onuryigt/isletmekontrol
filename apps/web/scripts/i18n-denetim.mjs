@@ -4,11 +4,11 @@
 //   node scripts/i18n-denetim.mjs --kapsam     yalnız birinci aşama kapsamı; kalan varsa çıkış kodu 1
 //   node scripts/i18n-denetim.mjs --dosya <yol> [<yol>…]   dosyadaki sarılmamış metinler satır satır
 //   node scripts/i18n-denetim.mjs --anahtarlar <çıktı.json>  kaynaktaki bütün t()/tx() anahtarları
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { areaOf, inScope, LANGS, placeholders, readDictionary, scanFile, scanTree } from './i18n-lib.mjs';
+import { areaOf, inScope, LANGS, partsOf, pendingDir, placeholders, readLanguage, scanFile, scanTree } from './i18n-lib.mjs';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(web, 'src');
@@ -61,11 +61,19 @@ const total = all.reduce((s, r) => s + r.unwrapped.length, 0);
 console.log(`\nToplam sarılmamış: ${total}`);
 
 const keys = [...new Set(all.flatMap((r) => r.keys))];
+let conflicts = 0;
 for (const l of LANGS) {
-  const f = join(src, 'i18n', 'locales', `${l}.ts`);
-  if (!existsSync(f)) { console.log(`${l}: dosya yok`); continue; }
-  const d = readDictionary(f);
-  const missing = keys.filter((k) => !d.has(k)).length;
+  const { merged: d, conflicts: c } = readLanguage(src, l);
+  if (!d.size) { console.log(`${l}: sözlük parçası yok`); continue; }
+  const missing = keys.filter((k) => !d.get(k)?.trim()).length;
   const badVars = keys.filter((k) => d.has(k) && placeholders(d.get(k)) !== placeholders(k)).length;
-  console.log(`${l}: ${d.size} çeviri, kaynaktaki ${keys.length} anahtardan ${missing} eksik, ${badVars} yer tutucu uyumsuz`);
+  conflicts += c.length;
+  console.log(`${l}: ${partsOf(src, l).length} parça (${partsOf(src, l).join(', ')}), ${d.size} çeviri; kaynaktaki ${keys.length} anahtardan ${missing} eksik, ${badVars} yer tutucu uyumsuz, ${c.length} parçalar arası çelişki`);
+  for (const x of c.slice(0, 10)) console.log(`   çelişki: "${x.key}" → ${x.parts.join(', ')}`);
 }
+if (existsSync(pendingDir(src))) {
+  for (const f of readdirSync(pendingDir(src)).filter((n) => n.endsWith('.json')).sort()) {
+    console.log(`çevrilecek/${f}: ${JSON.parse(readFileSync(join(pendingDir(src), f), 'utf8')).length} anahtar`);
+  }
+}
+process.exitCode = conflicts ? 1 : 0;

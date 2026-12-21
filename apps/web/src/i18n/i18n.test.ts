@@ -3,11 +3,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { DATA_FILES, inScope, LANGS, placeholders, readDictionary, scanTree } from '../../scripts/i18n-lib.mjs';
+import { DATA_FILES, inScope, LANGS, partsOf, placeholders, readLanguage, scanTree } from '../../scripts/i18n-lib.mjs';
 import { NAV_DESCRIPTIONS } from '../lib/navDescriptions';
 import { MODULE_LABEL } from '../lib/modules';
 import { NAV_GROUPS, navFor } from '../pages/panel/PanelLayout';
 import { ownerAccess } from '../test/fakeApi';
+import { fmtDate, fmtMoney, fmtPct } from '../lib/format';
 import { flipDeclaration } from './rtl';
 import { __setDictionaryForTest, currentLanguage, guessLanguage, LANGUAGE_STORAGE_KEY, setLanguage, t } from './index';
 
@@ -40,10 +41,22 @@ describe('panel dili: sözlükler', () => {
   if (process.env.I18N_DUMP) writeFileSync(process.env.I18N_DUMP, JSON.stringify(allKeys, null, 1));
 
   it.each(LANGS)('%s: kaynaktaki her anahtarın çevirisi var, yer tutucular aynı', (lang) => {
-    const dict = readDictionary(join(src, 'i18n', 'locales', `${lang}.ts`));
+    const dict = readLanguage(src, lang).merged;
     const missing = allKeys.filter((k) => !dict.get(k)?.trim());
     const badVars = allKeys.filter((k) => dict.has(k) && placeholders(dict.get(k)!) !== placeholders(k));
     expect({ lang, missing: missing.length, örnek: missing.slice(0, 15), badVars }).toEqual({ lang, missing: 0, örnek: [], badVars: [] });
+  });
+
+  it.each(LANGS)('%s: aynı anahtar iki sözlük parçasında farklı çevrilmemiş', (lang) => {
+    const { conflicts, parts } = readLanguage(src, lang);
+    const detail = conflicts.map((c) => `${c.key}: ${c.parts.map((p) => `${p}=${parts.get(p)!.get(c.key)}`).join(' | ')}`);
+    expect(detail).toEqual([]);
+  });
+
+  it('her dilde aynı sözlük parçaları var; kabuk parçası duruyor', () => {
+    const en = partsOf(src, 'en');
+    expect(en).toContain('kabuk');
+    for (const l of LANGS) expect({ l, parts: partsOf(src, l) }).toEqual({ l, parts: en });
   });
 
   it('birinci aşama kapsamında (kabuk, menü, ortak bileşenler, giriş/kayıt) sarılmamış metin yok', () => {
@@ -90,6 +103,14 @@ describe('panel dili: çalışma', () => {
     expect(guessLanguage()).toBe('fr');
     localStorage.clear();
     expect(['tr', 'en', 'de', 'fr', 'es', 'ru', 'ar']).toContain(guessLanguage());
+  });
+
+  it('tarih ve sayı biçimi seçilen dile göre; para birimi TL kalır', async () => {
+    expect([fmtMoney(123450), fmtPct(23.3), fmtDate('2026-12-21')]).toEqual(['₺1.234,50', '%23,3', '21 Ara 2026']);
+    await setLanguage('en');
+    expect([fmtMoney(123450), fmtPct(23.3), fmtDate('2026-12-21')]).toEqual(['₺1,234.50', '23.3%', '21 Dec 2026']);
+    await setLanguage('de');
+    expect(fmtMoney(123450)).toMatch(/^1\.234,50\s₺$/u);
   });
 
   it('sağdan sola: sol/sağ kenar ve hizalama çevrilir', () => {
