@@ -353,6 +353,7 @@ export const AUDIT_ACTIONS = {
   'ai.connection_revoked': 'Dış asistan bağlantısı iptal edildi',
   'ai.connection_archived': 'Dış asistan bağlantısı arşivlendi ya da geri alındı',
   'ai.conversation_deleted': 'Asistan konuşması silindi',
+  'ai.conversation_updated': 'Asistan konuşması düzenlendi',
   'ai.own_key_saved': 'Kendi yapay zekâ anahtarı kaydedildi',
   'ai.own_key_tested': 'Kendi yapay zekâ anahtarı sınandı',
   'ai.own_key_activated': 'Kendi yapay zekâ anahtarı kullanıma alındı',

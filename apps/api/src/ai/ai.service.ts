@@ -25,7 +25,8 @@ import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, chargeCredits, ensureMonthlyGrant, FEATURE_LABEL, KIND_LABEL, memberUsage, walletLock } from './ai-ledger';
-import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
 import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
 import { completionCredits } from './credits';
 import { OwnKeysService } from './own-key/own-keys.service';
@@ -371,17 +372,35 @@ export class AiService {
     return this.db.run(access, async (tx) => {
       await this.purgeOld(tx, now);
       const term = q.q?.trim();
+      const archived = q.archived === '1';
+      const base: Prisma.AiConversationWhereInput = {
+        membershipId: access.membershipId,
+        ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { id: { in: await this.conversationsMatching(tx, access.membershipId, term) } }] } : {}),
+      };
       const rows = await tx.aiConversation.findMany({
-        where: {
-          membershipId: access.membershipId,
-          ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { id: { in: await this.conversationsMatching(tx, access.membershipId, term) } }] } : {}),
-        },
+        where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}) },
         orderBy: { lastMessageAt: q.sort === 'oldest' ? 'asc' : 'desc' },
         take: 200,
       });
+      // Sekme sayıları aramaya uyar, konu süzgecinden bağımsızdır.
+      const groups = await tx.aiConversation.groupBy({ by: ['topic'], where: { ...base, archivedAt: null }, _count: { _all: true } });
+      const archivedCount = await tx.aiConversation.count({ where: { ...base, archivedAt: { not: null } } });
+      const counts = new Map(groups.map((g) => [g.topic, g._count._all]));
       return {
         retentionDays: CONVERSATION_RETENTION_DAYS,
-        items: rows.map((c) => ({ id: c.id, title: c.title, model: c.model, messageCount: c.messageCount, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, createdAt: c.createdAt })),
+        topics: TOPICS.map((t) => ({ key: t, label: TOPIC_LABEL[t], count: counts.get(t) ?? 0 })),
+        archivedCount,
+        items: rows.map((c) => ({
+          id: c.id,
+          title: c.title,
+          model: c.model,
+          topic: c.topic,
+          archivedAt: c.archivedAt,
+          messageCount: c.messageCount,
+          creditsUsed: c.creditsUsed,
+          lastMessageAt: c.lastMessageAt,
+          createdAt: c.createdAt,
+        })),
       };
     });
   }
@@ -409,7 +428,30 @@ export class AiService {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
       const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
-      return { id: c.id, title: c.title, model: c.model, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: messages.map(messageView) };
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: messages.map(messageView) };
+    });
+  }
+
+  /** s-ai: yeniden adlandırma, konu değiştirme, arşivleme ve arşivden çıkarma (yalnız kendi konuşması). */
+  async updateConversation(access: Access, id: string, dto: UpdateConversationDto) {
+    return this.db.run(access, async (tx) => {
+      const c = await this.ownConversation(tx, access, id);
+      const data: Prisma.AiConversationUpdateInput = {};
+      if (dto.title !== undefined && dto.title !== c.title) data.title = dto.title;
+      if (dto.topic !== undefined && dto.topic !== c.topic) data.topic = dto.topic;
+      if (dto.archived !== undefined && dto.archived !== !!c.archivedAt) data.archivedAt = dto.archived ? this.now() : null;
+      if (Object.keys(data).length) {
+        await tx.aiConversation.update({ where: { id }, data });
+        // Başlık kişinin sorusundan türer: denetim kaydına yazılmaz.
+        await audit(tx, access, {
+          action: 'ai.conversation_updated',
+          entityType: 'AI_CONVERSATION',
+          entityId: id,
+          meta: { renamed: 'title' in data, topic: (data.topic as string | undefined) ?? null, archived: 'archivedAt' in data ? !!data.archivedAt : null },
+        });
+      }
+      const r = await tx.aiConversation.findUniqueOrThrow({ where: { id } });
+      return { id: r.id, title: r.title, topic: r.topic, archivedAt: r.archivedAt };
     });
   }
 
@@ -522,7 +564,9 @@ export class AiService {
       await this.purgeOld(tx, now);
       const conv = dto.conversationId
         ? await tx.aiConversation.findUniqueOrThrow({ where: { id: dto.conversationId } })
-        : await tx.aiConversation.create({ data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), lastMessageAt: now } });
+        : await tx.aiConversation.create({
+            data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), topic: topicOf(dto.text, toolKey), lastMessageAt: now },
+          });
       let spent = 0;
       if (reply.credits > 0) {
         const bal = await this.credit(tx, access.accountId, settings, now);
@@ -556,11 +600,53 @@ export class AiService {
       });
       await tx.aiConversation.update({
         where: { id: conv.id },
-        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, ...(reply.model ? { model: reply.model } : {}) },
+        // Arşivdeki konuşmaya yeni soru gelirse arşivden çıkar.
+        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, archivedAt: null, ...(reply.model ? { model: reply.model } : {}) },
       });
       if (spent > 0) await warnIfLow(tx, access.accountId, now, this.notifications);
       const balance = await balanceOf(tx, now, settings.warnPercent);
-      return { conversation: { id: conv.id, title: conv.title }, messages: [messageView(userMsg), messageView(answer)], credits: spent, balance };
+      return { conversation: { id: conv.id, title: conv.title, topic: conv.topic }, messages: [messageView(userMsg), messageView(answer)], credits: spent, balance };
+    });
+  }
+
+  /** s-ai: konuşmanın sahibi mi (yoksa 404). */
+  async assertOwnConversation(access: Access, id: string) {
+    await this.db.run(access, (tx) => this.ownConversation(tx, access, id));
+  }
+
+  /**
+   * s-ai: sağlayıcıya gitmeden oluşan bir soru-yanıt çiftini (ör. faturadan
+   * taslak) konuşmaya yazar. Kredi burada düşmez; okuma kredisi okuyucuda
+   * (ya da kendi anahtarda sağlayıcıda) harcanır.
+   */
+  async appendExchange(
+    access: Access,
+    e: { conversationId?: string | null; userText: string; attachmentName: string | null; answer: string; sources: { label: string; path: string }[]; intent: string; topic: string },
+  ) {
+    return this.db.run(access, async (tx) => {
+      const now = this.now();
+      const conv = e.conversationId
+        ? await this.ownConversation(tx, access, e.conversationId)
+        : await tx.aiConversation.create({ data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(e.userText), topic: e.topic, lastMessageAt: now } });
+      const userMsg = await tx.aiMessage.create({
+        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: e.userText, attachmentName: e.attachmentName, createdAt: now },
+      });
+      const answer = await tx.aiMessage.create({
+        data: {
+          accountId: access.accountId,
+          conversationId: conv.id,
+          role: 'ASSISTANT',
+          content: e.answer,
+          sources: e.sources as unknown as Prisma.InputJsonValue,
+          data: Prisma.JsonNull,
+          intent: e.intent,
+          model: null,
+          credits: 0,
+          createdAt: new Date(now.getTime() + 1),
+        },
+      });
+      await tx.aiConversation.update({ where: { id: conv.id }, data: { messageCount: { increment: 2 }, lastMessageAt: now, archivedAt: null } });
+      return { conversation: { id: conv.id, title: conv.title, topic: conv.topic }, messages: [messageView(userMsg), messageView(answer)] };
     });
   }
 
