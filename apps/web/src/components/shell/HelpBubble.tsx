@@ -5,6 +5,11 @@
  * her yerde arama. Kişi balonu gizleyebilir; seçim hesap üyeliğine göre
  * tarayıcıda hatırlanır ve üst çubuktaki yardım menüsünden geri açılır.
  *
+ * Telefonda balon küçük bir simgeye iner (sayfa düğmelerini örtmesin diye
+ * sayfanın altından biraz yukarıda durur) ve açılınca alttan kısaltılmış
+ * bir sayfa açılır: bu sayfanın turu, destek talebi, öneri gönder, arama ve
+ * gizle.
+ *
  * İlk girişte "bu sayfayı göstereyim mi?" önerisi `TourHost`taki öneri
  * kartıdır (erteleme ve "bir daha gösterme" sunucuda saklanır); balon o
  * kartın altında durur, ikisi çakışmaz.
@@ -17,7 +22,8 @@ import SearchIcon from '@mui/icons-material/Search';
 import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
 import TourIcon from '@mui/icons-material/TourOutlined';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOffOutlined';
-import { Box, Divider, Fab, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Popover, Tooltip, Typography } from '@mui/material';
+import LightbulbIcon from '@mui/icons-material/LightbulbOutlined';
+import { Box, Divider, Drawer, Fab, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Popover, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -70,6 +76,8 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
   const tour = tourForPath(access, pathname + search);
   const shellTour = TOURS.find((t) => t.key === 'kabuk' && canSeeTour(access, t));
   const progress = useGuideProgress(!!access && !!anchor);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('sm'));
   if (hidden) return null;
 
   const row = tour && progress.data?.items.find((i) => i.guideKey === tour.key);
@@ -83,6 +91,82 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
     startTour(key);
   };
   const titleId = `yardim-balonu-${scope.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const feedbackLink = `/panel/oneriler?yeni=1&sayfa=${encodeURIComponent(pathname)}`;
+
+  if (phone) {
+    return (
+      <>
+        <Fab
+          size="small"
+          color="default"
+          aria-label="Bu sayfada yardım"
+          aria-haspopup="dialog"
+          aria-expanded={!!anchor}
+          onClick={(e) => setAnchor(e.currentTarget)}
+          data-testid="help-bubble-phone"
+          sx={{ position: 'fixed', right: 12, bottom: 72, zIndex: 1100, bgcolor: 'background.paper', color: 'info.main', border: '1px solid', borderColor: 'divider', boxShadow: 2, opacity: 0.92 }}
+        >
+          <HelpIcon fontSize="small" />
+        </Fab>
+        <Drawer anchor="bottom" open={!!anchor} onClose={close} slotProps={{ paper: { role: 'dialog', 'aria-labelledby': titleId, sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12 } } as object }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1.5, pb: 0.5 }}>
+            <Typography id={titleId} fontWeight={700} sx={{ flex: 1, minWidth: 0 }} noWrap>
+              {page?.label ?? 'Yardım'}
+            </Typography>
+            <IconButton size="small" onClick={close} aria-label="Yardımı kapat">
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Box>
+          <List dense disablePadding sx={{ pb: 1 }}>
+            {tour && (
+              <ListItemButton onClick={() => run(tour.key)}>
+                <ListItemIcon>
+                  <PlayArrowIcon color="info" />
+                </ListItemIcon>
+                <ListItemText primary="Bu sayfayı göster" secondary={`~${tourMinutes(tour)} dk`} />
+              </ListItemButton>
+            )}
+            {can(access, 'SUPPORT_CREATE') && (
+              <ListItemButton onClick={() => go(supportLink(pathname))}>
+                <ListItemIcon>
+                  <SupportAgentIcon />
+                </ListItemIcon>
+                <ListItemText primary="Destek talebi" />
+              </ListItemButton>
+            )}
+            <ListItemButton onClick={() => go(feedbackLink)}>
+              <ListItemIcon>
+                <LightbulbIcon />
+              </ListItemIcon>
+              <ListItemText primary="Öneri gönder" />
+            </ListItemButton>
+            <ListItemButton
+              onClick={() => {
+                close();
+                openPalette();
+              }}
+            >
+              <ListItemIcon>
+                <SearchIcon />
+              </ListItemIcon>
+              <ListItemText primary="Her yerde ara" />
+            </ListItemButton>
+            <ListItemButton
+              onClick={() => {
+                close();
+                onHide();
+              }}
+            >
+              <ListItemIcon>
+                <VisibilityOffIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary="Balonu gizle" />
+            </ListItemButton>
+          </List>
+        </Drawer>
+      </>
+    );
+  }
 
   return (
     <>
@@ -100,8 +184,6 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
             right: 24,
             bottom: 24,
             zIndex: 1100,
-            // Telefonda sayfa düğmelerini örtmesin; aynı bağlantılar üst çubuktaki yardım menüsünde.
-            display: { xs: 'none', sm: 'inline-flex' },
             bgcolor: 'background.paper',
             color: 'info.main',
             border: '1px solid',
@@ -188,6 +270,12 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
               <ListItemText primary="Bu sayfa için destek talebi" secondary="Açık olan sayfa talebe eklenir" />
             </ListItemButton>
           )}
+          <ListItemButton onClick={() => go(feedbackLink)}>
+            <ListItemIcon>
+              <LightbulbIcon />
+            </ListItemIcon>
+            <ListItemText primary="Öneri ya da geri bildirim" secondary="Ürün ekibine yazın; yanıtı burada izlersiniz" />
+          </ListItemButton>
           <ListItemButton
             onClick={() => {
               close();

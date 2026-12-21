@@ -8,6 +8,8 @@ import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
 import GradingIcon from '@mui/icons-material/GradingOutlined';
 import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
+import ForumIcon from '@mui/icons-material/ForumOutlined';
+import LightbulbIcon from '@mui/icons-material/LightbulbOutlined';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import NotificationsIcon from '@mui/icons-material/NotificationsNoneOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
@@ -337,6 +339,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'], section: 'İletişim' },
       { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE', section: 'İletişim' },
+      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'], models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
       { to: '/panel/hatirlatmalar', label: 'Otomatik hatırlatmalar', icon: <NotificationsActiveIcon />, permission: 'BUSINESS_UPDATE', section: 'İletişim' },
     ],
   },
@@ -495,6 +498,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/yenilikler', label: 'Yenilikler', icon: <NewReleasesIcon />, badge: 'releaseNotes', keywords: 'sürüm notu değişiklik yeni özellik' },
       { to: '/panel/yardim', label: 'Yardım', icon: <HelpOutlineIcon />, keywords: 'destek soru sss' },
       { to: '/panel/destek', label: 'Destek talepleri', icon: <SupportAgentIcon />, permission: 'SUPPORT_CREATE' },
+      { to: '/panel/oneriler', label: 'Öneri ve geri bildirim', icon: <LightbulbIcon />, keywords: 'öneri fikir geri bildirim hata istek' },
       { to: '/panel/indirme', label: 'İndirme merkezi', icon: <DownloadForOfflineIcon />, keywords: 'uygulama indir kurulum windows android apk kasa telefon personel' },
     ],
   },
