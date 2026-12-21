@@ -63,6 +63,7 @@ import MenuBookIcon from '@mui/icons-material/MenuBook';
 import SaleDeductionIcon from '@mui/icons-material/ShoppingCartCheckout';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
+import FactoryIcon from '@mui/icons-material/Factory';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
@@ -127,6 +128,7 @@ import { EBELGE_PATHS, EBELGE_READERS, LINE_MATCH_READERS } from '../../lib/ebel
 import { LOYALTY_PATHS } from '../../lib/loyalty';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
+import { PRODUCTION_PATH, PRODUCTION_READERS } from '../../lib/production';
 import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, STOCK2_PATHS, TRANSFER_READERS } from '../../lib/stock2';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { useApprovalSummary } from '../../lib/phase41';
@@ -344,6 +346,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: STOCK2_PATHS.consumption, label: 'Tüketim', icon: <TrendingDownIcon />, permission: 'STOCK_VIEW', section: 'Hareket ve tüketim' },
       { to: STOCK_PATHS.lots, label: 'Partiler ve geri çağırma', icon: <EventBusyIcon />, permission: 'STOCK_VIEW', section: 'Hareket ve tüketim' },
       { to: STOCK_PATHS.settings, label: 'Stok tanımları', icon: <WarehouseIcon />, anyOf: STOCK_ALL, section: 'Tanımlar' },
+      { to: PRODUCTION_PATH, label: 'Üretim', icon: <FactoryIcon />, anyOf: PRODUCTION_READERS, section: 'Günlük işler' },
     ],
   },
   {

@@ -1,0 +1,163 @@
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+
+import { MAX_QUANTITY } from '../stock/stock';
+import { RecipeLineDto } from '../stock/stock2.dto';
+import { MAX_PLAN_ITEMS, MAX_VERSION_LINES, WORK_ORDER_STATUSES } from './production';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+const nullable = (_: unknown, v: unknown) => v !== null;
+const QTY = { maxDecimalPlaces: 4 } as const;
+const QTY_MSG = { message: 'Miktar en çok 4 ondalık haneli bir sayı olmalı.' };
+const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
+
+export class BusinessQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+}
+
+// --- Kategoriler ---
+
+export class CategoryDto {
+  @IsUUID() businessId!: string;
+  @IsString() @Length(1, 60, { message: 'Kategori adı 1–60 karakter olmalı.' }) name!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(9999) sortOrder?: number;
+}
+
+export class UpdateCategoryDto {
+  @IsOptional() @IsString() @Length(1, 60, { message: 'Kategori adı 1–60 karakter olmalı.' }) name?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(9999) sortOrder?: number;
+}
+
+export class ArchiveDto {
+  @IsBoolean() archived!: boolean;
+}
+
+// --- Reçete ayarı ve sürümleri ---
+
+export class RecipeSettingsDto {
+  @IsOptional() @ValidateIf(nullable) @IsUUID() categoryId?: string | null;
+  /** Bir seferlik üretimin (verim kadar) hazırlık süresi, dakika. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(10080) batchMinutes?: number | null;
+}
+
+export class ProposeVersionDto {
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) yieldQuantity!: number;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(10080) batchMinutes?: number | null;
+  @IsArray() @ArrayMinSize(1, { message: 'Reçeteye en az bir malzeme ekleyin.' }) @ArrayMaxSize(MAX_VERSION_LINES) @ValidateNested({ each: true }) @Type(() => RecipeLineDto) lines!: RecipeLineDto[];
+  @IsString() @Length(3, 500, { message: 'Değişikliğin nedenini yazın (en az 3 karakter).' }) note!: string;
+}
+
+export class DecideVersionDto {
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class RejectVersionDto {
+  @IsString() @Length(3, 500, { message: 'Ret gerekçesini yazın (en az 3 karakter).' }) note!: string;
+}
+
+// --- Hatlar ---
+
+export class LineDto {
+  @IsUUID() branchId!: string;
+  @IsUUID() warehouseId!: string;
+  @IsString() @Length(1, 60, { message: 'Hat adı 1–60 karakter olmalı.' }) name!: string;
+  @IsInt() @Min(1) @Max(1440, { message: 'Günlük çalışma süresi en çok 1440 dakika olabilir.' }) dailyMinutes!: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class UpdateLineDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+  @IsOptional() @IsString() @Length(1, 60, { message: 'Hat adı 1–60 karakter olmalı.' }) name?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(1440, { message: 'Günlük çalışma süresi en çok 1440 dakika olabilir.' }) dailyMinutes?: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class LineQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+}
+
+// --- İş emirleri ---
+
+export class CreateWorkOrderDto {
+  @IsUUID() recipeId!: string;
+  /** Malzemenin düşeceği depo (iş emrinin şubesi bu deponun şubesidir). */
+  @IsUUID() sourceWarehouseId!: string;
+  /** Ürünün gireceği depo (boşsa malzeme deposu). Aynı şubede olmalı. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() outputWarehouseId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() lineId?: string | null;
+  @Matches(DAY_RE, DAY_MSG) plannedDate!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 60, { message: 'Parti numarası 1–60 karakter olmalı.' }) lotNo?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) expiryDate?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class WorkOrderQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsIn([...Object.keys(WORK_ORDER_STATUSES), 'OPEN', 'ALL']) status?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsUUID() planId?: string;
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class PreviewQueryDto {
+  @IsOptional() @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value))) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity?: number;
+}
+
+export class WorkOrderNoteDto {
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class RecordDto {
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+  /** İş günü (boşsa bugün). */
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) day?: string;
+  /** Malzeme yetmese de kaydet (eksiye düşer); stok düzeltme izni ister. */
+  @IsOptional() @IsBoolean() force?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class CompleteDto {
+  /** Tamamlarken son üretim miktarı (boşsa yalnız kapatılır). */
+  @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity?: number | null;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) day?: string;
+  @IsOptional() @IsBoolean() force?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class ReasonDto {
+  @IsString() @Length(3, 500, { message: 'Gerekçeyi yazın (en az 3 karakter).' }) reason!: string;
+}
+
+// --- Plan ---
+
+export class PlanDto {
+  @IsUUID() warehouseId!: string;
+  @IsString() @Length(1, 80, { message: 'Plan adı 1–80 karakter olmalı.' }) name!: string;
+  @Matches(DAY_RE, DAY_MSG) startDate!: string;
+  @Matches(DAY_RE, DAY_MSG) endDate!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class PlanItemDto {
+  @IsUUID() recipeId!: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() lineId?: string | null;
+  @Matches(DAY_RE, DAY_MSG) plannedDate!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+}
+
+export class PlanItemsDto {
+  @IsArray() @ArrayMaxSize(MAX_PLAN_ITEMS) @ValidateNested({ each: true }) @Type(() => PlanItemDto) items!: PlanItemDto[];
+}
+
+export class PlanQueryDto {
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}

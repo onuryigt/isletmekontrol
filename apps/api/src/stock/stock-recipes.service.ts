@@ -443,6 +443,10 @@ export class StockRecipesService {
       if (!r) throw new NotFoundException('Reçete bulunamadı.');
       await this.manage(tx, access, r.businessId);
       if (r.archivedAt) throw new BadRequestException('Arşivdeki reçete değiştirilemez; önce geri alın.');
+      // Üretim (ikinci tur): sürümle yönetilen reçete yalnız onaylı sürümle değişir (dört göz).
+      if (await tx.stockRecipeVersion.count({ where: { recipeId: id } })) {
+        throw new ConflictException({ statusCode: 409, code: 'RECIPE_VERSIONED', message: 'Bu reçete sürümle yönetiliyor; değişikliği Üretim ekranından sürüm önerisi olarak gönderin.' });
+      }
       return this.save(tx, access, id, dto, await actorName(tx, access), false);
     });
   }

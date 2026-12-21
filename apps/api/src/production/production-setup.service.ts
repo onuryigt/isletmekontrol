@@ -1,0 +1,504 @@
+/**
+ * Üretim (ikinci tur): tanımlar.
+ *
+ *  - Reçete kategorileri (işletme başına).
+ *  - Üretim reçeteleri: yarı mamul reçeteleri; kategori ve bir seferlik hazırlık süresi.
+ *  - Reçete sürümleri: değişiklik önerilir, başka bir yetkili onaylar (dört göz).
+ *    Onaylanan sürüm reçeteye yazılır; önceki geçerli sürüm "eski sürüm" olur.
+ *    Sürümle yönetilen reçete, reçete ekranından doğrudan değiştirilemez
+ *    (bkz. stock-recipes.service.ts `update`).
+ *  - Üretim hatları (şube başına): üretim deposu ve günlük çalışma dakikası.
+ *
+ * Okuma: stok görme ya da üretim izni. Yazma: üretim yönetimi (ya da stok
+ * yönetimi) izni; sürüm onayı üretim onay izni.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import type { PermissionKey } from '../access/permissions';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { convertQuantity, Dec, dec, UnitMismatchError } from '../stock/stock';
+import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, requireAny, unitMap, unitsFor, visibleBranches, warehousesOf } from '../stock/stock-common';
+import { StockCostsService } from '../stock/stock-costs.service';
+import { createsCycle, loadRecipeData, RECIPE_INCLUDE } from '../stock/stock-recipe-data';
+import { RecipeLineDto } from '../stock/stock2.dto';
+import { MAX_VERSION_LINES, VERSION_STATUSES, VersionStatus } from './production';
+import { ArchiveDto, BusinessQueryDto, CategoryDto, DecideVersionDto, LineDto, LineQueryDto, ProposeVersionDto, RecipeSettingsDto, RejectVersionDto, UpdateCategoryDto, UpdateLineDto } from './production.dto';
+
+export const PRODUCTION_READERS = ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
+export const PRODUCTION_WRITERS = ['PRODUCTION_MANAGE', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
+
+const clean = (v: string | null | undefined) => (v ? v.trim().replace(/\s+/g, ' ') : '') || null;
+
+export interface VersionLine {
+  productId: string;
+  quantity: string;
+  unitId: string;
+  baseQuantity: string;
+}
+
+/** İşletme tanımı yazma: üretim ya da stok yönetimi izni işletmenin tamamını kapsamalı. */
+export function canWriteBusiness(access: Access, businessId: string) {
+  return PRODUCTION_WRITERS.some((p) => access.coversBusiness(p, businessId));
+}
+
+@Injectable()
+export class ProductionSetupService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly costs: StockCostsService,
+  ) {}
+
+  private async writeBusiness(tx: Tx, access: Access, businessId: string) {
+    requireAny(access, [...PRODUCTION_WRITERS]);
+    if (!canWriteBusiness(access, businessId)) {
+      await assertSeesBusiness(tx, access, businessId, PRODUCTION_READERS);
+      throw new ForbiddenException('Bu işlem işletmenin tamamını kapsayan üretim yetkisi ister.');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Kategoriler
+  // -------------------------------------------------------------------------
+
+  categories(access: Access, q: BusinessQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, [...PRODUCTION_READERS]);
+      await assertSeesBusiness(tx, access, q.businessId, PRODUCTION_READERS);
+      return { items: await this.categoryRows(tx, q.businessId, !!q.archived), canManage: canWriteBusiness(access, q.businessId) };
+    });
+  }
+
+  private async categoryRows(tx: Tx, businessId: string, archived: boolean) {
+    const rows = await tx.stockRecipeCategory.findMany({ where: { businessId, archivedAt: archived ? { not: null } : null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
+    const counts = rows.length
+      ? await tx.stockRecipe.groupBy({ by: ['categoryId'], where: { categoryId: { in: rows.map((r) => r.id) }, archivedAt: null }, _count: { _all: true } })
+      : [];
+    const countOf = new Map(counts.map((c) => [c.categoryId, c._count._all]));
+    return rows.map((r) => ({ id: r.id, name: r.name, sortOrder: r.sortOrder, archived: !!r.archivedAt, recipeCount: countOf.get(r.id) ?? 0 }));
+  }
+
+  createCategory(access: Access, dto: CategoryDto) {
+    return this.db.run(access, async (tx) => {
+      await this.writeBusiness(tx, access, dto.businessId);
+      const name = clean(dto.name)!;
+      const dup = await tx.stockRecipeCategory.findFirst({ where: { businessId: dto.businessId, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+      if (dup) throw new ConflictException('Bu adla bir kategori zaten var.');
+      const row = await tx.stockRecipeCategory.create({ data: { accountId: access.accountId, businessId: dto.businessId, name, sortOrder: dto.sortOrder ?? 0 } });
+      await audit(tx, access, { action: 'production.category_saved', entityType: 'STOCK_RECIPE_CATEGORY', entityId: row.id, meta: { name, created: true } });
+      return { id: row.id, name: row.name, sortOrder: row.sortOrder, archived: false, recipeCount: 0 };
+    });
+  }
+
+  updateCategory(access: Access, id: string, dto: UpdateCategoryDto) {
+    return this.db.run(access, async (tx) => {
+      const row = await tx.stockRecipeCategory.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException('Kategori bulunamadı.');
+      await this.writeBusiness(tx, access, row.businessId);
+      const name = dto.name !== undefined ? clean(dto.name)! : row.name;
+      if (name !== row.name) {
+        const dup = await tx.stockRecipeCategory.findFirst({ where: { businessId: row.businessId, id: { not: id }, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+        if (dup) throw new ConflictException('Bu adla bir kategori zaten var.');
+      }
+      const saved = await tx.stockRecipeCategory.update({ where: { id }, data: { name, ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}) } });
+      await audit(tx, access, { action: 'production.category_saved', entityType: 'STOCK_RECIPE_CATEGORY', entityId: id, meta: { name, before: row.name } });
+      return { id: saved.id, name: saved.name, sortOrder: saved.sortOrder, archived: !!saved.archivedAt };
+    });
+  }
+
+  archiveCategory(access: Access, id: string, dto: ArchiveDto) {
+    return this.db.run(access, async (tx) => {
+      const row = await tx.stockRecipeCategory.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException('Kategori bulunamadı.');
+      await this.writeBusiness(tx, access, row.businessId);
+      if (!!row.archivedAt !== dto.archived) {
+        await tx.stockRecipeCategory.update({ where: { id }, data: { archivedAt: dto.archived ? new Date() : null } });
+        await audit(tx, access, { action: 'production.category_archived', entityType: 'STOCK_RECIPE_CATEGORY', entityId: id, meta: { name: row.name, archived: dto.archived } });
+      }
+      return { id, archived: dto.archived };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Üretim reçeteleri (yarı mamul)
+  // -------------------------------------------------------------------------
+
+  recipes(access: Access, q: BusinessQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, [...PRODUCTION_READERS]);
+      await assertSeesBusiness(tx, access, q.businessId, PRODUCTION_READERS);
+      const data = await loadRecipeData(tx, q.businessId);
+      const rows = await tx.stockRecipe.findMany({ where: { businessId: q.businessId, kind: 'SEMI', archivedAt: q.archived ? { not: null } : null }, include: RECIPE_INCLUDE, orderBy: { name: 'asc' } });
+      const units = await unitMap(tx);
+      const categories = await tx.stockRecipeCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true, archivedAt: true } });
+      const catOf = new Map(categories.map((c) => [c.id, c]));
+      const versions = rows.length
+        ? await tx.stockRecipeVersion.findMany({ where: { recipeId: { in: rows.map((r) => r.id) }, status: { in: ['APPROVED', 'PENDING'] } }, select: { recipeId: true, status: true, versionNo: true, submittedById: true } })
+        : [];
+      const seesCost = access.coversBusiness('STOCK_VIEW', q.businessId) || (await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: q.businessId })).length > 0;
+      return {
+        canManage: canWriteBusiness(access, q.businessId),
+        canApprove: access.coversBusiness('PRODUCTION_APPROVE', q.businessId),
+        items: rows.map((r) => {
+          const product = r.stockProductId ? data.products.get(r.stockProductId) : undefined;
+          const current = versions.find((v) => v.recipeId === r.id && v.status === 'APPROVED');
+          const pending = versions.find((v) => v.recipeId === r.id && v.status === 'PENDING');
+          const cost = seesCost && r.lines.length ? this.costs.costOf(r, data) : null;
+          return {
+            id: r.id,
+            name: r.name,
+            productId: r.stockProductId,
+            productName: product?.name ?? r.name,
+            unit: product ? (units.get(product.unitId)?.abbreviation ?? '') : '',
+            yieldQuantity: Number(r.yieldQuantity),
+            batchMinutes: r.batchMinutes,
+            category: r.categoryId ? { id: r.categoryId, name: catOf.get(r.categoryId)?.name ?? '' } : null,
+            lineCount: r.lines.length,
+            unitCost: cost?.perUnit ?? null,
+            costIncomplete: cost?.incomplete ?? false,
+            versioned: !!current || !!pending,
+            versionNo: current?.versionNo ?? null,
+            pendingVersionNo: pending?.versionNo ?? null,
+            pendingByMe: !!pending?.submittedById && pending.submittedById === access.userId,
+            archived: !!r.archivedAt,
+          };
+        }),
+      };
+    });
+  }
+
+  private async semiRecipe(tx: Tx, id: string) {
+    const r = await tx.stockRecipe.findUnique({ where: { id }, include: RECIPE_INCLUDE });
+    if (!r || r.kind !== 'SEMI' || !r.stockProductId) throw new NotFoundException('Üretim reçetesi bulunamadı.');
+    return r;
+  }
+
+  recipeSettings(access: Access, id: string, dto: RecipeSettingsDto) {
+    return this.db.run(access, async (tx) => {
+      const r = await this.semiRecipe(tx, id);
+      await this.writeBusiness(tx, access, r.businessId);
+      if (dto.categoryId) {
+        const c = await tx.stockRecipeCategory.findUnique({ where: { id: dto.categoryId }, select: { businessId: true, archivedAt: true } });
+        if (!c || c.businessId !== r.businessId) throw new BadRequestException('Kategori bulunamadı.');
+        if (c.archivedAt && r.categoryId !== dto.categoryId) throw new BadRequestException('Arşivdeki kategoriye reçete eklenemez.');
+      }
+      const data: Prisma.StockRecipeUpdateInput = {
+        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
+        ...(dto.batchMinutes !== undefined ? { batchMinutes: dto.batchMinutes } : {}),
+      };
+      await tx.stockRecipe.update({ where: { id }, data });
+      await audit(tx, access, { action: 'production.recipe_settings_saved', entityType: 'STOCK_RECIPE', entityId: id, meta: { name: r.name, categoryId: dto.categoryId, batchMinutes: dto.batchMinutes } });
+      return { id, categoryId: dto.categoryId ?? r.categoryId, batchMinutes: dto.batchMinutes === undefined ? r.batchMinutes : dto.batchMinutes };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Sürümler
+  // -------------------------------------------------------------------------
+
+  versions(access: Access, recipeId: string) {
+    return this.db.run(access, (tx) => this.versionsIn(tx, access, recipeId));
+  }
+
+  private async versionsIn(tx: Tx, access: Access, recipeId: string) {
+    requireAny(access, [...PRODUCTION_READERS]);
+    const r = await this.semiRecipe(tx, recipeId);
+    await assertSeesBusiness(tx, access, r.businessId, PRODUCTION_READERS);
+    const rows = await tx.stockRecipeVersion.findMany({ where: { recipeId }, orderBy: { versionNo: 'desc' } });
+    const productIds = new Set<string>(r.lines.map((l) => l.productId));
+    for (const v of rows) for (const l of v.lines as unknown as VersionLine[]) productIds.add(l.productId);
+    const products = await tx.stockProduct.findMany({ where: { id: { in: [...productIds] } }, select: { id: true, name: true } });
+    const nameOf = new Map(products.map((p) => [p.id, p.name]));
+    const units = await unitMap(tx);
+    const lineView = (l: { productId: string; quantity: Dec | string; unitId: string; baseQuantity: Dec | string }) => ({
+      productId: l.productId,
+      productName: nameOf.get(l.productId) ?? '—',
+      quantity: Number(l.quantity),
+      unitId: l.unitId,
+      unit: units.get(l.unitId)?.abbreviation ?? '',
+      baseQuantity: Number(l.baseQuantity),
+    });
+    const canApprove = access.coversBusiness('PRODUCTION_APPROVE', r.businessId);
+    return {
+      recipe: {
+        id: r.id,
+        name: r.name,
+        yieldQuantity: Number(r.yieldQuantity),
+        batchMinutes: r.batchMinutes,
+        lines: r.lines.filter((l) => !l.optionId).map(lineView),
+      },
+      canPropose: canWriteBusiness(access, r.businessId),
+      canApprove,
+      items: rows.map((v) => {
+        const mine = !!v.submittedById && v.submittedById === access.userId;
+        return {
+          id: v.id,
+          versionNo: v.versionNo,
+          status: v.status as VersionStatus,
+          statusLabel: VERSION_STATUSES[v.status as VersionStatus] ?? v.status,
+          yieldQuantity: Number(v.yieldQuantity),
+          batchMinutes: v.batchMinutes,
+          lines: (v.lines as unknown as VersionLine[]).map(lineView),
+          changeNote: v.changeNote,
+          submittedByName: v.submittedByName,
+          submittedAt: v.submittedAt.toISOString(),
+          decidedByName: v.decidedByName,
+          decidedAt: v.decidedAt?.toISOString() ?? null,
+          decisionNote: v.decisionNote,
+          submittedByMe: mine,
+          /** Onaylayabilir mi: onay izni var ve öneren kişi değil (dört göz). */
+          canDecide: v.status === 'PENDING' && canApprove && !mine,
+        };
+      }),
+    };
+  }
+
+  /** Satırları stok birimine çevirir ve doğrular. */
+  private async prepareLines(tx: Tx, businessId: string, lines: RecipeLineDto[]): Promise<VersionLine[]> {
+    if (lines.length > MAX_VERSION_LINES) throw new BadRequestException('Reçetede çok fazla satır var.');
+    const units = await unitMap(tx);
+    const ids = [...new Set(lines.map((l) => l.productId))];
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
+    const cardOf = new Map(cards.map((c) => [c.id, c]));
+    return lines.map((l, i) => {
+      const p = cardOf.get(l.productId);
+      if (!p || p.businessId !== businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
+      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; reçeteye eklenemez.`);
+      const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+      let base: Dec;
+      try {
+        base = convertQuantity(l.quantity, from, to);
+      } catch (e) {
+        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        throw e;
+      }
+      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      return { productId: p.id, quantity: dec(l.quantity).toString(), unitId: l.unitId, baseQuantity: base.toString() };
+    });
+  }
+
+  /**
+   * Değişiklik önerisi. Reçetenin ilk önerisinde mevcut içerik "1. sürüm"
+   * olarak kaydedilir; böylece geçmiş baştan izlenir.
+   */
+  propose(access: Access, recipeId: string, dto: ProposeVersionDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['PRODUCTION_MANAGE', 'STOCK_MANAGE']);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recipes" WHERE "id" = ${recipeId}::uuid FOR UPDATE`);
+      const r = await this.semiRecipe(tx, recipeId);
+      await this.writeBusiness(tx, access, r.businessId);
+      if (r.archivedAt) throw new BadRequestException('Arşivdeki reçeteye sürüm önerilemez.');
+      const pending = await tx.stockRecipeVersion.findFirst({ where: { recipeId, status: 'PENDING' }, select: { versionNo: true } });
+      if (pending) throw new ConflictException({ statusCode: 409, code: 'VERSION_PENDING', message: `${pending.versionNo}. sürüm onay bekliyor; önce onaylanmalı ya da reddedilmeli.` });
+      const lines = await this.prepareLines(tx, r.businessId, dto.lines);
+      const data = await loadRecipeData(tx, r.businessId);
+      data.semiByProduct.delete(r.stockProductId!);
+      if (createsCycle(r.stockProductId!, lines.map((l) => l.productId), data.semiByProduct)) throw new BadRequestException('Yarı mamul kendi reçetesine (doğrudan ya da başka bir yarı mamul üzerinden) giremez.');
+      const name = await actorName(tx, access);
+      const last = await tx.stockRecipeVersion.findFirst({ where: { recipeId }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } });
+      let next = (last?.versionNo ?? 0) + 1;
+      if (!last && r.lines.length) {
+        await tx.stockRecipeVersion.create({
+          data: {
+            accountId: access.accountId,
+            businessId: r.businessId,
+            recipeId,
+            versionNo: 1,
+            status: 'APPROVED',
+            yieldQuantity: r.yieldQuantity,
+            batchMinutes: r.batchMinutes,
+            lines: r.lines.filter((l) => !l.optionId).map((l) => ({ productId: l.productId, quantity: l.quantity.toString(), unitId: l.unitId, baseQuantity: l.baseQuantity.toString() })),
+            changeNote: 'Sürüm takibi başlamadan önceki reçete',
+            submittedByName: r.updatedByName ?? r.createdByName,
+            submittedAt: r.updatedAt,
+            decidedByName: r.updatedByName ?? r.createdByName,
+            decidedAt: r.updatedAt,
+          },
+        });
+        next = 2;
+      }
+      const v = await tx.stockRecipeVersion.create({
+        data: {
+          accountId: access.accountId,
+          businessId: r.businessId,
+          recipeId,
+          versionNo: next,
+          status: 'PENDING',
+          yieldQuantity: dto.yieldQuantity,
+          batchMinutes: dto.batchMinutes === undefined ? r.batchMinutes : dto.batchMinutes,
+          lines: lines as unknown as Prisma.InputJsonValue,
+          changeNote: dto.note.trim(),
+          submittedById: access.userId,
+          submittedByName: name,
+        },
+      });
+      await audit(tx, access, { action: 'production.version_submitted', entityType: 'STOCK_RECIPE', entityId: recipeId, meta: { name: r.name, versionNo: v.versionNo, lineCount: lines.length, yieldQuantity: dto.yieldQuantity } });
+      return this.versionsIn(tx, access, recipeId);
+    });
+  }
+
+  private async lockVersion(tx: Tx, access: Access, id: string) {
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recipe_versions" WHERE "id" = ${id}::uuid FOR UPDATE`);
+    const v = await tx.stockRecipeVersion.findUnique({ where: { id } });
+    if (!v) throw new NotFoundException('Sürüm bulunamadı.');
+    requireAny(access, ['PRODUCTION_APPROVE']);
+    if (!access.coversBusiness('PRODUCTION_APPROVE', v.businessId)) throw new ForbiddenException('Bu işletmede reçete sürümü onaylama yetkiniz yok.');
+    if (v.status !== 'PENDING') throw new ConflictException('Bu sürüm için karar zaten verilmiş.');
+    if (v.submittedById && v.submittedById === access.userId) {
+      throw new ConflictException({ statusCode: 409, code: 'FOUR_EYES', message: 'Sürümü öneren kişi onaylayamaz ya da reddedemez; ikinci bir yetkili karar vermeli.' });
+    }
+    return v;
+  }
+
+  /** Onay: sürüm reçeteye yazılır (satırlar, verim, süre); maliyet anlık görüntüsü alınır. */
+  approve(access: Access, id: string, dto: DecideVersionDto) {
+    return this.db.run(access, async (tx) => {
+      const v = await this.lockVersion(tx, access, id);
+      const r = await this.semiRecipe(tx, v.recipeId);
+      if (r.archivedAt) throw new BadRequestException('Reçete arşivde; önce geri alın.');
+      const lines = v.lines as unknown as VersionLine[];
+      // Öneriden sonra ürün arşivlenmiş ya da döngü oluşmuş olabilir: yeniden denetle.
+      const cards = await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, name: true, archivedAt: true } });
+      const gone = cards.filter((c) => c.archivedAt).map((c) => c.name);
+      if (cards.length !== new Set(lines.map((l) => l.productId)).size || gone.length) throw new BadRequestException(`Sürümdeki ürün arşivlenmiş ya da silinmiş${gone.length ? `: ${gone.join(', ')}` : ''}. Sürümü reddedip yenisini önerin.`);
+      const data0 = await loadRecipeData(tx, r.businessId);
+      data0.semiByProduct.delete(r.stockProductId!);
+      if (createsCycle(r.stockProductId!, lines.map((l) => l.productId), data0.semiByProduct)) throw new BadRequestException('Bu sürüm onaylanırsa reçetede döngü oluşur; reddedin.');
+      const name = await actorName(tx, access);
+      await tx.stockRecipeLine.deleteMany({ where: { recipeId: r.id } });
+      await tx.stockRecipeLine.createMany({
+        data: lines.map((l, i) => ({ accountId: access.accountId, recipeId: r.id, productId: l.productId, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: dec(l.baseQuantity), sortOrder: i })),
+      });
+      await tx.stockRecipe.update({ where: { id: r.id }, data: { yieldQuantity: v.yieldQuantity, batchMinutes: v.batchMinutes, updatedByName: name } });
+      await tx.stockRecipeVersion.updateMany({ where: { recipeId: r.id, status: 'APPROVED' }, data: { status: 'SUPERSEDED' } });
+      await tx.stockRecipeVersion.update({ where: { id }, data: { status: 'APPROVED', decidedById: access.userId, decidedByName: name, decidedAt: new Date(), decisionNote: clean(dto.note) } });
+      const data = await loadRecipeData(tx, r.businessId);
+      await this.costs.snapshot(tx, access.accountId, data, `${r.name}: ${v.versionNo}. sürüm onaylandı`, { recipeIds: [r.id] });
+      await this.costs.snapshot(tx, access.accountId, data, `${r.name} reçetesi değişti`, { touching: new Set([r.stockProductId!]) });
+      await audit(tx, access, { action: 'production.version_approved', entityType: 'STOCK_RECIPE', entityId: r.id, meta: { name: r.name, versionNo: v.versionNo, submittedBy: v.submittedByName } });
+      return this.versionsIn(tx, access, r.id);
+    });
+  }
+
+  reject(access: Access, id: string, dto: RejectVersionDto) {
+    return this.db.run(access, async (tx) => {
+      const v = await this.lockVersion(tx, access, id);
+      const name = await actorName(tx, access);
+      await tx.stockRecipeVersion.update({ where: { id }, data: { status: 'REJECTED', decidedById: access.userId, decidedByName: name, decidedAt: new Date(), decisionNote: dto.note.trim() } });
+      await audit(tx, access, { action: 'production.version_rejected', entityType: 'STOCK_RECIPE', entityId: v.recipeId, meta: { versionNo: v.versionNo, reason: dto.note.trim() } });
+      return this.versionsIn(tx, access, v.recipeId);
+    });
+  }
+
+  /** Onay bekleyen sürümler (işletme). */
+  pendingVersions(access: Access, q: BusinessQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, [...PRODUCTION_READERS]);
+      await assertSeesBusiness(tx, access, q.businessId, PRODUCTION_READERS);
+      const rows = await tx.stockRecipeVersion.findMany({ where: { businessId: q.businessId, status: 'PENDING' }, orderBy: { submittedAt: 'asc' } });
+      const recipes = rows.length ? await tx.stockRecipe.findMany({ where: { id: { in: rows.map((r) => r.recipeId) } }, select: { id: true, name: true } }) : [];
+      const nameOf = new Map(recipes.map((r) => [r.id, r.name]));
+      const canApprove = access.coversBusiness('PRODUCTION_APPROVE', q.businessId);
+      return {
+        items: rows.map((v) => ({
+          id: v.id,
+          recipeId: v.recipeId,
+          recipeName: nameOf.get(v.recipeId) ?? '',
+          versionNo: v.versionNo,
+          changeNote: v.changeNote,
+          submittedByName: v.submittedByName,
+          submittedAt: v.submittedAt.toISOString(),
+          canDecide: canApprove && !(v.submittedById && v.submittedById === access.userId),
+        })),
+      };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Üretim hatları
+  // -------------------------------------------------------------------------
+
+  lines(access: Access, q: LineQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, [...PRODUCTION_READERS]);
+      const branches = await visibleBranches(tx, access, PRODUCTION_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+      const branchOf = new Map(branches.map((b) => [b.id, b]));
+      const rows = await tx.productionLine.findMany({ where: { branchId: { in: branches.map((b) => b.id) }, archivedAt: q.archived ? { not: null } : null }, orderBy: [{ name: 'asc' }] });
+      const warehouses = await warehousesOf(tx, branches, { includeArchived: true });
+      const whOf = new Map(warehouses.map((w) => [w.id, w]));
+      return {
+        items: rows.map((l) => ({
+          id: l.id,
+          name: l.name,
+          businessId: l.businessId,
+          branch: { id: l.branchId, name: branchOf.get(l.branchId)?.name ?? '' },
+          warehouse: { id: l.warehouseId, name: whOf.get(l.warehouseId)?.name ?? '' },
+          dailyMinutes: l.dailyMinutes,
+          note: l.note,
+          archived: !!l.archivedAt,
+          canManage: access.coversBranch('PRODUCTION_MANAGE', branchOf.get(l.branchId)!),
+        })),
+      };
+    });
+  }
+
+  createLine(access: Access, dto: LineDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['PRODUCTION_MANAGE']);
+      const branch = await coveredBranch(tx, access, dto.branchId, ['PRODUCTION_MANAGE'], { active: true });
+      const { warehouse } = await coveredWarehouse(tx, access, dto.warehouseId, ['PRODUCTION_MANAGE'], { active: true });
+      if (warehouse.branchId !== branch.id) throw new BadRequestException('Hattın deposu aynı şubede olmalı.');
+      const name = clean(dto.name)!;
+      const dup = await tx.productionLine.findFirst({ where: { branchId: branch.id, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+      if (dup) throw new ConflictException('Bu şubede aynı adla bir hat var.');
+      const row = await tx.productionLine.create({ data: { accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, warehouseId: warehouse.id, name, dailyMinutes: dto.dailyMinutes, note: clean(dto.note) } });
+      await audit(tx, access, { action: 'production.line_saved', entityType: 'PRODUCTION_LINE', entityId: row.id, meta: { name, dailyMinutes: dto.dailyMinutes, created: true } });
+      return { id: row.id };
+    });
+  }
+
+  updateLine(access: Access, id: string, dto: UpdateLineDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['PRODUCTION_MANAGE']);
+      const row = await tx.productionLine.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException('Hat bulunamadı.');
+      await coveredBranch(tx, access, row.branchId, ['PRODUCTION_MANAGE']);
+      if (dto.warehouseId && dto.warehouseId !== row.warehouseId) {
+        const { warehouse } = await coveredWarehouse(tx, access, dto.warehouseId, ['PRODUCTION_MANAGE'], { active: true });
+        if (warehouse.branchId !== row.branchId) throw new BadRequestException('Hattın deposu aynı şubede olmalı.');
+      }
+      const name = dto.name !== undefined ? clean(dto.name)! : row.name;
+      if (name !== row.name) {
+        const dup = await tx.productionLine.findFirst({ where: { branchId: row.branchId, id: { not: id }, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+        if (dup) throw new ConflictException('Bu şubede aynı adla bir hat var.');
+      }
+      await tx.productionLine.update({
+        where: { id },
+        data: { name, ...(dto.warehouseId ? { warehouseId: dto.warehouseId } : {}), ...(dto.dailyMinutes !== undefined ? { dailyMinutes: dto.dailyMinutes } : {}), ...(dto.note !== undefined ? { note: clean(dto.note) } : {}) },
+      });
+      await audit(tx, access, { action: 'production.line_saved', entityType: 'PRODUCTION_LINE', entityId: id, meta: { name, dailyMinutes: dto.dailyMinutes ?? row.dailyMinutes } });
+      return { id };
+    });
+  }
+
+  archiveLine(access: Access, id: string, dto: ArchiveDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['PRODUCTION_MANAGE']);
+      const row = await tx.productionLine.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException('Hat bulunamadı.');
+      await coveredBranch(tx, access, row.branchId, ['PRODUCTION_MANAGE']);
+      if (dto.archived) {
+        const open = await tx.productionWorkOrder.count({ where: { lineId: id, status: { in: ['PLANNED', 'IN_PROGRESS', 'PAUSED'] } } });
+        if (open) throw new ConflictException(`Bu hatta ${open} açık iş emri var; önce tamamlayın ya da iptal edin.`);
+      }
+      if (!!row.archivedAt !== dto.archived) {
+        await tx.productionLine.update({ where: { id }, data: { archivedAt: dto.archived ? new Date() : null } });
+        await audit(tx, access, { action: 'production.line_archived', entityType: 'PRODUCTION_LINE', entityId: id, meta: { name: row.name, archived: dto.archived } });
+      }
+      return { id, archived: dto.archived };
+    });
+  }
+}
+

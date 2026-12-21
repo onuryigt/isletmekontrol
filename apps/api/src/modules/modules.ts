@@ -101,7 +101,7 @@ export const MODULES = [
     description:
       'Şube depoları, stok birimleri ve çevrimleri, kategorili ürün kartları (hammadde, yarı mamul, mamul; kritik seviye, barkod), fiyatlı stok girişi, depo bazında stok durumu ve değeri, tek hareket defteri, nedenli elle düzeltme, atık / zayi kaydı, kritik stok bildirimi, barkod okutma ve Excel ile içe-dışa aktarma; menü ürünü ve yarı mamul reçeteleri, satıştan otomatik stok düşümü, birim maliyet ve kâr marjı, onaylı envanter sayımı, depolar ve şubeler arası transfer (irsaliye ve faturasıyla), stok tüketim raporları. Başka modül gerektirmez. Kapatınca kayıtlar silinmez.',
     defaultEnabled: false,
-    permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'],
+    permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'],
     requires: [],
   },
   {

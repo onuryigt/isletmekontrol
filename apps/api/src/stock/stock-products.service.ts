@@ -29,7 +29,7 @@ import {
   valueOf,
   ZERO,
 } from './stock';
-import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_PERMISSIONS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
+import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 
 export interface ExportFile {
@@ -195,9 +195,9 @@ export class StockProductsService {
 
   /** Ürün seçiciler için hafif liste (ad, kod, barkod, birim). Her stok yetkisi okuyabilir. */
   lookup(access: Access, businessId: string) {
-    requireAny(access, STOCK_PERMISSIONS);
+    requireAny(access, STOCK_LOOKUP_READERS);
     return this.db.run(access, async (tx) => {
-      await assertSeesBusiness(tx, access, businessId, STOCK_PERMISSIONS);
+      await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
       await ensureUnits(tx, access.accountId);
       const units = await unitMap(tx);
       const seesCost = access.has('STOCK_VIEW');

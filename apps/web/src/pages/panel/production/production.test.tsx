@@ -1,0 +1,345 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import { capacityGrid, fmtMinutes, type PlanDetail, type RecipeVersion, type VersionList, type WorkOrder, type WorkOrderDetail, type WorkOrderList } from '../../../lib/production';
+import { BRANCH_ID, BUSINESS_ID, reply } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { baseRoutes, branchManagerAccess, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
+
+const PATH = `/panel/stok/uretim?sube=${BRANCH_ID}`;
+
+function producer(): MyAccess {
+  const a = stockAccess();
+  return { ...a, permissions: { ...a.permissions, PRODUCTION_MANAGE: 'ACCOUNT', PRODUCTION_APPROVE: 'ACCOUNT' } } as MyAccess;
+}
+
+const order = (over: Partial<WorkOrder> = {}): WorkOrder => ({
+  id: 'wo-1',
+  no: 12,
+  status: 'IN_PROGRESS',
+  statusLabel: 'Üretimde',
+  recipe: { id: 'r-1', name: 'Pizza hamuru' },
+  recipeVersionNo: 2,
+  product: { id: 'p-hamur', name: 'Pizza hamuru', unit: 'kg', trackLots: true },
+  branch: { id: BRANCH_ID, name: 'Kadıköy' },
+  line: { id: 'ln-1', name: 'Hamur hattı' },
+  planId: null,
+  sourceWarehouse: { id: WH_MAIN, name: 'Ana depo' },
+  outputWarehouse: { id: WH_MAIN, name: 'Ana depo' },
+  plannedDate: '2026-12-21',
+  plannedQuantity: 20,
+  producedQuantity: 5,
+  progress: 25,
+  totalCost: 12000,
+  unitCost: 2400,
+  costIncomplete: false,
+  lotNo: 'U20261221-12',
+  expiryDate: null,
+  note: null,
+  startedAt: '2026-12-21T07:00:00Z',
+  completedAt: null,
+  closedReason: null,
+  createdByName: 'Ayşe Yılmaz',
+  createdAt: '2026-12-20T10:00:00Z',
+  actions: ['record', 'stop', 'complete', 'reverse'],
+  canForce: true,
+  ...over,
+});
+
+const orderList = (over: Partial<WorkOrderList> = {}): WorkOrderList => ({
+  summary: { open: 2, inProgress: 1, paused: 0, planned: 1, completed: 3 },
+  canCreate: true,
+  truncated: false,
+  items: [order(), order({ id: 'wo-2', no: 13, status: 'PLANNED', statusLabel: 'Planlandı', producedQuantity: 0, progress: 0, actions: ['start', 'cancel'], recipe: { id: 'r-2', name: 'Domates sosu' } })],
+  ...over,
+});
+
+const detail = (over: Partial<WorkOrder> = {}): WorkOrderDetail => ({
+  order: order(over),
+  recipeLines: [{ productId: 'p-un', productName: 'Un', unit: 'g', perBatch: 1000 }],
+  yieldQuantity: 1.6,
+  events: [
+    { id: 'e-1', type: 'START', quantity: null, cost: null, day: null, note: null, byName: 'Ayşe Yılmaz', at: '2026-12-21T07:00:00Z' },
+    { id: 'e-2', type: 'RECORD', quantity: 5, cost: 12000, day: '2026-12-21', note: null, byName: 'Ayşe Yılmaz', at: '2026-12-21T09:00:00Z' },
+  ],
+  movements: [
+    { id: 'm-1', type: 'PRODUCTION_CONSUME', typeLabel: 'Üretim (malzeme çıkışı)', product: { id: 'p-un', name: 'Un', unit: 'g' }, warehouse: 'Ana depo', quantity: -3125, unitCost: 2.5, day: '2026-12-21', byName: 'Ayşe', lots: [{ lotId: 'lt-1', lotNo: 'UN-7', quantity: -3125, recalled: false }] },
+    { id: 'm-2', type: 'PRODUCTION_OUTPUT', typeLabel: 'Üretim (ürün girişi)', product: { id: 'p-hamur', name: 'Pizza hamuru', unit: 'kg' }, warehouse: 'Ana depo', quantity: 5, unitCost: 2400, day: '2026-12-21', byName: 'Ayşe', lots: [{ lotId: 'lt-2', lotNo: 'U20261221-12', quantity: 5, recalled: false }] },
+  ],
+});
+
+const requirement = { quantity: 5, batches: 4, items: [{ productId: 'p-un', productName: 'Un', unit: 'g', required: 3125, available: 1000, shortage: 2125 }], short: true, totalCost: 7812, unitCost: 1562, costIncomplete: false };
+
+const routes = (access: MyAccess, extra: Record<string, unknown> = {}) => ({
+  ...baseRoutes(access),
+  'GET /production/versions/pending': { items: [] },
+  'GET /production/work-orders': orderList(),
+  ...extra,
+});
+
+describe('üretim yardımcıları', () => {
+  it('dakika biçimi ve kapasite tablosu', () => {
+    expect(fmtMinutes(45)).toBe('45 dk');
+    expect(fmtMinutes(120)).toBe('2 sa');
+    expect(fmtMinutes(135)).toBe('2 sa 15 dk');
+    expect(fmtMinutes(null)).toBe('–');
+    const g = capacityGrid([
+      { lineId: 'b', lineName: 'Sos', day: '2026-12-22', required: 60, available: 480, load: 13, over: false, unknown: 0 },
+      { lineId: 'a', lineName: 'Hamur', day: '2026-12-21', required: 600, available: 480, load: 125, over: true, unknown: 0 },
+    ]);
+    expect(g.lines.map((l) => l.name)).toEqual(['Hamur', 'Sos']);
+    expect(g.days).toEqual(['2026-12-21', '2026-12-22']);
+    expect(g.cell('a', '2026-12-21')?.over).toBe(true);
+    expect(g.cell('a', '2026-12-22')).toBeUndefined();
+  });
+});
+
+describe('iş emirleri', () => {
+  it('listeyi, özeti ve ilerlemeyi gösterir; durum süzgeci adrese yazılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes(producer()) });
+    const table = await screen.findByRole('table', { name: 'İş emirleri' });
+    expect(within(table).getByRole('button', { name: 'İş emri #12 ayrıntısı' })).toHaveTextContent('#12 · Pizza hamuru');
+    expect(within(table).getByText('Planlandı')).toBeInTheDocument();
+    expect(within(table).getByRole('progressbar', { name: 'İş emri #12 ilerlemesi' })).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.getByText('Açık iş emri')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Yeni iş emri' })).toBeInTheDocument();
+    expect(api.find('GET', '/production/work-orders')[0].query.get('status')).toBe('OPEN');
+
+    await user.click(within(screen.getByRole('group', { name: 'Durum süzgeci' })).getByRole('button', { name: 'Tamamlandı' }));
+    await waitFor(() => expect(api.find('GET', '/production/work-orders').some((c) => c.query.get('status') === 'COMPLETED')).toBe(true));
+  });
+
+  it('boş durumda iş emri açmayı önerir', async () => {
+    renderApp(PATH, { ...signedIn, routes: routes(producer(), { 'GET /production/work-orders': orderList({ items: [], summary: { open: 0, inProgress: 0, paused: 0, planned: 0, completed: 0 } }) }) });
+    expect(await screen.findByText('Açık iş emri yok')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'İş emri aç' })).toBeInTheDocument();
+  });
+
+  it('üretim kaydı miktarı gönderir; malzeme yetmezse "Yine de kaydet" zorlar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&emir=wo-1`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/work-orders/wo-1': detail(),
+        'GET /production/work-orders/wo-1/preview': requirement,
+        'POST /production/work-orders/wo-1/record': (req: { body: { force?: boolean } }) =>
+          req.body.force ? detail({ producedQuantity: 10, progress: 50 }) : reply(409, { statusCode: 409, code: 'INSUFFICIENT_STOCK', message: 'Ana depo: Un yetmiyor (eksik 2.125 g).' }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'İş emri #12' });
+    expect(await within(dialog).findByRole('list', { name: 'İş emri olayları' })).toHaveTextContent('Üretim kaydedildi');
+    const moves = within(dialog).getByRole('table', { name: 'İş emri stok hareketleri' });
+    expect(moves).toHaveTextContent('UN-7');
+    expect(moves).toHaveTextContent('U20261221-12');
+    // Yalnız izin verilen işlemler görünür.
+    expect(within(dialog).queryByRole('button', { name: 'Başlat' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'İptal et' })).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Üretim kaydet' }));
+    const rec = await screen.findByRole('dialog', { name: 'Üretim kaydet · #12' });
+    const qty = within(rec).getByLabelText(/Üretilen miktar/);
+    expect(qty).toHaveValue('15');
+    await user.clear(qty);
+    await user.type(qty, '5');
+    await user.click(within(rec).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(rec).findByText(/Un yetmiyor/)).toBeInTheDocument();
+    await user.click(within(rec).getByRole('button', { name: 'Yine de kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/production/work-orders/wo-1/record')).toHaveLength(2));
+    const [first, second] = api.find('POST', '/production/work-orders/wo-1/record');
+    expect(first.body).toMatchObject({ quantity: 5 });
+    expect(first.body.force).toBeUndefined();
+    expect(second.body).toMatchObject({ quantity: 5, force: true });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Üretim kaydet · #12' })).toBeNull());
+  });
+
+  it('stok düzeltme yetkisi yoksa zorlamayı göstermez', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderApp(`${PATH}&emir=wo-1`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/work-orders/wo-1': detail({ canForce: false }),
+        'POST /production/work-orders/wo-1/record': reply(409, { code: 'INSUFFICIENT_STOCK', message: 'Un yetmiyor.' }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'İş emri #12' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Üretim kaydet' }));
+    const rec = await screen.findByRole('dialog', { name: 'Üretim kaydet · #12' });
+    await user.click(within(rec).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(rec).findByText(/stok düzeltme yetkisi olan birine/)).toBeInTheDocument();
+    expect(within(rec).queryByRole('button', { name: 'Yine de kaydet' })).toBeNull();
+  });
+});
+
+describe('reçete sürümleri', () => {
+  const version = (over: Partial<RecipeVersion> = {}): RecipeVersion => ({
+    id: 'v-3',
+    versionNo: 3,
+    status: 'PENDING',
+    statusLabel: 'Onay bekliyor',
+    yieldQuantity: 2,
+    batchMinutes: 40,
+    lines: [{ productId: 'p-un', productName: 'Un', quantity: 1.2, unitId: 'u-kg', unit: 'kg', baseQuantity: 1200 }],
+    changeNote: 'Un oranı arttı',
+    submittedByName: 'Ayşe Yılmaz',
+    submittedAt: '2026-12-20T10:00:00Z',
+    decidedByName: null,
+    decidedAt: null,
+    decisionNote: null,
+    submittedByMe: true,
+    canDecide: false,
+    ...over,
+  });
+  const versions = (v: RecipeVersion): VersionList => ({
+    recipe: { id: 'r-1', name: 'Pizza hamuru', yieldQuantity: 1.6, batchMinutes: 30, lines: [{ productId: 'p-un', productName: 'Un', quantity: 1, unitId: 'u-kg', unit: 'kg', baseQuantity: 1000 }] },
+    canPropose: true,
+    canApprove: true,
+    items: [v, version({ id: 'v-2', versionNo: 2, status: 'APPROVED', statusLabel: 'Geçerli', submittedByMe: false, decidedByName: 'Mehmet', decidedAt: '2026-12-01T10:00:00Z' })],
+  });
+  const recipeList = {
+    canManage: true,
+    canApprove: true,
+    items: [
+      { id: 'r-1', name: 'Pizza hamuru', productId: 'p-hamur', productName: 'Pizza hamuru', unit: 'kg', yieldQuantity: 1.6, batchMinutes: 30, category: { id: 'c-1', name: 'Hamurlar' }, lineCount: 3, unitCost: 2400, costIncomplete: false, versioned: true, versionNo: 2, pendingVersionNo: 3, pendingByMe: true, archived: false },
+      { id: 'r-2', name: 'Domates sosu', productId: 'p-sos', productName: 'Domates sosu', unit: 'kg', yieldQuantity: 5, batchMinutes: null, category: null, lineCount: 4, unitCost: null, costIncomplete: false, versioned: false, versionNo: null, pendingVersionNo: null, pendingByMe: false, archived: false },
+    ],
+  };
+
+  it('öneren kişi onaylayamaz: onay düğmesi yok, dört göz uyarısı var', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderApp(`${PATH}&sekme=receteler`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': recipeList,
+        'GET /production/categories': { canManage: true, items: [{ id: 'c-1', name: 'Hamurlar', sortOrder: 0, archived: false, recipeCount: 1 }] },
+        'GET /production/recipes/r-1/versions': versions(version()),
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Üretim reçeteleri' });
+    expect(within(table).getByText('Hamurlar (1)')).toBeInTheDocument();
+    expect(within(table).getByText('Kategorisiz (1)')).toBeInTheDocument();
+    expect(within(table).getByText('3. sürüm onayda')).toBeInTheDocument();
+    await user.click(within(table).getByRole('button', { name: 'Pizza hamuru sürümleri' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Pizza hamuru: sürümler' });
+    const pending = await within(dialog).findByRole('group', { name: '3. sürüm' });
+    expect(within(pending).getByText(/Öneren kişi onaylayamaz/)).toBeInTheDocument();
+    expect(within(pending).queryByRole('button', { name: 'Onayla' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Değişiklik öner' })).toBeDisabled();
+  });
+
+  it('ikinci yetkili onaylar', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&sekme=onay`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': recipeList,
+        'GET /production/versions/pending': {
+          items: [
+            { id: 'v-3', recipeId: 'r-1', recipeName: 'Pizza hamuru', versionNo: 3, changeNote: 'Un oranı arttı', submittedByName: 'Ali', submittedAt: '2026-12-20T10:00:00Z', canDecide: true },
+            { id: 'v-9', recipeId: 'r-2', recipeName: 'Domates sosu', versionNo: 2, changeNote: 'Tuz azaldı', submittedByName: 'Ayşe', submittedAt: '2026-12-20T11:00:00Z', canDecide: false },
+          ],
+        },
+        'POST /production/versions/v-3/approve': versions(version({ status: 'APPROVED', statusLabel: 'Geçerli' })),
+      }),
+    });
+    expect(await screen.findByRole('tab', { name: 'Onay bekleyenler (2)' })).toBeInTheDocument();
+    const mine = await screen.findByRole('group', { name: 'Domates sosu 2. sürüm' });
+    expect(within(mine).queryByRole('button', { name: 'Onayla' })).toBeNull();
+    expect(within(mine).getByText(/Öneren kişi onaylayamaz/)).toBeInTheDocument();
+    const other = screen.getByRole('group', { name: 'Pizza hamuru 3. sürüm' });
+    await user.click(within(other).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('POST', '/production/versions/v-3/approve')).toHaveLength(1));
+  });
+});
+
+describe('üretim planı', () => {
+  const plan = (over: Partial<PlanDetail> = {}): PlanDetail => ({
+    plan: { id: 'pl-1', name: 'Hafta 52', businessId: BUSINESS_ID, branch: { id: BRANCH_ID, name: 'Kadıköy' }, warehouse: { id: WH_MAIN, name: 'Ana depo' }, startDate: '2026-12-21', endDate: '2026-12-27', status: 'DRAFT', note: null, lockedByName: null, lockedAt: null, createdByName: 'Ayşe' },
+    days: ['2026-12-21', '2026-12-22'],
+    items: [{ id: 'it-1', recipeId: 'r-1', recipeName: 'Pizza hamuru', productId: 'p-hamur', lineId: 'ln-1', lineName: 'Hamur hattı', plannedDate: '2026-12-21', quantity: 32, batches: 20, minutes: 600, warehouseId: WH_MAIN, workOrder: null }],
+    materials: [
+      { warehouseId: WH_MAIN, warehouseName: 'Ana depo', productId: 'p-un', productName: 'Un', unit: 'g', required: 20000, available: 3000, shortage: 17000 },
+      { warehouseId: WH_MAIN, warehouseName: 'Ana depo', productId: 'p-tuz', productName: 'Tuz', unit: 'g', required: 200, available: 900, shortage: 0 },
+    ],
+    shortageCount: 1,
+    capacity: [
+      { lineId: 'ln-1', lineName: 'Hamur hattı', day: '2026-12-21', required: 600, available: 480, load: 125, over: true, unknown: 0 },
+      { lineId: 'ln-1', lineName: 'Hamur hattı', day: '2026-12-22', required: 120, available: 480, load: 25, over: false, unknown: 0 },
+    ],
+    overloaded: 1,
+    noLine: 0,
+    canEdit: true,
+    canLock: true,
+    canUnlock: false,
+    ...over,
+  });
+
+  it('kapasite aşımını ve eksik malzemeyi vurgular; kilitler', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&sekme=plan&plan=pl-1`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/plans/pl-1': plan(),
+        'GET /production/recipes': { canManage: true, canApprove: true, items: [] },
+        'GET /production/lines': { items: [] },
+        'POST /production/plans/pl-1/lock': plan({ plan: { ...plan().plan, status: 'LOCKED' }, canEdit: false, canLock: false, canUnlock: true }),
+      }),
+    });
+    const cap = await screen.findByRole('table', { name: 'Hat kapasitesi' });
+    const overCell = within(cap).getByText('%125').closest('td')!;
+    expect(overCell).toHaveAttribute('data-over', 'true');
+    expect(within(overCell).getByText('Aşım')).toBeInTheDocument();
+    expect(within(cap).getByText('%25').closest('td')).not.toHaveAttribute('data-over');
+    expect(within(cap).getAllByText('Aşım')).toHaveLength(1);
+    expect(screen.getByText(/1 hat-gün kapasiteyi aşıyor/)).toBeInTheDocument();
+    const mats = screen.getByRole('table', { name: 'Plan malzeme ihtiyacı' });
+    expect(within(mats).getByText('17.000 g')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Kilitle ve iş emirlerini aç' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Plan kilitlensin mi?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Kilitle' }));
+    await waitFor(() => expect(api.find('POST', '/production/plans/pl-1/lock')).toHaveLength(1));
+  });
+});
+
+describe('yalnız görme yetkisi', () => {
+  it('yazma düğmelerini göstermez', async () => {
+    const access = branchManagerAccess();
+    renderApp(`${PATH}&emir=wo-1`, {
+      ...signedIn,
+      routes: routes(access, {
+        'GET /production/work-orders': orderList({ canCreate: false }),
+        'GET /production/work-orders/wo-1': detail({ actions: [], canForce: false }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'İş emri #12' });
+    await within(dialog).findByRole('list', { name: 'İş emri olayları' });
+    for (const name of ['Üretim kaydet', 'Durdur', 'Tamamla', 'Geri al', 'Başlat', 'İptal et']) expect(within(dialog).queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Yeni iş emri' })).toBeNull();
+  });
+
+  it('planı düzenleme ve kilitleme düğmeleri yok', async () => {
+    renderApp(`${PATH}&sekme=plan&plan=pl-1`, {
+      ...signedIn,
+      routes: routes(branchManagerAccess(), {
+        'GET /production/plans/pl-1': {
+          plan: { id: 'pl-1', name: 'Hafta 52', businessId: BUSINESS_ID, branch: { id: BRANCH_ID, name: 'Kadıköy' }, warehouse: { id: WH_MAIN, name: 'Ana depo' }, startDate: '2026-12-21', endDate: '2026-12-27', status: 'LOCKED', note: null, lockedByName: 'Mehmet', lockedAt: '2026-12-20T10:00:00Z', createdByName: 'Ayşe' },
+          days: ['2026-12-21'],
+          items: [],
+          materials: [],
+          shortageCount: 0,
+          capacity: [],
+          overloaded: 0,
+          noLine: 0,
+          canEdit: false,
+          canLock: false,
+          canUnlock: false,
+        },
+      }),
+    });
+    expect(await screen.findByText('Bu planı düzenleme yetkiniz yok.')).toBeInTheDocument();
+    for (const name of ['Planı düzenle', 'Kilitle ve iş emirlerini aç', 'Kilidi aç', 'Kalemleri düzenle']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+});
