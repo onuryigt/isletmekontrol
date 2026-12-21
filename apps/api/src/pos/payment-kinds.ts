@@ -47,7 +47,7 @@ export interface KindInput {
   allocation: AllocationRow[];
   /** Ödeme kaydının kimliği (önceden üretilir; hareketler buna bağlanır). */
   paymentId: string;
-  dto: { clientOpId?: string; partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null };
+  dto: { clientOpId?: string; partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null; employeeCode?: string };
   /** Yerinde onay veren yönetici (cari limit aşımı). */
   approver: MemberAccess | null;
 }

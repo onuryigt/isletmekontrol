@@ -290,7 +290,7 @@ describe('cari ve fatura menüsü', () => {
   const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Cari ve fatura');
 
   it('yalnızca fatura giren kişi menüyü görür; izni olmayan görmez', () => {
-    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Tedarikçiler', 'Müşteri işletmeler', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'KDV raporları', 'Etiketler']);
+    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Tedarikçiler', 'Müşteri işletmeler', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'KDV raporları', 'Etiketler', 'Anlaşmalı şirketler']);
     expect(group({ ...staffAccess(), modules: { FINANCE: true } } as MyAccess)).toBeUndefined();
   });
 

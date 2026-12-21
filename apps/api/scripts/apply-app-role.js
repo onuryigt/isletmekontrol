@@ -115,6 +115,12 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "pos_ticket_events" FROM ${r}`,
       // POS-6: numaratör TV ekranı gizli anahtarla (hesap seçilmeden) çözülür.
       `GRANT EXECUTE ON FUNCTION pos_board_resolve(text), pos_print_queue_account_ids() TO ${r}`,
+      // Kurumsal yemek: tablolar genel GRANT ile açık; kullanım kaydı silinmez (geri alma cari hareketinde).
+      `GRANT SELECT, INSERT, UPDATE ON TABLE "corporate_companies", "corporate_employees", "corporate_meal_usages" TO ${r}`,
+      `REVOKE DELETE, TRUNCATE ON TABLE "corporate_meal_usages" FROM ${r}`,
+      // Muhasebe aktarımı: zamanlayıcı yalnız otomatik aktarımı açık hesapları görür; günlük ve aktarım kaydı silinmez.
+      `GRANT EXECUTE ON FUNCTION pos_accounting_due_accounts() TO ${r}`,
+      `REVOKE DELETE, TRUNCATE ON TABLE "pos_accounting_runs", "pos_accounting_transfers" FROM ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

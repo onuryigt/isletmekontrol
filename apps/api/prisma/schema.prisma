@@ -10325,3 +10325,172 @@ model ShiftDraft {
   @@index([membershipId, startsAt])
   @@map("shift_drafts")
 }
+
+// ---- Anlaşmalı şirket / kurumsal yemek (t-paket): cari hesap üstüne şirket, çalışan ve kullanım ----
+/// Cari karta bağlı anlaşmalı şirket. Tutarlar kuruş; PERCENT sübvansiyon on binde (10000 = %100).
+model CorporateCompany {
+  id                   String    @id @default(uuid()) @db.Uuid
+  accountId            String    @map("account_id") @db.Uuid
+  businessId           String    @map("business_id") @db.Uuid
+  partyId              String    @unique @map("party_id") @db.Uuid
+  title                String
+  taxId                String?   @map("tax_id")
+  taxOffice            String?   @map("tax_office")
+  contactName          String?   @map("contact_name")
+  contactPhone         String?   @map("contact_phone")
+  contactEmail         String?   @map("contact_email")
+  contractStart        DateTime? @map("contract_start") @db.Date
+  contractEnd          DateTime? @map("contract_end") @db.Date
+  monthlyLimit         Int?      @map("monthly_limit")
+  employeeMonthlyLimit Int?      @map("employee_monthly_limit")
+  dailyMealLimit       Int?      @map("daily_meal_limit")
+  /// NONE, PERCENT (on binde), FIXED (öğün başı kuruş): şirketin karşıladığı pay.
+  subsidyType          String    @default("NONE") @map("subsidy_type")
+  subsidyValue         Int       @default(0) @map("subsidy_value")
+  /// Limit aşımında: REJECT (ret) ya da APPROVAL (cari yetkilisinin PIN onayı).
+  overLimit            String    @default("APPROVAL") @map("over_limit")
+  active               Boolean   @default(true)
+  note                 String?
+  createdByName        String    @map("created_by_name")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("corporate_companies")
+}
+
+/// Şirket çalışanı; kod (kart/sicil) işletmede benzersiz, büyük harf.
+model CorporateEmployee {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  businessId   String   @map("business_id") @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  fullName     String   @map("full_name")
+  code         String
+  /// Boş: şirketin çalışan başı limiti geçerli.
+  monthlyLimit Int?     @map("monthly_limit")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([businessId, code])
+  @@index([accountId, companyId])
+  @@map("corporate_employees")
+}
+
+/// Çalışanın cariye yazılan harcaması (ödeme başına). Etkin tutar cari hareketlerinden (geri alma) hesaplanır.
+model CorporateMealUsage {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  employeeId   String    @map("employee_id") @db.Uuid
+  partyId      String    @map("party_id") @db.Uuid
+  branchId     String?   @map("branch_id") @db.Uuid
+  ticketId     String?   @map("ticket_id") @db.Uuid
+  ticketNumber Int?      @map("ticket_number")
+  paymentId    String    @unique @map("payment_id") @db.Uuid
+  amount       Int
+  businessDate DateTime  @map("business_date") @db.Date
+  /// YYYY-MM (işletme saat dilimine göre iş günü).
+  month        String
+  approvalId   String?   @map("approval_id") @db.Uuid
+  byName       String?   @map("by_name")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId, companyId, month])
+  @@index([accountId, employeeId, month])
+  @@map("corporate_meal_usages")
+}
+
+// ---- Muhasebe programına aktarım (paket/aktarim; göç 20270301130100) ----
+/// Şube başına muhasebe aktarım ayarı. API anahtarı yalnız mühürlü durur, hiçbir uç geri döndürmez.
+model PosAccountingSettings {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  /// NONE, FAKE (deneme), WEGS, PARASUT, WEFACT. Gerçek sürücü yok.
+  provider        String    @default("NONE")
+  apiKeySealed    String?   @map("api_key_sealed")
+  autoHourly      Boolean   @default(false) @map("auto_hourly")
+  transferFrom    DateTime  @default(dbgenerated("CURRENT_DATE")) @map("transfer_from") @db.Date
+  lastTestAt      DateTime? @map("last_test_at")
+  lastTestOk      Boolean?  @map("last_test_ok")
+  lastTestMessage String?   @map("last_test_message")
+  lastRunAt       DateTime? @map("last_run_at")
+  updatedBy       String?   @map("updated_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, branchId])
+  @@index([accountId])
+  @@map("pos_accounting_settings")
+}
+
+/// Ödeme yöntemi → aktarım tipi → muhasebe programındaki kasa/banka hesabı.
+model PosAccountingMapping {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  /// Ödeme yöntemi kimliği ya da teslimat tahsilatı için `delivery-<tür>`.
+  methodKey    String   @map("method_key")
+  transferType String   @map("transfer_type")
+  targetKind   String?  @map("target_kind")
+  targetCode   String?  @map("target_code")
+  targetName   String?  @map("target_name")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, branchId, methodKey])
+  @@index([accountId])
+  @@map("pos_accounting_mappings")
+}
+
+/// Aktarım günlüğü: her otomatik ya da elle çalıştırma.
+model PosAccountingRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  branchId   String    @map("branch_id") @db.Uuid
+  trigger    String
+  provider   String
+  startedAt  DateTime  @default(now()) @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+  total      Int       @default(0)
+  sent       Int       @default(0)
+  failed     Int       @default(0)
+  message    String?
+  actorId    String?   @map("actor_id") @db.Uuid
+  actorName  String?   @map("actor_name")
+
+  @@index([accountId, branchId, startedAt])
+  @@map("pos_accounting_runs")
+}
+
+/// Adisyon başına tekil aktarım kaydı (seq 0 satış, seq n iade). Başarılı kayıt bir daha gönderilmez.
+model PosAccountingTransfer {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  ticketId     String    @map("ticket_id") @db.Uuid
+  seq          Int       @default(0)
+  kind         String
+  status       String
+  provider     String
+  ticketNumber Int       @map("ticket_number")
+  amount       Int
+  items        Json      @default("[]")
+  externalRef  String?   @map("external_ref")
+  error        String?
+  attempts     Int       @default(1)
+  runId        String?   @map("run_id") @db.Uuid
+  sentAt       DateTime? @map("sent_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, ticketId, seq])
+  @@index([accountId, branchId, status])
+  @@index([accountId, branchId, updatedAt])
+  @@map("pos_accounting_transfers")
+}

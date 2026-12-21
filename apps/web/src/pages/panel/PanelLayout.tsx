@@ -321,6 +321,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
       { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
+      { to: '/panel/finans/anlasmali-sirketler', label: 'Anlaşmalı şirketler', icon: <BadgeIcon />, anyOf: LEDGER_READERS },
     ],
   },
   {
@@ -387,6 +388,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: AI_PATH, label: 'Yapay zekâ', icon: <AutoAwesomeIcon />, permission: 'AI_USE' },
       { to: '/panel/ayarlar/api', label: 'API ve dış bağlantılar', icon: <ApiIcon />, permission: 'API_MANAGE' },
+      { to: '/panel/satis-ekrani/muhasebe-aktarimi', label: 'Muhasebe aktarımı', icon: <SyncAltIcon />, permission: 'POS_MANAGE', needsModule: 'POS', keywords: 'WEGS Paraşüt WeFact muhasebe programı aktarım kasa banka hesap eşleme ödeme yöntemi saatlik' },
       { to: '/panel/market', label: 'Market', icon: <MarketIcon />, end: true, permission: 'ACCOUNT_MANAGE', keywords: 'modül entegrasyon uygulama mağaza bağlantı kurulum güncelleme açık API' },
       { to: '/panel/market/talepler', label: 'Modül talepleri', icon: <ListAltIcon />, anyOf: ['ACCOUNT_MANAGE', 'POS_MANAGE'], models: FRANCHISE_ONLY, keywords: 'market şube franchise onay' },
     ],

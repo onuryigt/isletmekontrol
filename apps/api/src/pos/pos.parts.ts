@@ -152,3 +152,14 @@ import { PosPriceVersionsController } from './price-versions.controller';
 import { PosPriceVersionsService } from './price-versions.service';
 (POS_CONTROLLERS as unknown[]).push(PosPriceVersionsController);
 (POS_PROVIDERS as unknown[]).push(PosPriceVersionsService);
+
+// Muhasebe programına aktarım: ayar, ödeme yöntemi eşlemesi, saatlik ve elle aktarım (deneme sağlayıcısı).
+import { PosAccountingController } from './accounting/accounting.controller';
+import { PosAccountingService } from './accounting/accounting.service';
+(POS_CONTROLLERS as unknown[]).push(PosAccountingController);
+(POS_PROVIDERS as unknown[]).push(PosAccountingService);
+// Anlaşmalı şirket / kurumsal yemek (cari hesap üstüne): panel ve satış ekranı uçları.
+import { CorporatePanelController, CorporateTerminalController } from './corporate/corporate.controller';
+import { CorporateService } from './corporate/corporate.service';
+(POS_CONTROLLERS as unknown[]).push(CorporatePanelController, CorporateTerminalController);
+(POS_PROVIDERS as unknown[]).push(CorporateService);
