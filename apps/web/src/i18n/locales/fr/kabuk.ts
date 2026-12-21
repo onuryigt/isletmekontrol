@@ -27,7 +27,7 @@ const dict: Dictionary = {
   '{BRAND} ana sayfa': 'Accueil {BRAND}',
   '{column} grafiği': 'Graphique {column}',
   '{criticalFailed} kritik uygunsuzluk': '{criticalFailed} non-conformités critiques',
-  '{date} tarihine kadar sessiz': 'En sourdine jusqu\'au {date}',
+  '{date} tarihine kadar sessiz': 'En sourdine jusqu’au {date}',
   '{describeRange} arasında telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.': 'Aucune notification par téléphone ni e-mail entre {describeRange}. Elles restent visibles dans l’application.',
   '{description} Kapatılamaz.': '{description} Ne peut pas être désactivé.',
   '{email} adresi doğrulandı.': '{email} est vérifiée.',

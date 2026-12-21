@@ -1603,7 +1603,7 @@ const dict: Dictionary = {
   'Seçili aralıkta en sık görülen hatalar. Nedene tıklayınca günlük o koda göre süzülür.': 'Erreurs les plus fréquentes sur la période choisie. Cliquez sur un motif pour filtrer le journal sur ce code.',
   'Seçim bekleyen': 'En attente de choix',
   'Seçim: {zaman}': 'Choix : {zaman}',
-  'Seçtiğiniz kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.': 'Les additions clôturées sélectionnées ; non envoyées à l\'administration fiscale (GİB), uniquement pour l\'archivage.',
+  'Seçtiğiniz kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.': 'Les additions clôturées sélectionnées ; non envoyées à l’administration fiscale (GİB), uniquement pour l’archivage.',
   'Sık kullandığınız saat aralıklarını (açılış, kapanış gibi) ekleyin; vardiya yazarken tek dokunuşla seçersiniz.': 'Ajoutez les plages horaires que vous utilisez souvent (ouverture, fermeture…) ; vous les choisirez d’un seul geste en saisissant un créneau.',
   'Sıklık arttıkça kasa firmasına giden istek de artar.': 'Plus la fréquence augmente, plus les requêtes envoyées à l’éditeur de la caisse augmentent.',
   'Sınır aşılırsa': 'En cas de dépassement de la limite',

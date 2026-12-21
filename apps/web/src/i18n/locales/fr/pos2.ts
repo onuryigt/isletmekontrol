@@ -1674,7 +1674,7 @@ const dict: Dictionary = {
   'Şablon listesi': 'Liste des modèles',
   'Şablon metne eklendi; göndermeden önce düzenleyebilirsiniz.': 'Modèle ajouté au texte ; vous pouvez le modifier avant l’envoi.',
   'Şablon silindi.': 'Modèle supprimé.',
-  'Şablon silinsin mi?': 'Supprimer le modèle ?',
+  'Şablon silinsin mi?': 'Supprimer le modèle ?',
   'Şablon: {label}': 'Modèle : {label}',
   'Şablondan ekle': 'Ajouter depuis un modèle',
   'Şablonlara dön': 'Retour aux modèles',

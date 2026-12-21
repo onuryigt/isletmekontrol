@@ -722,7 +722,7 @@ const dict: Dictionary = {
   'Elle yüzdelerin toplamı: %{oran}': 'Сумма процентов вручную: {oran}%',
   'En az': 'Минимум',
   'En az ({unit})': 'Минимум ({unit})',
-  'En az {n} vardiyası olan kimse yok.': 'Нет никого, у кого не менее {n} смен.',
+  'En az {n} vardiyası olan kimse yok.': 'Нет сотрудников с числом смен не менее {n}.',
   'En az bir gün seçin.': 'Выберите хотя бы один день.',
   'En az bir kişi seçin.': 'Выберите хотя бы одного человека.',
   'en az bir kişinin bağlı olduğu şube': 'филиал, к которому привязан хотя бы один человек',
