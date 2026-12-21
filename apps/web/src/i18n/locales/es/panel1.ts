@@ -1045,7 +1045,7 @@ const dict: Dictionary = {
   'İtiraz eden': 'Reclamado por',
   'İtirazı yanıt bekliyor': 'Objeción pendiente de respuesta',
   'İyi': 'Bien',
-  'İzin': 'Permiso',
+  'İzin': 'Permiso de ausencia',
   'İzin, vardiya, fazla mesai, düzeltme ve gün içi talepler tek yerde. Sayaçlar yalnızca sizin karar verebileceğiniz işleri gösterir.': 'Permisos, turnos, horas extra, correcciones y solicitudes del día en un solo lugar. Los contadores solo muestran lo que usted puede decidir.',
   'JPG, PNG ya da WebP, en fazla 5 MB.': 'JPG, PNG o WebP, 5 MB como máximo.',
   'Kaçan': 'Perdidos',

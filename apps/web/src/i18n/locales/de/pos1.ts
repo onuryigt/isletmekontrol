@@ -1103,7 +1103,7 @@ const dict: Dictionary = {
   'Kaynak kaldırılınca kategoriden gelen seçenekler elle seçeneğe döner; ürüne yeni eklenenler artık kendiliğinden gelmez.': 'Wird die Quelle entfernt, werden die Optionen aus der Kategorie zu manuellen Optionen; neu hinzugefügte Artikel werden nicht mehr automatisch übernommen.',
   'Kaynak kategori': 'Quellkategorie',
   'Kazanılan (30 gün)': 'Gesammelt (30 Tage)',
-  'Kazanım': 'Sammeln',
+  'Kazanım': 'Gutschrift',
   'Kazanım ve ödül için en az birer ürün seçin.': 'Wählen Sie für Gutschrift und Prämie jeweils mindestens einen Artikel.',
   'Kazanım ve ödül listelerini doldurun. Para puanla aynı bakiye kullanılır. Diğer kanallarda para puan oranı korunur.': 'Füllen Sie die Listen für Gutschrift und Prämie aus. Es wird dasselbe Guthaben wie für Geldpunkte verwendet. In anderen Kanälen bleibt der Geldpunktesatz erhalten.',
   'Kazanım ve ödül ürünlerini ekleyin (ürün puanında)': 'Gutschrift- und Prämienartikel hinzufügen (in Artikelpunkten)',

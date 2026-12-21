@@ -827,7 +827,7 @@ const dict: Dictionary = {
   'Geçici kapat': 'Временно отключить',
   'Geçmiş işlemlerde eski ad kalır; yeni işlemlerde yeni ad yazılır.': 'В прошлых операциях остаётся старое название; в новых записывается новое.',
   'Geçti': 'Пройдено',
-  'Gel-al': 'Самовывоз',
+  'Gel-al': 'На вынос',
   'Genişlik (hücre)': 'Ширина (ячеек)',
   'Geri al (Ctrl+Z)': 'Отменить (Ctrl+Z)',
   'Geri alınamayan işlemler. Yalnız işletme sahibi ya da işletme yöneticisi yapabilir.': 'Необратимые действия. Их может выполнить только владелец или управляющий компании.',

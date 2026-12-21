@@ -1091,7 +1091,7 @@ const dict: Dictionary = {
   'Kilitli ({tarih} zamanına kadar)': 'Verrouillé (jusqu’au {tarih})',
   'Kim': 'Qui',
   'Kime': 'À',
-  'Kiosk': 'Kiosque',
+  'Kiosk': 'Borne',
   'Kiosk bekleme ekranı “Kiosk” ya da “İkisi de” seçilen slaytları gösterir; hiç yoksa QR menü ayarındaki eski görsel listesi kullanılır.': 'L’écran de veille de la borne affiche les diapositives pour lesquelles “Borne” ou “Les deux” est sélectionné ; s’il n’y en a aucune, l’ancienne liste d’images du paramètre du menu QR est utilisée.',
   'Kişisel limitten kalan': 'Restant sur le plafond personnel',
   'Kişisel veri, bağlantı, anahtar, kod veya şifre yazmayın. ': 'N’écrivez ni données personnelles, ni liens, ni clés, codes ou mots de passe. ',

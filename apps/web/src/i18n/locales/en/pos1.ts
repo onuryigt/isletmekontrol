@@ -1342,7 +1342,7 @@ const dict: Dictionary = {
   'Paket servis fiyatını TL olarak yazın ya da boş bırakın.': 'Enter the delivery price in TL or leave it empty.',
   'Paket şubesi': 'Delivery branch',
   'Panelde ve raporlarda görünür.': 'Shown in the panel and in reports.',
-  'Para puan': 'Money points',
+  'Para puan': 'Cash points',
   'Para puan|sadakat': 'Cash points',
   'Paraşüt': 'Paraşüt',
   'Pazartesiyi her güne uygula': 'Apply Monday to every day',
