@@ -15,11 +15,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   IconButton,
   InputAdornment,
   MenuItem,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -163,6 +165,7 @@ interface Draft {
   barcodes: string[];
   brand: string;
   notes: string;
+  trackLots: boolean;
 }
 
 export function ProductDialog({ product, businessId, onClose }: { product: Product | null; businessId: string; onClose(saved?: Product): void }) {
@@ -182,6 +185,7 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     barcodes: product?.barcodes ?? [],
     brand: product?.brand ?? '',
     notes: product?.notes ?? '',
+    trackLots: product?.trackLots ?? false,
   }));
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
@@ -215,6 +219,7 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
       barcodes: d.barcodes,
       brand: d.brand.trim() || null,
       notes: d.notes.trim() || null,
+      trackLots: d.trackLots,
     };
     if (d.code.trim()) body.code = d.code.trim();
     if (!product) Object.assign(body, { businessId, categoryId: d.categoryId, unitId: d.unitId });
@@ -295,6 +300,15 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
           </Grid>
           <Grid size={{ xs: 12, sm: 4 }}>
             <MoneyField label="Liste fiyatı" value={d.listPrice} onChange={(listPrice) => set({ listPrice })} fullWidth helperText={unit ? `1 ${unit.abbreviation} için beklenen alış fiyatı.` : 'Beklenen alış fiyatı.'} />
+          </Grid>
+          <Grid size={12}>
+            <FormControlLabel
+              control={<Switch checked={d.trackLots} onChange={(e) => set({ trackLots: e.target.checked })} />}
+              label="Parti ve son kullanma takibi"
+            />
+            <Typography variant="body2" color="text.secondary">
+              Açıkken stok girişinde parti numarası ve son kullanma tarihi sorulur; çıkışlar en yakın tarihli partiden düşer ve parti geri çağrılabilir.
+            </Typography>
           </Grid>
           <Grid size={12}>
             <BarcodeInput value={d.barcodes} onChange={(barcodes) => set({ barcodes })} />

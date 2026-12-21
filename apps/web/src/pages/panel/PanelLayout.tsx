@@ -62,6 +62,7 @@ import WarehouseIcon from '@mui/icons-material/Warehouse';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import SaleDeductionIcon from '@mui/icons-material/ShoppingCartCheckout';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
@@ -283,6 +284,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: STOCK2_PATHS.saleDeduction, label: 'Satıştan düşüm', icon: <SaleDeductionIcon />, anyOf: SALE_DEDUCTION_READERS },
       { to: STOCK_PATHS.movements, label: 'Stok hareketleri', icon: <ReceiptLongIcon />, permission: 'STOCK_VIEW' },
       { to: STOCK2_PATHS.consumption, label: 'Tüketim', icon: <TrendingDownIcon />, permission: 'STOCK_VIEW' },
+      { to: STOCK_PATHS.lots, label: 'Partiler ve geri çağırma', icon: <EventBusyIcon />, permission: 'STOCK_VIEW' },
       { to: STOCK_PATHS.settings, label: 'Stok tanımları', icon: <WarehouseIcon />, anyOf: STOCK_ALL },
     ],
   },
