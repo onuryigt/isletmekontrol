@@ -230,7 +230,7 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField size="small" label={translate('Birim adı')} placeholder={translate('Koli')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 40 } }} />
-          <TextField size="small" label={translate('Kısaltma')} placeholder="koli" value={abbreviation} onChange={(e) => setAbbreviation(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 12 } }} />
+          <TextField size="small" label={translate('Kısaltma')} placeholder={translate('koli')} value={abbreviation} onChange={(e) => setAbbreviation(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 12 } }} />
           <TextField select size="small" label={translate('Birim ailesi')} value={family} onChange={(e) => setFamily(e.target.value as UnitFamily)} fullWidth disabled={!!unit} helperText={translate('Çevrim yalnızca aynı ailedeki birimler arasında yapılır.')}>
             {(meta.data?.unitFamilies ?? []).map((f) => (
               <MenuItem key={f.key} value={f.key}>

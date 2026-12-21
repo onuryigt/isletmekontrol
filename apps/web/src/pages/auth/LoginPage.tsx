@@ -90,7 +90,7 @@ export function LoginPage() {
       <form onSubmit={submit} noValidate>
         <ErrorAlert error={error} />
         <Stack spacing={2}>
-          <TextField label="E-posta" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <TextField label={t('E-posta')} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           <TextField label={t('Parola')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', minHeight: 36 }}>
             {t('Parolamı unuttum')}

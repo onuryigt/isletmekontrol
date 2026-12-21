@@ -166,7 +166,7 @@ export function AcceptInvitePage() {
         <form onSubmit={loginThenStay} noValidate>
           <ErrorAlert error={error} />
           <Stack spacing={2}>
-            <TextField label="E-posta" value={p.email} disabled />
+            <TextField label={t('E-posta')} value={p.email} disabled />
             <TextField label={t('Parola')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
             <Button type="submit" variant="contained" size="large" disabled={busy || !password}>
               {t('Giriş yap')}

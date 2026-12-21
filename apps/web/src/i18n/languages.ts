@@ -1,7 +1,8 @@
 /**
  * Panel dilleri (son tur, s-dil). Kaynak metin Türkçedir; `t('Kaydet')`
- * biçiminde sarılır. Diğer diller `locales/<dil>.ts` dosyasındadır ve yalnız
- * seçilen dil yüklenir. Sözlükte olmayan metin Türkçe görünür.
+ * biçiminde sarılır. Diğer dillerin sözlüğü parçalara bölünür:
+ * `locales/<dil>/<parça>.ts` (ör. `locales/en/kabuk.ts`); yalnız seçilen dilin
+ * parçaları yüklenir. Sözlükte olmayan metin Türkçe görünür.
  *
  * Satış ekranı (POS) ve misafir menüsü kendi dil altyapısını kullanır
  * (`pages/pos/terminalLanguage.ts`); bu dosya panel ve giriş/kayıt içindir.

@@ -655,7 +655,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                 <StatTile label={translate('Ödenecek tutar')} value={fmtMoney(d.payableAmount)} note={d.currency !== 'TRY' ? d.currency : undefined} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label="KDV" value={fmtMoney(d.taxTotal)} />
+                <StatTile label={translate('KDV')} value={fmtMoney(d.taxTotal)} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <StatTile label={translate('Ödeme şekli')} value={d.paymentTypeLabel ?? '–'} note={d.paymentMeans ?? translate('Belgede yazmıyor')} />
@@ -834,7 +834,7 @@ export function EInvoicePage() {
   return (
     <>
       <PageHeader
-        title="e-Belge"
+        title={translate('e-Belge')}
         subtitle={translate('Gelen e-Faturalar ve entegratör ayarları. Aktarılan fatura taslak açılır; stoğa, maliyete ve bakiyeye onaylanınca işler.')}
         action={
           <Stack data-tour="muh-ebelge-islemler" direction="row" spacing={1} useFlexGap flexWrap="wrap">

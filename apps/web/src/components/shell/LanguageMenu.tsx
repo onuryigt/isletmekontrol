@@ -155,7 +155,7 @@ export function LanguageSettingsDialog({ access, onClose }: { access: MyAccess; 
           ))}
         </FormGroup>
         <Typography variant="caption" color="text.secondary">
-          {t('Kapattığınız dili seçmiş kişiler varsayılan dile döner. Sayfa içerikleri henüz kısmen çevrilidir; çevirisi olmayan metin Türkçe görünür.')}
+          {t('Kapattığınız dili seçmiş kişiler varsayılan dile döner.')}
         </Typography>
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
       </DialogContent>

@@ -62,7 +62,7 @@ import { financeQs } from '../../lib/finance';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { type ChangeTarget, PosLineProductDialog } from './PosLineProductDialog';
-import { t as translate, tx } from '../../i18n';
+import { numberFormat, t as translate, tx } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const frame = (t: Parameters<typeof dsOf>[0]) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2 });
@@ -595,7 +595,7 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
             </TextField>
             <TextField label={translate('Açıklama')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={reason === 'Diğer'} />
             {target.kind === 'remove' && target.max > 1 && (
-              <TextField label={translate('Adet')} value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={translate('En çok {toLocaleString}', { toLocaleString: target.max.toLocaleString('tr-TR') })} />
+              <TextField label={translate('Adet')} value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={translate('En çok {toLocaleString}', { toLocaleString: numberFormat().format(target.max) })} />
             )}
             {problem && (
               <Alert severity="error" role="alert">

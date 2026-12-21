@@ -41,7 +41,7 @@ export function ForgotPasswordPage() {
         <form onSubmit={submit} noValidate>
           <ErrorAlert error={error} />
           <Stack spacing={2}>
-            <TextField label="E-posta" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+            <TextField label={t('E-posta')} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
             <Button type="submit" variant="contained" size="large" disabled={busy || !EMAIL.test(email.trim())}>
               {t('Bağlantı gönder')}
             </Button>

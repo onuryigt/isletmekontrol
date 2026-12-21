@@ -55,7 +55,7 @@ import { ago } from '../../lib/posHub';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { AgentFaultsSection } from './posAgentFaults';
-import { t } from '../../i18n';
+import { numberFormat, t } from '../../i18n';
 
 const AGENT_KEYS = ['pos-agents', 'pos-hub', 'sales-sources', 'pos-agent-faults'];
 
@@ -428,16 +428,16 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Kabul|durum')} value={first.totals.accepted.toLocaleString('tr-TR')} />
+              <StatTile label={t('Kabul|durum')} value={numberFormat().format(first.totals.accepted)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Ret')} value={first.totals.rejected.toLocaleString('tr-TR')} trend={first.totals.rejected ? 'bad' : 'neutral'} />
+              <StatTile label={t('Ret')} value={numberFormat().format(first.totals.rejected)} trend={first.totals.rejected ? 'bad' : 'neutral'} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Deneme (yazılmadı)')} value={first.totals.dryRun.toLocaleString('tr-TR')} />
+              <StatTile label={t('Deneme (yazılmadı)')} value={numberFormat().format(first.totals.dryRun)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Ajan sinyali')} value={first.totals.heartbeat.toLocaleString('tr-TR')} />
+              <StatTile label={t('Ajan sinyali')} value={numberFormat().format(first.totals.heartbeat)} />
             </Grid>
           </Grid>
           {first.reasons.length > 0 && (

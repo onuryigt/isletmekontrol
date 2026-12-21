@@ -211,7 +211,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
         </Fact>
         <Fact label={translate('İndirim')}>{sale.discountTotal > 0 ? `${fmtMoney(sale.discountTotal)} (${fmtPct(sale.discountPct)})` : translate('Yok')}</Fact>
         <Fact label={translate('Ödenen')}>{sale.paidTotal === null ? translate('Ödeme bilgisi gelmedi') : fmtMoney(sale.paidTotal)}</Fact>
-        <Fact label="KDV">{sale.taxTotal === null ? '–' : fmtMoney(sale.taxTotal)}</Fact>
+        <Fact label={translate('KDV')}>{sale.taxTotal === null ? '–' : fmtMoney(sale.taxTotal)}</Fact>
         <Fact label={translate('Kaynak')}>
           {sale.sourceName}
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>

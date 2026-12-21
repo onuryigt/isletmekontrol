@@ -143,20 +143,22 @@ describe('panel dili: geniş denetim kipi (--genis)', () => {
     "      <span>{t(DURUM[kod])}</span>",
     "      <i title=\"dd.MM.yyyy\" aria-label=\"HH:mm\" />",
     "      <b>{'KDV'}</b>",
+    '      <TextField label="KDV" placeholder="adet" helperText="GG.AA.YYYY" title="API" alt="https://x" aria-label="EGT-2027-XX" />',
+    "      <TextField label={'E-posta'} placeholder=\"https://… ya da /menu\" title=\"°C\" />",
     '    </div>',
     '  );',
     '}',
   ].join('\n');
 
-  it('varsayılan sayım değişmez: JSX çocuğundaki Türkçe harfsiz metin ve tx sabiti sayılmaz', () => {
+  it('varsayılan sayım: JSX çocuğundaki Türkçe harfsiz metin ve tx sabiti sayılmaz; görünen özniteliğe yazılan düz dizgi kısaltma da olsa sayılır', () => {
     const texts = scanFile('ornek.tsx', sample).unwrapped.map((u) => u.text);
     // Eski kural: Türkçe harfli metin ya da metin özniteliğindeki büyük harfli tek sözcük.
-    expect(texts).toEqual(['Not', 'Adsız']);
+    expect(texts).toEqual(['Not', 'Adsız', 'KDV', 'adet', 'GG.AA.YYYY', 'E-posta', 'https://… ya da /menu']);
   });
 
   it('geniş kip: JSX çocuğu, görünür öznitelik ve t()\'siz tx sabiti sayılır; kimlik, sınıf, adres, biçim dizgisi, kısaltma sayılmaz', () => {
     const texts = scanFile('ornek.tsx', sample, { wide: true }).unwrapped.map((u) => u.text);
-    expect(texts).toEqual(['Kapat', 'Gider ekle', 'Tutar', 'Not', 'Adsız', '‹tx sabiti› DURUM[kod]']);
+    expect(texts).toEqual(['Kapat', 'Gider ekle', 'Tutar', 'Not', 'Adsız', '‹tx sabiti› DURUM[kod]', 'KDV', 'adet', 'GG.AA.YYYY', 'E-posta', 'https://… ya da /menu']);
   });
 });
 
