@@ -83,7 +83,7 @@ describe('menü grupları', () => {
 
   it('yetki ve işletme türü kapıları gruplamadan sonra da geçerli; boş grup düşer', () => {
     const owner = navFor(ownerAccess());
-    expect(owner.groups.map((g) => g.id)).toEqual(['genel', 'satis', 'satis-ekrani', 'personel', 'raporlar', 'entegrasyon', 'yonetim', 'yardim']);
+    expect(owner.groups.map((g) => g.id)).toEqual(['genel', 'satis', 'satis-ekrani', 'personel', 'muhasebe', 'raporlar', 'entegrasyon', 'yonetim', 'yardim']);
     expect(owner.groups.find((g) => g.id === 'qr')).toBeUndefined();
     const labels = owner.groups.flatMap((g) => g.items.map((i) => i.label));
     // İşletme türüne göre ya "İşletme bilgileri" ya "İşletmeler" çıkar, ikisi birden asla.

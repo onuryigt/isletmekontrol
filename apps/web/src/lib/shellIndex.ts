@@ -4,15 +4,19 @@
  * olmayan alt sayfalar ve arama için eş anlamlı sözcükler burada tutulur.
  */
 import type { MyAccess } from '../api/types';
+import { navDescription } from './navDescriptions';
 import { can, canAny, type PermissionKey } from './permissions';
 
 export interface ShellNavItem {
   to: string;
   label: string;
   keywords?: string;
+  section?: string;
+  desc?: string;
 }
 
 export interface ShellNavGroup {
+  id?: string;
   label: string;
   items: ShellNavItem[];
 }
@@ -24,6 +28,10 @@ export interface PageEntry {
   keywords: string;
   /** Ayarlar bölümünde de listelenir. */
   setting: boolean;
+  /** Grup içi alt başlık (ör. Muhasebe › "Gider ve kasa"). */
+  section?: string;
+  /** Tek satırlık sayfa açıklaması. */
+  desc?: string;
 }
 
 /** Menüdeki öğeler için aramada da tutan sözcükler. */
@@ -118,7 +126,7 @@ export function pageIndex(groups: ShellNavGroup[], access: MyAccess | undefined 
   for (const g of groups) {
     for (const i of g.items) {
       groupOf.set(i.to, g.label);
-      out.push({ to: i.to, label: i.label, group: g.label, keywords: [i.keywords, NAV_KEYWORDS[i.to]].filter(Boolean).join(' '), setting: SETTING_PATHS.has(i.to) });
+      out.push({ to: i.to, label: i.label, group: g.label, keywords: [i.keywords, NAV_KEYWORDS[i.to]].filter(Boolean).join(' '), setting: SETTING_PATHS.has(i.to), section: i.section, desc: navDescription(i) });
     }
   }
   for (const e of EXTRA_PAGES) {

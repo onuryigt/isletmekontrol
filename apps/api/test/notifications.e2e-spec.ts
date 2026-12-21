@@ -121,6 +121,54 @@ describe('bildirimler', () => {
     expect((await api(s1).get('/notifications?unread=true').expect(200)).body.items).toEqual([]);
   });
 
+  it('seçilenleri okundu yapma ve silme: yalnız kendi bildirimleri', async () => {
+    // s1'e üç yeni bildirim düşsün.
+    for (const title of ['Silme 1', 'Silme 2', 'Silme 3']) {
+      await api(mgr).post('/tasks').send({ branchId: A.branchId, title, assigneeId: s1.membershipId }).expect(201);
+    }
+    const list = await api(s1).get('/notifications?unread=true').expect(200);
+    expect(list.body.total).toBeGreaterThanOrEqual(3);
+    const [a, b, c] = list.body.items;
+
+    // Başkasının bildirimi okunmaz, silinmez (bulunamadı).
+    expect((await api(s2).post('/notifications/read-selected').send({ ids: [a.id] }).expect(200)).body.updated).toBe(0);
+    await api(s2).delete(`/notifications/${a.id}`).expect(404);
+    expect((await api(s2).post('/notifications/delete').send({ ids: [a.id, b.id] }).expect(200)).body.deleted).toBe(0);
+    await api(B, B).delete(`/notifications/${a.id}`).expect(404);
+
+    // Seçilenleri okundu yap.
+    expect((await api(s1).post('/notifications/read-selected').send({ ids: [a.id, b.id] }).expect(200)).body.updated).toBe(2);
+    await api(s1).post('/notifications/read-selected').send({ ids: [] }).expect(400);
+    await api(s1).post('/notifications/read-selected').send({ ids: ['x'] }).expect(400);
+
+    // Tekil silme.
+    await api(s1).delete(`/notifications/${a.id}`).expect(200);
+    await api(s1).delete(`/notifications/${a.id}`).expect(404);
+
+    // Seçilenleri sil.
+    const sel = await api(s1).post('/notifications/delete').send({ ids: [c.id] }).expect(200);
+    expect(sel.body.deleted).toBe(1);
+    const ids = (await api(s1).get('/notifications?limit=100').expect(200)).body.items.map((n: any) => n.id);
+    expect(ids).not.toEqual(expect.arrayContaining([a.id]));
+    expect(ids).not.toContain(c.id);
+    expect(ids).toContain(b.id);
+
+    // Ya seçim ya da "okunmuşların tümü": ikisi birden ya da hiçbiri olmaz.
+    await api(s1).post('/notifications/delete').send({}).expect(400);
+    await api(s1).post('/notifications/delete').send({ ids: [b.id], scope: 'READ' }).expect(400);
+
+    // Okunmuşların tümü: okunmamışlar kalır, başkasınınkine dokunulmaz.
+    const s2Before = (await api(s2).get('/notifications?limit=100').expect(200)).body.total;
+    const unreadBefore = (await api(s1).get('/notifications/unread-count').expect(200)).body.unread;
+    const all = await api(s1).post('/notifications/delete').send({ scope: 'READ' }).expect(200);
+    expect(all.body.deleted).toBeGreaterThanOrEqual(1);
+    expect(all.body.unread).toBe(unreadBefore);
+    const rest = (await api(s1).get('/notifications?limit=100').expect(200)).body;
+    expect(rest.items.every((n: any) => !n.read)).toBe(true);
+    expect(rest.total).toBe(unreadBefore);
+    expect((await api(s2).get('/notifications?limit=100').expect(200)).body.total).toBe(s2Before);
+  });
+
   it('başka hesabın bildirimi görünmez ve işaretlenemez', async () => {
     const mine = (await api(A).get('/notifications').expect(200)).body.items;
     expect((await api(B, B).get('/notifications').expect(200)).body.items).toEqual([]);

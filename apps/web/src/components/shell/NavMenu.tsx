@@ -27,7 +27,7 @@ import {
   Typography,
 } from '@mui/material';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link as RouterLink, NavLink, useLocation } from 'react-router-dom';
 
 import { NAV_KEYWORDS } from '../../lib/shellIndex';
 import { activeItem, filterMenu, groupKey, initialOpen, isNew, readOpenGroups, sectionsOf, writeOpenGroups, type MenuGroupLike, type MenuItemLike } from '../../lib/navMenu';
@@ -58,12 +58,16 @@ function NewChip({ en }: { en: boolean }) {
   );
 }
 
-function ItemLink({ item, en, badge, onNavigate, indent }: { item: MenuItemView; en: boolean; badge?: Common['badge']; onNavigate(): void; indent?: boolean }) {
+/**
+ * Etkinlik `activeItem` ile hesaplanır (sorgulu sekme satırları dahil); tek
+ * bir satır "bu sayfa" olarak işaretlenir.
+ */
+function ItemLink({ item, en, badge, onNavigate, indent, current }: { item: MenuItemView; en: boolean; badge?: Common['badge']; onNavigate(): void; indent?: boolean; current: boolean }) {
   return (
     <ListItemButton
-      component={NavLink}
+      component={RouterLink}
       to={item.to}
-      end={item.to === '/panel' || item.end}
+      aria-current={current ? 'page' : undefined}
       onClick={onNavigate}
       sx={{
         mb: 0.25,
@@ -85,7 +89,7 @@ function ItemLink({ item, en, badge, onNavigate, indent }: { item: MenuItemView;
   );
 }
 
-function GroupItems({ group, en, badge, onNavigate, indent }: { group: MenuGroupView; en: boolean; badge?: Common['badge']; onNavigate(): void; indent?: boolean }) {
+function GroupItems({ group, en, badge, onNavigate, indent, current }: { group: MenuGroupView; en: boolean; badge?: Common['badge']; onNavigate(): void; indent?: boolean; current?: MenuItemLike }) {
   return (
     <>
       {sectionsOf(group.items).map((s) => (
@@ -96,7 +100,7 @@ function GroupItems({ group, en, badge, onNavigate, indent }: { group: MenuGroup
             </Typography>
           )}
           {s.items.map((i) => (
-            <ItemLink key={`${i.to}:${i.label}`} item={i} en={en} badge={badge} onNavigate={onNavigate} indent={indent} />
+            <ItemLink key={`${i.to}:${i.label}`} item={i} en={en} badge={badge} onNavigate={onNavigate} indent={indent} current={current === i} />
           ))}
         </Box>
       ))}
@@ -109,10 +113,10 @@ function GroupItems({ group, en, badge, onNavigate, indent }: { group: MenuGroup
  * başka hesabın menü düzeni karışmaz.
  */
 export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common & { scope: string; footer?: ReactNode }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const baseId = useId();
   const [q, setQ] = useState('');
-  const active = activeItem(groups, pathname);
+  const active = activeItem(groups, pathname, search);
   const activeKey = active && !active.group.pinned ? groupKey(active.group) : undefined;
   const [open, setOpen] = useState<string[]>(() => initialOpen(readOpenGroups(scope), activeKey));
   const scopeRef = useRef(scope);
@@ -202,7 +206,7 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
         if (g.pinned) {
           return (
             <List key={key} dense disablePadding aria-label={g.label} sx={{ mb: 1 }}>
-              <GroupItems group={g} en={en} badge={badge} onNavigate={onNavigate} />
+              <GroupItems group={g} en={en} badge={badge} onNavigate={onNavigate} current={active?.item} />
             </List>
           );
         }
@@ -233,7 +237,7 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
             </ListItemButton>
             <Collapse in={isOpen} timeout={filtering ? 0 : 'auto'}>
               <List id={listId} dense disablePadding aria-label={g.label} sx={{ pb: 0.75 }}>
-                <GroupItems group={g} en={en} badge={badge} onNavigate={onNavigate} indent />
+                <GroupItems group={g} en={en} badge={badge} onNavigate={onNavigate} indent current={active?.item} />
               </List>
             </Collapse>
           </Box>
@@ -249,9 +253,9 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
  * sayfaları açılır pencerede listelenir. Etkin sayfanın grubu vurgulanır.
  */
 export function NavRail({ groups, en, badge, onNavigate }: Common) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [anchor, setAnchor] = useState<{ el: HTMLElement; key: string } | null>(null);
-  const active = activeItem(groups, pathname);
+  const active = activeItem(groups, pathname, search);
   const current = anchor ? groups.find((g) => groupKey(g) === anchor.key) : undefined;
   const close = () => setAnchor(null);
   const railButton = { width: 44, height: 44, borderRadius: 1.5, color: 'text.secondary' } as const;
@@ -302,9 +306,10 @@ export function NavRail({ groups, en, badge, onNavigate }: Common) {
             ...s.items.map((i) => (
               <MenuItem
                 key={`${i.to}:${i.label}`}
-                component={NavLink}
+                component={RouterLink}
                 to={i.to}
                 selected={active?.item === i}
+                aria-current={active?.item === i ? 'page' : undefined}
                 onClick={() => { close(); onNavigate(); }}
                 sx={{ minHeight: 40, gap: 1.25 }}
               >

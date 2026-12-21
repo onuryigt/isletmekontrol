@@ -20,11 +20,19 @@ export function SupportTicketPage() {
   const { api } = useSession();
   const qc = useQueryClient();
   const [closing, setClosing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const refresh = () => Promise.all(SUPPORT_KEYS.map((k) => qc.invalidateQueries({ queryKey: [k] })));
   const close = useMutation({
     mutationFn: () => api.post(`/support/tickets/${id}/close`, {}),
     onSuccess: async () => {
       setClosing(false);
+      await refresh();
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: () => api.post(`/support/tickets/${id}/cancel`, {}),
+    onSuccess: async () => {
+      setCancelling(false);
       await refresh();
     },
   });
@@ -86,9 +94,21 @@ export function SupportTicketPage() {
                 </Stack>
                 <ContextFacts context={t.context} />
                 {t.status !== 'CLOSED' && (
-                  <Button sx={{ mt: 2 }} variant="outlined" onClick={() => setClosing(true)}>
-                    Talebi kapat
-                  </Button>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
+                    {t.cancellable && (
+                      <Button variant="outlined" color="error" onClick={() => setCancelling(true)}>
+                        Talebi iptal et
+                      </Button>
+                    )}
+                    <Button variant="outlined" onClick={() => setClosing(true)}>
+                      Talebi kapat
+                    </Button>
+                  </Stack>
+                )}
+                {t.cancellable && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                    Destek ekibi henüz yanıt vermediği için talebi iptal edebilirsiniz.
+                  </Typography>
                 )}
               </Card>
             </Grid>
@@ -104,6 +124,17 @@ export function SupportTicketPage() {
         error={close.error}
         onConfirm={() => close.mutate()}
         onClose={() => setClosing(false)}
+      />
+      <ConfirmDialog
+        open={cancelling}
+        title="Talep iptal edilsin mi?"
+        text="Talep kapanır ve destek ekibine iptal edildiği yazılır. Sonradan yazarsanız talep yeniden açılır."
+        confirmLabel="İptal et"
+        danger
+        busy={cancel.isPending}
+        error={cancel.error}
+        onConfirm={() => cancel.mutate()}
+        onClose={() => setCancelling(false)}
       />
     </Box>
   );

@@ -16,7 +16,7 @@ import {
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { NotificationItem, NotificationList } from '../api/types';
 import { fmtDateTime } from '../lib/format';
@@ -302,6 +302,16 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
               </ListItemButton>
             ))}
           </List>
+        )}
+        {variant === 'panel' && (
+          <>
+            <Divider />
+            <Box sx={{ px: 1, py: 0.5, textAlign: 'center' }}>
+              <Button size="small" component={RouterLink} to="/panel/bildirimler" onClick={() => setAnchor(null)} fullWidth>
+                Tümünü gör
+              </Button>
+            </Box>
+          </>
         )}
       </Popover>
       {settingsOpen && <NotificationSettingsDialog onClose={() => setSettingsOpen(false)} />}

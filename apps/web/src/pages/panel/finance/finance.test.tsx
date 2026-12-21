@@ -221,11 +221,13 @@ describe('gider ve kasa yardımcıları', () => {
 describe('gider ve kasa menüsü', () => {
   const labels = (a: MyAccess) =>
     navFor(a)
-      .groups.filter((g) => g.label === 'Gider ve kasa')
-      .flatMap((g) => g.items.map((i) => i.label));
+      .groups.filter((g) => g.id === 'muhasebe')
+      .flatMap((g) => g.items.filter((i) => i.section === 'Gider ve kasa').map((i) => i.label));
 
   it('izni olan bütün ekranları, kapanış giren yalnızca kasa kapanışını görür', () => {
-    expect(labels(financeAccess())).toEqual(['Kasa kapanışı', 'Giderler', 'Sabit maliyetler', 'Diğer ödemeler', 'Elle günlük ciro', 'Gider ve kasa raporları', 'Gider ve kasa ayarları']);
+    expect(labels(financeAccess())).toEqual(['Kasa kapanışı', 'Giderler', 'Sabit maliyetler', 'Diğer ödemeler', 'Elle günlük ciro', 'Gider ve kasa ayarları']);
+    // Raporu "Raporlar" grubunda.
+    expect(navFor(financeAccess()).groups.find((g) => g.id === 'raporlar')?.items.map((i) => i.label)).toContain('Gider ve kasa raporları');
     expect(labels(submitterAccess())).toEqual(['Kasa kapanışı']);
     expect(isManager(submitterAccess())).toBe(true);
     // Personel ana ekranında da kapanışa giden kart görünür.

@@ -4,8 +4,31 @@
  * açabilen kişiye gösterilir. API notları ayrı süzülebilir.
  */
 import SearchIcon from '@mui/icons-material/Search';
-import { Box, Button, Chip, InputAdornment, Link, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import { useEffect } from 'react';
+import TableRowsIcon from '@mui/icons-material/TableRowsOutlined';
+import ViewAgendaIcon from '@mui/icons-material/ViewAgendaOutlined';
+import {
+  Box,
+  Button,
+  Chip,
+  InputAdornment,
+  Link,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -78,7 +101,87 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
   );
 }
 
+/** Görünüm seçimi bu tarayıcıda hatırlanır. */
+export const RELEASE_VIEW_KEY = 'ik.yenilikler.gorunum';
+export type ReleaseView = 'kart' | 'tablo';
+
+export function readReleaseView(): ReleaseView {
+  try {
+    return localStorage.getItem(RELEASE_VIEW_KEY) === 'tablo' ? 'tablo' : 'kart';
+  } catch {
+    return 'kart';
+  }
+}
+
+function useReleaseView(): [ReleaseView, (v: ReleaseView) => void] {
+  const [view, setView] = useState<ReleaseView>(readReleaseView);
+  const set = (v: ReleaseView) => {
+    setView(v);
+    try {
+      localStorage.setItem(RELEASE_VIEW_KEY, v);
+    } catch {
+      // Gizli pencerede depolama kapalı olabilir: seçim yalnız bu oturumda geçerli kalır.
+    }
+  };
+  return [view, set];
+}
+
+/** Tablo görünümü: Yenilik, Tür, Modüller, Tarih. */
+export function NotesTable({ items }: { items: ReleaseNoteItem[] }) {
+  return (
+    <TableContainer>
+      <Table size="small" aria-label="Yenilikler tablosu">
+        <TableHead>
+          <TableRow>
+            <TableCell>Yenilik</TableCell>
+            <TableCell>Tür</TableCell>
+            <TableCell>Modüller</TableCell>
+            <TableCell>Tarih</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {items.map((n) => (
+            <TableRow key={n.id} hover>
+              <TableCell sx={{ minWidth: 220 }}>
+                <Link component={RouterLink} to={`/panel/yenilikler/${n.slug}`} underline="hover" color="text.primary" sx={{ fontWeight: n.read ? 500 : 600 }}>
+                  {n.title}
+                  {!n.read && (
+                    <Box component="span" sx={srOnly}>
+                      {' '}
+                      (okunmadı)
+                    </Box>
+                  )}
+                </Link>
+                <Typography variant="body2" color="text.secondary">
+                  {n.summary}
+                </Typography>
+              </TableCell>
+              <TableCell>
+                <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+                  <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={n.kindLabel} />
+                  {n.breaking && <StatusBadge status="critical" label="Uyumsuz" />}
+                </Stack>
+              </TableCell>
+              <TableCell>
+                <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+                  <Chip size="small" variant="outlined" label={n.moduleLabel ?? 'Genel'} />
+                  {n.scope === 'API' && <Chip size="small" variant="outlined" label="API" />}
+                </Stack>
+              </TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDay(n.publishedAt)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
 export function ReleaseNotesPage() {
+  const theme = useTheme();
+  // Dar ekranda tablo okunmaz: seçim ne olursa olsun kart gösterilir.
+  const narrow = useMediaQuery(theme.breakpoints.down('md'));
+  const [view, setView] = useReleaseView();
   const { values, set, reset, active } = useUrlFilters({
     ara: { default: '' },
     tur: { default: '', valid: (v) => (KINDS as readonly string[]).includes(v) },
@@ -143,11 +246,34 @@ export function ReleaseNotesPage() {
               Süzgeçleri temizle
             </Button>
           )}
+          {!narrow && (
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={view}
+              onChange={(_, v: ReleaseView | null) => v && setView(v)}
+              aria-label="Görünüm"
+              sx={{ ml: { md: 'auto' } }}
+            >
+              <ToggleButton value="kart" aria-label="Kart görünümü">
+                <Tooltip title="Kart görünümü">
+                  <ViewAgendaIcon fontSize="small" />
+                </Tooltip>
+              </ToggleButton>
+              <ToggleButton value="tablo" aria-label="Tablo görünümü">
+                <Tooltip title="Tablo görünümü">
+                  <TableRowsIcon fontSize="small" />
+                </Tooltip>
+              </ToggleButton>
+            </ToggleButtonGroup>
+          )}
         </Stack>
         {list.isPending ? (
           <Loading />
         ) : !data?.items.length ? (
           <EmptyState title={active ? 'Süzgeçlere uyan yenilik yok' : 'Henüz yenilik yok'} text={active ? 'Süzgeçleri değiştirip yeniden deneyin.' : 'Yeni özellikler eklendikçe burada duyurulur.'} />
+        ) : view === 'tablo' && !narrow ? (
+          <NotesTable items={data.items} />
         ) : (
           <Box>
             {data.items.map((n) => (

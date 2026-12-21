@@ -226,3 +226,27 @@ it.each([true, false])('gerekli modül satışa kapalıyken mevcut kurulumu koru
   } else expect(dialog.getByText('Yeni kurulumlara kapalı.')).toBeVisible();
   expect(api.find('PUT', endpoint)).toHaveLength(0);
 });
+
+describe('Market kategori çipleri', () => {
+  it('her çipte sayı var, "Tümü" seçili başlar; çip klavyeyle seçilir ve aramayla sayılar güncellenir', async () => {
+    const actor = userEvent.setup();
+    mount();
+    const group = await screen.findByRole('group', { name: 'Kategoriler' });
+    expect(within(group).getByRole('button', { name: 'Tümü, 4 ürün' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: 'Paket servis, 2 ürün' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Personel, 1 ürün' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Satış, 1 ürün' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Kategori' })).toBeNull();
+
+    within(group).getByRole('button', { name: 'Personel, 1 ürün' }).focus();
+    await actor.keyboard('{Enter}');
+    expect(within(group).getByRole('button', { name: 'Personel, 1 ürün' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Prim ve hedef')).toBeInTheDocument();
+    expect(screen.queryByText('Android Caller ID')).toBeNull();
+
+    await actor.click(within(group).getByRole('button', { name: 'Tümü, 4 ürün' }));
+    await actor.type(screen.getByLabelText('Markette ara'), 'getir');
+    expect(within(group).getByRole('button', { name: 'Tümü, 1 ürün' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Personel, 0 ürün' })).toBeInTheDocument();
+  });
+});

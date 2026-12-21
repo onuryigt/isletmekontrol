@@ -1,7 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  IsUUID,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -38,6 +40,27 @@ export class NotificationQueryDto {
   @IsOptional()
   @IsDateString()
   before?: string;
+}
+
+export class NotificationIdsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  ids!: string[];
+}
+
+export class DeleteNotificationsDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  ids?: string[];
+
+  /** READ: okunmuş bildirimlerin tümü. */
+  @IsOptional()
+  @IsIn(['READ'])
+  scope?: 'READ';
 }
 
 export class RegisterDeviceDto {
@@ -178,6 +201,28 @@ export class NotificationsController {
   @Post(':id/read')
   read(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.markRead(access, id);
+  }
+
+  /** Bildirimler sayfası: seçilenleri okundu yap. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('read-selected')
+  readSelected(@CurrentAccess() access: Access, @Body() body: NotificationIdsDto) {
+    return this.service.markManyRead(access, body.ids);
+  }
+
+  /** Bildirimler sayfası: seçilenleri ya da okunmuşların tümünü sil. Yalnız kişinin kendi bildirimleri. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('delete')
+  removeMany(@CurrentAccess() access: Access, @Body() body: DeleteNotificationsDto) {
+    return this.service.removeMany(access, { ids: body.ids, scope: body.scope });
+  }
+
+  @AllowWhenReadOnly()
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.remove(access, id);
   }
 
   /** Telefon uygulaması: bu cihaza bildirim gönderilsin. */

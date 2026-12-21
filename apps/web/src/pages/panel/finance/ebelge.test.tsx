@@ -146,7 +146,7 @@ describe('e-Belge yardımcıları', () => {
   });
 
   it('fatura eşleşmeleri menüsü stok modülü kapalıyken görünmez', () => {
-    const labels = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Cari ve fatura')?.items.map((i) => i.label) ?? [];
+    const labels = (a: MyAccess) => navFor(a).groups.find((g) => g.id === 'muhasebe')?.items.filter((i) => i.section === 'Cari ve fatura').map((i) => i.label) ?? [];
     expect(labels(access())).toEqual(expect.arrayContaining(['e-Belge', 'Fatura eşleşmeleri']));
     expect(labels(access({ FINANCE: true, STOCK: false }))).toContain('e-Belge');
     expect(labels(access({ FINANCE: true, STOCK: false }))).not.toContain('Fatura eşleşmeleri');

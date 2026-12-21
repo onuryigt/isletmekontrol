@@ -174,7 +174,7 @@ function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: Tour
       role="region"
       aria-label="Rehber önerisi"
       elevation={6}
-      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 24 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
+      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
     >
       <Stack direction="row" spacing={1.25} alignItems="flex-start">
         <TourIcon color="action" sx={{ mt: 0.25 }} />

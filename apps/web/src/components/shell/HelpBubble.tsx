@@ -1,0 +1,218 @@
+/**
+ * Sağ alttaki yardım balonu (kabuk): bulunulan sayfaya göre yardım. Açılınca
+ * sayfanın adı ve tek satırlık açıklaması, sayfanın turu (süresi ve durumu),
+ * panel turu, rehberler, yardım merkezi, bu sayfa hakkında destek talebi ve
+ * her yerde arama. Kişi balonu gizleyebilir; seçim hesap üyeliğine göre
+ * tarayıcıda hatırlanır ve üst çubuktaki yardım menüsünden geri açılır.
+ *
+ * İlk girişte "bu sayfayı göstereyim mi?" önerisi `TourHost`taki öneri
+ * kartıdır (erteleme ve "bir daha gösterme" sunucuda saklanır); balon o
+ * kartın altında durur, ikisi çakışmaz.
+ */
+import CloseIcon from '@mui/icons-material/Close';
+import HelpIcon from '@mui/icons-material/HelpOutline';
+import MenuBookIcon from '@mui/icons-material/MenuBookOutlined';
+import PlayArrowIcon from '@mui/icons-material/PlayArrowRounded';
+import SearchIcon from '@mui/icons-material/Search';
+import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
+import TourIcon from '@mui/icons-material/TourOutlined';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOffOutlined';
+import { Box, Divider, Fab, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Popover, Tooltip, Typography } from '@mui/material';
+import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+
+import type { MyAccess } from '../../api/types';
+import { canSeeTour, tourForPath, TOURS, useGuideProgress } from '../../lib/guides';
+import { can } from '../../lib/permissions';
+import { supportLink } from '../../lib/phase54';
+import { modKey, openPalette, startTour } from './events';
+import { tourMinutes } from './PageGuideChip';
+
+const hiddenKey = (scope: string) => `panel.yardim-balonu.gizli.${scope}`;
+
+export function readBubbleHidden(scope: string): boolean {
+  try {
+    return localStorage.getItem(hiddenKey(scope)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeBubbleHidden(scope: string, hidden: boolean): void {
+  try {
+    if (hidden) localStorage.setItem(hiddenKey(scope), '1');
+    else localStorage.removeItem(hiddenKey(scope));
+  } catch {
+    /* Depolama kapalı: bu sekmede geçerli. */
+  }
+  window.dispatchEvent(new CustomEvent(BUBBLE_EVENT));
+}
+
+/** Balon gizlenince/geri açılınca üst çubuktaki menü de güncellenir. */
+export const BUBBLE_EVENT = 'ik:yardim-balonu';
+
+const STATUS_TEXT: Record<string, string> = { DONE: 'tamamlandı', SKIPPED: 'atlandı', STARTED: 'yarıda kaldı', SNOOZED: 'ertelendi', DISMISSED: 'önerilmiyor' };
+
+export interface HelpBubbleProps {
+  access: MyAccess | undefined;
+  /** Saklama anahtarı (hesap üyeliği). */
+  scope: string;
+  /** Bulunulan sayfanın menüdeki adı ve açıklaması. */
+  page?: { label: string; group?: string; desc?: string };
+  hidden: boolean;
+  onHide(): void;
+}
+
+export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubbleProps) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const tour = tourForPath(access, pathname);
+  const shellTour = TOURS.find((t) => t.key === 'kabuk' && canSeeTour(access, t));
+  const progress = useGuideProgress(!!access && !!anchor);
+  if (hidden) return null;
+
+  const row = tour && progress.data?.items.find((i) => i.guideKey === tour.key);
+  const close = () => setAnchor(null);
+  const go = (to: string) => {
+    close();
+    navigate(to);
+  };
+  const run = (key: string) => {
+    close();
+    startTour(key);
+  };
+  const titleId = `yardim-balonu-${scope.replace(/[^a-zA-Z0-9]/g, '')}`;
+
+  return (
+    <>
+      <Tooltip title="Yardım" placement="left">
+        <Fab
+          size="medium"
+          color="default"
+          aria-label="Bu sayfada yardım"
+          aria-haspopup="dialog"
+          aria-expanded={!!anchor}
+          onClick={(e) => setAnchor(e.currentTarget)}
+          data-testid="help-bubble"
+          sx={{
+            position: 'fixed',
+            right: 24,
+            bottom: 24,
+            zIndex: 1100,
+            // Telefonda sayfa düğmelerini örtmesin; aynı bağlantılar üst çubuktaki yardım menüsünde.
+            display: { xs: 'none', sm: 'inline-flex' },
+            bgcolor: 'background.paper',
+            color: 'info.main',
+            border: '1px solid',
+            borderColor: 'divider',
+            boxShadow: 3,
+          }}
+        >
+          <HelpIcon />
+        </Fab>
+      </Tooltip>
+      <Popover
+        open={!!anchor}
+        anchorEl={anchor}
+        onClose={close}
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        slotProps={{ paper: { role: 'dialog', 'aria-labelledby': titleId, sx: { mb: 1, width: 340, maxWidth: 'calc(100vw - 24px)' } } as object }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, px: 2, pt: 1.5, pb: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography id={titleId} fontWeight={700}>
+              {page?.label ?? 'Yardım'}
+            </Typography>
+            {page?.group && (
+              <Typography variant="caption" color="text.secondary" component="p">
+                {page.group}
+              </Typography>
+            )}
+            {page?.desc && (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {page.desc}
+              </Typography>
+            )}
+          </Box>
+          <IconButton size="small" onClick={close} aria-label="Yardımı kapat">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
+        <Divider />
+        <List dense disablePadding sx={{ py: 0.5 }}>
+          {tour ? (
+            <ListItemButton onClick={() => run(tour.key)}>
+              <ListItemIcon>
+                <PlayArrowIcon color="info" />
+              </ListItemIcon>
+              <ListItemText
+                primary="Bu sayfayı göster"
+                secondary={`${tour.title} · ~${tourMinutes(tour)} dk${row?.status && STATUS_TEXT[row.status] ? ` · ${STATUS_TEXT[row.status]}` : ''}`}
+              />
+            </ListItemButton>
+          ) : (
+            <ListItemButton disabled>
+              <ListItemIcon>
+                <PlayArrowIcon />
+              </ListItemIcon>
+              <ListItemText primary="Bu sayfanın turu henüz yok" secondary="Rehberlerde diğer turları bulabilirsiniz" />
+            </ListItemButton>
+          )}
+          {shellTour && shellTour.key !== tour?.key && (
+            <ListItemButton onClick={() => run(shellTour.key)}>
+              <ListItemIcon>
+                <TourIcon />
+              </ListItemIcon>
+              <ListItemText primary="Panel turu" secondary="Menü, arama, bildirimler ve yardım" />
+            </ListItemButton>
+          )}
+          <ListItemButton onClick={() => go('/panel/rehberler')}>
+            <ListItemIcon>
+              <MenuBookIcon />
+            </ListItemIcon>
+            <ListItemText primary="Rehberler" secondary="Bütün turlar ve kurulum adımları" />
+          </ListItemButton>
+          <ListItemButton onClick={() => go('/panel/yardim')}>
+            <ListItemIcon>
+              <HelpIcon />
+            </ListItemIcon>
+            <ListItemText primary="Yardım merkezi" secondary="Sık sorulan sorular" />
+          </ListItemButton>
+          {can(access, 'SUPPORT_CREATE') && (
+            <ListItemButton onClick={() => go(supportLink(pathname))}>
+              <ListItemIcon>
+                <SupportAgentIcon />
+              </ListItemIcon>
+              <ListItemText primary="Bu sayfa için destek talebi" secondary="Açık olan sayfa talebe eklenir" />
+            </ListItemButton>
+          )}
+          <ListItemButton
+            onClick={() => {
+              close();
+              openPalette();
+            }}
+          >
+            <ListItemIcon>
+              <SearchIcon />
+            </ListItemIcon>
+            <ListItemText primary="Her yerde ara" secondary={`${modKey()}+K`} />
+          </ListItemButton>
+          <Divider sx={{ my: 0.5 }} />
+          <ListItemButton
+            onClick={() => {
+              close();
+              onHide();
+            }}
+          >
+            <ListItemIcon>
+              <VisibilityOffIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary="Balonu gizle" secondary="Üst çubuktaki yardım menüsünden geri açılır" />
+          </ListItemButton>
+        </List>
+      </Popover>
+    </>
+  );
+}
