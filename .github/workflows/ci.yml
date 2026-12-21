@@ -89,7 +89,8 @@ jobs:
       - run: deploy/deploy-test.sh
   pos-ready:
     if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
-    needs: [api, web, mobile, deploy]
+    # deploy yalnızca api, web ve mobile birlikte başarılıysa çalışır.
+    needs: deploy
     runs-on: [self-hosted, linux, kasa]
     timeout-minutes: 5
     permissions:
