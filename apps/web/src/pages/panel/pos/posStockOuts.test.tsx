@@ -97,6 +97,25 @@ describe('Tükenen ürünler sayfası', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('M20: yarın saatiyle kendiliğinden açılış seçilir ve işarette gösterilir', async () => {
+    const user = userEvent.setup();
+    const reopenAt = new Date(Date.now() + 26 * 3_600_000).toISOString();
+    const { api } = app({
+      'GET /pos/branch-stock-outs/board': board([mark(), { ...mark(), id: 'm2', menuItemId: SALEP, name: 'Salep', reopenAt }]),
+      'PUT /pos/branch-stock-outs': { ok: true },
+    });
+    expect(await screen.findByText(/^Kendiliğinden açılır: /)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Tost: satışa kapat' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Satışa kapat' }));
+    await user.click(dlg.getByRole('combobox', { name: 'Kendiliğinden satışa aç' }));
+    await user.click(await screen.findByRole('option', { name: 'Yarın' }));
+    const time = dlg.getByLabelText('Saat');
+    await user.clear(time);
+    await user.type(time, '07:30');
+    await user.click(dlg.getByRole('button', { name: 'Satışa kapat' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/branch-stock-outs')[0]?.body).toEqual({ branchId: BRANCH_ID, out: true, reopenTime: '07:30', reopenTomorrow: true, reason: null, remaining: null, menuItemId: TOST }));
+  });
+
   it('kapalı ürünü onayla satışa açar; sebepsiz kapatma reason: null gönderir', async () => {
     const user = userEvent.setup();
     const { api } = app({ 'GET /pos/branch-stock-outs/board': board([mark()]), 'PUT /pos/branch-stock-outs': { ok: true } });

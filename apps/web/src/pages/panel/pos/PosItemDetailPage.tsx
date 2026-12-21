@@ -44,6 +44,7 @@ import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'rea
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { ItemBranchSummary } from './BranchMatrix';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
@@ -197,6 +198,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
           <Stack spacing={2}>
             <SalesCard itemId={item.id} unit={item.saleUnit === 'KG' ? 'kg' : item.saleUnit === 'LODGING' ? 'gece' : 'adet'} />
             <PriceCard menu={menu} item={item} canEdit={canEdit} />
+            {menu.branches.length > 1 && <ItemBranchSummary businessId={businessId} itemId={item.id} />}
             <InfoCard menu={menu} item={item} onPrices={() => setPrices(true)} />
             {!item.archived && <DailyLimitCard item={item} />}
             <ReportGroupsCard item={item} />

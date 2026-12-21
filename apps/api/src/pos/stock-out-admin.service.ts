@@ -8,6 +8,7 @@
  * bütün kataloğu işaretleriyle birlikte okunur (pano) ve işletmenin bütün
  * şubelerindeki işaretler sebebe göre özetlenir (merkez görünümü).
  */
+import { Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -18,11 +19,12 @@ import { branchTimeZone, loadBranch } from '../workforce/workplace';
 import { counterFields, counterState } from './stock-counter';
 import { nextReason, readReason, summarizeReasons } from './stock-out-reasons';
 import { PosEventsService } from './events.service';
+import { expireStockOuts, reopenInstant } from './stock-out-reopen';
 import type { PanelStockOutDto } from './pos3.dto';
 
 const PERM = 'POS_MANAGE';
 
-type MarkRow = { id: string; menuItemId: string | null; optionId: string | null; name: string; remaining: number | null; remainingMilli: number; reason: string | null; setByName: string; createdAt: Date };
+type MarkRow = { id: string; menuItemId: string | null; optionId: string | null; name: string; remaining: number | null; remainingMilli: number; reason: string | null; setByName: string; createdAt: Date; reopenAt?: Date | null };
 
 const markView = (s: MarkRow) => ({
   id: s.id,
@@ -34,6 +36,7 @@ const markView = (s: MarkRow) => ({
   reason: readReason(s.reason),
   setByName: s.setByName,
   createdAt: s.createdAt,
+  reopenAt: s.reopenAt ?? null,
 });
 
 @Injectable()
@@ -52,6 +55,7 @@ export class PosStockOutAdminService {
   list(access: Access, branchId: string) {
     return this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, branchId);
+      if ((await expireStockOuts(tx, access.accountId, { branchId: b.id })).length) this.events.publish(b.id, { type: 'menu' });
       const rows = await tx.posStockOut.findMany({ where: { branchId: b.id }, orderBy: [{ createdAt: 'desc' }, { name: 'asc' }] });
       return { branch: { id: b.id, name: b.name, timezone: branchTimeZone(b) }, items: rows.map(markView) };
     });
@@ -83,6 +87,7 @@ export class PosStockOutAdminService {
   board(access: Access, branchId: string) {
     return this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, branchId);
+      if ((await expireStockOuts(tx, access.accountId, { branchId: b.id })).length) this.events.publish(b.id, { type: 'menu' });
       const categories = await tx.posMenuCategory.findMany({ where: { businessId: b.businessId, archivedAt: null }, select: { id: true, name: true, parentId: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
       const items = await tx.posMenuItem.findMany({
         where: { businessId: b.businessId, archivedAt: null, active: true },
@@ -109,6 +114,7 @@ export class PosStockOutAdminService {
   async set(access: Access, dto: PanelStockOutDto) {
     if (!!dto.menuItemId === !!dto.optionId) throw new BadRequestException('Ürün ya da seçenek seçin.');
     if (dto.optionId && dto.remaining != null) throw new BadRequestException('Kalan adet yalnız üründe tutulur.');
+    if (!dto.out && dto.reopenTime) throw new BadRequestException('Açılış saati yalnız kapatırken verilir.');
     const res = await this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, dto.branchId);
       let name: string;
@@ -126,13 +132,15 @@ export class PosStockOutAdminService {
       const remaining = dto.out && dto.menuItemId ? (dto.remaining ?? null) : null;
       const existing = await tx.posStockOut.findFirst({ where });
       const reason = dto.out ? nextReason(existing?.reason, dto.reason) : null;
+      // M20: saat verilmezse yeniden işaretlemede eskisi korunur; null siler.
+      const reopenAt = !dto.out ? null : dto.reopenTime ? reopenInstant(new Date(), branchTimeZone(b), dto.reopenTime, !!dto.reopenTomorrow) : dto.reopenTime === null ? null : (existing?.reopenAt ?? null);
       const by = await actorName(tx, access);
       let changed = 0;
       if (dto.out && !existing) {
         // İki kişi aynı anda işaretlerse tekil dizin çakışması 500 olmasın.
-        changed = (await tx.posStockOut.createMany({ data: [{ accountId: access.accountId, ...where, name, ...counterFields(remaining), reason, setByMembershipId: access.membershipId, setByName: by }], skipDuplicates: true })).count;
-      } else if (dto.out && existing && (counterState(existing).remaining !== remaining || readReason(existing.reason) !== reason)) {
-        changed = (await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: b.id }, data: { ...counterFields(remaining), reason, createdAt: new Date(), setByMembershipId: access.membershipId, setByName: by } })).count;
+        changed = (await tx.posStockOut.createMany({ data: [{ accountId: access.accountId, ...where, name, ...counterFields(remaining), reason, reopenAt, setByMembershipId: access.membershipId, setByName: by }], skipDuplicates: true })).count;
+      } else if (dto.out && existing && (counterState(existing).remaining !== remaining || readReason(existing.reason) !== reason || (existing.reopenAt?.getTime() ?? null) !== (reopenAt?.getTime() ?? null))) {
+        changed = (await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: b.id }, data: { ...counterFields(remaining), reason, reopenAt, createdAt: new Date(), setByMembershipId: access.membershipId, setByName: by } })).count;
       } else if (!dto.out && existing) {
         changed = (await tx.posStockOut.deleteMany({ where: { id: existing.id, branchId: b.id } })).count;
       }
@@ -141,13 +149,25 @@ export class PosStockOutAdminService {
           action: dto.out ? 'pos.stock_out' : 'pos.stock_back',
           entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption',
           entityId: dto.menuItemId ?? dto.optionId!,
-          meta: { branchId: b.id, name, by, from: 'panel', ...(remaining !== null ? { remaining } : {}), ...(reason ? { reason } : {}) },
+          meta: { branchId: b.id, name, by, from: 'panel', ...(remaining !== null ? { remaining } : {}), ...(reason ? { reason } : {}), ...(reopenAt ? { reopenAt } : {}) },
         });
       }
-      return { branchId: b.id, changed: changed > 0, name, reason };
+      return { branchId: b.id, changed: changed > 0, name, reason, reopenAt };
     });
     if (res.changed) this.events.publish(res.branchId, { type: 'menu' });
-    return { ok: true, out: dto.out, name: res.name, reason: res.reason, changed: res.changed };
+    return { ok: true, out: dto.out, name: res.name, reason: res.reason, reopenAt: res.reopenAt, changed: res.changed };
+  }
+
+  /** M20 zamanlayıcısı: zamanı gelen işaretleri bütün hesaplarda kaldırır; işareti kalkan şube sayısını döner. */
+  async reopenDue(now = new Date()) {
+    const accounts = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT pos_stock_out_reopen_account_ids AS id FROM pos_stock_out_reopen_account_ids()`));
+    let branchCount = 0;
+    for (const { id } of accounts) {
+      const branches = await this.db.run({ accountId: id }, (tx) => expireStockOuts(tx, id, {}, now));
+      if (branches.length) this.events.publish(branches, { type: 'menu' });
+      branchCount += branches.length;
+    }
+    return branchCount;
   }
 
   /**
