@@ -392,7 +392,7 @@ export class BonusShareService {
             periodStart: s.periodStart,
             periodEnd: s.periodEnd,
             description,
-            source: 'BONUS_SHARE',
+            source: 'BONUS', // defterin kaynak kısıtı: prim; paylaşım sourceKey önekinden (bshare:) ayrılır
             sourceKey,
             createdById: access.membershipId,
             createdByName: me,
