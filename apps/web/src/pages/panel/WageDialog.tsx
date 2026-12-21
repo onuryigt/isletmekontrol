@@ -31,6 +31,7 @@ import { dayKey, fmtDate, fmtMoney } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountMutation } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { t } from '../../i18n';
 
 /** "33.750,50", "33750.5", "150" → TL sayısı; geçersizse null. */
 export function parseTl(input: string): number | null {
@@ -45,7 +46,7 @@ export function parseTl(input: string): number | null {
 
 export function rateText(r: PayRate): string {
   if (r.payType === 'HOURLY') return `Saatlik ${fmtMoney(r.amount)}`;
-  return `Aylık ${fmtMoney(r.amount)} · ${r.monthlyHours} saat · saatlik ${fmtMoney(r.hourlyCost)}`;
+  return t('Aylık {tutar} · {monthlyHours} saat · saatlik {saatlik}', { tutar: fmtMoney(r.amount), monthlyHours: r.monthlyHours, saatlik: fmtMoney(r.hourlyCost) });
 }
 
 export function WageDialog({ membershipId, personName, onClose }: { membershipId: string; personName: string; onClose(): void }) {
@@ -78,9 +79,9 @@ export function WageDialog({ membershipId, personName, onClose }: { membershipId
   function submit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
-    if (parseTl(amount) === null) return setFormError('Tutarı TL olarak girin, en fazla iki kuruş hanesi.');
+    if (parseTl(amount) === null) return setFormError(t('Tutarı TL olarak girin, en fazla iki kuruş hanesi.'));
     const h = Number(monthlyHours);
-    if (payType === 'MONTHLY' && (!Number.isInteger(h) || h < 1 || h > 744)) return setFormError('Aylık çalışma saati 1 ile 744 arasında olmalı.');
+    if (payType === 'MONTHLY' && (!Number.isInteger(h) || h < 1 || h > 744)) return setFormError(t('Aylık çalışma saati 1 ile 744 arasında olmalı.'));
     save.mutate(undefined, { onSuccess: () => setAmount('') });
   }
 
@@ -88,41 +89,41 @@ export function WageDialog({ membershipId, personName, onClose }: { membershipId
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{personName}: ücret</DialogTitle>
+      <DialogTitle>{personName}{t(': ücret')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          İşverene toplam maliyeti girin (brüt ücret ve primler dahil). Personel maliyeti oranı bu tutarla hesaplanır. Ücreti yalnızca izni olanlar görür.
+          {t('İşverene toplam maliyeti girin (brüt ücret ve primler dahil). Personel maliyeti oranı bu tutarla hesaplanır. Ücreti yalnızca izni olanlar görür.')}
         </Typography>
         <ErrorAlert error={history.error ?? remove.error} />
         {history.isPending ? (
           <Loading />
         ) : history.data && history.data.rates.length > 0 ? (
-          <List dense disablePadding sx={{ mb: 2 }} aria-label="Ücret geçmişi">
+          <List dense disablePadding sx={{ mb: 2 }} aria-label={t('Ücret geçmişi')}>
             {history.data.rates.map((r) => (
               <ListItem
                 key={r.id}
                 divider
                 secondaryAction={
                   canManage && (
-                    <Tooltip title="Kaydı sil">
-                      <IconButton edge="end" aria-label={`${fmtDate(r.effectiveFrom)} ücretini sil`} onClick={() => remove.mutate(r.id)} disabled={remove.isPending}>
+                    <Tooltip title={t('Kaydı sil')}>
+                      <IconButton edge="end" aria-label={t('{fmtDate} ücretini sil', { fmtDate: fmtDate(r.effectiveFrom) })} onClick={() => remove.mutate(r.id)} disabled={remove.isPending}>
                         <DeleteIcon />
                       </IconButton>
                     </Tooltip>
                   )
                 }
               >
-                <ListItemText primary={rateText(r)} secondary={`${fmtDate(r.effectiveFrom)} gününden ${r.effectiveFrom > today ? 'geçerli olacak' : 'geçerli'}`} />
+                <ListItemText primary={rateText(r)} secondary={(r.effectiveFrom > today ? t('{tarih} gününden geçerli olacak', { tarih: fmtDate(r.effectiveFrom) }) : t('{tarih} gününden geçerli', { tarih: fmtDate(r.effectiveFrom) }))} />
               </ListItem>
             ))}
           </List>
         ) : (
-          <Typography sx={{ mb: 2 }}>Henüz ücret girilmemiş.</Typography>
+          <Typography sx={{ mb: 2 }}>{t('Henüz ücret girilmemiş.')}</Typography>
         )}
         {canManage && (
           <Box component="form" id="wage-form" onSubmit={submit} noValidate>
             <Typography variant="subtitle2" gutterBottom>
-              Yeni ücret
+              {t('Yeni ücret')}
             </Typography>
             {formError && (
               <Alert severity="error" sx={{ mb: 2 }}>
@@ -131,37 +132,37 @@ export function WageDialog({ membershipId, personName, onClose }: { membershipId
             )}
             <ErrorAlert error={save.error} />
             <Stack spacing={2}>
-              <TextField select label="Ücret tipi" value={payType} onChange={(e) => setPayType(e.target.value as PayType)}>
-                <MenuItem value="HOURLY">Saatlik</MenuItem>
-                <MenuItem value="MONTHLY">Aylık</MenuItem>
+              <TextField select label={t('Ücret tipi')} value={payType} onChange={(e) => setPayType(e.target.value as PayType)}>
+                <MenuItem value="HOURLY">{t('Saatlik')}</MenuItem>
+                <MenuItem value="MONTHLY">{t('Aylık')}</MenuItem>
               </TextField>
-              <TextField label={payType === 'HOURLY' ? 'Saatlik tutar (TL)' : 'Aylık tutar (TL)'} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" required />
+              <TextField label={payType === 'HOURLY' ? t('Saatlik tutar (TL)') : t('Aylık tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" required />
               {payType === 'MONTHLY' && (
                 <TextField
-                  label="Aylık çalışma saati"
+                  label={t('Aylık çalışma saati')}
                   type="number"
                   value={monthlyHours}
                   onChange={(e) => setMonthlyHours(e.target.value)}
-                  helperText="Saatlik maliyet bu saate bölünerek bulunur. Haftada 45 saat için 225."
+                  helperText={t('Saatlik maliyet bu saate bölünerek bulunur. Haftada 45 saat için 225.')}
                 />
               )}
               <TextField
                 type="date"
-                label="Geçerlilik başlangıcı"
+                label={t('Geçerlilik başlangıcı')}
                 value={effectiveFrom}
                 onChange={(e) => setEffectiveFrom(e.target.value)}
                 slotProps={{ inputLabel: { shrink: true } }}
-                helperText="Aynı gün için girilmiş ücret varsa yerine geçer."
+                helperText={t('Aynı gün için girilmiş ücret varsa yerine geçer.')}
               />
             </Stack>
           </Box>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
         {canManage && (
           <Button type="submit" form="wage-form" variant="contained" disabled={save.isPending}>
-            Ücreti kaydet
+            {t('Ücreti kaydet')}
           </Button>
         )}
       </DialogActions>

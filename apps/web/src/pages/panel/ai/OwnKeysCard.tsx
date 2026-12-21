@@ -29,8 +29,9 @@ import { fmtDateTime } from '../../../lib/format';
 import { OwnKeyCapForm } from './OwnKeyCap';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { currentLocale, t as translate } from '../../../i18n';
 
-const num = (n: number) => n.toLocaleString('tr-TR');
+const num = (n: number) => n.toLocaleString(currentLocale());
 
 function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean }) {
   const { api } = useSession();
@@ -73,7 +74,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
       const res = await api.get<{ models: string[] }>(`${base}/models`);
       setLive(res.models);
     } catch (e) {
-      setLiveError(e instanceof Error ? e.message : 'Model listesi alınamadı.');
+      setLiveError(e instanceof Error ? e.message : translate('Model listesi alınamadı.'));
     } finally {
       setLoadingModels(false);
     }
@@ -87,12 +88,12 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
   }
 
   return (
-    <Card variant="outlined" sx={{ p: 2, height: '100%' }} component="section" aria-label={`${p.label} anahtarı`}>
+    <Card variant="outlined" sx={{ p: 2, height: '100%' }} component="section" aria-label={translate('{saglayici} anahtarı', { saglayici: p.label })}>
       <Stack spacing={1.5}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
           <Typography fontWeight={600}>{p.label}</Typography>
           <Stack direction="row" gap={0.5}>
-            {p.active && <StatusBadge status="info" label="Kullanımda" />}
+            {p.active && <StatusBadge status="info" label={translate('Kullanımda')} />}
             <StatusBadge status={ownKeyTone(p.status)} label={p.statusLabel} />
           </Stack>
         </Stack>
@@ -102,17 +103,17 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
         {p.lastError && !p.active && p.status !== 'OK' && !testResult && <Alert severity="warning">{p.lastError.message}</Alert>}
         {p.lastError && p.active && p.status !== 'OK' && (
           <Alert severity="error">
-            {p.lastError.message} Anahtar düzelene kadar serbest soru ve fatura okuma durur; hazır sorular çalışmaya devam eder.
+            {p.lastError.message}{' '}{translate('Anahtar düzelene kadar serbest soru ve fatura okuma durur; hazır sorular çalışmaya devam eder.')}
           </Alert>
         )}
 
         <TextField
           id={fieldId}
-          label={p.configured ? 'Yeni anahtar (değiştirmek için)' : 'API anahtarı'}
+          label={p.configured ? translate('Yeni anahtar (değiştirmek için)') : translate('API anahtarı')}
           type={show ? 'text' : 'password'}
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          placeholder={p.configured && p.hint ? `Kayıtlı: ${p.hint}` : p.keyPlaceholder}
+          placeholder={p.configured && p.hint ? translate('Kayıtlı: {ipucu}', { ipucu: p.hint }) : p.keyPlaceholder}
           autoComplete="off"
           size="small"
           fullWidth
@@ -120,13 +121,13 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
           InputProps={{
             endAdornment: (
               <InputAdornment position="end">
-                <IconButton aria-label={show ? 'Anahtarı gizle' : 'Anahtarı göster'} onClick={() => setShow((v) => !v)} edge="end" size="small">
+                <IconButton aria-label={show ? translate('Anahtarı gizle') : translate('Anahtarı göster')} onClick={() => setShow((v) => !v)} edge="end" size="small">
                   {show ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
                 </IconButton>
               </InputAdornment>
             ),
           }}
-          helperText={p.configured && p.hint ? `Kayıtlı anahtar: ${p.hint}. Anahtar bir daha gösterilmez.` : 'Anahtar şifreli saklanır, bir daha gösterilmez.'}
+          helperText={p.configured && p.hint ? translate('Kayıtlı anahtar: {ipucu}. Anahtar bir daha gösterilmez.', { ipucu: p.hint }) : translate('Anahtar şifreli saklanır, bir daha gösterilmez.')}
         />
 
         <Autocomplete
@@ -144,7 +145,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
                 <Box>
                   <Typography variant="body2">{s?.label ?? o}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {s ? `${o} · ${COST_LABEL[s.cost]} · ${s.note}` : `${o} · anahtarınızla erişilebilir`}
+                    {s ? `${o} · ${translate(COST_LABEL[s.cost])} · ${s.note}` : translate('{model} · anahtarınızla erişilebilir', { model: o })}
                   </Typography>
                 </Box>
               </li>
@@ -153,32 +154,32 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
           renderInput={(params) => (
             <TextField
               {...params}
-              label="Model"
+              label={translate('Model')}
               size="small"
               error={trimmed !== '' && modelBad}
-              helperText={trimmed !== '' && modelBad ? 'Model adı harf, rakam, nokta, tire ve alt çizgiden oluşur.' : 'Listeden seçin ya da model adını yazın.'}
+              helperText={trimmed !== '' && modelBad ? translate('Model adı harf, rakam, nokta, tire ve alt çizgiden oluşur.') : translate('Listeden seçin ya da model adını yazın.')}
             />
           )}
         />
         <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
           {p.configured && (
             <Button size="small" onClick={loadModels} disabled={loadingModels || busy}>
-              {loadingModels ? 'Modeller alınıyor…' : 'Anahtarın modellerini getir'}
+              {loadingModels ? translate('Modeller alınıyor…') : translate('Anahtarın modellerini getir')}
             </Button>
           )}
           <Link href={p.keyUrl} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-            Anahtar al <OpenInNewIcon sx={{ fontSize: 14 }} aria-hidden />
+            {translate('Anahtar al')}{' '}<OpenInNewIcon sx={{ fontSize: 14 }} aria-hidden />
           </Link>
           <Link href={p.modelsUrl} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-            Model listesi <OpenInNewIcon sx={{ fontSize: 14 }} aria-hidden />
+            {translate('Model listesi')}{' '}<OpenInNewIcon sx={{ fontSize: 14 }} aria-hidden />
           </Link>
         </Stack>
-        {live && <Typography variant="caption" color="text.secondary">{live.length ? `Anahtarınızla ${live.length} model erişilebilir; listeye eklendi.` : 'Sağlayıcı bu anahtar için sohbet modeli döndürmedi.'}</Typography>}
+        {live && <Typography variant="caption" color="text.secondary">{live.length ? translate('Anahtarınızla {n} model erişilebilir; listeye eklendi.', { n: live.length }) : translate('Sağlayıcı bu anahtar için sohbet modeli döndürmedi.')}</Typography>}
         {liveError && <Alert severity="warning">{liveError}</Alert>}
         <Box component="details" data-testid={`own-key-tasks-${p.provider}`}>
-          <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>Görev başına model (isteğe bağlı)</Typography>
+          <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>{translate('Görev başına model (isteğe bağlı)')}</Typography>
           <Stack gap={1} sx={{ mt: 1 }}>
-            <Typography variant="caption" color="text.secondary">Boş bırakılan görev yukarıdaki modeli kullanır. Kaydedince her model ayrıca sınanır.</Typography>
+            <Typography variant="caption" color="text.secondary">{translate('Boş bırakılan görev yukarıdaki modeli kullanır. Kaydedince her model ayrıca sınanır.')}</Typography>
             {taskKeys.map((t) => (
               <TextField
                 key={t}
@@ -192,21 +193,21 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
             ))}
           </Stack>
         </Box>
-        {!p.readsPdf && <Typography variant="caption" color="text.secondary">Fatura okumada yalnız fotoğraf (JPEG/PNG) okunur; PDF okunmaz.</Typography>}
+        {!p.readsPdf && <Typography variant="caption" color="text.secondary">{translate('Fatura okumada yalnız fotoğraf (JPEG/PNG) okunur; PDF okunmaz.')}</Typography>}
 
         {p.configured && (
           <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-            {p.requestCount ? `${num(p.requestCount)} istek · ${num(p.inputUnits + p.outputUnits)} jeton` : 'Henüz kullanılmadı'}
+            {p.requestCount ? `${num(p.requestCount)} istek · ${num(p.inputUnits + p.outputUnits)} jeton` : translate('Henüz kullanılmadı')}
             {p.errorCount ? ` · ${num(p.errorCount)} hata` : ''}
-            {p.lastUsedAt ? ` · son kullanım ${fmtDateTime(p.lastUsedAt)}` : ''}
-            {p.checkedAt ? ` · son sınama ${fmtDateTime(p.checkedAt)}` : ''}
+            {p.lastUsedAt ? translate(' · son kullanım {tarih}', { tarih: fmtDateTime(p.lastUsedAt) }) : ''}
+            {p.checkedAt ? translate(' · son sınama {tarih}', { tarih: fmtDateTime(p.checkedAt) }) : ''}
           </Typography>
         )}
         {p.configured && <OwnKeyCapForm key={`${p.provider}-${p.cap?.monthlyCapUsd ?? 'yok'}`} provider={p.provider} label={p.label} cap={p.cap} />}
 
         <Stack direction="row" gap={1} flexWrap="wrap">
           <Button variant="contained" size="small" disabled={!canSave || busy} onClick={onSave}>
-            {save.isPending ? 'Kaydediliyor…' : p.configured ? 'Kaydet ve sına' : 'Kaydet ve sına'}
+            {save.isPending ? 'Kaydediliyor…' : p.configured ? translate('Kaydet ve sına') : translate('Kaydet ve sına')}
           </Button>
           {p.configured && (
             <Button
@@ -215,35 +216,35 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
               disabled={busy || dirty}
               onClick={async () => setTestResult(await test.mutateAsync())}
             >
-              {test.isPending ? 'Sınanıyor…' : 'Sına'}
+              {test.isPending ? translate('Sınanıyor…') : translate('Sına')}
             </Button>
           )}
           {p.configured && !p.active && (
             <Button size="small" variant="outlined" disabled={busy || dirty || p.status !== 'OK'} onClick={() => activate.mutate()}>
-              Kullan
+              {translate('Kullan')}
             </Button>
           )}
           {p.active && (
             <Button size="small" variant="outlined" disabled={busy} onClick={() => deactivate.mutate()}>
-              Bırak
+              {translate('Bırak')}
             </Button>
           )}
           {p.configured && (
             <Button size="small" color="error" disabled={busy} onClick={() => setConfirmRemove(true)}>
-              Kaldır
+              {translate('Kaldır')}
             </Button>
           )}
         </Stack>
       </Stack>
       <ConfirmDialog
         open={confirmRemove}
-        title={`${p.label} anahtarı kaldırılsın mı?`}
+        title={translate('{saglayici} anahtarı kaldırılsın mı?', { saglayici: p.label })}
         text={
           p.active
-            ? 'Anahtar kalıcı olarak silinir ve asistan yeniden yapay zekâ kredisiyle çalışır. Geri almak için anahtarı yeniden girmeniz gerekir.'
-            : 'Anahtar kalıcı olarak silinir. Geri almak için anahtarı yeniden girmeniz gerekir.'
+            ? translate('Anahtar kalıcı olarak silinir ve asistan yeniden yapay zekâ kredisiyle çalışır. Geri almak için anahtarı yeniden girmeniz gerekir.')
+            : translate('Anahtar kalıcı olarak silinir. Geri almak için anahtarı yeniden girmeniz gerekir.')
         }
-        confirmLabel="Kaldır"
+        confirmLabel={translate('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -263,21 +264,21 @@ export function OwnKeysCard() {
   const keys = useOwnKeys();
   return (
     <SectionCard
-      title="Kendi anahtarınız"
-      subtitle="Kendi sağlayıcı hesabınızın anahtarını girin: serbest soru, belge okuma, vardiya açıklaması ve fatura okuma bu anahtarla çalışır, yapay zekâ kredisi düşmez; ücreti sağlayıcınız alır. Aynı anda bir anahtar kullanılır."
+      title={translate('Kendi anahtarınız')}
+      subtitle={translate('Kendi sağlayıcı hesabınızın anahtarını girin: serbest soru, belge okuma, vardiya açıklaması ve fatura okuma bu anahtarla çalışır, yapay zekâ kredisi düşmez; ücreti sağlayıcınız alır. Aynı anda bir anahtar kullanılır.')}
     >
       {keys.isPending ? (
-        <Loading rows={2} label="Anahtarlar yükleniyor" />
+        <Loading rows={2} label={translate('Anahtarlar yükleniyor')} />
       ) : keys.error ? (
         <ErrorAlert error={keys.error} onRetry={() => keys.refetch()} />
       ) : (
         <Stack spacing={2}>
           {keys.data!.active ? (
             <Alert severity="success">
-              Asistan şu an {keys.data!.active.label} anahtarınızla, {keys.data!.active.model} modeliyle çalışıyor.
+              {translate('Asistan şu an {saglayici} anahtarınızla, {model} modeliyle çalışıyor.', { saglayici: keys.data!.active.label, model: keys.data!.active.model })}
             </Alert>
           ) : (
-            <Alert severity="info">Kendi anahtarınız kullanılmıyor; asistan yapay zekâ kredisiyle çalışıyor.</Alert>
+            <Alert severity="info">{translate('Kendi anahtarınız kullanılmıyor; asistan yapay zekâ kredisiyle çalışıyor.')}</Alert>
           )}
           <Grid container spacing={2}>
             {keys.data!.providers.map((p) => (

@@ -32,23 +32,24 @@ import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { t, tx } from '../../../i18n';
 
 type Act = 'approve' | 'reject' | 'undo';
 
 const STATUS_OPTIONS: { value: WriteStatus | ''; label: string }[] = [
-  { value: '', label: 'Hepsi' },
-  { value: 'PENDING', label: 'Onay bekliyor' },
-  { value: 'APPLIED', label: 'Yazıldı' },
-  { value: 'REJECTED', label: 'Reddedildi' },
-  { value: 'UNDONE', label: 'Geri alındı' },
-  { value: 'FAILED', label: 'Yazılamadı' },
+  { value: '', label: tx('Hepsi') },
+  { value: 'PENDING', label: tx('Onay bekliyor') },
+  { value: 'APPLIED', label: tx('Yazıldı') },
+  { value: 'REJECTED', label: tx('Reddedildi') },
+  { value: 'UNDONE', label: tx('Geri alındı') },
+  { value: 'FAILED', label: tx('Yazılamadı') },
 ];
 
 function Details({ a }: { a: AiWriteAction }) {
   if (a.kind === 'PARTY_UPDATE') {
     const diff = partyDiff(a);
     return (
-      <Box component="ul" sx={{ m: 0, pl: 2 }} aria-label="Önerilen değişiklikler">
+      <Box component="ul" sx={{ m: 0, pl: 2 }} aria-label={t('Önerilen değişiklikler')}>
         {diff.map((d) => (
           <Typography key={d.field} component="li" variant="caption">
             {d.label}: {d.before} → <b>{d.after}</b>
@@ -92,29 +93,29 @@ export function AiWriteLog() {
 
   return (
     <SectionCard
-      title="Son yazma işlemleri"
-      subtitle="Bağlı asistanların yazdığı taslaklar ve onayınızı bekleyen öneriler. Taslaklar kesinleşmez; ilgili ekrandan kontrol edip onaya gönderirsiniz."
+      title={t('Son yazma işlemleri')}
+      subtitle={t('Bağlı asistanların yazdığı taslaklar ve onayınızı bekleyen öneriler. Taslaklar kesinleşmez; ilgili ekrandan kontrol edip onaya gönderirsiniz.')}
       action={
         <Stack direction="row" spacing={1}>
           <Button size="small" startIcon={<DownloadIcon />} onClick={() => exportFile('csv')}>
-            CSV
+            {t('CSV')}
           </Button>
           <Button size="small" startIcon={<DownloadIcon />} onClick={() => exportFile('xlsx')}>
-            Excel
+            {t('Excel')}
           </Button>
         </Stack>
       }
     >
       {d.pending > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          {d.pending} öneri onayınızı bekliyor.
+          {t('{n} öneri onayınızı bekliyor.', { n: d.pending })}
         </Alert>
       )}
       <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
         <TextField
           select
           size="small"
-          label="Durum"
+          label={t('Durum')}
           value={status}
           onChange={(e) => {
             setStatus(e.target.value as WriteStatus | '');
@@ -124,7 +125,7 @@ export function AiWriteLog() {
         >
           {STATUS_OPTIONS.map((o) => (
             <MenuItem key={o.value || 'all'} value={o.value}>
-              {o.label}
+              {t(o.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -139,23 +140,23 @@ export function AiWriteLog() {
                 }}
               />
             }
-            label="Hesaptaki herkesin işlemleri"
+            label={t('Hesaptaki herkesin işlemleri')}
           />
         )}
       </Stack>
       <ErrorAlert error={act.error ?? exportError} />
       {d.items.length === 0 ? (
-        <EmptyState title="Yazma işlemi yok" text="Bir bağlantıda yazmayı açtığınızda asistanın yazdığı taslaklar burada görünür." />
+        <EmptyState title={t('Yazma işlemi yok')} text={t('Bir bağlantıda yazmayı açtığınızda asistanın yazdığı taslaklar burada görünür.')} />
       ) : (
         <TableContainer>
-          <Table size="small" aria-label="Son yazma işlemleri">
+          <Table size="small" aria-label={t('Son yazma işlemleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Zaman</TableCell>
-                <TableCell>Kaynak</TableCell>
-                <TableCell>İşlem</TableCell>
-                <TableCell>Özet</TableCell>
-                <TableCell>Durum</TableCell>
+                <TableCell>{t('Zaman')}</TableCell>
+                <TableCell>{t('Kaynak')}</TableCell>
+                <TableCell>{t('İşlem')}</TableCell>
+                <TableCell>{t('Özet')}</TableCell>
+                <TableCell>{t('Durum')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -178,12 +179,12 @@ export function AiWriteLog() {
                     )}
                     {a.decidedBy && (
                       <Typography variant="caption" color="text.secondary" display="block">
-                        {a.status === 'REJECTED' ? 'Reddeden' : 'Onaylayan'}: {a.decidedBy}
+                        {a.status === 'REJECTED' ? t('Reddeden: {kisi}', { kisi: a.decidedBy }) : t('Onaylayan: {kisi}', { kisi: a.decidedBy })}
                       </Typography>
                     )}
                     {a.undoneBy && (
                       <Typography variant="caption" color="text.secondary" display="block">
-                        Geri alan: {a.undoneBy}
+                        {t('Geri alan: {kisi}', { kisi: a.undoneBy })}
                       </Typography>
                     )}
                   </TableCell>
@@ -194,21 +195,21 @@ export function AiWriteLog() {
                     {a.status === 'PENDING' && (
                       <>
                         <Button size="small" variant="contained" onClick={() => setConfirm({ act: 'approve', a })}>
-                          Onayla
+                          {t('Onayla')}
                         </Button>
                         <Button size="small" onClick={() => setConfirm({ act: 'reject', a })}>
-                          Reddet
+                          {t('Reddet')}
                         </Button>
                       </>
                     )}
                     {a.path && (
                       <Button size="small" component={RouterLink} to={a.path}>
-                        Aç
+                        {t('Aç')}
                       </Button>
                     )}
                     {canUndo(a) && (
                       <Button size="small" color="error" onClick={() => setConfirm({ act: 'undo', a })}>
-                        Geri al
+                        {t('Geri al')}
                       </Button>
                     )}
                   </TableCell>
@@ -221,19 +222,19 @@ export function AiWriteLog() {
       {pages > 1 && <Pagination sx={{ mt: 2 }} count={pages} page={page} onChange={(_e, p) => setPage(p)} />}
       <ConfirmDialog
         open={!!confirm}
-        title={shown?.act === 'approve' ? 'Öneri onaylansın mı?' : shown?.act === 'reject' ? 'Öneri reddedilsin mi?' : 'İşlem geri alınsın mı?'}
+        title={shown?.act === 'approve' ? t('Öneri onaylansın mı?') : shown?.act === 'reject' ? t('Öneri reddedilsin mi?') : t('İşlem geri alınsın mı?')}
         text={
           shown?.act === 'approve'
-            ? `"${shown.a.summary}" uygulanır. Onay sizin adınıza denetim kaydına yazılır.`
+            ? t('"{ozet}" uygulanır. Onay sizin adınıza denetim kaydına yazılır.', { ozet: shown.a.summary })
             : shown?.act === 'reject'
-              ? `"${shown?.a.summary}" uygulanmaz.`
+              ? t('"{ozet}" uygulanmaz.', { ozet: shown?.a.summary })
               : shown?.a.kind === 'PARTY_CREATE'
-                ? 'Açılan cari kart arşive taşınır.'
+                ? t('Açılan cari kart arşive taşınır.')
                 : shown?.a.kind === 'PARTY_UPDATE'
-                  ? 'Cari karttaki değişen alanlar önceki değerlerine döner.'
-                  : 'Taslak silinir. Onaya gönderilmiş ya da onaylanmış belge geri alınamaz.'
+                  ? t('Cari karttaki değişen alanlar önceki değerlerine döner.')
+                  : t('Taslak silinir. Onaya gönderilmiş ya da onaylanmış belge geri alınamaz.')
         }
-        confirmLabel={shown?.act === 'approve' ? 'Onayla' : shown?.act === 'reject' ? 'Reddet' : 'Geri al'}
+        confirmLabel={shown?.act === 'approve' ? t('Onayla') : shown?.act === 'reject' ? t('Reddet') : t('Geri al')}
         danger={shown?.act !== 'approve'}
         busy={act.isPending}
         onConfirm={() => confirm && act.mutate({ act: confirm.act, id: confirm.a.id }, { onSuccess: () => setConfirm(null) })}

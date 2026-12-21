@@ -10,8 +10,9 @@ import { useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { AI_INVALIDATE, type OwnKeyCap, type OwnKeyList } from '../../../lib/ai';
 import { useAccountMutation } from '../../../lib/queries';
+import { currentLocale, t } from '../../../i18n';
 
-const usd = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd = (n: number) => n.toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const parse = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
 const str = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
 
@@ -40,27 +41,26 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
   return (
     <Box component="section" aria-labelledby={`${id}-title`} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
       <Typography id={`${id}-title`} variant="subtitle2">
-        Aylık harcama tavanı
+        {t('Aylık harcama tavanı')}
       </Typography>
       <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>
-        Sağlayıcı faturası sürpriz olmasın: tavan dolunca bu anahtarla serbest soru ve belge okuma ay sonuna kadar durur (hazır sorular çalışır). Maliyet, sağlayıcının
-        saydığı birimler ve aşağıdaki fiyatlarla tahmin edilir; kesin tutar sağlayıcı faturasındadır.
+        {t('Sağlayıcı faturası sürpriz olmasın: tavan dolunca bu anahtarla serbest soru ve belge okuma ay sonuna kadar durur (hazır sorular çalışır). Maliyet, sağlayıcının saydığı birimler ve aşağıdaki fiyatlarla tahmin edilir; kesin tutar sağlayıcı faturasındadır.')}
       </Typography>
       {cap?.monthlyCapUsd != null && (
         <Box sx={{ mb: 1 }}>
           <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-            Bu ay ({cap.period}): ~{usd(cap.spentUsd)} $ / {usd(cap.monthlyCapUsd)} $ {cap.percent !== null ? `(%${cap.percent})` : ''}
+            {t('Bu ay (')}{cap.period}): ~{usd(cap.spentUsd)} $ / {usd(cap.monthlyCapUsd)} $ {cap.percent !== null ? `(%${cap.percent})` : ''}
           </Typography>
           <LinearProgress
             variant="determinate"
             value={Math.min(100, cap.percent ?? 0)}
             color={cap.reached ? 'error' : (cap.percent ?? 0) >= cap.warnPercent ? 'warning' : 'primary'}
-            aria-label={`${label} aylık harcama`}
+            aria-label={t('{saglayici} aylık harcama', { saglayici: label })}
             sx={{ mt: 0.5 }}
           />
           {cap.reached && (
             <Alert severity="error" sx={{ mt: 1 }}>
-              Tavan doldu. Yükseltirseniz istekler hemen yeniden açılır.
+              {t('Tavan doldu. Yükseltirseniz istekler hemen yeniden açılır.')}
             </Alert>
           )}
         </Box>
@@ -68,16 +68,16 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
       <Stack direction={{ xs: 'column', sm: 'row' }} gap={1}>
         <TextField
           size="small"
-          label="Aylık tavan ($)"
+          label={t('Aylık tavan ($)')}
           value={limit}
           onChange={(e) => setLimit(e.target.value)}
           inputProps={{ inputMode: 'decimal' }}
           error={limitBad}
-          helperText={limitBad ? 'Sıfırdan büyük bir tutar girin.' : 'Boş: tavan yok'}
+          helperText={limitBad ? t('Sıfırdan büyük bir tutar girin.') : t('Boş: tavan yok')}
         />
         <TextField
           size="small"
-          label="Girdi fiyatı ($ / 1M birim)"
+          label={t('Girdi fiyatı ($ / 1M birim)')}
           value={inPrice}
           onChange={(e) => setInPrice(e.target.value)}
           inputProps={{ inputMode: 'decimal' }}
@@ -85,7 +85,7 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
         />
         <TextField
           size="small"
-          label="Çıktı fiyatı ($ / 1M birim)"
+          label={t('Çıktı fiyatı ($ / 1M birim)')}
           value={outPrice}
           onChange={(e) => setOutPrice(e.target.value)}
           inputProps={{ inputMode: 'decimal' }}
@@ -93,7 +93,7 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
         />
         <TextField
           size="small"
-          label="Uyarı (%)"
+          label={t('Uyarı (%)')}
           value={warn}
           onChange={(e) => setWarn(e.target.value)}
           inputProps={{ inputMode: 'numeric' }}
@@ -103,7 +103,7 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
       </Stack>
       {priceMissing && (
         <Typography variant="caption" color="error" component="p">
-          Tavan için girdi ve çıktı fiyatını girin (sağlayıcının fiyat sayfasında yazar).
+          {t('Tavan için girdi ve çıktı fiyatını girin (sağlayıcının fiyat sayfasında yazar).')}
         </Typography>
       )}
       <ErrorAlert error={save.error} />
@@ -114,7 +114,7 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
         disabled={invalid || save.isPending}
         onClick={() => save.mutate({ monthlyCapUsd: l, inputPricePerMillionUsd: i, outputPricePerMillionUsd: o, warnPercent: w })}
       >
-        {save.isPending ? 'Kaydediliyor…' : 'Tavanı kaydet'}
+        {save.isPending ? 'Kaydediliyor…' : t('Tavanı kaydet')}
       </Button>
     </Box>
   );

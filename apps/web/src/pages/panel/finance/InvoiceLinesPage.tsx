@@ -12,12 +12,13 @@ import { fmtDate, fmtMoney } from '../../../lib/format';
 import { changeLabel, qtyInput, useInvoiceLines, usePriceHistory } from '../../../lib/ledger';
 import { ExportButtons, FilterBar, useRange } from './common';
 import { NUM, PartySelect, TagChips, TagFilter, useLedgerBranches } from './ledgerCommon';
+import { currentLocale, t, tx } from '../../../i18n';
 
 const KINDS = [
-  { value: '', label: 'Bütün türler' },
-  { value: 'PURCHASE', label: 'Gider faturası' },
-  { value: 'SALES', label: 'Gelir faturası' },
-  { value: 'DISPATCH', label: 'İrsaliye' },
+  { value: '', label: tx('Bütün türler') },
+  { value: 'PURCHASE', label: tx('Gider faturası') },
+  { value: 'SALES', label: tx('Gelir faturası') },
+  { value: 'DISPATCH', label: tx('İrsaliye') },
 ];
 
 function PriceHistoryDialog({ productName, branchId, stockProductId, onClose }: { productName: string; branchId: string; stockProductId?: string | null; onClose(): void }) {
@@ -28,50 +29,50 @@ function PriceHistoryDialog({ productName, branchId, stockProductId, onClose }: 
   const cards = h?.stockProducts ?? [];
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="price-history-title">
-      <DialogTitle id="price-history-title">Fiyat geçmişi: {productName}</DialogTitle>
+      <DialogTitle id="price-history-title">{t('Fiyat geçmişi:')}{' '}{productName}</DialogTitle>
       <DialogContent>
         {history.isPending && <Loading />}
         <ErrorAlert error={history.error} />
         {(cards.length > 0 || byStock) && (
-          <TextField select size="small" label="Karşılaştırma" value={byStock} onChange={(e) => setByStock(e.target.value)} sx={{ mb: 2, minWidth: 260 }}>
-            <MenuItem value="">Satır adına göre: {productName}</MenuItem>
+          <TextField select size="small" label={t('Karşılaştırma')} value={byStock} onChange={(e) => setByStock(e.target.value)} sx={{ mb: 2, minWidth: 260 }}>
+            <MenuItem value="">{t('Satır adına göre:')}{' '}{productName}</MenuItem>
             {cards.map((c) => (
               <MenuItem key={c.id} value={c.id}>
-                Stok kartına göre: {c.name}
+                {t('Stok kartına göre:')}{' '}{c.name}
               </MenuItem>
             ))}
-            {byStock && !cards.some((c) => c.id === byStock) && <MenuItem value={byStock}>Stok kartına göre</MenuItem>}
+            {byStock && !cards.some((c) => c.id === byStock) && <MenuItem value={byStock}>{t('Stok kartına göre')}</MenuItem>}
           </TextField>
         )}
-        {h && h.suppliers.length === 0 && <Typography color="text.secondary">Bu ürün için onaylı gider faturası yok.</Typography>}
+        {h && h.suppliers.length === 0 && <Typography color="text.secondary">{t('Bu ürün için onaylı gider faturası yok.')}</Typography>}
         {h?.cheapest && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            Son alışlara göre en uygun fiyat: {h.cheapest}
+            {t('Son alışlara göre en uygun fiyat:')}{' '}{h.cheapest}
           </Alert>
         )}
         {h?.suppliers.map((s) => (
-          <Stack key={s.partyId ?? s.partyName} sx={{ mb: 2 }} role="group" aria-label={`${s.partyName} fiyatları`}>
+          <Stack key={s.partyId ?? s.partyName} sx={{ mb: 2 }} role="group" aria-label={t('{partyName} fiyatları', { partyName: s.partyName })}>
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={2}>
               <Typography variant="subtitle2">{s.partyName}</Typography>
               <Typography variant="body2" sx={NUM}>
-                Son: {fmtMoney(s.lastPrice)} / {s.unit}
+                {t('Son:')}{' '}{fmtMoney(s.lastPrice)} / {s.unit}
                 {s.changePct !== null ? ` · ${changeLabel(s.changePct)}` : ''}
               </Typography>
             </Stack>
             {!!s.aboveCheapestPct && s.aboveCheapestPct > 0 && (
               <Typography variant="caption" color="warning.main">
-                En uygun tedarikçiden %{s.aboveCheapestPct.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} pahalı
+                {t('En uygun tedarikçiden %{oran} pahalı', { oran: s.aboveCheapestPct.toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) })}
               </Typography>
             )}
             {byStock && s.names && s.names.length > 0 && (
               <Typography variant="caption" color="text.secondary">
-                Faturadaki adı: {s.names.join(', ')}
+                {t('Faturadaki adı:')}{' '}{s.names.join(', ')}
               </Typography>
             )}
             <Typography variant="caption" color="text.secondary">
-              {s.count} alış · en düşük {fmtMoney(s.minPrice)} · en yüksek {fmtMoney(s.maxPrice)}
+              {t('{n} alış · en düşük {dusuk} · en yüksek {yuksek}', { n: s.count, dusuk: fmtMoney(s.minPrice), yuksek: fmtMoney(s.maxPrice) })}
             </Typography>
-            <Table size="small" aria-label={`${s.partyName} alışları`}>
+            <Table size="small" aria-label={t('{partyName} alışları', { partyName: s.partyName })}>
               <TableBody>
                 {s.points.slice(0, 12).map((pt) => (
                   <TableRow key={`${pt.invoiceId}-${pt.date}-${pt.unitNet}-${pt.quantity}`}>
@@ -90,11 +91,11 @@ function PriceHistoryDialog({ productName, branchId, stockProductId, onClose }: 
           </Stack>
         ))}
         <Typography variant="caption" color="text.secondary">
-          Fiyatlar KDV hariç ve satır iskontosu düşülmüş birim fiyattır. Yalnızca onaylı gider faturaları sayılır.
+          {t('Fiyatlar KDV hariç ve satır iskontosu düşülmüş birim fiyattır. Yalnızca onaylı gider faturaları sayılır.')}
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -115,18 +116,18 @@ export function InvoiceLinesPage() {
 
   return (
     <>
-      <PageHeader title="Fatura kalemleri" subtitle="Onaylı faturaların satırları: ne, kimden, kaça alındı. Ürün adına tıklayınca fiyat geçmişi açılır." />
+      <PageHeader title={t('Fatura kalemleri')} subtitle={t('Onaylı faturaların satırları: ne, kimden, kaça alındı. Ürün adına tıklayınca fiyat geçmişi açılır.')} />
       <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange}>
-        <TextField select size="small" label="Belge türü" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField select size="small" label={t('Belge türü')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
           {KINDS.map((k) => (
             <MenuItem key={k.value} value={k.value}>
-              {k.label}
+              {t(k.label)}
             </MenuItem>
           ))}
         </TextField>
-        <PartySelect businessId={scope.businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label="Cari" sx={{ width: 220 }} />
-        <TextField data-tour="muh-kalem-kdv" select size="small" label="KDV oranı" value={vatRate} onChange={(e) => setVatRate(e.target.value)} sx={{ minWidth: 130 }}>
-          <MenuItem value="">Bütün oranlar</MenuItem>
+        <PartySelect businessId={scope.businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label={t('Cari')} sx={{ width: 220 }} />
+        <TextField data-tour="muh-kalem-kdv" select size="small" label={t('KDV oranı')} value={vatRate} onChange={(e) => setVatRate(e.target.value)} sx={{ minWidth: 130 }}>
+          <MenuItem value="">{t('Bütün oranlar')}</MenuItem>
           {[20, 10, 1, 0].map((r) => (
             <MenuItem key={r} value={String(r)}>
               %{r}
@@ -134,7 +135,7 @@ export function InvoiceLinesPage() {
           ))}
         </TextField>
         <TagFilter businessId={scope.businessId} value={tagId} onChange={setTagId} />
-        <TextField size="small" label="Ara" placeholder="Ürün adı ya da belge no" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField size="small" label={t('Ara')} placeholder={t('Ürün adı ya da belge no')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </FilterBar>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -147,27 +148,27 @@ export function InvoiceLinesPage() {
         <>
           <Stack data-tour="muh-kalem-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              {data.totals.count} kalem · matrah {fmtMoney(data.totals.base)} · KDV {fmtMoney(data.totals.vat)} · toplam {fmtMoney(data.totals.total)}
-              {data.truncated ? ' · Liste çok uzun: tamamı için dışa aktarın.' : ''}
+              {t('{n} kalem · matrah {matrah} · KDV {kdv} · toplam {toplam}', { n: data.totals.count, matrah: fmtMoney(data.totals.base), kdv: fmtMoney(data.totals.vat), toplam: fmtMoney(data.totals.total) })}
+              {data.truncated ? t(' · Liste çok uzun: tamamı için dışa aktarın.') : ''}
             </Typography>
             <ExportButtons path={`/finance/invoice-lines/export${financeQs(filter)}`} name="fatura-kalemleri" disabled={data.items.length === 0} />
           </Stack>
           {data.items.length === 0 ? (
-            <EmptyState title="Bu aralıkta onaylı fatura kalemi yok" text="Kalemler fatura onaylandıktan sonra burada görünür." />
+            <EmptyState title={t('Bu aralıkta onaylı fatura kalemi yok')} text={t('Kalemler fatura onaylandıktan sonra burada görünür.')} />
           ) : (
             <TableContainer component={Card}>
-              <Table data-tour="muh-kalem-tablo" size="small" aria-label="Fatura kalemleri">
+              <Table data-tour="muh-kalem-tablo" size="small" aria-label={t('Fatura kalemleri')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Tarih</TableCell>
-                    <TableCell>Ürün</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Cari</TableCell>
-                    <TableCell align="right">Miktar</TableCell>
-                    <TableCell align="right">Birim fiyat</TableCell>
+                    <TableCell>{t('Tarih')}</TableCell>
+                    <TableCell>{t('Ürün')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Cari')}</TableCell>
+                    <TableCell align="right">{t('Miktar')}</TableCell>
+                    <TableCell align="right">{t('Birim fiyat')}</TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      KDV
+                      {t('KDV')}
                     </TableCell>
-                    <TableCell align="right">Toplam</TableCell>
+                    <TableCell align="right">{t('Toplam')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -175,7 +176,7 @@ export function InvoiceLinesPage() {
                     <TableRow key={l.id} hover>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(l.documentDate)}</TableCell>
                       <TableCell>
-                        <Button size="small" onClick={() => setHistory({ name: l.productName, stockProductId: l.stockProductId ?? null })} aria-label={`${l.productName} fiyat geçmişi`} sx={{ textTransform: 'none', p: 0, minWidth: 0, textAlign: 'left' }}>
+                        <Button size="small" onClick={() => setHistory({ name: l.productName, stockProductId: l.stockProductId ?? null })} aria-label={t('{productName} fiyat geçmişi', { productName: l.productName })} sx={{ textTransform: 'none', p: 0, minWidth: 0, textAlign: 'left' }}>
                           {l.productName}
                         </Button>
                         <Typography variant="caption" color="text.secondary" component="div">

@@ -38,6 +38,7 @@ import { useAccountMutation } from '../../lib/queries';
 import { shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
 import { fmtHours, SUGGEST_INVALIDATE, type SuggestionDraftResult, type SuggestionItem, type SuggestionPreview, useSuggestionRuns } from '../../lib/shiftSuggest';
 import { DraftOutcome, type WriteTarget, WriteTargetChoice } from './ShiftDraftTarget';
+import { t } from '../../i18n';
 
 const SHIFT_INVALIDATE = [...SUGGEST_INVALIDATE, 'attendance-me'];
 
@@ -101,11 +102,11 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
           if (r.target === 'draft') {
             const d = r as SuggestionDraftResult;
             setDrafted(d);
-            onApplied(`${d.created} önerilen vardiya taslağa yazıldı (${fmtHours(d.minutes)})${d.skippedCount ? `, ${d.skippedCount} satır atlandı` : ''}. Kimseye bildirim gitmedi; taslakları onaylayınca yayınlanır.`);
+            onApplied(d.skippedCount ? t('{created} önerilen vardiya taslağa yazıldı ({saat}), {atlanan} satır atlandı. Kimseye bildirim gitmedi; taslakları onaylayınca yayınlanır.', { created: d.created, saat: fmtHours(d.minutes), atlanan: d.skippedCount }) : t('{created} önerilen vardiya taslağa yazıldı ({saat}). Kimseye bildirim gitmedi; taslakları onaylayınca yayınlanır.', { created: d.created, saat: fmtHours(d.minutes) }));
             return;
           }
           onApplied(
-            `${r.created} önerilen vardiya eklendi (${fmtHours(r.minutes)})${r.notified ? `, ${r.notified} kişiye bildirim gitti` : ''}${r.warningCount ? `. ${r.warningCount} planlama uyarısı var, plandaki uyarılara bakın` : ''}.`,
+            (r.notified ? t('{created} önerilen vardiya eklendi ({saat}), {kisi} kişiye bildirim gitti', { created: r.created, saat: fmtHours(r.minutes), kisi: String(r.notified) }) : t('{created} önerilen vardiya eklendi ({saat})', { created: r.created, saat: fmtHours(r.minutes) })) + (r.warningCount ? t('. {n} planlama uyarısı var, plandaki uyarılara bakın', { n: r.warningCount }) : '') + '.',
           );
           onClose();
         },
@@ -115,19 +116,19 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>Plan öner</DialogTitle>
+      <DialogTitle>{t('Plan öner')}</DialogTitle>
       <DialogContent>
         {drafted ? (
           <Stack spacing={2}>
             <DraftOutcome created={drafted.created} skipped={drafted.skipped} skippedCount={drafted.skippedCount} warnings={drafted.warningCount} />
             <Typography variant="body2" color="text.secondary">
-              Taslaklar plandaki hücrelerde kesik çizgiyle görünür. Gözden geçirip "Tümünü onayla" ile yayınlayabilir, gerekirse "Önerilere dön" ile bu öneriyi geri alabilirsiniz.
+              {t('Taslaklar plandaki hücrelerde kesik çizgiyle görünür. Gözden geçirip "Tümünü onayla" ile yayınlayabilir, gerekirse "Önerilere dön" ile bu öneriyi geri alabilirsiniz.')}
             </Typography>
           </Stack>
         ) : (
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
-            Öneri; kadro kurallarındaki eksikleri, kişilerin müsaitliğini, iznini, haftalık hedef ve sınırlarını, dinlenme ve üst üste gün kurallarını, istasyonlarını ve hazır vardiyaları hesaba katar. Hiçbir şey siz onaylamadan eklenmez.
+            {t('Öneri; kadro kurallarındaki eksikleri, kişilerin müsaitliğini, iznini, haftalık hedef ve sınırlarını, dinlenme ve üst üste gün kurallarını, istasyonlarını ve hazır vardiyaları hesaba katar. Hiçbir şey siz onaylamadan eklenmez.')}
           </Typography>
           <FormControlLabel
             control={
@@ -139,11 +140,11 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                 }}
               />
             }
-            label="Haftalık hedefi dolmayanlara da vardiya öner"
+            label={t('Haftalık hedefi dolmayanlara da vardiya öner')}
           />
           <ErrorAlert error={preview.error ?? apply.error} />
           {apply.error instanceof ApiError && apply.error.code === 'SUGGESTION_CONFLICT' && (
-            <Alert severity="info">Plan siz bakarken değişti; öneri yenilendi.</Alert>
+            <Alert severity="info">{t('Plan siz bakarken değişti; öneri yenilendi.')}</Alert>
           )}
           {preview.isPending || !p ? (
             <Loading rows={3} />
@@ -152,7 +153,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
               <Alert severity={p.items.length ? 'info' : 'success'}>{p.summary}</Alert>
               {byDay.length > 0 && (
                 <TableContainer>
-                  <Table size="small" aria-label="Önerilen vardiyalar">
+                  <Table size="small" aria-label={t('Önerilen vardiyalar')}>
                     <TableHead>
                       <TableRow>
                         <TableCell padding="checkbox">
@@ -160,14 +161,14 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                             checked={picked.size === p.items.length}
                             indeterminate={picked.size > 0 && picked.size < p.items.length}
                             onChange={(e) => setPicked(e.target.checked ? new Set(p.items.map((i) => i.key)) : new Set())}
-                            slotProps={{ input: { 'aria-label': 'Hepsini seç' } }}
+                            slotProps={{ input: { 'aria-label': t('Hepsini seç') } }}
                           />
                         </TableCell>
-                        <TableCell>Gün</TableCell>
-                        <TableCell>Kişi</TableCell>
-                        <TableCell>Saat</TableCell>
-                        <TableCell>İstasyon</TableCell>
-                        <TableCell>Neden</TableCell>
+                        <TableCell>{t('Gün')}</TableCell>
+                        <TableCell>{t('Kişi')}</TableCell>
+                        <TableCell>{t('Saat')}</TableCell>
+                        <TableCell>{t('İstasyon')}</TableCell>
+                        <TableCell>{t('Neden')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -191,7 +192,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                             <TableCell>{i.stationName ?? '-'}</TableCell>
                             <TableCell>
                               <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
-                                <Chip size="small" label={i.kind === 'STAFFING' ? 'Kadro açığı' : 'Haftalık hedef'} />
+                                <Chip size="small" label={i.kind === 'STAFFING' ? t('Kadro açığı') : t('Haftalık hedef')} />
                                 {i.reasons.map((r) => (
                                   <Typography key={r} variant="caption" color="text.secondary" component="span">
                                     {r}
@@ -209,13 +210,13 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
               {p.uncovered.length > 0 && (
                 <Alert severity="warning">
                   <Typography variant="body2" fontWeight={600}>
-                    Kapanmayan açıklar
+                    {t('Kapanmayan açıklar')}
                   </Typography>
                   <Box component="ul" sx={{ m: 0, pl: 2 }}>
                     {p.uncovered.map((g) => (
                       <li key={`${g.ruleId}-${g.day}-${g.start}`}>
                         <Typography variant="body2">
-                          {fmtDay(g.day)} {g.start}–{g.end}: {g.planned}/{g.required} kişi. {g.message}
+                          {fmtDay(g.day)} {g.start}–{g.end}: {t('{planli}/{gereken} kişi.', { planli: g.planned, gereken: g.required })} {g.message}
                         </Typography>
                       </li>
                     ))}
@@ -224,14 +225,14 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
               )}
               {p.people.some((x) => x.suggestedMinutes > 0 || x.targetMinutes !== null) && (
                 <TableContainer>
-                  <Table size="small" aria-label="Kişilere göre öneri">
+                  <Table size="small" aria-label={t('Kişilere göre öneri')}>
                     <TableHead>
                       <TableRow>
-                        <TableCell>Kişi</TableCell>
-                        <TableCell align="right">Planlı</TableCell>
-                        <TableCell align="right">Önerilen</TableCell>
-                        <TableCell align="right">Hedef</TableCell>
-                        <TableCell align="right">Sınır</TableCell>
+                        <TableCell>{t('Kişi')}</TableCell>
+                        <TableCell align="right">{t('Planlı')}</TableCell>
+                        <TableCell align="right">{t('Önerilen')}</TableCell>
+                        <TableCell align="right">{t('Hedef')}</TableCell>
+                        <TableCell align="right">{t('Sınır')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -254,21 +255,21 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
           {(runs.data?.length ?? 0) > 0 && (
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                Bu haftanın önerileri
+                {t('Bu haftanın önerileri')}
               </Typography>
               <ErrorAlert error={undo.error} />
               <Stack spacing={0.75}>
                 {runs.data!.map((r) => (
                   <Stack key={r.id} direction="row" alignItems="center" spacing={1} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, px: 1.5, py: 0.75 }}>
                     <Typography variant="body2" sx={{ flex: 1 }}>
-                      {fmtDateTime(r.createdAt)} · {r.createdByName ?? 'Bilinmeyen kişi'} · {r.shiftCount} {r.target === 'draft' ? 'taslak' : 'vardiya'}, {fmtHours(r.minutes)}
+                      {fmtDateTime(r.createdAt)} · {r.createdByName ?? t('Bilinmeyen kişi')} · {r.target === 'draft' ? t('{n} taslak', { n: r.shiftCount }) : t('{n} vardiya', { n: r.shiftCount })}, {fmtHours(r.minutes)}
                       {r.status === 'UNDONE'
-                        ? ` · geri alındı (${r.removed} silindi${r.kept ? `, ${r.kept} ${r.target === 'draft' ? 'onaylandığı ya da değiştirildiği' : 'değiştirildiği'} için kaldı` : ''})`
+                        ? (!r.kept ? t(' · geri alındı ({removed} silindi)', { removed: r.removed }) : r.target === 'draft' ? t(' · geri alındı ({removed} silindi, {kalan} onaylandığı ya da değiştirildiği için kaldı)', { removed: r.removed, kalan: r.kept }) : t(' · geri alındı ({removed} silindi, {kalan} değiştirildiği için kaldı)', { removed: r.removed, kalan: r.kept }))
                         : ''}
                     </Typography>
                     {r.canUndo && (
                       <Button size="small" onClick={() => setUndoing(r.id)}>
-                        Geri al
+                        {t('Geri al')}
                       </Button>
                     )}
                   </Stack>
@@ -282,31 +283,31 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
       </DialogContent>
       {drafted ? (
         <DialogActions sx={{ px: 3 }}>
-          <Button onClick={() => setDrafted(null)}>Önerilere dön</Button>
+          <Button onClick={() => setDrafted(null)}>{t('Önerilere dön')}</Button>
           <Button variant="contained" onClick={onClose}>
-            Taslakları göster
+            {t('Taslakları göster')}
           </Button>
         </DialogActions>
       ) : (
       <DialogActions sx={{ justifyContent: 'space-between', px: 3, flexWrap: 'wrap', gap: 1 }}>
-        {toDraft ? <span /> : <FormControlLabel control={<Switch checked={notify} onChange={(e) => setNotify(e.target.checked)} />} label="Kişilere bildir" />}
+        {toDraft ? <span /> : <FormControlLabel control={<Switch checked={notify} onChange={(e) => setNotify(e.target.checked)} />} label={t('Kişilere bildir')} />}
         <Stack direction="row" spacing={1}>
-          <Button onClick={onClose}>Kapat</Button>
+          <Button onClick={onClose}>{t('Kapat')}</Button>
           <Button variant="contained" disabled={!chosen.length || apply.isPending || preview.isPending} onClick={doApply}>
-            {chosen.length ? `${chosen.length} vardiyayı ${toDraft ? 'taslağa yaz' : 'ekle'} (${fmtHours(chosenMinutes)})` : 'Vardiya seçin'}
+            {chosen.length ? (toDraft ? t('{n} vardiyayı taslağa yaz ({saat})', { n: chosen.length, saat: fmtHours(chosenMinutes) }) : t('{n} vardiyayı ekle ({saat})', { n: chosen.length, saat: fmtHours(chosenMinutes) })) : t('Vardiya seçin')}
           </Button>
         </Stack>
       </DialogActions>
       )}
       <ConfirmDialog
         open={!!undoing}
-        title="Öneri geri alınsın mı?"
+        title={t('Öneri geri alınsın mı?')}
         text={
           undoingDraft
-            ? 'Bu öneriyle yazılan taslaklar silinir. Onaylanıp yayınlanmış ya da sonradan değiştirilmiş taslaklar yerinde kalır. Kimseye bildirim gitmez.'
-            : 'Bu öneriyle eklenen vardiyalar silinir. Sonradan değiştirilen ya da mesaisi başlamış vardiyalar yerinde kalır.'
+            ? t('Bu öneriyle yazılan taslaklar silinir. Onaylanıp yayınlanmış ya da sonradan değiştirilmiş taslaklar yerinde kalır. Kimseye bildirim gitmez.')
+            : t('Bu öneriyle eklenen vardiyalar silinir. Sonradan değiştirilen ya da mesaisi başlamış vardiyalar yerinde kalır.')
         }
-        confirmLabel="Geri al"
+        confirmLabel={t('Geri al')}
         danger
         busy={undo.isPending}
         error={undo.error}
@@ -315,8 +316,13 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
           undo.mutate(undoing, {
             onSuccess: (r) => {
               setUndoing(null);
-              const what = undoingDraft ? 'taslak' : 'vardiya';
-              onApplied(`Öneri geri alındı: ${r.removed} ${what} silindi${r.kept ? `, ${r.kept} ${what} ${undoingDraft ? 'onaylandığı ya da değiştirildiği' : 'değiştirildiği'} için yerinde kaldı` : ''}.`);
+              onApplied(
+                !r.kept
+                  ? undoingDraft ? t('Öneri geri alındı: {removed} taslak silindi.', { removed: r.removed }) : t('Öneri geri alındı: {removed} vardiya silindi.', { removed: r.removed })
+                  : undoingDraft
+                    ? t('Öneri geri alındı: {removed} taslak silindi, {kalan} taslak onaylandığı ya da değiştirildiği için yerinde kaldı.', { removed: r.removed, kalan: r.kept })
+                    : t('Öneri geri alındı: {removed} vardiya silindi, {kalan} vardiya değiştirildiği için yerinde kaldı.', { removed: r.removed, kalan: r.kept }),
+              );
               setDrafted(null);
               run();
             },
@@ -334,7 +340,7 @@ export function SuggestPlanButton(props: { branchId: string; weekStart: string; 
   return (
     <>
       <Button variant="outlined" startIcon={<AutoFixHighIcon />} onClick={() => setOpen(true)}>
-        Plan öner
+        {t('Plan öner')}
       </Button>
       <SuggestPlanDialog open={open} onClose={() => setOpen(false)} {...props} />
     </>
@@ -349,9 +355,9 @@ export function QuickShiftStrip({ businessId, armed, onArm }: { businessId?: str
   const quick = useQuickShifts(businessId);
   if (!quick.data?.length) return null;
   return (
-    <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2, '@media print': { display: 'none' } }} role="group" aria-label="Hazır vardiya şeridi">
+    <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2, '@media print': { display: 'none' } }} role="group" aria-label={t('Hazır vardiya şeridi')}>
       <Typography variant="body2" color="text.secondary">
-        Hızlı vardiya:
+        {t('Hızlı vardiya:')}
       </Typography>
       {quick.data.map((q) => {
         const on = armed?.id === q.id;
@@ -369,7 +375,7 @@ export function QuickShiftStrip({ businessId, armed, onArm }: { businessId?: str
       })}
       {armed && (
         <Typography variant="caption" color="text.secondary">
-          Hücredeki + ile "{armed.name}" doğrudan eklenir. Bırakmak için yeniden dokunun.
+          {t('Hücredeki + ile "{kisi}" doğrudan eklenir. Bırakmak için yeniden dokunun.', { kisi: armed.name })}
         </Typography>
       )}
     </Stack>
@@ -402,8 +408,8 @@ export function NoPlanNotice({ names }: { names: string[] }) {
   return (
     <Tooltip title={names.join(', ')}>
       <Alert severity="info" sx={{ mb: 2 }}>
-        Bu hafta planı olmayan {names.length} kişi: {names.slice(0, 5).join(', ')}
-        {names.length > 5 ? ` ve ${names.length - 5} kişi daha` : ''}.
+        {t('Bu hafta planı olmayan {n} kişi: {adlar}', { n: names.length, adlar: names.slice(0, 5).join(', ') })}
+        {names.length > 5 ? t(' ve {kalan} kişi daha', { kalan: names.length - 5 }) : ''}.
       </Alert>
     </Tooltip>
   );

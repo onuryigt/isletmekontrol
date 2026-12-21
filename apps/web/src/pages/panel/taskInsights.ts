@@ -5,6 +5,7 @@
  */
 import type { Task } from '../../api/types';
 import { addDays, dayKey, fmtDay } from '../../lib/format';
+import { t as translate, tx } from '../../i18n';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -58,17 +59,17 @@ export function taskStats(tasks: Task[], now = new Date()): TaskStats {
 /** "3 saat", "2 gün" gibi kısa süre. */
 export function spanText(hours: number): string {
   if (hours < 1) return '1 saatten az';
-  if (hours < 24) return `${hours} saat`;
-  return `${Math.floor(hours / 24)} gün`;
+  if (hours < 24) return translate('{n} saat', { n: hours });
+  return translate('{floor} gün', { floor: Math.floor(hours / 24) });
 }
 
 export type OpenGroupKey = 'overdue' | 'today' | 'week' | 'later' | 'nodue';
 export const OPEN_GROUP_LABEL: Record<OpenGroupKey, string> = {
-  overdue: 'Süresi geçti',
-  today: 'Bugün',
-  week: 'Bu hafta',
-  later: 'Daha sonra',
-  nodue: 'Son zamanı yok',
+  overdue: tx('Süresi geçti'),
+  today: tx('Bugün'),
+  week: tx('Bu hafta'),
+  later: tx('Daha sonra'),
+  nodue: tx('Son zamanı yok'),
 };
 
 export function openGroupOf(t: Task, now = new Date()): OpenGroupKey {
@@ -87,7 +88,7 @@ export function groupOpen(tasks: Task[], now = new Date()): { key: OpenGroupKey;
   for (const t of tasks) if (t.status === 'OPEN') byKey.get(openGroupOf(t, now))!.push(t);
   const due = (t: Task) => (t.dueAt ? new Date(t.dueAt).getTime() : Infinity);
   return order
-    .map((key) => ({ key, label: OPEN_GROUP_LABEL[key], tasks: byKey.get(key)!.sort((a, b) => due(a) - due(b)) }))
+    .map((key) => ({ key, label: translate(OPEN_GROUP_LABEL[key]), tasks: byKey.get(key)!.sort((a, b) => due(a) - due(b)) }))
     .filter((g) => g.tasks.length > 0);
 }
 
@@ -105,7 +106,7 @@ export function groupDone(tasks: Task[], now = new Date()): { day: string; label
     .sort(([a], [b]) => (a < b ? 1 : -1))
     .map(([day, list]) => ({
       day,
-      label: day === today ? 'Bugün' : day === yesterday ? 'Dün' : fmtDay(`${day}T12:00:00`),
+      label: day === today ? translate('Bugün') : day === yesterday ? translate('Dün') : fmtDay(`${day}T12:00:00`),
       tasks: list.sort((a, b) => Date.parse(b.completedAt!) - Date.parse(a.completedAt!)),
     }));
 }
@@ -174,10 +175,10 @@ export function checklistProgress(t: Task): { done: number; total: number } | nu
 /** Tamamlanan görevin altına yazılan satır: kim, ne zaman, gecikme. */
 export function doneLine(t: Task): string {
   const parts: string[] = [];
-  if (t.completedByName) parts.push(`${t.completedByName} tamamladı`);
+  if (t.completedByName) parts.push(translate('{completedByName} tamamladı', { completedByName: t.completedByName }));
   if (isLateDone(t)) {
     const hours = Math.floor((Date.parse(t.completedAt!) - Date.parse(t.dueAt!)) / HOUR);
     parts.push(`son zamandan ${spanText(hours)} sonra`);
-  } else if (t.dueAt) parts.push('zamanında');
+  } else if (t.dueAt) parts.push(translate('zamanında'));
   return parts.join(' · ');
 }
