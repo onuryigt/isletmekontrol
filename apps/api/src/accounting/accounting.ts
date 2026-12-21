@@ -28,6 +28,8 @@ export const SYSTEM_ACCOUNTS = {
   EXPENSE_DEFAULT: { label: 'Genel gider (kategori ve etiket eşlemesi yoksa)', code: '770', name: 'Genel yönetim giderleri' },
   DEPRECIATION_EXPENSE: { label: 'Amortisman gideri', code: '770.01', name: 'Amortisman giderleri' },
   ROUNDING: { label: 'Yuvarlama farkı', code: '659.01', name: 'Yuvarlama farkları' },
+  FRANCHISE_RECEIVABLE: { label: 'Şubelerden alacaklar (merkez ofis carisi, merkez tarafı)', code: '136', name: 'Şubelerden alacaklar' },
+  FRANCHISE_PAYABLE: { label: 'Merkeze borçlar (merkez ofis carisi, şube tarafı)', code: '336', name: 'Merkeze borçlar' },
 } as const;
 export type SystemAccount = keyof typeof SYSTEM_ACCOUNTS;
 export const SYSTEM_ACCOUNT_KEYS = Object.keys(SYSTEM_ACCOUNTS) as SystemAccount[];
@@ -289,6 +291,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   EXPENSE: 'Gider',
   COST_CLOSE: 'Maliyet kapanışı',
   DEPRECIATION: 'Amortisman',
+  FRANCHISE: 'Merkez–şube cari',
 };
 
 export function flatten(entries: JournalEntry[]): FlatJournalRow[] {
