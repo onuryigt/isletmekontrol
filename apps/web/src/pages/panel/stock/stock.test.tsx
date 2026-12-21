@@ -140,6 +140,7 @@ const FULL_STOCK_MENU = [
   'Envanter sayımı',
   'Depo transferi',
   'Ürün talepleri',
+  'Satın alma',
   'Reçeteler',
   'Birim maliyetler',
   'Satıştan düşüm',

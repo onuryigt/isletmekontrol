@@ -191,6 +191,7 @@ const StockConsumptionPage = lazy(() => import('./pages/panel/stock/ConsumptionP
 const StockLotsPage = lazy(() => import('./pages/panel/stock/LotsPage'));
 const ProductionPage = lazy(() => import('./pages/panel/production/ProductionPage'));
 const StockSettingsPage = lazy(() => import('./pages/panel/stock/SettingsPage').then((m) => ({ default: m.StockSettingsPage })));
+const PurchasingPage = lazy(() => import('./pages/panel/purchasing/PurchasingPage'));
 const InspectionsPage = lazy(() => import('./pages/panel/inspections/InspectionsPage').then((m) => ({ default: m.InspectionsPage })));
 const InspectionDetailPage = lazy(() => import('./pages/panel/inspections/InspectionDetailPage').then((m) => ({ default: m.InspectionDetailPage })));
 const InspectionPrintPage = lazy(() => import('./pages/panel/inspections/InspectionPrintPage').then((m) => ({ default: m.InspectionPrintPage })));
@@ -590,6 +591,7 @@ export function AppRoutes() {
           <Route path="stok/partiler" element={<RequirePermission permission="STOCK_VIEW"><StockLotsPage /></RequirePermission>} />
           <Route path="stok/uretim" element={<RequireAnyPermission anyOf={PRODUCTION_READERS}><ProductionPage /></RequireAnyPermission>} />
           <Route path="stok/tanimlar" element={<RequireAnyPermission anyOf={STOCK_ALL}><StockSettingsPage /></RequireAnyPermission>} />
+          <Route path="stok/satin-alma" element={<RequireAnyPermission anyOf={['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE']}><PurchasingPage /></RequireAnyPermission>} />
           <Route path="denetimler" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionsPage /></RequireAnyPermission>} />
           <Route path="denetimler/rapor" element={<RequireAnyPermission anyOf={INSPECTION_REPORT}><InspectionReportPage /></RequireAnyPermission>} />
           <Route path="denetimler/plan" element={<RequireAnyPermission anyOf={INSPECTION_ANY}><InspectionPlanPage /></RequireAnyPermission>} />
