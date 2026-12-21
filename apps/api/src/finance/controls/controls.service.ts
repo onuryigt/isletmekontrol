@@ -23,7 +23,7 @@ import { dayIn } from '../../workforce/dates';
 import { actorName, financeRuns, requireAny } from '../finance-common';
 import { readBreakdown } from '../ledger';
 import { dayOf, LEDGER_READERS } from '../ledger-common';
-import { DEFAULT_CONTROLS, deviationPct, monthsBetween, overThreshold, plusDaysIso, VatCadence, vatPeriodRange } from './controls';
+import { comparablePrevious, DEFAULT_CONTROLS, deviationPct, monthsBetween, overThreshold, plusDaysIso, VatCadence, vatPeriodRange } from './controls';
 
 const TZ = 'Europe/Istanbul';
 const dbDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
@@ -75,7 +75,7 @@ const unitNetOf = (l: { net: number; quantity: Prisma.Decimal | number }) => {
 export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: number): Promise<{ threshold: number; items: PriceDeviation[] }> {
   const inv = await tx.ledgerInvoice.findUnique({
     where: { id: invoiceId },
-    select: { id: true, kind: true, isReturn: true, businessId: true, partyId: true, documentDate: true, lines: { select: { id: true, productName: true, net: true, quantity: true, stockProductId: true } } },
+    select: { id: true, kind: true, isReturn: true, businessId: true, partyId: true, documentDate: true, lines: { select: { id: true, productName: true, net: true, quantity: true, unit: true, stockUnitId: true, stockProductId: true } } },
   });
   const pct = threshold ?? (inv ? (await controlsOf(tx, inv.businessId)).priceDeviationPct : DEFAULT_CONTROLS.priceDeviationPct);
   if (!inv || inv.kind !== 'PURCHASE' || inv.isReturn || !inv.lines.length) return { threshold: pct, items: [] };
@@ -91,10 +91,13 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
       OR: or,
       invoice: { businessId: inv.businessId, kind: 'PURCHASE', isReturn: false, status: 'APPROVED', deletedAt: null, documentDate: { lte: inv.documentDate } },
     },
-    select: { productName: true, net: true, quantity: true, stockProductId: true, invoice: { select: { documentNo: true, documentDate: true, createdAt: true, partyId: true, party: { select: { name: true } } } } },
+    select: { productName: true, net: true, quantity: true, unit: true, stockUnitId: true, stockProductId: true, invoice: { select: { documentNo: true, documentDate: true, createdAt: true, partyId: true, party: { select: { name: true } } } } },
     orderBy: [{ invoice: { documentDate: 'desc' } }, { invoice: { createdAt: 'desc' } }],
     take: 2000,
   });
+  const unitIds = [...new Set([...inv.lines, ...history].map((l) => l.stockUnitId).filter((x): x is string => !!x))];
+  const units = new Map((unitIds.length ? await tx.stockUnit.findMany({ where: { id: { in: unitIds } }, select: { id: true, family: true, ratio: true } }) : []).map((u) => [u.id, { family: String(u.family), ratio: Number(u.ratio) }]));
+  const priceUnit = (l: { net: number; quantity: Prisma.Decimal | number; unit: string; stockUnitId: string | null }) => ({ unitNet: unitNetOf(l), unit: l.unit, stock: l.stockUnitId ? (units.get(l.stockUnitId) ?? null) : null });
   const items: PriceDeviation[] = [];
   for (const l of inv.lines) {
     const prev = l.stockProductId
@@ -102,7 +105,9 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
       : history.find((h) => h.invoice.partyId === inv.partyId && h.productName.toLocaleLowerCase('tr-TR') === l.productName.toLocaleLowerCase('tr-TR'));
     if (!prev) continue;
     const unitNet = unitNetOf(l);
-    const previousUnitNet = unitNetOf(prev);
+    // Önceki fiyat bu satırın birimine çevrilir (g ↔ kg); çevrilemiyorsa sapma hesaplanmaz.
+    const previousUnitNet = comparablePrevious(priceUnit(l), priceUnit(prev));
+    if (previousUnitNet === null) continue;
     const change = deviationPct(unitNet, previousUnitNet);
     if (!overThreshold(change, pct)) continue;
     items.push({

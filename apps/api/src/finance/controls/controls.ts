@@ -20,6 +20,33 @@ export function deviationPct(current: number, previous: number): number | null {
 /** Sapma eşiği aştı mı: mutlak yüzde eşiğe eşit ya da büyük. */
 export const overThreshold = (pct: number | null, threshold: number) => pct !== null && Math.abs(pct) >= threshold;
 
+/** Fiyat karşılaştırılacak satırın birimi: stok birimi (aile ve aile temel birimine oranı) ya da yalnız yazılı birim. */
+export interface PriceUnit {
+  /** Satır birim fiyatı (KDV hariç, satırın kendi biriminde). */
+  unitNet: number;
+  /** Faturada yazılı birim metni. */
+  unit: string;
+  /** Satır stok birimine bağlıysa ailesi ve aile temel birimi cinsinden oranı (kg = 1000 g). */
+  stock?: { family: string; ratio: number } | null;
+}
+
+/**
+ * k4-muhasebe: önceki alış fiyatını şimdiki satırın birimine çevirir. İki satır
+ * da stok birimine bağlı ve aynı ailedeyse (g ile kg) oranla çevrilir; aile
+ * farklıysa ya da biri bağlı değilse yazılı birim aynı olmadıkça
+ * karşılaştırılamaz (null: sapma hesaplanmaz).
+ */
+export function comparablePrevious(current: PriceUnit, previous: PriceUnit): number | null {
+  const a = current.stock;
+  const b = previous.stock;
+  if (a && b) {
+    if (a.family !== b.family || !(a.ratio > 0) || !(b.ratio > 0)) return null;
+    return Math.round((previous.unitNet / b.ratio) * a.ratio * 100) / 100;
+  }
+  const norm = (u: string) => u.trim().toLocaleLowerCase('tr-TR');
+  return norm(current.unit) === norm(previous.unit) ? previous.unitNet : null;
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
