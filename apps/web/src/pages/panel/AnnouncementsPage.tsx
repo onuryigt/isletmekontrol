@@ -68,6 +68,8 @@ import { useAccountMutation } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
 import { AnnouncementEditor } from './AnnouncementEditor';
+import { t as translate, tx } from '../../i18n';
+import { LINK_MARK, withLink } from './i18nMark';
 
 type TabKey = AnnouncementBucket | 'TEMPLATES' | 'LOG';
 const TABS: { key: TabKey; slug: string }[] = [
@@ -78,7 +80,7 @@ const TABS: { key: TabKey; slug: string }[] = [
   { key: 'LOG', slug: 'otomatik' },
   { key: 'ARCHIVED', slug: 'arsiv' },
 ];
-const TAB_LABEL: Record<TabKey, string> = { ...BUCKET_LABEL, TEMPLATES: 'Şablonlar', LOG: 'Otomatik bildirimler' };
+const TAB_LABEL: Record<TabKey, string> = { ...BUCKET_LABEL, TEMPLATES: tx('Şablonlar'), LOG: tx('Otomatik bildirimler') };
 
 export function AnnouncementsPage() {
   const [params, setParams] = useSearchParams();
@@ -98,11 +100,11 @@ export function AnnouncementsPage() {
   return (
     <>
       <PageHeader
-        title="Duyurular"
-        subtitle="Ekibe duyuru gönderin: herkese, seçtiğiniz kişilere ya da o gün vardiyası olanlara. Kimin okuduğunu görün, okumayanlara hatırlatın."
+        title={translate('Duyurular')}
+        subtitle={translate('Ekibe duyuru gönderin: herkese, seçtiğiniz kişilere ya da o gün vardiyası olanlara. Kimin okuduğunu görün, okumayanlara hatırlatın.')}
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditor({})}>
-            Yeni duyuru
+            {translate('Yeni duyuru')}
           </Button>
         }
       />
@@ -113,7 +115,7 @@ export function AnnouncementsPage() {
       )}
       <Tabs data-tour="c-duyuru-sekme" value={tab} onChange={(_, v: TabKey) => set({ sekme: TABS.find((t) => t.key === v)!.slug, duyuru: null })} variant="scrollable" sx={{ mb: 2 }}>
         {TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={TAB_LABEL[t.key]} />
+          <Tab key={t.key} value={t.key} label={translate(TAB_LABEL[t.key])} />
         ))}
       </Tabs>
       {tab === 'TEMPLATES' ? (
@@ -189,12 +191,12 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
 
   function exportCsv() {
     const out = toCsvText(
-      ['Başlık', 'Durum', 'Hedef kitle', 'Şubeler', 'Tarih', 'Alıcı', 'Okuyan', 'Okunma (%)', 'Hazırlayan'],
+      [translate('Başlık'), translate('Durum'), translate('Hedef kitle'), translate('Şubeler'), translate('Tarih'), translate('Alıcı'), translate('Okuyan'), translate('Okunma (%)'), translate('Hazırlayan')],
       items.map((a) => [
         a.title,
         announcementState(a).label,
         a.audienceLabel,
-        a.branchNames.join(', ') || 'Bütün şubeler',
+        a.branchNames.join(', ') || translate('Bütün şubeler'),
         fmtDateTime(dateOf(a)),
         String(a.recipientCount),
         String(a.readCount),
@@ -212,38 +214,38 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
       {bucket === 'SENT' && s && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Gönderilen duyuru" value={String(s.sent)} note={`son 30 günde ${s.sentLast30}`} />
+            <StatTile label={translate('Gönderilen duyuru')} value={String(s.sent)} note={translate('son 30 günde {n}', { n: s.sentLast30 })} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Ulaşılan kişi" value={String(s.recipients)} note="duyuru başına alıcıların toplamı" />
+            <StatTile label={translate('Ulaşılan kişi')} value={String(s.recipients)} note={translate('duyuru başına alıcıların toplamı')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Okunma oranı" value={`%${s.readPercent}`} note={<StatusBadge status={readStatus({ recipientCount: s.recipients, readPercent: s.readPercent })} label={s.readPercent >= 80 ? 'İyi' : 'Hatırlatma gerekebilir'} />} />
+            <StatTile label={translate('Okunma oranı')} value={`%${s.readPercent}`} note={<StatusBadge status={readStatus({ recipientCount: s.recipients, readPercent: s.readPercent })} label={s.readPercent >= 80 ? translate('İyi') : translate('Hatırlatma gerekebilir')} />} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Okunmamış" value={String(s.unread)} note={`${data!.counts.SCHEDULED} zamanlanmış, ${data!.counts.DRAFT} taslak`} />
+            <StatTile label={translate('Okunmamış')} value={String(s.unread)} note={translate('{SCHEDULED} zamanlanmış, {DRAFT} taslak', { SCHEDULED: data!.counts.SCHEDULED, DRAFT: data!.counts.DRAFT })} />
           </Grid>
         </Grid>
       )}
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
-          <TextField size="small" label="Başlıkta ya da metinde ara" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 240 }} />
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField size="small" label={translate('Başlıkta ya da metinde ara')} value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 240 }} />
+          <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+            <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {(options.data?.branches ?? []).map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.businessName} › {b.name}
               </MenuItem>
             ))}
           </TextField>
-          <ToggleButtonGroup size="small" exclusive value={preset} onChange={(_, v: Preset | null) => v && setPreset(v)} aria-label="Tarih aralığı">
-            <ToggleButton value="7">Son 7 gün</ToggleButton>
-            <ToggleButton value="30">Son 30 gün</ToggleButton>
-            <ToggleButton value="90">Son 90 gün</ToggleButton>
-            <ToggleButton value="all">Tümü</ToggleButton>
+          <ToggleButtonGroup size="small" exclusive value={preset} onChange={(_, v: Preset | null) => v && setPreset(v)} aria-label={translate('Tarih aralığı')}>
+            <ToggleButton value="7">{translate('Son 7 gün')}</ToggleButton>
+            <ToggleButton value="30">{translate('Son 30 gün')}</ToggleButton>
+            <ToggleButton value="90">{translate('Son 90 gün')}</ToggleButton>
+            <ToggleButton value="all">{translate('Tümü')}</ToggleButton>
           </ToggleButtonGroup>
           <Button size="small" startIcon={<DownloadIcon />} disabled={!items.length} onClick={exportCsv} sx={{ ml: { md: 'auto' } }}>
-            CSV indir
+            {translate('CSV indir')}
           </Button>
         </Stack>
       </Card>
@@ -253,13 +255,13 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
         !list.error && (
           <EmptyState
             icon={<CampaignIcon />}
-            title={filtered ? 'Bu süzgece uyan duyuru yok' : EMPTY_TITLE[bucket]}
-            text={filtered ? 'Arama, şube ya da tarih seçimini değiştirin.' : EMPTY_TEXT[bucket]}
+            title={filtered ? translate('Bu süzgece uyan duyuru yok') : translate(EMPTY_TITLE[bucket])}
+            text={filtered ? translate('Arama, şube ya da tarih seçimini değiştirin.') : translate(EMPTY_TEXT[bucket])}
             action={
               !filtered &&
               bucket !== 'ARCHIVED' && (
                 <Button variant="outlined" onClick={onNew}>
-                  Duyuru hazırla
+                  {translate('Duyuru hazırla')}
                 </Button>
               )
             }
@@ -268,14 +270,14 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
       ) : (
         <Card>
           <TableContainer>
-            <Table size="small" aria-label={TAB_LABEL[bucket]}>
+            <Table size="small" aria-label={translate(TAB_LABEL[bucket])}>
               <TableHead>
                 <TableRow>
-                  {head('title', 'Duyuru')}
-                  <TableCell>Hedef kitle</TableCell>
-                  {head('date', bucket === 'SENT' ? 'Gönderim' : bucket === 'SCHEDULED' ? 'Gönderilecek' : 'Son değişiklik')}
-                  {head('recipients', 'Alıcı', 'right')}
-                  {head('read', 'Okunma')}
+                  {head('title', translate('Duyuru'))}
+                  <TableCell>{translate('Hedef kitle')}</TableCell>
+                  {head('date', bucket === 'SENT' ? translate('Gönderim') : bucket === 'SCHEDULED' ? translate('Gönderilecek') : translate('Son değişiklik'))}
+                  {head('recipients', translate('Alıcı'), 'right')}
+                  {head('read', translate('Okunma'))}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -292,7 +294,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
                     <TableCell>
                       {a.audienceLabel}
                       <Typography variant="body2" color="text.secondary">
-                        {a.audience === 'MEMBERS' ? `${a.memberCount} kişi seçildi` : a.branchNames.join(', ') || 'Bütün şubeler'}
+                        {a.audience === 'MEMBERS' ? translate('{memberCount} kişi seçildi', { memberCount: a.memberCount }) : a.branchNames.join(', ') || translate('Bütün şubeler')}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -305,7 +307,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
                     <TableCell sx={{ minWidth: 170 }}>
                       {a.status === 'SENT' ? (
                         <Box>
-                          <Meter value={a.readCount} max={Math.max(a.recipientCount, 1)} label={`${a.title}: okunma oranı`} />
+                          <Meter value={a.readCount} max={Math.max(a.recipientCount, 1)} label={translate('{title}: okunma oranı', { title: a.title })} />
                           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                             {a.readCount} / {a.recipientCount} · %{a.readPercent}
                           </Typography>
@@ -326,16 +328,16 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
 }
 
 const EMPTY_TITLE: Record<AnnouncementBucket, string> = {
-  SENT: 'Henüz duyuru gönderilmedi',
-  SCHEDULED: 'Zamanlanmış duyuru yok',
-  DRAFT: 'Taslak yok',
-  ARCHIVED: 'Arşiv boş',
+  SENT: tx('Henüz duyuru gönderilmedi'),
+  SCHEDULED: tx('Zamanlanmış duyuru yok'),
+  DRAFT: tx('Taslak yok'),
+  ARCHIVED: tx('Arşiv boş'),
 };
 const EMPTY_TEXT: Record<AnnouncementBucket, string> = {
-  SENT: 'Yeni menü, toplantı ya da kural değişikliği gibi bir haberi ekibe telefonlarından ulaştırın.',
-  SCHEDULED: 'Duyuruyu hazırlarken bir gönderim zamanı seçerseniz burada bekler.',
-  DRAFT: 'Kaydedip sonra göndermek istediğiniz duyurular burada durur.',
-  ARCHIVED: 'Arşivlediğiniz duyurular burada durur; geri alabilirsiniz.',
+  SENT: tx('Yeni menü, toplantı ya da kural değişikliği gibi bir haberi ekibe telefonlarından ulaştırın.'),
+  SCHEDULED: tx('Duyuruyu hazırlarken bir gönderim zamanı seçerseniz burada bekler.'),
+  DRAFT: tx('Kaydedip sonra göndermek istediğiniz duyurular burada durur.'),
+  ARCHIVED: tx('Arşivlediğiniz duyurular burada durur; geri alabilirsiniz.'),
 };
 
 // ---------------------------------------------------------------------------
@@ -364,13 +366,13 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
     return x.delete(`/announcements/${id}`);
   }, NOTICE_INVALIDATE);
   const MESSAGES: Record<string, string> = {
-    send: 'Duyuru gönderildi.',
-    unschedule: 'Zamanlama kaldırıldı; duyuru taslaklarda.',
-    remind: 'Okumayanlara hatırlatma gönderildi.',
-    archive: 'Duyuru arşivlendi.',
-    restore: 'Duyuru arşivden çıkarıldı.',
-    delete: 'Taslak silindi.',
-    template: 'Şablon kaydedildi.',
+    send: translate('Duyuru gönderildi.'),
+    unschedule: translate('Zamanlama kaldırıldı; duyuru taslaklarda.'),
+    remind: translate('Okumayanlara hatırlatma gönderildi.'),
+    archive: translate('Duyuru arşivlendi.'),
+    restore: translate('Duyuru arşivden çıkarıldı.'),
+    delete: translate('Taslak silindi.'),
+    template: translate('Şablon kaydedildi.'),
   };
   function run(kind: Exclude<Confirm, null> | 'duplicate' | 'template') {
     act.mutate(kind, {
@@ -378,7 +380,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
         setConfirm(null);
         setTemplateOpen(false);
         if (kind === 'duplicate') {
-          onFlash('Kopya taslak olarak oluşturuldu.');
+          onFlash(translate('Kopya taslak olarak oluşturuldu.'));
           onOpen((res as { id: string }).id);
           return;
         }
@@ -399,19 +401,19 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
       <Stack direction="row" alignItems="flex-start" spacing={1}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="h6" component="h2" sx={{ overflowWrap: 'anywhere' }}>
-            {a?.title ?? 'Duyuru'}
+            {a?.title ?? translate('Duyuru')}
           </Typography>
           {a && state && (
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
               <StatusBadge status={state.status} label={state.label} />
               <Typography variant="body2" color="text.secondary">
                 {a.createdByName}
-                {a.sentAt ? ` · ${fmtDateTime(a.sentAt)}` : a.sendAt ? ` · ${fmtDateTime(a.sendAt)} için` : ''}
+                {a.sentAt ? ` · ${fmtDateTime(a.sentAt)}` : a.sendAt ? ` · ${translate('{tarih} için', { tarih: fmtDateTime(a.sendAt) })}` : ''}
               </Typography>
             </Stack>
           )}
         </Box>
-        <IconButton aria-label="Kapat" onClick={onClose}>
+        <IconButton aria-label={translate('Kapat')} onClick={onClose}>
           <CloseIcon />
         </IconButton>
       </Stack>
@@ -421,32 +423,32 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
       ) : (
         a && (
           <Stack spacing={2} sx={{ mt: 2 }}>
-            {image && <Box component="img" src={image} alt="Duyuru görseli" sx={{ maxWidth: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 1 }} />}
+            {image && <Box component="img" src={image} alt={translate('Duyuru görseli')} sx={{ maxWidth: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 1 }} />}
             <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{a.body}</Typography>
             <Typography variant="body2" color="text.secondary">
-              {AUDIENCE_LABEL[a.audience]} · {a.audience === 'MEMBERS' ? a.members.map((m) => m.name).join(', ') : a.branchNames.join(', ') || 'Bütün şubeler'}
-              {a.template ? ` · Şablon: ${a.template.name}` : ''}
+              {translate(AUDIENCE_LABEL[a.audience])} · {a.audience === 'MEMBERS' ? a.members.map((m) => m.name).join(', ') : a.branchNames.join(', ') || translate('Bütün şubeler')}
+              {a.template ? ` · ${translate('Şablon: {ad}', { ad: a.template.name })}` : ''}
             </Typography>
             <ErrorAlert error={act.error} />
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               {a.canEdit && (
                 <Button variant="outlined" onClick={onEdit}>
-                  Düzenle
+                  {translate('Düzenle')}
                 </Button>
               )}
               {a.status === 'DRAFT' && !a.archived && (
                 <Button variant="contained" onClick={() => setConfirm('send')}>
-                  Şimdi gönder
+                  {translate('Şimdi gönder')}
                 </Button>
               )}
-              {a.status === 'SCHEDULED' && <Button onClick={() => setConfirm('unschedule')}>Zamanlamayı kaldır</Button>}
+              {a.status === 'SCHEDULED' && <Button onClick={() => setConfirm('unschedule')}>{translate('Zamanlamayı kaldır')}</Button>}
               {a.status === 'SENT' && !a.archived && (
                 <Button variant="contained" disabled={a.unreadCount === 0 || (a.remindWaitMinutes ?? 0) > 0} onClick={() => setConfirm('remind')}>
-                  {(a.remindWaitMinutes ?? 0) > 0 ? `Hatırlatma ${a.remindWaitMinutes} dk sonra` : 'Okumayanlara hatırlat'}
+                  {(a.remindWaitMinutes ?? 0) > 0 ? translate('Hatırlatma {remindWaitMinutes} dk sonra', { remindWaitMinutes: a.remindWaitMinutes ?? 0 }) : translate('Okumayanlara hatırlat')}
                 </Button>
               )}
               <Button onClick={() => run('duplicate')} disabled={act.isPending}>
-                Kopyala
+                {translate('Kopyala')}
               </Button>
               <Button
                 onClick={() => {
@@ -454,33 +456,33 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
                   setTemplateOpen(true);
                 }}
               >
-                Şablon olarak kaydet
+                {translate('Şablon olarak kaydet')}
               </Button>
-              {a.status === 'DRAFT' && <Button color="error" onClick={() => setConfirm('delete')}>Sil</Button>}
-              {a.status !== 'SCHEDULED' && (a.archived ? <Button onClick={() => setConfirm('restore')}>Arşivden çıkar</Button> : <Button onClick={() => setConfirm('archive')}>Arşivle</Button>)}
+              {a.status === 'DRAFT' && <Button color="error" onClick={() => setConfirm('delete')}>{translate('Sil')}</Button>}
+              {a.status !== 'SCHEDULED' && (a.archived ? <Button onClick={() => setConfirm('restore')}>{translate('Arşivden çıkar')}</Button> : <Button onClick={() => setConfirm('archive')}>{translate('Arşivle')}</Button>)}
             </Stack>
 
             {a.status === 'SENT' && (
-              <Box component="section" aria-label="Okundu bilgisi">
+              <Box component="section" aria-label={translate('Okundu bilgisi')}>
                 <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
                   <Typography fontWeight={600} sx={{ flex: 1 }}>
-                    Okundu bilgisi: {a.readCount} / {a.recipientCount} (%{a.readPercent})
+                    {translate('Okundu bilgisi: {okuyan} / {alici} (%{oran})', { okuyan: a.readCount, alici: a.recipientCount, oran: a.readPercent })}
                   </Typography>
                   <Button size="small" startIcon={<DownloadIcon />} onClick={() => void exportCsv()}>
-                    CSV
+                    {translate('CSV')}
                   </Button>
                 </Stack>
-                <Meter value={a.readCount} max={Math.max(a.recipientCount, 1)} label="Okunma oranı" />
-                <ToggleButtonGroup size="small" exclusive value={readFilter} onChange={(_, v) => v && setReadFilter(v)} sx={{ my: 1.5 }} aria-label="Okuma durumu">
-                  <ToggleButton value="all">Tümü ({a.recipientCount})</ToggleButton>
-                  <ToggleButton value="unread">Okumayan ({a.unreadCount})</ToggleButton>
-                  <ToggleButton value="read">Okuyan ({a.readCount})</ToggleButton>
+                <Meter value={a.readCount} max={Math.max(a.recipientCount, 1)} label={translate('Okunma oranı')} />
+                <ToggleButtonGroup size="small" exclusive value={readFilter} onChange={(_, v) => v && setReadFilter(v)} sx={{ my: 1.5 }} aria-label={translate('Okuma durumu')}>
+                  <ToggleButton value="all">{translate('Tümü ({n})', { n: a.recipientCount })}</ToggleButton>
+                  <ToggleButton value="unread">{translate('Okumayan ({n})', { n: a.unreadCount })}</ToggleButton>
+                  <ToggleButton value="read">{translate('Okuyan ({n})', { n: a.readCount })}</ToggleButton>
                 </ToggleButtonGroup>
-                <Table size="small" aria-label="Alıcılar">
+                <Table size="small" aria-label={translate('Alıcılar')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Kişi</TableCell>
-                      <TableCell>Durum</TableCell>
+                      <TableCell>{translate('Kişi')}</TableCell>
+                      <TableCell>{translate('Durum')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -489,18 +491,18 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
                         <TableCell>
                           {r.name}
                           <Typography variant="body2" color="text.secondary">
-                            {[r.roleName, r.branchNames.join(', '), r.active ? null : 'Hesaptan ayrıldı'].filter(Boolean).join(' · ')}
+                            {[r.roleName, r.branchNames.join(', '), r.active ? null : translate('Hesaptan ayrıldı')].filter(Boolean).join(' · ')}
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          {r.read ? <StatusBadge status="ahead" label={`Okudu, ${fmtDateTime(r.readAt!)}`} /> : <StatusBadge status="behind" label="Okumadı" />}
+                          {r.read ? <StatusBadge status="ahead" label={translate('Okudu, {fmtDateTime}', { fmtDateTime: fmtDateTime(r.readAt!) })} /> : <StatusBadge status="behind" label={translate('Okumadı')} />}
                         </TableCell>
                       </TableRow>
                     ))}
                     {recipients.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={2}>
-                          <Typography color="text.secondary">Bu süzgece uyan kişi yok.</Typography>
+                          <Typography color="text.secondary">{translate('Bu süzgece uyan kişi yok.')}</Typography>
                         </TableCell>
                       </TableRow>
                     )}
@@ -514,21 +516,21 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
       {a && (
         <ConfirmDialog
           open={!!confirm}
-          title={CONFIRM_TITLE[confirm ?? 'send']}
+          title={translate(CONFIRM_TITLE[confirm ?? 'send'])}
           text={
             confirm === 'send'
-              ? 'Duyuru şimdi hedef kitleye gönderilecek ve telefonlarına bildirim gidecek. Gönderilen duyuru değiştirilemez.'
+              ? translate('Duyuru şimdi hedef kitleye gönderilecek ve telefonlarına bildirim gidecek. Gönderilen duyuru değiştirilemez.')
               : confirm === 'remind'
-                ? `Duyuruyu okumayan ${a.unreadCount} kişiye hatırlatma bildirimi gider. Aynı duyuru için 6 saatte bir gönderilebilir.`
+                ? translate('Duyuruyu okumayan {unreadCount} kişiye hatırlatma bildirimi gider. Aynı duyuru için 6 saatte bir gönderilebilir.', { unreadCount: a.unreadCount })
                 : confirm === 'delete'
-                  ? 'Taslak ve görseli kalıcı olarak silinir. Bu işlem geri alınamaz.'
+                  ? translate('Taslak ve görseli kalıcı olarak silinir. Bu işlem geri alınamaz.')
                   : confirm === 'archive'
-                    ? 'Duyuru arşive taşınır ve personelin listesinden kalkar. Arşivden geri alabilirsiniz.'
+                    ? translate('Duyuru arşive taşınır ve personelin listesinden kalkar. Arşivden geri alabilirsiniz.')
                     : confirm === 'restore'
-                      ? 'Duyuru arşivden çıkar ve yeniden listelenir.'
-                      : 'Duyuru gönderilmez ve taslaklara döner.'
+                      ? translate('Duyuru arşivden çıkar ve yeniden listelenir.')
+                      : translate('Duyuru gönderilmez ve taslaklara döner.')
           }
-          confirmLabel={CONFIRM_LABEL[confirm ?? 'send']}
+          confirmLabel={translate(CONFIRM_LABEL[confirm ?? 'send'])}
           danger={confirm === 'delete'}
           busy={act.isPending}
           error={act.error}
@@ -540,17 +542,17 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
         />
       )}
       <Dialog open={templateOpen} onClose={() => setTemplateOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Şablon olarak kaydet</DialogTitle>
+        <DialogTitle>{translate('Şablon olarak kaydet')}</DialogTitle>
         <DialogContent>
-          <TextField autoFocus fullWidth label="Şablon adı" value={templateName} onChange={(e) => setTemplateName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ mt: 1 }} />
+          <TextField autoFocus fullWidth label={translate('Şablon adı')} value={templateName} onChange={(e) => setTemplateName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ mt: 1 }} />
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            Başlık, metin, hedef kitle türü ve görsel şablona kopyalanır.
+            {translate('Başlık, metin, hedef kitle türü ve görsel şablona kopyalanır.')}
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setTemplateOpen(false)}>Vazgeç</Button>
+          <Button onClick={() => setTemplateOpen(false)}>{translate('Vazgeç')}</Button>
           <Button variant="contained" disabled={!templateName.trim() || act.isPending} onClick={() => run('template')}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -559,20 +561,20 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
 }
 
 const CONFIRM_TITLE: Record<Exclude<Confirm, null>, string> = {
-  send: 'Duyuru gönderilsin mi?',
-  unschedule: 'Zamanlama kaldırılsın mı?',
-  remind: 'Okumayanlara hatırlatılsın mı?',
-  archive: 'Duyuru arşivlensin mi?',
-  restore: 'Duyuru arşivden çıkarılsın mı?',
-  delete: 'Taslak silinsin mi?',
+  send: tx('Duyuru gönderilsin mi?'),
+  unschedule: tx('Zamanlama kaldırılsın mı?'),
+  remind: tx('Okumayanlara hatırlatılsın mı?'),
+  archive: tx('Duyuru arşivlensin mi?'),
+  restore: tx('Duyuru arşivden çıkarılsın mı?'),
+  delete: tx('Taslak silinsin mi?'),
 };
 const CONFIRM_LABEL: Record<Exclude<Confirm, null>, string> = {
-  send: 'Gönder',
-  unschedule: 'Zamanlamayı kaldır',
-  remind: 'Hatırlat',
-  archive: 'Arşivle',
-  restore: 'Arşivden çıkar',
-  delete: 'Sil',
+  send: tx('Gönder'),
+  unschedule: tx('Zamanlamayı kaldır'),
+  remind: tx('Hatırlat'),
+  archive: tx('Arşivle'),
+  restore: tx('Arşivden çıkar'),
+  delete: tx('Sil'),
 };
 
 // ---------------------------------------------------------------------------
@@ -591,13 +593,13 @@ function TemplatesTab({ onUse }: { onUse(templateId: string): void }) {
     <>
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
-          <ToggleButtonGroup size="small" exclusive value={archived ? 'archived' : 'active'} onChange={(_, v) => v && setArchived(v === 'archived')} aria-label="Şablon durumu">
-            <ToggleButton value="active">Kullanımda</ToggleButton>
-            <ToggleButton value="archived">Arşiv</ToggleButton>
+          <ToggleButtonGroup size="small" exclusive value={archived ? 'archived' : 'active'} onChange={(_, v) => v && setArchived(v === 'archived')} aria-label={translate('Şablon durumu')}>
+            <ToggleButton value="active">{translate('Kullanımda')}</ToggleButton>
+            <ToggleButton value="archived">{translate('Arşiv')}</ToggleButton>
           </ToggleButtonGroup>
-          <TextField size="small" label="Şablonda ara" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <TextField size="small" label={translate('Şablonda ara')} value={search} onChange={(e) => setSearch(e.target.value)} />
           <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={{ ml: { md: 'auto' } }}>
-            Yeni şablon
+            {translate('Yeni şablon')}
           </Button>
         </Stack>
       </Card>
@@ -606,19 +608,19 @@ function TemplatesTab({ onUse }: { onUse(templateId: string): void }) {
         <Loading />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={archived ? 'Arşivde şablon yok' : search ? 'Aramaya uyan şablon yok' : 'Henüz şablon yok'}
-          text={archived ? undefined : 'Sık gönderdiğiniz duyuruları (haftalık toplantı, temizlik günü) şablon olarak kaydedin; tek tıkla yeniden gönderin.'}
+          title={archived ? translate('Arşivde şablon yok') : search ? translate('Aramaya uyan şablon yok') : translate('Henüz şablon yok')}
+          text={archived ? undefined : translate('Sık gönderdiğiniz duyuruları (haftalık toplantı, temizlik günü) şablon olarak kaydedin; tek tıkla yeniden gönderin.')}
         />
       ) : (
         <Card>
           <TableContainer>
-            <Table size="small" aria-label="Şablonlar">
+            <Table size="small" aria-label={translate('Şablonlar')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Şablon</TableCell>
-                  <TableCell>Hedef kitle</TableCell>
-                  <TableCell align="right">Kullanım</TableCell>
-                  <TableCell>Son kullanım</TableCell>
+                  <TableCell>{translate('Şablon')}</TableCell>
+                  <TableCell>{translate('Hedef kitle')}</TableCell>
+                  <TableCell align="right">{translate('Kullanım')}</TableCell>
+                  <TableCell>{translate('Son kullanım')}</TableCell>
                   <TableCell align="right" />
                 </TableRow>
               </TableHead>
@@ -629,26 +631,26 @@ function TemplatesTab({ onUse }: { onUse(templateId: string): void }) {
                       <Typography fontWeight={600}>{t.name}</Typography>
                       <Typography variant="body2" color="text.secondary">
                         {t.title}
-                        {t.hasImage ? ' · görselli' : ''}
+                        {t.hasImage ? ` · ${translate('görselli')}` : ''}
                       </Typography>
                     </TableCell>
                     <TableCell>{t.audienceLabel}</TableCell>
                     <TableCell align="right">{t.useCount}</TableCell>
-                    <TableCell>{t.lastUsedAt ? fmtDateTime(t.lastUsedAt) : 'Kullanılmadı'}</TableCell>
+                    <TableCell>{t.lastUsedAt ? fmtDateTime(t.lastUsedAt) : translate('Kullanılmadı')}</TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={1} justifyContent="flex-end">
                         {!t.archived && (
                           <Button size="small" variant="outlined" onClick={() => onUse(t.id)}>
-                            Kullan
+                            {translate('Kullan')}
                           </Button>
                         )}
                         {!t.archived && (
                           <Button size="small" onClick={() => setEditing(t)}>
-                            Düzenle
+                            {translate('Düzenle')}
                           </Button>
                         )}
                         <Button size="small" onClick={() => (t.archived ? toggle.mutate(t) : setArchiving(t))}>
-                          {t.archived ? 'Geri al' : 'Arşivle'}
+                          {t.archived ? translate('Geri al') : translate('Arşivle')}
                         </Button>
                       </Stack>
                     </TableCell>
@@ -662,9 +664,9 @@ function TemplatesTab({ onUse }: { onUse(templateId: string): void }) {
       {editing && <TemplateDialog template={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Şablon arşivlensin mi?"
-        text={archiving ? `"${archiving.name}" şablon listesinden kalkar. Arşiv sekmesinden geri alabilirsiniz.` : ''}
-        confirmLabel="Arşivle"
+        title={translate('Şablon arşivlensin mi?')}
+        text={archiving ? translate('"{name}" şablon listesinden kalkar. Arşiv sekmesinden geri alabilirsiniz.', { name: archiving.name }) : ''}
+        confirmLabel={translate('Arşivle')}
         busy={toggle.isPending}
         onClose={() => setArchiving(null)}
         onConfirm={() => archiving && toggle.mutate(archiving, { onSuccess: () => setArchiving(null) })}
@@ -688,16 +690,16 @@ function TemplateDialog({ template, onClose }: { template: AnnouncementTemplate 
   const ok = name.trim() && title.trim() && body.trim();
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{template ? 'Şablonu düzenle' : 'Yeni şablon'}</DialogTitle>
+      <DialogTitle>{template ? translate('Şablonu düzenle') : translate('Yeni şablon')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Şablon adı" required value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
-          <TextField label="Duyuru başlığı" required value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
-          <TextField label="Metin" required multiline minRows={4} value={body} onChange={(e) => setBody(e.target.value)} slotProps={{ htmlInput: { maxLength: 2000 } }} />
-          <TextField select label="Hedef kitle" value={audience} onChange={(e) => setAudience(e.target.value as AnnouncementAudience)}>
+          <TextField label={translate('Şablon adı')} required value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField label={translate('Duyuru başlığı')} required value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField label={translate('Metin')} required multiline minRows={4} value={body} onChange={(e) => setBody(e.target.value)} slotProps={{ htmlInput: { maxLength: 2000 } }} />
+          <TextField select label={translate('Hedef kitle')} value={audience} onChange={(e) => setAudience(e.target.value as AnnouncementAudience)}>
             {(Object.keys(AUDIENCE_LABEL) as AnnouncementAudience[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {AUDIENCE_LABEL[k]}
+                {translate(AUDIENCE_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>
@@ -705,9 +707,9 @@ function TemplateDialog({ template, onClose }: { template: AnnouncementTemplate 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ok || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -734,7 +736,7 @@ function NoticeLogTab() {
   };
   function exportCsv() {
     const out = toCsvText(
-      ['Zaman', 'Tür', 'Ayrıntı', 'Şube', 'Alıcı'],
+      [translate('Zaman'), translate('Tür'), translate('Ayrıntı'), translate('Şube'), translate('Alıcı')],
       (data?.items ?? []).map((i) => [fmtDateTime(i.createdAt), i.kindLabel, i.summary ?? '', i.branchName ?? '', String(i.recipients)]),
     );
     saveBlob(new Blob([out], { type: 'text/csv;charset=utf-8' }), `otomatik-bildirimler-${from}-${to}.csv`);
@@ -742,47 +744,48 @@ function NoticeLogTab() {
   return (
     <>
       <Alert severity="info" sx={{ mb: 2 }}>
-        Vardiya, giriş-çıkış ve görev hatırlatmaları kendiliğinden gider; her biri burada bir kez görünür.{' '}
+        {translate('Vardiya, giriş-çıkış ve görev hatırlatmaları kendiliğinden gider; her biri burada bir kez görünür.')}{' '}
         {can(access, 'BUSINESS_UPDATE') && (
           <>
-            Ayarları{' '}
-            <Box component={RouterLink} to={REMINDER_SETTINGS_PATH} sx={{ color: 'inherit' }}>
-              hatırlatma ayarlarından
-            </Box>{' '}
-            değiştirebilirsiniz.{' '}
+            {withLink(translate('Ayarları {baglanti} değiştirebilirsiniz.', { baglanti: LINK_MARK }), (
+              <Box component={RouterLink} to={REMINDER_SETTINGS_PATH} sx={{ color: 'inherit' }}>
+                {translate('hatırlatma ayarlarından')}
+              </Box>
+            ))}{' '}
           </>
         )}
-        <Box component={RouterLink} to={LATE_PATH} sx={{ color: 'inherit' }}>
-          Bugün geç kalanlar
-        </Box>{' '}
-        ekranında canlı durumu görün.
+        {withLink(translate('{baglanti} ekranında canlı durumu görün.', { baglanti: LINK_MARK }), (
+          <Box component={RouterLink} to={LATE_PATH} sx={{ color: 'inherit' }}>
+            {translate('Bugün geç kalanlar')}
+          </Box>
+        ))}
       </Alert>
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
-          <ToggleButtonGroup size="small" exclusive aria-label="Tarih aralığı" value={null}>
+          <ToggleButtonGroup size="small" exclusive aria-label={translate('Tarih aralığı')} value={null}>
             <ToggleButton value="1" onClick={() => preset(1)}>
-              Bugün
+              {translate('Bugün')}
             </ToggleButton>
             <ToggleButton value="7" onClick={() => preset(7)}>
-              Son 7 gün
+              {translate('Son 7 gün')}
             </ToggleButton>
             <ToggleButton value="30" onClick={() => preset(30)}>
-              Son 30 gün
+              {translate('Son 30 gün')}
             </ToggleButton>
           </ToggleButtonGroup>
-          <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 220 }}>
-            <MenuItem value="">Bütün türler</MenuItem>
+          <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField select size="small" label={translate('Tür')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 220 }}>
+            <MenuItem value="">{translate('Bütün türler')}</MenuItem>
             {(data?.kinds ?? []).map((k) => (
               <MenuItem key={k.code} value={k.code}>
                 {k.label}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Ara (kişi, şube)" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <TextField size="small" label={translate('Ara (kişi, şube)')} value={search} onChange={(e) => setSearch(e.target.value)} />
           <Button size="small" startIcon={<DownloadIcon />} disabled={!data?.items.length} onClick={exportCsv} sx={{ ml: { md: 'auto' } }}>
-            CSV indir
+            {translate('CSV indir')}
           </Button>
         </Stack>
       </Card>
@@ -790,7 +793,7 @@ function NoticeLogTab() {
       {data && data.byKind.length > 0 && (
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
           <Typography variant="body2" color="text.secondary">
-            {fmtDate(data.from)} – {fmtDate(data.to)}: {data.total} bildirim, {data.reached} kişiye ulaştı.
+            {fmtDate(data.from)} – {fmtDate(data.to)}: {translate('{bildirim} bildirim, {kisi} kişiye ulaştı.', { bildirim: data.total, kisi: data.reached })}
           </Typography>
           {data.byKind.map((k) => (
             <Button key={k.kind} size="small" variant={kind === k.kind ? 'contained' : 'outlined'} onClick={() => setKind(kind === k.kind ? '' : k.kind)}>
@@ -802,18 +805,18 @@ function NoticeLogTab() {
       {log.isPending ? (
         <Loading />
       ) : !data || data.items.length === 0 ? (
-        !log.error && <EmptyState title="Bu aralıkta otomatik bildirim yok" text="Hatırlatma zamanı gelen vardiya, giriş-çıkış ya da görev olduğunda burada görünür." />
+        !log.error && <EmptyState title={translate('Bu aralıkta otomatik bildirim yok')} text={translate('Hatırlatma zamanı gelen vardiya, giriş-çıkış ya da görev olduğunda burada görünür.')} />
       ) : (
         <Card>
           <TableContainer>
-            <Table size="small" aria-label="Otomatik bildirimler">
+            <Table size="small" aria-label={translate('Otomatik bildirimler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Zaman</TableCell>
-                  <TableCell>Tür</TableCell>
-                  <TableCell>Ayrıntı</TableCell>
-                  <TableCell>Şube</TableCell>
-                  <TableCell align="right">Alıcı</TableCell>
+                  <TableCell>{translate('Zaman')}</TableCell>
+                  <TableCell>{translate('Tür')}</TableCell>
+                  <TableCell>{translate('Ayrıntı')}</TableCell>
+                  <TableCell>{translate('Şube')}</TableCell>
+                  <TableCell align="right">{translate('Alıcı')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>

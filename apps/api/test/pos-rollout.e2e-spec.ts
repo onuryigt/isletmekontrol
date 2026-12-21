@@ -80,6 +80,14 @@ describe('Kasa yayın kontrolü', () => {
     await admin.api.put().send({...ten,targetVersion:'pilot-3'}).expect(400);
     // b may belong to the deterministic 10% bucket. Clear its error before entering that stage.
     await post(b.terminal.deviceToken).send(report).expect(200);
+    // Hazırlık platform geneli: önceki test dosyalarının kasaları da sayılır ve hesap kimlikleri
+    // rastgeledir. %10 dilimine düşen yabancı bir hesabın hata bildirimi %100'e geçişi durdurmasın diye
+    // bu testin dışındaki bildirimler 15 dakikalık pencerenin dışına itilir; sonuç kimliğe bağlı olmaz.
+    const owner = new Client({connectionString:testEnv().ownerUrl});
+    await owner.connect();
+    await owner.query(`UPDATE pos_terminals SET release_seen_at = release_seen_at - interval '1 hour'
+      WHERE release_seen_at IS NOT NULL AND account_id <> ALL($1::uuid[])`, [[a.accountId,b.accountId]]);
+    await owner.end();
     const expanded = (await admin.api.put().send(ten).expect(200)).body;
     const all = {...next,revision:expanded.revision,stage:'100'};
     expect(expanded.readiness.ready).toBe(false);

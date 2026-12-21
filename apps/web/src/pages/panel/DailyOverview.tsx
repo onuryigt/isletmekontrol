@@ -14,7 +14,7 @@ import { HourlyChart } from '../../components/charts/HourlyChart';
 import { ErrorAlert, Loading } from '../../components/common';
 import { Meter, StatTile, type Status, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
-import { dayKey, fmtChange, fmtDate, fmtDateTime, fmtDuration, fmtLongDay, fmtMoneyWhole, fmtPct, timeOf } from '../../lib/format';
+import { dayKey, fmtChange, fmtDate, fmtDateTime, fmtDuration, fmtLongDay, fmtMoneyWhole, fmtNumber, fmtPct, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -23,6 +23,7 @@ import { AttentionList, useToday } from './AttentionList';
 import { BranchSelect } from './BranchFilter';
 import { PeriodSales } from './PeriodSales';
 import { TeamSection } from './TeamToday';
+import { t as translate } from '../../i18n';
 
 /** Yüzde değişim, bir ondalık; önceki değer sıfırsa hesaplanmaz. */
 export function pctChange(current: number, previous: number): number | null {
@@ -33,7 +34,7 @@ export function pctChange(current: number, previous: number): number | null {
 /** Oran gösterimi: "%27,7"; hesaplanamıyorsa tire. */
 export function fmtRatio(ratio: number | null | undefined): string {
   if (ratio === null || ratio === undefined) return '–';
-  return `%${ratio.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`;
+  return `%${fmtNumber(ratio, 1)}`;
 }
 
 /** Bugün seçiliyse karşılaştırma aynı saate kadarki kısımla yapılır. */
@@ -41,21 +42,21 @@ export function comparisonOf(o: Overview, which: 'previousDay' | 'lastWeek'): { 
   if (!o.sales) return null;
   const full = o.sales.total[which];
   const same = which === 'previousDay' ? o.sales.total.previousDaySameTime : o.sales.total.lastWeekSameTime;
-  const name = which === 'previousDay' ? 'Dün' : 'Geçen hafta aynı gün';
-  if (o.isToday && same) return { figures: same, full, label: `${name}, bu saate kadar` };
+  const name = which === 'previousDay' ? translate('Dün') : translate('Geçen hafta aynı gün');
+  if (o.isToday && same) return { figures: same, full, label: translate('{name}, bu saate kadar', { name }) };
   return { figures: full, full, label: name };
 }
 
 /** Hedefe göre durum: bugünse bu saatte beklenene, geçmiş günde hedefin kendisine göre. */
 export function targetStatus(net: number, target: number, expectedNow: number | null | undefined): { status: Status; label: string } {
   if (expectedNow === null || expectedNow === undefined) {
-    return net >= target ? { status: 'ahead', label: 'Hedef tuttu' } : { status: 'behind', label: 'Hedefin altında' };
+    return net >= target ? { status: 'ahead', label: translate('Hedef tuttu') } : { status: 'behind', label: translate('Hedefin altında') };
   }
-  if (expectedNow <= 0) return { status: 'ontrack', label: 'Gün başlamadı' };
+  if (expectedNow <= 0) return { status: 'ontrack', label: translate('Gün başlamadı') };
   const r = net / expectedNow;
-  if (r >= 1.05) return { status: 'ahead', label: 'Önde' };
-  if (r >= 0.95) return { status: 'ontrack', label: 'Yolunda' };
-  return { status: 'behind', label: 'Geride' };
+  if (r >= 1.05) return { status: 'ahead', label: translate('Önde') };
+  if (r >= 0.95) return { status: 'ontrack', label: translate('Yolunda') };
+  return { status: 'behind', label: translate('Geride') };
 }
 
 /** Karşılaştırma satırı: etiket, tutar ve bugünün ona göre farkı. */
@@ -88,11 +89,11 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
   const st = t ? targetStatus(t.net, t.target, t.expectedNow) : null;
   const hourly = o.sales!.hourly;
   return (
-    <Card component="section" aria-label="Ciro" sx={{ p: { xs: 2.25, sm: 3 }, height: '100%' }}>
+    <Card component="section" aria-label={translate('Ciro')} sx={{ p: { xs: 2.25, sm: 3 }, height: '100%' }}>
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
         <Box>
           <Typography component="h3" sx={{ fontSize: 13, fontWeight: 500, color: 'text.secondary', m: 0 }}>
-            {`${dayLabel} net ciro`}
+            {translate('{gun} net ciro', { gun: dayLabel })}
           </Typography>
           <Typography
             component="p"
@@ -107,9 +108,9 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
               </Box>
             )}
             <Box component="span" sx={{ color: 'text.secondary' }}>
-              {weekPct !== null ? (o.isToday ? 'geçen haftanın aynı saatine göre' : 'geçen haftanın aynı gününe göre') : 'geçen hafta aynı gün satış yoktu'}
-              {` · ${day.receipts} fiş`}
-              {day.returns > 0 && ` · iade ${fmtMoneyWhole(day.returns)}`}
+              {weekPct !== null ? (o.isToday ? translate('geçen haftanın aynı saatine göre') : translate('geçen haftanın aynı gününe göre')) : translate('geçen hafta aynı gün satış yoktu')}
+              {` · ${translate('{n} fiş', { n: day.receipts })}`}
+              {day.returns > 0 && ` · ${translate('iade {tutar}', { tutar: fmtMoneyWhole(day.returns) })}`}
               {day.cancelledCount > 0 && ` · ${day.cancelledCount} iptal`}
             </Box>
           </Stack>
@@ -123,9 +124,9 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
       </Stack>
 
       {t && (
-        <Box sx={{ mt: 2.5 }} aria-label="Ciro hedefi" component="section">
+        <Box sx={{ mt: 2.5 }} aria-label={translate('Ciro hedefi')} component="section">
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1} sx={{ mb: 1 }}>
-            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{o.isToday ? 'Bugünün hedefi' : `${fmtDate(o.day)} hedefi`}</Typography>
+            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{o.isToday ? translate('Bugünün hedefi') : `${fmtDate(o.day)} hedefi`}</Typography>
             <Typography sx={{ fontSize: 13 }}>
               {fmtMoneyWhole(t.net)} / {fmtMoneyWhole(t.target)} · <b>{fmtPct(t.achievement, 0)}</b>
             </Typography>
@@ -134,11 +135,11 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
             value={t.net}
             max={t.target}
             expected={t.expectedNow && t.target > 0 ? t.expectedNow / t.target : undefined}
-            label={`Hedefin yüzde ${t.achievement}'i`}
+            label={translate('Hedefin yüzde {achievement}\'i', { achievement: t.achievement })}
           />
           <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
-            {t.expectedNow ? `Bu saatte beklenen ${fmtMoneyWhole(t.expectedNow)}; çizgi o noktayı gösterir.` : null}
-            {t.branches.length < (o.sales?.branches.length ?? 0) && ` Yalnızca hedefi olan ${t.branches.length} şubenin cirosu sayıldı.`}
+            {t.expectedNow ? translate('Bu saatte beklenen {tutar}; çizgi o noktayı gösterir.', { tutar: fmtMoneyWhole(t.expectedNow) }) : null}
+            {t.branches.length < (o.sales?.branches.length ?? 0) && ` ${translate('Yalnızca hedefi olan {n} şubenin cirosu sayıldı.', { n: t.branches.length })}`}
           </Typography>
         </Box>
       )}
@@ -146,7 +147,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
       {hourly && (
         <Box sx={{ mt: 3 }}>
           {hourly.day.some(v => v > 0) && <Typography variant="body2" color="text.secondary">
-            En yoğun saat · {String(hourly.day.indexOf(Math.max(...hourly.day))).padStart(2, '0')}:00
+            {translate('En yoğun saat · {saat}', { saat: `${String(hourly.day.indexOf(Math.max(...hourly.day))).padStart(2, '0')}:00` })}
           </Typography>}
           <HourlyChart day={hourly.day} lastWeek={hourly.lastWeek} currentHour={hourly.currentHour} dayLabel={dayLabel} />
         </Box>
@@ -181,20 +182,20 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
             {fmtChange(pct)}
           </Typography>
           <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary' }}>
-            {o.isToday ? 'düne göre' : 'önceki güne göre'}
+            {o.isToday ? translate('düne göre') : translate('önceki güne göre')}
           </Typography>
         </Stack>
       )}
       {t && (
         <Box sx={{ mt: 1.25 }}>
-          <Meter value={t.net} max={t.target} expected={t.expectedNow && t.target > 0 ? t.expectedNow / t.target : undefined} label={`${name} hedefe ilerleme`} height={6} />
+          <Meter value={t.net} max={t.target} expected={t.expectedNow && t.target > 0 ? t.expectedNow / t.target : undefined} label={translate('{name} hedefe ilerleme', { name })} height={6} />
           <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
-            Hedefin {fmtPct(t.achievement, 0)}'i · hedef {fmtMoneyWhole(t.target)}
+            {translate('Hedefin {oran}\'i · hedef {tutar}', { oran: fmtPct(t.achievement, 0), tutar: fmtMoneyWhole(t.target) })}
           </Typography>
         </Box>
       )}
       <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1 }}>
-        {s && `${s.day.receipts} fiş`}
+        {s && translate('{receipts} fiş', { receipts: s.day.receipts })}
         {l && s && ' · '}
         {l && (o.sales ? `personel/ciro ${fmtRatio(l.day.ratio)}` : `personel ${fmtMoneyWhole(l.day.cost)}`)}
       </Typography>
@@ -216,9 +217,9 @@ function BranchBoard({ o }: { o: Overview }) {
   const value = (id: string) => o.sales?.branches.find((b) => b.id === id)?.day.net ?? o.labor?.branches.find((b) => b.id === id)?.day.cost ?? 0;
   const sorted = [...ids].sort((a, b) => value(b) - value(a));
   return (
-    <Box component="section" aria-label="Şubelere göre" sx={{ mt: 3 }}>
+    <Box component="section" aria-label={translate('Şubelere göre')} sx={{ mt: 3 }}>
       <Typography variant="h6" component="h2" sx={{ mb: 1.5 }}>
-        Şubeler
+        {translate('Şubeler')}
       </Typography>
       {sorted.length <= CARD_LIMIT ? (
         <Grid container spacing={2}>
@@ -239,14 +240,14 @@ function BranchTable({ o, ids, nameOf }: { o: Overview; ids: string[]; nameOf: (
   const targets = new Map((o.target?.branches ?? []).map((t) => [t.branchId, t]));
   return (
     <TableContainer component={Card}>
-      <Table size="small" aria-label="Şube tablosu">
+      <Table size="small" aria-label={translate('Şube tablosu')}>
         <TableHead>
           <TableRow>
-            <TableCell>Şube</TableCell>
-            {o.sales && <TableCell align="right">Net ciro</TableCell>}
-            {o.sales && <TableCell align="right">{o.isToday ? 'Düne göre (bu saate kadar)' : 'Önceki güne göre'}</TableCell>}
-            {targets.size > 0 && <TableCell>Hedef</TableCell>}
-            {o.labor && <TableCell align="right">{o.sales ? 'Personel/ciro' : 'Personel maliyeti'}</TableCell>}
+            <TableCell>{translate('Şube')}</TableCell>
+            {o.sales && <TableCell align="right">{translate('Net ciro')}</TableCell>}
+            {o.sales && <TableCell align="right">{o.isToday ? translate('Düne göre (bu saate kadar)') : translate('Önceki güne göre')}</TableCell>}
+            {targets.size > 0 && <TableCell>{translate('Hedef')}</TableCell>}
+            {o.labor && <TableCell align="right">{o.sales ? translate('Personel/ciro') : translate('Personel maliyeti')}</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -280,7 +281,7 @@ export function laborNotes(labor: NonNullable<Overview['labor']>): string[] {
   const n = labor.missingRates.length;
   if (n > 0) {
     const names = labor.missingRates.slice(0, 3).map((m) => m.personName).join(', ');
-    notes.push(`${n} kişinin ücreti girilmemiş (${names}${n > 3 ? ' ve diğerleri' : ''}); onların çalıştığı saatler maliyete katılmadı.`);
+    notes.push(n > 3 ? translate('{n} kişinin ücreti girilmemiş ({kisiler} ve diğerleri); onların çalıştığı saatler maliyete katılmadı.', { n, kisiler: names }) : translate('{n} kişinin ücreti girilmemiş ({kisiler}); onların çalıştığı saatler maliyete katılmadı.', { n, kisiler: names }));
   }
   return notes;
 }
@@ -311,7 +312,7 @@ export function DailyOverview() {
   const today = useToday(branchId);
   const o = q.data;
 
-  const dayLabel = o ? (o.isToday ? 'Bugün' : fmtDate(o.day)) : '';
+  const dayLabel = o ? (o.isToday ? translate('Bugün') : fmtDate(o.day)) : '';
   const noSalesYet = o?.sales && !o.sales.lastSaleAt;
   const showAttention = !o || o.isToday;
   const presence = today.data?.presence ?? null;
@@ -324,17 +325,17 @@ export function DailyOverview() {
     const basketPct = pctChange(d.avgBasket, week.figures.avgBasket);
     tiles.push({
       key: 'receipts',
-      node: <StatTile label="Fiş" value={d.receipts.toLocaleString('tr-TR')} note={`geçen hafta ${week.figures.receipts.toLocaleString('tr-TR')}`} />,
+      node: <StatTile label={translate('Fiş')} value={fmtNumber(d.receipts)} note={translate('geçen hafta {n}', { n: fmtNumber(week.figures.receipts) })} />,
     });
     tiles.push({
       key: 'basket',
       node: (
         <StatTile
-          label="Ortalama sepet"
+          label={translate('Ortalama sepet')}
           value={fmtMoneyWhole(d.avgBasket)}
           change={basketPct === null ? undefined : fmtChange(basketPct)}
           trend={basketPct === null ? 'neutral' : basketPct >= 0 ? 'good' : 'bad'}
-          note="geçen haftaya göre"
+          note={translate('geçen haftaya göre')}
         />
       ),
     });
@@ -344,12 +345,12 @@ export function DailyOverview() {
     tiles.push({
       key: 'labor',
       node: o.sales ? (
-        <StatTile label="Personel maliyetinin ciroya oranı" value={fmtRatio(ld.ratio)} note={`${fmtMoneyWhole(ld.cost)} · ${fmtDuration(ld.minutes)} çalışıldı`} />
+        <StatTile label={translate('Personel maliyetinin ciroya oranı')} value={fmtRatio(ld.ratio)} note={translate('{fmtMoneyWhole} · {fmtDuration} çalışıldı', { fmtMoneyWhole: fmtMoneyWhole(ld.cost), fmtDuration: fmtDuration(ld.minutes) })} />
       ) : (
         <StatTile
-          label="Personel maliyeti"
+          label={translate('Personel maliyeti')}
           value={fmtMoneyWhole(ld.cost)}
-          note={`${fmtDuration(ld.minutes)} çalışıldı · dün ${fmtMoneyWhole(o.labor.total.previousDay.cost)}`}
+          note={translate('{fmtDuration} çalışıldı · dün {fmtMoneyWhole}', { fmtDuration: fmtDuration(ld.minutes), fmtMoneyWhole: fmtMoneyWhole(o.labor.total.previousDay.cost) })}
         />
       ),
     });
@@ -359,35 +360,35 @@ export function DailyOverview() {
       key: 'presence',
       node: (
         <StatTile
-          label="Şu an içeride"
-          value={`${presence.inside} kişi`}
-          note={presence.onBreak > 0 ? `${presence.onBreak} kişi molada` : 'molada kimse yok'}
+          label={translate('Şu an içeride')}
+          value={translate('{n} kişi', { n: presence.inside })}
+          note={presence.onBreak > 0 ? translate('{n} kişi molada', { n: presence.onBreak }) : translate('molada kimse yok')}
         />
       ),
     });
   }
 
   return (
-    <Box sx={{ mb: 4 }} component="section" aria-label="Günlük özet">
+    <Box sx={{ mb: 4 }} component="section" aria-label={translate('Günlük özet')}>
       <Stack direction={{ xs: 'column', sm: 'row' }} flexWrap="wrap" gap={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
         <Box sx={{ flex: { sm: '1 1 230px' } }}>
           <Typography variant="h6" component="h2">
-            {o ? (o.isToday ? 'Bugün' : fmtLongDay(o.day + 'T12:00:00')) : 'Günlük özet'}
+            {o ? (o.isToday ? translate('Bugün') : fmtLongDay(o.day + 'T12:00:00')) : translate('Günlük özet')}
           </Typography>
           {o && (
             <Typography variant="body2" color="text.secondary">
-              {o.isToday ? `Saat ${timeOf(o.asOf)} itibarıyla, 5 dakikada bir yenilenir` : 'Günün kapanmış rakamları'}
+              {o.isToday ? translate('Saat {timeOf} itibarıyla, 5 dakikada bir yenilenir', { timeOf: timeOf(o.asOf) }) : translate('Günün kapanmış rakamları')}
             </Typography>
           )}
         </Box>
         {(branches.data?.length ?? 0) > 1 && (
           <Box sx={{ width: { xs: '100%', sm: 220 }, minWidth: 0 }}>
-            <BranchSelect fullWidth branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
+            <BranchSelect fullWidth branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
           </Box>
         )}
         <TextField
           type="date"
-          label="Gün"
+          label={translate('Gün')}
           sx={{ width: { xs: '100%', sm: 180 } }}
           size="small"
           value={day || o?.day || ''}
@@ -396,7 +397,7 @@ export function DailyOverview() {
         />
       </Stack>
       <ErrorAlert error={q.error} />
-      {q.isPending && <Loading label="Günlük özet yükleniyor" />}
+      {q.isPending && <Loading label={translate('Günlük özet yükleniyor')} />}
       {o && (
         <>
           {noSalesYet ? (
@@ -406,12 +407,12 @@ export function DailyOverview() {
               action={
                 can(access, 'SALES_MANAGE') && (
                   <Button component={RouterLink} to="/panel/satis-kaynaklari" size="small">
-                    Satış kaynağı ekle
+                    {translate('Satış kaynağı ekle')}
                   </Button>
                 )
               }
             >
-              Henüz satış verisi gelmedi. Kasanızın satış dosyasını yükleyin ya da kasayı şube anahtarıyla bağlayın; günlük ciro burada görünür.
+              {translate('Henüz satış verisi gelmedi. Kasanızın satış dosyasını yükleyin ya da kasayı şube anahtarıyla bağlayın; günlük ciro burada görünür.')}
             </Alert>
           ) : null}
           <Grid container spacing={2}>
@@ -440,7 +441,7 @@ export function DailyOverview() {
                 action={
                   can(access, 'PAYROLL_MANAGE') && (
                     <Button component={RouterLink} to="/panel/kisiler" size="small">
-                      Ücret gir
+                      {translate('Ücret gir')}
                     </Button>
                   )
                 }
@@ -456,10 +457,10 @@ export function DailyOverview() {
           )}
           <BranchBoard o={o} />
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5 }}>
-            Tutarlar KDV dahil, iadeler düşülmüş; günler {o.timeZone} saatine göre.
-            {o.sales?.lastSaleAt && ` Son satış kaydı: ${fmtDateTime(o.sales.lastSaleAt)}.`}
-            {o.labor && ' Personel maliyeti giriş-çıkış kayıtlarından ve girilen ücretlerden hesaplanır; aylık ücret saate bölünür.'}
-            {o.labor && o.labor.total.day.openRecords > 0 && ` Hâlâ içeride olan ${o.labor.total.day.openRecords} kişinin şu ana kadarki süresi sayıldı.`}
+            {translate('Tutarlar KDV dahil, iadeler düşülmüş; günler {saatDilimi} saatine göre.', { saatDilimi: o.timeZone })}
+            {o.sales?.lastSaleAt && ` ${translate('Son satış kaydı: {tarih}.', { tarih: fmtDateTime(o.sales.lastSaleAt) })}`}
+            {o.labor && ` ${translate('Personel maliyeti giriş-çıkış kayıtlarından ve girilen ücretlerden hesaplanır; aylık ücret saate bölünür.')}`}
+            {o.labor && o.labor.total.day.openRecords > 0 && ` ${translate('Hâlâ içeride olan {n} kişinin şu ana kadarki süresi sayıldı.', { n: o.labor.total.day.openRecords })}`}
           </Typography>
         </>
       )}

@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { monthGrid } from '../../../lib/dateRange';
 import { trDate, WEEKDAYS, ymdOf, zonedOf } from '../../../lib/posPromos';
+import { t as translate, currentLocale } from '../../../i18n';
 
 type Props = {
   label: string;
@@ -15,7 +16,7 @@ type Props = {
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const monthName = new Intl.DateTimeFormat('tr-TR', { year: 'numeric', month: 'long', timeZone: 'UTC' });
+const monthName = () => new Intl.DateTimeFormat(currentLocale(), { year: 'numeric', month: 'long', timeZone: 'UTC' });
 
 /** Elle girişin yanında aynı gün ve saat alanlarını dolduran takvim. */
 export function PromotionCalendar({ label, timezone, date, time, start, onChange }: Props) {
@@ -39,15 +40,15 @@ export function PromotionCalendar({ label, timezone, date, time, start, onChange
   const shift = (n: number) => setMonth(new Date(Date.UTC(year, number - 1 + n, 1)).toISOString().slice(0, 7));
   const [hour, minute] = clock.split(':');
   return <>
-    <IconButton aria-label={label + ' takvimi'} onClick={show} sx={{ minHeight: 44, minWidth: 44 }}><CalendarMonthIcon /></IconButton>
+    <IconButton aria-label={translate('{alan} takvimi', { alan: label })} onClick={show} sx={{ minHeight: 44, minWidth: 44 }}><CalendarMonthIcon /></IconButton>
     {month && <Dialog open onClose={close} sx={{ '& .MuiDialog-paper': { m: 1 } }}>
-      <DialogTitle>{label} takvimi</DialogTitle>
+      <DialogTitle>{translate('{alan} takvimi', { alan: label })}</DialogTitle>
       <DialogContent sx={{ px: 1.5 }}>
         <Typography variant="caption" color="text.secondary">{timezone}</Typography>
         <Stack direction="row" alignItems="center" justifyContent="space-between">
-          <Button aria-label="Önceki ay" onClick={() => shift(-1)}>‹</Button>
-          <Typography aria-live="polite">{monthName.format(Date.UTC(year, number - 1, 1))}</Typography>
-          <Button aria-label="Sonraki ay" onClick={() => shift(1)}>›</Button>
+          <Button aria-label={translate('Önceki ay')} onClick={() => shift(-1)}>‹</Button>
+          <Typography aria-live="polite">{monthName().format(Date.UTC(year, number - 1, 1))}</Typography>
+          <Button aria-label={translate('Sonraki ay')} onClick={() => shift(1)}>›</Button>
         </Stack>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 44px))', textAlign: 'center' }}>
           {WEEKDAYS.map(w => <Typography variant="caption" key={w.n}>{w.short}</Typography>)}
@@ -58,7 +59,7 @@ export function PromotionCalendar({ label, timezone, date, time, start, onChange
             </Button> : <span key={i} />)}
         </Box>
         <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-          {['Saat', 'Dakika'].map((part, i) => (
+          {[translate('Saat'), translate('Dakika')].map((part, i) => (
             <TextField select key={part} label={part} size="small" fullWidth value={(i ? minute : hour) ?? ''}
               slotProps={{ select: { native: true }, inputLabel: { shrink: true }, htmlInput: { 'aria-label': part } }}
               onChange={e => setClock(!e.target.value ? '' : i ? (hour || '00') + ':' + e.target.value : e.target.value + ':' + (minute || '00'))}>
@@ -68,14 +69,14 @@ export function PromotionCalendar({ label, timezone, date, time, start, onChange
           ))}
         </Stack>
         <Stack direction="row" justifyContent="space-between" sx={{ mt: 1 }}>
-          <Button disabled={now().date < min} onClick={() => { const t = now(); apply(t.date, t.time); }}>Şimdi</Button>
-          <Button disabled={now().date < min} onClick={() => apply(now().date, '')}>Bugün</Button>
-          <Button onClick={() => apply('', '')}>Temizle</Button>
+          <Button disabled={now().date < min} onClick={() => { const t = now(); apply(t.date, t.time); }}>{translate('Şimdi')}</Button>
+          <Button disabled={now().date < min} onClick={() => apply(now().date, '')}>{translate('Bugün')}</Button>
+          <Button onClick={() => apply('', '')}>{translate('Temizle')}</Button>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}>Vazgeç</Button>
-        <Button variant="contained" disabled={!day || day < min} onClick={() => apply(day, clock)}>Tamam</Button>
+        <Button onClick={close}>{translate('Vazgeç')}</Button>
+        <Button variant="contained" disabled={!day || day < min} onClick={() => apply(day, clock)}>{translate('Tamam')}</Button>
       </DialogActions>
     </Dialog>}
   </>;

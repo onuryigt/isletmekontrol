@@ -6,6 +6,7 @@
 import { Autocomplete, TextField } from '@mui/material';
 
 import { useAccountQuery } from '../../../lib/queries';
+import { t } from '../../../i18n';
 
 export interface Assignee {
   name: string;
@@ -23,7 +24,7 @@ export const NO_ASSIGNEE: Assignee = { name: '', membershipId: null };
 /** API gövdesi: ad boşsa zimmet yok. */
 export const assigneeBody = (a: Assignee) => (a.name.trim() ? { name: a.name.trim(), membershipId: a.membershipId } : undefined);
 
-export function AssigneePicker({ branchId, value, onChange, label = 'Zimmetlenecek kişi (isteğe bağlı)', autoFocus }: {
+export function AssigneePicker({ branchId, value, onChange, label = t('Zimmetlenecek kişi (isteğe bağlı)'), autoFocus }: {
   branchId: string | undefined;
   value: Assignee;
   onChange(v: Assignee): void;
@@ -40,7 +41,7 @@ export function AssigneePicker({ branchId, value, onChange, label = 'Zimmetlenec
       loading={people.isPending && !!branchId}
       value={picked ?? (value.name || null)}
       inputValue={picked ? picked.name : value.name}
-      groupBy={(o) => (o.inBranch ? 'Bu şubede çalışanlar' : 'Diğer şubeler')}
+      groupBy={(o) => (o.inBranch ? t('Bu şubede çalışanlar') : t('Diğer şubeler'))}
       getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)}
       isOptionEqualToValue={(o, v) => o.membershipId === v.membershipId}
       onChange={(_, v) => onChange(v === null ? NO_ASSIGNEE : typeof v === 'string' ? { name: v, membershipId: null } : { name: v.name, membershipId: v.membershipId })}
@@ -53,7 +54,7 @@ export function AssigneePicker({ branchId, value, onChange, label = 'Zimmetlenec
           {...params}
           label={label}
           autoFocus={autoFocus}
-          helperText={value.name.trim() && !value.membershipId ? 'Listede yok: ad elle yazıldı, kişi kaydına bağlanmaz.' : people.error ? 'Kişi listesi alınamadı; adı elle yazın.' : undefined}
+          helperText={value.name.trim() && !value.membershipId ? t('Listede yok: ad elle yazıldı, kişi kaydına bağlanmaz.') : people.error ? t('Kişi listesi alınamadı; adı elle yazın.') : undefined}
         />
       )}
     />

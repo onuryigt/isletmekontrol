@@ -9,6 +9,7 @@ import { LEAVE_KEYS } from '../../../lib/leaveTerms';
 import { useAccountMutation } from '../../../lib/queries';
 import { AssignLeaveDialog } from './AssignLeaveDialog';
 import { RevokeLeaveDialog } from './RevokeLeaveDialog';
+import { t } from '../../../i18n';
 
 type WeekLeave = ShiftWeekSummary['leaves'][number];
 type OffDay = NonNullable<ShiftWeekSummary['offDays']>[number];
@@ -23,8 +24,8 @@ export function OffDayBadge({ off }: { off: OffDay }) {
     <Chip
       size="small"
       variant="outlined"
-      label="Hafta tatili"
-      title={off.reason === 'WEEKLY_OFF' ? 'Bu hafta için işaretlenmiş hafta tatili' : 'Kişinin olağan hafta tatili günü'}
+      label={t('Hafta tatili')}
+      title={off.reason === 'WEEKLY_OFF' ? t('Bu hafta için işaretlenmiş hafta tatili') : t('Kişinin olağan hafta tatili günü')}
       sx={{ height: 20, fontSize: 11, borderStyle: off.reason === 'WEEKLY_OFF' ? 'solid' : 'dashed' }}
     />
   );
@@ -62,18 +63,18 @@ export function ShiftCellLeaveMenu(props: {
   const close = () => setAnchor(null);
   return (
     <>
-      <IconButton size="small" aria-label={`${personName} ${fmtDate(day)} izin ve hafta tatili`} onClick={(e) => setAnchor(e.currentTarget)} sx={{ opacity: 0.5, '&:hover': { opacity: 1 } }}>
+      <IconButton size="small" aria-label={t('{personName} {fmtDate} izin ve hafta tatili', { personName, fmtDate: fmtDate(day) })} onClick={(e) => setAnchor(e.currentTarget)} sx={{ opacity: 0.5, '&:hover': { opacity: 1 } }}>
         <MoreVertIcon fontSize="small" />
       </IconButton>
       <Menu anchorEl={anchor} open={!!anchor} onClose={close}>
         {items.includes('assign') && (
           <MenuItem onClick={() => { close(); setAssigning(true); }}>
-            <ListItemText primary="İzin ata" secondary="Onaylı izin olarak eklenir" />
+            <ListItemText primary={t('İzin ata')} secondary={t('Onaylı izin olarak eklenir')} />
           </MenuItem>
         )}
         {items.includes('revoke') && (
           <MenuItem onClick={() => { close(); setRevoking(true); }}>
-            <ListItemText primary="İzni iptal et" />
+            <ListItemText primary={t('İzni iptal et')} />
           </MenuItem>
         )}
         {items.includes('mark') && (
@@ -86,19 +87,19 @@ export function ShiftCellLeaveMenu(props: {
                 {
                   onSuccess: (r) =>
                     onDone(
-                      [`${personName} için ${fmtDate(day)} hafta tatili olarak işaretlendi.`, r.replaced.length ? `${r.replaced.map(fmtDate).join(', ')} işareti kaldırıldı.` : '', ...r.warnings].filter(Boolean).join(' '),
+                      [t('{personName} için {fmtDate} hafta tatili olarak işaretlendi.', { personName, fmtDate: fmtDate(day) }), r.replaced.length ? t('{join} işareti kaldırıldı.', { join: r.replaced.map(fmtDate).join(', ') }) : '', ...r.warnings].filter(Boolean).join(' '),
                     ),
-                  onError: (e) => onDone(e instanceof Error ? e.message : 'İşaretlenemedi.'),
+                  onError: (e) => onDone(e instanceof Error ? e.message : t('İşaretlenemedi.')),
                 },
               );
             }}
           >
-            <ListItemText primary="Hafta tatilini bu güne al" secondary="Bu hafta için" />
+            <ListItemText primary={t('Hafta tatilini bu güne al')} secondary={t('Bu hafta için')} />
           </MenuItem>
         )}
         {items.includes('unmark') && (
           <MenuItem onClick={() => { close(); setConfirmUnmark(true); }}>
-            <ListItemText primary="Hafta tatili işaretini kaldır" />
+            <ListItemText primary={t('Hafta tatili işaretini kaldır')} />
           </MenuItem>
         )}
       </Menu>
@@ -108,13 +109,13 @@ export function ShiftCellLeaveMenu(props: {
       )}
       <ConfirmDialog
         open={confirmUnmark}
-        title="Hafta tatili işareti kaldırılsın mı?"
-        text={`${personName} için ${fmtDate(day)} işareti kalkar; bu hafta olağan hafta tatili günü geçerli olur.`}
-        confirmLabel="Kaldır"
+        title={t('Hafta tatili işareti kaldırılsın mı?')}
+        text={t('{personName} için {fmtDate} işareti kalkar; bu hafta olağan hafta tatili günü geçerli olur.', { personName, fmtDate: fmtDate(day) })}
+        confirmLabel={t('Kaldır')}
         busy={unmark.isPending}
         error={unmark.error}
         onClose={() => setConfirmUnmark(false)}
-        onConfirm={() => off?.weeklyOffId && unmark.mutate(off.weeklyOffId, { onSuccess: () => { setConfirmUnmark(false); onDone('Hafta tatili işareti kaldırıldı.'); } })}
+        onConfirm={() => off?.weeklyOffId && unmark.mutate(off.weeklyOffId, { onSuccess: () => { setConfirmUnmark(false); onDone(t('Hafta tatili işareti kaldırıldı.')); } })}
       />
     </>
   );

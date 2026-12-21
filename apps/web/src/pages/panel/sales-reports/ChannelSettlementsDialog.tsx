@@ -13,6 +13,7 @@ import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useBranches } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { t as translate } from '../../../i18n';
 
 export interface ChannelSettlement {
   id: string;
@@ -90,15 +91,15 @@ export function ChannelSettlementsDialog({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" aria-labelledby="settlement-title">
-      <DialogTitle id="settlement-title">Platform hakedişleri</DialogTitle>
+      <DialogTitle id="settlement-title">{translate('Platform hakedişleri')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Platformun hesabınıza geçirdiği net tutarı (hakediş) ve isterseniz kestiği komisyonu girin. Rapor, dönemi rapor aralığının içinde kalan kayıtları tahmini komisyonla karşılaştırır.
+          {translate('Platformun hesabınıza geçirdiği net tutarı (hakediş) ve isterseniz kestiği komisyonu girin. Rapor, dönemi rapor aralığının içinde kalan kayıtları tahmini komisyonla karşılaştırır.')}
         </Typography>
         {canManage && (
-          <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }} component="form" aria-label="Yeni hakediş" onSubmit={(e) => { e.preventDefault(); if (!invalid) submit(); }}>
+          <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }} component="form" aria-label={translate('Yeni hakediş')} onSubmit={(e) => { e.preventDefault(); if (!invalid) submit(); }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
-              <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} sx={{ minWidth: 180 }}>
+              <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} sx={{ minWidth: 180 }}>
                 {(branches.data ?? []).map((b) => (
                   <MenuItem key={b.id} value={b.id}>
                     {b.name}
@@ -107,19 +108,19 @@ export function ChannelSettlementsDialog({
               </TextField>
               <TextField
                 size="small"
-                label="Platform"
+                label={translate('Platform')}
                 value={form.platform}
                 onChange={(e) => setForm({ ...form, platform: e.target.value })}
-                helperText={platforms.length ? `Rapordaki adlar: ${platforms.join(', ')}` : 'Rapordaki platform adıyla aynı yazın'}
+                helperText={platforms.length ? translate('Rapordaki adlar: {join}', { join: platforms.join(', ') }) : translate('Rapordaki platform adıyla aynı yazın')}
                 sx={{ minWidth: 180 }}
               />
-              <TextField size="small" type="date" label="Dönem başı" value={form.periodFrom} onChange={(e) => setForm({ ...form, periodFrom: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-              <TextField size="small" type="date" label="Dönem sonu" value={form.periodTo} onChange={(e) => setForm({ ...form, periodTo: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-              <TextField size="small" label="Hakediş (TL)" value={form.payout} onChange={(e) => setForm({ ...form, payout: e.target.value })} error={payout === 'invalid'} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
-              <TextField size="small" label="Kesinti (TL, isteğe bağlı)" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} error={commission === 'invalid'} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
-              <TextField size="small" label="Not" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} sx={{ flex: '1 1 200px' }} />
+              <TextField size="small" type="date" label={translate('Dönem başı')} value={form.periodFrom} onChange={(e) => setForm({ ...form, periodFrom: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" type="date" label={translate('Dönem sonu')} value={form.periodTo} onChange={(e) => setForm({ ...form, periodTo: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" label={translate('Hakediş (TL)')} value={form.payout} onChange={(e) => setForm({ ...form, payout: e.target.value })} error={payout === 'invalid'} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+              <TextField size="small" label={translate('Kesinti (TL, isteğe bağlı)')} value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} error={commission === 'invalid'} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+              <TextField size="small" label={translate('Not')} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} sx={{ flex: '1 1 200px' }} />
               <Button type="submit" variant="contained" disabled={invalid || create.isPending}>
-                Ekle
+                {translate('Ekle')}
               </Button>
             </Stack>
             <ErrorAlert error={create.error} />
@@ -128,8 +129,8 @@ export function ChannelSettlementsDialog({
         {list.isLoading && <Loading rows={3} />}
         <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
         <ErrorAlert error={remove.error} />
-        {list.data && list.data.length === 0 && <EmptyState title="Hakediş girilmemiş" text="Bu dönemle kesişen hakediş kaydı yok." />}
-        <Stack component="ul" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Hakediş kayıtları">
+        {list.data && list.data.length === 0 && <EmptyState title={translate('Hakediş girilmemiş')} text={translate('Bu dönemle kesişen hakediş kaydı yok.')} />}
+        <Stack component="ul" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Hakediş kayıtları')}>
           {(list.data ?? []).map((s) => (
             <Paper key={s.id} component="li" variant="outlined" sx={{ p: 1, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
               <Typography variant="body2" sx={{ fontWeight: 600, minWidth: 120 }}>
@@ -139,10 +140,10 @@ export function ChannelSettlementsDialog({
                 {s.branchName} · {fmtDate(s.periodFrom)} – {fmtDate(s.periodTo)}
                 {s.note ? ` · ${s.note}` : ''}
               </Typography>
-              <Typography variant="body2">Hakediş {fmtMoney(s.payoutAmount)}</Typography>
-              {s.commissionAmount !== null && <Typography variant="body2" color="text.secondary">Kesinti {fmtMoney(s.commissionAmount)}</Typography>}
+              <Typography variant="body2">{translate('Hakediş')}{' '}{fmtMoney(s.payoutAmount)}</Typography>
+              {s.commissionAmount !== null && <Typography variant="body2" color="text.secondary">{translate('Kesinti')}{' '}{fmtMoney(s.commissionAmount)}</Typography>}
               {s.canManage && (
-                <IconButton size="small" aria-label={`Hakedişi sil: ${s.platform} ${fmtDate(s.periodFrom)}`} onClick={() => remove.mutate(s.id)} disabled={remove.isPending}>
+                <IconButton size="small" aria-label={translate('Hakedişi sil: {platform} {fmtDate}', { platform: s.platform, fmtDate: fmtDate(s.periodFrom) })} onClick={() => remove.mutate(s.id)} disabled={remove.isPending}>
                   <DeleteIcon fontSize="small" />
                 </IconButton>
               )}
@@ -151,7 +152,7 @@ export function ChannelSettlementsDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -1,4 +1,5 @@
 import type { PermissionKey } from '../../../lib/permissions';
+import { tx } from '../../../i18n';
 
 export interface MarketItem {
   open?: boolean;
@@ -43,12 +44,12 @@ export interface Installs {
 }
 export const installPath = (id: string) => '/modules/branches/' + encodeURIComponent(id) + '/market/installations';
 export const branchLabel = (branch: Branch) => branch.businessName + ' · ' + branch.name;
-export const labels = { available: 'Katalogda', pilot: 'Pilot', unverified: 'Doğrulama bekliyor' };
-export const plans = { TRIAL: 'Deneme', ACCOUNT: 'Hesaba dahil', SUBSCRIPTION: 'Abonelikte' };
+export const labels = { available: tx('Katalogda'), pilot: tx('Pilot'), unverified: tx('Doğrulama bekliyor') };
+export const plans = { TRIAL: tx('Deneme'), ACCOUNT: tx('Hesaba dahil'), SUBSCRIPTION: tx('Abonelikte') };
 export const newer = (next: string, current: string) => {
   const parts = current.split('.').map(Number);
   const diff = next.split('.').map((value, index) => Number(value) - parts[index]);
   return (diff.find(v => v !== 0) ?? 0) > 0;
 };
-export const searchKey = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('ı', 'i');
+export const searchKey = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('ı', 'i'); // i18n-ignore: arama sadeleştirme
 export const enabledHere = (policy: Policy, key: string) => policy.modules.some(row => row.key === key && row.enabled);

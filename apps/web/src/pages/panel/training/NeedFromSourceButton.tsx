@@ -11,6 +11,7 @@ import { can } from '../../../lib/permissions';
 import { useAccess } from '../../../lib/session';
 import { type NeedSource, useTrainingNeeds } from '../../../lib/trainingSessions';
 import { NeedDialog } from './NeedsTab';
+import { t } from '../../../i18n';
 
 export function NeedFromSourceButton({ sourceType, sourceId, label }: { sourceType: NeedSource; sourceId: string; label?: string }) {
   const { data: access } = useAccess();
@@ -22,7 +23,7 @@ export function NeedFromSourceButton({ sourceType, sourceId, label }: { sourceTy
   return (
     <>
       <Button size="small" variant="outlined" startIcon={<SchoolIcon />} onClick={() => setOpen(true)}>
-        {n ? `Eğitim ihtiyacı (${n})` : 'Eğitim ihtiyacı aç'}
+        {n ? t('Eğitim ihtiyacı ({n})', { n }) : t('Eğitim ihtiyacı aç')}
       </Button>
       {open && <NeedDialog source={{ type: sourceType, id: sourceId, label }} onClose={() => setOpen(false)} />}
     </>

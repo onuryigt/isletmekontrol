@@ -36,7 +36,7 @@ import { ApiError } from '../../api/client';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
-import { fmtDateTime, fmtMoney } from '../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber } from '../../lib/format';
 import {
   type AdminPaymentStatus,
   type AdminTicket,
@@ -62,6 +62,7 @@ import { financeQs } from '../../lib/finance';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { type ChangeTarget, PosLineProductDialog } from './PosLineProductDialog';
+import { t as translate, tx } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const frame = (t: Parameters<typeof dsOf>[0]) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2 });
@@ -110,14 +111,14 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
   const restore = useAccountMutation((api, v: { id: string; lineId: string }) => api.post(`/pos-admin/tickets/${v.id}/lines/${v.lineId}/restore`, {}), POS_ADMIN_TICKET_INVALIDATE);
   const closeHintId = useId();
 
-  if (q.isPending) return <Loading label="Adisyon yükleniyor" rows={2} />;
+  if (q.isPending) return <Loading label={translate('Adisyon yükleniyor')} rows={2} />;
   if (q.error) {
     const e = q.error;
     if (e instanceof ApiError && e.status === 404) return null;
     if (e instanceof ApiError && e.status === 403)
       return (
         <Alert severity="info" sx={{ mt: 2 }}>
-          Bu adisyonu panelden düzeltme yetkiniz yok.
+          {translate('Bu adisyonu panelden düzeltme yetkiniz yok.')}
         </Alert>
       );
     return <ErrorAlert error={e} />;
@@ -130,7 +131,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
   const blocker = closeBlocker(t);
   const locked = !!panel?.closingLocked;
   const open = t.status === 'OPEN';
-  const addBlocker = !can.addPayment ? 'Ödeme alma yetkiniz yok.' : locked ? 'Günün kasa kapanışı onaylı.' : !open ? 'Adisyon açık değil; önce yeniden açın.' : rest <= 0 ? 'Kalan tutar yok.' : null;
+  const addBlocker = !can.addPayment ? translate('Ödeme alma yetkiniz yok.') : locked ? translate('Günün kasa kapanışı onaylı.') : !open ? translate('Adisyon açık değil; önce yeniden açın.') : rest <= 0 ? translate('Kalan tutar yok.') : null;
   const st = TICKET_STATUS_TEXT[t.status] ?? { label: t.status, status: 'info' as const };
   const restorable = new Set(panel?.restorable ?? []);
   // Silinen kalemlerin tamamı fişin "Silinen kalemler" bölümünde; burada yalnız geri alınabilenler.
@@ -139,79 +140,79 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
   const refunds = data.refunds ?? [];
 
   return (
-    <Box component="section" aria-label="Adisyon düzeltme" sx={{ mt: 3 }}>
-      <Title>Satış ekranı adisyonu #{t.number}</Title>
+    <Box component="section" aria-label={translate('Adisyon düzeltme')} sx={{ mt: 3 }}>
+      <Title>{translate('Satış ekranı adisyonu #{no}', { no: t.number })}</Title>
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
-        <StatusBadge status={st.status} label={st.label} />
-        {(t.reopenCount ?? 0) > 0 && <StatusBadge status="behind" label={`${t.reopenCount} kez yeniden açıldı`} />}
-        {t.partyName && <StatusBadge status="info" label={`Cari: ${t.partyName}`} />}
-        {(t.offline || t.payments.some((p) => p.offline)) && <StatusBadge status="info" label="Çevrimdışı" />}
-        {t.payments.some((p) => p.matchStatus === 'UNMATCHED') && <StatusBadge status="behind" label="Kart ödemesi eşlenecek (Ödeme raporları)" />}
+        <StatusBadge status={st.status} label={translate(st.label)} />
+        {(t.reopenCount ?? 0) > 0 && <StatusBadge status="behind" label={translate('{n} kez yeniden açıldı', { n: t.reopenCount ?? 0 })} />}
+        {t.partyName && <StatusBadge status="info" label={translate('Cari: {cari}', { cari: t.partyName })} />}
+        {(t.offline || t.payments.some((p) => p.offline)) && <StatusBadge status="info" label={translate('Çevrimdışı')} />}
+        {t.payments.some((p) => p.matchStatus === 'UNMATCHED') && <StatusBadge status="behind" label={translate('Kart ödemesi eşlenecek (Ödeme raporları)')} />}
       </Stack>
       <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(5, 1fr)' }, gap: 2, m: 0 }}>
-        <Fact label="Toplam" value={fmtMoney(t.total)} />
-        <Fact label="Ödenen" value={fmtMoney(t.paidTotal)} />
-        <Fact label="Kalan" value={fmtMoney(rest)} strong={rest > 0} />
-        {(t.pendingTotal ?? 0) > 0 && <Fact label="Bekleyen" value={fmtMoney(t.pendingTotal!)} />}
-        {(t.tipTotal ?? 0) > 0 && <Fact label="Bahşiş" value={`${fmtMoney(t.tipTotal!)} (toplama girmez)`} />}
-        {(t.refundedTotal ?? 0) > 0 && <Fact label="İade" value={fmtMoney(t.refundedTotal!)} />}
+        <Fact label={translate('Toplam')} value={fmtMoney(t.total)} />
+        <Fact label={translate('Ödenen')} value={fmtMoney(t.paidTotal)} />
+        <Fact label={translate('Kalan')} value={fmtMoney(rest)} strong={rest > 0} />
+        {(t.pendingTotal ?? 0) > 0 && <Fact label={translate('Bekleyen')} value={fmtMoney(t.pendingTotal!)} />}
+        {(t.tipTotal ?? 0) > 0 && <Fact label={translate('Bahşiş')} value={`${fmtMoney(t.tipTotal!)} (toplama girmez)`} />}
+        {(t.refundedTotal ?? 0) > 0 && <Fact label={translate('İade')} value={fmtMoney(t.refundedTotal!)} />}
       </Box>
       {locked && (
         <Alert severity="warning" sx={{ mt: 2 }}>
-          Bu iş gününün kasa kapanışı {panel?.closingApprovedByName ? `${panel.closingApprovedByName} tarafından ` : ''}onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.
+          {panel?.closingApprovedByName ? translate('Bu iş gününün kasa kapanışı {kisi} tarafından onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.', { kisi: panel.closingApprovedByName }) : translate('Bu iş gününün kasa kapanışı onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.')}
         </Alert>
       )}
       <ErrorAlert error={close.error ?? restore.error} />
       <ConfirmDialog open={confirmClose === t.id && open && !blocker && can.close}
-        title={'Adisyon #' + t.number + ' kapatılsın mı?'}
-        text={fmtMoney(t.total) + ' tutarındaki adisyonun kalan bakiyesi yok. Kapatma işlemi günlüğe kaydedilecek.'}
-        confirmLabel="Kapatmayı onayla" busy={close.isPending} error={close.error}
+        title={translate('Adisyon #{no} kapatılsın mı?', { no: t.number })}
+        text={translate('{tutar} tutarındaki adisyonun kalan bakiyesi yok. Kapatma işlemi günlüğe kaydedilecek.', { tutar: fmtMoney(t.total) })}
+        confirmLabel={translate('Kapatmayı onayla')} busy={close.isPending} error={close.error}
         onClose={() => setConfirmClose('')}
         onConfirm={() => close.mutate(t.id, { onSuccess: () => setConfirmClose('') })} />
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 2 }} alignItems="center">
         <DisabledHint hint={addBlocker}>
           <Button variant="contained" startIcon={<AddIcon />} disabled={!!addBlocker} onClick={() => setAdding(true)}>
-            Ödeme ekle
+            {translate('Ödeme ekle')}
           </Button>
         </DisabledHint>
         {open && (
           <Button variant="outlined" disabled={!!blocker || !can.close || close.isPending} aria-describedby={closeHintId} onClick={() => { close.reset(); setConfirmClose(t.id); }}>
-            Adisyonu kapat
+            {translate('Adisyonu kapat')}
           </Button>
         )}
         {t.status === 'PAID' && can.reopen && (
           <Button variant="outlined" onClick={() => setReasonFor({ kind: 'reopen', ticketId: t.id })}>
-            Yeniden aç
+            {translate('Yeniden aç')}
           </Button>
         )}
-        <Tooltip title="Fiş yazdırma, yazıcı bağlantısıyla (POS-6) gelir.">
+        <Tooltip title={translate('Fiş yazdırma, yazıcı bağlantısıyla (POS-6) gelir.')}>
           <span>
-            <Button disabled>Tekrar yazdır</Button>
+            <Button disabled>{translate('Tekrar yazdır')}</Button>
           </span>
         </Tooltip>
       </Stack>
       {open && (
         <Typography id={closeHintId} variant="body2" color={blocker ? 'text.secondary' : 'success.main'} sx={{ mt: 0.75 }}>
-          {blocker ?? (can.close ? 'Ödemeler toplamı tutuyor; adisyon kapatılabilir.' : 'Adisyonu kapatma yetkiniz yok.')}
+          {blocker ?? (can.close ? translate('Ödemeler toplamı tutuyor; adisyon kapatılabilir.') : translate('Adisyonu kapatma yetkiniz yok.'))}
         </Typography>
       )}
 
-      <Title>Ödemeler</Title>
+      <Title>{translate('Ödemeler')}</Title>
       {t.payments.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Bu adisyona henüz ödeme alınmadı.
+          {translate('Bu adisyona henüz ödeme alınmadı.')}
         </Typography>
       ) : (
         <TableContainer sx={frame}>
-          <Table size="small" aria-label="Adisyon ödemeleri">
+          <Table size="small" aria-label={translate('Adisyon ödemeleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Yöntem</TableCell>
-                <TableCell>Durum</TableCell>
-                <TableCell>Kaynak</TableCell>
-                <TableCell>Alan</TableCell>
-                <TableCell align="right">Tutar</TableCell>
-                <TableCell align="right">İşlem</TableCell>
+                <TableCell>{translate('Yöntem')}</TableCell>
+                <TableCell>{translate('Durum')}</TableCell>
+                <TableCell>{translate('Kaynak')}</TableCell>
+                <TableCell>{translate('Alan')}</TableCell>
+                <TableCell align="right">{translate('Tutar')}</TableCell>
+                <TableCell align="right">{translate('İşlem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -224,26 +225,26 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                     <TableCell>
                       {p.name}
                       <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-                        {[payKindText(p.kind), p.bankName, p.cardLast4 ? `•••• ${p.cardLast4}` : null, p.note, p.voidReason ? `Silme sebebi: ${p.voidReason}` : null, p.edited ? 'Düzenlendi' : null, p.offline ? `Çevrimdışı alındı${p.clientAt ? ` (${fmtDateTime(p.clientAt)})` : ''}` : null, p.matchStatus ? `Kart: ${MATCH_TEXT[p.matchStatus]?.label ?? p.matchStatus}` : null].filter(Boolean).join(' · ')}
+                        {[payKindText(p.kind), p.bankName, p.cardLast4 ? `•••• ${p.cardLast4}` : null, p.note, p.voidReason ? translate('Silme sebebi: {neden}', { neden: p.voidReason }) : null, p.edited ? translate('Düzenlendi') : null, p.offline ? translate('Çevrimdışı alındı') + (p.clientAt ? ` (${fmtDateTime(p.clientAt)})` : '') : null, p.matchStatus ? translate('Kart: {durum}', { durum: MATCH_TEXT[p.matchStatus] ? translate(MATCH_TEXT[p.matchStatus].label) : p.matchStatus }) : null].filter(Boolean).join(' · ')}
                       </Box>
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={badge.status} label={badge.label} />
+                      <StatusBadge status={badge.status} label={translate(badge.label)} />
                     </TableCell>
-                    <TableCell>{p.source ? (PAYMENT_SOURCE_TEXT[p.source] ?? p.source) : '–'}</TableCell>
+                    <TableCell>{p.source ? (PAYMENT_SOURCE_TEXT[p.source] ? translate(PAYMENT_SOURCE_TEXT[p.source]) : p.source) : '–'}</TableCell>
                     <TableCell>{p.takenByName ?? '–'}</TableCell>
                     <TableCell align="right" sx={numeric}>
                       {fmtMoney(p.amount)}
                       {(p.tip ?? 0) > 0 && (
                         <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-                          + {fmtMoney(p.tip!)} bahşiş
+                          + {translate('{tutar} bahşiş', { tutar: fmtMoney(p.tip!) })}
                         </Box>
                       )}
                     </TableCell>
                     <TableCell align="right">
                       {voidable ? (
-                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount)}` })} aria-label={`${p.name} ödemesini sil`}>
-                          Sil
+                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
+                          {translate('Sil')}
                         </Button>
                       ) : (
                         '–'
@@ -258,25 +259,25 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
       )}
       {t.status === 'PAID' && can.voidPayment && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          Kapanmış adisyonda ödeme silinmez: önce yeniden açın ya da satış ekranından iade alın.
+          {translate('Kapanmış adisyonda ödeme silinmez: önce yeniden açın ya da satış ekranından iade alın.')}
         </Typography>
       )}
 
-      <Title>Adisyon kalemleri</Title>
+      <Title>{translate('Adisyon kalemleri')}</Title>
       {t.lines.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Adisyonda kalem yok.
+          {translate('Adisyonda kalem yok.')}
         </Typography>
       ) : (
         <TableContainer sx={frame}>
-          <Table size="small" aria-label="Adisyon kalemleri">
+          <Table size="small" aria-label={translate('Adisyon kalemleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Ürün</TableCell>
-                <TableCell align="right">Adet</TableCell>
-                <TableCell align="right">Ödenen adet</TableCell>
-                <TableCell align="right">Tutar</TableCell>
-                <TableCell align="right">İşlem</TableCell>
+                <TableCell>{translate('Ürün')}</TableCell>
+                <TableCell align="right">{translate('Adet')}</TableCell>
+                <TableCell align="right">{translate('Ödenen adet')}</TableCell>
+                <TableCell align="right">{translate('Tutar')}</TableCell>
+                <TableCell align="right">{translate('İşlem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -294,11 +295,11 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                       )}
                     </TableCell>
                     <TableCell align="right" sx={numeric}>
-                      {l.quantity.toLocaleString('tr-TR')}
+                      {fmtNumber(l.quantity, 3)}
                     </TableCell>
                     <TableCell align="right" sx={numeric}>
-                      {(l.paidQuantity ?? 0).toLocaleString('tr-TR')}
-                      {(l.refundedQuantity ?? 0) > 0 && ` (iade ${l.refundedQuantity})`}
+                      {fmtNumber(l.paidQuantity ?? 0, 3)}
+                      {(l.refundedQuantity ?? 0) > 0 && ' ' + translate('(iade {n})', { n: l.refundedQuantity ?? 0 })}
                     </TableCell>
                     <TableCell align="right" sx={numeric}>
                       {fmtMoney(l.netTotal ?? l.displayTotal ?? l.total)}
@@ -306,13 +307,13 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
                         <DisabledHint hint={changeWhy}>
-                          <Button size="small" disabled={!!changeWhy} onClick={() => setChanging({ ticketId: t.id, lineId: l.id, name: l.name, quantity: l.quantity, amount: l.netTotal ?? l.displayTotal ?? l.total })} aria-label={`${l.name} kaleminin ürününü değiştir`}>
-                            Ürünü değiştir
+                          <Button size="small" disabled={!!changeWhy} onClick={() => setChanging({ ticketId: t.id, lineId: l.id, name: l.name, quantity: l.quantity, amount: l.netTotal ?? l.displayTotal ?? l.total })} aria-label={translate('{name} kaleminin ürününü değiştir', { name: l.name })}>
+                            {translate('Ürünü değiştir')}
                           </Button>
                         </DisabledHint>
                         <DisabledHint hint={why}>
-                          <Button size="small" color="error" disabled={!!why} onClick={() => setReasonFor({ kind: 'remove', ticketId: t.id, lineId: l.id, label: l.name, max: l.quantity - (t.status === 'OPEN' ? (l.paidQuantity ?? 0) : 0) })} aria-label={`${l.name} kalemini kaldır`}>
-                            Kaldır
+                          <Button size="small" color="error" disabled={!!why} onClick={() => setReasonFor({ kind: 'remove', ticketId: t.id, lineId: l.id, label: l.name, max: l.quantity - (t.status === 'OPEN' ? (l.paidQuantity ?? 0) : 0) })} aria-label={translate('{name} kalemini kaldır', { name: l.name })}>
+                            {translate('Kaldır')}
                           </Button>
                         </DisabledHint>
                       </Stack>
@@ -326,23 +327,23 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
       )}
       {panel?.editUntil && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          Kapanmış adisyonda kalem kaldırma, geri alma ve ürün değiştirme {fmtDateTime(panel.editUntil)} tarihine kadar ({panel.editWindowDays} gün) yapılabilir; işlem adisyonu yeniden açıp kapatır.
+          {translate('Kapanmış adisyonda kalem kaldırma, geri alma ve ürün değiştirme {tarih} tarihine kadar ({n} gün) yapılabilir; işlem adisyonu yeniden açıp kapatır.', { tarih: fmtDateTime(panel.editUntil), n: panel.editWindowDays })}
         </Typography>
       )}
 
       {removed.length > 0 && (
         <>
-          <Title>Geri alınabilir kalemler</Title>
+          <Title>{translate('Geri alınabilir kalemler')}</Title>
           <TableContainer sx={frame}>
-            <Table size="small" aria-label="Geri alınabilir kalemler">
+            <Table size="small" aria-label={translate('Geri alınabilir kalemler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ürün</TableCell>
-                  <TableCell align="right">Adet</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
-                  <TableCell>Kaldıran</TableCell>
-                  <TableCell>Sebep</TableCell>
-                  <TableCell align="right">İşlem</TableCell>
+                  <TableCell>{translate('Ürün')}</TableCell>
+                  <TableCell align="right">{translate('Adet')}</TableCell>
+                  <TableCell align="right">{translate('Tutar')}</TableCell>
+                  <TableCell>{translate('Kaldıran')}</TableCell>
+                  <TableCell>{translate('Sebep')}</TableCell>
+                  <TableCell align="right">{translate('İşlem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -352,7 +353,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                     <TableRow key={r.id}>
                       <TableCell>{r.name}</TableCell>
                       <TableCell align="right" sx={numeric}>
-                        {r.quantity.toLocaleString('tr-TR')}
+                        {fmtNumber(r.quantity, 3)}
                       </TableCell>
                       <TableCell align="right" sx={numeric}>
                         {fmtMoney(r.total)}
@@ -368,12 +369,12 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                       <TableCell>{[r.reason, r.note].filter(Boolean).join(' · ') || '–'}</TableCell>
                       <TableCell align="right">
                         {ok ? (
-                          <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate({ id: t.id, lineId: r.id })} aria-label={`${r.name} kalemini geri al`}>
-                            Geri al
+                          <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate({ id: t.id, lineId: r.id })} aria-label={translate('{name} kalemini geri al', { name: r.name })}>
+                            {translate('Geri al')}
                           </Button>
                         ) : (
                           <Typography variant="body2" color="text.secondary" component="span">
-                            {locked ? 'Kasa kapanışı onaylı' : 'Yetki yok'}
+                            {locked ? translate('Kasa kapanışı onaylı') : translate('Yetki yok')}
                           </Typography>
                         )}
                       </TableCell>
@@ -388,13 +389,13 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
 
       {refunds.length > 0 && (
         <>
-          <Title>İadeler</Title>
-          <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="İadeler">
+          <Title>{translate('İadeler')}</Title>
+          <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('İadeler')}>
             {refunds.map((r) => (
               <Box component="li" key={r.id} sx={(th) => ({ ...frame(th), p: 1.25 })}>
                 <Stack direction="row" justifyContent="space-between" spacing={1}>
                   <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
-                    {r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade'}
+                    {r.kind === 'FULL' ? translate('Tam iade') : translate('Kısmi iade')}
                     {r.seq ? ` #${r.seq}` : ''}
                   </Typography>
                   <Typography sx={{ fontWeight: 600, fontSize: 14, ...numeric }}>{fmtMoney(r.amount)}</Typography>
@@ -413,23 +414,23 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
         </>
       )}
 
-      <Title>Olay günlüğü</Title>
+      <Title>{translate('Olay günlüğü')}</Title>
       {events.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Kayıtlı olay yok.
+          {translate('Kayıtlı olay yok.')}
         </Typography>
       ) : (
-        <Box component="ol" aria-label="Olay günlüğü" sx={{ listStyle: 'none', p: 0, m: 0, borderLeft: (th) => `2px solid ${dsOf(th).line}`, pl: 2 }}>
+        <Box component="ol" aria-label={translate('Olay günlüğü')} sx={{ listStyle: 'none', p: 0, m: 0, borderLeft: (th) => `2px solid ${dsOf(th).line}`, pl: 2 }}>
           {events.map((e) => (
             <Box component="li" key={e.id} sx={{ position: 'relative', pb: 1.25 }}>
               <Box aria-hidden sx={(th) => ({ position: 'absolute', left: -21, top: 6, width: 8, height: 8, borderRadius: '50%', bgcolor: e.panel ? dsOf(th).accent : dsOf(th).ink3 })} />
               <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
                 <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{eventText(e)}</Typography>
                 {e.amount !== null && e.amount !== undefined && e.amount !== 0 && <Typography sx={{ fontSize: 13, ...numeric }}>{fmtMoney(e.amount)}</Typography>}
-                {e.panel && <StatusBadge status="info" label="Panel" />}
+                {e.panel && <StatusBadge status="info" label={translate('Panel')} />}
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                {[eventAt(e) ? fmtDateTime(eventAt(e)) : null, e.actorName, e.terminalName && e.terminalName !== 'Panel' ? e.terminalName : null, e.approverName ? `onay: ${e.approverName}` : null, eventReason(e.payload)]
+                {[eventAt(e) ? fmtDateTime(eventAt(e)) : null, e.actorName, e.terminalName && e.terminalName !== 'Panel' ? e.terminalName : null, e.approverName ? translate('onay: {kisi}', { kisi: e.approverName }) : null, eventReason(e.payload)]
                   .filter(Boolean)
                   .join(' · ')}
               </Typography>
@@ -488,9 +489,9 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const k = positiveKurus(amount);
-    if (!picked) return setProblem('Ödeme yöntemi seçin.');
-    if (k === null) return setProblem('Tutarı TL olarak yazın (ör. 120 ya da 85,50).');
-    if (k > remaining) return setProblem(`Tutar kalandan (${fmtMoney(remaining)}) fazla olamaz.`);
+    if (!picked) return setProblem(translate('Ödeme yöntemi seçin.'));
+    if (k === null) return setProblem(translate('Tutarı TL olarak yazın (ör. 120 ya da 85,50).'));
+    if (k > remaining) return setProblem(translate('Tutar kalandan ({kalan}) fazla olamaz.', { kalan: fmtMoney(remaining) }));
     setProblem(null);
     save.mutate({ paymentMethodId: picked, amount: k, note: note.trim() || null }, { onSuccess: onClose });
   };
@@ -498,16 +499,16 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
     <Drawer anchor="right" open onClose={onClose} sx={{ zIndex: theme => theme.zIndex.modal + 1 }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
       <Box component="form" onSubmit={submit} noValidate>
         <Typography id={titleId} component="h2" sx={{ fontSize: 18, fontWeight: 600, mb: 0.5 }}>
-          Ödeme ekle
+          {translate('Ödeme ekle')}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Adisyon #{ticket.number} · kalan {fmtMoney(remaining)}. Ödeme "Panel" kaynağıyla kaydedilir ve olay günlüğüne yazılır.
+          {translate('Adisyon #{no} · kalan {kalan}. Ödeme "Panel" kaynağıyla kaydedilir ve olay günlüğüne yazılır.', { no: ticket.number, kalan: fmtMoney(remaining) })}
         </Typography>
         <Stack spacing={2}>
           {methods.pending ? (
-            <Loading label="Ödeme yöntemleri yükleniyor" rows={1} />
+            <Loading label={translate('Ödeme yöntemleri yükleniyor')} rows={1} />
           ) : (
-            <TextField select slotProps={{ select: { MenuProps: { sx: { zIndex: theme => theme.zIndex.modal + 2 } } } }} label="Ödeme yöntemi" value={picked} onChange={(e) => setMethodId(e.target.value)} required helperText={methods.list.length ? 'Cari, sadakat, personel puanı ve ödenmez satış ekranından alınır.' : 'Panelden alınabilecek açık ödeme yöntemi yok.'}>
+            <TextField select slotProps={{ select: { MenuProps: { sx: { zIndex: theme => theme.zIndex.modal + 2 } } } }} label={translate('Ödeme yöntemi')} value={picked} onChange={(e) => setMethodId(e.target.value)} required helperText={methods.list.length ? translate('Cari, sadakat, personel puanı ve ödenmez satış ekranından alınır.') : translate('Panelden alınabilecek açık ödeme yöntemi yok.')}>
               {methods.list.map((m) => (
                 <MenuItem key={m.id} value={m.id}>
                   {m.name}
@@ -516,8 +517,8 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
             </TextField>
           )}
           <ErrorAlert error={methods.error} />
-          <TextField label="Tutar (TL)" value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText="Kalanın tamamı önerilir; kısmi ödeme de olur." />
-          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} helperText="İsteğe bağlı. Örn. müşteri havaleyle ödedi." />
+          <TextField label={translate('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText={translate('Kalanın tamamı önerilir; kısmi ödeme de olur.')} />
+          <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} helperText={translate('İsteğe bağlı. Örn. müşteri havaleyle ödedi.')} />
           {problem && (
             <Alert severity="error" role="alert">
               {problem}
@@ -525,9 +526,9 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
           )}
           <ErrorAlert error={save.error} />
           <Stack direction="row" spacing={1} justifyContent="flex-end">
-            <Button onClick={onClose}>Vazgeç</Button>
+            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={save.isPending || !methods.list.length}>
-              Ödemeyi kaydet
+              {translate('Ödemeyi kaydet')}
             </Button>
           </Stack>
         </Stack>
@@ -544,9 +545,9 @@ type ReasonTarget =
   | { kind: 'reopen'; ticketId: string };
 
 const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string; reasons: string[]; hint: string }> = {
-  remove: { title: 'Kalemi kaldır', action: 'Kaldır', reasons: ['Hatalı giriş', 'Müşteri vazgeçti', 'Ürün gelmedi', 'Diğer'], hint: 'Kalem iptal edilir; tutarı adisyondan düşer. 14 gün içinde geri alınabilir.' },
-  void: { title: 'Ödemeyi sil', action: 'Sil', reasons: ['Yanlış yöntem', 'Yanlış tutar', 'Müşteri vazgeçti', 'Diğer'], hint: 'Kart ödemesi cihazda iptal edilir. Silinen ödeme fişte "silindi" olarak kalır, toplamlara girmez.' },
-  reopen: { title: 'Adisyonu yeniden aç', action: 'Yeniden aç', reasons: ['Ödeme düzeltme', 'Ürün eklenecek', 'Yanlış kapatıldı', 'Diğer'], hint: 'Adisyon açılır; ödemeler kalır. Düzeltmeden sonra yeniden kapatın.' },
+  remove: { title: tx('Kalemi kaldır'), action: tx('Kaldır'), reasons: [tx('Hatalı giriş'), tx('Müşteri vazgeçti'), tx('Ürün gelmedi'), tx('Diğer')], hint: tx('Kalem iptal edilir; tutarı adisyondan düşer. 14 gün içinde geri alınabilir.') },
+  void: { title: tx('Ödemeyi sil'), action: tx('Sil'), reasons: [tx('Yanlış yöntem'), tx('Yanlış tutar'), tx('Müşteri vazgeçti'), tx('Diğer')], hint: tx('Kart ödemesi cihazda iptal edilir. Silinen ödeme fişte "silindi" olarak kalır, toplamlara girmez.') },
+  reopen: { title: tx('Adisyonu yeniden aç'), action: tx('Yeniden aç'), reasons: [tx('Ödeme düzeltme'), tx('Ürün eklenecek'), tx('Yanlış kapatıldı'), tx('Diğer')], hint: tx('Adisyon açılır; ödemeler kalır. Düzeltmeden sonra yeniden kapatın.') },
 };
 
 function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): void }) {
@@ -564,12 +565,12 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
   const subject = useMemo(() => ('label' in target ? target.label : null), [target]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!reason) return setProblem('Sebep seçin.');
-    if (reason === 'Diğer' && !note.trim()) return setProblem('"Diğer" seçince açıklama yazın.');
+    if (!reason) return setProblem(translate('Sebep seçin.'));
+    if (reason === 'Diğer' && !note.trim()) return setProblem(translate('"Diğer" seçince açıklama yazın.'));
     const body: Record<string, unknown> = { reason, reasonNote: note.trim() || null };
     if (target.kind === 'remove') {
       const n = Number(qty.replace(',', '.'));
-      if (!Number.isFinite(n) || n <= 0 || n > target.max) return setProblem(`Adet 0 ile ${target.max.toLocaleString('tr-TR')} arasında olmalı.`);
+      if (!Number.isFinite(n) || n <= 0 || n > target.max) return setProblem(translate('Adet 0 ile {n} arasında olmalı.', { n: fmtNumber(target.max, 3) }));
       if (n !== target.max) body.quantity = n;
     }
     setProblem(null);
@@ -578,23 +579,23 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
       <form onSubmit={submit} noValidate>
-        <DialogTitle id={titleId}>{copy.title}</DialogTitle>
+        <DialogTitle id={titleId}>{translate(copy.title)}</DialogTitle>
         <DialogContent>
           {subject && <Typography sx={{ fontWeight: 600, mb: 1 }}>{subject}</Typography>}
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {copy.hint}
+            {translate(copy.hint)}
           </Typography>
           <Stack spacing={2}>
-            <TextField select label="Sebep" value={reason} onChange={(e) => setReason(e.target.value)} required>
+            <TextField select label={translate('Sebep')} value={reason} onChange={(e) => setReason(e.target.value)} required>
               {copy.reasons.map((r) => (
                 <MenuItem key={r} value={r}>
-                  {r}
+                  {translate(r)}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Açıklama" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={reason === 'Diğer'} />
+            <TextField label={translate('Açıklama')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={reason === 'Diğer'} />
             {target.kind === 'remove' && target.max > 1 && (
-              <TextField label="Adet" value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={`En çok ${target.max.toLocaleString('tr-TR')}`} />
+              <TextField label={translate('Adet')} value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={translate('En çok {toLocaleString}', { toLocaleString: target.max.toLocaleString('tr-TR') })} />
             )}
             {problem && (
               <Alert severity="error" role="alert">
@@ -605,9 +606,9 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={target.kind === 'reopen' ? 'primary' : 'error'} disabled={run.isPending}>
-            {copy.action}
+            {translate(copy.action)}
           </Button>
         </DialogActions>
       </form>

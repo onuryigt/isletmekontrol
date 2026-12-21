@@ -13,6 +13,7 @@ import { useDs } from '../../../design/ds';
 import { can } from '../../../lib/permissions';
 import { type CatalogEntry, REPORTS_PATH, useSalesReportCatalog } from '../../../lib/salesReports';
 import { useAccess } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 const fold = (s: string) => s.toLocaleLowerCase('tr');
 
@@ -49,19 +50,19 @@ export function SalesReportsHub() {
 
   return (
     <Box>
-      <PageHeader title="Satış raporları" subtitle="Kasadan gelen ayrıntıyla: adisyon kalemleri, ödemeler, gün defteri, masa ve kişi sayısı, silinen ürünler, karşılaştırmalar." />
+      <PageHeader title={t('Satış raporları')} subtitle={t('Kasadan gelen ayrıntıyla: adisyon kalemleri, ödemeler, gün defteri, masa ve kişi sayısı, silinen ürünler, karşılaştırmalar.')} />
       <TextField
         data-tour="c-satis-rapor-ara"
         size="small"
-        placeholder="Rapor ara"
+        placeholder={t('Rapor ara')}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         sx={{ mb: 3, width: { xs: '100%', sm: 320 } }}
-        slotProps={{ htmlInput: { 'aria-label': 'Rapor ara' }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+        slotProps={{ htmlInput: { 'aria-label': t('Rapor ara') }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
       />
       {catalog.isLoading && <Loading />}
       <ErrorAlert error={catalog.error} onRetry={() => void catalog.refetch()} />
-      {catalog.data && groups.length === 0 && <EmptyState title="Bu aramaya uyan rapor yok" text="Başka bir sözcük deneyin ya da aramayı temizleyin." />}
+      {catalog.data && groups.length === 0 && <EmptyState title={t('Bu aramaya uyan rapor yok')} text={t('Başka bir sözcük deneyin ya da aramayı temizleyin.')} />}
       <Stack spacing={3.5} data-tour="c-satis-rapor-liste">
         {groups.map(([group, items]) => (
           <Box key={group} component="section" aria-label={group}>
@@ -76,16 +77,16 @@ export function SalesReportsHub() {
           </Box>
         ))}
         {catalog.data && !q.trim() && (
-          <Box component="section" aria-label="Ayarlar" data-tour="c-satis-rapor-ayarlar">
+          <Box component="section" aria-label={t('Ayarlar')} data-tour="c-satis-rapor-ayarlar">
             <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary', mb: 1.25, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Ayarlar
+              {t('Ayarlar')}
             </Typography>
             <Box sx={grid}>
-              <ReportCardLink to={`${REPORTS_PATH}/gruplar`} title="Ürün rapor grupları" description="Kendi ürün kümelerinizi ve muhasebe grup kodlarını kurun; ürün raporlarında süzgeç ve gruplama olarak kullanın." />
+              <ReportCardLink to={`${REPORTS_PATH}/gruplar`} title={t('Ürün rapor grupları')} description={t('Kendi ürün kümelerinizi ve muhasebe grup kodlarını kurun; ürün raporlarında süzgeç ve gruplama olarak kullanın.')} />
               <ReportCardLink
                 to={`${REPORTS_PATH}/is-gunu`}
-                title="İş günü kuralı"
-                description={can(access.data, 'SALES_MANAGE') ? 'Gece yarısından sonra yapılan satışın hangi güne yazılacağını şube şube belirleyin.' : 'Gece yarısından sonra yapılan satışın hangi güne yazıldığını görün.'}
+                title={t('İş günü kuralı')}
+                description={can(access.data, 'SALES_MANAGE') ? t('Gece yarısından sonra yapılan satışın hangi güne yazılacağını şube şube belirleyin.') : t('Gece yarısından sonra yapılan satışın hangi güne yazıldığını görün.')}
               />
             </Box>
           </Box>

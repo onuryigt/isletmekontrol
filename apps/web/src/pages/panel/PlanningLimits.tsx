@@ -44,6 +44,7 @@ import {
   WORK_MODE_LABEL,
   type WorkMode,
 } from '../../lib/shiftSuggest';
+import { t as translate } from '../../i18n';
 
 interface FormState {
   workMode: WorkMode | '';
@@ -78,12 +79,12 @@ export function formBody(f: FormState): { body?: object; error?: string } {
   const dailyMax = hoursToMinutes(f.dailyMax);
   const minRest = intOrNull(f.minRest);
   const consecutive = intOrNull(f.consecutive);
-  if (Number.isNaN(target) || (target !== null && target > 6000)) return { error: 'Haftalık hedef saat 0 ile 100 arasında olmalı.' };
-  if (Number.isNaN(weeklyMax) || (weeklyMax !== null && (weeklyMax < 60 || weeklyMax > 6000))) return { error: 'Haftalık en fazla süre 1 ile 100 saat arasında olmalı.' };
-  if (Number.isNaN(dailyMax) || (dailyMax !== null && (dailyMax < 60 || dailyMax > 1440))) return { error: 'Günlük en fazla süre 1 ile 24 saat arasında olmalı.' };
-  if (minRest !== null && (!Number.isInteger(minRest) || minRest < 0 || minRest > 24)) return { error: 'En az dinlenme 0 ile 24 saat arasında olmalı.' };
-  if (consecutive !== null && (!Number.isInteger(consecutive) || consecutive < 1 || consecutive > 13)) return { error: 'Üst üste en fazla gün 1 ile 13 arasında olmalı.' };
-  if (target !== null && weeklyMax !== null && target > weeklyMax) return { error: 'Haftalık hedef, haftalık en fazla süreyi geçemez.' };
+  if (Number.isNaN(target) || (target !== null && target > 6000)) return { error: translate('Haftalık hedef saat 0 ile 100 arasında olmalı.') };
+  if (Number.isNaN(weeklyMax) || (weeklyMax !== null && (weeklyMax < 60 || weeklyMax > 6000))) return { error: translate('Haftalık en fazla süre 1 ile 100 saat arasında olmalı.') };
+  if (Number.isNaN(dailyMax) || (dailyMax !== null && (dailyMax < 60 || dailyMax > 1440))) return { error: translate('Günlük en fazla süre 1 ile 24 saat arasında olmalı.') };
+  if (minRest !== null && (!Number.isInteger(minRest) || minRest < 0 || minRest > 24)) return { error: translate('En az dinlenme 0 ile 24 saat arasında olmalı.') };
+  if (consecutive !== null && (!Number.isInteger(consecutive) || consecutive < 1 || consecutive > 13)) return { error: translate('Üst üste en fazla gün 1 ile 13 arasında olmalı.') };
+  if (target !== null && weeklyMax !== null && target > weeklyMax) return { error: translate('Haftalık hedef, haftalık en fazla süreyi geçemez.') };
   return {
     body: {
       workMode: f.workMode || null,
@@ -104,34 +105,34 @@ function LimitsForm({ value, onChange, stations }: { value: FormState; onChange(
   const num = (t: string) => t.replace(/[^\d,.]/g, '');
   return (
     <Stack spacing={2} sx={{ mt: 1 }}>
-      <TextField select label="Çalışma şekli" value={value.workMode} onChange={(e) => set({ workMode: e.target.value as WorkMode | '' })}>
-        <MenuItem value="">Belirtilmemiş</MenuItem>
+      <TextField select label={translate('Çalışma şekli')} value={value.workMode} onChange={(e) => set({ workMode: e.target.value as WorkMode | '' })}>
+        <MenuItem value="">{translate('Belirtilmemiş')}</MenuItem>
         {(Object.keys(WORK_MODE_LABEL) as WorkMode[]).map((k) => (
           <MenuItem key={k} value={k}>
-            {WORK_MODE_LABEL[k]}
+            {translate(WORK_MODE_LABEL[k])}
           </MenuItem>
         ))}
       </TextField>
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6 }}>
-          <TextField fullWidth label="Haftalık hedef (saat)" value={value.target} onChange={(e) => set({ target: num(e.target.value) })} helperText="Plan önerisi bu süreyi doldurmaya çalışır." slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+          <TextField fullWidth label={translate('Haftalık hedef (saat)')} value={value.target} onChange={(e) => set({ target: num(e.target.value) })} helperText={translate('Plan önerisi bu süreyi doldurmaya çalışır.')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6 }}>
-          <TextField fullWidth label="Haftalık en fazla (saat)" value={value.weeklyMax} onChange={(e) => set({ weeklyMax: num(e.target.value) })} helperText="İşletmenin haftalık süresinden fazla olamaz." slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+          <TextField fullWidth label={translate('Haftalık en fazla (saat)')} value={value.weeklyMax} onChange={(e) => set({ weeklyMax: num(e.target.value) })} helperText={translate('İşletmenin haftalık süresinden fazla olamaz.')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <TextField fullWidth label="Günlük en fazla (saat)" value={value.dailyMax} onChange={(e) => set({ dailyMax: num(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+          <TextField fullWidth label={translate('Günlük en fazla (saat)')} value={value.dailyMax} onChange={(e) => set({ dailyMax: num(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <TextField fullWidth label="En az dinlenme (saat)" value={value.minRest} onChange={(e) => set({ minRest: e.target.value.replace(/\D/g, '') })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <TextField fullWidth label={translate('En az dinlenme (saat)')} value={value.minRest} onChange={(e) => set({ minRest: e.target.value.replace(/\D/g, '') })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <TextField fullWidth label="Üst üste en fazla gün" value={value.consecutive} onChange={(e) => set({ consecutive: e.target.value.replace(/\D/g, '') })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <TextField fullWidth label={translate('Üst üste en fazla gün')} value={value.consecutive} onChange={(e) => set({ consecutive: e.target.value.replace(/\D/g, '') })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
         </Grid>
       </Grid>
       <Box>
         <Typography variant="body2" sx={{ mb: 0.5 }}>
-          Çalışabildiği günler
+          {translate('Çalışabildiği günler')}
         </Typography>
         <Stack direction="row" useFlexGap flexWrap="wrap">
           {WEEKDAYS.map((d) => (
@@ -143,28 +144,28 @@ function LimitsForm({ value, onChange, stations }: { value: FormState; onChange(
                   onChange={(e) => set({ workDays: e.target.checked ? [...value.workDays, d.n].sort((a, b) => a - b) : value.workDays.filter((x) => x !== d.n) })}
                 />
               }
-              label={d.short}
+              label={translate(d.short)}
             />
           ))}
         </Stack>
         <Typography variant="caption" color="text.secondary">
-          Hiçbiri seçilmezse her gün çalışabilir.
+          {translate('Hiçbiri seçilmezse her gün çalışabilir.')}
         </Typography>
       </Box>
       {stations.length > 0 && (
         <TextField
           select
-          label="İstasyonlar"
+          label={translate('İstasyonlar')}
           value={value.stationIds}
           onChange={(e) => set({ stationIds: typeof e.target.value === 'string' ? e.target.value.split(',') : (e.target.value as string[]) })}
-          helperText="İlk seçilen ana istasyondur. Boşsa her istasyonda çalışabilir."
+          helperText={translate('İlk seçilen ana istasyondur. Boşsa her istasyonda çalışabilir.')}
           slotProps={{
             select: {
               multiple: true,
               renderValue: (sel) => (
                 <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
                   {(sel as string[]).map((id, i) => (
-                    <Chip key={id} size="small" label={`${stations.find((s) => s.id === id)?.name ?? 'İstasyon'}${i === 0 ? ' (ana)' : ''}`} />
+                    <Chip key={id} size="small" label={`${stations.find((s) => s.id === id)?.name ?? translate('İstasyon')}${i === 0 ? ' ' + translate('(ana)') : ''}`} />
                   ))}
                 </Stack>
               ),
@@ -178,7 +179,7 @@ function LimitsForm({ value, onChange, stations }: { value: FormState; onChange(
           ))}
         </TextField>
       )}
-      <TextField label="Planlama notu" value={value.note} onChange={(e) => set({ note: e.target.value.slice(0, 500) })} multiline minRows={2} helperText="Planı yapanlar görür (ör. okul günleri öğleden sonra)." />
+      <TextField label={translate('Planlama notu')} value={value.note} onChange={(e) => set({ note: e.target.value.slice(0, 500) })} multiline minRows={2} helperText={translate('Planı yapanlar görür (ör. okul günleri öğleden sonra).')} />
     </Stack>
   );
 }
@@ -206,19 +207,19 @@ function LimitsDialog({ open, title, initial, stations, busy, error, onClose, on
         <LimitsForm value={form} onChange={setForm} stations={stations} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button onClick={() => onSave({ workDays: [], stationIds: [] })} disabled={busy}>
-          Sınırları kaldır
+          {translate('Sınırları kaldır')}
         </Button>
         <Button variant="contained" onClick={save} disabled={busy}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
   );
 }
 
-const src = (s: { source: keyof typeof LIMIT_SOURCE_LABEL }) => ` (${LIMIT_SOURCE_LABEL[s.source]})`;
+const src = (s: { source: keyof typeof LIMIT_SOURCE_LABEL }) => ` (${translate(LIMIT_SOURCE_LABEL[s.source])})`;
 
 /** Kişi kartında "Mesai planlama": geçerli sınırlar ve kaynakları; düzenleme yetkisi varsa form. */
 export function PersonPlanningLimitsCard({ membershipId }: { membershipId: string }) {
@@ -229,25 +230,25 @@ export function PersonPlanningLimitsCard({ membershipId }: { membershipId: strin
   if (q.error) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   const d = q.data!;
   const e = d.effective;
-  const stationNames = e.stationIds.value.map((id, i) => `${d.stations.find((s) => s.id === id)?.name ?? 'İstasyon'}${i === 0 ? ' (ana)' : ''}`);
+  const stationNames = e.stationIds.value.map((id, i) => `${d.stations.find((s) => s.id === id)?.name ?? translate('İstasyon')}${i === 0 ? ' ' + translate('(ana)') : ''}`);
   const rows: [string, string][] = [
-    ['Çalışma şekli', e.workMode.value ? WORK_MODE_LABEL[e.workMode.value] + src(e.workMode) : 'Belirtilmemiş'],
-    ['Haftalık hedef', e.weeklyTargetMinutes.value === null ? 'Hedef yok' : fmtHours(e.weeklyTargetMinutes.value) + src(e.weeklyTargetMinutes)],
-    ['Haftalık en fazla', e.weeklyMaxMinutes.value === null ? 'Sınır yok' : fmtHours(e.weeklyMaxMinutes.value) + src(e.weeklyMaxMinutes)],
-    ['Günlük en fazla', e.dailyMaxMinutes.value === null ? 'Sınır yok' : fmtHours(e.dailyMaxMinutes.value) + src(e.dailyMaxMinutes)],
-    ['En az dinlenme', `${e.minRestHours.value} sa${src(e.minRestHours)}`],
-    ['Üst üste en fazla gün', e.maxConsecutiveDays.value === null ? 'Sınır yok' : `${e.maxConsecutiveDays.value} gün${src(e.maxConsecutiveDays)}`],
-    ['Çalışabildiği günler', e.workDays.value.length ? WEEKDAYS.filter((w) => e.workDays.value.includes(w.n)).map((w) => w.short).join(', ') + src(e.workDays) : 'Her gün'],
-    ['İstasyonlar', stationNames.length ? stationNames.join(', ') + src(e.stationIds) : 'Hepsi'],
+    [translate('Çalışma şekli'), e.workMode.value ? translate(WORK_MODE_LABEL[e.workMode.value]) + src(e.workMode) : translate('Belirtilmemiş')],
+    [translate('Haftalık hedef'), e.weeklyTargetMinutes.value === null ? translate('Hedef yok') : fmtHours(e.weeklyTargetMinutes.value) + src(e.weeklyTargetMinutes)],
+    [translate('Haftalık en fazla'), e.weeklyMaxMinutes.value === null ? translate('Sınır yok') : fmtHours(e.weeklyMaxMinutes.value) + src(e.weeklyMaxMinutes)],
+    [translate('Günlük en fazla'), e.dailyMaxMinutes.value === null ? translate('Sınır yok') : fmtHours(e.dailyMaxMinutes.value) + src(e.dailyMaxMinutes)],
+    [translate('En az dinlenme'), translate('{n} sa', { n: e.minRestHours.value }) + src(e.minRestHours)],
+    [translate('Üst üste en fazla gün'), e.maxConsecutiveDays.value === null ? translate('Sınır yok') : translate('{n} gün', { n: e.maxConsecutiveDays.value }) + src(e.maxConsecutiveDays)],
+    [translate('Çalışabildiği günler'), e.workDays.value.length ? WEEKDAYS.filter((w) => e.workDays.value.includes(w.n)).map((w) => translate(w.short)).join(', ') + src(e.workDays) : translate('Her gün')],
+    [translate('İstasyonlar'), stationNames.length ? stationNames.join(', ') + src(e.stationIds) : translate('Hepsi')],
   ];
   return (
     <SectionCard
-      title="Mesai planlama"
-      subtitle={`Plan önerisi ve vardiya uyarıları bu sınırlara bakar. Öncelik: kişi, sonra rol (${d.roleName}), sonra işletme.`}
-      action={d.canEdit && <Button onClick={() => setOpen(true)}>Sınırları düzenle</Button>}
+      title={translate('Mesai planlama')}
+      subtitle={translate('Plan önerisi ve vardiya uyarıları bu sınırlara bakar. Öncelik: kişi, sonra rol ({rol}), sonra işletme.', { rol: d.roleName })}
+      action={d.canEdit && <Button onClick={() => setOpen(true)}>{translate('Sınırları düzenle')}</Button>}
     >
       <TableContainer>
-        <Table size="small" aria-label="Mesai planlama sınırları">
+        <Table size="small" aria-label={translate('Mesai planlama sınırları')}>
           <TableBody>
             {rows.map(([k, v]) => (
               <TableRow key={k}>
@@ -257,7 +258,7 @@ export function PersonPlanningLimitsCard({ membershipId }: { membershipId: strin
             ))}
             {d.person?.note && (
               <TableRow>
-                <TableCell sx={{ color: 'text.secondary' }}>Planlama notu</TableCell>
+                <TableCell sx={{ color: 'text.secondary' }}>{translate('Planlama notu')}</TableCell>
                 <TableCell sx={{ whiteSpace: 'pre-wrap' }}>{d.person.note}</TableCell>
               </TableRow>
             )}
@@ -266,7 +267,7 @@ export function PersonPlanningLimitsCard({ membershipId }: { membershipId: strin
       </TableContainer>
       <LimitsDialog
         open={open}
-        title={`${d.personName}: mesai planlama`}
+        title={translate('{kisi}: mesai planlama', { kisi: d.personName })}
         initial={d.person}
         stations={d.stations}
         busy={save.isPending}
@@ -292,20 +293,20 @@ export function RolePlanningLimitsCard() {
   const roles = d.roles.filter((r) => !r.isOwner);
   return (
     <SectionCard
-      title="Rol planlama sınırları"
-      subtitle="Bir roldeki herkese geçen hedef ve sınırlar (ör. yarı zamanlı rolü için haftalık 20 saat). Kişiye özel sınır her zaman önce gelir; işletme kurallarını yalnızca daraltabilir."
+      title={translate('Rol planlama sınırları')}
+      subtitle={translate('Bir roldeki herkese geçen hedef ve sınırlar (ör. yarı zamanlı rolü için haftalık 20 saat). Kişiye özel sınır her zaman önce gelir; işletme kurallarını yalnızca daraltabilir.')}
     >
-      {!d.canEdit && <Alert severity="info" sx={{ mb: 2 }}>Rol sınırları bütün hesabı etkilediği için hesap genelinde vardiya yönetimi yetkisiyle değiştirilir.</Alert>}
+      {!d.canEdit && <Alert severity="info" sx={{ mb: 2 }}>{translate('Rol sınırları bütün hesabı etkilediği için hesap genelinde vardiya yönetimi yetkisiyle değiştirilir.')}</Alert>}
       <TableContainer>
-        <Table size="small" aria-label="Rol planlama sınırları">
+        <Table size="small" aria-label={translate('Rol planlama sınırları')}>
           <TableHead>
             <TableRow>
-              <TableCell>Rol</TableCell>
-              <TableCell align="right">Kişi</TableCell>
-              <TableCell>Çalışma şekli</TableCell>
-              <TableCell align="right">Hedef</TableCell>
-              <TableCell align="right">Haftalık en fazla</TableCell>
-              <TableCell align="right">Günlük en fazla</TableCell>
+              <TableCell>{translate('Rol')}</TableCell>
+              <TableCell align="right">{translate('Kişi')}</TableCell>
+              <TableCell>{translate('Çalışma şekli')}</TableCell>
+              <TableCell align="right">{translate('Hedef')}</TableCell>
+              <TableCell align="right">{translate('Haftalık en fazla')}</TableCell>
+              <TableCell align="right">{translate('Günlük en fazla')}</TableCell>
               <TableCell />
             </TableRow>
           </TableHead>
@@ -314,14 +315,14 @@ export function RolePlanningLimitsCard() {
               <TableRow key={r.id}>
                 <TableCell>{r.name}</TableCell>
                 <TableCell align="right">{r.members}</TableCell>
-                <TableCell>{r.limits?.workMode ? WORK_MODE_LABEL[r.limits.workMode] : '-'}</TableCell>
+                <TableCell>{r.limits?.workMode ? translate(WORK_MODE_LABEL[r.limits.workMode]) : '-'}</TableCell>
                 <TableCell align="right">{r.limits?.weeklyTargetMinutes != null ? fmtHours(r.limits.weeklyTargetMinutes) : '-'}</TableCell>
                 <TableCell align="right">{r.limits?.weeklyMaxMinutes != null ? fmtHours(r.limits.weeklyMaxMinutes) : '-'}</TableCell>
                 <TableCell align="right">{r.limits?.dailyMaxMinutes != null ? fmtHours(r.limits.dailyMaxMinutes) : '-'}</TableCell>
                 <TableCell align="right">
                   {d.canEdit && (
-                    <Button size="small" onClick={() => setEditing(r)} aria-label={`${r.name} sınırlarını düzenle`}>
-                      Düzenle
+                    <Button size="small" onClick={() => setEditing(r)} aria-label={translate('{name} sınırlarını düzenle', { name: r.name })}>
+                      {translate('Düzenle')}
                     </Button>
                   )}
                 </TableCell>
@@ -332,7 +333,7 @@ export function RolePlanningLimitsCard() {
       </TableContainer>
       <LimitsDialog
         open={!!editing}
-        title={`${editing?.name ?? ''} rolü: planlama sınırları`}
+        title={translate('{rol} rolü: planlama sınırları', { rol: editing?.name ?? '' })}
         initial={editing?.limits ?? null}
         stations={d.stations}
         busy={save.isPending}

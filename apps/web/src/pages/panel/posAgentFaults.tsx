@@ -11,6 +11,7 @@ import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { SectionCard, StatusBadge } from '../../components/ui';
 import { fmtDateTime } from '../../lib/format';
 import { useSession } from '../../lib/session';
+import { t } from '../../i18n';
 
 export interface AgentFault {
   id: string;
@@ -50,12 +51,12 @@ export interface AgentFaultList {
 /** 75 → "1 sa 15 dk", 1500 → "1 gün 1 sa". */
 export function minutesText(m: number | null): string {
   if (m === null) return '—';
-  if (m < 60) return `${m} dk`;
+  if (m < 60) return t('{n} dk', { n: m });
   const days = Math.floor(m / 1440);
   const hours = Math.floor((m % 1440) / 60);
   const mins = m % 60;
-  if (days) return `${days} gün${hours ? ` ${hours} sa` : ''}`;
-  return `${hours} sa${mins ? ` ${mins} dk` : ''}`;
+  if (days) return t('{n} gün', { n: days }) + (hours ? ' ' + t('{n} sa', { n: hours }) : '');
+  return t('{n} sa', { n: hours }) + (mins ? ' ' + t('{n} dk', { n: mins }) : '');
 }
 
 export function AgentFaultsSection() {
@@ -65,36 +66,36 @@ export function AgentFaultsSection() {
   const items = faults.data?.items ?? [];
 
   return (
-    <SectionCard title="Ajan arızaları" subtitle="Son 90 gün. Ajan 30 dakika sinyal göndermeyince arıza kendiliğinden açılır, sinyal dönünce kapanır; süre kesintinin başından (son sinyal) dönüşe kadar ölçülür.">
+    <SectionCard title={t('Ajan arızaları')} subtitle={t('Son 90 gün. Ajan 30 dakika sinyal göndermeyince arıza kendiliğinden açılır, sinyal dönünce kapanır; süre kesintinin başından (son sinyal) dönüşe kadar ölçülür.')}>
       <Stack spacing={2}>
         <ResponsiveTable
-          label="Şube bazında arıza özeti"
+          label={t('Şube bazında arıza özeti')}
           rows={branches}
           rowKey={(b) => b.branchId}
           loading={faults.isPending}
           error={faults.error}
-          empty="Bu dönemde ajan arızası yok."
+          empty={t('Bu dönemde ajan arızası yok.')}
           card={(b) => ({
             title: b.branchName,
-            badge: b.open ? <StatusBadge status="behind" label={`${b.open} açık`} /> : undefined,
+            badge: b.open ? <StatusBadge status="behind" label={t('{open} açık', { open: b.open })} /> : undefined,
             fields: [
-              { label: 'Arıza', value: b.count },
-              { label: 'Ortalama kapanış', value: minutesText(b.avgMinutes) },
-              { label: 'En uzun kesinti', value: minutesText(b.longestMinutes) },
-              { label: 'Toplam kesinti', value: minutesText(b.totalMinutes) },
+              { label: t('Arıza'), value: b.count },
+              { label: t('Ortalama kapanış'), value: minutesText(b.avgMinutes) },
+              { label: t('En uzun kesinti'), value: minutesText(b.longestMinutes) },
+              { label: t('Toplam kesinti'), value: minutesText(b.totalMinutes) },
             ],
           })}
         >
           <TableContainer>
-            <Table size="small" aria-label="Şube bazında arıza özeti">
+            <Table size="small" aria-label={t('Şube bazında arıza özeti')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Şube</TableCell>
-                  <TableCell align="right">Arıza</TableCell>
-                  <TableCell align="right">Açık</TableCell>
-                  <TableCell align="right">Ortalama kapanış</TableCell>
-                  <TableCell align="right">En uzun kesinti</TableCell>
-                  <TableCell align="right">Toplam kesinti</TableCell>
+                  <TableCell>{t('Şube')}</TableCell>
+                  <TableCell align="right">{t('Arıza')}</TableCell>
+                  <TableCell align="right">{t('Açık')}</TableCell>
+                  <TableCell align="right">{t('Ortalama kapanış')}</TableCell>
+                  <TableCell align="right">{t('En uzun kesinti')}</TableCell>
+                  <TableCell align="right">{t('Toplam kesinti')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -115,29 +116,29 @@ export function AgentFaultsSection() {
 
         {items.length > 0 && (
           <>
-            <Typography variant="subtitle2">Son arızalar</Typography>
+            <Typography variant="subtitle2">{t('Son arızalar')}</Typography>
             <ResponsiveTable
-              label="Ajan arızaları"
+              label={t('Ajan arızaları')}
               rows={items}
               rowKey={(f) => f.id}
               card={(f) => ({
                 title: `${f.branchName} · ${f.agentName}`,
-                subtitle: `${fmtDateTime(f.downSince)} başladı`,
-                badge: <StatusBadge status={f.closedAt ? 'ahead' : 'behind'} label={f.closedAt ? 'Kapandı' : 'Açık'} />,
+                subtitle: t('{zaman} başladı', { zaman: fmtDateTime(f.downSince) }),
+                badge: <StatusBadge status={f.closedAt ? 'ahead' : 'behind'} label={f.closedAt ? t('Kapandı') : t('Açık')} />,
                 fields: [
-                  { label: 'Süre', value: minutesText(f.minutes) },
-                  { label: 'Kapanış', value: f.closeLabel ?? 'Sürüyor' },
+                  { label: t('Süre'), value: minutesText(f.minutes) },
+                  { label: t('Kapanış'), value: f.closeLabel ?? 'Sürüyor' },
                 ],
               })}
             >
               <TableContainer>
-                <Table size="small" aria-label="Ajan arızaları">
+                <Table size="small" aria-label={t('Ajan arızaları')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Şube ve ajan</TableCell>
-                      <TableCell>Başladı</TableCell>
-                      <TableCell>Durum</TableCell>
-                      <TableCell align="right">Süre</TableCell>
+                      <TableCell>{t('Şube ve ajan')}</TableCell>
+                      <TableCell>{t('Başladı')}</TableCell>
+                      <TableCell>{t('Durum')}</TableCell>
+                      <TableCell align="right">{t('Süre')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -150,13 +151,13 @@ export function AgentFaultsSection() {
                           </Typography>
                           {f.lastError && (
                             <Typography variant="caption" color="error" component="div">
-                              Son hata: {f.lastError}
+                              {t('Son hata: {hata}', { hata: f.lastError })}
                             </Typography>
                           )}
                         </TableCell>
                         <TableCell>{fmtDateTime(f.downSince)}</TableCell>
                         <TableCell>
-                          <StatusBadge status={f.closedAt ? 'ahead' : 'behind'} label={f.closedAt ? (f.closeLabel ?? 'Kapandı') : 'Açık, sürüyor'} />
+                          <StatusBadge status={f.closedAt ? 'ahead' : 'behind'} label={f.closedAt ? (f.closeLabel ?? t('Kapandı')) : t('Açık, sürüyor')} />
                         </TableCell>
                         <TableCell align="right">{minutesText(f.minutes)}</TableCell>
                       </TableRow>

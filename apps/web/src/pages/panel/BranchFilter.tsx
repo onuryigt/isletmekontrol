@@ -2,6 +2,7 @@ import { ListSubheader, MenuItem, TextField } from '@mui/material';
 
 import type { Branch, Business } from '../../api/types';
 import { type BranchRegion, regionOptions, useRegionMap } from '../../lib/network';
+import { t } from '../../i18n';
 
 /** For a new record use the selected branch or the sole available branch.
  * List order is not a safe default when several branches are in scope. */
@@ -32,13 +33,13 @@ export function BranchSelect(props: {
   const name = (b: Branch) => (multi ? `${props.businesses.find((x) => x.id === b.businessId)?.name ?? ''} · ${b.name}` : b.name);
   const only = props.required && props.branches.length === 1 && props.branches[0].id === props.value;
   if (only) return (
-    <TextField label={props.label ?? 'Şube'} value={name(props.branches[0])}
+    <TextField label={props.label ?? t('Şube')} value={name(props.branches[0])}
       fullWidth={props.fullWidth} slotProps={{ input: { readOnly: true }, htmlInput: { tabIndex: -1 } }} />
   );
   return (
     <TextField
       select
-      label={props.label ?? 'Şube'}
+      label={props.label ?? t('Şube')}
       value={props.value}
       onChange={(e) => props.onChange(e.target.value)}
       required={props.required}

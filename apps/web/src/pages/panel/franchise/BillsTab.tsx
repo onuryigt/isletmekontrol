@@ -28,6 +28,7 @@ import { fmtDate, fmtMoney } from '../../../lib/format';
 import { type Bill, BILL_STATUS_LABEL, FEE_KIND_LABEL, MERKEZ_INVALIDATE, type OfficeSettings, previousMonth, todayLocal, useBills, useOfficeSettings } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
 import { ReasonDialog } from '../finance/ledgerCommon';
+import { currentLocale, t } from '../../../i18n';
 
 const STATUS_COLOR = { DRAFT: 'default', ISSUED: 'success', VOID: 'error' } as const;
 
@@ -55,35 +56,35 @@ export function BillsTab() {
   return (
     <Stack spacing={2}>
       {settings.data && <SettingsCard s={settings.data} />}
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} role="group" aria-label="Süzgeçler">
-        <TextField size="small" type="month" label="Dönem" value={month} onChange={(e) => setMonth(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Hepsi</MenuItem>
-          <MenuItem value="DRAFT">Taslak</MenuItem>
-          <MenuItem value="ISSUED">Kesildi</MenuItem>
-          <MenuItem value="VOID">İptal</MenuItem>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} role="group" aria-label={t('Süzgeçler')}>
+        <TextField size="small" type="month" label={t('Dönem')} value={month} onChange={(e) => setMonth(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{t('Hepsi')}</MenuItem>
+          <MenuItem value="DRAFT">{t('Taslak')}</MenuItem>
+          <MenuItem value="ISSUED">{t('Kesildi')}</MenuItem>
+          <MenuItem value="VOID">{t('İptal')}</MenuItem>
         </TextField>
         <Button variant="contained" startIcon={<CalculateIcon />} disabled={!month || gen.isPending} onClick={() => gen.mutate({ month }, { onSuccess: (r) => setResult(r) })}>
-          Dönem taslaklarını hesapla
+          {t('Dönem taslaklarını hesapla')}
         </Button>
       </Stack>
       <ErrorAlert error={gen.error} />
       {result && (
         <Alert severity="success" onClose={() => setResult(null)}>
-          {result.created} yeni taslak, {result.refreshed} taslak güncellendi. Kesilmiş {result.skippedIssued} fatura değişmedi; kalemi olmayan {result.noItems} şube atlandı.
+          {t('{yeni} yeni taslak, {guncel} taslak güncellendi. Kesilmiş {kesilmis} fatura değişmedi; kalemi olmayan {atlanan} şube atlandı.', { yeni: result.created, guncel: result.refreshed, kesilmis: result.skippedIssued, atlanan: result.noItems })}
         </Alert>
       )}
       <Typography variant="body2" color="text.secondary">
-        Dönem bitince taslaklar zamanlayıcıyla da hazırlanır; kesme her zaman elle yapılır. Dönem toplamı (KDV dahil, iptaller hariç): {fmtMoney(total)}
+        {t('Dönem bitince taslaklar zamanlayıcıyla da hazırlanır; kesme her zaman elle yapılır. Dönem toplamı (KDV dahil, iptaller hariç):')}{' '}{fmtMoney(total)}
       </Typography>
       <ResponsiveTable
-        label="Dönem faturaları"
+        label={t('Dönem faturaları')}
         rows={bills}
         rowKey={(b) => b.id}
         loading={q.isPending}
         error={q.error}
         onRetry={() => void q.refetch()}
-        empty={<EmptyState title="Bu dönemde fatura yok" text="Ücret kalemi olan şubeler için taslakları hesaplayın." />}
+        empty={<EmptyState title={t('Bu dönemde fatura yok')} text={t('Ücret kalemi olan şubeler için taslakları hesaplayın.')} />}
         card={(b) => ({
           title: b.branchName,
           subtitle: `${fmtDate(b.periodStart)} – ${fmtDate(b.periodEnd)}${b.number ? ` · ${b.number}` : ''}`,
@@ -91,24 +92,24 @@ export function BillsTab() {
           amountLabel: 'KDV dahil',
           badge: <StatusChip b={b} />,
           fields: [
-            { label: 'Net ciro', value: fmtMoney(b.netRevenue) },
-            { label: 'KDV hariç', value: fmtMoney(b.total) },
-            { label: 'Kalem', value: String(b.lines.length) },
+            { label: t('Net ciro'), value: fmtMoney(b.netRevenue) },
+            { label: t('KDV hariç'), value: fmtMoney(b.total) },
+            { label: t('Kalem'), value: String(b.lines.length) },
           ],
           onOpen: () => setOpen(b),
         })}
       >
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Dönem faturaları">
+          <Table size="small" aria-label={t('Dönem faturaları')}>
             <TableHead>
               <TableRow>
-                <TableCell>Şube</TableCell>
-                <TableCell>Dönem</TableCell>
-                <TableCell>Numara</TableCell>
-                <TableCell>Durum</TableCell>
-                <TableCell align="right">Net ciro</TableCell>
-                <TableCell align="right">KDV hariç</TableCell>
-                <TableCell align="right">KDV dahil</TableCell>
+                <TableCell>{t('Şube')}</TableCell>
+                <TableCell>{t('Dönem')}</TableCell>
+                <TableCell>{t('Numara')}</TableCell>
+                <TableCell>{t('Durum')}</TableCell>
+                <TableCell align="right">{t('Net ciro')}</TableCell>
+                <TableCell align="right">{t('KDV hariç')}</TableCell>
+                <TableCell align="right">{t('KDV dahil')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -127,8 +128,8 @@ export function BillsTab() {
                   <TableCell align="right">{fmtMoney(b.total)}</TableCell>
                   <TableCell align="right">{fmtMoney(b.grandTotal)}</TableCell>
                   <TableCell align="right">
-                    <Button size="small" onClick={() => setOpen(b)} aria-label={`${b.branchName} faturasını aç`}>
-                      Aç
+                    <Button size="small" onClick={() => setOpen(b)} aria-label={t('{branchName} faturasını aç', { branchName: b.branchName })}>
+                      {t('Aç')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -156,28 +157,28 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
           <ErrorAlert error={issue.error} />
           <Stack direction="row" spacing={1} alignItems="center">
             <StatusChip b={bill} />
-            <Typography variant="body2">Dönem net cirosu: {fmtMoney(bill.netRevenue)}</Typography>
+            <Typography variant="body2">{t('Dönem net cirosu:')}{' '}{fmtMoney(bill.netRevenue)}</Typography>
           </Stack>
-          {bill.voidReason && <Alert severity="error">İptal nedeni: {bill.voidReason}</Alert>}
+          {bill.voidReason && <Alert severity="error">{t('İptal nedeni:')}{' '}{bill.voidReason}</Alert>}
           {bill.status === 'DRAFT' && (
             <Typography variant="body2" color="text.secondary">
-              Kesince merkez şubesinde satış, şubede alış faturası (fatura defteri) açılır ve genel toplam şubenin merkez carisine borç yazılır. Bu belgeler yalnız buradan iptal edilir.
+              {t('Kesince merkez şubesinde satış, şubede alış faturası (fatura defteri) açılır ve genel toplam şubenin merkez carisine borç yazılır. Bu belgeler yalnız buradan iptal edilir.')}
             </Typography>
           )}
           {bill.salesInvoiceId && (
             <Typography variant="body2" color="text.secondary">
-              Fatura defterinde: merkezde satış, şubede alış faturası {bill.number}.
+              {t('Fatura defterinde: merkezde satış, şubede alış faturası {no}.', { no: bill.number ?? '' })}
             </Typography>
           )}
           <TableContainer>
-            <Table size="small" aria-label="Fatura kalemleri">
+            <Table size="small" aria-label={t('Fatura kalemleri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Kalem</TableCell>
-                  <TableCell>Günler</TableCell>
-                  <TableCell align="right">Taban</TableCell>
-                  <TableCell align="right">Oran</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
+                  <TableCell>{t('Kalem')}</TableCell>
+                  <TableCell>{t('Günler')}</TableCell>
+                  <TableCell align="right">{t('Taban')}</TableCell>
+                  <TableCell align="right">{t('Oran')}</TableCell>
+                  <TableCell align="right">{t('Tutar')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -195,21 +196,21 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
                       {fmtDate(l.from)} – {fmtDate(l.to)} ({l.days}/{l.periodDays})
                     </TableCell>
                     <TableCell align="right">{l.base === null ? '—' : fmtMoney(l.base)}</TableCell>
-                    <TableCell align="right">{l.rateBp === null ? '—' : `%${(l.rateBp / 100).toLocaleString('tr-TR')}`}</TableCell>
+                    <TableCell align="right">{l.rateBp === null ? '—' : `%${(l.rateBp / 100).toLocaleString(currentLocale())}`}</TableCell>
                     <TableCell align="right">{fmtMoney(l.amount)}</TableCell>
                   </TableRow>
                 ))}
                 <TableRow>
-                  <TableCell colSpan={4}>Toplam (KDV hariç)</TableCell>
+                  <TableCell colSpan={4}>{t('Toplam (KDV hariç)')}</TableCell>
                   <TableCell align="right">{fmtMoney(bill.total)}</TableCell>
                 </TableRow>
                 <TableRow>
-                  <TableCell colSpan={4}>KDV %{bill.vatRate}</TableCell>
+                  <TableCell colSpan={4}>{t('KDV %')}{bill.vatRate}</TableCell>
                   <TableCell align="right">{fmtMoney(bill.vatTotal)}</TableCell>
                 </TableRow>
                 <TableRow>
                   <TableCell colSpan={4} sx={{ fontWeight: 700 }}>
-                    Genel toplam
+                    {t('Genel toplam')}
                   </TableCell>
                   <TableCell align="right" sx={{ fontWeight: 700 }}>
                     {fmtMoney(bill.grandTotal)}
@@ -221,24 +222,24 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => window.print()}>Yazdır</Button>
+        <Button onClick={() => window.print()}>{t('Yazdır')}</Button>
         {bill.canManage && bill.status !== 'VOID' && (
           <Button color="error" onClick={() => setVoiding(true)}>
-            İptal et
+            {t('İptal et')}
           </Button>
         )}
         {bill.canManage && bill.status === 'DRAFT' && (
           <Button variant="contained" disabled={issue.isPending || bill.total <= 0} onClick={() => issue.mutate(bill.id, { onSuccess: onClose })}>
-            Kes ve cariye yaz
+            {t('Kes ve cariye yaz')}
           </Button>
         )}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
       <ReasonDialog
         open={voiding}
-        title="Faturayı iptal et"
-        text={bill.status === 'ISSUED' ? 'Kesilmiş fatura iptal edilince şube carisindeki borç hareketi ve fatura defterindeki iki belge (merkezde satış, şubede alış) de iptal edilir.' : 'Taslak iptal edilir; dönem taslakları yeniden hesaplanabilir.'}
-        confirmLabel="İptal et"
+        title={t('Faturayı iptal et')}
+        text={bill.status === 'ISSUED' ? t('Kesilmiş fatura iptal edilince şube carisindeki borç hareketi ve fatura defterindeki iki belge (merkezde satış, şubede alış) de iptal edilir.') : t('Taslak iptal edilir; dönem taslakları yeniden hesaplanabilir.')}
+        confirmLabel={t('İptal et')}
         danger
         busy={voidM.isPending}
         error={voidM.error}
@@ -260,26 +261,26 @@ function SettingsCard({ s }: { s: OfficeSettings }) {
     <Card variant="outlined" data-tour="merkez-fatura-ayari">
       <CardContent>
         <Stack spacing={1.5}>
-          <Typography variant="subtitle1">Fatura ayarları</Typography>
-          {!s.hqBranchId && <Alert severity="warning">Merkez şubesi seçilmedi: fatura kesilemez. Ücret faturası merkez şubesinde satış, şubede alış faturası olarak yazılır.</Alert>}
+          <Typography variant="subtitle1">{t('Fatura ayarları')}</Typography>
+          {!s.hqBranchId && <Alert severity="warning">{t('Merkez şubesi seçilmedi: fatura kesilemez. Ücret faturası merkez şubesinde satış, şubede alış faturası olarak yazılır.')}</Alert>}
           {s.canManage ? (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-              <TextField select size="small" label="Merkez şubesi" value={hq} onChange={(e) => setHq(e.target.value)} sx={{ minWidth: 240 }}>
-                <MenuItem value="">Seçilmedi</MenuItem>
+              <TextField select size="small" label={t('Merkez şubesi')} value={hq} onChange={(e) => setHq(e.target.value)} sx={{ minWidth: 240 }}>
+                <MenuItem value="">{t('Seçilmedi')}</MenuItem>
                 {s.branches.map((b) => (
                   <MenuItem key={b.id} value={b.id}>
                     {b.name} · {b.businessName}
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField size="small" label="KDV %" value={vat} onChange={(e) => setVat(e.target.value)} error={!vatOk} sx={{ width: 110 }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+              <TextField size="small" label={t('KDV %')} value={vat} onChange={(e) => setVat(e.target.value)} error={!vatOk} sx={{ width: 110 }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
               <Button variant="outlined" disabled={save.isPending || !vatOk} onClick={() => save.mutate({ hqBranchId: hq || null, vatRate: vatNum })}>
-                Kaydet
+                {t('Kaydet')}
               </Button>
             </Stack>
           ) : (
             <Typography variant="body2">
-              Merkez şubesi: {s.hqBranchName ?? 'seçilmedi'} · KDV %{s.vatRate}
+              {t('Merkez şubesi:')}{' '}{s.hqBranchName ?? t('seçilmedi')} · {t('KDV %{oran}', { oran: s.vatRate })}
             </Typography>
           )}
           <ErrorAlert error={save.error} />

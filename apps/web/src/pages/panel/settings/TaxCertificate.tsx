@@ -12,6 +12,7 @@ import { ConfirmDialog, ErrorAlert, errorText } from '../../../components/common
 import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 export const TAX_CERTIFICATE_MAX = 5 * 1024 * 1024;
 export const TAX_CERTIFICATE_ACCEPT = 'application/pdf,image/png,image/jpeg,image/webp';
@@ -20,8 +21,8 @@ export type WithTaxCertificate = Business & { taxCertificateMime?: string | null
 
 /** Seçilen dosyanın sorunu (yoksa null). Asıl denetim sunucuda dosyanın ilk baytlarıyla yapılır. */
 export function taxCertificateProblem(file: { size: number; type: string }): string | null {
-  if (!TAX_CERTIFICATE_ACCEPT.split(',').includes(file.type)) return 'Vergi levhası PDF, PNG, JPEG ya da WebP olmalı.';
-  if (file.size > TAX_CERTIFICATE_MAX) return 'Vergi levhası en fazla 5 MB olabilir.';
+  if (!TAX_CERTIFICATE_ACCEPT.split(',').includes(file.type)) return t('Vergi levhası PDF, PNG, JPEG ya da WebP olmalı.');
+  if (file.size > TAX_CERTIFICATE_MAX) return t('Vergi levhası en fazla 5 MB olabilir.');
   return null;
 }
 
@@ -72,40 +73,40 @@ export function TaxCertificateDialog({ business, canUpdate, onClose }: { busines
   const busy = upload.isPending || remove.isPending;
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="tax-certificate-title">
-      <DialogTitle id="tax-certificate-title">{business.name} vergi levhası</DialogTitle>
+      <DialogTitle id="tax-certificate-title">{t('{isletme} vergi levhası', { isletme: business.name })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={upload.error} />
         {problem && <Alert severity="error" sx={{ mb: 2 }}>{problem}</Alert>}
         {downloadError && <Alert severity="error" sx={{ mb: 2 }}>{downloadError}</Alert>}
-        {upload.isSuccess && !problem && <Alert severity="success" sx={{ mb: 2 }}>Vergi levhası kaydedildi.</Alert>}
+        {upload.isSuccess && !problem && <Alert severity="success" sx={{ mb: 2 }}>{t('Vergi levhası kaydedildi.')}</Alert>}
         <Stack spacing={1}>
           <Typography role="status">
             {has
-              ? `Yüklü${business.taxCertificateUpdatedAt ? ' · ' + fmtDateTime(business.taxCertificateUpdatedAt) : ''} · ${business.taxCertificateMime === 'application/pdf' ? 'PDF' : 'Görsel'}`
-              : 'Henüz vergi levhası yüklenmedi.'}
+              ? [t('Yüklü'), business.taxCertificateUpdatedAt ? fmtDateTime(business.taxCertificateUpdatedAt) : null, business.taxCertificateMime === 'application/pdf' ? 'PDF' : t('Görsel')].filter(Boolean).join(' · ')
+              : t('Henüz vergi levhası yüklenmedi.')}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            PDF, PNG, JPEG veya WebP · En fazla 5 MB. Yükleme ve kaldırma işlem geçmişine yazılır.
+            {t('PDF, PNG, JPEG veya WebP · En fazla 5 MB. Yükleme ve kaldırma işlem geçmişine yazılır.')}
           </Typography>
-          {!canUpdate && <Typography variant="body2" color="text.secondary">Dosyayı değiştirmek için işletme düzenleme yetkisi gerekir.</Typography>}
+          {!canUpdate && <Typography variant="body2" color="text.secondary">{t('Dosyayı değiştirmek için işletme düzenleme yetkisi gerekir.')}</Typography>}
         </Stack>
         <input ref={input} type="file" accept={TAX_CERTIFICATE_ACCEPT} hidden onChange={pick} data-testid="tax-certificate-input" />
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        {has && canUpdate && <Button color="error" onClick={() => setRemoving(true)} disabled={busy}>Kaldır</Button>}
-        {has && <Button onClick={() => void download()} disabled={busy}>İndir</Button>}
-        <Button onClick={onClose}>Kapat</Button>
+        {has && canUpdate && <Button color="error" onClick={() => setRemoving(true)} disabled={busy}>{t('Kaldır')}</Button>}
+        {has && <Button onClick={() => void download()} disabled={busy}>{t('İndir')}</Button>}
+        <Button onClick={onClose}>{t('Kapat')}</Button>
         {canUpdate && (
           <Button variant="contained" onClick={() => input.current?.click()} disabled={busy}>
-            {has ? 'Yenisini yükle' : 'Vergi levhası yükle'}
+            {has ? t('Yenisini yükle') : t('Vergi levhası yükle')}
           </Button>
         )}
       </DialogActions>
       <ConfirmDialog
         open={removing}
-        title="Vergi levhası kaldırılsın mı?"
-        text="Dosya silinir. İstediğiniz zaman yeniden yükleyebilirsiniz."
-        confirmLabel="Kaldır"
+        title={t('Vergi levhası kaldırılsın mı?')}
+        text={t('Dosya silinir. İstediğiniz zaman yeniden yükleyebilirsiniz.')}
+        confirmLabel={t('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}

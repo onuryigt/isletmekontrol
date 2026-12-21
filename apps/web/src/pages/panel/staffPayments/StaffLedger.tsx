@@ -33,7 +33,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { BONUS_SHARE_PATH } from '../../../lib/bonusShare';
 
@@ -64,6 +64,14 @@ import {
   useStaffPerson,
 } from '../../../lib/staffPayments';
 import { DayField, ExportButtons, MoneyField, todayKey } from '../finance/common';
+import { currentLocale, t } from '../../../i18n';
+
+const MARK = '\u0000';
+
+function withLink(sentence: string, link: ReactNode) {
+  const [before, after = ''] = sentence.split(MARK);
+  return <>{before}{link}{after}</>;
+}
 
 const MAX_DOCUMENTS = 3;
 const ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf';
@@ -97,23 +105,23 @@ export function StaffDocuments({ entryId, documents, canManage }: { entryId: str
             key={d.id}
             size="small"
             icon={<AttachFileIcon />}
-            label={`Belge ${i + 1}`}
+            label={t('Belge {n}', { n: i + 1 })}
             onClick={() => void open(d)}
             onDelete={canManage ? () => remove.mutate(d.id) : undefined}
-            aria-label={`Belge ${i + 1}: indir`}
+            aria-label={t('Belge {n}: indir', { n: i + 1 })}
           />
         ))}
         {canManage && documents.length < MAX_DOCUMENTS && (
           <>
             <Button size="small" startIcon={<AttachFileIcon />} disabled={upload.isPending} onClick={() => input.current?.click()}>
-              Dekont ya da makbuz ekle
+              {t('Dekont ya da makbuz ekle')}
             </Button>
             <input
               ref={input}
               type="file"
               hidden
               accept={ACCEPT}
-              aria-label="Belge dosyası"
+              aria-label={t('Belge dosyası')}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
@@ -124,7 +132,7 @@ export function StaffDocuments({ entryId, documents, canManage }: { entryId: str
         )}
         {!canManage && documents.length === 0 && (
           <Typography variant="body2" color="text.secondary">
-            Belge yok
+            {t('Belge yok')}
           </Typography>
         )}
       </Stack>
@@ -206,11 +214,11 @@ export function StaffEntryDialog(props: {
   const choices = props.people.filter((p) => !p.left || p.membershipId === d.membershipId);
   const submit = () => {
     const amount = kurusOf(d.amount);
-    if (!d.membershipId) return setError('Kişiyi seçin.');
-    if (!amount) return setError('Tutarı girin.');
-    if (!d.entryDate) return setError('Tarihi seçin.');
-    if (!!d.periodStart !== !!d.periodEnd) return setError('Dönemin başını ve sonunu birlikte girin.');
-    if (d.periodStart && d.periodEnd && d.periodStart > d.periodEnd) return setError('Dönem sonu başından önce olamaz.');
+    if (!d.membershipId) return setError(t('Kişiyi seçin.'));
+    if (!amount) return setError(t('Tutarı girin.'));
+    if (!d.entryDate) return setError(t('Tarihi seçin.'));
+    if (!!d.periodStart !== !!d.periodEnd) return setError(t('Dönemin başını ve sonunu birlikte girin.'));
+    if (d.periodStart && d.periodEnd && d.periodStart > d.periodEnd) return setError(t('Dönem sonu başından önce olamaz.'));
     setError(null);
     save.mutate(
       {
@@ -231,7 +239,7 @@ export function StaffEntryDialog(props: {
 
   return (
     <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{entry ? `${KIND_LABEL[entry.kind]} kaydını düzenle` : payment ? 'Ödeme ekle' : 'Hak ediş ekle'}</DialogTitle>
+      <DialogTitle>{entry ? t('{KIND_LABEL} kaydını düzenle', { KIND_LABEL: t(KIND_LABEL[entry.kind]) }) : payment ? t('Ödeme ekle') : t('Hak ediş ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <ToggleButtonGroup
@@ -239,18 +247,18 @@ export function StaffEntryDialog(props: {
             size="small"
             value={d.kind}
             onChange={(_, kind: StaffLedgerKind | null) => kind && set({ kind, method: kind === 'PAYMENT' ? d.method || 'BANK_TRANSFER' : '' })}
-            aria-label="Kayıt türü"
+            aria-label={t('Kayıt türü')}
           >
-            <ToggleButton value="ACCRUAL">Hak ediş (borç)</ToggleButton>
-            <ToggleButton value="PAYMENT">Ödeme</ToggleButton>
+            <ToggleButton value="ACCRUAL">{t('Hak ediş (borç)')}</ToggleButton>
+            <ToggleButton value="PAYMENT">{t('Ödeme')}</ToggleButton>
           </ToggleButtonGroup>
           <Typography variant="body2" color="text.secondary">
-            {payment ? 'Kişiye yapılan ödeme: kalan borcu azaltır.' : 'Kişinin hak ettiği tutar: işletmenin kişiye borcunu artırır.'}
+            {payment ? t('Kişiye yapılan ödeme: kalan borcu azaltır.') : t('Kişinin hak ettiği tutar: işletmenin kişiye borcunu artırır.')}
           </Typography>
           <TextField
             select
             size="small"
-            label="Kişi"
+            label={t('Kişi')}
             value={choices.some((p) => p.membershipId === d.membershipId) ? d.membershipId : ''}
             onChange={(e) => set({ membershipId: e.target.value, bankName: '' })}
             required
@@ -260,41 +268,41 @@ export function StaffEntryDialog(props: {
             {choices.map((p) => (
               <MenuItem key={p.membershipId} value={p.membershipId}>
                 {p.personName}
-                {p.left ? ' (ayrıldı)' : ''}
+                {p.left ? ' ' + t('(ayrıldı)') : ''}
               </MenuItem>
             ))}
           </TextField>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField select size="small" label="Kalem" value={d.category} onChange={(e) => set({ category: e.target.value as StaffPaymentCategory })} fullWidth>
+            <TextField select size="small" label={t('Kalem')} value={d.category} onChange={(e) => set({ category: e.target.value as StaffPaymentCategory })} fullWidth>
               {CATEGORIES.map((c) => (
                 <MenuItem key={c} value={c}>
-                  {CATEGORY_LABEL[c]}
+                  {t(CATEGORY_LABEL[c])}
                 </MenuItem>
               ))}
             </TextField>
-            <MoneyField label="Tutar" value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
+            <MoneyField label={t('Tutar')} value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
           </Stack>
-          <DayField label={payment ? 'Ödeme tarihi' : 'Hak ediş tarihi'} value={d.entryDate} onChange={(entryDate) => set({ entryDate })} required fullWidth />
+          <DayField label={payment ? t('Ödeme tarihi') : t('Hak ediş tarihi')} value={d.entryDate} onChange={(entryDate) => set({ entryDate })} required fullWidth />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <DayField label="Dönem başı (isteğe bağlı)" value={d.periodStart} onChange={(periodStart) => set({ periodStart })} fullWidth />
-            <DayField label="Dönem sonu" value={d.periodEnd} onChange={(periodEnd) => set({ periodEnd })} min={d.periodStart || undefined} fullWidth />
+            <DayField label={t('Dönem başı (isteğe bağlı)')} value={d.periodStart} onChange={(periodStart) => set({ periodStart })} fullWidth />
+            <DayField label={t('Dönem sonu')} value={d.periodEnd} onChange={(periodEnd) => set({ periodEnd })} min={d.periodStart || undefined} fullWidth />
           </Stack>
           {payment && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select size="small" label="Ödeme şekli" value={d.method} onChange={(e) => set({ method: e.target.value as StaffPaymentMethod })} fullWidth>
+              <TextField select size="small" label={t('Ödeme şekli')} value={d.method} onChange={(e) => set({ method: e.target.value as StaffPaymentMethod })} fullWidth>
                 {METHODS.map((m) => (
                   <MenuItem key={m} value={m}>
-                    {METHOD_LABEL[m]}
+                    {t(METHOD_LABEL[m])}
                   </MenuItem>
                 ))}
               </TextField>
               <TextField
                 size="small"
-                label="Banka"
+                label={t('Banka')}
                 value={d.bankName}
                 onChange={(e) => set({ bankName: e.target.value })}
                 fullWidth
-                helperText={!entry && suggestedBank && d.bankName === suggestedBank ? 'Kişinin özlük bilgisinden' : undefined}
+                helperText={!entry && suggestedBank && d.bankName === suggestedBank ? t('Kişinin özlük bilgisinden') : undefined}
                 slotProps={{ htmlInput: { maxLength: 80, list: 'staff-bank-names' } }}
               />
               <datalist id="staff-bank-names">
@@ -304,23 +312,23 @@ export function StaffEntryDialog(props: {
               </datalist>
             </Stack>
           )}
-          <TextField size="small" label="Açıklama" value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={t('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           {entry ? (
             <StaffDocuments entryId={entry.id} documents={entry.documents} canManage={entry.canManage} />
           ) : (
             <Stack direction="row" spacing={1} alignItems="center">
               <Button component="label" size="small" variant="outlined">
-                Dekont ya da makbuz seç
-                <input type="file" hidden accept={ACCEPT} aria-label="Dekont ya da makbuz dosyası" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                {t('Dekont ya da makbuz seç')}
+                <input type="file" hidden accept={ACCEPT} aria-label={t('Dekont ya da makbuz dosyası')} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
               </Button>
               <Typography variant="body2" color="text.secondary" noWrap>
-                {file ? file.name : 'İsteğe bağlı: görsel ya da PDF'}
+                {file ? file.name : t('İsteğe bağlı: görsel ya da PDF')}
               </Typography>
             </Stack>
           )}
           {entry && entry.source !== 'MANUAL' && (
             <Alert severity="info">
-              Bu kayıt {SOURCE_LABEL[entry.source] ?? entry.source} ekranından geldi. Burada yapılan düzeltme kaynağı değiştirmez.
+              {t('Bu kayıt {kaynak} ekranından geldi. Burada yapılan düzeltme kaynağı değiştirmez.', { kaynak: t(SOURCE_LABEL[entry.source] ?? entry.source) })}
             </Alert>
           )}
           {error && <Alert severity="error">{error}</Alert>}
@@ -328,9 +336,9 @@ export function StaffEntryDialog(props: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -340,22 +348,22 @@ export function StaffEntryDialog(props: {
 /** Düzenleme yetkisi olmayan kişi için kaydın ayrıntısı. */
 function StaffEntryView({ entry: e, onClose }: { entry: StaffEntry; onClose(): void }) {
   const rows: [string, string][] = [
-    ['Kişi', e.personName],
-    ['Tür', KIND_LABEL[e.kind]],
-    ['Kalem', CATEGORY_LABEL[e.category]],
-    ['Tutar', fmtMoney(e.amount)],
-    ['Tarih', fmtDate(e.entryDate)],
-    ['Dönem', e.periodStart && e.periodEnd ? `${fmtDate(e.periodStart)} – ${fmtDate(e.periodEnd)}` : '–'],
-    ['Ödeme şekli', e.method ? METHOD_LABEL[e.method] : '–'],
-    ['Banka', e.bankName ?? '–'],
-    ['Açıklama', e.description ?? '–'],
-    ['Kaynak', SOURCE_LABEL[e.source] ?? e.source],
-    ['Giren', `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
+    [t('Kişi'), e.personName],
+    [t('Tür'), t(KIND_LABEL[e.kind])],
+    [t('Kalem'), t(CATEGORY_LABEL[e.category])],
+    [t('Tutar'), fmtMoney(e.amount)],
+    [t('Tarih'), fmtDate(e.entryDate)],
+    [t('Dönem'), e.periodStart && e.periodEnd ? `${fmtDate(e.periodStart)} – ${fmtDate(e.periodEnd)}` : '–'],
+    [t('Ödeme şekli'), e.method ? t(METHOD_LABEL[e.method]) : '–'],
+    [t('Banka'), e.bankName ?? '–'],
+    [t('Açıklama'), e.description ?? '–'],
+    [t('Kaynak'), t(SOURCE_LABEL[e.source] ?? e.source)],
+    [t('Giren'), `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
   ];
-  if (e.updatedByName) rows.push(['Son düzelten', `${e.updatedByName} · ${fmtDateTime(e.updatedAt)}`]);
+  if (e.updatedByName) rows.push([t('Son düzelten'), `${e.updatedByName} · ${fmtDateTime(e.updatedAt)}`]);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{KIND_LABEL[e.kind]}</DialogTitle>
+      <DialogTitle>{t(KIND_LABEL[e.kind])}</DialogTitle>
       <DialogContent>
         {rows.map(([k, v]) => (
           <Stack key={k} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
@@ -365,17 +373,18 @@ function StaffEntryView({ entry: e, onClose }: { entry: StaffEntry; onClose(): v
         ))}
         {e.locked && (
           <Alert severity="info" sx={{ mt: 1 }}>
-            Bu kayıt prim paylaşımından aktarıldı; defterde değiştirilemez. Düzeltmek için{' '}
-            <Link component={RouterLink} to={BONUS_SHARE_PATH}>
-              prim paylaşımında
-            </Link>{' '}
-            paylaşımı geri alıp yeniden aktarın.
+            {withLink(
+              t('Bu kayıt prim paylaşımından aktarıldı; defterde değiştirilemez. Düzeltmek için {baglanti} paylaşımı geri alıp yeniden aktarın.', { baglanti: MARK }),
+              <Link component={RouterLink} to={BONUS_SHARE_PATH}>
+                {t('prim paylaşımında')}
+              </Link>,
+            )}
           </Alert>
         )}
         <StaffDocuments entryId={e.id} documents={e.documents} canManage={false} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -426,10 +435,10 @@ export function StaffLedgerList(props: {
       {canManage && (
         <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('ACCRUAL')}>
-            Hak ediş ekle
+            {t('Hak ediş ekle')}
           </Button>
           <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing('PAYMENT')}>
-            Ödeme ekle
+            {t('Ödeme ekle')}
           </Button>
         </Stack>
       )}
@@ -439,34 +448,34 @@ export function StaffLedgerList(props: {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Toplam hak ediş" value={fmtMoney(data.totals.accrued)} note={filter.deleted ? 'Silinen kayıtlar' : undefined} />
+              <StatTile label={t('Toplam hak ediş')} value={fmtMoney(data.totals.accrued)} note={filter.deleted ? t('Silinen kayıtlar') : undefined} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Toplam ödeme" value={fmtMoney(data.totals.paid)} />
+              <StatTile label={t('Toplam ödeme')} value={fmtMoney(data.totals.paid)} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile
-                label={data.totals.balance >= 0 ? 'Kalan (ödenecek)' : 'Fazla ödenen'}
+                label={data.totals.balance >= 0 ? t('Kalan (ödenecek)') : t('Fazla ödenen')}
                 value={fmtMoney(Math.abs(data.totals.balance))}
-                note={filter.from || filter.to ? 'Seçilen aralıkta' : 'Bütün kayıtlar'}
+                note={filter.from || filter.to ? t('Seçilen aralıkta') : t('Bütün kayıtlar')}
               />
             </Grid>
           </Grid>
 
           {!props.compact && data.byCategory.length > 0 && (
-            <SectionCard title="Kaleme göre">
+            <SectionCard title={t('Kaleme göre')}>
               <Stack spacing={1.25}>
                 {data.byCategory.map((c) => {
                   const max = data.totals.accrued + data.totals.paid || 1;
                   return (
                     <div key={c.category}>
                       <Stack direction="row" justifyContent="space-between" spacing={2}>
-                        <Typography variant="body2">{CATEGORY_LABEL[c.category]}</Typography>
+                        <Typography variant="body2">{t(CATEGORY_LABEL[c.category])}</Typography>
                         <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                          Hak ediş {fmtMoney(c.accrued)} · Ödeme {fmtMoney(c.paid)}
+                          {t('Hak ediş {hakedis} · Ödeme {odeme}', { hakedis: fmtMoney(c.accrued), odeme: fmtMoney(c.paid) })}
                         </Typography>
                       </Stack>
-                      <Meter value={c.accrued + c.paid} max={max} label={`${CATEGORY_LABEL[c.category]} kalemi`} height={6} />
+                      <Meter value={c.accrued + c.paid} max={max} label={t('{CATEGORY_LABEL} kalemi', { CATEGORY_LABEL: t(CATEGORY_LABEL[c.category]) })} height={6} />
                     </div>
                   );
                 })}
@@ -476,65 +485,65 @@ export function StaffLedgerList(props: {
 
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ my: 1.5 }} spacing={2}>
             <Typography variant="body2" color="text.secondary">
-              {data.totals.count} kayıt
-              {data.truncated ? ' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.' : ''}
+              {t('{n} kayıt', { n: data.totals.count })}
+              {data.truncated ? ' · ' + t('Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
             </Typography>
             <ExportButtons path={staffListPath(filter)} name={props.exportName} disabled={data.items.length === 0} />
           </Stack>
 
           {data.items.length === 0 ? (
             <EmptyState
-              title={filter.deleted ? 'Silinen kayıt yok' : 'Kayıt yok'}
-              text={filter.deleted ? 'Silinen hak ediş ve ödemeler burada görünür ve geri alınabilir.' : canManage ? 'İlk hak edişi ya da ödemeyi ekleyin veya süzgeçleri değiştirin.' : 'Süzgeçleri değiştirin.'}
+              title={filter.deleted ? t('Silinen kayıt yok') : t('Kayıt yok')}
+              text={filter.deleted ? t('Silinen hak ediş ve ödemeler burada görünür ve geri alınabilir.') : canManage ? t('İlk hak edişi ya da ödemeyi ekleyin veya süzgeçleri değiştirin.') : t('Süzgeçleri değiştirin.')}
               action={
                 canManage && (
                   <Button variant="contained" onClick={() => setEditing('ACCRUAL')}>
-                    Hak ediş ekle
+                    {t('Hak ediş ekle')}
                   </Button>
                 )
               }
             />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Personel ödemeleri">
+              <Table size="small" aria-label={t('Personel ödemeleri')}>
                 <TableHead>
                   <TableRow>
                     <TableCell>
-                      <SortHead id="date" label="Tarih" filter={filter} onFilter={onFilter} />
+                      <SortHead id="date" label={t('Tarih')} filter={filter} onFilter={onFilter} />
                     </TableCell>
                     {showPerson && (
                       <TableCell>
-                        <SortHead id="person" label="Kişi" filter={filter} onFilter={onFilter} />
+                        <SortHead id="person" label={t('Kişi')} filter={filter} onFilter={onFilter} />
                       </TableCell>
                     )}
                     <TableCell>
-                      <SortHead id="category" label="Kalem" filter={filter} onFilter={onFilter} />
+                      <SortHead id="category" label={t('Kalem')} filter={filter} onFilter={onFilter} />
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Açıklama</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Açıklama')}</TableCell>
                     <TableCell align="right">
-                      <SortHead id="amount" label="Hak ediş" filter={filter} onFilter={onFilter} align="right" />
+                      <SortHead id="amount" label={t('Hak ediş')} filter={filter} onFilter={onFilter} align="right" />
                     </TableCell>
                     <TableCell align="right">
-                      <SortHead id="amount" label="Ödeme" filter={filter} onFilter={onFilter} align="right" />
+                      <SortHead id="amount" label={t('Ödeme')} filter={filter} onFilter={onFilter} align="right" />
                     </TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {data.items.map((e) => {
-                    const label = `${e.personName} ${fmtDate(e.entryDate)} ${CATEGORY_LABEL[e.category]} ${fmtMoney(e.amount)}`;
+                    const label = `${e.personName} ${fmtDate(e.entryDate)} ${t(CATEGORY_LABEL[e.category])} ${fmtMoney(e.amount)}`;
                     return (
                       <TableRow key={e.id} hover>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(e.entryDate)}</TableCell>
                         {showPerson && <TableCell>{e.personName}</TableCell>}
                         <TableCell>
                           <Stack direction="row" spacing={0.75} alignItems="center" useFlexGap flexWrap="wrap">
-                            <span>{CATEGORY_LABEL[e.category]}</span>
-                            <Chip size="small" variant="outlined" label={KIND_LABEL[e.kind]} color={e.kind === 'PAYMENT' ? 'success' : 'default'} />
+                            <span>{t(CATEGORY_LABEL[e.category])}</span>
+                            <Chip size="small" variant="outlined" label={t(KIND_LABEL[e.kind])} color={e.kind === 'PAYMENT' ? 'success' : 'default'} />
                           </Stack>
                           {(e.source !== 'MANUAL' || e.method) && (
                             <Typography variant="caption" color="text.secondary" component="div">
-                              {[e.source !== 'MANUAL' ? (SOURCE_LABEL[e.source] ?? e.source) : null, e.method ? METHOD_LABEL[e.method] : null, e.bankName].filter(Boolean).join(' · ')}
+                              {[e.source !== 'MANUAL' ? (SOURCE_LABEL[e.source] ?? e.source) : null, e.method ? t(METHOD_LABEL[e.method]) : null, e.bankName].filter(Boolean).join(' · ')}
                             </Typography>
                           )}
                         </TableCell>
@@ -542,12 +551,12 @@ export function StaffLedgerList(props: {
                           {e.description || '–'}
                           {(e.periodStart || e.documents.length > 0) && (
                             <Typography variant="caption" color="text.secondary" component="div">
-                              {[e.periodStart && e.periodEnd ? `Dönem: ${fmtDate(e.periodStart)} – ${fmtDate(e.periodEnd)}` : null, e.documents.length ? `${e.documents.length} belge` : null].filter(Boolean).join(' · ')}
+                              {[e.periodStart && e.periodEnd ? t('Dönem: {fmtDate} – {fmtDate2}', { fmtDate: fmtDate(e.periodStart), fmtDate2: fmtDate(e.periodEnd) }) : null, e.documents.length ? t('{n} belge', { n: e.documents.length }) : null].filter(Boolean).join(' · ')}
                             </Typography>
                           )}
                           {e.deletedAt && (
                             <Typography variant="caption" color="text.secondary" component="div">
-                              Silen: {e.deletedByName ?? '–'} · {fmtDateTime(e.deletedAt)}
+                              {t('Silen:')}{' '}{e.deletedByName ?? '–'} · {fmtDateTime(e.deletedAt)}
                             </Typography>
                           )}
                         </TableCell>
@@ -560,18 +569,18 @@ export function StaffLedgerList(props: {
                         <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                           {e.deletedAt ? (
                             e.canManage && (
-                              <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(e.id)} aria-label={`${label} kaydını geri al`}>
-                                Geri al
+                              <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(e.id)} aria-label={t('{label} kaydını geri al', { label })}>
+                                {t('Geri al')}
                               </Button>
                             )
                           ) : (
                             <>
-                              <Button size="small" onClick={() => setEditing(e)} aria-label={`${label} kaydını ${e.canManage ? 'düzenle' : 'aç'}`}>
-                                {e.canManage ? 'Düzenle' : 'Aç'}
+                              <Button size="small" onClick={() => setEditing(e)} aria-label={e.canManage ? t('{label} kaydını düzenle', { label }) : t('{label} kaydını aç', { label })}>
+                                {e.canManage ? t('Düzenle') : t('Aç')}
                               </Button>
                               {e.canManage && (
-                                <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={`${label} kaydını sil`}>
-                                  Sil
+                                <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={t('{label} kaydını sil', { label })}>
+                                  {t('Sil')}
                                 </Button>
                               )}
                             </>
@@ -599,13 +608,13 @@ export function StaffLedgerList(props: {
         ))}
       <ConfirmDialog
         open={!!deleting}
-        title="Kayıt silinsin mi?"
+        title={t('Kayıt silinsin mi?')}
         text={
           deleting
-            ? `${deleting.personName} için ${fmtDate(deleting.entryDate)} günlü ${fmtMoney(deleting.amount)} tutarındaki ${CATEGORY_LABEL[deleting.category].toLocaleLowerCase('tr')} ${KIND_LABEL[deleting.kind].toLocaleLowerCase('tr')} kaydı silinir. Silinenler sekmesinden geri alınabilir.`
+            ? t('{personName} için {fmtDate} günlü {fmtMoney} tutarındaki {toLocaleLowerCase} {toLocaleLowerCase2} kaydı silinir. Silinenler sekmesinden geri alınabilir.', { personName: deleting.personName, fmtDate: fmtDate(deleting.entryDate), fmtMoney: fmtMoney(deleting.amount), toLocaleLowerCase: t(CATEGORY_LABEL[deleting.category]).toLocaleLowerCase(currentLocale()), toLocaleLowerCase2: t(KIND_LABEL[deleting.kind]).toLocaleLowerCase(currentLocale()) })
             : ''
         }
-        confirmLabel="Sil"
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}

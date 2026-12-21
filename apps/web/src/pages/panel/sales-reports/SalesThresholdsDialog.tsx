@@ -11,9 +11,9 @@ import { Autocomplete, Button, Dialog, DialogActions, DialogContent, DialogTitle
 import { useEffect, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
-import { t as translate } from '../../../i18n';
 import { fmtDate } from '../../../lib/format';
 import { type SalesThresholds, type SalesThresholdsInput, useSalesThresholds, useSaveSalesThresholds } from '../../../lib/reportShortcuts';
+import { currentLocale, t as translate } from '../../../i18n';
 
 type Draft = { fees: { label: string; percent: string }[]; discountPercent: string; discountAmount: string; treatFactor: string; treatMin: string; staffHourMin: string; workHoursDiff: string };
 
@@ -47,21 +47,21 @@ export function toInput(d: Draft): { input: SalesThresholdsInput | null; errors:
   const paymentFees = d.fees.map((f, i) => {
     const p = parseNum(f.percent, 0, 20);
     const key = f.label.trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
-    if (!key) errors[`fee${i}`] = 'Yöntem adını yazın';
-    else if (keys.has(key)) errors[`fee${i}`] = 'Bu yöntem iki kez yazılmış';
-    else if (p === 'invalid' || p === null) errors[`fee${i}`] = '0 ile 20 arasında, en çok iki ondalık';
+    if (!key) errors[`fee${i}`] = translate('Yöntem adını yazın');
+    else if (keys.has(key)) errors[`fee${i}`] = translate('Bu yöntem iki kez yazılmış');
+    else if (p === 'invalid' || p === null) errors[`fee${i}`] = translate('0 ile 20 arasında, en çok iki ondalık');
     keys.add(key);
     return { label: f.label.trim(), percent: typeof p === 'number' ? p : 0 };
   });
   const money = (raw: string, name: string, min: number) => {
     const n = parseNum(raw, min, 20_000_000);
-    if (n === 'invalid') { errors[name] = `En az ${min.toLocaleString('tr-TR')} TL, en çok iki ondalık`; return null; }
+    if (n === 'invalid') { errors[name] = translate('En az {toLocaleString} TL, en çok iki ondalık', { toLocaleString: min.toLocaleString(currentLocale()) }); return null; }
     return n === null ? null : Math.round(n * 100);
   };
   const discountPercent = parseNum(d.discountPercent, 0.01, 100);
-  if (discountPercent === 'invalid') errors.discountPercent = '0 ile 100 arasında';
+  if (discountPercent === 'invalid') errors.discountPercent = translate('0 ile 100 arasında');
   const treatFactor = parseNum(d.treatFactor, 1, 10);
-  if (treatFactor === 'invalid') errors.treatFactor = '1 ile 10 kat arasında';
+  if (treatFactor === 'invalid') errors.treatFactor = translate('1 ile 10 kat arasında');
   const workHoursDiff = parseNum(d.workHoursDiff, 0.25, 100);
   if (workHoursDiff === 'invalid') errors.workHoursDiff = translate('0,25 ile 100 saat arasında');
   const input: SalesThresholdsInput = {
@@ -106,18 +106,18 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
   );
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="thresholds-title">
-      <DialogTitle id="thresholds-title">Satış raporu eşikleri</DialogTitle>
+      <DialogTitle id="thresholds-title">{translate('Satış raporu eşikleri')}</DialogTitle>
       <DialogContent>
         {thresholds.isLoading && <Loading rows={4} />}
         <ErrorAlert error={thresholds.error} onRetry={() => void thresholds.refetch()} />
         {draft && (
           <Stack spacing={2.5} sx={{ pt: 0.5 }}>
             <Stack spacing={1.5} component="section" aria-labelledby="fees-title">
-              <Typography id="fees-title" variant="subtitle2">Ödeme kesinti oranları</Typography>
+              <Typography id="fees-title" variant="subtitle2">{translate('Ödeme kesinti oranları')}</Typography>
               <Typography variant="body2" color="text.secondary">
-                POS sağlayıcısının (banka, sanal POS) yöntem başına kestiği yüzde. Kasa özeti ve ödeme kırılımında net tahsilat bu oranla hesaplanır. Oranı girilmeyen yöntemin kesintisi boş kalır.
+                {translate('POS sağlayıcısının (banka, sanal POS) yöntem başına kestiği yüzde. Kasa özeti ve ödeme kırılımında net tahsilat bu oranla hesaplanır. Oranı girilmeyen yöntemin kesintisi boş kalır.')}
               </Typography>
-              {draft.fees.length === 0 && <Typography variant="body2" color="text.secondary">Henüz oran girilmedi.</Typography>}
+              {draft.fees.length === 0 && <Typography variant="body2" color="text.secondary">{translate('Henüz oran girilmedi.')}</Typography>}
               {draft.fees.map((f, i) => (
                 <Stack key={i} direction="row" spacing={1} alignItems="flex-start">
                   <Autocomplete
@@ -127,19 +127,19 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
                     onInputChange={(_, v) => set({ fees: draft.fees.map((x, j) => (j === i ? { ...x, label: v } : x)) })}
                     disabled={!manage || save.isPending}
                     sx={{ flex: 2, minWidth: 0 }}
-                    renderInput={(p) => <TextField {...p} size="small" label="Ödeme yöntemi" error={!!errors[`fee${i}`]} helperText={errors[`fee${i}`]} />}
+                    renderInput={(p) => <TextField {...p} size="small" label={translate('Ödeme yöntemi')} error={!!errors[`fee${i}`]} helperText={errors[`fee${i}`]} />}
                   />
                   <TextField
                     size="small"
-                    label="Kesinti"
+                    label={translate('Kesinti')}
                     value={f.percent}
                     onChange={(e) => set({ fees: draft.fees.map((x, j) => (j === i ? { ...x, percent: e.target.value } : x)) })}
                     disabled={!manage || save.isPending}
                     sx={{ flex: 1, minWidth: 90 }}
-                    slotProps={{ input: { startAdornment: <InputAdornment position="start">%</InputAdornment> }, htmlInput: { inputMode: 'decimal', 'aria-label': `${f.label || 'Yöntem'} kesinti oranı` } }}
+                    slotProps={{ input: { startAdornment: <InputAdornment position="start">%</InputAdornment> }, htmlInput: { inputMode: 'decimal', 'aria-label': translate('{yontem} kesinti oranı', { yontem: f.label || translate('Yöntem') }) } }}
                   />
                   {manage && (
-                    <IconButton aria-label={`${f.label || 'Yöntem'} oranını kaldır`} onClick={() => set({ fees: draft.fees.filter((_, j) => j !== i) })} disabled={save.isPending}>
+                    <IconButton aria-label={translate('{yontem} oranını kaldır', { yontem: f.label || translate('Yöntem') })} onClick={() => set({ fees: draft.fees.filter((_, j) => j !== i) })} disabled={save.isPending}>
                       <DeleteIcon />
                     </IconButton>
                   )}
@@ -148,24 +148,24 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
               {manage && (
                 <Button size="small" startIcon={<AddIcon />} sx={{ alignSelf: 'flex-start' }} disabled={save.isPending}
                   onClick={() => set({ fees: [...draft.fees, { label: free[0] ?? '', percent: '' }] })}>
-                  Yöntem ekle
+                  {translate('Yöntem ekle')}
                 </Button>
               )}
             </Stack>
             <Stack spacing={1.5} component="section" aria-labelledby="discount-title">
-              <Typography id="discount-title" variant="subtitle2">İndirim eşiği (personel başına, dönemde)</Typography>
+              <Typography id="discount-title" variant="subtitle2">{translate('İndirim eşiği (personel başına, dönemde)')}</Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                {field('discountPercent', 'İndirim oranı', '%', 'İndirim / indirim öncesi tutar')}
-                {field('discountAmount', 'İndirim tutarı', 'TL', 'Dönemdeki toplam indirim')}
+                {field('discountPercent', translate('İndirim oranı'), '%', translate('İndirim / indirim öncesi tutar'))}
+                {field('discountAmount', translate('İndirim tutarı'), 'TL', translate('Dönemdeki toplam indirim'))}
               </Stack>
             </Stack>
             <Stack spacing={1.5} component="section" aria-labelledby="treat-title">
-              <Typography id="treat-title" variant="subtitle2">Olağandışı ikram ve personel-saat</Typography>
+              <Typography id="treat-title" variant="subtitle2">{translate('Olağandışı ikram ve personel-saat')}</Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                {field('treatFactor', 'İkram: ortalamanın katı', 'kat', 'Boşsa 2 kat')}
-                {field('treatMin', 'İkram: en az tutar', 'TL', 'Boşsa 50 TL')}
+                {field('treatFactor', translate('İkram: ortalamanın katı'), 'kat', translate('Boşsa 2 kat'))}
+                {field('treatMin', translate('İkram: en az tutar'), 'TL', translate('Boşsa 50 TL'))}
               </Stack>
-              {field('staffHourMin', 'Saat başı ciro alt eşiği', 'TL', 'Altında kalan personel "Personel saat başı ciro" raporunda ve abonelik uyarısında işaretlenir')}
+              {field('staffHourMin', translate('Saat başı ciro alt eşiği'), 'TL', translate('Altında kalan personel "Personel saat başı ciro" raporunda ve abonelik uyarısında işaretlenir'))}
             </Stack>
             <Stack spacing={1.5} component="section" aria-labelledby="work-hours-title">
               <Typography id="work-hours-title" variant="subtitle2">{translate('Çalışma saati farkı')}</Typography>
@@ -178,19 +178,19 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
             </Stack>
             {thresholds.data?.updatedAt && (
               <Typography variant="caption" color="text.secondary">
-                Son değişiklik: {fmtDate(thresholds.data.updatedAt.slice(0, 10))}{thresholds.data.updatedByName ? ` · ${thresholds.data.updatedByName}` : ''}
+                {translate('Son değişiklik:')}{' '}{fmtDate(thresholds.data.updatedAt.slice(0, 10))}{thresholds.data.updatedByName ? ` · ${thresholds.data.updatedByName}` : ''}
               </Typography>
             )}
-            {!manage && <Typography variant="body2" color="text.secondary">Değiştirmek için satış yönetimi yetkisi gerekir.</Typography>}
+            {!manage && <Typography variant="body2" color="text.secondary">{translate('Değiştirmek için satış yönetimi yetkisi gerekir.')}</Typography>}
           </Stack>
         )}
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{manage ? 'Vazgeç' : 'Kapat'}</Button>
+        <Button onClick={onClose}>{manage ? translate('Vazgeç') : translate('Kapat')}</Button>
         {manage && (
           <Button variant="contained" disabled={!input || save.isPending} onClick={() => void submit()}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         )}
       </DialogActions>

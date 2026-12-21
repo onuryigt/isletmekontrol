@@ -1,17 +1,18 @@
 /** Roller sayfası için saf hesaplar (derinlik turu). */
 import type { Member, PermissionDef, Role, Scope } from '../../api/types';
 import { SCOPE_ORDER } from '../../lib/permissions';
+import { tx } from '../../i18n';
 
 /** Dikkat isteyen izinler: kimin neyi değiştirebileceği bir bakışta görünsün. */
 export const SENSITIVE: Record<string, string> = {
-  ACCOUNT_MANAGE: 'hesap ayarlarını yönetir',
-  ROLE_MANAGE: 'rolleri değiştirir',
-  MEMBER_MANAGE: 'kişi ekler ve çıkarır',
-  PAYROLL_VIEW: 'ücretleri görür',
-  PAYROLL_MANAGE: 'ücretleri değiştirir',
-  PERSONNEL_SENSITIVE: 'kimlik numarası ve IBAN görür',
-  SALES_MANAGE: 'satış kaynaklarını yönetir',
-  POS_HUB_MANAGE: 'kasa bağlantısını yönetir',
+  ACCOUNT_MANAGE: tx('hesap ayarlarını yönetir'),
+  ROLE_MANAGE: tx('rolleri değiştirir'),
+  MEMBER_MANAGE: tx('kişi ekler ve çıkarır'),
+  PAYROLL_VIEW: tx('ücretleri görür'),
+  PAYROLL_MANAGE: tx('ücretleri değiştirir'),
+  PERSONNEL_SENSITIVE: tx('kimlik numarası ve IBAN görür'),
+  SALES_MANAGE: tx('satış kaynaklarını yönetir'),
+  POS_HUB_MANAGE: tx('kasa bağlantısını yönetir'),
 };
 
 export function sensitiveOf(role: Pick<Role, 'isOwner' | 'permissions'>): string[] {
@@ -22,7 +23,7 @@ export function sensitiveOf(role: Pick<Role, 'isOwner' | 'permissions'>): string
     .map(([, v]) => v);
 }
 
-export const SCOPE_SHORT: Record<Scope, string> = { ACCOUNT: 'Hesap', BUSINESS: 'İşletme', BRANCH: 'Şube', OWN: 'Kendisi' };
+export const SCOPE_SHORT: Record<Scope, string> = { ACCOUNT: tx('Hesap'), BUSINESS: tx('İşletme'), BRANCH: tx('Şube'), OWN: tx('Kendisi') };
 
 export interface MatrixRow {
   key: string;
@@ -122,8 +123,8 @@ export function membersOfRole(members: Member[], roleId: string): { id: string; 
 }
 
 /** Satış ekranı izinlerinin alt başlıkları (rol penceresinde gruplu gösterim). */
-export const POS_PERMISSION_GROUP = 'Satış ekranı';
-export const POS_SUBGROUPS = ['Genel ve onay', 'Adisyon', 'Masa', 'İndirim ve ikram', 'İptal ve iade', 'Kasa ve ödeme'] as const;
+export const POS_PERMISSION_GROUP = tx('Satış ekranı');
+export const POS_SUBGROUPS = [tx('Genel ve onay'), tx('Adisyon'), tx('Masa'), tx('İndirim ve ikram'), tx('İptal ve iade'), tx('Kasa ve ödeme')] as const;
 export type PosSubgroup = (typeof POS_SUBGROUPS)[number] | 'Diğer';
 
 const POS_SUBGROUP_OF: Record<string, PosSubgroup> = {
@@ -141,24 +142,24 @@ const POS_SUBGROUP_OF: Record<string, PosSubgroup> = {
   POS_MOVE_TABLE: 'Masa',
   POS_MERGE_TABLE: 'Masa',
   POS_MOVE_LINES: 'Masa',
-  POS_DISCOUNT: 'İndirim ve ikram',
-  POS_TREAT: 'İndirim ve ikram',
-  POS_PRICE_OVERRIDE: 'İndirim ve ikram',
-  POS_PRICE_INCREASE: 'İndirim ve ikram',
-  POS_LOYALTY: 'İndirim ve ikram',
-  POS_VOID: 'İptal ve iade',
-  POS_TICKET_CANCEL: 'İptal ve iade',
-  POS_WASTE: 'İptal ve iade',
-  POS_REFUND: 'İptal ve iade',
-  POS_UNPAID: 'İptal ve iade',
-  POS_PAYMENT_VOID: 'İptal ve iade',
-  POS_TAKE_PAYMENT: 'Kasa ve ödeme',
-  POS_PAYMENT_EDIT: 'Kasa ve ödeme',
-  POS_ACCOUNT_MANAGE: 'Kasa ve ödeme',
-  POS_CASH_DRAWER: 'Kasa ve ödeme',
+  POS_DISCOUNT: tx('İndirim ve ikram'),
+  POS_TREAT: tx('İndirim ve ikram'),
+  POS_PRICE_OVERRIDE: tx('İndirim ve ikram'),
+  POS_PRICE_INCREASE: tx('İndirim ve ikram'),
+  POS_LOYALTY: tx('İndirim ve ikram'),
+  POS_VOID: tx('İptal ve iade'),
+  POS_TICKET_CANCEL: tx('İptal ve iade'),
+  POS_WASTE: tx('İptal ve iade'),
+  POS_REFUND: tx('İptal ve iade'),
+  POS_UNPAID: tx('İptal ve iade'),
+  POS_PAYMENT_VOID: tx('İptal ve iade'),
+  POS_TAKE_PAYMENT: tx('Kasa ve ödeme'),
+  POS_PAYMENT_EDIT: tx('Kasa ve ödeme'),
+  POS_ACCOUNT_MANAGE: tx('Kasa ve ödeme'),
+  POS_CASH_DRAWER: tx('Kasa ve ödeme'),
 };
 
-export const posSubgroupOf = (key: string): PosSubgroup => POS_SUBGROUP_OF[key] ?? 'Diğer';
+export const posSubgroupOf = (key: string): PosSubgroup => POS_SUBGROUP_OF[key] ?? tx('Diğer');
 
 /**
  * Grubun izinlerini alt başlıklara ayırır. Yalnız satış ekranı grubu alt
@@ -166,6 +167,6 @@ export const posSubgroupOf = (key: string): PosSubgroup => POS_SUBGROUP_OF[key] 
  */
 export function subgroupsOf(group: string, defs: PermissionDef[]): { title: PosSubgroup | null; defs: PermissionDef[] }[] {
   if (group !== POS_PERMISSION_GROUP) return [{ title: null, defs }];
-  const order: PosSubgroup[] = [...POS_SUBGROUPS, 'Diğer'];
+  const order: PosSubgroup[] = [...POS_SUBGROUPS, tx('Diğer')];
   return order.map((title) => ({ title, defs: defs.filter((d) => posSubgroupOf(d.key) === title) })).filter((g) => g.defs.length > 0);
 }
