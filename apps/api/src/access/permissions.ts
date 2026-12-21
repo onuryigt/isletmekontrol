@@ -135,7 +135,7 @@ export const PERMISSIONS = [
   { key: 'POS_MERGE_TABLE', label: 'Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MOVE_LINES', label: 'Satış ekranında ürünleri adisyonlar ve masalar arasında taşı', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_TREAT', label: 'Satış ekranında ikram yap', group: 'Satış ekranı', scopes: ABR },
-  { key: 'POS_VOID', label: 'Satış ekranında kayda geçmiş ürünü iptal et ve adisyonu iptal et', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_VOID', label: 'Satış ekranında kayda geçmiş ürünü (kalemi) iptal et', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_WASTE', label: 'Satış ekranında ürünü zayi (atık) olarak çıkar', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_DISCOUNT', label: 'Satış ekranında kalem ve adisyon indirimi yap, servis ücretini kaldır', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_PRICE_OVERRIDE', label: 'Satış ekranında kalemin fiyatını düşür, açık fiyatlı ürün sat', group: 'Satış ekranı', scopes: ABR },
@@ -154,6 +154,9 @@ export const PERMISSIONS = [
   // POS-6: para çekmecesi (ödeme yöntemi bayrağıyla açılış yetki istemez; elle/satışsız açılış ister ve raporlanır).
   { key: 'POS_REPORTS_VIEW', label: 'Satış ekranı ve kasa raporlarını gör', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_CASH_DRAWER', label: 'Satış ekranında para çekmecesini elle (satışsız) aç', group: 'Satış ekranı', scopes: ABR },
+  // Kardo eşlemesi (personel2): adisyon iptali kalem iptalinden ayrıldı; hesap fişini yeniden basmak ayrı yetki.
+  { key: 'POS_TICKET_CANCEL', label: 'Satış ekranında adisyonun tamamını iptal et', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_REPRINT', label: 'Satış ekranında hesap fişini yeniden yazdır', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];

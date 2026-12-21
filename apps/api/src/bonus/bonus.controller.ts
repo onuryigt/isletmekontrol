@@ -17,6 +17,13 @@ export class BonusController {
     return this.bonus.mine(access);
   }
 
+  /** Yönetici: bir kişinin etkin planları ve ilerlemesi (personel kartı); yalnız yöneticinin kapsamındaki planlar. */
+  @Get('people/:membershipId')
+  @RequirePermission('BONUS_MANAGE')
+  person(@CurrentAccess() access: Access, @Param('membershipId', ParseUUIDPipe) membershipId: string) {
+    return this.bonus.person(access, membershipId);
+  }
+
   @Get('plans')
   @RequirePermission('BONUS_MANAGE')
   plans(@CurrentAccess() access: Access, @Query() q: BonusPlanQueryDto) {

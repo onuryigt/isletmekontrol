@@ -376,7 +376,8 @@ export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string
 
 /** İşlemin gerektirdiği yetkinin adı (onay kuralı satırında). */
 export const OPS_PERMISSION_TEXT: Record<string, string> = {
-  POS_VOID: 'iptal yetkisi',
+  POS_VOID: 'kalem iptali yetkisi',
+  POS_TICKET_CANCEL: 'adisyon iptali yetkisi',
   POS_TREAT: 'ikram yetkisi',
   POS_PRICE_OVERRIDE: 'fiyat düşürme yetkisi',
   POS_PRICE_INCREASE: 'fiyat artırma yetkisi',

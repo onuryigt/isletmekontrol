@@ -1,5 +1,6 @@
 import { isScopeAllowed, PERMISSIONS } from './permissions';
 import { ROLE_TEMPLATES } from './role-templates';
+import { moduleOfPermission } from '../modules/modules';
 
 describe('hazır roller', () => {
   it('her izin kayıtlı ve kapsamı izin verilenlerden', () => {
@@ -26,5 +27,26 @@ describe('hazır roller', () => {
   it('personel hesap düzeyinde hiçbir şey göremez', () => {
     const staff = ROLE_TEMPLATES.find((t) => t.key === 'STAFF')!;
     expect(staff.permissions.some(([, s]) => s === 'ACCOUNT' || s === 'BUSINESS')).toBe(false);
+  });
+});
+
+describe('satış ekranı izin ayrıntısı (Kardo eşlemesi)', () => {
+  it('adisyon iptali ve fiş yeniden yazdırma katalogda, POS modülüne bağlı', () => {
+    for (const key of ['POS_TICKET_CANCEL', 'POS_REPRINT']) {
+      expect(PERMISSIONS.some((p) => p.key === key)).toBe(true);
+      expect(moduleOfPermission(key)).toBe('POS');
+    }
+  });
+
+  it('kalem iptali olan hazır rolde adisyon iptali de var; satış yapan her hazır rolde fiş yeniden yazdırma var', () => {
+    for (const t of ROLE_TEMPLATES.filter((x) => !x.isOwner)) {
+      const keys = new Set(t.permissions.map(([p]) => p));
+      if (keys.has('POS_VOID')) expect([t.key, keys.has('POS_TICKET_CANCEL')]).toEqual([t.key, true]);
+      if (keys.has('POS_SELL')) expect([t.key, keys.has('POS_REPRINT')]).toEqual([t.key, true]);
+    }
+    // Vardiya sorumlusu ve personel adisyonu kendi başına iptal edemez (onayla yapar).
+    for (const key of ['SHIFT_LEAD', 'STAFF']) {
+      expect(ROLE_TEMPLATES.find((t) => t.key === key)!.permissions.some(([p]) => p === 'POS_TICKET_CANCEL')).toBe(false);
+    }
   });
 });

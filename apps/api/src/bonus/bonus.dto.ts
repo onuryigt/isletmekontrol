@@ -66,7 +66,7 @@ export class BonusPlanBaseDto {
   /** Ödeme tipi hedefinde sayılan ödeme tipleri. */
   @IsOptional() @IsArray() @ArrayMaxSize(PAYMENT_METHODS.length) @IsIn(PAYMENT_METHODS, { each: true }) paymentMethods?: string[];
   /** Hedef planında ölçülen değer. */
-  @IsOptional() @IsIn(['REVENUE', 'QUANTITY', 'RECEIPTS']) metric?: 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
+  @IsOptional() @IsIn(['REVENUE', 'QUANTITY', 'RECEIPTS', 'LOYALTY_MEMBERS']) metric?: 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
   /** Satışın kişilere yazılma biçimi. */
   @IsOptional() @IsIn(['SHIFT', 'BRANCH']) attribution?: 'SHIFT' | 'BRANCH';
   /** Adet metriğinde eşleşen ürün adları ya da kodları. */

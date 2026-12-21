@@ -13,7 +13,6 @@ import {
   ButtonBase,
   Card,
   IconButton,
-  Link,
   MenuItem,
   Stack,
   Table,
@@ -32,15 +31,14 @@ import { useQueries } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import type { BonusMemberResult, BonusPlan, BonusResults, Leave, Shift, Task } from '../../../api/types';
+import type { Leave, Shift, Task } from '../../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge, type Status } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { fmtMetric, fmtNum, fmtTl } from '../../../lib/bonus';
 import { addDays, dayKey, fmtDate, fmtDateTime, fmtDay, fmtDuration, LEAVE_STATUS, LEAVE_TYPE_LABEL, minutesBetween, startOfWeek, timeOf } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, usePersonOverview } from '../../../lib/personnel';
-import { useAttendance, useBonusPlans, useBranches, useShifts } from '../../../lib/queries';
+import { useAttendance, useBranches, useShifts } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { leaveLength, paidLabel } from '../../../lib/leaveTerms';
 import { AssignLeaveDialog } from '../leave/AssignLeaveDialog';
@@ -49,6 +47,7 @@ import { PersonMonthPanel } from '../PersonProfilePage';
 import { PersonPlanningLimitsCard } from '../PlanningLimits';
 import { type Editing, ShiftDialog } from '../ShiftPlanPage';
 import { LeaveBalanceSection } from './LeaveTermsTab';
+import { BonusSummary } from './ActiveTargets';
 import { type PersonTabProps, type RangeKey, rangeOf, RangeSelect, TabToolbar } from './parts';
 
 const WEEKDAY = new Intl.DateTimeFormat('tr-TR', { weekday: 'short' });
@@ -808,121 +807,7 @@ export function TasksTab({ id }: PersonTabProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Prim ve hedef
+// Prim ve hedef: "Etkin hedefler" kartı ayrı dosyada (ActiveTargets.tsx).
 // ---------------------------------------------------------------------------
 
-const MAX_BONUS_PLANS = 8;
-
-/** Kişinin içinde olduğu prim planları ve içinde bulunulan dönemdeki sonucu. */
-function usePersonBonus(id: string) {
-  const { api, accountId } = useSession();
-  const plans = useBonusPlans();
-  const list = (plans.data ?? []).slice(0, MAX_BONUS_PLANS);
-  const results = useQueries({
-    queries: list.map((p) => ({
-      queryKey: ['bonus-results', accountId, p.id, ''],
-      queryFn: () => api.get<BonusResults>(`/bonus/plans/${p.id}/results`),
-      enabled: !!accountId,
-    })),
-  });
-  const rows: { plan: BonusPlan; period: BonusResults['period']; salesUnavailableText: string | null; member: BonusMemberResult }[] = [];
-  results.forEach((r) => {
-    const member = r.data?.members.find((m) => m.membershipId === id);
-    if (r.data && member) rows.push({ plan: r.data.plan, period: r.data.period, salesUnavailableText: r.data.salesUnavailableText, member });
-  });
-  return {
-    rows,
-    loading: plans.isPending || results.some((r) => r.isPending),
-    error: plans.error ?? results.find((r) => r.error)?.error ?? null,
-    truncated: (plans.data?.length ?? 0) > MAX_BONUS_PLANS,
-  };
-}
-
-function bonusLine(plan: BonusPlan, m: BonusMemberResult): string {
-  if (plan.kind === 'TARGET') {
-    const parts = [`Gerçekleşen ${fmtMetric(plan.metric, m.value)}`, `prim ${fmtTl(m.amount ?? 0)}`];
-    if (m.next) parts.push(`sonraki kademeye ${fmtMetric(plan.metric, m.next.remaining)}`);
-    return parts.join(' · ');
-  }
-  const parts = [`${fmtNum(m.value)} puan`];
-  if (m.rewardsEarned?.length) parts.push(`kazanılan ödül: ${m.rewardsEarned.map((r) => r.label).join(', ')}`);
-  if (m.nextReward) parts.push(`${m.nextReward.label} için ${fmtNum(m.nextReward.remaining)} puan kaldı`);
-  return parts.join(' · ');
-}
-
-export function BonusSummary({ id, compact, onMore }: { id: string; compact?: boolean; onMore?: () => void }) {
-  const bonus = usePersonBonus(id);
-  const { data: access } = useAccess();
-  if (compact && (bonus.loading || bonus.rows.length === 0)) return null;
-  return (
-    <SectionCard
-      title="Prim ve hedef"
-      subtitle={compact ? 'İçinde bulunulan dönem' : 'Kişinin içinde olduğu planlar ve içinde bulunulan dönemdeki durumu.'}
-      action={
-        compact ? (
-          onMore && (
-            <Button size="small" onClick={onMore}>
-              Ayrıntı
-            </Button>
-          )
-        ) : (
-          can(access, 'BONUS_MANAGE') && (
-            <Button size="small" component={RouterLink} to="/panel/prim">
-              Prim ve hedef sayfası
-            </Button>
-          )
-        )
-      }
-    >
-      <ErrorAlert error={bonus.error} />
-      {bonus.loading ? (
-        <Loading rows={2} />
-      ) : bonus.rows.length === 0 ? (
-        <EmptyState title="Bu kişi bir prim planında değil" text="Planlar Prim ve hedef sayfasından kurulur; rol ya da kişi seçilerek atanır." />
-      ) : (
-        <Stack spacing={compact ? 1.25 : 2} divider={compact ? undefined : <Box sx={{ borderTop: '1px solid', borderColor: 'divider' }} />}>
-          {bonus.rows.map(({ plan, period, member, salesUnavailableText }) => (
-            <Box key={plan.id}>
-              <Stack direction="row" spacing={1} alignItems="baseline" sx={{ flexWrap: 'wrap' }}>
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {plan.name}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {plan.kindLabel} · {period.label}
-                </Typography>
-              </Stack>
-              <Typography variant="body2">{bonusLine(plan, member)}</Typography>
-              {!compact && plan.kind === 'POINTS' && (
-                <Typography variant="body2" color="text.secondary">
-                  Satış {fmtNum(member.salesPoints)} · görev {fmtNum(member.taskPoints ?? 0)} · elle {fmtNum(member.manualPoints ?? 0)} puan
-                </Typography>
-              )}
-              {!compact && member.payouts.length > 0 && (
-                <Typography variant="body2" color="text.secondary">
-                  Ödenen: {member.payouts.map((p) => `${fmtTl(p.amount)} (${fmtDay(p.paidAt)})`).join(', ')}
-                </Typography>
-              )}
-              {!compact && salesUnavailableText && (
-                <Typography variant="body2" color="text.secondary">
-                  {salesUnavailableText}
-                </Typography>
-              )}
-            </Box>
-          ))}
-          {bonus.truncated && (
-            <Typography variant="body2" color="text.secondary">
-              Yalnızca ilk {MAX_BONUS_PLANS} plan gösteriliyor.{' '}
-              <Link component={RouterLink} to="/panel/prim">
-                Tümü
-              </Link>
-            </Typography>
-          )}
-        </Stack>
-      )}
-    </SectionCard>
-  );
-}
-
-export function BonusTab({ id }: PersonTabProps) {
-  return <BonusSummary id={id} />;
-}
+export { BonusSummary, BonusTab } from './ActiveTargets';

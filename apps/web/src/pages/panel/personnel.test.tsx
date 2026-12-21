@@ -34,7 +34,7 @@ describe('personel dosyası: yardımcılar', () => {
 
     // Durum çipleri: mesaisi kapalı olanlar ve belge uyarısı olanlar personel dosyasından süzülür.
     const team = [member('a', 'Ali Demir'), member('b', 'Bora Can', { shiftEnabled: false }), member('c', 'Işıl Çağlar', { status: 'DISABLED', shiftEnabled: false })];
-    const f = { query: '', branchId: '', roleId: '', state: 'all' as const };
+    const f = { query: '', branchId: '', roleIds: [] as string[], state: 'all' as const };
     const extra = new Map([['a', { ...card().person, id: 'a', documents: { total: 1, expired: 0, expiring: 1, missing: 0 } }]]);
     expect(filterMembers(team, { ...f, state: 'shiftOff' }, new Map()).map((x) => x.id)).toEqual(['b']);
     expect(filterMembers(team, { ...f, state: 'docs' }, new Map(), [], extra).map((x) => x.id)).toEqual(['a']);
@@ -140,6 +140,8 @@ describe('kişiler listesi', () => {
 
     await userEvent.click(screen.getByLabelText('Rol'));
     await userEvent.click(await screen.findByRole('option', { name: 'Şube Müdürü' }));
+    // Çoklu seçim: liste açık kalır, Esc ile kapanır.
+    await userEvent.keyboard('{Escape}');
     const filtered = screen.getByRole('list', { name: 'Ekip' });
     expect(within(filtered).getByText('Bora Can')).toBeInTheDocument();
     expect(within(filtered).queryByText('Ali Demir')).not.toBeInTheDocument();

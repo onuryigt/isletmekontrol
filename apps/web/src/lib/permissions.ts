@@ -86,7 +86,9 @@ export type PermissionKey =
   | 'POS_PRICE_INCREASE'
   | 'POS_APPROVE'
   | 'POS_REPORTS_VIEW'
-  | 'POS_CASH_DRAWER';
+  | 'POS_CASH_DRAWER'
+  | 'POS_TICKET_CANCEL'
+  | 'POS_REPRINT';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: 'Bütün hesap',

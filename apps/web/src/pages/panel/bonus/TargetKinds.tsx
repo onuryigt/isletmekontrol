@@ -7,7 +7,7 @@ import { Box, Button, Card, CardContent, Chip, MenuItem, Stack, Tab, Tabs, TextF
 
 import type { BonusPlan } from '../../../api/types';
 import { ErrorAlert } from '../../../components/common';
-import { BONUS_PAYMENT_LABEL, METRIC_LABEL, type PlanForm, SCOPE_LABEL, SCOPE_METRICS, targetText } from '../../../lib/bonus';
+import { BONUS_PAYMENT_LABEL, METRIC_LABEL, type PlanForm, SCOPE_METRICS, TARGET_KIND_LABEL, type TargetKind, targetKindOf, targetText } from '../../../lib/bonus';
 import { fmtDate } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 
@@ -90,25 +90,28 @@ export function RangeFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanFo
 
 /** Plan formunda hedef türü, ölçü ve türe göre eşleşme alanı. */
 export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanForm>): void }) {
-  const scope = f.targetScope ?? 'ALL';
-  const metrics = SCOPE_METRICS[scope];
+  const kind = targetKindOf(f);
+  const scope = kind === 'MEMBERS' ? 'ALL' : kind;
+  const metrics = kind === 'MEMBERS' ? (['LOYALTY_MEMBERS'] as const) : SCOPE_METRICS[scope];
   return (
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <TextField
           select
           label="Hedef türü"
-          value={scope}
+          value={kind}
           onChange={(e) => {
-            const next = e.target.value as NonNullable<PlanForm['targetScope']>;
+            const next = e.target.value as TargetKind;
+            // Üyelik hedefi: genel kapsam, yeni üye ölçütü, kaydedene yazılır.
+            if (next === 'MEMBERS') return set({ targetScope: 'ALL', metric: 'LOYALTY_MEMBERS', attribution: 'SHIFT' });
             const allowed = next === 'ALL' ? (['REVENUE', 'RECEIPTS'] as const) : SCOPE_METRICS[next];
             set({ targetScope: next, metric: (allowed as readonly string[]).includes(f.metric) ? f.metric : allowed[0] });
           }}
           fullWidth
         >
-          {(Object.keys(SCOPE_LABEL) as (keyof typeof SCOPE_LABEL)[]).map((k) => (
+          {(Object.keys(TARGET_KIND_LABEL) as TargetKind[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {SCOPE_LABEL[k]}
+              {TARGET_KIND_LABEL[k]}
             </MenuItem>
           ))}
         </TextField>
@@ -159,7 +162,13 @@ export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanF
           ))}
         </TextField>
       )}
-      {scope !== 'ALL' && (
+      {kind === 'MEMBERS' && (
+        <Typography variant="body2" color="text.secondary">
+          Dönem içinde kişinin satış ekranında ya da panelde kaydettiği yeni sadakat üyeleri sayılır. Katılım bağlantısıyla kendi kaydolan üye kimseye yazılmaz; silinen
+          (anonimleştirilen) üye sayımdan düşer. Üyenin şubesi tutulmadığından şube toplamı (takım hedefi) seçilemez.
+        </Typography>
+      )}
+      {kind !== 'MEMBERS' && scope !== 'ALL' && (
         <Box>
           <Typography variant="body2" color="text.secondary">
             {scope === 'PAYMENT'

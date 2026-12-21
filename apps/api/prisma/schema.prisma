@@ -2864,6 +2864,8 @@ enum BonusMetric {
   QUANTITY
   /// Fiş (adisyon) sayısı.
   RECEIPTS
+  /// Dönemde kişinin kaydettiği yeni sadakat üyesi (LoyaltyMember.createdById).
+  LOYALTY_MEMBERS
 }
 
 enum BonusAttribution {

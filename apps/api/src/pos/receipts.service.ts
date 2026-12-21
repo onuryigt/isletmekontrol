@@ -142,7 +142,7 @@ export class PosReceiptsService {
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
           .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
         can: {
-          reprint: true,
+          reprint: ctx.access.coversBranch('POS_REPRINT', branch),
           reopen: t.status === 'PAID' && !t.refundedTotal && ctx.access.coversBranch('POS_REOPEN', branch),
           refund: t.status === 'PAID' && view.refundableTotal > 0 && ctx.access.coversBranch('POS_REFUND', branch),
         },

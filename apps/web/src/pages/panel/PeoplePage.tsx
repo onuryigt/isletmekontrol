@@ -18,6 +18,7 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   Chip,
   IconButton,
   Link,
@@ -70,8 +71,21 @@ export type PeopleStateFilter = 'all' | 'working' | 'leave' | 'disabled' | 'shif
 export interface PeopleFilter {
   query: string;
   branchId: string;
-  roleId: string;
+  /** Çoklu rol süzgeci: boşsa bütün roller; doluysa kişinin rolü bunlardan biri olmalı. */
+  roleIds: string[];
   state: PeopleStateFilter;
+}
+
+/** Adres çubuğundaki rol süzgeci (`?rol=id1,id2`). */
+export const ROLE_PARAM = 'rol';
+export function rolesFromParams(params: URLSearchParams): string[] {
+  return [...new Set((params.get(ROLE_PARAM) ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
+}
+export function withRoles(params: URLSearchParams, roleIds: string[]): URLSearchParams {
+  const next = new URLSearchParams(params);
+  if (roleIds.length) next.set(ROLE_PARAM, roleIds.join(','));
+  else next.delete(ROLE_PARAM);
+  return next;
 }
 
 export function memberState(m: Pick<Member, 'status' | 'leftOn'>): PersonState {
@@ -126,7 +140,7 @@ export function filterMembers(
       const ids = memberBranchIds(m, branches);
       if (ids && !ids.includes(f.branchId)) return false;
     }
-    if (f.roleId && m.role.id !== f.roleId) return false;
+    if (f.roleIds.length && !f.roleIds.includes(m.role.id)) return false;
     const now = overview.get(m.id)?.now.state;
     if (f.state === 'working' && now !== 'WORKING' && now !== 'ON_BREAK') return false;
     if (f.state === 'leave' && now !== 'ON_LEAVE') return false;
@@ -180,7 +194,7 @@ function csvCell(v: string) {
   return /[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
-const EMPTY_FILTER: PeopleFilter = { query: '', branchId: '', roleId: '', state: 'all' };
+const EMPTY_FILTER: Omit<PeopleFilter, 'roleIds'> = { query: '', branchId: '', state: 'all' };
 
 export function PeoplePage() {
   const { data: access } = useAccess();
@@ -196,7 +210,8 @@ export function PeoplePage() {
   const overview = useMembersOverview(undefined, can(access, 'ATTENDANCE_VIEW'));
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<PeopleFilter>(EMPTY_FILTER);
+  const [localFilter, setFilter] = useState<Omit<PeopleFilter, 'roleIds'>>(EMPTY_FILTER);
+  const urlRoleIds = useMemo(() => rolesFromParams(params), [params]);
   const [sortBy, setSortBy] = useState<PeopleSort>('default');
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
@@ -220,6 +235,22 @@ export function PeoplePage() {
   const departed = useMemo(() => all.filter((m) => memberState(m) === 'DEPARTED'), [all]);
   const pendingInvites = invitations.data?.length ?? 0;
   const pendingChanges = changes.data?.changes ?? [];
+  // Rol süzgeci: yetki varsa rol listesinden, yoksa listede görünen rollerden.
+  const roleOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const r of roles.data ?? []) seen.set(r.id, r.name);
+    for (const m of all) if (!seen.has(m.role.id)) seen.set(m.role.id, m.role.name);
+    return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  }, [roles.data, all]);
+  const roleName = useMemo(() => new Map(roleOptions.map((r) => [r.id, r.name])), [roleOptions]);
+  // Adresteki tanınmayan rol (silinmiş ya da başka hesabın) süzgece girmez.
+  const roleIds = roleOptions.length ? urlRoleIds.filter((id) => roleName.has(id)) : urlRoleIds;
+  const setRoleIds = (ids: string[]) => setParams(withRoles(params, ids), { replace: true });
+  const clearFilters = () => {
+    setFilter(EMPTY_FILTER);
+    setRoleIds([]);
+  };
+  const filter: PeopleFilter = { ...localFilter, roleIds };
 
   const tabs: { key: TabKey; label: string }[] = [
     { key: 'team', label: `Ekip (${team.length})` },
@@ -240,7 +271,7 @@ export function PeoplePage() {
   const base = tab === 'departed' ? departed : team;
   // Durum çipleri yalnızca ekipte anlamlıdır; arşivde arama, şube ve rol kalır.
   const shown = listing ? sortMembers(filterMembers(base, tab === 'team' ? filter : { ...filter, state: 'all' }, ov, branches.data, extraOf), sortBy) : [];
-  const filtering = !!filter.query.trim() || !!filter.roleId || !!filter.branchId || (tab === 'team' && filter.state !== 'all');
+  const filtering = !!filter.query.trim() || filter.roleIds.length > 0 || !!filter.branchId || (tab === 'team' && filter.state !== 'all');
   const counts = {
     working: team.filter((m) => ['WORKING', 'ON_BREAK'].includes(ov.get(m.id)?.now.state ?? '')).length,
     leave: team.filter((m) => ov.get(m.id)?.now.state === 'ON_LEAVE').length,
@@ -258,13 +289,6 @@ export function PeoplePage() {
       onClick={() => setFilter((f) => ({ ...f, state: f.state === key && key !== 'all' ? 'all' : key }))}
     />
   );
-  // Rol süzgeci: yetki varsa rol listesinden, yoksa listede görünen rollerden.
-  const roleOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const r of roles.data ?? []) seen.set(r.id, r.name);
-    for (const m of all) if (!seen.has(m.role.id)) seen.set(m.role.id, m.role.name);
-    return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  }, [roles.data, all]);
 
   const label = (u: Member['units'][number]) => unitLabel(u, businesses.data, branches.data);
 
@@ -338,11 +362,34 @@ export function PeoplePage() {
                 />
               )}
               {roleOptions.length > 0 && (
-                <TextField select size="small" label="Rol" value={filter.roleId} onChange={(e) => setFilter((f) => ({ ...f, roleId: e.target.value }))} sx={{ minWidth: 170 }}>
-                  <MenuItem value="">Bütün roller</MenuItem>
+                <TextField
+                  select
+                  size="small"
+                  label="Rol"
+                  value={roleIds}
+                  onChange={(e) => {
+                    const v = e.target.value as unknown as string[] | string;
+                    setRoleIds(typeof v === 'string' ? v.split(',').filter(Boolean) : v);
+                  }}
+                  sx={{ minWidth: { xs: '100%', md: 190 } }}
+                  slotProps={{
+                    select: {
+                      multiple: true,
+                      displayEmpty: true,
+                      renderValue: (v) => {
+                        const ids = v as string[];
+                        if (ids.length === 0) return 'Bütün roller';
+                        if (ids.length === 1) return roleName.get(ids[0]) ?? '1 rol';
+                        return `${ids.length} rol seçili`;
+                      },
+                    },
+                    inputLabel: { shrink: true },
+                  }}
+                >
                   {roleOptions.map((r) => (
-                    <MenuItem key={r.id} value={r.id}>
-                      {r.name}
+                    <MenuItem key={r.id} value={r.id} dense>
+                      <Checkbox size="small" checked={roleIds.includes(r.id)} sx={{ p: 0.5, mr: 1 }} />
+                      <ListItemText primary={r.name} />
                     </MenuItem>
                   ))}
                 </TextField>
@@ -355,6 +402,24 @@ export function PeoplePage() {
                 ))}
               </TextField>
             </Stack>
+            {filtering && (
+              <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 1.5 }} role="group" aria-label="Etkin süzgeçler">
+                {filter.query.trim() && <Chip size="small" label={`Arama: ${filter.query.trim()}`} onDelete={() => setFilter((f) => ({ ...f, query: '' }))} />}
+                {filter.branchId && (
+                  <Chip
+                    size="small"
+                    label={`Şube: ${branches.data?.find((b) => b.id === filter.branchId)?.name ?? 'seçili'}`}
+                    onDelete={() => setFilter((f) => ({ ...f, branchId: '' }))}
+                  />
+                )}
+                {roleIds.map((id) => (
+                  <Chip key={id} size="small" label={`Rol: ${roleName.get(id) ?? 'bilinmeyen'}`} onDelete={() => setRoleIds(roleIds.filter((x) => x !== id))} />
+                ))}
+                <Button size="small" onClick={clearFilters}>
+                  Temizle
+                </Button>
+              </Stack>
+            )}
             <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 2 }}>
               {tab === 'team' && (
                 <>
@@ -379,7 +444,7 @@ export function PeoplePage() {
                 <EmptyState
                   title="Bu süzgece uyan kişi yok"
                   text="Aramayı ya da seçimleri değiştirerek tekrar bakabilirsiniz."
-                  action={<Button onClick={() => setFilter(EMPTY_FILTER)}>Süzgeçleri temizle</Button>}
+                  action={<Button onClick={clearFilters}>Süzgeçleri temizle</Button>}
                 />
               ) : tab === 'departed' ? (
                 <EmptyState title="Ayrılan kişi yok" text="İşten ayrılan kişiler, ayrılış tarihi ve nedeniyle burada arşivlenir." />
