@@ -327,7 +327,7 @@ export function FormsPage() {
         </Alert>
       )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between" sx={{ mb: 1 }}>
-        <Tabs value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
+        <Tabs data-tour="i-denetim-form-durum" value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
           <Tab value="" label={`Etkin (${forms.data.items.filter((f) => !f.archived).length})`} />
           <Tab value="arsiv" label={`Arşiv (${forms.data.items.filter((f) => f.archived).length})`} />
         </Tabs>

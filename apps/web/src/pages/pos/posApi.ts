@@ -3,6 +3,7 @@
  * cihaz anahtarı `Authorization: Bearer ipt_...`, personel oturumu
  * `X-Pos-Session` başlığıyla gider.
  */
+import type { CorporateLookup } from './payment/CorporateCode';
 import type { StockOutReason } from '../../lib/stockOutReasons';
 import type { PrintKit } from './offline/localPrint';
 import { API_BASE } from '../../config';
@@ -175,6 +176,8 @@ export function createPosApi(deps: PosApiDeps) {
     checkPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/check`, {}, staff()),
     cancelPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/cancel`, {}, staff()),
     pendingPayments: () => api.get<unknown>('/pos/payments/pending', staff()),
+    /** Anlaşmalı şirket çalışanı: kod gövdede (URL'de değil). */
+    corporateLookup: (body: { code: string; ticketId?: string; amount?: number }) => api.post<CorporateLookup>('/pos/corporate/lookup', body, staff()),
     pickAccounts: (q: string) => api.get<unknown>(`/pos/accounts/pick?q=${encodeURIComponent(q)}`, staff()),
     accounts: (q: string, initial = '') => api.get<unknown>(`/pos/accounts?q=${encodeURIComponent(q)}${initial ? '&initial=' + encodeURIComponent(initial) : ''}`, staff()),
     account: (id: string) => api.get<unknown>(`/pos/accounts/${encodeURIComponent(id)}`, staff()),

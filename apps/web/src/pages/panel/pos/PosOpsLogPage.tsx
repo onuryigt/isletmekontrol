@@ -63,7 +63,7 @@ export function PosOpsLogPage() {
       ) : (
         <>
           <SectionCard>
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="f-islem-gunlugu-suzgec">
               <BusinessPicker
                 businesses={units.businesses}
                 value={businessId}
@@ -91,7 +91,7 @@ export function PosOpsLogPage() {
                   </MenuItem>
                 ))}
               </TextField>
-              <FormControlLabel control={<Switch checked={suspicious} onChange={(_, on) => set({ supheli: on ? '1' : null })} />} label="Yalnız şüpheli" />
+              <FormControlLabel data-tour="f-islem-gunlugu-supheli" control={<Switch checked={suspicious} onChange={(_, on) => set({ supheli: on ? '1' : null })} />} label="Yalnız şüpheli" />
               {active > 0 && (
                 <Button size="small" onClick={reset}>
                   Süzgeçleri temizle ({active})
@@ -99,7 +99,7 @@ export function PosOpsLogPage() {
               )}
             </Stack>
           </SectionCard>
-          <Box sx={{ mt: 2 }} aria-busy={log.isFetching}>
+          <Box sx={{ mt: 2 }} aria-busy={log.isFetching} data-tour="f-islem-gunlugu-kayitlar">
             {log.isError ? (
               <ErrorAlert error={log.error} onRetry={() => void log.refetch()} />
             ) : !data ? (
@@ -159,7 +159,7 @@ function Summary({ data, typeLabel }: { data: OpsLog; typeLabel(t: string): stri
   const flagged = sum(staff, (s) => s.flagged);
   return (
     <>
-      <Grid container spacing={1.5}>
+      <Grid container spacing={1.5} data-tour="f-islem-gunlugu-ozet">
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label="İşlem" value={total.toLocaleString('tr-TR')} note={flagged ? `${flagged.toLocaleString('tr-TR')} şüpheli` : 'şüpheli yok'} trend={flagged ? 'bad' : 'neutral'} />
         </Grid>

@@ -12,7 +12,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { findTour, suggestedTour, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { findTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
 
@@ -230,7 +230,9 @@ function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: Tour
 }
 
 export function TourHost({ access, groups }: { access: MyAccess | undefined; groups?: readonly MenuGroupLike[] }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  // Sorgu da adresin parçası: sekmesi menüde ayrı satır olan sayfanın turu (`?sekme=`) yalnız o sekmede açılır.
+  const here = pathname + search;
   const navigate = useNavigate();
   const progress = useGuideProgress(!!access);
   const { set } = useGuideMutations();
@@ -240,29 +242,28 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
 
   const begin = useCallback(
     (tour: TourDef, from = 0) => {
-      const clean = pathname.replace(/\/+$/, '') || '/';
       const step = Math.min(Math.max(0, from), tour.steps.length - 1);
-      if (clean !== tour.path) navigate(tour.path);
+      if (!tourIsHere(tour, here)) navigate(tour.path);
       setActive({ tour, step });
       save({ key: tour.key, status: 'STARTED', step });
     },
-    [pathname, navigate, save],
+    [here, navigate, save],
   );
 
   useEffect(() => {
     const onTour = (e: Event) => {
       const detail = (e as CustomEvent<{ key: string; step?: number }>).detail;
-      const tour = detail?.key ? findTour(access, detail.key, pathname, groups) : undefined;
+      const tour = detail?.key ? findTour(access, detail.key, here, groups) : undefined;
       if (tour) begin(tour, detail?.step ?? 0);
     };
     window.addEventListener(TOUR_EVENT, onTour);
     return () => window.removeEventListener(TOUR_EVENT, onTour);
-  }, [access, begin, pathname, groups]);
+  }, [access, begin, here, groups]);
 
   // Sayfa değişince yarım kalan tur balonu kapanır (tur başka sayfanın öğelerini göstermesin).
   useEffect(() => {
-    setActive((a) => (a && a.tour.path !== (pathname.replace(/\/+$/, '') || '/') ? null : a));
-  }, [pathname]);
+    setActive((a) => (a && !tourIsHere(a.tour, here) ? null : a));
+  }, [here]);
 
   if (active) {
     const { tour, step } = active;
@@ -286,7 +287,7 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
     );
   }
 
-  const suggestion = suggestedTour(access, pathname, progress.data);
+  const suggestion = suggestedTour(access, here, progress.data);
   if (!suggestion || hidden.has(suggestion.key)) return null;
   const hide = () => setHidden((h) => new Set(h).add(suggestion.key));
   return (
