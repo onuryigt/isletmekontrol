@@ -12,7 +12,8 @@ export function estimateConversations(balance: number, used: number, limit: numb
 export function ConversationEstimate() {
   const { view } = useSession();
   const data = useAiOverview(!view).data;
-  const enabled = !view && !!data?.features?.assistant;
+  // Önceki sürümler yalnızca serbest soru yetkisini döndürebiliyor.
+  const enabled = !view && (data?.features?.assistant ?? data?.features?.freeText === true);
   const conversations = useConversations({}, enabled && !!data?.features.freeText && !data.ownKey).data;
   if (!enabled || !data) return null;
   const paidFeatures = data.features.freeText || data.features.document || data.features.invoiceRead;
