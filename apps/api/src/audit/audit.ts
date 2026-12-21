@@ -710,6 +710,20 @@ export const AUDIT_ACTIONS = {
   'pos.accounting_mappings_changed': 'Ödeme yöntemi → muhasebe hesabı eşlemesi değişti',
   'pos.accounting_tested': 'Muhasebe programı bağlantısı sınandı',
   'pos.accounting_run_manual': 'Kapalı adisyonlar muhasebeye elle aktarıldı',
+  // Kapanış turu (k-ag): genel merkez ağ yönetimi
+  'network.region_saved': 'Bölge kaydedildi',
+  'network.region_archived': 'Bölge arşivlendi',
+  'network.format_saved': 'Şube formatı kaydedildi',
+  'network.format_archived': 'Şube formatı arşivlendi',
+  'network.profile_saved': 'Şube profili kaydedildi',
+  'network.status_changed': 'Şube durumu değişti',
+  'network.opening_saved': 'Açılış projesi kaydedildi',
+  'network.opening_step_saved': 'Açılış projesi adımı değişti',
+  'network.document_saved': 'Şube belgesi kaydedildi',
+  'network.document_deleted': 'Şube belgesi silindi',
+  'network.launch_saved': 'Ürün lansmanı kaydedildi',
+  'network.launch_check_set': 'Lansman hazırlık maddesi işaretlendi',
+  'network.tasks_dispatched': 'Şubelere toplu görev dağıtıldı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

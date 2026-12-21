@@ -12064,3 +12064,217 @@ model PosAccountingTransfer {
   @@index([accountId, branchId, updatedAt])
   @@map("pos_accounting_transfers")
 }
+
+// ---------------------------------------------------------------------------
+// Genel merkez ağ yönetimi (kapanış turu, k-ag). Hesap ve şube bağları
+// veritabanında yabancı anahtarla kurulur (bkz. 20270301151000_ag_sube_agi);
+// ortak modellere ilişki alanı eklenmez.
+// ---------------------------------------------------------------------------
+
+/// Bölge ve alan: parentId boşsa bölge, doluysa bölgenin alanı.
+model NetworkRegion {
+  id                  String    @id @default(uuid()) @db.Uuid
+  accountId           String    @map("account_id") @db.Uuid
+  parentId            String?   @map("parent_id") @db.Uuid
+  name                String    @db.VarChar(80)
+  code                String?   @db.VarChar(20)
+  managerMembershipId String?   @map("manager_membership_id") @db.Uuid
+  archivedAt          DateTime? @map("archived_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([parentId])
+  @@map("network_regions")
+}
+
+/// Şube formatı (cadde, AVM, kiosk ...).
+model BranchFormat {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  name        String    @db.VarChar(60)
+  description String?   @db.VarChar(300)
+  archivedAt  DateTime? @map("archived_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("branch_formats")
+}
+
+/// Şube profili: bölge, format, yaşam döngüsü durumu, künye.
+model BranchProfile {
+  id                  String    @id @default(uuid()) @db.Uuid
+  accountId           String    @map("account_id") @db.Uuid
+  branchId            String    @unique @map("branch_id") @db.Uuid
+  regionId            String?   @map("region_id") @db.Uuid
+  formatId            String?   @map("format_id") @db.Uuid
+  /// PLANNED, OPENING, ACTIVE, RENOVATION, TEMP_CLOSED, CLOSED
+  status              String    @default("ACTIVE") @db.VarChar(20)
+  statusSince         DateTime? @map("status_since") @db.Date
+  openedOn            DateTime? @map("opened_on") @db.Date
+  areaM2              Int?      @map("area_m2")
+  seats               Int?
+  phone               String?   @db.VarChar(40)
+  managerMembershipId String?   @map("manager_membership_id") @db.Uuid
+  note                String?   @db.VarChar(1000)
+  updatedById         String?   @map("updated_by_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([regionId])
+  @@map("branch_profiles")
+}
+
+/// Şube durum geçmişi.
+model BranchStatusChange {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  fromStatus    String?  @map("from_status") @db.VarChar(20)
+  toStatus      String   @map("to_status") @db.VarChar(20)
+  effectiveOn   DateTime @map("effective_on") @db.Date
+  reason        String?  @db.VarChar(500)
+  changedById   String?  @map("changed_by_id") @db.Uuid
+  changedByName String?  @map("changed_by_name") @db.VarChar(160)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([branchId, effectiveOn])
+  @@map("branch_status_changes")
+}
+
+/// Şube açılış projesi.
+model StoreOpeningProject {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  name              String    @db.VarChar(120)
+  targetOn          DateTime? @map("target_on") @db.Date
+  /// ACTIVE, DONE, CANCELLED
+  status            String    @default("ACTIVE") @db.VarChar(20)
+  ownerMembershipId String?   @map("owner_membership_id") @db.Uuid
+  note              String?   @db.VarChar(1000)
+  createdById       String?   @map("created_by_id") @db.Uuid
+  completedAt       DateTime? @map("completed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  steps StoreOpeningStep[]
+
+  @@index([accountId])
+  @@index([branchId])
+  @@map("store_opening_projects")
+}
+
+/// Açılış projesinin adımı (aşama, sorumlu, son gün).
+model StoreOpeningStep {
+  id                   String    @id @default(uuid()) @db.Uuid
+  accountId            String    @map("account_id") @db.Uuid
+  projectId            String    @map("project_id") @db.Uuid
+  phase                String    @db.VarChar(60)
+  title                String    @db.VarChar(160)
+  position             Int       @default(0)
+  assigneeMembershipId String?   @map("assignee_membership_id") @db.Uuid
+  dueOn                DateTime? @map("due_on") @db.Date
+  doneAt               DateTime? @map("done_at")
+  doneById             String?   @map("done_by_id") @db.Uuid
+  /// Adımdan açılan şube görevi (görev silinirse boşalır).
+  taskId               String?   @map("task_id") @db.Uuid
+  note                 String?   @db.VarChar(500)
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  project StoreOpeningProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([projectId, position])
+  @@map("store_opening_steps")
+}
+
+/// Şube belgesi: ruhsat, kira, sigorta ...; son geçerlilik ve hatırlatma.
+model BranchDocument {
+  id                 String    @id @default(uuid()) @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  branchId           String    @map("branch_id") @db.Uuid
+  kind               String    @db.VarChar(30)
+  title              String    @db.VarChar(160)
+  number             String?   @db.VarChar(80)
+  issuedOn           DateTime? @map("issued_on") @db.Date
+  expiresOn          DateTime? @map("expires_on") @db.Date
+  warnDays           Int       @default(30) @map("warn_days")
+  note               String?   @db.VarChar(500)
+  fileKey            String?   @map("file_key")
+  fileName           String?   @map("file_name") @db.VarChar(200)
+  fileMime           String?   @map("file_mime") @db.VarChar(60)
+  fileSize           Int?      @map("file_size")
+  warnNotifiedFor    DateTime? @map("warn_notified_for") @db.Date
+  expiredNotifiedFor DateTime? @map("expired_notified_for") @db.Date
+  createdById        String?   @map("created_by_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([branchId, kind])
+  @@index([expiresOn])
+  @@map("branch_documents")
+}
+
+/// Ürün lansmanı: yeni ürünün şubelerde planlı açılışı.
+model ProductLaunch {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(1000)
+  /// Bağlı kasa ürünü: fiyat, reçete ve görsel hazırlığı otomatik denetlenir.
+  itemId      String?  @map("item_id") @db.Uuid
+  launchOn    DateTime @map("launch_on") @db.Date
+  /// PLANNED, LIVE, CANCELLED
+  status      String   @default("PLANNED") @db.VarChar(20)
+  /// Elle işaretlenen hazırlık maddeleri: ["Personel eğitimi", ...]
+  checklist   Json     @default("[]")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  branches ProductLaunchBranch[]
+
+  @@index([accountId])
+  @@map("product_launches")
+}
+
+/// Lansmanda bir şubenin hazırlığı: { "madde": { at, by } }.
+model ProductLaunchBranch {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @map("account_id") @db.Uuid
+  launchId  String    @map("launch_id") @db.Uuid
+  branchId  String    @map("branch_id") @db.Uuid
+  checks    Json      @default("{}")
+  readyAt   DateTime? @map("ready_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  launch ProductLaunch @relation(fields: [launchId], references: [id], onDelete: Cascade)
+
+  @@unique([launchId, branchId])
+  @@index([accountId])
+  @@map("product_launch_branches")
+}
+
+/// Çok şubeye tek seferde dağıtılan görev; görevler tasks.group_id = id.
+model NetworkTaskDispatch {
+  id            String    @id @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  title         String    @db.VarChar(160)
+  targetLabel   String    @map("target_label") @db.VarChar(300)
+  branchCount   Int       @map("branch_count")
+  dueAt         DateTime? @map("due_at")
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdByName String?   @map("created_by_name") @db.VarChar(160)
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId, createdAt])
+  @@map("network_task_dispatches")
+}

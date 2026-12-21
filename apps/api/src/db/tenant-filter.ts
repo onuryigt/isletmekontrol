@@ -369,6 +369,17 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // rapor3: kişinin rapor kısayolları ve şube royalty oranları.
   ReportShortcut: 'accountId',
   BranchRoyaltyRate: 'accountId',
+  // Kapanış turu (k-ag): genel merkez ağ yönetimi.
+  NetworkRegion: 'accountId',
+  BranchFormat: 'accountId',
+  BranchProfile: 'accountId',
+  BranchStatusChange: 'accountId',
+  StoreOpeningProject: 'accountId',
+  StoreOpeningStep: 'accountId',
+  BranchDocument: 'accountId',
+  ProductLaunch: 'accountId',
+  ProductLaunchBranch: 'accountId',
+  NetworkTaskDispatch: 'accountId',
   // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği.
   ReportFile: 'accountId',
   ReportSubscription: 'accountId',
