@@ -181,6 +181,11 @@ export class NetworkController {
     return this.svc.launches(a);
   }
 
+  @Get('launch-items')
+  launchItems(@CurrentAccess() a: Access) {
+    return this.svc.launchItems(a);
+  }
+
   @Post('launches')
   createLaunch(@CurrentAccess() a: Access, @Body() dto: LaunchDto) {
     return this.svc.createLaunch(a, dto);

@@ -882,6 +882,16 @@ export class NetworkService {
     };
   }
 
+  /** Lansmana bağlanabilecek kasa ürünleri (arşivde olmayanlar). */
+  launchItems(access: Access) {
+    return this.db.run(access, async (tx) => {
+      await requireBranches(tx, access.accountId);
+      this.assertNetworkManager(access);
+      const rows = await tx.posMenuItem.findMany({ where: { archivedAt: null }, select: { id: true, name: true, business: { select: { name: true } } }, orderBy: { name: 'asc' }, take: 2000 });
+      return rows.map((r) => ({ id: r.id, name: r.name, businessName: r.business.name }));
+    });
+  }
+
   launches(access: Access, now = new Date()) {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);

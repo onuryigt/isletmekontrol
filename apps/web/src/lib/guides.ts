@@ -25,6 +25,7 @@ import { PART_F_TOURS } from './tours/partF';
 import { PART_G_TOURS } from './tours/partG';
 import { PART_H_TOURS } from './tours/partH';
 import { PART_I_TOURS } from './tours/partI';
+import { PART_AG_TOURS } from './tours/partAg';
 import { MENU, PRIMARY, TABLE, TABS, TITLE, TOUR_SECTIONS, type TourDef } from './tours/types';
 
 export { TOUR_SECTIONS };
@@ -280,7 +281,7 @@ const CORE_TOURS: TourDef[] = [
 ];
 
 /** Bütün turlar: bölüm sırasına göre dizilir, aynı bölümde yazıldıkları sırada kalır. */
-export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS, ...PART_C_TOURS, ...PART_D_TOURS, ...PART_E_TOURS, ...PART_F_TOURS, ...PART_G_TOURS, ...PART_H_TOURS, ...PART_I_TOURS]
+export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS, ...PART_C_TOURS, ...PART_D_TOURS, ...PART_E_TOURS, ...PART_F_TOURS, ...PART_G_TOURS, ...PART_H_TOURS, ...PART_I_TOURS, ...PART_AG_TOURS]
   .map((t, i) => ({ t, i }))
   .sort((a, b) => TOUR_SECTIONS.indexOf(a.t.section) - TOUR_SECTIONS.indexOf(b.t.section) || a.i - b.i)
   .map(({ t }) => t);
