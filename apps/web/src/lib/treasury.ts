@@ -32,7 +32,7 @@ export const TREASURY_PATHS = {
 
 export const BANK_CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP', 'CHF'] as const;
 export type BankCurrency = (typeof BANK_CURRENCIES)[number];
-export const CURRENCY_LABEL: Record<BankCurrency, string> = { TRY: tx('Türk lirası (TL)'), USD: tx('ABD doları (USD)'), EUR: 'Avro (EUR)', GBP: tx('İngiliz sterlini (GBP)'), CHF: tx('İsviçre frangı (CHF)') };
+export const CURRENCY_LABEL: Record<BankCurrency, string> = { TRY: tx('Türk lirası (TL)'), USD: tx('ABD doları (USD)'), EUR: tx('Avro (EUR)'), GBP: tx('İngiliz sterlini (GBP)'), CHF: tx('İsviçre frangı (CHF)') };
 
 /** Döviz tutarı metni: 123456, USD → "1.234,56 USD"; TL'de fmtMoney kullanılır. */
 export function fmtFx(minor: number, currency: string): string {

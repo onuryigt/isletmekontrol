@@ -66,7 +66,7 @@ export function targetText(
   return metric;
 }
 export const METRIC_LABEL: Record<BonusMetric, string> = {
-  REVENUE: 'Ciro (TL)',
+  REVENUE: tx('Ciro (TL)'),
   QUANTITY: tx('Satılan ürün adedi'),
   RECEIPTS: tx('Fiş (adisyon) sayısı'),
   LOYALTY_MEMBERS: tx('Yeni sadakat üyesi'),

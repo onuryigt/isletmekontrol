@@ -221,7 +221,7 @@ export const INCOMING_TABS: { value: IncomingStatus | 'ALL'; label: string }[] =
   { value: 'IGNORED', label: tx('Yok sayılanlar') },
   { value: 'ALL', label: tx('Tümü') },
 ];
-export const MATCH_BASIS_LABEL: Record<ResolvedMatch['basis'], string> = { BARCODE: 'barkodla', CODE: tx('stok koduyla'), TEXT: tx('satır adıyla') };
+export const MATCH_BASIS_LABEL: Record<ResolvedMatch['basis'], string> = { BARCODE: tx('barkodla'), CODE: tx('stok koduyla'), TEXT: tx('satır adıyla') };
 
 /** Satırda gösterilecek stok bağlantısı: "Süt · 12 x Lt". */
 export function matchSummary(m: Pick<ResolvedMatch, 'productName' | 'unitName' | 'multiplier'>): string {

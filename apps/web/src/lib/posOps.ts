@@ -334,7 +334,7 @@ export function thresholdText(threshold: number): string {
 export const APPROVAL_REASON_TEXT: Record<string, string> = {
   ROLE: tx('rol kısıtı'),
   PERMISSION: tx('yetkisi yok'),
-  LIMIT: 'rol limiti',
+  LIMIT: tx('rol limiti'),
   RULE: tx('işletme kuralı'),
 };
 
@@ -377,12 +377,12 @@ export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string
 
 /** İşlemin gerektirdiği yetkinin adı (onay kuralı satırında). */
 export const OPS_PERMISSION_TEXT: Record<string, string> = {
-  POS_VOID: 'kalem iptali yetkisi',
-  POS_TICKET_CANCEL: 'adisyon iptali yetkisi',
+  POS_VOID: tx('kalem iptali yetkisi'),
+  POS_TICKET_CANCEL: tx('adisyon iptali yetkisi'),
   POS_TREAT: tx('ikram yetkisi'),
   POS_PRICE_OVERRIDE: tx('fiyat düşürme yetkisi'),
   POS_PRICE_INCREASE: tx('fiyat artırma yetkisi'),
-  POS_WASTE: 'zayi yetkisi',
+  POS_WASTE: tx('zayi yetkisi'),
   POS_DISCOUNT: tx('indirim yetkisi'),
   // POS-5
   POS_PAYMENT_VOID: tx('ödeme silme yetkisi'),

@@ -24,7 +24,7 @@ export const CATEGORY_LABEL: Record<StaffPaymentCategory, string> = {
   OTHER: tx('Diğer'),
 };
 export const CATEGORIES = Object.keys(CATEGORY_LABEL) as StaffPaymentCategory[];
-export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: tx('Nakit'), BANK_TRANSFER: 'Havale / EFT', CARD: tx('Kart'), OTHER: tx('Diğer') };
+export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: tx('Nakit'), BANK_TRANSFER: tx('Havale / EFT'), CARD: tx('Kart'), OTHER: tx('Diğer') };
 export const METHODS = Object.keys(METHOD_LABEL) as StaffPaymentMethod[];
 export const SOURCE_LABEL: Record<string, string> = { MANUAL: tx('Elle'), BONUS: tx('Prim'), ESTIMATE: tx('Tahmini maaş'), BONUS_SHARE: tx('Prim paylaşımı') };
 export const OVERTIME_MODE_LABEL: Record<OvertimeMode, string> = {

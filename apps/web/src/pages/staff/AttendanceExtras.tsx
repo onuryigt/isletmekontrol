@@ -95,7 +95,7 @@ export function AllowanceLine({ allowance }: { allowance?: BreakAllowanceUsage |
 /** Kiosk kodunun sonucu: sayfalar aynı metni gösterir. */
 export function scanResultText(r: QrScanResult): string {
   if (r.action === 'break-start') return t('Mola başladı');
-  if (r.action === 'break-end') return 'Mola bitti';
+  if (r.action === 'break-end') return t('Mola bitti');
   return r.action === 'in' ? t('Giriş yapıldı') : t('Çıkış yapıldı');
 }
 

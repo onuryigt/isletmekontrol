@@ -13,7 +13,7 @@ import { bpInput, bpOf, bpText, kurusInput, kurusOf, type OrderType, ORDER_TYPE_
 import { useSession } from './session';
 import { dateFormat, t as translate, tx } from '../i18n';
 
-export const PROMO_KINDS = { CAMPAIGN: tx('Kampanya'), HAPPY_HOUR: 'Happy Hour', TIMED: tx('Süreli indirim') };
+export const PROMO_KINDS = { CAMPAIGN: tx('Kampanya'), HAPPY_HOUR: tx('Happy Hour'), TIMED: tx('Süreli indirim') };
 export type PromoKind = keyof typeof PROMO_KINDS;
 export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
 export type PromoScope = 'LINE' | 'TICKET';
@@ -695,7 +695,7 @@ export const PROMO_TEMPLATES: PromoTemplate[] = [
     key: 'buy3pay2',
     label: tx('3 al 2 öde'),
     hint: tx('Seçilen ürünlerden her 3 adette en ucuzu bedava.'),
-    draft: () => ({ ...EMPTY_DRAFT, name: '3 al 2 öde', effectType: 'BUY_X_PAY_Y', buyQty: '3', payQty: '2' }),
+    draft: () => ({ ...EMPTY_DRAFT, name: translate('3 al 2 öde'), effectType: 'BUY_X_PAY_Y', buyQty: '3', payQty: '2' }),
   },
   {
     key: 'manual',

@@ -7,20 +7,20 @@ import { t, tx } from '../i18n';
  */
 
 export const ALLERGENS = [
-  { code: 'GLUTEN', name: 'Gluten içeren tahıllar' },
-  { code: 'CRUSTACEANS', name: 'Kabuklu deniz ürünleri' },
+  { code: 'GLUTEN', name: tx('Gluten içeren tahıllar') },
+  { code: 'CRUSTACEANS', name: tx('Kabuklu deniz ürünleri') },
   { code: 'EGGS', name: tx('Yumurta') },
-  { code: 'FISH', name: 'Balık' },
-  { code: 'PEANUTS', name: 'Yer fıstığı' },
+  { code: 'FISH', name: tx('Balık') },
+  { code: 'PEANUTS', name: tx('Yer fıstığı') },
   { code: 'SOY', name: tx('Soya') },
-  { code: 'MILK', name: 'Süt (laktoz dahil)' },
-  { code: 'NUTS', name: 'Sert kabuklu yemişler' },
+  { code: 'MILK', name: tx('Süt (laktoz dahil)') },
+  { code: 'NUTS', name: tx('Sert kabuklu yemişler') },
   { code: 'CELERY', name: tx('Kereviz') },
   { code: 'MUSTARD', name: tx('Hardal') },
   { code: 'SESAME', name: tx('Susam') },
-  { code: 'SULPHITES', name: 'Kükürt dioksit ve sülfitler' },
-  { code: 'LUPIN', name: 'Acı bakla (lupin)' },
-  { code: 'MOLLUSCS', name: 'Yumuşakçalar' },
+  { code: 'SULPHITES', name: tx('Kükürt dioksit ve sülfitler') },
+  { code: 'LUPIN', name: tx('Acı bakla (lupin)') },
+  { code: 'MOLLUSCS', name: tx('Yumuşakçalar') },
 ] as const;
 
 export type AllergenCode = (typeof ALLERGENS)[number]['code'];
@@ -32,7 +32,7 @@ const NAMES = new Map<string, string>(ALLERGENS.map((a) => [a.code, a.name]));
 export const isAllergenCode = (v: unknown): v is AllergenCode => typeof v === 'string' && NAMES.has(v);
 
 /** Kodun Türkçe adı (bilinmeyen kod olduğu gibi döner). */
-export const allergenName = (code: string) => NAMES.get(code) ?? code;
+export const allergenName = (code: string) => { const n = NAMES.get(code); return n ? t(n) : code; };
 
 export class AllergenError extends Error {}
 

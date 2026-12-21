@@ -387,7 +387,7 @@ export const PARTY_FIELD_LABEL: Record<string, string> = {
   taxId: tx('Vergi no'),
   taxOffice: tx('Vergi dairesi'),
   phone: tx('Telefon'),
-  email: 'E-posta',
+  email: tx('E-posta'),
   address: tx('Adres'),
   iban: 'IBAN',
   note: tx('Not'),

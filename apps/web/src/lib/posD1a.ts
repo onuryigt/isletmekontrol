@@ -324,7 +324,7 @@ export interface StatusSummary {
   parts: { key: StatusPart; label: string; state: InternetState | DeviceState; text: string }[];
 }
 
-const DEVICE_TEXT: Record<DeviceState, string> = { ok: tx('bağlı'), down: tx('bağlantı yok'), none: tx('tanımlı değil'), unknown: 'izlenmiyor' };
+const DEVICE_TEXT: Record<DeviceState, string> = { ok: tx('bağlı'), down: tx('bağlantı yok'), none: tx('tanımlı değil'), unknown: tx('izlenmiyor') };
 
 export function statusSummary(s: StatusParts, names: { bridge?: string | null } = {}): StatusSummary {
   const parts: StatusSummary['parts'] = [

@@ -10,7 +10,7 @@ export type WorkMode = 'FULL_TIME' | 'PART_TIME' | 'ON_CALL';
 export type LimitSource = 'PERSON' | 'ROLE' | 'BUSINESS';
 
 export const WORK_MODE_LABEL: Record<WorkMode, string> = { FULL_TIME: tx('Tam zamanlı'), PART_TIME: tx('Yarı zamanlı'), ON_CALL: tx('Çağrı üzerine') };
-export const LIMIT_SOURCE_LABEL: Record<LimitSource, string> = { PERSON: tx('kişiye özel'), ROLE: 'rolden', BUSINESS: tx('işletmeden') };
+export const LIMIT_SOURCE_LABEL: Record<LimitSource, string> = { PERSON: tx('kişiye özel'), ROLE: tx('rolden'), BUSINESS: tx('işletmeden') };
 export const WEEKDAYS: { n: number; short: string }[] = [
   { n: 1, short: tx('Pzt') },
   { n: 2, short: tx('Sal') },

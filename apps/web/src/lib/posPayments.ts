@@ -923,7 +923,7 @@ export const ACCOUNT_ENTRY_TEXT: Record<string, string> = {
   ADJUST: tx('Düzeltme'),
 };
 
-export const COLLECTION_METHOD_TEXT: Record<string, string> = { CASH: tx('Nakit'), CARD: tx('Kart'), EFT: 'Havale/EFT', PAID_TO_ACCOUNT: tx('Hesaba ödendi'), OTHER: tx('Diğer') };
+export const COLLECTION_METHOD_TEXT: Record<string, string> = { CASH: tx('Nakit'), CARD: tx('Kart'), EFT: tx('Havale/EFT'), PAID_TO_ACCOUNT: tx('Hesaba ödendi'), OTHER: tx('Diğer') };
 
 /** Tutar hatalı adisyon: inceleme işareti. */
 export type MismatchReviewStatus = 'REVIEWED' | 'RECONCILED';
