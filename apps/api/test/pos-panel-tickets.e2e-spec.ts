@@ -86,7 +86,7 @@ describe('POS-5 panelden adisyon düzeltme', () => {
     expect(d.panel).toMatchObject({ closingLocked: false, editable: true, printable: false, can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true } });
     // Raporcu görür ama düzeltemez.
     const v = await panelGet(t.id, viewer);
-    expect(v.panel.can).toEqual({ addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false, matchPayment: false });
+    expect(v.panel.can).toEqual({ addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false, matchPayment: false, changeProduct: false });
     await api(A).get(`/pos-admin/tickets/by-sale/${randomUUID()}`).expect(404);
   });
 

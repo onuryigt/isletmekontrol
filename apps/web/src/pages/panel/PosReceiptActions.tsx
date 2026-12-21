@@ -45,6 +45,7 @@ import {
   eventAt,
   eventText,
   kurusText,
+  lineChangeBlocker,
   lineRemoveBlocker,
   PANEL_PAY_KINDS,
   PAYMENT_SOURCE_TEXT,
@@ -60,6 +61,7 @@ import {
 import { financeQs } from '../../lib/finance';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { type ChangeTarget, PosLineProductDialog } from './PosLineProductDialog';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const frame = (t: Parameters<typeof dsOf>[0]) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2 });
@@ -103,7 +105,8 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
   const [confirmClose, setConfirmClose] = useState('');
   const [adding, setAdding] = useState(false);
   const [reasonFor, setReasonFor] = useState<ReasonTarget | null>(null);
-  const close = useAccountMutation((api, id: string) => api.post(`/pos-admin/tickets/${id}/close`, {}), POS_ADMIN_TICKET_INVALIDATE);
+  const [changing, setChanging] = useState<ChangeTarget | null>(null);
+  const close =useAccountMutation((api, id: string) => api.post(`/pos-admin/tickets/${id}/close`, {}), POS_ADMIN_TICKET_INVALIDATE);
   const restore = useAccountMutation((api, v: { id: string; lineId: string }) => api.post(`/pos-admin/tickets/${v.id}/lines/${v.lineId}/restore`, {}), POS_ADMIN_TICKET_INVALIDATE);
   const closeHintId = useId();
 
@@ -279,6 +282,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
             <TableBody>
               {t.lines.map((l) => {
                 const why = lineRemoveBlocker(l, t.status, panel);
+                const changeWhy = lineChangeBlocker(l, t.status, panel);
                 return (
                   <TableRow key={l.id}>
                     <TableCell>
@@ -300,11 +304,18 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                       {fmtMoney(l.netTotal ?? l.displayTotal ?? l.total)}
                     </TableCell>
                     <TableCell align="right">
-                      <DisabledHint hint={why}>
-                        <Button size="small" color="error" disabled={!!why} onClick={() => setReasonFor({ kind: 'remove', ticketId: t.id, lineId: l.id, label: l.name, max: l.quantity - (t.status === 'OPEN' ? (l.paidQuantity ?? 0) : 0) })} aria-label={`${l.name} kalemini kaldır`}>
-                          Kaldır
-                        </Button>
-                      </DisabledHint>
+                      <Stack direction="row" spacing={0.5} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
+                        <DisabledHint hint={changeWhy}>
+                          <Button size="small" disabled={!!changeWhy} onClick={() => setChanging({ ticketId: t.id, lineId: l.id, name: l.name, quantity: l.quantity, amount: l.netTotal ?? l.displayTotal ?? l.total })} aria-label={`${l.name} kaleminin ürününü değiştir`}>
+                            Ürünü değiştir
+                          </Button>
+                        </DisabledHint>
+                        <DisabledHint hint={why}>
+                          <Button size="small" color="error" disabled={!!why} onClick={() => setReasonFor({ kind: 'remove', ticketId: t.id, lineId: l.id, label: l.name, max: l.quantity - (t.status === 'OPEN' ? (l.paidQuantity ?? 0) : 0) })} aria-label={`${l.name} kalemini kaldır`}>
+                            Kaldır
+                          </Button>
+                        </DisabledHint>
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 );
@@ -315,7 +326,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
       )}
       {panel?.editUntil && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          Kapanmış adisyonda kalem kaldırma ve geri alma {fmtDateTime(panel.editUntil)} tarihine kadar ({panel.editWindowDays} gün) yapılabilir; kaldırma adisyonu yeniden açıp kapatır.
+          Kapanmış adisyonda kalem kaldırma, geri alma ve ürün değiştirme {fmtDateTime(panel.editUntil)} tarihine kadar ({panel.editWindowDays} gün) yapılabilir; işlem adisyonu yeniden açıp kapatır.
         </Typography>
       )}
 
@@ -429,6 +440,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
 
       {adding && <AddPaymentDrawer ticket={t} branchId={branchId} given={data.paymentMethods} remaining={rest} onClose={() => setAdding(false)} />}
       {reasonFor && <ReasonDialog target={reasonFor} onClose={() => setReasonFor(null)} />}
+      {changing && <PosLineProductDialog target={changing} onClose={() => setChanging(null)} />}
     </Box>
   );
 }

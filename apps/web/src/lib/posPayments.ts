@@ -249,8 +249,74 @@ export interface AdminPanelState {
   editable: boolean;
   /** Geri alınabilir kalem kimlikleri. */
   restorable: string[];
-  can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean };
+  can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean; changeProduct?: boolean };
   printable?: boolean;
+}
+
+// ---- Satılmış kalemin ürününü değiştirme ----
+
+/** GET /pos-admin/tickets/:id/lines/:lineId/products */
+export interface ChangeCandidate {
+  menuItemId: string;
+  name: string;
+  code?: string | null;
+  categoryName?: string | null;
+  /** Şube ve kanal fiyatıyla bir adedin tutarı (kuruş). */
+  unitPrice: number;
+  /** Boy ya da menü bileşeni seçimi istiyor: panelden seçilemez. */
+  needsSelection: boolean;
+}
+export interface ChangeCandidates {
+  items: ChangeCandidate[];
+  current: { unitPrice: number; quantity: number };
+}
+
+export type ChangeOutcome = 'OPEN' | 'STAYS_CLOSED' | 'REOPENS' | 'BLOCKED';
+
+/** POST .../change-product/preview */
+export interface ChangePreview {
+  lineId: string;
+  quantity: number;
+  keepPrice: boolean;
+  from: { menuItemId: string | null; name: string; unitPrice: number; amount: number };
+  to: { menuItemId: string; name: string; unitPrice: number; listUnitPrice: number; amount: number };
+  lineDiff: number;
+  ticket: { status: AdminTicketStatus; totalBefore: number; totalAfter: number; diff: number; paid: number; pending: number; balanceAfter: number; outcome: ChangeOutcome };
+  stock: { saleDeduction: boolean; fromRecipe: boolean; toRecipe: boolean };
+  needsIncrease: boolean;
+  /** Kullanıcı bu değişimi yapabilir mi (fiyat artışı yetkisi). */
+  allowed: boolean;
+}
+
+export const CHANGE_REASONS = ['Hatalı giriş', 'Yanlış ürün verildi', 'Müşteri değiştirdi', 'Diğer'];
+
+/** "Ürünü değiştir" neden pasif; yapılabiliyorsa null. */
+export function lineChangeBlocker(l: AdminTicketLine, status: AdminTicketStatus, panel: AdminPanelState | undefined): string | null {
+  if (!panel) return 'Sunucu düzeltme durumunu bildirmedi.';
+  if (!panel.can.changeProduct) return 'Ürün değiştirmek için kalem iptali ve fiyat değiştirme yetkisi gerekir.';
+  if (panel.closingLocked) return 'Günün kasa kapanışı onaylı.';
+  if (!panel.editable) return `Kapanıştan sonra ${panel.editWindowDays} gün geçti; kalem değiştirilemez.`;
+  if (status !== 'OPEN' && status !== 'PAID') return 'Adisyon iptal edilmiş ya da birleştirilmiş.';
+  if ((l.paidQuantity ?? 0) > 0) return 'Kaleme ürün bazlı ödeme alınmış; önce ödemeyi silin.';
+  if ((l.refundedQuantity ?? 0) > 0) return 'Kalemde iade var; ürünü değiştirilemez.';
+  return null;
+}
+
+/** Önizlemenin ödeme sonucu cümlesi ve uyarı düzeyi. */
+export function changeOutcomeText(p: ChangePreview): { severity: 'success' | 'info' | 'warning' | 'error'; text: string } {
+  const t = p.ticket;
+  if (t.outcome === 'BLOCKED') return { severity: 'error', text: `Yeni toplam (${moneyText(t.totalAfter)}) alınan ödemenin (${moneyText(t.paid + t.pending)}) altına düşer. "Tutarı koru"yu seçin ya da önce iade yapın.` };
+  if (t.outcome === 'STAYS_CLOSED') return { severity: 'success', text: 'Adisyon toplamı ödemeyle tutuyor; adisyon kapalı kalır.' };
+  if (t.outcome === 'REOPENS') return { severity: 'warning', text: `Adisyon ${moneyText(t.balanceAfter)} kalanla açık kalır; kalan ödenince kapatın.` };
+  return t.balanceAfter > 0 ? { severity: 'info', text: `Açık adisyon; değişimden sonra kalan ${moneyText(t.balanceAfter)}.` } : { severity: 'success', text: 'Açık adisyon; ödemeler yeni toplamı tutuyor.' };
+}
+
+/** Stok etkisinin açıklaması. */
+export function changeStockText(p: ChangePreview): string {
+  if (!p.stock.saleDeduction) return 'Satıştan stok düşümü kapalı; stok değişmez.';
+  const back = p.stock.fromRecipe ? `${p.from.name} reçetesinin düşümü geri alınır` : `${p.from.name} reçetesiz; geri alınacak düşüm yok`;
+  const out = p.stock.toRecipe ? `${p.to.name} reçetesi ${p.quantity.toLocaleString('tr-TR')} adet için düşülür` : `${p.to.name} reçetesiz; stok düşülmez`;
+  return `${back}; ${out}. Düşüm fiş başına uzlaştırılır, çift düşüm olmaz.`;
 }
 
 /** GET /pos-admin/tickets/by-sale/:saleId */

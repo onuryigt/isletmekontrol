@@ -4,7 +4,7 @@
  */
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -32,6 +32,23 @@ export class PanelReasonDto {
 
 export class PanelRemoveLineDto extends PanelReasonDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) quantity?: number;
+}
+
+/** Satılmış kalemin ürününü değiştirme: önizleme. */
+export class PanelChangePickDto {
+  @IsUUID() menuItemId!: string;
+  /** Kalemin eski tutarını koru (fiyat farkı yazılmaz). */
+  @IsOptional() @IsBoolean() keepPrice?: boolean;
+}
+
+/** Satılmış kalemin ürününü değiştirme: uygulama (gerekçe zorunlu). */
+export class PanelChangeProductDto extends PanelReasonDto {
+  @IsUUID() menuItemId!: string;
+  @IsOptional() @IsBoolean() keepPrice?: boolean;
+}
+
+export class PanelProductSearchDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 60) q?: string;
 }
 
 export class PaymentReportQueryDto {
@@ -130,6 +147,26 @@ export class PosPanelTicketsController {
   @RequirePermission('POS_VOID')
   restoreLine(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string) {
     return this.panel.restoreLine(access, id, lineId);
+  }
+
+  @Get('tickets/:id/lines/:lineId/products')
+  @RequirePermission('POS_VOID')
+  productCandidates(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string, @Query() q: PanelProductSearchDto) {
+    return this.panel.productCandidates(access, id, lineId, q.q);
+  }
+
+  @Post('tickets/:id/lines/:lineId/change-product/preview')
+  @HttpCode(200)
+  @RequirePermission('POS_VOID')
+  previewChangeProduct(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string, @Body() dto: PanelChangePickDto) {
+    return this.panel.previewChangeProduct(access, id, lineId, dto);
+  }
+
+  @Post('tickets/:id/lines/:lineId/change-product')
+  @HttpCode(200)
+  @RequirePermission('POS_VOID')
+  changeProduct(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string, @Body() dto: PanelChangeProductDto) {
+    return this.panel.changeProduct(access, id, lineId, dto);
   }
 
   @Post('tickets/:id/close')
