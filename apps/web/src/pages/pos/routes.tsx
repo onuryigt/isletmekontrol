@@ -34,6 +34,7 @@ const PosSetSlotPage = lazy(() => import('../panel/pos/OptionDetailPages').then(
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
 const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
+const ComplaintsPage = lazy(() => import('../panel/pos/complaints/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
 const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
 const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
 export const deliveryRoutes = [
@@ -45,6 +46,7 @@ export const deliveryRoutes = [
 
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
   { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
+  { path: 'satis-ekrani/sikayetler', permission: 'POS_MANAGE', Page: ComplaintsPage },
   { path: 'satis-ekrani/kasa', permission: 'POS_REPORTS_VIEW', Page: DrawerPanel },
   { path: 'satis-ekrani/onaylar', permission: 'POS_APPROVE', Page: ApprovalPage },
   { path: 'satis-ekrani/kurulum', permission: 'POS_MANAGE', Page: PosSetupCenter },
