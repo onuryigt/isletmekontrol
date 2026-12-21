@@ -10,7 +10,7 @@
  */
 import { ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 
-import { Access } from '../access/access';
+import { Access, anyBranchWhere } from '../access/access';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
@@ -183,9 +183,7 @@ export class AiToolsService {
   /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
   async match(access: Access, text: string): Promise<string | null> {
     const ors = [...new Set(['AI_USE', ...Object.values(REPORT_PERMISSION)])].map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
-    // Boş süzgeç bütün hesaptır; OR içinde yazılırsa hiçbir kayıtla eşleşmez.
-    const where = ors.some((w) => !Object.keys(w).length) ? {} : { OR: ors };
-    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where, select: { name: true, business: { select: { name: true } } } }));
+    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where: anyBranchWhere(ors), select: { name: true, business: { select: { name: true } } } }));
     return matchTool(text, rows.flatMap((b) => [b.name, b.business.name]));
   }
 
@@ -240,7 +238,7 @@ export class AiToolsService {
       .filter((w): w is Record<string, unknown> => !!w);
     if (!ors.length) return [];
     const rows = await tx.branch.findMany({
-      where: { AND: [{ OR: ors }, { archivedAt: null, business: { archivedAt: null } }] },
+      where: { AND: [anyBranchWhere(ors), { archivedAt: null, business: { archivedAt: null } }] },
       select: { id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true } } },
       orderBy: { name: 'asc' },
     });

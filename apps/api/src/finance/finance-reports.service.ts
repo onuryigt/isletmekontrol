@@ -2,7 +2,7 @@ import { posSnapshot, posSystem } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { addDays } from '../common/clock';
+import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LaborReportService } from '../payroll/labor-report.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -660,6 +660,23 @@ export class FinanceReportsService {
   // Tahmini kâr (R11)
   // -------------------------------------------------------------------------
 
+  /** Verilen şubelerde bu günlerde giriş-çıkış kaydı var mı? */
+  private anyAttendance(access: Access, branches: FinBranch[], range: { from: string; to: string }): Promise<boolean> {
+    if (!branches.length) return Promise.resolve(false);
+    return this.db.run(access, async (tx) => {
+      const found = await tx.attendanceRecord.findFirst({
+        where: {
+          OR: branches.map((b) => {
+            const start = zonedInstant(range.from, 0, b.tz);
+            return { branchId: b.id, clockInAt: { lt: zonedInstant(addDays(range.to, 1), 0, b.tz) }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: start } }] };
+          }),
+        },
+        select: { id: true },
+      });
+      return !!found;
+    });
+  }
+
   private async profitData(access: Access, q: ReportQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     const size: FinanceBucket = q.groupBy ?? 'day';
@@ -715,7 +732,10 @@ export class FinanceReportsService {
         }
         const missing = new Set(r.missingRates.map((m) => m.membershipId));
         staffMissingRates = r.people.filter((p) => p.minutes > 0 && missing.has(p.membershipId) && p.branchIds.some((id) => ids.has(id))).length;
-        staff = branches.filter((b) => !b.archived).every((b) => covered.has(b.id)) ? 'OK' : 'PARTIAL';
+        const uncovered = branches.filter((b) => !covered.has(b.id));
+        // Personel maliyeti raporu arşivdeki şubeyi okumaz; dönemde orada çalışılmışsa maliyet eksiktir.
+        const incomplete = uncovered.some((b) => !b.archived) || (await this.anyAttendance(access, uncovered, range));
+        staff = incomplete ? 'PARTIAL' : 'OK';
       } catch (e) {
         this.logger.warn(`Personel maliyeti alınamadı: ${(e as Error).message}`);
         staff = 'UNAVAILABLE';
