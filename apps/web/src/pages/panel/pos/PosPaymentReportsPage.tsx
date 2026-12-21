@@ -7,8 +7,12 @@
  * sekme CSV indirilir. Fiş numarası fiş ayrıntısını açar.
  * POS-10b: çevrimdışı alınan ödemelerin işareti ve süzgeci, "sonra eşle"
  * kart ödemelerinin eşlenmesi ve kasa farkı sekmesi.
+ * adisyon2: tutar hatalı adisyona "incelendi / uzlaştırıldı" işareti ve notu
+ * (işaretliler varsayılan olarak gizli; tutar sonradan değişirse işaret düşer),
+ * günlük hesap tablosunun PDF'i.
  */
 import DownloadIcon from '@mui/icons-material/Download';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link, MenuItem, Pagination, Radio, RadioGroup, Switch, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +30,10 @@ import {
   LINE_FLAG_FILTERS,
   LINE_STATE_TEXT,
   MATCH_TEXT,
+  type MismatchReview,
+  type MismatchReviewStatus,
+  MISMATCH_REVIEW_TEXT,
+  mismatchReviewPath,
   MISMATCH_TOLERANCES,
   paymentsDrillSearch,
   PAYMENT_STATUS_TEXT,
@@ -35,6 +43,7 @@ import {
   REPORT_PAGE_SIZE,
   REPORT_TABS,
   reportCsvPath,
+  reportPdfPath,
   type ReportFilters,
   type ReportPage,
   reportPath,
@@ -142,6 +151,15 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'paid', label: 'Ödenen', align: 'right', cell: (r) => money(r.paid) },
     { key: 'diff', label: 'Fark', align: 'right', cell: (r) => sub(money(r.diff), null) },
     { key: 'side', label: 'Tür', cell: (r) => <StatusBadge status={r.side === 'OVER' ? 'behind' : 'critical'} label={str(r.sideLabel) ?? '–'} /> },
+    {
+      key: 'review',
+      label: 'İşaret',
+      cell: (r) => <ReviewCell review={(r.review as MismatchReview | null) ?? null} />,
+      csv: (r) => {
+        const v = r.review as MismatchReview | null;
+        return v ? `${v.statusLabel}${v.stale ? ' (tutar değişti)' : ''}${v.note ? `: ${v.note}` : ''}` : '';
+      },
+    },
     {
       key: 'payments',
       label: 'Ödemeler',
@@ -356,6 +374,7 @@ export function PosPaymentReportsPage() {
   const branch = branches.data?.find((b) => b.id === f.branchId);
   const [pickedBusiness, setPickedBusiness] = useState('');
   const [matching, setMatching] = useState<Row | null>(null);
+  const [reviewing, setReviewing] = useState<Row | null>(null);
   const businessId = branch?.businessId ?? (businesses.some((b) => b.id === pickedBusiness) ? pickedBusiness : businesses[0]?.id);
   const tooLong = f.tab === 'staff-consumption' && Date.parse(f.to) - Date.parse(f.from) >= 365 * 86_400_000;
   const rangeOk = f.from <= f.to && !tooLong;
@@ -389,6 +408,8 @@ export function PosPaymentReportsPage() {
   const label = REPORT_TABS.find((t) => t.value === f.tab)!.label;
   // POS-10b: "sonra eşle" kart ödemesi varsa satırda "Eşle".
   const matchable = f.tab === 'payments' && rows.some((r) => r.matchStatus === 'UNMATCHED');
+  // Tutar hatalı: işaretleme yetkisi (şubede FINANCE_MANAGE ya da POS_APPROVE) varsa satırda "İşaretle".
+  const reviewable = f.tab === 'mismatch-count' && !!report.data?.canReview;
 
   return (
     <>
@@ -397,7 +418,7 @@ export function PosPaymentReportsPage() {
         <Alert severity="info">Satışlarını görebileceğiniz bir şube yok.</Alert>
       ) : (
         <>
-          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '', side: '', tolerance: '', treat: '', voided: '', waste: '', discounted: '', staff: '', removedBy: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '', side: '', tolerance: '', review: '', treat: '', voided: '', waste: '', discounted: '', staff: '', removedBy: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
             {REPORT_TABS.filter(t => !['loyalty-cards','loyalty-activity'].includes(t.value) || activityAllowed || f.tab === t.value).map((t) => (
               <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
@@ -445,6 +466,7 @@ export function PosPaymentReportsPage() {
             {f.tab === 'staff-consumption' && <Button component={RouterLink} to={`/panel/satis-raporlari/treats?from=${f.from}&to=${f.to}&branchId=${f.branchId}`}>İkramlar</Button>}
             {f.tab === 'payments' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name="pos-odemeler" disabled={!businessId || !rangeOk} xlsx />}
             {f.tab === 'daily-methods' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name={`gunluk-hesap-${f.from}_${f.to}`} disabled={!businessId || !rangeOk} xlsx />}
+            {f.tab === 'daily-methods' && <CsvButton path={reportPdfPath(f, businessId)} name={`gunluk-hesap-${f.from}_${f.to}`} disabled={!businessId || !rangeOk} pdf />}
             {f.tab === 'sold-lines' && <TextField size="small" type="search" label="Ürün ara" placeholder="Ad ya da kod" value={f.q ?? ''} onChange={(e) => update({ q: e.target.value })} />}
             <TabFilters f={f} data={report.data} categories={(menu.data?.categories ?? []).filter((c) => !c.archived)} update={update} />
             <Box sx={{ flex: 1 }} />
@@ -476,12 +498,12 @@ export function PosPaymentReportsPage() {
                             {c.label}
                           </TableCell>
                         ))}
-                        {matchable && <TableCell>İşlem</TableCell>}
+                        {(matchable || reviewable) && <TableCell>İşlem</TableCell>}
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       {visibleRows.map((r, i) => (
-                        <TableRow key={String(r.id ?? i)} sx={r.deleted ? { opacity: 0.65 } : undefined}>
+                        <TableRow key={String(r.id ?? i)} sx={r.deleted || (reviewable && r.review && !(r.review as MismatchReview).stale) ? { opacity: 0.65 } : undefined}>
                           {cols.map((c) => (
                             <TableCell key={c.key} align={c.align} sx={c.align === 'right' ? numeric : undefined}>
                               {c.cell(r)}
@@ -494,6 +516,13 @@ export function PosPaymentReportsPage() {
                                   Eşle
                                 </Button>
                               ) : null}
+                            </TableCell>
+                          )}
+                          {reviewable && (
+                            <TableCell>
+                              <Button size="small" variant="outlined" onClick={() => setReviewing(r)} aria-label={`Fiş ${String(r.ticketNumber ?? '')} için işaret: ${r.review ? 'değiştir' : 'işaretle'}`}>
+                                {r.review ? 'Değiştir' : 'İşaretle'}
+                              </Button>
                             </TableCell>
                           )}
                         </TableRow>
@@ -510,6 +539,7 @@ export function PosPaymentReportsPage() {
             )}
           </Box>
           {matching && <MatchDialog row={matching} onClose={() => setMatching(null)} />}
+          {reviewing && <ReviewDialog row={reviewing} onClose={() => setReviewing(null)} />}
         </>
       )}
     </>
@@ -637,6 +667,11 @@ function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: R
           <MenuItem value="over">Fazla ödenmiş</MenuItem>
           <MenuItem value="under">Eksik ödenmiş</MenuItem>
         </TextField>
+        <TextField select size="small" label="İşaret" value={f.review} onChange={(e) => update({ review: e.target.value })} sx={{ minWidth: 180 }} helperText={f.review ? undefined : 'İşaretliler gizli'}>
+          <MenuItem value="">Bekleyenler</MenuItem>
+          <MenuItem value="marked">İşaretliler</MenuItem>
+          <MenuItem value="all">Hepsi</MenuItem>
+        </TextField>
         <TextField select size="small" label="Yok sayılan fark" value={f.tolerance} onChange={(e) => update({ tolerance: e.target.value })} sx={{ minWidth: 160 }}>
           {MISMATCH_TOLERANCES.map((t) => (
             <MenuItem key={t.value || 'all'} value={t.value}>
@@ -687,6 +722,12 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
     if (over) items.push(['Fazla ödenmiş', `${over.count ?? 0} adisyon · ${fmtMoney(over.amount ?? 0)}`]);
     if (under) items.push(['Eksik ödenmiş', `${under.count ?? 0} adisyon · ${fmtMoney(under.amount ?? 0)}`]);
     if (typeof data?.checked === 'number') items.push(['Denetlenen kapanmış adisyon', data.checked.toLocaleString('tr-TR')]);
+    const rv = data?.reviews;
+    if (rv) {
+      items.push(['Bekleyen', rv.open.toLocaleString('tr-TR')]);
+      if (rv.marked) items.push(['İşaretli', `${rv.reviewed} incelendi · ${rv.reconciled} uzlaştırıldı`]);
+      if (rv.stale) items.push(['İşaretten sonra tutarı değişen', `${rv.stale} (yeniden bekliyor)`]);
+    }
   } else if (tab === 'daily-methods') {
     const m = (k: string, label: string) => num(t[k]) !== null && items.push([label, fmtMoney(num(t[k])!)]);
     if (num(t.ticketCount) !== null) items.push(['Kapanan adisyon', num(t.ticketCount)!.toLocaleString('tr-TR')]);
@@ -738,7 +779,7 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
   );
 }
 
-function CsvButton({ path, name, disabled, xlsx }: { xlsx?: boolean; path: string; name: string; disabled?: boolean }) {
+function CsvButton({ path, name, disabled, xlsx, pdf }: { xlsx?: boolean; pdf?: boolean; path: string; name: string; disabled?: boolean }) {
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -747,13 +788,13 @@ function CsvButton({ path, name, disabled, xlsx }: { xlsx?: boolean; path: strin
       <Button
         size="small"
         variant="outlined"
-        startIcon={<DownloadIcon />}
+        startIcon={pdf ? <PictureAsPdfIcon /> : <DownloadIcon />}
         disabled={busy || disabled}
         onClick={async () => {
           setBusy(true);
           setError(null);
           try {
-            const file = await api.download(path, `${name}.${xlsx ? 'xlsx' : 'csv'}`);
+            const file = await api.download(path, `${name}.${pdf ? 'pdf' : xlsx ? 'xlsx' : 'csv'}`);
             saveBlob(file.blob, file.filename);
           } catch (e) {
             setError(e);
@@ -762,7 +803,7 @@ function CsvButton({ path, name, disabled, xlsx }: { xlsx?: boolean; path: strin
           }
         }}
       >
-        {xlsx ? 'XLSX indir' : 'CSV indir'}
+        {busy ? 'Hazırlanıyor…' : pdf ? 'PDF indir' : xlsx ? 'XLSX indir' : 'CSV indir'}
       </Button>
       {!!error && (
         <Box sx={{ mt: 1 }}>
@@ -969,5 +1010,109 @@ function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; m
         Tutara dokununca o günün ödemeleri açılır. Yöntem tutarlarından iadeler düşülmüştür; ödenmez, liste değeri olarak ayrı gösterilir.
       </Typography>
     </SectionCard>
+  );
+}
+
+/** Tutar hatalı: satırdaki işaret (geçersizleşmişse uyarıyla). */
+function ReviewCell({ review }: { review: MismatchReview | null }) {
+  if (!review) return <>–</>;
+  const by = `${review.byName} · ${fmtDateTime(review.at)}`;
+  return (
+    <Box sx={{ whiteSpace: 'normal', maxWidth: 260 }}>
+      <StatusBadge status={review.stale ? 'behind' : review.status === 'RECONCILED' ? 'ontrack' : 'info'} label={review.stale ? `${review.statusLabel}: tutar değişti` : review.statusLabel} />
+      {review.note && (
+        <Box component="span" sx={{ display: 'block', fontSize: 12, mt: 0.5 }}>
+          {review.note}
+        </Box>
+      )}
+      <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+        {by}
+      </Box>
+    </Box>
+  );
+}
+
+/** Tutar hatalı adisyonu "incelendi" ya da "uzlaştırıldı" olarak işaretleme. */
+function ReviewDialog({ row, onClose }: { row: Row; onClose(): void }) {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  const current = (row.review as MismatchReview | null) ?? null;
+  const [status, setStatus] = useState<MismatchReviewStatus>(current && !current.stale ? current.status : 'REVIEWED');
+  const [note, setNote] = useState(current?.note ?? '');
+  const path = mismatchReviewPath(String(row.ticketId ?? row.id));
+  const done = async () => {
+    await qc.invalidateQueries({ queryKey: ['pos-report'] });
+    onClose();
+  };
+  const save = useMutation({ mutationFn: () => api.post(path, { status, note: note.trim() || undefined }), onSuccess: done });
+  const clear = useMutation({ mutationFn: () => api.delete(path), onSuccess: done });
+  const noteMissing = status === 'RECONCILED' && !note.trim();
+  const busy = save.isPending || clear.isPending;
+  const ticket = String(row.ticketNumber ?? '');
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="review-title">
+      <DialogTitle id="review-title">Fiş #{ticket}: işaret</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" sx={{ mb: 1.5 }}>
+          Toplam {money(row.total)}, ödenen {money(row.paid)}; fark <b style={numeric}>{money(row.diff)}</b> ({str(row.sideLabel)?.toLocaleLowerCase('tr-TR') ?? '–'}).
+        </Typography>
+        {current?.stale && (
+          <Alert severity="warning" sx={{ mb: 1.5 }}>
+            Bu adisyon {current.byName} tarafından işaretlendikten sonra tutarı değişti; işaret geçerli değil. Yeniden işaretleyin.
+          </Alert>
+        )}
+        <RadioGroup value={status} onChange={(e) => setStatus(e.target.value as MismatchReviewStatus)} aria-label="İşaret">
+          {(Object.keys(MISMATCH_REVIEW_TEXT) as MismatchReviewStatus[]).map((k) => (
+            <FormControlLabel
+              key={k}
+              value={k}
+              control={<Radio />}
+              label={
+                <>
+                  {MISMATCH_REVIEW_TEXT[k].label}
+                  <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
+                    {MISMATCH_REVIEW_TEXT[k].hint}
+                  </Box>
+                </>
+              }
+              sx={{ alignItems: 'flex-start', mb: 1, '& .MuiRadio-root': { pt: 0.25 } }}
+            />
+          ))}
+        </RadioGroup>
+        <TextField
+          label="Not"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          fullWidth
+          multiline
+          minRows={2}
+          slotProps={{ htmlInput: { maxLength: 500 } }}
+          required={status === 'RECONCILED'}
+          error={noteMissing}
+          helperText={noteMissing ? 'Uzlaştırmada ne yapıldığını yazın (ör. eksik tutar kasadan tamamlandı).' : 'Ne bulduğunuzu ya da ne yaptığınızı yazın.'}
+        />
+        {(save.error || clear.error) && (
+          <Box sx={{ mt: 1.5 }}>
+            <ErrorAlert error={save.error ?? clear.error} />
+          </Box>
+        )}
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+          İşaretli adisyonlar listede varsayılan olarak gizlenir. Tutar sonradan değişirse işaret düşer ve adisyon yeniden bekleyenlere döner. İşlem kaydı tutulur.
+        </Typography>
+      </DialogContent>
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
+        {current && (
+          <Button color="error" onClick={() => clear.mutate()} disabled={busy} sx={{ mr: 'auto' }}>
+            İşareti kaldır
+          </Button>
+        )}
+        <Button onClick={onClose} disabled={busy}>
+          Vazgeç
+        </Button>
+        <Button variant="contained" onClick={() => save.mutate()} disabled={busy || noteMissing}>
+          {save.isPending ? 'Kaydediliyor…' : 'Kaydet'}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

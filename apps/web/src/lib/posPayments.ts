@@ -600,6 +600,8 @@ export interface ReportFilters {
   side: string;
   /** Tutar hatalı: yok sayılan fark (kuruş, metin). */
   tolerance: string;
+  /** Tutar hatalı: işaret süzgeci ('' bekleyenler — işaretliler gizli, 'marked' işaretliler, 'all' hepsi). */
+  review: string;
   /** Satılan ürünler: evet/hayır süzgeçleri ('yes' | 'no' | ''). */
   treat: string;
   voided: string;
@@ -677,6 +679,7 @@ export function parseReportFilters(p: URLSearchParams, now = new Date()): Report
     match: pick('esleme', ['UNMATCHED', 'MATCHED', 'NOT_FOUND']),
     side: pick('taraf', ['over', 'under']),
     tolerance: pick('tolerans', MISMATCH_TOLERANCES.map((t) => t.value)),
+    review: pick('isaret', ['marked', 'all']),
     treat: pick('ikram', ['yes', 'no']),
     voided: pick('iptal', ['yes', 'no']),
     waste: pick('atik', ['yes', 'no']),
@@ -704,6 +707,7 @@ const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page' | 'overdue'>,
   match: 'esleme',
   side: 'taraf',
   tolerance: 'tolerans',
+  review: 'isaret',
   treat: 'ikram',
   voided: 'iptal',
   waste: 'atik',
@@ -747,7 +751,7 @@ export function reportPath(f: ReportFilters, businessId: string | undefined, ext
               : f.tab === 'sold-lines'
                 ? { q: f.q, treat: f.treat, voided: f.voided, waste: f.waste, discounted: f.discounted, staff: f.staff, removedBy: f.removedBy }
                 : f.tab === 'mismatch-count'
-                  ? { side: f.side, tolerance: f.tolerance }
+                  ? { side: f.side, tolerance: f.tolerance, review: f.review || 'open' }
                   : {};
   const dated = f.tab !== 'loyalty-cards' && f.tab !== 'pending' && f.tab !== 'accounts';
   return `/pos-admin/reports/${f.tab}${financeQs({
@@ -800,6 +804,9 @@ export interface ReportPage {
   /** Tutar hatalı: denetlenen kapanmış adisyon ve yok sayılan fark. */
   checked?: number;
   tolerance?: number;
+  /** Tutar hatalı: işaret özeti ve kullanıcının işaretleyip işaretleyemeyeceği. */
+  reviews?: MismatchReviewSummary;
+  canReview?: boolean;
   /** Bahşiş: kişi toplamları ve dağıtım kuralı. */
   byStaff?: { staffName: string; tip: number; cashPayout: number }[];
   rules?: { businessId: string; rule: string; label: string }[];
@@ -909,3 +916,31 @@ export const ACCOUNT_ENTRY_TEXT: Record<string, string> = {
 };
 
 export const COLLECTION_METHOD_TEXT: Record<string, string> = { CASH: 'Nakit', CARD: 'Kart', EFT: 'Havale/EFT', PAID_TO_ACCOUNT: 'Hesaba ödendi', OTHER: 'Diğer' };
+
+/** Tutar hatalı adisyon: inceleme işareti. */
+export type MismatchReviewStatus = 'REVIEWED' | 'RECONCILED';
+export const MISMATCH_REVIEW_TEXT: Record<MismatchReviewStatus, { label: string; hint: string }> = {
+  REVIEWED: { label: 'İncelendi', hint: 'Fark görüldü; açıklaması biliniyor ya da takipte.' },
+  RECONCILED: { label: 'Uzlaştırıldı', hint: 'Fark kapatıldı ya da kayıt altına alındı (not zorunlu).' },
+};
+export interface MismatchReview {
+  status: MismatchReviewStatus;
+  statusLabel: string;
+  note: string | null;
+  byName: string;
+  at: string;
+  /** İşaretten sonra toplam ya da ödenen değişti: işaret geçerli değil. */
+  stale: boolean;
+}
+export interface MismatchReviewSummary {
+  marked: number;
+  reviewed: number;
+  reconciled: number;
+  stale: number;
+  open: number;
+}
+export const mismatchReviewPath = (ticketId: string) => `/pos-admin/reports/mismatch-count/${ticketId}/review`;
+/** Günlük hesap PDF'inin adresi (süzgeçler aynı). */
+export function reportPdfPath(f: ReportFilters, businessId: string | undefined): string {
+  return reportPath(f, businessId, { format: 'pdf' }, false);
+}
