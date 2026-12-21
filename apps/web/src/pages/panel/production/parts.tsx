@@ -11,6 +11,7 @@ import { fmtMoney } from '../../../lib/format';
 import { fmtMinutes, type ProductionLine, type RecipeStep, type Requirement, STATUS_TONE, WORK_ORDER_STATUS_LABEL, type WorkOrderStatus } from '../../../lib/production';
 import { fmtQty, type LookupProduct, parseQty, type UnitRef } from '../../../lib/stock';
 import { numCell, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
+import { t as translate } from '../../../i18n';
 
 export function StatusChip({ status, label }: { status: WorkOrderStatus; label?: string }) {
   const tone = STATUS_TONE[status] ?? 'default';
@@ -30,24 +31,24 @@ export function Progress({ value, label }: { value: number; label: string }) {
 }
 
 /** Malzeme ihtiyacı ve depodaki miktar; eksik satırlar kırmızı. */
-export function RequirementTable({ data, label = 'Malzeme ihtiyacı' }: { data: Requirement; label?: string }) {
+export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') }: { data: Requirement; label?: string }) {
   return (
     <Stack spacing={1}>
       {data.short ? (
         <Alert severity="warning">
-          Depoda yetmeyen malzeme var ({data.items.filter((i) => i.shortage > 0).length} kalem). Üretim kaydında stok yetmezse kayıt durur; stok düzeltme yetkisi olan kişi yine de kaydedebilir.
+          {translate('Depoda yetmeyen malzeme var ({n} kalem). Üretim kaydında stok yetmezse kayıt durur; stok düzeltme yetkisi olan kişi yine de kaydedebilir.', { n: data.items.filter((i) => i.shortage > 0).length })}
         </Alert>
       ) : (
-        <Alert severity="success">Malzemeler depoda yeterli.</Alert>
+        <Alert severity="success">{translate('Malzemeler depoda yeterli.')}</Alert>
       )}
       <TableContainer component={Card} variant="outlined" sx={{ overflowX: 'auto' }}>
         <Table size="small" aria-label={label}>
           <TableHead>
             <TableRow>
-              <TableCell>Malzeme</TableCell>
-              <TableCell align="right">Gereken</TableCell>
-              <TableCell align="right">Depoda</TableCell>
-              <TableCell align="right">Eksik</TableCell>
+              <TableCell>{translate('Malzeme')}</TableCell>
+              <TableCell align="right">{translate('Gereken')}</TableCell>
+              <TableCell align="right">{translate('Depoda')}</TableCell>
+              <TableCell align="right">{translate('Eksik')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -69,10 +70,10 @@ export function RequirementTable({ data, label = 'Malzeme ihtiyacı' }: { data: 
         </Table>
       </TableContainer>
       <Typography variant="body2" color="text.secondary">
-        {data.batches} sefer üretim
+        {translate('{n} sefer üretim', { n: data.batches })}
         {data.totalCost !== null && ` · Tahmini maliyet ${fmtMoney(data.totalCost)}`}
         {data.unitCost !== null && ` (birimi ${fmtMoney(data.unitCost)})`}
-        {data.totalCost !== null && data.costIncomplete && ' · bazı malzemelerin maliyeti bilinmiyor'}
+        {data.totalCost !== null && data.costIncomplete && translate(' · bazı malzemelerin maliyeti bilinmiyor')}
       </Typography>
     </Stack>
   );
@@ -101,13 +102,13 @@ export const newLine = (l?: { productId: string; quantity: number; unitId: strin
 export function linesOut(lines: LineDraft[], products: LookupProduct[]): { productId: string; quantity: number; unitId: string }[] | string {
   const out = [];
   for (const [i, l] of lines.filter((x) => x.productId).entries()) {
-    const name = products.find((p) => p.id === l.productId)?.name ?? `${i + 1}. satır`;
+    const name = products.find((p) => p.id === l.productId)?.name ?? translate('{v}. satır', { v: i + 1 });
     const q = parseQty(l.quantity);
-    if (!q || q <= 0) return `${name} için miktarı sıfırdan büyük bir sayı olarak girin.`;
-    if (!l.unitId) return `${name} için birimi seçin.`;
+    if (!q || q <= 0) return translate('{name} için miktarı sıfırdan büyük bir sayı olarak girin.', { name });
+    if (!l.unitId) return translate('{name} için birimi seçin.', { name });
     out.push({ productId: l.productId, quantity: q, unitId: l.unitId });
   }
-  if (!out.length) return 'Reçeteye en az bir malzeme ekleyin.';
+  if (!out.length) return translate('Reçeteye en az bir malzeme ekleyin.');
   return out;
 }
 
@@ -117,24 +118,24 @@ export function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDra
   const set = (key: number, patch: Partial<LineDraft>) => props.onChange(props.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const drop = (key: number) => props.onChange(props.lines.length > 1 ? props.lines.filter((l) => l.key !== key) : [newLine()]);
   return (
-    <Stack spacing={1} role="group" aria-label="Malzemeler">
+    <Stack spacing={1} role="group" aria-label={translate('Malzemeler')}>
       {props.lines.map((l, i) => {
         const p = products.find((x) => x.id === l.productId);
         const options = p ? unitsOfFamily(props.units, p.family, p.displayUnitId ?? p.unitId) : [];
         return (
           <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr 40px', md: 'minmax(200px, 3fr) 120px 110px 40px' } }}>
             <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
-              <ProductPicker products={products} value={l.productId} onChange={(prod) => set(l.key, { productId: prod?.id ?? '', unitId: prod ? (prod.displayUnitId ?? prod.unitId) : '' })} label={`${i + 1}. malzeme`} fullWidth />
+              <ProductPicker products={products} value={l.productId} onChange={(prod) => set(l.key, { productId: prod?.id ?? '', unitId: prod ? (prod.displayUnitId ?? prod.unitId) : '' })} label={translate('{v}. malzeme', { v: i + 1 })} fullWidth />
             </Box>
-            <QtyField label="Miktar" value={l.quantity} onChange={(quantity) => set(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': `${i + 1}. malzeme miktarı` } }} />
-            <TextField select size="small" label="Birim" value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => set(l.key, { unitId: e.target.value })} disabled={!p}>
+            <QtyField label={translate('Miktar')} value={l.quantity} onChange={(quantity) => set(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': translate('{v}. malzeme miktarı', { v: i + 1 }) } }} />
+            <TextField select size="small" label={translate('Birim')} value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => set(l.key, { unitId: e.target.value })} disabled={!p}>
               {options.map((u) => (
                 <MenuItem key={u.id} value={u.id}>
                   {u.abbreviation}
                 </MenuItem>
               ))}
             </TextField>
-            <IconButton size="small" aria-label={`${i + 1}. malzemeyi sil`} onClick={() => drop(l.key)} sx={{ mt: 0.25 }}>
+            <IconButton size="small" aria-label={translate('{v}. malzemeyi sil', { v: i + 1 })} onClick={() => drop(l.key)} sx={{ mt: 0.25 }}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
           </Box>
@@ -142,7 +143,7 @@ export function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDra
       })}
       <Box>
         <Button size="small" startIcon={<AddIcon />} onClick={() => props.onChange([...props.lines, newLine()])} disabled={props.lines.length >= 60}>
-          Malzeme ekle
+          {translate('Malzeme ekle')}
         </Button>
       </Box>
     </Stack>
@@ -177,11 +178,11 @@ export function stepsOut(steps: StepDraft[]): StepOut[] | string {
   const out: StepOut[] = [];
   for (const [i, s] of steps.entries()) {
     const name = s.name.trim();
-    if (!name) return `${i + 1}. adımın adını yazın.`;
+    if (!name) return translate('{v}. adımın adını yazın.', { v: i + 1 });
     const m = Number(s.minutes);
-    if (!Number.isInteger(m) || m < 1 || m > 10080) return `${i + 1}. adım: süreyi 1–10080 arasında tam dakika girin.`;
+    if (!Number.isInteger(m) || m < 1 || m > 10080) return translate('{v}. adım: süreyi 1–10080 arasında tam dakika girin.', { v: i + 1 });
     const setup = s.setupMinutes.trim() ? Number(s.setupMinutes) : 0;
-    if (!Number.isInteger(setup) || setup < 0 || setup > 1440) return `${i + 1}. adım: hazırlık süresi 0–1440 dakika olmalı.`;
+    if (!Number.isInteger(setup) || setup < 0 || setup > 1440) return translate('{v}. adım: hazırlık süresi 0–1440 dakika olmalı.', { v: i + 1 });
     out.push({ name, lineId: s.lineId || null, minutes: m, setupMinutes: setup });
   }
   return out;
@@ -198,15 +199,15 @@ export function stepsTotal(steps: readonly { minutes: number; setupMinutes: numb
 }
 
 /** Salt okunur adım listesi. */
-export function StepsList({ steps, label = 'Üretim adımları' }: { steps: readonly RecipeStep[]; label?: string }) {
-  if (!steps.length) return <Typography variant="body2" color="text.secondary">Adım tanımlanmamış; kapasite seferlik süreyle hesaplanır.</Typography>;
+export function StepsList({ steps, label = translate('Üretim adımları') }: { steps: readonly RecipeStep[]; label?: string }) {
+  if (!steps.length) return <Typography variant="body2" color="text.secondary">{translate('Adım tanımlanmamış; kapasite seferlik süreyle hesaplanır.')}</Typography>;
   return (
     <Stack component="ol" spacing={0.25} sx={{ m: 0, pl: 2.5 }} aria-label={label}>
       {steps.map((s) => (
         <Typography component="li" variant="body2" key={s.stepNo}>
           {s.name} · {fmtMinutes(s.minutes)}
-          {s.setupMinutes ? ` + ${fmtMinutes(s.setupMinutes)} hazırlık` : ''}
-          {s.lineName ? ` · ${s.lineName}` : ' · iş emrinin hattı'}
+          {s.setupMinutes ? translate(' + {fmtMinutes} hazırlık', { fmtMinutes: fmtMinutes(s.setupMinutes) }) : ''}
+          {s.lineName ? ` · ${s.lineName}` : translate(' · iş emrinin hattı')}
         </Typography>
       ))}
     </Stack>
@@ -225,16 +226,16 @@ export function StepsEditor({ steps, onChange, lines }: { steps: StepDraft[]; on
   };
   const digits = (v: string) => v.replace(/\D/g, '').slice(0, 5);
   return (
-    <Stack spacing={1} role="group" aria-label="Rota adımları">
-      {steps.length === 0 && <Typography variant="body2" color="text.secondary">Adım yok. Adımsız reçetede kapasite seferlik süreyle hesaplanır.</Typography>}
+    <Stack spacing={1} role="group" aria-label={translate('Rota adımları')}>
+      {steps.length === 0 && <Typography variant="body2" color="text.secondary">{translate('Adım yok. Adımsız reçetede kapasite seferlik süreyle hesaplanır.')}</Typography>}
       {steps.map((s, i) => (
-        <Box key={s.key} sx={{ display: 'grid', gap: 1, alignItems: 'center', gridTemplateColumns: { xs: '1fr 1fr', sm: 'auto 2fr 2fr 1fr 1fr auto' } }} role="group" aria-label={`${i + 1}. adım`}>
+        <Box key={s.key} sx={{ display: 'grid', gap: 1, alignItems: 'center', gridTemplateColumns: { xs: '1fr 1fr', sm: 'auto 2fr 2fr 1fr 1fr auto' } }} role="group" aria-label={translate('{v}. adım', { v: i + 1 })}>
           <Typography variant="body2" sx={{ ...numCell, gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
             {i + 1}.
           </Typography>
-          <TextField size="small" label="Adım" value={s.name} onChange={(e) => set(i, { name: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} />
-          <TextField select size="small" label="Hat" value={s.lineId} onChange={(e) => set(i, { lineId: e.target.value })}>
-            <MenuItem value="">İş emrinin hattı</MenuItem>
+          <TextField size="small" label={translate('Adım')} value={s.name} onChange={(e) => set(i, { name: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField select size="small" label={translate('Hat')} value={s.lineId} onChange={(e) => set(i, { lineId: e.target.value })}>
+            <MenuItem value="">{translate('İş emrinin hattı')}</MenuItem>
             {lines
               .filter((l) => !l.archived || l.id === s.lineId)
               .map((l) => (
@@ -243,16 +244,16 @@ export function StepsEditor({ steps, onChange, lines }: { steps: StepDraft[]; on
                 </MenuItem>
               ))}
           </TextField>
-          <TextField size="small" label="Sefer (dk)" value={s.minutes} onChange={(e) => set(i, { minutes: digits(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-          <TextField size="small" label="Hazırlık (dk)" value={s.setupMinutes} onChange={(e) => set(i, { setupMinutes: digits(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <TextField size="small" label={translate('Sefer (dk)')} value={s.minutes} onChange={(e) => set(i, { minutes: digits(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <TextField size="small" label={translate('Hazırlık (dk)')} value={s.setupMinutes} onChange={(e) => set(i, { setupMinutes: digits(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
           <Stack direction="row">
-            <Button size="small" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${i + 1}. adımı yukarı al`} sx={{ minWidth: 32 }}>
+            <Button size="small" onClick={() => move(i, -1)} disabled={i === 0} aria-label={translate('{v}. adımı yukarı al', { v: i + 1 })} sx={{ minWidth: 32 }}>
               ↑
             </Button>
-            <Button size="small" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={`${i + 1}. adımı aşağı al`} sx={{ minWidth: 32 }}>
+            <Button size="small" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={translate('{v}. adımı aşağı al', { v: i + 1 })} sx={{ minWidth: 32 }}>
               ↓
             </Button>
-            <IconButton size="small" onClick={() => onChange(steps.filter((_, j) => j !== i))} aria-label={`${i + 1}. adımı sil`}>
+            <IconButton size="small" onClick={() => onChange(steps.filter((_, j) => j !== i))} aria-label={translate('{v}. adımı sil', { v: i + 1 })}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
           </Stack>
@@ -260,7 +261,7 @@ export function StepsEditor({ steps, onChange, lines }: { steps: StepDraft[]; on
       ))}
       <Box>
         <Button size="small" startIcon={<AddIcon />} onClick={() => onChange([...steps, newStep()])} disabled={steps.length >= 30}>
-          Adım ekle
+          {translate('Adım ekle')}
         </Button>
       </Box>
     </Stack>
