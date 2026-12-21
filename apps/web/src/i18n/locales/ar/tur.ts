@@ -1116,6 +1116,7 @@ const dict: Dictionary = {
   'Ödeme alındı; kredi bakiyenize yüklendi.': 'تم استلام الدفعة؛ وأُضيف الرصيد إلى حسابك.',
   'Ödeme altyapısı henüz bağlanmadı.': 'لم يتم ربط بنية الدفع بعد.',
   'Ödeme başlatılıyor…': 'جارٍ بدء الدفع…',
+  'Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.': 'الدفع داخل التطبيق متوقف. يمكنك الاطلاع على المعاملات السابقة فقط.',
   'Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.': 'مزوّد الدفع في وضع التجربة: لا يتم تحصيل أو استرداد فعلي. التحصيل الفعلي يتطلب حسابًا لدى مؤسسة دفع.',
   'Ödeme sonucu okunamadı. Satın alma geçmişini kontrol edin.': 'تعذّرت قراءة نتيجة الدفع. تحقق من سجل الشراء.',
   'Ödeme takviminde günü gelen ödemeyi ödendi ya da atlandı olarak işaretleyin; ödendi denince gider kaydı oluşur. Tanımlar sekmesinde yeni sabit maliyet ekleyin.': 'في تقويم الدفعات علّم الدفعة المستحقة كمدفوعة أو متخطاة؛ وعند اختيار «مدفوعة» يُنشأ سجل مصروف. أضف تكلفة ثابتة جديدة في تبويب «التعريفات».',

@@ -14,6 +14,7 @@ import { lineTotal } from '../../lib/pos';
 import { DEFAULT_SETTINGS, type PosSettingsValues, type TerminalSettings } from '../../lib/posFloor';
 import { KEEP_OPEN_KEY } from '../../lib/posOptions';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { scanBarcode } from '../../test/scanBarcode';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, reply, type Route } from '../../test/fakeApi';
 import { makeTheme } from '../../theme';
@@ -118,17 +119,12 @@ function renderPos(routes: Record<string, Route>) {
   return api;
 }
 
-// Okuyucu algısı tuşlar arasındaki süreye bakar. Varsayılan klavye benzetimi her tuştan sonra
-// zamanlayıcı bekler; makine yüklüyken aralık okuyucu eşiğini aşar ve kod yarıda kesilir.
-// Tuşları beklemesiz gönder.
-const scan = (code: string) => userEvent.setup({ delay: null }).keyboard(`${code}{Enter}`);
-
 describe('çoklu barkod eşleşmesi (D2-11)', () => {
   it('aday listesi açılır (ad, boy, fiyat); Enter ilk ürünü okutulan boyla ekler', async () => {
     const s = server();
     renderPos(s.routes);
     await screen.findByRole('button', { name: /^Americano,/ });
-    await scan('BOY-BUYUK-1');
+    scanBarcode('BOY-BUYUK-1');
     const dialog = await screen.findByRole('dialog', { name: 'Hangi ürün?' });
     const list = within(dialog).getByRole('list', { name: 'Barkodun ürünleri' });
     const options = within(list).getAllByRole('button');
@@ -147,12 +143,12 @@ describe('çoklu barkod eşleşmesi (D2-11)', () => {
     const s = server();
     renderPos(s.routes);
     await screen.findByRole('button', { name: /^Mocha,/ });
-    await scan('BOY-BUYUK-1');
+    scanBarcode('BOY-BUYUK-1');
     let dialog = await screen.findByRole('dialog', { name: 'Hangi ürün?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hangi ürün?' })).not.toBeInTheDocument());
     expect(s.commands).toHaveLength(1);
-    await scan('BOY-BUYUK-1');
+    scanBarcode('BOY-BUYUK-1');
     dialog = await screen.findByRole('dialog', { name: 'Hangi ürün?' });
     await userEvent.keyboard('2');
     await waitFor(() => expect(s.commands).toHaveLength(3));
@@ -163,7 +159,7 @@ describe('çoklu barkod eşleşmesi (D2-11)', () => {
     const s = server(cfg(), true);
     renderPos(s.routes);
     await screen.findByRole('button', { name: /^Mocha,/ });
-    await scan('BOY-BUYUK-1');
+    scanBarcode('BOY-BUYUK-1');
     const list = await screen.findByRole('dialog', { name: 'Hangi ürün?' });
     await userEvent.click(within(list).getByRole('button', { name: /^Mocha/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Mocha' });
@@ -178,7 +174,7 @@ describe('çoklu barkod eşleşmesi (D2-11)', () => {
     s.routes['GET /pos/menu/terminal'] = { ...pkg, items: pkg.items.map((i) => i.id === MOCHA ? { ...i, openPrice: true } : i) };
     renderPos(s.routes);
     await screen.findByRole('button', { name: /^Mocha,/ });
-    await scan('BOY-BUYUK-1');
+    scanBarcode('BOY-BUYUK-1');
     const list = await screen.findByRole('dialog', { name: 'Hangi ürün?' });
     await userEvent.click(within(list).getByRole('button', { name: /^Mocha/ }));
     const price = await screen.findByRole('dialog', { name: 'Mocha: fiyat' });

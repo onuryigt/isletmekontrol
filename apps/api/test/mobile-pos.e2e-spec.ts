@@ -98,6 +98,7 @@ describe('Müşteri uygulaması · satış ekranı bağı', () => {
     const h = { 'x-member-session': m.session };
     const menu = (await http().get(`/mobile-app/pickup/${a.branchId}`).set(h).expect(200)).body;
     const placed = (await http().post(`/mobile-app/pickup/${a.branchId}/order`).set(h).send({ session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line], payMode: 'APP' }).expect(201)).body;
+    expect((await http().get('/mobile-app/extras').set(h).expect(200)).body.orders).toContainEqual(expect.objectContaining({ id: placed.id, provider: 'FAKE' }));
     const o = (await db.query('SELECT payment_id, delivery_id FROM mobile_orders WHERE id = $1', [placed.id])).rows[0];
     const p = (await db.query('SELECT status, amount, ticket_id, posted_at FROM mobile_payments WHERE id = $1', [o.payment_id])).rows[0];
     expect(p).toEqual(expect.objectContaining({ status: 'PAID', amount: 10000, posted_at: expect.any(Date) }));

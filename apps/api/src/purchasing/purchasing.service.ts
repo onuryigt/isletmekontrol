@@ -49,6 +49,7 @@ import {
   RequestStatus,
   statusAfterReceipt,
 } from './purchasing';
+import { tmsg } from '../i18n/msg';
 
 export const PURCHASE_READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
 const PRICE_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -96,7 +97,7 @@ export class PurchasingService {
   private async supplier(tx: Tx, businessId: string, supplierId: string) {
     const p = await tx.ledgerParty.findUnique({ where: { id: supplierId }, select: { id: true, name: true, businessId: true, isSupplier: true, archivedAt: true, email: true } });
     if (!p || p.businessId !== businessId) throw new BadRequestException('Tedarikçi bulunamadı.');
-    if (!p.isSupplier) throw new BadRequestException(`${p.name} tedarikçi olarak işaretli değil.`);
+    if (!p.isSupplier) throw new BadRequestException(tmsg('{ad} tedarikçi olarak işaretli değil.', { ad: p.name }));
     return p;
   }
 
@@ -142,8 +143,8 @@ export class PurchasingService {
     const products = await this.products(tx, lines.map((l) => l.productId));
     return lines.map((l, i) => {
       const p = products.get(l.productId);
-      if (!p || p.businessId !== businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
-      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; siparişe eklenemez.`);
+      if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
+      if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; siparişe eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let price: number | null = l.unitPrice ?? null;
       if (price === null && p.lastCost) price = Number(convertUnitPrice(p.lastCost, to, from).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));
@@ -346,8 +347,8 @@ export class PurchasingService {
       const products = await this.products(tx, dto.lines.map((l) => l.productId));
       const lines = dto.lines.map((l, i) => {
         const p = products.get(l.productId);
-        if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
-        if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; talep edilemez.`);
+        if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
+        if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; talep edilemez.', { ad: p.name }));
         unitsFor(units, l.unitId, p.unitId, p.name);
         return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), note: l.note?.trim() || null, sortOrder: i };
       });
@@ -437,8 +438,8 @@ export class PurchasingService {
       if (reqs.length !== ids.length) throw new NotFoundException('Talep bulunamadı.');
       const branches = await visibleBranches(tx, access, ['STOCK_MANAGE'], { includeArchived: true });
       for (const r of reqs) {
-        if (!branches.some((b) => b.id === r.branchId)) throw new ForbiddenException(`${requestNo(r.number)}: bu şubede sipariş açma yetkiniz yok.`);
-        if (r.status !== 'APPROVED') throw new ConflictException(`${requestNo(r.number)} onaylı değil; yalnız onaylı talepler siparişe dönüşür.`);
+        if (!branches.some((b) => b.id === r.branchId)) throw new ForbiddenException(tmsg('{no}: bu şubede sipariş açma yetkiniz yok.', { no: requestNo(r.number) }));
+        if (r.status !== 'APPROVED') throw new ConflictException(tmsg('{no} onaylı değil; yalnız onaylı talepler siparişe dönüşür.', { no: requestNo(r.number) }));
       }
       const businessIds = new Set(reqs.map((r) => r.businessId));
       if (businessIds.size > 1) throw new BadRequestException('Farklı işletmelerin talepleri aynı anda siparişe dönüştürülemez.');
@@ -450,7 +451,7 @@ export class PurchasingService {
       const products = await this.products(tx, open.map((l) => l.productId));
       const missing = open.filter((l) => !chosen.get(l.id) && !preferred.get(l.productId));
       if (missing.length) {
-        throw new BadRequestException({ statusCode: 400, code: 'SUPPLIER_REQUIRED', message: `Tedarikçisi seçilmemiş ürünler: ${[...new Set(missing.map((l) => products.get(l.productId)?.name ?? ''))].join(', ')}.`, lineIds: missing.map((l) => l.id) });
+        throw new BadRequestException({ statusCode: 400, code: 'SUPPLIER_REQUIRED', message: tmsg('Tedarikçisi seçilmemiş ürünler: {liste}.', { liste: [...new Set(missing.map((l) => products.get(l.productId)?.name ?? ''))].join(', ') }), lineIds: missing.map((l) => l.id) });
       }
       const groups = new Map<string, typeof open>();
       for (const l of open) {
@@ -690,7 +691,7 @@ export class PurchasingService {
   async createOrderIn(tx: Tx, access: Access, name: string, dto: Pick<CreateOrderDto, 'warehouseId' | 'supplierId' | 'lines'> & { expectedDate?: string | null; note?: string | null }, source: OrderSource, perms: readonly PermissionKey[]) {
     const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, perms, { active: true });
     const supplier = await this.supplier(tx, warehouse.businessId, dto.supplierId);
-    if (supplier.archivedAt) throw new BadRequestException(`${supplier.name} arşivde; sipariş açılamaz.`);
+    if (supplier.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; sipariş açılamaz.', { ad: supplier.name }));
     const lines = await this.prepareLines(tx, warehouse.businessId, dto.lines);
     const today = todayIn(branch.tz);
     let expected = dto.expectedDate ?? null;
@@ -730,7 +731,7 @@ export class PurchasingService {
       const data: Prisma.PurchaseOrderUpdateInput = {};
       if (dto.supplierId && dto.supplierId !== order.supplierId) {
         const s = await this.supplier(tx, order.businessId, dto.supplierId);
-        if (s.archivedAt) throw new BadRequestException(`${s.name} arşivde.`);
+        if (s.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde.', { ad: s.name }));
         data.supplierId = s.id;
       }
       if (dto.expectedDate !== undefined) {
@@ -1062,7 +1063,10 @@ export class PurchasingService {
         throw new ConflictException({
           statusCode: 409,
           code: 'UNMATCH_STOCK_WARNING',
-          message: `${orderNo(order.number)} siparişinin malı teslimle stoğa girdi. Eşleme kaldırılınca ${inv?.documentNo ?? 'fatura'} faturası onaylandığında (ya da onayı kaldırılıp yeniden onaylandığında) mal ikinci kez stoğa girebilir. Koruma açık kalırsa girmez; fatura bu siparişin malı değilse korumayı kaldırarak devam edin.`,
+          message:
+            inv?.documentNo != null
+              ? tmsg('{no} siparişinin malı teslimle stoğa girdi. Eşleme kaldırılınca {belge} faturası onaylandığında (ya da onayı kaldırılıp yeniden onaylandığında) mal ikinci kez stoğa girebilir. Koruma açık kalırsa girmez; fatura bu siparişin malı değilse korumayı kaldırarak devam edin.', { no: orderNo(order.number), belge: inv.documentNo })
+              : tmsg('{no} siparişinin malı teslimle stoğa girdi. Eşleme kaldırılınca fatura faturası onaylandığında (ya da onayı kaldırılıp yeniden onaylandığında) mal ikinci kez stoğa girebilir. Koruma açık kalırsa girmez; fatura bu siparişin malı değilse korumayı kaldırarak devam edin.', { no: orderNo(order.number) }),
           invoiceStatus: inv?.status ?? null,
         });
       }

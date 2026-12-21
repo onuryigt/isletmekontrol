@@ -8,6 +8,7 @@
  * olur (giriş kapanır, bildirim almaz), ayrılış tarihi ve nedeni yazılır.
  * Kişi silinmez: geçmiş vardiyaları, puantajı ve raporlardaki yeri kalır.
  */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
@@ -512,7 +513,7 @@ export class PersonnelService {
 
   private assertPhoto(file: UploadedFile | undefined) {
     if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
-    if (file.size > maxPersonnelFileBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPersonnelFileBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxPersonnelFileBytes()) throw new BadRequestException(tmsg('Fotoğraf en fazla {mb} MB olabilir.', { mb: Math.round(maxPersonnelFileBytes() / 1024 / 1024) }));
     const image = detectImage(file.buffer);
     if (!image) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP fotoğraf yüklenebilir.' });
     return image;

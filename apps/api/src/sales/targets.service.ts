@@ -51,6 +51,7 @@ import {
   PROFILE_WEEKS,
 } from './intraday';
 import { achievement, evaluateTarget, formatTl, localDayHour, targetOn, TargetStatus, weekdayIndex } from './targets';
+import { tmsg } from '../i18n/msg';
 
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
@@ -380,7 +381,7 @@ export class SalesTargetsService {
       }));
       const plan = planImport(dto.rows, list);
       if (plan.missingColumns.length) {
-        throw new BadRequestException({ statusCode: 400, code: 'TARGET_IMPORT_COLUMNS', message: `Dosyada şu sütunlar yok: ${plan.missingColumns.join(', ')}.` });
+        throw new BadRequestException({ statusCode: 400, code: 'TARGET_IMPORT_COLUMNS', message: tmsg('Dosyada şu sütunlar yok: {sutunlar}.', { sutunlar: plan.missingColumns.join(', ') }) });
       }
       const summary = {
         created: plan.rows.filter((r) => r.status === 'NEW').length,
@@ -390,7 +391,7 @@ export class SalesTargetsService {
       };
       if (dto.dryRun) return { applied: false, summary, rows: plan.rows };
       if (summary.errors) {
-        throw new BadRequestException({ statusCode: 400, code: 'TARGET_IMPORT_ERRORS', message: `${summary.errors} satırda hata var; önce düzeltin.`, rows: plan.rows });
+        throw new BadRequestException({ statusCode: 400, code: 'TARGET_IMPORT_ERRORS', message: tmsg('{sayi} satırda hata var; önce düzeltin.', { sayi: summary.errors }), rows: plan.rows });
       }
       for (const r of plan.rows) {
         if (r.status !== 'NEW' && r.status !== 'CHANGED') continue;

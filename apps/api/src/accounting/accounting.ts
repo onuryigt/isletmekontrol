@@ -1,3 +1,4 @@
+import { tmsg } from '../i18n/msg';
 /**
  * Muhasebe kapanışı: saf hesaplar ve sabitler (veritabanı yok, birim testli).
  *
@@ -53,7 +54,7 @@ export const PAYMENT_METHOD_SYSTEM: Record<string, SystemAccount> = {
 export function normalizeAccountCode(raw: string | null | undefined): string | null {
   const v = (raw ?? '').trim().replace(/\s+/g, '');
   if (!v) return null;
-  if (!/^[0-9A-Za-z.\-]{1,40}$/.test(v)) throw new Error('Hesap kodu yalnızca rakam, harf, nokta ve tire içerebilir (en çok 40 karakter).');
+  if (!/^[0-9A-Za-z.\-]{1,40}$/.test(v)) throw new Error(tmsg('Hesap kodu yalnızca rakam, harf, nokta ve tire içerebilir (en çok 40 karakter).'));
   return v;
 }
 

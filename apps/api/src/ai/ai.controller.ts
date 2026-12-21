@@ -10,6 +10,7 @@ import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
 import { AiConnectionsService } from './connections.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -84,7 +85,7 @@ export class AiController {
   @Get('usage/export')
   @RequirePermission('AI_MANAGE')
   async usageExport(@CurrentAccess() access: Access, @Query() q: UsageQueryDto, @Res() res: Response) {
-    const file = await this.ai.usageExport(access, q);
+    const file = await this.ai.usageExport(access, q, await requestLanguage());
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'ai-credits', meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);

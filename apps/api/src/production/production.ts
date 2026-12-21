@@ -10,6 +10,7 @@
 import { Prisma } from '@prisma/client';
 
 import { Dec, dec, roundCost, roundQty, ZERO } from '../stock/stock';
+import { tmsg } from '../i18n/msg';
 
 /** İş emrinin açıldığı andaki reçete (sonradan reçete değişse de iş emri aynı malzemeyi düşer). */
 export interface RecipeSnapshot {
@@ -55,10 +56,10 @@ export type StepAction = (typeof STEP_ACTIONS)[number];
 
 /** Adım numaraları 1'den başlayıp sıralı yazılır; ad boş olamaz. */
 export function normalizeSteps<T extends { name: string; lineId?: string | null; minutes: number; setupMinutes?: number | null; note?: string | null }>(steps: readonly T[]): RouteStep[] {
-  if (steps.length > MAX_STEPS) throw new Error(`Reçetede en çok ${MAX_STEPS} adım olabilir.`);
+  if (steps.length > MAX_STEPS) throw new Error(tmsg('Reçetede en çok {sayi} adım olabilir.', { sayi: MAX_STEPS }));
   return steps.map((s, i) => {
     const name = s.name.trim().replace(/\s+/g, ' ');
-    if (!name) throw new Error(`${i + 1}. adımın adı boş.`);
+    if (!name) throw new Error(tmsg('{sira}. adımın adı boş.', { sira: i + 1 }));
     return { stepNo: i + 1, name, lineId: s.lineId ?? null, minutes: s.minutes, setupMinutes: s.setupMinutes ?? 0, note: s.note?.trim() || null };
   });
 }

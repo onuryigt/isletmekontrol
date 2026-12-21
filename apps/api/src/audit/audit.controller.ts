@@ -3,6 +3,7 @@ import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { requestLanguage } from '../i18n/language';
 import { AuditTrailExportDto, AuditTrailQueryDto, AuditTrailService } from './audit-trail.service';
 
 /**
@@ -28,7 +29,7 @@ export class AuditTrailController {
   @RequirePermission('AUDIT_VIEW')
   @Get('export')
   async export(@CurrentAccess() access: Access, @Query() q: AuditTrailExportDto, @Res({ passthrough: true }) res: Response) {
-    const file = await this.service.export(access, q);
+    const file = await this.service.export(access, q, new Date(), await requestLanguage());
     res.setHeader('Cache-Control', 'no-store');
     if (file.truncated) res.setHeader('X-Truncated', 'true');
     if (typeof file.body === 'string') {

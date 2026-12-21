@@ -34,6 +34,8 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
 import { countReceipt, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
 import type { ReceiveTransferDto } from './stock-shipping.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const STATUS_LABEL = { IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal' } as const;
@@ -146,25 +148,25 @@ export class StockTransfersService {
     const targetCards = cross ? await tx.stockProduct.findMany({ where: { businessId: target.businessId, archivedAt: null }, select: { id: true, name: true, code: true, unitId: true } }) : [];
     return dto.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
-      if (!p || p.businessId !== source.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
-      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; transfer edilemez.`);
+      if (!p || p.businessId !== source.businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
+      if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; transfer edilemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let base: Dec;
       try {
         base = convertQuantity(l.quantity, from, to);
       } catch (e) {
-        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        if (e instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad}: birim çevrilemedi.', { ad: p.name }));
         throw e;
       }
-      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
       let targetId = p.id;
       let targetQty = base;
       let targetUnit = to;
       if (cross) {
         const match = targetCards.find((t) => t.code.toLocaleLowerCase('tr-TR') === p.code.toLocaleLowerCase('tr-TR')) ?? targetCards.find((t) => nameKey(t.name) === nameKey(p.name));
-        if (!match) throw new BadRequestException(`${p.name}: hedef işletmede aynı stok kodlu ya da aynı adlı kart yok. Önce hedef işletmede kartı açın.`);
+        if (!match) throw new BadRequestException(tmsg('{ad}: hedef işletmede aynı stok kodlu ya da aynı adlı kart yok. Önce hedef işletmede kartı açın.', { ad: p.name }));
         targetUnit = units.get(match.unitId)!;
-        if (targetUnit.family !== to.family) throw new BadRequestException(`${p.name}: hedef işletmedeki kartın birimi (${targetUnit.name}) bu birime çevrilemez.`);
+        if (targetUnit.family !== to.family) throw new BadRequestException(tmsg('{ad}: hedef işletmedeki kartın birimi ({ad2}) bu birime çevrilemez.', { ad: p.name, ad2: targetUnit.name }));
         targetId = match.id;
         targetQty = convertQuantity(base, to, targetUnit);
       }
@@ -680,7 +682,7 @@ export class StockTransfersService {
     });
   }
 
-  async export(access: Access, q: TransferQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: TransferQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, READERS);
     const { rows, range } = await this.db.run(access, async (tx) => {
       const { where, branches, range } = await this.scope(tx, access, q);
@@ -691,21 +693,21 @@ export class StockTransfersService {
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tarih', value: (r) => r.t.transferDate },
-      { header: 'Belge no', value: (r) => r.t.documentNo },
-      { header: 'Durum', value: (r) => r.t.statusLabel },
-      { header: 'Kaynak', value: (r) => `${r.t.sourceBranchName} / ${r.t.sourceWarehouseName}` },
-      { header: 'Hedef', value: (r) => `${r.t.targetBranchName} / ${r.t.targetWarehouseName}` },
-      { header: 'Stok kodu', value: (r) => r.l.product.code },
-      { header: 'Ürün', value: (r) => r.l.product.name },
-      { header: 'Miktar', value: (r) => Number(r.l.quantity) },
-      { header: 'Birim', value: (r) => r.l.unit.abbreviation },
-      { header: 'Birim fiyat (TL)', value: (r) => tl(r.l.unitPrice) },
-      { header: 'İndirim (%)', value: (r) => r.l.discountBp / 100 },
-      { header: 'Tutar (TL)', value: (r) => tl(r.l.lineTotal) },
-      { header: 'Faturalı', value: (r) => (r.t.invoiced ? 'Evet' : 'Hayır') },
+      { header: t(lang, 'Tarih'), value: (r) => r.t.transferDate },
+      { header: t(lang, 'Belge no'), value: (r) => r.t.documentNo },
+      { header: t(lang, 'Durum'), value: (r) => t(lang, r.t.statusLabel) },
+      { header: t(lang, 'Kaynak'), value: (r) => `${r.t.sourceBranchName} / ${r.t.sourceWarehouseName}` },
+      { header: t(lang, 'Hedef'), value: (r) => `${r.t.targetBranchName} / ${r.t.targetWarehouseName}` },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.l.product.code },
+      { header: t(lang, 'Ürün'), value: (r) => r.l.product.name },
+      { header: t(lang, 'Miktar'), value: (r) => Number(r.l.quantity) },
+      { header: t(lang, 'Birim'), value: (r) => r.l.unit.abbreviation },
+      { header: t(lang, 'Birim fiyat (TL)'), value: (r) => tl(r.l.unitPrice) },
+      { header: t(lang, 'İndirim (%)'), value: (r) => r.l.discountBp / 100 },
+      { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.l.lineTotal) },
+      { header: t(lang, 'Faturalı'), value: (r) => (r.t.invoiced ? t(lang, 'Evet') : t(lang, 'Hayır')) },
     ];
-    return exportFile(`depo-transferleri-${range.fromDay}_${range.toDay}`, 'Depo transferleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay });
+    return exportFile(`depo-transferleri-${range.fromDay}_${range.toDay}`, 'Depo transferleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay }, lang);
   }
 
   private async detailIn(tx: Tx, access: Access, id: string) {

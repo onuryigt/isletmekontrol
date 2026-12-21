@@ -16,6 +16,7 @@ import { PosPrintQueueService } from './print-queue.service';
 import { PosReceiptsService } from './receipts.service';
 import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelSize } from './labels';
 import { diffFromDefaults, effectivePrintSettings } from './print-settings';
+import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 /** Tek istekte en çok etiket (A4'te 42 sayfa). */
@@ -38,17 +39,17 @@ export class PosLabelsService {
   print(access: Access, input: LabelsPdfInput & { printerId: string; clientRequestId: string }) {
     return this.db.run(access, async tx => {
       const { businessId, branchId, timezone, currency } = await this.scope(tx, access, input.businessId, input.branchId);
-      if (!branchId) throw bad('POS_LABEL_SCOPE', 'Şube seçin.');
+      if (!branchId) throw bad('POS_LABEL_SCOPE', tmsg('Şube seçin.'));
       const printer = await tx.posPrinter.findFirst({ where: { id: input.printerId, branchId, kind: 'PRINTER', deviceType: 'LABEL', archivedAt: null } });
-      if (!printer) throw bad('POS_PRINTER_INVALID', 'Etkin bir etiket yazıcısı seçin.');
-      if (input.items.reduce((n, i) => n + (i.copies ?? 1), 0) > MAX_LABELS) throw bad('POS_LABEL_TOO_MANY', 'En çok 1000 etiket basılabilir.');
+      if (!printer) throw bad('POS_PRINTER_INVALID', tmsg('Etkin bir etiket yazıcısı seçin.'));
+      if (input.items.reduce((n, i) => n + (i.copies ?? 1), 0) > MAX_LABELS) throw bad('POS_LABEL_TOO_MANY', tmsg('En çok 1000 etiket basılabilir.'));
       const menu = await this.items(tx, businessId, branchId, input.items.map(i => i.menuItemId));
       const by = await actorName(tx, access);
       const scope = { accountId: access.accountId, businessId, branchId };
       const jobs = [];
       for (const [index, item] of input.items.entries()) {
         const m = menu.find(i => i.id === item.menuItemId);
-        if (!m) throw bad('POS_LABEL_ITEM', 'Ürün bulunamadı.');
+        if (!m) throw bad('POS_LABEL_ITEM', tmsg('Ürün bulunamadı.'));
         const doc = await this.receipts.document(tx, scope, 'LABEL', {
           name: m.name, price: m.price, barcode: m.barcode, code: m.code, saleUnit: m.saleUnit,
           unitPrice: m.saleUnit === 'KG' ? m.price : null, printedAt: new Date().toISOString(), timezone, currency,
@@ -76,7 +77,7 @@ export class PosLabelsService {
       bizId = br.businessId;
       timezone = br.timezone;
     }
-    if (!bizId) throw bad('POS_LABEL_SCOPE', 'İşletme ya da şube seçin.');
+    if (!bizId) throw bad('POS_LABEL_SCOPE', tmsg('İşletme ya da şube seçin.'));
     if (!access.coversBusiness(PERM, bizId)) throw new ForbiddenException('Bu işletmenin etiketlerini basma yetkiniz yok.');
     const b = await tx.business.findUnique({ where: { id: bizId }, select: { id: true, archivedAt: true, currency: true, timezone: true } });
     if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
@@ -100,10 +101,10 @@ export class PosLabelsService {
       const sc = await this.scope(tx, access, input.businessId, input.branchId);
       const ids = [...new Set(input.items.map((i) => i.menuItemId))];
       const found = await this.items(tx, sc.businessId, sc.branchId, ids);
-      if (found.length !== ids.length) throw bad('POS_LABEL_ITEM', 'Seçilen ürünlerden biri bu işletmede yok ya da arşivde.');
+      if (found.length !== ids.length) throw bad('POS_LABEL_ITEM', tmsg('Seçilen ürünlerden biri bu işletmede yok ya da arşivde.'));
       const byId = new Map(found.map((i) => [i.id, i]));
       const total = input.items.reduce((a, i) => a + (i.copies ?? 1), 0);
-      if (total > MAX_LABELS) throw bad('POS_LABEL_TOO_MANY', `Tek seferde en çok ${MAX_LABELS} etiket basılabilir.`);
+      if (total > MAX_LABELS) throw bad('POS_LABEL_TOO_MANY', tmsg('Tek seferde en çok {sayi} etiket basılabilir.', { sayi: MAX_LABELS }));
       const row = await tx.posPrintSettings.findUnique({ where: { businessId: sc.businessId }, select: { settings: true } });
       const values = effectivePrintSettings(row?.settings);
       const size: LabelSize = input.size ?? values.labelSize;

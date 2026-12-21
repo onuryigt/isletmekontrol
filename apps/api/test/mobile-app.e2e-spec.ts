@@ -154,6 +154,7 @@ describe('Müşteri uygulaması', () => {
     const h = { 'x-member-session': m.session };
     const p = (await pub().post('/mobile-app/payments', h).send({ amount: 15_000, note: 'Masa 4' }).expect(201)).body;
     expect(p).toEqual(expect.objectContaining({ status: 'PAID', provider: 'FAKE' }));
+    expect((await pub().get('/mobile-app/me', h).expect(200)).body.payments).toContainEqual(expect.objectContaining({ id: p.id, provider: 'FAKE' }));
     await pub().post('/mobile-app/payments', h).send({ amount: 1013 }).expect(409);
     const list = (await admin().get('/mobile-admin/payments').query({ businessId: a.businessId }).expect(200)).body.items;
     expect(list.map((x: { status: string }) => x.status).sort()).toEqual(['FAILED', 'PAID']);

@@ -1,4 +1,5 @@
 import { inflateSync } from 'node:zlib';
+import PDFDocument from 'pdfkit';
 
 import { splitWeeks, hoursText, shiftListPdf, shiftListPdfName } from '../workforce/shift-list-pdf';
 import { certificatePdf } from './training-files';
@@ -82,6 +83,30 @@ describe('eğitim: sınav ve sertifika', () => {
     expect(safeUrl('javascript:alert(1)')).toBeNull();
     expect(safeUrl(' https://ornek.com/a ')).toBe('https://ornek.com/a');
     expect(cleanText('a\u202Eb\r\n\n\n\n\nc', 100)).toBe('ab\n\n\nc');
+  });
+
+  it.each([
+    ['en', 'TRAINING CERTIFICATE', 'REVOKED'],
+    ['de', 'SCHULUNGSZERTIFIKAT', 'WIDERRUFEN'],
+    ['fr', 'CERTIFICAT DE FORMATION', 'RÉVOQUÉ'],
+    ['es', 'CERTIFICADO DE FORMACIÓN', 'REVOCADO'],
+    ['ru', 'СЕРТИФИКАТ ОБ ОБУЧЕНИИ', 'АННУЛИРОВАН'],
+    ['ar', 'شهادة تدريب', 'ملغاة'],
+  ] as const)('%s sertifika başlığı ve yalnız iptal edilen belgedeki damga çevrilir', async (lang, title, stamp) => {
+    const base = { number: 'EGT-2027-ABCDEFGH', personName: 'Ayşe Yılmaz', courseTitle: 'Gıda hijyeni', businessName: 'Kafe', issuedAt: now, expiresAt: null, score: null, verification: 'AAAA-BBBB-CCCC', timeZone: 'Europe/Istanbul', lang };
+    const text = jest.spyOn(PDFDocument.prototype, 'text');
+    try {
+      for (const revoked of [false, true]) {
+        text.mockClear();
+        await certificatePdf({ ...base, revoked });
+        const lines = text.mock.calls.map(([line]) => line);
+        expect(lines).toContain(title);
+        expect(lines.filter((line) => line === stamp)).toHaveLength(revoked ? 1 : 0);
+        expect(lines).not.toContain('İPTAL EDİLDİ');
+      }
+    } finally {
+      text.mockRestore();
+    }
   });
 
   it('sertifika PDF üretilir; iptal edilende damga var', async () => {

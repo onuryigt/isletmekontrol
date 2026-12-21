@@ -21,6 +21,7 @@ import { fileSlug, PDF_MIME, pdfMoney, PdfReport } from '../pdf/pdf';
 import { buildZip } from '../pos-hub/zip';
 import { XLSX_MIME } from '../stock/stock-products.service';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
+import { tmsg } from '../i18n/msg';
 
 export const E_ADISYON_MAX = 200;
 
@@ -226,7 +227,7 @@ export class EAdisyonService {
   archive(access: Access, ids: string[]) {
     const unique = [...new Set(ids)];
     if (!unique.length) throw new BadRequestException('En az bir adisyon seçin.');
-    if (unique.length > E_ADISYON_MAX) throw new BadRequestException(`Bir pakette en çok ${E_ADISYON_MAX} adisyon olabilir.`);
+    if (unique.length > E_ADISYON_MAX) throw new BadRequestException(tmsg('Bir pakette en çok {sayi} adisyon olabilir.', { sayi: E_ADISYON_MAX }));
     return this.db.run(access, async (tx) => this.build(tx, access, unique));
   }
 
@@ -291,7 +292,7 @@ export class EAdisyonService {
   private static check(ids: string[]) {
     const unique = [...new Set(ids)];
     if (!unique.length) throw new BadRequestException('En az bir adisyon seçin.');
-    if (unique.length > E_ADISYON_MAX) throw new BadRequestException(`Bir pakette en çok ${E_ADISYON_MAX} adisyon olabilir.`);
+    if (unique.length > E_ADISYON_MAX) throw new BadRequestException(tmsg('Bir pakette en çok {sayi} adisyon olabilir.', { sayi: E_ADISYON_MAX }));
     return unique;
   }
 

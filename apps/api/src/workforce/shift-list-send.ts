@@ -5,6 +5,8 @@
  * günleri ve kapsam başlığı korunur, günlük toplamlar kişinin kendisinden
  * hesaplanır.
  */
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { hoursText, ShiftListForPdf } from './shift-list-pdf';
 
 type Row = ShiftListForPdf['rows'][number];
@@ -27,36 +29,50 @@ export function periodText(r: Pick<ShiftListForPdf, 'from' | 'to'>): string {
 }
 
 /** Bildirim ve e-posta özeti: "3 vardiya, toplam 22,5 sa". */
-export function summaryText(row: Pick<Row, 'shiftCount' | 'totalMinutes'>): string {
-  return `${row.shiftCount} vardiya, toplam ${hoursText(row.totalMinutes) || '0 sa'}`;
+export function summaryText(row: Pick<Row, 'shiftCount' | 'totalMinutes'>, lang: Lang = 'tr'): string {
+  return t(lang, '{adet} vardiya, toplam {sure}', { adet: row.shiftCount, sure: hoursText(row.totalMinutes) || '0 sa' });
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Kişiye giden e-posta: düz metin ve sade HTML; liste PDF ekinde. */
-export function shiftListMail(p: { name: string; title: string; period: string; summary: string; days: { label: string; text: string }[]; note?: string | null }) {
-  const subject = `Vardiya listeniz: ${p.period}`;
+export function shiftListMail(
+  p: { name: string; title: string; period: string; summary: string; days: { label: string; text: string }[]; note?: string | null },
+  lang: Lang = 'tr',
+) {
+  const subject = t(lang, 'Vardiya listeniz: {donem}', { donem: p.period });
   const lines = p.days.map((d) => `${d.label}: ${d.text}`);
+  const hello = (name: string) => t(lang, 'Merhaba {ad},', { ad: name });
+  const noteText = (note: string) => t(lang, 'Yöneticinizin notu: {not}', { not: note });
+  const footer = t(lang, 'Değişiklik olursa uygulamadaki Vardiyam ekranı güncel kalır.');
   const text =
-    `Merhaba ${p.name},\n\n` +
-    `${p.title} için ${p.period} vardiya listeniz ekte (PDF).\n${p.summary}.\n\n` +
+    `${hello(p.name)}\n\n` +
+    `${t(lang, '{baslik} için {donem} vardiya listeniz ekte (PDF).', { baslik: p.title, donem: p.period })}\n${p.summary}.\n\n` +
     (lines.length ? `${lines.join('\n')}\n\n` : '') +
-    (p.note ? `Yöneticinizin notu: ${p.note}\n\n` : '') +
-    'Değişiklik olursa uygulamadaki Vardiyam ekranı güncel kalır.';
+    (p.note ? `${noteText(p.note)}\n\n` : '') +
+    footer;
   const html =
-    `<p>Merhaba ${esc(p.name)},</p>` +
-    `<p>${esc(p.title)} için <strong>${esc(p.period)}</strong> vardiya listeniz ekte (PDF). ${esc(p.summary)}.</p>` +
+    `<p>${hello(esc(p.name))}</p>` +
+    `<p>${t(lang, '{baslik} için <strong>{donem}</strong> vardiya listeniz ekte (PDF).', { baslik: esc(p.title), donem: esc(p.period) })} ${esc(p.summary)}.</p>` +
     (lines.length ? `<ul>${p.days.map((d) => `<li><strong>${esc(d.label)}</strong>: ${esc(d.text)}</li>`).join('')}</ul>` : '') +
-    (p.note ? `<p>Yöneticinizin notu: ${esc(p.note)}</p>` : '') +
-    '<p>Değişiklik olursa uygulamadaki Vardiyam ekranı güncel kalır.</p>';
+    (p.note ? `<p>${noteText(esc(p.note))}</p>` : '') +
+    `<p>${footer}</p>`;
   return { subject, text, html };
 }
 
-const WEEKDAY = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const WEEKDAY = [
+  tmsg('Pazar'),
+  tmsg('Pazartesi'),
+  tmsg('Salı'),
+  tmsg('Çarşamba'),
+  tmsg('Perşembe'),
+  tmsg('Cuma'),
+  tmsg('Cumartesi'),
+];
 
 /** Kişinin çalıştığı günler: "Pazartesi 05.04: 09:00–17:00". */
-export function workDays(r: Pick<ShiftListForPdf, 'days'>, row: Pick<Row, 'cells'>): { label: string; text: string }[] {
+export function workDays(r: Pick<ShiftListForPdf, 'days'>, row: Pick<Row, 'cells'>, lang: Lang = 'tr'): { label: string; text: string }[] {
   return r.days
     .filter((d) => row.cells[d])
-    .map((d) => ({ label: `${WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()]} ${d.slice(8, 10)}.${d.slice(5, 7)}`, text: row.cells[d].text }));
+    .map((d) => ({ label: `${t(lang, WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()])} ${d.slice(8, 10)}.${d.slice(5, 7)}`, text: row.cells[d].text }));
 }

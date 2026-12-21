@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 
 import type { PermissionKey } from '../access/permissions';
+import { tmsg } from '../i18n/msg';
 
 export const TREASURY_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_APPROVE'] as const satisfies readonly PermissionKey[];
 
@@ -406,7 +407,10 @@ export function nextSteps(direction: ChequeDirection, status: ChequeStatus) {
 
 export function transitionError(direction: ChequeDirection, from: ChequeStatus, to: ChequeStatus): string | null {
   if ((CHEQUE_FLOW[direction][from] ?? []).some((s) => s.to === to)) return null;
-  return `"${CHEQUE_STATUS_LABEL[from]}" durumundaki ${direction === 'RECEIVED' ? 'alınan' : 'verilen'} belge "${CHEQUE_STATUS_LABEL[to]}" yapılamaz.`;
+  const vars = { from: CHEQUE_STATUS_LABEL[from], to: CHEQUE_STATUS_LABEL[to] };
+  return direction === 'RECEIVED'
+    ? tmsg('"{from}" durumundaki alınan belge "{to}" yapılamaz.', vars)
+    : tmsg('"{from}" durumundaki verilen belge "{to}" yapılamaz.', vars);
 }
 
 /** Durum, çekin hâlâ hazinede (gelecek nakit) sayılıp sayılmadığı. */

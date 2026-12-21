@@ -35,6 +35,17 @@ describe('pdf yardımcıları', () => {
     expect(fileSlug('***')).toBe('rapor');
   });
 
+  it('Arapça raporda iki DejaVu yazı tipini de gömer', async () => {
+    const pdf = new PdfReport({
+      lang: 'ar', title: 'تقرير المبيعات', generatedAt: new Date('2026-12-21T09:00:00Z'), timeZone: 'Europe/Istanbul',
+    });
+    pdf.paragraph('رقم الطلب: ABC-1234');
+    const raw = rawText(await pdf.toBuffer());
+    expect(raw).toMatch(/DejaVuSans\b/);
+    expect(raw).toMatch(/DejaVuSans-Bold\b/);
+    expect(raw).not.toContain('Inter-Regular');
+  });
+
   it('tablolu rapor üretir; yazı tipi gömülü, başlık her sayfada', async () => {
     const pdf = new PdfReport({ title: 'Deneme raporu', subtitle: 'Kasım 2026', meta: [['İşletme', 'Şık Kafe']], generatedAt: new Date('2026-12-01T10:00:00Z'), timeZone: 'Europe/Istanbul', footerNote: 'Tahmindir, resmi bordro değildir.' });
     pdf.stats([{ label: 'Toplam', value: pdfMoney(1234500) }]);

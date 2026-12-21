@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { t } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { formatShiftRange } from '../notifications/format';
@@ -55,7 +57,7 @@ export function assertShiftAllowed(found: PersonIssues, confirm: { allowWarnings
   throw new ConflictException({
     statusCode: 409,
     code: 'SHIFT_WARNING',
-    message: open.length === 1 ? open[0].message : `Bu vardiya için ${open.length} uyarı var. Görüp onaylarsanız kaydedilir.`,
+    message: open.length === 1 ? open[0].message : tmsg('Bu vardiya için {adet} uyarı var. Görüp onaylarsanız kaydedilir.', { adet: open.length }),
     issues: found.issues,
   });
 }
@@ -129,7 +131,7 @@ export class ShiftsService {
     const { start, end } = parseShiftTimes(dto.startsAt, dto.endsAt);
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       const member = await loadShiftMember(tx, dto.membershipId);
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
@@ -151,9 +153,9 @@ export class ShiftsService {
         },
         include: SHIFT_INCLUDE,
       });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_ASSIGNED',
-        title: 'Yeni vardiya',
+        title: (lang) => t(lang, 'Yeni vardiya'),
         body: `${formatShiftRange(start, end, branchTimeZone(branch))} · ${branch.name}`,
         entityType: 'SHIFT',
         entityId: shift.id,
@@ -174,7 +176,7 @@ export class ShiftsService {
     const { start, end } = parseShiftTimes(dto.startsAt, dto.endsAt);
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       const member = await loadShiftMember(tx, dto.membershipId);
       const branches = await activeBranches(tx);
       if (!worksAt(await workplacesOf(tx, dto.membershipId, branches), branch.id)) {
@@ -230,7 +232,7 @@ export class ShiftsService {
       const current = await tx.shift.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Vardiya bulunamadı.');
       const branch = await loadBranch(tx, current.branchId);
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       const membershipId = dto.membershipId ?? current.membershipId;
       if (membershipId !== current.membershipId) {
         await loadShiftMember(tx, membershipId);
@@ -255,9 +257,9 @@ export class ShiftsService {
       const tz = branchTimeZone(branch);
       const timeChanged = start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
       if (membershipId !== current.membershipId) {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_CANCELLED',
-          title: 'Vardiyanız kaldırıldı',
+          title: (lang) => t(lang, 'Vardiyanız kaldırıldı'),
           body: `${formatShiftRange(current.startsAt, current.endsAt, tz)} · ${branch.name}`,
           entityType: 'SHIFT',
           entityId: shift.id,
@@ -265,9 +267,9 @@ export class ShiftsService {
           recipients: [current.membershipId],
           exclude: access.membershipId,
         });
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_ASSIGNED',
-          title: 'Yeni vardiya',
+          title: (lang) => t(lang, 'Yeni vardiya'),
           body: `${formatShiftRange(start, end, tz)} · ${branch.name}`,
           entityType: 'SHIFT',
           entityId: shift.id,
@@ -276,10 +278,10 @@ export class ShiftsService {
           exclude: access.membershipId,
         });
       } else if (timeChanged) {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_CHANGED',
-          title: 'Vardiyanız değişti',
-          body: `Yeni: ${formatShiftRange(start, end, tz)} (önce ${formatShiftRange(current.startsAt, current.endsAt, tz)}) · ${branch.name}`,
+          title: (lang) => t(lang, 'Vardiyanız değişti'),
+          body: (lang) => t(lang, 'Yeni: {zaman} (önce {zaman2}) · {sube}', { zaman: formatShiftRange(start, end, tz), zaman2: formatShiftRange(current.startsAt, current.endsAt, tz), sube: branch.name }),
           entityType: 'SHIFT',
           entityId: shift.id,
           branchId: branch.id,
@@ -295,12 +297,12 @@ export class ShiftsService {
     return this.db.run(access, async (tx) => {
       const current = await tx.shift.findUnique({ where: { id }, include: { branch: { include: { business: { select: { timezone: true } } } } } });
       if (!current) throw new NotFoundException('Vardiya bulunamadı.');
-      assertCoversBranch(access, 'SHIFT_MANAGE', current.branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', current.branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       await tx.shift.delete({ where: { id } });
       if (current.endsAt.getTime() > Date.now()) {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_CANCELLED',
-          title: 'Vardiyanız kaldırıldı',
+          title: (lang) => t(lang, 'Vardiyanız kaldırıldı'),
           body: `${formatShiftRange(current.startsAt, current.endsAt, branchTimeZone(current.branch))} · ${current.branch.name}`,
           entityType: 'SHIFT',
           entityId: null,

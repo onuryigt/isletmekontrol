@@ -9,6 +9,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { trDate } from '../../accounting/accounting';
+import { t, type Lang } from '../../i18n/dictionary';
 
 const PURPOSE = 'mutabakat-cevap:';
 
@@ -34,10 +35,10 @@ export function letterLinkScope(raw = ''): { accountId: string; letterId: string
 const money = (kurus: number) => new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(kurus) / 100);
 
 /** Bakiyenin karşı tarafa göre cümlesi (artı: cari bize borçlu). */
-export function balanceText(net: number): string {
-  if (net > 0) return `firmanız bize ${money(net)} TL borçlu görünmektedir.`;
-  if (net < 0) return `firmanızın bizden ${money(net)} TL alacağı görünmektedir.`;
-  return 'aramızda bakiye bulunmamaktadır.';
+export function balanceText(net: number, lang: Lang = 'tr'): string {
+  if (net > 0) return t(lang, 'firmanız bize {amount} TL borçlu görünmektedir.', { amount: money(net) });
+  if (net < 0) return t(lang, 'firmanızın bizden {amount} TL alacağı görünmektedir.', { amount: money(net) });
+  return t(lang, 'aramızda bakiye bulunmamaktadır.');
 }
 
 export interface LetterMailInput {
@@ -52,20 +53,23 @@ export interface LetterMailInput {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
 /** E-posta: konu, düz metin ve HTML. PDF eki turun ayarına bağlıdır; bağlantı her durumda gider. */
-export function letterMail(t: LetterMailInput, attached = false): { subject: string; text: string; html: string } {
-  const subject = `Cari hesap mutabakatı – ${trDate(t.cutoff)} – ${t.businessName}`;
-  const sentence = `Kayıtlarımıza göre ${trDate(t.cutoff)} tarihi itibarıyla ${balanceText(t.net)}`;
+export function letterMail(p: LetterMailInput, attached = false, lang: Lang = 'tr'): { subject: string; text: string; html: string } {
+  const subject = t(lang, 'Cari hesap mutabakatı – {date} – {business}', { date: trDate(p.cutoff), business: p.businessName });
+  const sentence = t(lang, 'Kayıtlarımıza göre {date} tarihi itibarıyla {balance}', { date: trDate(p.cutoff), balance: balanceText(p.net, lang) });
   const ask =
-    (attached ? 'Mutabakat mektubu bu e-postanın ekindedir. ' : '') +
-    'Aşağıdaki bağlantıdan mektubu görüp PDF olarak indirebilir, kayıtlarınızla karşılaştırarak "Mutabıkız" ya da "Mutabık değiliz" cevabını (kendi kayıtlarınızdaki bakiyeyle) doğrudan verebilirsiniz.';
-  const text = [`Sayın ${t.partyName} yetkilisi,`, '', sentence, '', ask, '', t.link, '', `Başvuru no: ${t.reference}`, '', 'Saygılarımızla,', t.businessName].join('\n');
+    (attached ? t(lang, 'Mutabakat mektubu bu e-postanın ekindedir.') + ' ' : '') +
+    t(lang, 'Aşağıdaki bağlantıdan mektubu görüp PDF olarak indirebilir, kayıtlarınızla karşılaştırarak "Mutabıkız" ya da "Mutabık değiliz" cevabını (kendi kayıtlarınızdaki bakiyeyle) doğrudan verebilirsiniz.');
+  const dear = (name: string) => t(lang, 'Sayın {name} yetkilisi,', { name });
+  const ref = (no: string) => t(lang, 'Başvuru no: {no}', { no });
+  const regards = t(lang, 'Saygılarımızla,');
+  const text = [dear(p.partyName), '', sentence, '', ask, '', p.link, '', ref(p.reference), '', regards, p.businessName].join('\n');
   const html = [
-    `<p>Sayın ${esc(t.partyName)} yetkilisi,</p>`,
+    `<p>${dear(esc(p.partyName))}</p>`,
     `<p>${esc(sentence)}</p>`,
     `<p>${esc(ask)}</p>`,
-    `<p><a href="${esc(t.link)}">Mutabakat mektubunu açın ve cevaplayın</a></p>`,
-    `<p>Başvuru no: ${esc(t.reference)}</p>`,
-    `<p>Saygılarımızla,<br/>${esc(t.businessName)}</p>`,
+    `<p><a href="${esc(p.link)}">${esc(t(lang, 'Mutabakat mektubunu açın ve cevaplayın'))}</a></p>`,
+    `<p>${ref(esc(p.reference))}</p>`,
+    `<p>${regards}<br/>${esc(p.businessName)}</p>`,
   ].join('\n');
   return { subject, text, html };
 }

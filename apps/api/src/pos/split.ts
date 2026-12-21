@@ -13,6 +13,7 @@
  * Bütün tutarlar kuruş, tam sayı.
  */
 import { allocate, toMilli } from './money';
+import { tmsg } from '../i18n/msg';
 
 export const MIN_SPLIT_PARTS = 2;
 export const MAX_SPLIT_PARTS = 999;
@@ -78,12 +79,12 @@ export class ShareError extends Error {
  * Aynı kalem iki kez seçilirse ikinci seçim birincinin üstüne eklenir.
  */
 export function itemShares(lines: ShareLine[], picks: { lineId: string; quantity?: number }[]): { lineId: string; quantity: number; amount: number }[] {
-  if (!picks.length) throw new ShareError('POS_COMMAND_INVALID', 'Ödenecek kalemleri seçin.');
+  if (!picks.length) throw new ShareError('POS_COMMAND_INVALID', tmsg('Ödenecek kalemleri seçin.'));
   const byId = new Map(lines.map((l) => [l.id, l]));
   const want = new Map<string, number>();
   for (const p of picks) {
     const l = byId.get(p.lineId);
-    if (!l) throw new ShareError('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.', p.lineId);
+    if (!l) throw new ShareError('POS_LINE_NOT_FOUND', tmsg('Kalem bulunamadı.'), p.lineId);
     const open = round3(l.quantity - l.paidQuantity);
     const q = p.quantity === undefined ? open : p.quantity;
     want.set(l.id, round3((want.get(l.id) ?? 0) + q));
@@ -92,8 +93,8 @@ export function itemShares(lines: ShareLine[], picks: { lineId: string; quantity
   for (const [id, q] of want) {
     const l = byId.get(id)!;
     const open = round3(l.quantity - l.paidQuantity);
-    if (open <= 0) throw new ShareError('LINE_PAID', 'Bu kalemin ödemesi alınmış.', id);
-    if (q <= 0 || q > open + 1e-9) throw new ShareError('LINE_PAID', `Bu kalemin en çok ${open} adedi ödenebilir.`, id);
+    if (open <= 0) throw new ShareError('LINE_PAID', tmsg('Bu kalemin ödemesi alınmış.'), id);
+    if (q <= 0 || q > open + 1e-9) throw new ShareError('LINE_PAID', tmsg('Bu kalemin en çok {open} adedi ödenebilir.', { open }), id);
     out.push({ lineId: id, quantity: q, amount: lineShare(unpaidNetOf(l), open, q) });
   }
   return out;

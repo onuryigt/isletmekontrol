@@ -3,6 +3,7 @@
  * özetin sayıları. Hafta pazartesi başlar; günler kişinin çalıştığı şubenin
  * saat diliminde sayılır.
  */
+import { t, type Lang } from '../i18n/dictionary';
 import { breakMinutes, isLongBreak, recordDurations } from './breaks';
 import { evaluateShift } from '../reports/punctuality';
 
@@ -159,9 +160,9 @@ export function hoursText(minutes: number): string {
 }
 
 /** Bildirim gövdesi: geçen haftanın tek cümlelik özeti. */
-export function summaryLine(f: { workedMinutes: number; lateCount: number; tasksCompleted: number | null }): string {
-  const parts = [`Geçen hafta ${hoursText(f.workedMinutes)} çalıştınız`];
-  if (f.lateCount > 0) parts.push(`${f.lateCount} geç giriş`);
-  if (f.tasksCompleted) parts.push(`${f.tasksCompleted} görev tamamladınız`);
+export function summaryLine(f: { workedMinutes: number; lateCount: number; tasksCompleted: number | null }, lang: Lang = 'tr'): string {
+  const parts = [t(lang, 'Geçen hafta {sure} çalıştınız', { sure: hoursText(f.workedMinutes) })];
+  if (f.lateCount > 0) parts.push(t(lang, '{adet} geç giriş', { adet: f.lateCount }));
+  if (f.tasksCompleted) parts.push(t(lang, '{adet} görev tamamladınız', { adet: f.tasksCompleted }));
   return `${parts.join(', ')}.`;
 }

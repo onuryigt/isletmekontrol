@@ -2,6 +2,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import { parseDay } from '../workforce/dates';
+import { tmsg } from '../i18n/msg';
 
 const DAY = 86_400_000;
 export const MAX_REPORT_DAYS = 366;
@@ -62,7 +63,7 @@ export function reportPeriod(from: string | undefined, to: string | undefined, t
   if (!firstDay || !lastDay) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
   if (lastDay < firstDay) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
   if ((lastDay.getTime() - firstDay.getTime()) / DAY + 1 > MAX_REPORT_DAYS) {
-    throw new BadRequestException(`Rapor aralığı en fazla ${MAX_REPORT_DAYS} gün olabilir.`);
+    throw new BadRequestException(tmsg('Rapor aralığı en fazla {max} gün olabilir.', { max: MAX_REPORT_DAYS }));
   }
   return {
     fromDay: firstDay.toISOString().slice(0, 10),

@@ -5,6 +5,7 @@
  * gün sonu kapanış kalemine bağlanır; kalem yalnız belirli adları sayıyorsa
  * yöntemin adı o kaleme eklenir (kapanış formu POS ödemesini doğru kaleme yazar).
  */
+import { paymentMethodAvailable } from '../mobile-app/mobile-pay';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsUUID } from 'class-validator';
 import type { SalePaymentMethod } from '@prisma/client';
@@ -14,6 +15,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMethodDto } from './pos.dto';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 
@@ -127,7 +129,8 @@ export async function activePaymentMethods(tx: Tx, accountId: string, businessId
   if (!any) {
     await tx.posPaymentMethod.createMany({ data: DEFAULT_METHODS.map(({ kind, name, ...flags }, i) => ({ accountId, businessId, kind, name, ...flagData(flags), sortOrder: i })) });
   }
-  return tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+  const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+  return methods.filter(paymentMethodAvailable);
 }
 
 /** Yeni yöntemde türe göre makul başlangıç: nakit çekmeceyi açar ve para üstünü hesaplar, kart cihaza kart olarak gider. */
@@ -182,7 +185,7 @@ export class PosPaymentMethodsService {
     if (!line || line.businessId !== businessId || line.archivedAt) throw new BadRequestException('Kasa kapanış kalemi bulunamadı.');
     const free = (k: string) => k === 'OTHER' || k === 'TRANSFER';
     if (!free(line.kind) && kind !== 'OTHER' && line.kind !== kind) {
-      throw new BadRequestException(`"${line.name}" kalemi ${PAYMENT_LABEL[line.kind as SalePaymentMethod] ?? line.kind} türünde; ödeme yöntemiyle aynı türde bir kalem seçin.`);
+      throw new BadRequestException(tmsg('"{name}" kalemi {kind} türünde; ödeme yöntemiyle aynı türde bir kalem seçin.', { name: line.name, kind: PAYMENT_LABEL[line.kind as SalePaymentMethod] ?? line.kind }));
     }
     if (line.labelMatch.length && !line.labelMatch.some((l) => l.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'))) {
       await tx.closingPaymentLine.update({ where: { id: line.id }, data: { labelMatch: [...line.labelMatch, name] } });
@@ -199,8 +202,8 @@ export class PosPaymentMethodsService {
     if (!shortcut) return;
     const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, shortcut, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
     // POS-5 istemcisinde aynı hata 400, D1a istemcisinde 409 döner.
-    if (hit && legacy) throw new BadRequestException({ statusCode: 400, code: 'POS_SHORTCUT_TAKEN', message: `${shortcut} kısayolu "${hit.name}" yönteminde kullanılıyor.` });
-    if (hit) throw new ConflictException({ statusCode: 409, code: 'POS_SHORTCUT_TAKEN', message: `${shortcut} tuşu "${hit.name}" yöntemine verilmiş. Başka bir tuş seçin ya da önce oradan kaldırın.` });
+    if (hit && legacy) throw new BadRequestException({ statusCode: 400, code: 'POS_SHORTCUT_TAKEN', message: tmsg('{shortcut} kısayolu "{name}" yönteminde kullanılıyor.', { shortcut, name: hit.name }) });
+    if (hit) throw new ConflictException({ statusCode: 409, code: 'POS_SHORTCUT_TAKEN', message: tmsg('{shortcut} tuşu "{name}" yöntemine verilmiş. Başka bir tuş seçin ya da önce oradan kaldırın.', { shortcut, name: hit.name }) });
   }
 
   /** D1-4: yöntemlerin sırası (panelde sürükle-bırak / klavye). Satış ekranı bu sırayı izler. */

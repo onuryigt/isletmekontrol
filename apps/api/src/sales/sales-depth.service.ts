@@ -38,6 +38,9 @@ import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
+import { tmsg } from '../i18n/msg';
+import { t, translateText } from '../i18n/dictionary';
+import type { Lang } from '../i18n/language';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -265,7 +268,7 @@ export class SalesDepthService {
     const r = { fromDay, toDay };
     if (Number.isNaN(Date.parse(fromDay)) || Number.isNaN(Date.parse(toDay))) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
     if (toDay < fromDay) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
-    if (daySpan(r) > maxDays) throw new BadRequestException(`Bu raporun aralığı en fazla ${maxDays} gün olabilir.`);
+    if (daySpan(r) > maxDays) throw new BadRequestException(tmsg('Bu raporun aralığı en fazla {gun} gün olabilir.', { gun: maxDays }));
     return r;
   }
 
@@ -448,7 +451,7 @@ export class SalesDepthService {
   }
 
   /** CSV ya da Excel: ekrandaki sütunlar, süzgece uyan bütün satırlar (en fazla 50.000) ve toplam satırı. */
-  export(access: Access, slug: string, q: DepthQueryDto, format: 'csv' | 'xlsx' = 'csv') {
+  export(access: Access, slug: string, q: DepthQueryDto, format: 'csv' | 'xlsx' = 'csv', lang: Lang = 'tr') {
     const entry = this.entry(slug);
     return this.db.run(access, async (tx) => {
       const ctx = await this.ctx(tx, access, q, true);
@@ -458,23 +461,27 @@ export class SalesDepthService {
         if (v === null || v === undefined) return null;
         const kind = col.kind === 'rowkind' ? (row._kind as ColKind) : col.kind;
         if (kind === 'money') return Math.round(num(v)) / 100;
-        if (kind === 'bool') return v ? 'Evet' : 'Hayır';
+        if (kind === 'bool') return v ? t(lang, 'Evet') : t(lang, 'Hayır');
         if (typeof v === 'number') return v;
         return String(v);
       };
-      const header = (col: Col) => (col.kind === 'money' ? `${col.label} (TL)` : col.kind === 'percent' ? `${col.label} (%)` : col.kind === 'minutes' ? `${col.label} (dk)` : col.label);
-      const rows = res.totals ? [...res.rows, { ...res.totals, [res.columns[0].key]: 'Toplam' }] : [...res.rows];
+      // Sütun adları ekrandaki Türkçe etiketlerdir; dışa aktarımda istek diline çevrilir.
+      const header = (col: Col) => {
+        const label = translateText(lang, col.label);
+        return col.kind === 'money' ? `${label} (TL)` : col.kind === 'percent' ? `${label} (%)` : col.kind === 'minutes' ? t(lang, '{etiket} (dk)', { etiket: label }) : label;
+      };
+      const rows = res.totals ? [...res.rows, { ...res.totals, [res.columns[0].key]: t(lang, 'Toplam') }] : [...res.rows];
       const base = `satis-${entry.slug}-${res.range ? `${res.range.fromDay}_${res.range.toDay}` : this.now().toISOString().slice(0, 10)}`;
       const meta = { slug: entry.slug, rows: res.rows.length, from: res.range?.fromDay ?? null, to: res.range?.toDay ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null };
       // Kapatma turu (37): ortalamanın tabanı ve hariç tutulanlar dışa aktarımda da yazılır.
       const footer: Row[] = [
-        ...(res.basis ? [{ [res.columns[0].key]: res.basis }] : []),
-        ...(res.averageExcluded?.length ? [{ [res.columns[0].key]: `Ortalamadan hariç: ${res.averageExcluded.join(', ')}` }] : []),
+        ...(res.basis ? [{ [res.columns[0].key]: translateText(lang, res.basis) }] : []),
+        ...(res.averageExcluded?.length ? [{ [res.columns[0].key]: t(lang, 'Ortalamadan hariç: {liste}', { liste: res.averageExcluded.join(', ') }) }] : []),
       ];
       if (footer.length) rows.push({}, ...footer);
       if (format === 'xlsx') {
         const cells: XlsxCell[][] = [res.columns.map(header), ...rows.map((r) => res.columns.map((col) => cell(col, r)))];
-        const sheets = q.sheets === 'day' && entry.slug === 'matrix' ? this.daySheets(res) : [{ name: entry.title, rows: cells }];
+        const sheets = q.sheets === 'day' && entry.slug === 'matrix' ? this.daySheets(res, lang) : [{ name: translateText(lang, entry.title), rows: cells }];
         return { filename: `${base}${q.sheets === 'day' ? '-gunluk' : ''}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx(sheets) as Buffer | string, meta: { ...meta, sheets: sheets.length } };
       }
       const columns: CsvColumn<Row>[] = res.columns.map((col) => ({ header: header(col), value: (r: Row) => cell(col, r) }));
@@ -486,7 +493,7 @@ export class SalesDepthService {
    * Zaman kırılımı Excel'i, gün başına sayfa: ilk sayfa bütün günler (adet ve tutar
    * yan yana), sonra her gün için ayrı sayfa. Satırsız günler atlanır.
    */
-  private daySheets(res: ReportResult): { name: string; rows: XlsxCell[][] }[] {
+  private daySheets(res: ReportResult, lang: Lang = 'tr'): { name: string; rows: XlsxCell[][] }[] {
     const days = res.columns.filter((col) => /^b_\d{4}-\d\d-\d\d$/.test(col.key));
     const label = res.columns[0];
     const money = days[0]?.kind === 'money';
@@ -497,12 +504,12 @@ export class SalesDepthService {
       const units = money ? p : v;
       return [units === undefined || units === null ? null : qty(units), amount === undefined || amount === null ? null : Math.round(num(amount)) / 100];
     };
-    const all: XlsxCell[][] = [[label.label, ...days.flatMap((d) => [`${d.label} adet`, `${d.label} tutar (TL)`])], ...res.rows.map((r) => [String(r[label.key] ?? ''), ...days.flatMap((d) => pick(r, d.key))])];
-    const sheets = [{ name: 'Bütün günler', rows: all }];
+    const all: XlsxCell[][] = [[translateText(lang, label.label), ...days.flatMap((d) => [t(lang, '{etiket} adet', { etiket: d.label }), t(lang, '{etiket} tutar (TL)', { etiket: d.label })])], ...res.rows.map((r) => [String(r[label.key] ?? ''), ...days.flatMap((d) => pick(r, d.key))])];
+    const sheets = [{ name: t(lang, 'Bütün günler'), rows: all }];
     for (const d of days) {
       const rows = res.rows.filter((r) => num(r[d.key]) !== 0 || num(r[`pair_${d.key}`]) !== 0);
       if (!rows.length) continue;
-      sheets.push({ name: d.label, rows: [[label.label, 'Adet', 'Tutar (TL)'], ...rows.map((r) => [String(r[label.key] ?? ''), ...pick(r, d.key)])] });
+      sheets.push({ name: d.label, rows: [[translateText(lang, label.label), t(lang, 'Adet'), t(lang, 'Tutar (TL)')], ...rows.map((r) => [String(r[label.key] ?? ''), ...pick(r, d.key)])] });
     }
     return sheets;
   }

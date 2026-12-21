@@ -15,6 +15,7 @@ import { PhoneVerificationSwitch } from '../phone/verification-switch';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { CurrentPlatformAdmin, PlatformActor, PlatformOnly } from './decorators';
 import { platformAudit } from './platform-audit';
+import { tmsg } from '../i18n/msg';
 
 export type Kind = 'mail' | 'sms';
 export class Settings extends CustomFields {
@@ -104,10 +105,10 @@ export async function read(tx: Tx, kind: Kind, lock=false) {
 }
 
 const FAILURE_TEXT: Record<SendFailure,string> = {
-  address: 'Sunucu adresi izinli değil: yerel ya da özel ağ adreslerine bağlanılmaz.',
-  connection: 'Bağlantı kurulamadı. Sunucu adını, bağlantı noktasını ve güvenli bağlantı seçimini kontrol edin.',
-  auth: 'Kimlik reddedildi. Kullanıcı adını ve parolayı kontrol edin.',
-  rejected: 'Gönderim doğrulanamadı. Sağlayıcı kayıtlarını kontrol edin.',
+  address: tmsg('Sunucu adresi izinli değil: yerel ya da özel ağ adreslerine bağlanılmaz.'),
+  connection: tmsg('Bağlantı kurulamadı. Sunucu adını, bağlantı noktasını ve güvenli bağlantı seçimini kontrol edin.'),
+  auth: tmsg('Kimlik reddedildi. Kullanıcı adını ve parolayı kontrol edin.'),
+  rejected: tmsg('Gönderim doğrulanamadı. Sağlayıcı kayıtlarını kontrol edin.'),
 };
 /** Deneme hatasını kaba sınıfa indirger; sağlayıcı yanıtı dışarı taşınmaz. */
 export function sendFailure(e: unknown): SendFailure {

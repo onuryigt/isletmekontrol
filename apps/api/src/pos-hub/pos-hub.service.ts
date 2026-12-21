@@ -38,6 +38,7 @@ import { dayCloseStatus, ISSUE_LABEL, receiptIssues, ReceiptIssue } from './reco
 import { discover, MAPPING_KINDS, resolve } from './resolve';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
 import { syncStateOf } from './sync-state';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_HUB_MANAGE';
 const LONG_MS = 120_000;
@@ -56,6 +57,15 @@ export const KIND_LABEL: Record<PosMappingKind, string> = {
   STAFF: 'Garson / kasiyer',
 };
 
+/** Eşleme türünde kullanılmayan alan iletisi (`KIND_LABEL` + " eşlemesinde bu alan kullanılmaz."). */
+const FIELD_NOT_USED: Record<PosMappingKind, string> = {
+  PRODUCT: tmsg('Ürün eşlemesinde bu alan kullanılmaz.'),
+  CATEGORY: tmsg('Kategori eşlemesinde bu alan kullanılmaz.'),
+  TAX: tmsg('KDV eşlemesinde bu alan kullanılmaz.'),
+  PAYMENT: tmsg('Ödeme eşlemesinde bu alan kullanılmaz.'),
+  STAFF: tmsg('Garson / kasiyer eşlemesinde bu alan kullanılmaz.'),
+};
+
 type SourceWithNames = SalesSource & { business: { name: string; timezone: string }; branch: { name: string; timezone: string | null } | null };
 
 export function adapterErrorToHttp(e: unknown): never {
@@ -71,17 +81,17 @@ export function coversSource(access: Access, s: { businessId: string; branchId: 
   return s.branchId ? access.coversBranch(PERM, { id: s.branchId, businessId: s.businessId }) : access.coversBusiness(PERM, s.businessId);
 }
 
-function day(value: string, label: string): string {
+function day(value: string, invalid: string): string {
   const d = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) throw new BadRequestException(`${label} geçersiz.`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) throw new BadRequestException(invalid);
   return value;
 }
 
 function range(from: string, to: string): { from: string; to: string } {
-  day(from, 'Başlangıç');
-  day(to, 'Bitiş');
+  day(from, tmsg('Başlangıç geçersiz.'));
+  day(to, tmsg('Bitiş geçersiz.'));
   if (to < from) throw new BadRequestException('Bitiş başlangıçtan önce olamaz.');
-  if (Date.parse(to) - Date.parse(from) > MAX_RANGE_DAYS * 86_400_000) throw new BadRequestException(`En fazla ${MAX_RANGE_DAYS} günlük aralık seçilebilir.`);
+  if (Date.parse(to) - Date.parse(from) > MAX_RANGE_DAYS * 86_400_000) throw new BadRequestException(tmsg('En fazla {gun} günlük aralık seçilebilir.', { gun: MAX_RANGE_DAYS }));
   return { from, to };
 }
 
@@ -616,7 +626,7 @@ export class PosHubService {
           STAFF: ['membershipId'],
         };
         for (const key of ['categoryId', 'taxRate', 'paymentMethod', 'membershipId'] as const) {
-          if (dto[key] !== undefined && !allowed[m.kind].includes(key)) throw new BadRequestException(`${KIND_LABEL[m.kind]} eşlemesinde bu alan kullanılmaz.`);
+          if (dto[key] !== undefined && !allowed[m.kind].includes(key)) throw new BadRequestException(FIELD_NOT_USED[m.kind]);
         }
         let target: string | null = null;
         if (dto.categoryId !== undefined) {
@@ -849,7 +859,7 @@ export class PosHubService {
 
   saveDayClose(access: Access, dto: SaveDayCloseDto) {
     this.requireSales(access);
-    day(dto.businessDate, 'Gün');
+    day(dto.businessDate, tmsg('Gün geçersiz.'));
     return this.db.run(access, async (tx) => {
       const b = await branchDay(tx, dto.branchId);
       if (!b) throw new NotFoundException('Şube bulunamadı.');

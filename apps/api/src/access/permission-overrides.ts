@@ -25,6 +25,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { Access } from './access';
 import { getPermission, PERMISSIONS, SCOPE_RANK } from './permissions';
+import { tmsg } from '../i18n/msg';
 
 /** Verilirken açık onay isteyen izinler. */
 export const SENSITIVE_PERMISSIONS = ['PERSONNEL_SENSITIVE', 'PAYROLL_VIEW', 'PAYROLL_MANAGE', 'FINANCE_APPROVE'];
@@ -155,7 +156,7 @@ export class PermissionOverridesService {
         }
         if (!access.canGrant([{ permission, scope }])) throw new ForbiddenException('Kendinizde olmayan bir izni ya da daha geniş bir kapsamı veremezsiniz.');
         if (SENSITIVE_PERMISSIONS.includes(permission) && dto.confirmSensitive !== true) {
-          throw new BadRequestException({ statusCode: 400, code: 'SENSITIVE_CONFIRM_REQUIRED', message: `"${def.label}" hassas bir izindir; vermek için onaylayın.` });
+          throw new BadRequestException({ statusCode: 400, code: 'SENSITIVE_CONFIRM_REQUIRED', message: tmsg('"{izin}" hassas bir izindir; vermek için onaylayın.', { izin: def.label }) });
         }
       } else {
         if (!roleScope) throw new BadRequestException('Kişinin rolünde bu izin yok; geri alınacak bir şey yok.');

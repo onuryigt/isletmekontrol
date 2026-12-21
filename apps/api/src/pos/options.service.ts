@@ -37,6 +37,7 @@ import {
 } from './pos.dto';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
+import { tmsg } from '../i18n/msg';
 
 export { optionSaleKey } from './options-source';
 
@@ -53,21 +54,21 @@ interface GroupRules {
 
 /** Grup kuralları ve seçenekleri birbiriyle tutarlı mı. */
 export function checkGroup(g: GroupRules, options: { name: string; priceDelta: number; isDefault: boolean; active: boolean; barcode?: string | null }[]) {
-  if (g.kind !== 'PORTION' && options.some((o) => o.barcode)) throw bad('Barkod yalnız porsiyon (boy) seçeneklerine verilir.');
+  if (g.kind !== 'PORTION' && options.some((o) => o.barcode)) throw bad(tmsg('Barkod yalnız porsiyon (boy) seçeneklerine verilir.'));
   if (g.kind === 'PORTION') {
-    if (g.minSelect !== 1 || g.maxSelect !== 1 || g.allowRepeat) throw bad('Porsiyon grubunda tam bir seçim yapılır (en az 1, en çok 1, tekrar yok).');
-  } else if (options.some((o) => o.priceDelta < 0)) throw bad('Seçeneğin ek fiyatı eksi olamaz (yalnız porsiyonda küçük boy için eksi fark girilebilir).');
-  if (g.maxSelect !== null && g.minSelect > g.maxSelect) throw bad('En az seçim en çok seçimden büyük olamaz.');
+    if (g.minSelect !== 1 || g.maxSelect !== 1 || g.allowRepeat) throw bad(tmsg('Porsiyon grubunda tam bir seçim yapılır (en az 1, en çok 1, tekrar yok).'));
+  } else if (options.some((o) => o.priceDelta < 0)) throw bad(tmsg('Seçeneğin ek fiyatı eksi olamaz (yalnız porsiyonda küçük boy için eksi fark girilebilir).'));
+  if (g.maxSelect !== null && g.minSelect > g.maxSelect) throw bad(tmsg('En az seçim en çok seçimden büyük olamaz.'));
   const names = new Set<string>();
   for (const o of options) {
     const k = normKey(o.name);
-    if (names.has(k)) throw bad(`"${o.name}" grupta iki kez var.`);
+    if (names.has(k)) throw bad(tmsg('"{name}" grupta iki kez var.', { name: o.name }));
     names.add(k);
   }
   const live = options.filter((o) => o.active);
-  if (g.minSelect > 0 && (g.allowRepeat ? live.length === 0 : live.length < g.minSelect)) throw bad(`Bu grupta en az ${g.minSelect} seçim zorunlu; o kadar açık seçenek ekleyin.`);
+  if (g.minSelect > 0 && (g.allowRepeat ? live.length === 0 : live.length < g.minSelect)) throw bad(tmsg('Bu grupta en az {minSelect} seçim zorunlu; o kadar açık seçenek ekleyin.', { minSelect: g.minSelect }));
   const defaults = live.filter((o) => o.isDefault).length;
-  if (g.maxSelect !== null && defaults > g.maxSelect) throw bad(`Varsayılan seçenek sayısı en çok seçimi (${g.maxSelect}) aşıyor.`);
+  if (g.maxSelect !== null && defaults > g.maxSelect) throw bad(tmsg('Varsayılan seçenek sayısı en çok seçimi ({maxSelect}) aşıyor.', { maxSelect: g.maxSelect }));
 }
 
 /** POS-2b: çok dilli ad girdisi (hatalı girdi 400). */
@@ -161,7 +162,7 @@ export class PosOptionsService {
       const named = cur?.sourceItemId ? {} : { name: o.name, ...(o.nameI18n !== undefined ? { nameI18n: json(names(o.nameI18n)) } : {}) };
       const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}) };
       if (o.id) {
-        if (!cur) throw bad('Seçenek bu gruba ait değil.');
+        if (!cur) throw bad(tmsg('Seçenek bu gruba ait değil.'));
         keep.add(o.id);
         // Bağ kaldırılırsa seçenek kendi anahtarına döner.
         const nextKey = saleKey ?? (o.stockOptionId === null ? optionSaleKey(groupName, cur.name) : cur.saleKey);
@@ -179,22 +180,22 @@ export class PosOptionsService {
   private async checkBarcodes(tx: Tx, groupId: string, input: OptionInputDto[]) {
     const codes = input.map((o) => o.barcode).filter((c): c is string => !!c);
     if (!codes.length) return;
-    if (new Set(codes).size !== codes.length) throw bad('Aynı barkod iki boyda kullanılmış.');
+    if (new Set(codes).size !== codes.length) throw bad(tmsg('Aynı barkod iki boyda kullanılmış.'));
     const g = await tx.posOptionGroup.findUnique({ where: { id: groupId }, select: { businessId: true } });
     const item = await tx.posMenuItem.findFirst({ where: { businessId: g!.businessId, archivedAt: null, barcode: { in: codes } }, select: { name: true, barcode: true } });
-    if (item) throw bad(`${item.barcode} barkodu "${item.name}" ürününde kullanılıyor.`);
+    if (item) throw bad(tmsg('{barcode} barkodu "{name}" ürününde kullanılıyor.', { barcode: item.barcode, name: item.name }));
     // POS-1b: ürünlerin ek barkodları da aynı ad alanında.
     const extra = await tx.posMenuItemBarcode.findFirst({ where: { businessId: g!.businessId, barcode: { in: codes }, item: { archivedAt: null } }, select: { barcode: true, item: { select: { name: true } } } });
-    if (extra) throw bad(`${extra.barcode} barkodu "${extra.item.name}" ürününde (ek barkod) kullanılıyor.`);
+    if (extra) throw bad(tmsg('{barcode} barkodu "{name}" ürününde (ek barkod) kullanılıyor.', { barcode: extra.barcode, name: extra.item.name }));
     const keep = input.map((o) => o.id).filter((x): x is string => !!x);
     const other = await tx.posOption.findFirst({ where: { archivedAt: null, barcode: { in: codes }, group: { businessId: g!.businessId }, ...(keep.length ? { id: { notIn: keep } } : {}) }, select: { name: true, barcode: true } });
-    if (other) throw bad(`${other.barcode} barkodu "${other.name}" seçeneğinde kullanılıyor.`);
+    if (other) throw bad(tmsg('{barcode} barkodu "{name}" seçeneğinde kullanılıyor.', { barcode: other.barcode, name: other.name }));
   }
 
   /** Stok opsiyonunun satış anahtarı; yoksa seçeneğin anahtarı opsiyona yazılır. */
   private async linkStock(tx: Tx, access: Access, stockOptionId: string, fallbackKey: string): Promise<string> {
     const so = await tx.stockRecipeOption.findUnique({ where: { id: stockOptionId }, include: { recipe: { select: { businessId: true, name: true, kind: true, archivedAt: true } } } });
-    if (!so || so.recipe.kind !== 'MENU' || so.recipe.archivedAt) throw bad('Stok reçetesi opsiyonu bulunamadı.');
+    if (!so || so.recipe.kind !== 'MENU' || so.recipe.archivedAt) throw bad(tmsg('Stok reçetesi opsiyonu bulunamadı.'));
     if (so.saleKey) return so.saleKey;
     await tx.stockRecipeOption.update({ where: { id: so.id }, data: { saleKey: fallbackKey } });
     await audit(tx, access, { action: 'pos.option_stock_linked', entityType: 'StockRecipeOption', entityId: so.id, meta: { recipe: so.recipe.name, option: so.name, saleKey: fallbackKey } });
@@ -252,9 +253,9 @@ export class PosOptionsService {
       const sync = source ? await this.finishSource(tx, access, id, rules) : null;
       if (dto.itemIds) {
         const items = await tx.posMenuItem.findMany({ where: { id: { in: dto.itemIds }, businessId: g.businessId }, select: { id: true, kind: true, name: true } });
-        if (items.length !== new Set(dto.itemIds).size) throw bad('Listede bu işletmeye ait olmayan ürün var.');
+        if (items.length !== new Set(dto.itemIds).size) throw bad(tmsg('Listede bu işletmeye ait olmayan ürün var.'));
         const set = items.find((i) => i.kind === 'SET');
-        if (set) throw bad(`${set.name} menü ürünü: seçim grubu bileşenlerine bağlanır.`);
+        if (set) throw bad(tmsg('{name} menü ürünü: seçim grubu bileşenlerine bağlanır.', { name: set.name }));
         const current = await tx.posMenuItemOptionGroup.findMany({ where: { groupId: id }, select: { itemId: true } });
         const want = new Set(dto.itemIds);
         const drop = current.filter((c) => !want.has(c.itemId)).map((c) => c.itemId);
@@ -290,9 +291,9 @@ export class PosOptionsService {
   /** menu2: kaynak kategori bu işletmenin açık kategorisi mi; porsiyon grubu kategoriden doldurulmaz. */
   private async checkSource(tx: Tx, businessId: string, kind: string, categoryId: string | null) {
     if (!categoryId) return;
-    if (kind === 'PORTION') throw bad('Porsiyon (boy) grubu kategoriden doldurulmaz; seçenek grubu seçin.');
+    if (kind === 'PORTION') throw bad(tmsg('Porsiyon (boy) grubu kategoriden doldurulmaz; seçenek grubu seçin.'));
     const c = await tx.posMenuCategory.findUnique({ where: { id: categoryId }, select: { businessId: true, archivedAt: true } });
-    if (!c || c.businessId !== businessId || c.archivedAt) throw bad('Kaynak kategori bulunamadı.');
+    if (!c || c.businessId !== businessId || c.archivedAt) throw bad(tmsg('Kaynak kategori bulunamadı.'));
   }
 
   /** Kaynaklı grubu eşitler, sonra grup kurallarını kategorinin seçenekleriyle denetler. */
@@ -309,8 +310,8 @@ export class PosOptionsService {
       const g = await tx.posOptionGroup.findUnique({ where: { id }, select: { businessId: true, sourceCategoryId: true, archivedAt: true } });
       if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
       this.assertBusiness(access, g.businessId);
-      if (!g.sourceCategoryId) throw bad('Bu grup kategoriden doldurulmuyor.');
-      if (g.archivedAt) throw bad('Arşivli grup eşitlenmez; önce arşivden çıkarın.');
+      if (!g.sourceCategoryId) throw bad(tmsg('Bu grup kategoriden doldurulmuyor.'));
+      if (g.archivedAt) throw bad(tmsg('Arşivli grup eşitlenmez; önce arşivden çıkarın.'));
       return syncSourceGroup(tx, id, access);
     });
   }
@@ -342,7 +343,7 @@ export class PosOptionsService {
       const g = await tx.posOptionGroup.findUnique({ where: { id }, select: { id: true, name: true, businessId: true, archivedAt: true, pausedAt: true } });
       if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
       this.assertBusiness(access, g.businessId);
-      if (paused && g.archivedAt) throw bad('Arşivli grup geçici kapatılamaz; önce arşivden çıkarın.');
+      if (paused && g.archivedAt) throw bad(tmsg('Arşivli grup geçici kapatılamaz; önce arşivden çıkarın.'));
       if (paused === !!g.pausedAt) return { id, paused, pausedAt: g.pausedAt };
       const row = await tx.posOptionGroup.update({ where: { id }, data: { pausedAt: paused ? new Date() : null, updatedByName: await actorName(tx, access) }, select: { pausedAt: true } });
       await audit(tx, access, { action: paused ? 'pos.option_group_paused' : 'pos.option_group_resumed', entityType: 'PosOptionGroup', entityId: id, meta: { name: g.name } });
@@ -355,7 +356,7 @@ export class PosOptionsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, dto.businessId);
       const rows = await tx.posOptionGroup.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
-      if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan grup var.');
+      if (rows.length !== new Set(dto.ids).size) throw bad(tmsg('Sıralamada bu işletmeye ait olmayan grup var.'));
       for (const [i, id] of dto.ids.entries()) await tx.posOptionGroup.update({ where: { id }, data: { sortOrder: i } });
       return { ok: true };
     });
@@ -367,9 +368,9 @@ export class PosOptionsService {
       const item = await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { id: true, businessId: true, kind: true, name: true } });
       if (!item) throw new NotFoundException('Ürün bulunamadı.');
       this.assertBusiness(access, item.businessId);
-      if (item.kind === 'SET' && dto.groupIds.length) throw bad('Menü ürününe seçim grubu bağlanmaz; grupları bileşen ürünlere bağlayın.');
+      if (item.kind === 'SET' && dto.groupIds.length) throw bad(tmsg('Menü ürününe seçim grubu bağlanmaz; grupları bileşen ürünlere bağlayın.'));
       const groups = await tx.posOptionGroup.findMany({ where: { id: { in: dto.groupIds }, businessId: item.businessId }, select: { id: true } });
-      if (groups.length !== new Set(dto.groupIds).size) throw bad('Listede bu işletmeye ait olmayan grup var.');
+      if (groups.length !== new Set(dto.groupIds).size) throw bad(tmsg('Listede bu işletmeye ait olmayan grup var.'));
       const ordered = [...new Set(dto.groupIds)];
       const conditions = await this.checkConditions(tx, ordered, dto.conditions ?? []);
       // Gizlenen seçenekler: verilmezse var olan bağlardaki gizlemeler korunur (eski istemci silmesin).
@@ -392,11 +393,11 @@ export class PosOptionsService {
     if (!input.length) return out;
     const groups = await tx.posOptionGroup.findMany({ where: { id: { in: ordered } }, include: { options: { where: { archivedAt: null }, select: { id: true, active: true } } } });
     for (const h of input) {
-      if (!ordered.includes(h.groupId)) throw bad('Gizleme, ürüne bağlı olmayan bir grup için verilmiş.');
-      if (out.has(h.groupId)) throw bad('Bir grubun gizlemesi iki kez verilmiş.');
+      if (!ordered.includes(h.groupId)) throw bad(tmsg('Gizleme, ürüne bağlı olmayan bir grup için verilmiş.'));
+      if (out.has(h.groupId)) throw bad(tmsg('Bir grubun gizlemesi iki kez verilmiş.'));
       const g = groups.find((x) => x.id === h.groupId)!;
       const ids = [...new Set(h.optionIds)];
-      if (ids.some((id) => !g.options.some((o) => o.id === id))) throw bad('Gizlenen seçenek bu grupta yok.');
+      if (ids.some((id) => !g.options.some((o) => o.id === id))) throw bad(tmsg('Gizlenen seçenek bu grupta yok.'));
       if (!ids.length) continue;
       checkVisible(g, ids);
       out.set(h.groupId, ids);
@@ -416,14 +417,14 @@ export class PosOptionsService {
     const groupOf = new Map(options.map((o) => [o.id, o.groupId]));
     for (const c of input) {
       const at = ordered.indexOf(c.groupId);
-      if (at < 0) throw bad('Koşul, ürüne bağlı olmayan bir grup için verilmiş.');
-      if (out.has(c.groupId)) throw bad('Bir grubun koşulu iki kez verilmiş.');
+      if (at < 0) throw bad(tmsg('Koşul, ürüne bağlı olmayan bir grup için verilmiş.'));
+      if (out.has(c.groupId)) throw bad(tmsg('Bir grubun koşulu iki kez verilmiş.'));
       const ids = [...new Set(c.showWhenOptionIds)];
       for (const id of ids) {
         const g = groupOf.get(id);
-        if (!g) throw bad('Koşuldaki seçenek bu ürünün gruplarında yok.');
+        if (!g) throw bad(tmsg('Koşuldaki seçenek bu ürünün gruplarında yok.'));
         const gi = ordered.indexOf(g);
-        if (gi >= at) throw bad('Koşul yalnız üründe daha önce sorulan bir grubun seçeneğine bağlanır.');
+        if (gi >= at) throw bad(tmsg('Koşul yalnız üründe daha önce sorulan bir grubun seçeneğine bağlanır.'));
       }
       if (ids.length) out.set(c.groupId, ids);
     }
@@ -442,30 +443,30 @@ export class PosOptionsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, dto.businessId);
       const product = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
-      if (!product || product.businessId !== dto.businessId || product.archivedAt) throw bad('Stok kartı bulunamadı.');
+      if (!product || product.businessId !== dto.businessId || product.archivedAt) throw bad(tmsg('Stok kartı bulunamadı.'));
       const units = await unitMap(tx);
       let baseQuantity;
       try {
         const { from, to } = unitsFor(units, dto.unitId, product.unitId, product.name);
         baseQuantity = convertQuantity(dto.quantity, from, to);
       } catch (e) {
-        if (e instanceof UnitMismatchError || e instanceof BadRequestException) throw bad(`${product.name}: birim çevrilemedi.`);
+        if (e instanceof UnitMismatchError || e instanceof BadRequestException) throw bad(tmsg('{name}: birim çevrilemedi.', { name: product.name }));
         throw e;
       }
-      if (baseQuantity.isZero()) throw bad(`${product.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      if (baseQuantity.isZero()) throw bad(tmsg('{name}: miktar stok birimine çevrilince 0 kalıyor.', { name: product.name }));
       const optionName = (dto.optionName?.trim() || product.name).slice(0, 80);
       const items = await tx.posMenuItem.findMany({ where: { id: { in: dto.itemIds }, businessId: dto.businessId, archivedAt: null }, select: { id: true, name: true, kind: true, productKey: true } });
-      if (items.length !== new Set(dto.itemIds).size) throw bad('Listede bu işletmeye ait olmayan ürün var.');
+      if (items.length !== new Set(dto.itemIds).size) throw bad(tmsg('Listede bu işletmeye ait olmayan ürün var.'));
       const set = items.find((i) => i.kind === 'SET');
-      if (set) throw bad(`${set.name} menü ürünü: seçenekler bileşen ürünlere eklenir.`);
+      if (set) throw bad(tmsg('{name} menü ürünü: seçenekler bileşen ürünlere eklenir.', { name: set.name }));
       const actor = await actorName(tx, access);
 
       // 1. Grup.
       let group;
       if (dto.groupId) {
         group = await tx.posOptionGroup.findUnique({ where: { id: dto.groupId } });
-        if (!group || group.businessId !== dto.businessId || group.archivedAt) throw bad('Seçim grubu bulunamadı.');
-        if (group.kind === 'PORTION') throw bad('Porsiyon grubuna stok seçeneği eklenmez; bir seçenek grubu seçin.');
+        if (!group || group.businessId !== dto.businessId || group.archivedAt) throw bad(tmsg('Seçim grubu bulunamadı.'));
+        if (group.kind === 'PORTION') throw bad(tmsg('Porsiyon grubuna stok seçeneği eklenmez; bir seçenek grubu seçin.'));
       } else {
         const gname = (dto.groupName?.trim() || 'Ekstralar').slice(0, 60);
         group = await tx.posOptionGroup.findFirst({ where: { businessId: dto.businessId, archivedAt: null, kind: 'OPTION', name: { equals: gname, mode: 'insensitive' } } });
@@ -493,7 +494,7 @@ export class PosOptionsService {
           linked += 1;
         }
         let recipe = await tx.stockRecipe.findUnique({ where: { businessId_productKey: { businessId: dto.businessId, productKey: it.productKey } }, select: { id: true, archivedAt: true, kind: true } });
-        if (recipe && (recipe.archivedAt || recipe.kind !== 'MENU')) throw bad(`${it.name}: ürünün reçetesi arşivde; önce reçeteyi geri alın.`);
+        if (recipe && (recipe.archivedAt || recipe.kind !== 'MENU')) throw bad(tmsg('{name}: ürünün reçetesi arşivde; önce reçeteyi geri alın.', { name: it.name }));
         if (!recipe) {
           recipe = await tx.stockRecipe.create({ data: { accountId: access.accountId, businessId: dto.businessId, kind: 'MENU', productKey: it.productKey, name: it.name, createdById: access.membershipId, createdByName: actor }, select: { id: true, archivedAt: true, kind: true } });
           recipesCreated += 1;
@@ -550,20 +551,20 @@ export class PosOptionsService {
   }
 
   private async checkSlot(tx: Tx, businessId: string, f: { minSelect: number; maxSelect: number; sourceCategoryId?: string | null; items?: SlotItemInputDto[] }) {
-    if (f.minSelect > f.maxSelect) throw bad('En az seçim en çok seçimden büyük olamaz.');
+    if (f.minSelect > f.maxSelect) throw bad(tmsg('En az seçim en çok seçimden büyük olamaz.'));
     if (f.sourceCategoryId) {
       const c = await tx.posMenuCategory.findUnique({ where: { id: f.sourceCategoryId }, select: { businessId: true, archivedAt: true } });
-      if (!c || c.businessId !== businessId || c.archivedAt) throw bad('Kaynak kategori bulunamadı.');
+      if (!c || c.businessId !== businessId || c.archivedAt) throw bad(tmsg('Kaynak kategori bulunamadı.'));
     }
     if (f.items?.length) {
       const ids = f.items.map((i) => i.menuItemId);
-      if (new Set(ids).size !== ids.length) throw bad('Aynı ürün bölümde iki kez var.');
+      if (new Set(ids).size !== ids.length) throw bad(tmsg('Aynı ürün bölümde iki kez var.'));
       const rows = await tx.posMenuItem.findMany({ where: { id: { in: ids }, businessId }, select: { id: true, kind: true, name: true } });
-      if (rows.length !== ids.length) throw bad('Bileşenlerde bu işletmeye ait olmayan ürün var.');
+      if (rows.length !== ids.length) throw bad(tmsg('Bileşenlerde bu işletmeye ait olmayan ürün var.'));
       const set = rows.find((r) => r.kind === 'SET');
-      if (set) throw bad(`${set.name} menü ürünü; menünün içine menü konamaz.`);
+      if (set) throw bad(tmsg('{name} menü ürünü; menünün içine menü konamaz.', { name: set.name }));
       const defaults = f.items.filter((i) => i.isDefault && i.active !== false).length;
-      if (defaults > f.maxSelect) throw bad(`Varsayılan bileşen sayısı en çok seçimi (${f.maxSelect}) aşıyor.`);
+      if (defaults > f.maxSelect) throw bad(tmsg('Varsayılan bileşen sayısı en çok seçimi ({maxSelect}) aşıyor.', { maxSelect: f.maxSelect }));
     }
   }
 
@@ -639,7 +640,7 @@ export class PosOptionsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, dto.businessId);
       const rows = await tx.posSetMenuSlot.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
-      if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan bölüm var.');
+      if (rows.length !== new Set(dto.ids).size) throw bad(tmsg('Sıralamada bu işletmeye ait olmayan bölüm var.'));
       for (const [i, id] of dto.ids.entries()) await tx.posSetMenuSlot.update({ where: { id }, data: { sortOrder: i } });
       return { ok: true };
     });
@@ -651,15 +652,15 @@ export class PosOptionsService {
       const item = await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { id: true, businessId: true, kind: true, name: true } });
       if (!item) throw new NotFoundException('Ürün bulunamadı.');
       this.assertBusiness(access, item.businessId);
-      if (item.kind !== 'SET') throw bad('Önce ürünü menü ürünü yapın.');
+      if (item.kind !== 'SET') throw bad(tmsg('Önce ürünü menü ürünü yapın.'));
       const ids = dto.slots.map((s) => s.slotId);
-      if (new Set(ids).size !== ids.length) throw bad('Aynı bölüm iki kez eklenmiş.');
+      if (new Set(ids).size !== ids.length) throw bad(tmsg('Aynı bölüm iki kez eklenmiş.'));
       const slots = await tx.posSetMenuSlot.findMany({ where: { id: { in: ids }, businessId: item.businessId }, select: { id: true } });
-      if (slots.length !== ids.length) throw bad('Listede bu işletmeye ait olmayan bölüm var.');
+      if (slots.length !== ids.length) throw bad(tmsg('Listede bu işletmeye ait olmayan bölüm var.'));
       const alt = new Map<string, number>();
       for (const s of dto.slots) if (s.alternativeGroup?.trim()) alt.set(s.alternativeGroup.trim(), (alt.get(s.alternativeGroup.trim()) ?? 0) + 1);
       const lonely = [...alt].find(([, n]) => n < 2);
-      if (lonely) throw bad(`"${lonely[0]}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.`);
+      if (lonely) throw bad(tmsg('"{lonely}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.', { lonely: lonely[0] }));
       await tx.posSetMenuItemSlot.deleteMany({ where: { setItemId: itemId } });
       for (const [i, s] of dto.slots.entries()) await tx.posSetMenuItemSlot.create({ data: { accountId: access.accountId, setItemId: itemId, slotId: s.slotId, alternativeGroup: s.alternativeGroup?.trim() || null, sortOrder: i } });
       await audit(tx, access, { action: 'pos.item_set_slots_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, slots: ids.length } });
@@ -696,7 +697,7 @@ export class PosOptionsService {
 
   private async uniqueNote(tx: Tx, businessId: string, text: string, exceptId: string | null) {
     const hit = await tx.posNotePreset.findFirst({ where: { businessId, archivedAt: null, text: { equals: text, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
-    if (hit) throw bad('Bu not zaten listede.');
+    if (hit) throw bad(tmsg('Bu not zaten listede.'));
   }
 
   updateNote(access: Access, id: string, dto: UpdateNotePresetDto) {
@@ -724,7 +725,7 @@ export class PosOptionsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, dto.businessId);
       const rows = await tx.posNotePreset.findMany({ where: { businessId: dto.businessId, id: { in: dto.ids } }, select: { id: true } });
-      if (rows.length !== new Set(dto.ids).size) throw bad('Sıralamada bu işletmeye ait olmayan not var.');
+      if (rows.length !== new Set(dto.ids).size) throw bad(tmsg('Sıralamada bu işletmeye ait olmayan not var.'));
       for (const [i, id] of dto.ids.entries()) await tx.posNotePreset.update({ where: { id }, data: { sortOrder: i } });
       return { ok: true };
     });
@@ -739,8 +740,8 @@ function noteView(n: { id: string; text: string; sortOrder: number; archivedAt: 
 function checkVisible(g: GroupRules & { name: string; options: { id: string; active: boolean }[] }, ids: string[]) {
   const live = g.options.filter((o) => o.active && !ids.includes(o.id)).length;
   const min = g.kind === 'PORTION' ? 1 : g.minSelect;
-  if (min > 0 && (g.allowRepeat ? live === 0 : live < min)) throw bad(`${g.name} zorunlu; bu üründe en az ${min} seçenek açık kalmalı.`);
-  if (ids.length >= g.options.length) throw bad(`${g.name}: bütün seçenekler gizlenemez; grubu üründen kaldırın.`);
+  if (min > 0 && (g.allowRepeat ? live === 0 : live < min)) throw bad(tmsg('{name} zorunlu; bu üründe en az {min} seçenek açık kalmalı.', { name: g.name, min }));
+  if (ids.length >= g.options.length) throw bad(tmsg('{name}: bütün seçenekler gizlenemez; grubu üründen kaldırın.', { name: g.name }));
 }
 
 function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: number | null | undefined, allowRepeat: boolean | undefined): GroupRules {

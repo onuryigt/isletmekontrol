@@ -26,6 +26,7 @@ import { resolve, sep } from 'node:path';
 import { Observable } from 'rxjs';
 
 import { detectImage, uploadRoot } from '../workforce/task-photo-storage';
+import { tmsg } from '../i18n/msg';
 
 const MB = 1024 * 1024;
 /** Logo en çok 1 MB. */
@@ -107,7 +108,7 @@ export function singleFileUpload(maxBytes: number): Type<NestInterceptor> {
         return await this.inner.intercept(ctx, next);
       } catch (e) {
         if (e instanceof PayloadTooLargeException) {
-          throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: `Dosya en fazla ${Math.round(maxBytes / MB)} MB olabilir.` });
+          throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: tmsg('Dosya en fazla {mb} MB olabilir.', { mb: Math.round(maxBytes / MB) }) });
         }
         throw e;
       }

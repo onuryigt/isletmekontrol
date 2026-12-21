@@ -5,6 +5,7 @@
  *
  * Web karşılığı: apps/web/src/lib/menuTree.ts (aynı adlar ve davranış).
  */
+import { tmsg } from '../i18n/msg';
 
 /** Ağaçtaki en çok seviye (kök = 1). */
 export const MAX_CATEGORY_DEPTH = 5;
@@ -84,18 +85,18 @@ export function categoryPath(cats: readonly TreeCategory[], id: string, separato
  */
 export function moveError(cats: readonly TreeCategory[], id: string | null, parentId: string | null, max: number = MAX_CATEGORY_DEPTH): string | null {
   if (!parentId) return null;
-  if (id && parentId === id) return 'Kategori kendisinin alt kategorisi olamaz.';
+  if (id && parentId === id) return tmsg('Kategori kendisinin alt kategorisi olamaz.');
   const parent = cats.find((c) => c.id === parentId);
-  if (!parent) return 'Üst kategori bulunamadı.';
+  if (!parent) return tmsg('Üst kategori bulunamadı.');
   if (id && descendants(cats, id).some((c) => c.id === parentId)) {
-    return `"${parent.name}" bu kategorinin alt kategorisi; kategori kendi alt ağacına taşınamaz.`;
+    return tmsg('"{name}" bu kategorinin alt kategorisi; kategori kendi alt ağacına taşınamaz.', { name: parent.name });
   }
   const height = id ? subtreeHeight(cats, id) : 1;
   const depth = depthOf(cats, parentId) + height;
   if (depth > max) {
     return height > 1
-      ? `Bu taşımayla alt kategoriler ${depth}. seviyeye iner; kategori ağacı en çok ${max} seviye olabilir.`
-      : `"${categoryPath(cats, parentId)}" altına kategori açılamaz; kategori ağacı en çok ${max} seviye olabilir.`;
+      ? tmsg('Bu taşımayla alt kategoriler {depth}. seviyeye iner; kategori ağacı en çok {max} seviye olabilir.', { depth, max })
+      : tmsg('"{path}" altına kategori açılamaz; kategori ağacı en çok {max} seviye olabilir.', { path: categoryPath(cats, parentId), max });
   }
   return null;
 }

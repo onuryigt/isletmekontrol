@@ -19,6 +19,7 @@ import {
   UpdateSessionDto,
 } from './training-sessions.dto';
 import { TrainingSessionService } from './training-sessions.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -42,7 +43,7 @@ export class MyTrainingSessionsController {
 
   @Get(':id/ics')
   async ics(@CurrentAccess() access: Access, @Id() id: string, @Res({ passthrough: true }) res: Response) {
-    return sendIcs(res, await this.service.myIcs(access, id));
+    return sendIcs(res, await this.service.myIcs(access, id, await requestLanguage()));
   }
 
   @Post('check-in')
@@ -86,7 +87,7 @@ export class TrainingSessionsController {
 
   @Get(':id/ics')
   async ics(@CurrentAccess() access: Access, @Id() id: string, @Res({ passthrough: true }) res: Response) {
-    return sendIcs(res, await this.service.ics(access, id));
+    return sendIcs(res, await this.service.ics(access, id, await requestLanguage()));
   }
 
   @Put(':id')

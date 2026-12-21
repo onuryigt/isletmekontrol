@@ -21,6 +21,7 @@ import { nextReason, readReason } from './stock-out-reasons';
 import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
 import { lockView } from './tickets.service';
+import { tmsg } from '../i18n/msg';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
@@ -145,23 +146,23 @@ export class PosFloorTerminalService {
     if (!ctx.access.coversBranch('POS_STOCK_OUT', { id: ctx.branchId, businessId: ctx.businessId })) {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_STOCK_OUT_NOT_ALLOWED', message: 'Tükendi işaretleme yetkiniz yok.' });
     }
-    if (!!dto.menuItemId === !!dto.optionId) throw bad('POS_COMMAND_INVALID', 'Ürün ya da seçenek seçin.');
+    if (!!dto.menuItemId === !!dto.optionId) throw bad('POS_COMMAND_INVALID', tmsg('Ürün ya da seçenek seçin.'));
     const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       let name: string;
       if (dto.menuItemId) {
         const item = await tx.posMenuItem.findUnique({ where: { id: dto.menuItemId }, select: { businessId: true, name: true, saleUnit: true } });
-        if (!item || item.businessId !== ctx.businessId) throw bad('POS_ITEM_NOT_FOUND', 'Ürün bulunamadı.');
+        if (!item || item.businessId !== ctx.businessId) throw bad('POS_ITEM_NOT_FOUND', tmsg('Ürün bulunamadı.'));
         if (item.saleUnit !== 'KG' && dto.remaining != null && !Number.isInteger(dto.remaining))
-          throw bad('POS_COMMAND_INVALID', 'Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.');
+          throw bad('POS_COMMAND_INVALID', tmsg('Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.'));
         name = item.name;
       } else {
         const opt = await tx.posOption.findUnique({ where: { id: dto.optionId! }, select: { name: true, group: { select: { name: true, businessId: true } } } });
-        if (!opt || opt.group.businessId !== ctx.businessId) throw bad('POS_OPTION_INVALID', 'Seçenek bulunamadı.');
+        if (!opt || opt.group.businessId !== ctx.businessId) throw bad('POS_OPTION_INVALID', tmsg('Seçenek bulunamadı.'));
         name = `${opt.group.name}: ${opt.name}`;
       }
       const where = dto.menuItemId ? { branchId: ctx.branchId, menuItemId: dto.menuItemId } : { branchId: ctx.branchId, optionId: dto.optionId! };
       // Kalan adet sayacı yalnız üründe (seçenek ikili).
-      if (dto.optionId && dto.remaining !== undefined && dto.remaining !== null) throw bad('POS_COMMAND_INVALID', 'Kalan adet yalnız üründe tutulur.');
+      if (dto.optionId && dto.remaining !== undefined && dto.remaining !== null) throw bad('POS_COMMAND_INVALID', tmsg('Kalan adet yalnız üründe tutulur.'));
       const remaining = dto.out && dto.menuItemId ? (dto.remaining ?? null) : null;
       const existing = await tx.posStockOut.findFirst({ where });
       // P1: kapatma sebebi; verilmezse eskisi korunur.

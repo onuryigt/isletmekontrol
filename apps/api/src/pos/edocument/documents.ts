@@ -8,6 +8,7 @@ import { priceOf } from '../pricing';
 import { allocate, vatOf } from '../money';
 import { DocumentDto, Mapping, RecipientDto } from './fiscal.dto';
 import { fail, FiscalLine, MemoryOutgoing, sum } from './drivers';
+import { tmsg } from '../../i18n/msg';
 
 export const json = (v: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(v));
 export type Scope = ReceiptScope;
@@ -38,7 +39,7 @@ export function linesOf(t: Ticket) {
     if (shares[i]) rows.push({ id: 'service-' + rateBp, name: 'Servis ücreti', amount: shares[i], rateBp,
       tax: vatOf(shares[i], rateBp), parent: rows.find(l => l.rateBp === rateBp)!.id, menuItemId: null });
   });
-  if (sum(rows) !== t.total) fail(409, 'FISCAL_TOTAL', 'Adisyon tutarı değişti. Yenileyin.');
+  if (sum(rows) !== t.total) fail(409, 'FISCAL_TOTAL', tmsg('Adisyon tutarı değişti. Yenileyin.'));
   return rows;
 }
 
@@ -65,11 +66,11 @@ export async function fiscalLines(tx: Tx, t: Ticket, exceptions: Record<string,s
 export function recipientName(kind: 'TCKN' | 'VKN', dto: RecipientDto & { name?: string }, partyName?: string) {
   if (kind === 'TCKN') {
     const firstName = dto.firstName?.trim(), middleName = dto.middleName?.trim() || undefined, lastName = dto.lastName?.trim();
-    if (!firstName || !lastName) fail(422, 'BUYER_NAME', 'Ad ve soyadı ayrı ayrı girin.');
+    if (!firstName || !lastName) fail(422, 'BUYER_NAME', tmsg('Ad ve soyadı ayrı ayrı girin.'));
     return { firstName, middleName, lastName, name: [firstName, middleName, lastName].filter(Boolean).join(' ') };
   }
   const title = (partyName ?? dto.title ?? dto.name)?.trim();
-  if (!title) fail(422, 'BUYER_NAME', 'Şirket unvanını girin.');
+  if (!title) fail(422, 'BUYER_NAME', tmsg('Şirket unvanını girin.'));
   return { title, name: title };
 }
 
@@ -120,7 +121,7 @@ export class SalesDocuments implements OnModuleInit, OnModuleDestroy {
     const office = dto.officeId ? await tx.posTaxOffice.findFirst({ where: { accountId: s.accountId, id: dto.officeId } }) : null;
     if (dto.officeId && !office) throw new NotFoundException('Vergi dairesi bulunamadı.');
     const city = dto.city?.trim() || office?.city || who.party?.city || who.businessCity || undefined;
-    if (office && office.city.toLocaleLowerCase('tr') !== city?.toLocaleLowerCase('tr')) fail(422, 'BUYER_OFFICE', 'Vergi dairesi seçilen şehirde değil.');
+    if (office && office.city.toLocaleLowerCase('tr') !== city?.toLocaleLowerCase('tr')) fail(422, 'BUYER_OFFICE', tmsg('Vergi dairesi seçilen şehirde değil.'));
     return {
       taxId: who.taxId, ...recipientName(who.kind, dto, who.party?.name),
       phone: dto.phone || undefined, email: dto.email || undefined, city,

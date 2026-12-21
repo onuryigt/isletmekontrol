@@ -4,6 +4,8 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { type CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, type XlsxCell } from '../timesheet/xlsx';
+import { t } from '../i18n/dictionary';
+import type { Lang } from '../i18n/language';
 import { campaignReady } from './loyalty-control';
 
 /** Kayıt listelerinde en uzun aralık: bir yıl (gün sınırı yuvarlamaları için bir gün pay). */
@@ -111,7 +113,11 @@ const xlsxCell = (v: Cell): XlsxCell => {
   return v;
 };
 
-function file<T>(sheet: string, columns: CsvColumn<T>[], rows: T[], format: Format): Buffer | string {
+function file<T>(sheet: string, columns: CsvColumn<T>[], rows: T[], format: Format, lang: Lang = 'tr'): Buffer | string {
+  if (lang !== 'tr') {
+    sheet = t(lang, sheet);
+    columns = columns.map((c) => ({ ...c, header: t(lang, c.header) }));
+  }
   if (format === 'csv') return toCsv(columns, rows);
   const table: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => xlsxCell(c.value(r))))];
   return buildXlsx([{ name: sheet, rows: table, widths: columns.map((c) => Math.max(12, c.header.length + 4)) }]);
@@ -123,7 +129,7 @@ const tl = (k: number | null | undefined) => (k === null || k === undefined ? nu
  * Kampanya izni olmayan üyenin e-postası dosyaya hiç yazılmaz (KVKK). İşletme
  * e-posta doğrulamasını zorunlu tuttuysa doğrulanmamış adres de yazılmaz.
  */
-export function cardsFile(rows: CardExportRow[], format: Format, verifyEmail = false) {
+export function cardsFile(rows: CardExportRow[], format: Format, verifyEmail = false, lang: Lang = 'tr') {
   return file<CardExportRow>('Kartlar', [
     { header: 'Müşteri', value: (r) => r.name },
     { header: 'Telefon', value: (r) => r.phone },
@@ -137,8 +143,8 @@ export function cardsFile(rows: CardExportRow[], format: Format, verifyEmail = f
     { header: 'Kampanya izni', value: (r) => !!r.posWallet?.consentAt },
     { header: 'Son ziyaret', value: (r) => r.lastVisitAt },
     { header: 'Kayıt', value: (r) => r.createdAt },
-    { header: 'Kart durumu', value: (r) => (r.archivedAt ? 'Arşivde' : r.frozenAt ? 'Dondurulmuş' : 'Etkin') },
-  ], rows, format);
+    { header: 'Kart durumu', value: (r) => t(lang, r.archivedAt ? 'Arşivde' : r.frozenAt ? 'Dondurulmuş' : 'Etkin') },
+  ], rows, format, lang);
 }
 
 /** Geriye dönük ad: kart CSV'si. */
@@ -153,29 +159,29 @@ const MODE: Record<string, string> = { POINTS: 'Para puan', PRODUCT: 'Ürün pua
 
 export interface HistoryExportRow { name: string; kind: string; points: number; amount: number | null; createdAt: Date; status: string }
 
-export function historyFile(rows: HistoryExportRow[], format: Format) {
+export function historyFile(rows: HistoryExportRow[], format: Format, lang: Lang = 'tr') {
   return file<HistoryExportRow>('Hareketler', [
     { header: 'Tarih', value: (r) => r.createdAt },
     { header: 'Müşteri', value: (r) => r.name },
-    { header: 'Tür', value: (r) => KIND[r.kind] ?? r.kind },
+    { header: 'Tür', value: (r) => (KIND[r.kind] ? t(lang, KIND[r.kind]) : r.kind) },
     { header: 'Puan / damga', value: (r) => r.points },
     { header: 'Tutar (TL)', value: (r) => tl(r.amount) },
-    { header: 'Durum', value: (r) => STATUS[r.status] ?? r.status },
-  ], rows, format);
+    { header: 'Durum', value: (r) => (STATUS[r.status] ? t(lang, STATUS[r.status]) : r.status) },
+  ], rows, format, lang);
 }
 
 export interface TicketExportRow { number: number; createdAt: Date; name: string; mode: string | null; total: number; refundedTotal: number; amount: number; points: number | null; status: string }
 
-export function ticketsFile(rows: TicketExportRow[], format: Format) {
+export function ticketsFile(rows: TicketExportRow[], format: Format, lang: Lang = 'tr') {
   return file<TicketExportRow>('Adisyonlar', [
     { header: 'Adisyon no', value: (r) => r.number },
     { header: 'Tarih', value: (r) => r.createdAt },
     { header: 'Müşteri', value: (r) => r.name },
-    { header: 'Mod', value: (r) => (r.mode ? MODE[r.mode] ?? r.mode : null) },
+    { header: 'Mod', value: (r) => (r.mode ? (MODE[r.mode] ? t(lang, MODE[r.mode]) : r.mode) : null) },
     { header: 'Adisyon tutarı (TL)', value: (r) => tl(r.total) },
     { header: 'İade (TL)', value: (r) => tl(r.refundedTotal) },
     { header: 'Sadakat indirimi (TL)', value: (r) => tl(r.amount) },
     { header: 'Kazanılan', value: (r) => r.points },
-    { header: 'Durum', value: (r) => STATUS[r.status] ?? r.status },
-  ], rows, format);
+    { header: 'Durum', value: (r) => (STATUS[r.status] ? t(lang, STATUS[r.status]) : r.status) },
+  ], rows, format, lang);
 }

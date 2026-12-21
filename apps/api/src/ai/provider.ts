@@ -26,6 +26,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 
 import { driverPlatformKey, envPlatformKey, PanelKeys } from './platform-key';
 import { fetchTransport, HttpTransport, isOwnKeyProvider, MODEL_ID, OwnKeyClient, OwnKeyError, OwnKeyErrorCode, OwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
+import { tmsg } from '../i18n/msg';
 
 export const AI_PROVIDER = Symbol('AI_PROVIDER');
 
@@ -202,14 +203,14 @@ export class FakeAiProvider implements AiProvider {
 
 /** Platform sağlayıcısının hata metinleri: kullanıcıya anahtar ya da sağlayıcı gövdesi gösterilmez. */
 export const PLATFORM_ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
-  INVALID_KEY: 'Yapay zekâ hizmeti şu an kullanılamıyor (platform yapılandırması). Kredi düşülmedi.',
-  MODEL_NOT_FOUND: 'Seçilen model şu an kullanılamıyor. Başka bir model seçin; kredi düşülmedi.',
-  RATE_LIMITED: 'Yapay zekâ hizmeti şu an yoğun. Biraz sonra yeniden deneyin; kredi düşülmedi.',
-  PROVIDER_ERROR: 'Yapay zekâ hizmeti şu an yanıt veremiyor. Biraz sonra yeniden deneyin; kredi düşülmedi.',
-  UNREACHABLE: 'Yapay zekâ hizmetine ulaşılamadı ya da yanıt zaman aşımına uğradı. Kredi düşülmedi.',
-  REFUSED: 'Model bu isteği yanıtlamayı reddetti. Kredi düşülmedi.',
-  EMPTY_RESPONSE: 'Yapay zekâ hizmeti boş ya da okunamayan bir yanıt döndürdü. Kredi düşülmedi.',
-  UNSUPPORTED_DOCUMENT: 'Bu belge türü okunamıyor. Fotoğraf (JPEG/PNG) yükleyin; kredi düşülmedi.',
+  INVALID_KEY: tmsg('Yapay zekâ hizmeti şu an kullanılamıyor (platform yapılandırması). Kredi düşülmedi.'),
+  MODEL_NOT_FOUND: tmsg('Seçilen model şu an kullanılamıyor. Başka bir model seçin; kredi düşülmedi.'),
+  RATE_LIMITED: tmsg('Yapay zekâ hizmeti şu an yoğun. Biraz sonra yeniden deneyin; kredi düşülmedi.'),
+  PROVIDER_ERROR: tmsg('Yapay zekâ hizmeti şu an yanıt veremiyor. Biraz sonra yeniden deneyin; kredi düşülmedi.'),
+  UNREACHABLE: tmsg('Yapay zekâ hizmetine ulaşılamadı ya da yanıt zaman aşımına uğradı. Kredi düşülmedi.'),
+  REFUSED: tmsg('Model bu isteği yanıtlamayı reddetti. Kredi düşülmedi.'),
+  EMPTY_RESPONSE: tmsg('Yapay zekâ hizmeti boş ya da okunamayan bir yanıt döndürdü. Kredi düşülmedi.'),
+  UNSUPPORTED_DOCUMENT: tmsg('Bu belge türü okunamıyor. Fotoğraf (JPEG/PNG) yükleyin; kredi düşülmedi.'),
 };
 
 export function platformError(code: OwnKeyErrorCode): HttpException {

@@ -15,6 +15,8 @@ import { syncLotBlocks } from './stock-lot-blocks';
 import { autoLotNo } from './stock-lots';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 export interface EntryInput {
   warehouse: Pick<WarehouseRow, 'id' | 'businessId'>;
@@ -121,7 +123,7 @@ export class StockEntriesService {
       throw new ConflictException({
         statusCode: 409,
         code: 'PRICE_DEVIATION',
-        message: `${deviations.length} satırda fiyat son alış fiyatından %${threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.`,
+        message: tmsg('{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.', { sayi: deviations.length, threshold }),
         threshold,
         deviations,
       });
@@ -141,17 +143,17 @@ export class StockEntriesService {
     const cardOf = new Map(cards.map((p) => [p.id, p]));
     const prepared = input.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
-      if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
-      if (p.archivedAt && !input.invoiceId) throw new BadRequestException(`${p.name} arşivde; giriş yapılamaz.`);
+      if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
+      if (p.archivedAt && !input.invoiceId) throw new BadRequestException(tmsg('{ad} arşivde; giriş yapılamaz.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let base: Dec;
       try {
         base = convertQuantity(l.quantity, from, to);
       } catch (e) {
-        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        if (e instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad}: birim çevrilemedi.', { ad: p.name }));
         throw e;
       }
-      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
       const priced = l.unitPrice !== null && l.unitPrice !== undefined;
       return {
         index: i,
@@ -328,7 +330,7 @@ export class StockEntriesService {
     });
   }
 
-  async export(access: Access, q: EntryQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: EntryQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']);
     const { rows, range } = await this.db.run(access, async (tx) => {
       const { where, branches, range } = await this.where(tx, access, q);
@@ -338,23 +340,23 @@ export class StockEntriesService {
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tarih', value: (r) => r.entryDate },
-      { header: 'Şube', value: (r) => r.branchName },
-      { header: 'Depo', value: (r) => r.warehouseName },
-      { header: 'Stok kodu', value: (r) => r.productCode },
-      { header: 'Ürün adı', value: (r) => r.productName },
-      { header: 'Marka', value: (r) => r.brand ?? '' },
-      { header: 'Miktar', value: (r) => r.quantity },
-      { header: 'Birim', value: (r) => r.unit },
-      { header: 'Birim fiyat (TL)', value: (r) => tl(r.unitPrice) },
-      { header: 'Tutar (TL)', value: (r) => tl(r.lineTotal) },
-      { header: 'Tedarikçi', value: (r) => r.supplierName ?? '' },
-      { header: 'Fatura no', value: (r) => r.invoiceNo ?? '' },
-      { header: 'Not', value: (r) => r.note ?? '' },
-      { header: 'Durum', value: (r) => (r.status === 'CANCELLED' ? 'İptal' : 'Geçerli') },
-      { header: 'Kaydeden', value: (r) => r.createdByName },
+      { header: t(lang, 'Tarih'), value: (r) => r.entryDate },
+      { header: t(lang, 'Şube'), value: (r) => r.branchName },
+      { header: t(lang, 'Depo'), value: (r) => r.warehouseName },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.productCode },
+      { header: t(lang, 'Ürün adı'), value: (r) => r.productName },
+      { header: t(lang, 'Marka'), value: (r) => r.brand ?? '' },
+      { header: t(lang, 'Miktar'), value: (r) => r.quantity },
+      { header: t(lang, 'Birim'), value: (r) => r.unit },
+      { header: t(lang, 'Birim fiyat (TL)'), value: (r) => tl(r.unitPrice) },
+      { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.lineTotal) },
+      { header: t(lang, 'Tedarikçi'), value: (r) => r.supplierName ?? '' },
+      { header: t(lang, 'Fatura no'), value: (r) => r.invoiceNo ?? '' },
+      { header: t(lang, 'Not'), value: (r) => r.note ?? '' },
+      { header: t(lang, 'Durum'), value: (r) => (r.status === 'CANCELLED' ? t(lang, 'İptal') : t(lang, 'Geçerli')) },
+      { header: t(lang, 'Kaydeden'), value: (r) => r.createdByName },
     ];
-    return exportFile(`stok-girisleri-${range.fromDay}_${range.toDay}`, 'Stok girişleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay });
+    return exportFile(`stok-girisleri-${range.fromDay}_${range.toDay}`, 'Stok girişleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay }, lang);
   }
 
   private async detailIn(tx: Tx, access: Access, id: string) {

@@ -13,6 +13,7 @@
  *  - Royalty kaleminde oran boşsa şubenin royalty oranı (satış raporundaki
  *    tablo) kullanılır; o da yoksa satır sıfır tutarla "oran tanımsız" notuyla yazılır.
  */
+import { tmsg } from '../i18n/msg';
 
 export const FEE_KINDS = ['ROYALTY', 'SERVICE', 'MARKETING', 'OTHER'] as const;
 export type FeeKind = (typeof FEE_KINDS)[number];
@@ -67,7 +68,7 @@ export const spanDays = (from: string, to: string) => dayNum(to) - dayNum(from) 
 /** "2027-03" → ayın ilk ve son günü. */
 export function monthBounds(ym: string): { start: string; end: string } {
   const m = /^(\d{4})-(\d{2})$/.exec(ym);
-  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) throw new Error('Ay YYYY-AA biçiminde olmalı.');
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) throw new Error(tmsg('Ay YYYY-AA biçiminde olmalı.'));
   const y = Number(m[1]);
   const mo = Number(m[2]);
   const start = `${m[1]}-${m[2]}-01`;

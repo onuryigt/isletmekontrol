@@ -36,6 +36,7 @@ import { PosOfflineService, type ReplayError } from './offline.service';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import type { CommandType } from './pos.dto';
 import { addedLines } from './tickets.service';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 
@@ -127,9 +128,9 @@ export class PosHubService {
   }
 
   private ineligible(t: { revokedAt: Date | null; tokenHash: string | null }, bridge: { platform: string | null; hubSeenAt: Date | null } | null): string | null {
-    if (t.revokedAt || !t.tokenHash) return 'Terminal eşli değil.';
-    if (!bridge || !isWindowsTill(bridge.platform)) return 'Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.';
-    if (!bridge.hubSeenAt) return 'Kasa uygulaması ana kasa özelliğini bildirmedi; uygulamayı güncelleyin.';
+    if (t.revokedAt || !t.tokenHash) return tmsg('Terminal eşli değil.');
+    if (!bridge || !isWindowsTill(bridge.platform)) return tmsg('Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.');
+    if (!bridge.hubSeenAt) return tmsg('Kasa uygulaması ana kasa özelliğini bildirmedi; uygulamayı güncelleyin.');
     return null;
   }
 
@@ -321,12 +322,12 @@ export class PosHubService {
         } as unknown as StaffCtx;
         return { ...r, hold: { ctx, reason: 'UNAUTHORIZED' as const } };
       };
-      if (!who) return refuse('İşlemi yapan personel etkin değil ya da bu şubede satış yetkisi yok.');
+      if (!who) return refuse(tmsg('İşlemi yapan personel etkin değil ya da bu şubede satış yetkisi yok.'));
       // Personel kanıtı: bu cihazda, işlemden önceki 7 gün içinde, oturum geçerlilik eşiğinden
       // ve eşlemeden sonra çevrimiçi PIN ile giriş.
       const login = await tx.posStaffLogin.findUnique({ where: { terminalId_membershipId: { terminalId: term.id, membershipId: who.membershipId } }, select: { lastAt: true, recent: true } });
       if (!login || !staffProven([...login.recent, login.lastAt], opAt, [term.staffSessionsValidAfter, term.pairedAt], CLIENT_CLOCK_SKEW_MS)) {
-        return refuse('İşlemi yapan personelin bu cihazda işlemden önce PIN ile giriş kaydı yok.');
+        return refuse(tmsg('İşlemi yapan personelin bu cihazda işlemden önce PIN ile giriş kaydı yok.'));
       }
 
       const old = hit.epoch !== keys.epoch;

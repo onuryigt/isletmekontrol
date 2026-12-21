@@ -1,4 +1,5 @@
 import { attendanceBranch } from './attendance-branch';
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -222,7 +223,7 @@ export class AttendanceService {
       }
       if (!geo.ok && geo.reason === 'TOO_FAR') {
         throw new BadRequestException(
-          `Şubeye yaklaşık ${geo.distanceM} m uzaktasınız. Giriş için ${geo.radiusM} m içinde olmalısınız.`,
+          tmsg('Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.', { mesafe: geo.distanceM, yaricap: geo.radiusM }),
         );
       }
       const need = await this.confirmGate(tx, access, { direction: 'in', branchId: branch.id, now: new Date(), confirm: dto.confirm });
@@ -288,14 +289,14 @@ export class AttendanceService {
     // İkinci onay yanıtı: kod yenilenmiş olabilir; sunucunun verdiği kısa ömürlü bilet kodun yerine geçer.
     if (dto.token.startsWith('T1.')) {
       const t = verifyConfirmTicket(this.qrKey, dto.token, access.membershipId, Date.now());
-      if (!t.ok) throw qrError('bad', 'QR_EXPIRED', 'Onay süresi doldu. Kodu yeniden okutun.');
+      if (!t.ok) throw qrError('bad', 'QR_EXPIRED', tmsg('Onay süresi doldu. Kodu yeniden okutun.'));
       return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: t.deviceId, mode: 'shift', method: 'QR' }, dto));
     }
     const token = extractQrToken(dto.token);
-    if (!token) throw qrError('bad', 'QR_INVALID', 'Bu bir giriş-çıkış QR kodu değil.');
+    if (!token) throw qrError('bad', 'QR_INVALID', tmsg('Bu bir giriş-çıkış QR kodu değil.'));
     const v = verifyQr(this.qrKey, token, Date.now());
-    if (!v.ok && v.reason === 'EXPIRED') throw qrError('bad', 'QR_EXPIRED', 'QR kodun süresi doldu. Ekrandaki güncel kodu okutun.');
-    if (!v.ok) throw qrError('bad', 'QR_INVALID', 'QR kod geçersiz.');
+    if (!v.ok && v.reason === 'EXPIRED') throw qrError('bad', 'QR_EXPIRED', tmsg('QR kodun süresi doldu. Ekrandaki güncel kodu okutun.'));
+    if (!v.ok) throw qrError('bad', 'QR_INVALID', tmsg('QR kod geçersiz.'));
     return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: v.deviceId, mode: v.mode, method: 'QR' }, dto));
   }
 
@@ -310,7 +311,7 @@ export class AttendanceService {
     const nowMs = Date.now();
     if (dto.ticket) {
       const t = verifyConfirmTicket(key, dto.ticket, access.membershipId, nowMs);
-      if (!t.ok) throw qrError('bad', 'CODE_INVALID', 'Onay süresi doldu. Kodu yeniden girin.');
+      if (!t.ok) throw qrError('bad', 'CODE_INVALID', tmsg('Onay süresi doldu. Kodu yeniden girin.'));
       return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: t.deviceId, mode: 'shift', method: 'CODE' }, dto));
     }
     if (!dto.code) throw new BadRequestException('Kioskta görünen dört haneli kodu girin.');
@@ -354,15 +355,15 @@ export class AttendanceService {
     });
     const locked = (until: Date) => {
       const seconds = Math.max(1, Math.ceil((until.getTime() - nowMs) / 1000));
-      return new HttpException({ statusCode: 429, code: 'CODE_LOCKED', message: `Çok fazla yanlış deneme. ${seconds} sn sonra tekrar deneyin.`, lockedUntil: until, retryAfterSeconds: seconds }, 429);
+      return new HttpException({ statusCode: 429, code: 'CODE_LOCKED', message: tmsg('Çok fazla yanlış deneme. {sn} sn sonra tekrar deneyin.', { sn: seconds }), lockedUntil: until, retryAfterSeconds: seconds }, 429);
     };
     if (res.kind === 'no-branch') throw new BadRequestException(dto.branchId ? 'Bu şubede çalışmıyorsunuz.' : 'Çalıştığınız bir şube yok.');
-    if (res.kind === 'disabled') throw qrError('forbidden', 'CODE_DISABLED', 'İşletmenizde sayısal kodla giriş kapalı. QR kodu okutun.');
+    if (res.kind === 'disabled') throw qrError('forbidden', 'CODE_DISABLED', tmsg('İşletmenizde sayısal kodla giriş kapalı. QR kodu okutun.'));
     if (res.kind === 'locked') throw locked(res.until);
-    if (res.kind === 'ambiguous') throw qrError('conflict', 'CODE_RETRY', 'Kod yenilenmek üzere. Ekrandaki yeni kodu girin.');
+    if (res.kind === 'ambiguous') throw qrError('conflict', 'CODE_RETRY', tmsg('Kod yenilenmek üzere. Ekrandaki yeni kodu girin.'));
     if (res.kind === 'wrong') {
       if (res.until) throw locked(res.until);
-      throw new BadRequestException({ statusCode: 400, code: 'CODE_INVALID', message: `Kod yanlış ya da süresi dolmuş. Ekrandaki güncel kodu girin. Kalan deneme: ${res.remaining}.`, remaining: res.remaining });
+      throw new BadRequestException({ statusCode: 400, code: 'CODE_INVALID', message: tmsg('Kod yanlış ya da süresi dolmuş. Ekrandaki güncel kodu girin. Kalan deneme: {kalan}.', { kalan: res.remaining }), remaining: res.remaining });
     }
     return this.db.run(access, (tx) => this.scan(tx, access, { deviceId: res.deviceId, mode: res.mode, method: 'CODE' }, dto));
   }
@@ -383,14 +384,14 @@ export class AttendanceService {
           where: { accountId: access.accountId, id: src.deviceId },
           select: { id: true, branchId: true, revokedAt: true, tokenHash: true },
         }) : null);
-      if (!device) throw qrError('forbidden', 'QR_OTHER_ACCOUNT', 'Bu QR kod sizin işletmenize ait değil.');
-      if (device.revokedAt || !device.tokenHash) throw qrError('bad', 'QR_KIOSK_REVOKED', 'Bu kiosk artık kullanılmıyor. Yöneticinize haber verin.');
+      if (!device) throw qrError('forbidden', 'QR_OTHER_ACCOUNT', tmsg('Bu QR kod sizin işletmenize ait değil.'));
+      if (device.revokedAt || !device.tokenHash) throw qrError('bad', 'QR_KIOSK_REVOKED', tmsg('Bu kiosk artık kullanılmıyor. Yöneticinize haber verin.'));
       const wp = await workplacesOf(tx, access.membershipId);
       const branch = wp.branches.find((b) => b.id === device.branchId);
       if (!branch) {
         const exists = await tx.branch.findUnique({ where: { id: device.branchId }, select: { name: true, archivedAt: true } });
-        if (!exists || exists.archivedAt) throw qrError('bad', 'QR_KIOSK_REVOKED', 'Bu kioskün şubesi kapatılmış.');
-        throw qrError('forbidden', 'QR_OTHER_BRANCH', `${exists.name} şubesinde çalışmıyorsunuz; bu QR ile giriş yapamazsınız.`);
+        if (!exists || exists.archivedAt) throw qrError('bad', 'QR_KIOSK_REVOKED', tmsg('Bu kioskün şubesi kapatılmış.'));
+        throw qrError('forbidden', 'QR_OTHER_BRANCH', tmsg('{sube} şubesinde çalışmıyorsunuz; bu QR ile giriş yapamazsınız.', { sube: exists.name }));
       }
 
       const now = new Date();
@@ -410,12 +411,12 @@ export class AttendanceService {
       };
 
       if (open) {
-        if (action === 'in') throw qrError('conflict', 'ALREADY_IN', 'Zaten giriş yaptınız. Önce çıkış yapın.');
+        if (action === 'in') throw qrError('conflict', 'ALREADY_IN', tmsg('Zaten giriş yaptınız. Önce çıkış yapın.'));
         if (open.branchId !== branch.id) {
-          throw qrError('conflict', 'OPEN_ELSEWHERE', `Açık girişiniz ${open.branch.name} şubesinde. Önce oradan çıkış yapın ya da yöneticinize düzelttirin.`);
+          throw qrError('conflict', 'OPEN_ELSEWHERE', tmsg('Açık girişiniz {sube} şubesinde. Önce oradan çıkış yapın ya da yöneticinize düzelttirin.', { sube: open.branch.name }));
         }
         if (action === 'auto' && now.getTime() - open.clockInAt.getTime() < QR_DOUBLE_SCAN_MS) {
-          throw qrError('conflict', 'QR_DUPLICATE', 'Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.');
+          throw qrError('conflict', 'QR_DUPLICATE', tmsg('Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.'));
         }
         const need = await this.confirmGate(tx, access, { direction: 'out', branchId: open.branchId, now, clockInAt: open.clockInAt, confirm: dto.confirm, deviceId: device.id });
         const clockOutAt = await this.endRunningBreak(tx, access.accountId, open.id, now);
@@ -435,13 +436,13 @@ export class AttendanceService {
         return { action: 'out' as const, record: recordView(record), ...(await this.declareOnLateOut(tx, access, record, need, dto)) };
       }
 
-      if (action === 'out') throw qrError('conflict', 'NOT_IN', 'Açık bir girişiniz yok.');
+      if (action === 'out') throw qrError('conflict', 'NOT_IN', tmsg('Açık bir girişiniz yok.'));
       if (action === 'auto' && !closedMissing) {
         const last = await tx.attendanceRecord.findFirst({
           where: { membershipId: access.membershipId, clockOutAt: { gt: new Date(now.getTime() - QR_DOUBLE_SCAN_MS) } },
           orderBy: { clockOutAt: 'desc' },
         });
-        if (last) throw qrError('conflict', 'QR_DUPLICATE', 'Çıkışınız az önce kaydedildi. Yeniden giriş için biraz sonra tekrar okutun.');
+        if (last) throw qrError('conflict', 'QR_DUPLICATE', tmsg('Çıkışınız az önce kaydedildi. Yeniden giriş için biraz sonra tekrar okutun.'));
       }
       const need = await this.confirmGate(tx, access, { direction: 'in', branchId: branch.id, now, confirm: dto.confirm, deviceId: device.id });
       const record = await createOnce(
@@ -462,7 +463,7 @@ export class AttendanceService {
             },
             include: RECORD_INCLUDE,
           }),
-        () => qrError('conflict', 'QR_DUPLICATE', 'Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.'),
+        () => qrError('conflict', 'QR_DUPLICATE', tmsg('Girişiniz az önce kaydedildi. Çıkış için biraz sonra tekrar okutun.')),
       );
       return { action: 'in' as const, record: recordView(record), ...(closedMissing ? { closedMissingClockOut: true } : {}) };
     }
@@ -548,24 +549,24 @@ export class AttendanceService {
     now: Date,
   ) {
     const open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null }, include: { branch: true } });
-    if (!open || isForgottenOpen(open, now)) throw qrError('conflict', 'NOT_IN', 'Mola için önce giriş yapın. Kioskun giriş-çıkış kodunu okutun.');
+    if (!open || isForgottenOpen(open, now)) throw qrError('conflict', 'NOT_IN', tmsg('Mola için önce giriş yapın. Kioskun giriş-çıkış kodunu okutun.'));
     if (open.branchId !== branch.id) {
-      throw qrError('conflict', 'OPEN_ELSEWHERE', `Açık girişiniz ${open.branch.name} şubesinde; mola kodunu o şubenin kioskundan okutun.`);
+      throw qrError('conflict', 'OPEN_ELSEWHERE', tmsg('Açık girişiniz {sube} şubesinde; mola kodunu o şubenin kioskundan okutun.', { sube: open.branch.name }));
     }
     const running = await tx.attendanceBreak.findFirst({ where: { membershipId: access.membershipId, endedAt: null } });
     if (running) {
-      if (dto.action === 'in') throw qrError('conflict', 'ALREADY_ON_BREAK', 'Zaten moladasınız.');
+      if (dto.action === 'in') throw qrError('conflict', 'ALREADY_ON_BREAK', tmsg('Zaten moladasınız.'));
       if (now.getTime() - running.startedAt.getTime() < QR_DOUBLE_SCAN_MS) {
-        throw qrError('conflict', 'QR_DUPLICATE', 'Molanız az önce başladı. Bitirmek için biraz sonra tekrar okutun.');
+        throw qrError('conflict', 'QR_DUPLICATE', tmsg('Molanız az önce başladı. Bitirmek için biraz sonra tekrar okutun.'));
       }
       const ended = await this.breaks.endIn(tx, access, now);
       return { action: 'break-end' as const, break: ended, allowance: ended.allowance };
     }
-    if (dto.action === 'out') throw qrError('conflict', 'NOT_ON_BREAK', 'Açık bir molanız yok.');
+    if (dto.action === 'out') throw qrError('conflict', 'NOT_ON_BREAK', tmsg('Açık bir molanız yok.'));
     const last = await tx.attendanceBreak.findFirst({
       where: { membershipId: access.membershipId, endedAt: { gt: new Date(now.getTime() - QR_DOUBLE_SCAN_MS) } },
     });
-    if (last) throw qrError('conflict', 'QR_DUPLICATE', 'Molanız az önce bitti. Yeni mola için biraz sonra tekrar okutun.');
+    if (last) throw qrError('conflict', 'QR_DUPLICATE', tmsg('Molanız az önce bitti. Yeni mola için biraz sonra tekrar okutun.'));
     const started = await this.breaks.startIn(tx, access, { breakTypeId: dto.breakTypeId }, { method, now });
     const types = await tx.breakType.findMany({ where: { businessId: branch.businessId, archivedAt: null }, orderBy: { createdAt: 'asc' } });
     return { action: 'break-start' as const, break: started, allowance: started.allowance, breakTypes: types.map(breakTypeView) };
@@ -708,7 +709,7 @@ export class AttendanceService {
     if (outAt) {
       if (outAt <= inAt) throw new BadRequestException('Çıkış, girişten sonra olmalı.');
       if (outAt.getTime() - inAt.getTime() > MAX_RECORD_HOURS * 3_600_000) {
-        throw new BadRequestException(`Bir kayıt en fazla ${MAX_RECORD_HOURS} saat olabilir.`);
+        throw new BadRequestException(tmsg('Bir kayıt en fazla {saat} saat olabilir.', { saat: MAX_RECORD_HOURS }));
       }
     }
     return { inAt, outAt };
@@ -743,7 +744,7 @@ export class AttendanceService {
     const { inAt, outAt } = this.parseTimes(dto.clockInAt, dto.clockOutAt);
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'ATTENDANCE_MANAGE', branch, 'Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.');
+      assertCoversBranch(access, 'ATTENDANCE_MANAGE', branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
       this.assertNotOwn(access, dto.membershipId);
       await loadActiveMember(tx, dto.membershipId);
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
@@ -864,7 +865,7 @@ export class AttendanceService {
     return this.db.run(access, async (tx) => {
       const current = await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true } });
       if (!current) throw new NotFoundException('Kayıt bulunamadı.');
-      assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, 'Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.');
+      assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
       this.assertNotOwn(access, current.membershipId);
       const { inAt, outAt } = this.parseTimes(
         dto.clockInAt ?? current.clockInAt,
@@ -903,7 +904,7 @@ export class AttendanceService {
     return this.db.run(access, async (tx) => {
       const current = await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true } });
       if (!current) throw new NotFoundException('Kayıt bulunamadı.');
-      assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, 'Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.');
+      assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
       this.assertNotOwn(access, current.membershipId);
       const reason = reasonText?.trim() ?? '';
       if (reason.length < 3) throw new BadRequestException('Kaydı silerken nedenini yazın.');

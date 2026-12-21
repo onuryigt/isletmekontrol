@@ -19,6 +19,7 @@ import { loadBranch } from '../workforce/workplace';
 import { PosEventsService } from './events.service';
 import { AreaOrderDto, BulkTablesDto, CreateAreaDto, FIXTURE_KINDS, LayoutFixtureDto, LayoutTableDto, SaveLayoutDto, TableOrderDto, UpdateAreaDto, UpdateTableDto } from './pos3.dto';
 import { effectiveSettings, normalizeColorRules, SettingsError, type ColorRule } from './settings';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 
@@ -52,14 +53,14 @@ export function layoutProblem(grid: { cols: number; rows: number }, tables: { na
     if (keys.some((k) => names.has(k))) return `"${t.name}" adı iki masada kullanılmış.`;
     keys.forEach((k) => names.add(k));
     const f = footprint(t);
-    if (f.x + f.w > grid.cols || f.y + f.h > grid.rows) return `"${t.name}" ızgaranın dışına taşıyor.`;
+    if (f.x + f.w > grid.cols || f.y + f.h > grid.rows) return tmsg('"{name}" ızgaranın dışına taşıyor.', { name: t.name });
     const hit = boxes.find((b) => overlaps(b.f, f));
-    if (hit) return `"${t.name}" ile "${hit.name}" üst üste geliyor.`;
+    if (hit) return tmsg('"{name}" ile "{other}" üst üste geliyor.', { name: t.name, other: hit.name });
     boxes.push({ name: t.name, f });
   }
   for (const x of fixtures) {
     const f = footprint(x);
-    if (f.x + f.w > grid.cols || f.y + f.h > grid.rows) return 'Bir aksesuar ızgaranın dışına taşıyor.';
+    if (f.x + f.w > grid.cols || f.y + f.h > grid.rows) return tmsg('Bir aksesuar ızgaranın dışına taşıyor.');
   }
   return null;
 }
@@ -80,7 +81,7 @@ export function fixtureClash(tables: { name: string; x: number; y: number; w: nu
   for (const x of fixtures) {
     const f = footprint(x);
     const hit = tables.find((t) => overlaps(footprint(t), f));
-    if (hit) return `"${fixtureName(x)}" aksesuarı "${hit.name}" masasının üstüne biniyor.`;
+    if (hit) return tmsg('"{fixture}" aksesuarı "{name}" masasının üstüne biniyor.', { fixture: fixtureName(x), name: hit.name });
   }
   return null;
 }
@@ -211,7 +212,7 @@ export class PosFloorAdminService {
 
   private async assertAreaName(tx: Tx, branchId: string, name: string, exceptId?: string) {
     const dup = await tx.posArea.findFirst({ where: { branchId, archivedAt: null, name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
-    if (dup) throw bad('POS_AREA_NAME_TAKEN', 'Bu şubede aynı adlı bir bölüm var.');
+    if (dup) throw bad('POS_AREA_NAME_TAKEN', tmsg('Bu şubede aynı adlı bir bölüm var.'));
   }
 
   async updateArea(access: Access, id: string, dto: UpdateAreaDto) {
@@ -227,7 +228,7 @@ export class PosFloorAdminService {
       const rows = dto.gridRows ?? a.gridRows;
       if (cols !== a.gridCols || rows !== a.gridRows) {
         const problem = layoutProblem({ cols, rows }, a.tables, readFixtures(a.fixtures));
-        if (problem) throw bad('POS_LAYOUT_OUT_OF_GRID', `Izgara küçültülemiyor: ${problem} Önce masaları taşıyın.`);
+        if (problem) throw bad('POS_LAYOUT_OUT_OF_GRID', tmsg('Izgara küçültülemiyor: {problem} Önce masaları taşıyın.', { problem }));
         Object.assign(data, { gridCols: cols, gridRows: rows, layoutVersion: { increment: 1 } });
       }
       if (dto.showPlan !== undefined) data.showPlan = dto.showPlan;
@@ -244,7 +245,7 @@ export class PosFloorAdminService {
         if (dto.archived) {
           await this.lockForArchive(tx, a.tables);
           const open = await tx.posTicket.count({ where: { status: 'OPEN', table: { areaId: a.id } } });
-          if (open) throw conflict('POS_AREA_HAS_OPEN', `Bu bölümde ${open} açık adisyon var; kapanmadan arşivlenemez.`);
+          if (open) throw conflict('POS_AREA_HAS_OPEN', tmsg('Bu bölümde {open} açık adisyon var; kapanmadan arşivlenemez.', { open }));
           data.archivedAt = new Date();
         } else {
           await this.assertAreaName(tx, a.branchId, typeof data.name === 'string' ? data.name : a.name, a.id);
@@ -264,7 +265,7 @@ export class PosFloorAdminService {
     await this.db.run(access, async (tx) => {
       await this.branch(tx, access, dto.branchId);
       const own = await tx.posArea.findMany({ where: { id: { in: dto.ids }, branchId: dto.branchId }, select: { id: true } });
-      if (own.length !== new Set(dto.ids).size) throw bad('POS_COMMAND_INVALID', 'Sıralamada bu şubeye ait olmayan bölüm var.');
+      if (own.length !== new Set(dto.ids).size) throw bad('POS_COMMAND_INVALID', tmsg('Sıralamada bu şubeye ait olmayan bölüm var.'));
       for (const [i, id] of dto.ids.entries()) await tx.posArea.update({ where: { id }, data: { sortOrder: i } });
     });
     this.events.publish(dto.branchId, { type: 'floor' });
@@ -275,33 +276,33 @@ export class PosFloorAdminService {
     const res = await this.db.run(access, async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, id);
-      if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Bölüm arşivde; önce geri alın.');
+      if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', tmsg('Bölüm arşivde; önce geri alın.'));
       if (dto.layoutVersion !== a.layoutVersion) {
-        throw conflict('POS_LAYOUT_VERSION', 'Bu bölümün yerleşimi başka biri tarafından değiştirildi. Güncel hali yükleyip yeniden deneyin.', { layoutVersion: a.layoutVersion });
+        throw conflict('POS_LAYOUT_VERSION', tmsg('Bu bölümün yerleşimi başka biri tarafından değiştirildi. Güncel hali yükleyip yeniden deneyin.'), { layoutVersion: a.layoutVersion });
       }
       const problem = layoutProblem({ cols: a.gridCols, rows: a.gridRows }, dto.tables, dto.fixtures);
       if (problem) throw bad('POS_LAYOUT_INVALID', problem);
-      if (new Set(dto.fixtures.map((f) => f.id)).size !== dto.fixtures.length) throw bad('POS_LAYOUT_INVALID', 'Aksesuar kimliği tekrar ediyor.');
+      if (new Set(dto.fixtures.map((f) => f.id)).size !== dto.fixtures.length) throw bad('POS_LAYOUT_INVALID', tmsg('Aksesuar kimliği tekrar ediyor.'));
       const clashText = fixtureClash(dto.tables, dto.fixtures);
       if (clashText) throw bad('POS_LAYOUT_FIXTURE_OVERLAP', clashText);
 
       // Verilen kimlikler bu şubenin masaları olmalı (başka bölümden taşıma serbest).
       const givenIds = dto.tables.map((t) => t.id).filter((x): x is string => !!x);
       const known = givenIds.length ? await tx.posTable.findMany({ where: { id: { in: givenIds } }, select: { id: true, branchId: true, archivedAt: true, areaId: true } }) : [];
-      if (known.length !== new Set(givenIds).size || known.some((k) => k.branchId !== a.branchId || k.archivedAt)) throw bad('POS_LAYOUT_INVALID', 'Yerleşimde bu şubeye ait olmayan ya da arşivlenmiş masa var.');
+      if (known.length !== new Set(givenIds).size || known.some((k) => k.branchId !== a.branchId || k.archivedAt)) throw bad('POS_LAYOUT_INVALID', tmsg('Yerleşimde bu şubeye ait olmayan ya da arşivlenmiş masa var.'));
 
       // Şubede ad tekilliği (bu bölüm dışındaki masalarla).
       const others = await tx.posTable.findMany({ where: { branchId: a.branchId, archivedAt: null, areaId: { not: a.id }, id: { notIn: givenIds } }, select: { name: true } });
       const otherNames = new Set(others.flatMap((o) => nameKeys(o.name)));
       const clash = dto.tables.find((t) => nameKeys(t.name).some((k) => otherNames.has(k)));
-      if (clash) throw bad('POS_TABLE_NAME_TAKEN', `"${clash.name}" adı şubenin başka bir bölümünde kullanılıyor.`);
+      if (clash) throw bad('POS_TABLE_NAME_TAKEN', tmsg('"{name}" adı şubenin başka bir bölümünde kullanılıyor.', { name: clash.name }));
 
       // Listede olmayanlar arşivlenir (açık adisyon yoksa).
       const removed = a.tables.filter((t) => !givenIds.includes(t.id));
       await this.lockForArchive(tx, removed);
       const busy = await this.openCounts(tx, removed.map((t) => t.id));
       const blocked = removed.find((t) => busy.get(t.id));
-      if (blocked) throw conflict('POS_TABLE_HAS_OPEN', `"${blocked.name}" masasında açık adisyon var; kaldırılamaz.`);
+      if (blocked) throw conflict('POS_TABLE_HAS_OPEN', tmsg('"{name}" masasında açık adisyon var; kaldırılamaz.', { name: blocked.name }));
       const now = new Date();
       if (removed.length) await tx.posTable.updateMany({ where: { id: { in: removed.map((t) => t.id) } }, data: { archivedAt: now } });
       // Ad değişimlerinde geçici çakışma olmasın: önce adlar geçici yapılır.
@@ -343,10 +344,10 @@ export class PosFloorAdminService {
     const res = await this.db.run(access, async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, id);
-      if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Bölüm arşivde; önce geri alın.');
+      if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', tmsg('Bölüm arşivde; önce geri alın.'));
       const own = new Set(a.tables.map((t) => t.id));
       if (new Set(dto.ids).size !== dto.ids.length || dto.ids.length !== own.size || dto.ids.some((x) => !own.has(x))) {
-        throw bad('POS_COMMAND_INVALID', 'Sıralama bu bölümün bütün masalarını bir kez içermeli. Sayfayı yenileyip yeniden deneyin.');
+        throw bad('POS_COMMAND_INVALID', tmsg('Sıralama bu bölümün bütün masalarını bir kez içermeli. Sayfayı yenileyip yeniden deneyin.'));
       }
       for (const [i, tid] of dto.ids.entries()) await tx.posTable.update({ where: { id: tid }, data: { sortOrder: i } });
       await tx.posArea.update({ where: { id }, data: { updatedByName: await actorName(tx, access) } });
@@ -370,26 +371,26 @@ export class PosFloorAdminService {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${t0.areaId}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, t0.areaId);
       const t = await tx.posTable.findUniqueOrThrow({ where: { id: tableId } });
-      if (t.areaId !== a.id) throw conflict('POS_LAYOUT_VERSION', 'Masa başka bölüme taşındı. Sayfayı yenileyin.');
+      if (t.areaId !== a.id) throw conflict('POS_LAYOUT_VERSION', tmsg('Masa başka bölüme taşındı. Sayfayı yenileyin.'));
       if (dto.archived === !!t.archivedAt) return { view: null, branchId: a.branchId, changed: false };
       if (dto.archived) {
         await this.lockForArchive(tx, [t]);
         const busy = await tx.posTicket.count({ where: { tableId, status: 'OPEN' } });
-        if (busy) throw conflict('POS_TABLE_HAS_OPEN', `"${t.name}" masasında açık adisyon var; kaldırılamaz.`);
+        if (busy) throw conflict('POS_TABLE_HAS_OPEN', tmsg('"{name}" masasında açık adisyon var; kaldırılamaz.', { name: t.name }));
         await tx.posTable.update({ where: { id: tableId }, data: { archivedAt: new Date() } });
       } else {
-        if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Masanın bölümü arşivde; önce bölümü geri alın.');
+        if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', tmsg('Masanın bölümü arşivde; önce bölümü geri alın.'));
         const names = await tx.posTable.findMany({ where: { branchId: a.branchId, archivedAt: null }, select: { name: true } });
         const keys = new Set(names.flatMap((n) => nameKeys(n.name)));
         if (nameKeys(t.name).some((k) => keys.has(k))) {
-          throw conflict('POS_TABLE_NAME_TAKEN', `Şubede "${t.name}" adlı etkin bir masa var. Önce o masanın adını değiştirin.`);
+          throw conflict('POS_TABLE_NAME_TAKEN', tmsg('Şubede "{name}" adlı etkin bir masa var. Önce o masanın adını değiştirin.', { name: t.name }));
         }
         const grid = { cols: a.gridCols, rows: a.gridRows };
         const taken = [...a.tables.map(footprint), ...readFixtures(a.fixtures).map(footprint)];
         const own = footprint(t);
         const fits = own.x + own.w <= grid.cols && own.y + own.h <= grid.rows && !taken.some((b) => overlaps(b, own));
         const spot = fits ? own : freeSpot(grid, taken, own.w, own.h) ?? freeSpot(grid, taken);
-        if (!spot) throw bad('POS_LAYOUT_FULL', 'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.');
+        if (!spot) throw bad('POS_LAYOUT_FULL', tmsg('Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.'));
         const resized = spot.w !== own.w || spot.h !== own.h;
         const sortOrder = Math.max(-1, ...a.tables.map((x) => x.sortOrder)) + 1;
         await tx.posTable.update({ where: { id: tableId }, data: { archivedAt: null, dirtyAt: null, x: spot.x, y: spot.y, sortOrder, ...(resized ? { w: 1, h: 1, rotation: 0 } : {}) } });
@@ -407,7 +408,7 @@ export class PosFloorAdminService {
     const res = await this.db.run(access, async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_areas WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
       const a = await this.area(tx, access, id);
-      if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', 'Bölüm arşivde; önce geri alın.');
+      if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', tmsg('Bölüm arşivde; önce geri alın.'));
       const prefix = dto.prefix?.trim() || 'Masa';
       const all = await tx.posTable.findMany({ where: { branchId: a.branchId, archivedAt: null }, select: { name: true } });
       const names = new Set(all.flatMap((t) => nameKeys(t.name)));
@@ -420,7 +421,7 @@ export class PosFloorAdminService {
       for (let i = 0; i < dto.count; i++) {
         const spot = freeSpot({ cols: a.gridCols, rows: a.gridRows }, taken);
         if (!spot) {
-          if (!created.length) throw bad('POS_LAYOUT_FULL', 'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.');
+          if (!created.length) throw bad('POS_LAYOUT_FULL', tmsg('Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.'));
           break;
         }
         let name: string;

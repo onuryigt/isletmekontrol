@@ -34,15 +34,16 @@
  *
  * Tutarlar kuruş. Ara toplamlar kesirli tutulur, bileşenler sonda yuvarlanır.
  */
+import { tmsg } from '../i18n/msg';
 import { hourlyCost, PayRateIn, RateBook } from '../payroll/cost';
 import { DayCell, dayDate, isoWeekday, mondayOf, TimesheetSettingsValue } from '../timesheet/timesheet';
 
 export type OvertimeMode = 'APPROVED' | 'TIMESHEET' | 'NONE';
 export const OVERTIME_MODES: readonly OvertimeMode[] = ['APPROVED', 'TIMESHEET', 'NONE'];
 export const OVERTIME_MODE_LABEL: Record<OvertimeMode, string> = {
-  APPROVED: 'Onaylı fazla mesai',
-  TIMESHEET: 'Puantajda sınırı aşan süre',
-  NONE: 'Fazla mesai hariç',
+  APPROVED: tmsg('Onaylı fazla mesai'),
+  TIMESHEET: tmsg('Puantajda sınırı aşan süre'),
+  NONE: tmsg('Fazla mesai hariç'),
 };
 
 /** Bir kişinin bir günündeki çalışma koşulları. */

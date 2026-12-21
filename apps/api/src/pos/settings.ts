@@ -1,4 +1,5 @@
-/**
+
+import { tmsg } from '../i18n/msg';/**
  * POS-3: satış ekranı ayarları ve terminal rolleri (saf mantık).
  *
  * Kalıtım: kod varsayılanı → işletme (`PosSettings`) → terminal profili
@@ -211,15 +212,15 @@ export const STALE_MAX = 2880;
 
 /** Renk kuralları: 1–10 kural, dakika 0–1440 tekil, renk #RRGGBB; dakikaya göre sıralı döner. */
 export function normalizeColorRules(raw: unknown): ColorRule[] {
-  if (!Array.isArray(raw)) throw new SettingsError('Renk kuralları liste olmalı.');
-  if (raw.length > 10) throw new SettingsError('En çok 10 renk kuralı tanımlanabilir.');
+  if (!Array.isArray(raw)) throw new SettingsError(tmsg('Renk kuralları liste olmalı.'));
+  if (raw.length > 10) throw new SettingsError(tmsg('En çok 10 renk kuralı tanımlanabilir.'));
   const out: ColorRule[] = [];
   for (const r of raw) {
     const minutes = (r as ColorRule)?.minutes;
     const color = (r as ColorRule)?.color;
-    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) throw new SettingsError('Renk kuralının dakikası 0 ile 1440 arasında tam sayı olmalı.');
-    if (typeof color !== 'string' || !HEX.test(color)) throw new SettingsError('Renk #RRGGBB biçiminde olmalı.');
-    if (out.some((x) => x.minutes === minutes)) throw new SettingsError(`${minutes}. dakika için iki renk tanımlanmış.`);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) throw new SettingsError(tmsg('Renk kuralının dakikası 0 ile 1440 arasında tam sayı olmalı.'));
+    if (typeof color !== 'string' || !HEX.test(color)) throw new SettingsError(tmsg('Renk #RRGGBB biçiminde olmalı.'));
+    if (out.some((x) => x.minutes === minutes)) throw new SettingsError(tmsg('{minutes}. dakika için iki renk tanımlanmış.', { minutes }));
     out.push({ minutes, color: color.toUpperCase() });
   }
   return out.sort((a, b) => a.minutes - b.minutes);
@@ -236,11 +237,11 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
 
 /** POS-5: bahşiş yüzdeleri: 0–5 değer, her biri 1–100 tam yüzde, tekil; sıralı döner. */
 export function normalizeTipPresets(raw: unknown): number[] {
-  if (!Array.isArray(raw)) throw new SettingsError('Bahşiş yüzdeleri liste olmalı.');
-  if (raw.length > 5) throw new SettingsError('En çok 5 bahşiş yüzdesi tanımlanabilir.');
+  if (!Array.isArray(raw)) throw new SettingsError(tmsg('Bahşiş yüzdeleri liste olmalı.'));
+  if (raw.length > 5) throw new SettingsError(tmsg('En çok 5 bahşiş yüzdesi tanımlanabilir.'));
   const out: number[] = [];
   for (const v of raw) {
-    if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 100) throw new SettingsError('Bahşiş yüzdesi 1 ile 100 arasında tam sayı olmalı.');
+    if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 100) throw new SettingsError(tmsg('Bahşiş yüzdesi 1 ile 100 arasında tam sayı olmalı.'));
     if (!out.includes(v as number)) out.push(v as number);
   }
   return out.sort((a, b) => a - b);
@@ -252,36 +253,36 @@ export function normalizeTipPresets(raw: unknown): number[] {
  */
 export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
   if (raw === null || raw === undefined) return {};
-  if (typeof raw !== 'object' || Array.isArray(raw)) throw new SettingsError('Ayarlar nesne olmalı.');
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new SettingsError(tmsg('Ayarlar nesne olmalı.'));
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!(k in DEFAULT_SETTINGS)) throw new SettingsError(`Bilinmeyen ayar: ${k}`);
+    if (!(k in DEFAULT_SETTINGS)) throw new SettingsError(tmsg('Bilinmeyen ayar: {key}', { key: k }));
     if (v === null || v === undefined) continue;
     const key = k as SettingKey;
     const def = DEFAULT_SETTINGS[key];
     if (key === 'languages') {
       if (!Array.isArray(v) || !v.length || new Set(v).size !== v.length || !v.every(x => POS_LANGUAGES.includes(x))) {
-        throw new SettingsError('En az bir dil seçin. Her dil yalnız bir kez seçilebilir.');
+        throw new SettingsError(tmsg('En az bir dil seçin. Her dil yalnız bir kez seçilebilir.'));
       }
       out[key] = [...v];
     } else if (key === 'selfServiceTable') {
-      if (typeof v !== 'string' || v.length > 160) throw new SettingsError('Self Servis masa adı en çok 160 karakter olmalı.');
+      if (typeof v !== 'string' || v.length > 160) throw new SettingsError(tmsg('Self Servis masa adı en çok 160 karakter olmalı.'));
       out[key] = v.trim();
     } else if (key === 'colorRules') out[key] = normalizeColorRules(v);
     else if (key === 'tipPresets') out[key] = normalizeTipPresets(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
-        throw new SettingsError('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.');
+        throw new SettingsError(tmsg('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.'));
       }
       out[key] = v;
     } else if (key === 'staleMinutes') {
-      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError('Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.');
+      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError(tmsg('Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.'));
       out[key] = v;
     } else if (ENUMS[key]) {
-      if (typeof v !== 'string' || !ENUMS[key]!.includes(v)) throw new SettingsError(`Geçersiz değer: ${k}`);
+      if (typeof v !== 'string' || !ENUMS[key]!.includes(v)) throw new SettingsError(tmsg('Geçersiz değer: {key}', { key: k }));
       out[key] = v;
     } else if (typeof def === 'boolean') {
-      if (typeof v !== 'boolean') throw new SettingsError(`${k} açık/kapalı olmalı.`);
+      if (typeof v !== 'boolean') throw new SettingsError(tmsg('{key} açık/kapalı olmalı.', { key: k }));
       out[key] = v;
     }
   }

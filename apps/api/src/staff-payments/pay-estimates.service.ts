@@ -8,6 +8,7 @@
  * PAYROLL_MANAGE. Puantaj işletme bazındadır (fazla mesai ayarı işletmenin),
  * bu yüzden tahmin de bir işletme için çıkar.
  */
+import { t, type Lang } from '../i18n/dictionary';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -194,46 +195,46 @@ export class PayEstimatesService {
     };
   }
 
-  exportFile(r: Awaited<ReturnType<PayEstimatesService['summary']>>, format: 'csv' | 'xlsx'): StaffExportFile {
+  exportFile(r: Awaited<ReturnType<PayEstimatesService['summary']>>, format: 'csv' | 'xlsx', lang: Lang = 'tr'): StaffExportFile {
     type Row = (typeof r.rows)[number];
     const cols: CsvColumn<Row>[] = [
-      { header: 'Kişi', value: (x) => x.personName },
-      { header: 'Ücret türü', value: (x) => (x.rate ? (x.rate.payType === 'MONTHLY' ? 'Aylık' : 'Saatlik') : 'Ücret yok') },
-      { header: 'Ücret (TL)', value: (x) => (x.rate ? tl(x.rate.amount) : '') },
-      { header: 'Çalışılan gün', value: (x) => x.totals.workedDays },
-      { header: 'Net çalışma (saat)', value: (x) => Math.round((x.totals.netMinutes / 60) * 100) / 100 },
-      { header: 'Fazla mesai (saat)', value: (x) => Math.round((x.totals.overtimeMinutes / 60) * 100) / 100 },
-      { header: 'Devamsız (gün)', value: (x) => x.totals.absentDays },
-      { header: 'Ücretsiz izin (gün)', value: (x) => x.totals.unpaidLeaveDays },
-      { header: 'Ücretli izin (gün)', value: (x) => x.totals.paidLeaveDays },
-      { header: 'Taban (TL)', value: (x) => tl(x.totals.base) },
-      { header: 'Devamsızlık kesintisi (TL)', value: (x) => tl(x.totals.absenceDeduction) },
-      { header: 'Ücretsiz izin kesintisi (TL)', value: (x) => tl(x.totals.unpaidLeaveDeduction) },
-      { header: 'Fazla mesai (TL)', value: (x) => tl(x.totals.overtimePay) },
-      { header: 'Tatilde çalışma (TL)', value: (x) => tl(x.totals.restDayWorkPay + x.totals.holidayWorkPay) },
-      { header: 'Ücretli izin ve tatil (TL)', value: (x) => tl(x.totals.paidLeavePay + x.totals.paidHolidayPay) },
-      { header: 'Tahmini toplam (TL)', value: (x) => tl(x.totals.total) },
-      { header: 'Dönemde hak ediş (TL)', value: (x) => tl(x.ledger.accruedInPeriod) },
-      { header: 'Dönemde ödeme (TL)', value: (x) => tl(x.ledger.paidInPeriod) },
-      { header: 'Dönemde avans (TL)', value: (x) => tl(x.ledger.advancesInPeriod) },
-      { header: 'Kalan bakiye (TL)', value: (x) => tl(x.ledger.balance) },
-      { header: 'Uyarılar', value: (x) => x.warnings.join('; ') },
+      { header: t(lang, 'Kişi'), value: (x) => x.personName },
+      { header: t(lang, 'Ücret türü'), value: (x) => (x.rate ? (x.rate.payType === 'MONTHLY' ? t(lang, 'Aylık') : t(lang, 'Saatlik')) : t(lang, 'Ücret yok')) },
+      { header: t(lang, 'Ücret (TL)'), value: (x) => (x.rate ? tl(x.rate.amount) : '') },
+      { header: t(lang, 'Çalışılan gün'), value: (x) => x.totals.workedDays },
+      { header: t(lang, 'Net çalışma (saat)'), value: (x) => Math.round((x.totals.netMinutes / 60) * 100) / 100 },
+      { header: t(lang, 'Fazla mesai (saat)'), value: (x) => Math.round((x.totals.overtimeMinutes / 60) * 100) / 100 },
+      { header: t(lang, 'Devamsız (gün)'), value: (x) => x.totals.absentDays },
+      { header: t(lang, 'Ücretsiz izin (gün)'), value: (x) => x.totals.unpaidLeaveDays },
+      { header: t(lang, 'Ücretli izin (gün)'), value: (x) => x.totals.paidLeaveDays },
+      { header: t(lang, 'Taban (TL)'), value: (x) => tl(x.totals.base) },
+      { header: t(lang, 'Devamsızlık kesintisi (TL)'), value: (x) => tl(x.totals.absenceDeduction) },
+      { header: t(lang, 'Ücretsiz izin kesintisi (TL)'), value: (x) => tl(x.totals.unpaidLeaveDeduction) },
+      { header: t(lang, 'Fazla mesai (TL)'), value: (x) => tl(x.totals.overtimePay) },
+      { header: t(lang, 'Tatilde çalışma (TL)'), value: (x) => tl(x.totals.restDayWorkPay + x.totals.holidayWorkPay) },
+      { header: t(lang, 'Ücretli izin ve tatil (TL)'), value: (x) => tl(x.totals.paidLeavePay + x.totals.paidHolidayPay) },
+      { header: t(lang, 'Tahmini toplam (TL)'), value: (x) => tl(x.totals.total) },
+      { header: t(lang, 'Dönemde hak ediş (TL)'), value: (x) => tl(x.ledger.accruedInPeriod) },
+      { header: t(lang, 'Dönemde ödeme (TL)'), value: (x) => tl(x.ledger.paidInPeriod) },
+      { header: t(lang, 'Dönemde avans (TL)'), value: (x) => tl(x.ledger.advancesInPeriod) },
+      { header: t(lang, 'Kalan bakiye (TL)'), value: (x) => tl(x.ledger.balance) },
+      { header: t(lang, 'Uyarılar'), value: (x) => x.warnings.join('; ') },
     ];
     const base = `tahmini-maas_${r.from}_${r.to}`;
     const meta = { from: r.from, to: r.to, businessId: r.business.id, overtimeMode: r.overtimeMode, rows: r.rows.length, format };
     if (format === 'xlsx') {
       const info: XlsxCell[][] = [
-        ['Tahmini maaş', 'Tahmindir, resmi bordro değildir. Vergi, SGK ve yasal kesintiler hesaplanmaz.'],
-        ['İşletme', r.business.name],
-        ['Dönem', `${r.from} – ${r.to}`],
-        ['Fazla mesai', r.overtimeModeLabel],
+        [t(lang, 'Tahmini maaş'), t(lang, 'Tahmindir, resmi bordro değildir. Vergi, SGK ve yasal kesintiler hesaplanmaz.')],
+        [t(lang, 'İşletme'), r.business.name],
+        [t(lang, 'Dönem'), `${r.from} – ${r.to}`],
+        [t(lang, 'Fazla mesai'), t(lang, r.overtimeModeLabel)],
       ];
       return {
         filename: `${base}.xlsx`,
         mime: XLSX_MIME,
         body: buildXlsx([
-          { name: 'Tahmini maaş', rows: [cols.map((c) => c.header), ...r.rows.map((x) => cols.map((c) => c.value(x) as XlsxCell))], freezeFirstColumn: true, widths: [24, ...cols.slice(1).map(() => 15)] },
-          { name: 'Bilgi', rows: info, widths: [16, 80] },
+          { name: t(lang, 'Tahmini maaş'), rows: [cols.map((c) => c.header), ...r.rows.map((x) => cols.map((c) => c.value(x) as XlsxCell))], freezeFirstColumn: true, widths: [24, ...cols.slice(1).map(() => 15)] },
+          { name: t(lang, 'Bilgi'), rows: info, widths: [16, 80] },
         ]),
         meta,
       };

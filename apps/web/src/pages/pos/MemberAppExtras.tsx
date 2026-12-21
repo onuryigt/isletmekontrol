@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
 import { createApi } from '../../api/client';
-import { useT } from '../../i18n';
+import { dateFormat, t, tx, useT } from '../../i18n';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
@@ -33,13 +33,12 @@ export interface Extras {
   /** k5-kapanis: ticari ileti izni; eski sunucuda yok. */
   consent?: { contactConsentAt: string | null; source: 'PANEL' | 'MEMBER' | null };
   ratings: { id: string; kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; createdAt: string }[];
-  orders: { id: string; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
+  orders: { id: string; provider?: string | null; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
   rateWindowDays: number;
 }
 type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
-const unitOf = (type: ProgramType, n: number) => (type === 'STAMP' ? `${n} damga` : type === 'POINTS' ? fmtMoney(n) + ' puan' : String(n));
-const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-const STATUS_TEXT: Record<string, string> = { ISSUED: 'Kullanılabilir', REDEEMED: 'Teslim edildi', CANCELLED: 'İptal edildi (puan iade)', EXPIRED: 'Süresi doldu (puan iade)' };
+const unitOf = (type: ProgramType, n: number) => (type === 'STAMP' ? t('{n} damga', { n }) : type === 'POINTS' ? t('{tutar} puan', { tutar: fmtMoney(n) }) : String(n));
+const STATUS_TEXT: Record<string, string> = { ISSUED: tx('Kullanılabilir'), REDEEMED: tx('Teslim edildi'), CANCELLED: tx('İptal edildi (puan iade)'), EXPIRED: tx('Süresi doldu (puan iade)') };
 
 export function useExtras(session: string) {
   const { api } = useSession();
@@ -57,12 +56,12 @@ function useMember(session: string) {
 /** Rozetler (sıradakine ilerlemeyle) ve öneriler. */
 export function BadgesCard({ extras }: { extras: Extras }) {
   return (
-    <SectionCard title="Rozetlerim" subtitle={`${extras.badges.filter((b) => b.earned).length} / ${extras.badges.length} rozet`}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1 }} role="list" aria-label="Rozetler">
+    <SectionCard title={t('Rozetlerim')} subtitle={t('{n} / {toplam} rozet', { n: extras.badges.filter((b) => b.earned).length, toplam: extras.badges.length })}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1 }} role="list" aria-label={t('Rozetler')}>
         {extras.badges.map((b) => (
           <Box key={b.id} role="listitem" sx={{ p: 1, border: 1, borderColor: b.earned ? 'success.main' : 'divider', borderRadius: 1, opacity: b.earned ? 1 : 0.8 }}>
             <Typography variant="body2" fontWeight={600}>{b.name}</Typography>
-            <Typography variant="caption" color="text.secondary">{b.earned ? 'Kazanıldı' : b.hint}</Typography>
+            <Typography variant="caption" color="text.secondary">{b.earned ? t('Kazanıldı') : b.hint}</Typography>
             {!b.earned && <><LinearProgress variant="determinate" value={(b.progress / b.target) * 100} sx={{ mt: 0.5 }} /><Typography variant="caption">{b.progress}/{b.target}</Typography></>}
           </Box>
         ))}
@@ -75,10 +74,10 @@ export function SuggestionsCard({ extras }: { extras: Extras }) {
   const { again, discover } = extras.suggestions;
   if (!again.length && !discover.length) return null;
   return (
-    <SectionCard title="Sana önerimiz">
-      <Stack spacing={1} role="list" aria-label="Öneriler">
-        {discover.map((s) => <Box key={'d' + s.name} role="listitem"><Typography fontWeight={600}>{s.name} <Chip size="small" label="Yeni" color="primary" /></Typography><Typography variant="caption" color="text.secondary">{s.reason}</Typography></Box>)}
-        {again.map((s) => <Box key={'a' + s.name} role="listitem"><Typography fontWeight={600}>{s.name}</Typography><Typography variant="caption" color="text.secondary">Yine ister misin? {s.reason}</Typography></Box>)}
+    <SectionCard title={t('Sana önerimiz')}>
+      <Stack spacing={1} role="list" aria-label={t('Öneriler')}>
+        {discover.map((s) => <Box key={'d' + s.name} role="listitem"><Typography fontWeight={600}>{s.name} <Chip component="span" size="small" label={t('Yeni')} color="primary" /></Typography><Typography variant="caption" color="text.secondary">{s.reason}</Typography></Box>)}
+        {again.map((s) => <Box key={'a' + s.name} role="listitem"><Typography fontWeight={600}>{s.name}</Typography><Typography variant="caption" color="text.secondary">{t('Yine ister misin?')} {s.reason}</Typography></Box>)}
       </Stack>
     </SectionCard>
   );
@@ -91,22 +90,22 @@ export function ProfileCard({ session, extras }: { session: string; extras: Extr
   const [autoOff, setAutoOff] = useState(extras.profile.autoOff);
   const save = useMutation({ mutationFn: () => api.put('/mobile-app/profile', { birthMonth: month || null, birthDay: day || null, autoOff }, init), onSuccess: refresh });
   return (
-    <SectionCard title="Doğum günüm" subtitle="Doğum gününde sürpriz için (yıl sorulmaz).">
+    <SectionCard title={t('Doğum günüm')} subtitle={t('Doğum gününde sürpriz için (yıl sorulmaz).')}>
       <Stack spacing={1.5}>
         <Stack direction="row" spacing={1}>
-          <TextField select label="Ay" value={month} onChange={(e) => setMonth(Number(e.target.value))} sx={{ flex: 1 }}>
-            <MenuItem value={0}>Seçilmedi</MenuItem>
-            {MONTHS.map((m, i) => <MenuItem key={m} value={i + 1}>{m}</MenuItem>)}
+          <TextField select label={t('Ay')} value={month} onChange={(e) => setMonth(Number(e.target.value))} sx={{ flex: 1 }}>
+            <MenuItem value={0}>{t('Seçilmedi')}</MenuItem>
+            {Array.from({ length: 12 }, (_, i) => <MenuItem key={i} value={i + 1}>{dateFormat({ month: 'long' }).format(new Date(2024, i, 1))}</MenuItem>)}
           </TextField>
-          <TextField select label="Gün" value={day} onChange={(e) => setDay(Number(e.target.value))} sx={{ flex: 1 }}>
-            <MenuItem value={0}>Seçilmedi</MenuItem>
+          <TextField select label={t('Gün')} value={day} onChange={(e) => setDay(Number(e.target.value))} sx={{ flex: 1 }}>
+            <MenuItem value={0}>{t('Seçilmedi')}</MenuItem>
             {Array.from({ length: 31 }, (_, i) => <MenuItem key={i} value={i + 1}>{i + 1}</MenuItem>)}
           </TextField>
         </Stack>
-        <FormControlLabel control={<Switch checked={autoOff} onChange={(e) => setAutoOff(e.target.checked)} />} label="Otomatik hatırlatmaları kapat" />
-        {save.isSuccess && <Alert severity="success">Kaydedildi.</Alert>}
+        <FormControlLabel control={<Switch checked={autoOff} onChange={(e) => setAutoOff(e.target.checked)} />} label={t('Otomatik hatırlatmaları kapat')} />
+        {save.isSuccess && <Alert severity="success">{t('Kaydedildi.')}</Alert>}
         <ErrorAlert error={save.error} />
-        <Button variant="outlined" disabled={save.isPending || (!month) !== (!day)} onClick={() => save.mutate()}>Kaydet</Button>
+        <Button variant="outlined" disabled={save.isPending || (!month) !== (!day)} onClick={() => save.mutate()}>{t('Kaydet')}</Button>
       </Stack>
     </SectionCard>
   );
@@ -159,26 +158,26 @@ export function CatalogSection({ session, extras, balance, type }: { session: st
   const open = extras.redemptions.filter((r) => r.status === 'ISSUED');
   return (
     <Stack spacing={2}>
-      {last && <Alert severity="success">Hediye kodunuz <b>{last.code}</b>. Kasada gösterin; {fmtDateTime(last.expiresAt)} tarihine kadar geçerli.</Alert>}
+      {last && <Alert severity="success">{t('Hediye kodunuz')} <b dir="ltr">{last.code}</b>. {t('Kasada gösterin; {tarih} tarihine kadar geçerli.', { tarih: fmtDateTime(last.expiresAt) })}</Alert>}
       {open.length > 0 && (
-        <SectionCard title="Kodlarım" subtitle="Kasada kodu gösterin. Kullanılmayan kodun puanı süre dolunca kendiliğinden iade edilir.">
-          <Stack spacing={1.5} role="list" aria-label="Hediye kodlarım">
+        <SectionCard title={t('Kodlarım')} subtitle={t('Kasada kodu gösterin. Kullanılmayan kodun puanı süre dolunca kendiliğinden iade edilir.')}>
+          <Stack spacing={1.5} role="list" aria-label={t('Hediye kodlarım')}>
             {open.map((r) => (
               <Box key={r.id} role="listitem" sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1, textAlign: 'center' }}>
                 <Typography fontWeight={600}>{r.productName}</Typography>
-                <Typography variant="h4" sx={{ letterSpacing: 6, fontWeight: 700 }} aria-label={`Teslim kodu ${r.code}`}>{r.code}</Typography>
-                <Typography variant="caption" color="text.secondary">Son gün {fmtDateTime(r.expiresAt)}</Typography>
-                <Box><Button size="small" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)}>İptal et (puan iade)</Button></Box>
+                <Typography variant="h4" sx={{ letterSpacing: 6, fontWeight: 700 }} aria-label={t('Teslim kodu {kod}', { kod: r.code ?? '—' })}>{r.code ?? '—'}</Typography>
+                <Typography variant="caption" color="text.secondary">{t('Son gün {tarih}', { tarih: fmtDateTime(r.expiresAt) })}</Typography>
+                <Box><Button size="small" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)}>{t('İptal et (puan iade)')}</Button></Box>
               </Box>
             ))}
           </Stack>
         </SectionCard>
       )}
-      <SectionCard title="Hediye kataloğu" subtitle={`Bakiyeniz ${unitOf(type, balance)}`}>
-        {extras.catalog.length === 0 ? <Typography variant="body2" color="text.secondary">Şu an katalogda hediye yok.</Typography> : (
-          <Stack spacing={1.5} role="list" aria-label="Hediye kataloğu">
+      <SectionCard title={t('Hediye kataloğu')} subtitle={t('Bakiyeniz {tutar}', { tutar: unitOf(type, balance) })}>
+        {extras.catalog.length === 0 ? <Typography variant="body2" color="text.secondary">{t('Şu an katalogda hediye yok.')}</Typography> : (
+          <Stack spacing={1.5} role="list" aria-label={t('Hediye kataloğu')}>
             {extras.catalog.map((p) => {
-              const why = p.soldOut ? 'Tükendi' : p.limitReached ? 'Alma sınırınız doldu' : p.locked ? `${p.minVisits} ziyaretten sonra açılır` : p.missing > 0 ? `${unitOf(type, p.missing)} eksik` : null;
+              const why = p.soldOut ? t('Tükendi') : p.limitReached ? t('Alma sınırınız doldu') : p.locked ? t('{n} ziyaretten sonra açılır', { n: p.minVisits }) : p.missing > 0 ? t('{tutar} eksik', { tutar: unitOf(type, p.missing) }) : null;
               return (
                 <Stack key={p.id} role="listitem" direction="row" spacing={1.5} alignItems="center">
                   {p.imageUrl && <Box component="img" src={p.imageUrl} alt="" sx={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 1 }} />}
@@ -186,7 +185,7 @@ export function CatalogSection({ session, extras, balance, type }: { session: st
                     <Typography fontWeight={600}>{p.name}</Typography>
                     <Typography variant="caption" color="text.secondary">{unitOf(type, p.points)}{p.description ? ` · ${p.description}` : ''}{why ? ` · ${why}` : ''}</Typography>
                   </Box>
-                  <Button size="small" variant="contained" disabled={!!why || redeem.isPending} onClick={() => redeem.mutate(p.id)} aria-label={`${p.name} al`}>Al</Button>
+                  <Button size="small" variant="contained" disabled={!!why || redeem.isPending} onClick={() => redeem.mutate(p.id)} aria-label={t('{ad} al', { ad: p.name })}>{t('Al')}</Button>
                 </Stack>
               );
             })}
@@ -195,8 +194,8 @@ export function CatalogSection({ session, extras, balance, type }: { session: st
         <ErrorAlert error={redeem.error ?? cancel.error} />
       </SectionCard>
       {extras.redemptions.some((r) => r.status !== 'ISSUED') && (
-        <SectionCard title="Geçmiş hediyelerim">
-          {extras.redemptions.filter((r) => r.status !== 'ISSUED').map((r) => <Typography key={r.id} variant="body2">{fmtDateTime(r.createdAt)} · {r.productName} · {STATUS_TEXT[r.status]}</Typography>)}
+        <SectionCard title={t('Geçmiş hediyelerim')}>
+          {extras.redemptions.filter((r) => r.status !== 'ISSUED').map((r) => <Typography key={r.id} variant="body2">{fmtDateTime(r.createdAt)} · {r.productName} · {t(STATUS_TEXT[r.status])}</Typography>)}
         </SectionCard>
       )}
     </Stack>
@@ -213,16 +212,16 @@ export function RateBox({ session, kind, refId, existing }: { session: string; k
     return (
       <Box>
         <Rating value={existing.stars} readOnly size="small" />
-        {existing.reply && <Typography variant="caption" display="block" color="text.secondary">İşletmenin yanıtı: {existing.reply}</Typography>}
+        {existing.reply && <Typography variant="caption" display="block" color="text.secondary">{t('İşletmenin yanıtı: {yanıt}', { yanıt: existing.reply })}</Typography>}
       </Box>
     );
   }
   return (
     <Stack spacing={1}>
-      <Rating value={stars} onChange={(_, v) => setStars(v)} aria-label="Puan ver" />
+      <Rating value={stars} onChange={(_, v) => setStars(v)} aria-label={t('Puan ver')} />
       {stars !== null && <>
-        <TextField size="small" label="Yorum (isteğe bağlı)" value={comment} onChange={(e) => setComment(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
-        <Button size="small" variant="outlined" disabled={send.isPending} onClick={() => send.mutate()}>Değerlendir</Button>
+        <TextField size="small" label={t('Yorum (isteğe bağlı)')} value={comment} onChange={(e) => setComment(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
+        <Button size="small" variant="outlined" disabled={send.isPending} onClick={() => send.mutate()}>{t('Değerlendir')}</Button>
       </>}
       <ErrorAlert error={send.error} />
     </Stack>
@@ -277,12 +276,12 @@ function QrScan({ onCode }: { onCode(v: string): void }) {
           if (hits[0]?.rawValue) { onCode(hits[0].rawValue); setOn(false); break; }
           await new Promise((r) => setTimeout(r, 300));
         }
-      } catch { setErr('Kamera açılamadı; bağlantıyı yapıştırın.'); setOn(false); }
+      } catch { setErr(tx('Kamera açılamadı; bağlantıyı yapıştırın.')); setOn(false); }
     })();
     return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); };
   }, [on, onCode]);
   if (!supported) return null;
-  return <>{err && <Alert severity="info">{err}</Alert>}<Button variant="outlined" onClick={() => setOn((v) => !v)}>{on ? 'Taramayı durdur' : 'Masadaki kodu okut'}</Button></>;
+  return <>{err && <Alert severity="info">{t(err)}</Alert>}<Button variant="outlined" onClick={() => setOn((v) => !v)}>{on ? t('Taramayı durdur') : t('Masadaki kodu okut')}</Button></>;
 }
 
 function TableMenu({ session, menuToken, payMode, onLinked }: { session: string; menuToken: string; payMode: 'CASHIER' | 'APP'; onLinked(r: { cardLinked: boolean; paymentError?: string }): void }) {
@@ -300,11 +299,11 @@ function TableMenu({ session, menuToken, payMode, onLinked }: { session: string;
   const menu = useQuery({ queryKey: ['uye-masa', menuToken], retry: false, queryFn: () => client.get<Menu | { branches: unknown[] }>('') });
   if (menu.isPending) return <Loading />;
   if (!menu.data) return <ErrorAlert error={menu.error} />;
-  if ('branches' in menu.data) return <Alert severity="info">Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.</Alert>;
+  if ('branches' in menu.data) return <Alert severity="info">{t('Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.')}</Alert>;
   return <GuestMenu menu={menu.data} api={client} />;
 }
 
-const PICKUP_STAGE: Record<string, string> = { PENDING: 'Onay bekliyor', PREPARING: 'Hazırlanıyor', READY: 'Hazır, alabilirsiniz', SERVED: 'Teslim edildi', REJECTED: 'İptal edildi' };
+const PICKUP_STAGE: Record<string, string> = { PENDING: tx('Onay bekliyor'), PREPARING: tx('Hazırlanıyor'), READY: tx('Hazır, alabilirsiniz'), SERVED: tx('Teslim edildi'), REJECTED: tx('İptal edildi') };
 
 /**
  * Gel-al: QR menü bileşeni aynen kullanılır; uçlar paket sipariş altyapısına giden gel-al uçlarıdır.
@@ -338,24 +337,25 @@ function PickupSection({ session, token, fakePay }: { session: string; token: st
   const { api } = useSession();
   const list = useQuery({ queryKey: ['uye-subeler', token], retry: false, enabled: !!token, queryFn: () => api.get<{ items: BranchItem[] }>('/mobile-app/branches', { account: false, headers: { 'x-app-token': token } }) });
   const [branchId, setBranchId] = useState('');
-  const [payMode, setPayMode] = useState<'CASHIER' | 'APP'>('CASHIER');
+  const [selectedMode, setPayMode] = useState<'CASHIER' | 'APP'>('CASHIER');
+  const payMode = fakePay ? selectedMode : 'CASHIER';
   const [open, setOpen] = useState(false);
   const branches = list.data?.items ?? [];
   return (
-    <SectionCard title="Gel-al siparişi" subtitle="Masaya oturmadan sipariş verin; hazır olunca bildirim gelir, şubeden alırsınız.">
+    <SectionCard title={t('Gel-al siparişi')} subtitle={t('Masaya oturmadan sipariş verin; hazır olunca bildirim gelir, şubeden alırsınız.')}>
       <Stack spacing={1.5} data-tour="k-mobil-gelal">
         {!open && <>
-          <TextField select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={!branches.length} helperText={list.isSuccess && !branches.length ? 'Şube bilgisi yok.' : undefined}>
-            {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.state.known && !b.state.open ? ' (kapalı)' : ''}</MenuItem>)}
+          <TextField select label={t('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={!branches.length} helperText={list.isSuccess && !branches.length ? t('Şube bilgisi yok.') : undefined}>
+            {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.state.known && !b.state.open ? t(' (kapalı)') : ''}</MenuItem>)}
           </TextField>
-          <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label="Gel-al ödemesi">
-            <ToggleButton value="CASHIER">Teslimde öde</ToggleButton>
-            <ToggleButton value="APP">Uygulamadan öde</ToggleButton>
+          <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label={t('Gel-al ödemesi')}>
+            <ToggleButton value="CASHIER">{t('Teslimde öde')}</ToggleButton>
+            {fakePay && <ToggleButton value="APP">{t('Uygulamadan öde')}</ToggleButton>}
           </ToggleButtonGroup>
-          {payMode === 'APP' && fakePay && <Alert severity="warning">Deneme kipi: gerçek tahsilat yapılmaz.</Alert>}
-          <Button variant="contained" disabled={!branchId} onClick={() => setOpen(true)}>Menüyü aç</Button>
+          {payMode === 'APP' && fakePay && <Alert severity="warning">{t('Deneme kipi: gerçek tahsilat yapılmaz.')}</Alert>}
+          <Button variant="contained" disabled={!branchId} onClick={() => setOpen(true)}>{t('Menüyü aç')}</Button>
         </>}
-        {open && <><PickupMenu session={session} branchId={branchId} payMode={payMode} /><Button onClick={() => setOpen(false)}>Başka şube</Button></>}
+        {open && <><PickupMenu session={session} branchId={branchId} payMode={payMode} /><Button onClick={() => setOpen(false)}>{t('Başka şube')}</Button></>}
       </Stack>
     </SectionCard>
   );
@@ -366,36 +366,37 @@ export function OrderSection({ session, extras, fakePay, appToken = '' }: { sess
   const { refresh } = useMember(session);
   const [raw, setRaw] = useState('');
   const [token, setToken] = useState('');
-  const [payMode, setPayMode] = useState<'CASHIER' | 'APP'>('CASHIER');
+  const [selectedMode, setPayMode] = useState<'CASHIER' | 'APP'>('CASHIER');
+  const payMode = fakePay ? selectedMode : 'CASHIER';
   const [linked, setLinked] = useState<{ cardLinked: boolean; paymentError?: string } | null>(null);
   const onLinked = useMemo(() => (r: { cardLinked: boolean; paymentError?: string }) => { setLinked(r); refresh(); }, [refresh]);
   const rated = new Map(extras.ratings.filter((r) => r.kind === 'ORDER').map((r) => [r.refId, r]));
   return (
     <Stack spacing={2}>
-      <SectionCard title="Masadan sipariş" subtitle="Masadaki QR kodu okutun; sipariş kartınıza bağlanır, puanınız hesap kapanınca kendiliğinden yazılır.">
+      <SectionCard title={t('Masadan sipariş')} subtitle={t('Masadaki QR kodu okutun; sipariş kartınıza bağlanır, puanınız hesap kapanınca kendiliğinden yazılır.')}>
         <Stack spacing={1.5}>
           {!token && <>
             <QrScan onCode={(v) => { setRaw(v); setToken(menuTokenOf(v)); }} />
-            <TextField label="Masa bağlantısı" placeholder="Masadaki QR bağlantısını yapıştırın" value={raw} onChange={(e) => setRaw(e.target.value)} />
-            <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label="Ödeme">
-              <ToggleButton value="CASHIER">Kasada öde</ToggleButton>
-              <ToggleButton value="APP">Uygulamadan öde</ToggleButton>
+            <TextField label={t('Masa bağlantısı')} placeholder={t('Masadaki QR bağlantısını yapıştırın')} value={raw} onChange={(e) => setRaw(e.target.value)} />
+            <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label={t('Ödeme')}>
+              <ToggleButton value="CASHIER">{t('Kasada öde')}</ToggleButton>
+              {fakePay && <ToggleButton value="APP">{t('Uygulamadan öde')}</ToggleButton>}
             </ToggleButtonGroup>
-            {payMode === 'APP' && fakePay && <Alert severity="warning">Deneme kipi: gerçek tahsilat yapılmaz.</Alert>}
-            <Button variant="contained" disabled={!menuTokenOf(raw)} onClick={() => setToken(menuTokenOf(raw))}>Menüyü aç</Button>
+            {payMode === 'APP' && fakePay && <Alert severity="warning">{t('Deneme kipi: gerçek tahsilat yapılmaz.')}</Alert>}
+            <Button variant="contained" disabled={!menuTokenOf(raw)} onClick={() => setToken(menuTokenOf(raw))}>{t('Menüyü aç')}</Button>
           </>}
-          {linked && <Alert severity={linked.paymentError ? 'warning' : 'success'}>{linked.cardLinked ? 'Sipariş kartınıza bağlandı; puanınız hesap kapanınca kendiliğinden yazılır.' : 'Sipariş kaydedildi; masada başka bir kart var.'}{linked.paymentError ? ` Ödeme alınamadı: ${linked.paymentError}` : ''}</Alert>}
-          {token && <><TableMenu session={session} menuToken={token} payMode={payMode} onLinked={onLinked} /><Button onClick={() => { setToken(''); setRaw(''); }}>Başka masa</Button></>}
+          {linked && <Alert severity={linked.paymentError ? 'warning' : 'success'}>{linked.cardLinked ? t('Sipariş kartınıza bağlandı; puanınız hesap kapanınca kendiliğinden yazılır.') : t('Sipariş kaydedildi; masada başka bir kart var.')}{linked.paymentError ? ' ' + t('Ödeme alınamadı: {hata}', { hata: linked.paymentError }) : ''}</Alert>}
+          {token && <><TableMenu session={session} menuToken={token} payMode={payMode} onLinked={onLinked} /><Button onClick={() => { setToken(''); setRaw(''); }}>{t('Başka masa')}</Button></>}
         </Stack>
       </SectionCard>
       <PickupSection session={session} token={appToken} fakePay={fakePay} />
       {extras.orders.length > 0 && (
-        <SectionCard title="Uygulama siparişlerim">
-          <Stack spacing={1.5} role="list" aria-label="Uygulama siparişlerim">
+        <SectionCard title={t('Uygulama siparişlerim')}>
+          <Stack spacing={1.5} role="list" aria-label={t('Uygulama siparişlerim')}>
             {extras.orders.map((o) => (
               <Box key={o.id} role="listitem">
-                <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.createdAt)}{o.number ? ` · No ${o.number}` : ''}</Typography>{o.total !== null && <Typography>{fmtMoney(o.total)}</Typography>}</Stack>
-                <Typography variant="body2" color="text.secondary">{[o.branchName, o.kind === 'PICKUP' ? 'Gel-al' : null, o.kind === 'PICKUP' ? PICKUP_STAGE[o.pickupStage ?? 'PENDING'] ?? 'Hazırlanıyor' : o.requestStatus === 'PENDING' ? 'Onay bekliyor' : o.requestStatus === 'REJECTED' ? 'Reddedildi' : o.ticketStatus === 'OPEN' ? 'Hazırlanıyor' : 'Tamamlandı', o.payMode === 'APP' ? 'Uygulamadan ödendi' : 'Kasada ödenecek', o.cardLinked ? 'Kart bağlı' : null].filter(Boolean).join(' · ')}</Typography>
+                <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.createdAt)}{o.number ? ' · ' + t('No {n}', { n: o.number }) : ''}</Typography>{o.total !== null && <Typography>{fmtMoney(o.total)}</Typography>}</Stack>
+                <Typography variant="body2" color="text.secondary">{[o.branchName, o.kind === 'PICKUP' ? t('Gel-al') : null, o.kind === 'PICKUP' ? t(PICKUP_STAGE[o.pickupStage ?? 'PENDING'] ?? tx('Hazırlanıyor')) : o.requestStatus === 'PENDING' ? t('Onay bekliyor') : o.requestStatus === 'REJECTED' ? t('Reddedildi') : o.ticketStatus === 'OPEN' ? t('Hazırlanıyor') : t('Tamamlandı'), o.payMode === 'APP' && o.provider === 'FAKE' ? t('Deneme') : null, o.payMode === 'APP' ? t('Mobil ödeme') : t('Kasada ödenecek'), o.cardLinked ? t('Kart bağlı') : null].filter(Boolean).join(' · ')}</Typography>
                 <RateBox session={session} kind="ORDER" refId={o.id} existing={rated.get(o.id)} />
               </Box>
             ))}

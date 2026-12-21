@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import type { Tx } from '../db/prisma.service';
 import { getModule, type ModuleKey } from '../modules/modules';
 import { BillingAmountError, quote, validatePricing, type BillingPeriodKey, type PricingConfig } from './pricing';
+import { tmsg } from '../i18n/msg';
 
 interface Row {
   revision: number;
@@ -28,7 +29,7 @@ export type Tariff = Awaited<ReturnType<typeof marketTariff>>;
 
 export function assertOnSale(tariff: Tariff, added: readonly ModuleKey[]) {
   const blocked = added.find(key => tariff.closed.includes(key));
-  if (blocked) throw new ConflictException(getModule(blocked)!.label + ' yeni satışlara kapalı.');
+  if (blocked) throw new ConflictException(tmsg('{module} yeni satışlara kapalı.', { module: getModule(blocked)!.label }));
 }
 
 export function assertCurrentTariff(tariff: Tariff, revision = 0) {

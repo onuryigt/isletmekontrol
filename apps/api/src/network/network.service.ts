@@ -56,6 +56,9 @@ import {
   STATUS_LABEL,
   todayIn,
 } from './network.logic';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 /** Satışa açmadan önceki kasa durumu (geri alma için). */
 interface LaunchPosBefore {
@@ -327,7 +330,7 @@ export class NetworkService {
   saveProfile(access: Access, branchId: string, dto: ProfileDto) {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
-      const branch = await this.branchFor(tx, access, branchId, EDIT, 'Bu şubenin bilgilerini değiştiremezsiniz.');
+      const branch = await this.branchFor(tx, access, branchId, EDIT, tmsg('Bu şubenin bilgilerini değiştiremezsiniz.'));
       // Bölge yetki verir (bölge sorumlusu bölgenin şubelerini kapsar): şubenin
       // bölgesini yalnız ağ yöneticisi değiştirir.
       if (dto.regionId !== undefined && !NetworkService.canManageNetwork(access)) {
@@ -368,10 +371,10 @@ export class NetworkService {
   changeStatus(access: Access, branchId: string, dto: StatusDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
-      const branch = await this.branchFor(tx, access, branchId, EDIT, 'Bu şubenin durumunu değiştiremezsiniz.');
+      const branch = await this.branchFor(tx, access, branchId, EDIT, tmsg('Bu şubenin durumunu değiştiremezsiniz.'));
       const profile = await tx.branchProfile.findUnique({ where: { branchId } });
       const from = (profile?.status ?? 'ACTIVE') as BranchStatus;
-      if (!canMove(from, dto.status)) throw new BadRequestException(`"${STATUS_LABEL[from]}" durumundaki şube "${STATUS_LABEL[dto.status]}" durumuna alınamaz.`);
+      if (!canMove(from, dto.status)) throw new BadRequestException(tmsg('"{eski}" durumundaki şube "{yeni}" durumuna alınamaz.', { eski: STATUS_LABEL[from], yeni: STATUS_LABEL[dto.status] }));
       if (dto.status === 'CLOSED' && !dto.reason) throw new BadRequestException('Şubeyi kapatırken bir neden yazın.');
       const effective = dto.effectiveOn ?? todayIn(now);
       if (!isRealDay(effective)) throw new BadRequestException('Geçersiz tarih.');
@@ -394,7 +397,7 @@ export class NetworkService {
   statusHistory(access: Access, branchId: string) {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
-      await this.branchFor(tx, access, branchId, VIEW, 'Bu şubeyi göremezsiniz.');
+      await this.branchFor(tx, access, branchId, VIEW, tmsg('Bu şubeyi göremezsiniz.'));
       const rows = await tx.branchStatusChange.findMany({ where: { branchId }, orderBy: [{ effectiveOn: 'desc' }, { createdAt: 'desc' }], take: 200 });
       // Her durumda kalınan gün (Kardo'da yok): sonraki değişikliğe ya da bugüne kadar.
       const today = todayIn();
@@ -426,7 +429,7 @@ export class NetworkService {
    */
   regionSales(access: Access, q: RangeQueryDto) {
     if (!isRealDay(q.from) || !isRealDay(q.to) || q.to < q.from) throw new BadRequestException('Tarih aralığı geçersiz.');
-    if (daysBetween(q.from, q.to) > MAX_RANGE_DAYS) throw new BadRequestException(`En çok ${MAX_RANGE_DAYS} günlük aralık seçilebilir.`);
+    if (daysBetween(q.from, q.to) > MAX_RANGE_DAYS) throw new BadRequestException(tmsg('En çok {gun} günlük aralık seçilebilir.', { gun: MAX_RANGE_DAYS }));
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
       const where = access.branchWhere('SALES_VIEW');
@@ -513,7 +516,7 @@ export class NetworkService {
     const branches = await tx.branch.findMany({ where: { id: { in: [...branchIds] }, archivedAt: null }, select: { id: true, name: true, businessId: true }, orderBy: { name: 'asc' } });
     if (t.branchIds?.some((id) => !branches.some((b) => b.id === id))) throw new BadRequestException('Seçilen şubelerden biri bulunamadı.');
     const denied = branches.filter((b) => !access.coversBranch(permission, b));
-    if (denied.length) throw new ForbiddenException(`Bu şubelerde yetkiniz yok: ${denied.map((b) => b.name).join(', ')}`);
+    if (denied.length) throw new ForbiddenException(tmsg('Bu şubelerde yetkiniz yok: {subeler}', { subeler: denied.map((b) => b.name).join(', ') }));
     const profiles = await tx.branchProfile.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { branchId: true, status: true } });
     const status = new Map(profiles.map((p) => [p.branchId, p.status]));
     const skipped = t.includeInactive ? [] : branches.filter((b) => INACTIVE.has(status.get(b.id) ?? 'ACTIVE'));
@@ -568,9 +571,9 @@ export class NetworkService {
         });
         if (dto.urgent) {
           const people = await branchPeople(tx, b.id);
-          await this.notifications.notify(tx, access.accountId, {
+          await notifyLocalized(this.notifications, tx, access.accountId, {
             kind: 'TASK_URGENT',
-            title: `Acil görev (genel merkez): ${dto.title}`,
+            title: (l) => t(l, 'Acil görev (genel merkez): {gorev}', { gorev: dto.title }),
             body: b.name,
             entityType: 'TASK',
             entityId: task.id,
@@ -629,20 +632,20 @@ export class NetworkService {
       if (!d) throw new NotFoundException('Dağıtım bulunamadı.');
       const open = await tx.task.findMany({ where: { groupId: id, status: { not: 'DONE' } }, select: { id: true, branchId: true, branch: { select: { name: true, businessId: true } } } });
       let reminded = 0;
-      for (const t of open) {
-        if (!access.coversBranch('TASK_MANAGE', { id: t.branchId, businessId: t.branch.businessId })) continue;
-        const people = await branchPeople(tx, t.branchId);
-        await this.notifications.notify(tx, access.accountId, {
+      for (const task of open) {
+        if (!access.coversBranch('TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId })) continue;
+        const people = await branchPeople(tx, task.branchId);
+        await notifyLocalized(this.notifications, tx, access.accountId, {
           kind: 'TASK_OVERDUE',
-          title: `Hatırlatma (genel merkez): ${d.title}`,
-          body: t.branch.name,
+          title: (l) => t(l, 'Hatırlatma (genel merkez): {gorev}', { gorev: d.title }),
+          body: task.branch.name,
           entityType: 'TASK',
-          entityId: t.id,
-          branchId: t.branchId,
+          entityId: task.id,
+          branchId: task.branchId,
           recipients: targetMembers(people, { kind: 'TEAM', assigneeIds: [], roleIds: [] }),
           exclude: access.membershipId,
         });
-        await tx.task.update({ where: { id: t.id }, data: { lastRemindedAt: new Date() } });
+        await tx.task.update({ where: { id: task.id }, data: { lastRemindedAt: new Date() } });
         reminded++;
       }
       return { reminded };
@@ -699,7 +702,7 @@ export class NetworkService {
   private async loadProject(tx: Tx, access: Access, id: string, edit: boolean) {
     const p = await tx.storeOpeningProject.findUnique({ where: { id }, include: { steps: true } });
     if (!p) throw new NotFoundException('Proje bulunamadı.');
-    const branch = await this.branchFor(tx, access, p.branchId, edit ? EDIT : VIEW, 'Bu şubenin açılış projesini değiştiremezsiniz.');
+    const branch = await this.branchFor(tx, access, p.branchId, edit ? EDIT : VIEW, tmsg('Bu şubenin açılış projesini değiştiremezsiniz.'));
     return { p, branch };
   }
 
@@ -712,7 +715,7 @@ export class NetworkService {
   createProject(access: Access, dto: OpeningProjectDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
-      const branch = await this.branchFor(tx, access, dto.branchId, EDIT, 'Bu şube için açılış projesi açamazsınız.');
+      const branch = await this.branchFor(tx, access, dto.branchId, EDIT, tmsg('Bu şube için açılış projesi açamazsınız.'));
       if (await tx.storeOpeningProject.count({ where: { branchId: branch.id, status: 'ACTIVE' } })) throw new BadRequestException('Bu şubenin süren bir açılış projesi var.');
       await this.assertMember(tx, dto.ownerMembershipId);
       const p = await tx.storeOpeningProject.create({
@@ -828,7 +831,7 @@ export class NetworkService {
       });
       await tx.storeOpeningStep.update({ where: { id: stepId }, data: { taskId: task.id } });
       if (step.assigneeMembershipId) {
-        await this.notifications.notify(tx, access.accountId, { kind: 'TASK_ASSIGNED', title: `Size görev verildi: ${task.title}`, body: branch.name, entityType: 'TASK', entityId: task.id, branchId: p.branchId, recipients: [step.assigneeMembershipId], exclude: access.membershipId });
+        await notifyLocalized(this.notifications, tx, access.accountId, { kind: 'TASK_ASSIGNED', title: (l) => t(l, 'Size görev verildi: {gorev}', { gorev: task.title }), body: branch.name, entityType: 'TASK', entityId: task.id, branchId: p.branchId, recipients: [step.assigneeMembershipId], exclude: access.membershipId });
       }
       return this.oneProject(tx, access, projectId);
     });

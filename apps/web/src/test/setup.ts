@@ -8,7 +8,7 @@ import { flushEmotionCaches } from './emotion';
 
 // Vardiya planı gibi birkaç sorguyu art arda bekleyen sayfalar tek başına ~1 sn'de açılıyor;
 // tüm dosyalar paralel koşarken findBy*/waitFor'un 1 sn'lik varsayılanı yetmiyor.
-configure({ asyncUtilTimeout: 5_000 });
+configure({ asyncUtilTimeout: process.env.CI === 'true' ? 10_000 : 5_000 });
 
 afterEach(async () => {
   cleanup();

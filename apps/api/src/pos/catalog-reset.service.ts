@@ -25,6 +25,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CATALOG_RESET_CONFIRM } from './catalog-reset.dto';
 import { PosEventsService } from './events.service';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 /** Sahip dışında temizleme yapabilen rol şablonları. */
@@ -98,7 +99,7 @@ export class PosCatalogResetService {
   }
 
   async reset(access: Access, businessId: string, confirm: string) {
-    if (!confirmOk(confirm)) throw new BadRequestException({ statusCode: 400, code: 'POS_RESET_CONFIRM', message: `Onaylamak için kutuya ${CATALOG_RESET_CONFIRM} yazın.` });
+    if (!confirmOk(confirm)) throw new BadRequestException({ statusCode: 400, code: 'POS_RESET_CONFIRM', message: tmsg('Onaylamak için kutuya {CATALOG_RESET_CONFIRM} yazın.', { CATALOG_RESET_CONFIRM }) });
     const { plan, branchIds } = await this.db.run(access, async (tx) => {
       await this.guard(tx, access, businessId);
       // İşletme kilidi: aynı anda iki temizleme, katalog yazımı ya da fiyat versiyonu işlemi çakışmasın.
@@ -109,7 +110,7 @@ export class PosCatalogResetService {
         throw new ConflictException({
           statusCode: 409,
           code: 'POS_RESET_OPEN_TICKETS',
-          message: `${d.plan.openTickets} açık adisyonda katalogdaki ${d.plan.openTicketItems} ürün kullanılıyor. Adisyonlar kapanınca yeniden deneyin.`,
+          message: tmsg('{openTickets} açık adisyonda katalogdaki {openTicketItems} ürün kullanılıyor. Adisyonlar kapanınca yeniden deneyin.', { openTickets: d.plan.openTickets, openTicketItems: d.plan.openTicketItems }),
           openTickets: d.plan.openTickets,
         });
       }

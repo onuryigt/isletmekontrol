@@ -9,6 +9,7 @@
  */
 import { appName } from '../mail/mail';
 import { button, layout, para, type RenderedMail } from '../mail/templates';
+import { t, type Lang } from '../i18n/dictionary';
 
 export type InboundDriver = 'none' | 'webhook' | 'fake';
 
@@ -54,19 +55,28 @@ export function stripQuoted(text: string): string {
   return out.join('\n').trim();
 }
 
-export function supportReplyMail(p: { name: string; number: number; subject: string; reply: string; link: string; canReplyByEmail: boolean }): RenderedMail {
-  const subject = `Destek talebiniz yanıtlandı (#${p.number})`;
-  const how = p.canReplyByEmail ? 'Bu e-postayı yanıtlayarak ya da talep sayfasından yazışmaya devam edebilirsiniz.' : 'Yazışmaya talep sayfasından devam edebilirsiniz.';
-  const text = `Merhaba ${p.name},\n\n"${p.subject}" konulu destek talebiniz yanıtlandı:\n\n${p.reply}\n\n${how}\n${p.link}`;
+/** Talep sahibine giden destek yanıtı; metin alıcının dilinde (`lang`, varsayılan Türkçe). */
+export function supportReplyMail(
+  p: { name: string; number: number; subject: string; reply: string; link: string; canReplyByEmail: boolean },
+  lang: Lang = 'tr',
+): RenderedMail {
+  const subject = t(lang, 'Destek talebiniz yanıtlandı (#{no})', { no: p.number });
+  const how = p.canReplyByEmail
+    ? t(lang, 'Bu e-postayı yanıtlayarak ya da talep sayfasından yazışmaya devam edebilirsiniz.')
+    : t(lang, 'Yazışmaya talep sayfasından devam edebilirsiniz.');
+  const hello = t(lang, 'Merhaba {ad},', { ad: p.name });
+  const answered = t(lang, '"{konu}" konulu destek talebiniz yanıtlandı:', { konu: p.subject });
+  const text = `${hello}\n\n${answered}\n\n${p.reply}\n\n${how}\n${p.link}`;
   const html = layout({
     heading: subject,
-    preheader: `"${p.subject}" konulu talebinize yanıt var.`,
-    body: para(`Merhaba ${p.name},`) + para(`"${p.subject}" konulu destek talebiniz yanıtlandı:`) + para(p.reply) + button(p.link, 'Talebi aç') + para(how),
-    footer: `${appName()} destek ekibi`,
+    preheader: t(lang, '"{konu}" konulu talebinize yanıt var.', { konu: p.subject }),
+    body: para(hello) + para(answered) + para(p.reply) + button(p.link, t(lang, 'Talebi aç')) + para(how),
+    footer: t(lang, '{uygulama} destek ekibi', { uygulama: appName() }),
   });
   return { subject, text, html };
 }
 
+/** Platform destek ekibine giden iç bildirim (alıcı hesap kullanıcısı değil): Türkçe. */
 export function supportTeamNoticeMail(p: { accountName: string; number: number; category: string; subject: string; body: string; createdBy: string }): RenderedMail {
   const subject = `Yeni destek talebi: ${p.accountName} #${p.number} (${p.category})`;
   const text = `${p.createdBy} yeni bir destek talebi açtı.\n\nKonu: ${p.subject}\n\n${p.body}\n\nYanıtlamak için platform panelindeki destek kutusunu açın.`;

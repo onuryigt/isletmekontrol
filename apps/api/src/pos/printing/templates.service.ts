@@ -27,6 +27,7 @@ import { documentToText, type ReceiptData } from './receipt-render';
 import { activeTemplate, kitchenFromBill, PosReceiptsService } from './receipts.service';
 import { PosPrintQueueService } from './print-queue.service';
 import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
+import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -57,16 +58,16 @@ export class PosTemplatesService {
   private async branch(tx: Tx, businessId: string, branchId: string | null | undefined) {
     if (!branchId) return null;
     const br = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true, name: true } });
-    if (!br || br.businessId !== businessId || br.archivedAt) throw bad('POS_BRANCH_INVALID', 'Şube bu işletmenin değil.');
+    if (!br || br.businessId !== businessId || br.archivedAt) throw bad('POS_BRANCH_INVALID', tmsg('Şube bu işletmenin değil.'));
     return br;
   }
 
   private async stations(tx: Tx, businessId: string, kind: ReceiptKind, ids: string[] | undefined) {
     const list = [...new Set(ids ?? [])];
     if (!list.length) return [];
-    if (!STATION_KINDS.includes(kind)) throw bad('POS_TEMPLATE_STATIONS', 'İstasyon seçimi yalnız mutfak, iptal ve taşıma fişinde olur.');
+    if (!STATION_KINDS.includes(kind)) throw bad('POS_TEMPLATE_STATIONS', tmsg('İstasyon seçimi yalnız mutfak, iptal ve taşıma fişinde olur.'));
     const found = await tx.posStation.count({ where: { id: { in: list }, businessId, archivedAt: null } });
-    if (found !== list.length) throw bad('POS_TEMPLATE_STATIONS', 'Seçilen istasyonlardan biri bu işletmenin değil.');
+    if (found !== list.length) throw bad('POS_TEMPLATE_STATIONS', tmsg('Seçilen istasyonlardan biri bu işletmenin değil.'));
     return list;
   }
 
@@ -153,7 +154,7 @@ export class PosTemplatesService {
       if (dto.blocks) blocks = this.blocks(dto.kind, dto.blocks);
       else if (dto.fromTemplateId) {
         const src = await this.load(tx, access, dto.fromTemplateId);
-        if (src.businessId !== dto.businessId || src.kind !== dto.kind) throw bad('POS_TEMPLATE_INVALID', 'Kaynak şablon aynı işletmenin aynı türünden olmalı.');
+        if (src.businessId !== dto.businessId || src.kind !== dto.kind) throw bad('POS_TEMPLATE_INVALID', tmsg('Kaynak şablon aynı işletmenin aynı türünden olmalı.'));
         blocks = safeBlocks(dto.kind, src.blocks);
       } else blocks = defaultBlocks(dto.kind);
       const scope = { businessId: dto.businessId, branchId: dto.branchId ?? null, kind: dto.kind, stationIds };
@@ -290,7 +291,7 @@ export class PosTemplatesService {
     const preview = await this.preview(access, dto);
     return this.db.run(access, async tx => {
       const printer = await tx.posPrinter.findFirst({ where: { id: dto.printerId, businessId: dto.businessId, branchId: dto.branchId, archivedAt: null, kind: 'PRINTER' } });
-      if (!printer || !dto.branchId || printer.columns !== preview.columns) throw bad('POS_PRINTER_INVALID', 'Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.');
+      if (!printer || !dto.branchId || printer.columns !== preview.columns) throw bad('POS_PRINTER_INVALID', tmsg('Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.'));
       return this.queue.enqueue(tx, {
         accountId: access.accountId, branchId: dto.branchId, printerId: printer.id,
         kind: 'TEST', document: preview.document, content: preview.text, copies: 1, dedupeKey: 'preview:' + dto.branchId + ':' + dto.clientRequestId,
@@ -308,7 +309,7 @@ export class PosTemplatesService {
       if (dto.blocks) blocks = this.blocks(kind, dto.blocks);
       else if (dto.templateId) {
         const t = await this.load(tx, access, dto.templateId);
-        if (t.businessId !== dto.businessId || t.kind !== kind) throw bad('POS_TEMPLATE_INVALID', 'Şablon türü tutmuyor.');
+        if (t.businessId !== dto.businessId || t.kind !== kind) throw bad('POS_TEMPLATE_INVALID', tmsg('Şablon türü tutmuyor.'));
         blocks = safeBlocks(kind, t.blocks);
         templateId = t.id;
       } else {

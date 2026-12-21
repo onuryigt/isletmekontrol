@@ -21,6 +21,9 @@ import { PlatformTicketQueryDto } from './support.dto';
 import { replyAddress, supportReplyMail } from './support-mail';
 import { supportMailConfig } from './support-mail-config';
 import { newReplySecret, storeSupportFile, supportTiming, ticketThread, ticketView, UploadedSupportFile } from './support.service';
+import * as i18n from '../i18n/dictionary';
+import { recipientLanguage } from '../i18n/language';
+import { notifyLocalized } from '../notices/localized-notify';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUPPORT_NAME = 'Destek ekibi';
@@ -155,9 +158,9 @@ export class PlatformSupportService {
         await audit(tx, { accountId, userId: null }, { action: 'support.replied', entityType: 'SUPPORT_TICKET', entityId: ticketId, meta: { number: t.number, platform: true } });
         const link = `/panel/destek/${ticketId}`;
         if (t.createdByMembershipId) {
-          await this.notifications.notify(tx, accountId, {
+          await notifyLocalized(this.notifications, tx, accountId, {
             kind: 'SUPPORT_REPLY',
-            title: `Destek talebiniz yanıtlandı (#${t.number})`,
+            title: (l) => i18n.t(l, 'Destek talebiniz yanıtlandı (#{no})', { no: t.number }),
             body: body.slice(0, 200),
             link,
             entityType: 'SUPPORT_TICKET',
@@ -167,7 +170,8 @@ export class PlatformSupportService {
         }
         if (t.createdByEmail) {
           const replyTo = config?.secret ? replyAddress(ticketId, secret.secret, config) : null;
-          const mail = supportReplyMail({ name: t.createdByName, number: t.number, subject: t.subject, reply: body, link: `${appUrl()}${link}`, canReplyByEmail: !!replyTo });
+          const lang = await recipientLanguage(tx, { accountId, membershipId: t.createdByMembershipId });
+          const mail = supportReplyMail({ name: t.createdByName, number: t.number, subject: t.subject, reply: body, link: `${appUrl()}${link}`, canReplyByEmail: !!replyTo }, lang);
           const to = t.createdByEmail;
           onCommit(() => this.send({ to, ...mail, ...(replyTo ? { replyTo } : {}) }));
         }

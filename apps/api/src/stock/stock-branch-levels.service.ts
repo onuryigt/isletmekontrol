@@ -13,6 +13,9 @@ import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, 
 import { StockLedger } from './stock-ledger';
 import { StockRequestsService } from './stock-requests.service';
 import { ExportFile, exportFile } from './stock-products.service';
+import { requestLanguage } from '../i18n/language';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const PRODUCT_LIMIT = 3000;
 const tlCost = (cost: number | null) => (cost === null ? '' : Math.round(cost) / 100);
@@ -164,7 +167,7 @@ export class StockBranchLevelsService {
       const branches: StockBranch[] = [];
       for (const l of dto.levels) {
         const b = await coveredBranch(tx, access, l.branchId, ['STOCK_MANAGE'], { active: true });
-        if (b.businessId !== p.businessId) throw new BadRequestException(`${b.name} şubesi bu ürünün işletmesine ait değil.`);
+        if (b.businessId !== p.businessId) throw new BadRequestException(tmsg('{ad} şubesi bu ürünün işletmesine ait değil.', { ad: b.name }));
         branches.push(b);
       }
       const before = await loadBranchLevels(tx, { productIds: [p.id], branchIds: ids });
@@ -175,7 +178,7 @@ export class StockBranchLevelsService {
         const critical = l.criticalLevel === undefined || l.criticalLevel === null ? null : dec(l.criticalLevel);
         const max = l.maxLevel === undefined || l.maxLevel === null ? null : dec(l.maxLevel);
         const eff = effectiveLevels(p, { criticalLevel: critical, maxLevel: max });
-        if (eff.critical && eff.max && eff.max.lt(eff.critical)) throw new BadRequestException(`${b.name}: azami seviye kritik seviyeden küçük olamaz.`);
+        if (eff.critical && eff.max && eff.max.lt(eff.critical)) throw new BadRequestException(tmsg('{ad}: azami seviye kritik seviyeden küçük olamaz.', { ad: b.name }));
         const old = before.get(levelKey(b.id, p.id));
         const was = { critical: num(old?.criticalLevel), max: num(old?.maxLevel) };
         const now = { critical: num(critical), max: num(max) };
@@ -245,7 +248,7 @@ export class StockBranchLevelsService {
     const target = await coveredBranch(tx, access, q.branchId, ['STOCK_REQUEST', 'STOCK_TRANSFER'], { active: true });
     const p = await tx.stockProduct.findUnique({ where: { id: q.productId }, select: { ...PRODUCT_SELECT, archivedAt: true, requestable: true } });
     if (!p || p.businessId !== target.businessId) throw new NotFoundException('Ürün bulunamadı.');
-    if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde.`);
+    if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde.', { ad: p.name }));
     const branches = await tx.branch.findMany({ where: { businessId: p.businessId, archivedAt: null }, select: { id: true, name: true } });
     const overrides = await loadBranchLevels(tx, { productIds: [p.id], branchIds: branches.map((b) => b.id) });
     const totals = (await this.branchTotals(tx, branches.map((b) => b.id), [p.id])).get(p.id) ?? new Map<string, Dec>();
@@ -295,12 +298,12 @@ export class StockBranchLevelsService {
   async criticalTransfer(access: Access, dto: CriticalTransferDto) {
     requireAny(access, ['STOCK_REQUEST', 'STOCK_TRANSFER']);
     const opts = await this.db.run(access, (tx) => this.transferOptions(tx, access, dto));
-    if (!opts.critical) throw new BadRequestException(`${opts.product.name} ${opts.branch.name} şubesinde kritik seviyede değil.`);
+    if (!opts.critical) throw new BadRequestException(t(await requestLanguage(), '{ad} {ad2} şubesinde kritik seviyede değil.', { ad: opts.product.name, ad2: opts.branch.name }));
     if (!opts.warehouses.some((w) => w.id === dto.warehouseId)) throw new BadRequestException('Talep eden depo bu şubede bulunamadı.');
     const src = opts.sources.find((s) => s.warehouseId === dto.supplyWarehouseId);
     if (!src) throw new BadRequestException('Seçilen depoda verilebilecek fazla yok.');
     if (dto.quantity > src.available + 1e-9) {
-      throw new BadRequestException(`${src.branchName} / ${src.warehouseName} en çok ${src.available.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${opts.product.unit.abbreviation} verebilir (kendi kritik seviyesinin üstündeki fazla).`);
+      throw new BadRequestException(t(await requestLanguage(), '{branchName} / {warehouseName} en çok {miktar} {abbreviation} verebilir (kendi kritik seviyesinin üstündeki fazla).', { branchName: src.branchName, warehouseName: src.warehouseName, miktar: src.available.toLocaleString('tr-TR', { maximumFractionDigits: 4 }), abbreviation: opts.product.unit.abbreviation }));
     }
     const note = [`Şube stok matrisinden kritik seviye talebi (${opts.branch.name}: ${opts.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${opts.product.unit.abbreviation}, kritik ${opts.criticalLevel ?? '—'})`, dto.note?.trim()].filter(Boolean).join(' · ').slice(0, 500);
     return this.requests.create(access, { warehouseId: dto.warehouseId, supplyWarehouseId: dto.supplyWarehouseId, note, lines: [{ productId: opts.product.id, quantity: dto.quantity, unitId: opts.product.unit.id }] });
@@ -326,19 +329,19 @@ export class StockBranchLevelsService {
     });
   }
 
-  async matrixExport(access: Access, q: MatrixQueryDto): Promise<ExportFile> {
+  async matrixExport(access: Access, q: MatrixQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW']);
     const m = await this.db.run(access, (tx) => this.loadMatrix(tx, access, q));
     type Row = (typeof m.rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Stok kodu', value: (r) => r.code },
-      { header: 'Ürün adı', value: (r) => r.name },
-      { header: 'Kategori', value: (r) => r.category.name },
-      { header: 'Birim', value: (r) => r.unit.abbreviation },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.code },
+      { header: t(lang, 'Ürün adı'), value: (r) => r.name },
+      { header: t(lang, 'Kategori'), value: (r) => r.category.name },
+      { header: t(lang, 'Birim'), value: (r) => r.unit.abbreviation },
       ...m.branches.map((b, i): CsvColumn<Row> => ({ header: b.name, value: (r) => r.cells[i].quantity })),
-      { header: 'Toplam', value: (r) => r.total },
+      { header: t(lang, 'Toplam'), value: (r) => r.total },
       {
-        header: 'Kritik şubeler',
+        header: t(lang, 'Kritik şubeler'),
         value: (r) =>
           r.cells
             .map((c, i) => (c.status === 'CRITICAL' ? m.branches[i].name : null))
@@ -346,7 +349,7 @@ export class StockBranchLevelsService {
             .join(', '),
       },
     ];
-    return exportFile(`sube-stok-matrisi-${iso(new Date())}`, 'Şube matrisi', q.format, columns, m.rows, { businessId: m.businessId });
+    return exportFile(`sube-stok-matrisi-${iso(new Date())}`, 'Şube matrisi', q.format, columns, m.rows, { businessId: m.businessId }, lang);
   }
 
   // --- Şubeler geneli kritik liste ---
@@ -424,27 +427,27 @@ export class StockBranchLevelsService {
     });
   }
 
-  async criticalExport(access: Access, q: CriticalQueryDto): Promise<ExportFile> {
+  async criticalExport(access: Access, q: CriticalQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW']);
     const c = await this.db.run(access, (tx) => this.loadCritical(tx, access, q));
     type Row = (typeof c.rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Şube', value: (r) => r.branchName },
-      { header: 'Stok kodu', value: (r) => r.code },
-      { header: 'Ürün adı', value: (r) => r.name },
-      { header: 'Kategori', value: (r) => r.category.name },
-      { header: 'Birim', value: (r) => r.unit.abbreviation },
-      { header: 'Miktar', value: (r) => r.quantity },
-      { header: 'Kritik seviye', value: (r) => r.criticalLevel },
-      { header: 'Seviye kaynağı', value: (r) => (r.criticalSource === 'BRANCH' ? 'Şubeye özel' : 'Ürün kartı') },
-      { header: 'Azami seviye', value: (r) => r.maxLevel ?? '' },
-      { header: 'Eksik', value: (r) => r.shortage },
-      { header: 'Önerilen miktar', value: (r) => r.suggestion },
-      { header: 'Öneri ölçütü', value: (r) => (r.suggestionBasis === 'MAX' ? 'Azamiye tamamlama' : 'Kritik seviyeye tamamlama') },
-      { header: 'Son alış fiyatı (TL)', value: (r) => tlCost(r.lastCost) },
-      { header: 'Tahmini tutar (TL)', value: (r) => tl(r.suggestionValue) },
+      { header: t(lang, 'Şube'), value: (r) => r.branchName },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.code },
+      { header: t(lang, 'Ürün adı'), value: (r) => r.name },
+      { header: t(lang, 'Kategori'), value: (r) => r.category.name },
+      { header: t(lang, 'Birim'), value: (r) => r.unit.abbreviation },
+      { header: t(lang, 'Miktar'), value: (r) => r.quantity },
+      { header: t(lang, 'Kritik seviye'), value: (r) => r.criticalLevel },
+      { header: t(lang, 'Seviye kaynağı'), value: (r) => (r.criticalSource === 'BRANCH' ? t(lang, 'Şubeye özel') : t(lang, 'Ürün kartı')) },
+      { header: t(lang, 'Azami seviye'), value: (r) => r.maxLevel ?? '' },
+      { header: t(lang, 'Eksik'), value: (r) => r.shortage },
+      { header: t(lang, 'Önerilen miktar'), value: (r) => r.suggestion },
+      { header: t(lang, 'Öneri ölçütü'), value: (r) => (r.suggestionBasis === 'MAX' ? t(lang, 'Azamiye tamamlama') : t(lang, 'Kritik seviyeye tamamlama')) },
+      { header: t(lang, 'Son alış fiyatı (TL)'), value: (r) => tlCost(r.lastCost) },
+      { header: t(lang, 'Tahmini tutar (TL)'), value: (r) => tl(r.suggestionValue) },
     ];
-    return exportFile(`subeler-kritik-stok-${iso(new Date())}`, 'Kritik stok', q.format, columns, c.rows, { businessId: c.businessId, branchId: q.branchId ?? null });
+    return exportFile(`subeler-kritik-stok-${iso(new Date())}`, 'Kritik stok', q.format, columns, c.rows, { businessId: c.businessId, branchId: q.branchId ?? null }, lang);
   }
 
   // --- Toplu düzeltme ---
@@ -467,7 +470,7 @@ export class StockBranchLevelsService {
         for (const id of ids) {
           const p = byId.get(id);
           if (!p || p.businessId !== warehouse.businessId) throw new NotFoundException('Ürün bulunamadı.');
-          if (p.archivedAt) throw new BadRequestException(`${p.name}: arşivlenmiş ürünün stoğu düzeltilemez.`);
+          if (p.archivedAt) throw new BadRequestException(tmsg('{ad}: arşivlenmiş ürünün stoğu düzeltilemez.', { ad: p.name }));
         }
         // Alış (ya da başka) birimiyle girilen miktar stok birimine çevrilir.
         const units = dto.lines.some((l) => l.unitId) ? await unitMap(tx) : new Map<string, UnitRow>();
@@ -476,11 +479,11 @@ export class StockBranchLevelsService {
           if (!l.unitId || l.unitId === p.unitId) return dec(l.quantity);
           const from = units.get(l.unitId);
           const to = units.get(p.unitId)!;
-          if (!from || from.archivedAt) throw new BadRequestException(`${p.name}: birim bulunamadı ya da arşivlenmiş.`);
+          if (!from || from.archivedAt) throw new BadRequestException(tmsg('{ad}: birim bulunamadı ya da arşivlenmiş.', { ad: p.name }));
           try {
             return convertQuantity(l.quantity, from, to);
           } catch (e) {
-            if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: ${from.name} birimi stok birimine (${to.name}) çevrilemez.`);
+            if (e instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad}: {ad2} birimi stok birimine ({ad3}) çevrilemez.', { ad: p.name, ad2: from.name, ad3: to.name }));
             throw e;
           }
         });

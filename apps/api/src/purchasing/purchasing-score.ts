@@ -13,6 +13,8 @@ import type { NotificationsService } from '../notifications/notifications.servic
 import { convertQuantity } from '../stock/stock';
 import { iso, todayIn, unitMap } from '../stock/stock-common';
 import { addDays, scorecard, ScoreOrder } from './purchasing';
+import { supplierScoreNotice } from '../stock/stock-notices';
+import type { Lang } from '../i18n/dictionary';
 
 export const SCORE_INCLUDE = { lines: true, receipts: { where: { status: 'ACTIVE' }, include: { lines: true } }, matches: true } satisfies Prisma.PurchaseOrderInclude;
 export type ScoredOrder = Prisma.PurchaseOrderGetPayload<{ include: typeof SCORE_INCLUDE }>;
@@ -95,15 +97,21 @@ export async function checkScoreAlert(
   const branches = await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true, businessId: true } });
   const recipients = new Set<string>();
   for (const b of branches) for (const m of await membersCoveringBranch(tx, accountId, 'STOCK_MANAGE', b)) recipients.add(m);
-  const parts = [
-    card.onTimeRate === null ? null : `zamanında teslim %${Math.round(card.onTimeRate * 100)}`,
-    card.fillRate === null ? null : `karşılama %${Math.round(card.fillRate * 100)}`,
-    card.avgPriceDeviationPermille === null ? null : `ortalama fiyat sapması %${(card.avgPriceDeviationPermille / 10).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`,
-  ].filter(Boolean);
-  await notifications.notify(tx, accountId, {
+  const score = card.score;
+  const text = (lang: Lang) =>
+    supplierScoreNotice(lang, {
+      supplier: supplier?.name ?? null,
+      score,
+      threshold,
+      grade: card.grade,
+      onTime: card.onTimeRate === null ? null : Math.round(card.onTimeRate * 100),
+      fill: card.fillRate === null ? null : Math.round(card.fillRate * 100),
+      priceDeviation: card.avgPriceDeviationPermille === null ? null : (card.avgPriceDeviationPermille / 10).toLocaleString('tr-TR', { maximumFractionDigits: 1 }),
+    });
+  await notifications.notifyLocalized(tx, accountId, {
     kind: 'STOCK_SUPPLIER_SCORE_LOW',
-    title: `${supplier?.name ?? 'Tedarikçi'} karnesi ${card.score} puana düştü`,
-    body: `Son 90 günde puan ${card.score} (eşik ${threshold}; not ${card.grade}). ${parts.join(', ')}.`,
+    title: (lang) => text(lang).title,
+    body: (lang) => text(lang).body,
     link: `/panel/stok/satin-alma?sekme=tedarikciler`,
     recipients: [...recipients],
     exclude,

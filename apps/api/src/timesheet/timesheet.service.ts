@@ -8,6 +8,7 @@
  * tatiller) işletmeyi düzenleme yetkisiyle (BUSINESS_UPDATE), kişiye özel
  * hafta tatili günü mesai düzeltme yetkisiyle (ATTENDANCE_MANAGE) değişir.
  */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -348,7 +349,7 @@ export class TimesheetService {
     }
     if (t < f) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
     if ((t.getTime() - f.getTime()) / DAY_MS + 1 > MAX_TIMESHEET_DAYS) {
-      throw new BadRequestException(`Puantaj aralığı en fazla ${MAX_TIMESHEET_DAYS} gün olabilir.`);
+      throw new BadRequestException(tmsg('Puantaj aralığı en fazla {gun} gün olabilir.', { gun: MAX_TIMESHEET_DAYS }));
     }
     return { from, to };
   }
@@ -542,7 +543,7 @@ export class TimesheetService {
     if (isoDay(dayDate(from)) !== from || isoDay(dayDate(to)) !== to) throw new BadRequestException('Tarih geçersiz.');
     if (to < from) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
     const days = daysBetween(from, to);
-    if (days.length > MAX_HOLIDAYS_PER_ADD) throw new BadRequestException(`Bir seferde en fazla ${MAX_HOLIDAYS_PER_ADD} gün eklenebilir.`);
+    if (days.length > MAX_HOLIDAYS_PER_ADD) throw new BadRequestException(tmsg('Bir seferde en fazla {gun} gün eklenebilir.', { gun: MAX_HOLIDAYS_PER_ADD }));
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Tatilin adı boş olamaz.');
     return this.insertHolidays(access, dto.businessId, days.map((d) => ({ date: d, name })));

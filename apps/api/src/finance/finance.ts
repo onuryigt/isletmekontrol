@@ -1,3 +1,4 @@
+import { tmsg } from '../i18n/msg';
 /**
  * Gider ve kasa (47. aşama, FINANCE modülü): saf mantık.
  *
@@ -177,18 +178,18 @@ export function scheduleText(s: Pick<ScheduleInput, 'schedule' | 'monthDays' | '
 /** Düzen geçerli mi? Geçersizse Türkçe hata metni. */
 export function scheduleError(s: Pick<ScheduleInput, 'schedule' | 'monthDays' | 'yearDates'>): string | null {
   if (s.schedule === 'MONTHLY') {
-    if (!s.monthDays.length) return 'Aylık düzende en az bir gün seçin.';
-    if (s.monthDays.some((d) => !Number.isInteger(d) || d < 1 || d > 31)) return 'Ayın günü 1 ile 31 arasında olmalı.';
-    if (new Set(s.monthDays).size !== s.monthDays.length) return 'Aynı gün iki kez seçilmiş.';
+    if (!s.monthDays.length) return tmsg('Aylık düzende en az bir gün seçin.');
+    if (s.monthDays.some((d) => !Number.isInteger(d) || d < 1 || d > 31)) return tmsg('Ayın günü 1 ile 31 arasında olmalı.');
+    if (new Set(s.monthDays).size !== s.monthDays.length) return tmsg('Aynı gün iki kez seçilmiş.');
   }
   if (s.schedule === 'YEARLY') {
-    if (!s.yearDates.length) return 'Yıllık düzende en az bir ay ve gün seçin.';
+    if (!s.yearDates.length) return tmsg('Yıllık düzende en az bir ay ve gün seçin.');
     for (const d of s.yearDates) {
-      if (!Number.isInteger(d.month) || d.month < 1 || d.month > 12) return 'Ay 1 ile 12 arasında olmalı.';
+      if (!Number.isInteger(d.month) || d.month < 1 || d.month > 12) return tmsg('Ay 1 ile 12 arasında olmalı.');
       // 29 Şubat seçilebilir: artık olmayan yılda 28 Şubat'a çekilir.
-      if (!Number.isInteger(d.day) || d.day < 1 || d.day > lastDayOfMonth(2024, d.month)) return `${MONTHS_TR[d.month - 1]} ayında ${d.day}. gün yok.`;
+      if (!Number.isInteger(d.day) || d.day < 1 || d.day > lastDayOfMonth(2024, d.month)) return tmsg('{month} ayında {day}. gün yok.', { month: MONTHS_TR[d.month - 1], day: d.day });
     }
-    if (new Set(s.yearDates.map((d) => `${d.month}-${d.day}`)).size !== s.yearDates.length) return 'Aynı tarih iki kez seçilmiş.';
+    if (new Set(s.yearDates.map((d) => `${d.month}-${d.day}`)).size !== s.yearDates.length) return tmsg('Aynı tarih iki kez seçilmiş.');
   }
   return null;
 }
@@ -470,7 +471,7 @@ export interface GuardInput {
 export function closingWarnings(g: GuardInput): ClosingWarning[] {
   const out: ClosingWarning[] = [];
   if (g.now < g.dayEnd) {
-    out.push({ code: 'DAY_OPEN', message: 'Bu iş günü henüz bitmedi: satışlar gelmeye devam edebilir, sistem tutarı değişebilir.', blocksApproval: true });
+    out.push({ code: 'DAY_OPEN', message: tmsg('Bu iş günü henüz bitmedi: satışlar gelmeye devam edebilir, sistem tutarı değişebilir.'), blocksApproval: true });
   }
   if (g.salesModuleOn) {
     // Veri, iş günü bittikten sonra da gelmiş olmalı; değilse son satışlar eksik olabilir.
@@ -484,7 +485,7 @@ export function closingWarnings(g: GuardInput): ClosingWarning[] {
       const names = stale.map((s) => s.name).join(', ');
       out.push({
         code: 'STALE_DATA',
-        message: `Kasadan veri gecikiyor (${names}): bu günün satışları eksik olabilir. Sistem tutarına güvenmeden önce kasa bağlantısını kontrol edin.`,
+        message: tmsg('Kasadan veri gecikiyor ({names}): bu günün satışları eksik olabilir. Sistem tutarına güvenmeden önce kasa bağlantısını kontrol edin.', { names }),
         blocksApproval: true,
       });
     } else if (g.hasAnySource && !g.hasTillSales && !g.liveSources.length) {

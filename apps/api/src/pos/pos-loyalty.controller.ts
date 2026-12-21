@@ -18,6 +18,7 @@ import { joinToken } from './loyalty-join.controller';
 import { cardBranches, checkCardBranch } from './loyalty-location';
 import { productRules } from './loyalty-products';
 import { campaignReady, prepareVerification, runLoyalty, verificationMail, verifyEmailRequired } from './loyalty-control';
+import { requestLanguage } from '../i18n/language';
 import { CARD_SORTS, type CardSort, cardOrder, cardsFile, hasRange, historyFile, productTotals, rangeOf, ticketsFile } from './loyalty-records';
 
 /** Kart temaları (web `POS_LOYALTY_COLORS` ile aynı adlar). */
@@ -223,6 +224,7 @@ export class PosLoyaltyController {
   async exportRecords(@CurrentAccess() access: Access, @Query() dto: ExportDto, @Res({ passthrough: true }) res: Response) {
     if (dto.view === 'products') throw new BadRequestException('Ürün raporu ekrandan okunur.');
     const format = dto.format ?? 'csv';
+    const lang = await requestLanguage();
     const file = await this.run(access, dto.businessId, async (tx) => {
       const page = { take: EXPORT_ROWS, skip: 0 };
       let out: { body: Buffer | string; rows: number };
@@ -232,13 +234,13 @@ export class PosLoyaltyController {
           where: this.cardWhere(dto, verifyEmail), orderBy: cardOrder(dto.sort, dto.dir), take: EXPORT_ROWS,
           select: { name: true, phone: true, code: true, balance: true, visitCount: true, earnedTotal: true, redeemedTotal: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
         });
-        out = { body: cardsFile(rows, format, verifyEmail), rows: rows.length };
+        out = { body: cardsFile(rows, format, verifyEmail, lang), rows: rows.length };
       } else if (dto.view === 'history') {
         const rows = await this.history(tx, dto, page);
-        out = { body: historyFile(rows, format), rows: rows.length };
+        out = { body: historyFile(rows, format, lang), rows: rows.length };
       } else {
         const rows = await this.tickets(tx, access, dto, page);
-        out = { body: ticketsFile(rows, format), rows: rows.length };
+        out = { body: ticketsFile(rows, format, lang), rows: rows.length };
       }
       await audit(tx, access, { action: 'report.exported', entityType: 'REPORT', entityId: 'loyalty-' + dto.view, meta: { businessId: dto.businessId, rows: out.rows, format } });
       return out;

@@ -10,6 +10,8 @@ import { getModule, isModuleKey } from '../modules/modules';
 import { PlatformActor } from '../platform/decorators';
 import { platformAudit } from '../platform/platform-audit';
 import { isRelevant, KIND_LABEL, noteState, notifyAudience, RELATED_PATH_RE, ReleaseKind, ReleaseScope, SCOPE_LABEL, slugify, SLUG_RE } from './release-notes';
+import { t, type Lang } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 export interface ReleaseNoteListQuery {
   q?: string;
@@ -352,8 +354,12 @@ export class ReleaseNotesService {
     const ids = await this.admin(actor, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT release_note_account_ids AS id FROM release_note_account_ids()`));
     let sent = 0;
     const link = `/panel/yenilikler/${note.slug}`;
-    const title = note.breaking ? `API değişikliği: ${note.title}` : `Yenilik: ${note.title}`;
-    const body = note.breaking && note.effectiveAt ? `${note.effectiveAt.toISOString().slice(0, 10)} tarihinde yürürlüğe giriyor. ${note.summary}` : note.summary;
+    // Notun başlığı ve özeti veridir (çevrilmez); yalnız çerçeve metni alıcının dilinde.
+    const title = (l: Lang) => (note.breaking ? t(l, 'API değişikliği: {baslik}', { baslik: note.title }) : t(l, 'Yenilik: {baslik}', { baslik: note.title }));
+    const body =
+      note.breaking && note.effectiveAt
+        ? (l: Lang) => t(l, '{tarih} tarihinde yürürlüğe giriyor. {ozet}', { tarih: note.effectiveAt!.toISOString().slice(0, 10), ozet: note.summary })
+        : note.summary;
     for (const { id: accountId } of ids) {
       try {
         const n = await this.db.run({ accountId, userId: actor.userId }, async (tx) => {
@@ -371,7 +377,7 @@ export class ReleaseNotesService {
           const recipients = members
             .filter((a) => (audience === 'OWNERS' ? a.isOwner : a.isOwner || (note.permission ? a.has(note.permission) : true)))
             .map((a) => a.membershipId);
-          return this.notifications.notify(tx, accountId, {
+          return notifyLocalized(this.notifications, tx, accountId, {
             kind: note.breaking ? 'ACCOUNT_API_CHANGE' : 'RELEASE_NOTE',
             title,
             body,

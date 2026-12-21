@@ -9,11 +9,9 @@
  * - Barkod çubukları dikdörtgen olarak çizilir; yazı tipi Inter (Türkçe
  *   harfler ve ₺ gömülü).
  */
-import { join } from 'node:path';
 
-import PDFDocument from 'pdfkit';
 
-import { fontDir } from '../../pdf/pdf';
+import { hasArabic, PrintablePdf } from '../../pdf/pdf';
 import { tl } from './receipt-render';
 
 export const LABEL_SIZES = ['A4', '60x40'] as const;
@@ -159,10 +157,7 @@ export const DEFAULT_LABEL_FIELDS: LabelFields = { name: true, price: true, unit
 /** Etiketler (her biri kopya sayısı kadar açılmış) → PDF. */
 export function labelsPdf(items: LabelItem[], size: LabelSize, fields: LabelFields = DEFAULT_LABEL_FIELDS): Promise<Buffer> {
   const pageSize: [number, number] = size === '60x40' ? [LABEL_60x40.width, LABEL_60x40.height] : [A4.width, A4.height];
-  const doc = new PDFDocument({ size: pageSize, margin: 0, autoFirstPage: false, compress: true, info: { Title: 'Ürün etiketleri', Creator: 'İşletme Kontrol', Producer: 'İşletme Kontrol' } });
-  const dir = fontDir();
-  doc.registerFont('R', join(dir, 'Inter-Regular.otf'));
-  doc.registerFont('B', join(dir, 'Inter-SemiBold.otf'));
+  const doc = new PrintablePdf({ size: pageSize, margin: 0, autoFirstPage: false, compress: true, info: { Title: 'Ürün etiketleri', Creator: 'İşletme Kontrol', Producer: 'İşletme Kontrol' } }, items.some(item => hasArabic(item.name) || hasArabic(item.code ?? '')));
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {
     doc.on('data', (c: Buffer) => chunks.push(c));

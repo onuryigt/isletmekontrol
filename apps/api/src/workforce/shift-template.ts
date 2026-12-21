@@ -7,6 +7,7 @@
  * (22:00–06:00). Kişi belirtilmişse satır o kişiye yazılır ve tek kişiliktir;
  * belirtilmemişse her kişi için bir açık vardiya yayınlanır.
  */
+import { tmsg } from '../i18n/msg';
 import { zonedInstant } from '../common/clock';
 import { addDays, formatClock, isoWeekday, parseClock, WEEKDAY_SHORT } from './availability';
 
@@ -41,21 +42,21 @@ const slotName = (i: number, s: { weekday: number }) => `${i + 1}. satır (${WEE
 
 /** Satırları doğrular, dakikaya çevirir ve gün/saat sırasına dizer. */
 export function normalizeSlots(input: SlotInput[]): TemplateSlot[] {
-  if (input.length > MAX_SLOTS) throw new SlotError(`Bir şablonda en fazla ${MAX_SLOTS} satır olabilir.`);
+  if (input.length > MAX_SLOTS) throw new SlotError(tmsg('Bir şablonda en fazla {adet} satır olabilir.', { adet: MAX_SLOTS }));
   const out = input.map((s, i) => {
-    if (!Number.isInteger(s.weekday) || s.weekday < 1 || s.weekday > 7) throw new SlotError(`${i + 1}. satır: gün geçersiz.`);
+    if (!Number.isInteger(s.weekday) || s.weekday < 1 || s.weekday > 7) throw new SlotError(tmsg('{sira}. satır: gün geçersiz.', { sira: i + 1 }));
     const start = parseClock(s.start);
     const end = parseClock(s.end, { allowEndOfDay: true });
-    if (start === null || end === null) throw new SlotError(`${slotName(i, s)}: saat SS:DD biçiminde olmalı.`);
-    if (start === end || (end === 1440 && start === 0)) throw new SlotError(`${slotName(i, s)}: başlangıç ve bitiş aynı olamaz.`);
+    if (start === null || end === null) throw new SlotError(tmsg('{satir}: saat SS:DD biçiminde olmalı.', { satir: slotName(i, s) }));
+    if (start === end || (end === 1440 && start === 0)) throw new SlotError(tmsg('{satir}: başlangıç ve bitiş aynı olamaz.', { satir: slotName(i, s) }));
     const headcount = s.headcount ?? 1;
     if (!Number.isInteger(headcount) || headcount < 1 || headcount > MAX_HEADCOUNT) {
-      throw new SlotError(`${slotName(i, s)}: kişi sayısı 1 ile ${MAX_HEADCOUNT} arasında olmalı.`);
+      throw new SlotError(tmsg('{satir}: kişi sayısı 1 ile {adet} arasında olmalı.', { satir: slotName(i, s), adet: MAX_HEADCOUNT }));
     }
     const membershipId = s.membershipId || null;
-    if (membershipId && headcount !== 1) throw new SlotError(`${slotName(i, s)}: kişi seçilen satır tek kişilik olur.`);
+    if (membershipId && headcount !== 1) throw new SlotError(tmsg('{satir}: kişi seçilen satır tek kişilik olur.', { satir: slotName(i, s) }));
     const label = (s.label ?? '').trim() || null;
-    if (label && label.length > MAX_LABEL) throw new SlotError(`${slotName(i, s)}: görev adı en fazla ${MAX_LABEL} karakter olabilir.`);
+    if (label && label.length > MAX_LABEL) throw new SlotError(tmsg('{satir}: görev adı en fazla {adet} karakter olabilir.', { satir: slotName(i, s), adet: MAX_LABEL }));
     return { weekday: s.weekday, startMinute: start, endMinute: end, headcount, label, membershipId };
   });
   return out.sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute || a.endMinute - b.endMinute);

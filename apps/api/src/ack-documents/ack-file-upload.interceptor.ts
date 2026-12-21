@@ -3,6 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Observable } from 'rxjs';
 
 import { maxDocumentFileBytes } from './ack-file-storage';
+import { tmsg } from '../i18n/msg';
 
 /**
  * Belge eki yükleme (`multipart/form-data`, alan adı `file`). Dosya belleğe
@@ -23,7 +24,7 @@ export class AckFileUploadInterceptor implements NestInterceptor {
     } catch (e) {
       if (e instanceof PayloadTooLargeException) {
         const mb = Math.round(maxDocumentFileBytes() / 1024 / 1024);
-        throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: `Dosya en fazla ${mb} MB olabilir.` });
+        throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: tmsg('Dosya en fazla {mb} MB olabilir.', { mb }) });
       }
       throw e;
     }

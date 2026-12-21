@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { activePaymentMethods } from './payment-methods.service';
 import { FakeCardTerminal } from './card-terminal-drivers';
 import * as kitchen from './kitchen/kitchen-hook';
 import type { AfterOps } from './payments';
@@ -96,6 +97,30 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
 afterEach(() => jest.restoreAllMocks());
 
 describe('ödeme ile adisyon komutlarının birleşimi', () => {
+  it('üretimde deneme yöntemini listeden çıkarır ve eski kasanın gönderdiği yöntemi de reddeder', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
+    const { send, tx } = setup();
+    const demo = { id: 'demo', businessId: ctx.businessId, kind: 'MOBILE', provider: 'UYGULAMA', terminalType: 'NONE', loyaltyAllowed: true, allowCloseWithoutIntegration: true };
+    const terminal = { ...demo, id: 'terminal', terminalType: 'MOBILE' };
+    const other = { ...demo, id: 'other', provider: 'KASA' };
+    const methods = { findFirst: async () => demo, findMany: async () => [demo, terminal, other] };
+    await expect(activePaymentMethods({ posPaymentMethod: methods } as never, ctx.accountId, ctx.businessId)).resolves.toEqual([terminal, other]);
+    tx.posPaymentMethod.findUnique = async () => demo;
+    await expect(send({ type: 'PAY', paymentMethodId: 'demo', mode: 'FULL', amount: 799 }))
+      .rejects.toMatchObject({ response: { code: 'POS_PAYMENT_METHOD_INVALID' } });
+    expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['PAY', 'CLOSE', 'PAYMENT_EDIT'] as const)('önceki sürümden kalan deneme tahsilatı ile %s yapılamaz', async type => {
+    jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
+    const old = { ...payment('SUCCESS', 799), source: 'PANEL', kind: 'MOBILE', provider: 'UYGULAMA', takenByMembershipId: null };
+    const { send, tx } = setup([old]);
+    await expect(send({ type, paymentId: old.id, paymentMethodId: 'kart' }))
+      .rejects.toMatchObject({ response: { code: 'MOBILE_PAYMENT_DISABLED' } });
+    expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
+    expect(tx.posTicketPayment.update).not.toHaveBeenCalled();
+  });
+
   it('bekleyen yalnız bahşiş tutarı dahi adisyonu açık tutar', async () => {
     const { send } = setup([payment('SUCCESS', 799), { ...payment('PENDING', 0), tip: 100, id: 'tip' }]);
     await expect(send({ type: 'CLOSE' })).rejects.toMatchObject({ response: { code: 'PAYMENT_PENDING' } });

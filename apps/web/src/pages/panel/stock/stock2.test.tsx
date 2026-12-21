@@ -230,6 +230,19 @@ describe('envanter sayımı', () => {
     await waitFor(() => expect(api.find('POST', '/stock/counts/c-1/submit')).toHaveLength(1));
   });
 
+  it('ek kart önceki sayımı beklerken miktar girişi açık kalır, eski karta gidilebilir', async () => {
+    renderApp('/panel/stok/sayim/c-1', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(countOnlyAccess()),
+        'GET /stock/counts/c-1': detail({ pendingCountId: 'c-0', can: { ...detail().can, submit: false } }),
+      },
+    });
+    expect(await screen.findByLabelText('Süt: sayılan miktar (adet)')).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Onaya gönder' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Sayım kartına git' })).toHaveAttribute('href', '/panel/stok/sayim/c-0');
+  });
+
   it('onay bekleyen sayımda fark görünür ve stoklar eşitlenir', async () => {
     const user = userEvent.setup({ delay: null });
     const submitted = detail({
@@ -404,9 +417,12 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
 
     await user.click(within(table).getByRole('button', { name: 'Süt için sayım iste' }));
     const dialog = await screen.findByRole('dialog', { name: 'Süt için sayım iste' });
+    expect(within(dialog).getByRole('button', { name: 'Sayım iste' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('combobox', { name: 'Depo' }));
+    await user.click(await screen.findByRole('option', { name: 'Bar deposu' }));
     await user.click(within(dialog).getByRole('button', { name: 'Sayım iste' }));
     await waitFor(() => expect(api.find('POST', '/stock/counts')).toHaveLength(1));
-    expect(api.find('POST', '/stock/counts')[0].body).toMatchObject({ productIds: ['p-sut'], warehouseIds: [expect.any(String)] });
+    expect(api.find('POST', '/stock/counts')[0].body).toMatchObject({ productIds: ['p-sut'], warehouseIds: [WH_BAR] });
     expect(await within(dialog).findByText('Merkez depo deposunda bugün için yeni sayım kartı açıldı; Süt bu kartta.')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Sayım kartına git' })).toBeInTheDocument();
 
@@ -421,7 +437,7 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     ];
     for (const o of outcomes) {
       const user = userEvent.setup({ delay: null });
-      const { unmount } = renderApp('/panel/stok/tuketim?gorunum=kullanim', {
+      const { unmount } = renderApp('/panel/stok/tuketim?gorunum=kullanim&depo=' + WH_MAIN, {
         ...signedIn,
         routes: {
           ...baseRoutes(stockAccess()),

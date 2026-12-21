@@ -10,6 +10,7 @@
  * uçlarında oturum yoktur: özet, dar SECURITY DEFINER fonksiyonlarıyla
  * hesaba ve şubeye çözülür; gerisi o hesabın bağlamında, RLS altında yapılır.
  */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
@@ -112,7 +113,7 @@ export class KioskService {
   private async loadKiosk(tx: Tx, access: Access, id: string) {
     const d = await tx.kioskDevice.findUnique({ where: { id }, include: KIOSK_INCLUDE });
     if (!d) throw new NotFoundException('Kiosk bulunamadı.');
-    assertCoversBranch(access, PERM, { id: d.branchId, businessId: d.branch.businessId }, 'Bu şubenin kiosklarını yönetme yetkiniz yok.');
+    assertCoversBranch(access, PERM, { id: d.branchId, businessId: d.branch.businessId }, tmsg('Bu şubenin kiosklarını yönetme yetkiniz yok.'));
     return d;
   }
 
@@ -142,7 +143,7 @@ export class KioskService {
   create(access: Access, dto: CreateKioskDto) {
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, PERM, branch, 'Bu şubenin kiosklarını yönetme yetkiniz yok.');
+      assertCoversBranch(access, PERM, branch, tmsg('Bu şubenin kiosklarını yönetme yetkiniz yok.'));
       const created = await tx.kioskDevice.create({
         data: { accountId: access.accountId, branchId: branch.id, name: dto.name, createdById: access.userId },
       });

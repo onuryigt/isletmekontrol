@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { appUrl } from '../../mail/mail';
+import { tmsg } from '../../i18n/msg';
 
 /** Eski adres bu süre boyunca yeni adrese yönlendirir. Sonra yalnız ayrılmış kalır. */
 export const SLUG_REDIRECT_DAYS = 90;
@@ -22,8 +23,8 @@ export function suggestSlug(text: string) {
 }
 
 export function slugProblem(slug: string) {
-  if (!SLUG_PATTERN.test(slug)) return 'Adres 3–40 karakter olmalı; yalnız küçük harf, rakam ve tek tire kullanın. Tireyle başlayıp bitemez.';
-  if (RESERVED_SLUGS.has(slug)) return 'Bu adres sistem tarafından ayrılmış. Başka bir ad seçin.';
+  if (!SLUG_PATTERN.test(slug)) return tmsg('Adres 3–40 karakter olmalı; yalnız küçük harf, rakam ve tek tire kullanın. Tireyle başlayıp bitemez.');
+  if (RESERVED_SLUGS.has(slug)) return tmsg('Bu adres sistem tarafından ayrılmış. Başka bir ad seçin.');
   return null;
 }
 

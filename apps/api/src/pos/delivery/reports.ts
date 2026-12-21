@@ -3,6 +3,8 @@ import { localClock, zonedInstant } from '../../common/clock';
 import { BadRequestException } from '@nestjs/common';
 import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Tx } from '../../db/prisma.service';
+import { t } from '../../i18n/dictionary';
+import type { Lang } from '../../i18n/language';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
 import { loadMenuDefs } from '../option-defs';
@@ -144,8 +146,16 @@ export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
   { header: 'Tahmini kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
   { header: 'Ret', value: r => r.rejected }, { header: 'İptal', value: r => r.cancelled }, { header: 'İptal oranı (%)', value: r => r.cancelBp / 100 },
 ];
-export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string) {
-  return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumns, channels) };
+/** Sütun başlıkları ve kanal adları istek dilinde; Türkçede eskisiyle aynı. */
+export function deliveryChannelCsvColumnsFor(lang: Lang = 'tr'): CsvColumn<DeliveryChannelSummary>[] {
+  if (lang === 'tr') return deliveryChannelCsvColumns;
+  return deliveryChannelCsvColumns.map((c, i) => ({
+    header: t(lang, c.header),
+    value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel) : c.value,
+  }));
+}
+export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string, lang: Lang = 'tr') {
+  return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumnsFor(lang), channels) };
 }
 
 async function marketplaceInbox(tx: Tx, { accountId, branchId }: StaffCtx, platforms: Record<string, Connection>) {

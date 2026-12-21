@@ -13,6 +13,7 @@ import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { dayOf, plusDays } from './finance';
 import { dbDate, FinBranch, mustDay, readOnlyRequest, visibleBranches } from './finance-common';
 import { balanceEffect, DEFAULT_VAT_GROUPS, InvoiceKind, MAX_TAGS_PER_RECORD, sideOf, TagDirection } from './ledger';
+import { tmsg } from '../i18n/msg';
 
 /** Cari ve fatura kayıtlarını görebilenler. */
 export const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'] as const satisfies readonly PermissionKey[];
@@ -137,7 +138,7 @@ export async function setTags(
 ): Promise<void> {
   if (tagIds === undefined) return;
   const wanted = [...new Set(tagIds)];
-  if (wanted.length > MAX_TAGS_PER_RECORD) throw new BadRequestException(`Bir kayda en fazla ${MAX_TAGS_PER_RECORD} etiket takılabilir.`);
+  if (wanted.length > MAX_TAGS_PER_RECORD) throw new BadRequestException(tmsg('Bir kayda en fazla {max} etiket takılabilir.', { max: MAX_TAGS_PER_RECORD }));
   const current = await tx.ledgerTagLink.findMany({ where: { ownerType, ownerId }, select: { id: true, tagId: true } });
   const has = new Set(current.map((c) => c.tagId));
   const add = wanted.filter((id) => !has.has(id));
@@ -145,9 +146,9 @@ export async function setTags(
     const tags = await tx.ledgerTag.findMany({ where: { id: { in: add }, businessId } });
     if (tags.length !== add.length) throw new BadRequestException('Etiket bu işletmeye ait değil.');
     const archived = tags.find((t) => t.archivedAt);
-    if (archived) throw new BadRequestException(`"${archived.name}" etiketi arşivde; kullanmak için geri alın.`);
+    if (archived) throw new BadRequestException(tmsg('"{tag}" etiketi arşivde; kullanmak için geri alın.', { tag: archived.name }));
     const wrong = fits ? tags.find((t) => !fits(t.direction)) : undefined;
-    if (wrong) throw new BadRequestException(`"${wrong.name}" etiketi bu kayıt türünde kullanılamaz (yönü uymuyor).`);
+    if (wrong) throw new BadRequestException(tmsg('"{tag}" etiketi bu kayıt türünde kullanılamaz (yönü uymuyor).', { tag: wrong.name }));
     await tx.ledgerTagLink.createMany({ data: add.map((tagId) => ({ accountId, tagId, ownerType, ownerId })), skipDuplicates: true });
   }
   const drop = current.filter((c) => !wanted.includes(c.tagId)).map((c) => c.id);
@@ -302,7 +303,7 @@ export async function resolveSupplier(
   if (input.supplierId) {
     const party = await tx.ledgerParty.findFirst({ where: { id: input.supplierId, businessId } });
     if (!party || !party.isSupplier) throw new BadRequestException('Tedarikçi kartı bu işletmeye ait değil.');
-    if (party.archivedAt && party.id !== currentId) throw new BadRequestException(`${party.name} arşivde; kullanmak için kartı geri alın.`);
+    if (party.archivedAt && party.id !== currentId) throw new BadRequestException(tmsg('{name} arşivde; kullanmak için kartı geri alın.', { name: party.name }));
     return { supplierId: party.id, supplierName: party.name };
   }
   if (input.supplierName === undefined && input.supplierId === undefined) return undefined;

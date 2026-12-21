@@ -1,3 +1,4 @@
+import { tmsg } from '../../i18n/msg';
 /**
  * POS-6: marş (kurs) durum makinesi (saf). Kardo kuralları (B·S8,
  * `K kod/A:122-130`): marş numarası her zaman açık gönderilir; boş ateşleme
@@ -78,31 +79,31 @@ export interface FirePlan {
 
 /** Ateşleme: numara zorunlu; ateşlenmiş marş 409; bekleyen ya da taslak kalemi yoksa 400. */
 export function firePlan(o: { course: number | undefined | null; existing: CourseRow[]; hasItems: boolean }): FirePlan {
-  if (!o.course) throw new CourseError('POS_COURSE_REQUIRED', 'Ateşlenecek marşı seçin.');
+  if (!o.course) throw new CourseError('POS_COURSE_REQUIRED', tmsg('Ateşlenecek marşı seçin.'));
   const row = o.existing.find((c) => c.number === o.course);
-  if (row?.status === 'FIRED') throw new CourseError('POS_COURSE_FIRED', `${o.course}. marş zaten gönderildi.`, 409);
+  if (row?.status === 'FIRED') throw new CourseError('POS_COURSE_FIRED', tmsg('{mars}. marş zaten gönderildi.', { mars: o.course }), 409);
   const skipped = o.existing.filter((c) => c.status === 'SKIPPED' && c.number !== o.course).map((c) => c.number);
-  if (!o.hasItems && !skipped.length) throw new CourseError('POS_COURSE_EMPTY', `${o.course}. marşta gönderilecek ürün yok.`);
+  if (!o.hasItems && !skipped.length) throw new CourseError('POS_COURSE_EMPTY', tmsg('{mars}. marşta gönderilecek ürün yok.', { mars: o.course }));
   const outOfOrder = o.existing.some((c) => c.status === 'HELD' && c.number < o.course!);
   return { fire: [...new Set([o.course, ...skipped])].sort((a, b) => a - b), outOfOrder };
 }
 
 /** Atlama: yalnız bekleyen marş. */
 export function checkSkip(o: { course: number | undefined | null; existing: CourseRow[] }) {
-  if (!o.course) throw new CourseError('POS_COURSE_REQUIRED', 'Atlanacak marşı seçin.');
+  if (!o.course) throw new CourseError('POS_COURSE_REQUIRED', tmsg('Atlanacak marşı seçin.'));
   const row = o.existing.find((c) => c.number === o.course);
-  if (!row) throw new CourseError('POS_COURSE_EMPTY', `${o.course}. marşta bekleyen ürün yok.`);
-  if (row.status === 'FIRED') throw new CourseError('POS_COURSE_FIRED', `${o.course}. marş zaten gönderildi.`, 409);
-  if (row.status === 'SKIPPED') throw new CourseError('POS_COURSE_SKIPPED', `${o.course}. marş zaten atlandı.`, 409);
+  if (!row) throw new CourseError('POS_COURSE_EMPTY', tmsg('{mars}. marşta bekleyen ürün yok.', { mars: o.course }));
+  if (row.status === 'FIRED') throw new CourseError('POS_COURSE_FIRED', tmsg('{mars}. marş zaten gönderildi.', { mars: o.course }), 409);
+  if (row.status === 'SKIPPED') throw new CourseError('POS_COURSE_SKIPPED', tmsg('{mars}. marş zaten atlandı.', { mars: o.course }), 409);
 }
 
 /** Atlamayı geri alma: 10 sn içinde. */
 export function checkUnskip(o: { course: number | undefined | null; existing: CourseRow[]; now: Date }) {
-  if (!o.course) throw new CourseError('POS_COURSE_REQUIRED', 'Marşı seçin.');
+  if (!o.course) throw new CourseError('POS_COURSE_REQUIRED', tmsg('Marşı seçin.'));
   const row = o.existing.find((c) => c.number === o.course);
-  if (!row || row.status !== 'SKIPPED') throw new CourseError('POS_COURSE_NOT_SKIPPED', `${o.course}. marş atlanmamış.`, 409);
+  if (!row || row.status !== 'SKIPPED') throw new CourseError('POS_COURSE_NOT_SKIPPED', tmsg('{mars}. marş atlanmamış.', { mars: o.course }), 409);
   if (!row.skippedAt || o.now.getTime() - row.skippedAt.getTime() > UNSKIP_WINDOW_MS) {
-    throw new CourseError('POS_UNSKIP_EXPIRED', `Atlama ${UNSKIP_WINDOW_MS / 1000} sn içinde geri alınabilir.`, 409);
+    throw new CourseError('POS_UNSKIP_EXPIRED', tmsg('Atlama {sn} sn içinde geri alınabilir.', { sn: UNSKIP_WINDOW_MS / 1000 }), 409);
   }
 }
 

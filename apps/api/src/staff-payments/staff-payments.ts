@@ -6,6 +6,7 @@
  * da ödemedir (PAYMENT). Kalan = hak ediş − ödeme; eksi kalan avans ya da
  * fazla ödeme demektir. Tutarlar kuruştur.
  */
+import { tmsg } from '../i18n/msg';
 import { StaffLedgerKind, StaffPaymentCategory, StaffPaymentMethod } from '@prisma/client';
 
 import { Tx } from '../db/prisma.service';
@@ -14,27 +15,27 @@ export const STAFF_LEDGER_KINDS: readonly StaffLedgerKind[] = ['ACCRUAL', 'PAYME
 export const STAFF_PAYMENT_CATEGORIES: readonly StaffPaymentCategory[] = ['SALARY', 'BONUS', 'PENSION', 'OVERTIME', 'ADVANCE', 'TRAVEL', 'OTHER'];
 export const STAFF_PAYMENT_METHODS: readonly StaffPaymentMethod[] = ['CASH', 'BANK_TRANSFER', 'CARD', 'OTHER'];
 
-export const KIND_LABEL: Record<StaffLedgerKind, string> = { ACCRUAL: 'Hak ediş', PAYMENT: 'Ödeme' };
+export const KIND_LABEL: Record<StaffLedgerKind, string> = { ACCRUAL: tmsg('Hak ediş'), PAYMENT: tmsg('Ödeme') };
 export const CATEGORY_LABEL: Record<StaffPaymentCategory, string> = {
-  SALARY: 'Maaş',
-  BONUS: 'Prim',
-  PENSION: 'BES',
-  OVERTIME: 'Fazla mesai',
-  ADVANCE: 'Avans',
-  TRAVEL: 'Yol',
-  OTHER: 'Diğer',
+  SALARY: tmsg('Maaş'),
+  BONUS: tmsg('Prim'),
+  PENSION: tmsg('BES'),
+  OVERTIME: tmsg('Fazla mesai'),
+  ADVANCE: tmsg('Avans'),
+  TRAVEL: tmsg('Yol'),
+  OTHER: tmsg('Diğer'),
 };
 export const METHOD_LABEL: Record<StaffPaymentMethod, string> = {
-  CASH: 'Nakit',
-  BANK_TRANSFER: 'Havale / EFT',
-  CARD: 'Kart',
-  OTHER: 'Diğer',
+  CASH: tmsg('Nakit'),
+  BANK_TRANSFER: tmsg('Havale / EFT'),
+  CARD: tmsg('Kart'),
+  OTHER: tmsg('Diğer'),
 };
 export const SOURCE_LABEL: Record<string, string> = {
-  MANUAL: 'Elle',
-  BONUS: 'Prim',
-  ESTIMATE: 'Tahmini maaş',
-  BONUS_SHARE: 'Prim paylaşımı',
+  MANUAL: tmsg('Elle'),
+  BONUS: tmsg('Prim'),
+  ESTIMATE: tmsg('Tahmini maaş'),
+  BONUS_SHARE: tmsg('Prim paylaşımı'),
 };
 
 /** Prim paylaşımından aktarılan kayıtların kaynak anahtarı öneki. */
@@ -46,7 +47,7 @@ export const isBonusShareEntry = (sourceKey: string | null | undefined): boolean
 /** Defterde gösterilecek kaynak: prim paylaşımı kayıtları ayrı etiketle görünür. */
 export const ledgerSource = (e: { source: string; sourceKey: string | null }): string => (isBonusShareEntry(e.sourceKey) ? 'BONUS_SHARE' : e.source);
 
-export const BONUS_SHARE_LOCKED_MESSAGE = 'Bu kayıt prim paylaşımından aktarıldı; defterde değiştirilemez. Düzeltmek için paylaşımı geri alıp yeniden aktarın.';
+export const BONUS_SHARE_LOCKED_MESSAGE = tmsg('Bu kayıt prim paylaşımından aktarıldı; defterde değiştirilemez. Düzeltmek için paylaşımı geri alıp yeniden aktarın.');
 
 /** Bir tutarın üst sınırı (10 milyon TL). Veritabanında da denetlenir. */
 export const MAX_STAFF_AMOUNT = 1_000_000_000;

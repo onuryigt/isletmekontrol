@@ -82,6 +82,7 @@ import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime } from './offline-time';
+import { tmsg } from '../i18n/msg';
 
 export const TICKET_INCLUDE = {
   lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
@@ -371,7 +372,13 @@ const lockedError = (t: TicketRow, held: NonNullable<ReturnType<typeof lockView>
   new ConflictException({
     statusCode: 409,
     code: 'TICKET_LOCKED',
-    message: `Bu adisyonu ${held.name ?? 'başka bir personel'}${held.terminalName ? ` (${held.terminalName})` : ''} düzenliyor; salt okunur açıldı.`,
+    message: held.name != null
+      ? held.terminalName
+        ? tmsg('Bu adisyonu {name} ({terminal}) düzenliyor; salt okunur açıldı.', { name: held.name, terminal: held.terminalName })
+        : tmsg('Bu adisyonu {name} düzenliyor; salt okunur açıldı.', { name: held.name })
+      : held.terminalName
+        ? tmsg('Bu adisyonu başka bir personel ({terminal}) düzenliyor; salt okunur açıldı.', { terminal: held.terminalName })
+        : tmsg('Bu adisyonu başka bir personel düzenliyor; salt okunur açıldı.'),
     lock: held,
     ticket: ticketView(t),
   });
@@ -379,7 +386,7 @@ const lockedError = (t: TicketRow, held: NonNullable<ReturnType<typeof lockView>
 /** 403 TERMINAL_ROLE: terminalin rolü bu işlemi yapamaz (ör. sipariş terminali ödeme alamaz). */
 /** 400 POS_LINE_SENT: kayda geçmiş kalem serbestçe çıkarılamaz (istemci iptal/zayi penceresini açar). */
 const sentError = (line: { id: string; name: string }) =>
-  new BadRequestException({ statusCode: 400, code: 'POS_LINE_SENT', lineId: line.id, message: `${line.name} kayda geçti; çıkarmak için iptal ya da zayi seçin.` });
+  new BadRequestException({ statusCode: 400, code: 'POS_LINE_SENT', lineId: line.id, message: tmsg('{name} kayda geçti; çıkarmak için iptal ya da zayi seçin.', { name: line.name }) });
 
 /** 409 POS_TICKET_ID_TAKEN: istemcinin ürettiği adisyon kimliği başka bir işlemle kullanılmış. */
 const idTakenError = () =>
@@ -388,8 +395,15 @@ const idTakenError = () =>
 // POS-10a: cihaz saati (ayrı dosyada; ödeme motoru da kullanır).
 export { CLIENT_CLOCK_SKEW_MS, clientTime } from './offline-time';
 
-const roleError = (role: TerminalRole, what: string) =>
-  new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
+const roleError = (role: TerminalRole, what: 'satış yapamaz' | 'ödeme alamaz') =>
+  new ForbiddenException({
+    statusCode: 403,
+    code: 'TERMINAL_ROLE',
+    role,
+    message: what === 'ödeme alamaz'
+      ? tmsg('Bu terminal "{role}" olarak ayarlı; ödeme alamaz.', { role: ROLE_LABEL[role] })
+      : tmsg('Bu terminal "{role}" olarak ayarlı; satış yapamaz.', { role: ROLE_LABEL[role] }),
+  });
 
 @Injectable()
 export class PosTicketsService {
@@ -485,7 +499,7 @@ export class PosTicketsService {
     const data: Prisma.PosTicketUncheckedUpdateInput = { closedAt: now, closedByName: ctx.staffName };
     const ev: EventInfo = { clientOpId: null, type: 'DELIVERY_' + action.toUpperCase(), payload: { reason } };
     if (action === 'deliver') {
-      if (!collection || !t.channel || t.channel === 'QR_ORDER') throw bad('POS_DELIVERY_REQUIRED', 'Paket tahsilatı bulunamadı.');
+      if (!collection || !t.channel || t.channel === 'QR_ORDER') throw bad('POS_DELIVERY_REQUIRED', tmsg('Paket tahsilatı bulunamadı.'));
       ev.payload = await recordDeliveryPayment({
         tx, ctx, t, now, ticketData: data, effects: { menu: false, floor: false, others: [] }, ...await this.settingsFor(tx, ctx),
       }, collection.channel, collection.amount);
@@ -528,19 +542,19 @@ export class PosTicketsService {
         if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
         let table: { id: string; name: string } | null = null;
         if (dto.tableId) {
-          if (!cfg.settings.tableSales) throw bad('POS_TABLE_SALES_OFF', 'Bu terminalde masalı satış kapalı.');
+          if (!cfg.settings.tableSales) throw bad('POS_TABLE_SALES_OFF', tmsg('Bu terminalde masalı satış kapalı.'));
           // Aynı masaya aynı anda iki adisyon açılmasın: masa başına işlem kilidi.
           await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${dto.tableId}`}, 0))`);
           const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, area: { select: { archivedAt: true } } } });
-          if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', 'Masa bulunamadı.');
+          if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
           const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true } });
           if (open.length && !cfg.settings.multiTicket) {
-            throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: `${row.name} masasında açık adisyon var (#${open[0].number}).`, tickets: open });
+            throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: open });
           }
-          if (cfg.settings.guestCountRequired && !dto.guestCount) throw bad('POS_GUEST_COUNT_REQUIRED', 'Kişi sayısını girin.');
+          if (cfg.settings.guestCountRequired && !dto.guestCount) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısını girin.'));
           table = row;
         } else if (!cfg.settings.quickSales) {
-          throw bad('POS_QUICK_SALES_OFF', 'Bu terminalde hızlı satış kapalı; masa seçin.');
+          throw bad('POS_QUICK_SALES_OFF', tmsg('Bu terminalde hızlı satış kapalı; masa seçin.'));
         }
         // Şubede artan numara: aynı anda açılan iki adisyon aynı numarayı almasın.
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${ctx.branchId}`}, 0))`);
@@ -657,7 +671,7 @@ export class PosTicketsService {
         select: { owner: true },
       });
       if (device) throw new HttpException({
-        statusCode: 423, code: 'TICKET_FISCAL_LOCKED', message: device.owner || 'Cihaz işlem yapıyor.',
+        statusCode: 423, code: 'TICKET_FISCAL_LOCKED', message: device.owner || tmsg('Cihaz işlem yapıyor.'),
       }, 423);
       const now = new Date();
       const held = lockView(t, now.getTime());
@@ -665,7 +679,7 @@ export class PosTicketsService {
       if (held && held.membershipId !== ctx.membershipId) {
         if (!takeover) throw lockedError(t, held);
         if (!ctx.access.coversBranch('POS_TABLE_TAKEOVER', { id: ctx.branchId, businessId: ctx.businessId })) {
-          throw new ForbiddenException({ statusCode: 403, code: 'POS_TAKEOVER_NOT_ALLOWED', message: `Adisyonu ${held.name} düzenliyor; devralma yetkiniz yok.` });
+          throw new ForbiddenException({ statusCode: 403, code: 'POS_TAKEOVER_NOT_ALLOWED', message: tmsg('Adisyonu {name} düzenliyor; devralma yetkiniz yok.', { name: held.name }) });
         }
         lost = { terminalId: held.terminalId, sameStaff: false };
         await tx.posTicketEvent.create({
@@ -723,7 +737,7 @@ export class PosTicketsService {
     // POS-4: yerinde onay — PIN ayrı işlemde doğrulanır (hatalı deneme komut reddedilse de sayılır).
     let approver: MemberAccess | null = null;
     if (dto.approval) {
-      if (dto.approval.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', 'Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.');
+      if (dto.approval.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
       const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
       approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, dto.type, head && head.branchId === ctx.branchId ? head : null);
     }
@@ -931,7 +945,7 @@ export class PosTicketsService {
     }
     if (res.decision === 'failed') {
       this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: res.ticket.tableId, version: res.ticket.version });
-      throw new ConflictException({ statusCode: 409, code: 'PAYMENT_VOID_FAILED', message: `Ödeme cihazda iptal edilemedi${r.message ? `: ${r.message}` : ''}; ödeme geçerli kaldı.`, ticket: res.ticket });
+      throw new ConflictException({ statusCode: 409, code: 'PAYMENT_VOID_FAILED', message: r.message ? tmsg('Ödeme cihazda iptal edilemedi: {reason}; ödeme geçerli kaldı.', { reason: r.message }) : tmsg('Ödeme cihazda iptal edilemedi; ödeme geçerli kaldı.'), ticket: res.ticket });
     }
     return res.ticket;
   }
@@ -974,7 +988,7 @@ export class PosTicketsService {
   async cancelPayment(ctx: StaffCtx, id: string, paymentId: string) {
     if (!ctx.access.coversBranch('POS_TAKE_PAYMENT', { id: ctx.branchId, businessId: ctx.businessId })) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
     const p = await this.pendingPayment(ctx, id, paymentId);
-    if (p.status !== 'PENDING') throw bad('POS_PAYMENT_STATE', 'Bu ödeme beklemede değil.');
+    if (p.status !== 'PENDING') throw bad('POS_PAYMENT_STATE', tmsg('Bu ödeme beklemede değil.'));
     let r: TerminalResult;
     try {
       r = this.terminal.available ? await this.terminal.cancel(p.id) : { outcome: 'TIMEOUT' };
@@ -1053,7 +1067,7 @@ export class PosTicketsService {
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId]);
     await applyChannel(tx, ctx.branchId, channel, defs);
     const def = defs.items.get(menuItemId);
-    if (!def) throw bad('POS_ITEM_NOT_FOUND', 'Ürün bulunamadı.');
+    if (!def) throw bad('POS_ITEM_NOT_FOUND', tmsg('Ürün bulunamadı.'));
     let options = dto.options;
     if (portionPick && !options) {
       // Okutulan boy, porsiyon grubunun varsayılanının yerine geçer.
@@ -1133,8 +1147,8 @@ export class PosTicketsService {
   private topLine(top: TicketRow['lines'], live: TicketRow['lines'], lineId: string | undefined) {
     const line = top.find((l) => l.id === lineId);
     if (line) return line;
-    if (live.some((l) => l.id === lineId)) throw bad('POS_LINE_CHILD', 'Seçenek satırı ayrıca değiştirilemez; kalemi düzenleyin.');
-    throw bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
+    if (live.some((l) => l.id === lineId)) throw bad('POS_LINE_CHILD', tmsg('Seçenek satırı ayrıca değiştirilemez; kalemi düzenleyin.'));
+    throw bad('POS_LINE_NOT_FOUND', tmsg('Kalem bulunamadı.'));
   }
 
   /**
@@ -1155,7 +1169,7 @@ export class PosTicketsService {
       dailyLimits(tx, ctx),
     ]);
     await applyChannel(tx, ctx.branchId, channel, defs);
-    if (defs.soldOutOptions.has(opt.id)) throw bad('POS_OPTION_UNAVAILABLE', 'Okutulan boy tükendi.');
+    if (defs.soldOutOptions.has(opt.id)) throw bad('POS_OPTION_UNAVAILABLE', tmsg('Okutulan boy tükendi.'));
     return visible
       .sort((a, b) => a.item.sortOrder - b.item.sortOrder || a.item.name.localeCompare(b.item.name, 'tr'))
       .flatMap(({ itemId }) => {
@@ -1185,9 +1199,9 @@ export class PosTicketsService {
     const live = t.lines.filter((l) => !l.removedAt);
     const top = live.filter((l) => !l.parentLineId);
     const qty = dto.quantity ?? 1;
-    if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
-    if (qty > MAX_ENTRY) throw bad('POS_QUANTITY_INVALID', `Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir.`);
-    if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', 'Ürün seçin.');
+    if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0\'dan büyük olmalı (en çok 3 ondalık).'));
+    if (qty > MAX_ENTRY) throw bad('POS_QUANTITY_INVALID', tmsg('Tek seferde en fazla {MAX_ENTRY} ürün girilebilir.', { MAX_ENTRY }));
+    if (!dto.menuItemId && !dto.barcode) throw bad('POS_COMMAND_INVALID', tmsg('Ürün seçin.'));
     // POS-1b: zamanı gelen ileri tarihli fiyat kaleme yeni fiyatla girer.
     await applyDuePrices(tx, ctx.accountId, ctx.businessId);
     let item = await tx.posMenuItem.findFirst({
@@ -1205,18 +1219,18 @@ export class PosTicketsService {
       const opt = await tx.posOption.findFirst({ where: { barcode: dto.barcode, archivedAt: null, active: true, group: { businessId: ctx.businessId, archivedAt: null, kind: 'PORTION' } }, select: { id: true, groupId: true } });
       if (opt) {
         const candidates = await this.barcodeCandidates(tx, ctx, opt, channel);
-        if (candidates.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', 'Bu boy barkodu birden çok üründe; hangi ürün olduğunu seçin.', { barcode: dto.barcode, candidates });
-        if (!candidates.length) throw bad('POS_ITEM_UNAVAILABLE', 'Bu boyda satışa açık ürün yok.');
+        if (candidates.length > 1) throw bad('POS_BARCODE_AMBIGUOUS', tmsg('Bu boy barkodu birden çok üründe; hangi ürün olduğunu seçin.'), { barcode: dto.barcode, candidates });
+        if (!candidates.length) throw bad('POS_ITEM_UNAVAILABLE', tmsg('Bu boyda satışa açık ürün yok.'));
         portionPick = opt.id;
         item = await tx.posMenuItem.findFirst({ where: { businessId: ctx.businessId, id: candidates[0].menuItemId }, include: { prices: { where: { branchId: ctx.branchId } }, menuCategory: { select: { name: true } } } });
       }
     }
-    if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? `Barkod bulunamadı: ${dto.barcode}` : 'Ürün bulunamadı.');
+    if (!item) throw bad('POS_ITEM_NOT_FOUND', dto.barcode ? tmsg('Barkod bulunamadı: {barcode}', { barcode: dto.barcode }) : tmsg('Ürün bulunamadı.'));
     if (fromCart && item.saleUnit !== 'KG' && !Number.isInteger(qty)) {
-      throw bad('POS_QUANTITY_INVALID', 'Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.');
+      throw bad('POS_QUANTITY_INVALID', tmsg('Kesirli miktar yalnız kilogramla satılan ürünlerde kullanılabilir.'));
     }
     if (dto.measuredKg != null && (item.saleUnit !== 'KG' || !matchingWeight(dto.measuredKg, qty))) {
-      throw bad('POS_QUANTITY_INVALID', 'Ölçüm satış miktarıyla uyuşmuyor.');
+      throw bad('POS_QUANTITY_INVALID', tmsg('Ölçüm satış miktarıyla uyuşmuyor.'));
     }
     // d1c: barkodun adaylarından seçilen ürün (ürün + barkod birlikte) okutulan boyla eklenir.
     if (dto.menuItemId && dto.barcode && !dto.options && !portionPick) {
@@ -1225,17 +1239,17 @@ export class PosTicketsService {
     }
     checkNights(item.saleUnit, qty);
     const e = effectivePrice(item, item.prices[0]);
-    if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
+    if (!e.available) throw bad('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
     // POS-3: şubede tükendi işaretli ürün eklenemez; sayaçlıysa sayaç düşer (bütün terminallere anında yayılır).
     const limitStart = await this.consume(tx, ctx, item.id, item.name, qty, effects);
     const r = await this.resolve(tx, ctx, item.id, dto, portionPick, channel);
     // POS-4: açık fiyatlı ürün — fiyat satışta girilir (katalog fiyatı önerilen fiyattır).
     let listUnitPrice: number | null = null;
     if (item.openPrice) {
-      if (dto.unitPrice === undefined) throw bad('POS_PRICE_REQUIRED', `${item.name} açık fiyatlı; fiyatı girin.`, { menuItemId: item.id, suggested: r.unitPrice });
+      if (dto.unitPrice === undefined) throw bad('POS_PRICE_REQUIRED', tmsg('{name} açık fiyatlı; fiyatı girin.', { name: item.name }), { menuItemId: item.id, suggested: r.unitPrice });
       listUnitPrice = r.unitPrice;
       r.unitPrice = dto.unitPrice;
-    } else if (dto.unitPrice !== undefined) throw bad('POS_COMMAND_INVALID', 'Fiyat yalnız açık fiyatlı üründe girilir; fiyatı değiştirmek için kalemde "Fiyat değiştir"i kullanın.');
+    } else if (dto.unitPrice !== undefined) throw bad('POS_COMMAND_INVALID', tmsg('Fiyat yalnız açık fiyatlı üründe girilir; fiyatı değiştirmek için kalemde "Fiyat değiştir"i kullanın.'));
     // k4-sadakat 4: personelin yazdığı notta bu ürünün kapsamı dışındaki hazır not ayıklanır (reddedilmez).
     const scopedNote = scopeNotes ? await scopeLineNote(tx, ctx.businessId, item, dto.note?.trim() || null) : { note: dto.note?.trim() || null, dropped: [] };
     const note = scopedNote.note;
@@ -1247,7 +1261,7 @@ export class PosTicketsService {
         : top.find((l) => (!limitStart || l.createdAt >= limitStart) && l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note && !l.treat && !l.discountType && isDraft(l, t, ctx.membershipId));
     if (same) {
       const q = Number(same.quantity) + qty;
-      if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
+      if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet çok büyük.'));
       await this.setLineQuantity(tx, same, live, q);
       return { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true, ...(scopedNote.dropped.length ? { droppedNotes: scopedNote.dropped } : {}) };
     } else {
@@ -1292,7 +1306,7 @@ export class PosTicketsService {
   async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
     const payment = dto.type === 'PAYMENT_VOID' || PAID_TICKET_COMMANDS.has(dto.type);
     if (payment && !canTakePayment((await this.settingsFor(tx, ctx)).role)) throw new ForbiddenException('Ödeme işlemi için kasa gerekir.');
-    if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', 'Bu işlem için uzaktan onay istenemez.');
+    if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', tmsg('Bu işlem için uzaktan onay istenemez.'));
     try {
       await this.apply(tx, ctx, id, dto);
     } catch (err) {
@@ -1302,7 +1316,7 @@ export class PosTicketsService {
       }
       throw err;
     }
-    throw bad('POS_APPROVAL_UNNECESSARY', 'Bu işlem onay gerektirmiyor.');
+    throw bad('POS_APPROVAL_UNNECESSARY', tmsg('Bu işlem onay gerektirmiyor.'));
   }
 
   async applyRequest(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto, approver: NonNullable<OpsEnv['approver']>) {
@@ -1414,7 +1428,7 @@ export class PosTicketsService {
       case 'ADD_ITEM': {
         // POS-2b: "seçenekleri adet boyunca dağıt" — her adet kendi seçimiyle (aynı seçimler tek kalemde birleşir).
         const units = dto.units?.length ? dto.units : null;
-        if (units && dto.quantity !== undefined && dto.quantity !== units.length) throw bad('POS_QUANTITY_INVALID', 'Adet, adet adet seçim sayısına eşit olmalı.');
+        if (units && dto.quantity !== undefined && dto.quantity !== units.length) throw bad('POS_QUANTITY_INVALID', tmsg('Adet, adet adet seçim sayısına eşit olmalı.'));
         if (!units) {
           payload = await this.addItem(tx, ctx, t, dto, effects);
           // POS-10a: eklenen/birleşen üst kalemler (istemcinin geçici kalem kimliklerini eşlemesi için).
@@ -1434,10 +1448,10 @@ export class PosTicketsService {
       case 'UPDATE_LINE': {
         const line = this.topLine(top, live, dto.lineId);
         if (!isDraft(line, t, ctx.membershipId) && (dto.quantity === undefined || dto.quantity < Number(line.quantity) || dto.options || dto.components)) throw sentError(line);
-        if (!line.menuItemId) throw bad('POS_COMMAND_INVALID', 'Bu kalemin seçimi değiştirilemez.');
+        if (!line.menuItemId) throw bad('POS_COMMAND_INVALID', tmsg('Bu kalemin seçimi değiştirilemez.'));
         paidGuard(line, Number(line.quantity));
         const qty = dto.quantity ?? Number(line.quantity);
-        if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+        if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0\'dan büyük olmalı (en çok 3 ondalık).'));
         await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         const lineScope = dto.note === undefined ? { note: line.note, dropped: [] as string[] } : await this.scopeNote(tx, ctx, line.menuItemId, dto.note?.trim() || null);
         const note = lineScope.note;
@@ -1481,13 +1495,13 @@ export class PosTicketsService {
           payload = { lineId: line.id, name: line.name, from: Number(line.quantity), to: 0 };
           break;
         }
-        if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
+        if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0\'dan büyük olmalı (en çok 3 ondalık).'));
         await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         if (dto.measuredKg != null) {
           const product = line.menuItemId && await tx.posMenuItem.findFirst({
             where: { id: line.menuItemId, accountId: ctx.accountId, businessId: ctx.businessId, saleUnit: 'KG' }, select: { id: true },
           });
-          if (!product || !matchingWeight(dto.measuredKg, qty)) throw bad('POS_QUANTITY_INVALID', 'Ölçüm satış miktarıyla uyuşmuyor.');
+          if (!product || !matchingWeight(dto.measuredKg, qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Ölçüm satış miktarıyla uyuşmuyor.'));
         }
         await this.setLineQuantity(tx, line, live, qty, dto.measuredKg);
         payload = { lineId: line.id, name: line.name, from: Number(line.quantity), to: qty };
@@ -1516,7 +1530,7 @@ export class PosTicketsService {
           break;
         }
         const ref = customerRefOf(raw);
-        if (!ref) throw bad('POS_CUSTOMER_INVALID', 'Cep telefonu (05xx) ya da sadakat kart kodu girin.');
+        if (!ref) throw bad('POS_CUSTOMER_INVALID', tmsg('Cep telefonu (05xx) ya da sadakat kart kodu girin.'));
         const member = await tx.loyaltyMember.findFirst({
           where: { businessId: ctx.businessId, deletedAt: null, archivedAt: null, ...(ref.startsWith('p:') ? { phoneHash: ref.slice(2) } : { code: ref.slice(2) }) },
           select: { name: true },
@@ -1528,7 +1542,7 @@ export class PosTicketsService {
         break;
       }
       case 'DISCARD': {
-        if (top.length) throw bad('POS_TICKET_NOT_EMPTY', 'Adisyonda ürün var; önce ürünleri çıkarın.');
+        if (top.length) throw bad('POS_TICKET_NOT_EMPTY', tmsg('Adisyonda ürün var; önce ürünleri çıkarın.'));
         Object.assign(ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, ...NO_LOCK });
         break;
       }
@@ -1536,11 +1550,11 @@ export class PosTicketsService {
       case 'SET_INFO': {
         const from = { guestCount: t.guestCount, customerName: t.customerName };
         if (dto.guestCount !== undefined) {
-          if (dto.guestCount === null && t.tableId && cfg.settings.guestCountRequired) throw bad('POS_GUEST_COUNT_REQUIRED', 'Kişi sayısı zorunlu.');
+          if (dto.guestCount === null && t.tableId && cfg.settings.guestCountRequired) throw bad('POS_GUEST_COUNT_REQUIRED', tmsg('Kişi sayısı zorunlu.'));
           ticketData.guestCount = dto.guestCount;
         }
         if (dto.customerName !== undefined) ticketData.customerName = dto.customerName?.trim() || null;
-        if (dto.guestCount === undefined && dto.customerName === undefined) throw bad('POS_COMMAND_INVALID', 'Kişi sayısı ya da müşteri adı girin.');
+        if (dto.guestCount === undefined && dto.customerName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
         payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName } };
         break;
       }
@@ -1553,12 +1567,12 @@ export class PosTicketsService {
             throw new ConflictException({ code: 'PAYMENT_PENDING', message: 'Ödeme veya iade işlemi süren adisyon devredilemez.' });
           }
         }
-        if (!dto.membershipId) throw bad('POS_COMMAND_INVALID', 'Personeli seçin.');
+        if (!dto.membershipId) throw bad('POS_COMMAND_INVALID', tmsg('Personeli seçin.'));
         if (dto.membershipId !== ctx.membershipId && !ctx.access.coversBranch('POS_ASSIGN_WAITER', { id: ctx.branchId, businessId: ctx.businessId })) {
           throw new ForbiddenException({ statusCode: 403, code: 'POS_ASSIGN_NOT_ALLOWED', message: 'Masayı başka personele atama yetkiniz yok.' });
         }
         const [m] = await membersWithAccess(tx, ctx.accountId, { ids: [dto.membershipId] });
-        if (!m || !m.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw bad('POS_WAITER_INVALID', 'Bu kişi bu şubede satış yapamaz.');
+        if (!m || !m.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw bad('POS_WAITER_INVALID', tmsg('Bu kişi bu şubede satış yapamaz.'));
         Object.assign(ticketData, { waiterMembershipId: m.membershipId, waiterName: m.fullName });
         payload = { from: { membershipId: t.waiterMembershipId, name: t.waiterName }, to: { membershipId: m.membershipId, name: m.fullName } };
         break;
@@ -1572,8 +1586,8 @@ export class PosTicketsService {
       }
       case 'SET_STAGE': {
         const stage = dto.stage;
-        if (!stage) throw bad('POS_COMMAND_INVALID', 'Durumu seçin.');
-        if (stage !== 'ORDERING' && !top.length) throw bad('POS_TICKET_EMPTY', 'Adisyonda ürün yok.');
+        if (!stage) throw bad('POS_COMMAND_INVALID', tmsg('Durumu seçin.'));
+        if (stage !== 'ORDERING' && !top.length) throw bad('POS_TICKET_EMPTY', tmsg('Adisyonda ürün yok.'));
         if (stage === 'PAYING' && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
         Object.assign(ticketData, stage === 'ORDERING' ? { billRequestedAt: null, payingAt: null } : stage === 'BILL' ? { billRequestedAt: t.billRequestedAt ?? now, payingAt: null } : { payingAt: now, billRequestedAt: t.billRequestedAt ?? now });
         payload = { stage };
@@ -1814,10 +1828,10 @@ export class PosTicketsService {
     const { remaining, soldOut } = counterState(row);
     const existingLine = createdAt !== undefined;
     const refuse = existingLine ? conflictError : bad;
-    if (delta > 0 && soldOut) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? `${name} tükendi; adedi artırılamaz.` : `${name} tükendi.`, { soldOut: true, menuItemId });
+    if (delta > 0 && soldOut) throw refuse('POS_ITEM_UNAVAILABLE', existingLine ? tmsg('{name} tükendi; adedi artırılamaz.', { name }) : tmsg('{name} tükendi.', { name }), { soldOut: true, menuItemId });
     if (remaining === null) return limitStart;
     const next = toMilli(remaining) - toMilli(delta);
-    if (next < 0) throw refuse('POS_ITEM_UNAVAILABLE', `${name}: yalnız ${remaining.toLocaleString('tr-TR')} kaldı.`, { soldOut: false, remaining, menuItemId });
+    if (next < 0) throw refuse('POS_ITEM_UNAVAILABLE', tmsg('{name}: yalnız {remaining} kaldı.', { name, remaining: remaining.toLocaleString('tr-TR') }), { soldOut: false, remaining, menuItemId });
     await tx.posStockOut.update({ where: { id: row.id }, data: counterFields(next / QTY_SCALE) });
     effects.menu = true;
     return limitStart;

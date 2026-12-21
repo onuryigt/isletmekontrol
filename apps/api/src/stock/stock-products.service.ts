@@ -32,6 +32,8 @@ import {
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 export interface ExportFile {
   filename: string;
@@ -42,12 +44,15 @@ export interface ExportFile {
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-/** CSV ya da Excel dosyası üretir (bütün stok dökümleri bunu kullanır). */
-export function exportFile<T>(base: string, sheet: string, format: 'csv' | 'xlsx' | undefined, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown> = {}): ExportFile {
+/**
+ * CSV ya da Excel dosyası üretir (bütün stok dökümleri bunu kullanır).
+ * `lang`: sayfa adının dili (sütun başlıklarını çağıran kendisi çevirir).
+ */
+export function exportFile<T>(base: string, sheet: string, format: 'csv' | 'xlsx' | undefined, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown> = {}, lang: Lang = 'tr'): ExportFile {
   const info = { ...meta, rows: rows.length, format: format ?? 'csv' };
   if (format === 'xlsx') {
     const table: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
-    return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: sheet, rows: table, widths: columns.map((c) => Math.max(12, c.header.length + 4)) }]), meta: info };
+    return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: t(lang, sheet), rows: table, widths: columns.map((c) => Math.max(12, c.header.length + 4)) }]), meta: info };
   }
   return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows), meta: info };
 }
@@ -317,10 +322,10 @@ export class StockProductsService {
     const out: string[] = [];
     for (const raw of list ?? []) {
       const b = normalizeBarcode(raw);
-      if (!b) throw new BadRequestException(`Barkod geçersiz: ${raw}`);
+      if (!b) throw new BadRequestException(tmsg('Barkod geçersiz: {raw}', { raw }));
       if (!out.includes(b)) out.push(b);
     }
-    if (out.length > MAX_BARCODES) throw new BadRequestException(`Bir ürüne en fazla ${MAX_BARCODES} barkod eklenebilir.`);
+    if (out.length > MAX_BARCODES) throw new BadRequestException(tmsg('Bir ürüne en fazla {sayi} barkod eklenebilir.', { sayi: MAX_BARCODES }));
     return out;
   }
 
@@ -330,7 +335,7 @@ export class StockProductsService {
       where: { businessId, barcode: { in: barcodes }, ...(exceptProductId ? { productId: { not: exceptProductId } } : {}) },
       select: { barcode: true, product: { select: { name: true } } },
     });
-    if (taken) throw new ConflictException(`${taken.barcode} barkodu "${taken.product.name}" ürününde kayıtlı.`);
+    if (taken) throw new ConflictException(tmsg('{barcode} barkodu "{ad}" ürününde kayıtlı.', { barcode: taken.barcode, ad: taken.product.name }));
   }
 
   private async assertNameFree(tx: Tx, businessId: string, name: string, exceptId?: string) {
@@ -343,7 +348,7 @@ export class StockProductsService {
       const code = normalizeCode(given);
       if (!code) throw new BadRequestException('Stok kodu boşluk içeremez ve en çok 40 karakter olabilir.');
       const taken = await tx.stockProduct.findFirst({ where: { businessId, code, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
-      if (taken) throw new ConflictException(`${code} stok kodu "${taken.name}" ürününde kayıtlı.`);
+      if (taken) throw new ConflictException(tmsg('{code} stok kodu "{ad}" ürününde kayıtlı.', { code, ad: taken.name }));
       return code;
     }
     // Aynı anda iki ekleme aynı kodu üretmesin: işletme satırı kilitlenir.
@@ -497,7 +502,7 @@ export class StockProductsService {
       await coveredBusiness(tx, access, row.businessId, 'STOCK_MANAGE');
       if (archived) {
         const stocked = await tx.stockLevel.count({ where: { productId: id, quantity: { not: 0 } } });
-        if (stocked) throw new ConflictException(`Bu ürünün ${stocked} depoda bakiyesi var. Arşivlemeden önce stoğu düzeltin ya da zayi olarak düşün.`);
+        if (stocked) throw new ConflictException(tmsg('Bu ürünün {stocked} depoda bakiyesi var. Arşivlemeden önce stoğu düzeltin ya da zayi olarak düşün.', { stocked }));
       } else {
         await this.assertNameFree(tx, row.businessId, row.name, id);
         const cat = await tx.stockCategory.findUnique({ where: { id: row.categoryId }, select: { archivedAt: true } });
@@ -512,7 +517,7 @@ export class StockProductsService {
   // --- Dışa ve içe aktarma ---
 
   /** Ürün kartları dosyası: sütunlar içe aktarmayla aynıdır; sondaki iki sütun bilgidir. */
-  async export(access: Access, q: ProductListQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: ProductListQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW']);
     const items = await this.db.run(access, async (tx) => (await this.load(tx, access, q)).items);
     type Row = (typeof items)[number];
@@ -532,10 +537,10 @@ export class StockProductsService {
     };
     const columns: CsvColumn<Row>[] = [
       ...PRODUCT_COLUMNS.map((c) => ({ header: c.header, value: value[c.key] })),
-      { header: 'Toplam miktar', value: (p) => p.quantity },
-      { header: 'Son alış fiyatı (TL)', value: (p) => (p.lastCost === null ? '' : Math.round(p.lastCost) / 100) },
+      { header: t(lang, 'Toplam miktar'), value: (p) => p.quantity },
+      { header: t(lang, 'Son alış fiyatı (TL)'), value: (p) => (p.lastCost === null ? '' : Math.round(p.lastCost) / 100) },
     ];
-    return exportFile(`stok-urunleri${q.archived ? '-arsiv' : ''}`, 'Stok ürünleri', q.format, columns, items, { businessId: q.businessId });
+    return exportFile(`stok-urunleri${q.archived ? '-arsiv' : ''}`, 'Stok ürünleri', q.format, columns, items, { businessId: q.businessId }, lang);
   }
 
   /**

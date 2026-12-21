@@ -9,6 +9,7 @@ import { MemorySmsSender } from '../phone/sms';
 import { PreviewRuleDto } from './ops.dto';
 import { ACTION_PERMISSION, APPROVAL_ACTIONS } from './ops-policy';
 import type { MemberAccess } from './members';
+import { tmsg } from '../i18n/msg';
 
 class DestinationDto {
   @IsUUID() membershipId!: string;
@@ -61,9 +62,9 @@ export const approvalError = (statusCode: number, code: string, message: string)
 
 export function assertPending(row: PosApprovalRequest, now: Date) {
   if (row.decision === 'EXPIRED' || (row.decision === 'PENDING' && row.expiresAt <= now)) {
-    throw approvalError(409, 'APPROVAL_EXPIRED', 'Onay süresi doldu.');
+    throw approvalError(409, 'APPROVAL_EXPIRED', tmsg('Onay süresi doldu.'));
   }
-  if (row.decision !== 'PENDING') throw approvalError(409, 'already_decided', 'Talep daha önce sonuçlandı.');
+  if (row.decision !== 'PENDING') throw approvalError(409, 'already_decided', tmsg('Talep daha önce sonuçlandı.'));
 }
 
 export function failureCode(error: unknown, action: string) {

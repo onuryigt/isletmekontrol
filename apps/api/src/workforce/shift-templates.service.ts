@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { t } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -249,8 +251,8 @@ export class ShiftTemplatesService {
     for (const id of ids) {
       const m = members.find((x) => x.id === id);
       if (!m || m.status !== 'ACTIVE') throw new BadRequestException('Şablondaki kişilerden biri bulunamadı.');
-      if (!m.shiftEnabled) throw new BadRequestException(`${m.user.fullName} için mesai kapalı. Vardiya yazmak için kişi kartından mesaiyi açın.`);
-      if (!staff.has(id)) throw new BadRequestException(`${m.user.fullName} bu şubede çalışmıyor.`);
+      if (!m.shiftEnabled) throw new BadRequestException(tmsg('{ad} için mesai kapalı. Vardiya yazmak için kişi kartından mesaiyi açın.', { ad: m.user.fullName }));
+      if (!staff.has(id)) throw new BadRequestException(tmsg('{ad} bu şubede çalışmıyor.', { ad: m.user.fullName }));
     }
   }
 
@@ -282,7 +284,7 @@ export class ShiftTemplatesService {
   private async createRow(tx: Tx, access: Access, branchId: string, name: string, note: string | null, slots: TemplateSlot[]) {
     await this.assertNameFree(tx, branchId, name);
     const count = await tx.shiftTemplate.count({ where: { branchId } });
-    if (count >= MAX_TEMPLATES_PER_BRANCH) throw new BadRequestException(`Bir şubede en fazla ${MAX_TEMPLATES_PER_BRANCH} şablon olabilir.`);
+    if (count >= MAX_TEMPLATES_PER_BRANCH) throw new BadRequestException(tmsg('Bir şubede en fazla {adet} şablon olabilir.', { adet: MAX_TEMPLATES_PER_BRANCH }));
     const created = await tx.shiftTemplate.create({
       data: {
         accountId: access.accountId,
@@ -307,7 +309,7 @@ export class ShiftTemplatesService {
     const slots = badSlots(() => normalizeSlots(dto.slots as SlotInput[]));
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       await this.assertPeople(tx, slots, branch.id);
       const t = await this.createRow(tx, access, branch.id, dto.name, dto.note || null, slots);
       return this.view(access, t);
@@ -360,7 +362,7 @@ export class ShiftTemplatesService {
     if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       const tz = branchTimeZone(branch);
       const shifts = await tx.shift.findMany({
         where: { branchId: branch.id, startsAt: { gte: zonedInstant(dto.weekStart, 0, tz), lt: zonedInstant(addDays(dto.weekStart, 7), 0, tz) } },
@@ -388,7 +390,7 @@ export class ShiftTemplatesService {
     if (dto.lastWeek && (!parseDay(dto.lastWeek) || !isMonday(dto.lastWeek))) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
       const tz = branchTimeZone(branch);
       const lastWeek = dto.lastWeek ?? addDays(mondayOf(localParts(now, tz).day), -7);
       const firstWeek = addDays(lastWeek, -7 * (dto.weeks - 1));
@@ -570,8 +572,8 @@ export class ShiftTemplatesService {
         code: 'AVAILABILITY',
         message:
           plan.counts.warnings === 1
-            ? (first?.availability?.message ?? 'Bir kişi bu saatlerde uygun olmadığını bildirdi.')
-            : `${plan.counts.warnings} vardiyada kişi uygun olmadığını bildirdi. ${first?.availability?.message ?? ''}`.trim(),
+            ? (first?.availability?.message ?? tmsg('Bir kişi bu saatlerde uygun olmadığını bildirdi.'))
+            : tmsg('{adet} vardiyada kişi uygun olmadığını bildirdi. {ayrinti}', { adet: plan.counts.warnings, ayrinti: first?.availability?.message ?? '' }).trim(),
         availability: first?.availability ?? null,
         plan,
       });
@@ -622,9 +624,9 @@ export class ShiftTemplatesService {
     const removed = new Map<string, PlanExisting[]>();
     for (const e of plan.existing) if (e.action === 'REMOVE' && e.endsAt.getTime() > Date.now()) removed.set(e.membershipId, [...(removed.get(e.membershipId) ?? []), e]);
     for (const [membershipId, list] of removed) {
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_CANCELLED',
-        title: list.length === 1 ? 'Vardiyanız kaldırıldı' : `${list.length} vardiyanız kaldırıldı`,
+        title: (lang) => list.length === 1 ? t(lang, 'Vardiyanız kaldırıldı') : t(lang, '{adet} vardiyanız kaldırıldı', { adet: list.length }),
         body: `${list.map((e) => formatShiftRange(e.startsAt, e.endsAt, tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
         entityType: 'SHIFT',
         entityId: null,
@@ -634,9 +636,9 @@ export class ShiftTemplatesService {
       });
     }
     for (const [membershipId, list] of added) {
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_ASSIGNED',
-        title: list.length === 1 ? 'Yeni vardiya' : `${list.length} yeni vardiya`,
+        title: (lang) => list.length === 1 ? t(lang, 'Yeni vardiya') : t(lang, '{adet} yeni vardiya', { adet: list.length }),
         body: `${list.map((i) => formatShiftRange(i.startsAt, i.endsAt, tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
         entityType: 'SHIFT',
         entityId: null,
@@ -648,9 +650,9 @@ export class ShiftTemplatesService {
     const opens = plan.items.filter((i) => i.action === 'OPEN');
     if (opens.length) {
       const staff = await this.openShiftAudience(tx, access.accountId, branch.id);
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_OPEN_POSTED',
-        title: opens.length === 1 ? 'Açık vardiya: başvurabilirsiniz' : `${opens.length} açık vardiya: başvurabilirsiniz`,
+        title: (lang) => opens.length === 1 ? t(lang, 'Açık vardiya: başvurabilirsiniz') : t(lang, '{adet} açık vardiya: başvurabilirsiniz', { adet: opens.length }),
         body: `${opens.length === 1 ? formatShiftRange(opens[0].startsAt, opens[0].endsAt, tz) : weekText} · ${branch.name}`,
         entityType: 'OPEN_SHIFT',
         entityId: null,
@@ -693,14 +695,17 @@ export class ShiftTemplatesService {
 
   private async planFrom(tx: Tx, source: PlanSource, dto: ApplyShiftTemplateDto, now: Date) {
     if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
-    const what = source.id ? 'Şablon' : 'Hafta';
     if (source.branch.archivedAt || source.branch.business.archivedAt) throw new BadRequestException('Bu şube arşivlenmiş.');
     const branch = source.branch;
     const tz = branchTimeZone(branch);
     const thisMonday = mondayOf(localParts(now, tz).day);
-    if (dto.weekStart < thisMonday) throw new BadRequestException(`${what} geçmiş bir haftaya uygulanamaz.`);
+    if (dto.weekStart < thisMonday) throw new BadRequestException(source.id ? 'Şablon geçmiş bir haftaya uygulanamaz.' : 'Hafta geçmiş bir haftaya uygulanamaz.');
     if (dto.weekStart > addDays(thisMonday, 7 * MAX_WEEKS_AHEAD)) {
-      throw new BadRequestException(`${what} en fazla ${MAX_WEEKS_AHEAD} hafta sonrasına uygulanabilir.`);
+      throw new BadRequestException(
+        source.id
+          ? tmsg('Şablon en fazla {hafta} hafta sonrasına uygulanabilir.', { hafta: MAX_WEEKS_AHEAD })
+          : tmsg('Hafta en fazla {hafta} hafta sonrasına uygulanabilir.', { hafta: MAX_WEEKS_AHEAD }),
+      );
     }
     if (!source.slots.length) throw new BadRequestException(source.id ? 'Şablonda hiç satır yok.' : 'Kopyalanacak haftada vardiya yok.');
 

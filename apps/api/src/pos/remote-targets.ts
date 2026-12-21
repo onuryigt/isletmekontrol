@@ -6,9 +6,10 @@ import type { TicketCommandDto } from './pos.dto';
 import { paymentSums, refundablePayments } from './payments';
 import { approvalError } from './remote-policy';
 import { TWO_TICKET_COMMANDS, undoPeer } from './ticket-ops';
+import { tmsg } from '../i18n/msg';
 
 type Scope = { accountId: string; branchId: string };
-const changed = () => approvalError(409, 'targets_changed', 'Talebin hedefi değişti.');
+const changed = () => approvalError(409, 'targets_changed', tmsg('Talebin hedefi değişti.'));
 const missing = () => new NotFoundException('Adisyon veya masa bulunamadı.');
 
 /** Sürüm artırmayan ödeme ve cihaz güncellemeleri de karşılaştırılır.
@@ -51,7 +52,7 @@ export async function approvalTargets(tx: Tx, scope: Scope, ticketId: string, co
   });
   let open = tableId ? await occupants() : [];
   if (tableId && command.type === 'MOVE_LINES') {
-    if (open.length > 1) throw approvalError(409, 'POS_TARGET_AMBIGUOUS', 'Hedef adisyonu seçin.');
+    if (open.length > 1) throw approvalError(409, 'POS_TARGET_AMBIGUOUS', tmsg('Hedef adisyonu seçin.'));
     targetId = open[0]?.id;
   }
   if (targetId === ticketId) throw changed();

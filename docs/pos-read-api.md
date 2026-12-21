@@ -13,6 +13,8 @@ Yönetim çağrıları oturumla yapılır. `POST /api-access/keys` gövdesinde `
 
 API taban adresine aşağıdaki yolları ekleyin. Her istek HTTPS üzerinden `Authorization: Bearer <anahtar>` başlığı ve tek bir `branchId` sorgu parametresi gerektirir.
 
+Hata mesajlarının dilini seçmek için isteğe örneğin `Accept-Language: en` ekleyin. Desteklenen diller `tr`, `en`, `de`, `fr`, `es`, `ru` ve `ar`. Başlık yoksa veya desteklenen bir dil içermiyorsa Türkçe kullanılır. Yalnızca çevrilebilen `message` metni değişir. HTTP durumu ve `code` aynı kalır.
+
 | Yol | Alanlar ve anlamları |
 |---|---|
 | `/v1/pos/catalog` | Aktif, arşivlenmemiş ve şubede satışa kapatılmamış ürünler. `id`, `productKey`, `code`, `name`, `category`, `saleUnit`, `openPrice`, `taxRate` (yüzde), `listPrice` (varsa şube fiyatı). Liste fiyatı promosyon, zamanlı fiyat, seçenek veya anlık stok garantisi içermez. |

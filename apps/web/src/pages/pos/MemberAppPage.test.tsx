@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
+import { currentLanguage, setLanguage, t, LANGUAGE_NAMES, PANEL_LANGUAGES } from '../../i18n';
 
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
@@ -216,4 +217,86 @@ it('panel: teslim kodu, kuyruktaki kampanya ve rapor karşılaştırması', asyn
   expect(await screen.findByText('Kış menüsü · 9 görüntülenme')).toBeVisible();
   expect(screen.getAllByText('+50%').length).toBeGreaterThan(0);
   expect(screen.getByText('Kış menüsü · 9 görüntülenme')).toBeVisible();
+});
+
+it('üye dili panel tercihini değiştirmez, yön değişiminde formu ve işletme içeriğini korur', async () => {
+  localStorage.setItem('ik.panel.dil', 'fr');
+  const { unmount } = renderApp('/uye#' + TOKEN, { routes: { 'GET /mobile-app/home': { ...home, popup: null } } });
+  fireEvent.change(await screen.findByLabelText(/Ad veya takma ad/), { target: { value: 'Ayşe' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Dil' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'English' }));
+  expect(await screen.findByLabelText(/Name or nickname/, {}, { timeout: 6000 })).toHaveValue('Ayşe');
+  fireEvent.mouseDown(screen.getByRole('combobox'));
+  fireEvent.click(await screen.findByRole('option', { name: 'العربية' }));
+  expect(await screen.findByRole('button', { name: 'انضم' }, { timeout: 6000 })).toBeVisible();
+  expect(document.documentElement.dir).toBe('rtl');
+  expect(screen.getByLabelText(/الاسم أو اللقب/)).toHaveValue('Ayşe');
+  expect(screen.getByRole('heading', { name: 'Deneme Kahve' })).toBeVisible();
+  expect(localStorage.getItem('uye-dil')).toBe('ar');
+  expect(localStorage.getItem('ik.panel.dil')).toBe('fr');
+  unmount();
+  expect(document.documentElement.dir).not.toBe('rtl');
+});
+
+it('üyede ödeme sağlayıcısı yokken uygulama ödemesi sunulmaz, kasadan ödeme korunur', async () => {
+  signedIn();
+  renderApp('/uye', { routes: { 'GET /mobile-app/home': { ...home, payments: 'NONE' }, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': extras, 'GET /mobile-app/branches': { items: [] } } });
+  await screen.findByText('Müdavim');
+  expect(screen.queryByText('Uygulamadan öde')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sipariş' }));
+  expect(await screen.findByRole('button', { name: 'Kasada öde' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Teslimde öde' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByText('Uygulamadan öde')).toBeNull();
+});
+
+it('eski deneme ödeme ve siparişleri gerçek tahsilattan ayırır', async () => {
+  signedIn();
+  const createdAt = '2026-12-01T10:00:00Z';
+  const payments = [{ id: 'pay1', provider: 'FAKE', amount: 700, status: 'PAID', createdAt }];
+  const orders = [{ id: 'order1', provider: 'FAKE', payMode: 'APP', total: 700, createdAt }];
+  renderApp('/uye', { routes: {
+    'GET /mobile-app/home': { ...home, payments: 'NONE' },
+    'GET /mobile-app/me': { ...me, payments },
+    'GET /mobile-app/extras': { ...extras, orders },
+    'GET /mobile-app/branches': { items: [] },
+  } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Geçmiş' }));
+  expect(await screen.findByText(/Deneme · Ödendi/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Sipariş' }));
+  expect(await screen.findByText(/Deneme · Mobil ödeme/)).toBeVisible();
+});
+
+it('üye dili değişirken açık sipariş ve kasada ödeme tercihi korunur, panel dili değişmez', async () => {
+  await setLanguage('fr');
+  signedIn();
+  localStorage.setItem('uye-dil', 'ar');
+  const { api, unmount } = renderApp('/uye', { routes: {
+    'GET /mobile-app/home': { ...home, payments: 'NONE' },
+    'GET /mobile-app/me': me,
+    'GET /mobile-app/extras': extras,
+    'GET /mobile-app/branches': { items: [] },
+  } });
+  try {
+    await waitFor(() => expect(document.documentElement.lang).toBe('ar'));
+    fireEvent.click(await screen.findByRole('button', { name: t('Sipariş') }));
+    fireEvent.change(await screen.findByLabelText(t('Masa bağlantısı')), { target: { value: 'table-url' } });
+    for (const lng of PANEL_LANGUAGES) {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: t('Dil') }));
+      fireEvent.click(await screen.findByRole('option', { name: LANGUAGE_NAMES[lng] }));
+      await waitFor(() => expect(document.documentElement.lang).toBe(lng));
+      expect(document.documentElement.dir).toBe(lng === 'ar' ? 'rtl' : 'ltr');
+      expect(screen.getByLabelText(t('Masa bağlantısı'))).toHaveValue('table-url');
+      expect(screen.getByRole('button', { name: t('Kasada öde') })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: t('Teslimde öde') })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByText(t('Uygulamadan öde'))).toBeNull();
+      expect(localStorage.getItem('uye-oturum:b1')).toBe('oturum');
+      expect(localStorage.getItem('ik.panel.dil')).toBe('fr');
+    }
+    expect(api.find('GET', '/mobile-app/me')).toHaveLength(1);
+    expect(localStorage.getItem('uye-dil')).toBe(PANEL_LANGUAGES.at(-1));
+  } finally {
+    unmount();
+    await waitFor(() => expect(currentLanguage()).toBe('fr'));
+    await setLanguage('tr');
+  }
 });

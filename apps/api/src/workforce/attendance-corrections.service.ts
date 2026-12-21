@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { t } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -123,7 +125,7 @@ export class AttendanceCorrectionsService {
     if (inAt.getTime() > Date.now() + 5 * 60_000 || (outAt && outAt.getTime() > Date.now() + 5 * 60_000)) throw new BadRequestException('İleri bir saat girilemez.');
     if (outAt && outAt <= inAt) throw new BadRequestException('Çıkış, girişten sonra olmalı.');
     if (outAt && outAt.getTime() - inAt.getTime() > 24 * 3_600_000) throw new BadRequestException('Bir kayıt en fazla 24 saat olabilir.');
-    if (inAt.getTime() < Date.now() - REQUEST_WINDOW_DAYS * 86_400_000) throw new BadRequestException(`En fazla ${REQUEST_WINDOW_DAYS} gün geriye dönük düzeltme istenebilir.`);
+    if (inAt.getTime() < Date.now() - REQUEST_WINDOW_DAYS * 86_400_000) throw new BadRequestException(tmsg('En fazla {gun} gün geriye dönük düzeltme istenebilir.', { gun: REQUEST_WINDOW_DAYS }));
     return this.db.run(access, async (tx) => {
       let branchId: string;
       let oldValues: Values = null;
@@ -162,10 +164,10 @@ export class AttendanceCorrectionsService {
       })) as Row;
       await audit(tx, access, { action: 'attendance.correction_requested', entityType: 'AttendanceCorrection', entityId: row.id, meta: { kind, attendanceRecordId: dto.attendanceRecordId ?? null } });
       const person = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'ATTENDANCE_CORRECTION_REQUESTED',
-        title: `${person?.user.fullName ?? 'Bir çalışan'} giriş-çıkış düzeltmesi istedi`,
-        body: `Neden: ${dto.reason}`,
+        title: (lang) => t(lang, '{ad} giriş-çıkış düzeltmesi istedi', { ad: person?.user.fullName ?? t(lang, 'Bir çalışan') }),
+        body: (lang) => t(lang, 'Neden: {neden}', { neden: dto.reason }),
         link: '/panel/onaylar?sekme=duzeltmeler',
         branchId,
         entityType: 'ATTENDANCE_CORRECTION',
@@ -202,10 +204,10 @@ export class AttendanceCorrectionsService {
       data: { status: dto.decision, decisionNote: note, decidedById: access.userId, decidedAt: new Date(), attendanceRecordId: recordId },
     })) as Row;
     await audit(tx, access, { action: 'attendance.correction_decided', entityType: 'AttendanceCorrection', entityId: id, meta: { decision: dto.decision, membershipId: row.membershipId, attendanceRecordId: recordId, note } });
-    await this.notifications.notify(tx, access.accountId, {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'ATTENDANCE_CORRECTION_DECIDED',
-      title: dto.decision === 'APPROVED' ? 'Giriş-çıkış düzeltme talebiniz onaylandı' : 'Giriş-çıkış düzeltme talebiniz reddedildi',
-      body: note ? `Not: ${note}` : null,
+      title: (lang) => dto.decision === 'APPROVED' ? t(lang, 'Giriş-çıkış düzeltme talebiniz onaylandı') : t(lang, 'Giriş-çıkış düzeltme talebiniz reddedildi'),
+      body: (lang) => note ? t(lang, 'Not: {not}', { not: note }) : null,
       link: '/m/giris-cikis',
       entityType: 'ATTENDANCE_CORRECTION',
       entityId: id,

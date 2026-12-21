@@ -34,6 +34,9 @@ import { completionCredits } from './credits';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, ToolResult } from './tools';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import type { Lang } from '../i18n/language';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -193,7 +196,7 @@ export class AiService {
       const used = await memberUsage(tx, access.membershipId, now);
       if (used >= settings.perUserMonthlyLimit) {
         throw new HttpException(
-          { statusCode: HttpStatus.TOO_MANY_REQUESTS, code: 'AI_USER_LIMIT', message: `Bu ay için kişi başı yapay zekâ kredisi sınırına (${settings.perUserMonthlyLimit}) ulaştınız. Hazır sorular kredi harcamadan çalışır.` },
+          { statusCode: HttpStatus.TOO_MANY_REQUESTS, code: 'AI_USER_LIMIT', message: tmsg('Bu ay için kişi başı yapay zekâ kredisi sınırına ({sinir}) ulaştınız. Hazır sorular kredi harcamadan çalışır.', { sinir: settings.perUserMonthlyLimit }) },
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
@@ -349,7 +352,7 @@ export class AiService {
     const known = new Set(this.provider.models().map((m) => m.key));
     const checkOrder = (order: string[]) => {
       const unknown = order.filter((k) => !known.has(k));
-      if (unknown.length) throw new BadRequestException(`Bilinmeyen model: ${unknown.join(', ')}`);
+      if (unknown.length) throw new BadRequestException(tmsg('Bilinmeyen model: {model}', { model: unknown.join(', ') }));
       if (new Set(order).size !== order.length) throw new BadRequestException('Model sırasında aynı model iki kez olamaz.');
     };
     if (dto.modelOrder) checkOrder(dto.modelOrder);
@@ -791,21 +794,21 @@ export class AiService {
     });
   }
 
-  async usageExport(access: Access, q: UsageQueryDto): Promise<ExportFile> {
+  async usageExport(access: Access, q: UsageQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const now = this.now();
     const r = await this.db.run(access, (tx) => this.usageRows(tx, access, q, now));
     type R = (typeof r.items)[number];
     const columns: CsvColumn<R>[] = [
-      { header: 'Tarih', value: (i) => i.createdAt.toISOString() },
-      { header: 'Hareket', value: (i) => i.kindLabel },
-      { header: 'Özellik', value: (i) => i.featureLabel ?? '' },
-      { header: 'Kullanan', value: (i) => i.personName ?? '' },
-      { header: 'Model', value: (i) => i.model ?? '' },
-      { header: 'Kredi', value: (i) => i.amount },
-      { header: 'Kalan', value: (i) => i.balanceAfter },
-      { header: 'Ayrıntı', value: (i) => i.note ?? '' },
+      { header: t(lang, 'Tarih'), value: (i) => i.createdAt.toISOString() },
+      { header: t(lang, 'Hareket'), value: (i) => i.kindLabel },
+      { header: t(lang, 'Özellik'), value: (i) => i.featureLabel ?? '' },
+      { header: t(lang, 'Kullanan'), value: (i) => i.personName ?? '' },
+      { header: t(lang, 'Model'), value: (i) => i.model ?? '' },
+      { header: t(lang, 'Kredi'), value: (i) => i.amount },
+      { header: t(lang, 'Kalan'), value: (i) => i.balanceAfter },
+      { header: t(lang, 'Ayrıntı'), value: (i) => i.note ?? '' },
     ];
-    return exportFile(`yapay-zeka-kredi-${r.from}_${r.to}`, 'Kredi hareketleri', q.format, columns, r.items, { from: r.from, to: r.to });
+    return exportFile(`yapay-zeka-kredi-${r.from}_${r.to}`, t(lang, 'Kredi hareketleri'), q.format, columns, r.items, { from: r.from, to: r.to });
   }
 
   // -------------------------------------------------------------------------

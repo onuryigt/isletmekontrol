@@ -22,6 +22,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
 import { ALL_TIME, rateOnDay, rateToBp } from './network-reports';
 import { SalesReportSettingsController, SalesReportSettingsService } from './sales-report-settings';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'SALES_VIEW';
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -299,7 +300,7 @@ export class ReportNetworkService {
         return tx.reportShortcut.update({ where: { id: existing.id }, data: { title }, select: { id: true, path: true, title: true, createdAt: true } });
       }
       const count = await tx.reportShortcut.count({ where: { membershipId: access.membershipId } });
-      if (count >= MAX_SHORTCUTS) throw new BadRequestException(`En çok ${MAX_SHORTCUTS} kısayol eklenebilir. Önce birini kaldırın.`);
+      if (count >= MAX_SHORTCUTS) throw new BadRequestException(tmsg('En çok {sayi} kısayol eklenebilir. Önce birini kaldırın.', { sayi: MAX_SHORTCUTS }));
       const last = await tx.reportShortcut.aggregate({ where: { membershipId: access.membershipId }, _max: { position: true } });
       return tx.reportShortcut.create({
         data: { accountId: access.accountId, membershipId: access.membershipId, path, title, position: (last._max.position ?? -1) + 1 },

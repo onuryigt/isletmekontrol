@@ -3,6 +3,7 @@ import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { requestLanguage } from '../i18n/language';
 import { PDF_MIME } from '../pdf/pdf';
 import { HrScoreQueryDto, HrScoreService, HrScoreSettingsDto, HrSelfQueryDto, hrScoreFilename, hrScorePdf, hrScoreXlsx } from './hr-score.service';
 
@@ -17,7 +18,8 @@ export class HrScoreController {
     const now = new Date();
     const r = await this.service.report(access, q, now);
     if (!q.format || q.format === 'json') return r;
-    const body = q.format === 'pdf' ? await hrScorePdf(r, now) : hrScoreXlsx(r);
+    const lang = await requestLanguage();
+    const body = q.format === 'pdf' ? await hrScorePdf(r, now, lang) : hrScoreXlsx(r, lang);
     const mime = q.format === 'pdf' ? PDF_MIME : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(body, { type: mime, disposition: `attachment; filename="${hrScoreFilename(r, q.format)}"`, length: body.length });

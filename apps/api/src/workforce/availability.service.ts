@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import {
@@ -11,7 +12,6 @@ import {
   parseClock,
   SlotLike,
   slotsForDay,
-  WEEKDAY_LONG,
 } from './availability';
 import { DAY, parseDay } from './dates';
 import { AvailabilityRangeDto, BranchAvailabilityQueryDto, DateSlotDto, ReplaceWeeklyAvailabilityDto } from './dto';
@@ -23,6 +23,17 @@ const MAX_AHEAD_DAYS = 366;
 const MAX_DATED = 200;
 /** Yönetici görünümünde en uzun aralık. */
 const MAX_VIEW_DAYS = 31;
+/** Haftalık satırlarda aynı günün saatleri çakışınca verilen ileti (ISO hafta günü sırasıyla). */
+const DAY_OVERLAP = [
+  '',
+  tmsg('Pazartesi günündeki saatler birbiriyle çakışıyor.'),
+  tmsg('Salı günündeki saatler birbiriyle çakışıyor.'),
+  tmsg('Çarşamba günündeki saatler birbiriyle çakışıyor.'),
+  tmsg('Perşembe günündeki saatler birbiriyle çakışıyor.'),
+  tmsg('Cuma günündeki saatler birbiriyle çakışıyor.'),
+  tmsg('Cumartesi günündeki saatler birbiriyle çakışıyor.'),
+  tmsg('Pazar günündeki saatler birbiriyle çakışıyor.'),
+];
 
 type SlotRow = {
   id: string;
@@ -153,7 +164,7 @@ export class AvailabilityService {
     const slots = dto.slots.map((s) => ({ weekday: s.weekday, kind: s.kind, note: s.note || null, ...minutesOf(s) }));
     for (let wd = 1; wd <= 7; wd++) {
       if (hasOverlap(slots.filter((s) => s.weekday === wd))) {
-        throw new BadRequestException(`${WEEKDAY_LONG[wd]} günündeki saatler birbiriyle çakışıyor.`);
+        throw new BadRequestException(DAY_OVERLAP[wd]);
       }
     }
     return this.db.run(access, async (tx) => {
@@ -182,7 +193,7 @@ export class AvailabilityService {
       const future = await tx.availabilitySlot.count({
         where: { membershipId: access.membershipId, date: { gte: new Date(`${this.todayUtc()}T00:00:00.000Z`) } },
       });
-      if (future >= MAX_DATED) throw new BadRequestException(`En fazla ${MAX_DATED} tek seferlik kayıt girilebilir.`);
+      if (future >= MAX_DATED) throw new BadRequestException(tmsg('En fazla {adet} tek seferlik kayıt girilebilir.', { adet: MAX_DATED }));
       await tx.availabilitySlot.create({
         data: { accountId: access.accountId, membershipId: access.membershipId, date, kind: dto.kind, note: dto.note || null, ...range },
       });
@@ -208,7 +219,7 @@ export class AvailabilityService {
     const to = parseDay(q.to);
     if (!from || !to || to < from) throw new BadRequestException('Tarih aralığı geçersiz.');
     if ((to.getTime() - from.getTime()) / DAY + 1 > MAX_VIEW_DAYS) {
-      throw new BadRequestException(`Tarih aralığı en fazla ${MAX_VIEW_DAYS} gün olabilir.`);
+      throw new BadRequestException(tmsg('Tarih aralığı en fazla {gun} gün olabilir.', { gun: MAX_VIEW_DAYS }));
     }
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, q.branchId, { active: true });

@@ -24,6 +24,9 @@ import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { applyLotMovement, LotInput } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
 import { assertStockPeriodsOpen } from '../accounting/period-lock';
+import { tmsg } from '../i18n/msg';
+import { criticalStockNotice } from './stock-notices';
+import type { Lang } from '../i18n/dictionary';
 
 export interface MovementInput {
   warehouseId: string;
@@ -120,7 +123,7 @@ export class StockLedger {
       const product = productOf.get(input.productId);
       const warehouse = warehouseOf.get(input.warehouseId);
       if (!product || !warehouse) throw new BadRequestException('Ürün ya da depo bulunamadı.');
-      if (product.businessId !== warehouse.businessId) throw new BadRequestException(`${product.name} bu deponun işletmesine ait değil.`);
+      if (product.businessId !== warehouse.businessId) throw new BadRequestException(tmsg('{ad} bu deponun işletmesine ait değil.', { ad: product.name }));
       if ((input.quantity === undefined) === (input.setTo === undefined)) throw new Error('Harekette miktar ya da hedef bakiyeden yalnızca biri verilir.');
 
       const level = await tx.stockLevel.upsert({
@@ -141,7 +144,7 @@ export class StockLedger {
         throw new ConflictException({
           statusCode: 409,
           code: 'INSUFFICIENT_STOCK',
-          message: `${product.name}: ${warehouse.name} deposunda ${formatQty(level.quantity)} ${product.unit.abbreviation} var, ${formatQty(delta.abs())} ${product.unit.abbreviation} çıkılamaz.`,
+          message: tmsg('{ad}: {ad2} deposunda {miktar} {abbreviation} var, {miktar2} {abbreviation} çıkılamaz.', { ad: product.name, ad2: warehouse.name, miktar: formatQty(level.quantity), abbreviation: product.unit.abbreviation, miktar2: formatQty(delta.abs()) }),
           productId: product.id,
           warehouseId: warehouse.id,
           available: Number(level.quantity),
@@ -222,10 +225,11 @@ export class StockLedger {
     for (const branch of branches) {
       const recipients = await noticeRecipients(tx, accountId, branch, 'STOCK_CRITICAL_NOTIFY');
       for (const c of crossings.filter((x) => x.branchId === branch.id)) {
-        await this.notifications.notify(tx, accountId, {
+        const text = (lang: Lang) => criticalStockNotice(lang, { product: c.productName, branch: branch.name, total: formatQty(c.total), critical: formatQty(c.critical), unit: c.unit });
+        await this.notifications.notifyLocalized(tx, accountId, {
           kind: 'STOCK_CRITICAL',
-          title: `Kritik stok: ${c.productName} (${branch.name})`,
-          body: `${c.productName} kritik seviyenin altına düştü: ${formatQty(c.total)} ${c.unit} kaldı (kritik seviye ${formatQty(c.critical)} ${c.unit}).`,
+          title: (lang) => text(lang).title,
+          body: (lang) => text(lang).body,
           entityType: 'STOCK_PRODUCT',
           entityId: c.productId,
           link: `/panel/stok/durum?sube=${branch.id}&kritik=1`,

@@ -45,6 +45,7 @@ import {
 } from './accounting';
 import { ClosePeriodDto, JournalQueryDto, PeriodQueryDto, ReopenPeriodDto, SaveMapsDto } from './accounting.dto';
 import { buildJournal, costCloseEntry, loadMaps } from './journal';
+import { tmsg } from '../i18n/msg';
 
 const READERS = ['FINANCE_VIEW'] as const;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
@@ -338,10 +339,10 @@ export class AccountingService {
       // Aynı işletmenin eşzamanlı kapanışlarını sıraya sok.
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${dto.businessId}::uuid FOR UPDATE`);
       const already = await tx.accountingPeriod.findFirst({ where: { businessId: dto.businessId, period, status: 'CLOSED' }, select: { id: true } });
-      if (already) throw new ConflictException(`${periodLabel(period)} zaten kapalı.`);
+      if (already) throw new ConflictException(tmsg('{period} zaten kapalı.', { period: periodLabel(period) }));
       const r = await this.compute(tx, dto.businessId, period);
       if (r.snapshot.pendingInvoices > 0 && !dto.acceptPending) {
-        throw new ConflictException(`${periodLabel(period)} döneminde onay bekleyen ${r.snapshot.pendingInvoices} belge var. Önce onaylayın ya da reddedin; bilerek kapatmak için onay kutusunu işaretleyin.`);
+        throw new ConflictException(tmsg('{period} döneminde onay bekleyen {count} belge var. Önce onaylayın ya da reddedin; bilerek kapatmak için onay kutusunu işaretleyin.', { period: periodLabel(period), count: r.snapshot.pendingInvoices }));
       }
       const actor = await actorName(tx, access);
       const row = await tx.accountingPeriod.create({
@@ -402,7 +403,7 @@ export class AccountingService {
       await coveredBusiness(tx, access, row.businessId, 'FINANCE_APPROVE');
       if (row.status !== 'CLOSED') throw new ConflictException('Bu kapanış zaten geri açılmış.');
       const later = await tx.accountingPeriod.findFirst({ where: { businessId: row.businessId, status: 'CLOSED', periodStart: { gt: row.periodEnd } }, orderBy: { periodStart: 'asc' }, select: { period: true } });
-      if (later) throw new ConflictException(`Sonraki dönem (${periodLabel(later.period)}) kapalı. Önce onu geri açın.`);
+      if (later) throw new ConflictException(tmsg('Sonraki dönem ({period}) kapalı. Önce onu geri açın.', { period: periodLabel(later.period) }));
       // u-muhasebe B5: KDV beyannamesi kilitli dönemin maliyet kapanışı geri açılmaz.
       await assertNoVatLockOverlap(tx, row.businessId, row.periodStart, row.periodEnd);
       const reason = dto.reason.trim();
@@ -529,7 +530,7 @@ export class AccountingService {
     if (!q.from || !q.to) throw new BadRequestException('Başlangıç ve bitiş tarihini seçin.');
     if (q.to < q.from) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
     const days = (dbDate(q.to).getTime() - dbDate(q.from).getTime()) / 86_400_000;
-    if (days > MAX_JOURNAL_DAYS) throw new BadRequestException(`Aralık en çok ${MAX_JOURNAL_DAYS} gün olabilir.`);
+    if (days > MAX_JOURNAL_DAYS) throw new BadRequestException(tmsg('Aralık en çok {days} gün olabilir.', { days: MAX_JOURNAL_DAYS }));
     return { from: q.from, to: q.to };
   }
 

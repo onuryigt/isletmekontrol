@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import { onCommit } from '../../db/request-context';
 import { PosAuthService, type StaffCtx, type TerminalCtx } from '../pos-auth.service';
 import { PosPrintQueueService } from '../printing/print-queue.service';
@@ -137,7 +138,7 @@ export class PosKdsService {
   async kdsCtx(authorization: unknown, write = false): Promise<TerminalCtx> {
     const ctx = await this.auth.terminal(authorization, { write });
     const role = await this.db.run({ accountId: ctx.accountId }, async (tx) => (await terminalSettings(tx, ctx.terminalId)).role);
-    if (role !== 'KDS') throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; mutfak ekranı açılamaz. Panelden terminal profilini "Mutfak ekranı" yapın.` });
+    if (role !== 'KDS') throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: tmsg('Bu terminal "{rol}" olarak ayarlı; mutfak ekranı açılamaz. Panelden terminal profilini "Mutfak ekranı" yapın.', { rol: ROLE_LABEL[role] }) });
     return ctx;
   }
 
@@ -321,7 +322,7 @@ export class PosKdsService {
 
   /** Toplu işaretleme ("tümü hazır"): kalemler ya da siparişin bütün kalemleri. */
   async bulk(ctx: TerminalCtx, dto: { itemIds?: string[]; orderId?: string; status: 'READY' | 'PREPARING' | 'SERVED' }) {
-    if (!dto.itemIds?.length && !dto.orderId) throw bad('POS_COMMAND_INVALID', 'Kalemleri ya da siparişi seçin.');
+    if (!dto.itemIds?.length && !dto.orderId) throw bad('POS_COMMAND_INVALID', tmsg('Kalemleri ya da siparişi seçin.'));
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const items = await tx.posKitchenItem.findMany({ where: { branchId: ctx.branchId, ...(dto.orderId ? { orderId: dto.orderId } : { id: { in: dto.itemIds } }) } });
       if (!items.length) throw new NotFoundException({ statusCode: 404, code: 'KDS_ITEM_NOT_FOUND', message: 'Kalem bulunamadı.' });
@@ -444,7 +445,7 @@ export class PosKdsService {
   async report(access: Access, q: { from?: string; to?: string; branchId?: string }) {
     const to = q.to ? new Date(q.to) : new Date();
     const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 24 * 3600_000);
-    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw bad('POS_RANGE_INVALID', 'Tarih aralığı geçersiz.');
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw bad('POS_RANGE_INVALID', tmsg('Tarih aralığı geçersiz.'));
     return this.db.run(access, async (tx) => {
       const branches = await tx.branch.findMany({ where: { ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, businessId: true, name: true } });
       const allowed = branches.filter((b) => access.coversBranch('POS_MANAGE', b) || access.coversBranch('SALES_VIEW', b));

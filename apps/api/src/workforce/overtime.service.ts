@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -190,10 +192,10 @@ export class OvertimeService {
     })) as Row;
     await audit(tx, access, { action: 'overtime.declared', entityType: 'OvertimeRecord', entityId: row.id, meta: { membershipId: row.membershipId, minutes, source: p.source } });
     const person = await tx.membership.findUnique({ where: { id: row.membershipId }, select: { user: { select: { fullName: true } } } });
-    await this.notifications.notify(tx, access.accountId, {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'OVERTIME_DECLARED',
-      title: `${person?.user.fullName ?? 'Bir çalışan'} ${minutesText(minutes)} fazla mesai bildirdi`,
-      body: p.note ? `Not: ${p.note}` : 'Onaylayabilir, süreyi düzeltebilir ya da reddedebilirsiniz.',
+      title: (lang) => t(lang, '{ad} {sure} fazla mesai bildirdi', { ad: person?.user.fullName ?? t(lang, 'Bir çalışan'), sure: minutesText(minutes) }),
+      body: (lang) => (p.note ? t(lang, 'Not: {not}', { not: p.note }) : t(lang, 'Onaylayabilir, süreyi düzeltebilir ya da reddedebilirsiniz.')),
       link: '/panel/onaylar?sekme=fazla-mesai',
       branchId: row.branchId,
       entityType: 'OVERTIME',
@@ -211,7 +213,7 @@ export class OvertimeService {
       if (!record || record.membershipId !== access.membershipId) throw new NotFoundException('Kayıt bulunamadı.');
       if (!record.clockOutAt || record.clockOutMissing) throw new BadRequestException('Fazla mesai, çıkışı yapılmış bir kayıt için bildirilir.');
       const gross = Math.floor((record.clockOutAt.getTime() - record.clockInAt.getTime()) / 60_000);
-      if (dto.minutes > gross) throw new BadRequestException(`Fazla mesai, çalışılan süreden (${minutesText(gross)}) uzun olamaz.`);
+      if (dto.minutes > gross) throw new BadRequestException(tmsg('Fazla mesai, çalışılan süreden ({sure}) uzun olamaz.', { sure: minutesText(gross) }));
       const row = await this.declareIn(tx, access, {
         record,
         timeZone: branchTimeZone(record.branch),
@@ -253,10 +255,10 @@ export class OvertimeService {
         },
       })) as Row;
       await audit(tx, access, { action: 'overtime.created', entityType: 'OvertimeRecord', entityId: row.id, meta: { membershipId: row.membershipId, workDate: dto.workDate, minutes: dto.minutes, approved: approve } });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'OVERTIME_DECIDED',
-        title: `${dto.workDate.split('-').reverse().join('.')} için ${minutesText(dto.minutes)} fazla mesai eklendi`,
-        body: `Not: ${dto.note}`,
+        title: (lang) => t(lang, '{tarih} için {sure} fazla mesai eklendi', { tarih: dto.workDate.split('-').reverse().join('.'), sure: minutesText(dto.minutes) }),
+        body: (lang) => t(lang, 'Not: {not}', { not: dto.note }),
         link: '/m/giris-cikis',
         entityType: 'OVERTIME',
         entityId: row.id,
@@ -301,16 +303,22 @@ export class OvertimeService {
       },
     });
     const date = isoDate(row.workDate).split('-').reverse().join('.');
-    const title =
+    const title = (lang: Lang) =>
       dto.decision === 'REJECTED'
-        ? `${date} fazla mesai bildiriminiz reddedildi`
+        ? t(lang, '{tarih} fazla mesai bildiriminiz reddedildi', { tarih: date })
         : approved === current.declaredMinutes
-          ? `${date} fazla mesainiz onaylandı (${minutesText(approved!)})`
-          : `${date} fazla mesainiz ${minutesText(approved!)} olarak onaylandı`;
-    await this.notifications.notify(tx, access.accountId, {
+          ? t(lang, '{tarih} fazla mesainiz onaylandı ({sure})', { tarih: date, sure: minutesText(approved!) })
+          : t(lang, '{tarih} fazla mesainiz {sure} olarak onaylandı', { tarih: date, sure: minutesText(approved!) });
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'OVERTIME_DECIDED',
       title,
-      body: [approved !== null && approved !== current.declaredMinutes ? `Bildirilen süre ${minutesText(current.declaredMinutes)}.` : null, note ? `Not: ${note}` : null].filter(Boolean).join(' ') || null,
+      body: (lang) =>
+        [
+          approved !== null && approved !== current.declaredMinutes ? t(lang, 'Bildirilen süre {sure}.', { sure: minutesText(current.declaredMinutes) }) : null,
+          note ? t(lang, 'Not: {not}', { not: note }) : null,
+        ]
+          .filter(Boolean)
+          .join(' ') || null,
       link: '/m/giris-cikis',
       entityType: 'OVERTIME',
       entityId: id,

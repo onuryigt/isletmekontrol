@@ -27,6 +27,7 @@ import { PosReceiptsService } from '../printing/receipts.service';
 import { boardColumns, channelOf, type BoardColumns, type BoardDeliveryMode } from './board';
 import { badgesOf, colorsOf, parseBadges, parseColors, type BoardBadges, type BoardColors } from './board-look';
 import { BoardQueryDto, CreateBoardDto, UpdateBoardDto } from './kitchen.dto';
+import { tmsg } from '../../i18n/msg';
 
 /** Görünüm alanları: DTO'dan doğrulanmış veriye (yalnız gönderilenler). */
 function lookData(dto: CreateBoardDto | UpdateBoardDto): Prisma.PosOrderBoardUpdateInput {
@@ -137,7 +138,7 @@ export class PosBoardsService {
   private async checkStations(tx: Tx, businessId: string, stationIds: string[] | undefined) {
     if (!stationIds?.length) return;
     const n = await tx.posStation.count({ where: { id: { in: stationIds }, businessId, archivedAt: null } });
-    if (n !== new Set(stationIds).size) throw bad('POS_STATION_NOT_FOUND', 'İstasyon bulunamadı.');
+    if (n !== new Set(stationIds).size) throw bad('POS_STATION_NOT_FOUND', tmsg('İstasyon bulunamadı.'));
   }
 
   list(access: Access, q: BoardQueryDto) {
@@ -153,7 +154,7 @@ export class PosBoardsService {
     return this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, dto.branchId);
       const kds = await tx.posPrinter.count({ where: { branchId: b.id, kind: 'KDS', archivedAt: null } });
-      if (!kds) throw bad('POS_BOARD_NEEDS_KDS', 'Numaratör mutfak ekranındaki (KDS) "hazır" bilgisini gösterir; önce bu şubeye bir KDS ekranı ekleyin.');
+      if (!kds) throw bad('POS_BOARD_NEEDS_KDS', tmsg('Numaratör mutfak ekranındaki (KDS) "hazır" bilgisini gösterir; önce bu şubeye bir KDS ekranı ekleyin.'));
       await this.checkStations(tx, b.businessId, dto.stationIds);
       const look = lookData(dto) as Prisma.PosOrderBoardUncheckedCreateInput;
       const key = newBoardKey();

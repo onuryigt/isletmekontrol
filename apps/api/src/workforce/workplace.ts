@@ -5,6 +5,7 @@
  * şubeleri) çalıştığı yerlerdir. Hiç birimi olmayan üye hesabın tamamında
  * çalışıyor sayılır (örneğin hesap sahibi).
  */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { Access, BranchRef } from '../access/access';
@@ -98,7 +99,7 @@ export async function loadShiftMember(tx: Tx, membershipId: string) {
     throw new BadRequestException({
       statusCode: 400,
       code: 'SHIFT_DISABLED',
-      message: `${m.user.fullName} için mesai kapalı. Vardiya yazmak için kişi kartından mesaiyi açın.`,
+      message: tmsg('{ad} için mesai kapalı. Vardiya yazmak için kişi kartından mesaiyi açın.', { ad: m.user.fullName }),
     });
   }
   return m;

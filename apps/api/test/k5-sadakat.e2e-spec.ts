@@ -4,7 +4,7 @@
  * yalnız kendi kaydına yazar); panelden verilen izin PANEL kaynaklı; yılda tek doğum günü puanı
  * (önce bizim kutlama, sonra uygulamanın doğum günü kuralı sırasında da puan ikinci kez verilmez).
  * 49–50 "Sayım iste": bugünün açık kartı varsa ürün o karta eklenir; zaten varsa eklenmez; kart
- * kapalıysa söylenir; yanıt hangi karta ne olduğunu döndürür.
+ * kapalıysa ek kart açılır; yanıt hangi karta ne olduğunu döndürür.
  */
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
@@ -187,20 +187,166 @@ describe('k5-sadakat', () => {
       expect(dry.results).toEqual([expect.objectContaining({ outcome: 'ADDED', added: 1 })]);
       expect(await lines(countId)).toHaveLength(2);
 
-      // Kapalı (onaya gönderilmiş) kart: ürün eklenmez, yanıt söyler.
-      await db.query(`UPDATE stock_counts SET status = 'SUBMITTED' WHERE id = $1`, [countId]);
-      const closed = await post([peynir]);
-      expect(closed.created).toEqual([]);
-      expect(closed.results).toEqual([expect.objectContaining({ countId, outcome: 'CLOSED', status: 'SUBMITTED', added: 0 })]);
-      expect(await lines(countId)).toHaveLength(2);
-
+      const enter = async (id: string, entries: { productId: string; quantity: number }[]) =>
+        api().post(`/stock/counts/${id}/entries`).send({ entries }).expect(200);
+      const approve = async (id: string) => api().post(`/stock/counts/${id}/approve`).send({ approveAll: true });
+      const level = async () => (await db.query('SELECT quantity::float8 AS q FROM stock_levels WHERE warehouse_id = $1 AND product_id = $2', [merkez, sut])).rows[0].q;
+      await enter(countId, [{ productId: sut, quantity: 5 }, { productId: krema, quantity: 4 }]);
+      await api().post(`/stock/counts/${countId}/submit`).expect(200);
       // Ürünsüz istek eski davranışta: kart varsa atlanır.
       const whole = (await api().post('/stock/counts').send({ warehouseIds: [merkez], countDate: day }).expect(201)).body;
       expect(whole.skipped).toEqual([expect.objectContaining({ countId })]);
       expect(whole.results).toEqual([expect.objectContaining({ countId, outcome: 'EXISTS' })]);
 
+      // Eşzamanlı ek istekler tek açık kartı paylaşır. Eski satırlar değişmez.
+      const extra = await Promise.all([post([peynir]), post([sut]), post([sut])]);
+      expect(extra.flatMap(r => r.created)).toHaveLength(1);
+      const next = extra[0].results[0].countId;
+      expect(next).not.toBe(countId);
+      expect(extra.every(r => r.results[0].countId === next)).toBe(true);
+      expect(await lines(countId)).toEqual([sut, krema].sort());
+      expect(await lines(next)).toEqual([sut, peynir].sort());
+      await enter(next, [{ productId: sut, quantity: 7 }, { productId: peynir, quantity: 1 }]);
+      const detail = (await api().get(`/stock/counts/${next}`).expect(200)).body;
+      expect(detail).toMatchObject({ pendingCountId: countId, can: { count: true, submit: false } });
+      await api().post(`/stock/counts/${next}/submit`).expect(409);
+      await api().post(`/stock/counts/${countId}/reopen`).send({ reason: 'Önceki karta dönüş denemesi' }).expect(409);
+      // Tek ölçümün çift onayı ikinci düzeltme yazmamalı.
+      const approvals = await Promise.all([approve(countId), approve(countId)]);
+      expect(approvals.map(a => a.status).sort()).toEqual([200, 409]);
+      expect(await level()).toBe(5);
+      await api().post(`/stock/counts/${next}/submit`).expect(200);
+      expect((await approve(next)).status).toBe(200);
+      expect(await level()).toBe(7);
+      await api().post(`/stock/counts/${countId}/reopen`).send({ reason: 'Eski onayı kaldırmayı dene' }).expect(409);
+      expect(await level()).toBe(7);
+
+      // Yeni kart boşken günün en son sayılmış miktarı korunur.
+      const last = (await post([sut])).created[0];
+      expect(last).toBeTruthy();
+      const check = async (date: string) => (await api().get('/stock/counts/check').query({ branchId: A.branchId, date }).expect(200)).body;
+      const totals = await check(day);
+      expect(totals.warehouses).toHaveLength(1);
+      expect(totals.items.find((i: any) => i.productId === sut)).toMatchObject({ counted: 7, expected: 5, diff: 2 });
+      expect(totals.items.find((i: any) => i.productId === krema)).toMatchObject({ counted: 4 });
+      await api().post(`/stock/counts/${last}/archive`).expect(200);
+      const replacement = (await post([sut])).created[0];
+      await api().post(`/stock/counts/${last}/restore`).expect(409);
+      await api().post(`/stock/counts/${replacement}/archive`).expect(200);
+      await api().post(`/stock/counts/${last}/restore`).expect(200);
+
+      const tomorrow = istDay(-1);
+      await api().post('/stock/counts').send({ warehouseIds: [merkez], productIds: [sut, krema], countDate: tomorrow }).expect(201);
+      const nextDay = await check(tomorrow);
+      expect(nextDay.items.find((i: any) => i.productId === sut).cells[0].previousCounted).toBe(7);
+      expect(nextDay.items.find((i: any) => i.productId === krema).cells[0].previousCounted).toBe(4);
+
       // Başka hesap bu depoya sayım isteyemez.
       await api(B).post('/stock/counts').send({ warehouseIds: [merkez], productIds: [peynir] }).expect((r) => expect([403, 404]).toContain(r.status));
+    });
+
+    it('aynı depoda aynı gün yapılan üç düzeltme tek başına devamlı eksik uyarısı vermez', async () => {
+      const id = await product('Yoğurt K5');
+      const count = async (offset: number, quantity: number) => {
+        const result = await api().post('/stock/counts').send({ warehouseIds: [merkez], productIds: [id], countDate: istDay(offset) }).expect(201);
+        const path = `/stock/counts/${result.body.created[0]}`;
+        await api().post(`${path}/entries`).send({ entries: [{ productId: id, quantity }] }).expect(200);
+        await api().post(`${path}/submit`).expect(200);
+        await api().post(`${path}/approve`).send({ approveAll: true }).expect(200);
+      };
+      const recurring = async (offset: number) => {
+        const check = await api().get('/stock/counts/check').query({ branchId: A.branchId, date: istDay(offset) }).expect(200);
+        return check.body.recurring.find((r: any) => r.productId === id);
+      };
+      await count(-7, 10);
+      await count(-6, 9);
+      await count(-5, 8);
+      await count(-5, 7);
+      await count(-5, 6);
+      expect(await recurring(-5)).toBeUndefined();
+      await count(-4, 5);
+      expect(await recurring(-4)).toMatchObject({ times: 3, total: -5 });
+    });
+
+    const measuredCard = async (offset: number, productId: string, quantity: number) => {
+      const { body } = await api().post('/stock/counts').send({ warehouseIds: [merkez], productIds: [productId], countDate: istDay(offset) }).expect(201);
+      const id = body.created[0] as string;
+      const path = `/stock/counts/${id}`;
+      await api().post(`${path}/entries`).send({ entries: [{ productId, quantity }] }).expect(200);
+      return {
+        id, path,
+        submit: () => api().post(`${path}/submit`),
+        approve: () => api().post(`${path}/approve`).send({ approveAll: true }),
+        reopen: () => api().post(`${path}/reopen`).send({ reason: 'Ölçümü tekrar denetlemek istiyorum' }),
+        level: async () => (await db.query('SELECT quantity::float8 AS q FROM stock_levels WHERE warehouse_id = $1 AND product_id = $2', [merkez, productId])).rows[0].q,
+      };
+    };
+
+    it('gece yarısında aynı ürün ikinci kez düzeltilmez, önceki onay yeni ölçümü geri alamaz', async () => {
+      const id = await product('Ayran K5');
+      const initial = await measuredCard(-12, id, 10);
+      await initial.submit().expect(200);
+      await initial.approve().expect(200);
+      const first = await measuredCard(-11, id, 8);
+      const second = await measuredCard(-10, id, 8);
+      await first.submit().expect(200);
+      await second.submit().expect(409);
+      expect((await api().get(second.path).expect(200)).body).toMatchObject({ pendingCountId: first.id, can: { submit: false } });
+      // Aynı deponun farklı ürününü gereksiz yere engelleme.
+      const other = await measuredCard(-9, await product('Labne K5'), 3);
+      await other.submit().expect(200);
+      await other.approve().expect(200);
+      await first.approve().expect(200);
+      expect(await first.level()).toBe(8);
+      await second.submit().expect(200);
+      await first.reopen().expect(409);
+      await second.approve().expect(200);
+      await first.reopen().expect(409);
+      expect(await second.level()).toBe(8);
+
+      // Yeni ölçümde bir önceki satır onayı ve tekrar sayım geçerli değildir.
+      await second.reopen().expect(200);
+      await api().post(`${second.path}/entries`).send({ entries: [{ productId: id, quantity: 9 }] }).expect(200);
+      await second.submit().expect(200);
+      await api().post(`${second.path}/approve`).send({}).expect(400);
+      await second.approve().expect(200);
+      expect(await second.level()).toBe(9);
+    });
+
+    it('geriye tarihli onaydan sonra arşivdeki ve eski sürümde bekleyen ölçüm geçersizdir', async () => {
+      const id = await product('Kaymak K5');
+      const stale = await measuredCard(-13, id, 5);
+      await stale.submit().expect(200);
+      await api().post(`${stale.path}/archive`).expect(200);
+      const later = await measuredCard(-14, id, 4);
+      await later.submit().expect(200);
+      await api().post(`${stale.path}/restore`).expect(409);
+      await later.approve().expect(200);
+      await api().post(`${stale.path}/restore`).expect(409);
+      // Güncelleme öncesinden kalan ikinci SUBMITTED kaydını canlandır.
+      await db.query('UPDATE stock_counts SET archived_at = NULL WHERE id = $1', [stale.id]);
+      await stale.approve().expect(409);
+      expect(await later.level()).toBe(4);
+      await stale.reopen().expect(200);
+      await stale.submit().expect(200);
+      await stale.approve().expect(200);
+      expect(await later.level()).toBe(5);
+    });
+
+    it('kısmi onayda dışarıda kalan ürünün önceki onaylı miktarı ertesi gün korunur', async () => {
+      const id = await product('Süzme K5');
+      const other = await product('Tereyağ K5');
+      const morning = await measuredCard(-16, id, 5);
+      await morning.submit().expect(200);
+      await morning.approve().expect(200);
+      const evening = await measuredCard(-16, id, 99);
+      await api().post(`${evening.path}/entries`).send({ entries: [{ productId: other, quantity: 2 }] }).expect(200);
+      await evening.submit().expect(200);
+      await api().post(`${evening.path}/lines/approve`).send({ productIds: [other], approved: true }).expect(200);
+      await api().post(`${evening.path}/approve`).send({}).expect(200);
+      await measuredCard(-15, id, 5);
+      const check = await api().get('/stock/counts/check').query({ branchId: A.branchId, date: istDay(-15) }).expect(200);
+      expect(check.body.items.find((r: any) => r.productId === id).cells[0].previousCounted).toBe(5);
     });
   });
 });

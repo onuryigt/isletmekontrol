@@ -16,6 +16,7 @@ import { actorName, requireAny } from '../finance-common';
 import { dayOf, PARTY_WRITERS } from '../ledger-common';
 import { EMAIL_RE } from './letter-mail';
 import { disputeLinkScope, disputeLinkToken, disputeMail } from './dispute-mail';
+import { accountLanguage } from '../../i18n/language';
 
 export interface DisputeLinkAnswer {
   reply: 'ACCEPTED' | 'REJECTED';
@@ -62,7 +63,7 @@ export class DisputeMailService {
       const target = (to ?? party.email ?? '').trim();
       if (!target) throw new BadRequestException('Carinin e-posta adresi yok; adres yazın ya da cari kartına ekleyin.');
       if (!EMAIL_RE.test(target) || target.length > 200) throw new BadRequestException('E-posta adresi geçersiz.');
-      const m = disputeMail({ businessName, partyName: party.name, documentNo: inv.documentNo, documentDate: dayOf(inv.documentDate), invoiceTotal: inv.grandTotal, amount: d.amount, reason: d.reason, link: this.link(access.accountId, d.id) });
+      const m = disputeMail({ businessName, partyName: party.name, documentNo: inv.documentNo, documentDate: dayOf(inv.documentDate), invoiceTotal: inv.grandTotal, amount: d.amount, reason: d.reason, link: this.link(access.accountId, d.id) }, await accountLanguage(tx, access.accountId));
       await this.mail.send({ to: target, subject: m.subject, text: m.text, html: m.html });
       const updated = await tx.ledgerInvoiceDispute.update({ where: { id }, data: { emailedAt: this.now(), emailedTo: target, emailCount: { increment: 1 } } });
       await audit(tx, access, { action: 'ledger.invoice_dispute_emailed', entityType: 'LEDGER_INVOICE', entityId: d.invoiceId, meta: { disputeId: id, documentNo: inv.documentNo, to: target, count: updated.emailCount, by: await actorName(tx, access) } });

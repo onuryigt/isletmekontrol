@@ -1,3 +1,5 @@
+import { tmsg } from '../../i18n/msg';
+import { t, type Lang } from '../../i18n/dictionary';
 /**
  * Muhasebe denetimleri (u-muhasebe): saf hesaplar, veritabanına dokunmaz.
  *
@@ -56,12 +58,12 @@ const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate
  */
 export function vatPeriodRange(period: string, cadence: VatCadence): { start: string; end: string; label: string } | { error: string } {
   const m = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!m) return { error: 'Dönem YYYY-AA biçiminde olmalı.' };
+  if (!m) return { error: tmsg('Dönem YYYY-AA biçiminde olmalı.') };
   const y = Number(m[1]);
   const mo = Number(m[2]);
-  if (mo < 1 || mo > 12 || y < 2000 || y > 2100) return { error: 'Dönem geçersiz.' };
+  if (mo < 1 || mo > 12 || y < 2000 || y > 2100) return { error: tmsg('Dönem geçersiz.') };
   if (cadence === 'QUARTERLY') {
-    if ((mo - 1) % 3 !== 0) return { error: 'Üç aylık dönem ocak, nisan, temmuz ya da ekimde başlar.' };
+    if ((mo - 1) % 3 !== 0) return { error: tmsg('Üç aylık dönem ocak, nisan, temmuz ya da ekimde başlar.') };
     const endMonth = mo + 2;
     return { start: `${y}-${pad(mo)}-01`, end: `${y}-${pad(endMonth)}-${pad(lastDay(y, endMonth))}`, label: `${y} ${(mo + 2) / 3}. çeyrek` };
   }
@@ -110,13 +112,23 @@ export function costJump(current: number | null, recorded: (number | null)[], th
  * alacak tarafında (cari bize borçlu) gönderilir. SMS metni Türkçe karaktersiz
  * ve kısa tutulur.
  */
-export function dueReminderText(v: { businessName: string; partyName: string; amount: string; due: string; today: string; what: string }) {
+export function dueReminderText(v: { businessName: string; partyName: string; amount: string; due: string; today: string; what: string }, lang: Lang = 'tr') {
   const date = `${v.due.slice(8, 10)}.${v.due.slice(5, 7)}.${v.due.slice(0, 4)}`;
-  const when = v.due === v.today ? 'bugün' : `${date} tarihinde`;
+  const today = v.due === v.today;
+  // Almancada ad büyük harfle başlar; öbür dillerde cümle içinde küçük harf.
+  const what = lang === 'de' ? v.what : v.what.toLocaleLowerCase(lang === 'tr' ? 'tr-TR' : lang);
+  const vars = { business: v.businessName, what, amount: v.amount, date };
+  const sentence = today
+    ? t(lang, '{business} işletmesine {what} kapsamında {amount} tutarındaki ödemenizin vadesi bugün doluyor.', vars)
+    : t(lang, '{business} işletmesine {what} kapsamında {amount} tutarındaki ödemenizin vadesi {date} tarihinde doluyor.', vars);
+  // SMS yalnız ASCII gider: Latin alfabeli dillerde çevrilir, öbürlerinde Türkçe kalır.
+  const smsLang: Lang = lang === 'en' || lang === 'de' || lang === 'fr' || lang === 'es' ? lang : 'tr';
   return {
-    subject: `Ödeme hatırlatması: ${v.businessName}`.slice(0, 150),
-    text: `Sayın ${v.partyName},\n\n${v.businessName} işletmesine ${v.what.toLocaleLowerCase('tr-TR')} kapsamında ${v.amount} tutarındaki ödemenizin vadesi ${when} doluyor.\n\nÖdemeyi yaptıysanız bu iletiyi dikkate almayın.\n${v.businessName}`,
-    sms: `${v.businessName}: ${v.amount} odemenizin vadesi ${v.due === v.today ? 'bugun' : date}. Odediyseniz dikkate almayin.`,
+    subject: t(lang, 'Ödeme hatırlatması: {business}', { business: v.businessName }).slice(0, 150),
+    text: [t(lang, 'Sayın {name},', { name: v.partyName }), '', sentence, '', t(lang, 'Ödemeyi yaptıysanız bu iletiyi dikkate almayın.'), v.businessName].join('\n'),
+    sms: today
+      ? t(smsLang, '{business}: {amount} odemenizin vadesi bugun. Odediyseniz dikkate almayin.', vars)
+      : t(smsLang, '{business}: {amount} odemenizin vadesi {date}. Odediyseniz dikkate almayin.', vars),
   };
 }
 

@@ -10,6 +10,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { CreateTaxDto, GenerateTaxDto, TaxDoneDto, TaxQueryDto, UpdateTaxDto } from './treasury.dto';
 import { dayStr, dueReminder, periodLabel, shiftReason, TAX_KIND_INFO, TAX_KINDS, TaxKind, taxDrafts, taxState, tlText, TREASURY_READERS } from './treasury';
+import { t, type Lang } from '../i18n/dictionary';
 
 type EntryRow = Prisma.TaxCalendarEntryGetPayload<object>;
 const LINK = '/panel/finans/vergi-takvimi';
@@ -220,11 +221,11 @@ export class TaxCalendarService {
   }
 
   /** Telefon takvimine eklenebilen .ics dosyası (yalnız açık kayıtlar; tüm gün etkinliği, bir gün önce uyarı). */
-  async ics(access: Access, q: TaxQueryDto) {
+  async ics(access: Access, q: TaxQueryDto, lang: Lang = 'tr') {
     const data = await this.list(access, q);
     const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
     const stamp = this.now().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//isletmekontrol//vergi-takvimi//TR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${esc(`Vergi takvimi ${data.year}`)}`];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//isletmekontrol//vergi-takvimi//TR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${esc(t(lang, 'Vergi takvimi {year}', { year: data.year }))}`];
     for (const e of data.entries.filter((x) => x.status === 'OPEN')) {
       const d = e.dueDate.replace(/-/g, '');
       const next = dayStr(new Date(dbDate(e.dueDate).getTime() + 86_400_000)).replace(/-/g, '');
@@ -235,7 +236,7 @@ export class TaxCalendarService {
         `DTSTART;VALUE=DATE:${d}`,
         `DTEND;VALUE=DATE:${next}`,
         `SUMMARY:${esc(e.title)}`,
-        `DESCRIPTION:${esc([e.amount != null ? `Tahmini tutar: ${tlText(e.amount)}` : '', e.note ?? ''].filter(Boolean).join('\n'))}`,
+        `DESCRIPTION:${esc([e.amount != null ? t(lang, 'Tahmini tutar: {amount}', { amount: tlText(e.amount) }) : '', e.note ?? ''].filter(Boolean).join('\n'))}`,
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
         `DESCRIPTION:${esc(e.title)}`,
@@ -279,10 +280,11 @@ export class TaxCalendarService {
             const recipients = new Set<string>();
             for (const b of branches.filter((x) => x.businessId === r.businessId)) for (const m of await membersCoveringBranch(tx, accountId, 'FINANCE_MANAGE', b)) recipients.add(m);
             const left = Math.max(0, Math.round((dbDate(dayOf(r.dueDate)).getTime() - dbDate(today).getTime()) / 86_400_000));
-            await this.notifications.notify(tx, accountId, {
+            const due = dayOf(r.dueDate).split('-').reverse().join('.');
+            await this.notifications.notifyLocalized(tx, accountId, {
               kind: 'FINANCE_TAX_DUE',
-              title: `${left === 0 ? 'Bugün son gün' : `${left} gün kaldı`}: ${r.title}`,
-              body: `Son gün ${dayOf(r.dueDate).split('-').reverse().join('.')}${r.amount ? `, tahmini tutar ${tlText(r.amount)}` : ''}.`,
+              title: (lang) => (left === 0 ? t(lang, 'Bugün son gün: {title}', { title: r.title }) : t(lang, '{days} gün kaldı: {title}', { days: left, title: r.title })),
+              body: (lang) => (r.amount ? t(lang, 'Son gün {date}, tahmini tutar {amount}.', { date: due, amount: tlText(r.amount) }) : t(lang, 'Son gün {date}.', { date: due })),
               link: LINK,
               recipients: [...recipients],
             });

@@ -10,6 +10,7 @@ import { BadRequestException } from '@nestjs/common';
 import { audit } from '../audit/audit';
 import { addDays, formatHm, localClock, parseHm, zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
+import { tmsg } from '../i18n/msg';
 
 /** "SS:DD" saatinin bugün ya da yarın şube saatiyle karşılığı. Geçmişte kalan an reddedilir. */
 export function reopenInstant(now: Date, timeZone: string, time: string, tomorrow: boolean): Date {
@@ -17,7 +18,7 @@ export function reopenInstant(now: Date, timeZone: string, time: string, tomorro
   if (minute === null) throw new BadRequestException('Açılış saati SS:DD biçiminde olmalı.');
   const { day } = localClock(now, timeZone);
   const at = zonedInstant(tomorrow ? addDays(day, 1) : day, minute, timeZone);
-  if (at.getTime() <= now.getTime()) throw new BadRequestException(`Bugün ${formatHm(minute)} geçti; "yarın" seçin ya da daha geç bir saat girin.`);
+  if (at.getTime() <= now.getTime()) throw new BadRequestException(tmsg('Bugün {minute} geçti; "yarın" seçin ya da daha geç bir saat girin.', { minute: formatHm(minute) }));
   return at;
 }
 

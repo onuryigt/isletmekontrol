@@ -22,6 +22,7 @@ import {
 } from './ledger';
 import { clean, DEFINITION_READERS, ensureVatGroups, ledgerScope, nameKey } from './ledger-common';
 import { CreateTagDto, CreateVatGroupDto, LedgerBusinessQueryDto, UpdateTagDto, UpdateVatGroupDto } from './ledger.dto';
+import { tmsg } from '../i18n/msg';
 
 type TagRow = Prisma.LedgerTagGetPayload<object>;
 type VatRow = Prisma.VatGroupGetPayload<object>;
@@ -111,7 +112,7 @@ export class LedgerSetupService {
   private async assertTagNameFree(tx: Tx, businessId: string, name: string, exceptId?: string) {
     const others = await tx.ledgerTag.findMany({ where: { businessId, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true, archivedAt: true } });
     const clash = others.find((o) => nameKey(o.name) === nameKey(name));
-    if (clash) throw new ConflictException(clash.archivedAt ? `"${clash.name}" adlı etiket arşivde duruyor. Arşivden geri alabilirsiniz.` : 'Bu adla bir etiket zaten var.');
+    if (clash) throw new ConflictException(clash.archivedAt ? tmsg('"{name}" adlı etiket arşivde duruyor. Arşivden geri alabilirsiniz.', { name: clash.name }) : 'Bu adla bir etiket zaten var.');
   }
 
   createTag(access: Access, dto: CreateTagDto) {
@@ -120,7 +121,7 @@ export class LedgerSetupService {
       const name = clean(dto.name);
       if (!name) throw new BadRequestException('Etiket adı boş olamaz.');
       const active = await tx.ledgerTag.count({ where: { businessId: dto.businessId, archivedAt: null } });
-      if (active >= MAX_TAGS) throw new BadRequestException(`Bir işletmede en fazla ${MAX_TAGS} etiket olabilir.`);
+      if (active >= MAX_TAGS) throw new BadRequestException(tmsg('Bir işletmede en fazla {max} etiket olabilir.', { max: MAX_TAGS }));
       await this.assertTagNameFree(tx, dto.businessId, name);
       const row = await tx.ledgerTag.create({
         data: { accountId: access.accountId, businessId: dto.businessId, name, direction: dto.direction ?? 'BOTH', color: dto.color ?? 'green' },
@@ -146,7 +147,7 @@ export class LedgerSetupService {
       const usage = await tx.ledgerTagLink.count({ where: { tagId: id } });
       if (dto.direction !== undefined && dto.direction !== row.direction) {
         // Kullanılan etiketin yönü daraltılamaz: eski kayıtlar yönüne uymaz hale gelirdi.
-        if (usage && dto.direction !== 'BOTH') throw new ConflictException(`Bu etiket ${usage} kayıtta kullanılıyor; yönü yalnızca "Her ikisi" yapılabilir.`);
+        if (usage && dto.direction !== 'BOTH') throw new ConflictException(tmsg('Bu etiket {count} kayıtta kullanılıyor; yönü yalnızca "Her ikisi" yapılabilir.', { count: usage }));
         data.direction = dto.direction;
       }
       const updated = await tx.ledgerTag.update({ where: { id }, data });
@@ -212,7 +213,7 @@ export class LedgerSetupService {
   private async assertVatNameFree(tx: Tx, businessId: string, name: string, exceptId?: string) {
     const others = await tx.vatGroup.findMany({ where: { businessId, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true, archivedAt: true } });
     const clash = others.find((o) => nameKey(o.name) === nameKey(name));
-    if (clash) throw new ConflictException(clash.archivedAt ? `"${clash.name}" adlı KDV grubu arşivde duruyor. Arşivden geri alabilirsiniz.` : 'Bu adla bir KDV grubu zaten var.');
+    if (clash) throw new ConflictException(clash.archivedAt ? tmsg('"{name}" adlı KDV grubu arşivde duruyor. Arşivden geri alabilirsiniz.', { name: clash.name }) : 'Bu adla bir KDV grubu zaten var.');
   }
 
   createVatGroup(access: Access, dto: CreateVatGroupDto) {
@@ -222,7 +223,7 @@ export class LedgerSetupService {
       const name = clean(dto.name);
       if (!name) throw new BadRequestException('Grup adı boş olamaz.');
       const existing = await tx.vatGroup.findMany({ where: { businessId: dto.businessId }, select: { sortOrder: true, archivedAt: true } });
-      if (existing.filter((g) => !g.archivedAt).length >= MAX_VAT_GROUPS) throw new BadRequestException(`Bir işletmede en fazla ${MAX_VAT_GROUPS} KDV grubu olabilir.`);
+      if (existing.filter((g) => !g.archivedAt).length >= MAX_VAT_GROUPS) throw new BadRequestException(tmsg('Bir işletmede en fazla {max} KDV grubu olabilir.', { max: MAX_VAT_GROUPS }));
       await this.assertVatNameFree(tx, dto.businessId, name);
       const row = await tx.vatGroup.create({
         data: {

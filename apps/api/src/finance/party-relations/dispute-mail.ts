@@ -11,6 +11,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { trDate } from '../../accounting/accounting';
+import { t, type Lang } from '../../i18n/dictionary';
 
 const PURPOSE = 'itiraz-cevap:';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,18 +49,26 @@ export interface DisputeMailInput {
 }
 
 /** E-posta: konu, düz metin ve HTML. */
-export function disputeMail(t: DisputeMailInput): { subject: string; text: string; html: string } {
-  const subject = `Fatura itirazı – ${t.documentNo} – ${t.businessName}`;
-  const sentence = `${trDate(t.documentDate)} tarihli ${t.documentNo} numaralı ${money(t.invoiceTotal)} TL tutarlı faturanızın ${money(t.amount)} TL'lik bölümüne itiraz ediyoruz.`;
-  const ask = 'Aşağıdaki bağlantıdan itirazı görüp "Kabul ediyoruz" ya da "Kabul etmiyoruz" cevabını açıklamanızla birlikte doğrudan verebilirsiniz.';
-  const text = [`Sayın ${t.partyName} yetkilisi,`, '', sentence, '', `Gerekçe: ${t.reason}`, '', ask, '', t.link, '', 'Saygılarımızla,', t.businessName].join('\n');
+export function disputeMail(p: DisputeMailInput, lang: Lang = 'tr'): { subject: string; text: string; html: string } {
+  const subject = t(lang, 'Fatura itirazı – {no} – {business}', { no: p.documentNo, business: p.businessName });
+  const sentence = t(lang, "{date} tarihli {no} numaralı {total} TL tutarlı faturanızın {amount} TL'lik bölümüne itiraz ediyoruz.", {
+    date: trDate(p.documentDate),
+    no: p.documentNo,
+    total: money(p.invoiceTotal),
+    amount: money(p.amount),
+  });
+  const ask = t(lang, 'Aşağıdaki bağlantıdan itirazı görüp "Kabul ediyoruz" ya da "Kabul etmiyoruz" cevabını açıklamanızla birlikte doğrudan verebilirsiniz.');
+  const dear = (name: string) => t(lang, 'Sayın {name} yetkilisi,', { name });
+  const reasonLabel = t(lang, 'Gerekçe:');
+  const regards = t(lang, 'Saygılarımızla,');
+  const text = [dear(p.partyName), '', sentence, '', `${reasonLabel} ${p.reason}`, '', ask, '', p.link, '', regards, p.businessName].join('\n');
   const html = [
-    `<p>Sayın ${esc(t.partyName)} yetkilisi,</p>`,
+    `<p>${dear(esc(p.partyName))}</p>`,
     `<p>${esc(sentence)}</p>`,
-    `<p><strong>Gerekçe:</strong> ${esc(t.reason)}</p>`,
+    `<p><strong>${reasonLabel}</strong> ${esc(p.reason)}</p>`,
     `<p>${esc(ask)}</p>`,
-    `<p><a href="${esc(t.link)}">İtirazı açın ve cevaplayın</a></p>`,
-    `<p>Saygılarımızla,<br/>${esc(t.businessName)}</p>`,
+    `<p><a href="${esc(p.link)}">${esc(t(lang, 'İtirazı açın ve cevaplayın'))}</a></p>`,
+    `<p>${regards}<br/>${esc(p.businessName)}</p>`,
   ].join('\n');
   return { subject, text, html };
 }

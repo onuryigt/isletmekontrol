@@ -19,6 +19,8 @@ import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { ASSET_CATEGORIES, AssetCategory, bookValueAt, DEPRECIATION_METHODS, DepreciationMethod, depreciationSchedule, normalizeAccountCode } from './accounting';
 import { AssetFromInvoiceDto, AssetQueryDto, AssignAssetDto, CreateAssetDto, DisposeAssetDto, InvoiceLineQueryDto, ReturnAssetDto, UpdateAssetDto } from './accounting.dto';
 import { assertPeriodOpen } from './period-lock';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const READ = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const;
 const WRITE = ['FINANCE_MANAGE'] as const;
@@ -346,7 +348,7 @@ export class FixedAssetsService {
       if (inv.status !== 'APPROVED') throw new ConflictException('Fatura onaylı değil. Önce faturayı onaylayın.');
       if (line.stockProductId) throw new BadRequestException('Bu kalem stok ürününe bağlı; demirbaş olarak açılamaz.');
       const used = await tx.fixedAsset.findUnique({ where: { sourceInvoiceLineId: line.id }, select: { code: true } });
-      if (used) throw new ConflictException(`Bu kalem için ${used.code} numaralı demirbaş zaten açıldı.`);
+      if (used) throw new ConflictException(tmsg('Bu kalem için {code} numaralı demirbaş zaten açıldı.', { code: used.code }));
       const cost = line.base + line.otv;
       if (cost <= 0) throw new BadRequestException('Kalem tutarı sıfır; demirbaş açılamaz.');
       const category = dto.category ?? 'OTHER';
@@ -455,28 +457,28 @@ export class FixedAssetsService {
     });
   }
 
-  async export(access: Access, q: AssetQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: AssetQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const list = await this.list(access, q);
     type Row = (typeof list.items)[number];
     const tl = (k: number | null) => (k === null ? '' : k / 100);
     const columns: CsvColumn<Row>[] = [
-      { header: 'Demirbaş no', value: (r) => r.code },
-      { header: 'Ad', value: (r) => r.name },
-      { header: 'Tür', value: (r) => r.categoryLabel },
-      { header: 'Seri no', value: (r) => r.serialNo ?? '' },
-      { header: 'Şube', value: (r) => r.branch.name },
-      { header: 'Alış tarihi', value: (r) => r.acquisitionDate },
-      { header: 'Maliyet (TL)', value: (r) => tl(r.cost) },
-      { header: 'Hurda değeri (TL)', value: (r) => tl(r.salvageValue) },
-      { header: 'Faydalı ömür (yıl)', value: (r) => r.usefulLifeYears },
-      { header: 'Yöntem', value: (r) => r.methodLabel },
-      { header: 'Birikmiş amortisman (TL)', value: (r) => tl(r.accumulated) },
-      { header: 'Net defter değeri (TL)', value: (r) => tl(r.netBookValue) },
-      { header: 'Zimmetli kişi', value: (r) => r.holder?.name ?? '' },
-      { header: 'Zimmet tarihi', value: (r) => r.holder?.since ?? '' },
-      { header: 'Hesap kodu', value: (r) => r.accountCode ?? '' },
-      { header: 'Durum', value: (r) => (r.status === 'ACTIVE' ? 'Kullanımda' : `Elden çıkarıldı (${r.disposedAt})`) },
+      { header: t(lang, 'Demirbaş no'), value: (r) => r.code },
+      { header: t(lang, 'Ad'), value: (r) => r.name },
+      { header: t(lang, 'Tür'), value: (r) => r.categoryLabel },
+      { header: t(lang, 'Seri no'), value: (r) => r.serialNo ?? '' },
+      { header: t(lang, 'Şube'), value: (r) => r.branch.name },
+      { header: t(lang, 'Alış tarihi'), value: (r) => r.acquisitionDate },
+      { header: t(lang, 'Maliyet (TL)'), value: (r) => tl(r.cost) },
+      { header: t(lang, 'Hurda değeri (TL)'), value: (r) => tl(r.salvageValue) },
+      { header: t(lang, 'Faydalı ömür (yıl)'), value: (r) => r.usefulLifeYears },
+      { header: t(lang, 'Yöntem'), value: (r) => r.methodLabel },
+      { header: t(lang, 'Birikmiş amortisman (TL)'), value: (r) => tl(r.accumulated) },
+      { header: t(lang, 'Net defter değeri (TL)'), value: (r) => tl(r.netBookValue) },
+      { header: t(lang, 'Zimmetli kişi'), value: (r) => r.holder?.name ?? '' },
+      { header: t(lang, 'Zimmet tarihi'), value: (r) => r.holder?.since ?? '' },
+      { header: t(lang, 'Hesap kodu'), value: (r) => r.accountCode ?? '' },
+      { header: t(lang, 'Durum'), value: (r) => (r.status === 'ACTIVE' ? t(lang, 'Kullanımda') : t(lang, 'Elden çıkarıldı ({date})', { date: r.disposedAt })) },
     ];
-    return exportFile(`demirbaslar-${list.today}`, 'Demirbaşlar', q.format, columns, list.items, { businessId: q.businessId ?? null });
+    return exportFile(`demirbaslar-${list.today}`, t(lang, 'Demirbaşlar'), q.format, columns, list.items, { businessId: q.businessId ?? null });
   }
 }

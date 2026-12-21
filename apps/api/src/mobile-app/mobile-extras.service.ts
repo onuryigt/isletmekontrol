@@ -19,8 +19,12 @@ import { readToken } from '../pos/qr/menu';
 import { joinScope } from '../pos/loyalty-join.controller';
 import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { maskCustomer } from '../pos/tickets.service';
+import { requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
 const badItem = (): never => { throw new BadRequestException('Satış ekranı ürünü bulunamadı.'); };
@@ -172,6 +176,11 @@ export class MobileExtrasService {
       for (const r of redemptions) if (r.status === 'ISSUED' || r.status === 'REDEEMED') mine.set(r.productId, (mine.get(r.productId) ?? 0) + 1);
       const ratings = await tx.mobileRating.findMany({ where: { memberId: member.id }, orderBy: { createdAt: 'desc' }, take: 50 });
       const orders = await tx.mobileOrder.findMany({ where: { memberId: member.id }, orderBy: { createdAt: 'desc' }, take: 20 });
+      const paymentIds = orders.flatMap(o => o.paymentId ? [o.paymentId] : []);
+      const providers = new Map(paymentIds.length ? (await tx.mobilePayment.findMany({
+        where: { id: { in: paymentIds }, memberId: member.id, businessId: member.businessId },
+        select: { id: true, provider: true },
+      })).map(p => [p.id, p.provider] as const) : []);
       const tickets = new Map((await tx.posTicket.findMany({ where: { id: { in: orders.map((o) => o.ticketId) } }, select: { id: true, number: true, callNumber: true, status: true, total: true } })).map((t) => [t.id, t]));
       const requests = new Map((await tx.posQrRequest.findMany({ where: { id: { in: orders.flatMap((o) => (o.qrRequestId ? [o.qrRequestId] : [])) } }, select: { id: true, status: true } })).map((r) => [r.id, r.status]));
       const branchNames = new Map((await tx.branch.findMany({ where: { businessId: member.businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
@@ -196,7 +205,7 @@ export class MobileExtrasService {
         ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
         orders: orders.map((o) => {
           const t = tickets.get(o.ticketId);
-          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, total: t?.total ?? null, payMode: o.payMode, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
+          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
         }),
         rateWindowDays: RATE_WINDOW_DAYS,
       };
@@ -228,7 +237,7 @@ export class MobileExtrasService {
       if (member.frozenAt) throw new ForbiddenException('Kartınız incelemede; hediye alınamaz.');
       const p = await tx.mobileGiftProduct.findFirst({ where: { id: productId, businessId: member.businessId, active: true } });
       if (!p) throw new NotFoundException('Hediye bulunamadı.');
-      if (member.visitCount < p.minVisits) throw new ForbiddenException(`Bu hediye ${p.minVisits} ziyaretten sonra açılır.`);
+      if (member.visitCount < p.minVisits) throw new ForbiddenException(tmsg('Bu hediye {ziyaret} ziyaretten sonra açılır.', { ziyaret: p.minVisits }));
       if (p.perMemberLimit !== null) {
         const used = await tx.mobileGiftRedemption.count({ where: { memberId: member.id, productId: p.id, status: { in: ['ISSUED', 'REDEEMED'] } } });
         if (used >= p.perMemberLimit) throw new ConflictException('Bu hediyeyi alma sınırınız doldu.');
@@ -279,12 +288,12 @@ export class MobileExtrasService {
         const own = await tx.loyaltyTransaction.findFirst({ where: { memberId: member.id, saleId: dto.refId }, select: { id: true } });
         const sale = own ? await tx.sale.findFirst({ where: { id: dto.refId, businessId: member.businessId }, select: { soldAt: true, branchId: true } }) : null;
         if (!sale) throw new NotFoundException('Ziyaret bulunamadı.');
-        if (sale.soldAt < since) throw new BadRequestException(`Ziyaret ${RATE_WINDOW_DAYS} gün içinde değerlendirilir.`);
+        if (sale.soldAt < since) throw new BadRequestException(tmsg('Ziyaret {gun} gün içinde değerlendirilir.', { gun: RATE_WINDOW_DAYS }));
         branchId = sale.branchId;
       } else {
         const o = await tx.mobileOrder.findFirst({ where: { id: dto.refId, memberId: member.id } });
         if (!o) throw new NotFoundException('Sipariş bulunamadı.');
-        if (o.createdAt < since) throw new BadRequestException(`Sipariş ${RATE_WINDOW_DAYS} gün içinde değerlendirilir.`);
+        if (o.createdAt < since) throw new BadRequestException(tmsg('Sipariş {gun} gün içinde değerlendirilir.', { gun: RATE_WINDOW_DAYS }));
         branchId = o.branchId;
       }
       const dup = await tx.mobileRating.findFirst({ where: { memberId: member.id, kind: dto.kind, refId: dto.refId }, select: { id: true } });
@@ -333,6 +342,7 @@ export class MobileExtrasService {
    * üyenin kartını yazar (kapanışta puan kendiliğinden işler) ve isterse sahte sağlayıcıyla öder.
    */
   async linkOrder(raw: string | undefined, dto: { menuToken: string; session: string; requestId: string; payMode?: 'CASHIER' | 'APP' }) {
+    if (dto.payMode === 'APP') requireMobilePay(this.app.pay);
     const scope = readToken(dto.menuToken);
     const linked = await this.app.member(raw, async (tx, { member }) => {
       if (scope.accountId !== member.accountId) throw new ForbiddenException('Bu menü başka bir işletmenin.');
@@ -479,10 +489,11 @@ export class MobileExtrasService {
       if (!r) throw new NotFoundException('Değerlendirme bulunamadı.');
       const out = await tx.mobileRating.update({ where: { id }, data: { reply: text.slice(0, 500), repliedAt: new Date(), repliedByName: await actorName(tx, access) } });
       await audit(tx, access, { action: 'mobile.rating_replied', entityType: 'MOBILE_RATING', entityId: id, meta: { stars: r.stars } });
-      return out;
+      return { ...out, lang: await accountLanguage(tx, access.accountId) };
     });
-    const sent = await this.app.notifyMembers(access.accountId, businessId, [row.memberId], { title: 'Değerlendirmenize yanıt', body: text.slice(0, 160), url: '/uye' }, { kind: 'REPLY' });
-    return { ...row, notified: sent.delivered > 0 };
+    const { lang, ...rating } = row;
+    const sent = await this.app.notifyMembers(access.accountId, businessId, [rating.memberId], { title: t(lang, 'Değerlendirmenize yanıt'), body: text.slice(0, 160), url: '/uye' }, { kind: 'REPLY' });
+    return { ...rating, notified: sent.delivered > 0 };
   }
 
   autoRules(access: Access, businessId: string) {

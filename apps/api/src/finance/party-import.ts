@@ -20,6 +20,7 @@ import { Tx } from '../db/prisma.service';
 import { actorName, requireAny } from './finance-common';
 import { normalizeTaxId, taxIdError } from './ledger';
 import { clean, coversAnyBranch, nameKey, PARTY_WRITERS } from './ledger-common';
+import { tmsg } from '../i18n/msg';
 
 export const PARTY_IMPORT_MAX_ROWS = 2000;
 
@@ -117,7 +118,7 @@ export async function importParties(tx: Tx, access: Access, dto: PartyImportDto)
   if (!business) throw new NotFoundException('İşletme bulunamadı.');
   if (!(await coversAnyBranch(tx, access, dto.businessId, PARTY_WRITERS))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
   if (business.archivedAt) throw new BadRequestException('Arşivlenmiş işletmeye kart açılamaz.');
-  if (dto.rows.length > PARTY_IMPORT_MAX_ROWS) throw new BadRequestException(`Bir dosyada en çok ${PARTY_IMPORT_MAX_ROWS} satır içe aktarılabilir.`);
+  if (dto.rows.length > PARTY_IMPORT_MAX_ROWS) throw new BadRequestException(tmsg('Bir dosyada en çok {max} satır içe aktarılabilir.', { max: PARTY_IMPORT_MAX_ROWS }));
 
   const existing = await tx.ledgerParty.findMany({ where: { businessId: dto.businessId }, select: { name: true, taxId: true, archivedAt: true } });
   const byTax = new Map(existing.filter((e) => e.taxId).map((e) => [e.taxId as string, e]));

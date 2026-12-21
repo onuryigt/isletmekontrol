@@ -1116,6 +1116,7 @@ const dict: Dictionary = {
   'Ödeme alındı; kredi bakiyenize yüklendi.': 'Платёж получен; кредиты зачислены на баланс.',
   'Ödeme altyapısı henüz bağlanmadı.': 'Платёжная система ещё не подключена.',
   'Ödeme başlatılıyor…': 'Запуск платежа…',
+  'Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.': 'Платежи в приложении отключены. Прошлые операции доступны только для просмотра.',
   'Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.': 'Платёжный провайдер в тестовом режиме: реальные списания и возвраты не выполняются. Для реальных списаний нужен счёт в платёжной организации.',
   'Ödeme sonucu okunamadı. Satın alma geçmişini kontrol edin.': 'Не удалось прочитать результат платежа. Проверьте историю покупок.',
   'Ödeme takviminde günü gelen ödemeyi ödendi ya da atlandı olarak işaretleyin; ödendi denince gider kaydı oluşur. Tanımlar sekmesinde yeni sabit maliyet ekleyin.': 'В календаре платежей отметьте наступивший платёж как оплаченный или пропущенный; при отметке «Оплачено» создаётся запись расхода. Новые постоянные затраты добавляйте на вкладке «Справочники».',

@@ -342,7 +342,8 @@ function outcomeText(r: CountOutcome, name: string) {
 /** 49–50: o ürünü bugünün açık sayım kartına ekler; kart yoksa yalnız o ürünle yeni kart açar. */
 function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: { product: { productId: string; productName: string }; warehouses: { id: string; name: string }[]; initialWarehouse?: string; onClose(): void }) {
   const navigate = useNavigate();
-  const [warehouseId, setWarehouseId] = useState(initialWarehouse && warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse : (warehouses[0]?.id ?? ''));
+  const [selection, setWarehouseId] = useState(initialWarehouse || (warehouses.length === 1 ? warehouses[0].id : ''));
+  const warehouseId = warehouses.find(w => w.id === selection)?.id ?? '';
   const [result, setResult] = useState<CountOutcome | null>(null);
   const create = useAccountMutation(
     (api, body: Record<string, unknown>) => api.post<{ created: string[]; skipped: { warehouseName: string; countId: string }[]; results?: CountOutcome[] }>('/stock/counts', body),

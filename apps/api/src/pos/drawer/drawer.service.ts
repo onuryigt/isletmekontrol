@@ -7,6 +7,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { dayOf, DENOMINATIONS, MAX_DOCUMENTS_PER_OWNER, tl } from '../../finance/finance';
 import { coveredBranch, ensureCategories, visibleBranches } from '../../finance/finance-common';
 import { detectDocument, FinanceDocumentStorage } from '../../finance/finance-document-storage';
+import { tmsg } from '../../i18n/msg';
 import { membersWithAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
@@ -56,7 +57,7 @@ export class DrawerService {
 
   private async current(tx: Tx, ctx: StaffCtx, drawerId?: string) {
     const s = await active(tx, ctx.branchId);
-    if (!s) conflict('DRAWER_REQUIRED', 'Önce kasayı başlatın.');
+    if (!s) conflict('DRAWER_REQUIRED', tmsg('Önce kasayı başlatın.'));
     if (drawerId && drawerId !== s.drawerId) throw missing();
     if (!permission(ctx, 'POS_TAKE_PAYMENT') || !canTakePayment((await terminalSettings(tx, ctx.terminalId)).role)) throw new ForbiddenException();
     if (s.cashierId !== ctx.membershipId && !permission(ctx, 'POS_MANAGE')) throw new ForbiddenException('Önce kasayı devralın.');
@@ -115,8 +116,8 @@ export class DrawerService {
       const drawer = await tx.posDrawer.findFirst({ where: { id, branchId } });
       if (!drawer) throw missing();
       const { day } = await period(tx, site, new Date());
-      if (await active(tx, branchId)) conflict('ALREADY_OPEN', 'Şubede açık bir kasa var.');
-      if (await tx.posDrawerSession.findFirst({ where: { branchId, businessDate: new Date(day) } })) conflict('DAY_CLOSED', 'Bu iş günü kapandı.');
+      if (await active(tx, branchId)) conflict('ALREADY_OPEN', tmsg('Şubede açık bir kasa var.'));
+      if (await tx.posDrawerSession.findFirst({ where: { branchId, businessDate: new Date(day) } })) conflict('DAY_CLOSED', tmsg('Bu iş günü kapandı.'));
       await ensureCategories(tx, accountId, businessId);
       await guardPosOpening(tx,ctx);
       const s = await tx.posDrawerSession.create({ data: { ...scope(ctx), drawerId: id, terminalId, cashierId: ctx.membershipId,
@@ -189,7 +190,7 @@ export class DrawerService {
         await lock(tx, ctx.branchId);
         const s = await this.current(tx, ctx);
         if (!await tx.expense.findFirst({ where: { id, branchId: ctx.branchId, businessDate: s.businessDate, source: 'POS', deletedAt: null } })) throw missing();
-        if (await tx.financeDocument.count({ where: { ownerId: id } }) >= MAX_DOCUMENTS_PER_OWNER) throw new BadRequestException(`En fazla ${MAX_DOCUMENTS_PER_OWNER} fiş eklenebilir.`);
+        if (await tx.financeDocument.count({ where: { ownerId: id } }) >= MAX_DOCUMENTS_PER_OWNER) throw new BadRequestException(tmsg('En fazla {sayi} fiş eklenebilir.', { sayi: MAX_DOCUMENTS_PER_OWNER }));
         await this.storage.save(storageKey, file.buffer);
         return tx.financeDocument.create({ data: { id: docId, accountId: ctx.accountId, ownerId: id, ownerType: 'EXPENSE', storageKey,
           mimeType: format.mime, sizeBytes: file.buffer.length, uploadedById: ctx.membershipId, uploadedByName: ctx.staffName }, select: { id: true } });
@@ -246,7 +247,7 @@ export class DrawerService {
       const offline = await offlineChecks(tx, p);
       const queued = offline.queues;
       if (queued.length && !input.offlineQueueAck) {
-        conflict('POS_OFFLINE_QUEUE', `Cihazda gönderilmemiş çevrimdışı ödeme var (${queued.map(q => `${q.name}: ${q.payments} ödeme, ${tl(q.amount)}`).join('; ')}). Cihazı internete bağlayıp kuyruğun gitmesini bekleyin ya da bilerek kapatın.`);
+        conflict('POS_OFFLINE_QUEUE', tmsg('Cihazda gönderilmemiş çevrimdışı ödeme var ({liste}). Cihazı internete bağlayıp kuyruğun gitmesini bekleyin ya da bilerek kapatın.', { liste: queued.map(q => `${q.name}: ${q.payments} ödeme, ${tl(q.amount)}`).join('; ') }));
       }
       const expenses = await tx.expense.aggregate({ where: { branchId, businessDate: s.businessDate, paymentMethod: 'CASH_REGISTER', deletedAt: null }, _sum: { amount: true } });
       const moves = await tx.posCashMovement.findMany({ where: { branchId, sessionId: s.id } });

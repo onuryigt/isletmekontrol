@@ -1,4 +1,6 @@
+import { t, type Lang } from '../i18n/dictionary';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { tmsg } from '../i18n/msg';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -85,18 +87,18 @@ const rates = (c: Counter) => ({
 /** Görevin rapordaki günü: tekrarlı görevde o gün, yoksa son zamanı, o da yoksa açıldığı an. */
 const anchorOf = (t: { occurrenceDate: Date | null; dueAt: Date | null; createdAt: Date }) => t.occurrenceDate ?? t.dueAt ?? t.createdAt;
 
-function toFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: string, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown>, widths?: number[]): TaskExportFile {
+function toFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: string, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown>, widths?: number[], lang: Lang = 'tr'): TaskExportFile {
   if (format === 'csv') return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows), meta };
   const cells: XlsxCell[][] = [
     columns.map((c) => c.header),
     ...rows.map((r) =>
       columns.map((c) => {
         const v = c.value(r);
-        return v instanceof Date ? v.toISOString() : typeof v === 'boolean' ? (v ? 'Evet' : 'Hayır') : (v as XlsxCell);
+        return v instanceof Date ? v.toISOString() : typeof v === 'boolean' ? (v ? t(lang, 'Evet') : t(lang, 'Hayır')) : (v as XlsxCell);
       }),
     ),
   ];
-  return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: sheet, rows: cells, widths, freezeFirstColumn: true }]), meta };
+  return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: t(lang, sheet), rows: cells, widths, freezeFirstColumn: true }]), meta };
 }
 
 const fmtTime = (d: Date | null, tz: string) =>
@@ -138,7 +140,7 @@ export class TaskReportsService {
     if (!fromDate) throw new BadRequestException('Başlangıç günü geçersiz.');
     if (from > to) throw new BadRequestException('Başlangıç günü bitişten sonra olamaz.');
     const days = Math.round((toDate.getTime() - fromDate.getTime()) / DAY) + 1;
-    if (days > MAX_RANGE_DAYS) throw new BadRequestException(`Rapor aralığı en fazla ${MAX_RANGE_DAYS} gün olabilir.`);
+    if (days > MAX_RANGE_DAYS) throw new BadRequestException(tmsg('Rapor aralığı en fazla {gun} gün olabilir.', { gun: MAX_RANGE_DAYS }));
     return { from, to, start: dayStartIn(fromDate, tz), end: dayStartIn(new Date(toDate.getTime() + DAY), tz), fromDate, toDate, days };
   }
 
@@ -329,66 +331,66 @@ export class TaskReportsService {
     });
   }
 
-  generalExport(r: Awaited<ReturnType<TaskReportsService['general']>>, q: TaskStatsQueryDto): TaskExportFile {
+  generalExport(r: Awaited<ReturnType<TaskReportsService['general']>>, q: TaskStatsQueryDto, lang: Lang = 'tr'): TaskExportFile {
     const meta = { from: r.from, to: r.to, branchId: r.branchId, table: q.table ?? 'people' };
     const base = `gorev-raporu_${r.from}_${r.to}`;
     const rate = (n: number | null) => (n === null ? '' : n);
     if (q.table === 'tasks') {
       const cols: CsvColumn<(typeof r.tasks)[number]>[] = [
-        { header: 'Görev', value: (x) => x.title },
-        { header: 'Plan', value: (x) => x.typeLabel },
-        { header: 'Hedef türü', value: (x) => x.targetKindLabel },
-        { header: 'Hedef', value: (x) => x.targetLabel },
-        { header: 'Şube', value: (x) => x.branchName },
-        { header: 'Toplam', value: (x) => x.total },
-        { header: 'Tamamlanan', value: (x) => x.done },
-        { header: 'Zamanında', value: (x) => x.onTime },
-        { header: 'Geç', value: (x) => x.late },
-        { header: 'Açık', value: (x) => x.open },
-        { header: 'Süresi geçmiş', value: (x) => x.overdue },
-        { header: 'Tamamlanma (%)', value: (x) => x.completionRate },
-        { header: 'Zamanında (%)', value: (x) => rate(x.onTimeRate) },
-        { header: 'Ortalama puan', value: (x) => rate(x.averageRating) },
-        { header: 'Fotoğraf', value: (x) => x.photos },
+        { header: t(lang, 'Görev'), value: (x) => x.title },
+        { header: t(lang, 'Plan'), value: (x) => x.typeLabel },
+        { header: t(lang, 'Hedef türü'), value: (x) => x.targetKindLabel },
+        { header: t(lang, 'Hedef'), value: (x) => x.targetLabel },
+        { header: t(lang, 'Şube'), value: (x) => x.branchName },
+        { header: t(lang, 'Toplam'), value: (x) => x.total },
+        { header: t(lang, 'Tamamlanan'), value: (x) => x.done },
+        { header: t(lang, 'Zamanında'), value: (x) => x.onTime },
+        { header: t(lang, 'Geç'), value: (x) => x.late },
+        { header: t(lang, 'Açık'), value: (x) => x.open },
+        { header: t(lang, 'Süresi geçmiş'), value: (x) => x.overdue },
+        { header: t(lang, 'Tamamlanma (%)'), value: (x) => x.completionRate },
+        { header: t(lang, 'Zamanında (%)'), value: (x) => rate(x.onTimeRate) },
+        { header: t(lang, 'Ortalama puan'), value: (x) => rate(x.averageRating) },
+        { header: t(lang, 'Fotoğraf'), value: (x) => x.photos },
       ];
-      return toFile(q.format, `${base}_gorevler`, 'Görevler', cols, r.tasks, meta, [36, 28, 14, 24, 20, 10, 12, 11, 8, 8, 13, 15, 14, 14, 10]);
+      return toFile(q.format, `${base}_gorevler`, tmsg('Görevler'), cols, r.tasks, meta, [36, 28, 14, 24, 20, 10, 12, 11, 8, 8, 13, 15, 14, 14, 10], lang);
     }
     if (q.table === 'branches') {
       const cols: CsvColumn<(typeof r.branches)[number]>[] = [
-        { header: 'Şube', value: (x) => x.name },
-        { header: 'Toplam', value: (x) => x.total },
-        { header: 'Tamamlanan', value: (x) => x.done },
-        { header: 'Tamamlanma (%)', value: (x) => x.completionRate },
-        { header: 'Zamanında (%)', value: (x) => rate(x.onTimeRate) },
-        { header: 'Değerlendirilen (%)', value: (x) => rate(x.reviewRate) },
-        { header: 'Ortalama puan', value: (x) => rate(x.averageRating) },
-        { header: 'Fotoğraf', value: (x) => x.photos },
+        { header: t(lang, 'Şube'), value: (x) => x.name },
+        { header: t(lang, 'Toplam'), value: (x) => x.total },
+        { header: t(lang, 'Tamamlanan'), value: (x) => x.done },
+        { header: t(lang, 'Tamamlanma (%)'), value: (x) => x.completionRate },
+        { header: t(lang, 'Zamanında (%)'), value: (x) => rate(x.onTimeRate) },
+        { header: t(lang, 'Değerlendirilen (%)'), value: (x) => rate(x.reviewRate) },
+        { header: t(lang, 'Ortalama puan'), value: (x) => rate(x.averageRating) },
+        { header: t(lang, 'Fotoğraf'), value: (x) => x.photos },
       ];
-      return toFile(q.format, `${base}_subeler`, 'Şubeler', cols, r.branches, meta, [30, 10, 12, 15, 14, 18, 14, 10]);
+      return toFile(q.format, `${base}_subeler`, tmsg('Şubeler'), cols, r.branches, meta, [30, 10, 12, 15, 14, 18, 14, 10], lang);
     }
     if (q.table === 'reviewers') {
       const cols: CsvColumn<(typeof r.reviewers)[number]>[] = [
-        { header: 'Değerlendiren', value: (x) => x.name },
-        { header: 'Adet', value: (x) => x.count },
-        { header: 'Verdiği ortalama', value: (x) => rate(x.averageRating) },
-        ...[1, 2, 3, 4, 5].map((n) => ({ header: `${n} puan`, value: (x: (typeof r.reviewers)[number]) => x.distribution[n - 1] })),
+        { header: t(lang, 'Değerlendiren'), value: (x) => x.name },
+        { header: t(lang, 'Adet'), value: (x) => x.count },
+        { header: t(lang, 'Verdiği ortalama'), value: (x) => rate(x.averageRating) },
+        ...[1, 2, 3, 4, 5].map((n) => ({ header: t(lang, '{puan} puan', { puan: n }), value: (x: (typeof r.reviewers)[number]) => x.distribution[n - 1] })),
       ];
-      return toFile(q.format, `${base}_degerlendirenler`, 'Değerlendirenler', cols, r.reviewers, meta, [28, 8, 16, 8, 8, 8, 8, 8]);
+      return toFile(q.format, `${base}_degerlendirenler`, tmsg('Değerlendirenler'), cols, r.reviewers, meta, [28, 8, 16, 8, 8, 8, 8, 8], lang);
     }
     const cols: CsvColumn<(typeof r.people)[number]>[] = [
-      { header: 'Kişi', value: (x) => x.name },
-      { header: 'Atanan görev', value: (x) => x.assigned },
-      { header: 'Atananlardan tamamlanan', value: (x) => x.assignedDone },
-      { header: 'Başarı oranı (%)', value: (x) => rate(x.successRate) },
-      { header: 'Tamamladığı görev', value: (x) => x.completed },
-      { header: 'Zamanında', value: (x) => x.onTime },
-      { header: 'Geç', value: (x) => x.late },
-      { header: 'Zamanında (%)', value: (x) => rate(x.onTimeRate) },
-      { header: 'Değerlendirilen', value: (x) => x.reviewed },
-      { header: 'Ortalama puan', value: (x) => rate(x.averageRating) },
-      { header: 'Fotoğraf', value: (x) => x.photos },
+      { header: t(lang, 'Kişi'), value: (x) => x.name },
+      { header: t(lang, 'Atanan görev'), value: (x) => x.assigned },
+      { header: t(lang, 'Atananlardan tamamlanan'), value: (x) => x.assignedDone },
+      { header: t(lang, 'Başarı oranı (%)'), value: (x) => rate(x.successRate) },
+      { header: t(lang, 'Tamamladığı görev'), value: (x) => x.completed },
+      { header: t(lang, 'Zamanında'), value: (x) => x.onTime },
+      { header: t(lang, 'Geç'), value: (x) => x.late },
+      { header: t(lang, 'Zamanında (%)'), value: (x) => rate(x.onTimeRate) },
+      { header: t(lang, 'Değerlendirilen'), value: (x) => x.reviewed },
+      { header: t(lang, 'Ortalama puan'), value: (x) => rate(x.averageRating) },
+      { header: t(lang, 'Fotoğraf'), value: (x) => x.photos },
     ];
-    return toFile(q.format, `${base}_kisiler`, 'Kişiler', cols, r.people, meta, [28, 13, 22, 16, 17, 11, 8, 14, 15, 14, 10]);
+    return toFile(q.format, `${base}_kisiler`, tmsg('Kişiler'), cols, r.people, meta, [28, 13, 22, 16, 17, 11, 8, 14, 15, 14, 10], lang);
   }
 
   // ---------------------------------------------------------------------------
@@ -507,22 +509,22 @@ export class TaskReportsService {
     });
   }
 
-  singleExport(r: Awaited<ReturnType<TaskReportsService['single']>>, q: SingleTaskStatsQueryDto): TaskExportFile {
+  singleExport(r: Awaited<ReturnType<TaskReportsService['single']>>, q: SingleTaskStatsQueryDto, lang: Lang = 'tr'): TaskExportFile {
     type Row = (typeof r.occurrences)[number];
     const cols: CsvColumn<Row>[] = [
-      { header: 'Gün', value: (x) => x.day },
-      { header: 'Son zaman', value: (x) => fmtTime(x.dueAt, r.timeZone) },
-      { header: 'Kime', value: (x) => x.targetLabel },
-      { header: 'Durum', value: (x) => (x.status === 'DONE' ? (x.onTime ? 'Tamamlandı' : 'Geç tamamlandı') : x.overdue ? 'Süresi geçti' : 'Açık') },
-      { header: 'Tamamlayan', value: (x) => x.completedByName ?? '' },
-      { header: 'Tamamlanma zamanı', value: (x) => fmtTime(x.completedAt, r.timeZone) },
-      { header: 'Kontrol listesi', value: (x) => (x.itemsTotal ? `${x.itemsDone}/${x.itemsTotal}` : '') },
-      { header: 'Fotoğraf', value: (x) => x.photos.length },
-      { header: 'Açıklama', value: (x) => x.note ?? '' },
-      { header: 'Madde notları', value: (x) => x.itemNotes.map((n) => `${n.text}: ${n.note}`).join(' | ') },
-      { header: 'Puan', value: (x) => x.rating ?? '' },
-      { header: 'Yönetici yorumu', value: (x) => x.reviewComment ?? '' },
-      { header: 'Değerlendiren', value: (x) => x.reviewedByName ?? '' },
+      { header: t(lang, 'Gün'), value: (x) => x.day },
+      { header: t(lang, 'Son zaman'), value: (x) => fmtTime(x.dueAt, r.timeZone) },
+      { header: t(lang, 'Kime'), value: (x) => x.targetLabel },
+      { header: t(lang, 'Durum'), value: (x) => (x.status === 'DONE' ? (x.onTime ? t(lang, 'Tamamlandı') : t(lang, 'Geç tamamlandı')) : x.overdue ? t(lang, 'Süresi geçti') : t(lang, 'Açık')) },
+      { header: t(lang, 'Tamamlayan'), value: (x) => x.completedByName ?? '' },
+      { header: t(lang, 'Tamamlanma zamanı'), value: (x) => fmtTime(x.completedAt, r.timeZone) },
+      { header: t(lang, 'Kontrol listesi'), value: (x) => (x.itemsTotal ? `${x.itemsDone}/${x.itemsTotal}` : '') },
+      { header: t(lang, 'Fotoğraf'), value: (x) => x.photos.length },
+      { header: t(lang, 'Açıklama'), value: (x) => x.note ?? '' },
+      { header: t(lang, 'Madde notları'), value: (x) => x.itemNotes.map((n) => `${n.text}: ${n.note}`).join(' | ') },
+      { header: t(lang, 'Puan'), value: (x) => x.rating ?? '' },
+      { header: t(lang, 'Yönetici yorumu'), value: (x) => x.reviewComment ?? '' },
+      { header: t(lang, 'Değerlendiren'), value: (x) => x.reviewedByName ?? '' },
     ];
     // Dosya adı üstbilgide gider: yalnızca ASCII.
     const ascii: Record<string, string> = { ğ: 'g', ü: 'u', ş: 's', ı: 'i', ö: 'o', ç: 'c' };
@@ -534,6 +536,6 @@ export class TaskReportsService {
         .replace(/^-|-$/g, '')
         .slice(0, 40) || 'gorev';
     const span = r.from && r.to ? `${r.from}_${r.to}` : 'tum-zamanlar';
-    return toFile(q.format, `gorev-gecmisi_${slug}_${span}`, 'Görev geçmişi', cols, r.occurrences, { key: r.key, from: r.from, to: r.to }, [12, 18, 22, 16, 22, 18, 14, 10, 40, 40, 8, 40, 22]);
+    return toFile(q.format, `gorev-gecmisi_${slug}_${span}`, tmsg('Görev geçmişi'), cols, r.occurrences, { key: r.key, from: r.from, to: r.to }, [12, 18, 22, 16, 22, 18, 14, 10, 40, 40, 8, 40, 22], lang);
   }
 }

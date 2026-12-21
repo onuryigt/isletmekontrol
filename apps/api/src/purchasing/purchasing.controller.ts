@@ -27,6 +27,7 @@ import {
   UpdateOrderDto,
 } from './purchasing.dto';
 import { PurchasingService } from './purchasing.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -108,7 +109,7 @@ export class PurchasingController {
 
   @Get('orders/export')
   async ordersExport(@CurrentAccess() access: Access, @Query() q: OrderQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'purchase-orders', await this.insights.ordersExport(access, q));
+    await this.send(access, res, 'purchase-orders', await this.insights.ordersExport(access, q, await requestLanguage()));
   }
 
   @Post('orders')
@@ -143,12 +144,12 @@ export class PurchasingController {
 
   @Get('orders/:id/pdf')
   async orderPdf(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
-    await this.send(access, res, 'purchase-order-pdf', await this.insights.pdf(access, id));
+    await this.send(access, res, 'purchase-order-pdf', await this.insights.pdf(access, id, await requestLanguage()));
   }
 
   @Get('orders/:id/message')
-  orderMessage(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.insights.message(access, id);
+  async orderMessage(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.insights.message(access, id, await requestLanguage());
   }
 
   @Post('orders/:id/receipts')
@@ -205,6 +206,6 @@ export class PurchasingController {
 
   @Get('scorecard/export')
   async scorecardExport(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'purchase-scorecard', await this.insights.scorecardExport(access, q));
+    await this.send(access, res, 'purchase-scorecard', await this.insights.scorecardExport(access, q, await requestLanguage()));
   }
 }

@@ -18,6 +18,7 @@ import {
   DOWNLOAD_EXTENSIONS, KNOWN_PRODUCTS, LINK_TTL_SEC, linkKeyFromEnv, magicMatches, maxDownloadBytes, safeFileName,
   signDownloadLink, skuAllowed, skuLabel, verifyDownloadLink, type DownloadPlatform,
 } from './downloads';
+import { tmsg } from '../i18n/msg';
 
 export interface ReleaseInput {
   productKey: string;
@@ -123,7 +124,7 @@ export class DownloadsService {
     if (!skuAllowed(r.requiredSku, (m) => access.moduleEnabled(m))) {
       throw new ForbiddenException({
         statusCode: 403, code: 'MODULE_DISABLED',
-        message: `Bu uygulama ${skuLabel(r.requiredSku!)} ile gelir. Önce Market'ten etkinleştirin.`,
+        message: tmsg("Bu uygulama {modul} ile gelir. Önce Market'ten etkinleştirin.", { modul: skuLabel(r.requiredSku!) }),
       });
     }
     return r;
@@ -167,7 +168,7 @@ export class DownloadsService {
       if (!r || r.status !== 'PUBLISHED') throw new NotFoundException('Bu sürüm artık indirilemiyor.');
       const { active } = await loadModuleState(tx, accountId, this.now());
       if (!skuAllowed(r.requiredSku, (m) => active.includes(m))) {
-        throw new ForbiddenException({ statusCode: 403, code: 'MODULE_DISABLED', message: `Bu uygulama ${skuLabel(r.requiredSku!)} ile gelir.` });
+        throw new ForbiddenException({ statusCode: 403, code: 'MODULE_DISABLED', message: tmsg('Bu uygulama {modul} ile gelir.', { modul: skuLabel(r.requiredSku!) }) });
       }
       await audit(tx, { accountId, userId }, {
         action: 'download.downloaded', entityType: 'DOWNLOAD_RELEASE', entityId: r.id,
@@ -244,7 +245,7 @@ export class DownloadsService {
     const file = safeFileName(rawName ?? '');
     if (!file) {
       body.resume();
-      throw new BadRequestException(`Dosya adı geçersiz. İzinli uzantılar: ${Object.keys(DOWNLOAD_EXTENSIONS).join(', ')}.`);
+      throw new BadRequestException(tmsg('Dosya adı geçersiz. İzinli uzantılar: {uzantilar}.', { uzantilar: Object.keys(DOWNLOAD_EXTENSIONS).join(', ') }));
     }
     const existing = await this.db.run({ userId: actor.userId }, (tx) => tx.downloadRelease.findUnique({ where: { id } }));
     if (!existing) {
@@ -261,7 +262,7 @@ export class DownloadsService {
       stored = await this.storage.receive(body, max);
     } catch (e) {
       if (e instanceof TooLargeError) {
-        throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: `Dosya en fazla ${Math.round(max / MB)} MB olabilir.` });
+        throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: tmsg('Dosya en fazla {mb} MB olabilir.', { mb: Math.round(max / MB) }) });
       }
       throw e;
     }

@@ -952,6 +952,7 @@ const dict: Dictionary = {
   'Hepsini reddet': 'Reject all',
   'her biri {n} puan': '{n} points each',
   'Her form soru bankasından seçilen soruların sıralı listesidir. Denetim açılırken sorular o anki halleriyle kopyalanır.': 'Each form is an ordered list of questions chosen from the question bank. When an inspection opens, the questions are copied as they are at that moment.',
+  'Hata mesajlarının dili için isteğe Accept-Language başlığını ekleyin (ör. en). Başlık yoksa dil Türkçedir. Hata kodları değişmez.': 'To choose the language of error messages, add the Accept-Language header to your request (e.g. en). The default is Turkish. Error codes stay the same.',
   'Her isteğe "Authorization: Bearer <anahtar>" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.': 'Add the "Authorization: Bearer <key>" header to every request. Date range up to 93 days, up to 200 records per page.',
   'Her isteğin yolu, sonucu ve süresi. İsteğin içeriği ve sorgu değerleri saklanmaz. Satırlar 90 gün, günlük toplamlar süresiz tutulur.': 'Each request\'s path, result, and duration. Request content and query values are not stored. Rows are kept for 90 days, daily totals indefinitely.',
   'Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur.': 'Each business has its own branches, tax details, and team.',

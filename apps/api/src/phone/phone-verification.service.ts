@@ -24,10 +24,12 @@ import {
 } from './phone-code';
 import { maskPhone, SMS_SENDER, SmsSendError, type SmsSender } from './sms';
 import { PhoneVerificationSwitch } from './verification-switch';
+import { tmsg } from '../i18n/msg';
+import { requestLanguage } from '../i18n/language';
 
 export type PhoneCodePurpose = 'SIGNUP' | 'NEW_ACCOUNT' | 'CHANGE';
 
-const INVALID_CODE = 'Kod geçersiz veya süresi dolmuş. Yeni kod isteyin.';
+const INVALID_CODE = tmsg('Kod geçersiz veya süresi dolmuş. Yeni kod isteyin.');
 const DEFAULT_DAILY_LIMIT = 500;
 
 export function smsDailyLimit(env: NodeJS.ProcessEnv = process.env): number {
@@ -103,6 +105,7 @@ export class PhoneVerificationService {
 
   /** Numaraya yeni kod gönderir. Aynı amaçla istenmiş eski kodlar geçersiz olur. */
   async requestCode(input: { phone: string; purpose: PhoneCodePurpose; userId?: string; ip?: string; now?: Date }) {
+    const lang = await requestLanguage();
     if (!this.required) {
       throw new BadRequestException({ statusCode: 400, code: 'PHONE_VERIFICATION_OFF', message: 'Telefon doğrulaması şu an kapalı; kod gerekmiyor.' });
     }
@@ -168,7 +171,7 @@ export class PhoneVerificationService {
           statusCode: 429,
           code: 'PHONE_CODE_RESEND_LIMIT',
           retryAfterSec: wait,
-          message: wait <= RESEND_COOLDOWN_SECONDS ? `Yeni kodu ${wait} saniye sonra isteyebilirsiniz.` : `Çok fazla kod istendi. ${formatWait(wait)} sonra yeniden deneyin.`,
+          message: wait <= RESEND_COOLDOWN_SECONDS ? tmsg('Yeni kodu {saniye} saniye sonra isteyebilirsiniz.', { saniye: wait }) : tooManyCodes(wait),
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
@@ -179,7 +182,7 @@ export class PhoneVerificationService {
     }
 
     try {
-      await this.sms.send({ to: phone, text: codeMessage(created.code, appName()) });
+      await this.sms.send({ to: phone, text: codeMessage(created.code, appName(), lang) });
     } catch (e) {
       // Gönderilemeyen kod kullanılamaz; sınırlara yine sayılır (sağlayıcı hatasında tekrar tekrar denenmesin).
       await this.db.run({}, (tx) => tx.phoneVerification.update({ where: { id: created.id }, data: { usedAt: new Date() } }));
@@ -229,7 +232,7 @@ export class PhoneVerificationService {
         statusCode: 400,
         code: 'PHONE_CODE_INVALID',
         attemptsLeft: outcome.attemptsLeft,
-        message: outcome.attemptsLeft > 0 ? `Doğrulama kodu hatalı. ${outcome.attemptsLeft} deneme hakkınız kaldı.` : INVALID_CODE,
+        message: outcome.attemptsLeft > 0 ? tmsg('Doğrulama kodu hatalı. {kalan} deneme hakkınız kaldı.', { kalan: outcome.attemptsLeft }) : INVALID_CODE,
       });
     }
     return { verificationId: outcome.id, phone };
@@ -250,7 +253,7 @@ export class PhoneVerificationService {
   }
 }
 
-function formatWait(sec: number): string {
-  if (sec < 3600) return `${Math.ceil(sec / 60)} dakika`;
-  return `${Math.ceil(sec / 3600)} saat`;
+function tooManyCodes(sec: number): string {
+  if (sec < 3600) return tmsg('Çok fazla kod istendi. {dakika} dakika sonra yeniden deneyin.', { dakika: Math.ceil(sec / 60) });
+  return tmsg('Çok fazla kod istendi. {saat} saat sonra yeniden deneyin.', { saat: Math.ceil(sec / 3600) });
 }

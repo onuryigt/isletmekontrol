@@ -31,6 +31,9 @@ import {
   MAX_ANNOUNCEMENT_MEMBERS,
   UpdateAnnouncementDto,
 } from './notices.dto';
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
+import { notifyLocalized } from './localized-notify';
 
 const DAY = 86_400_000;
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -160,11 +163,11 @@ export class AnnouncementsService {
     if (input.audience === 'MEMBERS') {
       memberIds = uniq(input.memberIds);
       if (!memberIds.length) throw new BadRequestException('En az bir kişi seçin.');
-      if (memberIds.length > MAX_ANNOUNCEMENT_MEMBERS) throw new BadRequestException(`En çok ${MAX_ANNOUNCEMENT_MEMBERS} kişi seçilebilir.`);
+      if (memberIds.length > MAX_ANNOUNCEMENT_MEMBERS) throw new BadRequestException(tmsg('En çok {sayi} kişi seçilebilir.', { sayi: MAX_ANNOUNCEMENT_MEMBERS }));
       for (const id of memberIds) {
         const p = people.find((x) => x.id === id);
         if (!p) throw new BadRequestException('Seçilen kişilerden biri hesapta etkin değil.');
-        if (!coversPerson(access, 'ANNOUNCEMENT_MANAGE', p)) throw new ForbiddenException(`${p.name} kişisine duyuru gönderme yetkiniz yok.`);
+        if (!coversPerson(access, 'ANNOUNCEMENT_MANAGE', p)) throw new ForbiddenException(tmsg('{ad} kişisine duyuru gönderme yetkiniz yok.', { ad: p.name }));
       }
     }
     void tx;
@@ -529,7 +532,7 @@ export class AnnouncementsService {
       const v = await this.validateAudience(tx, access, a, branches, people);
       const at = sendAt ? new Date(sendAt) : null;
       if (at && at.getTime() > now.getTime() + 60_000) {
-        if (at.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * DAY) throw new BadRequestException(`Duyuru en çok ${MAX_SCHEDULE_DAYS} gün ileriye zamanlanabilir.`);
+        if (at.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * DAY) throw new BadRequestException(tmsg('Duyuru en çok {gun} gün ileriye zamanlanabilir.', { gun: MAX_SCHEDULE_DAYS }));
         const next = await tx.announcement.update({ where: { id }, data: { status: 'SCHEDULED', sendAt: at, ...v } });
         await audit(tx, access, { action: 'announcement.scheduled', entityType: 'ANNOUNCEMENT', entityId: id, meta: { sendAt: at.toISOString() } });
         return this.detailView(tx, access, next, branches);
@@ -624,16 +627,16 @@ export class AnnouncementsService {
       if (a.status !== 'SENT' || a.archivedAt) throw new ConflictException('Yalnızca gönderilmiş duyuru için hatırlatma gönderilir.');
       if (a.lastReminderAt && now.getTime() - a.lastReminderAt.getTime() < ANNOUNCEMENT_REMIND_COOLDOWN_MS) {
         const wait = Math.ceil((a.lastReminderAt.getTime() + ANNOUNCEMENT_REMIND_COOLDOWN_MS - now.getTime()) / 60_000);
-        throw new HttpException({ statusCode: 429, code: 'REMINDER_TOO_SOON', message: `Bu duyuru için az önce hatırlatma gönderildi. ${wait} dakika sonra yeniden gönderebilirsiniz.` }, HttpStatus.TOO_MANY_REQUESTS);
+        throw new HttpException({ statusCode: 429, code: 'REMINDER_TOO_SOON', message: tmsg('Bu duyuru için az önce hatırlatma gönderildi. {dakika} dakika sonra yeniden gönderebilirsiniz.', { dakika: wait }) }, HttpStatus.TOO_MANY_REQUESTS);
       }
       const unread = await tx.announcementRecipient.findMany({ where: { announcementId: id, readAt: null }, select: { membershipId: true } });
       const active = new Set((await tx.membership.findMany({ where: { id: { in: unread.map((r) => r.membershipId) }, status: 'ACTIVE' }, select: { id: true } })).map((m) => m.id));
       const ids = unread.map((r) => r.membershipId).filter((m) => active.has(m));
       if (!ids.length) throw new BadRequestException('Duyuruyu okumayan kimse kalmadı.');
-      const sent = await this.notifications.notify(tx, access.accountId, {
+      const sent = await notifyLocalized(this.notifications, tx, access.accountId, {
         kind: 'ANNOUNCEMENT_REMINDER',
-        title: `Okunmamış duyuru: ${a.title}`,
-        body: 'Yöneticiniz bu duyuruyu okumanızı istiyor.',
+        title: (l) => t(l, 'Okunmamış duyuru: {baslik}', { baslik: a.title }),
+        body: (l) => t(l, 'Yöneticiniz bu duyuruyu okumanızı istiyor.'),
         link: `/m/duyurular/${a.id}`,
         entityType: 'ANNOUNCEMENT',
         entityId: a.id,
@@ -693,7 +696,8 @@ export class AnnouncementsService {
     });
   }
 
-  async receiptsCsv(access: Access, id: string) {
+  /** Okundu bilgisi CSV'si; başlıklar ve sabit değerler istek dilinde (`lang`). */
+  async receiptsCsv(access: Access, id: string, lang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
@@ -702,8 +706,8 @@ export class AnnouncementsService {
       const fmt = (d: Date | null) =>
         d ? new Intl.DateTimeFormat('tr-TR', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d) : '';
       const lines = [
-        ['Ad soyad', 'Rol', 'Şube', 'Durum', 'Okunma zamanı'].join(';'),
-        ...view.recipients.map((r) => [r.name, r.roleName ?? '', r.branchNames.join(', '), r.read ? 'Okudu' : 'Okumadı', fmt(r.readAt)].map(csvCell).join(';')),
+        [t(lang, 'Ad soyad'), t(lang, 'Rol'), t(lang, 'Şube'), t(lang, 'Durum'), t(lang, 'Okunma zamanı')].join(';'),
+        ...view.recipients.map((r) => [r.name, r.roleName ?? '', r.branchNames.join(', '), r.read ? t(lang, 'Okudu') : t(lang, 'Okumadı'), fmt(r.readAt)].map(csvCell).join(';')),
       ];
       await audit(tx, access, { action: 'announcement.receipts_exported', entityType: 'ANNOUNCEMENT', entityId: id, meta: { rows: view.recipients.length } });
       return { filename: `duyuru-okundu-${(a.sentAt ?? a.createdAt).toISOString().slice(0, 10)}.csv`, content: `﻿${lines.join('\r\n')}\r\n` };

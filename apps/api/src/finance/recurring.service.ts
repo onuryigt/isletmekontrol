@@ -37,6 +37,7 @@ import {
 import { documentsOf } from './expenses.service';
 import { copyTags, expenseTagFits, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
 import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
+import { tmsg } from '../i18n/msg';
 
 const COST_INCLUDE = {
   branch: { select: { name: true } },
@@ -250,7 +251,7 @@ export class RecurringCostsService {
       const endDate = dto.endDate ? mustDay(dto.endDate, 'Bitiş tarihi') : null;
       if (endDate && endDate < startDate) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
       const count = await tx.recurringCost.count({ where: { branchId: branch.id, archivedAt: null } });
-      if (count >= MAX_RECURRING_PER_BRANCH) throw new BadRequestException(`Bir şubede en fazla ${MAX_RECURRING_PER_BRANCH} sabit maliyet olabilir.`);
+      if (count >= MAX_RECURRING_PER_BRANCH) throw new BadRequestException(tmsg('Bir şubede en fazla {max} sabit maliyet olabilir.', { max: MAX_RECURRING_PER_BRANCH }));
       const category = await this.category(tx, access, branch.businessId, dto.categoryId);
       const name = await actorName(tx, access);
       const supplier = await resolveSupplier(tx, branch.businessId, dto);

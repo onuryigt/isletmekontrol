@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ReviewSaleDto, SaleAlertsExportQueryDto, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto } from './dto';
 import { SaleAlertsService } from './sale-alerts.service';
+import { requestLanguage } from '../i18n/language';
 
 /** Şüpheli işlemler, indirim raporu, şube kuralları ve fiş incelemesi (37. aşama). Kapsam serviste denetlenir. */
 @Controller('sales-alerts')
@@ -36,7 +37,7 @@ export class SaleAlertsController {
   @RequirePermission('SALES_VIEW')
   @Get('export')
   async export(@CurrentAccess() access: Access, @Query() q: SaleAlertsExportQueryDto, @Res({ passthrough: true }) res: Response) {
-    const out = await this.alerts.exportCsv(access, q);
+    const out = await this.alerts.exportCsv(access, q, undefined, await requestLanguage());
     await this.audit.record(
       { accountId: access.accountId, userId: access.userId },
       { action: 'report.exported', entityType: 'REPORT', entityId: `sales-alerts-${q.table}`, meta: { from: q.from ?? null, to: q.to ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null } },

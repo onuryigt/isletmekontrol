@@ -18,6 +18,7 @@ import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
 import { detectDocument, maxDocumentBytes } from '../../finance/finance-document-storage';
+import { tmsg } from '../../i18n/msg';
 import { uploadRoot } from '../../workforce/task-photo-storage';
 import { membersWithAccess } from '../members';
 import type { BranchScope } from '../delivery/settings';
@@ -69,14 +70,14 @@ async function complaintIn(tx: Tx, s: BranchScope, id: string) {
 export async function addAttachment(tx: Tx, s: BranchScope, a: Access, complaintId: string, file: UploadedAttachment | undefined, written: (key: string) => void) {
   if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf ya da PDF seçin.');
   const max = maxDocumentBytes();
-  if (file.size > max) throw new BadRequestException(`Ek en fazla ${Math.round(max / 1024 / 1024)} MB olabilir.`);
+  if (file.size > max) throw new BadRequestException(tmsg('Ek en fazla {mb} MB olabilir.', { mb: Math.round(max / 1024 / 1024) }));
   const kind = detectDocument(file.buffer);
   if (!kind) throw new BadRequestException({ statusCode: 400, code: 'DOCUMENT_TYPE', message: 'Yalnızca JPEG, PNG, WebP fotoğraf ya da PDF eklenebilir.' });
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-complaint-row:' + complaintId},0))`;
   const c = await complaintIn(tx, s, complaintId);
   if (c.status === 'CLOSED') throw new ConflictException('Kapalı şikâyete ek eklenemez; önce yeniden açın.');
   if (await tx.posComplaintAttachment.count({ where: { accountId: s.accountId, complaintId } }) >= MAX_ATTACHMENTS) {
-    throw new BadRequestException(`Bir şikâyete en fazla ${MAX_ATTACHMENTS} ek eklenebilir.`);
+    throw new BadRequestException(tmsg('Bir şikâyete en fazla {sayi} ek eklenebilir.', { sayi: MAX_ATTACHMENTS }));
   }
   const id = randomUUID();
   const key = attachmentStorage.keyFor(s.accountId, complaintId, id, kind.ext);

@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { Tx } from '../../db/prisma.service';
 import { onCommit } from '../../db/request-context';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { t as translate } from '../../i18n/dictionary';
+import type { Lang } from '../../i18n/language';
+import { recipientsByLanguage } from '../../sales/notify-language';
 import { PosEventsService, PosEventType } from '../events.service';
 import { KitchenHookArgs, setKitchenHook } from '../kitchen/kitchen-hook';
 import { PosKitchenService } from '../kitchen/kitchen.service';
@@ -18,12 +21,17 @@ import { Command, errors, fail, FiscalLine, fiscalDriver, fiscalEnabled, portion
 import { fiscalLines, json, lockTicket, SalesDocuments, Scope, ticket, Ticket } from './documents';
 import { CLOUD_LINK, cloudLinkEnabled, HuginCloud } from './hugin-cloud';
 import { GMP3_LOCAL, gmp3Enabled, Gmp3Local } from './gmp3-local';
+import { tmsg } from '../../i18n/msg';
 
 /** Emirle çalışan cihaz: sonuç sunucuya sonradan gelir (Cloud Link, yerel GMP3). */
 export const remote = (protocol?: string|null) => protocol === CLOUD_LINK || protocol === GMP3_LOCAL;
 
 export type Actor = Scope & { membershipId:string; terminalId?:string; access:StaffCtx['access'] };
 type SendContext = Scope & { membershipId?:string; terminalId?:string|null };
+/** ÖKC eşleme sınırı bildirimi (alıcının dilinde; Türkçede eski metinle aynı). */
+export function fiscalLimitNotice(lang: Lang, count: number) {
+  return { title: translate(lang, 'ÖKC eşleme sınırı aşıldı'), body: translate(lang, '{sayi} adisyon eşlenmeyi bekliyor.', { sayi: count }) };
+}
 const allowed = (c:Actor, perm:string) => c.access.coversBranch(perm,{id:c.branchId,businessId:c.businessId});
 export function requireFiscal(c:Actor, perm = 'POS_TAKE_PAYMENT') {
   if (!allowed(c,perm)) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
@@ -37,7 +45,7 @@ export async function guard(tx:Tx, s:Scope, id:string, type:string, target?:stri
   const rows = await tx.posFiscalTicket.findMany({where:{branchId:s.branchId,ticketId:{in:target ? [id,target] : [id]}}});
   const row = rows.find(r => locked(r.state,r.ticketId === id ? type : 'MOVE'));
   if (row) fail(423,remote ? 'receipt_locked':'TICKET_FISCAL_LOCKED',
-    row.state === 'UNMATCHED' ? 'Önce adisyonu ÖKC ile eşleyin.' : row.state === 'BUSY' ? 'Cihaz işlem yapıyor.' : 'ÖKC kilidi · ' + (row.owner ?? 'Satış belgesi') + ' ' + (row.number ?? ''));
+    row.state === 'UNMATCHED' ? tmsg('Önce adisyonu ÖKC ile eşleyin.') : row.state === 'BUSY' ? tmsg('Cihaz işlem yapıyor.') : 'ÖKC kilidi · ' + (row.owner ?? 'Satış belgesi') + ' ' + (row.number ?? ''));
 }
 type State = PosFiscalTicket | null;
 export async function saveState(tx:Tx, s:Scope, ticketId:string, data:Prisma.PosFiscalTicketUncheckedUpdateInput) {
@@ -132,7 +140,7 @@ export class FiscalService implements OnApplicationBootstrap {
           await saveState(tx,c,id,{state:'SKIPPED'});
           return;
         }
-        if (!mode) fail(409,'FISCAL_DECISION','Kaydetmeden önce ÖKC gönderim tercihini seçin.');
+        if (!mode) fail(409,'FISCAL_DECISION',tmsg('Kaydetmeden önce ÖKC gönderim tercihini seçin.'));
         if (mode === 'skip') await saveState(tx,c,id,{state:'SKIPPED',decision:null});
         else if (type === 'DELIVERY_CONFIRM' && route.device?.protocol === 'TSM' && this.problem(route.device,cfg,route.terminalId)) {
           // Platform onayını geri alma. Cihaz düzeldiğinde aynı adisyon yeniden gönderilir.
@@ -178,7 +186,7 @@ export class FiscalService implements OnApplicationBootstrap {
     const {accountId,branchId} = c;
     const id = t.id;
     const lines = await fiscalLines(tx,t,(state?.exceptions ?? {}) as Record<string,string>);
-    if (d?.mode === 'BUSY') fail(423,'TICKET_FISCAL_LOCKED','Cihaz işlem yapıyor.');
+    if (d?.mode === 'BUSY') fail(423,'TICKET_FISCAL_LOCKED',tmsg('Cihaz işlem yapıyor.'));
     const error = d ? this.problem(d,cfg,terminalId) : 'OFFLINE';
     const pending = type === 'PAY' && payload?.status === 'PENDING';
     if (error || !d) {
@@ -194,8 +202,11 @@ export class FiscalService implements OnApplicationBootstrap {
         const count = await tx.posFiscalTicket.count({where:{branchId,state:'UNMATCHED'}});
         if (count > cfg.threshold) {
           const managers = (await membersWithAccess(tx,accountId)).filter(m => m.access.coversBranch('POS_MANAGE',{id:branchId,businessId:c.businessId}));
-          await this.notices.notify(tx,accountId,{branchId,kind:'POS_FISCAL',inAppOnly:true,recipients:managers.map(m => m.membershipId),
-            title:'ÖKC eşleme sınırı aşıldı',body:count + ' adisyon eşlenmeyi bekliyor.',link:'/panel/satis-ekrani/mali'});
+          // Alıcılar dillerine göre gruplanır; Türkçede metin eskisiyle aynı.
+          for (const [lang, ids] of await recipientsByLanguage(tx,accountId,managers.map(m => m.membershipId))) {
+            await this.notices.notify(tx,accountId,{branchId,kind:'POS_FISCAL',inAppOnly:true,recipients:ids,
+              ...fiscalLimitNotice(lang,count),link:'/panel/satis-ekrani/mali'});
+          }
         }
       }
       return;
@@ -233,7 +244,7 @@ export class FiscalService implements OnApplicationBootstrap {
       await saveState(tx,c,id,{state:t.status === 'PAID'?'ISSUED':'PARTIAL',number,deviceId:d.id,owner:d.name,reason:null});
       if (state?.copy) await this.docs.print(tx,c,id);
     } else if (t.status === 'PAID') await saveState(tx,c,id,{state:'ISSUED'});
-    if (t.status === 'PAID' && sum(prior)+sum(payments) !== t.total) fail(409,'FISCAL_TOTAL','Fiş toplamı adisyonla uyuşmuyor.');
+    if (t.status === 'PAID' && sum(prior)+sum(payments) !== t.total) fail(409,'FISCAL_TOTAL',tmsg('Fiş toplamı adisyonla uyuşmuyor.'));
   }
 
   async action(tx:Tx,c:Actor,id:string,dto:ActionDto) {
@@ -246,8 +257,8 @@ export class FiscalService implements OnApplicationBootstrap {
     const {device:d,terminalId} = await this.route(tx,c,cfg,state);
     const cmd = dto.action;
     if (['OPTIONS','EXCEPTION','SEND'].includes(cmd) && t.lockMembershipId && t.lockMembershipId !== c.membershipId &&
-        t.lockExpiresAt && t.lockExpiresAt > new Date() && !allowed(c,'POS_MANAGE')) fail(409,'TICKET_LOCKED','Adisyon başka bir kasada düzenleniyor.');
-    if (state?.state === 'BUSY' && cmd !== 'CHECK') fail(423,'TICKET_FISCAL_LOCKED','Cihaz işlem yapıyor.');
+        t.lockExpiresAt && t.lockExpiresAt > new Date() && !allowed(c,'POS_MANAGE')) fail(409,'TICKET_LOCKED',tmsg('Adisyon başka bir kasada düzenleniyor.'));
+    if (state?.state === 'BUSY' && cmd !== 'CHECK') fail(423,'TICKET_FISCAL_LOCKED',tmsg('Cihaz işlem yapıyor.'));
     if (remote(d?.protocol)) {
       if (cmd === 'CHECK') return this.cloud.check(tx,c,id);
       if (cmd === 'CANCEL' || cmd === 'VOID') throw new ConflictException(d?.protocol === CLOUD_LINK
@@ -257,7 +268,7 @@ export class FiscalService implements OnApplicationBootstrap {
       if (t.status !== 'OPEN') throw new ConflictException('Adisyon kapandı.');
       const reason = dto.reason?.trim();
       if (reason || cmd === 'EXCEPTION' || dto.lines) requireFiscal(c,'POS_MANAGE');
-      if (cmd === 'EXCEPTION' && !reason) fail(422,'FISCAL_REASON','Kesinti nedenini yazın.');
+      if (cmd === 'EXCEPTION' && !reason) fail(422,'FISCAL_REASON',tmsg('Kesinti nedenini yazın.'));
       if (dto.lines && (!t.channel || state && locked(state.state,'SEND') || dto.lines.some(l => !t.lines.some(x => x.id === l.id)))) throw new NotFoundException();
       const exceptions = dto.lines && Object.fromEntries(dto.lines.map(l => [l.id,l.groupId]));
       if (exceptions) await fiscalLines(tx,t,exceptions);
@@ -286,9 +297,9 @@ export class FiscalService implements OnApplicationBootstrap {
       await tx.posFiscalDocument.updateMany({where:{branchId,ticketId:id,status:'UNMATCHED'},data:{status:'MATCHED'}});
       return {matched:true};
     }
-    if (d.mode === 'BUSY') fail(423,'TICKET_FISCAL_LOCKED','Cihaz işlem yapıyor.');
+    if (d.mode === 'BUSY') fail(423,'TICKET_FISCAL_LOCKED',tmsg('Cihaz işlem yapıyor.'));
     if (await tx.posTicketPayment.count({where:{ticketId:id,status:{in:['PENDING','PENDING_DEVICE_VOID']}}}))
-      fail(409,'PENDING_PAYMENTS','Önce bekleyen cihaz işlemini tamamlayın.');
+      fail(409,'PENDING_PAYMENTS',tmsg('Önce bekleyen cihaz işlemini tamamlayın.'));
     if (!state?.number || (cmd === 'CANCEL' ? state.state !== 'SENT' : !['ISSUED','PARTIAL'].includes(state.state)) ||
       t.refunds.length || !fiscalDriver().cancel(state.number)) throw new ConflictException('Belge iptal edilemiyor.');
     await this.record(tx,c,d,cmd,id,{number:state.number});
@@ -302,7 +313,7 @@ export class FiscalService implements OnApplicationBootstrap {
     requireFiscal(c,'POS_MANAGE');
     const {accountId,branchId} = c;
     if (await tx.posTicketPayment.count({where:{accountId,ticket:{branchId},status:{in:['PENDING','PENDING_DEVICE_VOID']}}}))
-      fail(409,'PENDING_PAYMENTS','Bekleyen cihaz işlemlerini tamamlayın.');
+      fail(409,'PENDING_PAYMENTS',tmsg('Bekleyen cihaz işlemlerini tamamlayın.'));
     const d = await tx.posFiscalDevice.findFirst({where:{accountId,id:deviceId,branchId}});
     const cfg = await tx.posFiscalConfig.findUnique({where:{accountId,branchId}});
     if (!d || !cfg) throw new NotFoundException();
@@ -314,7 +325,7 @@ export class FiscalService implements OnApplicationBootstrap {
       await this.record(tx,c,d,'Z',undefined,undefined,error);
       return unavailable(error);
     }
-    if (d.mode === 'BUSY') fail(423,'FISCAL_BUSY','ÖKC işlem yapıyor. İşlem bitince yeniden deneyin.');
+    if (d.mode === 'BUSY') fail(423,'FISCAL_BUSY',tmsg('ÖKC işlem yapıyor. İşlem bitince yeniden deneyin.'));
     const rows = await tx.posFiscalDocument.findMany({where:{accountId,branchId,deviceId,status:'OK',kind:{in:['RECEIPT','REFUND']},createdAt:{gte:from,lt:to}}});
     const result = reconcile(rows,expected);
     const z = fiscalDriver().zReport(result.amount);

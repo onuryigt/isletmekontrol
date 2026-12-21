@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { PosTicket } from '@prisma/client';
 import { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
 import type { CartLineDto, MenuDto, RequestDto } from '../delivery/delivery.dto';
@@ -53,7 +54,7 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
     const now = new Date();
     for (const r of rows) {
       const closed = categoryClosedText(cats, r.menuCategoryId, now, ctx.timezone);
-      if (closed) throw new BadRequestException(`Bu kategorideki ürünler yalnız şu saatlerde sipariş edilebilir: ${closed}.`);
+      if (closed) throw new BadRequestException(tmsg('Bu kategorideki ürünler yalnız şu saatlerde sipariş edilebilir: {saatler}.', { saatler: closed }));
     }
   }
   const defs = await loadMenuDefs(tx, businessId, branchId, ids);

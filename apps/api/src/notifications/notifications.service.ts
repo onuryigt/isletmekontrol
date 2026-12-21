@@ -36,6 +36,9 @@ import {
   roleNameOf,
 } from './access-request';
 import { branchWindow, OUTBOX_MAX_AGE_MS, personalWindow, QUIET_MODES, QuietModeCode, quietDecision, QuietWindow } from './quiet';
+import { tmsg } from '../i18n/msg';
+import { effectiveLanguage } from '../accounts/languages';
+import { t, type Lang } from '../i18n/dictionary';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
 export type NotificationEntity = 'POS_APPROVAL' | 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'CASH_CLOSING' | 'STOCK_PRODUCT' | 'ACK_DOCUMENT' | 'SALE' | 'INVOICE' | 'ATTENDANCE_BREAK' | 'OVERTIME' | 'ATTENDANCE_CORRECTION' | 'OPERATIONAL_REQUEST' | 'INSPECTION' | 'ANNOUNCEMENT' | 'ATTENDANCE' | 'RELEASE_NOTE' | 'SUPPORT_TICKET';
@@ -63,6 +66,12 @@ export interface NewNotification {
    */
   staleAt?: Date | null;
 }
+
+/** Alıcının dilinde kurulan bildirim: başlık ve gövde dile göre üretilir. */
+export type LocalizedNotification = Omit<NewNotification, 'title' | 'body'> & {
+  title: (lang: Lang) => string;
+  body?: ((lang: Lang) => string | null) | string | null;
+};
 
 /** Kişinin sessiz saatleri (API biçimi: saatler "22:00"). */
 export interface QuietHoursInput {
@@ -185,6 +194,32 @@ export class NotificationsService {
     return recipients.length;
   }
 
+  /**
+   * Alıcının dilinde bildirim: alıcılar dile göre (üyelikte seçtiği dil, yoksa
+   * hesabın varsayılanı) gruplanır, her grup için `notify` bir kez çağrılır.
+   * Türkçe hesapta tek grup oluşur ve çağrı eskisiyle aynıdır.
+   */
+  async notifyLocalized(tx: Tx, accountId: string, n: LocalizedNotification): Promise<number> {
+    const ids = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
+    if (ids.length === 0) return 0;
+    const [rows, account] = await Promise.all([
+      tx.membership.findMany({ where: { id: { in: ids } }, select: { id: true, language: true } }),
+      tx.account.findUnique({ where: { id: accountId }, select: { defaultLanguage: true, languages: true } }),
+    ]);
+    const own = new Map(rows.map((r) => [r.id, r.language]));
+    const groups = new Map<Lang, string[]>();
+    for (const id of ids) {
+      const lang = account ? effectiveLanguage(account, own.get(id)) : 'tr';
+      groups.set(lang, [...(groups.get(lang) ?? []), id]);
+    }
+    let sent = 0;
+    for (const [lang, recipients] of groups) {
+      const { title, body, ...rest } = n;
+      sent += await this.notify(tx, accountId, { ...rest, recipients, title: title(lang), body: typeof body === 'function' ? body(lang) : body });
+    }
+    return sent;
+  }
+
   /** Kişiye bu bildirim için açık olan dış kanallar. */
   private channelsFor(pref: StoredPreference | null | undefined, kind: string, devices: number): NotificationChannel[] {
     return this.channels.filter((ch) => {
@@ -195,16 +230,22 @@ export class NotificationsService {
     });
   }
 
-  private people(tx: Tx, membershipIds: string[]) {
-    return tx.membership.findMany({
-      where: { id: { in: membershipIds }, status: 'ACTIVE' },
-      select: {
-        id: true,
-        user: { select: { fullName: true, email: true, phone: true, emailVerifiedAt: true } },
-        pushDevices: { select: { token: true, platform: true } },
-        notificationPref: true,
-      },
-    });
+  /** Alıcılar; `language`: kişinin dili (üyelikte seçtiği, yoksa hesabın varsayılanı). */
+  private async people(tx: Tx, accountId: string, membershipIds: string[]) {
+    const [rows, account] = await Promise.all([
+      tx.membership.findMany({
+        where: { id: { in: membershipIds }, status: 'ACTIVE' },
+        select: {
+          id: true,
+          language: true,
+          user: { select: { fullName: true, email: true, phone: true, emailVerifiedAt: true } },
+          pushDevices: { select: { token: true, platform: true } },
+          notificationPref: true,
+        },
+      }),
+      tx.account.findUnique({ where: { id: accountId }, select: { defaultLanguage: true, languages: true } }),
+    ]);
+    return rows.map(({ language, ...p }) => ({ ...p, language: account ? effectiveLanguage(account, language) : ('tr' as const) }));
   }
 
   /** Şubenin sessiz aralığı (şubenin saat diliminde). Ayar yoksa null. */
@@ -233,7 +274,7 @@ export class NotificationsService {
   private async deliver(accountId: string, membershipIds: string[], n: Payload) {
     const now = this.now();
     const { people, branchQuiet } = await this.db.run({ accountId }, async (tx) => ({
-      people: await this.people(tx, membershipIds),
+      people: await this.people(tx, accountId, membershipIds),
       branchQuiet: n.branchId ? await this.branchQuietWindow(tx, n.branchId) : null,
     }));
     const held: Prisma.NotificationOutboxCreateManyInput[] = [];
@@ -249,7 +290,7 @@ export class NotificationsService {
       }
       const { branchId: _b, staleAt: _s, ...content } = n;
       for (const ch of channels) {
-        await this.send(ch, { accountId, membershipId: p.id, ...content, recipient: p.user, devices: p.pushDevices });
+        await this.send(ch, { accountId, membershipId: p.id, ...content, recipient: p.user, devices: p.pushDevices, language: p.language });
       }
     }
     if (held.length) await this.db.run({ accountId }, (tx) => tx.notificationOutbox.createMany({ data: held }));
@@ -288,7 +329,7 @@ export class NotificationsService {
       const rows = await tx.$queryRaw<OutboxRow[]>(Prisma.sql`
         DELETE FROM "notification_outbox" WHERE "release_at" <= ${now.toISOString()}::timestamp
         RETURNING "id", "membership_id" AS "membershipId", "branch_id" AS "branchId", "kind", "title", "body", "link", "created_at" AS "createdAt"`);
-      const people = rows.length ? await this.people(tx, [...new Set(rows.map((r) => r.membershipId))]) : [];
+      const people = rows.length ? await this.people(tx, accountId, [...new Set(rows.map((r) => r.membershipId))]) : [];
       const branchWindows = new Map<string, QuietWindow | null>();
       for (const b of new Set(rows.map((r) => r.branchId).filter((x): x is string => !!x))) {
         branchWindows.set(b, await this.branchQuietWindow(tx, b));
@@ -324,7 +365,7 @@ export class NotificationsService {
       for (const ch of this.channels) {
         const items = ready.filter((i) => this.channelsFor(p.notificationPref, i.kind, p.pushDevices.length).includes(ch));
         if (!items.length) continue;
-        const base = { accountId, membershipId: p.id, recipient: p.user, devices: p.pushDevices };
+        const base = { accountId, membershipId: p.id, recipient: p.user, devices: p.pushDevices, language: p.language };
         if (items.length > 1 && ch.deliverDigest) {
           try {
             await ch.deliverDigest({ ...base, items, timeZone });
@@ -494,12 +535,16 @@ export class NotificationsService {
       }
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
       const owners = await ownerMemberships(tx);
-      const name = me?.user.fullName ?? 'Bir kişi';
       const note = input.note?.trim();
-      await this.notify(tx, access.accountId, {
+      const roleName = await roleNameOf(tx, access);
+      // Her hesap sahibine kendi dilinde (Türkçe hesapta eskisiyle aynı tek bildirim).
+      await this.notifyLocalized(tx, access.accountId, {
         kind: ACCESS_REQUEST_KIND,
-        title: `${name} "${input.label}" sayfası için erişim istiyor`,
-        body: [why.reasons.map((r) => r.text).join(' '), note ? `Not: ${note}` : ''].filter(Boolean).join(' '),
+        title: (lang) => t(lang, '{ad} "{sayfa}" sayfası için erişim istiyor', { ad: me?.user.fullName ?? t(lang, 'Bir kişi'), sayfa: input.label }),
+        body: (lang) => {
+          const reasons = lang === 'tr' ? why.reasons : explainAccess(access, roleName, input, lang).reasons;
+          return [reasons.map((r) => r.text).join(' '), note ? t(lang, 'Not: {not}', { not: note }) : ''].filter(Boolean).join(' ');
+        },
         entityType: 'MEMBER',
         entityId: access.membershipId,
         link: `/panel/kisiler/${access.membershipId}`,
@@ -526,7 +571,7 @@ export class NotificationsService {
     const choices = input.categories ?? [];
     const known = new Set(CATEGORIES.map((c) => c.code as string));
     const unknown = choices.find((c) => !known.has(c.code));
-    if (unknown) throw new BadRequestException(`Bilinmeyen bildirim kategorisi: ${unknown.code}`);
+    if (unknown) throw new BadRequestException(tmsg('Bilinmeyen bildirim kategorisi: {kod}', { kod: unknown.code }));
     const quiet = input.quietHours ? parseQuietHours(input.quietHours) : undefined;
     return this.db.run(access, async (tx) => {
       const key = { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } };

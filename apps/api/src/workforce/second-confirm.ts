@@ -1,3 +1,4 @@
+import { tmsg } from '../i18n/msg';
 /**
  * İkinci onay (41. aşama): vardiyasına göre erken giriş, geç çıkış ya da
  * erken çıkış yapan çalışana "emin misiniz" diye sorulur. Geç çıkış fazla
@@ -91,10 +92,10 @@ export function clockText(instant: Date, timeZone: string): string {
 
 export function confirmMessage(need: ConfirmNeed, timeZone: string): string {
   if (need.kind === 'EARLY_IN') {
-    return `Vardiyanızın başlangıcı ${clockText(need.shift.startsAt, timeZone)}. ${need.minutes} dk erken giriş yapıyorsunuz. Giriş kaydedilsin mi?`;
+    return tmsg('Vardiyanızın başlangıcı {saat}. {dk} dk erken giriş yapıyorsunuz. Giriş kaydedilsin mi?', { saat: clockText(need.shift.startsAt, timeZone), dk: need.minutes });
   }
   if (need.kind === 'LATE_OUT') {
-    return `Vardiyanızın bitişi ${clockText(need.shift.endsAt, timeZone)}. ${need.minutes} dk geç çıkıyorsunuz. Bu süreyi fazla mesai olarak bildirebilirsiniz.`;
+    return tmsg('Vardiyanızın bitişi {saat}. {dk} dk geç çıkıyorsunuz. Bu süreyi fazla mesai olarak bildirebilirsiniz.', { saat: clockText(need.shift.endsAt, timeZone), dk: need.minutes });
   }
-  return `Vardiyanızın bitişi ${clockText(need.shift.endsAt, timeZone)}. ${need.minutes} dk erken çıkıyorsunuz. Çıkış kaydedilsin mi?`;
+  return tmsg('Vardiyanızın bitişi {saat}. {dk} dk erken çıkıyorsunuz. Çıkış kaydedilsin mi?', { saat: clockText(need.shift.endsAt, timeZone), dk: need.minutes });
 }

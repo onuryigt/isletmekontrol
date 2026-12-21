@@ -22,6 +22,15 @@ import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 
+import { tmsg } from '../i18n/msg';
+
+/** İndirim sıklığı sınırı iletisi (`FREQUENCY_LABEL`'ın küçük harflisiyle aynı metin; sözlük anahtarı). */
+const FREQUENCY_LIMIT_MESSAGE = {
+  DAILY: tmsg('İndirim günde bir kullanılabilir; bu dönemde kullanıldı.'),
+  WEEKLY: tmsg('İndirim haftada bir kullanılabilir; bu dönemde kullanıldı.'),
+  MONTHLY: tmsg('İndirim ayda bir kullanılabilir; bu dönemde kullanıldı.'),
+  UNLIMITED: tmsg('İndirim sınırsız kullanılabilir; bu dönemde kullanıldı.'),
+} as const;
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 const MAX_CODE_ATTEMPTS = 5;
 
@@ -76,7 +85,7 @@ export async function ticketUsesLoyalty(tx: Tx, t: { id: string; businessId: str
 export async function assertMethodLoyaltyAllowed(tx: Tx, t: { id: string; businessId: string; customerRef: string | null }, method: { name: string; loyaltyAllowed: boolean; kind: string }) {
   if (method.loyaltyAllowed || method.kind === 'LOYALTY') return;
   if (await ticketUsesLoyalty(tx, t)) {
-    throw new UnprocessableEntityException({ statusCode: 422, code: 'METHOD_NOT_LOYALTY', message: `"${method.name}" sadakat kullanılan adisyonda kullanılamaz.` });
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'METHOD_NOT_LOYALTY', message: tmsg('"{name}" sadakat kullanılan adisyonda kullanılamaz.', { name: method.name }) });
   }
 }
 
@@ -119,14 +128,14 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
       return { points: -reward.cost, note: 'Ödül · ' + reward.name, allocation: [{ ...row, points: reward.cost }] };
     }
     if (i.amount > member.balance) {
-      throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: `Üyenin kullanılabilir puanı ${tl(member.balance)}; ödeme ${tl(i.amount)}.`, available: member.balance, amount: i.amount });
+      throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('Üyenin kullanılabilir puanı {balance}; ödeme {amount}.', { balance: tl(member.balance), amount: tl(i.amount) }), available: member.balance, amount: i.amount });
     }
     return { points: -i.amount, note: null as string | null, allocation };
   }
   const { live, pricing, remaining } = await ticketPricing(tx, i.ticket.id, i.paymentId);
   if (rules.type === 'STAMP') {
     if (member.balance < rules.stampThreshold) {
-      throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: `Ödül için ${rules.stampThreshold} damga gerekir; üyenin ${member.balance} damgası var.`, available: member.balance, required: rules.stampThreshold });
+      throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('Ödül için {stampThreshold} damga gerekir; üyenin {balance} damgası var.', { stampThreshold: rules.stampThreshold, balance: member.balance }), available: member.balance, required: rules.stampThreshold });
     }
     const single = i.allocation.length === 1 ? i.allocation[0] : null;
     const singleLine = single ? live.find((l) => l.id === single.lineId) : null;
@@ -136,7 +145,7 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
     } else {
       const best = bestUnit(live, pricing);
       if (!best || i.amount > best.unit) {
-        throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_STAMP_ONE_ITEM', message: `Damga ödülü tek bir ürün adedini karşılar (en çok ${tl(best?.unit ?? 0)}).`, maxAmount: best?.unit ?? 0 });
+        throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_STAMP_ONE_ITEM', message: tmsg('Damga ödülü tek bir ürün adedini karşılar (en çok {unit}).', { unit: tl(best?.unit ?? 0) }), maxAmount: best?.unit ?? 0 });
       }
       const category = i.allocation.find((a) => a.lineId === best.lineId)?.categoryName ?? null;
       allocation = [{ lineId: best.lineId, name: best.name, menuItemId: best.menuItemId, categoryName: category, amount: i.amount, quantity: 1 }];
@@ -146,10 +155,10 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
   // DISCOUNT
   const expected = discountFor(rules, remaining);
   if (expected <= 0) {
-    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: `İndirim en az ${tl(rules.minSpend)} harcamada geçerli.`, expected: 0 });
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('İndirim en az {minSpend} harcamada geçerli.', { minSpend: tl(rules.minSpend) }), expected: 0 });
   }
   if (i.amount > expected) {
-    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: `Sadakat indirimi en çok ${tl(expected)} (%${rules.discountRateBp / 100}).`, expected });
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('Sadakat indirimi en çok {expected} (%{discountRateBp}).', { expected: tl(expected), discountRateBp: rules.discountRateBp / 100 }), expected });
   }
   if (rules.discountFrequency !== 'UNLIMITED') {
     const branch = await tx.branch.findUnique({ where: { id: i.ticket.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -159,7 +168,7 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
       throw new UnprocessableEntityException({
         statusCode: 422,
         code: 'LOYALTY_FREQUENCY',
-        message: `İndirim ${FREQUENCY_LABEL[rules.discountFrequency as keyof typeof FREQUENCY_LABEL].toLocaleLowerCase('tr-TR')} kullanılabilir; bu dönemde kullanıldı.`,
+        message: FREQUENCY_LIMIT_MESSAGE[rules.discountFrequency as keyof typeof FREQUENCY_LIMIT_MESSAGE] ?? tmsg('İndirim {frequency} kullanılabilir; bu dönemde kullanıldı.', { frequency: FREQUENCY_LABEL[rules.discountFrequency as keyof typeof FREQUENCY_LABEL].toLocaleLowerCase('tr-TR') }),
       });
     }
   }

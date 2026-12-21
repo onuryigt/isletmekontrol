@@ -3,7 +3,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+import { PrismaService } from './db/prisma.service';
 import { requestMetaStorage } from './db/request-context';
+import { responseLanguageMiddleware } from './i18n/response-language';
 import { staffAppUrl } from './mail/mail';
 import { accessLogEnabled, accessLogMiddleware, pathWithoutQuery, resolveRequestId } from './observability/request-log';
 
@@ -41,12 +43,14 @@ export function configureApp(app: INestApplication) {
       next,
     );
   });
+  // Hata iletileri istek dilinde (Accept-Language; yoksa hesabın varsayılan dili).
+  app.use(responseLanguageMiddleware(app.get(PrismaService, { strict: false })));
   const diagnostics = app.get(Diagnostics);
   app.use(diagnostics.middleware.bind(diagnostics));
   if (accessLogEnabled()) app.use(accessLogMiddleware());
   const origins = corsOrigins();
   if (origins.length) {
-    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token'] });
+    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token', 'Accept-Language'] });
   }
   return app;
 }

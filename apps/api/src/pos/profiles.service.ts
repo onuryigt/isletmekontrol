@@ -17,6 +17,7 @@ import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
 import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -24,8 +25,8 @@ const bad = (code: string, message: string) => new BadRequestException({ statusC
 export function parseLayer(raw: unknown, target: 'business' | 'profile' | 'terminal' = 'profile') {
   try {
     const layer = normalizePartial(raw);
-    if (target !== 'terminal' && 'marketplaceWatch' in layer) throw new SettingsError('Yemek platformu eşitlemesi yalnız terminale özel ayarlardan değiştirilebilir.');
-    if (target !== 'business' && ('mobileTips' in layer || 'breakQr' in layer)) throw new SettingsError('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.');
+    if (target !== 'terminal' && 'marketplaceWatch' in layer) throw new SettingsError(tmsg('Yemek platformu eşitlemesi yalnız terminale özel ayarlardan değiştirilebilir.'));
+    if (target !== 'business' && ('mobileTips' in layer || 'breakQr' in layer)) throw new SettingsError(tmsg('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.'));
     return layer;
   } catch (e) {
     if (e instanceof SettingsError) throw bad('POS_SETTINGS_INVALID', e.message);
@@ -135,7 +136,7 @@ export class PosProfilesService {
    * İkisinden biri gerekli.
    */
   async put(access: Access, dto: PutSettingsDto) {
-    if (dto.settings === undefined && dto.offline === undefined) throw bad('POS_SETTINGS_INVALID', 'Değiştirilecek ayar gönderilmedi.');
+    if (dto.settings === undefined && dto.offline === undefined) throw bad('POS_SETTINGS_INVALID', tmsg('Değiştirilecek ayar gönderilmedi.'));
     const settings = dto.settings === undefined ? undefined : parseLayer(dto.settings, 'business');
     const ids = await this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
@@ -172,7 +173,7 @@ export class PosProfilesService {
 
   private async assertName(tx: Tx, businessId: string, name: string, exceptId?: string) {
     const dup = await tx.posTerminalProfile.findFirst({ where: { businessId, archivedAt: null, name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
-    if (dup) throw bad('POS_PROFILE_NAME_TAKEN', 'Bu adla bir terminal profili var.');
+    if (dup) throw bad('POS_PROFILE_NAME_TAKEN', tmsg('Bu adla bir terminal profili var.'));
   }
 
   async create(access: Access, dto: CreateProfileDto) {
@@ -204,7 +205,7 @@ export class PosProfilesService {
       if (dto.archived !== undefined && dto.archived !== !!p.archivedAt) {
         if (dto.archived) {
           const used = await tx.posTerminal.count({ where: { profileId: id, revokedAt: null } });
-          if (used) throw new ConflictException({ statusCode: 409, code: 'POS_PROFILE_IN_USE', message: `Bu profil ${used} terminalde kullanılıyor; önce terminallerin profilini değiştirin.` });
+          if (used) throw new ConflictException({ statusCode: 409, code: 'POS_PROFILE_IN_USE', message: tmsg('Bu profil {used} terminalde kullanılıyor; önce terminallerin profilini değiştirin.', { used }) });
           data.archivedAt = new Date();
         } else {
           await this.assertName(tx, p.businessId, typeof data.name === 'string' ? data.name : p.name, p.id);

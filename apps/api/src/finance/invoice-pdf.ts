@@ -6,7 +6,9 @@
  * miktar ve birim ile "Teslim eden / Teslim alan" imza alanları basılır.
  */
 import { fileSlug, PdfColumn, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
-import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, InvoiceKind, InvoiceStatus, isMoneyDoc } from './ledger';
+import { t, type Lang } from '../i18n/dictionary';
+import { invoiceKindL, invoiceStatusL } from './finance-i18n';
+import { InvoiceKind, InvoiceStatus, isMoneyDoc } from './ledger';
 
 export interface InvoicePdfParty {
   name: string;
@@ -63,40 +65,41 @@ export function invoicePdfFilename(d: Pick<InvoicePdfData, 'kind' | 'documentNo'
 
 const partyText = (p: InvoicePdfParty) => [p.name, p.taxId ? `VKN/TCKN ${p.taxId}${p.taxOffice ? ` (${p.taxOffice})` : ''}` : null, p.address].filter(Boolean).join(' · ');
 
-export async function buildInvoicePdf(d: InvoicePdfData): Promise<Buffer> {
+export async function buildInvoicePdf(d: InvoicePdfData, lang: Lang = 'tr'): Promise<Buffer> {
   const dispatch = d.kind === 'DISPATCH';
-  const title = `${INVOICE_KIND_LABEL[d.kind]}${d.isReturn ? ' (iade)' : ''}`;
+  const title = d.isReturn ? t(lang, '{kind} (iade)', { kind: invoiceKindL(lang, d.kind) }) : invoiceKindL(lang, d.kind);
   const pdf = new PdfReport({
     title,
-    subtitle: `Belge no ${d.documentNo}`,
+    subtitle: t(lang, 'Belge no {no}', { no: d.documentNo }),
     meta: [
-      [dispatch ? 'Sevk tarihi' : 'Belge tarihi', pdfDate(d.documentDate)],
-      ...(d.dueDate ? ([['Vade', pdfDate(d.dueDate)]] as [string, string][]) : []),
-      ['Şube', d.branchName],
-      ['Durum', INVOICE_STATUS_LABEL[d.status]],
+      [dispatch ? t(lang, 'Sevk tarihi') : t(lang, 'Belge tarihi'), pdfDate(d.documentDate, true, lang)],
+      ...(d.dueDate ? ([[t(lang, 'Vade'), pdfDate(d.dueDate, true, lang)]] as [string, string][]) : []),
+      [t(lang, 'Şube'), d.branchName],
+      [t(lang, 'Durum'), invoiceStatusL(lang, d.status)],
     ],
-    footerNote: 'Bilgi amaçlı belge çıktısıdır; e-fatura / e-irsaliye yerine geçmez.',
+    footerNote: t(lang, 'Bilgi amaçlı belge çıktısıdır; e-fatura / e-irsaliye yerine geçmez.'),
     generatedAt: d.generatedAt,
     timeZone: d.timeZone,
+    lang,
   });
 
-  pdf.heading(dispatch ? 'Gönderen ve alıcı' : 'Taraflar');
+  pdf.heading(dispatch ? t(lang, 'Gönderen ve alıcı') : t(lang, 'Taraflar'));
   pdf.keyValues([
-    [dispatch ? 'Gönderen' : 'Düzenleyen', partyText(d.sender)],
-    [dispatch ? 'Alıcı' : 'Alıcı', partyText(d.receiver)],
+    [dispatch ? t(lang, 'Gönderen') : t(lang, 'Düzenleyen'), partyText(d.sender)],
+    [t(lang, 'Alıcı'), partyText(d.receiver)],
   ]);
-  if (d.description) pdf.paragraph(`Açıklama: ${d.description}`);
+  if (d.description) pdf.paragraph(t(lang, 'Açıklama: {text}', { text: d.description }));
 
   if (isMoneyDoc(d.kind)) {
-    pdf.heading('Tutar');
-    const pairs: [string, string][] = [[d.kind === 'COLLECTION' ? 'Tahsil edilen' : 'Ödenen', pdfMoney(d.grandTotal)]];
-    if (d.paymentMethodLabel) pairs.push(['Ödeme şekli', d.paymentMethodLabel]);
+    pdf.heading(t(lang, 'Tutar'));
+    const pairs: [string, string][] = [[d.kind === 'COLLECTION' ? t(lang, 'Tahsil edilen') : t(lang, 'Ödenen'), pdfMoney(d.grandTotal)]];
+    if (d.paymentMethodLabel) pairs.push([t(lang, 'Ödeme şekli'), d.paymentMethodLabel]);
     if (d.settlementDiscount > 0) {
-      pairs.push(['İskonto', pdfMoney(d.settlementDiscount)]);
-      pairs.push(['Hesaptan kapanan', pdfMoney(d.grandTotal + d.settlementDiscount)]);
+      pairs.push([t(lang, 'İskonto'), pdfMoney(d.settlementDiscount)]);
+      pairs.push([t(lang, 'Hesaptan kapanan'), pdfMoney(d.grandTotal + d.settlementDiscount)]);
     }
     pdf.keyValues(pairs);
-    pdf.signatures(['Teslim eden (ödeyen)', 'Teslim alan']);
+    pdf.signatures([t(lang, 'Teslim eden (ödeyen)'), t(lang, 'Teslim alan')]);
     return pdf.toBuffer();
   }
 
@@ -105,36 +108,36 @@ export async function buildInvoicePdf(d: InvoicePdfData): Promise<Buffer> {
   const columns: PdfColumn<Row>[] = dispatch
     ? [
         { header: '#', width: 4, align: 'right', value: (r) => String(r.no) },
-        { header: 'Ürün / hizmet', width: 60, value: (r) => r.productName },
-        { header: 'Miktar', width: 14, align: 'right', value: (r) => qtyFmt.format(r.quantity) },
-        { header: 'Birim', width: 12, value: (r) => r.unit },
+        { header: t(lang, 'Ürün / hizmet'), width: 60, value: (r) => r.productName },
+        { header: t(lang, 'Miktar'), width: 14, align: 'right', value: (r) => qtyFmt.format(r.quantity) },
+        { header: t(lang, 'Birim'), width: 12, value: (r) => r.unit },
       ]
     : [
         { header: '#', width: 4, align: 'right', value: (r) => String(r.no) },
-        { header: 'Ürün / hizmet', width: 34, value: (r) => r.productName },
-        { header: 'Miktar', width: 9, align: 'right', value: (r) => qtyFmt.format(r.quantity) },
-        { header: 'Birim', width: 7, value: (r) => r.unit },
-        { header: 'Birim fiyat', width: 11, align: 'right', value: (r) => unitPriceTl(r.unitPrice) },
-        { header: 'İskonto', width: 9, align: 'right', value: (r) => (r.discount ? pdfMoney(r.discount) : '') },
-        { header: 'KDV %', width: 6, align: 'right', value: (r) => String(r.vatRate) },
-        { header: 'Matrah', width: 11, align: 'right', value: (r) => pdfMoney(r.base) },
-        { header: 'Toplam', width: 11, align: 'right', value: (r) => pdfMoney(r.total) },
+        { header: t(lang, 'Ürün / hizmet'), width: 34, value: (r) => r.productName },
+        { header: t(lang, 'Miktar'), width: 9, align: 'right', value: (r) => qtyFmt.format(r.quantity) },
+        { header: t(lang, 'Birim'), width: 7, value: (r) => r.unit },
+        { header: t(lang, 'Birim fiyat'), width: 11, align: 'right', value: (r) => unitPriceTl(r.unitPrice) },
+        { header: t(lang, 'İskonto'), width: 9, align: 'right', value: (r) => (r.discount ? pdfMoney(r.discount) : '') },
+        { header: t(lang, 'KDV %'), width: 6, align: 'right', value: (r) => String(r.vatRate) },
+        { header: t(lang, 'Matrah'), width: 11, align: 'right', value: (r) => pdfMoney(r.base) },
+        { header: t(lang, 'Toplam'), width: 11, align: 'right', value: (r) => pdfMoney(r.total) },
       ];
-  pdf.heading(dispatch ? 'Sevk edilen kalemler' : 'Kalemler');
+  pdf.heading(dispatch ? t(lang, 'Sevk edilen kalemler') : t(lang, 'Kalemler'));
   pdf.table(columns, rows, {
-    empty: 'Kalem yok.',
-    ...(dispatch ? { totals: ['', `${rows.length} kalem`, '', ''] } : {}),
+    empty: t(lang, 'Kalem yok.'),
+    ...(dispatch ? { totals: ['', t(lang, '{n} kalem', { n: rows.length }), '', ''] } : {}),
   });
 
   if (!dispatch) {
-    const pairs: [string, string][] = [['Ara toplam (KDV hariç)', pdfMoney(d.subtotal)]];
-    if (d.discount) pairs.push(['Fatura iskontosu', pdfMoney(d.discount)]);
-    if (d.shipping) pairs.push(['Kargo / nakliye', pdfMoney(d.shipping)]);
-    pairs.push(['KDV', pdfMoney(d.vatTotal)]);
-    if (d.rounding) pairs.push(['Yuvarlama', pdfMoney(d.rounding)]);
-    pairs.push(['Genel toplam', pdfMoney(d.grandTotal)]);
+    const pairs: [string, string][] = [[t(lang, 'Ara toplam (KDV hariç)'), pdfMoney(d.subtotal)]];
+    if (d.discount) pairs.push([t(lang, 'Fatura iskontosu'), pdfMoney(d.discount)]);
+    if (d.shipping) pairs.push([t(lang, 'Kargo / nakliye'), pdfMoney(d.shipping)]);
+    pairs.push([t(lang, 'KDV'), pdfMoney(d.vatTotal)]);
+    if (d.rounding) pairs.push([t(lang, 'Yuvarlama'), pdfMoney(d.rounding)]);
+    pairs.push([t(lang, 'Genel toplam'), pdfMoney(d.grandTotal)]);
     pdf.keyValues(pairs);
   }
-  pdf.signatures(dispatch ? ['Teslim eden', 'Teslim alan'] : ['Düzenleyen', 'Teslim alan']);
+  pdf.signatures(dispatch ? [t(lang, 'Teslim eden'), t(lang, 'Teslim alan')] : [t(lang, 'Düzenleyen'), t(lang, 'Teslim alan')]);
   return pdf.toBuffer();
 }

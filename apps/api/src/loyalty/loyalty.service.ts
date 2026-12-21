@@ -8,7 +8,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch } from '../finance/finance-common';
 import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
 import { moduleDisabled } from '../modules/errors';
-import { asciiOnly, codeHash, codeMatches, newPhoneCode } from '../phone/phone-code';
+import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { dayIn } from '../workforce/dates';
@@ -25,6 +25,9 @@ import {
   TransactionQueryDto,
   UpdateMemberDto,
 } from './loyalty.dto';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { accountLanguage } from '../i18n/language';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
 const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -32,6 +35,14 @@ const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
 const CODE_TTL_MS = 5 * 60_000;
 const CODE_COOLDOWN_MS = 60_000;
 const CODES_PER_HOUR = 5;
+
+/** İndirim sıklığı sınırına takılınca dönen ileti (`FREQUENCY_LABEL`'ın küçük harflisiyle aynı metin). */
+const FREQUENCY_LIMIT_MESSAGE = {
+  DAILY: tmsg('İndirim günde bir kullanılabilir; bu dönemde kullanıldı.'),
+  WEEKLY: tmsg('İndirim haftada bir kullanılabilir; bu dönemde kullanıldı.'),
+  MONTHLY: tmsg('İndirim ayda bir kullanılabilir; bu dönemde kullanıldı.'),
+  UNLIMITED: tmsg('İndirim sınırsız kullanılabilir; bu dönemde kullanıldı.'),
+} as const;
 const MAX_CODE_ATTEMPTS = 5;
 const DELETED_NAME = 'Silinmiş üye';
 
@@ -532,7 +543,7 @@ export class LoyaltyService {
     requireLoyalty(access, LOYALTY_ALL);
     return this.db.run(access, async (tx) => {
       const { member, branch, program, rules } = await this.operateContext(tx, access, memberId, dto.branchId);
-      if (!qualifies(rules, dto.amount)) throw new BadRequestException(`En az ${(rules.minSpend / 100).toLocaleString('tr-TR')} TL harcamada puan verilir.`);
+      if (!qualifies(rules, dto.amount)) throw new BadRequestException(tmsg('En az {tutar} TL harcamada puan verilir.', { tutar: (rules.minSpend / 100).toLocaleString('tr-TR') }));
       const points = earnFor(rules, dto.amount);
       const actor = await actorName(tx, access);
       const t = await applyTx(tx, member, { kind: 'EARN', points, amount: dto.amount, branchId: branch.id, note: dto.note?.trim() || null, createdById: access.membershipId, createdByName: actor });
@@ -546,23 +557,23 @@ export class LoyaltyService {
   async sendCode(access: Access, memberId: string, dto: SendCodeDto) {
     requireLoyalty(access, LOYALTY_ALL);
     if (!this.sms.enabled) throw new ConflictException({ statusCode: 409, code: 'SMS_DISABLED', message: 'SMS gönderimi kapalı. Üyenin kart kodunu girerek doğrulayın.' });
-    const { phone, code, id, businessName } = await this.db.run(access, async (tx) => {
+    const { phone, code, id, businessName, lang } = await this.db.run(access, async (tx) => {
       const { member } = await this.operateContext(tx, access, memberId, dto.branchId);
       if (!member.phone) throw new BadRequestException('Üyenin telefonu kayıtlı değil. Kart koduyla doğrulayın.');
       const recent = await tx.loyaltyRedeemCode.findMany({ where: { memberId, createdAt: { gte: new Date(Date.now() - 3_600_000) } }, orderBy: { createdAt: 'desc' } });
       const wait = recent[0] ? recent[0].createdAt.getTime() + CODE_COOLDOWN_MS - Date.now() : 0;
-      if (wait > 0) throw new HttpException({ statusCode: 429, code: 'CODE_COOLDOWN', message: `Yeni kod için ${Math.ceil(wait / 1000)} saniye bekleyin.` }, HttpStatus.TOO_MANY_REQUESTS);
+      if (wait > 0) throw new HttpException({ statusCode: 429, code: 'CODE_COOLDOWN', message: tmsg('Yeni kod için {saniye} saniye bekleyin.', { saniye: Math.ceil(wait / 1000) }) }, HttpStatus.TOO_MANY_REQUESTS);
       if (recent.length >= CODES_PER_HOUR) throw new HttpException({ statusCode: 429, code: 'CODE_LIMIT', message: 'Bu üyeye bir saatte en fazla 5 kod gönderilir. Kart koduyla doğrulayın.' }, HttpStatus.TOO_MANY_REQUESTS);
       const row = await tx.loyaltyRedeemCode.create({ data: { accountId: access.accountId, memberId, codeHash: 'pending', expiresAt: new Date(Date.now() + CODE_TTL_MS) } });
       const code = newPhoneCode();
       await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { codeHash: codeHash(row.id, code) } });
       await audit(tx, access, { action: 'loyalty.code_sent', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: member.code } });
       const business = await tx.business.findUnique({ where: { id: member.businessId }, select: { name: true } });
-      return { phone: member.phone, code, id: row.id, businessName: business?.name ?? '' };
+      return { phone: member.phone, code, id: row.id, businessName: business?.name ?? '', lang: await accountLanguage(tx, access.accountId) };
     });
     try {
       const name = asciiOnly(businessName).trim().slice(0, 40) || 'Sadakat';
-      await this.sms.send({ to: phone, text: `${name} odul kodunuz: ${code}. Kod 5 dakika gecerlidir, yalnizca kasada soyleyin.` });
+      await this.sms.send({ to: phone, text: smsText(t(lang, '{isletme} odul kodunuz: {kod}. Kod 5 dakika gecerlidir, yalnizca kasada soyleyin.', { isletme: name, kod: code }), lang) });
     } catch (e) {
       await this.db.run(access, (tx) => tx.loyaltyRedeemCode.update({ where: { id }, data: { usedAt: new Date() } }));
       throw new ConflictException({ statusCode: 409, code: 'SMS_FAILED', message: e instanceof SmsSendError ? 'SMS gönderilemedi. Kart koduyla doğrulayın.' : 'SMS gönderilemedi.' });
@@ -604,21 +615,21 @@ export class LoyaltyService {
       let amount: number | null = null;
       let note = dto.note?.trim() || null;
       if (rules.type === 'STAMP') {
-        if (member.balance < rules.stampThreshold) throw new ConflictException({ statusCode: 409, code: 'NOT_ENOUGH', message: `Ödül için ${rules.stampThreshold} damga gerekir; üyenin ${member.balance} damgası var.` });
+        if (member.balance < rules.stampThreshold) throw new ConflictException({ statusCode: 409, code: 'NOT_ENOUGH', message: tmsg('Ödül için {gereken} damga gerekir; üyenin {bakiye} damgası var.', { gereken: rules.stampThreshold, bakiye: member.balance }) });
         points = -rules.stampThreshold;
         note = note ?? program.stampReward;
       } else if (rules.type === 'POINTS') {
         const use = dto.points ?? member.balance;
-        if (use <= 0 || use > member.balance) throw new ConflictException({ statusCode: 409, code: 'NOT_ENOUGH', message: `Üyenin kullanılabilir puanı ${(member.balance / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL.` });
+        if (use <= 0 || use > member.balance) throw new ConflictException({ statusCode: 409, code: 'NOT_ENOUGH', message: tmsg('Üyenin kullanılabilir puanı {tutar} TL.', { tutar: (member.balance / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) }) });
         points = -use;
         amount = use;
       } else {
         if (!dto.amount) throw new BadRequestException('İndirim için alışveriş tutarı girilmeli.');
-        if (!qualifies(rules, dto.amount)) throw new BadRequestException(`İndirim en az ${(rules.minSpend / 100).toLocaleString('tr-TR')} TL harcamada geçerli.`);
+        if (!qualifies(rules, dto.amount)) throw new BadRequestException(tmsg('İndirim en az {tutar} TL harcamada geçerli.', { tutar: (rules.minSpend / 100).toLocaleString('tr-TR') }));
         if (rules.discountFrequency !== 'UNLIMITED') {
           const last = await tx.loyaltyTransaction.findMany({ where: { memberId, kind: 'REDEEM', points: 0, reversedAt: null, createdAt: { gte: new Date(Date.now() - 32 * 86_400_000) } }, select: { createdAt: true } });
           if (last.some((t) => sameWindow(rules.discountFrequency, t.createdAt, new Date(), branch.tz))) {
-            throw new ConflictException({ statusCode: 409, code: 'FREQUENCY_LIMIT', message: `İndirim ${FREQUENCY_LABEL[rules.discountFrequency as keyof typeof FREQUENCY_LABEL].toLocaleLowerCase('tr-TR')} kullanılabilir; bu dönemde kullanıldı.` });
+            throw new ConflictException({ statusCode: 409, code: 'FREQUENCY_LIMIT', message: FREQUENCY_LIMIT_MESSAGE[rules.discountFrequency as keyof typeof FREQUENCY_LIMIT_MESSAGE] });
           }
         }
         amount = discountFor(rules, dto.amount);

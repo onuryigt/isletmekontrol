@@ -33,6 +33,8 @@ import { clockText } from '../workforce/leave-terms';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
 import { costOnDay, groupCostHistory, nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
 import { addDays, fromDay, mondayOf, PeriodPreset, resolvePeriod } from './period-range';
+import { t } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const BIRTHDAY_DAYS = 7;
@@ -367,10 +369,12 @@ export class PanoHomeService {
       if (done.size) throw new ConflictException('Bu kişiye bugün kutlama gönderdiniz.');
       const sender = access.userId ? (await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } }))?.fullName : null;
       const text = message?.trim();
-      const delivered = await this.notifications.notify(tx, access.accountId, {
+      const delivered = await notifyLocalized(this.notifications, tx, access.accountId, {
         kind: 'ANNOUNCEMENT_BIRTHDAY',
-        title: 'Doğum gününüz kutlu olsun!',
-        body: text ? `${text}${sender ? ` · ${sender}` : ''}` : sender ? `${sender} doğum gününüzü kutladı.` : 'Ekibiniz doğum gününüzü kutladı.',
+        title: (l) => t(l, 'Doğum gününüz kutlu olsun!'),
+        body: text
+          ? `${text}${sender ? ` · ${sender}` : ''}`
+          : (l) => (sender ? t(l, '{ad} doğum gününüzü kutladı.', { ad: sender }) : t(l, 'Ekibiniz doğum gününüzü kutladı.')),
         entityType: 'MEMBER',
         entityId: membershipId,
         recipients: [membershipId],

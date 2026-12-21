@@ -27,6 +27,8 @@ import {
 import { detectDocument, FinanceDocumentStorage, maxDocumentBytes } from './finance-document-storage';
 import { CreateExpenseDto, ExpenseListQueryDto, UpdateExpenseDto } from './finance.dto';
 import { expenseTagFits, LEDGER_READERS, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 export interface UploadedDocument {
   buffer: Buffer;
@@ -185,7 +187,7 @@ export class ExpensesService {
   }
 
   /** Dışa aktarma satırları (CSV / Excel). */
-  async export(access: Access, q: ExpenseListQueryDto): Promise<{ filename: string; mime: string; body: string | Buffer; meta: Record<string, unknown> }> {
+  async export(access: Access, q: ExpenseListQueryDto, lang: Lang = 'tr'): Promise<{ filename: string; mime: string; body: string | Buffer; meta: Record<string, unknown> }> {
     requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
     const { rows, range } = await this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
@@ -199,21 +201,21 @@ export class ExpensesService {
       return { rows, range };
     });
     const columns: CsvColumn<ExpenseRow>[] = [
-      { header: 'Tarih', value: (e) => dayOf(e.businessDate) },
-      { header: 'Şube', value: (e) => e.branch.name },
-      { header: 'Kategori', value: (e) => e.category.name },
-      { header: 'Açıklama', value: (e) => e.description },
-      { header: 'Tedarikçi', value: (e) => e.supplierName },
-      { header: 'Ödeme şekli', value: (e) => PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey] },
-      { header: 'Tutar (TL)', value: (e) => e.amount / 100 },
-      { header: 'Kaynak', value: (e) => EXPENSE_SOURCE_LABEL[e.source] },
-      { header: 'Giren', value: (e) => e.createdByName },
+      { header: t(lang, 'Tarih'), value: (e) => dayOf(e.businessDate) },
+      { header: t(lang, 'Şube'), value: (e) => e.branch.name },
+      { header: t(lang, 'Kategori'), value: (e) => e.category.name },
+      { header: t(lang, 'Açıklama'), value: (e) => e.description },
+      { header: t(lang, 'Tedarikçi'), value: (e) => e.supplierName },
+      { header: t(lang, 'Ödeme şekli'), value: (e) => PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey] },
+      { header: t(lang, 'Tutar (TL)'), value: (e) => e.amount / 100 },
+      { header: t(lang, 'Kaynak'), value: (e) => EXPENSE_SOURCE_LABEL[e.source] },
+      { header: t(lang, 'Giren'), value: (e) => e.createdByName },
     ];
     const meta = { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length };
     const base = `giderler-${range.from}_${range.to}`;
     if (q.format === 'xlsx') {
       const sheet: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
-      return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: 'Giderler', rows: sheet, widths: [12, 20, 24, 36, 24, 18, 14, 16, 22] }]), meta };
+      return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: t(lang, 'Giderler'), rows: sheet, widths: [12, 20, 24, 36, 24, 18, 14, 16, 22] }]), meta };
     }
     return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows), meta };
   }
@@ -235,7 +237,7 @@ export class ExpensesService {
       if (!manager) {
         if (dto.paymentMethod !== 'CASH_REGISTER') throw new ForbiddenException('Yalnızca kasadan ödenen gideri girebilirsiniz.');
         if (!access.coversBranch('CASH_CLOSE_EDIT', branch) && day < plusDays(today, -SUBMIT_BACK_DAYS)) {
-          throw new ForbiddenException(`En fazla ${SUBMIT_BACK_DAYS} gün geriye gider girebilirsiniz.`);
+          throw new ForbiddenException(tmsg('En fazla {days} gün geriye gider girebilirsiniz.', { days: SUBMIT_BACK_DAYS }));
         }
       }
       await ensureCategories(tx, access.accountId, branch.businessId);
@@ -422,7 +424,7 @@ export class ExpensesService {
   async addDocument(access: Access, ownerType: DocumentOwner, ownerId: string, file: UploadedDocument | undefined) {
     requireAny(access, DOCUMENT_WRITERS);
     if (!file || !file.buffer?.length) throw new BadRequestException('Belge seçin.');
-    if (file.size > maxDocumentBytes()) throw new BadRequestException(`Belge en fazla ${Math.round(maxDocumentBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxDocumentBytes()) throw new BadRequestException(tmsg('Belge en fazla {mb} MB olabilir.', { mb: Math.round(maxDocumentBytes() / 1024 / 1024) }));
     const kind = detectDocument(file.buffer);
     if (!kind) throw new BadRequestException({ statusCode: 400, code: 'DOCUMENT_TYPE', message: 'Yalnızca JPEG, PNG, WebP görsel ya da PDF yüklenebilir.' });
     const docId = randomUUID();
@@ -433,7 +435,7 @@ export class ExpensesService {
         const owner = await this.ownerBranch(tx, ownerType, ownerId);
         if (!this.canWriteDocument(access, owner)) throw new ForbiddenException('Bu kayda belge ekleme yetkiniz yok.');
         const count = await tx.financeDocument.count({ where: { ownerType, ownerId } });
-        if (count >= MAX_DOCUMENTS_PER_OWNER) throw new BadRequestException(`Bir kayda en fazla ${MAX_DOCUMENTS_PER_OWNER} belge eklenebilir.`);
+        if (count >= MAX_DOCUMENTS_PER_OWNER) throw new BadRequestException(tmsg('Bir kayda en fazla {max} belge eklenebilir.', { max: MAX_DOCUMENTS_PER_OWNER }));
         const name = await actorName(tx, access);
         const doc = await tx.financeDocument.create({
           data: { id: docId, accountId: access.accountId, ownerType, ownerId, storageKey: key, mimeType: kind.mime, sizeBytes: file.size, uploadedById: access.membershipId, uploadedByName: name },

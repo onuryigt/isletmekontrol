@@ -13,6 +13,7 @@
  *  - Ciro ve oran yalnızca SALES_VIEW ile de görülen şubelerde verilir.
  * Her şube kendi saat dilimindeki günle hesaplanır.
  */
+import { t, type Lang } from '../i18n/dictionary';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -321,7 +322,7 @@ export class LaborReportService {
     });
   }
 
-  csv(r: Awaited<ReturnType<LaborReportService['report']>>, by: 'branch' | 'person'): CsvResult {
+  csv(r: Awaited<ReturnType<LaborReportService['report']>>, by: 'branch' | 'person', lang: Lang = 'tr'): CsvResult {
     const tl = (k: number | null) => (k === null ? null : Math.round(k) / 100);
     const hours = (m: number) => Math.round((m / 60) * 100) / 100;
     const name = new Map(r.branches.map((b) => [b.id, b]));
@@ -335,15 +336,15 @@ export class LaborReportService {
         }
       }
       const cols: CsvColumn<Row>[] = [
-        { header: 'Dönem', value: (x) => x.period.label },
-        { header: 'Başlangıç', value: (x) => x.period.from },
-        { header: 'Bitiş', value: (x) => x.period.to },
-        { header: 'Kişi', value: (x) => x.person.personName },
-        { header: 'Şubeler', value: (x) => x.person.branchIds.map((id) => name.get(id)?.name ?? '').filter(Boolean).join(', ') },
-        { header: 'Çalışılan saat', value: (x) => hours(x.c.minutes) },
-        { header: 'Personel maliyeti (TL)', value: (x) => tl(x.c.cost) },
-        { header: 'Planlanan saat', value: (x) => hours(x.c.plannedMinutes) },
-        { header: 'Planlanan maliyet (TL)', value: (x) => tl(x.c.plannedCost) },
+        { header: t(lang, 'Dönem'), value: (x) => x.period.label },
+        { header: t(lang, 'Başlangıç'), value: (x) => x.period.from },
+        { header: t(lang, 'Bitiş'), value: (x) => x.period.to },
+        { header: t(lang, 'Kişi'), value: (x) => x.person.personName },
+        { header: t(lang, 'Şubeler'), value: (x) => x.person.branchIds.map((id) => name.get(id)?.name ?? '').filter(Boolean).join(', ') },
+        { header: t(lang, 'Çalışılan saat'), value: (x) => hours(x.c.minutes) },
+        { header: t(lang, 'Personel maliyeti (TL)'), value: (x) => tl(x.c.cost) },
+        { header: t(lang, 'Planlanan saat'), value: (x) => hours(x.c.plannedMinutes) },
+        { header: t(lang, 'Planlanan maliyet (TL)'), value: (x) => tl(x.c.plannedCost) },
       ];
       return { filename: `personel-maliyeti-kisi_${r.from}_${r.to}.csv`, csv: toCsv(cols, rows) };
     }
@@ -354,20 +355,20 @@ export class LaborReportService {
         const info = name.get(b.id)!;
         rows.push({ period: p, businessName: info.businessName, branchName: info.name, c: b });
       }
-      rows.push({ period: p, businessName: '', branchName: 'Toplam', c: p.total });
+      rows.push({ period: p, businessName: '', branchName: t(lang, 'Toplam'), c: p.total });
     }
     const cols: CsvColumn<Row>[] = [
-      { header: 'Dönem', value: (x) => x.period.label },
-      { header: 'Başlangıç', value: (x) => x.period.from },
-      { header: 'Bitiş', value: (x) => x.period.to },
-      { header: 'İşletme', value: (x) => x.businessName },
-      { header: 'Şube', value: (x) => x.branchName },
-      { header: 'Çalışılan saat', value: (x) => hours(x.c.minutes) },
-      { header: 'Personel maliyeti (TL)', value: (x) => tl(x.c.cost) },
-      { header: 'Planlanan saat', value: (x) => hours(x.c.plannedMinutes) },
-      { header: 'Planlanan maliyet (TL)', value: (x) => tl(x.c.plannedCost) },
-      { header: 'Net ciro (TL)', value: (x) => tl(x.c.net) },
-      { header: 'Maliyet / ciro (%)', value: (x) => x.c.ratio },
+      { header: t(lang, 'Dönem'), value: (x) => x.period.label },
+      { header: t(lang, 'Başlangıç'), value: (x) => x.period.from },
+      { header: t(lang, 'Bitiş'), value: (x) => x.period.to },
+      { header: t(lang, 'İşletme'), value: (x) => x.businessName },
+      { header: t(lang, 'Şube'), value: (x) => x.branchName },
+      { header: t(lang, 'Çalışılan saat'), value: (x) => hours(x.c.minutes) },
+      { header: t(lang, 'Personel maliyeti (TL)'), value: (x) => tl(x.c.cost) },
+      { header: t(lang, 'Planlanan saat'), value: (x) => hours(x.c.plannedMinutes) },
+      { header: t(lang, 'Planlanan maliyet (TL)'), value: (x) => tl(x.c.plannedCost) },
+      { header: t(lang, 'Net ciro (TL)'), value: (x) => tl(x.c.net) },
+      { header: t(lang, 'Maliyet / ciro (%)'), value: (x) => x.c.ratio },
     ];
     return { filename: `personel-maliyeti_${r.from}_${r.to}.csv`, csv: toCsv(cols, rows) };
   }

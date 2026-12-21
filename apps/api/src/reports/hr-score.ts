@@ -14,17 +14,20 @@
  *  - Kayıtlar: 5'ten başlar; uyarı 1, ihtar 2 puan düşürür; teşekkür 0,5 ekler.
  */
 
+import { tmsg } from '../i18n/msg';
+
 export const HR_METRICS = ['punctuality', 'attendance', 'breaks', 'tasks', 'taskRating', 'inspection', 'records'] as const;
 export type HrMetric = (typeof HR_METRICS)[number];
 
+/** Ölçüt adları (Türkçe; dışa aktarımda sözlükten çevrilir). */
 export const HR_METRIC_LABELS: Record<HrMetric, string> = {
-  punctuality: 'Dakiklik',
-  attendance: 'Devamsızlık',
-  breaks: 'Mola aşımı',
-  tasks: 'Görev başarısı',
-  taskRating: 'Görev değerlendirmesi',
-  inspection: 'Denetim puanı',
-  records: 'Uyarı ve teşekkür',
+  punctuality: tmsg('Dakiklik'),
+  attendance: tmsg('Devamsızlık'),
+  breaks: tmsg('Mola aşımı'),
+  tasks: tmsg('Görev başarısı'),
+  taskRating: tmsg('Görev değerlendirmesi'),
+  inspection: tmsg('Denetim puanı'),
+  records: tmsg('Uyarı ve teşekkür'),
 };
 
 export const DEFAULT_HR_WEIGHTS: Record<HrMetric, number> = {

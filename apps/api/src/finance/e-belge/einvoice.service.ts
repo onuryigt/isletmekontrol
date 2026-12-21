@@ -24,6 +24,8 @@ import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.se
 import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
+import { t, type Lang } from '../../i18n/dictionary';
+import { tmsg } from '../../i18n/msg';
 
 /** Gelen e-Faturaları görmek: fatura giren, onaylayan ya da gider yöneten. */
 export const EINVOICE_READERS = ['FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const satisfies readonly PermissionKey[];
@@ -31,7 +33,7 @@ const CONVERTERS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[
 /** Ticari faturaya kabul / ret yanıtı vermek ve geri almak: faturayı onaylayan ya da gider yöneten. */
 export const EINVOICE_RESPONDERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
 const DAY_MS = 86_400_000;
-const REJECTED_CONVERT_MSG = 'Reddettiğiniz e-Fatura alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın (yalnız GİB\'e ulaşmamış yanıt geri alınır).';
+const REJECTED_CONVERT_MSG = tmsg('Reddettiğiniz e-Fatura alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın (yalnız GİB\'e ulaşmamış yanıt geri alınır).');
 
 const MAX_XML_STORED = 2 * 1024 * 1024;
 const MAX_SYNC = 200;
@@ -116,34 +118,34 @@ const INVOICE_STATUS_LABEL: Record<string, string> = { DRAFT: 'Taslak', PENDING:
 const ymd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : '');
 
 /** Gelen kutusu dökümünün sütunları (yanıt son günü ve kalan gün dahil). */
-export function incomingExportColumns(now: Date): CsvColumn<{ r: Omit<IncomingRow, 'xml' | 'lines'>; v: { partyName?: string | null; invoiceStatus?: string | null } }>[] {
+export function incomingExportColumns(now: Date, lang: Lang = 'tr'): CsvColumn<{ r: Omit<IncomingRow, 'xml' | 'lines'>; v: { partyName?: string | null; invoiceStatus?: string | null } }>[] {
   return [
-    { header: 'Fatura tarihi', value: ({ r }) => ymd(r.issueDate) },
-    { header: 'Belge no', value: ({ r }) => r.documentNo },
-    { header: 'ETTN', value: ({ r }) => r.uuid },
-    { header: 'Gönderen', value: ({ r }) => r.senderName },
-    { header: 'Gönderen VKN', value: ({ r }) => r.senderTaxId },
-    { header: 'Senaryo', value: ({ r }) => r.profile ?? '' },
-    { header: 'Tür', value: ({ r }) => r.typeCode ?? '' },
-    { header: 'KDV hariç (TL)', value: ({ r }) => r.lineTotal / 100 },
-    { header: 'KDV (TL)', value: ({ r }) => r.taxTotal / 100 },
-    { header: 'Ödenecek (TL)', value: ({ r }) => r.payableAmount / 100 },
-    { header: 'Para birimi', value: ({ r }) => r.currency },
-    { header: 'Ödeme şekli', value: ({ r }) => r.paymentMeans ?? '' },
-    { header: 'Durum', value: ({ r }) => STATUS_LABEL[r.status] ?? r.status },
-    { header: 'Tedarikçi kartı', value: ({ v }) => v.partyName ?? '' },
-    { header: 'Alış faturası', value: ({ v }) => (v.invoiceStatus ? (INVOICE_STATUS_LABEL[v.invoiceStatus] ?? v.invoiceStatus) : '') },
-    { header: 'Yanıt', value: ({ r }) => RESPONSE_LABEL[r.responseStatus] ?? r.responseStatus },
-    { header: 'Yanıt son günü', value: ({ r }) => ymd(responseDeadline(r.profile, r.createdAt)) },
+    { header: t(lang, 'Fatura tarihi'), value: ({ r }) => ymd(r.issueDate) },
+    { header: t(lang, 'Belge no'), value: ({ r }) => r.documentNo },
+    { header: t(lang, 'ETTN'), value: ({ r }) => r.uuid },
+    { header: t(lang, 'Gönderen'), value: ({ r }) => r.senderName },
+    { header: t(lang, 'Gönderen VKN'), value: ({ r }) => r.senderTaxId },
+    { header: t(lang, 'Senaryo'), value: ({ r }) => r.profile ?? '' },
+    { header: t(lang, 'Tür'), value: ({ r }) => r.typeCode ?? '' },
+    { header: t(lang, 'KDV hariç (TL)'), value: ({ r }) => r.lineTotal / 100 },
+    { header: t(lang, 'KDV (TL)'), value: ({ r }) => r.taxTotal / 100 },
+    { header: t(lang, 'Ödenecek (TL)'), value: ({ r }) => r.payableAmount / 100 },
+    { header: t(lang, 'Para birimi'), value: ({ r }) => r.currency },
+    { header: t(lang, 'Ödeme şekli'), value: ({ r }) => r.paymentMeans ?? '' },
+    { header: t(lang, 'Durum'), value: ({ r }) => STATUS_LABEL[r.status] ?? r.status },
+    { header: t(lang, 'Tedarikçi kartı'), value: ({ v }) => v.partyName ?? '' },
+    { header: t(lang, 'Alış faturası'), value: ({ v }) => (v.invoiceStatus ? (INVOICE_STATUS_LABEL[v.invoiceStatus] ?? v.invoiceStatus) : '') },
+    { header: t(lang, 'Yanıt'), value: ({ r }) => RESPONSE_LABEL[r.responseStatus] ?? r.responseStatus },
+    { header: t(lang, 'Yanıt son günü'), value: ({ r }) => ymd(responseDeadline(r.profile, r.createdAt)) },
     {
-      header: 'Yanıta kalan gün',
+      header: t(lang, 'Yanıta kalan gün'),
       value: ({ r }) => {
         const ms = remainingMs(r.profile, r.createdAt, r.responseStatus, now);
         return ms === null ? '' : Math.max(0, Math.ceil(ms / DAY_MS));
       },
     },
-    { header: 'Gelen kutusuna giriş', value: ({ r }) => ymd(r.createdAt) },
-    { header: 'Kaynak', value: ({ r }) => (r.source === 'UPLOAD' ? 'Elle XML' : (r.provider ?? 'Entegratör')) },
+    { header: t(lang, 'Gelen kutusuna giriş'), value: ({ r }) => ymd(r.createdAt) },
+    { header: t(lang, 'Kaynak'), value: ({ r }) => (r.source === 'UPLOAD' ? t(lang, 'Elle XML') : (r.provider ?? t(lang, 'Entegratör'))) },
   ];
 }
 
@@ -373,10 +375,10 @@ export class EInvoiceService {
     const people = (await memberAccesses(tx, access.accountId))
       .filter((a) => a.coversBusiness('INVOICE_CREATE', businessId) || branches.some((b) => a.coversBranch('INVOICE_CREATE', b)))
       .map((a) => a.membershipId);
-    await this.notifications.notify(tx, access.accountId, {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'FINANCE_EINVOICE_INCOMING',
-      title: added === 1 && first ? `Yeni e-Fatura: ${first.senderName}` : `${added} yeni e-Fatura geldi`,
-      body: 'Gelen e-Faturalar aktarılmayı bekliyor.',
+      title: (lang) => (added === 1 && first ? t(lang, 'Yeni e-Fatura: {sender}', { sender: first.senderName }) : t(lang, '{count} yeni e-Fatura geldi', { count: added })),
+      body: (lang) => t(lang, 'Gelen e-Faturalar aktarılmayı bekliyor.'),
       link: `/panel/finans/e-belge?businessId=${businessId}`,
       recipients: people,
       exclude: access.membershipId,
@@ -447,7 +449,7 @@ export class EInvoiceService {
     try {
       return { parsed: parseUblInvoice(xml), xml };
     } catch (e) {
-      if (e instanceof UblError) throw new BadRequestException(`e-Fatura okunamadı: ${e.message}`);
+      if (e instanceof UblError) throw new BadRequestException(tmsg('e-Fatura okunamadı: {reason}', { reason: e.message }));
       throw e;
     }
   }
@@ -466,7 +468,7 @@ export class EInvoiceService {
     const { parsed, xml } = this.parseOrThrow(file?.buffer);
     return this.db.run(access, async (tx) => {
       const b = await this.assertBusiness(tx, access, businessId, CONVERTERS);
-      if (this.receiverMismatch(parsed, b.taxNumber)) throw new BadRequestException(`Bu e-Fatura başka bir vergi numarasına (${parsed.receiverTaxId}) kesilmiş.`);
+      if (this.receiverMismatch(parsed, b.taxNumber)) throw new BadRequestException(tmsg('Bu e-Fatura başka bir vergi numarasına ({taxId}) kesilmiş.', { taxId: parsed.receiverTaxId }));
       const existing = await tx.incomingEInvoice.findUnique({ where: { businessId_uuid: { businessId, uuid: parsed.uuid } }, include: { lines: true } });
       let row: IncomingRow;
       if (existing) row = existing;
@@ -717,10 +719,10 @@ export class EInvoiceService {
       } else {
         const p = await tx.ledgerParty.findFirst({ where: { businessId: row.businessId, taxId: row.senderTaxId }, select: { id: true, isSupplier: true, archivedAt: true, name: true } });
         if (p && (!p.isSupplier || p.archivedAt)) {
-          throw new ConflictException(`${row.senderTaxId} vergi numaralı ${p.name} kartı ${p.archivedAt ? 'arşivde' : 'tedarikçi olarak işaretli değil'}; kartı düzeltin ya da başka bir tedarikçi seçin.`);
+          throw new ConflictException((p.archivedAt ? tmsg('{taxId} vergi numaralı {name} kartı arşivde; kartı düzeltin ya da başka bir tedarikçi seçin.', { taxId: row.senderTaxId, name: p.name }) : tmsg('{taxId} vergi numaralı {name} kartı tedarikçi olarak işaretli değil; kartı düzeltin ya da başka bir tedarikçi seçin.', { taxId: row.senderTaxId, name: p.name })));
         }
         if (p) partyId = p.id;
-        else if (!dto.createParty) throw new ConflictException({ statusCode: 409, code: 'SUPPLIER_NOT_FOUND', message: `${row.senderTaxId} vergi numaralı tedarikçi kartı yok. Kartı açarak aktarın ya da bir tedarikçi seçin.` });
+        else if (!dto.createParty) throw new ConflictException({ statusCode: 409, code: 'SUPPLIER_NOT_FOUND', message: tmsg('{taxId} vergi numaralı tedarikçi kartı yok. Kartı açarak aktarın ya da bir tedarikçi seçin.', { taxId: row.senderTaxId }) });
       }
       const stockOn = access.moduleEnabled('STOCK');
       const resolved: ResolvedLine[] = stockOn
@@ -1031,7 +1033,7 @@ export class EInvoiceService {
    * dosyasında ikinci sayfa kalemlerdir; her belgede yanıt son günü ve kalan
    * gün, aktarılan faturanın durumu yazılır.
    */
-  async exportIncoming(access: Access, q: IncomingQueryDto, format: 'csv' | 'xlsx' = 'xlsx'): Promise<ExportFile> {
+  async exportIncoming(access: Access, q: IncomingQueryDto, format: 'csv' | 'xlsx' = 'xlsx', lang: Lang = 'tr'): Promise<ExportFile> {
     const { where } = (await this.listOrWhere(access, q, true)) as unknown as { where: Prisma.IncomingEInvoiceWhereInput };
     return this.db.run(access, async (tx) => {
       const rows = await tx.incomingEInvoice.findMany({
@@ -1046,24 +1048,37 @@ export class EInvoiceService {
       const views = await this.views(tx, list as never);
       const now = new Date();
       const data = list.map((r, i) => ({ r, v: views[i] as { supplierName?: string | null; partyName?: string | null; invoiceStatus?: string | null } & Record<string, unknown> }));
-      const columns: CsvColumn<(typeof data)[number]>[] = incomingExportColumns(now);
+      const columns: CsvColumn<(typeof data)[number]>[] = incomingExportColumns(now, lang);
       await audit(tx, access, { action: 'einvoice.incoming_exported', entityType: 'BUSINESS', entityId: q.businessId, meta: { rows: list.length, status: q.status ?? 'NEW', response: q.response ?? null, format, truncated } });
       const base = `gelen-e-faturalar-${now.toISOString().slice(0, 10)}`;
-      if (format === 'csv') return exportFile(base, 'Gelen e-Faturalar', 'csv', columns, data, { businessId: q.businessId, truncated });
+      if (format === 'csv') return exportFile(base, t(lang, 'Gelen e-Faturalar'), 'csv', columns, data, { businessId: q.businessId, truncated });
       const lineRows: XlsxCell[][] = [
-        ['Belge no', 'Gönderen', 'Sıra', 'Kalem', 'Satıcı kodu', 'Barkod', 'Miktar', 'Birim', 'Birim fiyat (TL)', 'İskonto (TL)', 'KDV %', 'Tutar (TL)'],
+        [
+          t(lang, 'Belge no'),
+          t(lang, 'Gönderen'),
+          t(lang, 'Sıra'),
+          t(lang, 'Kalem'),
+          t(lang, 'Satıcı kodu'),
+          t(lang, 'Barkod'),
+          t(lang, 'Miktar'),
+          t(lang, 'Birim'),
+          t(lang, 'Birim fiyat (TL)'),
+          t(lang, 'İskonto (TL)'),
+          t(lang, 'KDV %'),
+          t(lang, 'Tutar (TL)'),
+        ],
         ...list.flatMap((r) =>
           r.lines.map((l, i) => [r.documentNo, r.senderName, i + 1, l.name, l.sellerCode ?? '', l.barcode ?? '', Number(l.quantity), l.unit, Number(l.unitPrice) / 100, l.discount / 100, l.vatRate, l.lineTotal / 100] as XlsxCell[]),
         ),
       ];
       const head: XlsxCell[][] = [columns.map((c) => c.header), ...data.map((d) => columns.map((c) => c.value(d) as XlsxCell))];
-      if (truncated) head.push([], [`Süzgece uyan ${INCOMING_EXPORT_LIMIT} belgeden fazlası var; yalnız en yeni ${INCOMING_EXPORT_LIMIT} belge alındı. Tarih aralığını daraltın.`]);
+      if (truncated) head.push([], [t(lang, 'Süzgece uyan {limit} belgeden fazlası var; yalnız en yeni {limit} belge alındı. Tarih aralığını daraltın.', { limit: INCOMING_EXPORT_LIMIT })]);
       return {
         filename: `${base}.xlsx`,
         mime: XLSX_MIME,
         body: buildXlsx([
-          { name: 'Gelen e-Faturalar', rows: head, widths: columns.map((c) => Math.max(12, c.header.length + 4)) },
-          { name: 'Kalemler', rows: lineRows, widths: [18, 28, 6, 34, 14, 16, 10, 10, 14, 12, 8, 14] },
+          { name: t(lang, 'Gelen e-Faturalar'), rows: head, widths: columns.map((c) => Math.max(12, c.header.length + 4)) },
+          { name: t(lang, 'Kalemler'), rows: lineRows, widths: [18, 28, 6, 34, 14, 16, 10, 10, 14, 12, 8, 14] },
         ]),
         meta: { businessId: q.businessId, rows: list.length, lines: lineRows.length - 1, format: 'xlsx', truncated },
       };
@@ -1105,7 +1120,7 @@ export class EInvoiceService {
       try {
         draft = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });
       } catch (e) {
-        if (e instanceof InvoiceReaderError) throw new BadRequestException(`Belge okunamadı: ${e.message}`);
+        if (e instanceof InvoiceReaderError) throw new BadRequestException(tmsg('Belge okunamadı: {reason}', { reason: e.message }));
         throw e;
       }
       via = 'READER';

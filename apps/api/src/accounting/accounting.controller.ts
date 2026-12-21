@@ -23,6 +23,7 @@ import {
 } from './accounting.dto';
 import { AccountingService } from './accounting.service';
 import { FixedAssetsService } from './fixed-assets.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -100,7 +101,7 @@ export class AccountingController {
 
   @Get('fixed-assets/export')
   async assetExport(@CurrentAccess() access: Access, @Query() q: AssetQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'fixed-assets', await this.assets.export(access, q));
+    await this.send(access, res, 'fixed-assets', await this.assets.export(access, q, await requestLanguage()));
   }
 
   @Get('fixed-assets/invoice-lines')

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Tx } from '../../db/prisma.service';
+import { t } from '../../i18n/dictionary';
+import type { Lang } from '../../i18n/language';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 import { normalizeMobile, phoneRefHash } from '../../sales/customer-ref';
 import { buildXlsx } from '../../timesheet/xlsx';
@@ -78,8 +80,9 @@ export async function removeAddress(tx: Tx, s: Scope, id: string) {
   if (!r.count) throw new NotFoundException('Adres bulunamadı.');
   return { ok: true };
 }
-export async function exportAddresses(tx: Tx, s: Scope) {
+export async function exportAddresses(tx: Tx, s: Scope, lang: Lang = 'tr') {
+  const T = (key: string) => t(lang, key);
   const list = await customers(tx, s, '', true);
   const rows = list.flatMap(c => (c.addresses.length ? c.addresses : [null]).map(a => [c.name, c.kind, c.phone, a?.address ?? '', a?.note ?? '', a?.location ?? '', a?.label ?? '', a?.contact ?? '']));
-  return buildXlsx([{ name: 'Adresler', rows: [['Ad', 'Tip', 'Telefon', 'Adres', 'Not', 'Konum', 'Adres adı', 'İrtibat telefonu'], ...rows], widths: [24, 16, 18, 50, 32, 28, 22, 18] }]);
+  return buildXlsx([{ name: T('Adresler'), rows: [[T('Ad'), T('Tip'), T('Telefon'), T('Adres'), T('Not'), T('Konum'), T('Adres adı'), T('İrtibat telefonu')], ...rows], widths: [24, 16, 18, 50, 32, 28, 22, 18] }]);
 }

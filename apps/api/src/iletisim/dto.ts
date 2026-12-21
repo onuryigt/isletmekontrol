@@ -3,6 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601,
 
 import { SUPPORT_CATEGORIES } from '../support/support.dto';
 import { HQ_CATEGORIES } from './hq-side';
+import { tmsg } from '../i18n/msg';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const trimOrUndef = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
@@ -67,12 +68,13 @@ export const FEEDBACK_KIND_LABELS: Record<(typeof FEEDBACK_KINDS)[number], strin
   PRAISE: 'Beğeni',
   OTHER: 'Diğer',
 };
+/** Bildirim metnine de girer: sözlük anahtarı olarak işaretli. */
 export const FEEDBACK_STATUS_LABELS: Record<(typeof FEEDBACK_STATUSES)[number], string> = {
-  NEW: 'Yeni',
-  REVIEWING: 'İnceleniyor',
-  PLANNED: 'Planlandı',
-  DONE: 'Yayında',
-  DECLINED: 'Şimdilik yok',
+  NEW: tmsg('Yeni'),
+  REVIEWING: tmsg('İnceleniyor'),
+  PLANNED: tmsg('Planlandı'),
+  DONE: tmsg('Yayında'),
+  DECLINED: tmsg('Şimdilik yok'),
 };
 
 export class CreateFeedbackDto {

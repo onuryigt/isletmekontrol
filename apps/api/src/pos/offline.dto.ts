@@ -3,6 +3,7 @@ import { plainToInstance, Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
+import { tmsg } from '../i18n/msg';
 
 /** Bir istekte en çok bu kadar işlem. */
 export const REPLAY_MAX_OPS = 100;
@@ -59,7 +60,7 @@ export class ReplayOpDto {
 }
 
 export class ReplayDto {
-  @IsArray() @ArrayMaxSize(REPLAY_MAX_OPS, { message: `Bir gönderimde en çok ${REPLAY_MAX_OPS} işlem olabilir.` }) @ValidateNested({ each: true }) @Type(() => ReplayOpDto) ops!: ReplayOpDto[];
+  @IsArray() @ArrayMaxSize(REPLAY_MAX_OPS, { message: tmsg('Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.', { REPLAY_MAX_OPS }) }) @ValidateNested({ each: true }) @Type(() => ReplayOpDto) ops!: ReplayOpDto[];
   /** Yerel merkez: gönderen ana kasanın saati (ms); `origin.hubAt`'ı sunucu saatine çevirmek için. */
   @IsOptional() @IsInt() @Min(0) @Max(9_000_000_000_000) sentAt?: number;
 }
@@ -90,7 +91,7 @@ export class SyncReportDto {
   @IsOptional() @IsInt() @Min(0) @Max(100_000) discarded?: number;
   /** "Çevrimdışını dene" (test kipi). */
   @IsOptional() @IsBoolean() test?: boolean;
-  @IsOptional() @IsArray() @ArrayMaxSize(SYNC_DETAIL_MAX, { message: `Eşitleme günlüğünde en çok ${SYNC_DETAIL_MAX} kayıt olabilir.` }) @ValidateNested({ each: true }) @Type(() => SyncLogItemDto) detail?: SyncLogItemDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(SYNC_DETAIL_MAX, { message: tmsg('Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.', { SYNC_DETAIL_MAX }) }) @ValidateNested({ each: true }) @Type(() => SyncLogItemDto) detail?: SyncLogItemDto[];
 }
 
 // ---- POS-10b ----

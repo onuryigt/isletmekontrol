@@ -7,11 +7,13 @@ import { passwordResetMail } from '../mail/templates';
 import { markEmailVerified } from './email-verification.service';
 import { hashPassword } from './password';
 import { buildResetToken, newResetSecret, parseResetToken, secretMatches } from './reset-token';
+import { tmsg } from '../i18n/msg';
+import { requestLanguage } from '../i18n/language';
 
 const TOKEN_TTL_MS = 60 * 60_000;
 const WINDOW_MS = 15 * 60_000;
 const MAX_PER_WINDOW = 3;
-const INVALID = 'Bağlantı geçersiz veya süresi dolmuş. Yeni bir bağlantı isteyin.';
+const INVALID = tmsg('Bağlantı geçersiz veya süresi dolmuş. Yeni bir bağlantı isteyin.');
 
 /**
  * Parola sıfırlama. İstek her durumda aynı yanıtı verir (e-postanın kayıtlı
@@ -28,6 +30,7 @@ export class PasswordResetService {
   ) {}
 
   async requestReset(email: string) {
+    const lang = await requestLanguage();
     const issued = await this.db.run({}, async (tx) => {
       const user = await tx.user.findUnique({ where: { email }, select: { id: true, email: true, fullName: true } });
       if (!user) return null;
@@ -45,7 +48,7 @@ export class PasswordResetService {
       const link = `${appUrl()}/sifre-yenile#${issued.token}`;
       // Yanıt süresi e-postanın kayıtlı olup olmadığını ele vermesin diye beklenmez.
       void this.mail
-        .send({ to: issued.user.email, ...passwordResetMail({ name: issued.user.fullName, link }) })
+        .send({ to: issued.user.email, ...passwordResetMail({ name: issued.user.fullName, link }, lang) })
         .catch((e) => this.logger.error(`Parola sıfırlama e-postası gönderilemedi: ${String(e)}`));
     }
     return { ok: true };

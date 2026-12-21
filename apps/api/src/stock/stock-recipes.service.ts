@@ -26,6 +26,9 @@ import { COST_READERS, StockCostsService } from './stock-costs.service';
 import { ExportFile, exportFile } from './stock-products.service';
 import { createsCycle, lastSalePrices, loadRecipeData, RECIPE_INCLUDE, saleProducts } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
+import { requestLanguage } from '../i18n/language';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const READERS = [...COST_READERS] as const;
 const clean = (v: string | null | undefined) => (v ? v.trim().replace(/\s+/g, ' ') : '') || null;
@@ -221,23 +224,23 @@ export class StockRecipesService {
     });
   }
 
-  async export(access: Access, q: RecipeQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: RecipeQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, READERS);
     const rows = await this.db.run(access, (tx) => this.listRows(tx, access, q));
     type Row = (typeof rows)[number];
-    const label = { RECIPE: 'Reçeteli', MISSING: 'Reçetesiz', IGNORED: 'Yok sayılıyor', OPTION: 'Opsiyon olarak eşli' };
+    const label = { RECIPE: t(lang, 'Reçeteli'), MISSING: t(lang, 'Reçetesiz'), IGNORED: t(lang, 'Yok sayılıyor'), OPTION: t(lang, 'Opsiyon olarak eşli') };
     const columns: CsvColumn<Row>[] = [
-      { header: 'Ürün', value: (r) => r.name },
-      { header: 'Kategori', value: (r) => r.category ?? '' },
-      { header: 'Durum', value: (r) => label[r.status] },
-      { header: 'Malzeme sayısı', value: (r) => r.lineCount },
-      { header: 'Opsiyon grubu', value: (r) => r.groupCount },
-      { header: 'Maliyet (TL)', value: (r) => tl(r.cost) },
-      { header: 'Satış fiyatı (TL)', value: (r) => tl(r.salePrice) },
-      { header: 'Kâr marjı (%)', value: (r) => r.margin ?? '' },
-      { header: 'Son 90 gün satış adedi', value: (r) => r.soldQuantity },
+      { header: t(lang, 'Ürün'), value: (r) => r.name },
+      { header: t(lang, 'Kategori'), value: (r) => r.category ?? '' },
+      { header: t(lang, 'Durum'), value: (r) => label[r.status] },
+      { header: t(lang, 'Malzeme sayısı'), value: (r) => r.lineCount },
+      { header: t(lang, 'Opsiyon grubu'), value: (r) => r.groupCount },
+      { header: t(lang, 'Maliyet (TL)'), value: (r) => tl(r.cost) },
+      { header: t(lang, 'Satış fiyatı (TL)'), value: (r) => tl(r.salePrice) },
+      { header: t(lang, 'Kâr marjı (%)'), value: (r) => r.margin ?? '' },
+      { header: t(lang, 'Son 90 gün satış adedi'), value: (r) => r.soldQuantity },
     ];
-    return exportFile(q.kind === 'SEMI' ? 'yari-mamul-receteleri' : 'receteler', 'Reçeteler', q.format, columns, rows, { businessId: q.businessId });
+    return exportFile(q.kind === 'SEMI' ? 'yari-mamul-receteleri' : 'receteler', 'Reçeteler', q.format, columns, rows, { businessId: q.businessId }, lang);
   }
 
   /** Opsiyon eşleme seçicisi: kasadan gelen ürün anahtarları. */
@@ -343,21 +346,23 @@ export class StockRecipesService {
     const ids = [...new Set(lines.map((l) => l.productId))];
     const cards = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } }) : [];
     const cardOf = new Map(cards.map((c) => [c.id, c]));
-    return lines.map((l, i) => {
+    const prepared = [];
+    for (const [i, l] of lines.entries()) {
       const p = cardOf.get(l.productId);
-      if (!p || p.businessId !== businessId) throw new BadRequestException(`${label} ${i + 1}. satır: ürün bulunamadı.`);
-      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; reçeteye eklenemez.`);
+      if (!p || p.businessId !== businessId) throw new BadRequestException(label === 'Reçete' ? tmsg('Reçete {sira}. satır: ürün bulunamadı.', { sira: i + 1 }) : t(await requestLanguage(), '{label} {sira}. satır: ürün bulunamadı.', { label, sira: i + 1 }));
+      if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; reçeteye eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let base;
       try {
         base = convertQuantity(l.quantity, from, to);
       } catch (e) {
-        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        if (e instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad}: birim çevrilemedi.', { ad: p.name }));
         throw e;
       }
-      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
-      return { productId: p.id, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: base };
-    });
+      if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
+      prepared.push({ productId: p.id, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: base });
+    }
+    return prepared;
   }
 
   /** Reçetenin içeriğini (satırlar, gruplar, opsiyonlar) baştan yazar. */
@@ -370,13 +375,13 @@ export class StockRecipesService {
     const seenKeys = new Set<string>();
     const preparedGroups = [];
     for (const g of groups) {
-      if (g.options.filter((o) => o.isDefault).length > 1) throw new BadRequestException(`${g.name}: tek bir varsayılan seçenek olabilir.`);
+      if (g.options.filter((o) => o.isDefault).length > 1) throw new BadRequestException(tmsg('{ad}: tek bir varsayılan seçenek olabilir.', { ad: g.name }));
       const options = [];
       for (const o of g.options) {
         const saleKey = o.saleKey?.trim() || null;
         if (saleKey) {
-          if (saleKey === recipe.productKey) throw new BadRequestException(`${o.name}: opsiyon, ürünün kendisiyle eşlenemez.`);
-          if (seenKeys.has(saleKey)) throw new BadRequestException(`${o.name}: aynı kasa ürünü iki opsiyona eşlenemez.`);
+          if (saleKey === recipe.productKey) throw new BadRequestException(tmsg('{ad}: opsiyon, ürünün kendisiyle eşlenemez.', { ad: o.name }));
+          if (seenKeys.has(saleKey)) throw new BadRequestException(tmsg('{ad}: aynı kasa ürünü iki opsiyona eşlenemez.', { ad: o.name }));
           seenKeys.add(saleKey);
         }
         options.push({ o, saleKey, lines: await this.prepareLines(tx, recipe.businessId, o.lines, `${g.name} / ${o.name}`) });
@@ -423,7 +428,7 @@ export class StockRecipesService {
         if (!dto.stockProductId) throw new BadRequestException('Reçetesi yazılacak yarı mamul kartını seçin.');
         const p = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, type: true } });
         if (!p || p.businessId !== dto.businessId) throw new BadRequestException('Yarı mamul kartı bulunamadı.');
-        if (p.type !== 'SEMI') throw new BadRequestException(`${p.name} yarı mamul türünde değil; önce kartın türünü değiştirin.`);
+        if (p.type !== 'SEMI') throw new BadRequestException(tmsg('{ad} yarı mamul türünde değil; önce kartın türünü değiştirin.', { ad: p.name }));
         stockProductId = p.id;
         recipeName = recipeName ?? p.name;
       }

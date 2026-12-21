@@ -35,6 +35,7 @@ import {
   WorkOrderQueryDto,
   MovePlanItemDto,
 } from './production.dto';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -166,7 +167,7 @@ export class ProductionController {
 
   @Get('work-orders/export')
   async export(@CurrentAccess() access: Access, @Query() q: WorkOrderQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'production-work-orders', await this.orders.export(access, q));
+    await this.send(access, res, 'production-work-orders', await this.orders.export(access, q, await requestLanguage()));
   }
 
   @Post('work-orders')

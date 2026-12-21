@@ -27,6 +27,7 @@ import { differenceNotePdf } from './stock-difference-note';
 import { StockDifferenceInvoiceService } from './stock-difference-invoice.service';
 import type { UploadedPhoto } from './stock-wastes.service';
 import { ReasonDto } from './stock2.dto';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -62,7 +63,7 @@ export class StockShippingController {
 
   @Get('transfer-differences/export')
   async exportDifferences(@CurrentAccess() access: Access, @Query() q: DifferenceQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-transfer-differences', await this.shipping.exportDifferences(access, q));
+    await this.send(access, res, 'stock-transfer-differences', await this.shipping.exportDifferences(access, q, await requestLanguage()));
   }
 
   /** Teslim farkı iade tutanağı (PDF): eksik ve hasarlı satırlar, gönderene iade için. */
@@ -112,7 +113,7 @@ export class StockShippingController {
 
   @Get('product-requests/export')
   async requestExport(@CurrentAccess() access: Access, @Query() q: RequestQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-product-requests', await this.requests.export(access, q));
+    await this.send(access, res, 'stock-product-requests', await this.requests.export(access, q, await requestLanguage()));
   }
 
   @Get('product-requests/pending-demands')
@@ -122,7 +123,7 @@ export class StockShippingController {
 
   @Get('product-requests/pending-demands/export')
   async pendingDemandsExport(@CurrentAccess() access: Access, @Query() q: PendingDemandQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-pending-demands', await this.requests.exportDemands(access, q));
+    await this.send(access, res, 'stock-pending-demands', await this.requests.exportDemands(access, q, await requestLanguage()));
   }
 
   @Get('product-requests/sources')

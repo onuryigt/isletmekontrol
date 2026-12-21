@@ -5,6 +5,7 @@ import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { AllowWhenReadOnly, CurrentAccess, OwnerOnly } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
+import { forgetAccountLanguage } from '../i18n/language';
 import { effectiveLanguage, normalizeLanguages, PANEL_LANGUAGES, type PanelLanguage } from './languages';
 
 const LANGUAGE_MESSAGE = `Dil şunlardan biri olmalı: ${PANEL_LANGUAGES.join(', ')}.`;
@@ -65,7 +66,7 @@ export class AccountLanguagesController {
         meta: { from: { defaultLanguage: before.defaultLanguage, languages: before.languages }, to: { defaultLanguage: dto.defaultLanguage, languages }, cleared: cleared.count },
       });
       return { defaultLanguage: dto.defaultLanguage, languages };
-    });
+    }).finally(() => forgetAccountLanguage(access.accountId));
   }
 
   /** Kişinin kendi seçimi. Salt okunur hesapta da çalışır: yalnız görünümü değiştirir. */

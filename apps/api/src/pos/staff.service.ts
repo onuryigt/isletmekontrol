@@ -20,6 +20,7 @@ import { initialsOf, membersWithAccess } from './members';
 import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
 import { sha256, type TerminalCtx } from './pos-auth.service';
 import { randomUUID } from 'node:crypto';
+import { tmsg } from '../i18n/msg';
 
 const MANAGE = 'POS_MANAGE';
 const SELL = 'POS_SELL';
@@ -173,7 +174,7 @@ export class PosStaffService {
           return { error: pinLocked(lockedUntil) };
         }
         return {
-          error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: `PIN hatalı. ${PIN_MAX_FAILS - fails} deneme hakkınız kaldı.` }),
+          error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: tmsg('PIN hatalı. {PIN_MAX_FAILS} deneme hakkınız kaldı.', { PIN_MAX_FAILS: PIN_MAX_FAILS - fails }) }),
         };
       }
       await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now) } });
@@ -216,7 +217,7 @@ export class PosStaffService {
           await audit(tx, { accountId: ctx.accountId }, { action: 'pos.direct_pin_locked', entityType: 'PosTerminal', entityId: ctx.terminalId });
           return { error: directLocked(lockedUntil) };
         }
-        return { error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: DIRECT_PIN_MAX_FAILS - fails, message: `PIN hatalı. ${DIRECT_PIN_MAX_FAILS - fails} deneme hakkınız kaldı.` }) };
+        return { error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: DIRECT_PIN_MAX_FAILS - fails, message: tmsg('PIN hatalı. {DIRECT_PIN_MAX_FAILS} deneme hakkınız kaldı.', { DIRECT_PIN_MAX_FAILS: DIRECT_PIN_MAX_FAILS - fails }) }) };
       }
       if (hits.length > 1) {
         return { error: new ConflictException({ statusCode: 409, code: 'POS_PIN_AMBIGUOUS', message: 'Bu PIN birden çok kişide tanımlı. Adınızı seçerek girin.' }) };
