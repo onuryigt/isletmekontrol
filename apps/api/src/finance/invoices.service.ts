@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -713,6 +714,7 @@ export class InvoicesService {
     const today = businessToday(branch, this.now());
     const documentDate = dto.documentDate ? mustDay(dto.documentDate, 'Belge tarihi') : current ? dayOf(current.documentDate) : today;
     if (documentDate > today) throw new BadRequestException('İleri tarihli belge girilemez.');
+    await assertPeriodOpen(tx, branch.businessId, documentDate, current ? dayOf(current.documentDate) : null);
     const invoice = kind === 'SALES' || kind === 'PURCHASE';
     let dueDate: string | null = null;
     if (invoice) {
@@ -1131,6 +1133,7 @@ export class InvoicesService {
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.status !== 'DRAFT' && row.status !== 'PENDING') throw new ConflictException(row.status === 'APPROVED' ? 'Belge zaten onaylı.' : 'Bu belge onaylanamaz; önce düzeltilip yeniden gönderilmeli.');
       if (row.party?.archivedAt) throw new ConflictException(`${row.party.name} arşivde; onaylamak için kartı geri alın.`);
+      await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
       const kind = row.kind as InvoiceKind;
       if (isMoneyDoc(kind)) {
         // Eşlemeler girildiğinden beri faturalar değişmiş olabilir: açık tutarı aşan eşleme onaylanmaz.
@@ -1197,6 +1200,7 @@ export class InvoicesService {
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       if (row.status !== 'APPROVED') throw new ConflictException(cancel ? 'Yalnızca onaylı belge iptal edilir. Onaylanmamış belgeyi silebilirsiniz.' : 'Belge onaylı değil.');
+      await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
       const reason = clean(dto.reason) as string;
       const actor = await actorName(tx, access);
       const kind = row.kind as InvoiceKind;
