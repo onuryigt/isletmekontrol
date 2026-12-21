@@ -33,6 +33,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -140,6 +141,19 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
                 Parti hareketleri
               </Typography>
+              <ResponsiveTable
+                label="Parti hareketleri"
+                rows={d.history}
+                rowKey={(h) => h.id}
+                card={(h) => ({
+                  label: `${fmtDateTime(h.at)} ${h.typeLabel}`,
+                  title: h.typeLabel,
+                  subtitle: [fmtDateTime(h.at), h.by, h.note].filter(Boolean).join(' · '),
+                  amount: `${h.quantity > 0 ? '+' : ''}${fmtQty(h.quantity)}`,
+                  tone: h.quantity < 0 ? 'error' : 'success',
+                  fields: [{ label: 'Parti bakiyesi', value: fmtQty(h.balanceAfter) }],
+                })}
+              >
               <TableContainer component={Card} variant="outlined">
                 <Table size="small" aria-label="Parti hareketleri">
                   <TableHead>
@@ -176,6 +190,7 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
                   </TableBody>
                 </Table>
               </TableContainer>
+              </ResponsiveTable>
             </Box>
           </Stack>
         )}
@@ -263,6 +278,24 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
           }
         />
       ) : (
+        <ResponsiveTable
+          label="Partiler"
+          rows={data.items}
+          rowKey={(l) => l.id}
+          card={(l) => ({
+            label: `${l.lotNo} partisi`,
+            title: `${l.lotNo} · ${l.product.name}`,
+            subtitle: [l.product.code, `${l.warehouse.name} (${l.branch.name})`, l.transferred ? 'Transferle geldi' : null].filter(Boolean).join(' · '),
+            amount: `${fmtQty(l.remaining)} ${l.product.unit}`,
+            amountLabel: 'Kalan',
+            badge: <ExpiryChip lot={l} />,
+            fields: [
+              { label: 'Son kullanma', value: fmtDay(l.expiryDate) },
+              { label: 'Değer', value: l.value === null ? '–' : fmtMoney(l.value) },
+            ],
+            onOpen: () => setOpen(l.id),
+          })}
+        >
         <TableContainer component={Card}>
           <Table data-tour="stok-parti-tablo" size="small" aria-label="Partiler">
             <TableHead>
@@ -319,6 +352,7 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
             </TableBody>
           </Table>
         </TableContainer>
+        </ResponsiveTable>
       )}
       {data?.truncated && (
         <Alert severity="info" sx={{ mt: 1 }}>
@@ -451,6 +485,23 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
               <StatTile size="md" label="Şube" value={d.branchCount} />
               <StatTile size="md" label="Kalan miktar" value={`${fmtQty(d.remaining)} ${r.product.unit}`} />
             </Box>
+            <ResponsiveTable
+              label="Geri çağrılan partiler"
+              rows={d.lots}
+              rowKey={(l) => l.id}
+              card={(l) => ({
+                label: `${l.branch.name} ${l.warehouse.name}`,
+                title: `${l.branch.name} · ${l.warehouse.name}`,
+                subtitle: l.transferred ? 'Transferle gitti' : undefined,
+                amount: `${fmtQty(l.remaining)} ${r.product.unit}`,
+                amountLabel: 'Kalan',
+                tone: l.usedAfterRecall ? 'error' : undefined,
+                fields: [
+                  { label: 'Son kullanma', value: fmtDay(l.expiryDate) },
+                  { label: 'Geri çağırmadan sonra çıkan', value: l.usedAfterRecall ? `${fmtQty(l.usedAfterRecall)} ${r.product.unit}` : '–' },
+                ],
+              })}
+            >
             <TableContainer component={Card} variant="outlined">
               <Table size="small" aria-label="Geri çağrılan partiler">
                 <TableHead>
@@ -486,6 +537,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
             {closeWarning && (
               <Alert severity="warning" role="status">
                 {closeWarning}
@@ -585,6 +637,21 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
           text="Tedarikçiden ya da resmî kurumdan uyarı gelirse veya iç kontrolde sorun bulunursa partiyi buradan geri çağırın."
         />
       ) : (
+        <ResponsiveTable
+          label="Geri çağırmalar"
+          rows={data.items}
+          rowKey={(r) => r.id}
+          card={(r) => ({
+            label: `${r.product.name} geri çağırması`,
+            title: r.product.name,
+            subtitle: `Parti ${r.lotNo} · ${r.lotCount} depo · ${r.sourceLabel}`,
+            amount: r.remaining === null ? '–' : `${fmtQty(r.remaining)} ${r.product.unit}`,
+            amountLabel: 'Kalan',
+            badge: <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? 'Sürüyor' : (r.dispositionLabel ?? 'Kapandı')} />,
+            fields: [{ label: 'Açılış', value: `${fmtDateTime(r.openedAt)} · ${r.openedByName}` }],
+            onOpen: () => setOpen(r.id),
+          })}
+        >
         <TableContainer component={Card}>
           <Table size="small" aria-label="Geri çağırmalar">
             <TableHead>
@@ -625,6 +692,7 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
             </TableBody>
           </Table>
         </TableContainer>
+        </ResponsiveTable>
       )}
       {creating && scope.businessId && (
         <OpenRecallDialog

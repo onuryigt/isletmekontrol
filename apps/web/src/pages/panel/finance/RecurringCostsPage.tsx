@@ -30,9 +30,10 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import {
   FINANCE_INVALIDATE,
@@ -447,6 +448,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
   const businessId = branches.find((b) => b.id === branchId)?.businessId ?? branches[0]?.businessId;
   const list = useRecurringCosts({ branchId, includeArchived, tagId });
   const [editing, setEditing] = useState<RecurringCost | 'new' | null>(null);
+  const navigate = useNavigate();
   const toggle = useAccountMutation((api, c: RecurringCost) => api.post(`/finance/recurring-costs/${c.id}/${c.archivedAt ? 'restore' : 'archive'}`), FINANCE_INVALIDATE);
   const data = list.data;
   const current = editing && editing !== 'new' ? (data?.items.find((c) => c.id === editing.id) ?? editing) : null;
@@ -472,6 +474,36 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
         (data.items.length === 0 ? (
           <EmptyState title="Sabit maliyet tanımlı değil" text="Kira, fatura, abonelik gibi yinelenen ödemeleri tanımlayın; günü gelince takvimde görünür." />
         ) : (
+          <ResponsiveTable
+            label="Sabit maliyet tanımları"
+            rows={data.items}
+            rowKey={(c) => c.id}
+            card={(c) => ({
+              label: c.name,
+              title: `${c.name}${c.archivedAt ? ' (arşivli)' : ''}`,
+              subtitle: [c.categoryName, c.supplierName, c.branchName].filter(Boolean).join(' · '),
+              amount: fmtMoney(c.amount),
+              amountLabel: c.amountTypeLabel,
+              badge: (c.tags ?? []).length ? <TagChips tags={c.tags ?? []} /> : undefined,
+              fields: [
+                { label: 'Takvim', value: c.scheduleText },
+                { label: 'Sonraki ödeme', value: c.nextDue ? fmtDate(c.nextDue) : '–' },
+              ],
+              onOpen: () => navigate(recurringCostPath(c.id)),
+              actions: c.canManage ? (
+                <>
+                  {!c.archivedAt && (
+                    <Button size="small" onClick={() => setEditing(c)} aria-label={`${c.name} tanımını düzenle`}>
+                      Düzenle
+                    </Button>
+                  )}
+                  <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={`${c.name} tanımını ${c.archivedAt ? 'geri al' : 'arşivle'}`}>
+                    {c.archivedAt ? 'Geri al' : 'Arşivle'}
+                  </Button>
+                </>
+              ) : undefined,
+            })}
+          >
           <TableContainer component={Card}>
             <Table size="small" aria-label="Sabit maliyet tanımları">
               <TableHead>
@@ -525,6 +557,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
               </TableBody>
             </Table>
           </TableContainer>
+          </ResponsiveTable>
         ))}
       {editing === 'new' && <CostDialog cost={null} branches={branches} initialBranch={branchId} onClose={() => setEditing(null)} />}
       {current && <CostDialog key={current.id} cost={current} branches={branches} initialBranch={branchId} onClose={() => setEditing(null)} />}

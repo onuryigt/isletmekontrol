@@ -19,6 +19,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useState } from 'react';
 import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
 
@@ -212,6 +213,36 @@ export function RecurringCostDetailPage() {
         {rows.length === 0 ? (
           <EmptyState title="Bu durumda ödeme yok" text={filter ? 'Başka bir durum seçin.' : 'Takvimi olmayan sabit giderde ödemeler elle eklenir.'} />
         ) : (
+          <ResponsiveTable
+            label="Ödeme planı"
+            rows={rows.slice(0, shown)}
+            rowKey={(o) => o.id}
+            card={(o) => ({
+              label: `${fmtDate(o.dueDate)} ödemesi`,
+              title: `${fmtDate(o.dueDate)}${o.dueDate === d.today ? ' · bugün' : ''}`,
+              amount: fmtMoney(o.amount),
+              badge: <StatusBadge status={o.overdue ? 'behind' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? 'Gecikti' : o.statusLabel} />,
+              tone: o.overdue ? 'error' : undefined,
+              fields: [
+                o.expense && {
+                  label: 'Gider kaydı',
+                  value: [`${fmtMoney(o.expense.amount)} · ${fmtDate(o.expense.businessDate)}`, o.expense.paymentMethodLabel, o.expense.documents ? `${o.expense.documents} belge` : null, o.expense.deleted ? 'gider silinmiş' : null].filter(Boolean).join(' · '),
+                },
+                !!o.decidedAt && { label: 'Karar', value: [o.decidedByName ?? '–', fmtDateTime(o.decidedAt), o.note].filter(Boolean).join(' · ') },
+              ],
+              actions:
+                o.status === 'PENDING' && o.canManage && !c.archivedAt ? (
+                  <>
+                    <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={`${fmtDate(o.dueDate)}: ödendi`}>
+                      Ödendi
+                    </Button>
+                    <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={`${fmtDate(o.dueDate)}: atla`}>
+                      Atla
+                    </Button>
+                  </>
+                ) : undefined,
+            })}
+          >
           <TableContainer component={Card} variant="outlined">
             <Table size="small" aria-label="Ödeme planı">
               <TableHead>
@@ -282,6 +313,7 @@ export function RecurringCostDetailPage() {
               </TableBody>
             </Table>
           </TableContainer>
+          </ResponsiveTable>
         )}
         {rows.length > shown && (
           <Button size="small" sx={{ mt: 1 }} onClick={() => setShown((n) => n + PAGE)}>

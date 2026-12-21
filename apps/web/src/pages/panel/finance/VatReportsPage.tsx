@@ -5,6 +5,7 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import { Alert, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -68,6 +69,27 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
             <EmptyState title="Bu dönemde onaylı fatura yok" text="Dönemi değiştirin ya da onay bekleyen faturaları onaylayın." />
           ) : (
             <>
+              <ResponsiveTable
+                label={side === 'SUPPLIER' ? 'Tedarikçi KDV raporu' : 'Müşteri KDV raporu'}
+                rows={r.rows}
+                rowKey={(row) => row.partyId}
+                card={(row) => ({
+                  label: row.partyName,
+                  title: row.partyName,
+                  subtitle: [row.taxId ? `VKN ${row.taxId}` : null, `${row.invoiceCount} fatura${row.returnCount ? ` (+${row.returnCount} iade)` : ''}`].filter(Boolean).join(' · '),
+                  amount: fmtMoney(row.vat),
+                  amountLabel: 'KDV',
+                  fields: [
+                    { label: 'Matrah', value: fmtMoney(row.base) },
+                    ...r.rates.filter((rate) => rateOf(row, rate)).map((rate) => ({ label: `KDV %${rate}`, value: fmtMoney(rateOf(row, rate)!.vat) })),
+                  ],
+                })}
+                footer={
+                  <Typography variant="body2" sx={{ mt: 1, mb: 2, fontWeight: 700, ...NUM }}>
+                    Toplam: {r.totals.invoiceCount} fatura · matrah {fmtMoney(r.totals.base)} · KDV {fmtMoney(r.totals.vat)}
+                  </Typography>
+                }
+              >
               <TableContainer component={Card} sx={{ mb: 2 }}>
                 <Table size="small" aria-label={side === 'SUPPLIER' ? 'Tedarikçi KDV raporu' : 'Müşteri KDV raporu'}>
                   <TableHead>
@@ -127,6 +149,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                   </TableBody>
                 </Table>
               </TableContainer>
+              </ResponsiveTable>
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, md: 6 }}>
                   <TableContainer component={Card}>
@@ -260,6 +283,29 @@ function Groups() {
       {(scope.scope.isPending || (groups.isPending && !!scope.businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? groups.error} />
       {data && (
+        <ResponsiveTable
+          label="Ürün KDV grupları"
+          rows={data.items}
+          rowKey={(g) => g.id}
+          card={(g) => ({
+            label: g.name,
+            title: `${g.name}${g.archived ? ' (arşivli)' : ''}`,
+            subtitle: `Sıra ${g.sortOrder} · ${g.usage} kalemde kullanılıyor`,
+            amount: `%${g.rate}`,
+            actions: g.canManage ? (
+              <>
+                {!g.archived && (
+                  <Button size="small" onClick={() => setEditing(g)} aria-label={`${g.name} grubunu düzenle`}>
+                    Düzenle
+                  </Button>
+                )}
+                <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={`${g.name} grubunu ${g.archived ? 'arşivden geri al' : 'arşivle'}`}>
+                  {g.archived ? 'Geri al' : 'Arşivle'}
+                </Button>
+              </>
+            ) : undefined,
+          })}
+        >
         <TableContainer component={Card}>
           <Table size="small" aria-label="Ürün KDV grupları">
             <TableHead>
@@ -298,6 +344,7 @@ function Groups() {
             </TableBody>
           </Table>
         </TableContainer>
+        </ResponsiveTable>
       )}
       {editing && scope.businessId && <GroupDialog key={editing === 'new' ? 'new' : editing.id} group={editing === 'new' ? null : editing} businessId={scope.businessId} onClose={() => setEditing(null)} />}
       <ConfirmDialog
