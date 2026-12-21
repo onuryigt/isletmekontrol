@@ -90,3 +90,8 @@ export function moduleBlocking(access: MyAccess | undefined | null, permission: 
   const module = MODULE_OF[permission];
   return module && !moduleOn(access, module) ? module : undefined;
 }
+
+/** İznin bağlı olduğu modül (yoksa undefined). Ek paket kartındaki "açtığı sayfalar" listesi kullanır. */
+export function moduleOfPermission(permission: PermissionKey): ModuleKey | undefined {
+  return MODULE_OF[permission];
+}
