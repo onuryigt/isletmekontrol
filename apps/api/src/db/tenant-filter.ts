@@ -178,6 +178,11 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockLot: 'accountId',
   StockLotAllocation: 'accountId',
   StockRecall: 'accountId',
+  // Kardo üstünlük turu: fiyat versiyonları, kendi yapay zekâ anahtarı, vardiya taslağı.
+  PosPriceVersion: 'accountId',
+  PosPriceVersionItem: 'accountId',
+  AiOwnKey: 'accountId',
+  ShiftDraft: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
   // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
