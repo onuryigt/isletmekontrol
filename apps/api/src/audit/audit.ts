@@ -806,6 +806,8 @@ export const AUDIT_ACTIONS = {
   'training.session_cancelled': 'Eğitim oturumu iptal edildi',
   'training.need_created': 'Eğitim ihtiyacı açıldı',
   'training.need_updated': 'Eğitim ihtiyacı güncellendi',
+  // Üstünlük turu (u-pano): anasayfa kartından doğum günü kutlaması
+  'pano.birthday_celebrated': 'Doğum günü kutlaması gönderildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
