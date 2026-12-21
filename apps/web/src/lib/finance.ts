@@ -420,6 +420,8 @@ export interface ClosingForm {
   cashExpensesTotal: number;
   expenseCategories: { id: string; name: string }[];
   blindCount: { sessionId: string; countedCash: number; countedByName: string | null; submittedAt: string | null; cashOuts: { amount: number; note: string | null }[] } | null;
+  /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
+  deliveries?: { channel: string; label: string; count: number; total: number; online: number }[];
   system: ClosingSystem | null;
   canSaveAsRevenue: boolean;
   revenueFromClosing: boolean;

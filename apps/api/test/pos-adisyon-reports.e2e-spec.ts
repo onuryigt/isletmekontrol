@@ -184,6 +184,25 @@ describe('Adisyon denetimi raporları', () => {
     }
   });
 
+  it('kasa kapanışı formu: paket servis kanalları (bilgi; çevrim içi ödenen ayrı)', async () => {
+    const day = (await db.query(`SELECT to_char(business_date, 'YYYY-MM-DD') AS d FROM pos_tickets WHERE id = $1`, [t2.id])).rows[0].d as string;
+    await db.query(
+      `INSERT INTO pos_deliveries (id, account_id, branch_id, ticket_id, client_op_id, channel, courier, payment_channel, items, note, timeline, commission_bp)
+       VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), 'GETIR', 'PLATFORM', 'ONLINE', '[]', '', '[]', 0)`,
+      [A.accountId, A.branchId, t2.id],
+    );
+    await api(A).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    try {
+      const form = (await api(A).get('/finance/closings/form').query({ branchId: A.branchId, businessDate: day }).expect(200)).body;
+      expect(form.deliveries).toEqual([{ channel: 'GETIR', label: 'Getir', count: 1, total: 30_000, online: 30_000 }]);
+      // Sistemi görmeyen kapanışçı kanal tutarlarını görmez.
+      const sM2 = await api(manager).get('/finance/closings/form').query({ branchId: A.branchId, businessDate: day });
+      if (sM2.status === 200 && !sM2.body.permissions?.seesSystem) expect(sM2.body.deliveries).toEqual([]);
+    } finally {
+      await db.query(`DELETE FROM pos_deliveries WHERE ticket_id = $1`, [t2.id]);
+    }
+  });
+
   it('yetki: POS kapalıyken 403; başka hesabın şubesi 404', async () => {
     const outsider = await signup(app, 'Başka Lokanta');
     await api(outsider, outsider).put('/modules/POS').send({ enabled: true }).expect(200);
