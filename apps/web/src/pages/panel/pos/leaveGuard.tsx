@@ -8,8 +8,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { ConfirmDialog } from '../../../components/common';
+import { t } from '../../../i18n';
 
-export function useLeaveGuard(dirty: boolean, text = 'Kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.') {
+export function useLeaveGuard(dirty: boolean, text = t('Kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.')) {
   const navigate = useNavigate();
   const location = useLocation();
   const [pending, setPending] = useState<(() => void) | null>(null);
@@ -48,9 +49,9 @@ export function useLeaveGuard(dirty: boolean, text = 'Kaydedilmemiş değişikli
     dialog: (
       <ConfirmDialog
         open={!!pending}
-        title="Kaydedilmemiş değişiklikler"
+        title={t('Kaydedilmemiş değişiklikler')}
         text={text}
-        confirmLabel="Değişiklikleri at"
+        confirmLabel={t('Değişiklikleri at')}
         danger
         onClose={() => setPending(null)}
         onConfirm={() => {

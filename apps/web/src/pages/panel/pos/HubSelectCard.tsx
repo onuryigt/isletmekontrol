@@ -13,6 +13,7 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
+import { t } from '../../../i18n';
 
 export interface HubCandidate {
   id: string;
@@ -71,33 +72,33 @@ export function HubSelectCard({ branchId, branchName }: { branchId: string; bran
   };
 
   const queueBlocked = save.error instanceof ApiError && save.error.code === 'POS_HUB_QUEUE_NOT_EMPTY';
-  const hubName = q.data?.hub ? q.data.hub.name ?? candidates.find((c) => c.id === q.data?.hub?.terminalId)?.name ?? 'Adı yok' : null;
+  const hubName = q.data?.hub ? q.data.hub.name ?? candidates.find((c) => c.id === q.data?.hub?.terminalId)?.name ?? t('Adı yok') : null;
 
   return (
     <SectionCard
-      title="Ana kasa"
-      subtitle={`${branchName} şubesinde internet kesildiğinde diğer kasaların ve tabletlerin siparişlerini toplayan kasa. Ana kasa, kasa uygulamasıyla çalışan bir terminal olmalıdır.`}
+      title={t('Ana kasa')}
+      subtitle={t('{sube} şubesinde internet kesildiğinde diğer kasaların ve tabletlerin siparişlerini toplayan kasa. Ana kasa, kasa uygulamasıyla çalışan bir terminal olmalıdır.', { sube: branchName })}
     >
       <ErrorAlert error={q.error} />
       {!queueBlocked && <ErrorAlert error={save.error} />}
       {done && !changed && (
         <Alert severity="success" sx={{ mb: 2 }}>
-          Ana kasa kaydedildi. Kasalar ayarı birkaç dakika içinde alır.
+          {t('Ana kasa kaydedildi. Kasalar ayarı birkaç dakika içinde alır.')}
         </Alert>
       )}
       <Stack spacing={2}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          <Typography variant="body2">Şu an:</Typography>
-          {hubName ? <StatusBadge status="ahead" label={hubName} /> : <StatusBadge status="ontrack" label="Seçilmedi" />}
+          <Typography variant="body2">{t('Şu an:')}</Typography>
+          {hubName ? <StatusBadge status="ahead" label={hubName} /> : <StatusBadge status="ontrack" label={t('Seçilmedi')} />}
           {q.data?.hub?.reportedAt && (
             <Typography variant="body2" color="text.secondary">
-              Son bildirim {fmtDateTime(q.data.hub.reportedAt)}
+              {t('Son bildirim {tarih}', { tarih: fmtDateTime(q.data.hub.reportedAt) })}
             </Typography>
           )}
         </Box>
         <TextField
           select
-          label="Ana kasa olacak terminal"
+          label={t('Ana kasa olacak terminal')}
           value={pick}
           onChange={(e) => {
             setPick(e.target.value);
@@ -105,9 +106,9 @@ export function HubSelectCard({ branchId, branchName }: { branchId: string; bran
             save.reset();
           }}
           sx={{ maxWidth: 420 }}
-          helperText={candidates.length ? 'Yalnız uygun terminaller seçilebilir.' : 'Bu şubede terminal yok.'}
+          helperText={candidates.length ? t('Yalnız uygun terminaller seçilebilir.') : t('Bu şubede terminal yok.')}
         >
-          <MenuItem value={NONE}>Ana kasa yok</MenuItem>
+          <MenuItem value={NONE}>{t('Ana kasa yok')}</MenuItem>
           {candidates.map((c) => (
             <MenuItem key={c.id} value={c.id} disabled={!c.eligible}>
               <Box>
@@ -123,15 +124,15 @@ export function HubSelectCard({ branchId, branchName }: { branchId: string; bran
         </TextField>
         <Box>
           <Button variant="contained" disabled={!changed || save.isPending} onClick={() => submit(false)}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </Box>
       </Stack>
       <ConfirmDialog
         open={!!confirm}
-        title="Eski ana kasada gönderilmemiş işlem var"
-        text={`Şu anki ana kasanın kuyruğunda ${confirm?.pending != null ? `${confirm.pending} ` : ''}işlem henüz buluta ulaşmadı. Şimdi değiştirirseniz bu işlemleri başka kasalardan gelen siparişler olarak eski ana kasa artık gönderemeyebilir. Önce o kasanın internete bağlanıp kuyruğu boşaltması önerilir. Yine de değiştirmek istiyor musunuz?`}
-        confirmLabel="Bilerek değiştir"
+        title={t('Eski ana kasada gönderilmemiş işlem var')}
+        text={t('Şu anki ana kasanın kuyruğunda {sayi}işlem henüz buluta ulaşmadı. Şimdi değiştirirseniz bu işlemleri başka kasalardan gelen siparişler olarak eski ana kasa artık gönderemeyebilir. Önce o kasanın internete bağlanıp kuyruğu boşaltması önerilir. Yine de değiştirmek istiyor musunuz?', { sayi: confirm?.pending != null ? `${confirm.pending} ` : '' })}
+        confirmLabel={t('Bilerek değiştir')}
         danger
         busy={save.isPending}
         error={save.error && !queueBlocked ? save.error : undefined}
