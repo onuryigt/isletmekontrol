@@ -102,7 +102,7 @@ function MappingEditor({ value, types, onChange }: { value: PaymentMapping[]; ty
               </MenuItem>
             ))}
           </TextField>
-          <IconButton size="small" aria-label={translate('{v}. eşlemeyi kaldır', { v: i + 1 })} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+          <IconButton size="small" aria-label={translate('{n}. eşlemeyi kaldır', { n: i + 1 })} onClick={() => onChange(value.filter((_, j) => j !== i))}>
             <DeleteOutlineIcon fontSize="small" />
           </IconButton>
         </Stack>
@@ -177,7 +177,7 @@ function SettingsSection({ settings }: { settings: EInvoiceSettings }) {
                   setClearSecret(false);
                 }}
                 placeholder={settings.hasSecret ? translate('Değiştirmek için yazın') : ''}
-                helperText={settings.hasSecret && !clearSecret ? translate('Kayıtlı ({v}). Boş bırakırsanız değişmez.', { v: settings.secretHint ?? 'gizli' }) : clearSecret ? translate('Kaydedince silinir.') : translate('Henüz girilmedi.')}
+                helperText={settings.hasSecret && !clearSecret ? translate('Kayıtlı ({ipucu}). Boş bırakırsanız değişmez.', { ipucu: settings.secretHint ?? translate('gizli') }) : clearSecret ? translate('Kaydedince silinir.') : translate('Henüz girilmedi.')}
                 fullWidth
                 slotProps={{ htmlInput: { maxLength: 500, autoComplete: 'new-password' } }}
               />
@@ -381,7 +381,7 @@ export function remainingText(ms: number | null | undefined): string | null {
   if (ms <= 0) return translate('Yanıt süresi doldu');
   const days = Math.floor(ms / (24 * HOUR));
   const hours = Math.floor((ms % (24 * HOUR)) / HOUR);
-  if (days > 0) return translate('{days} gün{v} kaldı', { days, v: hours ? ` ${hours} saat` : '' });
+  if (days > 0) return hours ? translate('{gun} gün {saat} saat kaldı', { gun: days, saat: hours }) : translate('{gun} gün kaldı', { gun: days });
   if (hours > 0) return translate('{hours} saat kaldı', { hours });
   return translate('{max} dakika kaldı', { max: Math.max(1, Math.floor(ms / 60_000)) });
 }
@@ -472,7 +472,7 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
                   minRows={2}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  helperText={translate('Gönderene iletilir. {length}/500', { length: note.length })}
+                  helperText={translate('Gönderene iletilir. {n}/500', { n: note.length })}
                   slotProps={{ htmlInput: { maxLength: 500 } }}
                   autoFocus
                   fullWidth
@@ -565,7 +565,7 @@ function ResponseSection({ d, canRespond, onAction }: { d: WithResponse<Incoming
               {d.respondedAt ? `, ${fmtDateTime(d.respondedAt)}` : ''}.
               {d.responseNote ? translate(' Gerekçe: {responseNote}.', { responseNote: d.responseNote }) : ''}{' '}
               {d.responseSent
-                ? translate('Entegratöre iletildi{v}{v2}.', { v: d.responseSentAt ? ` (${fmtDateTime(d.responseSentAt)})` : '', v2: d.responseReference ? `, belge ${d.responseReference}` : '' })
+                ? translate('Entegratöre iletildi') + (d.responseSentAt ? ` (${fmtDateTime(d.responseSentAt)})` : '') + (d.responseReference ? `, ${translate('belge {no}', { no: d.responseReference })}` : '') + '.'
                 : d.responseError
                   ? translate('Entegratöre iletilemedi: {responseError} Aynı kararı yeniden göndererek tekrar deneyebilir ya da yanıtı geri alabilirsiniz.', { responseError: d.responseError })
                   : translate('Entegratör bağlı olmadığı için yalnız burada kayıtlı; GİB\'e iletilmedi.')}
@@ -636,7 +636,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
   };
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="incoming-title">
-      <DialogTitle id="incoming-title">{d ? `${d.senderName} · ${d.documentNo}` : 'Gelen e-Fatura'}</DialogTitle>
+      <DialogTitle id="incoming-title">{d ? `${d.senderName} · ${d.documentNo}` : translate('Gelen e-Fatura')}</DialogTitle>
       <DialogContent>
         {detail.isPending && <Loading />}
         <ErrorAlert error={detail.error} />
@@ -646,7 +646,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
               <StatusBadge status={INCOMING_STATUS_BADGE[d.status]} label={INCOMING_STATUS_LABEL[d.status]} />
               <Typography variant="body2" color="text.secondary">
                 {translate('VKN')}{' '}{d.senderTaxId} · {fmtDate(d.issueDate)}
-                {d.dueDate ? ` · vade ${fmtDate(d.dueDate)}` : ''} · {d.source === 'UPLOAD' ? translate('XML yüklendi') : translate('Entegratörden geldi')}
+                {d.dueDate ? ` · ${translate('vade {tarih}', { tarih: fmtDate(d.dueDate) })}` : ''} · {d.source === 'UPLOAD' ? translate('XML yüklendi') : translate('Entegratörden geldi')}
                 {d.typeCode ? ` · ${d.typeCode}` : ''}
               </Typography>
             </Stack>
@@ -882,7 +882,7 @@ export function EInvoicePage() {
       <ErrorAlert error={scope.scope.error ?? settings.error} />
       {sync.data && (
         <Alert severity={sync.data.ok ? 'success' : 'error'} sx={{ mb: 2 }}>
-          {sync.data.ok ? translate('{added} yeni e-Fatura alındı{v}{v2}.', { added: sync.data.added, v: sync.data.skipped ? `, ${sync.data.skipped} zaten vardı` : '', v2: sync.data.failed ? `, ${sync.data.failed} okunamadı` : '' }) : sync.data.message}
+          {sync.data.ok ? translate('{n} yeni e-Fatura alındı', { n: sync.data.added }) + (sync.data.skipped ? `, ${translate('{n} zaten vardı', { n: sync.data.skipped })}` : '') + (sync.data.failed ? `, ${translate('{n} okunamadı', { n: sync.data.failed })}` : '') + '.' : sync.data.message}
         </Alert>
       )}
       {uploadNote && (

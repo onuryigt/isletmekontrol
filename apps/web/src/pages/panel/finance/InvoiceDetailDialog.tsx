@@ -180,13 +180,13 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                   }
                 />
                 <Row k={translate('Şube')} v={inv.branchName} />
-                <Row k="Belge tarihi" v={fmtDate(inv.documentDate)} />
+                <Row k={translate('Belge tarihi')} v={fmtDate(inv.documentDate)} />
                 {inv.dueDate && <Row k={translate('Vade')} v={`${fmtDate(inv.dueDate)}${inv.daysLeft !== null ? (inv.daysLeft < 0 ? translate(' ({n} gün geçti)', { n: -inv.daysLeft }) : translate(' ({n} gün kaldı)', { n: inv.daysLeft })) : ''}`} />}
                 {inv.paymentMethodLabel && <Row k={translate('Ödeme şekli')} v={inv.paymentMethodLabel} />}
                 {inv.description && <Row k={translate('Açıklama')} v={inv.description} />}
                 {source.data?.incoming && (
                   <Row
-                    k="e-Fatura"
+                    k={translate('e-Fatura')}
                     v={
                       <Link component={RouterLink} to={`${EBELGE_PATHS.incoming}?durum=ALL&belge=${source.data.incoming.id}`} underline="hover">
                         {source.data.incoming.documentNo}
@@ -215,7 +215,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                             {l.productName}
                             {(l.discount > 0 || l.otv > 0 || l.vatIncluded) && (
                               <Typography variant="caption" color="text.secondary" component="div">
-                                {[l.vatIncluded ? 'KDV dahil fiyat' : null, l.discount ? `iskonto ${fmtMoney(l.discount)}` : null, l.otv ? translate('ÖTV {fmtMoney}', { fmtMoney: fmtMoney(l.otv) }) : null].filter(Boolean).join(' · ')}
+                                {[l.vatIncluded ? translate('KDV dahil fiyat') : null, l.discount ? translate('iskonto {tutar}', { tutar: fmtMoney(l.discount) }) : null, l.otv ? translate('ÖTV {tutar}', { tutar: fmtMoney(l.otv) }) : null].filter(Boolean).join(' · ')}
                               </Typography>
                             )}
                             <TagChips tags={l.tags} />
@@ -240,29 +240,29 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
               )}
 
               <Box sx={{ maxWidth: 360, ml: 'auto', width: '100%' }} role="region" aria-label={translate('Toplamlar')}>
-                {!money && <Row k="Ara toplam" v={fmtMoney(inv.subtotal)} />}
-                {inv.discount > 0 && <Row k="Fatura iskontosu" v={fmtMoney(-inv.discount)} />}
+                {!money && <Row k={translate('Ara toplam')} v={fmtMoney(inv.subtotal)} />}
+                {inv.discount > 0 && <Row k={translate('Fatura iskontosu')} v={fmtMoney(-inv.discount)} />}
                 {inv.otvTotal > 0 && <Row k={translate('ÖTV')} v={fmtMoney(inv.otvTotal)} />}
-                {inv.shipping > 0 && <Row k="Kargo" v={fmtMoney(inv.shipping)} />}
+                {inv.shipping > 0 && <Row k={translate('Kargo')} v={fmtMoney(inv.shipping)} />}
                 {inv.vatBreakdown.map((b) => (
-                  <Row key={b.rate} k={`KDV %${b.rate} (matrah ${fmtMoney(b.base)})`} v={fmtMoney(b.vat)} />
+                  <Row key={b.rate} k={translate('KDV %{oran} (matrah {matrah})', { oran: b.rate, matrah: fmtMoney(b.base) })} v={fmtMoney(b.vat)} />
                 ))}
                 {inv.rounding !== 0 && <Row k={translate('Yuvarlama farkı')} v={fmtMoney(inv.rounding)} />}
                 <Divider sx={{ my: 0.5 }} />
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? 'Tahsil edilen' : translate('Ödenen')) : 'Genel toplam'}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? translate('Tahsil edilen') : translate('Ödenen')) : translate('Genel toplam')}</Typography>
                   <Typography sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(inv.grandTotal)}</Typography>
                 </Stack>
                 {money && discount > 0 && (
                   <>
-                    <Row k={inv.kind === 'COLLECTION' ? 'Verilen iskonto' : translate('Alınan iskonto')} v={fmtMoney(discount)} />
-                    <Row k="Hesaptan kapanan" v={<strong>{fmtMoney(inv.grandTotal + discount)}</strong>} />
+                    <Row k={inv.kind === 'COLLECTION' ? translate('Verilen iskonto') : translate('Alınan iskonto')} v={fmtMoney(discount)} />
+                    <Row k={translate('Hesaptan kapanan')} v={<strong>{fmtMoney(inv.grandTotal + discount)}</strong>} />
                     {inv.kind === 'COLLECTION' && extra?.settlementDiscountCategoryName && <Row k={translate('İskonto gider kategorisi')} v={extra.settlementDiscountCategoryName} />}
                   </>
                 )}
                 {inv.open !== null && (
                   <>
-                    <Row k="Kapanan" v={fmtMoney(inv.paid ?? 0)} />
+                    <Row k={translate('Kapanan')} v={fmtMoney(inv.paid ?? 0)} />
                     <Row k={translate('Açık tutar')} v={fmtMoney(inv.open)} />
                     {inv.pendingPayments > 0 && <Row k={translate('Onay bekleyen ödemelerde')} v={fmtMoney(inv.pendingPayments)} />}
                   </>
@@ -277,7 +277,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
 
               {inv.effects.length > 0 && (
                 <Alert severity={inv.effectsApplied ? 'success' : 'info'} role="status">
-                  <Typography variant="subtitle2">{inv.effectsApplied ? translate('Onayın etkileri') : inv.status === 'CANCELLED' ? 'Bu belgenin etkisi yok (iptal edildi)' : translate('Onaylanınca')}</Typography>
+                  <Typography variant="subtitle2">{inv.effectsApplied ? translate('Onayın etkileri') : inv.status === 'CANCELLED' ? translate('Bu belgenin etkisi yok (iptal edildi)') : translate('Onaylanınca')}</Typography>
                   {inv.status !== 'CANCELLED' &&
                     inv.effects.map((e) => (
                       <Typography key={e} variant="body2">
@@ -316,8 +316,8 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
               <Typography variant="caption" color="text.secondary">
                 {[
                   inv.createdByName ? `Giren: ${inv.createdByName}, ${fmtDateTime(inv.createdAt)}` : null,
-                  inv.submittedByName && inv.submittedAt ? translate('Onaya gönderen: {submittedByName}, {fmtDateTime}', { submittedByName: inv.submittedByName, fmtDateTime: fmtDateTime(inv.submittedAt) }) : null,
-                  inv.decidedByName && inv.decidedAt ? `Son karar: ${inv.decidedByName}, ${fmtDateTime(inv.decidedAt)}` : null,
+                  inv.submittedByName && inv.submittedAt ? translate('Onaya gönderen: {submittedByName}, {zaman}', { submittedByName: inv.submittedByName, zaman: fmtDateTime(inv.submittedAt) }) : null,
+                  inv.decidedByName && inv.decidedAt ? translate('Son karar: {kisi}, {zaman}', { kisi: inv.decidedByName, zaman: fmtDateTime(inv.decidedAt) }) : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -386,7 +386,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           <ConfirmDialog
             open={action === 'delete'}
             title={translate('Belge silinsin mi?')}
-            text={translate('{kindLabel} {documentNo} ({fmtMoney}) silinir. Onaylanmadığı için hiçbir bakiyeyi etkilememişti. Silme işlemi kayıt altına alınır.', { kindLabel: inv.kindLabel, documentNo: inv.documentNo, fmtMoney: fmtMoney(inv.grandTotal) })}
+            text={translate('{kindLabel} {documentNo} ({tutar}) silinir. Onaylanmadığı için hiçbir bakiyeyi etkilememişti. Silme işlemi kayıt altına alınır.', { kindLabel: inv.kindLabel, documentNo: inv.documentNo, tutar: fmtMoney(inv.grandTotal) })}
             confirmLabel={translate('Sil')}
             danger
             busy={run.isPending}
@@ -411,7 +411,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
             <ReasonDialog
               open
               title={translate('Onay kaldırılsın mı?')}
-              text={translate('Belge taslağa döner ve etkileri geri alınır: cari bakiyedeki {fmtMoney} tutarındaki etkisi geri alınır{v}{v2}. Düzeltip yeniden onaylayabilirsiniz.', { fmtMoney: fmtMoney(closingOf(extra ?? inv)), v: inv.expense ? ', gider kaydı kaldırılır' : '', v2: inv.payments.length ? ', bu faturaya yapılan eşlemeler silinir' : '' })}
+              text={[translate('Belge taslağa döner ve etkileri geri alınır: cari bakiyedeki {tutar} tutarındaki etkisi geri alınır', { tutar: fmtMoney(closingOf(extra ?? inv)) }), inv.expense ? translate('gider kaydı kaldırılır') : null, inv.payments.length ? translate('bu faturaya yapılan eşlemeler silinir') : null].filter(Boolean).join(', ') + '. ' + translate('Düzeltip yeniden onaylayabilirsiniz.')}
               confirmLabel={translate('Onayı kaldır')}
               danger
               busy={run.isPending}
@@ -424,7 +424,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
             <ReasonDialog
               open
               title={translate('Belge iptal edilsin mi?')}
-              text={translate('Belgenin etkileri geri alınır ve belge "İptal" olarak kayıtta kalır. İptal edilen belge yeniden onaylanamaz{v}.', { v: inv.payments.length || inv.allocations.length ? '; eşlemeleri silinir' : '' })}
+              text={inv.payments.length || inv.allocations.length ? translate('Belgenin etkileri geri alınır ve belge "İptal" olarak kayıtta kalır. İptal edilen belge yeniden onaylanamaz; eşlemeleri silinir.') : translate('Belgenin etkileri geri alınır ve belge "İptal" olarak kayıtta kalır. İptal edilen belge yeniden onaylanamaz.')}
               confirmLabel={translate('İptal et')}
               danger
               busy={run.isPending}

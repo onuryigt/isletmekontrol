@@ -38,7 +38,7 @@ export function ControlSettingsCard({ businessId }: { businessId: string }) {
   const parsed = form && { priceDeviationPct: num(form.priceDeviationPct, 1, 500), costJumpPct: num(form.costJumpPct, 1, 500), vatCadence: form.vatCadence, dueReminderDays: num(form.dueReminderDays, 0, 14) };
   const invalid = !parsed || parsed.priceDeviationPct === null || parsed.costJumpPct === null || parsed.dueReminderDays === null;
   return (
-    <SectionCard title={t('Denetim eşikleri')} subtitle={q.data?.updatedByName ? t('Son değiştiren: {updatedByName}{v}', { updatedByName: q.data.updatedByName, v: q.data.updatedAt ? ` · ${fmtDateTime(q.data.updatedAt)}` : '' }) : t('Varsayılan değerler kullanılıyor')}>
+    <SectionCard title={t('Denetim eşikleri')} subtitle={q.data?.updatedByName ? t('Son değiştiren: {kisi}', { kisi: q.data.updatedByName }) + (q.data.updatedAt ? ` · ${fmtDateTime(q.data.updatedAt)}` : '') : t('Varsayılan değerler kullanılıyor')}>
       {q.isPending && <Loading rows={1} />}
       <ErrorAlert error={q.error ?? save.error} />
       {form && parsed && (
@@ -205,7 +205,7 @@ export function VatLockTab() {
                           {l.lockedByName} · {fmtDateTime(l.lockedAt)}
                           {l.note ? ` · ${l.note}` : ''}
                         </TableCell>
-                        <TableCell>{l.unlockedAt ? t('Kaldırıldı: {v} · {v2}', { v: l.unlockedByName ?? '', v2: l.unlockReason ?? '' }) : 'Kilitli'}</TableCell>
+                        <TableCell>{l.unlockedAt ? t('Kaldırıldı: {kisi} · {neden}', { kisi: l.unlockedByName ?? '', neden: l.unlockReason ?? '' }) : t('Kilitli')}</TableCell>
                         <TableCell align="right">
                           {!l.unlockedAt && q.data?.canManage && (
                             <Button size="small" color="error" onClick={() => setUnlocking(l)}>

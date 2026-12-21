@@ -228,7 +228,7 @@ export function LineMatchesPage() {
         {view === 'rules' && !archived && (
           <FormControlLabel
             control={<Switch checked={unusedOnly} onChange={(e) => setParam('kullanilmayan', e.target.checked ? '1' : '')} />}
-            label={t('Hiç kullanılmayanlar{v}', { v: rules.data?.unused ? ` (${rules.data.unused})` : '' })}
+            label={rules.data?.unused ? t('Hiç kullanılmayanlar ({n})', { n: rules.data.unused }) : t('Hiç kullanılmayanlar')}
           />
         )}
         <Box sx={{ flex: 1 }} />
@@ -288,7 +288,7 @@ export function LineMatchesPage() {
                         {m.source === 'LEARNED' ? t('Onaylanan faturadan öğrenildi') : `Elle eklendi${m.createdByName ? `: ${m.createdByName}` : ''}`}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.supplierTaxId ? `${m.supplierName ?? 'Kart yok'} (${m.supplierTaxId})` : t('Bütün tedarikçiler')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.supplierTaxId ? `${m.supplierName ?? t('Kart yok')} (${m.supplierTaxId})` : t('Bütün tedarikçiler')}</TableCell>
                     <TableCell>
                       {matchSummary(m)}
                       {m.productArchived && (
@@ -330,7 +330,7 @@ export function LineMatchesPage() {
                           {t('Düzenle')}
                         </Button>
                       )}
-                      <Button size="small" onClick={() => toggle.mutate({ id: m.id, archive: !m.archivedAt })} disabled={toggle.isPending} aria-label={t('{ruleText} eşleşmesini {v}', { ruleText: ruleText(m), v: m.archivedAt ? 'geri al' : 'arşivle' })}>
+                      <Button size="small" onClick={() => toggle.mutate({ id: m.id, archive: !m.archivedAt })} disabled={toggle.isPending} aria-label={m.archivedAt ? t('{kural} eşleşmesini geri al', { kural: ruleText(m) }) : t('{kural} eşleşmesini arşivle', { kural: ruleText(m) })}>
                         {m.archivedAt ? 'Geri al' : t('Arşivle')}
                       </Button>
                     </TableCell>

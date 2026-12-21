@@ -198,7 +198,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{cost ? translate('Sabit maliyeti düzenle') : 'Sabit maliyet ekle'}</DialogTitle>
+      <DialogTitle>{cost ? translate('Sabit maliyeti düzenle') : translate('Sabit maliyet ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <FinanceBranchSelect branches={cost ? branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, categoryId: '' })} required fullWidth disabled={!!cost} />
@@ -407,7 +407,7 @@ function Upcoming({ branchId }: { branchId: string }) {
                             </Box>
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {[o.branchName, o.categoryName, o.supplierName, o.amountType === 'VARIABLE' ? 'tahmini tutar' : null].filter(Boolean).join(' · ')}
+                            {[o.branchName, o.categoryName, o.supplierName, o.amountType === 'VARIABLE' ? translate('tahmini tutar') : null].filter(Boolean).join(' · ')}
                           </Typography>
                         </Box>
                         <Typography sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 96, textAlign: { sm: 'right' } }}>{fmtMoney(o.amount)}</Typography>
@@ -416,15 +416,15 @@ function Upcoming({ branchId }: { branchId: string }) {
                           <Stack direction="row" spacing={0.5}>
                             {o.status === 'PENDING' ? (
                               <>
-                                <Button size="small" variant="outlined" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={translate('{name} {fmtDate}: ödendi', { name: o.name, fmtDate: fmtDate(o.dueDate) })}>
+                                <Button size="small" variant="outlined" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={translate('{name} {tarih}: ödendi', { name: o.name, tarih: fmtDate(o.dueDate) })}>
                                   {translate('Ödendi')}
                                 </Button>
-                                <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={translate('{name} {fmtDate}: atla', { name: o.name, fmtDate: fmtDate(o.dueDate) })}>
+                                <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={translate('{name} {tarih}: atla', { name: o.name, tarih: fmtDate(o.dueDate) })}>
                                   {translate('Atla')}
                                 </Button>
                               </>
                             ) : (
-                              <Button size="small" onClick={() => reset.mutate(o.id)} disabled={reset.isPending} aria-label={translate('{name} {fmtDate}: geri al', { name: o.name, fmtDate: fmtDate(o.dueDate) })}>
+                              <Button size="small" onClick={() => reset.mutate(o.id)} disabled={reset.isPending} aria-label={translate('{name} {tarih}: geri al', { name: o.name, tarih: fmtDate(o.dueDate) })}>
                                 {translate('Geri al')}
                               </Button>
                             )}
@@ -456,7 +456,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
   return (
     <>
       <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        <Typography color="text.secondary">{data ? translate('Aylık tahmini sabit maliyet: {fmtMoney}', { fmtMoney: fmtMoney(data.monthlyEstimate) }) : ''}</Typography>
+        <Typography color="text.secondary">{data ? translate('Aylık tahmini sabit maliyet: {tutar}', { tutar: fmtMoney(data.monthlyEstimate) }) : ''}</Typography>
         <Stack direction="row" spacing={1} alignItems="center">
           <TagFilter businessId={businessId} value={tagId} onChange={setTagId} />
           <Button size="small" onClick={() => setIncludeArchived((v) => !v)}>
@@ -498,7 +498,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                       {translate('Düzenle')}
                     </Button>
                   )}
-                  <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={translate('{name} tanımını {v}', { name: c.name, v: c.archivedAt ? 'geri al' : 'arşivle' })}>
+                  <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={c.archivedAt ? translate('{name} tanımını geri al', { name: c.name }) : translate('{name} tanımını arşivle', { name: c.name })}>
                     {c.archivedAt ? 'Geri al' : translate('Arşivle')}
                   </Button>
                 </>
@@ -547,7 +547,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                               {translate('Düzenle')}
                             </Button>
                           )}
-                          <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={translate('{name} tanımını {v}', { name: c.name, v: c.archivedAt ? 'geri al' : 'arşivle' })}>
+                          <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={c.archivedAt ? translate('{name} tanımını geri al', { name: c.name }) : translate('{name} tanımını arşivle', { name: c.name })}>
                             {c.archivedAt ? 'Geri al' : translate('Arşivle')}
                           </Button>
                         </>

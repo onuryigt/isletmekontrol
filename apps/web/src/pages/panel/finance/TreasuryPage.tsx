@@ -150,20 +150,20 @@ export function TreasuryPage() {
           )}
           <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-hazine-ozet">
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
-              <StatTile label={t('Kasa')} value={fmtMoney(d.cash.total)} note={t('{length} şube', { length: d.cash.branches.length })} />
+              <StatTile label={t('Kasa')} value={fmtMoney(d.cash.total)} note={t('{n} şube', { n: d.cash.branches.length })} />
             </Grid>
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
               <StatTile
                 label={t('Banka')}
                 value={fmtMoney(d.banks.total)}
-                note={d.banks.withoutRate?.length ? t('Kur girilmeyen döviz hesabı katılmadı: {join}', { join: d.banks.withoutRate.join(', ') }) : `${d.banks.accounts.length} hesap${d.banks.accounts.some((b) => b.currency && b.currency !== 'TRY') ? t(' · döviz TL karşılığıyla') : ''}`}
+                note={d.banks.withoutRate?.length ? t('Kur girilmeyen döviz hesabı katılmadı: {liste}', { liste: d.banks.withoutRate.join(', ') }) : `${t('{n} hesap', { n: d.banks.accounts.length })}${d.banks.accounts.some((b) => b.currency && b.currency !== 'TRY') ? ` · ${t('döviz TL karşılığıyla')}` : ''}`}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
-              <StatTile label={t('Portföydeki çek')} value={fmtMoney(d.cheques.receivedPortfolio)} note={`${d.cheques.receivedCount} adet`} />
+              <StatTile label={t('Portföydeki çek')} value={fmtMoney(d.cheques.receivedPortfolio)} note={t('{n} adet', { n: d.cheques.receivedCount })} />
             </Grid>
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
-              <StatTile label={t('Ödenecek çek')} value={fmtMoney(d.cheques.issuedOutstanding)} note={`${d.cheques.issuedCount} adet`} />
+              <StatTile label={t('Ödenecek çek')} value={fmtMoney(d.cheques.issuedOutstanding)} note={t('{n} adet', { n: d.cheques.issuedCount })} />
             </Grid>
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
               <StatTile label={t('Açık alacak / borç')} value={`${fmtMoneyWhole(d.receivables.open)} / ${fmtMoneyWhole(d.payables.open)}`} note={t('Vadesi geçen {fmtMoneyWhole} / {fmtMoneyWhole2}', { fmtMoneyWhole: fmtMoneyWhole(d.receivables.overdue), fmtMoneyWhole2: fmtMoneyWhole(d.payables.overdue) })} />

@@ -37,7 +37,7 @@ function TagDialog({ tag, businessId, onClose }: { tag: LedgerTagRow | null; bus
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{tag ? translate('Etiketi düzenle') : 'Etiket ekle'}</DialogTitle>
+      <DialogTitle>{tag ? translate('Etiketi düzenle') : translate('Etiket ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField size="small" label={translate('Etiket adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 40 } }} />
@@ -178,7 +178,7 @@ export function LedgerTagsPage() {
                         </Button>
                       )}
                       {t.canManage && (
-                        <Button size="small" color={t.archived ? 'primary' : 'error'} onClick={() => setToggling(t)} aria-label={translate('{name} etiketini {v}', { name: t.name, v: t.archived ? 'arşivden geri al' : 'arşivle' })}>
+                        <Button size="small" color={t.archived ? 'primary' : 'error'} onClick={() => setToggling(t)} aria-label={t.archived ? translate('{name} etiketini arşivden geri al', { name: t.name }) : translate('{name} etiketini arşivle', { name: t.name })}>
                           {t.archived ? 'Geri al' : translate('Arşivle')}
                         </Button>
                       )}

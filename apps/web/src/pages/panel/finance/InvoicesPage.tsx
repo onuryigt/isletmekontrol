@@ -42,7 +42,7 @@ const DUE_OPTIONS = [
 function DueCell({ i }: { i: Invoice }) {
   if (!i.dueDate) return <>–</>;
   if (i.dueState === 'NONE') return <>{fmtDate(i.dueDate)}</>;
-  const note = i.daysLeft === null ? '' : i.daysLeft < 0 ? translate('{v} gün geçti', { v: -i.daysLeft }) : i.daysLeft === 0 ? translate('bugün') : translate('{daysLeft} gün kaldı', { daysLeft: i.daysLeft });
+  const note = i.daysLeft === null ? '' : i.daysLeft < 0 ? translate('{n} gün geçti', { n: -i.daysLeft }) : i.daysLeft === 0 ? translate('bugün') : translate('{n} gün kaldı', { n: i.daysLeft });
   return (
     <>
       {fmtDate(i.dueDate)}
@@ -118,7 +118,7 @@ export function InvoicesPage() {
                 {translate('Ödeme ekle')}
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(kind || 'PURCHASE')}>
-                {kind === 'SALES' ? translate('Satış faturası ekle') : kind === 'PURCHASE' ? translate('Alış faturası ekle') : 'Belge ekle'}
+                {kind === 'SALES' ? translate('Satış faturası ekle') : kind === 'PURCHASE' ? translate('Alış faturası ekle') : translate('Belge ekle')}
               </Button>
             </Stack>
           )
@@ -128,16 +128,16 @@ export function InvoicesPage() {
       {s && (
         <Grid container spacing={2} sx={{ mb: 2 }} data-tour="h-fatura-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Tedarikçilere borç')} value={fmtMoney(s.payable)} note={s.overduePayable.count ? translate('{count} faturanın vadesi geçti: {fmtMoney}', { count: s.overduePayable.count, fmtMoney: fmtMoney(s.overduePayable.amount) }) : translate('Vadesi geçen yok')} />
+            <StatTile label={translate('Tedarikçilere borç')} value={fmtMoney(s.payable)} note={s.overduePayable.count ? translate('{count} faturanın vadesi geçti: {tutar}', { count: s.overduePayable.count, tutar: fmtMoney(s.overduePayable.amount) }) : translate('Vadesi geçen yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Müşterilerden alacak')} value={fmtMoney(s.receivable)} note={s.overdueReceivable.count ? translate('{count} faturanın vadesi geçti: {fmtMoney}', { count: s.overdueReceivable.count, fmtMoney: fmtMoney(s.overdueReceivable.amount) }) : translate('Vadesi geçen yok')} />
+            <StatTile label={translate('Müşterilerden alacak')} value={fmtMoney(s.receivable)} note={s.overdueReceivable.count ? translate('{count} faturanın vadesi geçti: {tutar}', { count: s.overdueReceivable.count, tutar: fmtMoney(s.overdueReceivable.amount) }) : translate('Vadesi geçen yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('{dueSoonDays} gün içinde ödenecek', { dueSoonDays: s.dueSoonDays })} value={fmtMoney(s.soonPayable.amount)} note={`${s.soonPayable.count} fatura`} />
+            <StatTile label={translate('{dueSoonDays} gün içinde ödenecek', { dueSoonDays: s.dueSoonDays })} value={fmtMoney(s.soonPayable.amount)} note={translate('{n} fatura', { n: s.soonPayable.count })} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Onayınızı bekleyen')} value={String(s.awaitingApproval)} note={s.awaitingApproval ? 'Onay bekleyen sekmesinde' : 'Bekleyen belge yok'} />
+            <StatTile label={translate('Onayınızı bekleyen')} value={String(s.awaitingApproval)} note={s.awaitingApproval ? translate('Onay bekleyen sekmesinde') : translate('Bekleyen belge yok')} />
           </Grid>
         </Grid>
       )}

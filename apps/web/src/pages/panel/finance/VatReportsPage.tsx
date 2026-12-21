@@ -52,7 +52,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={translate('Matrah')} value={fmtMoney(r.totals.base)} note={`${r.totals.invoiceCount} fatura${r.totals.returnCount ? `, ${r.totals.returnCount} iade` : ''}`} />
+              <StatTile label={translate('Matrah')} value={fmtMoney(r.totals.base)} note={`${translate('{n} fatura', { n: r.totals.invoiceCount })}${r.totals.returnCount ? `, ${translate('{n} iade', { n: r.totals.returnCount })}` : ''}`} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile label={side === 'SUPPLIER' ? translate('İndirilecek KDV') : translate('Hesaplanan KDV')} value={fmtMoney(r.totals.vat)} />
@@ -79,7 +79,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                 card={(row) => ({
                   label: row.partyName,
                   title: row.partyName,
-                  subtitle: [row.taxId ? `VKN ${row.taxId}` : null, `${row.invoiceCount} fatura${row.returnCount ? ` (+${row.returnCount} iade)` : ''}`].filter(Boolean).join(' · '),
+                  subtitle: [row.taxId ? `VKN ${row.taxId}` : null, `${translate('{n} fatura', { n: row.invoiceCount })}${row.returnCount ? ` (+${translate('{n} iade', { n: row.returnCount })})` : ''}`].filter(Boolean).join(' · '),
                   amount: fmtMoney(row.vat),
                   amountLabel: 'KDV',
                   fields: [
@@ -238,7 +238,7 @@ function GroupDialog({ group, businessId, onClose }: { group: VatGroup | null; b
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{group ? translate('KDV grubunu düzenle') : 'KDV grubu ekle'}</DialogTitle>
+      <DialogTitle>{group ? translate('KDV grubunu düzenle') : translate('KDV grubu ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField size="small" label={translate('Grup adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
@@ -302,7 +302,7 @@ function Groups() {
                     {translate('Düzenle')}
                   </Button>
                 )}
-                <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={translate('{name} grubunu {v}', { name: g.name, v: g.archived ? 'arşivden geri al' : 'arşivle' })}>
+                <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={g.archived ? translate('{name} grubunu arşivden geri al', { name: g.name }) : translate('{name} grubunu arşivle', { name: g.name })}>
                   {g.archived ? 'Geri al' : translate('Arşivle')}
                 </Button>
               </>
@@ -337,7 +337,7 @@ function Groups() {
                       </Button>
                     )}
                     {g.canManage && (
-                      <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={translate('{name} grubunu {v}', { name: g.name, v: g.archived ? 'arşivden geri al' : 'arşivle' })}>
+                      <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={g.archived ? translate('{name} grubunu arşivden geri al', { name: g.name }) : translate('{name} grubunu arşivle', { name: g.name })}>
                         {g.archived ? 'Geri al' : translate('Arşivle')}
                       </Button>
                     )}

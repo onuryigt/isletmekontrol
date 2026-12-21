@@ -57,7 +57,7 @@ export function DisputeDialog(props: { invoiceId?: string; invoiceTotal?: number
             label={t('İtiraz edilen tutar (TL)')}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            helperText={total ? t('Boş bırakılırsa faturanın tamamı ({fmtMoney})', { fmtMoney: fmtMoney(total) }) : undefined}
+            helperText={total ? t('Boş bırakılırsa faturanın tamamı ({tutar})', { tutar: fmtMoney(total) }) : undefined}
             placeholder={total ? kurusInput(total) : undefined}
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
           />
@@ -126,7 +126,7 @@ export function DisputeTable({ items, showParty, canResolve, onResolve, onOpenIn
             <TableRow key={d.id}>
               <TableCell>
                 {onOpenInvoice ? (
-                  <Button size="small" sx={{ p: 0, minWidth: 0, textTransform: 'none' }} onClick={() => onOpenInvoice(d.invoiceId)} aria-label={t('{v} faturasını aç', { v: d.invoice?.documentNo ?? '' })}>
+                  <Button size="small" sx={{ p: 0, minWidth: 0, textTransform: 'none' }} onClick={() => onOpenInvoice(d.invoiceId)} aria-label={t('{no} faturasını aç', { no: d.invoice?.documentNo ?? '' })}>
                     {d.invoice?.documentNo ?? 'Fatura'}
                   </Button>
                 ) : (
@@ -162,7 +162,7 @@ export function DisputeTable({ items, showParty, canResolve, onResolve, onOpenIn
               {canResolve && (
                 <TableCell align="right">
                   {d.status === 'OPEN' && onResolve && (
-                    <Button size="small" onClick={() => onResolve(d)} aria-label={t('{v} itirazını sonuçlandır', { v: d.invoice?.documentNo ?? '' })}>
+                    <Button size="small" onClick={() => onResolve(d)} aria-label={t('{no} itirazını sonuçlandır', { no: d.invoice?.documentNo ?? '' })}>
                       {t('Sonuçlandır')}
                     </Button>
                   )}
@@ -223,7 +223,7 @@ export function InvoiceDisputePanel({ invoiceId, invoiceTotal }: { invoiceId: st
   return (
     <SectionCard
       title={t('İtiraz')}
-      subtitle={d?.open ? t('Açık itiraz: {fmtMoney} ({raisedByLabel})', { fmtMoney: fmtMoney(d.open.amount), raisedByLabel: d.open.raisedByLabel }) : t('Açık itiraz yok')}
+      subtitle={d?.open ? t('Açık itiraz: {tutar} ({raisedByLabel})', { tutar: fmtMoney(d.open.amount), raisedByLabel: d.open.raisedByLabel }) : t('Açık itiraz yok')}
       action={
         d?.canDispute && !d.open ? (
           <Button size="small" onClick={() => setAdding(true)}>
@@ -269,7 +269,7 @@ export function DisputeMailBox({ dispute, canSend }: { dispute: InvoiceDispute; 
         <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 200 }}>
             {dispute.emailCount
-              ? t('Tedarikçiye {emailCount} kez gönderildi (son: {v}{v2}). {v3}', { emailCount: dispute.emailCount, v: dispute.emailedTo ?? '', v2: dispute.emailedAt ? `, ${fmtDate(dispute.emailedAt)}` : '', v3: dispute.linkOpenedAt ? `Bağlantı ${fmtDate(dispute.linkOpenedAt)} günü açıldı.` : 'Bağlantı henüz açılmadı.' })
+              ? t('Tedarikçiye {n} kez gönderildi (son: {kime}).', { n: dispute.emailCount, kime: `${dispute.emailedTo ?? ''}${dispute.emailedAt ? `, ${fmtDate(dispute.emailedAt)}` : ''}` }) + ' ' + (dispute.linkOpenedAt ? t('Bağlantı {tarih} günü açıldı.', { tarih: fmtDate(dispute.linkOpenedAt) }) : t('Bağlantı henüz açılmadı.'))
               : t('İtiraz tedarikçiye henüz gönderilmedi.')}
           </Typography>
           {canSend && (

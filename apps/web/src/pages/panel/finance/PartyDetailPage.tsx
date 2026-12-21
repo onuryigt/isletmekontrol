@@ -52,16 +52,16 @@ function Summary({ p }: { p: PartyDetail }) {
       <Grid container spacing={2} sx={{ mb: 2 }}>
         {p.isSupplier && (
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Borcumuz')} value={fmtMoney(p.payable)} note={p.overduePayable ? translate('Vadesi geçen: {fmtMoney}', { fmtMoney: fmtMoney(p.overduePayable) }) : p.payable < 0 ? translate('Fazla ödeme var') : translate('Vadesi geçen yok')} />
+            <StatTile label={translate('Borcumuz')} value={fmtMoney(p.payable)} note={p.overduePayable ? translate('Vadesi geçen: {tutar}', { tutar: fmtMoney(p.overduePayable) }) : p.payable < 0 ? translate('Fazla ödeme var') : translate('Vadesi geçen yok')} />
           </Grid>
         )}
         {p.isCustomer && (
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Alacağımız')} value={fmtMoney(p.receivable)} note={p.overdueReceivable ? translate('Vadesi geçen: {fmtMoney}', { fmtMoney: fmtMoney(p.overdueReceivable) }) : translate('Vadesi geçen yok')} />
+            <StatTile label={translate('Alacağımız')} value={fmtMoney(p.receivable)} note={p.overdueReceivable ? translate('Vadesi geçen: {tutar}', { tutar: fmtMoney(p.overdueReceivable) }) : translate('Vadesi geçen yok')} />
           </Grid>
         )}
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={translate('Onaylanmamış belgeler')} value={String(p.unapproved.count)} note={p.unapproved.count ? `${fmtMoney(p.unapproved.amount)}: bakiyeye girmedi` : 'Bekleyen belge yok'} />
+          <StatTile label={translate('Onaylanmamış belgeler')} value={String(p.unapproved.count)} note={p.unapproved.count ? translate('{durum}: bakiyeye girmedi', { durum: fmtMoney(p.unapproved.amount) }) : translate('Bekleyen belge yok')} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label={translate('Son ödeme ya da tahsilat')} value={p.lastPayment ? fmtMoney(p.lastPayment.amount) : '–'} note={p.lastPayment ? `${p.lastPayment.kindLabel}, ${fmtDate(p.lastPayment.date)}` : translate('Kayıt yok')} />
@@ -76,18 +76,18 @@ function Summary({ p }: { p: PartyDetail }) {
         <Grid size={{ xs: 12, md: 6 }}>
           <SectionCard title={translate('İletişim')}>
             <Info k={translate('İlgili kişi')} v={p.contactName} />
-            <Info k="Telefon" v={p.phone} />
-            <Info k="E-posta" v={p.email} />
-            <Info k="Adres" v={[p.address, p.city].filter(Boolean).join(', ') || null} />
-            {p.note && <Info k="Not" v={p.note} />}
+            <Info k={translate('Telefon')} v={p.phone} />
+            <Info k={translate('E-posta')} v={p.email} />
+            <Info k={translate('Adres')} v={[p.address, p.city].filter(Boolean).join(', ') || null} />
+            {p.note && <Info k={translate('Not')} v={p.note} />}
           </SectionCard>
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
           <SectionCard title={translate('Vergi ve ödeme bilgileri')}>
-            <Info k="Vergi dairesi" v={p.taxOffice} />
+            <Info k={translate('Vergi dairesi')} v={p.taxOffice} />
             <Info k="VKN / TCKN" v={p.taxId} />
             <Info k="IBAN" v={p.iban} />
-            <Info k="Vade" v={p.paymentTermDays !== null ? translate('{paymentTermDays} gün', { paymentTermDays: p.paymentTermDays }) : null} />
+            <Info k={translate('Vade')} v={p.paymentTermDays !== null ? translate('{n} gün', { n: p.paymentTermDays }) : null} />
             <Info k={translate('İşletme')} v={p.businessName} />
           </SectionCard>
         </Grid>
@@ -96,14 +96,14 @@ function Summary({ p }: { p: PartyDetail }) {
             <SectionCard title={translate('Satış ekranı cari hesabı')} subtitle={translate('Satış ekranında cariye (veresiye) yazılan adisyonlar ve tahsilatlar. Hareketler Cari ekstre sekmesinde, fişe bağlı.')}>
               {p.pos ? (
                 <>
-                  <Info k="POS bakiyesi" v={`${fmtMoney(p.pos.balance)}${p.pos.balance < 0 ? translate(' (müşterinin borcu)') : ''}`} />
-                  <Info k="Limit" v={p.allowNegative === false ? 'Eksi bakiyeye izin yok' : p.creditLimit !== null && p.creditLimit !== undefined ? `${fmtMoney(p.creditLimit)}${p.pos.remainingLimit !== null ? ` · kalan ${fmtMoney(p.pos.remainingLimit)}` : ''}` : 'Limitsiz'} />
-                  <Info k="Vade" v={p.pos.overdue ? translate('Vadesi geçen: {fmtMoney}', { fmtMoney: fmtMoney(p.pos.overdueAmount) }) : translate('Vadesi geçen yok')} />
-                  <Info k="Son hareket" v={p.pos.lastEntryAt ? fmtDate(p.pos.lastEntryAt.slice(0, 10)) : null} />
+                  <Info k={translate('POS bakiyesi')} v={`${fmtMoney(p.pos.balance)}${p.pos.balance < 0 ? translate(' (müşterinin borcu)') : ''}`} />
+                  <Info k={translate('Limit')} v={p.allowNegative === false ? translate('Eksi bakiyeye izin yok') : p.creditLimit !== null && p.creditLimit !== undefined ? `${fmtMoney(p.creditLimit)}${p.pos.remainingLimit !== null ? ` · ${translate('kalan {tutar}', { tutar: fmtMoney(p.pos.remainingLimit) })}` : ''}` : translate('Limitsiz')} />
+                  <Info k={translate('Vade')} v={p.pos.overdue ? translate('Vadesi geçen: {tutar}', { tutar: fmtMoney(p.pos.overdueAmount) }) : translate('Vadesi geçen yok')} />
+                  <Info k={translate('Son hareket')} v={p.pos.lastEntryAt ? fmtDate(p.pos.lastEntryAt.slice(0, 10)) : null} />
                   {!p.pos.enabled && <Alert severity="info" sx={{ mt: 1 }}>{translate('Kartta POS cari hesabı kapalı: satış ekranında yeni veresiye yazılamaz.')}</Alert>}
                 </>
               ) : (
-                <Info k="Durum" v={translate('POS cari hesabı açık')} />
+                <Info k={translate('Durum')} v={translate('POS cari hesabı açık')} />
               )}
             </SectionCard>
           </Grid>
@@ -113,7 +113,7 @@ function Summary({ p }: { p: PartyDetail }) {
             <SectionCard title={translate('Gider ve sabit maliyet bağlantıları')} subtitle={translate('Faturasız girilen giderler bilgi içindir; cari bakiyeyi değiştirmez.')}>
               {p.directExpenses.count > 0 && <Info k={translate('Faturasız gider kayıtları ({count})', { count: p.directExpenses.count })} v={fmtMoney(p.directExpenses.amount)} />}
               {p.recurringCosts.map((c) => (
-                <Info key={c.id} k={`Sabit maliyet: ${c.name} (${c.branchName})`} v={fmtMoney(c.amount)} />
+                <Info key={c.id} k={translate('Sabit maliyet: {ad} ({sube})', { ad: c.name, sube: c.branchName })} v={fmtMoney(c.amount)} />
               ))}
             </SectionCard>
           </Grid>
@@ -336,7 +336,7 @@ function PosStatement({ pos }: { pos: NonNullable<Statement['pos']> }) {
                 </TableCell>
                 <TableCell>
                   {r.saleId ? (
-                    <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`} underline="hover" aria-label={translate('Fiş {v} ayrıntısı', { v: r.ticketNumber ?? '' })}>
+                    <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`} underline="hover" aria-label={translate('Fiş {no} ayrıntısı', { no: r.ticketNumber ?? '' })}>
                       #{r.ticketNumber ?? '–'}
                     </Link>
                   ) : r.ticketNumber ? (
@@ -406,7 +406,7 @@ export function PartyDetailPage() {
               {canCreate && (
                 <>
                   <Button variant="outlined" onClick={() => setCreating(moneyKind)}>
-                    {p.isSupplier ? translate('Ödeme ekle') : 'Tahsilat ekle'}
+                    {p.isSupplier ? translate('Ödeme ekle') : translate('Tahsilat ekle')}
                   </Button>
                   <Button variant="contained" onClick={() => setCreating(invoiceKind)}>
                     {translate('Fatura ekle')}

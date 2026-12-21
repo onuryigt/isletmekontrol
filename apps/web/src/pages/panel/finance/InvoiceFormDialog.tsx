@@ -361,10 +361,10 @@ export function InvoiceFormDialog(props: {
       stockWarehouseId: warehouse,
     });
     const notes = [...draft.warnings];
-    if (!party && draft.supplierName) notes.push(translate('{supplierName}{v} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.', { supplierName: draft.supplierName, v: draft.supplierTaxId ? ` (VKN ${draft.supplierTaxId})` : '' }));
+    if (!party && draft.supplierName) notes.push(translate('{ad} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.', { ad: draft.supplierTaxId ? `${draft.supplierName} (VKN ${draft.supplierTaxId})` : draft.supplierName }));
     setImportInfo({
       severity: notes.length ? 'warning' : 'success',
-      text: translate('{source}: {length} kalem dolduruldu{v}. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { source, length: resolved.length, v: applied ? `, ${applied} kalem stok kartına eşlendi` : '' }),
+      text: applied ? translate('{kaynak}: {n} kalem dolduruldu, {eslenen} kalem stok kartına eşlendi. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { kaynak: source, n: resolved.length, eslenen: applied }) : translate('{kaynak}: {n} kalem dolduruldu. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { kaynak: source, n: resolved.length }),
       warnings: notes,
     });
   };
@@ -382,7 +382,7 @@ export function InvoiceFormDialog(props: {
         return;
       }
       setIncomingId(r.incoming.status === 'NEW' ? r.incoming.id : null);
-      await fillFrom(r.draft, r.party, "e-Fatura XML'i");
+      await fillFrom(r.draft, r.party, translate("e-Fatura XML'i"));
     } catch (e) {
       setImportError(e);
     } finally {
@@ -397,7 +397,7 @@ export function InvoiceFormDialog(props: {
       const form = new FormData();
       form.append('file', f);
       const r = await api.upload<ReadResult>(`/finance/invoice-reader/read?businessId=${businessId}`, form);
-      await fillFrom(r.draft, r.party, r.via === 'XML' ? "e-Fatura XML'i" : 'Belge okuyucu');
+      await fillFrom(r.draft, r.party, r.via === 'XML' ? translate("e-Fatura XML'i") : translate('Belge okuyucu'));
       // Okunan görsel ya da PDF faturaya belge olarak da eklenir.
       if (r.via === 'READER' && !file) setFile(f);
     } catch (e) {
@@ -568,7 +568,7 @@ export function InvoiceFormDialog(props: {
         const v = kurusOf(text);
         if (v === null) return setError(translate('Eşleme tutarlarından biri geçersiz.'));
         const target = open.data?.items.find((o) => o.id === invoiceId);
-        if (target && v > target.open) return setError(translate('{documentNo} numaralı faturanın açık tutarı {fmtMoney}; daha fazlası ayrılamaz.', { documentNo: target.documentNo, fmtMoney: fmtMoney(target.open) }));
+        if (target && v > target.open) return setError(translate('{documentNo} numaralı faturanın açık tutarı {tutar}; daha fazlası ayrılamaz.', { documentNo: target.documentNo, tutar: fmtMoney(target.open) }));
         if (v > 0) allocations.push({ invoiceId, amount: v });
       }
       body.amount = amount;
@@ -577,12 +577,12 @@ export function InvoiceFormDialog(props: {
       body.settlementDiscount = settlementDiscount;
       if (d.kind === 'COLLECTION') body.expenseCategoryId = settlementDiscount && d.expenseCategoryId ? d.expenseCategoryId : null;
     } else {
-      if (!d.lines.length) return setError('En az bir kalem ekleyin.');
+      if (!d.lines.length) return setError(translate('En az bir kalem ekleyin.'));
       const lines = [];
       for (let i = 0; i < d.lines.length; i += 1) {
         const l = d.lines[i];
         const p = parsed[i];
-        const no = `${i + 1}. kalem`;
+        const no = translate('{n}. kalem', { n: i + 1 });
         if (!l.productName.trim()) return setError(translate('{no}: ürün adını yazın.', { no }));
         if (p.quantity === null) return setError(translate('{no}: miktar geçersiz (en çok üç ondalık hane).', { no }));
         if (!l.unit.trim()) return setError(translate('{no}: birimi yazın.', { no }));
@@ -765,7 +765,7 @@ export function InvoiceFormDialog(props: {
               {importing
                 ? 'Okunuyor…'
                 : reader.data?.enabled === false
-                  ? `${reader.data.reason ?? translate('Belge okuyucu bağlı değil.')} e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz.`
+                  ? `${reader.data.reason ?? translate('Belge okuyucu bağlı değil.')} ${translate("e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz.")}`
                   : translate('Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.')}
             </Typography>
           </Stack>
@@ -821,7 +821,7 @@ export function InvoiceFormDialog(props: {
                     value={shownRate || (rateHint !== null ? String(rateHint).replace('.', ',') : '')}
                     onChange={(e) => changeSplit('rate', e.target.value)}
                     disabled={selectedOpen === null}
-                    helperText={selectedOpen === null ? translate('Oran için aşağıdan açık fatura seçin.') : translate('Seçilen açık tutar {fmtMoney}', { fmtMoney: fmtMoney(selectedOpen) })}
+                    helperText={selectedOpen === null ? translate('Oran için aşağıdan açık fatura seçin.') : translate('Seçilen açık tutar {tutar}', { tutar: fmtMoney(selectedOpen) })}
                     fullWidth
                     slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }}
                   />
@@ -926,7 +926,7 @@ export function InvoiceFormDialog(props: {
               const net = price !== null && parsed[i].vatRate !== null && l.vatIncluded ? price / (1 + (parsed[i].vatRate as number) / 100) : price;
               const change = hint && net ? changePct(Math.round(net), hint.unitNet) : null;
               return (
-                <Box key={l.key} sx={{ py: 1.25, borderBottom: '1px solid', borderColor: 'divider' }} role="group" aria-label={translate('{v}. kalem', { v: i + 1 })}>
+                <Box key={l.key} sx={{ py: 1.25, borderBottom: '1px solid', borderColor: 'divider' }} role="group" aria-label={translate('{n}. kalem', { n: i + 1 })}>
                   <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
                     <Autocomplete
                       freeSolo
@@ -962,11 +962,11 @@ export function InvoiceFormDialog(props: {
                       ))}
                     </TextField>
                     <Box sx={{ flex: 1, minWidth: 110, textAlign: 'right', pt: 1 }}>
-                      <Typography sx={NUM} aria-label={translate('{v}. kalem toplamı', { v: i + 1 })}>
+                      <Typography sx={NUM} aria-label={translate('{n}. kalem toplamı', { n: i + 1 })}>
                         {fmtMoney(calc.lines[i]?.total ?? 0)}
                       </Typography>
                     </Box>
-                    <IconButton size="small" onClick={() => set({ lines: d.lines.filter((x) => x.key !== l.key) })} aria-label={translate('{v}. kalemi sil', { v: i + 1 })} disabled={d.lines.length === 1}>
+                    <IconButton size="small" onClick={() => set({ lines: d.lines.filter((x) => x.key !== l.key) })} aria-label={translate('{n}. kalemi sil', { n: i + 1 })} disabled={d.lines.length === 1}>
                       <DeleteOutlineIcon fontSize="small" />
                     </IconButton>
                   </Stack>
@@ -987,7 +987,7 @@ export function InvoiceFormDialog(props: {
                           products={stockProducts}
                           value={l.stockProductId}
                           onChange={(p) => setLine(l.key, { stockProductId: p?.id ?? '', stockUnitId: p ? (p.displayUnitId ?? p.unitId) : '' })}
-                          label={translate('{v}. kalemin stok kartı', { v: i + 1 })}
+                          label={translate('{n}. kalemin stok kartı', { n: i + 1 })}
                           fullWidth
                         />
                       </Box>
@@ -1061,12 +1061,12 @@ export function InvoiceFormDialog(props: {
             <Box sx={{ minWidth: 280 }} role="region" aria-label={translate('Toplamlar')}>
               {(
                 [
-                  ['Ara toplam', calc.subtotal],
+                  [translate('Ara toplam'), calc.subtotal],
                   ...(calc.lineDiscountTotal ? [[translate('Satır iskontoları (düşüldü)'), calc.lineDiscountTotal] as [string, number]] : []),
-                  ...(calc.discount ? [['Fatura iskontosu', -calc.discount] as [string, number]] : []),
+                  ...(calc.discount ? [[translate('Fatura iskontosu'), -calc.discount] as [string, number]] : []),
                   ...(calc.otvTotal ? [[translate('ÖTV'), calc.otvTotal] as [string, number]] : []),
-                  ...(calc.shipping ? [['Kargo', calc.shipping] as [string, number]] : []),
-                  ...calc.vatBreakdown.map((b) => [`KDV %${b.rate}`, b.vat] as [string, number]),
+                  ...(calc.shipping ? [[translate('Kargo'), calc.shipping] as [string, number]] : []),
+                  ...calc.vatBreakdown.map((b) => [translate('KDV %{oran}', { oran: b.rate }), b.vat] as [string, number]),
                   ...(calc.rounding ? [[translate('Yuvarlama farkı'), calc.rounding] as [string, number]] : []),
                 ] as [string, number][]
               ).map(([k, v]) => (
@@ -1157,7 +1157,7 @@ export function InvoiceFormDialog(props: {
   return (
     <>
       <Dialog open onClose={close} maxWidth="lg" fullWidth aria-labelledby="invoice-form-title">
-        <DialogTitle id="invoice-form-title">{invoice ? translate('{kindLabel}: düzenle', { kindLabel }) : 'Belge ekle'}</DialogTitle>
+        <DialogTitle id="invoice-form-title">{invoice ? translate('{tur}: düzenle', { tur: kindLabel }) : translate('Belge ekle')}</DialogTitle>
         <DialogContent>{body}</DialogContent>
         <DialogActions>{actions}</DialogActions>
       </Dialog>

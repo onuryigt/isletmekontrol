@@ -182,7 +182,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
       variant="outlined"
       component="li"
       sx={{ listStyle: 'none', borderColor: overdue ? 'error.main' : e.state === 'SOON' ? 'warning.main' : undefined, borderLeftWidth: overdue || e.state === 'SOON' ? 4 : 1 }}
-      aria-label={t('{title}, vade {fmtDate}, {TAX_STATE_LABEL}', { title: e.title, fmtDate: fmtDate(e.dueDate), TAX_STATE_LABEL: TAX_STATE_LABEL[e.state] })}
+      aria-label={t('{title}, vade {tarih}, {TAX_STATE_LABEL}', { title: e.title, tarih: fmtDate(e.dueDate), TAX_STATE_LABEL: TAX_STATE_LABEL[e.state] })}
     >
       <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
@@ -199,7 +199,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
               <StatusBadge status={TAX_STATE_BADGE[e.state]} label={TAX_STATE_LABEL[e.state]} />
               {e.status === 'OPEN' && (
                 <Typography variant="caption" color={overdue ? 'error.main' : 'text.secondary'}>
-                  {e.daysLeft === 0 ? t('Bugün son gün') : e.daysLeft < 0 ? t('{v} gün gecikti', { v: -e.daysLeft }) : t('{daysLeft} gün kaldı', { daysLeft: e.daysLeft })}
+                  {e.daysLeft === 0 ? t('Bugün son gün') : e.daysLeft < 0 ? t('{n} gün gecikti', { n: -e.daysLeft }) : t('{n} gün kaldı', { n: e.daysLeft })}
                 </Typography>
               )}
               {e.status === 'DONE' && e.doneByName && (
@@ -217,7 +217,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
           </Box>
           <Box sx={{ textAlign: { sm: 'right' }, flexShrink: 0 }}>
             <Typography variant="body2" sx={{ ...NUM, fontWeight: 600 }}>
-              {e.status === 'DONE' && e.paidAmount !== null ? t('Ödenen {fmtMoney}', { fmtMoney: fmtMoney(e.paidAmount) }) : e.amount !== null ? `Tahmini ${fmtMoney(e.amount)}` : 'Tutar yok'}
+              {e.status === 'DONE' && e.paidAmount !== null ? t('Ödenen {tutar}', { tutar: fmtMoney(e.paidAmount) }) : e.amount !== null ? t('Tahmini {tutar}', { tutar: fmtMoney(e.amount) }) : t('Tutar yok')}
             </Typography>
             {e.canManage && (
               <Stack direction="row" spacing={0.5} justifyContent={{ sm: 'flex-end' }} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
@@ -394,7 +394,7 @@ export function TaxCalendarPage() {
       <ConfirmDialog
         open={!!deleting}
         title={t('Kayıt silinsin mi?')}
-        text={deleting ? t('{title} ({fmtDate}) takvimden kalkar ve hatırlatma gelmez.', { title: deleting.title, fmtDate: fmtDate(deleting.dueDate) }) : ''}
+        text={deleting ? t('{title} ({tarih}) takvimden kalkar ve hatırlatma gelmez.', { title: deleting.title, tarih: fmtDate(deleting.dueDate) }) : ''}
         confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}

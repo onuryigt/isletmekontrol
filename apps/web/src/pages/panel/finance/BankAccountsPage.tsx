@@ -105,7 +105,7 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
     if (!branchId) return setError(t('Şube seçin.'));
     if (hint) return setError(hint);
     const tl = opening.trim() ? parseTl(opening) : 0;
-    if (tl === null) return setError(t('Açılış bakiyesini {v} olarak yazın (ör. 12.500,00 ya da -300).', { v: currency === 'TRY' ? 'TL' : currency }));
+    if (tl === null) return setError(t('Açılış bakiyesini {birim} olarak yazın (ör. 12.500,00 ya da -300).', { birim: currency === 'TRY' ? 'TL' : currency }));
     const fx = currency === 'TRY' || !rate.trim() ? null : parseRate(rate);
     if (currency !== 'TRY' && rate.trim() && fx === null) return setError(t('Kuru 1 birim dövizin TL karşılığı olarak yazın (ör. 32,5).'));
     setError(null);
@@ -172,7 +172,7 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
                 value={rate}
                 onChange={(e) => setRate(e.target.value)}
                 fullWidth
-                helperText={a?.fxRateDate ? t('Son kur {fmtDate} günü girildi. Kur elle girilir; otomatik çekilmez.', { fmtDate: fmtDate(a.fxRateDate) }) : t('Kur elle girilir; otomatik çekilmez. TL karşılığı ve eşlemeler bu kurla hesaplanır.')}
+                helperText={a?.fxRateDate ? t('Son kur {tarih} günü girildi. Kur elle girilir; otomatik çekilmez.', { tarih: fmtDate(a.fxRateDate) }) : t('Kur elle girilir; otomatik çekilmez. TL karşılığı ve eşlemeler bu kurla hesaplanır.')}
                 slotProps={{ htmlInput: { inputMode: 'decimal' } }}
               />
             )}
@@ -227,7 +227,7 @@ function AccountCard(props: { account: BankAccount; selected: boolean; onSelect(
             {a.iban ? formatIban(a.iban) : t('IBAN yazılmamış')}
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div">
-            {a.lastLineDate ? t('Son hareket {fmtDate} · {lineCount} satır', { fmtDate: fmtDate(a.lastLineDate), lineCount: a.lineCount }) : t('Henüz ekstre yüklenmedi')}
+            {a.lastLineDate ? t('Son hareket {tarih} · {lineCount} satır', { tarih: fmtDate(a.lastLineDate), lineCount: a.lineCount }) : t('Henüz ekstre yüklenmedi')}
           </Typography>
         </CardContent>
       </CardActionArea>
@@ -392,7 +392,7 @@ function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClos
               {line.counterpartyIban && (
                 <FormControlLabel
                   control={<Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
-                  label={t('IBAN\'ı hatırla ({formatIban})', { formatIban: formatIban(line.counterpartyIban) })}
+                  label={t('IBAN\'ı hatırla ({iban})', { iban: formatIban(line.counterpartyIban) })}
                   sx={{ '& .MuiFormControlLabel-label': { overflowWrap: 'anywhere' } }}
                 />
               )}
@@ -758,7 +758,7 @@ function LinesPanel({ account }: { account: BankAccount }) {
             {account.canApprove && eligibleIds.length > 0 ? (
               <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" role="group" aria-label={t('Toplu onay')}>
                 <Button size="small" onClick={() => setSelected(chosen.length === eligibleIds.length ? new Set() : new Set(eligibleIds))}>
-                  {chosen.length === eligibleIds.length ? t('Seçimi kaldır') : t('Güçlü önerilerin hepsini seç ({length})', { length: eligibleIds.length })}
+                  {chosen.length === eligibleIds.length ? t('Seçimi kaldır') : t('Güçlü önerilerin hepsini seç ({n})', { n: eligibleIds.length })}
                 </Button>
                 <FormControlLabel control={<Checkbox size="small" checked={rememberAll} onChange={(e) => setRememberAll(e.target.checked)} />} label={t('IBAN\'ları hatırla')} />
                 <Button
@@ -942,7 +942,7 @@ export function BankAccountsPage() {
             ))}
           </Grid>
           <Tabs value={panel} onChange={(_, v: Panel) => setPanel(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }} aria-label={t('{name} bölümleri', { name: current.name })}>
-            <Tab value="lines" label={t('Ekstre satırları{v}', { v: current.openCount ? ` (${current.openCount})` : '' })} />
+            <Tab value="lines" label={current.openCount ? t('Ekstre satırları ({n})', { n: current.openCount }) : t('Ekstre satırları')} />
             <Tab value="imports" label={t('İçe aktarmalar')} />
             <Tab value="ibans" label={t('Bilinen IBAN\'lar')} />
           </Tabs>

@@ -297,7 +297,7 @@ function PaymentLines({ businessId, archive }: { businessId: string; archive: bo
         <ItemRow
           key={l.id}
           name={l.name}
-          detail={[l.kindLabel, l.labelMatch.length ? `Kasadaki adlar: ${l.labelMatch.join(', ')}` : null].filter(Boolean).join(' · ')}
+          detail={[l.kindLabel, l.labelMatch.length ? translate('Kasadaki adlar: {liste}', { liste: l.labelMatch.join(', ') }) : null].filter(Boolean).join(' · ')}
           archived={!!l.archivedAt}
           canManage={!!data?.canManage}
           busy={toggle.isPending}

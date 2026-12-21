@@ -151,7 +151,7 @@ export function ManualRevenuePage() {
           </Alert>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 4 }}>
-              <StatTile label={t('Raporlara giren elle ciro')} value={fmtMoney(data.total)} note={t('{v} gün', { v: data.items.length - data.ignoredCount })} />
+              <StatTile label={t('Raporlara giren elle ciro')} value={fmtMoney(data.total)} note={t('{n} gün', { n: data.items.length - data.ignoredCount })} />
             </Grid>
             <Grid size={{ xs: 6, md: 4 }}>
               <StatTile label={t('Sayılmayan gün')} value={String(data.ignoredCount)} note={t('Kasa verisi olduğu için')} />
@@ -181,15 +181,15 @@ export function ManualRevenuePage() {
                         {fmtMoney(r.total)}
                       </TableCell>
                       <TableCell>
-                        {r.ignored ? <StatusBadge status="behind" label={t('Sayılmıyor: kasa verisi var{v}', { v: r.tillNet !== null ? ` (${fmtMoney(r.tillNet)})` : '' })} /> : <StatusBadge status="ontrack" label={r.originLabel} />}
+                        {r.ignored ? <StatusBadge status="behind" label={r.tillNet !== null ? t('Sayılmıyor: kasa verisi var ({tutar})', { tutar: fmtMoney(r.tillNet) }) : t('Sayılmıyor: kasa verisi var')} /> : <StatusBadge status="ontrack" label={r.originLabel} />}
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.enteredByName ?? '–'}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Button size="small" onClick={() => setEditing({ branchId: r.branchId, day: r.businessDate })} aria-label={t('{branchName} {fmtDate} cirosunu {v}', { branchName: r.branchName, fmtDate: fmtDate(r.businessDate), v: r.canManage ? 'düzenle' : 'aç' })}>
+                        <Button size="small" onClick={() => setEditing({ branchId: r.branchId, day: r.businessDate })} aria-label={r.canManage ? t('{sube} {tarih} cirosunu düzenle', { sube: r.branchName, tarih: fmtDate(r.businessDate) }) : t('{sube} {tarih} cirosunu aç', { sube: r.branchName, tarih: fmtDate(r.businessDate) })}>
                           {r.canManage ? t('Düzenle') : t('Aç')}
                         </Button>
                         {r.canManage && (
-                          <Button size="small" color="error" onClick={() => setDeleting(r)} aria-label={t('{branchName} {fmtDate} cirosunu sil', { branchName: r.branchName, fmtDate: fmtDate(r.businessDate) })}>
+                          <Button size="small" color="error" onClick={() => setDeleting(r)} aria-label={t('{branchName} {tarih} cirosunu sil', { branchName: r.branchName, tarih: fmtDate(r.businessDate) })}>
                             {t('Sil')}
                           </Button>
                         )}
@@ -206,7 +206,7 @@ export function ManualRevenuePage() {
       <ConfirmDialog
         open={!!deleting}
         title={t('Ciro kaydı silinsin mi?')}
-        text={deleting ? t('{branchName} şubesinin {fmtDate} günü için girilen {fmtMoney} ciro silinir.', { branchName: deleting.branchName, fmtDate: fmtDate(deleting.businessDate), fmtMoney: fmtMoney(deleting.total) }) : ''}
+        text={deleting ? t('{branchName} şubesinin {tarih} günü için girilen {tutar} ciro silinir.', { branchName: deleting.branchName, tarih: fmtDate(deleting.businessDate), tutar: fmtMoney(deleting.total) }) : ''}
         confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}

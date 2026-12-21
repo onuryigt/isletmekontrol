@@ -139,7 +139,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{expense ? translate('Gideri düzenle') : 'Gider ekle'}</DialogTitle>
+      <DialogTitle>{expense ? translate('Gideri düzenle') : translate('Gider ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <FinanceBranchSelect branches={expense ? branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, categoryId: '' })} required fullWidth disabled={!!expense} />
@@ -273,7 +273,7 @@ export function ExpensesPage() {
               <StatTile label={translate('Toplam gider')} value={fmtMoney(data.total.amount)} note={translate('{count} kayıt', { count: data.total.count })} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label={translate('Dönem cirosu')} value={data.revenue ? fmtMoney(data.revenue.net) : '–'} note={data.revenue ? undefined : 'Ciro verisi yok'} />
+              <StatTile label={translate('Dönem cirosu')} value={data.revenue ? fmtMoney(data.revenue.net) : '–'} note={data.revenue ? undefined : translate('Ciro verisi yok')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile label={translate('Giderin ciroya oranı')} value={data.revenue?.ratioPct !== null && data.revenue?.ratioPct !== undefined ? fmtPct(data.revenue.ratioPct) : '–'} />
@@ -293,7 +293,7 @@ export function ExpensesPage() {
                             {fmtMoney(c.amount)} · {fmtPct(c.sharePct)}
                           </Typography>
                         </Stack>
-                        <Meter value={c.amount} max={data.total.amount || 1} label={translate('{name}: toplam giderin {fmtPct} kadarı', { name: c.name, fmtPct: fmtPct(c.sharePct) })} height={6} />
+                        <Meter value={c.amount} max={data.total.amount || 1} label={translate('{name}: toplam giderin {oran} kadarı', { name: c.name, oran: fmtPct(c.sharePct) })} height={6} />
                       </div>
                     ))}
                   </Stack>
@@ -343,7 +343,7 @@ export function ExpensesPage() {
                 rows={data.items}
                 rowKey={(e) => e.id}
                 card={(e) => ({
-                  label: translate('{categoryName} {fmtMoney} gideri', { categoryName: e.categoryName, fmtMoney: fmtMoney(e.amount) }),
+                  label: translate('{categoryName} {tutar} gideri', { categoryName: e.categoryName, tutar: fmtMoney(e.amount) }),
                   title: e.categoryName,
                   subtitle: [fmtDate(e.businessDate), e.branchName].filter(Boolean).join(' · '),
                   amount: fmtMoney(e.amount),
@@ -357,11 +357,11 @@ export function ExpensesPage() {
                   ],
                   actions: (
                     <>
-                      <Button size="small" onClick={() => setEditing(e)} aria-label={translate('{categoryName} {fmtMoney} giderini {v}', { categoryName: e.categoryName, fmtMoney: fmtMoney(e.amount), v: e.canManage ? 'düzenle' : 'aç' })}>
+                      <Button size="small" onClick={() => setEditing(e)} aria-label={e.canManage ? translate('{kategori} {tutar} giderini düzenle', { kategori: e.categoryName, tutar: fmtMoney(e.amount) }) : translate('{kategori} {tutar} giderini aç', { kategori: e.categoryName, tutar: fmtMoney(e.amount) })}>
                         {e.canManage ? translate('Düzenle') : translate('Aç')}
                       </Button>
                       {e.canManage && (
-                        <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={translate('{categoryName} {fmtMoney} giderini sil', { categoryName: e.categoryName, fmtMoney: fmtMoney(e.amount) })}>
+                        <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={translate('{categoryName} {tutar} giderini sil', { categoryName: e.categoryName, tutar: fmtMoney(e.amount) })}>
                           {translate('Sil')}
                         </Button>
                       )}
@@ -400,7 +400,7 @@ export function ExpensesPage() {
                             {e.description || '–'}
                             {(e.supplierName || e.documents.length > 0) && (
                               <Typography variant="caption" color="text.secondary" component="div">
-                                {[e.supplierName, e.documents.length ? `${e.documents.length} belge` : null].filter(Boolean).join(' · ')}
+                                {[e.supplierName, e.documents.length ? translate('{n} belge', { n: e.documents.length }) : null].filter(Boolean).join(' · ')}
                               </Typography>
                             )}
                           </TableCell>
@@ -409,11 +409,11 @@ export function ExpensesPage() {
                             {fmtMoney(e.amount)}
                           </TableCell>
                           <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                            <Button size="small" onClick={() => setEditing(e)} aria-label={translate('{categoryName} {fmtMoney} giderini {v}', { categoryName: e.categoryName, fmtMoney: fmtMoney(e.amount), v: e.canManage ? 'düzenle' : 'aç' })}>
+                            <Button size="small" onClick={() => setEditing(e)} aria-label={e.canManage ? translate('{kategori} {tutar} giderini düzenle', { kategori: e.categoryName, tutar: fmtMoney(e.amount) }) : translate('{kategori} {tutar} giderini aç', { kategori: e.categoryName, tutar: fmtMoney(e.amount) })}>
                               {e.canManage ? translate('Düzenle') : translate('Aç')}
                             </Button>
                             {e.canManage && (
-                              <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={translate('{categoryName} {fmtMoney} giderini sil', { categoryName: e.categoryName, fmtMoney: fmtMoney(e.amount) })}>
+                              <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={translate('{categoryName} {tutar} giderini sil', { categoryName: e.categoryName, tutar: fmtMoney(e.amount) })}>
                                 {translate('Sil')}
                               </Button>
                             )}
@@ -434,7 +434,7 @@ export function ExpensesPage() {
       <ConfirmDialog
         open={!!deleting}
         title={translate('Gider silinsin mi?')}
-        text={deleting ? translate('{fmtDate} günlü {fmtMoney} tutarındaki {categoryName} gideri silinir. Silme işlemi kayıt altına alınır.', { fmtDate: fmtDate(deleting.businessDate), fmtMoney: fmtMoney(deleting.amount), categoryName: deleting.categoryName }) : ''}
+        text={deleting ? translate('{tarih} günlü {tutar} tutarındaki {categoryName} gideri silinir. Silme işlemi kayıt altına alınır.', { tarih: fmtDate(deleting.businessDate), tutar: fmtMoney(deleting.amount), categoryName: deleting.categoryName }) : ''}
         confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}

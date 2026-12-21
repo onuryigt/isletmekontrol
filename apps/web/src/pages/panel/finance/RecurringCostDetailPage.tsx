@@ -137,17 +137,17 @@ export function RecurringCostDetailPage() {
       />
       {c.archivedAt && (
         <Box sx={{ mb: 2 }}>
-          <StatusBadge status="locked" label={t('Arşivli ({fmtDate})', { fmtDate: fmtDate(c.archivedAt.slice(0, 10)) })} />
+          <StatusBadge status="locked" label={t('Arşivli ({tarih})', { tarih: fmtDate(c.archivedAt.slice(0, 10)) })} />
         </Box>
       )}
       <ErrorAlert error={archive.error} />
 
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('Ödenen')} value={fmtMoney(d.totals.paid)} note={t('{paidCount} ödeme{v}', { paidCount: d.totals.paidCount, v: d.totals.lastPaidDate ? ` · son ${fmtDate(d.totals.lastPaidDate)}` : '' })} />
+          <StatTile label={t('Ödenen')} value={fmtMoney(d.totals.paid)} note={t('{n} ödeme', { n: d.totals.paidCount }) + (d.totals.lastPaidDate ? ` · ${t('son {tarih}', { tarih: fmtDate(d.totals.lastPaidDate) })}` : '')} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('Bekleyen')} value={fmtMoney(d.totals.pending)} note={t('{pendingCount} ödeme · 30 gün içinde {fmtMoney}', { pendingCount: d.totals.pendingCount, fmtMoney: fmtMoney(d.totals.upcoming30) })} />
+          <StatTile label={t('Bekleyen')} value={fmtMoney(d.totals.pending)} note={t('{pendingCount} ödeme · 30 gün içinde {tutar}', { pendingCount: d.totals.pendingCount, tutar: fmtMoney(d.totals.upcoming30) })} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label={t('Geciken')} value={fmtMoney(d.totals.overdue)} note={t('{overdueCount} ödeme', { overdueCount: d.totals.overdueCount })} trend={d.totals.overdueCount ? 'bad' : 'neutral'} />
@@ -219,7 +219,7 @@ export function RecurringCostDetailPage() {
             rows={rows.slice(0, shown)}
             rowKey={(o) => o.id}
             card={(o) => ({
-              label: t('{fmtDate} ödemesi', { fmtDate: fmtDate(o.dueDate) }),
+              label: t('{tarih} ödemesi', { tarih: fmtDate(o.dueDate) }),
               title: `${fmtDate(o.dueDate)}${o.dueDate === d.today ? t(' · bugün') : ''}`,
               amount: fmtMoney(o.amount),
               badge: <StatusBadge status={o.overdue ? 'behind' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? t('Gecikti') : o.statusLabel} />,
@@ -234,10 +234,10 @@ export function RecurringCostDetailPage() {
               actions:
                 o.status === 'PENDING' && o.canManage && !c.archivedAt ? (
                   <>
-                    <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={t('{fmtDate}: ödendi', { fmtDate: fmtDate(o.dueDate) })}>
+                    <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={t('{tarih}: ödendi', { tarih: fmtDate(o.dueDate) })}>
                       {t('Ödendi')}
                     </Button>
-                    <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={t('{fmtDate}: atla', { fmtDate: fmtDate(o.dueDate) })}>
+                    <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={t('{tarih}: atla', { tarih: fmtDate(o.dueDate) })}>
                       {t('Atla')}
                     </Button>
                   </>
@@ -300,10 +300,10 @@ export function RecurringCostDetailPage() {
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {o.status === 'PENDING' && o.canManage && !c.archivedAt && (
                         <>
-                          <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={t('{fmtDate}: ödendi', { fmtDate: fmtDate(o.dueDate) })}>
+                          <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={t('{tarih}: ödendi', { tarih: fmtDate(o.dueDate) })}>
                             {t('Ödendi')}
                           </Button>
-                          <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={t('{fmtDate}: atla', { fmtDate: fmtDate(o.dueDate) })}>
+                          <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={t('{tarih}: atla', { tarih: fmtDate(o.dueDate) })}>
                             {t('Atla')}
                           </Button>
                         </>
@@ -334,7 +334,7 @@ export function RecurringCostDetailPage() {
                   <div>
                     <Typography variant="body2">{h.label ?? h.action}</Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {[h.actorName, typeof h.meta?.dueDate === 'string' ? `vade ${fmtDate(h.meta.dueDate)}` : null].filter(Boolean).join(' · ')}
+                      {[h.actorName, typeof h.meta?.dueDate === 'string' ? t('vade {tarih}', { tarih: fmtDate(h.meta.dueDate) }) : null].filter(Boolean).join(' · ')}
                     </Typography>
                   </div>
                   <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>

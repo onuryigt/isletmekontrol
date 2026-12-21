@@ -60,7 +60,7 @@ interface SaveVars {
 }
 
 const OPENING_HINT: Record<ClosingForm['opening']['source'], (f: ClosingForm) => string> = {
-  PREVIOUS_CLOSING: (f) => translate('Önceki kapanışta ({v}) kasada bırakılan tutar önerildi.', { v: f.opening.previousDate ? fmtDate(f.opening.previousDate) : 'önceki gün' }),
+  PREVIOUS_CLOSING: (f) => translate('Önceki kapanışta ({tarih}) kasada bırakılan tutar önerildi.', { tarih: f.opening.previousDate ? fmtDate(f.opening.previousDate) : translate('önceki gün') }),
   COUNT_TEMPLATE: () => translate('Gün sonu sayım şablonundaki kasa avansı önerildi.'),
   NONE: () => translate('Gün başında kasada duran nakit.'),
 };
@@ -77,9 +77,9 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 /** Kapanışın kim tarafından, ne zaman girildiği ve onay durumu. */
 function History({ c }: { c: Closing }) {
   const parts = [
-    c.submittedAt && translate('{v} gönderdi ({fmtDateTime})', { v: c.submittedByName ?? 'Bir kişi', fmtDateTime: fmtDateTime(c.submittedAt) }),
-    c.approvedAt && translate('{v} onayladı ({fmtDateTime})', { v: c.approvedByName ?? 'Bir kişi', fmtDateTime: fmtDateTime(c.approvedAt) }),
-    c.status === 'REOPENED' && c.reopenedAt && translate('{v} yeniden açtı ({fmtDateTime}){v2}', { v: c.reopenedByName ?? 'Bir kişi', fmtDateTime: fmtDateTime(c.reopenedAt), v2: c.reopenReason ? `: ${c.reopenReason}` : '' }),
+    c.submittedAt && translate('{kisi} gönderdi ({zaman})', { kisi: c.submittedByName ?? translate('Bir kişi'), zaman: fmtDateTime(c.submittedAt) }),
+    c.approvedAt && translate('{kisi} onayladı ({zaman})', { kisi: c.approvedByName ?? translate('Bir kişi'), zaman: fmtDateTime(c.approvedAt) }),
+    c.status === 'REOPENED' && c.reopenedAt && translate('{kisi} yeniden açtı ({zaman})', { kisi: c.reopenedByName ?? translate('Bir kişi'), zaman: fmtDateTime(c.reopenedAt) }) + (c.reopenReason ? `: ${c.reopenReason}` : ''),
     c.staleOverrideReason && translate('Veri bayat uyarısına rağmen onaylandı: {staleOverrideReason}', { staleOverrideReason: c.staleOverrideReason }),
   ].filter(Boolean);
   if (!parts.length) return null;
@@ -343,7 +343,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                 </Box>
                 <Typography sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(e.amount)}</Typography>
                 {e.canManage && c?.status !== 'APPROVED' && (
-                  <IconButton size="small" aria-label={translate('{v} giderini sil', { v: e.description || e.categoryName })} onClick={() => removeExpense.mutate(e.id)} disabled={removeExpense.isPending}>
+                  <IconButton size="small" aria-label={translate('{ad} giderini sil', { ad: e.description || e.categoryName })} onClick={() => removeExpense.mutate(e.id)} disabled={removeExpense.isPending}>
                     <DeleteIcon fontSize="small" />
                   </IconButton>
                 )}
@@ -391,7 +391,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                     onChange={(v) => setDeclared((s) => ({ ...s, [l.lineId]: v }))}
                     disabled={!editable}
                     fullWidth
-                    helperText={p.seesSystem && sys !== null && sys !== undefined ? translate('Sistemde {fmtMoney} · {diffLabel}', { fmtMoney: fmtMoney(sys), diffLabel: diffLabel(lineKurus[i] - sys, fmtMoney) }) : undefined}
+                    helperText={p.seesSystem && sys !== null && sys !== undefined ? translate('Sistemde {tutar} · {diffLabel}', { tutar: fmtMoney(sys), diffLabel: diffLabel(lineKurus[i] - sys, fmtMoney) }) : undefined}
                   />
                 );
               })}

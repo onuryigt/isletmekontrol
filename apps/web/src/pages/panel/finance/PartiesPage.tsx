@@ -293,7 +293,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
         </Button>
       )}
       {p.canManage && (
-        <Button size="small" color={p.archived ? 'primary' : 'error'} onClick={() => setToggling(p)} aria-label={translate('{name} kartını {v}', { name: p.name, v: p.archived ? 'arşivden geri al' : 'arşivle' })}>
+        <Button size="small" color={p.archived ? 'primary' : 'error'} onClick={() => setToggling(p)} aria-label={p.archived ? translate('{name} kartını arşivden geri al', { name: p.name }) : translate('{name} kartını arşivle', { name: p.name })}>
           {p.archived ? 'Geri al' : translate('Arşivle')}
         </Button>
       )}
@@ -352,7 +352,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={role === 'SUPPLIER' ? translate('Toplam borç') : translate('Toplam alacak')} value={fmtMoney(role === 'SUPPLIER' ? data.totals.payable : data.totals.receivable)} note={`${data.totals.count} kart`} />
+              <StatTile label={role === 'SUPPLIER' ? translate('Toplam borç') : translate('Toplam alacak')} value={fmtMoney(role === 'SUPPLIER' ? data.totals.payable : data.totals.receivable)} note={translate('{n} kart', { n: data.totals.count })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
               <StatTile label={translate('Vadesi geçen')} value={fmtMoney(role === 'SUPPLIER' ? data.totals.overduePayable : data.totals.overdueReceivable)} />
@@ -411,7 +411,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                   ),
                   subtitle: [
                     p.isSupplier && p.isCustomer ? translate('Tedarikçi ve müşteri') : null,
-                    p.posAccount ? translate('POS cari hesabı{v}', { v: p.allowNegative === false ? ' · eksi bakiye yok' : p.creditLimit ? ` · limit ${fmtMoney(p.creditLimit)}` : '' }) : null,
+                    p.posAccount ? translate('POS cari hesabı') + (p.allowNegative === false ? ` · ${translate('eksi bakiye yok')}` : p.creditLimit ? ` · ${translate('limit {tutar}', { tutar: fmtMoney(p.creditLimit) })}` : '') : null,
                   ]
                     .filter(Boolean)
                     .join(' · '),
@@ -442,7 +442,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                           {sortHead('overdue', translate('Vadesi geçen'))}
                         </TableCell>
                         <TableCell sortDirection={sort?.key === 'lastDocument' ? sort.dir : false} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                          {sortHead('lastDocument', 'Son belge')}
+                          {sortHead('lastDocument', translate('Son belge'))}
                         </TableCell>
                         <TableCell />
                       </TableRow>

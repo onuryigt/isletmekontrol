@@ -62,7 +62,7 @@ type TabKey = 'daily' | 'expenses' | 'closing' | 'profit';
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : fmtPct(v));
 const num = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
-const CLOSING_LABEL: Record<string, string> = { NOT_ENTERED: 'Girilmedi', DRAFT: 'Taslak', SUBMITTED: 'Onay bekliyor', APPROVED: tx('Onaylandı'), REOPENED: tx('Yeniden açıldı') };
+const CLOSING_LABEL: Record<string, string> = { NOT_ENTERED: tx('Girilmedi'), DRAFT: tx('Taslak'), SUBMITTED: tx('Onay bekliyor'), APPROVED: tx('Onaylandı'), REOPENED: tx('Yeniden açıldı') };
 
 function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; onClose(): void }) {
   const q = useFinanceReport<DailyDayReport>('daily/day', { branchId, businessDate: day });
@@ -76,7 +76,7 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
         <ErrorAlert error={q.error} />
         {d && (
           <Stack spacing={2}>
-            <SectionCard title={translate('Ciro: {v}', { v: d.revenue.net === null ? translate('veri yok') : fmtMoney(d.revenue.net) })} subtitle={`${d.revenue.sourceLabel}${d.revenue.receipts ? translate(' · {receipts} fiş', { receipts: d.revenue.receipts }) : ''}`} padding={2}>
+            <SectionCard title={translate('Ciro: {tutar}', { tutar: d.revenue.net === null ? translate('veri yok') : fmtMoney(d.revenue.net) })} subtitle={`${d.revenue.sourceLabel}${d.revenue.receipts ? translate(' · {receipts} fiş', { receipts: d.revenue.receipts }) : ''}`} padding={2}>
               {d.revenue.manualIgnored && (
                 <Alert severity="info" sx={{ mb: 1 }}>
                   {translate('Bu gün için elle ciro da girilmiş; kasa verisi olduğu için sayılmadı.')}
@@ -102,7 +102,7 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
               )}
               {d.revenue.lines.length === 0 && <Typography color="text.secondary">{translate('Bu gün için ciro verisi yok.')}</Typography>}
             </SectionCard>
-            <SectionCard title={translate('Giderler: {fmtMoney}', { fmtMoney: fmtMoney(d.expenseTotal) })} padding={2}>
+            <SectionCard title={translate('Giderler: {tutar}', { tutar: fmtMoney(d.expenseTotal) })} padding={2}>
               {d.expenses.length === 0 && <Typography color="text.secondary">{translate('Bu gün gider girilmemiş.')}</Typography>}
               {d.expenses.map((e) => (
                 <Stack key={e.id} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
@@ -124,7 +124,7 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
                   <Stack key={o.id} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.25 }}>
                     <Typography variant="body2">
                       {o.description} ({o.directionLabel}
-                      {o.status === 'APPROVED' ? '' : o.status === 'PENDING' ? ', onay bekliyor' : ', reddedildi'})
+                      {o.status === 'APPROVED' ? '' : o.status === 'PENDING' ? `, ${translate('onay bekliyor')}` : `, ${translate('reddedildi')}`})
                     </Typography>
                     <Typography variant="body2" sx={num}>
                       {fmtMoney(o.amount)}
@@ -134,7 +134,7 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
               </SectionCard>
             )}
             {d.waste && (
-              <SectionCard title={translate('Fire: {fmtMoney}', { fmtMoney: fmtMoney(d.waste.total) })} subtitle={d.waste.unpriced ? translate('{unpriced} kaydın alış fiyatı bilinmiyor', { unpriced: d.waste.unpriced }) : translate('Onaylı zayi kayıtları, kayıttaki maliyetle')} padding={2}>
+              <SectionCard title={translate('Fire: {tutar}', { tutar: fmtMoney(d.waste.total) })} subtitle={d.waste.unpriced ? translate('{unpriced} kaydın alış fiyatı bilinmiyor', { unpriced: d.waste.unpriced }) : translate('Onaylı zayi kayıtları, kayıttaki maliyetle')} padding={2}>
                 {d.waste.items.length === 0 && <Typography color="text.secondary">{translate('Bu gün zayi kaydı yok.')}</Typography>}
                 {d.waste.items.map((w) => (
                   <Stack key={w.id} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
@@ -147,7 +147,7 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
                       </Typography>
                     </div>
                     <Typography variant="body2" sx={num}>
-                      {w.costAmount === null ? 'fiyat yok' : fmtMoney(w.costAmount)}
+                      {w.costAmount === null ? translate('fiyat yok') : fmtMoney(w.costAmount)}
                     </Typography>
                   </Stack>
                 ))}
@@ -205,13 +205,13 @@ function LedgerBand({ branchId }: { branchId: string }) {
     >
       <Grid container spacing={2} role="group" aria-label={translate('Cari durum')}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={translate('Tedarikçilere borç')} value={fmtMoney(d.payable)} note={d.overduePayable.count ? translate('{fmtMoney} gecikmiş', { fmtMoney: fmtMoney(d.overduePayable.amount) }) : 'Geciken yok'} trend={d.overduePayable.count ? 'bad' : 'neutral'} />
+          <StatTile label={translate('Tedarikçilere borç')} value={fmtMoney(d.payable)} note={d.overduePayable.count ? translate('{tutar} gecikmiş', { tutar: fmtMoney(d.overduePayable.amount) }) : translate('Geciken yok')} trend={d.overduePayable.count ? 'bad' : 'neutral'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={translate('Müşterilerden alacak')} value={fmtMoney(d.receivable)} note={d.overdueReceivable.count ? translate('{fmtMoney} gecikmiş', { fmtMoney: fmtMoney(d.overdueReceivable.amount) }) : 'Geciken yok'} trend={d.overdueReceivable.count ? 'bad' : 'neutral'} />
+          <StatTile label={translate('Müşterilerden alacak')} value={fmtMoney(d.receivable)} note={d.overdueReceivable.count ? translate('{tutar} gecikmiş', { tutar: fmtMoney(d.overdueReceivable.amount) }) : translate('Geciken yok')} trend={d.overdueReceivable.count ? 'bad' : 'neutral'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={translate('{dueSoonDays} gün içinde ödenecek', { dueSoonDays: d.dueSoonDays })} value={fmtMoney(d.soonPayable.amount)} note={`${d.soonPayable.count} belge`} />
+          <StatTile label={translate('{dueSoonDays} gün içinde ödenecek', { dueSoonDays: d.dueSoonDays })} value={fmtMoney(d.soonPayable.amount)} note={translate('{n} belge', { n: d.soonPayable.count })} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label={translate('Onay bekleyen belge')} value={String(d.awaitingApproval)} />
@@ -240,7 +240,7 @@ function Daily({ params }: { params: Record<string, string> }) {
               <StatTile label={translate('Ciro')} value={fmtMoney(d.total.revenue)} />
             </Grid>
             <Grid size={{ xs: waste ? 7.5 : 6, md: 3 }}>
-              <StatTile label={translate('Gider')} value={fmtMoney(d.total.expenses)} note={d.total.expenseRatioPct !== null ? translate('Cironun {fmtPct} kadarı', { fmtPct: fmtPct(d.total.expenseRatioPct) }) : undefined} />
+              <StatTile label={translate('Gider')} value={fmtMoney(d.total.expenses)} note={d.total.expenseRatioPct !== null ? translate('Cironun {oran} kadarı', { oran: fmtPct(d.total.expenseRatioPct) }) : undefined} />
             </Grid>
             <Grid size={{ xs: waste ? 7.5 : 6, md: 3 }}>
               <StatTile label={translate('Ciro − gider')} value={fmtMoney(d.total.net)} trend={d.total.net < 0 ? 'bad' : 'neutral'} />
@@ -253,7 +253,7 @@ function Daily({ params }: { params: Record<string, string> }) {
                 <StatTile
                   label={translate('Fire maliyeti')}
                   value={fmtMoney(d.total.wasteCost ?? 0)}
-                  note={[translate('{wasteCount} zayi kaydı', { wasteCount: d.total.wasteCount }), d.total.wasteRatioPct !== null ? translate('cironun {fmtPct} kadarı', { fmtPct: fmtPct(d.total.wasteRatioPct) }) : null].filter(Boolean).join(' · ')}
+                  note={[translate('{wasteCount} zayi kaydı', { wasteCount: d.total.wasteCount }), d.total.wasteRatioPct !== null ? translate('cironun {oran} kadarı', { oran: fmtPct(d.total.wasteRatioPct) }) : null].filter(Boolean).join(' · ')}
                   trend={d.total.wasteCost ? 'bad' : 'neutral'}
                 />
               </Grid>
@@ -262,7 +262,7 @@ function Daily({ params }: { params: Record<string, string> }) {
           <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" spacing={1} sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {waste
-                ? translate('Fire maliyeti onaylı zayi kayıtlarından gelir. Alış zaten gider olarak sayıldığı için ciro − giderden ayrıca düşülmez.{v}', { v: d.total.wasteUnpriced ? ` Alış fiyatı bilinmeyen ${d.total.wasteUnpriced} kayıt tutarsız sayıldı.` : '' })
+                ? translate('Fire maliyeti onaylı zayi kayıtlarından gelir. Alış zaten gider olarak sayıldığı için ciro − giderden ayrıca düşülmez.') + (d.total.wasteUnpriced ? ' ' + translate('Alış fiyatı bilinmeyen {n} kayıt tutarsız sayıldı.', { n: d.total.wasteUnpriced }) : '')
                 : translate('Fire maliyeti gösterilmiyor: stok modülü kapalı.')}
             </Typography>
             <ExportButtons path={`/finance/reports/daily/export${financeQs(params)}`} name="gunluk-ozet" disabled={d.days.length === 0} />
@@ -391,7 +391,7 @@ function Daily({ params }: { params: Record<string, string> }) {
                           {diffLabel(day.diff, fmtMoney)}
                         </TableCell>
                         <TableCell align="right">
-                          <Button size="small" onClick={() => setOpenDay(openDay === day.date ? null : day.date)} aria-expanded={openDay === day.date} aria-label={translate('{fmtDate} şube kırılımı', { fmtDate: fmtDate(day.date) })}>
+                          <Button size="small" onClick={() => setOpenDay(openDay === day.date ? null : day.date)} aria-expanded={openDay === day.date} aria-label={translate('{tarih} şube kırılımı', { tarih: fmtDate(day.date) })}>
                             {openDay === day.date ? 'Gizle' : translate('Şubeler')}
                           </Button>
                         </TableCell>
@@ -421,10 +421,10 @@ function Daily({ params }: { params: Record<string, string> }) {
                               </TableCell>
                             )}
                             <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                              <StatusBadge status={CLOSING_STATUS_BADGE[b.closingStatus]} label={b.diff !== null ? diffLabel(b.diff, fmtMoney) : (CLOSING_LABEL[b.closingStatus] ?? b.closingStatus)} />
+                              <StatusBadge status={CLOSING_STATUS_BADGE[b.closingStatus]} label={b.diff !== null ? diffLabel(b.diff, fmtMoney) : (CLOSING_LABEL[b.closingStatus] ? translate(CLOSING_LABEL[b.closingStatus]) : b.closingStatus)} />
                             </TableCell>
                             <TableCell align="right">
-                              <Button size="small" onClick={() => setDetail({ branchId: b.branchId, day: day.date })} aria-label={translate('{v} {fmtDate} ayrıntısı', { v: branchName.get(b.branchId) ?? 'Şube', fmtDate: fmtDate(day.date) })}>
+                              <Button size="small" onClick={() => setDetail({ branchId: b.branchId, day: day.date })} aria-label={translate('{sube} {tarih} ayrıntısı', { sube: branchName.get(b.branchId) ?? translate('Şube'), tarih: fmtDate(day.date) })}>
                                 {translate('Ayrıntı')}
                               </Button>
                             </TableCell>
@@ -477,7 +477,7 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('Toplam gider')} value={fmtMoney(d.total.amount)} note={d.total.ratioPct !== null ? translate('Cironun {fmtPct} kadarı', { fmtPct: fmtPct(d.total.ratioPct) }) : undefined} />
+              <StatTile label={translate('Toplam gider')} value={fmtMoney(d.total.amount)} note={d.total.ratioPct !== null ? translate('Cironun {oran} kadarı', { oran: fmtPct(d.total.ratioPct) }) : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={d.sourceLabels.manual ?? translate('Elle girilen')} value={fmtMoney(d.total.manual)} />
@@ -526,7 +526,7 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
                     label: b.label,
                     value: b.total,
                     title: b.label,
-                    detail: `${fmtMoney(b.total)}${b.ratioPct !== null ? translate(' · cironun {fmtPct} kadarı', { fmtPct: fmtPct(b.ratioPct) }) : ''}`,
+                    detail: `${fmtMoney(b.total)}${b.ratioPct !== null ? translate(' · cironun {oran} kadarı', { oran: fmtPct(b.ratioPct) }) : ''}`,
                   }))}
                 />
               </SectionCard>
@@ -722,15 +722,15 @@ const STAFF_NOTE: Record<ProfitReport['staffCostStatus'], string | null> = {
 function ProfitBreakdown({ report }: { report: ProfitReport }) {
   const t = report.total;
   const entries = [
-    ['Ciro', t.revenue], ['Giderler', -t.expenses], ['Sabit maliyetler', -t.fixedCosts],
-    ['Personel maliyeti', t.staffCost == null ? null : -t.staffCost],
+    [translate('Ciro'), t.revenue], [translate('Giderler'), -t.expenses], [translate('Sabit maliyetler'), -t.fixedCosts],
+    [translate('Personel maliyeti'), t.staffCost == null ? null : -t.staffCost],
     [translate('Diğer tahsilatlar'), t.otherCollections], [translate('Diğer ödemeler'), -t.otherPayments],
   ] as const;
   return <Box component="details" sx={{ mb: 2, '& summary': { cursor: 'pointer', py: 1 } }}>
     <summary>{translate('Hesaplama ayrıntıları')}</summary>
     <Stack sx={{ maxWidth: 480, fontVariantNumeric: 'tabular-nums' }} spacing={0.75}>
       {entries.map(([label, amount]) => <Stack key={label} direction="row" justifyContent="space-between">
-        <span>{label}</span><span>{amount === null ? 'Dahil edilmedi' : fmtMoney(amount || 0)}</span>
+        <span>{label}</span><span>{amount === null ? translate('Dahil edilmedi') : fmtMoney(amount || 0)}</span>
       </Stack>)}
       <Stack direction="row" justifyContent="space-between" sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
         <b>{translate('Hesaplanan sonuç')}</b><b>{fmtMoney(t.profit)}</b>
@@ -768,14 +768,14 @@ function Profit({ params }: { params: Record<string, string> }) {
               <StatTile label={translate('Ciro')} value={fmtMoney(d.total.revenue)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('Gider ve sabit maliyet')} value={fmtMoney(d.total.expenses + d.total.fixedCosts)} note={d.pendingFixedCosts ? translate('{fmtMoney} henüz ödenmedi (beklenen)', { fmtMoney: fmtMoney(d.pendingFixedCosts) }) : undefined} />
+              <StatTile label={translate('Gider ve sabit maliyet')} value={fmtMoney(d.total.expenses + d.total.fixedCosts)} note={d.pendingFixedCosts ? translate('{tutar} henüz ödenmedi (beklenen)', { tutar: fmtMoney(d.pendingFixedCosts) }) : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={translate('Personel maliyeti')} value={d.total.staffCost === null ? '–' : fmtMoney(d.total.staffCost)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={translate('Tahmini kâr')} value={fmtMoney(d.total.profit)}
-                note={d.staffCostStatus !== 'OK' ? 'Personel maliyeti eksik' : d.total.marginPct !== null ? `Marj ${fmtPct(d.total.marginPct)}` : undefined}
+                note={d.staffCostStatus !== 'OK' ? translate('Personel maliyeti eksik') : d.total.marginPct !== null ? translate('Marj {oran}', { oran: fmtPct(d.total.marginPct) }) : undefined}
                 trend={d.total.profit < 0 ? 'bad' : d.staffCostStatus === 'OK' ? 'good' : undefined} />
             </Grid>
           </Grid>

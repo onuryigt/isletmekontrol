@@ -217,10 +217,10 @@ export function Documents(props: {
             key={d.id}
             size="small"
             icon={<AttachFileIcon />}
-            label={t('Belge {v}', { v: i + 1 })}
+            label={t('Belge {n}', { n: i + 1 })}
             onClick={() => void open(d)}
             onDelete={props.canManage ? () => remove.mutate(d.id) : undefined}
-            aria-label={t('Belge {v}: indir', { v: i + 1 })}
+            aria-label={t('Belge {n}: indir', { n: i + 1 })}
           />
         ))}
         {props.canManage && props.documents.length < 3 && (

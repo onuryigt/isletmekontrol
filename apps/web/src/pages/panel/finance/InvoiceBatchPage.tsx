@@ -154,7 +154,7 @@ function Flags({ item }: { item: BatchItem }) {
   return (
     <Stack spacing={0.5}>
       {item.duplicate && <Chip size="small" color="warning" label={t('Olası mükerrer')} title={item.duplicate} />}
-      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {fmtMoney}', { fmtMoney: fmtMoney(item.totalGap) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
+      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtMoney(item.totalGap) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
       {item.error && (
         <Typography variant="caption" color="error.main">
           {item.error}
@@ -345,7 +345,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
                   <Typography variant="subtitle2">{t('Tedarikçi')}</Typography>
                   <RadioGroup value={partyMode} onChange={(e) => setMode(e.target.value as 'found' | 'create' | 'pick')}>
                     {supplierOk && <FormControlLabel value="found" control={<Radio />} label={t('{name} (vergi numarasıyla bulundu)', { name: d.supplier!.name })} />}
-                    {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={t('Yeni tedarikçi kartı aç: {supplierName}{v}', { supplierName: d.supplierName, v: d.supplierTaxId ? ` (VKN ${d.supplierTaxId})` : '' })} />}
+                    {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={t('Yeni tedarikçi kartı aç: {ad}', { ad: d.supplierTaxId ? `${d.supplierName} (VKN ${d.supplierTaxId})` : d.supplierName })} />}
                     <FormControlLabel value="pick" control={<Radio />} label={t('Tedarikçi seç')} />
                   </RadioGroup>
                   {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => setPicked(p?.id ?? null)} label={t('Tedarikçi')} required />}

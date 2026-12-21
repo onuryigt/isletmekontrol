@@ -221,7 +221,7 @@ export function CashClosingPage() {
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.enteredByName ?? '–'}</TableCell>
                       <TableCell align="right">
                         {(r.closingId || canSubmitIn.has(r.branchId)) && (
-                          <Button size="small" onClick={() => setOpen({ branchId: r.branchId, day: r.businessDate })} aria-label={t('{branchName} {fmtDate} kapanışını aç', { branchName: r.branchName, fmtDate: fmtDate(r.businessDate) })}>
+                          <Button size="small" onClick={() => setOpen({ branchId: r.branchId, day: r.businessDate })} aria-label={t('{branchName} {tarih} kapanışını aç', { branchName: r.branchName, tarih: fmtDate(r.businessDate) })}>
                             {r.closingId ? t('Aç') : 'Gir'}
                           </Button>
                         )}

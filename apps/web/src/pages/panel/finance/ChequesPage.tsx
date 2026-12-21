@@ -385,7 +385,7 @@ function ChequeDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
 function ChequeCard({ c, onOpen }: { c: Cheque; onOpen(): void }) {
   return (
     <Card variant="outlined" component="li" sx={{ listStyle: 'none' }}>
-      <CardActionArea onClick={onOpen} aria-label={translate('{INSTRUMENT_LABEL} {serialNo}, {partyName}, {fmtMoney}: ayrıntı', { INSTRUMENT_LABEL: INSTRUMENT_LABEL[c.instrument], serialNo: c.serialNo, partyName: c.partyName, fmtMoney: fmtMoney(c.amount) })}>
+      <CardActionArea onClick={onOpen} aria-label={translate('{tur} {serialNo}, {partyName}, {tutar}: ayrıntı', { tur: INSTRUMENT_LABEL[c.instrument], serialNo: c.serialNo, partyName: c.partyName, tutar: fmtMoney(c.amount) })}>
         <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
           <Stack direction="row" justifyContent="space-between" spacing={1}>
             <Box sx={{ minWidth: 0 }}>
@@ -395,7 +395,7 @@ function ChequeCard({ c, onOpen }: { c: Cheque; onOpen(): void }) {
               <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
                 {INSTRUMENT_LABEL[c.instrument]} {c.serialNo}
                 {c.bankName ? ` · ${c.bankName}` : ''}
-                {c.endorsedToName ? ` · ciro: ${c.endorsedToName}` : ''}
+                {c.endorsedToName ? ` · ${translate('ciro: {kime}', { kime: c.endorsedToName })}` : ''}
               </Typography>
             </Box>
             <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
@@ -485,13 +485,13 @@ export function ChequesPage() {
       {t && (
         <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-cek-ozet">
           <Grid size={{ xs: 6, md: 'grow' }}>
-            <StatTile label={translate('Portföyde')} value={fmtMoney(t.receivedPortfolio)} note={`${t.receivedPortfolioCount} adet`} />
+            <StatTile label={translate('Portföyde')} value={fmtMoney(t.receivedPortfolio)} note={translate('{n} adet', { n: t.receivedPortfolioCount })} />
           </Grid>
           <Grid size={{ xs: 6, md: 'grow' }}>
             <StatTile label={translate('Ciro edilen')} value={fmtMoney(t.endorsed)} />
           </Grid>
           <Grid size={{ xs: 6, md: 'grow' }}>
-            <StatTile label={translate('Ödenecek')} value={fmtMoney(t.issuedOutstanding)} note={`${t.issuedOutstandingCount} adet`} />
+            <StatTile label={translate('Ödenecek')} value={fmtMoney(t.issuedOutstanding)} note={translate('{n} adet', { n: t.issuedOutstandingCount })} />
           </Grid>
           <Grid size={{ xs: 6, md: 'grow' }}>
             <StatTile label={translate('Vadesi geçen')} value={String(t.overdueCount)} trend={t.overdueCount ? 'bad' : 'neutral'} note={t.overdueCount ? translate('adet, işlem bekliyor') : translate('adet')} />

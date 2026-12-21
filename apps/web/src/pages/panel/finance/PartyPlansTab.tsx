@@ -72,7 +72,7 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
               <TableRow key={i}>
                 <TableCell>{i + 1}</TableCell>
                 <TableCell>
-                  <TextField size="small" type="date" value={r.dueDate} onChange={(e) => set(i, { dueDate: e.target.value })} slotProps={{ htmlInput: { 'aria-label': t('{v}. taksit vadesi', { v: i + 1 }) } }} />
+                  <TextField size="small" type="date" value={r.dueDate} onChange={(e) => set(i, { dueDate: e.target.value })} slotProps={{ htmlInput: { 'aria-label': t('{n}. taksit vadesi', { n: i + 1 }) } }} />
                 </TableCell>
                 <TableCell>
                   <TextField
@@ -81,11 +81,11 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
                     onChange={(e) => set(i, { amount: e.target.value })}
                     error={parseKurus(r.amount) === null || (parseKurus(r.amount) ?? 0) <= 0}
                     sx={{ width: 120 }}
-                    slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': t('{v}. taksit tutarı', { v: i + 1 }) } }}
+                    slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': t('{n}. taksit tutarı', { n: i + 1 }) } }}
                   />
                 </TableCell>
                 <TableCell padding="none">
-                  <IconButton size="small" disabled={rows.length < 2} onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={t('{v}. taksiti sil', { v: i + 1 })}>
+                  <IconButton size="small" disabled={rows.length < 2} onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={t('{n}. taksiti sil', { n: i + 1 })}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
                 </TableCell>
@@ -106,7 +106,7 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
         <Box sx={{ flex: 1 }} />
         <Typography variant="body2" color={diff === 0 ? 'text.secondary' : 'error'} role="status">
           {t('Taksitler {taksit} / plan {plan}', { taksit: fmtMoney(sum), plan: fmtMoney(total) })}
-          {diff !== 0 ? ` · fark ${fmtMoney(diff)}` : ' · toplam tutuyor'}
+          {diff !== 0 ? ` · ${t('fark {tutar}', { tutar: fmtMoney(diff) })}` : ` · ${t('toplam tutuyor')}`}
         </Typography>
       </Stack>
     </Box>
@@ -116,7 +116,7 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
 const toRows = (list: { dueDate: string; amount: number }[]): Row[] => list.map((i) => ({ dueDate: i.dueDate, amount: kurusInput(i.amount) }));
 const fromRows = (rows: Row[]) => rows.map((r) => ({ dueDate: r.dueDate, amount: parseKurus(r.amount) ?? 0 }));
 const rowsError = (rows: Row[], total: number) => {
-  if (!rows.length) return 'En az bir taksit gerekir.';
+  if (!rows.length) return t('En az bir taksit gerekir.');
   if (rows.some((r) => !r.dueDate)) return 'Her taksitin vadesini girin.';
   if (rows.some((r) => (parseKurus(r.amount) ?? 0) <= 0)) return t('Her taksitin tutarı sıfırdan büyük olmalı.');
   if (rows.some((r, i) => i > 0 && r.dueDate < rows[i - 1].dueDate)) return t('Vadeler sıralı olmalı.');
@@ -313,7 +313,7 @@ function PlanCard({ plan, canManage, onEdit, onCancel }: { plan: PaymentPlan; ca
   return (
     <SectionCard
       title={plan.title}
-      subtitle={t('{sideLabel} · {intervalLabel} · ödemeler {fmtDate} tarihinden sayılıyor · {createdByName}', { sideLabel: plan.sideLabel, intervalLabel: plan.intervalLabel, fmtDate: fmtDate(plan.countFrom), createdByName: plan.createdByName })}
+      subtitle={t('{sideLabel} · {intervalLabel} · ödemeler {tarih} tarihinden sayılıyor · {createdByName}', { sideLabel: plan.sideLabel, intervalLabel: plan.intervalLabel, tarih: fmtDate(plan.countFrom), createdByName: plan.createdByName })}
       action={
         active && canManage ? (
           <Stack direction="row" spacing={1}>
@@ -331,8 +331,8 @@ function PlanCard({ plan, canManage, onEdit, onCancel }: { plan: PaymentPlan; ca
         <StatusBadge status={!active ? 'locked' : plan.completed ? 'ahead' : plan.overdueCount ? 'critical' : 'info'} label={plan.statusLabel} />
         <Typography variant="body2">
           {t('Toplam {toplam} · ödenen {odenen} · kalan {kalan}', { toplam: fmtMoney(plan.totalAmount), odenen: fmtMoney(plan.paidTotal), kalan: fmtMoney(plan.remaining) })}
-          {plan.overdueAmount ? t(' · gecikmiş {fmtMoney}', { fmtMoney: fmtMoney(plan.overdueAmount) }) : ''}
-          {plan.next ? t(' · sıradaki {seq}. taksit {fmtDate}', { seq: plan.next.seq, fmtDate: fmtDate(plan.next.dueDate) }) : ''}
+          {plan.overdueAmount ? t(' · gecikmiş {tutar}', { tutar: fmtMoney(plan.overdueAmount) }) : ''}
+          {plan.next ? t(' · sıradaki {seq}. taksit {tarih}', { seq: plan.next.seq, tarih: fmtDate(plan.next.dueDate) }) : ''}
         </Typography>
       </Stack>
       {!active && plan.cancelReason && (

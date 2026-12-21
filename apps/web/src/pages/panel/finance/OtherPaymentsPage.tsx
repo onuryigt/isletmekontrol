@@ -290,7 +290,7 @@ export function OtherPaymentsPage() {
                           <TableCell>
                             {p.description}
                             <Typography variant="caption" color="text.secondary" component="div">
-                              {[p.directionLabel, p.counterparty, p.paymentMethodLabel, p.documents.length ? `${p.documents.length} belge` : null].filter(Boolean).join(' · ')}
+                              {[p.directionLabel, p.counterparty, p.paymentMethodLabel, p.documents.length ? t('{n} belge', { n: p.documents.length }) : null].filter(Boolean).join(' · ')}
                             </Typography>
                             {p.status === 'REJECTED' && p.rejectReason && (
                               <Typography variant="caption" color="text.secondary" component="div">
@@ -347,7 +347,7 @@ export function OtherPaymentsPage() {
       <ConfirmDialog
         open={!!deleting}
         title={t('Kayıt silinsin mi?')}
-        text={deleting ? t('{fmtDate} günlü {fmtMoney} tutarındaki kayıt silinir. Silme işlemi kayıt altına alınır.', { fmtDate: fmtDate(deleting.businessDate), fmtMoney: fmtMoney(deleting.amount) }) : ''}
+        text={deleting ? t('{tarih} günlü {tutar} tutarındaki kayıt silinir. Silme işlemi kayıt altına alınır.', { tarih: fmtDate(deleting.businessDate), tutar: fmtMoney(deleting.amount) }) : ''}
         confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}

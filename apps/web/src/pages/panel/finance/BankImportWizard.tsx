@@ -365,7 +365,7 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
             )}
             {step === 2 && (
               <Button variant="contained" disabled={!built || built.rows.length === 0 || tooMany || save.isPending} onClick={submit}>
-                {built ? t('{length} satırı içe aktar', { length: built.rows.length }) : t('İçe aktar')}
+                {built ? t('{n} satırı içe aktar', { n: built.rows.length }) : t('İçe aktar')}
               </Button>
             )}
           </>
@@ -402,7 +402,7 @@ export function ImportsPanel({ account }: { account: BankAccount }) {
           >
             <ListItemText
               primary={i.fileName}
-              secondary={t('{fmtDateTime} · {createdByName} · {created} satır eklendi{v}{v2}', { fmtDateTime: fmtDateTime(i.createdAt), createdByName: i.createdByName, created: i.created, v: i.duplicates ? `, ${i.duplicates} yinelenen` : '', v2: i.matchedCount ? ` · ${i.matchedCount} eşlendi` : '' })}
+              secondary={`${fmtDateTime(i.createdAt)} · ${i.createdByName} · ${t('{n} satır eklendi', { n: i.created })}${i.duplicates ? `, ${t('{n} yinelenen', { n: i.duplicates })}` : ''}${i.matchedCount ? ` · ${t('{n} eşlendi', { n: i.matchedCount })}` : ''}`}
               slotProps={{ primary: { sx: { overflowWrap: 'anywhere', pr: account.canManage && i.undoable ? 8 : 0 } } }}
             />
           </ListItem>
@@ -458,7 +458,7 @@ export function KnownIbansPanel({ businessId, canManage }: { businessId: string;
               divider
               secondaryAction={
                 k.canManage ? (
-                  <Button size="small" color="error" onClick={() => setRemoving(k)} aria-label={t('{formatIban} IBAN\'ını sil', { formatIban: formatIban(k.iban) })}>
+                  <Button size="small" color="error" onClick={() => setRemoving(k)} aria-label={t('{iban} IBAN\'ını sil', { iban: formatIban(k.iban) })}>
                     {t('Sil')}
                   </Button>
                 ) : undefined
@@ -477,7 +477,7 @@ export function KnownIbansPanel({ businessId, canManage }: { businessId: string;
       <ConfirmDialog
         open={!!removing}
         title={t('IBAN silinsin mi?')}
-        text={removing ? t('{formatIban} artık {partyName} için kendiliğinden önerilmez. Geçmiş eşlemeler değişmez.', { formatIban: formatIban(removing.iban), partyName: removing.partyName }) : ''}
+        text={removing ? t('{iban} artık {partyName} için kendiliğinden önerilmez. Geçmiş eşlemeler değişmez.', { iban: formatIban(removing.iban), partyName: removing.partyName }) : ''}
         confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}

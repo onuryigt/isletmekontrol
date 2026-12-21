@@ -69,7 +69,7 @@ import type { InvoiceDispute } from '../../../lib/partyRelations';
 import { t as translate, tx } from '../../../i18n';
 
 const NUM = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
-const balanceText = (net: number) => (net === 0 ? 'Bakiye yok' : `${fmtMoney(Math.abs(net))} ${net > 0 ? translate('borç') : 'alacak'}`);
+const balanceText = (net: number) => (net === 0 ? translate('Bakiye yok') : `${fmtMoney(Math.abs(net))} ${net > 0 ? translate('borç') : translate('alacak')}`);
 
 function NewRoundDialog({ businesses, today, onClose, onCreated }: { businesses: { id: string; name: string }[]; today: string; onClose(): void; onCreated(id: string): void }) {
   const [businessId, setBusinessId] = useState(businesses[0]?.id ?? '');
@@ -107,7 +107,7 @@ function NewRoundDialog({ businesses, today, onClose, onCreated }: { businesses:
           <TextField size="small" label={translate('Tur adı (isteğe bağlı)')} value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
           <TextField size="small" label={translate('Mektuba eklenecek not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />
           <RadioGroup value={mode} onChange={(e) => setMode(e.target.value as 'ALL' | 'PICK')} aria-label={translate('Cari seçimi')}>
-            <FormControlLabel value="ALL" control={<Radio size="small" />} label={translate('Kesimde bakiyesi olan bütün cariler ({length})', { length: withBalance.length })} />
+            <FormControlLabel value="ALL" control={<Radio size="small" />} label={translate('Kesimde bakiyesi olan bütün cariler ({n})', { n: withBalance.length })} />
             <FormControlLabel value="PICK" control={<Radio size="small" />} label={translate('Carileri ben seçeceğim')} />
           </RadioGroup>
           {preview.isPending && <Loading rows={2} />}
@@ -137,7 +137,7 @@ function NewRoundDialog({ businesses, today, onClose, onCreated }: { businesses:
                     label={
                       <Typography variant="body2">
                         {i.name} · {balanceText(i.balance)}
-                        {!i.email ? ' · e-posta yok' : ''}
+                        {!i.email ? ` · ${translate('e-posta yok')}` : ''}
                       </Typography>
                     }
                   />
@@ -377,7 +377,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
               <StatTile label={translate('Mutabık')} value={String(r.summary.agreed)} note={translate('{disagreed} mutabık değil', { disagreed: r.summary.disagreed })} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('Bildirilen farklar')} value={fmtMoney(r.summary.differenceTotal)} note={`${r.summary.differenceCount} caride fark`} />
+              <StatTile label={translate('Bildirilen farklar')} value={fmtMoney(r.summary.differenceTotal)} note={translate('{n} caride fark', { n: r.summary.differenceCount })} />
             </Grid>
           </Grid>
           {r.note && (
@@ -406,9 +406,9 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
                     {l.partyName}
                   </Link>
                 ),
-                subtitle: `${l.reference}${l.sentAt ? translate(' · gönderildi {fmtDate}', { fmtDate: fmtDate(l.sentAt.slice(0, 10)) }) : translate(' · gönderilmedi')}`,
+                subtitle: `${l.reference}${l.sentAt ? translate(' · gönderildi {tarih}', { tarih: fmtDate(l.sentAt.slice(0, 10)) }) : translate(' · gönderilmedi')}`,
                 amount: balanceText(l.balance),
-                amountLabel: 'Kesimdeki bakiye',
+                amountLabel: translate('Kesimdeki bakiye'),
                 badge: <StatusBadge status={LETTER_BADGE[l.response]} label={l.responseLabel} />,
                 fields: [l.responseNote ? { label: translate('Not'), value: l.responseNote } : null, l.difference !== null ? { label: translate('Fark'), value: fmtMoney(l.difference) } : null],
                 actions: (
@@ -448,7 +448,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
                         </Link>
                         <Typography variant="caption" color="text.secondary" component="div">
                           {l.reference}
-                          {l.sentAt ? translate(' · gönderildi {fmtDate}', { fmtDate: fmtDate(l.sentAt.slice(0, 10)) }) : translate(' · gönderilmedi')}
+                          {l.sentAt ? translate(' · gönderildi {tarih}', { tarih: fmtDate(l.sentAt.slice(0, 10)) }) : translate(' · gönderilmedi')}
                         </Typography>
                       </TableCell>
                       <TableCell align="right" sx={NUM}>
@@ -568,8 +568,8 @@ function Rounds({ onOpen }: { onOpen(id: string): void }) {
           card={(r) => ({
             label: r.title,
             title: r.title,
-            subtitle: `${r.businessName} · kesim ${fmtDate(r.cutoffDate)}`,
-            amount: `${r.summary.letters} mektup`,
+            subtitle: `${r.businessName} · ${translate('kesim {tarih}', { tarih: fmtDate(r.cutoffDate) })}`,
+            amount: translate('{n} mektup', { n: r.summary.letters }),
             badge: <StatusBadge status={r.status === 'OPEN' ? 'info' : 'locked'} label={r.statusLabel} />,
             fields: [
               { label: translate('Cevap'), value: `${r.summary.answered} (${r.summary.agreed} mutabık)` },

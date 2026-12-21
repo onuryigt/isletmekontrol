@@ -120,10 +120,10 @@ function StatementButtons({ companyId, month, title }: { companyId: string; mont
   return (
     <Stack spacing={0.5}>
       <Stack direction="row" spacing={1}>
-        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy !== null} onClick={() => run('xlsx')} aria-label={translate('{title} {monthLabel} ekstresini Excel olarak indir', { title, monthLabel: monthLabel(month) })}>
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy !== null} onClick={() => run('xlsx')} aria-label={translate('{title} {ay} ekstresini Excel olarak indir', { title, ay: monthLabel(month) })}>
           {busy === 'xlsx' ? translate('Hazırlanıyor') : 'Ekstre (Excel)'}
         </Button>
-        <Button size="small" disabled={busy !== null} onClick={() => run('pdf')} aria-label={translate('{title} {monthLabel} ekstresini PDF olarak indir', { title, monthLabel: monthLabel(month) })}>
+        <Button size="small" disabled={busy !== null} onClick={() => run('pdf')} aria-label={translate('{title} {ay} ekstresini PDF olarak indir', { title, ay: monthLabel(month) })}>
           {busy === 'pdf' ? translate('Hazırlanıyor') : 'PDF'}
         </Button>
       </Stack>
@@ -204,7 +204,7 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
       <DialogTitle id="corporate-company-title">{company ? translate('Şirketi düzenle') : translate('Anlaşmalı şirket ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label={translate('Ünvan')} value={f.title} onChange={set('title')} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 160 } }} helperText={company ? translate('Cari: {v}', { v: company.partyName ?? '—' }) : translate('Bu adla satış ekranında kullanılabilen bir cari kart açılır.')} />
+          <TextField size="small" label={translate('Ünvan')} value={f.title} onChange={set('title')} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 160 } }} helperText={company ? translate('Cari: {ad}', { ad: company.partyName ?? '—' }) : translate('Bu adla satış ekranında kullanılabilen bir cari kart açılır.')} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField size="small" label={translate('Vergi no')} value={f.taxId} onChange={set('taxId')} fullWidth slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }} />
             <TextField size="small" label={translate('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
@@ -214,7 +214,7 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
             <TextField size="small" label={translate('Ad soyad')} value={f.contactName} onChange={set('contactName')} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
             <TextField size="small" label={translate('Telefon')} value={f.contactPhone} onChange={set('contactPhone')} fullWidth slotProps={{ htmlInput: { maxLength: 30, inputMode: 'tel' } }} />
           </Stack>
-          <TextField size="small" label="E-posta" type="email" value={f.contactEmail} onChange={set('contactEmail')} fullWidth slotProps={{ htmlInput: { maxLength: 254 } }} />
+          <TextField size="small" label={translate('E-posta')} type="email" value={f.contactEmail} onChange={set('contactEmail')} fullWidth slotProps={{ htmlInput: { maxLength: 254 } }} />
           <Typography variant="subtitle2">{translate('Sözleşme ve limitler')}</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField size="small" label={translate('Sözleşme başlangıcı')} type="date" value={f.contractStart} onChange={set('contractStart')} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
@@ -336,9 +336,9 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
               </Stack>
               <StatementButtons companyId={c.id} month={d.month} title={c.title} />
             </Stack>
-            <FillBar used={c.used} limit={c.monthlyLimit} fill={c.fill} label={translate('{monthLabel} şirket', { monthLabel: monthLabel(d.month) })} />
+            <FillBar used={c.used} limit={c.monthlyLimit} fill={c.fill} label={translate('{ay} şirket', { ay: monthLabel(d.month) })} />
             <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label={translate('Şirket ayrıntısı')}>
-              <Tab value="employees" label={translate('Çalışanlar ({length})', { length: d.employees.length })} />
+              <Tab value="employees" label={translate('Çalışanlar ({n})', { n: d.employees.length })} />
               <Tab value="months" label={translate('Aylık kullanım')} />
             </Tabs>
             {tab === 'employees' && (

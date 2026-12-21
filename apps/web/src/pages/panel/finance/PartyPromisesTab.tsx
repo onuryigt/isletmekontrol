@@ -113,7 +113,7 @@ export function PromiseTable({ items, showParty, canManage, onCancel }: { items:
               {canManage && (
                 <TableCell align="right">
                   {s.state === 'PENDING' && onCancel && (
-                    <Button size="small" color="error" onClick={() => onCancel(s)} aria-label={t('{fmtDate} tarihli sözü iptal et', { fmtDate: fmtDate(s.promiseDate) })}>
+                    <Button size="small" color="error" onClick={() => onCancel(s)} aria-label={t('{tarih} tarihli sözü iptal et', { tarih: fmtDate(s.promiseDate) })}>
                       {t('İptal')}
                     </Button>
                   )}
