@@ -69,6 +69,7 @@ import { ReceiptDetailDialog } from './ReceiptDetail';
 import { ReceiptDiscounts } from './ReceiptDiscounts';
 import { salesRangeError } from './salesFilters';
 import { currentLocale, t as translate, tx } from '../../i18n';
+import { rich, slot } from './richText';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const count = (n: number) => fmtNumber(n, 3);
@@ -260,7 +261,7 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
             action={
               !narrowed && canManage ? (
                 <Typography variant="body2" color="text.secondary">
-                  {translate('Fişleri')}{' '}<RouterLink to="/panel/satis-kaynaklari">{translate('Satış kaynakları')}</RouterLink>{' '}{translate('sayfasından dosyayla ya da kasa bağlantısıyla alabilirsiniz.')}
+                  {rich(translate('Fişleri {sayfa} sayfasından dosyayla ya da kasa bağlantısıyla alabilirsiniz.', { sayfa: slot('sayfa') }), { sayfa: <RouterLink to="/panel/satis-kaynaklari">{translate('Satış kaynakları')}</RouterLink> })}
                 </Typography>
               ) : undefined
             }
@@ -434,7 +435,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
       </TableContainer>
       {hasOther && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
-          {translate('Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için')}{' '}<RouterLink to="/panel/satislar">{translate('Satışlar')}</RouterLink>{' '}{translate('sayfasına bakın.')}
+          {rich(translate('Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için {sayfa} sayfasına bakın.', { sayfa: slot('sayfa') }), { sayfa: <RouterLink to="/panel/satislar">{translate('Satışlar')}</RouterLink> })}
         </Typography>
       )}
       <ReceiptPager total={data.total} page={filters.page} onPage={onPage} />

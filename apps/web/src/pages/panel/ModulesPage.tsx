@@ -15,6 +15,7 @@ import { can } from '../../lib/permissions';
 import { useModules } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { dateFormat, t as translate, tx } from '../../i18n';
+import { rich, slot } from './richText';
 
 /** Abonelik sayfası; modül anahtarıyla gelince o modül seçili başlar. */
 export const BILLING_PATH = '/panel/abonelik';
@@ -254,11 +255,13 @@ function AccountModules() {
           })}
           {subscribed && isOwner && (
             <Typography color="text.secondary">
-              {translate('Aboneliğinizdeki modülleri')}{' '}
-              <Box component={RouterLink} to={BILLING_PATH} sx={{ color: 'primary.main' }}>
-                {translate('Abonelik')}
-              </Box>{' '}
-              {translate('sayfasından değiştirebilirsiniz. Eklenen modül hemen açılır; çıkarılan modül dönem sonuna kadar çalışır.')}
+              {rich(translate('Aboneliğinizdeki modülleri {sayfa} sayfasından değiştirebilirsiniz. Eklenen modül hemen açılır; çıkarılan modül dönem sonuna kadar çalışır.', { sayfa: slot('sayfa') }), {
+                sayfa: (
+                  <Box component={RouterLink} to={BILLING_PATH} sx={{ color: 'primary.main' }}>
+                    {translate('Abonelik')}
+                  </Box>
+                ),
+              })}
             </Typography>
           )}
           {!canManage && (

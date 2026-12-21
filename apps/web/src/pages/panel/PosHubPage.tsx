@@ -475,7 +475,7 @@ function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(
               <TextField select label={translate('Çekme sıklığı')} value={every} onChange={(e) => setEvery(Number(e.target.value))} helperText={translate('Sıklık arttıkça kasa firmasına giden istek de artar.')}>
                 {(SYNC_CHOICES.includes(every) ? SYNC_CHOICES : [...SYNC_CHOICES, every]).map((m) => (
                   <MenuItem key={m} value={m}>
-                    {minutesText(m)}{translate('da bir')}
+                    {translate('{sure}da bir', { sure: minutesText(m) })}
                   </MenuItem>
                 ))}
               </TextField>
@@ -625,7 +625,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
           <TextField select label={translate('Çekme sıklığı')} value={every} onChange={(e) => setEvery(Number(e.target.value))}>
             {SYNC_CHOICES.map((m) => (
               <MenuItem key={m} value={m}>
-                {minutesText(m)}{translate('da bir')}
+                {translate('{sure}da bir', { sure: minutesText(m) })}
               </MenuItem>
             ))}
           </TextField>
