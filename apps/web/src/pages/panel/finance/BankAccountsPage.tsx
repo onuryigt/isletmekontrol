@@ -39,15 +39,20 @@ import { useMemo, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
-import { financeQs, shiftDay, tlInput, useExpenses } from '../../../lib/finance';
+import { financeQs, shiftDay, tlInput, useExpenses, useFinanceCategories } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useOpenInvoices } from '../../../lib/ledger';
 import { parseTl } from '../../../lib/posHub';
 import { useAccountMutation } from '../../../lib/queries';
 import {
+  BANK_CURRENCIES,
   type BankAccount,
+  type BankCurrency,
   type BankLine,
   CONFIDENCE_COLOR,
+  CURRENCY_LABEL,
+  fmtFx,
+  parseRate,
   CONFIDENCE_LABEL,
   formatIban,
   ibanHint,
@@ -84,7 +89,10 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
   const [branchId, setBranchId] = useState(a?.branchId ?? props.branches[0]?.id ?? '');
   const [opening, setOpening] = useState(a ? tlInput(a.openingBalance) : '');
   const [openingDate, setOpeningDate] = useState(a?.openingDate ?? todayKey());
+  const [currency, setCurrency] = useState<BankCurrency>(a?.currency ?? 'TRY');
+  const [rate, setRate] = useState(a?.fxRate ? String(a.fxRate).replace('.', ',') : '');
   const [error, setError] = useState<string | null>(null);
+  const currencyLocked = !!a && a.lineCount > 0;
   const save = useAccountMutation(
     (api, body: object) => (a ? api.patch<BankAccount>(`/finance/bank-accounts/${a.id}`, body) : api.post<BankAccount>('/finance/bank-accounts', body)),
     TREASURY_INVALIDATE,
@@ -95,7 +103,9 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
     if (!branchId) return setError('Şube seçin.');
     if (hint) return setError(hint);
     const tl = opening.trim() ? parseTl(opening) : 0;
-    if (tl === null) return setError('Açılış bakiyesini TL olarak yazın (ör. 12.500,00 ya da -300).');
+    if (tl === null) return setError(`Açılış bakiyesini ${currency === 'TRY' ? 'TL' : currency} olarak yazın (ör. 12.500,00 ya da -300).`);
+    const fx = currency === 'TRY' || !rate.trim() ? null : parseRate(rate);
+    if (currency !== 'TRY' && rate.trim() && fx === null) return setError('Kuru 1 birim dövizin TL karşılığı olarak yazın (ör. 32,5).');
     setError(null);
     save.mutate(
       {
@@ -105,6 +115,8 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
         branchId,
         openingBalance: Math.round(tl * 100),
         openingDate,
+        ...(!a || a.currency !== currency ? { currency } : {}),
+        ...(currency !== 'TRY' && (fx !== (a?.fxRate ?? null)) ? { fxRate: fx } : {}),
       },
       {
         onSuccess: (saved) => {
@@ -141,7 +153,36 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
             slotProps={{ htmlInput: { maxLength: 40, autoCapitalize: 'characters' } }}
           />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <MoneyField label="Açılış bakiyesi" value={opening} onChange={setOpening} fullWidth helperText="Bu tarihteki banka bakiyesi; eksi olabilir." />
+            <TextField
+              select
+              size="small"
+              label="Para birimi"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as BankCurrency)}
+              disabled={currencyLocked}
+              helperText={currencyLocked ? 'Ekstre satırı olan hesabın para birimi değişmez.' : undefined}
+              fullWidth
+            >
+              {BANK_CURRENCIES.map((c) => (
+                <MenuItem key={c} value={c}>
+                  {CURRENCY_LABEL[c]}
+                </MenuItem>
+              ))}
+            </TextField>
+            {currency !== 'TRY' && (
+              <TextField
+                size="small"
+                label={`Kur (1 ${currency} = ? TL)`}
+                value={rate}
+                onChange={(e) => setRate(e.target.value)}
+                fullWidth
+                helperText={a?.fxRateDate ? `Son kur ${fmtDate(a.fxRateDate)} günü girildi. Kur elle girilir; otomatik çekilmez.` : 'Kur elle girilir; otomatik çekilmez. TL karşılığı ve eşlemeler bu kurla hesaplanır.'}
+                slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+              />
+            )}
+          </Stack>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <MoneyField label={currency === 'TRY' ? 'Açılış bakiyesi' : `Açılış bakiyesi (${currency})`} value={opening} onChange={setOpening} fullWidth helperText="Bu tarihteki banka bakiyesi; eksi olabilir." />
             <DayField label="Açılış tarihi" value={openingDate} onChange={setOpeningDate} fullWidth />
           </Stack>
           {error && <Alert severity="error">{error}</Alert>}
@@ -179,8 +220,13 @@ function AccountCard(props: { account: BankAccount; selected: boolean; onSelect(
             {a.openCount > 0 && <Chip size="small" color="warning" label={`${a.openCount} eşlenmemiş`} />}
           </Stack>
           <Typography variant="h6" component="p" sx={{ ...NUM, mt: 1, color: a.balance < 0 ? 'error.main' : undefined }}>
-            {fmtMoney(a.balance)}
+            {a.currency === 'TRY' ? fmtMoney(a.balance) : fmtFx(a.balance, a.currency)}
           </Typography>
+          {a.currency !== 'TRY' && (
+            <Typography variant="body2" color="text.secondary" sx={NUM} data-testid="bakiye-tl">
+              {a.balanceTry != null && a.fxRate ? `≈ ${fmtMoney(a.balanceTry)} · kur ${a.fxRate.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}${a.fxRateDate ? ` (${fmtDate(a.fxRateDate)})` : ''}` : 'Kur girilmedi: TL karşılığı hesaplanmıyor'}
+            </Typography>
+          )}
           <Typography variant="caption" color="text.secondary" component="div" sx={{ ...NUM, overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
             {a.iban ? formatIban(a.iban) : 'IBAN yazılmamış'}
           </Typography>
@@ -459,6 +505,73 @@ function IgnoreDialog(props: { line: BankLine; onClose(): void }) {
 }
 
 // ---------------------------------------------------------------------------
+// Satırdan gider (s-finans)
+// ---------------------------------------------------------------------------
+
+/** Eşleşmeyen çıkış satırından gider kaydı açar; açılan gider satırla eşlenmiş sayılır. */
+export function LineExpenseDialog(props: { line: BankLine; account: BankAccount; onClose(): void }) {
+  const { line, account } = props;
+  const cats = useFinanceCategories(account.businessId);
+  const { branches } = useLedgerBranches();
+  const sameBusiness = branches.filter((b) => b.businessId === account.businessId);
+  const [categoryId, setCategoryId] = useState('');
+  const [branchId, setBranchId] = useState(account.branchId);
+  const [description, setDescription] = useState(line.description.slice(0, 200));
+  const [supplierName, setSupplierName] = useState(line.counterpartyName ?? '');
+  const create = useAccountMutation(
+    (api, body: object) => api.post<BankLine>(`/finance/bank-lines/${line.id}/expense`, body),
+    TREASURY_INVALIDATE,
+  );
+  const fx = account.currency !== 'TRY';
+  const items = (cats.data?.items ?? []).filter((c) => !c.archivedAt);
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Satırdan gider kaydı aç</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Typography variant="body2" color="text.secondary">
+            {fmtDate(line.date)} · {fx ? fmtFx(-line.amount, account.currency) : fmtMoney(-line.amount)}
+            {fx ? (account.fxRate ? ` · güncel kurla ≈ ${fmtMoney(Math.round(-line.amount * account.fxRate))}` : ' · hesapta kur yok: önce kur girin') : ''}. Gider banka havalesi olarak bu tarihe yazılır ve satır bu giderle eşlenmiş sayılır. Eşlemeyi geri alırsanız gider de silinir.
+          </Typography>
+          <TextField select size="small" label="Gider kategorisi" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required fullWidth>
+            {items.map((c) => (
+              <MenuItem key={c.id} value={c.id}>
+                {c.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} fullWidth>
+            {(sameBusiness.length ? sameBusiness : [{ id: account.branchId, name: account.branchName }]).map((b) => (
+              <MenuItem key={b.id} value={b.id}>
+                {b.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField size="small" label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 200 } }} />
+          <TextField size="small" label="Tedarikçi / alıcı" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <ErrorAlert error={create.error ?? cats.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button
+          variant="contained"
+          disabled={!categoryId || create.isPending || (fx && !account.fxRate)}
+          onClick={() =>
+            create.mutate(
+              { categoryId, branchId, description: description.trim() || undefined, supplierName: supplierName.trim() || undefined },
+              { onSuccess: props.onClose },
+            )
+          }
+        >
+          Gider aç
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Satır listesi
 // ---------------------------------------------------------------------------
 
@@ -474,6 +587,7 @@ function LineCard(props: {
   onManual(): void;
   onIgnore(): void;
   onUnmatch(): void;
+  onExpense?(): void;
 }) {
   const { line, account } = props;
   const canSelect = account.canApprove && eligible(line);
@@ -507,11 +621,17 @@ function LineCard(props: {
             <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
               <Typography variant="body2" sx={{ ...NUM, fontWeight: 650, color: line.amount < 0 ? 'error.main' : 'success.main' }}>
                 {line.amount > 0 ? '+' : ''}
-                {fmtMoney(line.amount)}
+                {account.currency === 'TRY' ? fmtMoney(line.amount) : fmtFx(line.amount, account.currency)}
               </Typography>
+              {account.currency !== 'TRY' && line.amountTry != null && (
+                <Typography variant="caption" color="text.secondary" component="div" sx={NUM}>
+                  ≈ {fmtMoney(line.amountTry)}
+                  {line.fxRate ? ` (kur ${line.fxRate.toLocaleString('tr-TR', { maximumFractionDigits: 6 })})` : ''}
+                </Typography>
+              )}
               {line.balance !== null && (
                 <Typography variant="caption" color="text.secondary" sx={NUM}>
-                  Bakiye {fmtMoney(line.balance)}
+                  Bakiye {account.currency === 'TRY' ? fmtMoney(line.balance) : fmtFx(line.balance, account.currency)}
                 </Typography>
               )}
             </Box>
@@ -533,6 +653,11 @@ function LineCard(props: {
                     Elle eşle
                   </Button>
                 )}
+                {account.canManage && line.amount < 0 && props.onExpense && (
+                  <Button size="small" onClick={props.onExpense} aria-label={`${line.description} satırından gider aç`}>
+                    Gider aç
+                  </Button>
+                )}
                 {account.canManage && (
                   <Button size="small" color="inherit" onClick={props.onIgnore} aria-label={`${line.description} satırını yok say`}>
                     Yok say
@@ -547,7 +672,8 @@ function LineCard(props: {
                 <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                   {line.match.kind !== 'IGNORED' ? `${MATCH_KIND_LABEL[line.match.kind]}: ` : ''}
                   {matchTitle(line.match)}
-                  {line.match.note ? ` · “${line.match.note}”` : ''} · {line.match.byName}, {fmtDateTime(line.match.at)}
+                  {line.match.note ? ` · “${line.match.note}”` : ''}
+                  {line.match.expenseCreated ? ' · gider bu satırdan açıldı' : ''} · {line.match.byName}, {fmtDateTime(line.match.at)}
                 </Typography>
               )}
               {canUndo && (
@@ -572,6 +698,7 @@ function LinesPanel({ account }: { account: BankAccount }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [rememberAll, setRememberAll] = useState(true);
   const [manual, setManual] = useState<BankLine | null>(null);
+  const [expensing, setExpensing] = useState<BankLine | null>(null);
   const [ignoring, setIgnoring] = useState<BankLine | null>(null);
   const [undoing, setUndoing] = useState<BankLine | null>(null);
   const [bulkResult, setBulkResult] = useState<{ confirmed: number; skipped: { lineId: string; reason: string }[] } | null>(null);
@@ -695,6 +822,7 @@ function LinesPanel({ account }: { account: BankAccount }) {
                   onManual={() => setManual(l)}
                   onIgnore={() => setIgnoring(l)}
                   onUnmatch={() => setUndoing(l)}
+                  onExpense={() => setExpensing(l)}
                 />
               ))}
             </Stack>
@@ -703,12 +831,15 @@ function LinesPanel({ account }: { account: BankAccount }) {
       )}
       {manual && <ManualMatchDialog line={manual} account={account} onClose={() => setManual(null)} />}
       {ignoring && <IgnoreDialog line={ignoring} onClose={() => setIgnoring(null)} />}
+      {expensing && <LineExpenseDialog line={expensing} account={account} onClose={() => setExpensing(null)} />}
       {undoing && (
         <ReasonDialog
           open
           title="Eşleme geri alınsın mı?"
           text={
-            undoing.status === 'MATCHED'
+            undoing.match?.expenseCreated
+              ? 'Bu satırdan açılan gider kaydı silinir ve satır yeniden eşlenmemiş olur.'
+              : undoing.status === 'MATCHED'
               ? 'Bu eşlemeyle yazılan ödeme ya da tahsilat belgesi iptal edilir, cari bakiyesi eski haline döner ve satır yeniden eşlenmemiş olur.'
               : 'Satır yeniden eşlenmemiş olur.'
           }

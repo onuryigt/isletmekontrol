@@ -126,7 +126,7 @@ function EntryDialog(props: { businessId: string; entry: TaxEntry | null; onClos
           <DayField label="Vade" value={dueDate} onChange={setDueDate} required />
           {e && e.originalDueDate !== e.dueDate && (
             <Typography variant="caption" color="text.secondary">
-              Yasal son gün {fmtDate(e.originalDueDate)}; tatil nedeniyle kaydırıldı.
+              Yasal son gün {fmtDate(e.originalDueDate)}; {e.shiftReason ?? 'tatil'} nedeniyle kaydırıldı.
             </Typography>
           )}
           <MoneyField label="Tahmini tutar" value={amount} onChange={setAmount} helperText="Hazine görünümünde vadesinde gider olarak yer alır." />
@@ -193,7 +193,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
             <Typography variant="caption" color="text.secondary" component="div">
               {e.kindLabel}
               {e.periodLabel ? ` · ${e.periodLabel}` : ''} · vade {fmtDate(e.dueDate)}
-              {e.originalDueDate !== e.dueDate ? ` (yasal ${fmtDate(e.originalDueDate)})` : ''}
+              {e.originalDueDate !== e.dueDate ? ` (yasal ${fmtDate(e.originalDueDate)}${e.shiftReason ? `, ${e.shiftReason}` : ''})` : ''}
             </Typography>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }} useFlexGap flexWrap="wrap">
               <StatusBadge status={TAX_STATE_BADGE[e.state]} label={TAX_STATE_LABEL[e.state]} />
