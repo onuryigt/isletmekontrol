@@ -9,6 +9,9 @@ import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import HistoryIcon from '@mui/icons-material/History';
 import AddCommentIcon from '@mui/icons-material/AddCommentOutlined';
 import SendIcon from '@mui/icons-material/Send';
+import MicIcon from '@mui/icons-material/Mic';
+import ThumbDownIcon from '@mui/icons-material/ThumbDownOutlined';
+import ThumbUpIcon from '@mui/icons-material/ThumbUpOutlined';
 import {
   Alert,
   Box,
@@ -42,7 +45,12 @@ import {
   type AiMessage,
   type AskResponse,
   AttachmentError,
+  type AiEffort,
   balanceTone,
+  chartable,
+  type ChartData,
+  EFFORT_LABEL,
+  speechRecognitionCtor,
   filterPresets,
   fmtCredits,
   modelsByProvider,
@@ -53,15 +61,49 @@ import {
   useConversations,
 } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
-import { useSession } from '../../lib/session';
+import { can } from '../../lib/permissions';
+import { useAccess, useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
 import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
 
 type View = 'chat' | 'history';
 
-function MessageBubble({ m, onPick }: { m: AiMessage; onPick(key: string, question: string): void }) {
+/** Yanıt tablosunun basit çubuk grafiği (kütüphanesiz SVG). */
+export function AnswerChart({ data }: { data: ChartData }) {
+  const max = Math.max(...data.points.map((p) => Math.abs(p.value)), 1);
+  const row = 22;
+  const labelW = 120;
+  const width = 360;
+  const barW = width - labelW - 70;
+  const fmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+  return (
+    <Box sx={{ mt: 1, overflowX: 'auto' }}>
+      <svg role="img" aria-label={`${data.column} grafiği`} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
+        {data.points.map((p, i) => {
+          const w = Math.max(1, Math.round((Math.abs(p.value) / max) * barW));
+          const y = i * row + 2;
+          return (
+            <g key={i}>
+              <text x={labelW - 6} y={y + 14} textAnchor="end" fontSize="11" fill="currentColor">
+                {p.label.length > 18 ? `${p.label.slice(0, 17)}…` : p.label}
+              </text>
+              <rect x={labelW} y={y + 3} width={w} height={row - 8} rx={3} fill={p.value < 0 ? '#c0504d' : '#2f6fdf'} />
+              <text x={labelW + w + 4} y={y + 14} fontSize="11" fill="currentColor">
+                {fmt.format(p.value)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </Box>
+  );
+}
+
+function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const mine = m.role === 'USER';
+  const chart = mine ? null : chartable(m.table);
+  const [asChart, setAsChart] = useState(false);
   return (
     <Box sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
       <Box
@@ -82,7 +124,14 @@ function MessageBubble({ m, onPick }: { m: AiMessage; onPick(key: string, questi
         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
           {m.content}
         </Typography>
-        {m.table && m.table.rows.length > 0 && (
+        {chart && (
+          <ToggleButtonGroup size="small" exclusive value={asChart ? 'chart' : 'table'} onChange={(_e, v) => v && setAsChart(v === 'chart')} sx={{ mt: 1 }} aria-label="Yanıt görünümü">
+            <ToggleButton value="table">Tablo</ToggleButton>
+            <ToggleButton value="chart">Grafik</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+        {chart && asChart && <AnswerChart data={chart} />}
+        {m.table && m.table.rows.length > 0 && !(chart && asChart) && (
           <TableContainer sx={{ mt: 1, maxHeight: 260 }}>
             <Table size="small" aria-label="Yanıt tablosu">
               <TableHead>
@@ -126,6 +175,20 @@ function MessageBubble({ m, onPick }: { m: AiMessage; onPick(key: string, questi
           <Typography variant="caption" color="text.secondary">
             {m.credits > 0 ? `${fmtCredits(m.credits)} harcandı` : 'Kredi harcanmadı'}
           </Typography>
+          {onRate && (
+            <>
+              <Tooltip title="Yararlı">
+                <IconButton size="small" aria-label="Yanıt yararlı" aria-pressed={m.rating === 1} color={m.rating === 1 ? 'primary' : 'default'} onClick={() => onRate(m.id, 1)}>
+                  <ThumbUpIcon fontSize="inherit" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Yararlı değil">
+                <IconButton size="small" aria-label="Yanıt yararlı değil" aria-pressed={m.rating === -1} color={m.rating === -1 ? 'error' : 'default'} onClick={() => onRate(m.id, -1)}>
+                  <ThumbDownIcon fontSize="inherit" />
+                </IconButton>
+              </Tooltip>
+            </>
+          )}
         </Stack>
       )}
     </Box>
@@ -212,6 +275,7 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
 export function AssistantPanel({ onClose, compact = false }: { onClose?: () => void; compact?: boolean }) {
   const overview = useAiOverview();
   const { api, user } = useSession();
+  const access = useAccess();
   const qc = useQueryClient();
   const [view, setView] = useState<View>('chat');
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -219,6 +283,14 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
   const [pending, setPending] = useState<AiMessage[]>([]);
   const [text, setText] = useState('');
   const [model, setModel] = useState('auto');
+  const [effort, setEffort] = useState<AiEffort>('medium');
+  const [listening, setListening] = useState(false);
+  const [rated, setRated] = useState<Record<string, 1 | -1 | null>>({});
+  const Speech = speechRecognitionCtor();
+  const rate = useMutation({
+    mutationFn: (v: { id: string; rating: 1 | -1 }) => api.post<{ rating: 1 | -1 | null }>(`/ai/messages/${v.id}/rating`, { rating: v.rating }),
+    onSuccess: (res, v) => setRated((r) => ({ ...r, [v.id]: res.rating })),
+  });
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
@@ -264,7 +336,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
 
   const send = (body: { text: string; tool?: string }) => {
     if (ask.isPending) return;
-    ask.mutate({ ...body, ...(conversationId ? { conversationId } : {}), ...(model !== 'auto' ? { model } : {}), ...(attachment ? { attachment } : {}) });
+    ask.mutate({ ...body, ...(conversationId ? { conversationId } : {}), ...(model !== 'auto' ? { model } : {}), ...(effort !== 'medium' ? { effort } : {}), ...(attachment ? { attachment } : {}) });
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -282,6 +354,29 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
     } catch (err) {
       setAttachError(err instanceof AttachmentError ? err.message : 'Belge okunamadı.');
     }
+  };
+  const listen = () => {
+    if (!Speech || listening) return;
+    const rec = new Speech() as {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onend: (() => void) | null;
+      onerror: (() => void) | null;
+      start(): void;
+    };
+    rec.lang = 'tr-TR';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      const said = e.results[0]?.[0]?.transcript ?? '';
+      if (said) setText((t) => `${t ? `${t} ` : ''}${said}`.slice(0, 2000));
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    setListening(true);
+    rec.start();
   };
   const fresh = () => {
     setConversationId(null);
@@ -387,14 +482,19 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
               <Stack spacing={1.5} aria-live="polite">
                 {conversation.isFetching && !conversation.data && <Loading rows={2} />}
                 {messages.map((m) => (
-                  <MessageBubble key={m.id} m={m} onPick={(key, question) => send({ text: question, tool: key })} />
+                  <MessageBubble
+                    key={m.id}
+                    m={m.id in rated ? { ...m, rating: rated[m.id] } : m}
+                    onPick={(key, question) => send({ text: question, tool: key })}
+                    onRate={m.role === 'ASSISTANT' ? (id, rating) => rate.mutate({ id, rating }) : undefined}
+                  />
                 ))}
                 <div ref={endRef} />
               </Stack>
             )}
           </Box>
 
-          <ErrorAlert error={ask.error ?? conversation.error} />
+          <ErrorAlert error={ask.error ?? conversation.error ?? rate.error} />
           {attachError && <Alert severity="warning">{attachError}</Alert>}
           {!canFree && (
             <Typography variant="caption" color="text.secondary">
@@ -402,6 +502,11 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                 ? 'Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.'
                 : 'Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.'}
             </Typography>
+          )}
+          {o.features.invoiceRead && can(access.data, 'INVOICE_CREATE') && (
+            <Button size="small" component={RouterLink} to="/panel/finans/faturalar/yeni" sx={{ alignSelf: 'flex-start' }}>
+              Fatura fotoğrafından taslak oluştur
+            </Button>
           )}
           {o.balance.exhausted && <Alert severity="warning">Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.</Alert>}
 
@@ -432,6 +537,15 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                           </IconButton>
                         </span>
                       </Tooltip>
+                      {Speech && (
+                        <Tooltip title={listening ? 'Dinleniyor…' : 'Sesle sor'}>
+                          <span>
+                            <IconButton aria-label="Sesle sor" aria-pressed={listening} color={listening ? 'error' : 'default'} onClick={listen} disabled={!o.features.assistant || listening}>
+                              <MicIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      )}
                       <IconButton type="submit" aria-label="Gönder" disabled={!text.trim() || ask.isPending || !o.features.assistant}>
                         <SendIcon fontSize="small" />
                       </IconButton>
@@ -442,6 +556,20 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
             />
             <input ref={fileRef} type="file" hidden accept=".txt,.csv,.md,.json,text/plain,text/csv,application/json" onChange={onFile} data-testid="ai-file" />
           </Box>
+          {canFree && (
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Typography variant="caption" color="text.secondary">
+                Yanıt
+              </Typography>
+              <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label="Yanıt ayrıntısı">
+                {(Object.keys(EFFORT_LABEL) as AiEffort[]).map((k) => (
+                  <ToggleButton key={k} value={k}>
+                    {EFFORT_LABEL[k]}
+                  </ToggleButton>
+                ))}
+              </ToggleButtonGroup>
+            </Stack>
+          )}
           {o.models.length > 0 && (
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography variant="caption" color="text.secondary">

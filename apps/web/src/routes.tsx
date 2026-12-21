@@ -49,6 +49,7 @@ const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) =>
 const BusinessesPage = lazy(() => import('./pages/panel/BusinessesPage').then((m) => ({ default: m.BusinessesPage })));
 const LeavesPanelPage = lazy(() => import('./pages/panel/LeavesPanelPage').then((m) => ({ default: m.LeavesPanelPage })));
 const AiPage = lazy(() => import('./pages/panel/ai/AiPage').then((m) => ({ default: m.AiPage })));
+const OAuthConsentPage = lazy(() => import('./pages/panel/ai/OAuthConsentPage').then((m) => ({ default: m.OAuthConsentPage })));
 const MarketPage = lazy(() => import('./pages/panel/market/MarketPage'));
 const FranchisePage = lazy(() => import('./pages/panel/market/FranchisePage'));
 const FranchiseRequestsPage = lazy(() => import('./pages/panel/FranchiseRequestsPage').then(m => ({ default: m.FranchiseRequestsPage })));
@@ -485,6 +486,7 @@ export function AppRoutes() {
         <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
         <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
         <Route path="/hesaplar" element={<RequireAuth><PlatformOnlyCheck><AccountPickerPage /></PlatformOnlyCheck></RequireAuth>} />
+        <Route path="/baglan/yapay-zeka" element={<OAuthConsentPage />} />
         <Route
           path="/panel"
           element={

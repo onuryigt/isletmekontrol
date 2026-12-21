@@ -5,7 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionQueryDto, ConversationQueryDto, CreateConnectionDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionQueryDto, RateMessageDto, ConversationQueryDto, CreateConnectionDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
 import { AiConnectionsService } from './connections.service';
 
 const Id = () => Param('id', new ParseUUIDPipe());
@@ -71,6 +71,13 @@ export class AiController {
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.end(file.body);
+  }
+
+  @Post('messages/:id/rating')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  rate(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RateMessageDto) {
+    return this.ai.rate(access, id, dto.rating, dto.note);
   }
 
   @Post('shift-explain')

@@ -33,6 +33,14 @@
 		}
 	}
 
+	# Dış asistan bağlayıcıları OAuth üst verisini kök
+	# adreste arar (RFC 8414, RFC 9728); önek atılmadan API'ye iletilir.
+	handle /.well-known/oauth-* {
+		reverse_proxy api:3000 {
+			header_up X-Request-Id {http.request.uuid}
+		}
+	}
+
 	# Web arayüzünün çalışma ayarları: hata takibi adresi, sürüm, müşteri ve
 	# personel adresi (derlemeye gömülmez, sunucunun ortam değişkenlerinden
 	# gelir). WEB_SENTRY_DSN boşsa tarayıcı hata göndermez; STAFF_SITE_ADDRESS

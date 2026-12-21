@@ -6209,6 +6209,8 @@ model AiSettings {
   shiftExplainEnabled Boolean  @default(true) @map("shift_explain_enabled")
   invoiceReadEnabled  Boolean  @default(true) @map("invoice_read_enabled")
   connectionsEnabled  Boolean  @default(true) @map("connections_enabled")
+  /// Görev başına model sırası: { assistant, invoice, menuImport } (ai2). Boş görev genel sırayı kullanır.
+  taskModelOrder      Json     @default("{}") @map("task_model_order")
   /// Kişi başı aylık kredi sınırı; boşsa sınır yok.
   perUserMonthlyLimit Int?     @map("per_user_monthly_limit")
   /// Bakiye bu yüzdenin altına inince uyarı gider (aylık kotaya göre).
@@ -6303,6 +6305,10 @@ model AiMessage {
   model          String?
   credits        Int           @default(0)
   attachmentName String?       @map("attachment_name")
+  /// Kişinin yanıta verdiği puan: 1 ya da -1 (ai2).
+  rating         Int?          @db.SmallInt
+  ratingNote     String?       @map("rating_note") @db.VarChar(300)
+  ratedAt        DateTime?     @map("rated_at")
   createdAt      DateTime      @default(now()) @map("created_at")
 
   @@index([accountId])
@@ -6329,6 +6335,14 @@ model AiConnection {
   revokedAt    DateTime? @map("revoked_at")
   revokedById  String?   @map("revoked_by_id") @db.Uuid
   archivedAt   DateTime? @map("archived_at")
+  /// Dış asistan bu bağlantıyla taslak/onaylı yazma yapabilir mi (ai2).
+  writeEnabled      Boolean @default(false) @map("write_enabled")
+  /// TOKEN: elle kopyalanan jeton; OAUTH: bağlayıcı onay ekranıyla kuruldu.
+  clientKind        String  @default("TOKEN") @map("client_kind") @db.VarChar(16)
+  oauthClientName   String? @map("oauth_client_name") @db.VarChar(120)
+  oauthRedirectHost String? @map("oauth_redirect_host") @db.VarChar(255)
+  /// OAuth onayı verildi, jeton henüz kod karşılığında verilmedi.
+  oauthPending      Boolean @default(false) @map("oauth_pending")
   createdAt    DateTime  @default(now()) @map("created_at")
 
   @@unique([accountId, id])
@@ -10240,6 +10254,7 @@ model AiOwnKey {
   errorCount    Int       @default(0) @map("error_count")
   inputUnits    BigInt    @default(0) @map("input_units")
   outputUnits   BigInt    @default(0) @map("output_units")
+  /// Görev başına model: { "invoice": "model-adi" } (ai2). Boşsa `model`.
   lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
   lastErrorAt   DateTime? @map("last_error_at")
   createdById   String?   @map("created_by_id") @db.Uuid
@@ -10880,4 +10895,36 @@ model StockBranchLevel {
   @@index([accountId])
   @@index([productId])
   @@map("stock_branch_levels")
+}
+
+/// Yapay zekâ yazma işlemleri günlüğü (ai2): dış asistanın ya da panel asistanının
+/// yazdığı taslaklar ve onay bekleyen öneriler.
+model AiWriteAction {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  connectionId String?   @map("connection_id") @db.Uuid
+  membershipId String    @map("membership_id") @db.Uuid
+  /// MCP ya da ASSISTANT
+  source       String    @db.VarChar(16)
+  tool         String    @db.VarChar(64)
+  /// INVOICE_DRAFT, COLLECTION_DRAFT, PARTY_CREATE, PARTY_UPDATE, SHIFT_DRAFT
+  kind         String    @db.VarChar(24)
+  /// PENDING, APPLIED, REJECTED, UNDONE, FAILED
+  status       String    @db.VarChar(16)
+  summary      String    @db.VarChar(500)
+  payload      Json
+  before       Json?
+  entityType   String?   @map("entity_type") @db.VarChar(32)
+  entityId     String?   @map("entity_id") @db.Uuid
+  error        String?   @db.VarChar(300)
+  decidedById  String?   @map("decided_by_id") @db.Uuid
+  decidedAt    DateTime? @map("decided_at")
+  undoneById   String?   @map("undone_by_id") @db.Uuid
+  undoneAt     DateTime? @map("undone_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId, createdAt])
+  @@index([accountId, status])
+  @@index([connectionId, createdAt])
+  @@map("ai_write_actions")
 }

@@ -233,6 +233,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AiMessage: 'accountId',
   AiConnection: 'accountId',
   AiConnectionCall: 'accountId',
+  AiWriteAction: 'accountId',
   PlanningLimit: 'accountId',
   ShiftSuggestionRun: 'accountId',
   // POS-1: satış ekranı (docs/pos-1.md).

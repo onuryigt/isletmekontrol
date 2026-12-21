@@ -2,8 +2,8 @@
  * Yapay zekâ (56. aşama): asistan, ayarlar, kredi ve dış asistan bağlantıları
  * tek sayfada, sekmeler adreste (`?sekme=`).
  */
-import { Box, Tab, Tabs } from '@mui/material';
-import { useSearchParams } from 'react-router-dom';
+import { Alert, Box, Button, Tab, Tabs } from '@mui/material';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { AssistantPanel } from '../../../components/assistant/AssistantPanel';
 import { PageHeader } from '../../../components/common';
@@ -14,6 +14,7 @@ import { AiConnectionsTab } from './AiConnectionsTab';
 import { AiCreditsTab } from './AiCreditsTab';
 import { AiPackage } from './AiPackage';
 import { AiSettingsTab } from './AiSettingsTab';
+import { OAUTH_PENDING_KEY } from './OAuthConsentPage';
 
 type TabKey = 'asistan' | 'ayarlar' | 'kredi' | 'baglantilar';
 
@@ -26,6 +27,7 @@ export function AiPage() {
     { key: 'baglantilar', label: 'Dış asistan bağlantısı' },
   ];
   const [params, setParams] = useSearchParams();
+  const pendingConsent = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(OAUTH_PENDING_KEY);
   const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? 'asistan';
   const go = (next: TabKey) => {
     const p = new URLSearchParams();
@@ -35,6 +37,19 @@ export function AiPage() {
 
   return (
     <Box>
+      {pendingConsent && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button component={RouterLink} to={`/baglan/yapay-zeka${pendingConsent}`} size="small">
+              Onaya dön
+            </Button>
+          }
+        >
+          Girişten önce başlattığınız bir asistan bağlantısı onayınızı bekliyor.
+        </Alert>
+      )}
       <PageHeader title="Yapay zekâ" subtitle="Satış, stok ve ekip raporlarınızı yetkiniz kapsamında sorgulayın. Hazır sorular kredi harcamaz." />
       <Tabs value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label="Yapay zekâ bölümleri" variant="scrollable">
         {tabs.map((t) => (

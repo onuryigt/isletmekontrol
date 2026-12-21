@@ -8,7 +8,8 @@
  *  - Jeton yetki taşımaz: her çağrıda kişinin güncel yetkisi yeniden okunur.
  *    Rolü daraltılan, hesaptan çıkarılan ya da modülü kapatılan kişinin
  *    jetonu da aynı anda daralır ya da durur.
- *  - Yazma aracı yoktur.
+ *  - Yazma araçları bağlantı başına kapalı başlar; açılınca yalnız taslak
+ *    yazar ya da panelde onay bekleyen öneri bırakır (write-actions.service.ts).
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -69,6 +70,11 @@ export class AiConnectionsService {
       name: c.name,
       prefix: c.prefix,
       categories: c.categories,
+      writeEnabled: c.writeEnabled,
+      clientKind: c.clientKind,
+      oauthClientName: c.oauthClientName,
+      oauthRedirectHost: c.oauthRedirectHost,
+      oauthPending: c.oauthPending,
       membershipId: c.membershipId,
       personName: names.get(c.membershipId) ?? 'Ayrılan kişi',
       mine: c.membershipId === mine,
@@ -116,6 +122,7 @@ export class AiConnectionsService {
         _count: { _all: true },
       });
       const archivedCount = counts.filter((c) => c.archivedAt !== null).reduce((a, c) => a + c._count._all, 0);
+      const pendingWrites = await tx.aiWriteAction.count({ where: { ...(all ? {} : { membershipId: access.membershipId }), status: 'PENDING' } });
       return {
         connectionsEnabled: settings.connectionsEnabled,
         canManage: access.has('AI_MANAGE'),
@@ -127,6 +134,7 @@ export class AiConnectionsService {
           revoked: items.filter((i) => i.status === 'REVOKED').length,
           expired: items.filter((i) => i.status === 'EXPIRED').length,
           archived: archivedCount,
+          pendingWrites,
         },
         recentCalls: calls.map((c) => ({
           id: c.id,
@@ -246,8 +254,13 @@ export class AiConnectionsService {
   }
 
   async categoriesOf(accountId: string, connectionId: string): Promise<string[]> {
-    const c = await this.db.run({ accountId }, (tx) => tx.aiConnection.findUnique({ where: { id: connectionId }, select: { categories: true } }));
-    return c?.categories ?? [];
+    return (await this.infoOf(accountId, connectionId)).categories;
+  }
+
+  /** MCP çağrısında gereken bağlantı bilgisi: kapsam, ad ve yazma izni. */
+  async infoOf(accountId: string, connectionId: string): Promise<{ categories: string[]; name: string; writeEnabled: boolean }> {
+    const c = await this.db.run({ accountId }, (tx) => tx.aiConnection.findUnique({ where: { id: connectionId }, select: { categories: true, name: true, writeEnabled: true } }));
+    return { categories: c?.categories ?? [], name: c?.name ?? '', writeEnabled: c?.writeEnabled ?? false };
   }
 
   /** Her çağrı kaydedilir; bağlantının son kullanımı güncellenir. */
