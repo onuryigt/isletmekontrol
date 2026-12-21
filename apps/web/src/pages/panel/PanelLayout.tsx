@@ -400,7 +400,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: TREASURY_PATHS.tax, label: 'Vergi takvimi', icon: <EventNoteIcon />, anyOf: TREASURY_READERS },
       { to: '/panel/finans/anlasmali-sirketler', label: 'Anlaşmalı şirketler', icon: <BadgeIcon />, anyOf: LEDGER_READERS },
       // k-merkez: genel merkez ile şubeler arası cari, mahsup, ekstre ve ücret faturaları.
-      { to: '/panel/finans/merkez-ofis', label: 'Merkez ofis muhasebesi', icon: <AccountBalanceIcon />, permission: 'FINANCE_VIEW', models: WITH_BRANCHES, desc: 'Şube carileri, mahsup, ekstre ve şube ücret faturaları', keywords: 'franchise genel merkez şube cari mahsup ekstre royalty hizmet pazarlama payı ücret faturası ortak gider' },
+      { to: '/panel/finans/merkez-ofis', label: 'Merkez ofis muhasebesi', icon: <AccountBalanceIcon />, permission: 'FINANCE_VIEW', needsModule: 'FINANCE', models: WITH_BRANCHES, desc: 'Şube carileri, mahsup, ekstre ve şube ücret faturaları', keywords: 'franchise genel merkez şube cari mahsup ekstre royalty hizmet pazarlama payı ücret faturası ortak gider' },
     ],
   },
   {

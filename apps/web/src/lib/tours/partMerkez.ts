@@ -9,7 +9,7 @@ const FILTERS = 'main [role="group"][aria-label="Süzgeçler"]';
 
 export const PART_MERKEZ_TOURS: TourDef[] = [
   {
-    key: 'k-merkez-ofis', path: '/panel/finans/merkez-ofis', title: 'Merkez ofis muhasebesi', section: 'Muhasebe', permission: 'FINANCE_VIEW', models: WITH_BRANCHES,
+    key: 'k-merkez-ofis', path: '/panel/finans/merkez-ofis', title: 'Merkez ofis muhasebesi', section: 'Muhasebe', permission: 'FINANCE_VIEW', needsModule: 'FINANCE', models: WITH_BRANCHES,
     summary: 'Genel merkez ile şubeler arasındaki cari, mahsup, ekstre ve ücret faturaları.',
     steps: [
       { target: TITLE, title: 'Merkez ofis muhasebesi', text: 'Her şubenin genel merkeze borcu ya da alacağı burada izlenir. Artı bakiye şubenin merkeze borcudur.' },
@@ -17,7 +17,8 @@ export const PART_MERKEZ_TOURS: TourDef[] = [
       { target: anchor('merkez-eylemler'), optional: true, title: 'Hareket, mahsup, ortak gider', text: 'Elle borç ya da ödeme yazın; bir şubenin diğerine verdiği malı mahsup fişiyle kaydedin; ortak gideri şubelere eşit ya da ciro payına göre dağıtın.' },
       { target: TABLE, optional: true, title: 'Şube carileri', text: 'Bakiye, son hareket, bekleyen taslak fatura ve şubenin ekstreye son yanıtı. Ekstre düğmesi o şubenin dönem ekstresini açar.' },
       { title: 'Ekstre ve mutabakat', text: 'Dönem ekstresinde devir, hareketler ve yürüyen bakiye yazar; CSV indirip yazdırabilirsiniz. Şube ekstreyi onaylar ya da gerekçesiyle itiraz eder.' },
-      { title: 'Ücret çizelgesi ve faturalar', text: 'Royalty, hizmet ve pazarlama payı kalemleri tarihlidir; dönem faturası her oranı kendi günlerine uygular, asgari tutarı gözetir. Kesilen fatura şubenin carisine borç yazılır.' },
+      { title: 'Ücret çizelgesi ve faturalar', text: 'Royalty, hizmet ve pazarlama payı kalemleri tarihlidir; dönem faturası her oranı kendi günlerine uygular, asgari tutarı gözetir. Kesilen fatura merkez şubesinde satış, şubede alış faturası olur ve şubenin carisine borç yazılır.' },
+      { title: 'Ekstre yanıtı ve yevmiye', text: 'Ekstreyi yalnız şubenin kendi yetkilisi onaylar ya da itiraz eder. Cari hareketler ve ücret faturaları muhasebe aktarımındaki yevmiyeye şube kırılımıyla girer.' },
     ],
   },
   {

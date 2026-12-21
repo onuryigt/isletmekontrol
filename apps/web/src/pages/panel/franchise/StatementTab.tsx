@@ -176,15 +176,20 @@ export function StatementTab() {
                   Şube bu dönemin ekstresine henüz yanıt vermedi.
                 </Typography>
               )}
-              <TextField size="small" label="Not (itirazda zorunlu)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />
-              <Stack direction="row" spacing={1}>
+              {!s.canAnswer && (
+                <Typography variant="body2" color="text.secondary">
+                  Ekstreye şubenin kendi yetkilisi yanıt verir; merkez kullanıcısı şube adına onaylayamaz ya da itiraz edemez.
+                </Typography>
+              )}
+              {s.canAnswer && <TextField size="small" label="Not (itirazda zorunlu)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
+              {s.canAnswer && <Stack direction="row" spacing={1}>
                 <Button variant="contained" color="success" disabled={answer.isPending} onClick={() => answer.mutate({ status: 'CONFIRMED' })}>
                   Ekstreyi onayla
                 </Button>
                 <Button variant="outlined" color="warning" disabled={answer.isPending || !note.trim()} onClick={() => answer.mutate({ status: 'DISPUTED' })}>
                   İtiraz et
                 </Button>
-              </Stack>
+              </Stack>}
               {answer.error ? <Alert severity="error">{(answer.error as Error).message}</Alert> : null}
             </Stack>
           </CardContent>
