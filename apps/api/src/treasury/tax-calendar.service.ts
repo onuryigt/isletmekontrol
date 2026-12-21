@@ -64,6 +64,8 @@ export class TaxCalendarService {
   }
 
   private async mustManage(tx: Tx, access: Access, businessId: string) {
+    // Satır güvenliği altında başka hesabın işletmesi görünmez: önce varlığı denetlenir.
+    if (!(await tx.business.findUnique({ where: { id: businessId }, select: { id: true } }))) throw new NotFoundException('İşletme bulunamadı.');
     if (!(await coversAnyBranch(tx, access, businessId, ['FINANCE_MANAGE']))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
   }
 

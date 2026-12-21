@@ -246,7 +246,7 @@ export function suggestFor(line: LineFacts, ctx: SuggestContext): Suggestion[] {
     }
     const hit = nameHit(p.name, text);
     if (hit === 'FULL') {
-      score += 35;
+      score += 40;
       identity = true;
       reasons.push('Açıklamada cari adı geçiyor');
     } else if (hit === 'PARTIAL') {

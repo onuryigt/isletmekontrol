@@ -710,6 +710,8 @@ export class BankService {
   saveKnown(access: Access, dto: KnownIbanDto) {
     requireAny(access, ['FINANCE_MANAGE']);
     return this.db.run(access, async (tx) => {
+      // Satır güvenliği altında başka hesabın işletmesi görünmez: önce varlığı denetlenir.
+      if (!(await tx.business.findUnique({ where: { id: dto.businessId }, select: { id: true } }))) throw new NotFoundException('İşletme bulunamadı.');
       if (!(await coversAnyBranch(tx, access, dto.businessId, ['FINANCE_MANAGE']))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
       const iban = this.ibanOf(dto.iban) as string;
       const party = await tx.ledgerParty.findFirst({ where: { id: dto.partyId, businessId: dto.businessId } });

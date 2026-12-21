@@ -27,7 +27,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
@@ -422,7 +422,9 @@ export function ChequesPage() {
   const [q, setQ] = useState('');
   const [view, setView] = useState<View>('calendar');
   const [creating, setCreating] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Hazine ekranındaki bağlantı (`?id=`) ayrıntıyı doğrudan açar.
+  const [params] = useSearchParams();
+  const [openId, setOpenId] = useState<string | null>(() => params.get('id'));
   const filter = { businessId, direction, status, q: q.trim() };
   const list = useCheques(filter);
   const data = list.data;
