@@ -42,6 +42,17 @@ describe('kiosk: mola modu ve sayısal kod', () => {
     expect(localStorage.getItem('ik.kiosk.mode')).toBe('break');
   });
 
+  it('yenilenmeye kalan süreyi gösterir; Yenile hemen yeni kod ister', async () => {
+    localStorage.setItem(KIOSK_TOKEN_KEY, 'ikk_secret');
+    localStorage.removeItem('ik.kiosk.mode');
+    const { api } = renderApp('/kiosk', { routes: { 'GET /kiosk/qr': () => qr('shift', '0458') } });
+    expect(await screen.findByRole('img', { name: 'Giriş-çıkış QR kodu' })).toBeInTheDocument();
+    expect(screen.getByRole('timer')).toHaveTextContent(/^(19|20|21) saniye sonra kod yenilenir$/);
+    const before = api.find('GET', '/kiosk/qr').length;
+    await userEvent.click(screen.getByRole('button', { name: 'Yenile' }));
+    await waitFor(() => expect(api.find('GET', '/kiosk/qr').length).toBe(before + 1));
+  });
+
   it('işletme sayısal kodu kapattıysa kod alanı gösterilmez', async () => {
     localStorage.setItem(KIOSK_TOKEN_KEY, 'ikk_secret');
     localStorage.removeItem('ik.kiosk.mode');

@@ -1,5 +1,6 @@
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
-import { Alert, Box, Button, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import { Alert, Box, Button, CircularProgress, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError, createApi } from '../../api/client';
@@ -145,6 +146,10 @@ function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>;
   const now = useClock();
   const getRef = useRef(get);
   getRef.current = get;
+  // Geri sayım: kodun yenileneceği an (cihaz saatiyle) ve kodun toplam ömrü.
+  const [deadline, setDeadline] = useState<{ at: number; total: number } | null>(null);
+  // Elle yenileme: değişince kod hemen yeniden istenir.
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -157,7 +162,9 @@ function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>;
         setError(null);
         // Sunucu saatine göre bir sonraki yenileme; cihaz saati yanlış olsa da doğru çalışır.
         const wait = new Date(next.refreshAt).getTime() - new Date(next.serverTime).getTime();
-        timer = setTimeout(() => void load(), Math.min(Math.max(wait + 300, 2_000), 30_000));
+        const delay = Math.min(Math.max(wait + 300, 2_000), 30_000);
+        setDeadline({ at: Date.now() + delay, total: delay });
+        timer = setTimeout(() => void load(), delay);
       } catch (err) {
         if (stopped) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -166,6 +173,7 @@ function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>;
         }
         setQr(null);
         setError(err);
+        setDeadline(null);
         timer = setTimeout(() => void load(), err instanceof ApiError && err.status === 403 ? 60_000 : 10_000);
       }
     }
@@ -174,7 +182,7 @@ function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>;
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [onUnpaired, mode]);
+  }, [onUnpaired, mode, reload]);
 
   const fullscreen = () => {
     void document.documentElement.requestFullscreen?.().catch(() => undefined);
@@ -231,9 +239,7 @@ function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>;
               <Typography sx={{ fontFamily: 'monospace', fontSize: 44, fontWeight: 700, letterSpacing: 10, lineHeight: 1.2 }}>{qr.code}</Typography>
             </Box>
           )}
-          <Typography variant="body2" color="text.secondary">
-            Kod her 20 saniyede yenilenir.
-          </Typography>
+          <RefreshCountdown deadline={deadline} now={now} onRefresh={() => setReload((n) => n + 1)} />
         </>
       ) : error ? (
         <Alert severity="warning" sx={{ maxWidth: 480 }}>
@@ -243,5 +249,30 @@ function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>;
         <Typography color="text.secondary">QR hazırlanıyor…</Typography>
       )}
     </Box>
+  );
+}
+
+/**
+ * Kodun yenilenmesine kalan süre: halka ve saniye. Ekran fotoğrafıyla
+ * uzaktan giriş yapılmasın diye kod kısa ömürlüdür; "Yenile" hemen yeni kod ister.
+ */
+export function RefreshCountdown({ deadline, now, onRefresh }: { deadline: { at: number; total: number } | null; now: Date; onRefresh(): void }) {
+  const left = deadline ? Math.max(0, Math.ceil((deadline.at - now.getTime()) / 1000)) : null;
+  const pct = deadline && left !== null ? Math.min(100, (left * 1000 * 100) / deadline.total) : 0;
+  return (
+    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 1 }}>
+      {left !== null && (
+        <Box sx={{ position: 'relative', display: 'inline-flex' }} aria-hidden>
+          <CircularProgress variant="determinate" value={pct} size={40} thickness={4} />
+          <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 700 }}>{left}</Box>
+        </Box>
+      )}
+      <Typography variant="body2" color="text.secondary" role="timer" aria-live="off">
+        {left !== null ? `${left} saniye sonra kod yenilenir` : 'Kod birazdan yenilenir'}
+      </Typography>
+      <Button size="small" startIcon={<RefreshIcon />} onClick={onRefresh}>
+        Yenile
+      </Button>
+    </Stack>
   );
 }
