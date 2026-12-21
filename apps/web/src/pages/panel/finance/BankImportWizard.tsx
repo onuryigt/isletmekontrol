@@ -60,8 +60,9 @@ import {
   useKnownIbans,
 } from '../../../lib/treasury';
 import { NUM, PartySelect } from './ledgerCommon';
+import { t, tx } from '../../../i18n';
 
-const STEPS = ['Dosya', 'Sütunlar', 'Önizleme', 'Sonuç'];
+const STEPS = [tx('Dosya'), tx('Sütunlar'), tx('Önizleme'), tx('Sonuç')];
 
 interface Loaded {
   fileName: string;
@@ -90,14 +91,14 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
     setReading(true);
     try {
       const table = await readStatementFile(file);
-      if (table.length < 2) throw new Error('Dosyada okunacak satır yok.');
+      if (table.length < 2) throw new Error(t('Dosyada okunacak satır yok.'));
       const found = findHeaderRow(table);
       const header = found < 0 ? 0 : found;
       setLoaded({ fileName: file.name, table, header });
       setMapping(guessStatementMapping(table[header], table.slice(header + 1, header + 30)));
       setStep(1);
     } catch (e) {
-      setReadError(e instanceof Error ? e.message : 'Dosya okunamadı.');
+      setReadError(e instanceof Error ? e.message : t('Dosya okunamadı.'));
     } finally {
       setReading(false);
     }
@@ -140,39 +141,37 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="import-title">
-      <DialogTitle id="import-title">Ekstre içe aktar · {account.name}</DialogTitle>
+      <DialogTitle id="import-title">{t('Ekstre içe aktar ·')}{' '}{account.name}</DialogTitle>
       <DialogContent>
         <Stepper activeStep={step} alternativeLabel sx={{ mb: 2, display: { xs: 'none', sm: 'flex' } }}>
           {STEPS.map((s) => (
             <Step key={s}>
-              <StepLabel>{s}</StepLabel>
+              <StepLabel>{t(s)}</StepLabel>
             </Step>
           ))}
         </Stepper>
         <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'block', sm: 'none' }, mb: 1 }}>
-          Adım {step + 1} / {STEPS.length}: {STEPS[step]}
+          {t('Adım {adim} / {toplam}: {ad}', { adim: step + 1, toplam: STEPS.length, ad: t(STEPS[step]) })}
         </Typography>
 
         {step === 0 && (
           <Stack spacing={2}>
             <Typography>
-              Bankanızın internet şubesinden indirdiğiniz hesap hareketleri dosyasını seçin (Excel .xlsx, CSV ya da MT940 .sta/.940/.txt). Dosya bilgisayarınızda okunur; yalnız işlem satırları
-              gönderilir.
+              {t('Bankanızın internet şubesinden indirdiğiniz hesap hareketleri dosyasını seçin (Excel .xlsx, CSV ya da MT940 .sta/.940/.txt). Dosya bilgisayarınızda okunur; yalnız işlem satırları gönderilir.')}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Üstteki hesap bilgisi satırları atlanır, başlık satırı kendiliğinden bulunur. Tek tutar sütunu (eksi: çıkış) ya da ayrı Borç / Alacak sütunları desteklenir.
-              Aynı satır ikinci kez yüklenirse yeniden yazılmaz.
+              {t('Üstteki hesap bilgisi satırları atlanır, başlık satırı kendiliğinden bulunur. Tek tutar sütunu (eksi: çıkış) ya da ayrı Borç / Alacak sütunları desteklenir. Aynı satır ikinci kez yüklenirse yeniden yazılmaz.')}
             </Typography>
             <Box>
               <Button variant="contained" startIcon={<UploadFileIcon />} disabled={reading} onClick={() => input.current?.click()}>
-                {reading ? 'Okunuyor…' : 'Dosya seç'}
+                {reading ? 'Okunuyor…' : t('Dosya seç')}
               </Button>
               <input
                 ref={input}
                 type="file"
                 hidden
                 accept=".xlsx,.csv,.txt,.sta,.940,.mt940,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                aria-label="Ekstre dosyası"
+                aria-label={t('Ekstre dosyası')}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
@@ -187,31 +186,31 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
         {step === 1 && loaded && mapping && (
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
-              {loaded.fileName}: {loaded.table.length - loaded.header - 1} satır. Sütunlar başlıklara bakılarak dolduruldu; yanlışsa düzeltin.
+              {loaded.fileName}: {t('{n} satır. Sütunlar başlıklara bakılarak dolduruldu; yanlışsa düzeltin.', { n: loaded.table.length - loaded.header - 1 })}
             </Typography>
             <TextField
               select
               size="small"
-              label="Başlık satırı"
+              label={t('Başlık satırı')}
               value={loaded.header}
               onChange={(e) => changeHeader(Number(e.target.value))}
-              helperText="Sütun adlarının yazdığı satır."
+              helperText={t('Sütun adlarının yazdığı satır.')}
               sx={{ maxWidth: 420 }}
             >
               {loaded.table.slice(0, 15).map((r, i) => (
                 <MenuItem key={i} value={i}>
-                  {i + 1}. satır: {r.filter((c) => c !== null).slice(0, 4).join(' · ').slice(0, 60)}
+                  {t('{n}. satır: {ozet}', { n: i + 1, ozet: r.filter((c) => c !== null).slice(0, 4).join(' · ').slice(0, 60) })}
                 </MenuItem>
               ))}
             </TextField>
             <RadioGroup
               row
-              aria-label="Tutar düzeni"
+              aria-label={t('Tutar düzeni')}
               value={mapping.amountMode}
               onChange={(e) => setMapping({ ...mapping, amountMode: e.target.value as StatementMapping['amountMode'] })}
             >
-              <FormControlLabel value="SINGLE" control={<Radio />} label="Tek tutar sütunu" />
-              <FormControlLabel value="SPLIT" control={<Radio />} label="Ayrı Borç / Alacak" />
+              <FormControlLabel value="SINGLE" control={<Radio />} label={t('Tek tutar sütunu')} />
+              <FormControlLabel value="SPLIT" control={<Radio />} label={t('Ayrı Borç / Alacak')} />
             </RadioGroup>
             <Grid container spacing={1.5}>
               {visibleFields.map((f) => (
@@ -225,7 +224,7 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
                     onChange={(e) => setColumn(f.key, e.target.value)}
                     helperText={f.hint}
                   >
-                    <MenuItem value="">Yok</MenuItem>
+                    <MenuItem value="">{t('Yok')}</MenuItem>
                     {headers.map((_, i) => (
                       <MenuItem key={i} value={i}>
                         {columnLabel(headers, i)}
@@ -235,16 +234,16 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
                 </Grid>
               ))}
               <Grid size={{ xs: 6, sm: 3 }}>
-                <TextField select size="small" fullWidth label="Ondalık ayracı" value={mapping.decimal} onChange={(e) => setMapping({ ...mapping, decimal: e.target.value as ',' | '.' })}>
-                  <MenuItem value=",">Virgül (1.234,56)</MenuItem>
-                  <MenuItem value=".">Nokta (1,234.56)</MenuItem>
+                <TextField select size="small" fullWidth label={t('Ondalık ayracı')} value={mapping.decimal} onChange={(e) => setMapping({ ...mapping, decimal: e.target.value as ',' | '.' })}>
+                  <MenuItem value=",">{t('Virgül (1.234,56)')}</MenuItem>
+                  <MenuItem value=".">{t('Nokta (1,234.56)')}</MenuItem>
                 </TextField>
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <TextField select size="small" fullWidth label="Tarih biçimi" value={mapping.dateOrder} onChange={(e) => setMapping({ ...mapping, dateOrder: e.target.value as StatementMapping['dateOrder'] })}>
-                  <MenuItem value="DMY">gg.aa.yyyy</MenuItem>
-                  <MenuItem value="YMD">yyyy-aa-gg</MenuItem>
-                  <MenuItem value="MDY">aa/gg/yyyy</MenuItem>
+                <TextField select size="small" fullWidth label={t('Tarih biçimi')} value={mapping.dateOrder} onChange={(e) => setMapping({ ...mapping, dateOrder: e.target.value as StatementMapping['dateOrder'] })}>
+                  <MenuItem value="DMY">{t('gg.aa.yyyy')}</MenuItem>
+                  <MenuItem value="YMD">{t('yyyy-aa-gg')}</MenuItem>
+                  <MenuItem value="MDY">{t('aa/gg/yyyy')}</MenuItem>
                 </TextField>
               </Grid>
             </Grid>
@@ -256,41 +255,41 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
           <Stack spacing={2}>
             <Grid container spacing={1.5}>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Aktarılacak" value={String(built.rows.length)} />
+                <StatTile label={t('Aktarılacak')} value={String(built.rows.length)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Hatalı satır" value={String(built.errors.length)} />
+                <StatTile label={t('Hatalı satır')} value={String(built.errors.length)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Giriş" value={fmtMoney(built.inflow)} />
+                <StatTile label={t('Giriş')} value={fmtMoney(built.inflow)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Çıkış" value={fmtMoney(built.outflow)} />
+                <StatTile label={t('Çıkış')} value={fmtMoney(built.outflow)} />
               </Grid>
             </Grid>
             {built.ignored > 0 && (
               <Typography variant="body2" color="text.secondary">
-                {built.ignored} toplam / devir satırı işlem olmadığı için atlandı.
+                {t('{n} toplam / devir satırı işlem olmadığı için atlandı.', { n: built.ignored })}
               </Typography>
             )}
-            {tooMany && <Alert severity="error">Bir dosyada en çok 5000 satır aktarılabilir. Ekstreyi daha kısa tarih aralıklarıyla indirin.</Alert>}
+            {tooMany && <Alert severity="error">{t('Bir dosyada en çok 5000 satır aktarılabilir. Ekstreyi daha kısa tarih aralıklarıyla indirin.')}</Alert>}
             {built.errors.length > 0 && (
-              <Alert severity="warning" role="region" aria-label="Satır hataları">
+              <Alert severity="warning" role="region" aria-label={t('Satır hataları')}>
                 <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                  Bu satırlar aktarılmayacak:
+                  {t('Bu satırlar aktarılmayacak:')}
                 </Typography>
                 <Box component="ul" sx={{ m: 0, pl: 2, maxHeight: 160, overflow: 'auto' }}>
                   {built.errors.slice(0, 50).map((e) => (
                     <li key={e.line}>
-                      {e.line}. satır: {e.message}
+                      {t('{n}. satır: {ozet}', { n: e.line, ozet: e.message })}
                     </li>
                   ))}
                 </Box>
-                {built.errors.length > 50 && <Typography variant="caption">…ve {built.errors.length - 50} satır daha.</Typography>}
+                {built.errors.length > 50 && <Typography variant="caption">{t('…ve {n} satır daha.', { n: built.errors.length - 50 })}</Typography>}
               </Alert>
             )}
-            <Typography variant="subtitle2">İlk satırlar</Typography>
-            <Stack spacing={1} aria-label="Önizleme">
+            <Typography variant="subtitle2">{t('İlk satırlar')}</Typography>
+            <Stack spacing={1} aria-label={t('Önizleme')}>
               {built.rows.slice(0, 8).map((r, i) => (
                 <Card key={i} variant="outlined">
                   <CardContent sx={{ py: 1, '&:last-child': { pb: 1 } }}>
@@ -319,29 +318,29 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
 
         {step === 3 && result && (
           <Stack spacing={2} role="status">
-            <Alert severity="success">İçe aktarma tamamlandı.</Alert>
+            <Alert severity="success">{t('İçe aktarma tamamlandı.')}</Alert>
             <Grid container spacing={1.5}>
               <Grid size={{ xs: 4 }}>
-                <StatTile label="Eklenen" value={String(result.created)} />
+                <StatTile label={t('Eklenen')} value={String(result.created)} />
               </Grid>
               <Grid size={{ xs: 4 }}>
-                <StatTile label="Yinelenen" value={String(result.duplicates)} note="Daha önce yüklenmiş" />
+                <StatTile label={t('Yinelenen')} value={String(result.duplicates)} note={t('Daha önce yüklenmiş')} />
               </Grid>
               <Grid size={{ xs: 4 }}>
-                <StatTile label="Atlanan" value={String(result.skipped.length + (built?.errors.length ?? 0))} />
+                <StatTile label={t('Atlanan')} value={String(result.skipped.length + (built?.errors.length ?? 0))} />
               </Grid>
             </Grid>
             {result.skipped.length > 0 && (
               <Box component="ul" sx={{ m: 0, pl: 2 }}>
                 {result.skipped.map((s) => (
                   <li key={s.row}>
-                    {lineOfRow(s.row) ? `Dosyanın ${lineOfRow(s.row)}. satırı` : `${s.row}. işlem`}: {s.reason}
+                    {lineOfRow(s.row) ? t('Dosyanın {n}. satırı', { n: lineOfRow(s.row) ?? '' }) : t('{n}. işlem', { n: s.row })}: {s.reason}
                   </li>
                 ))}
               </Box>
             )}
             <Typography variant="body2" color="text.secondary">
-              Yeni satırlar için eşleme önerileri hazır: “Eşlenmedi” süzgecinde gözden geçirip onaylayabilirsiniz.
+              {t('Yeni satırlar için eşleme önerileri hazır: “Eşlenmedi” süzgecinde gözden geçirip onaylayabilirsiniz.')}
             </Typography>
           </Stack>
         )}
@@ -349,24 +348,24 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
       <DialogActions>
         {step === 3 ? (
           <Button variant="contained" onClick={onClose}>
-            Kapat
+            {t('Kapat')}
           </Button>
         ) : (
           <>
-            <Button onClick={onClose}>Vazgeç</Button>
+            <Button onClick={onClose}>{t('Vazgeç')}</Button>
             {step > 0 && (
               <Button onClick={() => setStep(step - 1)} disabled={save.isPending}>
-                Geri
+                {t('Geri')}
               </Button>
             )}
             {step === 1 && (
               <Button variant="contained" disabled={!!problem} onClick={() => setStep(2)}>
-                Önizle
+                {t('Önizle')}
               </Button>
             )}
             {step === 2 && (
               <Button variant="contained" disabled={!built || built.rows.length === 0 || tooMany || save.isPending} onClick={submit}>
-                {built ? `${built.rows.length} satırı içe aktar` : 'İçe aktar'}
+                {built ? t('{length} satırı içe aktar', { length: built.rows.length }) : t('İçe aktar')}
               </Button>
             )}
           </>
@@ -384,26 +383,26 @@ export function ImportsPanel({ account }: { account: BankAccount }) {
   if (list.isPending) return <Loading rows={2} />;
   if (list.error) return <ErrorAlert error={list.error} />;
   const items = list.data ?? [];
-  if (items.length === 0) return <EmptyState title="Bu hesaba henüz ekstre yüklenmedi" text="“Ekstre içe aktar” ile bankadan indirdiğiniz dosyayı yükleyin; aktarmalar burada listelenir." />;
+  if (items.length === 0) return <EmptyState title={t('Bu hesaba henüz ekstre yüklenmedi')} text={t('“Ekstre içe aktar” ile bankadan indirdiğiniz dosyayı yükleyin; aktarmalar burada listelenir.')} />;
   const target = items.find((i) => i.id === undoing);
   return (
     <>
-      <List aria-label="İçe aktarma geçmişi" disablePadding>
+      <List aria-label={t('İçe aktarma geçmişi')} disablePadding>
         {items.map((i) => (
           <ListItem
             key={i.id}
             divider
             secondaryAction={
               account.canManage && i.undoable ? (
-                <Button size="small" color="error" onClick={() => setUndoing(i.id)} aria-label={`${i.fileName} aktarmasını geri al`}>
-                  Geri al
+                <Button size="small" color="error" onClick={() => setUndoing(i.id)} aria-label={t('{fileName} aktarmasını geri al', { fileName: i.fileName })}>
+                  {t('Geri al')}
                 </Button>
               ) : undefined
             }
           >
             <ListItemText
               primary={i.fileName}
-              secondary={`${fmtDateTime(i.createdAt)} · ${i.createdByName} · ${i.created} satır eklendi${i.duplicates ? `, ${i.duplicates} yinelenen` : ''}${i.matchedCount ? ` · ${i.matchedCount} eşlendi` : ''}`}
+              secondary={t('{fmtDateTime} · {createdByName} · {created} satır eklendi{v}{v2}', { fmtDateTime: fmtDateTime(i.createdAt), createdByName: i.createdByName, created: i.created, v: i.duplicates ? `, ${i.duplicates} yinelenen` : '', v2: i.matchedCount ? ` · ${i.matchedCount} eşlendi` : '' })}
               slotProps={{ primary: { sx: { overflowWrap: 'anywhere', pr: account.canManage && i.undoable ? 8 : 0 } } }}
             />
           </ListItem>
@@ -411,9 +410,9 @@ export function ImportsPanel({ account }: { account: BankAccount }) {
       </List>
       <ConfirmDialog
         open={!!target}
-        title="Aktarma geri alınsın mı?"
-        text={target ? `${target.fileName} ile eklenen ${target.created} satır silinir. Eşlenmiş satırı olan aktarma geri alınamaz.` : ''}
-        confirmLabel="Geri al"
+        title={t('Aktarma geri alınsın mı?')}
+        text={target ? t('{fileName} ile eklenen {created} satır silinir. Eşlenmiş satırı olan aktarma geri alınamaz.', { fileName: target.fileName, created: target.created }) : ''}
+        confirmLabel={t('Geri al')}
         danger
         busy={undo.isPending}
         error={undo.error}
@@ -438,29 +437,29 @@ export function KnownIbansPanel({ businessId, canManage }: { businessId: string;
     <>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }} spacing={1}>
         <Typography variant="body2" color="text.secondary">
-          Bu IBAN'lardan gelen ya da giden para, bağlı cariye “Bilinen IBAN” gerekçesiyle güçlü öneri olarak eşlenir.
+          {t('Bu IBAN\'lardan gelen ya da giden para, bağlı cariye “Bilinen IBAN” gerekçesiyle güçlü öneri olarak eşlenir.')}
         </Typography>
         {canManage && (
           <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setAdding(true)} sx={{ flexShrink: 0 }}>
-            IBAN ekle
+            {t('IBAN ekle')}
           </Button>
         )}
       </Stack>
       {list.isPending && <Loading rows={2} />}
       <ErrorAlert error={list.error} />
       {list.data && items.length === 0 && (
-        <EmptyState title="Kayıtlı IBAN yok" text="Elle eşlerken “IBAN'ı hatırla” kutusunu işaretlerseniz ya da buradan eklerseniz sonraki ekstrelerde aynı IBAN kendiliğinden önerilir." />
+        <EmptyState title={t('Kayıtlı IBAN yok')} text={t('Elle eşlerken “IBAN\'ı hatırla” kutusunu işaretlerseniz ya da buradan eklerseniz sonraki ekstrelerde aynı IBAN kendiliğinden önerilir.')} />
       )}
       {items.length > 0 && (
-        <List aria-label="Bilinen IBAN'lar" disablePadding>
+        <List aria-label={t('Bilinen IBAN\'lar')} disablePadding>
           {items.map((k) => (
             <ListItem
               key={k.id}
               divider
               secondaryAction={
                 k.canManage ? (
-                  <Button size="small" color="error" onClick={() => setRemoving(k)} aria-label={`${formatIban(k.iban)} IBAN'ını sil`}>
-                    Sil
+                  <Button size="small" color="error" onClick={() => setRemoving(k)} aria-label={t('{formatIban} IBAN\'ını sil', { formatIban: formatIban(k.iban) })}>
+                    {t('Sil')}
                   </Button>
                 ) : undefined
               }
@@ -477,9 +476,9 @@ export function KnownIbansPanel({ businessId, canManage }: { businessId: string;
       {adding && <KnownIbanDialog businessId={businessId} onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}
-        title="IBAN silinsin mi?"
-        text={removing ? `${formatIban(removing.iban)} artık ${removing.partyName} için kendiliğinden önerilmez. Geçmiş eşlemeler değişmez.` : ''}
-        confirmLabel="Sil"
+        title={t('IBAN silinsin mi?')}
+        text={removing ? t('{formatIban} artık {partyName} için kendiliğinden önerilmez. Geçmiş eşlemeler değişmez.', { formatIban: formatIban(removing.iban), partyName: removing.partyName }) : ''}
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -502,23 +501,23 @@ function KnownIbanDialog({ businessId, onClose }: { businessId: string; onClose(
   const ok = !!iban.trim() && !hint && !!partyId;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Bilinen IBAN ekle</DialogTitle>
+      <DialogTitle>{t('Bilinen IBAN ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label="IBAN" value={iban} onChange={(e) => setIban(e.target.value)} required error={!!hint} helperText={hint ?? 'Boşluklu yazabilirsiniz.'} slotProps={{ htmlInput: { maxLength: 40 } }} />
-          <PartySelect businessId={businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label="Cari" required />
-          <TextField size="small" label="Not (isteğe bağlı)" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="ör. Kira hesabı" slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField size="small" label="IBAN" value={iban} onChange={(e) => setIban(e.target.value)} required error={!!hint} helperText={hint ?? t('Boşluklu yazabilirsiniz.')} slotProps={{ htmlInput: { maxLength: 40 } }} />
+          <PartySelect businessId={businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label={t('Cari')} required />
+          <TextField size="small" label={t('Not (isteğe bağlı)')} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t('ör. Kira hesabı')} slotProps={{ htmlInput: { maxLength: 80 } }} />
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!ok || save.isPending}
           onClick={() => save.mutate({ businessId, iban: iban.replace(/\s+/g, '').toUpperCase(), partyId, label: label.trim() || undefined }, { onSuccess: onClose })}
         >
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

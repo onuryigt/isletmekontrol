@@ -7,6 +7,7 @@
  * faturaların toplamına (taban) göre hesaplanır.
  */
 import type { InvoiceCan } from '../../../lib/ledger';
+import { t } from '../../../i18n';
 
 /** Sunucunun belge yanıtına eklediği alanlar (bu ekip). */
 export interface Cari2Fields {
@@ -65,9 +66,9 @@ export function updateSplit(field: 'rate' | 'discount' | 'amount', value: number
 
 /** Form doğrulaması; hata yoksa null. */
 export function splitError(s: { amount: number | null; discount: number; selectedOpen: number | null }): string | null {
-  if (s.discount < 0) return 'İskonto eksi olamaz.';
+  if (s.discount < 0) return t('İskonto eksi olamaz.');
   if (!s.discount) return null;
-  if (s.amount === null || s.amount <= 0) return 'Tahsil edilen tutarı yazın.';
-  if (s.selectedOpen !== null && s.amount + s.discount > s.selectedOpen) return 'Tutar ile iskontonun toplamı seçilen faturaların açık tutarını aşamaz.';
+  if (s.amount === null || s.amount <= 0) return t('Tahsil edilen tutarı yazın.');
+  if (s.selectedOpen !== null && s.amount + s.discount > s.selectedOpen) return t('Tutar ile iskontonun toplamı seçilen faturaların açık tutarını aşamaz.');
   return null;
 }
